@@ -22,6 +22,7 @@ import type { PlacementDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { Quantity } from '../../../../core/quantity/quantity'
 import { formatHeight, planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import { Button, Field, Icon, Info, QuantityInput, SegmentedControl, Select } from '../../ui'
 import { defaultUnit } from '../design/model'
 import { nearestHole, type PlacementBed } from './bed-pick'
@@ -148,7 +149,7 @@ export function BedPick({
       kind="length"
       defaultUnit={defaultUnit('length', units)}
       value={lengthOf(standOff, units)}
-      info={m.info.standOff}
+      info={planTip('placement', m.info.standOff)}
       onCommit={(q) => setStandOff(q === undefined ? bed.standOff : q.canonical)}
     />
   )
@@ -163,20 +164,22 @@ export function BedPick({
           {m.title}
         </span>
         <Info label={m.about} align="end">
-          {m.info.panel}
+          {planTip('bedPick', m.info.panel)}
         </Info>
       </div>
-      <SegmentedControl<PickMode>
-        label={m.mode}
-        size="sm"
-        options={MODES.map((v) => ({ value: v, label: m.modes[v], fullLabel: m.modesFull[v] }))}
-        value={mode}
-        onValueChange={setMode}
-      />
+      <Field label={m.mode} kind="toggle" info={m.tips.mode}>
+        <SegmentedControl<PickMode>
+          label={m.mode}
+          size="sm"
+          options={MODES.map((v) => ({ value: v, label: m.modes[v], fullLabel: m.modesFull[v] }))}
+          value={mode}
+          onValueChange={setMode}
+        />
+      </Field>
       {mode === 'hole' ? (
         <>
           {bed.stockHoles.length > 0 ? (
-            <Field label={m.pointFrom} info={m.info.pointFrom}>
+            <Field label={m.pointFrom} info={planTip('bedPick', m.info.pointFrom)}>
               <Select
                 options={[
                   { value: 'typed', label: m.pointTyped },
@@ -204,14 +207,14 @@ export function BedPick({
                 optional
                 defaultUnit={defaultUnit('length', units)}
                 value={lengthOf(point[i], units)}
-                info={m.info.point}
+                info={planTip('bedPick', m.info.point)}
                 onCommit={(q) =>
                   setPoint((p) => (i === 0 ? [q?.canonical, p[1]] : [p[0], q?.canonical]))
                 }
               />
             ))}
           </div>
-          <Field label={m.bedHole}>
+          <Field label={m.bedHole} info={m.tips.bedHole}>
             <Select
               options={bed.holes.map((h) => ({
                 value: h.label,
@@ -229,7 +232,7 @@ export function BedPick({
       ) : mode === 'edge' ? (
         <>
           <div className={styles['pair']}>
-            <Field label={m.edge}>
+            <Field label={m.edge} info={m.tips.edge}>
               <Select<PickEdge>
                 options={PICK_EDGES.map((e) => ({ value: e, label: m.edges[e] }))}
                 value={edge}
@@ -239,7 +242,10 @@ export function BedPick({
                 }}
               />
             </Field>
-            <Field label={edge === 'left' || edge === 'right' ? m.column : m.row}>
+            <Field
+              label={edge === 'left' || edge === 'right' ? m.column : m.row}
+              info={m.tips.line}
+            >
               <Select
                 options={lineOptions(edge === 'left' || edge === 'right' ? 'x' : 'y')}
                 value={line}
@@ -251,7 +257,7 @@ export function BedPick({
         </>
       ) : (
         <>
-          <Field label={m.corner}>
+          <Field label={m.corner} info={m.tips.corner}>
             <Select<PickCorner>
               options={PICK_CORNERS.map((c) => ({ value: c, label: m.corners[c] }))}
               value={corner}
@@ -264,10 +270,10 @@ export function BedPick({
             />
           </Field>
           <div className={styles['pair']}>
-            <Field label={m.column}>
+            <Field label={m.column} info={m.tips.line}>
               <Select options={lineOptions('x')} value={column} onValueChange={setColumn} />
             </Field>
-            <Field label={m.row}>
+            <Field label={m.row} info={m.tips.line}>
               <Select options={lineOptions('y')} value={row} onValueChange={setRow} />
             </Field>
           </div>

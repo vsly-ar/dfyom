@@ -1,0 +1,73 @@
+---
+title: Pass strategy
+section: Plan
+aliases: strategy, pass parameters, toolpath strategy
+---
+
+A pass's strategy is how its toolpath is laid out: direction, pattern, entry, allowances and depths.
+
+## Cut direction
+
+**Climb** or **Conventional**: which side of the tool meets the material first. See [[climb-milling]].
+
+Typical: climb.
+
+## Pattern and rows
+
+On a facing, **Zigzag** cuts in both directions and **One way** cuts in one direction and returns above the stock. **Rows along** sets the axis the rows run along, X or Y.
+
+Typical: zigzag, stepover 0.75 × the tool diameter.
+
+## Overshoot
+
+How far a facing's cut edge runs past each side of the stock, so the edges come out clean.
+
+Typical: 1 mm.
+
+## Entry
+
+How the tool gets down into the material at each level: a **helix** (spiral down), a **ramp** (slope down along the path) or a straight **plunge**. A pocket tries the helix first and falls back to a ramp, then a plunge, where there is no room. See [[ramp-entry]].
+
+Typical: helix Ø 0.8 × the tool diameter; ramp angle 3° (0.5–30°).
+
+## Finishing allowance
+
+The material the clearing leaves on the walls for the walls pass to take in one light cut. See [[finishing-allowance]].
+
+Typical: 0.2 mm; 0.5 mm in softwood and hardwood.
+
+## Finish stepdown
+
+The depth of each level of the walls pass. By default one level the full depth, at most the tool's [[flute-length|flute length]] (and at most 2 × the diameter in wood).
+
+Typical: the full depth of the pocket.
+
+## Ring corner radius
+
+The rounding of the clearing rings' corners, so the tool does not stop and turn sharply. The finishing ring keeps the true corners.
+
+Typical: 0.25 × the tool diameter.
+
+## Drilling cycle
+
+**Simple** drills in one move. **Peck** retracts out of the hole every peck depth to clear the chips; **Chip break** backs off a little instead. A flat end mill cuts a hole as a helical bore. GRBL has no drilling cycles, so the program writes each peck out. See [[peck-drilling]].
+
+Typical: peck when the hole is deeper than 3 × its diameter; peck depth 1 × the diameter; chip-break retract 0.5 mm.
+
+## Breakthrough and cut depth
+
+A through cut goes this far below the stock bottom, so no skin is left. The cut depth is the thickness plus the [[breakthrough]]; the two fields follow each other.
+
+Typical: 0.5 mm.
+
+## Spring pass
+
+A repeat of the finishing ring at its last level with the same feeds. It takes off what the tool's bending left the first time.
+
+Typical: off; on for walls that must be exact. See [[spring-pass]].
+
+## Floor allowance
+
+The material the clearing leaves on the floor for a floor pass. Only with a floor pass.
+
+Typical: 0.2 mm.

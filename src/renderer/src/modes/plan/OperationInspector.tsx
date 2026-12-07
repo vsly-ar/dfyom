@@ -13,6 +13,7 @@ import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import { flatOperation } from '../../../../core/plan/passes/persisted'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import { useCancelGesture } from '../../shell/hooks'
 import { ErrorMessage, InspectorGroup, LabelInfo, PanelHeader, WarningList } from '../../ui'
 import { AidFields } from './AidFields'
@@ -123,7 +124,10 @@ export function OperationInspector({
       />
       <div className={styles['fields']}>
         {readOnly ? (
-          <LabelInfo label={m.about(m.readOnly(plan.status))} info={m.readOnlyHint(plan.status)}>
+          <LabelInfo
+            label={m.about(m.readOnly(plan.status))}
+            info={planTip('readOnly', m.readOnlyHint(plan.status))}
+          >
             {m.readOnly(plan.status)}
           </LabelInfo>
         ) : null}

@@ -1,7 +1,7 @@
 ---
 title: Cutting presets
 section: Library
-aliases: preset, presets, feeds and speeds, recommended presets
+aliases: preset, presets, recommended presets
 ---
 
 A cutting preset is a named set of feeds and speeds for one tool: [[spindle-speed|spindle speed]], [[feed-rate|feed rate]], [[plunge-rate|plunge rate]] and, optionally, [[stepdown]] and [[stepover]]. A preset may be for one [[material-class|material class]].

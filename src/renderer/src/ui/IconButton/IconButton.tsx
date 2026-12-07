@@ -20,6 +20,8 @@ export interface IconButtonProps extends Omit<
    * "No room: widen the window or narrow the side panels").
    */
   tooltip?: ReactNode
+  /** DF229 (HLQ3 (a)): one short line under the name where the action is not obvious. */
+  line?: ReactNode
   /** Toggle state (tool selection, view options); omit for plain actions. */
   pressed?: boolean
   size?: 'md' | 'lg'
@@ -34,6 +36,7 @@ export function IconButton({
   icon,
   shortcut,
   tooltip,
+  line,
   pressed,
   size = 'md',
   tooltipSide,
@@ -45,6 +48,7 @@ export function IconButton({
     <Tooltip
       content={tooltip ?? label}
       {...(shortcut ? { shortcut } : {})}
+      {...(line === undefined ? {} : { line })}
       {...(tooltipSide ? { side: tooltipSide } : {})}
     >
       <button

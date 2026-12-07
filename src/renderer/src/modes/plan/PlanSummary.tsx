@@ -9,6 +9,7 @@ import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { applyMessages } from '../../messages/apply'
 import { planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import {
   ErrorMessage,
   InspectorGroup,
@@ -85,7 +86,10 @@ export function PlanSummary({
           {machine === undefined ? null : `${m.machine.title}: ${machine}`}
         </p>
         {machine === undefined ? (
-          <LabelInfo label={m.about(m.machine.title)} info={m.machine.missingHint}>
+          <LabelInfo
+            label={m.about(m.machine.title)}
+            info={planTip('machine', m.machine.missingHint)}
+          >
             {m.machine.missing}
           </LabelInfo>
         ) : null}
@@ -97,7 +101,7 @@ export function PlanSummary({
             )}
           </p>
         )}
-        <LabelInfo label={m.about(t.noSelection)} info={t.noSelectionHint}>
+        <LabelInfo label={m.about(t.noSelection)} info={planTip('operations', t.noSelectionHint)}>
           {t.noSelection}
         </LabelInfo>
         <InspectorGroup title={m.warnings.title}>

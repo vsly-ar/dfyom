@@ -64,7 +64,10 @@ export function FinishFeeds({
         const passView: PlanOperationView = { ...view, feeds, presetName: null }
         return (
           <section key={p.id} data-plan-pass-feeds={p.id}>
-            <InspectorGroup title={planMessages.workbench.passFeeds(passName(p.type, view.kind))}>
+            <InspectorGroup
+              title={planMessages.workbench.passFeeds(passName(p.type, view.kind))}
+              info={planMessages.workbench.tips.passFeeds}
+            >
               {FINISH_FEED_FIELDS[p.type]
                 .filter((f) => feeds[f] != null)
                 .map((f) => (

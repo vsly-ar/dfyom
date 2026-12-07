@@ -1,0 +1,39 @@
+---
+title: Passes
+section: Plan
+aliases: pass, pass list, pass order
+---
+
+A pass is one stage of an operation's cut, such as roughing, clearing or finishing the walls, with its own parameters.
+
+## The pass list
+
+The Passes tab lists the selected operation's passes in machining order. Each row has an enable box, the pass type, its tool when it differs from the operation's, **⧉ n** when the pass is [[shared-passes|shared]] by n operations, and **Off** when it is switched off. Click a row to show its parameters beside the list; `[` and `]` step to the previous and next pass.
+
+## Pass types
+
+| Pass         | What it cuts                                                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| Roughing     | Most of the material with a larger tool, leaving stock for the operation's own tool: [[roughing]]. |
+| Clearing     | The area of a pocket level by level; called **Facing** in a facing operation.                      |
+| Walls        | The finishing ring along the walls, removing the [[finishing-allowance\|finishing allowance]].     |
+| Floor        | A last pass over the floor.                                                                        |
+| Profile      | The cut along an outline.                                                                          |
+| Drilling     | The holes.                                                                                         |
+| Chamfer      | The bevel along an edge or round a hole.                                                           |
+| Engraving    | A groove along a line.                                                                             |
+| Witness mark | A small V-bit mark for alignment: [[alignment-aids]].                                              |
+
+Each pass type has its own [[pass-strategy|strategy]] fields.
+
+## Switching a pass off
+
+Clear a pass's box to switch it off: it cuts nothing and stays in the list to switch on again. An operation always keeps its cutting pass, so that box cannot be cleared; to leave the whole operation out, switch it [[plan-mode#off-in-this-plan|off in this plan]].
+
+## Adding a pass
+
+**Add pass** offers the default passes the operation no longer has and the optional floor pass. A floor pass is offered for pockets and facings, not for a pocket that goes through.
+
+## Pass order
+
+The setup's **Pass order** lists every pass of the setup in the order the program cuts them. **Move earlier** and **Move later** (Alt+↑ and Alt+↓) move the selected pass; **By operation** returns to the order of the operations; **Share where safe** joins passes of the same type and tool where the order allows ([[shared-passes#share-where-safe|shared passes]]). A move is refused when a walls or floor pass would come before the cut it finishes, or before the passes of an operation it starts from ("Needs … first").

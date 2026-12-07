@@ -24,6 +24,7 @@ import { createFakeBridge } from '../../test/bridge'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { openDockTab, openInspectorGroup } from '../../test/inspector'
+import { untipped } from '../../test/help-coverage'
 import { dragTo, gripOf, layOutRows } from '../../test/reorder'
 import type { PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import { SEGMENT, type RunScene } from '../../viewport'
@@ -403,6 +404,35 @@ describe('Setup panel', () => {
     expect(t.plan().setups).toHaveLength(2)
   })
 
+  it('HL5: every setup, workholding and placement control has its help tip; More › opens its article', async () => {
+    const t = await renderSetups()
+    await t.user.click(t.setupRows()[1]!)
+    const insp = t.inspector()
+    await within(insp).findByRole('heading', { name: 'Work zero' })
+    for (const g of ['Links and heights', 'Alignment points', 'Alignment aids'])
+      if (within(insp).queryByRole('region', { name: g }) !== null)
+        await openInspectorGroup(t.user, insp, g)
+    // the setup's name is exempt, as every Name (HLQ7)
+    const r = untipped(
+      insp,
+      (el) =>
+        el.getAttribute('aria-label') === 'Setup name' ||
+        (el as HTMLInputElement).labels?.[0]?.textContent === 'Setup name',
+      true,
+    )
+    expect(r.missing).toEqual([])
+    expect(r.checked).toBeGreaterThanOrEqual(6)
+    const field = within(insp)
+      .getByLabelText('Rotation on the table')
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'plan-setups#rotation')
+    await t.user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    await expectNoAxeViolations()
+    await t.user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(t.bridge.helpOpens.at(-1)).toBe('plan-setups#rotation')
+  })
+
   it('edits the selected setup in the inspector: name, rotation, heights', async () => {
     const t = await renderSetups()
     const bottom = t.plan().setups[0]!
@@ -730,9 +760,10 @@ describe('Setup work zero and alignment points', () => {
     expect(within(insp).getByRole('region', { name: 'Work zero' })).toHaveAccessibleDescription(
       /^From the front-left corner of the up face/,
     )
+    // HL5: the field's own tip, not the group's hint again
     expect(
       within(insp).getByLabelText('Work zero Y', { selector: 'input' }),
-    ).not.toHaveAccessibleDescription(/front-left corner/)
+    ).toHaveAccessibleDescription(/^Where Y0 of this setup’s program is/)
     expect(within(insp).getByRole('button', { name: 'Reset to corner' })).toBeDisabled()
     expect(
       within(insp).getByRole('button', { name: 'About Alignment points' }),

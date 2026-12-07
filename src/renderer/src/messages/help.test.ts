@@ -275,6 +275,81 @@ describe('help tips (DF229)', () => {
     expect(lines.filter(([, t]) => t.length > 60).map(([k, t]) => `${k}: ${t.length}`)).toEqual([])
   })
 
+  it('HL5: every Plan topic (the More › of a state or reason (i)) reaches its article and heading', async () => {
+    // imported here, so the HL5 block keeps its own import lines
+    const { PLAN_ARTICLES } = await import('./plan-help')
+    const tips = Object.fromEntries(
+      Object.entries(PLAN_ARTICLES).map(([k, more]) => [k, { what: 'x.', more }]),
+    )
+    expect(unresolved(tips)).toEqual([])
+    // every Plan article is reachable from a Plan (i)
+    const used = new Set<string>(Object.values(PLAN_ARTICLES).map((m) => m.article))
+    const planArticles = helpLibrary()
+      .index()
+      .find((s) => s.section === 'Plan')!
+      .articles.map((a) => a.id)
+    expect(planArticles.filter((id) => !used.has(id))).toEqual([])
+  })
+
+  it('HL5 Plan: feeds, tool, passes, strategy, navigator and groups keep the copy rules', async () => {
+    const { planMessages: P } = await import('./plan')
+    const I = P.inspector
+    const labels: Readonly<Record<string, string>> = {
+      ...I.feeds,
+      ...I.strategy.labels,
+      chipLoad: I.chipLoadLabel,
+      tool: I.tool,
+      preset: I.preset,
+      stickout: I.stickout,
+      zFrom: P.toolChanges.zFrom,
+      zSpotX: P.toolChanges.zSpotX,
+      zSpotY: P.toolChanges.zSpotY,
+      roughTool: P.workbench.roughTool,
+      status: P.statusLabel,
+      machine: P.machine.label,
+    }
+    const label = (k: string) => labels[k] ?? k
+    const forms: TipForm[] = [
+      { name: 'feeds', tips: I.tips, label, unitless: ['feedsGroup', 'tool', 'preset', 'zFrom'] },
+      {
+        name: 'strategy',
+        tips: I.strategy.tips,
+        label,
+        unitless: ['direction', 'pattern', 'axis', 'entry', 'cycle', 'springPass'],
+      },
+      { name: 'workbench', tips: P.workbench.tips, label, unitless: ['roughTool'] },
+      { name: 'navigator', tips: P.navTips, label, unitless: ['status', 'machine'] },
+      {
+        name: 'groups',
+        tips: { planCopy: I.planCopy.tip, passOrder: P.passOrder.tip },
+        label,
+        unitless: ['planCopy', 'passOrder'],
+      },
+    ]
+    checkForms(forms)
+    // the five feed fields' Typical names values per material, with units
+    for (const k of ['spindleSpeed', 'feedRate', 'plungeRate', 'stepdown', 'stepover'] as const)
+      expect(I.tips[k].typical, k).toMatch(WITH_UNIT)
+  })
+
+  it('HL5: Plan control tooltips are a name and one short line, no full stop (HLQ3)', async () => {
+    const { planMessages: P } = await import('./plan')
+    const lines: [string, string][] = [
+      ...Object.entries(P.workbench.controlTips),
+      ['takeFromRun', P.placement.takeFromRunHint('−1250.000 mm', '−1150.000 mm')],
+      ['clear', P.placement.clearHint],
+      ['bedPick', P.bedPick.openHint],
+      ['arrange', P.workholding.arrangeHint],
+      ['copyFrom', P.workholding.copyFromHint],
+      ['clearanceAuto', P.workholding.clearanceAutoHint],
+      ['zeroResetDone', P.setup.zeroResetDone],
+      ['pointAddNone', P.setup.pointAddNone],
+      ['instance', P.operations.instanceTip('Bolt hole 2 · drill × 6')],
+    ]
+    expect(lines.filter(([, t]) => /[.!?]$/.test(t)).map(([k]) => k)).toEqual([])
+    expect(lines.filter(([, t]) => t.length > 60).map(([k, t]) => `${k}: ${t.length}`)).toEqual([])
+  })
+
   it('HL6: every Design topic (the More › of a state or reason (i)) reaches its article', () => {
     const tips = Object.fromEntries(
       Object.entries(DESIGN_ARTICLES).map(([k, more]) => [k, { what: 'x.', more }]),

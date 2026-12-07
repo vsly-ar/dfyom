@@ -46,6 +46,8 @@ import type { LibraryTarget } from '../../../../shared/preload-api'
 import { LibraryLink } from '../../library/LibraryLink'
 import { lengthSource } from '../../messages/dfm'
 import { findingTitle, planMessages, sentence } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
+import { TooltipSlot } from '../../ui/Tooltip/TooltipSlot'
 import { useCancelGesture } from '../../shell/hooks'
 import { useLibraryVersion, useShell } from '../../shell/ShellContext'
 import {
@@ -70,6 +72,8 @@ import {
   LabelInfo,
   StatusChip,
   useApplyOnEnter,
+  Tooltip,
+  type HelpTip,
 } from '../../ui'
 import { defaultUnit, quantityOf } from '../design/model'
 import { allows, loadedPlanOf, setupZeroOf, snapshotName, type PlanStale } from './model'
@@ -503,7 +507,7 @@ export function Workholding({
         <LabelInfo
           className={styles['empty']}
           label={planMessages.about(m.title)}
-          info={m.emptyHint}
+          info={planTip('addItems', m.emptyHint)}
           testId="workholding-empty-info"
         >
           {m.empty}
@@ -619,16 +623,20 @@ export function Workholding({
         )}
         {readOnly ? null : (
           // R4 (Q131): text only, so it does not read as another item row
-          <Button size="sm" variant="ghost" title={m.arrangeHint} onClick={() => void arrange()}>
-            {m.arrange}
-          </Button>
+          <Tooltip content={m.arrange} line={m.arrangeHint}>
+            <Button size="sm" variant="ghost" onClick={() => void arrange()}>
+              {m.arrange}
+            </Button>
+          </Tooltip>
         )}
         {readOnly || others.length === 0 ? null : (
           <Menu label={m.copyFromMenu} items={copyItems} align="start">
-            <Button size="sm" variant="ghost" title={m.copyFromHint}>
-              <Icon name="copy" />
-              {m.copyFrom}
-            </Button>
+            <TooltipSlot tip={m.copyFrom} line={m.copyFromHint}>
+              <Button size="sm" variant="ghost">
+                <Icon name="copy" />
+                {m.copyFrom}
+              </Button>
+            </TooltipSlot>
           </Menu>
         )}
       </div>
@@ -641,7 +649,7 @@ export function Workholding({
         <p role="alert" className={styles['error']} data-arrange-error>
           <StatusChip tone="warning">{arrangeError.label}</StatusChip>
           <Info label={planMessages.about(m.arrangeAbout)} align="start">
-            {arrangeError.text}
+            {planTip('arrange', arrangeError.text)}
           </Info>
         </p>
       )}
@@ -654,7 +662,7 @@ export function Workholding({
             <>
               <StatusChip tone="neutral">{m.arrangedUncut}</StatusChip>
               <Info label={planMessages.about(m.arrangedUncut)} align="start">
-                {m.arrangedUncutHint(arrangedText.uncut)}
+                {planTip('arrange', m.arrangedUncutHint(arrangedText.uncut))}
               </Info>
             </>
           )}
@@ -671,7 +679,7 @@ export function Workholding({
           <QuantityInput
             label={m.margin}
             stepKind="xy"
-            info={m.marginHint}
+            info={planTip('margin', m.marginHint)}
             kind="length"
             defaultUnit={defaultUnit('length', units)}
             value={quantityOf(setup.workholdingMargin ?? defaultMargin(units))}
@@ -766,7 +774,9 @@ function ItemFields({
     axis === undefined || refs === undefined ? 0 : storeOffset(axis, from, refs)
   /** DF125: a position's or height's (i): what it is measured from. */
   const fromInfo = (axis: MeasuredAxis | undefined) =>
-    axis === undefined ? undefined : axis === 'z' ? m.zFromInfo[from.z] : m.xyFromInfo[from.xy]
+    axis === undefined
+      ? undefined
+      : planTip('measuredFrom', axis === 'z' ? m.zFromInfo[from.z] : m.xyFromInfo[from.xy])
   const length = (
     param: string,
     label: string,
@@ -778,7 +788,10 @@ function ItemFields({
   ) => {
     const icon = SIZE_ICON[param]
     const offset = offsetOf(axis)
-    const info = derived?.info ?? fromInfo(axis)
+    const info =
+      derived !== undefined
+        ? planTip('bedBolts', derived.info)
+        : (fromInfo(axis) ?? (m.tips as Record<string, HelpTip | undefined>)[param])
     return (
       <div key={param} className={styles['size']} {...track(param)}>
         <QuantityInput
@@ -849,7 +862,7 @@ function ItemFields({
   /** DF125: the two choices at the top of an item with a position (the viewer's, app-wide). */
   const measuredFrom = (
     <>
-      <Field label={m.xyFrom} kind="toggle" info={m.xyFromHint}>
+      <Field label={m.xyFrom} kind="toggle" info={planTip('measuredFrom', m.xyFromHint)}>
         <SegmentedControl<XyFrom>
           label={m.xyFrom}
           options={[
@@ -860,7 +873,7 @@ function ItemFields({
           onValueChange={onXyFrom}
         />
       </Field>
-      <Field label={m.zFrom} kind="toggle" info={m.zFromHint}>
+      <Field label={m.zFrom} kind="toggle" info={planTip('measuredFrom', m.zFromHint)}>
         <SegmentedControl<ZFrom>
           label={m.zFrom}
           options={[
@@ -902,7 +915,7 @@ function ItemFields({
             />
           )}
           {measuredFrom}
-          <Field label={m.edge} readOnly={readOnly}>
+          <Field label={m.edge} readOnly={readOnly} info={m.tips.edge}>
             <Select
               options={EDGES.map((e) => ({ value: e, label: m.edges[e] }))}
               value={item.edge}
@@ -929,7 +942,13 @@ function ItemFields({
     case 'vise':
       return (
         <>
-          <Field label={m.axis} kind="toggle" readOnly={readOnly} messages={messages('axis')}>
+          <Field
+            label={m.axis}
+            kind="toggle"
+            readOnly={readOnly}
+            messages={messages('axis')}
+            info={m.tips.axis}
+          >
             <SegmentedControl<string>
               label={m.axis}
               options={[
@@ -947,7 +966,7 @@ function ItemFields({
           {length('jawLength', m.jawLength, item.jawLength)}
           {length('jawThickness', m.jawThickness, item.jawThickness)}
           {/* a toggle Field as every inspector switch: label and switch on one row (U9 Q130) */}
-          <Field label={m.soft} kind="toggle" readOnly={readOnly}>
+          <Field label={m.soft} kind="toggle" readOnly={readOnly} info={m.tips.soft}>
             <Switch
               label={m.soft}
               hideLabel
@@ -1017,7 +1036,7 @@ function ItemFields({
     }
     case 'base':
       return (
-        <Field label={m.type} readOnly={readOnly}>
+        <Field label={m.type} readOnly={readOnly} info={m.tips.baseType}>
           <Select
             options={(['spoilboard', 'fixturePlate'] as const).map((t) => ({
               value: t,
@@ -1034,7 +1053,7 @@ function ItemFields({
     case 'surface':
       return (
         // design review R11: the static note is the Type's (i), boxes are for findings
-        <Field label={m.type} readOnly={readOnly} info={m.surfaceHint}>
+        <Field label={m.type} readOnly={readOnly} info={planTip('surfaceHold', m.surfaceHint)}>
           <Select
             options={[
               { value: 'tape', label: m.kinds.tape },
@@ -1082,7 +1101,7 @@ function DeviceLine({
         <LabelInfo
           className={styles['note']}
           label={planMessages.about(m.detached)}
-          info={m.detachedHint(detachedFrom)}
+          info={planTip('devices', m.detachedHint(detachedFrom))}
         >
           {m.detached}
         </LabelInfo>
@@ -1112,7 +1131,10 @@ function DeviceLine({
             <LabelInfo
               as="span"
               label={planMessages.about(m.copyStatus[stale.status] ?? stale.status)}
-              info={stale.blocked !== null ? sentence(stale.blocked) : m.copyKeptHint}
+              info={planTip(
+                'devices',
+                stale.blocked !== null ? sentence(stale.blocked) : m.copyKeptHint,
+              )}
             >
               {m.copyStatus[stale.status]}
             </LabelInfo>
@@ -1257,7 +1279,12 @@ function BedBoltHole({
   return (
     <>
       <div className={styles['holeRow']}>
-        <Field label={mb.hole} info={mb.info.hole} readOnly={readOnly} messages={messages}>
+        <Field
+          label={mb.hole}
+          info={planTip('bedBolts', mb.info.hole)}
+          readOnly={readOnly}
+          messages={messages}
+        >
           <Select
             options={options}
             value={hole}

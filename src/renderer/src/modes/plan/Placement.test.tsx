@@ -6,6 +6,7 @@ import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { SetupDTO } from '../../../../core/plan/plan.dto'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { untipped } from '../../test/help-coverage'
 import { UiProvider } from '../../ui/UiProvider/UiProvider'
 import { Placement, reachLine } from './Placement'
 
@@ -35,6 +36,34 @@ describe('reachLine', () => {
 })
 
 describe('Placement', () => {
+  it('HL5: every placement control has its help tip with its article; the buttons a tooltip', async () => {
+    const { user } = renderUi(
+      <Placement
+        setup={setup({ placement: { x: 22.8 } })}
+        units="mm"
+        readOnly={false}
+        hasMachine
+        reach={reach}
+        stock={board}
+        run={{ x: 10, y: 20 }}
+        onUpdate={vi.fn()}
+      />,
+    )
+    const region = screen.getByRole('region', { name: 'On the machine' })
+    const r = untipped(region)
+    expect(r.missing).toEqual([])
+    expect(r.checked).toBeGreaterThanOrEqual(2)
+    expect(
+      screen.getByRole('combobox', { name: 'Stock left edge' }).closest('[data-help-article]'),
+    ).toHaveAttribute('data-help-article', 'stock-placement')
+    // no native title: Take from Run names what it stores in its tooltip (HLQ8)
+    const take = screen.getByRole('button', { name: 'Take from Run' })
+    expect(take).not.toHaveAttribute('title')
+    await user.hover(take)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/Run’s stock corner: X 10/)
+    await expectNoAxeViolations()
+  })
+
   it('sets an axis, clears it by emptying it and both with Clear', async () => {
     const onUpdate = vi.fn()
     const { user } = renderUi(

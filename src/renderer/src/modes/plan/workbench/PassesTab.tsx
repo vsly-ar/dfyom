@@ -27,8 +27,11 @@ import {
   LabelInfo,
   Menu,
   StatusChip,
+  Tooltip,
   type IconName,
 } from '../../../ui'
+import { planTip } from '../../../messages/plan-help'
+import { TooltipSlot } from '../../../ui/Tooltip/TooltipSlot'
 import { planOpLabel } from '../../../../../core/plan/labels'
 import type { PlanOperationView } from '../model'
 import { StrategyGroup } from '../StrategyGroup'
@@ -116,14 +119,22 @@ export function PassesTab({
                 className={styles['passRow']}
                 data-selected={selected ? '' : undefined}
               >
-                <Checkbox
-                  label={w.passOn(name)}
-                  hideLabel
-                  checked={r.enabled}
-                  disabled={readOnly || !r.toggles}
-                  title={r.toggles ? undefined : w.lastCutTip}
-                  onCheckedChange={(c) => onPasses([{ id: r.id, enabled: c === true }])}
-                />
+                {r.toggles ? (
+                  <Checkbox
+                    label={w.passOn(name)}
+                    hideLabel
+                    checked={r.enabled}
+                    disabled={readOnly}
+                    onCheckedChange={(c) => onPasses([{ id: r.id, enabled: c === true }])}
+                  />
+                ) : (
+                  // HL5: the kept cutting pass's reason as a control tooltip (no native title)
+                  <Tooltip content={w.passOn(name)} line={w.controlTips.lastCut}>
+                    <span className={styles['lastCut']}>
+                      <Checkbox label={w.passOn(name)} hideLabel checked={r.enabled} disabled />
+                    </span>
+                  </Tooltip>
+                )}
                 <button
                   type="button"
                   className={styles['passButton']}
@@ -169,7 +180,7 @@ export function PassesTab({
               onSelect: () => onPasses([{ type: t }]),
             }))}
           >
-            <IconButton icon={<Icon name="add" />} label={w.addPass} tooltip={w.addPassTip} />
+            <IconButton icon={<Icon name="add" />} label={w.addPass} line={w.controlTips.addPass} />
           </Menu>
         ) : null}
       </div>
@@ -178,7 +189,7 @@ export function PassesTab({
           <LabelInfo
             className={styles['muted']}
             label={planMessages.about(w.noPass)}
-            info={w.noPassHint}
+            info={planTip('addPass', w.noPassHint)}
           >
             {w.noPass}
           </LabelInfo>
@@ -186,7 +197,7 @@ export function PassesTab({
           <LabelInfo
             className={styles['muted']}
             label={planMessages.about(w.noParams)}
-            info={w.noParamsHint}
+            info={planTip('witnessMarks', w.noParamsHint)}
           >
             {w.noParams}
           </LabelInfo>
@@ -196,7 +207,7 @@ export function PassesTab({
               <LabelInfo
                 className={styles['muted']}
                 label={planMessages.about(w.off)}
-                info={w.offHint}
+                info={planTip('passOff', w.offHint)}
               >
                 <StatusChip>{w.off}</StatusChip>
               </LabelInfo>
@@ -275,7 +286,7 @@ function ShareBar({
     })
     return (
       <div className={styles['shareBar']} aria-label={w.sharedTip(row.targets)} role="group">
-        <LabelInfo label={planMessages.about(w.sharedBy)} info={w.sharedHint}>
+        <LabelInfo label={planMessages.about(w.sharedBy)} info={planTip('shared', w.sharedHint)}>
           <span className={styles['shareTitle']}>{w.sharedBy}</span>
         </LabelInfo>
         <ul className={styles['shareTargets']}>
@@ -291,24 +302,26 @@ function ShareBar({
           ) : null}
         </ul>
         {row.overridden.length > 0 ? (
+          <Tooltip content={w.ownValues(row.overridden.length)} line={w.controlTips.ownValues}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={readOnly}
+              onClick={() => onPasses([{ id: row.id, override: null }])}
+            >
+              {w.ownValues(row.overridden.length)}
+            </Button>
+          </Tooltip>
+        ) : null}
+        <Tooltip content={w.separate} line={w.controlTips.separate}>
           <Button
             size="sm"
-            variant="ghost"
             disabled={readOnly}
-            title={w.ownValuesTip}
-            onClick={() => onPasses([{ id: row.id, override: null }])}
+            onClick={() => onPasses([{ id: row.id, separate: true }])}
           >
-            {w.ownValues(row.overridden.length)}
+            {w.separate}
           </Button>
-        ) : null}
-        <Button
-          size="sm"
-          disabled={readOnly}
-          title={w.separateTip}
-          onClick={() => onPasses([{ id: row.id, separate: true }])}
-        >
-          {w.separate}
-        </Button>
+        </Tooltip>
       </div>
     )
   }
@@ -323,9 +336,9 @@ function ShareBar({
           onSelect: () => onPasses([{ id: row.id, join: c.passId }]),
         }))}
       >
-        <Button size="sm" title={w.shareWithTip}>
-          {w.shareWith} ▾
-        </Button>
+        <TooltipSlot tip={w.shareWith} line={w.controlTips.shareWith}>
+          <Button size="sm">{w.shareWith} ▾</Button>
+        </TooltipSlot>
       </Menu>
     </div>
   )

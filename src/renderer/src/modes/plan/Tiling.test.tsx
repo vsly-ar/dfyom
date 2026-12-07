@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { SetupDTO } from '../../../../core/plan/plan.dto'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { untipped } from '../../test/help-coverage'
 import { Tiling } from './Tiling'
 
 const setup = (extra: object = {}): SetupDTO =>
@@ -50,6 +51,21 @@ describe('Tiling', () => {
     expect(onUpdate).toHaveBeenCalledWith({
       tiling: { axis: 'y', overlap: '50', margin: '5', seam: '0.5', aids: 'marks', islands: true },
     })
+    await expectNoAxeViolations()
+  })
+
+  it('HL5: every tiling control has its help tip with its article', async () => {
+    renderUi(
+      <Tiling setup={setup()} units="mm" readOnly={false} warnings={[travel]} onUpdate={vi.fn()} />,
+    )
+    const group = screen.getByRole('region', { name: /^Tiling/ })
+    const r = untipped(group, undefined, true)
+    expect(r.missing).toEqual([])
+    expect(r.checked).toBeGreaterThanOrEqual(3)
+    expect(screen.getByLabelText('Margin').closest('[data-help-article]')).toHaveAttribute(
+      'data-help-article',
+      expect.stringMatching(/^tiling/),
+    )
     await expectNoAxeViolations()
   })
 

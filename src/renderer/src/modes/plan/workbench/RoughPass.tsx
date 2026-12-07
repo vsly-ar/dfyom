@@ -89,7 +89,7 @@ export function RoughPass({
       .map((t) => ({ value: t.id, label: t.name })),
   ]
   const known = current !== undefined && options.some((o) => o.value === current)
-  const stock = (key: 'stockRadial' | 'stockAxial', label: string, info: string) => (
+  const stock = (key: 'stockRadial' | 'stockAxial', label: string) => (
     <QuantityInput
       label={label}
       kind="length"
@@ -100,14 +100,14 @@ export function RoughPass({
       stepKey={`plan.strategy.${key}`}
       placeholder={w.roughDefault}
       illustration={<FieldIcon name="allowance" />}
-      info={info}
+      info={planMessages.inspector.strategy.tips[key]}
       readOnly={readOnly}
       onCommit={(q) => onPasses([{ id: pass.id, params: { [key]: q?.source ?? null } }])}
     />
   )
   return (
     <div className={styles['roughPass']}>
-      <Field label={w.roughTool} info={w.roughToolHint}>
+      <Field label={w.roughTool} info={w.tips.roughTool}>
         <Select
           aria-label={w.roughTool}
           options={options}
@@ -116,8 +116,8 @@ export function RoughPass({
           onValueChange={(v) => onPasses([{ id: pass.id, tool: v === AUTO ? null : v }])}
         />
       </Field>
-      {stock('stockRadial', w.stockRadial, w.stockRadialHint)}
-      {stock('stockAxial', w.stockAxial, w.stockAxialHint)}
+      {stock('stockRadial', w.stockRadial)}
+      {stock('stockAxial', w.stockAxial)}
       <StrategyGroup
         plan={plan}
         op={roughOp}

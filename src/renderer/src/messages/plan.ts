@@ -9,6 +9,8 @@ import type { FeedField, PlanStatus } from '../../../core/plan/plan.dto'
 import type { StrategyKey } from '../../../core/plan/strategy'
 import type { UnitSystem } from '../../../core/project/document'
 import type { WarningTier } from '../ui'
+import type { HelpTip } from '../ui/info/help-tip'
+import { PLAN_ARTICLES, planMore } from './plan-help'
 import { lengthText } from './shape'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
@@ -35,6 +37,22 @@ export const planMessages = {
   } satisfies Record<PlanStatus, string>,
   statusLabel: 'Plan status',
   unarchive: 'Restore from archive',
+  /** DF229 HL5: the navigator's help tips (status and machine; the plan picker needs none). */
+  navTips: {
+    picker: {
+      what: 'Which of the part’s plans is shown; each keeps its own machine, setups, tools and toolpaths.',
+      more: PLAN_ARTICLES.plan,
+    },
+    status: {
+      what: 'Draft follows every design change; Settled design allows plan-only edits; Finalized and In use are read-only.',
+      more: PLAN_ARTICLES.status,
+    },
+    machine: {
+      what: 'The machine this plan is for: its travel and limits check the plan, and gCode is written for it.',
+      unset: 'No checks of travel and feed limits, no export',
+      more: PLAN_ARTICLES.machine,
+    },
+  } satisfies Record<string, HelpTip>,
 
   empty: {
     title: 'Plan the part',
@@ -157,6 +175,32 @@ export const planMessages = {
     margin: 'Margin',
     seam: 'Seam',
     aids: 'Marks',
+    /** DF229 HL5: the tiling fields' tips. */
+    tips: {
+      axis: {
+        what: 'The setup axis the stock is pushed along between tiles, the one longer than the travel.',
+        more: { article: 'tiling', anchor: 'push-along' },
+      },
+      overlap: {
+        what: 'How far neighbouring tile windows share the stock; the marks and the seam sit in it.',
+        typical: '50 mm (default), at least 10 mm',
+        more: { article: 'tiling', anchor: 'overlap-and-margin' },
+      },
+      margin: {
+        what: 'Kept free at each end of the travel, so a tile window is the travel less twice this.',
+        typical: '5 mm (default)',
+        more: { article: 'tiling', anchor: 'overlap-and-margin' },
+      },
+      seam: {
+        what: 'How far clearing runs past a tile’s boundary, so no ridge is left between tiles.',
+        typical: '0.5 mm (default), at most 5 mm',
+        more: { article: 'tiling', anchor: 'seam' },
+      },
+      aids: {
+        what: 'What each tile cuts for the next one to line up on after the push.',
+        more: { article: 'tiling', anchor: 'marks' },
+      },
+    } satisfies Record<string, HelpTip>,
     marks: 'Witness marks',
     holes: 'Registration holes',
     /** RL10: a short label; `islandsHint` is its (i). */
@@ -207,8 +251,7 @@ export const planMessages = {
     noMachine: 'Unknown',
     noMachineHint: 'The plan has no machine: the reach is not known.',
     takeFromRun: 'Take from Run',
-    takeFromRunHint: (x: string, y: string) =>
-      `Store the stock corner Run measured: X ${x} · Y ${y} from the travel's left/front ends.`,
+    takeFromRunHint: (x: string, y: string) => `Run’s stock corner: X ${x} · Y ${y}`,
     /** RL10: the (i) beside a waiting Take from Run (never the button's own name). */
     takeFromRunAbout: 'the placement from Run',
     takeFromRunOffHint:
@@ -241,6 +284,29 @@ export const planMessages = {
         "From the bolt's centre to the stock edge. The default is the bolt head's radius (washer included): the washer touches the edge. Enter the shank's radius when the edge sits against the bolt's shank.",
     },
     mode: 'Pick',
+    /** DF229 HL5: the pick's field tips. */
+    tips: {
+      mode: {
+        what: 'How the stock meets the bolts: a stock hole over a bed hole, an edge on a bolt line, or a corner into two bolts.',
+        more: PLAN_ARTICLES.bedPick,
+      },
+      bedHole: {
+        what: 'The bed’s threaded hole under the stock hole; the stock’s placement follows from both.',
+        more: PLAN_ARTICLES.bedPick,
+      },
+      edge: {
+        what: 'The stock side that rests against the bolts.',
+        more: PLAN_ARTICLES.bedPick,
+      },
+      line: {
+        what: 'The column or row of bed holes whose bolts the edge rests on.',
+        more: PLAN_ARTICLES.bedPick,
+      },
+      corner: {
+        what: 'The stock corner pushed into the two bolts.',
+        more: PLAN_ARTICLES.bedPick,
+      },
+    } satisfies Record<string, HelpTip>,
     modes: { hole: 'Stock hole', edge: 'Edge', corner: 'Corner' },
     modesFull: {
       hole: 'Stock hole over a bed hole',
@@ -396,6 +462,24 @@ export const planMessages = {
     zeroTitle: 'Work zero',
     zeroX: 'Work zero X',
     zeroY: 'Work zero Y',
+    /** DF229 HL5: the setup's field tips. */
+    tips: {
+      zeroX: {
+        what: 'Where X0 of this setup’s program is, along X from the up face’s front-left corner.',
+        typical: '0 mm (the corner)',
+        more: PLAN_ARTICLES.workZero,
+      },
+      zeroY: {
+        what: 'Where Y0 of this setup’s program is, along Y from the up face’s front-left corner.',
+        typical: '0 mm (the corner)',
+        more: PLAN_ARTICLES.workZero,
+      },
+      retractHeight: {
+        what: 'Height above the cut stock that low links between cuts travel at.',
+        typical: '2–5 mm',
+        more: PLAN_ARTICLES.links,
+      },
+    } satisfies Record<string, HelpTip>,
     zeroHint:
       'From the front-left corner of the up face on the machine; negative or past the stock is fine.',
     zeroOnPoint: (name: string) => `On ${name}`,
@@ -459,6 +543,9 @@ export const planMessages = {
     aidInsetHint:
       'Marks: how far each line runs inside the edge (4 mm). Holes: the wall to the stock edge (3 mm). Empty: the default.',
     clearanceHeight: 'Clearance height',
+    /** HL5: the clearance field's (i) when no note replaces it. */
+    clearanceHint:
+      'Height above the stock top that rapid moves between cuts travel at, clear of clamps.',
     /** DF59: the note on the clearance field while the setup has no workholding, with its value. */
     clampNoteHint: (height: string) =>
       `Keep clamps lower than ${height} above the stock top, or add them under Workholding.`,
@@ -544,8 +631,7 @@ export const planMessages = {
     arrangeAbout: 'arranging',
     arrangeNeedsToolpathsHint: (setup: string) =>
       `Generate the toolpaths of ${setup} first: the clamps go where no toolpath passes.`,
-    arrangeHint:
-      'Four toe clamps in the waste, clear of the generated toolpaths; replaces the toe clamps, keeps the other items.',
+    arrangeHint: 'Four toe clamps in the waste, clear of the toolpaths',
     /**
      * R13 (Q131): the result line after Arrange automatically, with the operations whose uncut
      * findings the clamps caused: "4 toe clamps placed; Facing 1 leaves the area under them uncut."
@@ -558,8 +644,7 @@ export const planMessages = {
     // v0.4-llm-first X2-5: the agent's `copyFrom` (workholding.md#ui-summary)
     copyFrom: 'Copy from…',
     copyFromMenu: 'Copy workholding from',
-    copyFromHint:
-      'Replaces this setup’s workholding with another setup’s, same edges and positions.',
+    copyFromHint: 'Replaces this setup’s workholding with another’s',
     copyNothing: 'Nothing to copy',
     kinds: {
       toeClamp: 'Toe clamp',
@@ -632,6 +717,62 @@ export const planMessages = {
     type: 'Type',
     margin: 'Margin',
     marginHint: 'Kept clear around every item, sideways and above.',
+    /** DF229 HL5: the item fields' tips (a position or height has its measured-from tip). */
+    tips: {
+      edge: {
+        what: 'The stock side the clamp presses on; it sits in the waste outside that side.',
+        more: PLAN_ARTICLES.itemFields,
+      },
+      width: {
+        what: 'The item’s size across; with the margin it is the keep-out the toolpaths avoid.',
+        more: PLAN_ARTICLES.itemFields,
+      },
+      length: {
+        what: 'The item’s size along; with the margin it is the keep-out the toolpaths avoid.',
+        more: PLAN_ARTICLES.itemFields,
+      },
+      grip: {
+        what: 'How far the clamp’s nose reaches over the stock; no toolpath cuts there.',
+        typical: '5–15 mm',
+        more: PLAN_ARTICLES.itemFields,
+      },
+      reach: {
+        what: 'How far the clamp body sits out past the stock side.',
+        typical: '20–40 mm',
+        more: PLAN_ARTICLES.itemFields,
+      },
+      axis: {
+        what: 'The direction the vise jaws close in, so which stock sides they hold.',
+        more: PLAN_ARTICLES.itemFields,
+      },
+      protrusion: {
+        what: 'How much stock stands above the jaw tops; a cut deeper than this reaches the jaws.',
+        typical: '5 mm (default)',
+        more: PLAN_ARTICLES.itemFields,
+      },
+      jawLength: {
+        what: 'Length of the jaws along the stock, centred on it.',
+        typical: '150 mm (default)',
+        more: PLAN_ARTICLES.itemFields,
+      },
+      jawThickness: {
+        what: 'Thickness of each jaw, the keep-out on both held sides.',
+        typical: '20 mm (default)',
+        more: PLAN_ARTICLES.itemFields,
+      },
+      soft: {
+        what: 'Marks the jaws as soft (aluminium or wood); it changes only the item’s label for now.',
+        more: PLAN_ARTICLES.itemFields,
+      },
+      headDiameter: {
+        what: 'Diameter of the bolt head or washer, the keep-out around the bolt.',
+        more: PLAN_ARTICLES.bedBolts,
+      },
+      baseType: {
+        what: 'What the stock sits on: the machine’s spoilboard or a fixture plate.',
+        more: PLAN_ARTICLES.itemFields,
+      },
+    } satisfies Record<string, HelpTip>,
     /** The derived clearance height's note: "From Toe clamp 2 + 2 mm." */
     clearanceFromHint: (item: string, margin: string) => `From ${item} + ${margin}.`,
     /** W5: the open surface item's note (workholding.md § Held pieces). */
@@ -661,7 +802,7 @@ export const planMessages = {
     copyKeptHint: 'This plan keeps its copy.',
     updateFromLibrary: 'Update from library',
     clearanceAuto: 'Follow the workholding',
-    clearanceAutoHint: 'Use the highest item + the margin, at least the default.',
+    clearanceAutoHint: 'The highest item + the margin, at least the default',
   },
 
   // time and length by move class (hardening DF225 U2): docs/modes/plan-v0.1.md#time-and-length-by-class
@@ -685,9 +826,14 @@ export const planMessages = {
     byOperation: 'By operation',
     /** PW8: `passOrder: 'share'` */
     share: 'Share where safe',
-    shareTip: 'Join passes of the same type and tool, where the order allows: fewer tool runs',
+
     infoLabel: 'About the pass order',
-    info: 'The passes run in this order. A pass may move past other operations’ passes, for example both pockets roughed before their walls are finished. Walls follow their cut, and an operation’s passes follow the operation it starts from.',
+    /** HL5: the group's help tip. */
+    tip: {
+      what: 'The order the passes run in; a pass may move past other operations’ passes, as both pockets roughed before their walls.',
+      why: 'Walls follow their cut.',
+      more: PLAN_ARTICLES.passOrder,
+    } satisfies HelpTip,
     /** PW7: a refused move's label on screen: what must come first; `refused` is its (i). */
     needsFirst: (first: string) => `Needs ${first} first`,
     notMoved: 'Not moved',
@@ -949,6 +1095,11 @@ export const planMessages = {
       draftHint:
         'This plan follows the design while it is a draft. To edit this operation for this plan only, set the plan status to settled design.',
       settledHint: 'Changes here apply to this plan only, not to the design.',
+      /** HL5: the group's help tip. */
+      tip: {
+        what: 'This plan’s own copy of the design operation: an edit here changes this plan, never the design.',
+        more: PLAN_ARTICLES.planCopy,
+      } satisfies HelpTip,
     },
     tool: 'Tool',
     toolPlaceholder: 'Choose a tool',
@@ -986,8 +1137,13 @@ export const planMessages = {
     autoUnavailableHint: (reason: string) => `Auto (calculator) is unavailable. ${reason}`,
     machines: (names: string) => `Machines: ${names}`,
     chipLoad: (mm: string) => `Chip load ${mm} per tooth`,
+    /** HL5: the chip load line's (i) name ("About chip load"). */
+    chipLoadLabel: 'chip load',
     /** DF139: a recommended preset adapted down to the plan machine (feeds-speeds.md). */
     adapted: {
+      /** HL5: the (i) after the line. */
+      about: 'adapting',
+      info: 'Recommended values lowered to the plan machine: its spindle range, max feed rates and spindle power.',
       title: (machine: string | undefined) =>
         machine === undefined ? 'Adapted for the machine:' : `Adapted for ${machine}:`,
       field: {
@@ -1048,6 +1204,77 @@ export const planMessages = {
     checks: 'Checks',
     unresolved: 'No value',
     unresolvedHint: 'No value: enter one, or add a cutting preset to the tool.',
+    /**
+     * DF229 HL5: the help tips of the operation's tool, tool setup and feeds fields (a state or
+     * reason keeps its own text through `planTip`).
+     */
+    tips: {
+      feedsGroup: {
+        what: 'Speed, feed and depths of the cutting pass: from the tool’s preset or the calculator, adapted to the machine.',
+        more: PLAN_ARTICLES.feedSource,
+      },
+      spindleSpeed: {
+        what: 'Rpm of the tool, the S word; with the feed and flutes it sets the [[chip-load|chip load]].',
+        typical: '18,000 rpm (wood, plastics) · 8,000–16,000 rpm (aluminium, 6 mm)',
+        more: planMore('feeds', 'spindle-speed'),
+      },
+      feedRate: {
+        what: 'Cutting [[feed-rate|feed]] along the toolpath, the F word: chip load × flutes × rpm.',
+        typical: '800–2000 mm/min (wood, 6 mm) · 300–800 mm/min (aluminium)',
+        more: planMore('feeds', 'feed-rate'),
+      },
+      plungeRate: {
+        what: 'Feed straight down into the stock ([[plunge-rate|plunge]]); slower than the feed, as chips clear poorly.',
+        typical: '30–50 % of the feed rate',
+        more: planMore('feeds', 'plunge-rate'),
+      },
+      stepdown: {
+        what: 'Depth of each pass ([[stepdown|DOC]]); a deeper cut takes several passes.',
+        typical: '0.5–1 × D (wood) · 0.1–0.25 × D (aluminium): 1–3 mm on 6 mm',
+        more: planMore('feeds', 'stepdown-and-stepover'),
+      },
+      stepover: {
+        what: 'Width of each clearing pass ([[stepover|WOC]]); a narrower one thins the chip, so the feed may rise.',
+        typical: '40–50 % of D (roughing) · 10–20 % (finishing)',
+        more: planMore('feeds', 'stepdown-and-stepover'),
+      },
+      chipLoad: {
+        what: 'Feed per tooth at these values: feed ÷ (rpm × flutes); too low rubs, too high breaks the tool.',
+        typical: '0.08–0.18 mm (wood, 3–6 mm) · up to 0.025 mm (aluminium)',
+        more: PLAN_ARTICLES.chipLoad,
+      },
+      tool: {
+        what: 'The library tool that cuts this operation; its cutting presets give the feeds and speeds.',
+        unset: 'Suggested: the largest fitting tool',
+        more: PLAN_ARTICLES.toolChoice,
+      },
+      preset: {
+        what: 'Which of the tool’s [[cutting-presets|cutting presets]] gives the feeds; Auto asks the calculator.',
+        unset: 'Default: the preset for the stock’s material class',
+        more: PLAN_ARTICLES.preset,
+      },
+      stickout: {
+        what: 'How far the tool sticks out of the collet; the checks use it for deep cuts and clamps.',
+        typical: 'At least the tool run’s minimum: deepest cut + 5 mm',
+        unset: 'The tool’s own stickout, else its flute length',
+        more: PLAN_ARTICLES.toolSetup,
+      },
+      zFrom: {
+        what: 'The flat surface this tool run touches off Z on, for each tool change.',
+        unset: 'The top face, else the last facing floor',
+        more: PLAN_ARTICLES.zReference,
+      },
+      zSpotX: {
+        what: 'Where the [[touch-plate|touch plate]] goes on the Z surface: X from the up face’s front-left corner.',
+        unset: 'The middle of the largest flat patch',
+        more: PLAN_ARTICLES.zReference,
+      },
+      zSpotY: {
+        what: 'Where the [[touch-plate|touch plate]] goes on the Z surface: Y from the up face’s front-left corner.',
+        unset: 'The middle of the largest flat patch',
+        more: PLAN_ARTICLES.zReference,
+      },
+    } satisfies Record<string, HelpTip>,
     strategy: {
       labels: {
         direction: 'Cut direction',
@@ -1087,16 +1314,133 @@ export const planMessages = {
       cutDepthTooShallow: (material: string) =>
         `A through cut goes at least through the material, ${material}.`,
       notForTool: (label: string) => `${label} (doesn’t fit the tool)`,
-      defaultTip: 'Default.',
+      defaultTip: 'Default: worked out for this tool and stock; enter a value to set your own.',
       /** The provenance tag on a defaulted field's title row; `default` is its tooltip (DF105). */
       defaultTag: 'Default',
       entered: 'Entered',
       useDefault: 'Use default',
       /** H2 (Q208): the thin-wall hint's fix at Finish stepdown. */
       useStep: (step: string) => `Use ${step}`,
+      /** DF229 HL5: each pass parameter's help tip, by strategy key (and the cut depth). */
+      tips: {
+        direction: {
+          what: 'Which way the edge meets the material: [[climb-milling|climb]] leaves cleaner walls; conventional suits a machine with backlash.',
+          typical: 'Climb (default)',
+          more: { article: 'pass-strategy', anchor: 'cut-direction' },
+        },
+        pattern: {
+          what: 'How facing rows run: zigzag cuts both ways; one way cuts in one direction and returns above the stock.',
+          typical: 'Zigzag (default, quickest)',
+          more: { article: 'pass-strategy', anchor: 'pattern-and-rows' },
+        },
+        axis: {
+          what: 'The axis facing rows follow; along the long side of the stock means fewer turns.',
+          typical: 'X, along the length (default)',
+          more: { article: 'pass-strategy', anchor: 'pattern-and-rows' },
+        },
+        overshoot: {
+          what: 'How far the tool’s edge runs past the stock edge on facing rows, so the edge is cut clean.',
+          typical: '1 mm (default) · 2–5 mm on a rough sawn edge',
+          more: { article: 'pass-strategy', anchor: 'overshoot' },
+        },
+        entry: {
+          what: 'How the tool gets down into the material: a helix or [[ramp-entry|ramp]] spreads the cut; a plunge goes straight in.',
+          typical: 'Helix (pockets) · Ramp (profiles, lines)',
+          more: { article: 'pass-strategy', anchor: 'entry' },
+        },
+        helixDiameter: {
+          what: 'Diameter of the helix the tool spirals down on to enter a pocket.',
+          typical: '0.8 × D (default): 4.8 mm on 6 mm',
+          more: { article: 'pass-strategy', anchor: 'entry' },
+        },
+        rampAngle: {
+          what: 'Slope of a ramp or helix entry; shallower is gentler on the tool, steeper is quicker.',
+          typical: '3° (default) · 10° (lines) · 0.5–30°',
+          more: { article: 'pass-strategy', anchor: 'entry' },
+        },
+        finishAllowance: {
+          what: 'Material the clearing leaves on the walls ([[finishing-allowance|allowance]]) for one clean finishing cut.',
+          typical: '0.2 mm (default) · 0.5 mm (wood) · 0 mm: no wall pass',
+          more: { article: 'pass-strategy', anchor: 'finishing-allowance' },
+        },
+        finishStepdown: {
+          what: 'Depth of each finishing pass on the walls; one pass over the full depth when it fits the flutes.',
+          typical:
+            'The full depth (default) · up to the flute length; ≤ 2 × D in wood (12 mm on 6 mm)',
+          more: { article: 'pass-strategy', anchor: 'finish-stepdown' },
+        },
+        cornerRadius: {
+          what: 'Rounds the corners of the clearing rings so the tool keeps a steady load; 0 is sharp.',
+          typical: 'D/4 (default): 1.5 mm on 6 mm',
+          more: { article: 'pass-strategy', anchor: 'ring-corner-radius' },
+        },
+        cycle: {
+          what: 'How a hole is drilled: simple in one go, [[peck-drilling|peck]] or chip break for deep holes, helical boring with an end mill.',
+          typical: 'Simple (shallow holes) · Peck (deep holes)',
+          more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
+        },
+        peckDepth: {
+          what: 'Depth of the first peck; the drill then retracts to clear the chips.',
+          typical: '1 × D (default): 3 mm on a 3 mm drill',
+          more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
+        },
+        chipBreakBack: {
+          what: 'How far the drill backs off between pecks to break the chip, without leaving the hole.',
+          typical: '0.5 mm (default)',
+          more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
+        },
+        helixPitch: {
+          what: 'Depth per turn when an end mill bores the hole on a helix.',
+          typical: 'The preset stepdown, else 0.25 × D (default): 1.5 mm on 6 mm',
+          more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
+        },
+        breakthrough: {
+          what: 'How far a through cut goes below the stock bottom so no skin is left; it cuts into the [[spoilboard]].',
+          typical: '0.5 mm (default) · 0.2–1 mm',
+          more: { article: 'pass-strategy', anchor: 'breakthrough-and-cut-depth' },
+        },
+        springPass: {
+          what: 'Repeats the last wall pass once at the same depth, to take off what the tool sprang back.',
+          typical: 'Off (default) · On for a tight fit',
+          more: { article: 'pass-strategy', anchor: 'spring-pass' },
+        },
+        floorAllowance: {
+          what: 'Floor stock the clearing leaves for the floor pass to take off at the finishing feed.',
+          typical: '0.2 mm (default)',
+          more: { article: 'pass-strategy', anchor: 'floor-allowance' },
+        },
+        peckDecrement: {
+          what: 'Each peck is this much shorter than the last, as chips clear worse deeper down.',
+          typical: '0 mm (default): every peck equal',
+          more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
+        },
+        minPeck: {
+          what: 'The shortest peck once pecks get shorter by the decrement.',
+          typical: '0.25 × D (default): 0.75 mm on a 3 mm drill',
+          more: { article: 'pass-strategy', anchor: 'drilling-cycle' },
+        },
+        stockRadial: {
+          what: 'Left on the walls by the roughing tool for the operation’s own tool to finish.',
+          unset: 'The operation’s finishing allowance',
+          more: PLAN_ARTICLES.stockToLeave,
+        },
+        stockAxial: {
+          what: 'Left on the floor by the roughing tool for the operation’s own tool.',
+          unset: '0 mm; a through profile keeps a 0.5 mm skin',
+          more: PLAN_ARTICLES.stockToLeave,
+        },
+        cutDepth: {
+          what: 'From the stock face to the bottom of the through cut: the material plus the breakthrough.',
+          typical: 'The material + 0.5 mm',
+          more: { article: 'pass-strategy', anchor: 'breakthrough-and-cut-depth' },
+        },
+      } satisfies Record<StrategyKey | 'cutDepth', HelpTip>,
     },
     calc: {
       show: 'Show calculation',
+      /** HL5: the (i) beside Show calculation. */
+      about: 'the calculation',
+      info: 'How the calculator works the values out: inputs, surface speed, chip thinning, removal rate and power.',
       hide: 'Hide calculation',
       title: 'Calculation',
       loading: 'Calculating…',
@@ -1169,8 +1513,6 @@ export const planMessages = {
     passOn: (pass: string) => `${pass} on`,
     /** PW6: a finishing pass's own feeds group in the Feeds tab ("Walls feeds"). */
     passFeeds: (pass: string) => `${pass} feeds`,
-    lastCutTip:
-      'An operation keeps its cutting pass: switch the operation off in the plan instead.',
     off: 'Off',
     offHint: 'The pass is switched off: it cuts nothing. Tick it to edit its parameters.',
     /** A shared pass's chip and its tooltip (`⧉ n`). */
@@ -1183,24 +1525,14 @@ export const planMessages = {
     moreTargets: (n: number) => `+${n}`,
     // PW8: a roughing pass's own tool and stock to leave (RoughPass.tsx)
     roughTool: 'Roughing tool',
-    roughToolHint:
-      'A larger end mill clears the bulk first; the operation’s own tool then cuts only what it left. Auto: the largest library end mill that fits.',
     roughAuto: 'Auto (largest that fits)',
     roughDefault: 'Default',
     stockRadial: 'Stock to leave, walls',
-    stockRadialHint:
-      'Left on the walls for the operation’s own tool. Default: its finishing allowance.',
     stockAxial: 'Stock to leave, floor',
-    stockAxialHint:
-      'Left on the floor for the operation’s own tool. Default 0; a through profile keeps a thin skin.',
     separate: 'Separate',
-    separateTip: 'Give this operation its own pass again, with its values',
     ownValues: (n: number) => `${n} own ↺`,
-    ownValuesTip: "This operation's own values on the shared pass: use the shared ones",
     shareWith: 'Share with',
-    shareWithTip: 'Join a pass of the same type and tool: one tool run cuts both',
     addPass: 'Add pass',
-    addPassTip: 'Add a pass the operation had by default, or a floor pass',
     noParams: 'No parameters',
     noParamsHint: 'A witness mark plunges or cuts its line at its depth: nothing to set here.',
     noPass: 'No pass',
@@ -1208,6 +1540,27 @@ export const planMessages = {
     presets: 'Cutting preset',
     noTool: 'No tool',
     noToolHint: 'Choose a tool in the inspector first: its presets show here.',
+    /** DF229 HL5: the roughing pass's own fields (its clearing fields use `strategy.tips`). */
+    tips: {
+      roughTool: {
+        what: 'A larger end mill that clears the bulk first; the operation’s own tool then cuts only what it left.',
+        unset: 'Auto: the largest library end mill that fits',
+        more: PLAN_ARTICLES.roughingTool,
+      },
+      passFeeds: {
+        what: 'This finishing pass’s own speed and feed for its light cut; it follows its cutting pass’s preset.',
+        more: PLAN_ARTICLES.finishFeeds,
+      },
+    } satisfies Record<string, HelpTip>,
+    /** DF229 HL5 (HLQ3 (a)): control tooltips' second line, no full stop, ≤ 60 characters. */
+    controlTips: {
+      lastCut: 'Keeps its cutting pass · switch the operation off instead',
+      separate: 'Its own pass again, with its own values',
+      ownValues: 'Back to the shared values',
+      shareWith: 'Join a pass of the same type and tool',
+      addPass: 'A default pass it no longer has, or a floor pass',
+      shareWhereSafe: 'Same type and tool joined where the order allows',
+    },
   },
 
   warnings: {

@@ -12,6 +12,8 @@ import { within } from '@testing-library/react'
 export function untipped(
   scope: HTMLElement,
   exempt: (el: HTMLElement) => boolean = () => false,
+  /** HL5: choice groups (segmented controls) too. */
+  choices = false,
 ): { missing: string[]; checked: number } {
   const controls = [
     ...within(scope).queryAllByRole('combobox'),
@@ -19,6 +21,7 @@ export function untipped(
     ...within(scope).queryAllByRole('switch'),
     ...within(scope).queryAllByRole('checkbox'),
     ...within(scope).queryAllByRole('group'),
+    ...(choices ? within(scope).queryAllByRole('radiogroup') : []),
     ...scope.querySelectorAll<HTMLElement>('output'),
   ].filter((c) => {
     const name = c.getAttribute('aria-label') ?? (c as HTMLInputElement).labels?.[0]?.textContent
@@ -29,7 +32,8 @@ export function untipped(
   })
   const missing: string[] = []
   for (const c of controls) {
-    const name = c.getAttribute('aria-label') ?? c.id
+    const name =
+      c.getAttribute('aria-label') ?? (c as HTMLInputElement).labels?.[0]?.textContent ?? c.id
     if (c.closest('[data-help-article]') === null) missing.push(`${name} has no More ›`)
     const ids = (c.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
     const text = ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ')

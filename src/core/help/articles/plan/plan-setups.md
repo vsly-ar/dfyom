@@ -1,0 +1,50 @@
+---
+title: Setups
+section: Plan
+aliases: setup, up face, alignment points, links
+---
+
+A setup is one way the stock sits on the machine: one face up, clamped once, zeroed once, with its own gCode program.
+
+## Up face
+
+The up face is the stock face that looks at the spindle. A plan makes one setup per direction the design cuts from (top, bottom, a side); the operations of that direction go into it. Z0 is on the up face.
+
+## Work zero
+
+The point the program's X/Y zero (G54) is set on. By default it is the front-left corner of the up face; you can move it anywhere, also outside the stock, so parts of the program may run in negative X/Y. Run's [[set-xy-zero|Set X/Y zero]] is where the operator sets it on the machine. See [[work-coordinates]].
+
+## Rotation
+
+Turns the stock on the table in quarter turns, for example so the long side runs along the machine's longer axis. The toolpaths turn with it.
+
+## Alignment points
+
+Points on the stock the spindle visits after zeroing, so the operator can check the stock sits where the plan expects: stock corners and edges, holes and corners cut by an earlier setup, or [[alignment-aids|alignment aids]]. A point must exist and be reachable from above when the setup starts. Points far apart show a small turn of the stock best. A setup after the first without points gets a note.
+
+## Links and heights
+
+- **Clearance height**: where the tool travels between operations, at tool changes and at the start and end. By default 10 mm above the stock top, or higher over tall [[plan-workholding#margin-and-clearance|workholding]].
+- **Retract height**: where the tool lifts to inside an operation, by default 2 mm above the surface it cuts.
+- **Links**: **Minimum** moves between operations low over the already-cut stock, as low as it is safe; **Full** always goes up to the clearance height.
+- **Clamp height**: in a setup without workholding items, the height links keep over the stock outside the area already cut.
+
+See [[safe-height]].
+
+Typical: clearance 10 mm, retract 2 mm, links Minimum.
+
+## Z headroom
+
+Whether the machine's Z travel leaves room above the clearance height for every tool of the setup, worked out from the machine's Z sizes. It reads **Not checked** until the machine has the sizes it needs.
+
+## Past the stock
+
+How far the tool reaches past each side of the stock, so you can keep clamps clear of those sides. Known once the toolpaths are generated.
+
+## Setup time
+
+The estimated time of the setup's program without tool changes, with its split by [[plan-operations#time-by-move-class|move class]]. Known once the toolpaths are generated.
+
+## Merging setups
+
+Two setups of the same face can be merged into one from the setup's menu. Two setups of the same face are useful when the clamps must move half-way through.

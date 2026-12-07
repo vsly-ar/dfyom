@@ -10,7 +10,8 @@ import { designMessages } from '../../messages/design'
 import { libraryMessages } from '../../messages/library'
 import { planMessages, type FeedSource } from '../../messages/plan'
 import { useReplica, useShell } from '../../shell/ShellContext'
-import { Button, InspectorGroup } from '../../ui'
+import { planTip } from '../../messages/plan-help'
+import { Button, Info, InspectorGroup } from '../../ui'
 import styles from './Plan.module.css'
 
 const t = planMessages.inspector
@@ -123,15 +124,20 @@ export function FeedsCalculation({
   const data = useExplanation(planId, planOperationId, open)
   return (
     <div className={styles['calc']}>
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        {open ? c.hide : c.show}
-      </Button>
+      <div className={styles['calcHead']}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? c.hide : c.show}
+        </Button>
+        <Info label={planMessages.about(c.about)} align="start">
+          {planTip('calculation', c.info)}
+        </Info>
+      </div>
       {open ? (
         <div id={id} role="region" aria-label={c.title} className={styles['calcBody']}>
           {data === undefined ? (

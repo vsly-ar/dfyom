@@ -15,6 +15,8 @@ import { gcodeFileStem } from '../../../../core/post/file-name'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { applyMessages } from '../../messages/apply'
 import { planMessages, sentence } from '../../messages/plan'
+import { planTip, type PlanTopic } from '../../messages/plan-help'
+import { TipRow } from './TipRow'
 import { usePending, useShell } from '../../shell/ShellContext'
 import {
   Icon,
@@ -84,7 +86,7 @@ export function PlanNavigator({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         <LabelInfo
           className={styles['emptyNote']}
           label={m.about(m.title)}
-          info={m.empty.navigatorHint}
+          info={planTip('plan', m.empty.navigatorHint)}
         >
           {m.empty.navigator}
         </LabelInfo>
@@ -121,84 +123,99 @@ function PlanView({
     return r
   }
 
+  // the plan's actions, after the picker and its (i)
+  const planActions = (
+    <Menu
+      label={m.picker.actions}
+      items={[
+        // one part: New plan plans it (the shown plan's part); several: a group naming each
+        parts.length > 1
+          ? {
+              group: m.picker.createFor,
+              items: parts.map((p) => ({
+                id: p.id,
+                label: p.name,
+                icon: <Icon name="add" />,
+                onSelect: () => void onCreate(p.id),
+              })),
+            }
+          : {
+              label: m.picker.create,
+              icon: <Icon name="add" />,
+              onSelect: () => void onCreate(parts[0]?.id ?? plan.design.partId),
+            },
+        {
+          label: m.picker.duplicate,
+          icon: <Icon name="copy" />,
+          onSelect: () =>
+            void send('plan.duplicate', {}).then((r) => {
+              if (r.ok) choose((r.value as { planId: string }).planId)
+            }),
+        },
+        'separator',
+        {
+          label: m.picker.remove,
+          icon: <Icon name="delete" />,
+          danger: true,
+          disabled: !allows(plan, 'plan.remove'),
+          onSelect: () => setRemoveOpen(true),
+        },
+      ]}
+    >
+      <IconButton label={m.picker.actions} icon={<Icon name="more" />} />
+    </Menu>
+  )
+
   return (
     <div className={styles['navigator']}>
       <NavigatorSection title={m.picker.label}>
-        <div className={styles['pickerRow']}>
-          <Select
-            aria-label={m.picker.label}
-            options={plans.map((p) => ({
-              value: p.id,
-              label:
-                p.status === 'archived'
-                  ? `${planLabel(doc, p)} (${m.statuses.archived})`
-                  : planLabel(doc, p),
-            }))}
-            value={plan.id}
-            onValueChange={choose}
-          />
-          <Menu
-            label={m.picker.actions}
-            items={[
-              // one part: New plan plans it (the shown plan's part); several: a group naming each
-              parts.length > 1
-                ? {
-                    group: m.picker.createFor,
-                    items: parts.map((p) => ({
-                      id: p.id,
-                      label: p.name,
-                      icon: <Icon name="add" />,
-                      onSelect: () => void onCreate(p.id),
-                    })),
-                  }
-                : {
-                    label: m.picker.create,
-                    icon: <Icon name="add" />,
-                    onSelect: () => void onCreate(parts[0]?.id ?? plan.design.partId),
-                  },
-              {
-                label: m.picker.duplicate,
-                icon: <Icon name="copy" />,
-                onSelect: () =>
-                  void send('plan.duplicate', {}).then((r) => {
-                    if (r.ok) choose((r.value as { planId: string }).planId)
-                  }),
-              },
-              'separator',
-              {
-                label: m.picker.remove,
-                icon: <Icon name="delete" />,
-                danger: true,
-                disabled: !allows(plan, 'plan.remove'),
-                onSelect: () => setRemoveOpen(true),
-              },
-            ]}
-          >
-            <IconButton label={m.picker.actions} icon={<Icon name="more" />} />
-          </Menu>
-        </div>
-        <div className={styles['pickerRow']}>
-          <Select<PlanStatus | 'unarchive'>
-            aria-label={m.statusLabel}
-            options={[
-              ...statusChoices(plan).map((s) => ({ value: s, label: m.statuses[s] })),
-              ...(plan.status === 'archived'
-                ? [{ value: 'unarchive' as const, label: m.unarchive }]
-                : []),
-            ]}
-            value={plan.status}
-            onValueChange={(s) => {
-              if (s === plan.status) return
-              if (s === 'draft' && edits > 0) setDiscard('draft')
-              else void send('plan.status.set', s === 'unarchive' ? {} : { status: s })
-            }}
-          />
-        </div>
+        <TipRow
+          tip={m.navTips.picker}
+          label={m.picker.label}
+          className={styles['pickerRowActions']}
+          after={planActions}
+        >
+          {(describedBy) => (
+            <Select
+              aria-label={m.picker.label}
+              aria-describedby={describedBy}
+              options={plans.map((p) => ({
+                value: p.id,
+                label:
+                  p.status === 'archived'
+                    ? `${planLabel(doc, p)} (${m.statuses.archived})`
+                    : planLabel(doc, p),
+              }))}
+              value={plan.id}
+              onValueChange={choose}
+            />
+          )}
+        </TipRow>
+        <TipRow tip={m.navTips.status} label={m.statusLabel}>
+          {(describedBy) => (
+            <Select<PlanStatus | 'unarchive'>
+              aria-label={m.statusLabel}
+              aria-describedby={describedBy}
+              options={[
+                ...statusChoices(plan).map((s) => ({ value: s, label: m.statuses[s] })),
+                ...(plan.status === 'archived'
+                  ? [{ value: 'unarchive' as const, label: m.unarchive }]
+                  : []),
+              ]}
+              value={plan.status}
+              onValueChange={(s) => {
+                if (s === plan.status) return
+                if (s === 'draft' && edits > 0) setDiscard('draft')
+                else void send('plan.status.set', s === 'unarchive' ? {} : { status: s })
+              }}
+            />
+          )}
+        </TipRow>
         {!canEdit ? (
           <LabelInfo
             className={styles['why']}
             label={m.about(m.readOnly(plan.status))}
-            info={m.readOnlyHint(plan.status)}
+            info={planTip('readOnly', m.readOnlyHint(plan.status))}
           >
             <Icon name="lock" size="sm" /> {m.readOnly(plan.status)}
           </LabelInfo>
@@ -280,9 +297,10 @@ function StaleNotices({
           <LabelInfo
             as="span"
             label={m.about(applyMessages.planPendingLabel)}
-            info={
-              plan.status === 'draft' ? applyMessages.planPending : applyMessages.planInputsPending
-            }
+            info={planTip(
+              'stale',
+              plan.status === 'draft' ? applyMessages.planPending : applyMessages.planInputsPending,
+            )}
           >
             {applyMessages.planPendingLabel}
           </LabelInfo>
@@ -301,7 +319,7 @@ function StaleNotices({
         <LabelInfo
           as="span"
           label={m.about(m.stale.blocked)}
-          info={m.stale.blockedHint(stale.rebuildBlocked)}
+          info={planTip('stale', m.stale.blockedHint(stale.rebuildBlocked))}
         >
           {m.stale.blocked}
         </LabelInfo>
@@ -311,7 +329,10 @@ function StaleNotices({
           <LabelInfo
             as="span"
             label={m.about(stale.partRemoved ? m.stale.partRemoved : m.stale.design)}
-            info={stale.partRemoved ? m.stale.partRemovedHint : m.stale.designHint}
+            info={planTip(
+              'stale',
+              stale.partRemoved ? m.stale.partRemovedHint : m.stale.designHint,
+            )}
           >
             {stale.partRemoved ? m.stale.partRemoved : m.stale.design}
           </LabelInfo>
@@ -339,7 +360,10 @@ function StaleNotices({
               <LabelInfo
                 as="span"
                 label={m.about(text)}
-                info={c.blocked !== null ? sentence(c.blocked) : m.stale.libraryKeptHint}
+                info={planTip(
+                  'stale',
+                  c.blocked !== null ? sentence(c.blocked) : m.stale.libraryKeptHint,
+                )}
               >
                 {text}
               </LabelInfo>
@@ -397,22 +421,27 @@ function MachineSection({
         <LabelInfo
           className={styles['why']}
           label={m.about(m.machine.title)}
-          info={m.machine.empty}
+          info={planTip('machine', m.machine.empty)}
         >
           {m.machine.none}
         </LabelInfo>
       ) : (
-        <Select
-          aria-label={m.machine.label}
-          placeholder={m.machine.placeholder}
-          options={options}
-          {...(copy === undefined ? {} : { value: copy.libraryItemId })}
-          disabled={!canSet}
-          onValueChange={(id) => {
-            remember(id)
-            void send('plan.machine.set', { machineLibraryItemId: id })
-          }}
-        />
+        <TipRow tip={m.navTips.machine} label={m.machine.label}>
+          {(describedBy) => (
+            <Select
+              aria-label={m.machine.label}
+              aria-describedby={describedBy}
+              placeholder={m.machine.placeholder}
+              options={options}
+              {...(copy === undefined ? {} : { value: copy.libraryItemId })}
+              disabled={!canSet}
+              onValueChange={(id) => {
+                remember(id)
+                void send('plan.machine.set', { machineLibraryItemId: id })
+              }}
+            />
+          )}
+        </TipRow>
       )}
       <div className={styles['libraryActions']}>
         {copy !== undefined ? (
@@ -453,16 +482,18 @@ function ReasonLine({
   reason,
   id,
   about,
+  topic,
 }: {
   reason: Reason
   id: string
   about: string
+  topic: PlanTopic
 }): React.JSX.Element {
   return (
     <p className={styles['reason']}>
       <StatusChip tone={reason.tone ?? 'danger'}>{reason.label}</StatusChip>
       <Info label={m.about(about)} id={id} align="start">
-        {reason.hint}
+        {planTip(topic, reason.hint)}
       </Info>
     </p>
   )
@@ -575,7 +606,12 @@ function ToolpathSection({
           {m.toolpaths.generate}
         </Button>
         {generateWhy !== null ? (
-          <ReasonLine reason={generateWhy} id={ids.generate} about={m.toolpaths.aboutGenerate} />
+          <ReasonLine
+            reason={generateWhy}
+            id={ids.generate}
+            about={m.toolpaths.aboutGenerate}
+            topic="toolpaths"
+          />
         ) : null}
         <Button
           variant={allReady ? 'primary' : 'default'}
@@ -603,7 +639,12 @@ function ToolpathSection({
           </span>
         </Button>
         {exportNote !== null ? (
-          <ReasonLine reason={exportNote} id={ids.export} about={m.export.aboutExport} />
+          <ReasonLine
+            reason={exportNote}
+            id={ids.export}
+            about={m.export.aboutExport}
+            topic="export"
+          />
         ) : null}
       </div>
     </NavigatorSection>

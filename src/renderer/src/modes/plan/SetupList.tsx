@@ -44,6 +44,7 @@ import {
   type IconName,
   type IconRotation,
   type Reorder,
+  Tooltip,
 } from '../../ui'
 import { partOperationIconProps } from '../design/operation-icon'
 import { DirectionIcon } from './DirectionIcon'
@@ -816,24 +817,28 @@ function OperationRow({
             >
               {instances.map((x) => (
                 <li key={x.id} className={styles['instance']}>
-                  <button
-                    type="button"
-                    ref={instanceRef(x.id)}
-                    className={styles['instanceSelect']}
-                    aria-label={
-                      x.n === undefined ? x.name : m.operations.instanceOf(x.n, group!.of)
-                    }
-                    title={m.operations.instanceTip(name)}
-                    aria-current={chosenInstance === x.id || undefined}
-                    onClick={() => onInstanceSelect(x.id)}
-                    onPointerEnter={() => onInstanceHover(x.id)}
-                    onPointerLeave={() => onInstanceHover(undefined)}
-                    onFocus={() => onInstanceHover(x.id)}
-                    onBlur={() => onInstanceHover(undefined)}
-                    onKeyDown={(e) => onInstanceKeyDown(e, x.id)}
+                  <Tooltip
+                    content={x.n === undefined ? x.name : m.operations.instanceOf(x.n, group!.of)}
+                    line={m.operations.instanceTip(name)}
                   >
-                    {x.n === undefined ? x.name : m.operations.instance(x.n)}
-                  </button>
+                    <button
+                      type="button"
+                      ref={instanceRef(x.id)}
+                      className={styles['instanceSelect']}
+                      aria-label={
+                        x.n === undefined ? x.name : m.operations.instanceOf(x.n, group!.of)
+                      }
+                      aria-current={chosenInstance === x.id || undefined}
+                      onClick={() => onInstanceSelect(x.id)}
+                      onPointerEnter={() => onInstanceHover(x.id)}
+                      onPointerLeave={() => onInstanceHover(undefined)}
+                      onFocus={() => onInstanceHover(x.id)}
+                      onBlur={() => onInstanceHover(undefined)}
+                      onKeyDown={(e) => onInstanceKeyDown(e, x.id)}
+                    >
+                      {x.n === undefined ? x.name : m.operations.instance(x.n)}
+                    </button>
+                  </Tooltip>
                 </li>
               ))}
             </ol>

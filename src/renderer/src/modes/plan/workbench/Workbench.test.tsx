@@ -16,6 +16,7 @@ import { createShell, ShellProvider } from '../../../shell/ShellContext'
 import { createFakeBridge } from '../../../test/bridge'
 import { openDockTab, showPass, typeInDock } from '../../../test/inspector'
 import { expectNoAxeViolations, renderUi } from '../../../test/render'
+import { untipped } from '../../../test/help-coverage'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -280,6 +281,38 @@ describe('Plan workbench (v0.7 PW5)', () => {
       expect(operationPasses(plan(), second).map((p) => p.id)).toEqual([shared.id]),
     )
     await expectNoAxeViolations()
+  })
+
+  it('HL5: the Roughing pass, the Presets tab and the pass list have their tips; More › opens the article', async () => {
+    const t = await renderWorkbench()
+    await addRoughPass(t.s, t.planId, [t.pocket().id])
+    await t.select('Pocket 1')
+    const tab = await openDockTab('Passes')
+    const list = within(tab).getByRole('list', { name: 'Passes of the operation' })
+    await t.user.click(await within(list).findByRole('button', { name: /^Roughing\b/ }))
+    const r = untipped(
+      tab,
+      (el) =>
+        el.closest('[aria-label="Passes of the operation"]') !== null ||
+        /^Shared by /.test(el.getAttribute('aria-label') ?? ''),
+      true,
+    )
+    expect(r.missing).toEqual([])
+    expect(r.checked).toBeGreaterThanOrEqual(4)
+    // the pass list's enable boxes: a tooltip names the pass, no native title (HLQ8)
+    expect(tab.querySelector('button[title]')).toBeNull()
+    const presets = await openDockTab('Presets')
+    expect(untipped(presets).missing).toEqual([])
+    await openDockTab('Passes')
+    const field = within(tab)
+      .getByRole('combobox', { name: 'Roughing tool' })
+      .closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'roughing#roughing-tool')
+    await t.user.hover(within(field).getByTestId('field-info'))
+    const tip = await screen.findByRole('tooltip')
+    await expectNoAxeViolations()
+    await t.user.click(within(tip).getByRole('button', { name: /More/ }))
+    expect(t.bridge.helpOpens.at(-1)).toBe('roughing#roughing-tool')
   })
 
   it('PW8: a Roughing pass shows the Clearing pass’s fields; an edit goes to the rough pass', async () => {

@@ -10,6 +10,7 @@ import { DIRECTION_LABEL, stockFaceDirection } from '../../../../core/geometry/f
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { deviationMessages as m } from '../../messages/deviation'
+import { planTip } from '../../messages/plan-help'
 import { infoMessages } from '../../messages/info'
 import {
   Button,
@@ -99,11 +100,11 @@ export function DeviationPanel({
 
   if (ref === undefined)
     return (
-      <InspectorGroup title={m.title} heading={heading} info={m.info}>
+      <InspectorGroup title={m.title} heading={heading} info={planTip('deviation', m.info)}>
         <LabelInfo
           className={styles['muted']}
           label={infoMessages.about(m.noReference)}
-          info={m.noReferenceHint}
+          info={planTip('deviation', m.noReferenceHint)}
         >
           {m.noReference}
         </LabelInfo>
@@ -124,7 +125,7 @@ export function DeviationPanel({
       ref={groupRef}
       title={m.title}
       heading={heading}
-      info={m.info}
+      info={planTip('deviation', m.info)}
       aria-busy={running !== undefined}
     >
       {references.length > 1 ? (
@@ -158,7 +159,7 @@ export function DeviationPanel({
         )}
         {/* DF228 RL10: what Compare does is its (i), not a line under it */}
         <Info label={m.compareInfo} align="start">
-          {m.compareHint}
+          {planTip('deviation', m.compareHint)}
         </Info>
       </div>
       {running !== undefined ? (
@@ -240,7 +241,7 @@ function DeviationResult({
         <LabelInfo
           className={styles['muted']}
           label={infoMessages.about(m.outdated)}
-          info={m.outdatedHint}
+          info={planTip('deviation', m.outdatedHint)}
         >
           {m.outdated}
         </LabelInfo>
