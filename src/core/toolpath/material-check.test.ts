@@ -13,6 +13,7 @@ import {
   type MaterialOperation,
 } from './material-check'
 import type { FeedRole, Move, Toolpath, Vec3 } from './model'
+import { expectOk } from '../../shared/testing/result'
 import { endMill } from './testing/fixtures'
 
 const D6 = endMill(6)
@@ -38,7 +39,7 @@ function check(moves: Move[]) {
   const tp = toolpath(moves)
   const field = materialField([100, 60], [0, 0], [tp], 3)
   const ops: MaterialOperation[] = [{ tool: D6, toolpath: tp }]
-  return materialCheck(field, ops)
+  return expectOk(materialCheck(field, ops))
 }
 
 /** From the clearance height straight down to `z` over (x, y), then the rest. */

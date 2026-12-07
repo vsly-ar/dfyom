@@ -120,10 +120,12 @@ describe('a chamfer under the next tile’s uncut ledge (DF224)', () => {
     const plan = expectOk(loadPlan(s.d.doc, planId, 'test'))
     const every = expectOk(planOperationInputs(s.d.doc, planId, undefined, region2d))
     for (const setup of plan.setups)
-      expect(currentSetupMaterial(plan, every, svc.toolpaths, setup, undefined)).toEqual({
-        hits: [],
-        engagements: [],
-      })
+      expect(expectOk(currentSetupMaterial(plan, every, svc.toolpaths, setup, undefined)!)).toEqual(
+        {
+          hits: [],
+          engagements: [],
+        },
+      )
     expect(
       warnings.filter((w) => w.code.startsWith('plan.travel') || w.rule === 'cutIntoMaterial'),
     ).toEqual([])
@@ -153,11 +155,11 @@ describe('a chamfer under the next tile’s uncut ledge (DF224)', () => {
     }))
     const zero = old[0]!.setup.zero ?? [0, 0]
     const field = materialField([200, 60], [-zero[0], -zero[1]], paths, 4)
-    const hits = materialHits(field, ops)
+    const hits = expectOk(materialHits(field, ops))
     expect(hits.map((h) => [h.index, h.kind])).toEqual([[2, 'cut']])
     expect(hits[0]!.material).toBeCloseTo(0, 6)
     // the V-bit's bevel under the ledge, as Plan's finding (DF225 T1)
-    const findings = materialFindings(setup.id, old, { hits, engagements: [] })
+    const findings = materialFindings(setup.id, old, Ok({ hits, engagements: [] }))
     expect(findings.map((f) => [f.code, f.severity, f.rule, f.planOperationId])).toEqual([
       ['plan.check', 'error', 'cutIntoMaterial', old[2]!.planOperationId],
     ])
@@ -170,9 +172,14 @@ describe('a chamfer under the next tile’s uncut ledge (DF224)', () => {
     )
     const fresh = materialField([200, 60], [-zero[0], -zero[1]], now, 4)
     expect(
-      materialHits(
-        fresh,
-        inputs.map((i, k) => ({ tool: toolpathTool(i.tool, i.toolSnapshotId), toolpath: now[k]! })),
+      expectOk(
+        materialHits(
+          fresh,
+          inputs.map((i, k) => ({
+            tool: toolpathTool(i.tool, i.toolSnapshotId),
+            toolpath: now[k]!,
+          })),
+        ),
       ),
     ).toEqual([])
   })

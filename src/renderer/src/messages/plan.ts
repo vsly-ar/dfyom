@@ -2017,6 +2017,7 @@ export const FINDING_TITLES: Readonly<
       fits: 'Helix too wide for the pocket',
       clampsAboveClearance: 'Clamps above the clearance height',
       cutIntoMaterial: 'Cut under uncut material',
+      regionTooLarge: 'Moves too far apart to check',
       travel: 'Past the travel',
       workArea: 'Past the work area',
       maxFeedRate: 'Feed above the machine max',

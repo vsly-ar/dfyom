@@ -8,6 +8,7 @@
  * result as setup findings once every toolpath it needs is current (`currentSetupMaterial`,
  * `materialFindings`). Doc: docs/modes/safe-links.md#material-check-df224
  */
+import { ctx, Ok, type AppResult } from '../../shared/result'
 import type { Services } from '../commands/context'
 import { recutUnits } from '../design/already-cut'
 import { unitOfOperation } from '../design/disabled'
@@ -142,9 +143,9 @@ function checkSetup(
   paths: readonly (Toolpath | undefined)[],
   generated: readonly Toolpath[],
   before: readonly Before[],
-): MaterialCheck {
+): AppResult<MaterialCheck> {
   const first = all[0]
-  if (first === undefined) return EMPTY
+  if (first === undefined) return Ok(EMPTY)
   const earlier = earlierOf(plan, first.setup, before)
   // DF135 C4: a recut unit starts from its as-cut state, which the field does not hold (an
   // as-cut Line or chamfer has no region): it lowers the field, it is not checked
@@ -172,7 +173,7 @@ function checkSetup(
     radius,
   )
   for (const b of earlier) cutField(field, b.tool, b.toolpath)
-  return materialCheck(field, ops)
+  return materialCheck(field, ops).mapErr(ctx('checkSetup', { setupId: first.setup.id }))
 }
 
 /**
@@ -237,15 +238,15 @@ export function setupMaterialCheck(
   paths: readonly (Toolpath | undefined)[],
   generated: readonly Toolpath[],
   before: readonly Before[] | undefined,
-): MaterialCheck {
-  if (all.length === 0 || before === undefined) return EMPTY
+): AppResult<MaterialCheck> {
+  if (all.length === 0 || before === undefined) return Ok(EMPTY)
   return checkSetup(plan, all, paths, generated, before)
 }
 
 // ── Plan findings ─────────────────────────────────────────────────────────────────────────
 
 const CACHE_SIZE = 16
-const cache = new Map<string, { paths: readonly Toolpath[]; check: MaterialCheck }>()
+const cache = new Map<string, { paths: readonly Toolpath[]; check: AppResult<MaterialCheck> }>()
 
 /**
  * The earlier setups' toolpaths of `setup`'s face from the toolpath cache; undefined until every
@@ -297,7 +298,7 @@ export function currentSetupMaterial(
   toolpaths: ToolpathCache,
   setup: SetupDTO,
   links: SetupLinks | undefined,
-): MaterialCheck | undefined {
+): AppResult<MaterialCheck> | undefined {
   const own = inputs.filter((i) => i.setup.id === setup.id)
   if (own.length === 0 || own.length !== setup.operations.length) return undefined
   const generated: Toolpath[] = []
@@ -393,14 +394,33 @@ export function engagementFinding(
 /**
  * Plan's setup findings of the check: error `plan.travel` per TV-1 hit, error `plan.check` (rule
  * `cutIntoMaterial`) per cutting-height hit, warning `plan.travel.engagement` per TV-2 hit; the
- * export refuses the first two.
+ * export refuses the first two. A check that could not run (DF251: an operation's moves span more
+ * than it holds) is one error `plan.check` with its rule (`regionTooLarge`) on that operation.
  */
 export function materialFindings(
   setupId: string,
   own: readonly PlanOperationInput[],
-  check: MaterialCheck,
+  result: AppResult<MaterialCheck>,
 ): PlanWarning[] {
   const id = (index: number) => own[index]!.planOperationId
+  if (result.isErr()) {
+    const e = result.unwrapErr()
+    const issue = e.issues[0]
+    const index = issue?.path[0]
+    return [
+      {
+        code: 'plan.check',
+        severity: 'error',
+        message: e.message,
+        ...(typeof index === 'number' && own[index] !== undefined
+          ? { planOperationId: id(index) }
+          : {}),
+        rule: issue?.rule ?? 'materialCheck',
+        params: { setupId },
+      },
+    ]
+  }
+  const check = result.unwrap()
   return [
     ...check.hits.map((h): PlanWarning => ({
       code: h.kind === 'travel' ? 'plan.travel' : 'plan.check',

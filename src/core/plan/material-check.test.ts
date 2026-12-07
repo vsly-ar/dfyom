@@ -1,6 +1,7 @@
 // Plan's findings of the material check (hardening DF225 T1): codes, rules and params per hit.
 // Doc: docs/modes/safe-links.md#material-check-df224
 import { describe, expect, it } from 'vitest'
+import { fail, Ok } from '../../shared/result'
 import type { PlanOperationInput } from './inputs'
 import { materialFindings } from './material-check'
 
@@ -8,29 +9,33 @@ const own = [{ planOperationId: 'a' }, { planOperationId: 'b' }] as PlanOperatio
 
 describe('material findings (DF225 T1)', () => {
   it('travel is plan.travel, a cut under material plan.check, an unplanned cut a warning', () => {
-    const findings = materialFindings('s1', own, {
-      hits: [
-        {
-          index: 0,
-          kind: 'travel',
-          role: 'traverse',
-          rapid: true,
-          at: [10, 20, 0.5],
-          material: 0,
-          limit: -0.5,
-        },
-        {
-          index: 1,
-          kind: 'travel',
-          role: 'approach',
-          rapid: false,
-          at: [12, 20, 0.2],
-          material: 0,
-          limit: -0.8,
-        },
-      ],
-      engagements: [{ index: 1, role: 'link', at: [30, 40, -2], volume: 3.25, moves: 3 }],
-    })
+    const findings = materialFindings(
+      's1',
+      own,
+      Ok({
+        hits: [
+          {
+            index: 0,
+            kind: 'travel',
+            role: 'traverse',
+            rapid: true,
+            at: [10, 20, 0.5],
+            material: 0,
+            limit: -0.5,
+          },
+          {
+            index: 1,
+            kind: 'travel',
+            role: 'approach',
+            rapid: false,
+            at: [12, 20, 0.2],
+            material: 0,
+            limit: -0.8,
+          },
+        ],
+        engagements: [{ index: 1, role: 'link', at: [30, 40, -2], volume: 3.25, moves: 3 }],
+      }),
+    )
     expect(findings.map((f) => [f.code, f.severity, f.rule, f.planOperationId])).toEqual([
       ['plan.travel', 'error', 'travelIntoMaterial', 'a'],
       ['plan.travel', 'error', 'travelIntoMaterial', 'b'],
@@ -61,5 +66,25 @@ describe('material findings (DF225 T1)', () => {
       limit: 0.5,
       moves: 3,
     })
+  })
+
+  it('a check that cannot run is one plan.check error on its operation (DF251)', () => {
+    const findings = materialFindings(
+      's1',
+      own,
+      fail('plan.check', 'too large', {
+        issues: [{ path: [1], rule: 'regionTooLarge', message: 'too large' }],
+      }),
+    )
+    expect(findings).toEqual([
+      {
+        code: 'plan.check',
+        severity: 'error',
+        message: 'too large',
+        planOperationId: 'b',
+        rule: 'regionTooLarge',
+        params: { setupId: 's1' },
+      },
+    ])
   })
 })
