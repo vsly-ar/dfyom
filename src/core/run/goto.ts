@@ -284,7 +284,7 @@ function xyMoveZ(p: { readonly wpos: Vec3; readonly wco: Vec3; readonly safeZ: n
 }
 
 /**
- * Hardening DF241: the work-frame target of a quick position slot: its X and Y (machine mm), Z as
+ * Hardening DF242: the work-frame target of a quick position slot: its X and Y (machine mm), Z as
  * for the "→0" of X or Y (never lowered: the higher of the current Z and the safe height). The
  * slot's stored Z is not a target.
  * Doc: docs/modes/run-goto.md#quick-slots-df217

@@ -1,7 +1,7 @@
 // Hardening DF217/DF218: the Position panel's quick slots, pure: the settings key per project, a
 // project's slot rows (padded to `QUICK_SLOT_COUNT`), setting and clearing one slot, the slots'
 // labels, what may store or use them, and the hover targets of "→0" (`goToZeroTarget`) and of a
-// position slot (DF241: X and Y only, `goToXYTarget`).
+// position slot (DF242: X and Y only, `goToXYTarget`).
 // Doc: docs/modes/run-goto.md#quick-slots-df217, #hover-preview-df218
 import {
   goToSafeZ,
@@ -127,7 +127,7 @@ export function zeroHoverTarget(
 }
 
 /**
- * DF218/DF241: where a position slot's Go would go (machine mm): its X and Y, Z as the dialog
+ * DF218/DF242: where a position slot's Go would go (machine mm): its X and Y, Z as the dialog
  * fills it (`goToXYTarget`: the current Z, or the safe height when below it); the stored Z is not
  * a target. Undefined before homing.
  */

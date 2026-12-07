@@ -1,5 +1,5 @@
 // Quick slots, pure (hardening DF217/DF218): the settings key, rows, set/clear, labels, the store
-// gate, the "→0" and position slot (DF241) hover targets, and the `quickSlots` setting's schema and merge.
+// gate, the "→0" and position slot (DF242) hover targets, and the `quickSlots` setting's schema and merge.
 // Spec: docs/modes/run-goto.md#quick-slots-df217, #hover-preview-df218
 import { describe, expect, it } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
@@ -75,7 +75,7 @@ describe('quick slots (DF217)', () => {
     expect(zeroHoverTarget(homed({ homed: false }), 'x', undefined)).toBeUndefined()
   })
 
-  it('position slot hover target (DF241): X Y of the slot, Z kept or up to the safe height', () => {
+  it('position slot hover target (DF242): X Y of the slot, Z kept or up to the safe height', () => {
     const at = [-400, -300, -90] as const
     // above the safe height: the current Z, never the stored Z
     expect(

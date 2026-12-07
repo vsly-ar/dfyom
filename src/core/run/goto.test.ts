@@ -204,7 +204,7 @@ describe('goToZeroTarget: the DRO →0 (DF140)', () => {
   })
 })
 
-describe('goToXYTarget: a quick position slot, X and Y only (DF241)', () => {
+describe('goToXYTarget: a quick position slot, X and Y only (DF242)', () => {
   const wpos = [12, 7, -2] as const
   const from = [-388, -293, -82] as const
   it('inside the stock: X and Y of the slot, Z up to the safe height, never back down', () => {

@@ -1,7 +1,7 @@
 // Hardening DF217: the Position panel's quick slots under the DRO: a row of four work zero slots
 // (the G54 offset) and a row of four position slots (the machine position), machine mm, saved per
 // project in app settings `quickSlots` (`*` without a project). Left click: a filled position slot
-// goes to its X and Y (DF241: Z not a target, as "→0" X/Y) through the Go to dialog
+// goes to its X and Y (DF242: Z not a target, as "→0" X/Y) through the Go to dialog
 // (`GoToRequest.xy`: safe order, workholding guard, Stop); a
 // filled work zero slot sets G54 to it after a confirmation (`restoreWorkZero`); an empty slot
 // stores the current value. Right click (Shift+F10, the Menu key): Set, Clear. Storing and using
@@ -102,7 +102,7 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
     const reason = slot === null ? why.store : why[kind]
     const reasonId = slot === null ? whyIds.store : whyIds[kind]
     const previews = kind === 'position' && slot !== null && previewable
-    // DF241: the point the Go reaches: the slot's X and Y at the Z the move ends at
+    // DF242: the point the Go reaches: the slot's X and Y at the Z the move ends at
     const hover = (on: boolean) => {
       if (!previews) return
       const s = store.getState()

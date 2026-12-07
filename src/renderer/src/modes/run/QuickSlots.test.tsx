@@ -1,6 +1,6 @@
 // Quick slots (hardening DF217) and their hover preview (DF218) in the app against the fake bridge:
 // disabled with why until homed, an empty slot stores, a filled position slot goes there through
-// the Go to dialog (DF241: X and Y only), a filled work zero slot sets G54 after a confirmation, the right-click menu
+// the Go to dialog (DF242: X and Y only), a filled work zero slot sets G54 after a confirmation, the right-click menu
 // sets and clears, saved per project in app settings; hovering a filled position slot or a "→0"
 // publishes the target for the run scene.
 // Spec: docs/modes/run-goto.md#quick-slots-df217, #hover-preview-df218
@@ -107,7 +107,7 @@ describe('Quick slots (DF217)', () => {
     await expectNoAxeViolations()
   })
 
-  it('an empty position slot stores the machine position; a filled one goes to its X Y (DF241)', async () => {
+  it('an empty position slot stores the machine position; a filled one goes to its X Y (DF242)', async () => {
     const t = await renderRun()
     await connectAndHome(t)
     await t.user.click(t.slot('Position', 2))
@@ -128,7 +128,7 @@ describe('Quick slots (DF217)', () => {
     await t.user.click(t.slot('Position', 2))
     await waitFor(() => expect(t.callsOf('run.machine.jog').length).toBeGreaterThan(0))
     const jogs = t.callsOf('run.machine.jog') as { to: number[] }[]
-    // DF241: X and Y of the slot, Z stays at the current Z (the stored −82 is not a target)
+    // DF242: X and Y of the slot, Z stays at the current Z (the stored −82 is not a target)
     expect(jogs.map((j) => j.to)).toEqual([[-300, -200, -10]])
     const dialog = screen.getByRole('dialog', { name: 'Go to' })
     const field = (a: string) =>
@@ -196,7 +196,7 @@ describe('Hover preview (DF218)', () => {
     t.push({ mpos: [-100, -100, -10], wpos: [150, 50, 70] })
     await t.user.unhover(t.slot('Position', 1))
     await t.user.hover(t.slot('Position', 1))
-    // DF241: the slot's X and Y at the Z the move ends at (the current Z, above the safe height)
+    // DF242: the slot's X and Y at the Z the move ends at (the current Z, above the safe height)
     expect(t.run().getState().hoverTarget).toEqual([-300, -200, -10])
     await t.user.unhover(t.slot('Position', 1))
     expect(t.run().getState().hoverTarget).toBeUndefined()
