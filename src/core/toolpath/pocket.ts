@@ -6,7 +6,15 @@ import { EPSILON, type AnalyticContour as Contour, type Vec2, type Vec3 } from '
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { insideArcFeed } from '../feeds-speeds/formulas'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutLevels, cutTop, passSteps, springLevels, toolpath } from './common'
+import {
+  commonIssues,
+  cutLevels,
+  cutTop,
+  offsetCutting,
+  passSteps,
+  springLevels,
+  toolpath,
+} from './common'
 import { rowPositions } from './facing'
 import type { PocketInput, Toolpath } from './model'
 import { flat, MoveBuilder, ringSegs, segPoint, slope, stayDownRamp, type Seg } from './path'
@@ -51,6 +59,9 @@ export function ringOffsets(outermost: number, m: number, spacing: number): numb
 
 /** `steps.step()` before every roughing level and every finishing level. */
 export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppResult<Toolpath> {
+  // AC3: feeds rated as adaptive clearing reach the offset generator only as its slot values
+  if (input.cutting.adaptive !== undefined)
+    return generatePocket({ ...input, cutting: offsetCutting(input.cutting) }, steps)
   const { tool, cutting, heights, operation: op, strategy: st } = input
   const contour = op.shape.contour
   const c = op.shape.center

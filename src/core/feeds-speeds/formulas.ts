@@ -168,3 +168,24 @@ export function insideArcFeed(vf: number, floor: number, wall: number, D: number
   if (!(wall > D)) return Math.min(vf, floor)
   return Math.min(vf, Math.max((vf * (wall - D)) / wall, floor))
 }
+
+/**
+ * F14 equal-force stepdown of adaptive clearing (AC3): with the radial engagement bounded at
+ * k = a_e/D < 0.5 and the feed thinned by F3, the mean cutting force (∝ a_e · a_p · fz_prog) equals
+ * the slot's (a_e = D, a_p = `apSlot`, fz_prog = fz) at `a_p = 2 · apSlot · √((1 − k)/k)`; at
+ * k ≥ 0.5 (no thinning) `apSlot / k`. Doc: docs/plans/proposal-adaptive-clearing.md#stepdown-and-feed-the-equal-force-rule
+ */
+export function equalForceStepdown(apSlot: number, k: number): number {
+  if (!(k > 0)) return apSlot
+  return k >= 0.5 ? apSlot / Math.min(1, k) : 2 * apSlot * Math.sqrt((1 - k) / k)
+}
+
+/**
+ * The smallest k = a_e/D whose F3 factor is at most `ratio` (≥ 1): `k = (1 − √(1 − 1/ratio²))/2`;
+ * 0.5 (no thinning) for a ratio ≤ 1. Adaptive's optimal load is raised to it so the thinned feed
+ * fits the machine (AC3).
+ */
+export function rctfInverse(ratio: number): number {
+  if (!(ratio > 1)) return 0.5
+  return (1 - Math.sqrt(1 - 1 / (ratio * ratio))) / 2
+}

@@ -58,6 +58,7 @@ const OPERATION = {
   addPass: { article: 'plan-passes', anchor: 'adding-a-pass' },
   passOrder: { article: 'plan-passes', anchor: 'pass-order' },
   strategy: { article: 'pass-strategy' },
+  clearing: { article: 'pass-strategy', anchor: 'clearing-strategy' },
   roughing: { article: 'roughing' },
   roughingTool: { article: 'roughing', anchor: 'roughing-tool' },
   stockToLeave: { article: 'roughing', anchor: 'stock-to-leave' },

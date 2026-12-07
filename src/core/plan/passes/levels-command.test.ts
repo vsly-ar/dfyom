@@ -111,6 +111,45 @@ describe('feeds levels through plan.operation.update (PW11)', () => {
     expect(pocketOf(planId).level).toEqual({ value: 'normal', source: 'pass' })
   })
 
+  it('AC3: a load is stored snapped, listed with its nearest level, cleared by a level', async () => {
+    const { s, pocketOf } = await setup()
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const pocket = pocketOf(planId)
+    const set = (feeds: object) =>
+      s.run('plan.operation.update', { planId, planOperationId: pocket.id, passes: [{ feeds }] })
+    await set({ auto: true })
+    const auto = pocketOf(planId)
+    await set({ load: 47 })
+    const low = pocketOf(planId)
+    expect(low.level).toMatchObject({ value: 'conservative', source: 'pass', load: 45 })
+    expect(low.feeds['stepdown']!.value).toBeLessThan(auto.feeds['stepdown']!.value)
+    expect(low.why[0]!.factor).toBe('Load 45 %')
+    expect(JSON.stringify(s.plan(planId).setups[0]!.passes)).toContain('"load":45')
+    await set({ level: 'normal' })
+    expect(JSON.stringify(s.plan(planId).setups[0]!.passes)).not.toContain('"load"')
+    await set({ load: 60 })
+    await set({ load: null })
+    // the stored level stays
+    expect(pocketOf(planId).level).toEqual({ value: 'normal', source: 'pass' })
+  })
+
+  it('AC3: an adaptive pocket lists its feeds’ reasons', async () => {
+    const { s, pocketOf } = await setup()
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const pocket = pocketOf(planId)
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: pocket.id,
+      passes: [
+        { id: `${pocket.id}.clear`, params: { clearing: 'adaptive' }, feeds: { auto: true } },
+      ],
+    })
+    // aluminium without an applied preset: adaptive starts at 50 % (ACQ1)
+    expect(pocketOf(planId).level).toMatchObject({ source: 'adaptiveStart', load: 50 })
+    const why = pocketOf(planId).why.map((w) => w.factor)
+    expect(why).toEqual(expect.arrayContaining(['Adaptive', 'Equal force']))
+  })
+
   it('a finishing pass follows its cutting pass: its own level is refused', async () => {
     const { s, pocketOf } = await setup()
     const planId = await s.create({ machineLibraryItemId: s.machineId })

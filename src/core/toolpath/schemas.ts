@@ -110,6 +110,10 @@ export const ToolpathSchema: z.ZodType<Toolpath> = z
     spindleSpeed: z.number().describe('rpm'),
     passes: z.array(PassSchema).readonly(),
     stats: ToolpathStatsSchema,
+    adaptiveFallbacks: z
+      .array(z.enum(['narrow', 'boundary']))
+      .readonly()
+      .exactOptional(),
   })
   .describe('Toolpath of one plan operation: float64 mm in the setup WCS, feeds in mm/min')
 
@@ -141,6 +145,10 @@ export const ToolpathSpotSchema: z.ZodType<Toolpath> = z.object({
     )
     .readonly(),
   stats: ToolpathStatsSchema,
+  adaptiveFallbacks: z
+    .array(z.enum(['narrow', 'boundary']))
+    .readonly()
+    .exactOptional(),
 })
 
 export const ToolpathToolSchema: z.ZodType<ToolpathTool> = z.object({
@@ -169,6 +177,15 @@ const CuttingSchema = z.object({
   stepdown: z.number(),
   stepover: z.number(),
   finishFeedRate: z.number().exactOptional(),
+  adaptive: z
+    .object({
+      slotFeedRate: z.number(),
+      slotPlungeRate: z.number(),
+      slotStepdown: z.number(),
+      slotStepover: z.number(),
+      maxFeed: z.number().exactOptional(),
+    })
+    .exactOptional(),
 })
 const DrillCuttingSchema = CuttingSchema.pick({
   spindleSpeed: true,
@@ -219,6 +236,7 @@ const PocketStrategySchema = z.object({
   cornerRadius: z.number().exactOptional(),
   springPass: z.literal(true).exactOptional(),
   floorPass: z.literal(true).exactOptional(),
+  clearing: z.literal('adaptive').exactOptional(),
 })
 
 export const PocketInputSchema: z.ZodType<PocketInput> = z.object({

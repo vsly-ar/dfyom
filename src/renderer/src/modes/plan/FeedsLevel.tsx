@@ -2,16 +2,34 @@
 // machine's), the spindle-load gauge and the pass's time at these values, the level chart behind
 // the line's active (i) (each level's stepdown, stepover and time, from `plan.operation.list`
 // `levels`), and Why: the factors behind the pass's feeds (`why`), closed by default.
-// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw11, #levels
+// AC3: the cut load slider (25–120 %, the levels as its stops) under the level.
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw11, #levels,
+// docs/plans/proposal-adaptive-clearing.md#load-slider-acq1
 import { useId, useState } from 'react'
 import { FEEDS_LEVELS, type FeedsLevel } from '../../../../core/library/machine.dto'
+import {
+  LEVEL_LOAD,
+  LOAD_MAX,
+  LOAD_MIN,
+  LOAD_STEP,
+  levelAtLoad,
+} from '../../../../core/feeds-speeds/levels'
 import { levelSeconds } from '../../../../core/plan/feeds'
 import { passSeconds } from '../../../../core/plan/passes/sections'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import type { UnitSystem } from '../../../../core/project/document'
 import { formatDuration, planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
-import { Field, Icon, Info, InfoSlot, Select, useInfoSlotHost, type FieldMessage } from '../../ui'
+import {
+  Field,
+  Icon,
+  Info,
+  InfoSlot,
+  Select,
+  Slider,
+  useInfoSlotHost,
+  type FieldMessage,
+} from '../../ui'
 import { Chart, type ChartMark } from '../../ui/explain/Chart'
 import { lengthText, type LevelRowView, type PlanOperationView } from './model'
 import styles from './Plan.module.css'
@@ -68,6 +86,7 @@ export function FeedsLevel({
   units,
   readOnly,
   onLevel,
+  onLoad,
 }: {
   view: PlanOperationView
   /** The cutting pass's own level (absent: the machine's). */
@@ -83,10 +102,14 @@ export function FeedsLevel({
   readOnly: boolean
   /** null: back to the machine's level. */
   onLevel: (level: FeedsLevel | null) => void
+  /** AC3: the pass's load (%); null: back to its level's stop. */
+  onLoad: (load: number | null) => void
 }): React.JSX.Element | null {
   const host = useInfoSlotHost()
   const whyId = useId()
   const [whyOpen, setWhyOpen] = useState(false)
+  // the thumb while dragging (committed on release or key press)
+  const [dragged, setDragged] = useState<number | undefined>(undefined)
   const level = view.level
   if (toolpath != null && level != null && !outdated)
     CUT_AT.set(toolpath.planOperationId, { toolpath: toolpathKey(toolpath), level: level.value })
@@ -109,6 +132,7 @@ export function FeedsLevel({
         : []),
   ]
   const why = view.why ?? []
+  const custom = level.load !== undefined && levelAtLoad(level.load) === undefined
   return (
     <div className={styles['level']} data-feeds-level="">
       {host.slot}
@@ -118,7 +142,12 @@ export function FeedsLevel({
         readOnly={readOnly}
         messages={messages}
         // the machine's level: its name in the box, "Machine" as the provenance tag
-        {...(ownLevel === undefined ? { tag: { text: l.machineTag, title: l.machineTip } } : {})}
+        // AC3: a load between the stops: its nearest level, tagged Custom
+        {...(custom
+          ? { tag: { text: l.cutLoadCustom, title: l.customTip } }
+          : ownLevel === undefined && level.load === undefined
+            ? { tag: { text: l.machineTag, title: l.machineTip } }
+            : {})}
       >
         <Select
           options={[
@@ -129,11 +158,20 @@ export function FeedsLevel({
             },
             ...FEEDS_LEVELS.map((v) => ({ value: v, label: l.names[v] ?? v })),
           ]}
-          value={ownLevel ?? MACHINE}
+          value={level.load !== undefined ? level.value : (ownLevel ?? MACHINE)}
           disabled={readOnly}
           onValueChange={(v) => onLevel(v === MACHINE ? null : (v as FeedsLevel))}
         />
       </Field>
+      <CutLoad
+        load={dragged ?? level.load ?? LEVEL_LOAD[level.value]}
+        readOnly={readOnly}
+        onDrag={setDragged}
+        onCommit={(v) => {
+          setDragged(undefined)
+          if (v !== (level.load ?? LEVEL_LOAD[level.value])) onLoad(v)
+        }}
+      />
       <div className={styles['levelLine']}>
         <LoadGauge load={load} />
         <span className={styles['levelTime']} data-level-time="">
@@ -189,6 +227,71 @@ export function FeedsLevel({
           ) : null}
         </div>
       ) : null}
+    </div>
+  )
+}
+
+/** "45 % · Custom", "60 % · Conservative": a load and its level, if it is a stop. */
+export const cutLoadText = (load: number): string => {
+  const at = levelAtLoad(load)
+  return `${l.loadValue(load)} · ${at === undefined ? l.cutLoadCustom : (l.names[at] ?? at)}`
+}
+
+/**
+ * AC3: the cut load slider, 25–120 % in 5 % steps, ticks at the level stops; arrows step 5 %,
+ * Page Up/Down 50 %. Committed on release or key press.
+ */
+function CutLoad({
+  load,
+  readOnly,
+  onDrag,
+  onCommit,
+}: {
+  load: number
+  readOnly: boolean
+  onDrag: (v: number) => void
+  onCommit: (v: number) => void
+}): React.JSX.Element {
+  return (
+    <Field label={l.cutLoad} info={t.tips.cutLoad} readOnly={readOnly}>
+      <CutLoadControl load={load} readOnly={readOnly} onDrag={onDrag} onCommit={onCommit} />
+    </Field>
+  )
+}
+
+/** The slider and its readout; the Field's description reaches the thumb. */
+function CutLoadControl({
+  load,
+  readOnly,
+  onDrag,
+  onCommit,
+  'aria-describedby': describedBy,
+}: {
+  load: number
+  readOnly: boolean
+  onDrag: (v: number) => void
+  onCommit: (v: number) => void
+  'aria-describedby'?: string
+}): React.JSX.Element {
+  return (
+    <div className={styles['cutLoad']} data-cut-load="">
+      <Slider
+        label={l.cutLoad}
+        min={LOAD_MIN}
+        max={LOAD_MAX}
+        step={LOAD_STEP}
+        value={load}
+        marks={FEEDS_LEVELS.map((v) => LEVEL_LOAD[v])}
+        valueText={cutLoadText}
+        disabled={readOnly}
+        aria-describedby={describedBy}
+        onValueChange={onDrag}
+        onValueCommit={onCommit}
+        className={styles['cutLoadSlider']}
+      />
+      <span className={styles['cutLoadValue']} data-testid="cut-load-value" aria-hidden="true">
+        {l.loadValue(load)}
+      </span>
     </div>
   )
 }

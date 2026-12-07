@@ -10,7 +10,7 @@
  * flute length; feed, rpm and power stay within the machine (the calculator's clamps and power fit).
  */
 
-import type { FeedsLevel } from '../library/machine.dto'
+import { FEEDS_LEVELS as ORDER, type FeedsLevel } from '../library/machine.dto'
 
 /** The four levels, from the gentlest (the machine item's enum). */
 export { FEEDS_LEVELS, type FeedsLevel } from '../library/machine.dto'
@@ -59,3 +59,96 @@ export const levelApFactor = (
 
 /** Whether a level is below `normal` (shallower and narrower). */
 export const isGentler = (level: FeedsLevel): boolean => LEVEL_FACTORS[level].ap < 1
+
+// ------------------------------------------------------------------ load (AC3, ACQ1)
+
+/**
+ * The load slider (adaptive clearing AC3, the user's ACQ1 answer): one continuous scale, 25–120 %
+ * in 5 % steps, with the four levels as its named stops. Between stops the factors are
+ * interpolated linearly; below the conservative stop a_p and a_e keep falling in proportion
+ * (25 % = 0.42 × conservative's) and the chip load moves down its range, to the material row's
+ * lower end at 25 % and never below it (so never into rubbing). Absent = the level's own factors.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#load-slider-acq1,
+ * docs/architecture/feeds-speeds.md#load-slider-ac3
+ */
+export const LOAD_MIN = 25
+export const LOAD_MAX = 120
+export const LOAD_STEP = 5
+
+/** Each level's stop on the load scale (%). */
+export const LEVEL_LOAD: Readonly<Record<FeedsLevel, number>> = {
+  conservative: 60,
+  semiConservative: 80,
+  normal: 100,
+  slightlyAggressive: 120,
+}
+
+/** The first load of an adaptive pass in a metal without a proven preset (ACQ1, %). */
+export const ADAPTIVE_METAL_START_LOAD = 50
+
+/**
+ * A level's or a load's factors: the level's (`LevelFactors`) and `chip`, the share of the
+ * rigidity's chip-load position kept (1 at and above 60 %, 0 at 25 %: the range's lower end).
+ */
+export interface LoadFactors extends LevelFactors {
+  readonly chip: number
+}
+
+/** A load snapped to the scale (5 % steps within 25–120 %). */
+export const snapLoad = (load: number): number =>
+  Math.min(LOAD_MAX, Math.max(LOAD_MIN, Math.round(load / LOAD_STEP) * LOAD_STEP))
+
+/** The factors at `load` (%), interpolated between the level stops (doc above). */
+export function loadFactors(load: number): LoadFactors {
+  const p = Math.min(LOAD_MAX, Math.max(LOAD_MIN, load))
+  const stops = ORDER.map((l) => ({ at: LEVEL_LOAD[l], f: LEVEL_FACTORS[l] }))
+  const low = stops[0]!
+  if (p <= low.at) {
+    const s = p / low.at
+    return {
+      ap: low.f.ap * s,
+      ae: low.f.ae * s,
+      rangePos: low.f.rangePos,
+      chip: (p - LOAD_MIN) / (low.at - LOAD_MIN),
+    }
+  }
+  for (let i = 1; i < stops.length; i++) {
+    const a = stops[i - 1]!
+    const b = stops[i]!
+    if (p > b.at) continue
+    const t = (p - a.at) / (b.at - a.at)
+    // exact at a stop: a load on a stop is that level
+    const mix = (x: number, y: number) => (t === 1 ? y : x + (y - x) * t)
+    return {
+      ap: mix(a.f.ap, b.f.ap),
+      ae: mix(a.f.ae, b.f.ae),
+      rangePos: mix(a.f.rangePos, b.f.rangePos),
+      chip: 1,
+    }
+  }
+  return { ...LEVEL_FACTORS.slightlyAggressive, chip: 1 }
+}
+
+/** The factors a pass runs at: its load's when set, else its level's (`chip` 1). */
+export const factorsOf = (level: FeedsLevel = DEFAULT_FEEDS_LEVEL, load?: number): LoadFactors =>
+  load === undefined ? { ...LEVEL_FACTORS[level], chip: 1 } : loadFactors(load)
+
+/** The level whose stop is nearest `load` (a tie: the gentler). */
+export function nearestLevel(load: number): FeedsLevel {
+  let best: FeedsLevel = ORDER[0]
+  for (const l of ORDER)
+    if (Math.abs(LEVEL_LOAD[l] - load) < Math.abs(LEVEL_LOAD[best] - load)) best = l
+  return best
+}
+
+/** The level whose stop `load` is, else undefined (a custom load). */
+export const levelAtLoad = (load: number): FeedsLevel | undefined =>
+  ORDER.find((l) => LEVEL_LOAD[l] === load)
+
+/** The chip load's position at `f`: the rigidity's `pos` × `chip`, raised by `rangePos`, ≤ 1. */
+export const factorRangePos = (pos: number, f: LoadFactors): number =>
+  Math.min(1, pos * f.chip + f.rangePos)
+
+/** The calculator's stepdown factor at `f` (as `levelApFactor`, with the load's a_p). */
+export const factorApFactor = (apFactor: number, cap: number, f: LoadFactors): number =>
+  Math.min(apFactor * f.ap, Math.max(apFactor, cap))

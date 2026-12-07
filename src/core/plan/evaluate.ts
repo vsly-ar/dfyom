@@ -10,6 +10,7 @@ import { roughingOwnerId, type Operation } from '../design/operation'
 import { cutFindings } from './cut'
 import type { OperationKind } from '../design/part.dto'
 import { helixPitchCap, machineLimits } from '../feeds-speeds/suggest'
+import { ADAPTIVE_METAL_START_LOAD } from '../feeds-speeds/levels'
 import { helixDescent, helixPlunges } from '../toolpath/drilling'
 import type { MaterialRow } from '../feeds-speeds/data'
 import { CuttingPreset, type Tool } from '../library/tool'
@@ -67,6 +68,9 @@ import {
   type ResolvedStrategy,
   type StrategyContext,
 } from './strategy'
+
+/** AC3: the metal stock classes (the calculator's machining rows): adaptive starts at 50 % there. */
+const METALS: ReadonlySet<string> = new Set(['aluminum', 'brass', 'steel'])
 
 /**
  * A plan operation to evaluate: its DTO, optionally with the settings to evaluate it with instead
@@ -329,6 +333,8 @@ export function evaluateOperation(
   })
   // PW11: the cutting pass's level, else the machine's default, else normal
   const machineLevel = plan.machine.andThen((m) => m.feedsLevel)
+  // AC1/AC3: an adaptive clearing pass (a pocket's clear or roughing operation)
+  const adaptive = strategy.kind === 'pocket' && strategy.clearing === 'adaptive'
   const feedsInput: FeedsInput = {
     kind,
     tool: t,
@@ -348,11 +354,18 @@ export function evaluateOperation(
       ? { facingDepth: ops[0].depth.canonical }
       : {}),
     units: plan.units,
-    ...(settings.level !== undefined
-      ? { level: settings.level, levelSource: 'pass' as const }
-      : machineLevel.isSome()
-        ? { level: machineLevel.unwrap(), levelSource: 'machine' as const }
-        : {}),
+    // AC3: the pass's load replaces its level; an adaptive pass in a metal without its own level,
+    // load or applied preset starts at 50 % (docs/plans/proposal-adaptive-clearing.md#load-slider-acq1)
+    ...(settings.load !== undefined
+      ? { load: settings.load, levelSource: 'pass' as const }
+      : settings.level !== undefined
+        ? { level: settings.level, levelSource: 'pass' as const }
+        : adaptive && METALS.has(materialClass) && settings.preset === undefined
+          ? { load: ADAPTIVE_METAL_START_LOAD, levelSource: 'adaptiveStart' as const }
+          : machineLevel.isSome()
+            ? { level: machineLevel.unwrap(), levelSource: 'machine' as const }
+            : {}),
+    ...(adaptive ? { clearing: 'adaptive' as const } : {}),
     ...(settings.finishPresets === undefined
       ? {}
       : {

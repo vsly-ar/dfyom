@@ -34,6 +34,7 @@ import {
   FACING_PATTERNS,
   ENTRIES,
   SPRING_PASS,
+  CLEARINGS,
   type StrategyDTO,
 } from './plan.dto'
 
@@ -43,6 +44,8 @@ export type StrategyKey = keyof StrategyDTO
 export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[]>> = {
   facing: ['direction', 'pattern', 'axis', 'overshoot', 'floorAllowance'],
   pocket: [
+    // AC1: first, the Passes tab's Strategy select heads the clearing pass
+    'clearing',
     'direction',
     'entry',
     'helixDiameter',
@@ -131,6 +134,9 @@ export const StrategyArgSchema = z
       'Floor pass (pocket/facing): floor stock the cut leaves for it; default 0.2 mm / 0.008"',
     ),
     cornerRadius: clear(Src).describe('Rough ring corners: default D/4; 0 = sharp'),
+    clearing: clear(z.enum(CLEARINGS)).describe(
+      'Pocket clearing: offset (default) or adaptive (engagement held at the stepover)',
+    ),
     cycle: clear(z.enum(DRILL_CYCLES)).describe(
       'Drilling; helix with an end mill, the rest a drill',
     ),
@@ -264,6 +270,8 @@ export type ResolvedStrategy =
       readonly floorAllowance?: number
       /** DF220 A1: corner radius of the roughing rings (default D/4 = 0.5 R; 0 = sharp). */
       readonly cornerRadius: number
+      /** AC1: adaptive clearing; absent: offset rings (the default). */
+      readonly clearing?: 'adaptive'
       /** A through pocket's (patterns P4) only; absent on a blind pocket. */
       readonly breakthrough?: number
     }
@@ -422,6 +430,8 @@ export function resolveStrategy(
         ...spring,
         ...floor,
         cornerRadius,
+        // AC1: only when set (an absent key keeps today's resolved strategy and hashes)
+        ...(s.clearing === 'adaptive' ? { clearing: 'adaptive' as const } : {}),
         ...(through ? { breakthrough } : {}),
       }
     }

@@ -6,7 +6,7 @@ import type { Issue } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult } from '../../shared/result'
 import type { Steps } from '../workers/steps'
 import type { MaterialBand } from '../geometry/through-depth'
-import type { GeneratorInput, Pass, Toolpath } from './model'
+import type { CuttingParams, GeneratorInput, Pass, Toolpath } from './model'
 import { toolpathStats } from './stats'
 
 /** Collects violated input rules; `model.invariant` (constraints) or `plan.check` (tool fit). */
@@ -163,5 +163,21 @@ export function toolpath(
     spindleSpeed: input.cutting.spindleSpeed,
     passes,
     stats: toolpathStats(passes, input.maxFeedRate, input.planner),
+  }
+}
+
+/**
+ * AC3: the cutting values for offset rings: an adaptive pass's slot values (doc above), else
+ * `c` itself.
+ */
+export function offsetCutting(c: CuttingParams): CuttingParams {
+  if (c.adaptive === undefined) return c
+  const { adaptive: a, ...rest } = c
+  return {
+    ...rest,
+    feedRate: a.slotFeedRate,
+    plungeRate: Math.min(c.plungeRate, a.slotPlungeRate),
+    stepdown: a.slotStepdown,
+    stepover: a.slotStepover,
   }
 }

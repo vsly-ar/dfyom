@@ -11,7 +11,7 @@ import type { StrategyKey } from '../../../core/plan/strategy'
 import type { UnitSystem } from '../../../core/project/document'
 import type { WarningTier } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
-import { PLAN_ARTICLES, planMore } from './plan-help'
+import { PLAN_ARTICLES, planMore, planTip } from './plan-help'
 import { lengthText } from './shape'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
@@ -1156,6 +1156,10 @@ export const planMessages = {
       load: 'Load',
       loadValue: (pct: number) => `${Math.round(pct)} %`,
       loadNone: 'Load –',
+      /** AC3: the cut load slider (25–120 %, the levels as its stops). */
+      cutLoad: 'Cut load',
+      cutLoadCustom: 'Custom',
+      customTip: 'A cut load between the level stops; the level shown is the nearest.',
       time: 'Time',
       timeValue: (text: string) => `≈ ${text}`,
       /** The chart's (i) name and its view. */
@@ -1287,6 +1291,12 @@ export const planMessages = {
         unset: 'The machine’s feeds level, else Normal',
         more: PLAN_ARTICLES.feedsLevel,
       },
+      cutLoad: {
+        what: 'How hard this pass cuts; the levels are its stops (60, 80, 100, 120 %). Below 60 % the chip shrinks too, never into rubbing.',
+        typical: '50 % for a first adaptive cut in metal · then step up',
+        unset: 'The level’s stop',
+        more: PLAN_ARTICLES.feedsLevel,
+      },
       load: {
         what: 'Spindle power this pass needs at these values, of what the spindle gives at this speed.',
         typical: 'Up to 80 % (metals) · 100 % (wood, plastics)',
@@ -1341,6 +1351,7 @@ export const planMessages = {
         finishAllowance: 'Finishing allowance',
         finishStepdown: 'Finish stepdown',
         cornerRadius: 'Ring corner radius',
+        clearing: 'Strategy',
         cycle: 'Cycle',
         peckDepth: 'Peck depth',
         chipBreakBack: 'Chip-break retract',
@@ -1360,6 +1371,7 @@ export const planMessages = {
         entry: { helix: 'Helix', ramp: 'Ramp', plunge: 'Plunge', contour: 'Contour' },
         cycle: { simple: 'Simple', peck: 'Peck', chipBreak: 'Chip break', helix: 'Helical boring' },
         springPass: { off: 'Off', on: 'On' },
+        clearing: { offset: 'Offset', adaptive: 'Adaptive' },
       } as Record<string, Record<string, string>>,
       /** DF23: a through profile's depth, linked to its breakthrough. */
       cutDepth: 'Cut depth',
@@ -1452,6 +1464,13 @@ export const planMessages = {
           what: 'How far a through cut goes below the stock bottom so no skin is left; it cuts into the [[spoilboard]].',
           typical: '0.5 mm (default) · 0.2–1 mm',
           more: { article: 'pass-strategy', anchor: 'breakthrough-and-cut-depth' },
+        },
+        clearing: {
+          ...planTip(
+            'clearing',
+            'Offset cuts rings along the walls from a full-width slot; adaptive keeps the tool’s engagement at the stepover after its helix entry.',
+          ),
+          typical: 'Offset (default) · Adaptive in metal, stepover 0.6 mm on 6 mm',
         },
         springPass: {
           what: 'Repeats the last wall pass once at the same depth, to take off what the tool sprang back.',

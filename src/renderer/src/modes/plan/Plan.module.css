@@ -1207,6 +1207,31 @@ button.deviationRow[aria-pressed='true'] {
   gap: var(--space-1);
 }
 
+/* AC3: the cut load slider and its readout ("45 % · Custom") */
+.cutLoad {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+  min-width: 0;
+}
+
+.cutLoadSlider {
+  flex: 1 1 auto;
+  min-width: 64px;
+}
+
+.cutLoadValue {
+  flex: none;
+  min-width: 5ch;
+  text-align: end;
+  font-size: var(--text-sm);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+
 .levelLine {
   display: flex;
   align-items: center;

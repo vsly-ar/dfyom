@@ -276,6 +276,30 @@ export function classFactors(
     : { apFactor: f.apFactor, fzPos: f.rangePos }
 }
 
+/**
+ * Adaptive clearing's optimal load (a_e × D) per rigidity preset (AC3): metals (machining rows)
+ * and router rows (wood, sheet goods, plastic). The low end of hobby guidance for light frames,
+ * to be confirmed by the user's stepped test cut (AC3t).
+ * Doc: docs/plans/proposal-adaptive-clearing.md#defaults-per-rigidity-class-and-material
+ */
+export const ADAPTIVE_OPTIMAL_LOAD: Readonly<
+  Record<Rigidity, { readonly machining: number; readonly router: number }>
+> = {
+  extrusion: { machining: 0.08, router: 0.15 },
+  hobby: { machining: 0.1, router: 0.2 },
+  prosumer: { machining: 0.12, router: 0.25 },
+  fixedGantry: { machining: 0.12, router: 0.25 },
+  benchMill: { machining: 0.15, router: 0.3 },
+  rigidMill: { machining: 0.2, router: 0.35 },
+}
+
+/** The adaptive optimal load's floor (× D): F3's ×3 cap is reached near it (AC3). */
+export const ADAPTIVE_MIN_LOAD = 0.03
+
+/** The default adaptive optimal load (× D) for `row` on a machine of class `rigidity`. */
+export const adaptiveOptimalLoad = (row: MaterialRow, rigidity: Rigidity): number =>
+  ADAPTIVE_OPTIMAL_LOAD[rigidity][row.chart === 'machining' ? 'machining' : 'router']
+
 /** Without a machine or a machine rigidity, the lowest preset applies. */
 export const DEFAULT_RIGIDITY: Rigidity = 'extrusion'
 

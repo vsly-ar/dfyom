@@ -228,14 +228,19 @@ export function pocketRequest(
             return { kind: 'regionPocket', ...turned, inputs: [upper, lower] }
           },
         )
+      // AC1: adaptive clearing in a closed pocket only (open sides, workholding and a partly
+      // cleared region keep the rings: AC2); the floor pass stays offset (`withFloor`)
+      const adaptive = s.clearing === 'adaptive'
+      const closed = adaptive ? { ...strategy, clearing: 'adaptive' as const } : strategy
       // v0.1 rectangles and circles keep the v0.1 generator (byte-identical v0.1/v0.2
-      // output); general shapes (and a floor pass, PW6) go to the region generator in the face
-      // frame (T1 wiring)
+      // output); general shapes (and a floor pass, PW6, and adaptive clearing, AC1) go to the
+      // region generator in the face frame (T1 wiring)
       return Ok(
         isAnalyticOperation(op) &&
           op.through !== true &&
           Object.keys(rest).length === 0 &&
-          floorCut === undefined
+          floorCut === undefined &&
+          !adaptive
           ? {
               kind: 'pocket',
               ...turned,
@@ -245,7 +250,13 @@ export function pocketRequest(
               kind: 'regionPocket',
               ...turned,
               inputs: [
-                { ...base, ...material, cutting: c, operation: { ...placed, ...rest }, strategy },
+                {
+                  ...base,
+                  ...material,
+                  cutting: c,
+                  operation: { ...placed, ...rest },
+                  strategy: closed,
+                },
               ],
             },
       )

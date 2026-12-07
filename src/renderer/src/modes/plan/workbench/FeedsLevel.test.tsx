@@ -116,6 +116,46 @@ describe('Feeds level in the Plan dock (PW11)', () => {
     )
   })
 
+  it('AC3: the cut load slider sits at the level’s stop, steps 5 % by key and sends feeds.load', async () => {
+    const t = await renderFeeds()
+    const thumb = await within(t.feeds).findByRole('slider', { name: 'Cut load' })
+    expect(thumb).toHaveAttribute('aria-valuenow', '100')
+    expect(thumb).toHaveAttribute('aria-valuetext', '100 % · Normal')
+    expect(thumb).toHaveAttribute('aria-valuemin', '25')
+    expect(thumb).toHaveAttribute('aria-valuemax', '120')
+    expect(thumb).toHaveAccessibleDescription(/the levels are its stops/)
+    await expectNoAxeViolations()
+    thumb.focus()
+    await t.user.keyboard('{ArrowLeft}')
+    await waitFor(() =>
+      expect(t.bridge.calls.filter((c) => c.name === 'plan.operation.update')).toContainEqual(
+        expect.objectContaining({
+          args: expect.objectContaining({
+            passes: [expect.objectContaining({ feeds: { load: 95 } })],
+          }),
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(within(t.feeds).getByTestId('cut-load-value')).toHaveTextContent('95 %'),
+    )
+    const cut = operationPasses(t.s.plan(t.planId), t.pocket()).find((p) => p.type === 'clear')!
+    expect(cut.feeds?.load).toBe(95)
+    // between stops: the nearest level, tagged Custom
+    const level = within(t.feeds).getByRole('combobox', { name: 'Level' })
+    expect(level.querySelector('[data-field-tag]')).toHaveAttribute('data-field-tag', 'Custom')
+    // Page Down: ten steps
+    within(t.feeds).getByRole('slider', { name: 'Cut load' }).focus()
+    await t.user.keyboard('{PageDown}')
+    await waitFor(() =>
+      expect(within(t.feeds).getByRole('slider', { name: 'Cut load' })).toHaveAttribute(
+        'aria-valuetext',
+        '45 % · Custom',
+      ),
+    )
+    await expectNoAxeViolations()
+  })
+
   it('every Feeds control has its tip; the source tag sits in the input box', async () => {
     const t = await renderFeeds()
     await within(t.feeds).findByRole('combobox', { name: 'Level' })

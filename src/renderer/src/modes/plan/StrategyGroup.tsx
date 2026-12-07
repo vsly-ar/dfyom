@@ -83,7 +83,7 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
 /** The strategy parameters entered as a quantity (every other key is a choice). */
 type QuantityStrategyKey = Exclude<
   StrategyKey,
-  'direction' | 'pattern' | 'axis' | 'entry' | 'cycle' | 'springPass'
+  'direction' | 'pattern' | 'axis' | 'entry' | 'cycle' | 'springPass' | 'clearing'
 >
 
 /** Adjust steps per strategy length (inspector-layout.md § Step assignment per field). */
@@ -191,6 +191,25 @@ export function StrategyGroup({
             messages={fieldMessages(findings, 'strategy.cycle')}
             onChange={(v) => set('cycle', v)}
           />
+        </Slot>
+      )
+    // AC1: the clearing strategy, a Select (more strategies to come: rest, trochoidal)
+    if (key === 'clearing')
+      return (
+        <Slot key={key} field="strategy.clearing">
+          <Field label={label} readOnly={readOnly} info={s.tips.clearing}>
+            <Select
+              options={['offset', 'adaptive'].map((v) => ({
+                value: v,
+                label: s.choices['clearing']?.[v] ?? v,
+              }))}
+              value={String(resolved ?? 'offset')}
+              disabled={readOnly}
+              onValueChange={(v) => {
+                if (v !== String(resolved ?? 'offset')) set('clearing', v === 'offset' ? null : v)
+              }}
+            />
+          </Field>
         </Slot>
       )
     if (CHOICE_KEYS.has(key))

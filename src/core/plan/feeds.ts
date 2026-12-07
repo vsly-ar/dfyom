@@ -15,6 +15,7 @@ import type { MaterialClass } from '../library/item'
 import type { CuttingPreset, Tool } from '../library/tool'
 import type { Quantity } from '../quantity/quantity'
 import {
+  adaptiveSlot,
   checkCutting,
   cuttingAt,
   finishingAt,
@@ -47,10 +48,13 @@ import {
 import type { UnitSystem } from '../project/document'
 import {
   DEFAULT_FEEDS_LEVEL,
+  factorsOf,
   FEEDS_LEVEL_LABEL,
   FEEDS_LEVELS,
-  LEVEL_FACTORS,
+  levelAtLoad,
+  nearestLevel,
   type FeedsLevel,
+  type LoadFactors,
 } from '../feeds-speeds/levels'
 import { FEED_FIELDS, type FeedField, type OverridesDTO } from './plan.dto'
 import type { PassShape, WallsParams } from './passes/model'
@@ -140,10 +144,25 @@ export interface FeedsInput {
   readonly level?: FeedsLevel
   /** Where `level` comes from (absent: the default). */
   readonly levelSource?: LevelSource
+  /**
+   * AC3: the load slider (25–120 %), which replaces the level's factors when set: the pass's own
+   * (`levelSource` `pass`) or adaptive's first load in a metal (`adaptiveStart`).
+   * Doc: docs/plans/proposal-adaptive-clearing.md#load-slider-acq1
+   */
+  readonly load?: number
+  /**
+   * AC1/AC3: the pocket's clearing pass is adaptive: the calculator rates it at its bounded
+   * engagement (F3, the equal-force stepdown) and suggests its optimal load as the stepover.
+   * Doc: docs/plans/proposal-adaptive-clearing.md#stepdown-and-feed-the-equal-force-rule
+   */
+  readonly clearing?: 'adaptive'
 }
 
-/** Where a pass's feeds level comes from: its own, the machine's default, or `normal`. */
-export type LevelSource = 'pass' | 'machine' | 'default'
+/**
+ * Where a pass's feeds level comes from: its own, the machine's default, or `normal`; AC3:
+ * `adaptiveStart`, adaptive's first load in a metal (50 %) while the pass has none of its own.
+ */
+export type LevelSource = 'pass' | 'machine' | 'default' | 'adaptiveStart'
 
 /** A pass's feeds level as resolved (PW11). */
 export interface ResolvedLevel {
@@ -159,6 +178,29 @@ export interface ResolvedLevel {
    * or the clamped feed), so the stepover stays normal's; the stepdown still follows the level.
    */
   readonly aeHeld?: true
+  /**
+   * AC3: the load (%) the pass runs at, when set (the slider); `value` is then the level whose
+   * stop is nearest.
+   */
+  readonly load?: number
+}
+
+/**
+ * AC3: an adaptive pass's feeds beyond the five fields: its optimal load and the slot values its
+ * entry (helix, ramp) and any piece cut by offset rings run at.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#stepdown-and-feed-the-equal-force-rule
+ */
+export interface AdaptiveFeeds {
+  /** The optimal load a_e (mm): the stepover used. */
+  readonly optimalLoad: number
+  /** The slot's feed and stepdown at the same load (mm/min, mm), ≤ the values used. */
+  readonly slotFeedRate: number
+  readonly slotPlungeRate: number
+  readonly slotStepdown: number
+  /** The stepover offset rings would take in its place (the strategy's, at the level). */
+  readonly slotStepover: number
+  /** The machine's X/Y feed limit (mm/min), the per-move feed's cap; absent: none known. */
+  readonly maxFeed?: number
 }
 
 export type FeedWarningCode = CuttingWarningCode | 'feeds.lockInactive'
@@ -214,6 +256,8 @@ export interface ResolvedFeeds {
   readonly warnings: readonly FeedWarning[]
   /** PW11: the feeds level these values are at. */
   readonly level: ResolvedLevel
+  /** AC3: an adaptive clearing pass's optimal load and slot values (absent: not adaptive). */
+  readonly adaptive?: AdaptiveFeeds
 }
 
 /** The inside-arc feed of a helical bore (F13, DF166), at the values used. */
@@ -374,11 +418,15 @@ export function pickPreset(
 /** Strategy fallback (stepdown/stepover only), docs/modes/plan-v0.1.md#pass-strategies-v01. */
 function fallback(
   field: 'stepdown' | 'stepover',
-  i: Pick<FeedsInput, 'kind' | 'tool' | 'facingDepth'>,
+  i: Pick<FeedsInput, 'kind' | 'tool' | 'facingDepth' | 'clearing'>,
 ): Option<number> {
   const D = i.tool.diameter.canonical
   if (i.kind === 'drilling' || i.kind === 'chamfer') return None
-  if (field === 'stepover') return Some((i.kind === 'facing' ? 0.75 : 0.4) * D)
+  // AC3: adaptive's optimal load without calculator data: the hobby metal default
+  if (field === 'stepover')
+    return Some(
+      (i.kind === 'facing' ? 0.75 : i.clearing === 'adaptive' ? ADAPTIVE_FALLBACK_LOAD : 0.4) * D,
+    )
   if (i.kind === 'facing') return i.facingDepth === undefined ? None : Some(i.facingDepth)
   return Some(0.25 * D)
 }
@@ -470,18 +518,30 @@ function presetUse(
   }
 }
 
-/** The calculator's engagement: the strategy's (facing: its stepover, never an entered one). */
+/** AC3: adaptive's optimal load without calculator data (× D; the hobby metal row). */
+const ADAPTIVE_FALLBACK_LOAD = 0.1
+
+/**
+ * The calculator's engagement: the strategy's (facing: its stepover, never an entered one; AC3:
+ * an adaptive pocket at its entered stepover, else the calculator's optimal load).
+ */
 function engagementOf(
   i: Pick<
     FeedsInput,
     'kind' | 'tool' | 'helixPitch' | 'chamferDepth' | 'chamferPassDepth' | 'chamferPlunge'
-  >,
+  > &
+    Partial<Pick<FeedsInput, 'clearing' | 'overrides'>>,
 ): Engagement {
   const D = i.tool.diameter.canonical
   switch (i.kind) {
     case 'facing':
       return { kind: 'stepover', ae: 0.75 * D }
     case 'pocket':
+      if (i.clearing === 'adaptive') {
+        const ae = i.overrides?.stepover?.canonical
+        return ae === undefined ? { kind: 'adaptive' } : { kind: 'adaptive', ae }
+      }
+      return { kind: 'slot' }
     case 'profile':
       return { kind: 'slot' }
     case 'drilling':
@@ -540,19 +600,37 @@ const perField = <T>(f: (field: FeedField) => T): Record<FeedField, T> =>
  */
 export function resolveFeeds(i: FeedsInput, data?: readonly MaterialRow[]): ResolvedFeeds {
   const level = i.level ?? DEFAULT_FEEDS_LEVEL
-  const resolved = resolveAtLevel(i, level, true, data)
-  if (level === DEFAULT_FEEDS_LEVEL) return resolved
+  const own: Scale = { level, ...(i.load === undefined ? {} : { load: i.load }) }
+  const resolved = resolveAtLevel(i, own, true, data)
+  if (level === DEFAULT_FEEDS_LEVEL && i.load === undefined) return resolved
   // rule 1 (proposal § Levels): a level never lowers the chip load, so never into rubbing. A
   // narrower stepover thins the chip where the feed cannot follow (a preset's feed, the feed
-  // clamp): then the stepover stays normal's; if the chip is still thinner, all of normal's values
-  const normal = resolveAtLevel(i, DEFAULT_FEEDS_LEVEL, true, data)
+  // clamp): then the stepover stays normal's; if the chip is still thinner, all of normal's values.
+  // AC3: below the conservative stop a load lowers the chip on purpose (never under the row's
+  // minimum), so its reference is normal's depths at the load's chip
+  const f = factorsOf(level, i.load)
+  const reference: Scale =
+    f.chip < 1
+      ? { level: DEFAULT_FEEDS_LEVEL, factors: { ap: 1, ae: 1, rangePos: 0, chip: f.chip } }
+      : { level: DEFAULT_FEEDS_LEVEL }
+  const normal = resolveAtLevel(i, reference, true, data)
   const fzNormal = normal.used.map((u) => u.fz)
   const thinner = (r: ResolvedFeeds): boolean =>
     fzNormal.isSome() && r.used.mapOr(false, (u) => u.fz < fzNormal.unwrap() * (1 - 1e-9))
   if (!thinner(resolved)) return resolved
-  const apOnly = resolveAtLevel(i, level, false, data)
+  const apOnly = resolveAtLevel(i, own, false, data)
   if (!thinner(apOnly)) return { ...apOnly, level: { ...apOnly.level, aeHeld: true } }
   return { ...normal, level: { ...resolved.level, held: true } }
+}
+
+/**
+ * The level or load a resolution runs at; `factors` set the calculator's directly (the rubbing
+ * guard's reference).
+ */
+interface Scale {
+  readonly level: FeedsLevel
+  readonly load?: number
+  readonly factors?: LoadFactors
 }
 
 /** The largest stepover a level may raise to (× D): the command's limit for pockets. */
@@ -560,10 +638,11 @@ const LEVEL_STEPOVER_CAP = 0.9
 
 function resolveAtLevel(
   i: FeedsInput,
-  level: FeedsLevel,
+  scale: Scale,
   withAe: boolean,
   data?: readonly MaterialRow[],
 ): ResolvedFeeds {
+  const { level } = scale
   const applicable =
     i.kind === 'drilling' || i.kind === 'chamfer' ? DRILLING : i.kind === 'line' ? LINE : MILLING
   const noData = calculatorNoData(i, data)
@@ -575,7 +654,7 @@ function resolveAtLevel(
   // PW11: the level scales the stepover and a preset's or default stepdown (the calculator's
   // stepdown through `CuttingInput.level`); a raise only where the calculator owns the cut (auto
   // mode), a lowering everywhere; entered and locked values stay
-  const factors = LEVEL_FACTORS[level]
+  const factors = scale.factors ?? factorsOf(level, scale.load)
   const D = i.tool.diameter.canonical
   const aeScale = !withAe ? 1 : auto === 'on' ? factors.ae : Math.min(1, factors.ae)
   const apScale = Math.min(1, factors.ap)
@@ -584,12 +663,20 @@ function resolveAtLevel(
   const plain = engagementOf(i)
   const engagement: Engagement =
     plain.kind === 'stepover' ? { kind: 'stepover', ae: scaleAe(plain.ae) } : plain
+  // AC3: an adaptive pass's optimal load comes from the calculator, which scales it itself
+  const adaptive = engagement.kind === 'adaptive'
   const base: CuttingInput = {
     tool: i.tool,
     materialClass: i.materialClass,
     engagement,
     machine: i.machine,
     ...(level === DEFAULT_FEEDS_LEVEL ? {} : { level }),
+    ...(scale.load === undefined ? {} : { load: scale.load }),
+    ...(scale.factors !== undefined
+      ? { factors: adaptive && !withAe ? { ...scale.factors, ae: 1 } : scale.factors }
+      : adaptive && !withAe
+        ? { factors: { ...factors, ae: 1 } }
+        : {}),
   }
   const run = (locked: LockedInputs): CuttingSuggestion =>
     data === undefined
@@ -609,9 +696,12 @@ function resolveAtLevel(
     return o === undefined ? None : Some(given(o.canonical, 'override', f))
   }
   const strategy = (f: FeedField): Option<ResolvedFeed> =>
-    f === 'stepdown' || f === 'stepover'
-      ? fallback(f, i).map((v) => leveled(f, given(v, 'strategy', f)))
-      : None
+    f === 'stepover' && adaptive && noData.isNone()
+      ? // AC3: adaptive's default stepover is the calculator's optimal load at the level
+        run({}).stepover.map((v) => ({ ...given(v.value, 'strategy', f) }))
+      : f === 'stepdown' || f === 'stepover'
+        ? fallback(f, i).map((v) => leveled(f, given(v, 'strategy', f)))
+        : None
   const or = (a: Option<ResolvedFeed>, b: () => Option<ResolvedFeed>) => (a.isSome() ? a : b())
   const warnings: FeedWarning[] = []
 
@@ -657,7 +747,8 @@ function resolveAtLevel(
     if (active['ae'] !== undefined && engagement.kind === 'stepover')
       lockEngagement = { kind: 'stepover', ae: active['ae'] }
     const recommendation = (sugg: CuttingSuggestion, f: FeedField): Option<ResolvedFeed> => {
-      if (f === 'stepover') return strategy(f)
+      // AC3: adaptive's stepover is the calculator's optimal load
+      if (f === 'stepover' && !(adaptive && sugg.stepover.isSome())) return strategy(f)
       const calc = sugg[f].map((v): ResolvedFeed => ({
         value: v.value,
         unit: UNIT[f],
@@ -754,7 +845,59 @@ function resolveAtLevel(
     arc,
     concaveArcs,
     warnings,
-    level: { value: level, source: i.levelSource ?? 'default' },
+    level: {
+      value: scale.load === undefined ? level : nearestLevel(scale.load),
+      source: i.levelSource ?? 'default',
+      ...(scale.load === undefined ? {} : { load: scale.load }),
+    },
+    ...(adaptive
+      ? adaptiveFeedsOf(
+          base,
+          fields,
+          i.machine,
+          scaleAe(fallback('stepover', { kind: i.kind, tool: i.tool }).unwrapOr(0.4 * D)),
+          data,
+        )
+      : {}),
+  }
+}
+
+/**
+ * AC3: an adaptive pass's optimal load and slot values: the calculator's slot feed and stepdown
+ * at the same load, at most the values used (a preset's or an entered feed already lower).
+ */
+function adaptiveFeedsOf(
+  base: CuttingInput,
+  fields: Readonly<Record<FeedField, Option<ResolvedFeed>>>,
+  machine: Option<MachineLimits>,
+  offsetStepover: number,
+  data: readonly MaterialRow[] | undefined,
+): { adaptive?: AdaptiveFeeds } {
+  const value = (f: FeedField) => fields[f].map((r) => r.value)
+  const feed = value('feedRate')
+  const plunge = value('plungeRate')
+  const stepdown = value('stepdown')
+  const stepover = value('stepover')
+  if (feed.isNone() || plunge.isNone() || stepdown.isNone() || stepover.isNone()) return {}
+  const slot = data === undefined ? adaptiveSlot(base) : adaptiveSlot(base, data)
+  return {
+    adaptive: {
+      optimalLoad: stepover.unwrap(),
+      slotFeedRate: Math.min(
+        feed.unwrap(),
+        slot.mapOr(Infinity, (v) => v.feedRate),
+      ),
+      slotPlungeRate: Math.min(
+        plunge.unwrap(),
+        slot.mapOr(Infinity, (v) => v.plungeRate),
+      ),
+      slotStepdown: Math.min(
+        stepdown.unwrap(),
+        slot.mapOr(Infinity, (v) => v.stepdown),
+      ),
+      slotStepover: Math.max(stepover.unwrap(), offsetStepover),
+      ...(machine.isSome() ? { maxFeed: machine.unwrap().maxFeedXY } : {}),
+    },
   }
 }
 
@@ -779,8 +922,10 @@ export interface LevelRow {
  * same resolution that makes the gCode (`resolveFeeds` with the level replaced).
  */
 export function feedsLevels(i: FeedsInput, data?: readonly MaterialRow[]): LevelRow[] {
+  // AC3: each level at its own stop (a load set on the pass is not the chart's)
+  const { load: _load, ...atLevel } = i
   return FEEDS_LEVELS.map((level) => {
-    const r = resolveFeeds({ ...i, level }, data)
+    const r = resolveFeeds({ ...atLevel, level }, data)
     const value = (f: FeedField): Option<number> =>
       r.applicable.includes(f) ? r.fields[f].map((v) => v.value) : None
     const feed = value('feedRate')
@@ -939,14 +1084,21 @@ function floorFeeds(
   allowance: number,
   mainWhy: readonly WhyFactor[],
 ): PassFeeds {
+  // AC3: after an adaptive clearing the floor is cut by offset rings: at the slot values
+  const { adaptive: a, ...shared } = finishShared(main, pass, [
+    ...mainWhy,
+    { factor: 'Floor pass', effect: `Stepdown ${num(allowance, 3)} mm: the floor allowance` },
+  ])
+  const slot = (f: Option<ResolvedFeed>, value: number | undefined): Option<ResolvedFeed> =>
+    value === undefined ? f : f.map((r) => ({ value, unit: r.unit, source: r.source }))
   return {
-    ...finishShared(main, pass, [
-      ...mainWhy,
-      { factor: 'Floor pass', effect: `Stepdown ${num(allowance, 3)} mm: the floor allowance` },
-    ]),
+    ...shared,
     finish: None,
     fields: {
       ...main.fields,
+      feedRate: slot(main.fields.feedRate, a?.slotFeedRate),
+      plungeRate: slot(main.fields.plungeRate, a?.slotPlungeRate),
+      stepover: slot(main.fields.stepover, a?.slotStepover),
       stepdown: main.fields.stepdown.isSome()
         ? Some({ value: allowance, unit: 'mm', source: 'strategy' })
         : main.fields.stepdown,
@@ -1066,9 +1218,27 @@ const LIMIT_STEP: Readonly<Partial<Record<DerivationStep['step'], string>>> = {
 /** The factors behind the cutting pass's feeds: their source, locks, adaptation and limits. */
 function whyOf(i: FeedsInput, r: ResolvedFeeds): readonly WhyFactor[] {
   const out: WhyFactor[] = []
-  // PW11: the level first ("Level conservative · a_p 0.6× · a_e 0.75×")
-  if (r.level.value !== DEFAULT_FEEDS_LEVEL) {
-    const f = LEVEL_FACTORS[r.level.value]
+  // PW11: the level first ("Level conservative · a_p 0.6× · a_e 0.75×"); AC3: or the load
+  // ("Load 50 % · a_p 0.5× · a_e 0.63× · chip load 0.71 of its position")
+  const load = r.level.load
+  if (load !== undefined) {
+    const f = factorsOf(r.level.value, load)
+    const stop = levelAtLoad(load)
+    const of = r.level.source === 'adaptiveStart' ? ' (adaptive start)' : ''
+    out.push({
+      factor: `Load ${load} %${stop === undefined ? '' : ` · ${FEEDS_LEVEL_LABEL[stop].toLowerCase()}`}${of}`,
+      effect:
+        r.level.held === true
+          ? 'held at normal: it would thin the chip'
+          : [
+              `a_p ${num(f.ap, 2)}×`,
+              r.level.aeHeld === true ? 'a_e kept: it would thin the chip' : `a_e ${num(f.ae, 2)}×`,
+              ...(f.rangePos > 0 ? [`chip load +${num(f.rangePos, 3)} of its range`] : []),
+              ...(f.chip < 1 ? [`chip load lowered: ${num(f.chip, 2)} of its position`] : []),
+            ].join(' · '),
+    })
+  } else if (r.level.value !== DEFAULT_FEEDS_LEVEL) {
+    const f = factorsOf(r.level.value)
     const of = r.level.source === 'machine' ? ' (machine)' : ''
     out.push({
       factor: `Level ${FEEDS_LEVEL_LABEL[r.level.value].toLowerCase()}${of}`,
@@ -1085,6 +1255,27 @@ function whyOf(i: FeedsInput, r: ResolvedFeeds): readonly WhyFactor[] {
   const fields = r.applicable.flatMap((f) => r.fields[f].mapOr([], (v) => [{ f, v }]))
   const has = (s: FeedSource) => fields.some(({ v }) => v.source === s)
   if (has('calculator')) out.push({ factor: 'Calculator', effect: `${i.materialClass} data` })
+  // AC3: adaptive's bounded engagement and equal-force stepdown
+  if (r.adaptive !== undefined) {
+    const D = i.tool.diameter.canonical
+    const thinning = r.used.mapOr(undefined, (u) => u.chipThinning)
+    out.push({
+      factor: 'Adaptive',
+      effect: [
+        `a_e ${num(r.adaptive.optimalLoad / D, 3)} D`,
+        ...(thinning !== undefined && thinning > 1 ? [`chip thinning ×${num(thinning, 2)}`] : []),
+      ].join(' · '),
+    })
+    const f14 = r.fields.stepdown.mapOr(undefined, (v) =>
+      v.source === 'calculator' ? v.derivation?.find((d) => d.step === 'F14') : undefined,
+    )
+    const apSlot = f14?.inputs['apSlot']
+    if (f14 !== undefined && typeof apSlot === 'number' && apSlot > 0)
+      out.push({
+        factor: 'Equal force',
+        effect: `a_p ${num(f14.result, 2)} mm (${num(f14.result / apSlot, 1)} × slot)`,
+      })
+  }
   if (has('preset'))
     i.preset.map((p) =>
       out.push({

@@ -14,6 +14,7 @@ import {
 import { DIRECTIONS as FACE_DIRECTIONS } from '../geometry/face'
 import { NAME_MAX, quantityDto } from '../library/item'
 import { FeedsLevelSchema } from '../library/machine.dto'
+import { LOAD_MAX, LOAD_MIN, LOAD_STEP } from '../feeds-speeds/levels'
 import { SnapshotDtoSchema } from '../library/snapshot'
 import { RETRACTIONS } from '../toolpath/links'
 import {
@@ -115,6 +116,11 @@ export const ENTRIES = ['helix', 'ramp', 'plunge', 'contour'] as const
 export const DRILL_CYCLES = ['simple', 'peck', 'chipBreak', 'helix'] as const
 /** A wall finishing pass's spring pass (PW6): `on` repeats the last finishing level once. */
 export const SPRING_PASS = ['off', 'on'] as const
+/**
+ * A pocket's clearing (AC1, docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes):
+ * offset rings (the default) or adaptive (engagement held at the stepover).
+ */
+export const CLEARINGS = ['offset', 'adaptive'] as const
 
 /**
  * The strategy parameters the user set (sparse: an omitted one takes its default when the plan
@@ -135,6 +141,7 @@ export const StrategyDtoSchema = z
     springPass: z.enum(SPRING_PASS).optional(),
     floorAllowance: length().optional(),
     cornerRadius: length().optional(),
+    clearing: z.enum(CLEARINGS).optional(),
     cycle: z.enum(DRILL_CYCLES).optional(),
     peckDepth: length().optional(),
     chipBreakBack: length().optional(),
@@ -271,6 +278,14 @@ export type AppliedPresetDTO = z.output<typeof AppliedPresetDtoSchema>
 
 export const PassFeedsDtoSchema = z.object({
   level: FeedsLevelSchema.optional().describe("PW11: feeds level; default: the machine's"),
+  load: z
+    .number()
+    .int()
+    .min(LOAD_MIN)
+    .max(LOAD_MAX)
+    .multipleOf(LOAD_STEP)
+    .optional()
+    .describe('AC3: load %, the levels as stops (60/80/100/120); replaces the level'),
   preset: AppliedPresetDtoSchema.optional().describe('PW12: applied cutting preset'),
   presetName: z.string().min(1).max(PRESET_NAME_MAX).optional().describe('Default: by material'),
   auto: z

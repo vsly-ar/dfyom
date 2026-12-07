@@ -1,0 +1,1274 @@
+/**
+ * Adaptive clearing of one level of a closed pocket piece (AC1): a helix bore, then
+ * engagement-tracked passes that keep the tool's engagement angle at or under the optimal load,
+ * then a boundary loop round the piece's tool-centre region (leaving the finishing allowance).
+ * Headless and deterministic; the 2D port gives the regions, a raster of the level's cleared
+ * area gives the engagement (ACQ11: raster). `generateRegionPocket` emits the moves.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes (§ Generation (one level)),
+ * docs/research/2026-12-07-adaptive-ac0-baseline.md
+ *
+ * The raster: cells of `cell` mm; a cell is cleared when the whole cell lies in a tool disc the
+ * path has swept; a cell a disc's edge crosses keeps that disc (the latest) and a point in it is
+ * tested exactly against it, so the cut's edges are exact up to the discs a cell forgets (read as
+ * material: the safe side). The engagement at a tool position is the share of the periphery
+ * circle, probed at 1° on a circle inset by `PROBE_INSET` (the oracle's), that lies on material
+ * (the walls and islands included). The limit is converted to that circle (`probeLimit`) less
+ * `GUARD_DEG`: the engagement is taken at the steps' ends, the oracle samples between them.
+ *
+ * Passes (proposal § Generation 3, FreeCAD's Adaptive as an algorithm reference only, ACQ5): from
+ * a start in cleared area with material on the cutting side (right of the travel for climb), step
+ * by `step`; each step's heading is searched within ±step/ρ (ρ: the minimum cutting radius) for
+ * the heading turned farthest towards the material whose engagement stays ≤ the limit, the tool
+ * centre inside the piece (a position outside reads as over the limit, so a pass slides along the
+ * piece's boundary). A pass ends where no heading holds the limit, after `AIR_END` of air once it
+ * has cut, or at `AIR_START` of air before it cuts. The first pass starts where the helix ends,
+ * tangent to the bore (a spiral out of it falls out of the tracking); later passes start at points
+ * of earlier passes (the latest pass first, from its start on) that still see material on their
+ * cutting side within reach, else at the cleared position nearest the tool with material within
+ * R + a_e (`frontier`). Each start is reached by a feed at the level where the straight way is
+ * cleared, else over the top (AC2 links in cleared area). Then the boundary loop round every loop
+ * of the piece; in T's corners it reads over the limit (the corner material the passes' minimum
+ * radius leaves), up to `LOOP_MAX_DEG` (AC5 peels them first).
+ *
+ * Patents (ACQ10, AC0 report): no two-arc slot passes (US 7,577,490, live on Google Patents until
+ * 2026-12-17): a piece narrower than the tool (its tool-centre region's inscribed circle under
+ * R) is not cut adaptively; `generateRegionPocket` clears it by offset rings (`ADAPTIVE_NARROW`).
+ */
+import type { Vec2 } from '../geometry/model'
+import {
+  arcRadius,
+  arcSweep,
+  chainBounds,
+  type Loop,
+  type Region,
+  type RegionPiece,
+} from '../geometry/2d/model'
+import type { Region2dPort } from '../geometry/2d/port'
+import { Err, fail, Ok, type AppResult } from '../../shared/result'
+import { noSteps, type Steps } from '../workers/steps'
+import type { AdaptiveFallback } from './model'
+import { segLength, segPoint, type Seg } from './path'
+import { tangentAt, tangentEnd } from './leads'
+import { fitOpenPolyline } from '../geometry/2d/fit-polyline'
+import { deepestPoint, elementSeg, loopRing, ringFrom, type RingNode } from './region-rings'
+
+const DEG = 180 / Math.PI
+/** Probe points on the periphery circle (1°). */
+const PROBES = 360
+/** The probe circle's inset (mm): material thinner than this at the periphery does not count (the oracle's). */
+const PROBE_INSET = 0.01
+/**
+ * The generator holds the limit less this (degrees): its engagement is taken at the steps' ends
+ * and on a 1° probe; the oracle samples between them (AC0: ≈ 1° at p99).
+ */
+const GUARD_DEG = 2
+/** Engagement under this (degrees) is air. */
+const AIR_DEG = 2
+/**
+ * AC2: the height above the level's floor stay-down links run at (mm; ACQ4/ACQ8: off the floor,
+ * not rubbing it). A short link lifts less (its rise and fall need room); under
+ * `LINK_LIFT_MIN` it stays on the floor.
+ */
+export const LINK_LIFT = 0.2
+export const LINK_LIFT_MIN = 0.01
+/** Step iterations between `steps.step()` calls (≈ 10–40 ms). */
+const STEP_BATCH = 1000
+/** Most raster cells per piece (16 M: 16 MB per mask). */
+const MAX_CELLS = 16_000_000
+/**
+ * Bisection rounds of the heading search over the whole turn range (to its 1/64: ≈ 0.002 mm
+ * across a step, under the raster's cell).
+ */
+const BISECT = 6
+
+/** A heading tried for a step: where it ends, its direction, the engagement there (over the limit: only known to be over). */
+interface Probe {
+  readonly x: number
+  readonly y: number
+  readonly a: number
+  readonly e: number
+  readonly d: number
+}
+/** A step clearing less than this share of a_e × its length counts as air. */
+const AIR_SHARE = 0.05
+/** A pass clearing less than this share of a_e × R offers no starts for later passes. */
+const MIN_PASS_SHARE = 0.5
+/**
+ * AC2: a stay-down link may be at most this multiple of the straight distance (FreeCAD's keep
+ * tool down ratio, proposal § Linking: stay-down); longer, the tool goes over the top.
+ */
+export const KEEP_DOWN_RATIO = 3
+/** Most steps of one pass (a guard; a pass round a 1 m pocket at D/30 takes ≈ 15 000). */
+const MAX_PASS_STEPS = 200_000
+
+export interface AdaptiveInput {
+  /** The piece's tool-centre region: the tool centre stays in it (normalised). */
+  readonly piece: RegionPiece
+  /** Tool radius (mm). */
+  readonly radius: number
+  /** Optimal load: the radial width of cut a_e (mm) the engagement is held to. */
+  readonly optimalLoad: number
+  /** Climb: the material on the right of the travel (counter-clockwise round a bore). */
+  readonly climb: boolean
+  /** The entry helix: centre and radius (its bore is the first cleared area). */
+  readonly helix: { readonly center: Vec2; readonly radius: number }
+  /** Smallest radius of the tool-centre path inside a pass (mm; default 0.1 D). */
+  readonly minCuttingRadius?: number
+  /** Raster cell (mm; default D/100, at least 0.01, coarser to stay under 16 M cells). */
+  readonly cell?: number
+  /** Step along a pass (mm; default D/30). */
+  readonly step?: number
+}
+
+/**
+ * How the tool reaches a cut from where the last one ended (AC2): `stay`, fed at the level (plus
+ * the lift) along `path` through what the level has cleared (its first point where the last cut
+ * ended, its last the cut's start; one point: the tool is there); `retract`, over the top.
+ */
+export type AdaptiveLink =
+  { readonly kind: 'stay'; readonly path: readonly Vec2[] } | { readonly kind: 'retract' }
+
+export type AdaptiveCut =
+  | {
+      readonly kind: 'pass'
+      /** Tool-centre polyline, from the start. */
+      readonly points: readonly Vec2[]
+      /** The engagement the generator measured at each point (probe degrees; 0 at the start). */
+      readonly deg: readonly number[]
+      readonly link: AdaptiveLink
+      /** The tool ends clear of material (a rapid lift there meets nothing). */
+      readonly free: boolean
+    }
+  | {
+      /** The boundary loop: a whole loop of the piece's tool-centre region. */
+      readonly kind: 'loop'
+      readonly ring: readonly Seg[]
+      /** AC3: the largest engagement measured along each of `ring`'s segments (probe degrees). */
+      readonly segDeg: readonly number[]
+      readonly link: AdaptiveLink
+      readonly free: boolean
+    }
+
+export interface AdaptivePlan {
+  /** Where the helix starts and ends on its circle (rad). */
+  readonly helix: { readonly center: Vec2; readonly radius: number; readonly angle: number }
+  readonly cuts: readonly AdaptiveCut[]
+  /** The limit as the engagement angle of a straight cut at the optimal load (degrees). */
+  readonly limitDeg: number
+  /** The limit on the inset probe circle (degrees): what the generator holds. */
+  readonly probeLimitDeg: number
+  /** Largest engagement the generator measured on the passes and on the loop (probe degrees). */
+  readonly passMaxDeg: number
+  readonly loopMaxDeg: number
+  /** Area the passes and the loop left uncut within reach of the piece (mm², raster). */
+  readonly leftArea: number
+  /**
+   * AC2: the stay-down way from where the level ends (the last cut's end) to the helix's start,
+   * through the cleared level, for the next level's helix (undefined: none, it goes over the top).
+   */
+  readonly toNextLevel: readonly Vec2[] | undefined
+  /** Raster size and the steps taken (for the perf report). */
+  readonly cells: number
+  readonly stepCount: number
+}
+
+/** Engagement angle (degrees) of a straight cut of width `ae` by a tool of radius `R`, probed at `r`. */
+export const probeLimit = (ae: number, R: number, r = R): number =>
+  Math.acos(Math.max(-1, Math.min(1, (R - ae) / r))) * DEG
+
+/** Straight-cut engagement angle (degrees) at width `ae`, tool radius `R`. */
+export const loadAngle = (ae: number, R: number): number => probeLimit(ae, R, R)
+
+// ------------------------------------------------------------------ raster
+
+interface Grid {
+  readonly x0: number
+  readonly y0: number
+  readonly cell: number
+  readonly nu: number
+  readonly nv: number
+}
+
+/** A loop as polygon vertices, arcs as chords within `tol` (mm). */
+export function flattenLoop(l: Loop, tol: number): Vec2[] {
+  const out: Vec2[] = []
+  for (const e of l.elements) {
+    out.push(e.a)
+    if (e.kind !== 'arc') continue
+    const r = arcRadius(e)
+    const sweep = arcSweep(e)
+    const max = r <= tol ? Math.PI / 2 : 2 * Math.acos(1 - tol / r)
+    const n = Math.max(1, Math.ceil(Math.abs(sweep) / max))
+    const a0 = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0])
+    for (let k = 1; k < n; k++) {
+      const a = a0 + (sweep * k) / n
+      out.push([e.centre[0] + r * Math.cos(a), e.centre[1] + r * Math.sin(a)])
+    }
+  }
+  return out
+}
+
+/** Sets `mask` to 1 at the cells whose centres lie inside the polygons (even-odd). */
+function rasterize(polys: readonly Vec2[][], g: Grid, mask: Uint8Array): void {
+  const rows: number[][] = Array.from({ length: g.nv }, () => [])
+  for (const poly of polys)
+    for (let k = 0; k < poly.length; k++) {
+      const p = poly[k]!
+      const q = poly[(k + 1) % poly.length]!
+      if (p[1] === q[1]) continue
+      const [lo, hi] = p[1] < q[1] ? [p, q] : [q, p]
+      const j0 = Math.max(0, Math.ceil((lo[1] - g.y0) / g.cell - 0.5))
+      const j1 = Math.min(g.nv - 1, Math.ceil((hi[1] - g.y0) / g.cell - 0.5) - 1)
+      for (let j = j0; j <= j1; j++) {
+        const y = g.y0 + (j + 0.5) * g.cell
+        rows[j]!.push(lo[0] + ((y - lo[1]) * (hi[0] - lo[0])) / (hi[1] - lo[1]))
+      }
+    }
+  for (let j = 0; j < g.nv; j++) {
+    const xs = rows[j]!.sort((a, b) => a - b)
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const a = Math.max(0, Math.ceil((xs[k]! - g.x0) / g.cell - 0.5))
+      const b = Math.min(g.nu - 1, Math.ceil((xs[k + 1]! - g.x0) / g.cell - 0.5) - 1)
+      mask.fill(1, j * g.nu + a, j * g.nu + b + 1)
+    }
+  }
+}
+
+const regionPolys = (r: Region, tol: number): Vec2[][] =>
+  r.pieces.flatMap((p) => [p.outer, ...p.holes]).map((l) => flattenLoop(l, tol))
+
+/**
+ * The level's material state: `cleared` (1 = the whole cell is cut), `target` (1 = within reach
+ * of the piece, to be cut), `allowed` (1 = a tool centre in this cell stays inside the piece).
+ * A cell a disc's edge crosses keeps that disc (`owner`, the latest one): a point in an uncleared
+ * cell is tested exactly against its owner, so the edges of the cuts are exact up to which disc a
+ * cell remembers (an older disc forgotten reads as material: the safe side).
+ */
+class Field {
+  readonly cleared: Uint8Array
+  readonly target: Uint8Array
+  readonly allowed: Uint8Array
+  private readonly owner: Int32Array
+  private dx = new Float64Array(1024)
+  private dy = new Float64Array(1024)
+  private dr2 = new Float64Array(1024)
+  private discs = 0
+  /** Target cells not yet cleared. */
+  left = 0
+  private readonly half: number
+  /** 1 / the cell (a multiply in the hot loops). */
+  private readonly inv: number
+  private readonly px: Float64Array
+  private readonly py: Float64Array
+  private readonly wx: Float64Array
+  private readonly wy: Float64Array
+
+  constructor(
+    readonly g: Grid,
+    readonly R: number,
+    readonly probe: number,
+  ) {
+    const n = g.nu * g.nv
+    this.cleared = new Uint8Array(n)
+    this.target = new Uint8Array(n)
+    this.allowed = new Uint8Array(n)
+    this.owner = new Int32Array(n).fill(-1)
+    this.half = (g.cell * Math.SQRT2) / 2
+    this.inv = 1 / g.cell
+    const ang = (k: number) => ((k + 0.5) * 2 * Math.PI) / PROBES
+    this.px = Float64Array.from({ length: PROBES }, (_, k) => probe * Math.cos(ang(k)))
+    this.py = Float64Array.from({ length: PROBES }, (_, k) => probe * Math.sin(ang(k)))
+    // the link check's wider circle: one cell outside the periphery
+    const w = R + g.cell
+    this.wx = Float64Array.from({ length: PROBES }, (_, k) => w * Math.cos(ang(k)))
+    this.wy = Float64Array.from({ length: PROBES }, (_, k) => w * Math.sin(ang(k)))
+  }
+
+  countTarget(): void {
+    let n = 0
+    for (let k = 0; k < this.target.length; k++) n += this.target[k]!
+    this.left = n
+  }
+
+  private index(x: number, y: number): number {
+    const i = Math.floor((x - this.g.x0) * this.inv)
+    const j = Math.floor((y - this.g.y0) * this.inv)
+    if (i < 0 || j < 0 || i >= this.g.nu || j >= this.g.nv) return -1
+    return j * this.g.nu + i
+  }
+
+  isAllowed(x: number, y: number): boolean {
+    const k = this.index(x, y)
+    return k >= 0 && this.allowed[k] === 1
+  }
+
+  /** Whether the point (x, y) is uncut (outside the raster: the walls, uncut). */
+  material(x: number, y: number): boolean {
+    const k = this.index(x, y)
+    if (k < 0) return true
+    if (this.cleared[k] === 1) return false
+    const o = this.owner[k]!
+    if (o < 0) return true
+    const ex = x - this.dx[o]!
+    const ey = y - this.dy[o]!
+    return ex * ex + ey * ey > this.dr2[o]!
+  }
+
+  /**
+   * Engagement at a tool centre (degrees on the probe circle): probe points on material. With
+   * `cap`, it stops as soon as the count passes the cap (the value returned is then only known
+   * to be over it: AC2, the heading search needs no more).
+   */
+  engagement(x: number, y: number, cap = Infinity): number {
+    const most = (cap * PROBES) / 360
+    // `material` inlined: the generator's hottest loop (AC2 profile)
+    const { x0, y0, nu, nv } = this.g
+    const inv = this.inv
+    const { cleared, owner, dx, dy, dr2, px, py } = this
+    let n = 0
+    for (let k = 0; k < PROBES; k++) {
+      const qx = x + px[k]!
+      const qy = y + py[k]!
+      const i = Math.floor((qx - x0) * inv)
+      const j = Math.floor((qy - y0) * inv)
+      let on = true
+      if (i >= 0 && j >= 0 && i < nu && j < nv) {
+        const c = j * nu + i
+        if (cleared[c] === 1) on = false
+        else {
+          const o = owner[c]!
+          if (o >= 0) {
+            const ex = qx - dx[o]!
+            const ey = qy - dy[o]!
+            on = ex * ex + ey * ey > dr2[o]!
+          }
+        }
+      }
+      if (on && ++n > most) break
+    }
+    return (n * 360) / PROBES
+  }
+
+  /** Whether the circle one cell outside the periphery at (x, y) lies wholly in cut area. */
+  clearAt(x: number, y: number): boolean {
+    for (let k = 0; k < PROBES; k++)
+      if (this.material(x + this.wx[k]!, y + this.wy[k]!)) return false
+    return true
+  }
+
+  /** Whether a target cell is uncleared at (x, y). */
+  workAt(x: number, y: number): boolean {
+    const k = this.index(x, y)
+    return k >= 0 && this.target[k] === 1 && this.cleared[k] === 0
+  }
+
+  /** Cells of row `j` whose centres lie within `r` of (cx, cy): [a, b], a > b when none. */
+  private span(cx: number, cy: number, r: number, j: number): [number, number] {
+    const { x0, y0, cell, nu } = this.g
+    const dy = y0 + (j + 0.5) * cell - cy
+    const w2 = r * r - dy * dy
+    if (w2 < 0) return [1, 0]
+    const w = Math.sqrt(w2)
+    return [
+      Math.max(0, Math.ceil((cx - w - x0) / cell - 0.5)),
+      Math.min(nu - 1, Math.floor((cx + w - x0) / cell - 0.5)),
+    ]
+  }
+
+  private fill(j: number, a: number, b: number): number {
+    const row = j * this.g.nu
+    let cut = 0
+    for (let k = row + a; k <= row + b; k++)
+      if (this.cleared[k] === 0) {
+        this.cleared[k] = 1
+        if (this.target[k] === 1) this.left--
+        cut++
+      }
+    return cut
+  }
+
+  private own(j: number, a: number, b: number, o: number): void {
+    const row = j * this.g.nu
+    for (let k = row + a; k <= row + b; k++) if (this.cleared[k] === 0) this.owner[k] = o
+  }
+
+  /**
+   * Cut the disc of radius `r` (default the tool's) at (cx, cy): the cells wholly inside it are
+   * cleared (less those of the disc at `prev`, cut already), the cells its edge crosses own it.
+   * Returns the cells cleared.
+   */
+  stamp(cx: number, cy: number, prev?: Vec2, r = this.R): number {
+    const { y0, cell, nv } = this.g
+    if (this.discs === this.dx.length) {
+      const grow = (a: Float64Array) => {
+        const b = new Float64Array(a.length * 2)
+        b.set(a)
+        return b
+      }
+      this.dx = grow(this.dx)
+      this.dy = grow(this.dy)
+      this.dr2 = grow(this.dr2)
+    }
+    const o = this.discs++
+    this.dx[o] = cx
+    this.dy[o] = cy
+    this.dr2[o] = r * r
+    const ri = r - this.half
+    const ro = r + this.half
+    const j0 = Math.max(0, Math.ceil((cy - ro - y0) / cell - 0.5))
+    const j1 = Math.min(nv - 1, Math.floor((cy + ro - y0) / cell - 0.5))
+    let cut = 0
+    for (let j = j0; j <= j1; j++) {
+      const [oa, ob] = this.span(cx, cy, ro, j)
+      if (oa > ob) continue
+      const [a, b] = this.span(cx, cy, ri, j)
+      if (a > b) {
+        this.own(j, oa, ob, o)
+        continue
+      }
+      if (oa < a) this.own(j, oa, a - 1, o)
+      if (ob > b) this.own(j, b + 1, ob, o)
+      if (prev === undefined) {
+        cut += this.fill(j, a, b)
+        continue
+      }
+      const [pa, pb] = this.span(prev[0], prev[1], ri, j)
+      if (pa > pb || pb < a || pa > b) cut += this.fill(j, a, b)
+      else {
+        if (a < pa) cut += this.fill(j, a, pa - 1)
+        if (b > pb) cut += this.fill(j, pb + 1, b)
+      }
+    }
+    return cut
+  }
+}
+
+// ------------------------------------------------------------------ links (AC2)
+
+/**
+ * Stay-down links (AC2, proposal § Linking: stay-down): a way for the tool's disc from where a
+ * cut ended to where the next starts through what the level has cleared. A position is free when
+ * no probe of its periphery circle (inset by `PROBE_INSET`, as the engagement's) lies on
+ * material; positions are tested `spacing` apart, close enough that the sliver two discs leave
+ * between them (spacing² / 8R) stays under the inset. The way: straight if free, else the
+ * shortest way on a grid of free positions (A*, 8 neighbours `spacing` apart), pulled straight
+ * where it can be, and only if it is at most `ratio` × the straight distance (FreeCAD's keep tool
+ * down ratio); else none (the link goes over the top). The ends are trusted: the tool stood at
+ * the first (its disc cut there), the cut that starts at the last begins there.
+ */
+interface LinkPlanner {
+  /** The way from `a` to `b` (its first point `a`, its last `b`), or undefined. */
+  way(a: Vec2, b: Vec2, ratio: number): Vec2[] | undefined
+  /** Material was cut since the last call (the grid's blocked positions are tested again). */
+  changed(): void
+}
+
+function linkPlanner(f: Field, R: number, cell: number): LinkPlanner {
+  const g = f.g
+  const spacing = Math.max(cell, Math.sqrt(8 * R * PROBE_INSET * 0.8) / Math.SQRT2)
+  const ni = Math.max(1, Math.ceil((g.nu * cell) / spacing))
+  const nj = Math.max(1, Math.ceil((g.nv * cell) / spacing))
+  const n = ni * nj
+  /** 0 not tested, 1 free (for good: material is only removed), 2 blocked at `epochOf`. */
+  const state = new Uint8Array(n)
+  const epochOf = new Int32Array(n)
+  let epoch = 0
+  const gScore = new Float64Array(n)
+  const from = new Int32Array(n)
+  const seen = new Int32Array(n)
+  let search = 0
+  const freeAt = (x: number, y: number) => f.engagement(x, y, 0) === 0
+  const nodeX = (k: number) => g.x0 + ((k % ni) + 0.5) * spacing
+  const nodeY = (k: number) => g.y0 + (Math.floor(k / ni) + 0.5) * spacing
+  const nodeFree = (k: number): boolean => {
+    const st = state[k]!
+    if (st === 1) return true
+    if (st === 2 && epochOf[k] === epoch) return false
+    const ok = freeAt(nodeX(k), nodeY(k))
+    state[k] = ok ? 1 : 2
+    epochOf[k] = epoch
+    return ok
+  }
+  /** The open points between `a` and `b` (not the ends) are free. */
+  const straight = (a: Vec2, b: Vec2): boolean => {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const m = Math.ceil(L / spacing)
+    for (let k = 1; k < m; k++)
+      if (!freeAt(a[0] + ((b[0] - a[0]) * k) / m, a[1] + ((b[1] - a[1]) * k) / m)) return false
+    return true
+  }
+  /** Free nodes within two spacings of `p` that see it straight, nearest first. */
+  const near = (p: Vec2): number[] => {
+    const i0 = Math.floor((p[0] - g.x0) / spacing)
+    const j0 = Math.floor((p[1] - g.y0) / spacing)
+    const out: { k: number; d: number }[] = []
+    for (let j = j0 - 2; j <= j0 + 2; j++)
+      for (let i = i0 - 2; i <= i0 + 2; i++) {
+        if (i < 0 || j < 0 || i >= ni || j >= nj) continue
+        const k = j * ni + i
+        if (!nodeFree(k)) continue
+        const q: Vec2 = [nodeX(k), nodeY(k)]
+        if (straight(p, q)) out.push({ k, d: Math.hypot(q[0] - p[0], q[1] - p[1]) })
+      }
+    return out.sort((x, y) => x.d - y.d || x.k - y.k).map((x) => x.k)
+  }
+  // a binary heap of nodes by f = g + h (ties to the lower node: deterministic)
+  const heap: number[] = []
+  const fs: number[] = []
+  const before = (fa: number, ka: number, fb: number, kb: number) =>
+    fa < fb || (fa === fb && ka < kb)
+  const push = (k: number, fk: number) => {
+    let i = heap.length
+    heap.push(k)
+    fs.push(fk)
+    while (i > 0) {
+      const up = (i - 1) >> 1
+      if (!before(fk, k, fs[up]!, heap[up]!)) break
+      heap[i] = heap[up]!
+      fs[i] = fs[up]!
+      i = up
+    }
+    heap[i] = k
+    fs[i] = fk
+  }
+  const pop = (): number => {
+    const top = heap[0]!
+    const k = heap.pop()!
+    const fk = fs.pop()!
+    if (heap.length > 0) {
+      let i = 0
+      for (;;) {
+        const l = 2 * i + 1
+        if (l >= heap.length) break
+        const r = l + 1
+        const c = r < heap.length && before(fs[r]!, heap[r]!, fs[l]!, heap[l]!) ? r : l
+        if (!before(fs[c]!, heap[c]!, fk, k)) break
+        heap[i] = heap[c]!
+        fs[i] = fs[c]!
+        i = c
+      }
+      heap[i] = k
+      fs[i] = fk
+    }
+    return top
+  }
+  const STEPS: readonly (readonly [number, number, number])[] = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, Math.SQRT2],
+    [-1, 1, Math.SQRT2],
+    [1, -1, Math.SQRT2],
+    [-1, -1, Math.SQRT2],
+  ]
+  return {
+    changed: () => {
+      epoch++
+    },
+    way: (a, b, ratio) => {
+      if (straight(a, b)) return [a, b]
+      const most = ratio * Math.hypot(b[0] - a[0], b[1] - a[1])
+      const starts = near(a)
+      if (starts.length === 0) return undefined
+      const goals = new Set(near(b))
+      if (goals.size === 0) return undefined
+      search++
+      heap.length = 0
+      fs.length = 0
+      const h = (k: number) => Math.hypot(nodeX(k) - b[0], nodeY(k) - b[1])
+      for (const k of starts) {
+        const g0 = Math.hypot(nodeX(k) - a[0], nodeY(k) - a[1])
+        seen[k] = search
+        gScore[k] = g0
+        from[k] = -1
+        push(k, g0 + h(k))
+      }
+      let end = -1
+      while (heap.length > 0) {
+        const fk = fs[0]!
+        const k = pop()
+        // the grid's way is at most ≈ 8 % longer than the straightest one (pulled below)
+        if (fk > 1.09 * most + 4 * spacing) break
+        if (fk > gScore[k]! + h(k) + 1e-9) continue
+        if (goals.has(k)) {
+          end = k
+          break
+        }
+        const gk = gScore[k]!
+        const i = k % ni
+        const j = Math.floor(k / ni)
+        for (const [di, dj, w] of STEPS) {
+          const ii = i + di
+          const jj = j + dj
+          if (ii < 0 || jj < 0 || ii >= ni || jj >= nj) continue
+          const q = jj * ni + ii
+          const gq = gk + w * spacing
+          if (seen[q] === search && gScore[q]! <= gq) continue
+          if (!nodeFree(q)) continue
+          seen[q] = search
+          gScore[q] = gq
+          from[q] = k
+          push(q, gq + h(q))
+        }
+      }
+      if (end < 0) return undefined
+      const nodes: Vec2[] = [b]
+      for (let k = end; k >= 0; k = from[k]!) nodes.push([nodeX(k), nodeY(k)])
+      nodes.push(a)
+      nodes.reverse()
+      // pulled straight: from each kept point the farthest one it sees (galloping, then halving)
+      const out: Vec2[] = [a]
+      let at = 0
+      while (at < nodes.length - 1) {
+        let ok = at + 1
+        let span = 1
+        while (ok + span < nodes.length && straight(nodes[at]!, nodes[ok + span]!)) {
+          ok += span
+          span *= 2
+        }
+        for (let half = span >> 1; half >= 1; half >>= 1)
+          if (ok + half < nodes.length && straight(nodes[at]!, nodes[ok + half]!)) ok += half
+        out.push(nodes[ok]!)
+        at = ok
+      }
+      return pathLength(out) <= most + 1e-9 ? out : undefined
+    },
+  }
+}
+
+/** Length of a polyline (mm). */
+export const pathLength = (pts: readonly Vec2[]): number => {
+  let L = 0
+  for (let k = 1; k < pts.length; k++)
+    L += Math.hypot(pts[k]![0] - pts[k - 1]![0], pts[k]![1] - pts[k - 1]![1])
+  return L
+}
+
+// ------------------------------------------------------------------ generation
+
+interface Track {
+  readonly points: Vec2[]
+  readonly deg: number[]
+  readonly headings: number[]
+  /** First point index not yet tried as a start. */
+  next: number
+  /** Area it cleared (mm², raster). */
+  readonly removed: number
+}
+
+/**
+ * One level of a closed piece: the helix bore, the passes, the boundary loop (see the file doc).
+ * `steps.step()` every `STEP_BATCH` steps.
+ */
+export function adaptivePiece(
+  port: Region2dPort,
+  input: AdaptiveInput,
+  steps: Steps = noSteps,
+): AppResult<AdaptivePlan> {
+  const { piece, radius: R, climb, helix } = input
+  const D = 2 * R
+  const region: Region = { pieces: [piece] }
+  const box = chainBounds(piece.outer.elements)
+  if (box === undefined) return fail('model.invariant', 'empty piece', { where: 'adaptivePiece' })
+  const margin = R + 4 * (input.cell ?? D / 100)
+  const w = box.max[0] - box.min[0] + 2 * margin
+  const h = box.max[1] - box.min[1] + 2 * margin
+  const cell = Math.max(input.cell ?? Math.max(0.01, D / 100), Math.sqrt((w * h) / MAX_CELLS))
+  const g: Grid = {
+    x0: box.min[0] - margin,
+    y0: box.min[1] - margin,
+    cell,
+    nu: Math.ceil(w / cell),
+    nv: Math.ceil(h / cell),
+  }
+  const probe = R - PROBE_INSET
+  const f = new Field(g, R, probe)
+  const tol = cell / 4
+  // tool centres: the piece shrunk by a cell (a centre anywhere in an allowed cell is inside it)
+  const inner = port.offset(region, cell)
+  if (inner.isErr()) return Err(inner.unwrapErr())
+  rasterize(regionPolys(inner.unwrap(), tol), g, f.allowed)
+  // the material to cut: within reach of the piece, two cells in from the edge of that reach
+  const reach = port.offset(region, -(R - 2 * cell))
+  if (reach.isErr()) return Err(reach.unwrapErr())
+  rasterize(regionPolys(reach.unwrap(), tol), g, f.target)
+  f.countTarget()
+
+  const ae = Math.min(input.optimalLoad, R)
+  const limitDeg = loadAngle(ae, R)
+  const limit = probeLimit(ae, R, probe) - GUARD_DEG
+  const rho = Math.max(input.minCuttingRadius ?? MIN_CUTTING_RADIUS * D, 1e-3)
+  const step = input.step ?? D / 30
+  /** Toward the material: clockwise for climb (material on the right). */
+  const tm = climb ? -1 : 1
+  const AIR_START = 2 * Math.PI * rho + 2 * R
+  const AIR_END = R / 2
+
+  // the bore: the helix's swept disc
+  const hc = helix.center
+  f.stamp(hc[0], hc[1], undefined, helix.radius + R)
+  const angle = -Math.PI / 2
+  const start: Vec2 = [
+    hc[0] + helix.radius * Math.cos(angle),
+    hc[1] + helix.radius * Math.sin(angle),
+  ]
+
+  const cuts: AdaptiveCut[] = []
+  const tracks: Track[] = []
+  let stepCount = 0
+  let passMax = 0
+  let here: Vec2 = start
+  const tick = (): AppResult<void> =>
+    ++stepCount % STEP_BATCH === 0
+      ? steps.step({
+          done: g.nu * g.nv - f.left,
+          total: g.nu * g.nv,
+          label: 'adaptive',
+        })
+      : Ok(undefined)
+
+  /** The tool ends clear of material at `p` (a rapid lift there meets nothing). */
+  const free = (p: Vec2): boolean => f.clearAt(p[0], p[1])
+  const links = linkPlanner(f, R, cell)
+  const linkTo = (a: Vec2, b: Vec2): AdaptiveLink => {
+    const path = links.way(a, b, KEEP_DOWN_RATIO)
+    return path === undefined ? { kind: 'retract' } : { kind: 'stay', path }
+  }
+
+  /** Material within reach on the cutting side of a start at `p` heading `hd`. */
+  const hasWork = (p: Vec2, hd: number): boolean => {
+    for (const da of [0, -0.5, 0.5, -1, 1])
+      for (const d of [R + 2 * cell, R + ae / 2, R + ae, R + 2 * ae]) {
+        const a = hd + tm * (Math.PI / 2 + da)
+        if (f.workAt(p[0] + d * Math.cos(a), p[1] + d * Math.sin(a))) return true
+      }
+    return false
+  }
+
+  /** One pass from `p` heading `hd`; returns its points (the first is `p`). */
+  const runPass = (p0: Vec2, h0: number): AppResult<Track> => {
+    const points: Vec2[] = [p0]
+    const headings: number[] = [h0]
+    const deg: number[] = [0]
+    let p = p0
+    let hd = h0
+    let air = 0
+    let cut = false
+    let removedArea = 0
+    /** The last step's turn toward the material (rad), where the next step's search starts. */
+    let turn: number | undefined
+    for (;;) {
+      const t = tick()
+      if (t.isErr()) return Err(t.unwrapErr())
+      // the step's heading: the most toward the material within the turn limit that holds the
+      // limit (bisection). The step stays whole: a shorter one reads less, its front crescent
+      // thinner than the probe's inset (a pass in halved steps read 35° here and 59° in the oracle)
+      const tmax = Math.min(step / rho, Math.PI / 4)
+      const ev = (s: number): Probe => {
+        const a = hd + tm * s
+        const x = p[0] + step * Math.cos(a)
+        const y = p[1] + step * Math.sin(a)
+        return { x, y, a, e: f.isAllowed(x, y) ? f.engagement(x, y, limit) : Infinity, d: step }
+      }
+      let pick: Probe | undefined = ev(tmax)
+      if (pick.e > limit) {
+        // AC2: the boundary between the turns that hold the limit (sLo) and those over it (sHi),
+        // first in a bracket round the last step's turn (the load changes little from step to
+        // step), else over the whole range; then bisected to `res` (≈ 0.002 mm across the step)
+        const res = (2 * tmax) / (1 << BISECT)
+        let lo: Probe | undefined
+        let sLo = -tmax
+        let sHi = tmax
+        if (turn !== undefined) {
+          const w = tmax / 8
+          const b1 = Math.min(tmax, turn + w)
+          if (b1 < tmax) {
+            const e1 = ev(b1)
+            if (e1.e <= limit) {
+              lo = e1
+              sLo = b1
+            } else sHi = b1
+          }
+          const a1 = Math.max(-tmax, turn - w)
+          if (lo === undefined && a1 > -tmax) {
+            const e2 = ev(a1)
+            if (e2.e <= limit) {
+              lo = e2
+              sLo = a1
+            } else sHi = a1
+          }
+        }
+        if (lo === undefined) {
+          const e3 = ev(-tmax)
+          if (e3.e <= limit) lo = e3
+        }
+        if (lo !== undefined)
+          while (sHi - sLo > res) {
+            const mid = (sLo + sHi) / 2
+            const m = ev(mid)
+            if (m.e <= limit) {
+              sLo = mid
+              lo = m
+            } else sHi = mid
+          }
+        pick = lo
+        turn = sLo
+      } else turn = tmax
+      if (pick === undefined) break
+      touch(pick.x, pick.y)
+      const removed = f.stamp(pick.x, pick.y, p) * cell * cell
+      removedArea += removed
+      p = [pick.x, pick.y]
+      hd = Math.atan2(Math.sin(pick.a), Math.cos(pick.a))
+      points.push(p)
+      headings.push(hd)
+      deg.push(pick.e)
+      if (pick.e > passMax) passMax = pick.e
+      // air: the step reads no engagement or clears (almost) nothing new
+      if (pick.e < AIR_DEG || removed < AIR_SHARE * ae * pick.d) air += pick.d
+      else {
+        air = 0
+        cut = true
+      }
+      if (cut ? air >= AIR_END : air >= AIR_START) break
+      if (points.length > MAX_PASS_STEPS) break
+    }
+    // its start is the point it was started from: never a start again
+    return Ok({ points, deg, headings, next: 1, removed: removedArea })
+  }
+
+  /**
+   * A start where no track offers one: the cleared tool position nearest the tool, on a grid of
+   * `gs`, with material to cut within R + a_e (each grid point tried once); heading with the
+   * material on the cutting side. AC2: the grid's states are kept between calls and only the
+   * points near what was cut since are looked at again (`touch`): a point's state depends on the
+   * cells within `reach` of it, which change only under a disc stamped within `reach` + R. The
+   * choice is the one a full scan makes (nearest, ties to the lower row, then column).
+   */
+  const gs = Math.max(4 * cell, ae / 2)
+  const WORK_PROBES = 36
+  const ni = Math.ceil((g.nu * cell) / gs)
+  const nj = Math.ceil((g.nv * cell) / gs)
+  /** 0 to look at, 1 dead (outside, tried, or no work round it: work only shrinks), 2 waiting (not clear), 3 a candidate. */
+  const state = new Uint8Array(ni * nj)
+  const DEAD = 1
+  const WAITING = 2
+  const CANDIDATE = 3
+  const candidates: number[] = []
+  // the blocks of grid points a stamp may change (a block spans the change radius)
+  const changeRadius = 2 * R + Math.max(ae, 2 * cell) + 3 * cell
+  const bs = Math.max(1, Math.ceil(changeRadius / gs))
+  const bi = Math.ceil(ni / bs)
+  const bj = Math.ceil(nj / bs)
+  const touched = new Uint8Array(bi * bj)
+  const touchedList: number[] = []
+  let all = true
+  const touch = (x: number, y: number) => {
+    const i = Math.floor((x - g.x0) / gs / bs)
+    const j = Math.floor((y - g.y0) / gs / bs)
+    if (i < 0 || j < 0 || i >= bi || j >= bj) return
+    const k = j * bi + i
+    if (touched[k] === 0) {
+      touched[k] = 1
+      touchedList.push(k)
+    }
+  }
+  // the probes round a grid point: 36 directions at three distances (cos, sin, distance)
+  const WX: number[] = []
+  const WY: number[] = []
+  const WC: number[] = []
+  const WS: number[] = []
+  for (let k = 0; k < WORK_PROBES; k++) {
+    const a = (k * 2 * Math.PI) / WORK_PROBES
+    for (const r of [R + 2 * cell, R + ae / 2, R + ae]) {
+      WC.push(Math.cos(a))
+      WS.push(Math.sin(a))
+      WX.push(r * Math.cos(a))
+      WY.push(r * Math.sin(a))
+    }
+  }
+  /** Material to cut round (x, y): the probes on it (up to `enough`) and their mean direction. */
+  const work = (
+    x: number,
+    y: number,
+    enough = Infinity,
+  ): { hits: number; mx: number; my: number } => {
+    let mx = 0
+    let my = 0
+    let hits = 0
+    for (let k = 0; k < WX.length && hits < enough; k++) {
+      if (!f.workAt(x + WX[k]!, y + WY[k]!)) continue
+      mx += WC[k]!
+      my += WS[k]!
+      hits++
+    }
+    return { hits, mx, my }
+  }
+  const look = (key: number) => {
+    const st = state[key]!
+    if (st === DEAD) return
+    const x = g.x0 + ((key % ni) + 0.5) * gs
+    const y = g.y0 + (Math.floor(key / ni) + 0.5) * gs
+    if (!f.isAllowed(x, y)) state[key] = DEAD
+    else if (!f.clearAt(x, y)) state[key] = WAITING
+    else if (work(x, y, 2).hits < 2) state[key] = DEAD
+    else {
+      if (st !== CANDIDATE) candidates.push(key)
+      state[key] = CANDIDATE
+    }
+  }
+  const frontier = (): { p: Vec2; h: number } | undefined => {
+    if (all) {
+      for (let k = 0; k < ni * nj; k++) look(k)
+      all = false
+    } else {
+      for (const t of touchedList) {
+        const ti = t % bi
+        const tj = Math.floor(t / bi)
+        for (let j = Math.max(0, (tj - 1) * bs); j < Math.min(nj, (tj + 2) * bs); j++)
+          for (let i = Math.max(0, (ti - 1) * bs); i < Math.min(ni, (ti + 2) * bs); i++)
+            look(j * ni + i)
+      }
+    }
+    for (const t of touchedList) touched[t] = 0
+    touchedList.length = 0
+    let best = -1
+    let bestD = Infinity
+    let w = 0
+    for (const key of candidates) {
+      if (state[key] !== CANDIDATE) continue
+      candidates[w++] = key
+      const d = Math.hypot(
+        g.x0 + ((key % ni) + 0.5) * gs - here[0],
+        g.y0 + (Math.floor(key / ni) + 0.5) * gs - here[1],
+      )
+      if (d < bestD || (d === bestD && key < best)) {
+        bestD = d
+        best = key
+      }
+    }
+    candidates.length = w
+    if (best < 0) return undefined
+    state[best] = DEAD
+    const p: Vec2 = [g.x0 + ((best % ni) + 0.5) * gs, g.y0 + (Math.floor(best / ni) + 0.5) * gs]
+    const { mx, my } = work(p[0], p[1])
+    return { p, h: Math.atan2(my, mx) - tm * (Math.PI / 2) }
+  }
+
+  // the first pass: from the helix's end point, tangent to the bore
+  const first = runPass(start, angle - tm * (Math.PI / 2))
+  if (first.isErr()) return Err(first.unwrapErr())
+  tracks.push(first.unwrap())
+  here = first.unwrap().points.at(-1)!
+  cuts.push({
+    kind: 'pass',
+    points: first.unwrap().points,
+    deg: first.unwrap().deg,
+    link: { kind: 'stay', path: [start] },
+    free: free(here),
+  })
+
+  // later passes: the latest track's first point that still sees material, else older tracks'
+  const spacing = Math.max(1, Math.round(R / 2 / step))
+  for (;;) {
+    let found: { p: Vec2; h: number } | undefined
+    for (let t = tracks.length - 1; t >= 0 && found === undefined; t--) {
+      const tr = tracks[t]!
+      while (tr.next < tr.points.length) {
+        const i = tr.next
+        tr.next = i + spacing
+        if (hasWork(tr.points[i]!, tr.headings[i]!)) {
+          found = { p: tr.points[i]!, h: tr.headings[i]! }
+          break
+        }
+      }
+      if (tr.next >= tr.points.length) tracks.splice(t, 1)
+    }
+    found ??= frontier()
+    if (found === undefined) break
+    const link = linkTo(here, found.p)
+    const r = runPass(found.p, found.h)
+    if (r.isErr()) return Err(r.unwrapErr())
+    const tr = r.unwrap()
+    links.changed()
+    if (tr.points.length > 1) {
+      // a pass that cleared next to nothing offers no starts (no endless retries from its points)
+      if (tr.removed >= MIN_PASS_SHARE * ae * R) tracks.push(tr)
+      here = tr.points.at(-1)!
+      cuts.push({ kind: 'pass', points: tr.points, deg: tr.deg, link, free: free(here) })
+    }
+  }
+
+  // the boundary loop round every loop of the piece, from a point whose disc is clear (at the
+  // corners of T it may read over the limit: the corner material the passes' minimum radius left;
+  // peeling it first is AC5)
+  let loopMax = 0
+  for (const l of [piece.outer, ...piece.holes]) {
+    const ring = loopRing(l, !climb)
+    if (ring.length === 0) continue
+    let best: { index: number; u: number; p: Vec2; e: number } | undefined
+    for (const [index, sg] of ring.entries()) {
+      const n = Math.max(1, Math.ceil(segLength(sg) / 0.5))
+      for (let k = 0; k < n && (best === undefined || best.e > 0); k++) {
+        const u = k / n
+        const p = segPoint(sg, u)
+        const e = f.clearAt(p[0], p[1]) ? 0 : f.engagement(p[0], p[1]) + 1
+        if (best === undefined || e < best.e) best = { index, u, p, e }
+      }
+      if (best !== undefined && best.e === 0) break
+    }
+    if (best === undefined) continue
+    const from = ringFrom(ring, best.index, best.u)
+    const link = linkTo(here, best.p)
+    let prev: Vec2 | undefined
+    const segDeg: number[] = []
+    for (const sg of from) {
+      const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
+      let segMax = 0
+      for (let k = 1; k <= n; k++) {
+        const t = tick()
+        if (t.isErr()) return Err(t.unwrapErr())
+        const p = segPoint(sg, k / n)
+        const e = f.engagement(p[0], p[1])
+        if (e > loopMax) loopMax = e
+        if (e > segMax) segMax = e
+        f.stamp(p[0], p[1], prev)
+        prev = p
+      }
+      segDeg.push(segMax)
+    }
+    links.changed()
+    here = best.p
+    cuts.push({ kind: 'loop', ring: from, segDeg, link, free: free(here) })
+  }
+  // AC2: to the next level's helix through this level, whatever its length (no lift at all)
+  const toNextLevel = links.way(here, start, Infinity)
+  return Ok({
+    helix: { center: hc, radius: helix.radius, angle },
+    cuts,
+    limitDeg,
+    probeLimitDeg: limit,
+    passMaxDeg: passMax,
+    loopMaxDeg: loopMax,
+    leftArea: f.left * cell * cell,
+    toNextLevel,
+    cells: g.nu * g.nv,
+    stepCount,
+  })
+}
+
+// ------------------------------------------------------------------ pieces of a pocket
+
+/**
+ * The sharpest convex corner of a tool-centre region (its interior angle, degrees; 180 when it
+ * has none): where its boundary turns towards the inside at a tangent break, with the arcs
+ * tighter than `rho` next to it counted into the turn (a pass turns no tighter than `rho`).
+ * Loops run with the region on their left (outer counter-clockwise, holes clockwise).
+ */
+export function sharpestCorner(piece: RegionPiece, rho: number): number {
+  let best = 180
+  for (const l of [piece.outer, ...piece.holes]) {
+    const ring = loopRing(l)
+    const n = ring.length
+    if (n === 0) continue
+    // the turn at the start of each piece (from the end of the one before), plus its own sweep
+    // if it is an arc tighter than rho
+    const joint = (k: number): number => {
+      const a = tangentEnd(ring[(k - 1 + n) % n]!)
+      const b = tangentAt(ring[k]!)
+      return Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])
+    }
+    const tight = (k: number): number => {
+      const sg = ring[k]!
+      return sg.kind === 'arc' && sg.radius < rho ? sg.sweep : 0
+    }
+    // groups of joints and tight arcs in a row (turns of under 1° between them break a group)
+    for (let k = 0; k < n; k++) {
+      let turn = joint(k)
+      if (Math.abs(turn) < Math.PI / 180 && tight(k) === 0) continue
+      // only start a group where the one before is not part of it
+      const prev = (k - 1 + n) % n
+      if (tight(prev) !== 0 && n > 1) continue
+      let j = k
+      while (tight(j % n) !== 0 && j < k + n) {
+        turn += tight(j % n)
+        j++
+        turn += joint(j % n)
+      }
+      if (turn > 0) best = Math.min(best, 180 - (turn * 180) / Math.PI)
+    }
+  }
+  return best
+}
+
+/**
+ * A piece whose tool-centre region has no inscribed circle of this share of R is not cut
+ * adaptively (a slot under 2 D wide, a neck): its offset rings clear it (the patent note above).
+ */
+export const ADAPTIVE_NARROW = 1
+/**
+ * The boundary loop may read up to this (degrees) in the corners of T (AC1's documented exception
+ * until AC5's corner peeling; offset's rings read ≈ 108° there): above it the piece keeps offset
+ * rings.
+ */
+export const LOOP_MAX_DEG = 90
+/**
+ * AC2's early exit: a piece whose tool-centre region has a convex corner sharper than this
+ * (degrees, `sharpestCorner`) keeps offset rings without generating its passes: its boundary loop
+ * reads over `LOOP_MAX_DEG` there (measured: 60° corners read 121–153° at optimal loads of
+ * 0.05–0.2 D, 45° ones 147–171°, 90° ones 63–83°; `region-adaptive.test.ts`). Other pieces are
+ * generated and checked after (the bracket's loop fails away from any corner).
+ */
+export const EARLY_CORNER_DEG = 65
+/** The minimum cutting radius as a share of D (ACQ6: 0.1 D, fixed). */
+export const MIN_CUTTING_RADIUS = 0.1
+/** Fitting tolerance of a pass's polyline to lines and arcs (mm; the proposal's `smoothing`). */
+export const FIT_TOLERANCE = 0.01
+/** A pass vertex turning more than this (rad) may stay a corner of the fit. */
+const FIT_CORNER = 0.6
+
+/** A pass's polyline as lines and tangent arcs within `FIT_TOLERANCE` (G2/G3, fewer blocks). */
+export function fitPass(points: readonly Vec2[]): Seg[] {
+  if (points.length < 2) return []
+  const fit = fitOpenPolyline(points, { tolerance: FIT_TOLERANCE, cornerAngle: FIT_CORNER })
+  const out: Seg[] = []
+  for (const e of fit.elements) {
+    const s = elementSeg(e)
+    if (s !== undefined) out.push(s)
+  }
+  return out
+}
+
+export interface AdaptivePieces {
+  /** The adaptive pieces' plans, with their passes fitted. */
+  readonly plans: Map<RingNode, { readonly plan: AdaptivePlan; readonly passes: Seg[][] }>
+  /** The pieces that keep offset rings, and why. */
+  readonly fallbacks: readonly { readonly node: RingNode; readonly reason: AdaptiveFallback }[]
+}
+
+/**
+ * The adaptive plan of each root piece (`ringTree` roots: the roughing's tool-centre region per
+ * piece), the helix at its deepest point (`helixRadius`, at most its inscribed radius).
+ */
+export function adaptivePlans(
+  port: Region2dPort,
+  roots: readonly RingNode[],
+  o: {
+    readonly radius: number
+    readonly optimalLoad: number
+    readonly climb: boolean
+    readonly helixRadius: number
+    readonly steps?: Steps
+  },
+): AppResult<AdaptivePieces> {
+  const plans = new Map<RingNode, { plan: AdaptivePlan; passes: Seg[][] }>()
+  const fallbacks: { node: RingNode; reason: AdaptiveFallback }[] = []
+  for (const n of roots) {
+    const box = chainBounds(n.piece.outer.elements)
+    if (box === undefined) continue
+    const upper = Math.max(o.radius, Math.min(box.max[0] - box.min[0], box.max[1] - box.min[1]))
+    const deep = deepestPoint(port, n.region, upper)
+    if (deep.isErr()) return Err(deep.unwrapErr())
+    const { point, radius } = deep.unwrap()
+    if (radius < ADAPTIVE_NARROW * o.radius - 1e-9) {
+      fallbacks.push({ node: n, reason: 'narrow' })
+      continue
+    }
+    // AC2 early exit: a corner of T this sharp leaves its loop over the limit whatever the
+    // passes do, so they are not generated
+    if (sharpestCorner(n.piece, MIN_CUTTING_RADIUS * 2 * o.radius) < EARLY_CORNER_DEG) {
+      fallbacks.push({ node: n, reason: 'boundary' })
+      continue
+    }
+    const plan = adaptivePiece(
+      port,
+      {
+        piece: n.piece,
+        radius: o.radius,
+        optimalLoad: o.optimalLoad,
+        climb: o.climb,
+        helix: { center: point, radius: Math.min(o.helixRadius, radius) },
+      },
+      o.steps,
+    )
+    if (plan.isErr()) return Err(plan.unwrapErr())
+    const p = plan.unwrap()
+    if (p.loopMaxDeg > LOOP_MAX_DEG) {
+      fallbacks.push({ node: n, reason: 'boundary' })
+      continue
+    }
+    plans.set(n, {
+      plan: p,
+      passes: p.cuts.flatMap((c) => (c.kind === 'pass' ? [fitPass(c.points)] : [])),
+    })
+  }
+  return Ok({ plans, fallbacks })
+}
+
+// ------------------------------------------------------------------ feed per move (AC3)
+
+/**
+ * Margin (degrees) on a move's measured engagement before its feed is raised: the generator
+ * measures at step ends, the oracle finds up to this much more between them (AC1 notes).
+ */
+export const MOVE_GUARD_DEG = 4
+/** A move's feed is raised at most this much over the pass's (proposal § Feed optimisation). */
+export const FEED_RAISE_MAX = 1.5
+/** Feed factors are rounded down to this step, so neighbouring moves share an `F` word. */
+export const FEED_FACTOR_STEP = 0.05
+
+/**
+ * The feed factor of a cutting move whose measured engagement peaks at `deg` (probe degrees)
+ * when the pass's feed is rated at the limit `limitDeg` (AC3, F3 at the actual engagement): the
+ * chip `fz_prog · sin φ` is held at the limit's. Below the limit by more than `MOVE_GUARD_DEG` the
+ * feed rises (at most ×1.5); over the limit (the boundary loop's corners) it falls; else 1.
+ * Rounded down to `FEED_FACTOR_STEP`, at least that step.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#ac3-implementation-notes
+ */
+export function engagementFeedFactor(deg: number, limitDeg: number): number {
+  const sin = (d: number) => Math.sin((Math.min(90, Math.max(0, d)) * Math.PI) / 180)
+  const lim = sin(limitDeg)
+  let k = 1
+  if (deg + MOVE_GUARD_DEG < limitDeg) {
+    const at = sin(deg + MOVE_GUARD_DEG)
+    k = at > 0 ? Math.min(FEED_RAISE_MAX, lim / at) : FEED_RAISE_MAX
+  } else if (deg > limitDeg + 0.5) k = lim / sin(deg)
+  const stepped = Math.floor(k / FEED_FACTOR_STEP + 1e-9) * FEED_FACTOR_STEP
+  return Math.max(FEED_FACTOR_STEP, Number(stepped.toFixed(6)))
+}
+
+/**
+ * The largest engagement measured along each fitted segment of a pass (`segs`, fitted to
+ * `points`, whose `deg` the generator measured at each point): the points within the segment's
+ * stretch of the polyline, widened by one step each way (a point's reading covers the step
+ * before it). Lengths are matched by their share of the whole (the fit stays within 0.01 mm).
+ */
+export function passSegDegrees(
+  points: readonly Vec2[],
+  deg: readonly number[],
+  segs: readonly Seg[],
+): number[] {
+  const cum: number[] = [0]
+  let w = 0
+  for (let i = 1; i < points.length; i++) {
+    const d = Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1])
+    cum.push(cum[i - 1]! + d)
+    if (d > w) w = d
+  }
+  const total = cum.at(-1) ?? 0
+  const fitted = segs.reduce((a, sg) => a + segLength(sg), 0)
+  const scale = fitted > 0 ? total / fitted : 1
+  const out: number[] = []
+  let s0 = 0
+  let j0 = 0
+  for (const sg of segs) {
+    const s1 = s0 + segLength(sg) * scale
+    while (j0 < cum.length && cum[j0]! < s0 - w) j0++
+    let m = 0
+    for (let j = j0; j < cum.length && cum[j]! <= s1 + w; j++) m = Math.max(m, deg[j] ?? 0)
+    out.push(m)
+    s0 = s1
+  }
+  return out
+}

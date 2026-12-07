@@ -144,6 +144,34 @@ describe('Plan dock: pass params', () => {
     await expectNoAxeViolations()
   })
 
+  it('AC1: the clearing pass’s Strategy select, Offset by default; Adaptive sets it, Offset clears it', async () => {
+    const t = await renderPlan()
+    const group = await t.open('Pocket 1')
+    const g = within(group)
+    const strategy = () => g.getByRole('combobox', { name: 'Strategy' })
+    expect(strategy()).toHaveTextContent(/^Offset$/)
+    // its (i) leads to the pass strategy article's section; no native title
+    const field = strategy().closest<HTMLElement>('[data-help-article]')!
+    expect(field).toHaveAttribute('data-help-article', 'pass-strategy#clearing-strategy')
+    expect(strategy()).not.toHaveAttribute('title')
+    // opened from the keyboard (jsdom's 0 × 0 layout, as the drilling cycle)
+    strategy().focus()
+    await t.user.keyboard('{Enter}')
+    const options = (await screen.findAllByRole('option')).map((o) => o.textContent)
+    expect(options).toEqual(['Offset', 'Adaptive'])
+    await t.user.click(screen.getByRole('option', { name: 'Adaptive' }))
+    await waitFor(() => expect(t.strategyOf('pocket1').clearing).toBe('adaptive'))
+    expect(t.callsOf('plan.operation.update')).toContainEqual(
+      expect.objectContaining({ strategy: { clearing: 'adaptive' } }),
+    )
+    await waitFor(() => expect(strategy()).toHaveTextContent(/^Adaptive$/))
+    await expectNoAxeViolations()
+    strategy().focus()
+    await t.user.keyboard('{Enter}')
+    await t.user.click(await screen.findByRole('option', { name: 'Offset' }))
+    await waitFor(() => expect(t.strategyOf('pocket1').clearing).toBeUndefined())
+  })
+
   it('lengths show their default; an entered value says so and returns with "Use default"', async () => {
     const t = await renderPlan()
     // v0.7 PW5: the finishing parameters are the Walls pass's (open, no More row)

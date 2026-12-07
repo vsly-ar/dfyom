@@ -115,7 +115,24 @@ export function milling(
     pass.feeds,
     ['spindleSpeed', 'feedRate', 'plungeRate', 'stepdown', 'stepover'],
     planOperationId,
-  ).map((c) => finish.mapOr<CuttingParams>(c, (finishFeedRate) => ({ ...c, finishFeedRate })))
+  )
+    .map((c) => finish.mapOr<CuttingParams>(c, (finishFeedRate) => ({ ...c, finishFeedRate })))
+    .map((c): CuttingParams => {
+      // AC3: an adaptive pass's slot values (its entry, offset rings in its place)
+      const a = pass.feeds.adaptive
+      return a === undefined
+        ? c
+        : {
+            ...c,
+            adaptive: {
+              slotFeedRate: a.slotFeedRate,
+              slotPlungeRate: a.slotPlungeRate,
+              slotStepdown: a.slotStepdown,
+              slotStepover: a.slotStepover,
+              ...(a.maxFeed === undefined ? {} : { maxFeed: a.maxFeed }),
+            },
+          }
+    })
 }
 
 /**
