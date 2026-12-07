@@ -243,7 +243,7 @@ describe('Design navigator multi-select (DF135)', () => {
     })
     expect(d.history.undoable.length).toBe(before + 1)
     expect(
-      within(inspector()).getByRole('heading', { name: 'Pocket 1 clones +1 clones' }),
+      within(inspector()).getByRole('heading', { name: 'Pocket 1 + Pocket 2 clones' }),
     ).toBeVisible()
   })
 

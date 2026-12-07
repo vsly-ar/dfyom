@@ -49,7 +49,6 @@ export const RUN_ARTICLES = {
   storedZero: { article: 'work-coordinates', anchor: 'kept-by-the-controller' },
   quickSlots: { article: 'quick-slots' },
   probeZ: { article: 'probe-z' },
-  probeInput: { article: 'probe-z', anchor: 'test-probe' },
   touchPlate: { article: 'touch-plate' },
   xyZero: { article: 'set-xy-zero' },
   toolSetter: { article: 'tool-setter', anchor: 'in-run' },
@@ -726,13 +725,6 @@ export const runMessages = {
       release: 'Touching: now let go.',
       ok: 'Probe tested: probing is enabled.',
       waits: 'Touching: probing waits until it reads open.',
-      /** DF228 RL4: the navigator's labels; the sentences above are their (i) and descriptions. */
-      short: {
-        prompt: 'Touch plate to bit',
-        release: 'Let go',
-        ok: 'Probe tested',
-        waits: 'Waiting for open',
-      },
       touch: 'Touch probe',
     },
     /**

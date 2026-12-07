@@ -1648,6 +1648,7 @@ export const planMessages = {
     },
     savePreset: {
       title: 'Save as preset',
+      /** Read with the title by screen readers only (no sentence on screen); the Name (i) says it. */
       description: 'The pass’s values in use, as ratios of the tool Ø',
       name: 'Name',
       defaultName: (pass: string, material: string) => `${pass} · ${material}`,
@@ -1686,8 +1687,12 @@ export const planMessages = {
       savePreset: 'This pass’s values in use, for any operation',
       morePresets: 'The other presets that fit, by rank',
     },
-    /** PW12 Save as preset: each key choice's tip. */
+    /** PW12 Save as preset: the Name field's and each key choice's tip. */
     saveTips: {
+      name: {
+        what: 'Saves the pass’s values in use as ratios of the tool Ø, so they scale to any tool it fits.',
+        more: PLAN_ARTICLES.presetSave,
+      },
       exactTool: {
         what: 'Ranks first for this library tool; otherwise for any tool of this type, Ø and flute count.',
         more: PLAN_ARTICLES.presetSave,

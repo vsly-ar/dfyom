@@ -1,6 +1,7 @@
 // "Probe Z" with its confirmation: the Z touch plate (M4), offered in the navigator's work zero
 // section, the tool-change dialog and the setup-change prompt. Hidden without a plate thickness.
-// DF143: enabled once the probe check passed (the live probe input beside it). DF168: every
+// DF143: enabled once the probe check passed; hardening DF244: no longer (the touch below is the
+// check), and no probe input beside it on the Probing tab. DF168: every
 // Probe Z asks first, also for an advanced user, and its Probe button waits for a touch of the
 // plate to the bit since the dialog opened (touching, then open), the input live in the dialog.
 // DF204: `inline` (the tool-change dialog and the setup-change prompt): no "Probe Z?" on top of the
@@ -9,7 +10,7 @@
 // group also asks "3D probe retracted or removed" and Probe waits for that tick too (the 3D probe
 // shares the input and may hang below the bit), docs/modes/run-tool-setter-outline.md#safety.
 // Doc: docs/modes/run-machine.md#probing-and-re-zero-m4, docs/conventions/ui.md#run-mode-safety-ui,
-// docs/modes/run-probing.md#probe-check-df143, #a-touch-before-each-probe-z-df168
+// docs/modes/run-probing.md#a-touch-before-each-probe-z-df168, #probing-tab-without-the-probe-input-df244
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { runMessages, runTips } from '../../messages/run'
@@ -28,7 +29,7 @@ import { useLibraryItems } from '../plan/usePlan'
 import { formatLength } from './machine-state'
 import { plateThickness } from './plan-info'
 import { NO_PLAN, useRun, useRunStore } from './run-store'
-import { ProbeInput, useProbeCheck, useRetractAsk, useVirtualTouch } from './ProbeInput'
+import { useRetractAsk, useVirtualTouch } from './ProbeInput'
 import { probeTouching } from './probe-check'
 import { probeViews, RUN_INFO } from './runInfoViews'
 import styles from './Run.module.css'
@@ -45,7 +46,6 @@ export function ProbeZButton({
   onProbe,
   hint = true,
   surface,
-  input,
   inline = false,
   touch,
 }: {
@@ -60,11 +60,6 @@ export function ProbeZButton({
    */
   inline?: boolean
   doc: ProjectDoc | undefined
-  /**
-   * DF143: the live probe input under the button (default); a string: it shows elsewhere, this
-   * is its prompt's id (for `aria-describedby` while the probe check waits).
-   */
-  input?: string
   /** Plate thickness (mm); undefined: no plate set, nothing shows. */
   thickness: number | undefined
   /** Why probing is not possible now (the work-zero gate), or null. */
@@ -80,9 +75,7 @@ export function ProbeZButton({
   surface?: string
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false)
-  const checked = useProbeCheck(doc)
   const retractAsk = useRetractAsk(doc)
-  const inputId = useId()
   const slot = useInfoSlotHost()
   if (thickness === undefined) return null
   if (inline)
@@ -93,7 +86,6 @@ export function ProbeZButton({
         surface={surface}
         gate={gate}
         reasonId={reasonId}
-        checked={checked}
         busy={busy}
         onProbe={onProbe}
         retractAsk={retractAsk}
@@ -101,8 +93,9 @@ export function ProbeZButton({
       />
     )
   const plate = `${formatLength(thickness, units)} ${runMessages.dro.units[units]}`
-  const disabled = gate !== null || !checked || busy
-  const why = gate !== null ? reasonId : !checked ? (input ?? inputId) : undefined
+  // DF244: the machine gates only; "Probe Z?" waits for the touch (DF168)
+  const disabled = gate !== null || busy
+  const why = gate !== null ? reasonId : undefined
   return (
     <>
       <div className={styles['buttons']}>
@@ -136,7 +129,6 @@ export function ProbeZButton({
           {slot.slot}
         </>
       ) : null}
-      {input === undefined ? <ProbeInput doc={doc} id={inputId} /> : null}
       {open ? (
         <ProbeZConfirm
           plate={plate}
@@ -343,7 +335,6 @@ function InlineProbeZ({
   surface,
   gate,
   reasonId,
-  checked,
   busy,
   onProbe,
   retractAsk,
@@ -354,7 +345,6 @@ function InlineProbeZ({
   surface: string | undefined
   gate: string | null
   reasonId: string
-  checked: boolean
   busy: boolean
   onProbe: (thickness: number) => void
   /** Hardening DF172: the machine has a 3D probe on the carriage (its own touch group asks). */
@@ -367,7 +357,8 @@ function InlineProbeZ({
   const lineId = useId()
   const probing = useRun((s) => s.probeJobId !== undefined)
   const plate = `${formatLength(thickness, units)} ${runMessages.dro.units[units]}`
-  const ready = touch.ready && checked
+  // DF244: the touch since the dialog opened is the probe check (no session check besides)
+  const ready = touch.ready
   const disabled = gate !== null || !ready || busy || probing
   const why = gate !== null ? reasonId : !ready ? lineId : undefined
   return (

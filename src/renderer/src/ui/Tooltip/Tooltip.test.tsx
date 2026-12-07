@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderUi } from '../../test/render'
 import { Dialog } from '../Dialog/Dialog'
 import { UiProvider } from '../UiProvider/UiProvider'
-import { Tooltip } from './Tooltip'
+import { escapeTakenOnlyByTooltip, Tooltip } from './Tooltip'
 
 describe('Tooltip', () => {
   it('opens on keyboard focus at once and describes its trigger', async () => {
@@ -117,6 +117,41 @@ describe('Tooltip', () => {
     await screen.findByRole('tooltip')
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it("marks an Escape only a control tooltip took; another handler's or a help tip's is not (DF240 follow-up)", async () => {
+    const seen: boolean[] = []
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') seen.push(e.defaultPrevented && escapeTakenOnlyByTooltip(e))
+    }
+    window.addEventListener('keydown', onKey)
+    const { user } = renderUi(
+      <>
+        <Tooltip content="Fit">
+          <button type="button">F</button>
+        </Tooltip>
+        <Tooltip content="Reverts">
+          <input
+            aria-label="Text"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') e.preventDefault()
+            }}
+          />
+        </Tooltip>
+        <Tooltip content="About" hoverable>
+          <button type="button">i</button>
+        </Tooltip>
+      </>,
+    )
+    // a button's control tooltip; a field that takes Escape itself; a hoverable (help) tooltip
+    for (let i = 0; i < 3; i++) {
+      await user.tab()
+      await screen.findByRole('tooltip')
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    }
+    window.removeEventListener('keydown', onKey)
+    expect(seen).toEqual([true, false, false])
   })
 
   describe("a control's tooltip never takes a click (user report 2026-12-06)", () => {

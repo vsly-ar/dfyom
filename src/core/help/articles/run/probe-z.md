@@ -26,4 +26,4 @@ A new bit has a different length. Probe Z on the plan's [[z-reference-surface|Z 
 
 ## Test probe
 
-While connected, the Probing tab's last line shows the probe input live: open or touching. Touch the plate to the bit to check the wiring.
+While connected, the Probe chip on the [[dro#inputs|inputs line]] of the Position panel shows the probe input live: active while touching. Touch the plate to the bit to check the wiring. Probe Z itself waits for that touch in its dialog, so it is not needed first. Set X/Y zero, Check alignment and Map stock surface ask for a probe test in their own dialogs.
