@@ -1,0 +1,74 @@
+/**
+ * The air-feed metric (stock model SM-7, proposal-stock-model.md § Metrics to show the user): the
+ * feed length that cuts air, move by move against the truth – a fed move removing less than
+ * `AIR_REMOVAL` mm³ per mm of its length is in the air. Measured on a `CutGrid` in the moves' face
+ * frame holding the material before them (exact at the cell centres; the removed volume is the
+ * removed height × cell²), which the moves lower as they go. SM-11 shows it per operation.
+ * Doc: docs/architecture/stock-model.md#the-air-feed-metric
+ *
+ * Pure, headless.
+ */
+import type { Move, Vec3 } from '../toolpath/model'
+import type { CutGrid } from '../toolpath/simulate'
+import { expandDrill, feedLength } from '../toolpath/stats'
+import type { ToolProfile } from '../toolpath/tool-profile'
+
+/** A fed move removing less than this (mm³ per mm of feed) is in the air (the proposal's value). */
+export const AIR_REMOVAL = 0.01
+
+export interface AirFeed {
+  /** Feed length (mm, 3D). */
+  readonly feed: number
+  /** Of `feed`, the moves removing less than `AIR_REMOVAL` per mm (mm). */
+  readonly air: number
+  /** Material removed (mm³). */
+  readonly removed: number
+}
+
+/** `a + b`. */
+export const addAirFeed = (a: AirFeed, b: AirFeed): AirFeed => ({
+  feed: a.feed + b.feed,
+  air: a.air + b.air,
+  removed: a.removed + b.removed,
+})
+
+export const NO_AIR_FEED: AirFeed = { feed: 0, air: 0, removed: 0 }
+
+/**
+ * Sweeps `moves` (from `from`, the tip; undefined: from the first move's end) into `grid` move by
+ * move and books each fed move's length as cutting or air. Rapids only move.
+ */
+export function airFeed(
+  grid: CutGrid,
+  profile: ToolProfile,
+  from: Vec3 | undefined,
+  moves: readonly Move[],
+): AirFeed {
+  const area = grid.cell * grid.cell
+  let feed = 0
+  let air = 0
+  let removed = 0
+  let at = from
+  const one = (m: Exclude<Move, { kind: 'drill' }>) => {
+    if (m.kind === 'rapid' || at === undefined) {
+      at = m.to
+      return
+    }
+    const length = feedLength(at, m)
+    grid.resetStats()
+    at = grid.cut(profile, at, [m]) ?? m.to
+    const v = grid.stats.height * area
+    feed += length
+    removed += v
+    if (v < AIR_REMOVAL * length) air += length
+  }
+  for (const m of moves) {
+    if (m.kind !== 'drill') one(m)
+    else {
+      if (at === undefined) at = [m.at[0], m.at[1], m.retract]
+      for (const f of expandDrill(m)) one(f)
+      at = [m.at[0], m.at[1], m.retract]
+    }
+  }
+  return { feed, air, removed }
+}
