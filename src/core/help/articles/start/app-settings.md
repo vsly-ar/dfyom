@@ -39,6 +39,10 @@ The keys that [[jog]] the machine in Run mode while it is connected and no run i
 
 When the connection drops during a run, DFYOM connects to the same machine again for up to 2 minutes. It only reads the controller: nothing moves until you say so.
 
+### Stop spindle on feed hold
+
+Off by default. When on, the spindle stops by itself once a run's [[feed-hold|feed hold]] has brought the machine to a stop, as if you had pressed **Spindle off** in the toolbar. **Resume** starts it again and waits for it to reach speed before the cut goes on. Not in laser mode, and not for a router switched by hand.
+
 ### Advanced user
 
 Skips the routine confirmations before Home, Start spindle and Move to touch-off spot. The run's pre-flight, [[probe-z|Probe Z]]'s touch check and every confirmation that guards your data stay.

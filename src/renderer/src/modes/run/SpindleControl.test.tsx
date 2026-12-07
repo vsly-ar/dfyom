@@ -19,6 +19,29 @@ function statusWith(over: Partial<RunStatus> = {}): RunStatus {
 }
 
 describe('SpindleControl (v0.5 RV1)', () => {
+  it('DF243: says when a feed hold stopped the spindle, and while it spins up again', async () => {
+    const onSpindle = vi.fn(async () => {})
+    const { rerender } = renderUi(
+      <SpindleControl
+        status={statusWith({ state: 'Hold:0', spindle: 0, holdSpindle: 'stopped' })}
+        machine={ROUTER}
+        onSpindle={onSpindle}
+      />,
+    )
+    expect(screen.getByRole('status', { name: 'Spindle: Off · held' })).toBeInTheDocument()
+    rerender(
+      <UiProvider>
+        <SpindleControl
+          status={statusWith({ state: 'Hold:0', spindle: 0, holdSpindle: 'starting' })}
+          machine={ROUTER}
+          onSpindle={onSpindle}
+        />
+      </UiProvider>,
+    )
+    expect(screen.getByRole('status', { name: 'Spindle: Starting…' })).toBeInTheDocument()
+    await expectNoAxeViolations()
+  })
+
   it('starts after the confirmation at the chosen speed; Off is never confirmed', async () => {
     const onSpindle = vi.fn(async () => {})
     const { user } = renderUi(

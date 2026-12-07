@@ -308,6 +308,11 @@ export class GrblEmulator {
   private spindle: { dir: SpindleDir; rpm: number } = { dir: 'off', rpm: 0 }
   private spindleSuspended = false
   private spindleStopOverride = false
+  /**
+   * GRBL's `SPINDLE_STOP_OVR_INITIATE`: `0x9E` during a hold that still decelerates (Hold:1) is
+   * kept and stops the spindle once the hold is complete (`protocol_exec_rt_suspend`).
+   */
+  private spindleStopInitiate = false
   private ov = { feed: 100, rapid: 100, spindle: 100 }
   private reportWco = 0
   private reportOv = 0
@@ -1000,6 +1005,10 @@ export class GrblEmulator {
       this.doorAfterJog = false
     }
     if (reason === 'door') this.spindleSuspended = true
+    if (this.spindleStopInitiate && this.state === 'Hold') {
+      this.spindleStopInitiate = false
+      if (this.spindle.dir !== 'off') this.stopSpindleOverride()
+    }
     this.sample()
     if (reason === 'softLimit') return this.criticalAlarm(2)
     if (reason === 'probe') {
@@ -1246,9 +1255,23 @@ export class GrblEmulator {
     this.reportOv = 0
   }
 
+  /**
+   * GRBL 1.1 restores the spindle of a spindle stop override (`0x9E` again, or `~`, which then
+   * resumes at once: no spin-up delay, unlike the door's `SAFETY_DOOR_SPINDLE_DELAY`;
+   * `protocol_exec_rt_suspend`, docs/architecture/grbl.md#state-machine). `spindle_set_state` reports
+   * at once (`report_ovr_counter = 0`).
+   */
   private restoreSpindle(): void {
     this.spindleStopOverride = false
-    if (this.spindle.dir !== 'off') this.emit('[MSG:Restoring spindle]')
+    if (this.spindle.dir !== 'off') {
+      this.emit('[MSG:Restoring spindle]')
+      this.reportOv = 0
+    }
+  }
+
+  private stopSpindleOverride(): void {
+    this.spindleStopOverride = true
+    this.reportOv = 0
   }
 
   private door(): void {
@@ -1267,6 +1290,8 @@ export class GrblEmulator {
       return
     }
     if (this.state === 'Door') return
+    // the door supersedes a spindle stop override and clears it (it restores with its own delay)
+    this.spindleStopOverride = this.spindleStopInitiate = false
     const moving = this.exec !== undefined
     this.state = 'Door'
     if (moving) {
@@ -1327,10 +1352,12 @@ export class GrblEmulator {
         this.ov.spindle = clamp(this.ov.spindle - 1)
         break
       case 0x9e:
+        // GRBL takes it in Hold only; during Hold:1 it waits for the hold to complete
         if (this.state === 'Hold' && this.holdComplete) {
           if (this.spindleStopOverride) this.restoreSpindle()
-          else if (this.spindle.dir !== 'off') this.spindleStopOverride = true
-        }
+          else if (this.spindle.dir !== 'off') this.stopSpindleOverride()
+        } else if (this.state === 'Hold' && !this.spindleStopOverride)
+          this.spindleStopInitiate = true
         return
       default:
         return // unknown extended byte: dropped, like GRBL
@@ -1382,7 +1409,7 @@ export class GrblEmulator {
     this.doorAfterJog = false
     this.probing = undefined
     this.spindle = { dir: 'off', rpm: 0 }
-    this.spindleSuspended = this.spindleStopOverride = false
+    this.spindleSuspended = this.spindleStopOverride = this.spindleStopInitiate = false
     this.restoreOverrides()
     this.reportWco = this.reportOv = 0
     this.parser = initialParserState(this.mpos, this.wco)

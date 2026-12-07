@@ -10,6 +10,8 @@ import {
   goToGate,
   goToOpenGate,
   fromMm,
+  holdSpindleAutoDue,
+  holdSpindleView,
   jogFeedRange,
   jogPresetOf,
   jogStepMm,
@@ -327,5 +329,33 @@ describe('goToGate (DF128)', () => {
   ] as const)('%#: opens %s, goes %s', (s, opens, goes) => {
     expect(goToOpenGate(s)).toBe(opens)
     expect(goToGate(s)).toBe(goes)
+  })
+})
+
+describe('holdSpindleView and holdSpindleAutoDue (hardening DF243)', () => {
+  const held = (patch: Partial<RunStatus> = {}) =>
+    open({ state: 'Hold:0', holdBy: 'app', spindle: 12000, ...job('held'), ...patch })
+  it.each([
+    ['streaming', open({ state: 'Run', spindle: 12000, ...job('streaming') }), false, null],
+    ['held, turning', held(), true, null],
+    ['decelerating', held({ state: 'Hold:1' }), true, 'Wait until the machine stands still'],
+    ['door', held({ state: 'Door:0' }), true, 'Close the door first'],
+    ['stopped', held({ spindle: 0, holdSpindle: 'stopped' }), true, null],
+    ['spinning up', held({ holdSpindle: 'starting' }), true, 'Spindle starting'],
+    ['spindle off', held({ spindle: 0 }), false, null],
+    ['laser mode', held({ laserMode: true }), false, null],
+    ['tool change', held({ ...job('toolChange') }), false, null],
+  ] as const)('%s', (_, s, shown, gate) => {
+    const v = holdSpindleView(s)
+    expect(v.shown).toBe(shown)
+    if (shown) expect(v.gate).toBe(gate)
+  })
+
+  it('is due once the held run stands still with the spindle turning', () => {
+    expect(holdSpindleAutoDue(held())).toBe(true)
+    expect(holdSpindleAutoDue(held({ state: 'Hold:1' }))).toBe(false)
+    expect(holdSpindleAutoDue(held({ spindle: 0, holdSpindle: 'stopped' }))).toBe(false)
+    expect(holdSpindleAutoDue(held({ laserMode: true }))).toBe(false)
+    expect(holdSpindleAutoDue(held({ ...job('programPause') }))).toBe(false)
   })
 })

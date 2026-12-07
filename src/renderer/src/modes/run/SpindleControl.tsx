@@ -90,7 +90,15 @@ export function SpindleControl({
   const stopGate = spindleStopGate(status)
   const startShared = startGate === null ? '' : sharedReason(startGate)
   const stopShared = stopGate === null ? '' : sharedReason(stopGate)
-  const state = turning ? m.on(formatRpm(status.spindle), status.spindleDirection) : m.off
+  // DF243: stopped in a feed hold, spinning up again before Resume moves
+  const state =
+    status.holdSpindle === 'stopped'
+      ? m.heldOff
+      : status.holdSpindle === 'starting' && !turning
+        ? m.starting
+        : turning
+          ? m.on(formatRpm(status.spindle), status.spindleDirection)
+          : m.off
   const clamp = (v: number) => Math.min(range.max, Math.max(range.min, v))
   // a slider commit, a preset or "Use … rpm": while it turns a new speed applies at once (Idle, or
   // a jog of a spindle started here: the host changes it through the spindle override)

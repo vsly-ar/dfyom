@@ -256,6 +256,12 @@ const fields = {
    * (docs/modes/run.md#work-zero-across-sessions-df167). Runs still need homing.
    */
   storedWorkZeroUnhomed: z.boolean(),
+  /**
+   * Hardening DF243: "Stop spindle on feed hold" (off by default): once a run's feed hold stands
+   * still (`Hold:0`) the spindle stops (GRBL's spindle stop override); Resume starts it and waits
+   * for its spin-up first (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243).
+   */
+  holdSpindleStop: z.boolean(),
   /** DF143: how far "Unlock and back off" jogs off a limit switch (mm). */
   limitBackOff: z.number().min(BACK_OFF_MIN_MM).max(BACK_OFF_MAX_MM),
   /**
@@ -364,6 +370,7 @@ export const AppSettingsSchema = z.object({
   autoReconnect: fields.autoReconnect.default(true),
   advancedUser: fields.advancedUser.default(false),
   storedWorkZeroUnhomed: fields.storedWorkZeroUnhomed.default(false),
+  holdSpindleStop: fields.holdSpindleStop.default(false),
   limitBackOff: fields.limitBackOff.default(BACK_OFF_DEFAULT_MM),
   jogFeed: fields.jogFeed.default({}),
   cuttingJogFeed: fields.cuttingJogFeed.default({}),
@@ -417,6 +424,7 @@ export function mergeSettings(
     autoReconnect: patch.autoReconnect ?? current.autoReconnect,
     advancedUser: patch.advancedUser ?? current.advancedUser,
     storedWorkZeroUnhomed: patch.storedWorkZeroUnhomed ?? current.storedWorkZeroUnhomed,
+    holdSpindleStop: patch.holdSpindleStop ?? current.holdSpindleStop,
     limitBackOff: patch.limitBackOff ?? current.limitBackOff,
     jogFeed: { ...current.jogFeed, ...(patch.jogFeed ?? {}) },
     cuttingJogFeed: { ...current.cuttingJogFeed, ...(patch.cuttingJogFeed ?? {}) },

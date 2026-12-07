@@ -30,6 +30,7 @@ import {
   type RunPhase,
   STILL_STATES,
   type SenderEvent,
+  type SenderStatus,
   type ToolChangeInfo,
 } from '../grbl/sender'
 import { envelopeOf, travelRange, type Envelope } from '../grbl/envelope'
@@ -80,6 +81,7 @@ import {
   type SeekStep,
 } from '../work-area-seek'
 import { overrideLimits, overrideSteps } from '../override'
+import { DEFAULT_SPIN_UP_SECONDS } from '../../post/grbl/post'
 import { runProbeCycle, type ProbeFloor, type ProbePort } from '../probe-cycle'
 import {
   atSetter,
@@ -268,6 +270,13 @@ interface Connection {
   manualSpindle?: { readonly rpm: number } | undefined
   /** RV1: a spindle off is cancelling a jog: new jogs are refused until it is done. */
   spindleStopping?: boolean
+  /**
+   * Hardening DF243: the spindle stop override of a run's feed hold (`0x9E`): being stopped,
+   * stopped, or spinning up again before motion resumes; cleared once the state leaves `Hold`.
+   */
+  holdSpindle?: 'stopping' | 'stopped' | 'starting' | undefined
+  /** DF243: spindle stops and restores run one after the other (`0x9E` toggles). */
+  holdSpindleChain?: Promise<unknown> | undefined
   /** v0.5 RV5: the virtual machine's stock (MPos) and whether it closes the probe input now. */
   virtualStock?: { readonly stock?: VirtualStock; readonly touch: boolean } | undefined
   /** v0.5 RV10: the virtual stock's surface a map probes (laid once per G54), MPos. */
@@ -346,6 +355,9 @@ const RAPID_BYTES: Readonly<Record<string, RealtimeCommand>> = {
 
 /** Machine time a manual feed hold may take to report `Hold:0` (as the sender's stop, 5 s). */
 const FEED_HOLD_MS = 5000
+
+/** DF243: machine time the controller may take to report the spindle stopped or turning again. */
+const HOLD_SPINDLE_REPORT_MS = 2000
 
 const fmt = (v: number) => {
   const s = v.toFixed(3).replace(/\.?0+$/, '')
@@ -561,6 +573,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       spindle: s?.spindle ?? 0,
       ...(s?.spindleDirection === undefined ? {} : { spindleDirection: s.spindleDirection }),
       ...(conn.manualSpindle === undefined ? {} : { manualSpindle: conn.manualSpindle }),
+      ...(conn.holdSpindle === 'stopped' || conn.holdSpindle === 'starting'
+        ? { holdSpindle: conn.holdSpindle }
+        : {}),
       ...(s?.buffer === undefined ? {} : { buffer: s.buffer }),
       ...(s?.overrides === undefined ? {} : { overrides: s.overrides }),
       ...(conn.alarm === undefined ? {} : { alarm: conn.alarm }),
@@ -785,6 +800,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       // DF84: the report's `Bf` and position belong to the lines acknowledged so far
       c.ackedAtReport = sender.acknowledged
       noteSwitchEnds(c, s)
+      // DF243: out of the hold (resumed, the machine's cycle-start button, a door, a reset, an
+      // alarm) GRBL has restored or dropped the spindle stop override
+      if (c.holdSpindle !== undefined && !s.state.startsWith('Hold')) c.holdSpindle = undefined
       if (s.state !== lastState) {
         lastState = s.state
         status.now()
@@ -1314,6 +1332,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         if (jobBusy) return stateError('a run holds and resumes with job.pause/job.resume', state)
         if (action.kind === 'feedHold') return feedHold(c)
         return cycleStart(c)
+      case 'holdSpindle':
+        return holdSpindle(c, action.stop)
       case 'override':
         return override(c, action)
       case 'overrideTo': {
@@ -2426,6 +2446,134 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return resetToStop()
   }
 
+  /**
+   * Hardening DF243, the spindle in a run's feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243):
+   * `stop` sends GRBL's spindle stop override (`0x9E`) once motion has stopped (`Hold:0`, a run
+   * held by the app or the machine's hold button; not at a tool-change or `M0` wait, not while
+   * decelerating, not in a door or laser mode) and waits for a report with the spindle off. Not
+   * `stop` sends `0x9E` again, waits for the spindle to turn and then the spin-up time
+   * (`DEFAULT_SPIN_UP_SECONDS`) before it answers, so `job.resume` moves only with the spindle up
+   * to speed. Idempotent: a stop of a stopped spindle (or a start of a turning one) sends nothing.
+   * One at a time (`0x9E` toggles).
+   */
+  function holdSpindle(c: Connection, stop: boolean): Promise<AppResult<unknown>> {
+    const next = (c.holdSpindleChain ?? Promise.resolve()).then(() =>
+      stop ? holdSpindleStop(c) : holdSpindleStart(c),
+    )
+    c.holdSpindleChain = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    return next
+  }
+
+  function holdSpindleRefused(message: string, state: string, rule: string): AppResult<never> {
+    return fail('run.state', message, {
+      where: 'machineHost.holdSpindle',
+      data: { state },
+      issues: [{ path: ['stop'], rule, message }],
+    })
+  }
+
+  /** Waits (machine time) for a fresh report that `done` accepts while the run stays held. */
+  async function awaitHoldReport(
+    c: Connection,
+    done: (s: SenderStatus) => boolean,
+  ): Promise<SenderStatus | undefined> {
+    const deadline = c.clock.now() + HOLD_SPINDLE_REPORT_MS
+    while (c.clock.now() < deadline) {
+      const s = await c.sender.freshStatus()
+      status.now()
+      if (conn !== c || s === undefined || s.state !== 'Hold:0') return undefined
+      if (done(s)) return s
+      await new Promise<void>((resolve) => c.clock.schedule(c.clock.now() + 50, resolve))
+    }
+    return undefined
+  }
+
+  async function holdSpindleStop(c: Connection): Promise<AppResult<unknown>> {
+    if (conn !== c) return notConnected()
+    if (c.holdSpindle === 'stopped') return Ok({ holdSpindle: 'stopped' })
+    await c.sender.freshStatus()
+    const state = machineState(c)
+    if (c.laserMode)
+      return holdSpindleRefused('the controller is in laser mode ($32=1)', state, 'laserMode')
+    if (c.job === undefined || c.sender.phase !== 'held')
+      return holdSpindleRefused(
+        'the spindle stops here only while a run is held (feed hold)',
+        state,
+        'notHeld',
+      )
+    if (state === 'Hold:1')
+      return holdSpindleRefused(
+        'the machine is still stopping: wait until it stands still',
+        state,
+        'holding',
+      )
+    if (state !== 'Hold:0')
+      return holdSpindleRefused(`cannot stop the spindle in state ${state}`, state, 'notHeld')
+    if ((c.sender.status?.spindle ?? 0) <= 0)
+      return holdSpindleRefused('the spindle is already off', state, 'spindleOff')
+    const sent = c.sender.realtime(OVERRIDE.spindleStop)
+    if (sent.isErr()) return sent
+    c.holdSpindle = 'stopping'
+    log.info({ state }, 'spindle stop in the hold')
+    const s = await awaitHoldReport(c, (r) => r.spindle <= 0)
+    if (s === undefined) {
+      if (c.holdSpindle === 'stopping') c.holdSpindle = undefined
+      return holdSpindleRefused(
+        'the controller did not report the spindle stopped',
+        machineState(c),
+        'notStopped',
+      )
+    }
+    c.holdSpindle = 'stopped'
+    status.now()
+    return Ok({ holdSpindle: 'stopped' })
+  }
+
+  async function holdSpindleStart(c: Connection): Promise<AppResult<unknown>> {
+    if (conn !== c) return notConnected()
+    // nothing stopped here (or GRBL restored it already): nothing to start
+    if (c.holdSpindle !== 'stopped') return Ok({})
+    await c.sender.freshStatus()
+    const state = machineState(c)
+    if (state !== 'Hold:0') {
+      if (!state.startsWith('Hold')) c.holdSpindle = undefined
+      return holdSpindleRefused(`cannot start the spindle in state ${state}`, state, 'notHeld')
+    }
+    const sent = c.sender.realtime(OVERRIDE.spindleStop)
+    if (sent.isErr()) return sent
+    c.holdSpindle = 'starting'
+    status.now()
+    log.info({ seconds: DEFAULT_SPIN_UP_SECONDS }, 'spindle restore in the hold')
+    const turning = await awaitHoldReport(c, (r) => r.spindle > 0)
+    if (turning === undefined) {
+      if (c.holdSpindle === 'starting')
+        c.holdSpindle = machineState(c) === 'Hold:0' ? 'stopped' : undefined
+      status.now()
+      return holdSpindleRefused(
+        'the controller did not report the spindle turning',
+        machineState(c),
+        'notStarted',
+      )
+    }
+    // the spin-up time, as the program's own dwell after M3
+    await new Promise<void>((resolve) =>
+      c.clock.schedule(c.clock.now() + DEFAULT_SPIN_UP_SECONDS * 1000, resolve),
+    )
+    const after = await awaitHoldReport(c, () => true)
+    if (c.holdSpindle === 'starting') c.holdSpindle = undefined
+    status.now()
+    if (after === undefined)
+      return holdSpindleRefused(
+        'the hold ended while the spindle spun up',
+        machineState(c),
+        'notHeld',
+      )
+    return Ok({ spindle: after.spindle })
+  }
+
   /** One override byte (docs/modes/run-machine.md#overrides-m6); answers the overrides reported. */
   async function override(c: Connection, a: OverrideAction): Promise<AppResult<unknown>> {
     const where = 'machineHost.override'
@@ -2829,6 +2977,13 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           if (door !== undefined) return door
           // the controller's cycle-start button was quicker: nothing left to resume
           if ((c.sender.phase as RunPhase | undefined) === 'streaming') return Ok(undefined)
+          // DF243: a spindle stopped in the hold turns and spins up before motion resumes (GRBL's
+          // own restore on `~` resumes at once, without a spin-up delay)
+          if (c.holdSpindle !== undefined) {
+            const spun = await holdSpindle(c, false)
+            if (spun.isErr()) return Err(spun.unwrapErr())
+            if ((c.sender.phase as RunPhase | undefined) !== 'held') return Ok(undefined)
+          }
         }
         return c.sender.resume()
       }

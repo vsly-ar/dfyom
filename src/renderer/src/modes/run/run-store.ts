@@ -898,6 +898,13 @@ export interface RunState {
   hold(): Promise<void>
   /** `job.resume` of the held run job, else of this window's held Probe Z job (DF82). */
   resume(): Promise<void>
+  /**
+   * Hardening DF243: the spindle off (`stop`) or on again in a run's feed hold
+   * (`run.machine.holdSpindle`, docs/modes/run.md#spindle-stop-during-a-feed-hold-df243); a
+   * refusal goes to the banner, except for the automatic stop (`auto`: "Stop spindle on feed
+   * hold"), which stays quiet.
+   */
+  holdSpindle(stop: boolean, opts?: { readonly auto?: boolean }): Promise<void>
   stop(): Promise<void>
   continueWait(): Promise<void>
 }
@@ -2106,6 +2113,10 @@ export function createRunStore(
             ? probe
             : (run?.jobId ?? get().jobId)
         if (id !== undefined) await call('job.resume', { jobId: id })
+      },
+      async holdSpindle(stop, opts = {}) {
+        if (opts.auto === true) void (await bridge.call('run.machine.holdSpindle', { stop }))
+        else void (await call('run.machine.holdSpindle', { stop }))
       },
       /**
        * Stop is never confirmed (ui.md decision 11). With a run job: `job.abort` (controlled stop:
