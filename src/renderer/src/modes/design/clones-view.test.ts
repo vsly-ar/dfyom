@@ -9,7 +9,6 @@ import {
   draftSource,
   draftSourceOptions,
   featurePathData,
-  firstRow,
   firstRowGap,
   insertIndex,
   instanceOfOperation,
@@ -92,7 +91,6 @@ describe('clones view', () => {
     expect(firstRowGap(p, { operationIds: ['pocket2'] })).toBe(6)
     expect(firstRowGap(p, { operationIds: ['pocket3'] })).toBe(3)
     expect(firstRowGap({ ...p, units: 'inch' }, { operationIds: ['pocket3'] })).toBe(3.175)
-    expect(firstRow(10, 6, 'mm')).toEqual({ kind: 'offset', count: 1, du: '16 mm', dv: '0 mm' })
   })
 
   it('offers what sits on the source, transitively; unchecking a host drops what is on it', async () => {

@@ -1,7 +1,7 @@
 // Clones in the inspector (v0.4 task U3, ui.md § Clones): the "Make Clones…" draft (`ClonesDraft`:
 // Source checkboxes, the rows editor, the read-out from `design.clones.preview` re-asked at most
-// every 100 ms, Make clones / Cancel with Escape; nothing is written until Make clones, which is
-// one `design.clones.add`), the Clones inspector (`ClonesInspector`: name, read-out with the
+// every 100 ms, no rows at first, Make clones (also Escape) / Discard; nothing is written until
+// Make clones or leaving the draft (DF240 CU3: `useLeaveClonesDraft`), one `design.clones.add`), the Clones inspector (`ClonesInspector`: name, read-out with the
 // 100-instance error, its warnings with "Skip them", the Source group with "Add to source…" and
 // remove, the rows editor where each change is one `design.clones.update`, findings of the
 // instances) and the instance inspector (`CloneInstanceInspector`: "Clone 3 of Clones 1", its
@@ -12,7 +12,7 @@
 // the read-out's "on the line" and the instance's "Mirrored" fact.
 // Doc: docs/conventions/ui.md#clones, #owned-operations-and-clone-instances;
 // docs/modes/clones-mirror.md#ui
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { CLONES_MAX } from '../../../../core/design/clones/clones'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO } from '../../../../core/design/part.dto'
@@ -196,7 +196,13 @@ function lastPosition(data: ClonePathData | undefined): { u: number; v: number }
 }
 
 /** The step of a new row (mm): the first row's u step when it is an offset, else 10 mm. */
-function newRowStep(rows: readonly RowArg[], data: ClonePathData | undefined): number {
+function newRowStep(
+  rows: readonly RowArg[],
+  data: ClonePathData | undefined,
+  first?: number,
+): number {
+  // DF240 CU3: a draft starts without rows; its first row steps beside the source
+  if (rows.length === 0 && first !== undefined && first > 0) return first
   const pts = data?.rows[0]?.points
   const origin = data?.instances[0]?.at
   if (rows[0]?.kind === 'offset' && pts?.[0] !== undefined && origin !== undefined) {
@@ -233,6 +239,8 @@ function useThrottledPreview(
   })
   useEffect(() => {
     latest.current = key
+    // DF240 CU3: no rows, no path (the draft starts empty)
+    if (request.rows.length === 0) return
     const run = () => {
       last.current = Date.now()
       void bridge
@@ -246,7 +254,36 @@ function useThrottledPreview(
     const wait = Math.max(0, 100 - (Date.now() - last.current))
     const t = setTimeout(run, wait)
     return () => clearTimeout(t)
+    // the request by its key (a new object each render)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bridge, part.dto.id, key, revision])
+}
+
+/** Mounted `ClonesDraft`s: a draft left without one is made (StrictMode remounts at once). */
+let draftViews = 0
+/** Make clones is on its way: leaving meanwhile must not add the Clones twice. */
+let draftMaking = false
+
+/**
+ * DF240 CU3 (docs/modes/features.md#clones-ux-hardening-df240): leaving the open "Make Clones…"
+ * draft makes it as it is (one `design.clones.add`, one undo step) and closes it; a draft
+ * without a row is only closed, and a refusal is announced. Idempotent: the draft closes at once.
+ */
+export function useLeaveClonesDraft(): () => void {
+  const call = useCommand()
+  const { ui } = useShell()
+  return useCallback(() => {
+    const s = ui.getState()
+    const draft = s.clonesDraft
+    if (draft === null || draftMaking) return
+    s.setClonesDraft(null)
+    if (s.clonesRow?.owner === 'draft') s.setClonesRow(null)
+    if (draft.rows.length === 0) return
+    const source = draftSource(draft.options, draft.unchecked, draft.feature)
+    void call('design.clones.add', { partId: draft.partId, source, rows: draft.rows }).then((r) => {
+      if (!r.ok) ui.getState().announce(c.notMade(r.error.issues[0]?.message ?? r.error.message))
+    })
+  }, [call, ui])
 }
 
 /** The axis names of the face an item sits on (X/Y on the top face, else u/v; DF47). */
@@ -274,8 +311,8 @@ export function ClonesDraft({
   const { ui } = useShell()
   const [, select] = useDesignSelection()
   const cancelGesture = useCancelGesture()
-  const [errors, setErrors] = useState<FieldError[]>([])
-  const [summary, setSummary] = useState<AppErrorData | undefined>(undefined)
+  const [rowErrors, setErrors] = useState<FieldError[]>([])
+  const [rowSummary, setSummary] = useState<AppErrorData | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const source = draftSource(draft.options, draft.unchecked, draft.feature)
   const data = draft.preview ?? undefined
@@ -286,6 +323,25 @@ export function ClonesDraft({
     const now = ui.getState().clonesDraft
     if (now !== null) ui.getState().setClonesDraft({ ...now, ...p })
   }
+  // DF240 CU3: the draft unmounted while still open (another mode, the Reference panel, the part
+  // closed) is made; a StrictMode remount is not a leave
+  const leave = useLeaveClonesDraft()
+  const leaveRef = useRef(leave)
+  useEffect(() => {
+    leaveRef.current = leave
+  })
+  useEffect(() => {
+    draftViews++
+    return () => {
+      draftViews--
+      setTimeout(() => {
+        if (draftViews === 0) leaveRef.current()
+      }, 0)
+    }
+  }, [])
+  // DF240 CU3: an empty draft has no path, so no refusal of one
+  const empty = draft.rows.length === 0
+  const [errors, summary] = empty ? [[], undefined] : [rowErrors, rowSummary]
   useThrottledPreview(part, { source, rows: draft.rows }, (preview, error) => {
     if (preview !== null) {
       patch({ preview })
@@ -298,14 +354,18 @@ export function ClonesDraft({
     }
   })
 
-  const cancel = () => {
+  const discard = () => {
     ui.getState().setClonesDraft(null)
     ui.getState().setClonesRow(null)
   }
   const make = async () => {
     if (busy) return
+    // DF240 CU3: nothing to make without a row: leaving (Escape) closes it
+    if (draft.rows.length === 0) return discard()
     setBusy(true)
+    draftMaking = true
     const r = await call('design.clones.add', { partId: part.dto.id, source, rows: draft.rows })
+    draftMaking = false
     setBusy(false)
     if (!r.ok) {
       const placed = placeErrors(mirrorRefusal(r.error, part), 'rows')
@@ -318,16 +378,30 @@ export function ClonesDraft({
     ui.getState().setClonesRow({ owner: id, row: 0 })
     select(id)
   }
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return
-    e.preventDefault()
-    cancel()
-  }
+  // DF240 CU3: Escape leaves the draft, which makes the Clones (the user's "create them anyway"),
+  // wherever the focus is; a field's own Escape, an open menu, list or dialog takes it first
+  const makeRef = useRef(make)
+  useEffect(() => {
+    makeRef.current = make
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      const layer = document.querySelector(
+        '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      )
+      if (layer !== null) return
+      e.preventDefault()
+      void makeRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const ids = draft.options.map((o) => o.id)
   const resolver = part.table?.resolver(sourceIndex(part, ids))
 
   return (
-    <div className={styles['draftInspector']} onKeyDown={onKeyDown}>
+    <div className={styles['draftInspector']}>
       <PanelHeader title={c.draftTitle} meta={c.draftMeta} />
       <div className={`${styles['fields']} ${styles['draftBody']}`}>
         {summary ? (
@@ -381,9 +455,9 @@ export function ClonesDraft({
             data={data}
             errors={errors}
             over={readout?.over}
-            step={newRowStep(draft.rows, data)}
+            step={newRowStep(draft.rows, data, draft.firstStep)}
             lastAt={lastPosition(data)}
-            onChange={(rows) => patch({ rows })}
+            onChange={(rows) => patch(rows.length === 0 ? { rows, preview: null } : { rows })}
             onCancelGesture={cancelGesture}
             onRestore={(n) =>
               data !== undefined && patch({ rows: toggleSkip(draft.rows, data, n) })
@@ -392,16 +466,18 @@ export function ClonesDraft({
           />
         </InspectorGroup>
       </div>
-      {/* the draft's outcome, as a dialog footer: Cancel, then the primary at the end (DF47) */}
+      {/* the draft's outcome, as a dialog footer: Discard, then the primary at the end (DF47);
+          Escape makes it, as leaving does (DF240 CU3) */}
       <div role="group" aria-label={c.actions} className={styles['draftFooter']}>
-        <Button variant="ghost" onClick={cancel} aria-keyshortcuts="Escape">
-          {c.cancel}
+        <Button variant="ghost" onClick={discard}>
+          {c.discard}
         </Button>
         <Button
           variant="primary"
           icon={<Icon name="clones" />}
           onClick={() => void make()}
-          disabled={busy}
+          disabled={busy || empty}
+          aria-keyshortcuts="Escape"
         >
           {c.make}
         </Button>

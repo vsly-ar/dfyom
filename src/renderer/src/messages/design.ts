@@ -805,10 +805,18 @@ export const designMessages = {
     },
     operations: (n: number) => (n === 1 ? '1 operation' : `${n} operations`),
     /** A feature row's accessible name; `aria-expanded` says collapsed or expanded. */
-    rowName: (p: { name: string; readout: string; operations: number; warnings: number }) =>
+    rowName: (p: {
+      name: string
+      readout: string
+      operations: number
+      warnings: number
+      /** DF240 CU1: a Clones row's source, when its name does not start with it. */
+      clonesOf?: string
+    }) =>
       [
         p.name,
         p.readout.replace(' · ', ' '),
+        ...(p.clonesOf === undefined ? [] : [`clones of ${p.clonesOf}`]),
         p.operations === 1 ? '1 operation' : `${p.operations} operations`,
         ...(p.warnings > 0 ? [p.warnings === 1 ? '1 warning' : `${p.warnings} warnings`] : []),
       ]
@@ -852,10 +860,16 @@ export const designMessages = {
     ownedGroup: 'Operations',
     /** The Clones inspector, draft, instances and clone path (v0.4 task U3, ui.md § Clones). */
     clones: {
+      /** DF240 CU4: the inspector's tabs of a selected Clones: its own, then its source items. */
+      tab: 'Clones',
+      tabs: (name: string) => `${name} sections`,
       draftTitle: 'New Clones',
       draftMeta: 'Draft',
       make: 'Make clones',
-      cancel: 'Cancel',
+      /** DF240 CU3: throws the draft away (leaving it any other way makes the Clones). */
+      discard: 'Discard',
+      /** DF240 CU3: leaving a draft the core refuses (announced). */
+      notMade: (reason: string) => `Clones not made: ${reason}`,
       actions: 'Clones draft actions',
       source: 'Source',
       rows: 'Rows',

@@ -244,7 +244,10 @@ async function libraryTool(lib: Page, tool: ToolSpec): Promise<void> {
 
 /** The program's section comments in order, clone positions left out. */
 const sections = (gcode: string) =>
-  [...gcode.matchAll(/^\(((?:Bolt hole|Profile|Chamfer)[^)]*)\)$/gm)].map((m) => m[1])
+  [...gcode.matchAll(/^\(((?:Bolt hole|Profile|Chamfer)[^)]*)\)$/gm)]
+    .map((m) => m[1])
+    // the Clones instance comments (DF240: named after their source) are checked on their own
+    .filter((s) => s !== undefined && !/ clones #\d+$/.test(s))
 
 test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers, one setup, reopen', async ({
   dfyom,
@@ -375,7 +378,6 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await expect(inspector.getByText('New Clones')).toBeVisible()
   await inspector.getByRole('button', { name: 'Add row' }).click()
   await page.getByRole('menuitem', { name: 'Grid' }).click()
-  await inspector.getByRole('button', { name: 'Remove row 1' }).click()
   await expect(inspector.getByRole('button', { name: /^Row 1: Grid/ })).toBeVisible()
   await setField(inspector, 'Columns', `${SCREWS.grid.columns}`)
   await setField(inspector, 'Rows', `${SCREWS.grid.rows}`)
@@ -383,7 +385,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await setField(inspector, 'Row spacing (Y)', `${SCREWS.grid.spacing[1]}`)
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 skipped')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
-  await expect(navigator.getByRole('button', { name: /^Clones 1, ×4/ })).toHaveAttribute(
+  await expect(navigator.getByRole('button', { name: /^Bolt hole 1 clones, ×4/ })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
@@ -434,7 +436,6 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await expect(inspector.getByText('New Clones')).toBeVisible()
   await inspector.getByRole('button', { name: 'Add row' }).click()
   await page.getByRole('menuitem', { name: 'Arc' }).click()
-  await inspector.getByRole('button', { name: 'Remove row 1' }).click()
   await expect(inspector.getByRole('button', { name: /^Row 1: Arc/ })).toBeVisible()
   await setField(inspector, 'Radius', `${BOLT_CIRCLE.arc.radius}`)
   await setField(inspector, 'Centre angle', `${BOLT_CIRCLE.arc.angle}`)
@@ -443,7 +444,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   // a full circle closes on the source: 6 instances, not 7
   await expect(readout).toHaveText('1 + 5 clones = 6 instances · 0 skipped')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
-  await expect(navigator.getByRole('button', { name: /^Clones 2, ×6/ })).toBeVisible()
+  await expect(navigator.getByRole('button', { name: /^Bolt hole 2 clones, ×6/ })).toBeVisible()
 
   // ── the vent slot: an obround shape, its inside profile, an offset Clones, 4 skipped ─────
   shapes = await openPartSetup(page, 'Shapes')
@@ -484,13 +485,16 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await setField(inspector, 'Tab count', '0')
   await fromRowMenu(page, /^Profile 3/, 'Make Clones…')
   await expect(inspector.getByText('New Clones')).toBeVisible()
+  // the draft starts without rows (DF240 CU3)
+  await inspector.getByRole('button', { name: 'Add row' }).click()
+  await page.getByRole('menuitem', { name: 'Offset' }).click()
   await expect(inspector.getByRole('button', { name: /^Row 1: Offset/ })).toBeVisible()
   await setField(inspector, 'Count', `${VENTS.offset.count}`)
   await setField(inspector, 'Step X', `${VENTS.offset.step[0]}`)
   await setField(inspector, 'Step Y', `${VENTS.offset.step[1]}`)
   await expect(readout).toHaveText('1 + 6 clones = 7 instances · 0 skipped')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
-  await expect(navigator.getByRole('button', { name: /^Clones 3, ×7/ })).toBeVisible()
+  await expect(navigator.getByRole('button', { name: /^Profile 3 clones, ×7/ })).toBeVisible()
   // skip instance 4 (a label area) by clicking its marker on the clone path
   await page.getByRole('button', { name: /^Clone 4 at / }).click()
   await expect(readout).toHaveText('1 + 5 clones = 6 instances · 1 skipped')
@@ -500,9 +504,9 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
 
   // ── the bolt-circle source M3 → M4: one pending change, every instance follows ───────────
   // the hole is the source of Clones 2: its row opens to the Source group
-  await navigator.getByRole('button', { name: /^Clones 2, ×6/ }).press('ArrowRight')
+  await navigator.getByRole('button', { name: /^Bolt hole 2 clones, ×6/ }).press('ArrowRight')
   await navigator
-    .getByRole('list', { name: 'Source of Clones 2' })
+    .getByRole('list', { name: 'Source of Bolt hole 2 clones' })
     .getByRole('button', { name: /^Bolt hole 2, M3 counterbore/ })
     .click()
   await expect(heading('Bolt hole 2')).toBeVisible()
@@ -538,7 +542,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await expect(viewport).toHaveAccessibleDescription(/Part with 29 operations/)
   if (RENDERS) {
     // the bolt circle's Clones open, its source hole selected (DF44 review render)
-    await navigator.getByRole('button', { name: /^Clones 2,/ }).press('ArrowRight')
+    await navigator.getByRole('button', { name: /^Bolt hole 2 clones,/ }).press('ArrowRight')
     await navigator.getByRole('button', { name: /^5 clones$/ }).click()
     await navigator.getByRole('button', { name: /^Bolt hole 2,/ }).click()
     await render(page, 'design-list')
@@ -623,8 +627,8 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
     '(DFYOM TOOL CHANGE 3: Chamfer 90 x 12, 12 mm chamfer)',
     '(DFYOM TOOL CHANGE 2: Flat 6, 6 mm flat, min stickout 11.5 mm)',
   ])
-  expect(program).toContain('(Clones 3 #7)')
-  expect(program).not.toContain('(Clones 3 #4)')
+  expect(program).toContain('(Profile 3 clones #7)')
+  expect(program).not.toContain('(Profile 3 clones #4)')
   // the same lid as X1's headless flow: the same program
   expect(withoutAppVersion(program)).toBe(readFileSync(GOLDEN, 'utf8'))
   expect(program).toMatch(/^\(Generator: DFYOM \d+\.\d+\.\d+[^)]*\)$/m) // app version
@@ -697,14 +701,14 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
     // the features, their sizes and clone counts
     for (const row of [
       /^Bolt hole 1, M3 countersink/,
-      /^Clones 1, ×4/,
+      /^Bolt hole 1 clones, ×4/,
       /^Bolt hole 2, M4 counterbore/,
-      /^Clones 2, ×6/,
-      /^Clones 3, ×6/,
+      /^Bolt hole 2 clones, ×6/,
+      /^Profile 3 clones, ×6/,
     ])
       await expect(nav2.getByRole('button', { name: row })).toBeVisible()
     // the vents' rows: instance 4 still skipped, the numbers stable
-    await nav2.getByRole('button', { name: /^Clones 3, ×6/ }).click()
+    await nav2.getByRole('button', { name: /^Profile 3 clones, ×6/ }).click()
     const readout2 = inspector2.getByText(/instances? ·/)
     await expect(readout2).toHaveText('1 + 5 clones = 6 instances · 1 skipped')
     await expect(inspector2.getByRole('button', { name: /^Row 1: Offset/ })).toBeVisible()

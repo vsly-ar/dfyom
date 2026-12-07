@@ -125,7 +125,7 @@ test('clone groups: one plan row × 4, one tool change reaches every instance', 
   await expect(row).toHaveAttribute('aria-expanded', 'false')
 
   // the chevron shows the four instances, read-only
-  await row.getByTitle(/^Show the instances of /).click()
+  await row.locator('[data-chevron]').click()
   await expect(row).toHaveAttribute('aria-expanded', 'true')
   const instances = navigator.getByRole('list', { name: /^Instances of / }).getByRole('button')
   await expect(instances).toHaveCount(4)

@@ -289,8 +289,10 @@ export function CloneRowList({
     else reorder.glide(i, to)
     moveTo(i, to)
   }
+  // a stored Clones keeps one row; a draft may go back to none (DF240 CU3: it starts empty)
+  const lastKept = owner !== 'draft' && rows.length <= 1
   const remove = (i: number) => {
-    if (rows.length <= 1) return
+    if (lastKept) return
     change(
       rows.filter((_, k) => k !== i),
       'rows',
@@ -666,7 +668,7 @@ export function CloneRowList({
                   <IconButton
                     label={c.remove(i)}
                     icon={<Icon name="delete" />}
-                    {...(rows.length <= 1 ? { 'aria-disabled': true, tooltip: c.removeLast } : {})}
+                    {...(lastKept ? { 'aria-disabled': true, tooltip: c.removeLast } : {})}
                     onClick={() => remove(i)}
                   />
                 </span>

@@ -18,7 +18,7 @@ G0 Z10
 M3 S18000
 (Set spindle to 18000 rpm)
 M0 ;Set spindle to 18000 rpm
-(Clones 1 #1)
+(Pocket 1 clones #1)
 X30.034 Y37.342
 Z2
 G1 Z0 F800
@@ -102,7 +102,7 @@ G1 X31.317 Y43.961 F5000
 G3 X28.764 Y40.573 I0.417 J-2.971 F2500
 G0 Z2
 Z10
-(Clones 1 #2)
+(Pocket 1 clones #2)
 X129.966 Y37.342
 Z2
 G1 Z0 F800

@@ -384,6 +384,14 @@ export interface FeatureCommandSpec<
     ops: readonly Operation[],
     stock: Stock,
   ): string | undefined
+  /**
+   * The name `add` gives without a `name` arg (DF240: Clones from their source); undefined = the
+   * kind's "<label> <n>".
+   */
+  defaultName?(
+    args: Partial<z.output<z.ZodObject<P>>>,
+    c: Pick<FeatureBuildContext, 'before' | 'features'>,
+  ): string | undefined
   /** The feature from args as entered (parsed through `c.f`) and its previous version. */
   build(args: Partial<z.output<z.ZodObject<P>>>, prev: F | undefined, c: FeatureBuildContext): F
 }
@@ -442,7 +450,10 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
       const f = new Fields(l.units, SurfaceTable.build(ops, l.stock).resolver(ops.length), env)
       const n = nextFeatureNumber(l.dto, spec.idPrefix)
       const id = `${spec.idPrefix}${n}`
-      const name = args.name ?? `${spec.label} ${n}`
+      const name =
+        args.name ??
+        spec.defaultName?.(args, { before: ops, features: l.features }) ??
+        `${spec.label} ${n}`
       const feature = spec.build(args, undefined, {
         f,
         id,

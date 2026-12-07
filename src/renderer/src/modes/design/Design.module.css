@@ -231,6 +231,60 @@
   height: var(--icon-md);
 }
 
+/* DF240 CU1: a Clones row's icon: the source's, with a small Clones badge at its bottom end
+   corner on the row's own background (a ring of it separates badge and icon) */
+.clonesIcon {
+  position: relative;
+  display: inline-grid;
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.clonesIcon > svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.clonesBadge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  /* the side panel's background, under the row's own (hover's is translucent) */
+  background: var(--badge-row, linear-gradient(transparent, transparent)), var(--bg-app);
+}
+
+.op:hover .clonesBadge {
+  --badge-row: linear-gradient(var(--bg-hover), var(--bg-hover));
+}
+
+.op[data-selected] .clonesBadge {
+  background: var(--accent-subtle);
+}
+
+.clonesBadge > svg {
+  width: 10px;
+  height: 10px;
+}
+
+.op[data-selected] .clonesIcon > svg [data-accent] {
+  stroke: var(--accent-icon);
+  filter: var(--accent-icon-edge);
+}
+
+.op[data-selected] .clonesIcon > svg [data-accent][data-fill] {
+  fill: var(--accent-icon);
+  stroke: none;
+}
+
+.op[data-off] .clonesIcon {
+  opacity: 0.5;
+}
+
 /* the selected row's icon shows its accent part (B22-3) */
 .op[data-selected] .opSelect > svg [data-accent] {
   stroke: var(--accent-icon);
@@ -2451,4 +2505,10 @@
   gap: var(--space-2);
   min-width: 0;
   margin: 0;
+}
+
+/* DF240 CU4: a selected Clones' tabs fill the inspector; each panel is that item's inspector */
+.clonesTabs {
+  align-content: start;
+  min-height: 0;
 }

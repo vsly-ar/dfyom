@@ -8,10 +8,12 @@
 // Reference toggle is pressed the Reference panel shows instead (ReferencePanel.tsx, dogfood DF3;
 // the R3 reference inspector until then); shapes are edited in the Shape Editor window (DF94,
 // ShapeEditorWindow.tsx), never here; a Clones feature, its instances and the Make Clones… draft their
-// own (ClonesInspector.tsx, v0.4 task U3).
+// own (ClonesInspector.tsx, v0.4 task U3); a selected Clones shows tabs, its own and one per
+// source item with that item's inspector (DF240 CU4, `ClonesTabs`).
 // Doc: docs/conventions/ui.md#panels-and-inspectors, #quantity-and-expression-input,
 // #selection-and-picking, #errors, #warnings-and-dfm; docs/modes/design.md#operations-v01
 import { useEffect, useState } from 'react'
+import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -36,7 +38,9 @@ import {
   StatusChip,
   StepScaleProvider,
   stockStepScale,
+  Tabs,
   Tooltip,
+  type TabItem,
   WarningList,
   type WarningView,
 } from '../../ui'
@@ -44,8 +48,14 @@ import { infoMessages } from '../../messages/info'
 import styles from './Design.module.css'
 import { featureOfWarning, operationUnits, ownerFeature } from './feature-view'
 import { FeatureInspector, OwnedOperationInspector, useFixIn, type FixIn } from './FeatureInspector'
-import { CloneInstanceInspector, ClonesDraft, ClonesInspector } from './ClonesInspector'
+import {
+  CloneInstanceInspector,
+  ClonesDraft,
+  ClonesInspector,
+  useLeaveClonesDraft,
+} from './ClonesInspector'
 import { draftOpenFor, parseInstanceId } from './clones-view'
+import { clonesItems } from './operation-icon'
 import { HoleInspector } from './HoleInspector'
 import { PatternInspector } from './PatternInspector'
 import { EngravingInspector } from './EngravingInspector'
@@ -190,13 +200,13 @@ function DesignInspectorBody({ part }: { part: DesignPart | undefined }): React.
   const warnings = useDesignWarnings(part)
   const draft = useUi((s) => s.clonesDraft)
   const referencePanel = useUi((s) => s.referencePanel)
-  const setDraft = useUi((s) => s.setClonesDraft)
+  const leaveDraft = useLeaveClonesDraft()
   // the Make Clones… draft belongs to what was selected when it opened (ui.md § Clones), one row
-  // or several (DF40)
+  // or several (DF40); selecting something else leaves it, which makes it (DF240 CU3)
   const stale = draft !== null && !draftOpenFor(draft, part?.dto.id, selected, multi?.ids ?? null)
   useEffect(() => {
-    if (stale) setDraft(null)
-  }, [stale, setDraft])
+    if (stale) leaveDraft()
+  }, [stale, leaveDraft])
   if (referencePanel) return <ReferencePanel part={part} />
   if (part === undefined)
     return (
@@ -215,18 +225,10 @@ function DesignInspectorBody({ part }: { part: DesignPart | undefined }): React.
   // DF135: several top-level rows selected (ui.md § Multi-select in the Design navigator)
   if (multi !== null) return <MultiInspector part={part} multi={multi} />
   const feature = part.dto.features?.find((f) => f.id === selected)
-  if (feature?.kind === 'hole')
-    return <HoleInspector key={feature.id} part={part} feature={feature} warnings={warnings} />
+  // DF240 CU4: a Clones gets tabs, its own and one per source item
   if (feature?.kind === 'clones')
-    return <ClonesInspector key={feature.id} part={part} feature={feature} warnings={warnings} />
-  if (feature?.kind === 'pattern')
-    return <PatternInspector key={feature.id} part={part} feature={feature} warnings={warnings} />
-  if (feature?.kind === 'engraving')
-    return <EngravingInspector key={feature.id} part={part} feature={feature} warnings={warnings} />
-  if (feature?.kind === 'joint')
-    return <JointInspector key={feature.id} part={part} feature={feature} warnings={warnings} />
-  if (feature !== undefined)
-    return <FeatureInspector key={feature.id} part={part} feature={feature} warnings={warnings} />
+    return <ClonesTabs key={feature.id} part={part} feature={feature} warnings={warnings} />
+  if (feature !== undefined) return featureInspector(part, feature, warnings)
   const instance = parseInstanceId(part, selected)
   if (instance !== undefined)
     return (
@@ -254,11 +256,86 @@ function DesignInspectorBody({ part }: { part: DesignPart | undefined }): React.
       <PieceOperationNote key={op.id} part={part} operationId={op.id} />
     )
   if (op === undefined) return <PartInspector part={part} warnings={warnings} />
+  return operationInspector(part, op, warnings)
+}
+
+/** The inspector of a feature by its kind (a Clones without its tabs). */
+function featureInspector(
+  part: DesignPart,
+  feature: FeatureDTO,
+  warnings: DesignWarnings,
+): React.JSX.Element {
+  const props = { part, feature, warnings }
+  if (feature.kind === 'hole') return <HoleInspector key={feature.id} {...props} />
+  if (feature.kind === 'clones') return <ClonesInspector key={feature.id} {...props} />
+  if (feature.kind === 'pattern') return <PatternInspector key={feature.id} {...props} />
+  if (feature.kind === 'engraving') return <EngravingInspector key={feature.id} {...props} />
+  if (feature.kind === 'joint') return <JointInspector key={feature.id} {...props} />
+  return <FeatureInspector key={feature.id} {...props} />
+}
+
+/** The inspector of an operation: an owned one's (edited through its feature) or its own. */
+function operationInspector(
+  part: DesignPart,
+  op: OperationDTO,
+  warnings: DesignWarnings,
+): React.JSX.Element {
   const owner = ownerFeature(part.dto, op)
   return owner !== undefined ? (
     <OwnedOperationInspector key={op.id} part={part} op={op} feature={owner} warnings={warnings} />
   ) : (
     <OperationInspector key={op.id} part={part} op={op} warnings={warnings} />
+  )
+}
+
+/** The Clones tab's value (a source item's tab is its id). */
+const CLONES_TAB = 'clones'
+
+/**
+ * DF240 CU4 (docs/modes/features.md#clones-ux-hardening-df240, ui.md § Clones): a selected
+ * Clones fills the inspector with tabs: Clones (its own inspector), then one per top-level source
+ * item, named after it, holding that item's inspector, so the cloned operation is edited without
+ * opening the row. The chosen tab is remembered per Clones for the session (ui store).
+ */
+function ClonesTabs({
+  part,
+  feature,
+  warnings,
+}: {
+  part: DesignPart
+  feature: FeatureDTO
+  warnings: DesignWarnings
+}): React.JSX.Element {
+  const remembered = useUi((s) => s.clonesTabs.get(feature.id))
+  const setTab = useUi((s) => s.setClonesTab)
+  const items = clonesItems(part.dto, feature).flatMap((item): TabItem<string>[] => {
+    const f = item.feature ? part.dto.features?.find((x) => x.id === item.id) : undefined
+    const op = item.feature ? undefined : part.dto.operations.find((o) => o.id === item.id)
+    const content =
+      f !== undefined
+        ? featureInspector(part, f, warnings)
+        : op !== undefined
+          ? operationInspector(part, op, warnings)
+          : undefined
+    return content === undefined ? [] : [{ value: item.id, label: item.name, content }]
+  })
+  const tabs: TabItem<string>[] = [
+    {
+      value: CLONES_TAB,
+      label: m.features.clones.tab,
+      content: <ClonesInspector part={part} feature={feature} warnings={warnings} />,
+    },
+    ...items,
+  ]
+  const value = tabs.some((x) => x.value === remembered) ? remembered! : CLONES_TAB
+  return (
+    <Tabs
+      className={styles['clonesTabs']}
+      label={m.features.clones.tabs(feature.name)}
+      items={tabs}
+      value={value}
+      onValueChange={(v) => setTab(feature.id, v)}
+    />
   )
 }
 

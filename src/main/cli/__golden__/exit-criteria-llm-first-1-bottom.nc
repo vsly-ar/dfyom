@@ -873,7 +873,7 @@ G0 Z28
 M3 S20000
 (Set spindle to 20000 rpm)
 M0 ;Set spindle to 20000 rpm
-(Clones 1 #1)
+(Bolt hole 1 clones #1)
 X36.469 Y55.511
 Z2
 G1 Z0 F300
@@ -897,7 +897,7 @@ Y55.958 I0 J0.223 F383.6
 Y55.511 I0 J-0.224
 G1 Y55.734 F2100
 G0 Z28
-(Clones 1 #3)
+(Bolt hole 1 clones #3)
 Y144.041
 Z2
 G1 Z0 F300
@@ -921,7 +921,7 @@ Y144.489 I0 J0.224 F383.6
 Y144.041 I0 J-0.224
 G1 Y144.265 F2100
 G0 Z28
-(Clones 1 #4)
+(Bolt hole 1 clones #4)
 X213.531 Y144.041
 Z2
 G1 Z0 F300
@@ -945,7 +945,7 @@ Y144.489 I0 J0.224 F383.6
 Y144.041 I0 J-0.224
 G1 Y144.265 F2100
 G0 Z28
-(Clones 1 #2)
+(Bolt hole 1 clones #2)
 Y55.511
 Z2
 G1 Z0 F300
@@ -985,22 +985,22 @@ G0 Z28
 M3 S12000
 (Set spindle to 12000 rpm)
 M0 ;Set spindle to 12000 rpm
-(Clones 1 #1)
+(Bolt hole 1 clones #1)
 X36.469 Y55.734
 Z2
 G1 Z-2.796 F400
 G0 Z28
-(Clones 1 #3)
+(Bolt hole 1 clones #3)
 Y144.265
 Z2
 G1 Z-2.796
 G0 Z28
-(Clones 1 #4)
+(Bolt hole 1 clones #4)
 X213.531
 Z2
 G1 Z-2.796
 G0 Z28
-(Clones 1 #2)
+(Bolt hole 1 clones #2)
 Y55.734
 Z2
 G1 Z-2.796

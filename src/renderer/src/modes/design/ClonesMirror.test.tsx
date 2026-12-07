@@ -91,6 +91,9 @@ async function openDraft() {
   const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1' })
   await r.user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
   await within(inspector()).findByRole('button', { name: 'Make clones' })
+  // the draft starts without rows (DF240 CU3): one Offset beside the source first
+  await r.user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
+  await r.user.click(await screen.findByRole('menuitem', { name: 'Offset' }))
   await waitFor(() => expect(readout()).toHaveTextContent('1 + 1 clone = 2 instances'))
   return { ...r, d, part, shell, bridge }
 }
@@ -206,12 +209,12 @@ describe('Clones mirror UI (DF126 M2)', () => {
     expect(within(inspector()).getByRole('combobox', { name: 'Line at (Y)' })).toBeInTheDocument()
 
     // the navigator's instance rows: the mirror copies say "mirrored"
-    const clones = await within(navigator()).findByRole('button', { name: /^Clones 1, ×4/ })
+    const clones = await within(navigator()).findByRole('button', { name: /^Pocket 1 clones, ×4/ })
     clones.focus()
     await user.keyboard('{ArrowRight}')
     await user.click(within(navigator()).getByRole('button', { name: /^\d+ clones?$/ }))
     await user.click(within(navigator()).getByRole('button', { name: 'Clone 3, mirrored' }))
-    expect(within(inspector()).getByText('Clone 3 of Clones 1')).toBeInTheDocument()
+    expect(within(inspector()).getByText('Clone 3 of Pocket 1 clones')).toBeInTheDocument()
     expect(within(inspector()).getByText('Mirrored')).toBeInTheDocument()
     expect(within(inspector()).getByText('In v (+Y)')).toBeInTheDocument()
     expect(within(inspector()).getByText(/^u 20\.00 mm, v 60\.00 mm$/)).toBeInTheDocument()

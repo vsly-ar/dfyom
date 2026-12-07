@@ -20,7 +20,7 @@ G0 Z10
 M3 S18000
 (Set spindle to 18000 rpm)
 M0 ;Set spindle to 18000 rpm
-(Clones 1 #1)
+(Bolt hole 1 clones #1)
 X39 Y55.5
 Z2
 G1 Z0 F300
@@ -38,7 +38,7 @@ Y55.9 I0 J0.2 F423.5
 Y55.5 I0 J-0.2
 G1 Y55.7 F3600
 G0 Z10
-(Clones 1 #3)
+(Bolt hole 1 clones #3)
 Y144.1
 Z2
 G1 Z0 F300
@@ -56,7 +56,7 @@ Y144.5 I0 J0.2 F423.5
 Y144.1 I0 J-0.2
 G1 Y144.3 F3600
 G0 Z10
-(Clones 1 #4)
+(Bolt hole 1 clones #4)
 X216 Y144.1
 Z2
 G1 Z0 F300
@@ -74,7 +74,7 @@ Y144.5 I0 J0.2 F423.5
 Y144.1 I0 J-0.2
 G1 Y144.3 F3600
 G0 Z10
-(Clones 1 #2)
+(Bolt hole 1 clones #2)
 Y55.5
 Z2
 G1 Z0 F300
@@ -93,7 +93,7 @@ Y55.5 I0 J-0.2
 G1 Y55.7 F3600
 G0 Z10
 (Bolt hole 2 - counterbore x 6)
-(Clones 2 #1)
+(Bolt hole 2 clones #1)
 X205.5 Y98.8
 Z2
 G1 Z0 F300
@@ -190,7 +190,7 @@ Y97.5 I0 J-2.5
 X207 Y99 I0 J1.5 F2500
 G0 Z2
 Z10
-(Clones 2 #2)
+(Bolt hole 2 clones #2)
 X196.5 Y114.388
 Z2
 G1 Z0 F300
@@ -287,7 +287,7 @@ Y113.088 I0 J-2.5
 X198 Y114.588 I0 J1.5 F2500
 G0 Z2
 Z10
-(Clones 2 #3)
+(Bolt hole 2 clones #3)
 X178.5 Y114.388
 Z2
 G1 Z0 F300
@@ -384,7 +384,7 @@ Y113.088 I0 J-2.5
 X180 Y114.588 I0 J1.5 F2500
 G0 Z2
 Z10
-(Clones 2 #4)
+(Bolt hole 2 clones #4)
 X169.5 Y98.8
 Z2
 G1 Z0 F300
@@ -481,7 +481,7 @@ Y97.5 I0 J-2.5
 X171 Y99 I0 J1.5 F2500
 G0 Z2
 Z10
-(Clones 2 #5)
+(Bolt hole 2 clones #5)
 X178.5 Y83.212
 Z2
 G1 Z0 F300
@@ -578,7 +578,7 @@ Y81.912 I0 J-2.5
 X180 Y83.412 I0 J1.5 F2500
 G0 Z2
 Z10
-(Clones 2 #6)
+(Bolt hole 2 clones #6)
 X196.5 Y83.212
 Z2
 G1 Z0 F300
@@ -676,7 +676,7 @@ X198 Y83.412 I0 J1.5 F2500
 G0 Z2
 Z10
 (Bolt hole 2 - drill x 6)
-(Clones 2 #4)
+(Bolt hole 2 clones #4)
 X169.5 Y99.25
 Z-2.2
 G1 Z-4.2 F300
@@ -704,7 +704,7 @@ Y100.75 I0 J0.75
 Y99.25 I0 J-0.75
 G1 Y100 F3600
 G0 Z10
-(Clones 2 #3)
+(Bolt hole 2 clones #3)
 X178.5 Y114.838
 Z-2.2
 G1 Z-4.2 F300
@@ -732,7 +732,7 @@ Y116.338 I0 J0.75
 Y114.838 I0 J-0.75
 G1 Y115.588 F3600
 G0 Z10
-(Clones 2 #2)
+(Bolt hole 2 clones #2)
 X196.5 Y114.838
 Z-2.2
 G1 Z-4.2 F300
@@ -760,7 +760,7 @@ Y116.338 I0 J0.75
 Y114.838 I0 J-0.75
 G1 Y115.588 F3600
 G0 Z10
-(Clones 2 #1)
+(Bolt hole 2 clones #1)
 X205.5 Y99.25
 Z-2.2
 G1 Z-4.2 F300
@@ -788,7 +788,7 @@ Y100.75 I0 J0.75
 Y99.25 I0 J-0.75
 G1 Y100 F3600
 G0 Z10
-(Clones 2 #6)
+(Bolt hole 2 clones #6)
 X196.5 Y83.662
 Z-2.2
 G1 Z-4.2 F300
@@ -816,7 +816,7 @@ Y85.162 I0 J0.75
 Y83.662 I0 J-0.75
 G1 Y84.412 F3600
 G0 Z10
-(Clones 2 #5)
+(Bolt hole 2 clones #5)
 X178.5 Y83.662
 Z-2.2
 G1 Z-4.2 F300
@@ -845,7 +845,7 @@ Y83.662 I0 J-0.75
 G1 Y84.412 F3600
 G0 Z10
 (Profile 3 x 6)
-(Clones 3 #1)
+(Profile 3 clones #1)
 X55 Y69
 Z2
 G1 Z0 F300
@@ -893,7 +893,7 @@ G3 Y69 I0 J-1 F1440
 G1 X79.805 F3600
 G0 Z2
 Z10
-(Clones 3 #2)
+(Profile 3 clones #2)
 X55 Y79
 Z2
 G1 Z0 F300
@@ -941,7 +941,7 @@ G3 Y79 I0 J-1 F1440
 G1 X79.805 F3600
 G0 Z2
 Z10
-(Clones 3 #3)
+(Profile 3 clones #3)
 X55 Y89
 Z2
 G1 Z0 F300
@@ -989,7 +989,7 @@ G3 Y89 I0 J-1 F1440
 G1 X79.805 F3600
 G0 Z2
 Z10
-(Clones 3 #5)
+(Profile 3 clones #5)
 X55 Y109
 Z2
 G1 Z0 F300
@@ -1037,7 +1037,7 @@ G3 Y109 I0 J-1 F1440
 G1 X79.805 F3600
 G0 Z2
 Z10
-(Clones 3 #6)
+(Profile 3 clones #6)
 X55 Y119
 Z2
 G1 Z0 F300
@@ -1085,7 +1085,7 @@ G3 Y119 I0 J-1 F1440
 G1 X79.805 F3600
 G0 Z2
 Z10
-(Clones 3 #7)
+(Profile 3 clones #7)
 X55 Y129
 Z2
 G1 Z0 F300
@@ -1278,22 +1278,22 @@ G0 Z10
 M3 S12000
 (Set spindle to 12000 rpm)
 M0 ;Set spindle to 12000 rpm
-(Clones 1 #1)
+(Bolt hole 1 clones #1)
 X39 Y55.7
 Z2
 G1 Z-3.56 F600
 G0 Z10
-(Clones 1 #3)
+(Bolt hole 1 clones #3)
 Y144.3
 Z2
 G1 Z-3.56
 G0 Z10
-(Clones 1 #4)
+(Bolt hole 1 clones #4)
 X216
 Z2
 G1 Z-3.56
 G0 Z10
-(Clones 1 #2)
+(Bolt hole 1 clones #2)
 Y55.7
 Z2
 G1 Z-3.56

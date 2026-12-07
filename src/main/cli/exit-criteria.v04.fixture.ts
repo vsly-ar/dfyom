@@ -563,12 +563,13 @@ export async function exitCriteriaV04Flow(rawCall: Call, dir: string): Promise<F
   // the first tool is loaded at the start, then one change per tool run of the plan (see above)
   expect(exported.stats.toolChanges).toBe(toolRuns.length - 1)
   expect(exported.stats.toolChanges).toBe(3)
-  // the program names each clone position: the screws' grid, the bolt circle, the vents
-  const comments = new Set([...program.matchAll(/^\((Clones \d+ #\d+)\)$/gm)].map((m) => m[1]))
-  for (const n of [1, 2, 3, 4]) expect(comments).toContain(`Clones 1 #${n}`)
-  for (const n of [1, 2, 3, 4, 5, 6]) expect(comments).toContain(`Clones 2 #${n}`)
-  for (const v of EXPECTED.vents) expect(comments).toContain(`Clones 3 #${v.n}`)
-  expect(comments).not.toContain('Clones 3 #4')
+  // the program names each clone position: the screws' grid, the bolt circle, the vents (each
+  // Clones named after its source, DF240 CU2)
+  const comments = new Set([...program.matchAll(/^\((.+ clones #\d+)\)$/gm)].map((m) => m[1]))
+  for (const n of [1, 2, 3, 4]) expect(comments).toContain(`Bolt hole 1 clones #${n}`)
+  for (const n of [1, 2, 3, 4, 5, 6]) expect(comments).toContain(`Bolt hole 2 clones #${n}`)
+  for (const v of EXPECTED.vents) expect(comments).toContain(`Profile 3 clones #${v.n}`)
+  expect(comments).not.toContain('Profile 3 clones #4')
 
   // ── Criterion: run on the virtual machine ────────────────────────────────────────────────
   const run = await ok<{ jobId: string }>('run.job.start', { planId, setupId: setup.id })

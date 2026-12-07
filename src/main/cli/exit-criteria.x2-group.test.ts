@@ -195,11 +195,11 @@ describe(
       expect(exported.warnings).toEqual([])
       expect(exported.stats.toolChanges).toBe(2)
       const program = readFileSync(target, 'utf8')
-      const comments = new Set([...program.matchAll(/^\((Clones \d+ #\d+)\)$/gm)].map((m) => m[1]))
+      const comments = new Set([...program.matchAll(/^\((.+ clones #\d+)\)$/gm)].map((m) => m[1]))
       // the inner positions keep their names; the outer one names the second group
-      for (const n of [1, 2, 3, 4, 5, 6]) expect(comments).toContain(`Clones 1 #${n}`)
-      expect(comments).toContain('Clones 2 #1')
-      expect(comments).toContain('Clones 2 #2')
+      for (const n of [1, 2, 3, 4, 5, 6]) expect(comments).toContain(`Bolt hole 1 clones #${n}`)
+      expect(comments).toContain('Profile 1 +2 clones #1')
+      expect(comments).toContain('Profile 1 +2 clones #2')
       const run = await ok<{ jobId: string }>('run.job.start', { planId, setupId: setup.id })
       const jobId = run.value.jobId
       const ended = (await waitJob(jobId, async (job: RunJobStatus) => {

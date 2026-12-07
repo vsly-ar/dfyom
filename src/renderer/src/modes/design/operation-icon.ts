@@ -3,8 +3,9 @@
 // the hole type icon of their role (drill: simple hole, counterbore, countersink), and a Clones
 // instance, which takes its source operation's icon. A facing's icon turns to the stock face it
 // cuts (DF99): bottom upside down, the right and left sides a quarter turn; top, front and back
-// as drawn.
+// as drawn. DF240 CU1: a Clones row shows its source's icon (`clonesSourceIcon`) with a badge.
 // Doc: docs/conventions/ui.md#icons-v04, #feature-rows-and-add
+import { sourceItems, type ClonesSource } from '../../../../core/design/clones/clones'
 import { stepOf } from '../../../../core/design/feature'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
@@ -107,4 +108,38 @@ function iconSource(
     source = part.operations.find((o) => o.id === step) ?? op
   }
   return source
+}
+
+/**
+ * DF240 CU1/CU2 (docs/modes/features.md#clones-ux-hardening-df240): a Clones feature's top-level
+ * source items in design order (a member Clones once), with their names.
+ */
+export function clonesItems(
+  part: Pick<PartDTO, 'operations' | 'features'>,
+  clones: FeatureDTO,
+): { readonly id: string; readonly name: string; readonly feature: boolean }[] {
+  const features = (part.features ?? []).map((feature) => ({ feature }))
+  return sourceItems(clones['source'] as ClonesSource, features, part.operations)
+}
+
+/**
+ * DF240 CU1: the icon a Clones row draws under its badge: its first source item's (an
+ * operation's as its own row shows it, a feature's; a member Clones' own source icon); the Clones
+ * icon when the source is unknown.
+ */
+export function clonesSourceIcon(
+  part: Pick<PartDTO, 'operations' | 'features'>,
+  clones: FeatureDTO,
+  depth = 0,
+): { name: IconName; rotate: IconRotation } {
+  const first = clonesItems(part, clones)[0]
+  if (first !== undefined && first.feature) {
+    const f = part.features?.find((x) => x.id === first.id)
+    if (f?.kind === 'clones' && depth < 3) return clonesSourceIcon(part, f, depth + 1)
+    if (f !== undefined && f.kind !== 'clones') return { name: featureIcon(f), rotate: 0 }
+  } else if (first !== undefined) {
+    const op = part.operations.find((o) => o.id === first.id)
+    if (op !== undefined) return partOperationIconProps(part, op)
+  }
+  return { name: 'clones', rotate: 0 }
 }

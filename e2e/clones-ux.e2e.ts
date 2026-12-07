@@ -1,0 +1,148 @@
+// Clones UX (hardening DF240) in the built app: Make Clones… on a pocket opens an empty draft,
+// Add row → Offset, Escape makes the Clones ("Pocket 1 clones", the pocket's icon with the Clones
+// badge); a second pocket's draft is made by clicking another row; selecting a Clones shows the
+// tabs Clones and "Pocket 1", whose inspector edits the pocket's depth for every instance. With
+// DFYOM_DF240_DIR set it captures 1280 × 800 light and dark renders of the navigator with both
+// Clones rows and of the two-tab inspector (review captures, not asserted). Windows stay hidden
+// (app.fixture.ts).
+// Docs: docs/modes/features.md#clones-ux-hardening-df240, docs/conventions/ui.md#clones
+import { mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import type { Locator, Page } from '@playwright/test'
+import type { CallReply, PreloadApi } from '../src/shared/preload-api'
+import { expect, test } from './app.fixture'
+
+const SHOTS = process.env['DFYOM_DF240_DIR']
+
+async function setField(scope: Locator, label: string, value: string): Promise<void> {
+  const field = scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
+  await field.fill(value)
+  await field.press('Enter')
+  await field.blur()
+}
+
+async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
+  // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
+  const r = await page.evaluate(
+    ([n, a]) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call(n, a),
+    [name, args] as const,
+  )
+  expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
+  return (r as Extract<CallReply, { ok: true }>).value as T
+}
+
+/** `name`-light.png and -dark.png of the window (only with DFYOM_DF240_DIR). */
+async function shoot(page: Page, name: string): Promise<void> {
+  if (SHOTS === undefined) return
+  const dir = resolve(SHOTS)
+  mkdirSync(dir, { recursive: true })
+  for (const theme of ['light', 'dark'] as const) {
+    // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
+    await page.evaluate((t) => {
+      const doc = (
+        globalThis as unknown as {
+          document: { documentElement: { setAttribute(n: string, v: string): void } }
+        }
+      ).document
+      doc.documentElement.setAttribute('data-theme', t)
+    }, theme)
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: join(dir, `${name}-${theme}.png`) })
+  }
+}
+
+test('clones UX: an empty draft made on leaving, source-named rows with its icon, source tabs', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+
+  // ── a 100 × 60 × 12 part with a 10 × 6 pocket at (20, 20) ────────────────────────────────
+  await navigator.getByRole('button', { name: 'New project' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New project' })
+  await dialog.getByRole('textbox', { name: 'Project name' }).fill('Clones')
+  await dialog.getByRole('button', { name: 'Create project' }).click()
+  const stock = page.getByRole('dialog', { name: 'Stock' })
+  const setup = page.getByRole('region', { name: 'Set up the part' })
+  await setField(setup, 'Length (X)', '100')
+  await setField(setup, 'Width (Y)', '60')
+  await setField(setup, 'Thickness (Z)', '12')
+  await stock.getByRole('button', { name: 'Create part' }).click()
+  await expect(stock).toBeHidden()
+  const addPocket = async (n: number, y: string) => {
+    // the empty part's Add pocket, then the Add menu
+    if (n === 1) await navigator.getByRole('button', { name: 'Add pocket' }).click()
+    else {
+      await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+      await page.getByRole('menu').getByRole('menuitem', { name: 'Pocket' }).click()
+    }
+    await expect(inspector.getByRole('heading', { name: `Pocket ${n}` })).toBeVisible()
+    await setField(inspector, 'Length (X)', '10')
+    await setField(inspector, 'Width (Y)', '6')
+    await setField(inspector, 'Depth', '3')
+    await setField(inspector, 'Position X', '15')
+    await setField(inspector, 'Position Y', y)
+  }
+  await addPocket(1, '15')
+
+  // ── Make Clones…: no rows; Add row → Offset; Escape makes it ─────────────────────────────
+  await navigator.getByRole('button', { name: /^Pocket 1/ }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
+  await expect(inspector.getByText('New Clones')).toBeVisible()
+  await expect(inspector.getByRole('button', { name: /^Row 1: / })).toHaveCount(0)
+  await expect(inspector.getByRole('button', { name: 'Make clones' })).toBeDisabled()
+  await inspector.getByRole('button', { name: 'Add row' }).click()
+  await page.getByRole('menuitem', { name: 'Offset' }).click()
+  await setField(inspector, 'Count', '3')
+  await setField(inspector, 'Step X', '20')
+  const readout = inspector.getByText(/instances? ·/).first()
+  await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 skipped')
+  // a lingering tooltip would take the first Escape (Radix closes it): none open
+  await inspector.getByText('New Clones').hover()
+  await page.waitForTimeout(800)
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  const first = navigator.getByRole('button', { name: /^Pocket 1 clones, ×4/ })
+  await expect(first).toHaveAttribute('aria-pressed', 'true')
+  await expect(first.locator('[data-clones-icon="pocket"] [data-icon="clones"]')).toHaveCount(1)
+
+  // ── a second pocket; its draft is made by clicking another row ───────────────────────────
+  await addPocket(2, '40')
+  await navigator.getByRole('button', { name: /^Pocket 2/ }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
+  await expect(inspector.getByText('New Clones')).toBeVisible()
+  await inspector.getByRole('button', { name: 'Add row' }).click()
+  await page.getByRole('menuitem', { name: 'Offset' }).click()
+  await setField(inspector, 'Count', '3')
+  await setField(inspector, 'Step X', '20')
+  await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 skipped')
+  await first.click()
+  const second = navigator.getByRole('button', { name: /^Pocket 2 clones, ×4/ })
+  await expect(second).toBeVisible()
+  await expect(first).toHaveAttribute('aria-pressed', 'true')
+  await expect(inspector.getByText('New Clones')).toHaveCount(0)
+  await shoot(page, 'df240-navigator')
+
+  // ── the selected Clones' tabs: Pocket 1 edits the source, every instance follows ─────────
+  const tabs = inspector.getByRole('tablist', { name: 'Pocket 1 clones sections' })
+  await expect(tabs.getByRole('tab')).toHaveText(['Clones', 'Pocket 1'])
+  await tabs.getByRole('tab', { name: 'Pocket 1' }).click()
+  await expect(inspector.getByRole('heading', { name: 'Pocket 1', exact: true })).toBeVisible()
+  await setField(inspector, 'Depth', '4')
+  const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!
+    .id
+  await expect
+    .poll(async () => {
+      const p = await bridgeCall<{
+        part: { operations: { id: string; depth?: { source?: string } }[] }
+      }>(page, 'design.part.get', { partId })
+      return p.part.operations.find((o) => o.id === 'clones1_4_pocket1')?.depth?.source
+    })
+    .toMatch(/^4/)
+  await shoot(page, 'df240-tabs')
+  expect(dfyom.rendererErrors).toEqual([])
+})

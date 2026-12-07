@@ -1,7 +1,7 @@
 // v0.4 feature UI in the built app (task U1), through roles and labels: Add → Features → Add
 // hole adds a feature row, the row expands to its owned operations, an owned operation's
 // inspector is read-only ("Edited through Bolt hole 1") and its link opens the hole, Make Clones…
-// opens the Clones draft (U3: read-out, a 2 x 2 grid row, Make clones, skip clone 3 by clicking its
+// opens the Clones draft (U3, DF240: no rows, a 2 x 2 grid row, Make clones, skip clone 3 by clicking its
 // marker in the viewport, the instance inspector) with Source and Clones groups under the Clones
 // row; the hole inspector (U2) sets type and fastener, draws the section and offers the
 // custom-size fix and a stepped countersink (F7); its On select names surfaces without ids (DF43,
@@ -289,17 +289,17 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
   await expect(inspector.getByText('New Clones')).toBeVisible()
   const readout = inspector.getByText(/instances? ·/)
-  await expect(readout).toHaveText('1 + 1 clone = 2 instances · 0 skipped')
+  // the draft starts without rows (DF240 CU3): Make clones waits for one
+  await expect(inspector.getByRole('button', { name: 'Make clones' })).toBeDisabled()
   await render(page, 'draft', 'u3')
-  // a 2 × 2 grid instead of the first offset row
+  // a 2 × 2 grid
   await inspector.getByRole('button', { name: 'Add row' }).click()
   await page.getByRole('menuitem', { name: 'Grid' }).click()
-  await inspector.getByRole('button', { name: 'Remove row 1' }).click()
   await expect(inspector.getByRole('button', { name: /^Row 1: Grid/ })).toBeVisible()
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 skipped')
   await render(page, 'draft-grid', 'u3')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
-  const clones = navigator.getByRole('button', { name: /^Clones 1, ×4/ })
+  const clones = navigator.getByRole('button', { name: /^Bolt hole 1 clones, ×4/ })
   await expect(clones).toHaveAttribute('aria-pressed', 'true')
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 skipped')
   // the clone path: click clone 3's marker to skip it (only while the Clones is selected)
@@ -309,20 +309,20 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   await expect(readout).toHaveText('1 + 2 clones = 3 instances · 1 skipped')
   await expect(page.getByRole('button', { name: /^Clone 3 at .*skipped$/ })).toBeVisible()
   await render(page, 'clones', 'u3')
-  await navigator.getByRole('button', { name: /^Clones 1, ×3/ }).press('ArrowRight')
-  await expect(navigator.getByRole('list', { name: 'Source of Clones 1' })).toContainText(
+  await navigator.getByRole('button', { name: /^Bolt hole 1 clones, ×3/ }).press('ArrowRight')
+  await expect(navigator.getByRole('list', { name: 'Source of Bolt hole 1 clones' })).toContainText(
     'Bolt hole 1',
   )
   await navigator.getByRole('button', { name: /^\d+ clones?$/ }).click()
-  await expect(navigator.getByRole('list', { name: 'Instances of Clones 1' })).toContainText(
-    'Clone 2',
-  )
+  await expect(
+    navigator.getByRole('list', { name: 'Instances of Bolt hole 1 clones' }),
+  ).toContainText('Clone 2')
   await navigator.getByRole('button', { name: 'Clone 2', exact: true }).click()
-  await expect(inspector.getByText('Clone 2 of Clones 1')).toBeVisible()
+  await expect(inspector.getByText('Clone 2 of Bolt hole 1 clones')).toBeVisible()
   await render(page, 'instance', 'u3')
 
   // ── DF25 re-report: nested rows show readable names, never ids, in the default sidebar ────
-  const source = navigator.getByRole('list', { name: 'Source of Clones 1' })
+  const source = navigator.getByRole('list', { name: 'Source of Bolt hole 1 clones' })
   const nestedHole = source.getByRole('button', { name: /^Bolt hole 1,/ })
   await nestedHole.click()
   await expect(inspector.getByRole('heading', { name: 'Bolt hole 1' })).toBeVisible()
@@ -349,27 +349,32 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   await render(page, 'long-names', 'df25')
 
   // ── DF40 (Clones v2): Make Clones… on the Clones row clones it with its source ─────────────
-  await navigator.getByRole('button', { name: /^Clones 1, ×3/ }).click({ button: 'right' })
+  await navigator
+    .getByRole('button', { name: /^Bolt hole 1 clones, ×3/ })
+    .click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
   await expect(inspector.getByText('New Clones')).toBeVisible()
+  await inspector.getByRole('button', { name: 'Add row' }).click()
+  await page.getByRole('menuitem', { name: 'Offset' }).click()
   await expect(readout).toHaveText('1 + 1 clone = 2 instances · 0 skipped')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
-  const outer = navigator.getByRole('button', { name: /^Clones 2, ×2/ })
+  // named after its source, the inner Clones (DF240 CU2)
+  const outer = navigator.getByRole('button', { name: /^Bolt hole 1 clones clones, ×2/ })
   await expect(outer).toHaveAttribute('aria-pressed', 'true')
   await outer.press('ArrowRight')
-  await expect(navigator.getByRole('list', { name: 'Source of Clones 2' })).toContainText(
-    'Clones 1',
-  )
+  await expect(
+    navigator.getByRole('list', { name: 'Source of Bolt hole 1 clones clones' }),
+  ).toContainText('Bolt hole 1 clones')
 
   // ── DF40 follow-up: a selection inside the nested Clones opens every level above it ───────
-  const inner = navigator.getByRole('button', { name: /^Clones 1, ×3/ })
+  const inner = navigator.getByRole('button', { name: /^Bolt hole 1 clones, ×3/ })
   if ((await inner.getAttribute('aria-expanded')) === 'true') await inner.press('ArrowLeft')
   await expect(inner).toHaveAttribute('aria-expanded', 'false')
   await outer.press('ArrowLeft')
   await expect(outer).toHaveAttribute('aria-expanded', 'false')
   await inspector
     .getByRole('list', { name: 'Source items' })
-    .getByRole('button', { name: 'Clones 1', exact: true })
+    .getByRole('button', { name: 'Bolt hole 1 clones', exact: true })
     .click()
   await expect(inner).toHaveAttribute('aria-pressed', 'true')
   await expect(inner).toHaveAttribute('aria-expanded', 'false')
@@ -400,14 +405,16 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   await expect(inspector.getByText('New Clones')).toBeVisible()
   await expect(pocket).toHaveAttribute('aria-pressed', 'true')
   await expect(inner).toHaveAttribute('aria-pressed', 'true')
+  await inspector.getByRole('button', { name: 'Add row' }).click()
+  await page.getByRole('menuitem', { name: 'Offset' }).click()
   await expect(readout).toHaveText('1 + 1 clone = 2 instances · 0 skipped')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
-  const group = navigator.getByRole('button', { name: /^Clones \d+, ×2/ })
+  const group = navigator.getByRole('button', { name: /^.+ clones, ×2/ })
   await expect(group).toHaveAttribute('aria-pressed', 'true')
   await group.press('ArrowRight')
-  const groupSource = navigator.getByRole('list', { name: /^Source of Clones \d+$/ }).first()
+  const groupSource = navigator.getByRole('list', { name: /^Source of .+ clones$/ }).first()
   await expect(groupSource).toContainText('Pocket 1')
-  await expect(groupSource).toContainText('Clones 1')
+  await expect(groupSource).toContainText('Bolt hole 1 clones')
 
   expect(dfyom.rendererErrors).toEqual([])
 })

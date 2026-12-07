@@ -23,7 +23,13 @@ import { Fields, invalid, load, PartArg, settle, shapeEnv, Src } from '../comman
 import { DfmWarningSchema } from '../warnings'
 import { toGeometryInput } from '../geometry-input'
 import { shapesOf } from '../operation'
-import { featureSpan, materialize, ownedOperationId, type FeatureKindSpec } from '../feature'
+import {
+  featureSpan,
+  materialize,
+  ownedOperationId,
+  ownerOf,
+  type FeatureKindSpec,
+} from '../feature'
 import { featureKindCommands, type FeatureCommandSpec } from '../feature-commands'
 import { FeatureIdSchema } from '../feature.dto'
 import { loadPart } from '../load'
@@ -40,6 +46,7 @@ import {
   expandClones,
   featurePath,
   mapRow,
+  clonesDefaultName,
   normalizeSource,
   rowIssues,
   sourceFace,
@@ -119,6 +126,15 @@ export const clonesSpec: FeatureCommandSpec<typeof params, Clones> = {
   updateParams: AS_ADD,
   onArg: false,
   addSummary: 'Clone operations or a feature along a path; instances go right after the source.',
+  // DF240 CU2: "Pocket 1 clones" (docs/modes/features.md#clones-ux-hardening-df240)
+  defaultName: (a, { before, features }) =>
+    a.source === undefined
+      ? undefined
+      : clonesDefaultName(
+          normalizeSource(a.source, features, before),
+          features,
+          before.map((o) => ({ id: o.id, name: o.name, featureId: ownerOf(o) })),
+        ),
   build: (a, prev, { f, id, name, before, on, features }) => {
     // a member Clones brings its own source members into the group (G2)
     const source =
