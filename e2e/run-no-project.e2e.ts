@@ -98,13 +98,7 @@ test('Run without a project: start panel → Run → connect the emulator → ho
   await expect(cell('Machine position X')).toHaveText('-11.000')
   await expect(machine.getByText('Idle')).toBeVisible()
   // the touch plate from the machine profile
-  await expect(dock.getByRole('button', { name: 'Probe Z' })).toBeDisabled()
-  // DF143: the probe check: "Touch probe" closes the virtual probe input for a moment
-  await dock
-    .getByRole('group', { name: 'Probe input' })
-    .getByRole('button', { name: 'Touch probe' })
-    .click()
-  await expect(dock.getByText('Probe tested', { exact: true })).toBeVisible()
+  // hardening DF244: enabled without the session probe check ("Probe Z?" asks for the touch)
   await expect(dock.getByRole('button', { name: 'Probe Z' })).toBeEnabled()
   await render(page, 'df80-run-no-project-connected')
 

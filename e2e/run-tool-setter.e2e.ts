@@ -174,10 +174,10 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
     await zeroXyz(page)
     const zeroed = await bridgeCall<{ workZero: number[] }>(page, 'run.status.get')
 
-    // the reference: Probing › Measure on the tool setter (DF143 check, DF168 touch)
+    // the reference: Probing › Measure on the tool setter (DF168 touch; DF244: no session check)
     const probing = dock.getByRole('tabpanel', { name: 'Probing' })
     await expect(probing.getByText('No setter reference')).toBeVisible()
-    await probing.getByRole('button', { name: 'Touch probe' }).first().click()
+    await expect(probing.getByRole('button', { name: 'Touch probe' })).toHaveCount(0)
     const measure = probing.getByRole('button', { name: 'Measure on the tool setter', exact: true })
     await expect(measure).toBeEnabled()
     await measure.click()

@@ -35,7 +35,7 @@ import { JOG_FEED } from './JogPad'
 import { formatLength } from './machine-state'
 import { findingText, mayGo, MoveGuardFinding, useGoAnyway, useMoveGuard } from './MoveGuardFinding'
 import { setupPlacement, setupStock } from './plan-info'
-import { useProbeCheck, useRetractAsk } from './ProbeInput'
+import { useRetractAsk } from './ProbeInput'
 import { FreshTouch, useProbeTouch, type ProbeTouch } from './ProbeZButton'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type SetterResult } from './run-store'
 import { RUN_INFO, useSetterViews } from './runInfoViews'
@@ -340,7 +340,6 @@ function setterShort(why: string): string {
   if (why === m.notHomed) return runMessages.navigator.reason.homeFirst
   if (why === m.spindleOn) return runMessages.navigator.reason.spindle
   if (why === m.busy) return m.short.busy
-  if (why === runMessages.probe.check.prompt) return runMessages.probe.check.short.prompt
   return runMessages.navigator.reason.blocked
 }
 
@@ -613,13 +612,13 @@ function SetterBlockBody({
 }): React.JSX.Element {
   const store = useRunStore()
   const status = useRun((s) => s.status)
-  const checked = useProbeCheck(doc)
   const seq = useSetterSequence(doc, setter, surface)
   const ids = { steps: useId(), touch: useId(), finding: useId(), stock: useId(), why: useId() }
   const ref = status.toolSetter
   const valid = ref !== undefined && referenceStale(status) === undefined
   const why = useSetterGate(gate, seq)
-  const ready = touch.ready && checked
+  // hardening DF244: the touch is the probe check (no session check besides)
+  const ready = touch.ready
   const clear = mayGo(seq.guard, seq.anyway) && (!seq.onStock || seq.stockAnyway)
   const disabled = why !== null || !ready || !clear
   const describedBy = [
@@ -763,12 +762,12 @@ function SetterRowBody({
 }): React.JSX.Element {
   const store = useRunStore()
   const status = useRun((s) => s.status)
-  const checked = useProbeCheck(doc)
   const retractAsk = useRetractAsk(doc)
   const seq = useSetterSequence(doc, setter)
   const [open, setOpen] = useState(false)
   const whyId = useId()
-  const why = useSetterGate(gate, seq) ?? (checked ? null : runMessages.probe.check.prompt)
+  // hardening DF244: no probe check here; "Measure on the tool setter?" waits for the touch (DF168)
+  const why = useSetterGate(gate, seq)
   const clearing = useRun((s) => s.pending.includes('run.machine.probeSetter'))
   const slot = useInfoSlotHost()
   const views = useSetterViews(doc, true)
