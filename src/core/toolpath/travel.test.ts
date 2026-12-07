@@ -231,4 +231,18 @@ describe('travel pass (DF225 T2)', () => {
     expect(un.collisions).toEqual([])
     expect(un.toolpaths[1]).toBe(bad)
   })
+
+  it("a recut's as-cut claim lowers the field (DF252): its rework rapid into the claimed air passes", () => {
+    // the claim: a pocket at x 40..80, y 20..40 cut to Z −5 (field to −4.5); the recut comes down
+    // to −4 as its first move (the link's head) and cuts on
+    const cells: number[] = []
+    for (let j = 40; j < 80; j++) for (let i = 80; i < 160; i++) cells.push(i, j)
+    const claim = { on: 0, floor: -5, margin: 0.5, cells: Int32Array.from(cells) }
+    const tp = toolpath([rapid([60, 30, -4], 'approach'), line([60, 30, -5.5], 'plunge')])
+    expect(planLinks([op(tp)], SETTINGS, [], [claim]).collisions).toEqual([])
+    // without it the stock top is there: the entry ends in it
+    expect(planLinks([op(tp)], SETTINGS).collisions.map((c) => c.travel?.role)).toEqual([
+      'approach',
+    ])
+  })
 })

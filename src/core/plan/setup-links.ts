@@ -162,6 +162,7 @@ export function cachedSetupLinks(
     inputs.map((i) => (i.cut === true ? `${i.inputHash}:cut` : i.inputHash)),
     settings,
     travel?.key ?? [],
+    travel?.claims?.key ?? null,
     travel?.unchecked ?? [],
   ])
   const hit = cache.get(key)
@@ -176,7 +177,7 @@ export function cachedSetupLinks(
     machine === undefined
       ? []
       : linkOperations(inputs, toolpaths, machine, settings.obstacles?.margin, travel?.unchecked)
-  const links = planLinks(ops, settings, travel?.seed)
+  const links = planLinks(ops, settings, travel?.seed, travel?.claims?.claims)
   cache.delete(key)
   cache.set(key, { toolpaths: objects, links })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)

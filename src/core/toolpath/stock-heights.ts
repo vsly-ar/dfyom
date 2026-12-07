@@ -228,6 +228,22 @@ export class StockHeights {
     }
   }
 
+  /** A copy with its own arrays (DF252: the as-cut claims' support is read on a copy). */
+  copy(): StockHeights {
+    const out = Object.create(StockHeights.prototype) as StockHeights
+    return Object.assign(out, {
+      cell: this.cell,
+      i0: this.i0,
+      j0: this.j0,
+      nx: this.nx,
+      ny: this.ny,
+      top: Float64Array.from(this.top),
+      pinned: Uint8Array.from(this.pinned),
+      floor: Float64Array.from(this.floor),
+      corners: new Float64Array(0),
+    })
+  }
+
   /** The material bound of cell k (a pinned cell counts at least at Z0). */
   height(k: number): number {
     const t = this.top[k]!

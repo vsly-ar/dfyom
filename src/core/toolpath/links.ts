@@ -6,7 +6,13 @@
  * deterministic, headless. Doc: docs/modes/safe-links.md
  */
 import type { PlannerSettings } from './motion-time'
-import { cutField, materialField, TRAVEL_MARGIN } from './material-check'
+import {
+  claimField,
+  cutField,
+  materialField,
+  TRAVEL_MARGIN,
+  type FieldClaim,
+} from './material-check'
 import type { Move, MoveRole, Pass, Toolpath, ToolpathTool, Vec3 } from './model'
 import { STOCK_CELL, StockHeights, type FieldExtent } from './stock-heights'
 import { moveEnd } from './stats'
@@ -54,7 +60,8 @@ export interface LinkOperation {
   readonly cut?: boolean
   /**
    * In the program but not walked by the travel pass (DF225 T2): its start is not in the field (a
-   * recut unit's as-cut state, DF135 C4), so it only lowers the field, as the check skips it.
+   * recut Line or chamfer's as-cut groove or bevel, DF135 C4; any recut unit's when the claims are
+   * unknown, without the 2D port, DF252), so it only lowers the field, as the check skips it.
    */
   readonly unchecked?: boolean
 }
@@ -424,6 +431,7 @@ export function planLinks(
   ops: readonly LinkOperation[],
   s: LinkSettings,
   seed: readonly TravelSeed[] = [],
+  claims: readonly FieldClaim[] = [],
 ): SetupLinks {
   const clearance = s.clearance
   const out: Toolpath[] = ops.map((o) => o.toolpath)
@@ -542,7 +550,7 @@ export function planLinks(
     out,
     links.flatMap((l) => (l.edit === undefined ? [] : [{ index: l.index, ...l.edit }])),
   )
-  const travel = travelPass(ops, linked, s, seed)
+  const travel = travelPass(ops, linked, s, seed, claims)
   for (const b of travel.blocked)
     collisions.push({
       index: b.index,
@@ -575,13 +583,15 @@ export function planLinks(
 
 /**
  * The travel pass over the linked program (DF225 T2): the material check's field (the stock at Z0
- * in the WCS, no through pinning), lowered by `seed`, then by the program as it runs.
+ * in the WCS, no through pinning), lowered by `seed`, then by the recut units' as-cut `claims`
+ * (DF252, as the check), then by the program as it runs.
  */
 function travelPass(
   ops: readonly LinkOperation[],
   linked: readonly Toolpath[],
   s: LinkSettings,
   seed: readonly TravelSeed[],
+  claims: readonly FieldClaim[],
 ): TravelPass {
   const radius = Math.max(
     0,
@@ -595,6 +605,11 @@ function travelPass(
     radius,
   )
   for (const x of seed) cutField(field, x.tool, x.toolpath)
+  claimField(
+    field,
+    claims,
+    ops.flatMap((o, i) => (o.cut === true ? [{ tool: o.tool, toolpath: linked[i]! }] : [])),
+  )
   return raiseTravel(
     field,
     ops.map((o, i) => ({

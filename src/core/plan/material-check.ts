@@ -13,13 +13,18 @@ import type { Services } from '../commands/context'
 import { recutUnits } from '../design/already-cut'
 import { unitOfOperation } from '../design/disabled'
 import { localStock } from '../geometry/face'
+import { chainBounds, type Region } from '../geometry/2d/model'
+import { regionContains } from '../geometry/2d/measure'
 import type { Region2dPort } from '../geometry/2d/port'
+import { REWORK_MARGIN } from '../geometry/through-depth'
 import type { ProjectDoc } from '../project/document'
 import { ensureToolpath } from '../toolpath/generate'
 import { toolpathTool } from '../toolpath/inputs'
 import {
+  claimField,
   cutField,
   ENGAGEMENT_VOLUME,
+  type FieldClaim,
   materialCheck,
   materialField,
   TRAVEL_MARGIN,
@@ -32,8 +37,10 @@ import type { Move, Toolpath, Vec2 } from '../toolpath/model'
 import type { ToolpathCache } from '../toolpath/cache'
 import type { SetupLinks } from '../toolpath/links'
 import type { TravelSeed } from '../toolpath/travel'
+import { STOCK_CELL } from '../toolpath/stock-heights'
 import { fromWcs, setupWcs, toWcs, type SetupWcs } from '../toolpath/wcs'
 import { stockSizeOf } from './aids'
+import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { PlanWarning } from './checks'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import type { LoadedPlan } from './plan'
@@ -90,19 +97,154 @@ function earlierOf(plan: LoadedPlan, first: Frame, before: readonly Before[]): T
     }))
 }
 
-/** Per input: an operation of a recut unit (DF135 C4), whose as-cut start the field does not hold. */
-function recutOps(plan: LoadedPlan, all: readonly PlanOperationInput[]): boolean[] {
+/**
+ * Per input: an operation of a recut unit (DF135 C4) whose as-cut start the field does not hold,
+ * so it only lowers the field and is not checked. With the claims (DF252) only a recut Line or
+ * chamfer: it starts from its twin's groove or bevel (`asCutTops`), which has no region to stamp.
+ * Without them (no 2D port) every recut unit's operation (before DF252 always).
+ */
+function recutOps(
+  plan: LoadedPlan,
+  all: readonly PlanOperationInput[],
+  claims: SetupClaims | undefined,
+): boolean[] {
   const part = plan.dto.design.part
   const recut = recutUnits(part)
   return all.map(
     (input) =>
-      recut.size > 0 && input.operations.some((o) => recut.has(unitOfOperation(part, o.id))),
+      recut.size > 0 &&
+      (claims === undefined || input.kind === 'line' || input.kind === 'chamfer') &&
+      input.operations.some((o) => recut.has(unitOfOperation(part, o.id))),
   )
+}
+
+// ── As-cut claims (DF252) ─────────────────────────────────────────────────────────────────
+
+/** The plan's as-cut stamps, their identity and the claims made of them per setup frame. */
+interface PlanStamps {
+  readonly stamps: AsCutStamp[]
+  readonly key: string
+  readonly claims: Map<string, SetupClaims>
+}
+
+/** By the design copy (its object), then the stock and the plan's operations. */
+const stampCache = new WeakMap<object, Map<string, PlanStamps>>()
+
+function planStamps(plan: LoadedPlan, port: Region2dPort): PlanStamps {
+  const part = plan.dto.design.part
+  const id = JSON.stringify([
+    plan.stock.length.canonical,
+    plan.stock.width.canonical,
+    plan.stock.thickness.canonical,
+    plan.setups.map((s) => s.operations.map((o) => o.designOperationIds)),
+  ])
+  let byPlan = stampCache.get(part)
+  if (byPlan === undefined) stampCache.set(part, (byPlan = new Map()))
+  const hit = byPlan.get(id)
+  if (hit !== undefined) return hit
+  const stamps = asCutStamps(plan, port)
+  const got = { stamps, key: stamps.length === 0 ? '' : JSON.stringify(stamps), claims: new Map() }
+  byPlan.set(id, got)
+  return got
+}
+
+/** A setup's as-cut claims and their identity (the links' and the finding's cache keys). */
+export interface SetupClaims {
+  readonly claims: readonly FieldClaim[]
+  readonly key: string
+}
+
+/**
+ * The as-cut claims of the plan's recut units on a setup's face (DF252, `asCutStamps`: the
+ * regions the removal model counts as cleared, each to its floor), as cells of the field's grid
+ * in the setup's WCS: a cell only when it lies wholly inside the region (its centre in the region
+ * eroded by half a cell's diagonal), down to the floor + `REWORK_MARGIN` (`claimField`).
+ * Undefined without the 2D port (the claims are unknown).
+ */
+export function setupClaims(
+  plan: LoadedPlan,
+  frame: Frame,
+  port: Region2dPort | undefined,
+): SetupClaims | undefined {
+  if (port === undefined) return undefined
+  const cached = planStamps(plan, port)
+  const at = JSON.stringify([frame.direction, frame.rotation, frame.zero ?? null])
+  const hit = cached.claims.get(at)
+  if (hit !== undefined) return hit
+  const made = frameClaims(plan, frame, port, cached)
+  cached.claims.set(at, made)
+  return made
+}
+
+function frameClaims(
+  plan: LoadedPlan,
+  frame: Frame,
+  port: Region2dPort,
+  { stamps, key }: PlanStamps,
+): SetupClaims {
+  const own = stamps.filter((st) => st.direction === frame.direction)
+  if (own.length === 0) return { claims: [], key: '' }
+  const wcs = wcsOf(plan, frame)
+  const face = localStock(frame.direction, stockSizeOf(plan))
+  const c = STOCK_CELL
+  const h = (c * Math.SQRT2) / 2
+  const claims: FieldClaim[] = []
+  for (const st of own) {
+    let inside: (p: Vec2) => boolean
+    let lo: Vec2 = [0, 0]
+    let hi: Vec2 = [face.length, face.width]
+    if (st.region === 'face') {
+      inside = (p) => p[0] >= h && p[1] >= h && p[0] <= face.length - h && p[1] <= face.width - h
+    } else {
+      const eroded = port.offset(st.region, h)
+      if (eroded.isErr()) continue
+      const r: Region = eroded.unwrap()
+      const b = regionBounds(r)
+      if (b === undefined) continue
+      ;[lo, hi] = b
+      inside = (p) => regionContains(r, p)
+    }
+    const corners = [lo, [hi[0], lo[1]] as Vec2, hi, [lo[0], hi[1]] as Vec2].map((p) =>
+      toWcs(p, wcs),
+    )
+    const i0 = Math.floor(Math.min(...corners.map((p) => p[0])) / c)
+    const i1 = Math.floor(Math.max(...corners.map((p) => p[0])) / c)
+    const j0 = Math.floor(Math.min(...corners.map((p) => p[1])) / c)
+    const j1 = Math.floor(Math.max(...corners.map((p) => p[1])) / c)
+    const cells: number[] = []
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++)
+        if (inside(fromWcs([(i + 0.5) * c, (j + 0.5) * c], wcs))) cells.push(i, j)
+    if (cells.length === 0) continue
+    claims.push({
+      on: st.on,
+      floor: Math.max(-face.thickness, st.floor),
+      margin: REWORK_MARGIN,
+      cells: Int32Array.from(cells),
+    })
+  }
+  return { claims, key: claims.length === 0 ? '' : `${frame.direction}|${key}` }
+}
+
+/** The box of a region's outer loops (face frame); undefined when empty. */
+function regionBounds(r: Region): [Vec2, Vec2] | undefined {
+  const lo: [number, number] = [Infinity, Infinity]
+  const hi: [number, number] = [-Infinity, -Infinity]
+  for (const p of r.pieces) {
+    const b = chainBounds(p.outer.elements)
+    if (b === undefined) continue
+    lo[0] = Math.min(lo[0], b.min[0])
+    lo[1] = Math.min(lo[1], b.min[1])
+    hi[0] = Math.max(hi[0], b.max[0])
+    hi[1] = Math.max(hi[1], b.max[1])
+  }
+  return lo[0] <= hi[0] && lo[1] <= hi[1] ? [lo, hi] : undefined
 }
 
 /**
  * What the travel pass of a setup needs beyond its own toolpaths (DF225 T2, `planLinks`): the
- * earlier setups of its face as the field's seed, and the operations it leaves as generated.
+ * earlier setups of its face as the field's seed, the recut units' as-cut claims (DF252), and the
+ * operations it leaves as generated.
  */
 export interface SetupTravel {
   /** The earlier setups' toolpaths of the face, in this setup's WCS. */
@@ -110,7 +252,15 @@ export interface SetupTravel {
   /** Their input hashes (the links cache key) and toolpath objects (as the cache hands them out). */
   readonly key: readonly string[]
   readonly sources: readonly Toolpath[]
-  /** Per input of the setup: a recut unit's operation, not walked (as the check skips it). */
+  /**
+   * The as-cut claims of the face (DF252, `setupClaims`): the field holds them, so the recut
+   * operations are walked (but Lines and chamfers); absent without the 2D port.
+   */
+  readonly claims?: SetupClaims
+  /**
+   * Per input of the setup: a recut unit's operation, not walked (as the check skips it): a recut
+   * Line or chamfer, or any without the claims (no 2D port).
+   */
   readonly unchecked: readonly boolean[]
 }
 
@@ -118,17 +268,20 @@ function setupTravel(
   plan: LoadedPlan,
   all: readonly PlanOperationInput[],
   before: readonly Before[] | undefined,
+  port: Region2dPort | undefined,
 ): SetupTravel {
   const first = all[0]
   const same =
     first === undefined || before === undefined
       ? []
       : before.filter((b) => b.input.setup.direction === first.setup.direction)
+  const claims = first === undefined ? undefined : setupClaims(plan, first.setup, port)
   return {
     seed: first === undefined ? [] : earlierOf(plan, first.setup, same),
     key: same.map((b) => b.input.inputHash),
     sources: same.map((b) => b.toolpath),
-    unchecked: recutOps(plan, all),
+    ...(claims === undefined ? {} : { claims }),
+    unchecked: recutOps(plan, all, claims),
   }
 }
 
@@ -143,13 +296,15 @@ function checkSetup(
   paths: readonly (Toolpath | undefined)[],
   generated: readonly Toolpath[],
   before: readonly Before[],
+  claims: SetupClaims | undefined,
 ): AppResult<MaterialCheck> {
   const first = all[0]
   if (first === undefined) return Ok(EMPTY)
   const earlier = earlierOf(plan, first.setup, before)
-  // DF135 C4: a recut unit starts from its as-cut state, which the field does not hold (an
-  // as-cut Line or chamfer has no region): it lowers the field, it is not checked
-  const recut = recutOps(plan, all)
+  // DF252: a recut unit starts from its as-cut state, which the field holds as the claims (a
+  // wrong claim then shows as material under its rapids); a recut Line or chamfer (no region),
+  // and every recut operation without the claims (no 2D port), only lowers the field
+  const recut = recutOps(plan, all, claims)
   const ops: MaterialOperation[] = all.map((input, i) => {
     const path = paths[i]
     return {
@@ -173,6 +328,15 @@ function checkSetup(
     radius,
   )
   for (const b of earlier) cutField(field, b.tool, b.toolpath)
+  // what the claims stand on: the setup's already-cut operations (and each other)
+  if (claims !== undefined)
+    claimField(
+      field,
+      claims.claims,
+      all.flatMap((input, i) =>
+        input.cut === true ? [{ tool: ops[i]!.tool, toolpath: generated[i]! }] : [],
+      ),
+    )
   return materialCheck(field, ops).mapErr(ctx('checkSetup', { setupId: first.setup.id }))
 }
 
@@ -224,8 +388,9 @@ export function exportTravel(
   plan: LoadedPlan,
   all: readonly PlanOperationInput[],
   before: readonly Before[] | undefined,
+  port?: Region2dPort,
 ): SetupTravel {
-  return setupTravel(plan, all, before)
+  return setupTravel(plan, all, before, port)
 }
 
 /**
@@ -238,9 +403,10 @@ export function setupMaterialCheck(
   paths: readonly (Toolpath | undefined)[],
   generated: readonly Toolpath[],
   before: readonly Before[] | undefined,
+  port?: Region2dPort,
 ): AppResult<MaterialCheck> {
   if (all.length === 0 || before === undefined) return Ok(EMPTY)
-  return checkSetup(plan, all, paths, generated, before)
+  return checkSetup(plan, all, paths, generated, before, setupClaims(plan, all[0]!.setup, port))
 }
 
 // ── Plan findings ─────────────────────────────────────────────────────────────────────────
@@ -281,9 +447,10 @@ export function currentSetupTravel(
   inputs: readonly PlanOperationInput[],
   toolpaths: ToolpathCache,
   setup: SetupDTO,
+  port?: Region2dPort,
 ): SetupTravel {
   const own = inputs.filter((i) => i.setup.id === setup.id)
-  return setupTravel(plan, own, currentBefore(plan, inputs, toolpaths, setup) ?? [])
+  return setupTravel(plan, own, currentBefore(plan, inputs, toolpaths, setup) ?? [], port)
 }
 
 /**
@@ -298,6 +465,7 @@ export function currentSetupMaterial(
   toolpaths: ToolpathCache,
   setup: SetupDTO,
   links: SetupLinks | undefined,
+  port?: Region2dPort,
 ): AppResult<MaterialCheck> | undefined {
   const own = inputs.filter((i) => i.setup.id === setup.id)
   if (own.length === 0 || own.length !== setup.operations.length) return undefined
@@ -316,10 +484,12 @@ export function currentSetupMaterial(
       : (links?.toolpaths[i] ?? generated[i]!),
   )
   const objects = [...paths.map((p, i) => p ?? generated[i]!), ...before.map((b) => b.toolpath)]
+  const claims = setupClaims(plan, own[0]!.setup, port)
   const key = JSON.stringify([
     setup.id,
     own.map((i) => (i.cut === true ? `${i.inputHash}:cut` : i.inputHash)),
     before.map((b) => b.input.inputHash),
+    claims === undefined ? null : claims.key,
   ])
   const hit = cache.get(key)
   if (hit !== undefined && hit.paths.every((t, i) => t === objects[i])) {
@@ -327,7 +497,7 @@ export function currentSetupMaterial(
     cache.set(key, hit)
     return hit.check
   }
-  const check = checkSetup(plan, own, paths, generated, before)
+  const check = checkSetup(plan, own, paths, generated, before, claims)
   cache.delete(key)
   cache.set(key, { paths: objects, check })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)

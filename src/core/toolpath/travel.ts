@@ -9,6 +9,7 @@
  * Doc: docs/modes/safe-links.md#travel-pass-df225-t2
  */
 import {
+  entryBreak,
   TRAVEL_MARGIN,
   travelBreak,
   travelProbe,
@@ -212,9 +213,22 @@ function raiseOperation(
   const flush = () => {
     if (run.length === 0) return
     let k = 0
-    // where the operation is entered from is unknown: its first rapid stays as it is
+    // where the operation is entered from is unknown: its first rapid stays as it is, but its end
+    // keeps the approach margin (DF252: a recut's rapid down into what its claim says is air)
     if (at === undefined) {
-      at = run[0]!.move.to
+      const entry = run[0]!.move
+      const b = entryBreak(f, probe, entry)
+      if (b !== undefined)
+        block({
+          index,
+          role: entry.role,
+          rapid: true,
+          from: entry.to,
+          to: entry.to,
+          material: b.material,
+          needed: b.material + (b.at[2] - b.limit),
+        })
+      at = entry.to
       k = 1
     }
     const legs = run.slice(k)

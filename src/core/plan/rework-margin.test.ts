@@ -17,6 +17,7 @@ import { createToolpathCache } from '../toolpath/cache'
 import { parseGcode } from '../toolpath/testing/gcode'
 import { samples, steps } from '../toolpath/testing/oracles'
 import { gcodeSweeps, stockOracle } from '../toolpath/testing/stock-oracle'
+import type { PlanWarning } from './checks'
 import type { PlanDTO } from './plan.dto'
 import { planSetup, type PlanSetup } from './plan.fixture'
 
@@ -113,6 +114,23 @@ async function recut(
   return { s, planId, before, after, ref }
 }
 
+/**
+ * DF252: the material check walks the recut pockets over their as-cut claim and finds nothing (no
+ * travel or cutting hit, no engagement warning), and the travel pass raised no rapid.
+ */
+function checkClean(s: PlanSetup, planId: string) {
+  const view = s.query('plan.warning.list', { planId }) as {
+    warnings: PlanWarning[]
+    links: { links: { raised: number } | null }[]
+  }
+  expect(
+    view.warnings.filter((w) => w.code.startsWith('plan.travel') || w.code === 'plan.check'),
+  ).toEqual([])
+  // every setup's toolpaths current: the check ran
+  expect(view.links.length).toBeGreaterThan(0)
+  expect(view.links.map((l) => l.links?.raised)).toEqual(view.links.map(() => 0))
+}
+
 /** Every feed move's end z (a helix or ramp: its samples' lowest). */
 const feedEnds = (text: string) =>
   parseGcode(text)
@@ -177,6 +195,7 @@ describe('rework margin (DF246)', () => {
     // down fast: a rapid to 0.5 mm above the margin's level, the entry's feed only from there
     expect(after).toMatch(/^Z-4\nG1 Z-4\.5 F[\d.]+$/m)
     expect(after).not.toMatch(/^G1 Z0 F/m)
+    checkClean(s, planId)
     // Plan shows where the clearing starts
     const list = s.query('plan.operation.list', { planId }) as {
       operations: { id: string; rework: number | null }[]
@@ -215,6 +234,7 @@ describe('rework margin (DF246)', () => {
       expect(Math.min(...ends)).toBeCloseTo(NEW_FLOOR, 6)
       expect(after).toMatch(/^Z-4\nG1 Z-4\.5( F[\d.]+)?$/m)
       expect(after).not.toMatch(/^G1 Z0 F/m)
+      checkClean(s, planId)
       const list = s.query('plan.operation.list', { planId }) as {
         operations: { rework: number | null }[]
       }
@@ -232,8 +252,12 @@ describe('rework margin (DF246)', () => {
     // the run cut 15.5 × 9.9 (the widened clones); now 16 long (0.25 mm per end, more than the
     // walls' allowance) and 5.7 deep. 0.5.189 found no split that skips nothing and cleared every
     // pocket from the top
-    const { before, after, ref } = await recut(lengthenAndDeepen, pocketShape('15.5', '9.9'))
+    const { s, planId, before, after, ref } = await recut(
+      lengthenAndDeepen,
+      pocketShape('15.5', '9.9'),
+    )
     expect(after).not.toMatch(/^G1 Z0 F/m)
+    checkClean(s, planId)
     // the whole region from the margin's level down, entered by a rapid to just above it
     expect(after.match(/^Z-4\nG1 Z-4\.5( F[\d.]+)?$/gm)?.length).toBe(3)
     expect(Math.min(...feedEnds(after))).toBeCloseTo(NEW_FLOOR, 6)
@@ -292,6 +316,7 @@ describe('rework margin (DF246)', () => {
     expect(Math.max(...feedEnds(after))).toBeLessThanOrEqual(FLOOR + REWORK_MARGIN + 1e-6)
     expect(Math.min(...feedEnds(after))).toBeCloseTo(NEW_FLOOR, 6)
     expect(after.match(/^Z-4\nG1 Z-4\.5( F[\d.]+)?$/gm)?.length).toBe(3)
+    checkClean(s, planId)
     const r = await setup()
     await lengthenAndDeepen(r.s)
     await r.s.run('project.apply', {})

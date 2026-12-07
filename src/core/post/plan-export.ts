@@ -343,7 +343,7 @@ export async function exportPlan(
     all.map((x, i) => (i < from && x.cut !== true ? { ...x, cut: true } : x)),
     generated.map((g) => g.toolpath),
     settings,
-    exportTravel(plan, all, before),
+    exportTravel(plan, all, before, services.region2d),
   )
   const linkHits = links.collisions.filter((c) => c.travel === undefined)
   if (linkHits.length > 0)
@@ -385,6 +385,7 @@ export async function exportPlan(
     all.map((_, i) => (inProgramSet.has(i) ? linkedPath(i) : undefined)),
     generated.map((g) => g.toolpath),
     before,
+    services.region2d,
   )
   if (materialResult.isErr())
     return Err(materialResult.unwrapErr().withContext(where, { planId, setupId: setup.id }))

@@ -84,6 +84,14 @@ describe('material check by role (DF225 T1)', () => {
     expect(hits[0]!.limit).toBeCloseTo(0.3 - APPROACH_MARGIN, 9)
   })
 
+  it("an operation's first rapid (entered from where is unknown) keeps 0.5 mm at its end (DF252)", () => {
+    // the link into a recut pocket's air: its only move down is its first
+    const hits = check([rapid([20, 30, -1], 'approach'), line([20, 30, -2], 'plunge')]).hits
+    expect(hits.map((h) => [h.kind, h.role, h.at])).toEqual([['travel', 'approach', [20, 30, -1]]])
+    expect(hits[0]!.limit).toBeCloseTo(-1 - APPROACH_MARGIN, 9)
+    expect(check([rapid([20, 30, 0.6], 'approach'), line([20, 30, -1], 'plunge')]).hits).toEqual([])
+  })
+
   it('a fed approach straight down onto the material is not a travel hit', () => {
     const moves = from(20, 30, 2, [line([20, 30, 0], 'approach'), line([20, 30, -1], 'plunge')])
     expect(check(moves).hits).toEqual([])
