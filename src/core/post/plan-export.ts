@@ -379,13 +379,16 @@ export async function exportPlan(
   // setups); travel by role (TV-1), unplanned cuts of leads and links a warning (TV-2); after the
   // travel pass (T2) a travel hit of the check is a bug
   const inProgramSet = new Set(program.filter((i) => i >= from))
-  const material = setupMaterialCheck(
+  const materialResult = setupMaterialCheck(
     plan,
     all,
     all.map((_, i) => (inProgramSet.has(i) ? linkedPath(i) : undefined)),
     generated.map((g) => g.toolpath),
     before,
   )
+  if (materialResult.isErr())
+    return Err(materialResult.unwrapErr().withContext(where, { planId, setupId: setup.id }))
+  const material = materialResult.unwrap()
   const blocked = [...stuck, ...material.hits]
   // a travel hit first: the code says what kind of move (plan.travel.collision, else plan.check)
   const firstMaterial =

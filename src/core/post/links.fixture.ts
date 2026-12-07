@@ -114,9 +114,11 @@ export function travelHits(c: SetupCase, toolpaths: readonly Toolpath[]) {
     toolpaths,
     Math.max(...c.ops.map((o) => o.tool.diameter / 2)),
   )
-  return materialCheck(
-    field,
-    toolpaths.map((toolpath, i) => ({ tool: c.ops[i]!.tool, toolpath })),
+  return expectOk(
+    materialCheck(
+      field,
+      toolpaths.map((toolpath, i) => ({ tool: c.ops[i]!.tool, toolpath })),
+    ),
   ).hits.filter((h) => h.kind === 'travel')
 }
 

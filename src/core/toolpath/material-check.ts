@@ -20,6 +20,7 @@
  * reads it `FOOTPRINT_INSET` inside the tool's radius, so a wall the tool passes at its radius
  * (a cell straddling it keeps the wall's height) is not taken for material under the tool.
  */
+import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import {
   ROLE_CLASS,
   type Move,
@@ -28,6 +29,7 @@ import {
   type ToolpathTool,
   type Vec3,
 } from './model'
+import { movesBounds } from './span'
 import { moveEnd } from './stats'
 import {
   feedPieces,
@@ -50,6 +52,12 @@ export const ENGAGEMENT_VOLUME = 0.5
 export const FOOTPRINT_INSET = 2 * STOCK_CELL
 /** Float and field slack (mm). */
 const SLACK = 0.05
+/**
+ * Most cells an operation's removal region may have (DF251): 2²⁵, ≈ 2.9 × 2.9 m at `STOCK_CELL`
+ * (≈ 570 MB); a larger one is refused (`plan.check`, rule `regionTooLarge`) instead of failing
+ * the allocation.
+ */
+export const MAX_REGION_CELLS = 2 ** 25
 
 /** One toolpath of the setup in machining order, in the setup's WCS. */
 export interface MaterialOperation {
@@ -242,29 +250,39 @@ export function travelBreak(
 }
 
 /** The hits of each checked operation (`materialCheck` without the engagements). */
-export function materialHits(f: StockHeights, ops: readonly MaterialOperation[]): MaterialHit[] {
-  return [...materialCheck(f, ops).hits]
+export function materialHits(
+  f: StockHeights,
+  ops: readonly MaterialOperation[],
+): AppResult<MaterialHit[]> {
+  return materialCheck(f, ops).map((c) => [...c.hits])
 }
 
 /**
  * The first travel hit, the first cutting hit and the first engagement of each checked operation,
- * cutting the field as the program goes.
+ * cutting the field as the program goes. Err `plan.check` (rule `regionTooLarge`) when an
+ * operation's removal region would have more than `MAX_REGION_CELLS` cells.
  */
-export function materialCheck(f: StockHeights, ops: readonly MaterialOperation[]): MaterialCheck {
+export function materialCheck(
+  f: StockHeights,
+  ops: readonly MaterialOperation[],
+): AppResult<MaterialCheck> {
   const hits: MaterialHit[] = []
   const engagements: MaterialEngagement[] = []
-  ops.forEach((op, index) => {
+  for (const [index, op] of ops.entries()) {
     const moves = flat(op.toolpath)
     if (op.skip === true) {
       f.cut(op.tool, undefined, moves, -Infinity)
-      return
+      continue
     }
     const probe = travelProbe(op.tool)
     const R = probe.radius
     const height = cuttingHeight(op.tool)
-    const region = moves.some((m) => m.kind !== 'rapid' && ENGAGING.has(roleOf(m)))
-      ? removalRegion(f, op.tool, moves)
-      : undefined
+    let region: StockHeights | undefined
+    if (moves.some((m) => m.kind !== 'rapid' && ENGAGING.has(roleOf(m)))) {
+      const r = removalRegion(f, op.tool, moves, index)
+      if (r.isErr()) return Err(r.unwrapErr())
+      region = r.unwrap()
+    }
     let travel: MaterialHit | undefined
     let cutting: MaterialHit | undefined
     let engaged: MaterialEngagement | undefined
@@ -314,40 +332,52 @@ export function materialCheck(f: StockHeights, ops: readonly MaterialOperation[]
     if (travel !== undefined) hits.push(travel)
     if (cutting !== undefined) hits.push(cutting)
     if (engaged !== undefined) engagements.push(engaged)
-  })
-  return { hits, engagements }
+  }
+  return Ok({ hits, engagements })
 }
 
 /**
  * An operation's removal region (TV-2) on the grid of `f`: per cell the lowest its `cut`,
- * `plunge`, `ramp` and `drill` moves take the material, +∞ where they never reach.
+ * `plunge`, `ramp` and `drill` moves take the material, +∞ where they never reach. Err when it
+ * would have more than `MAX_REGION_CELLS` cells.
  */
-function removalRegion(f: StockHeights, tool: ToolpathTool, moves: readonly Move[]): StockHeights {
+function removalRegion(
+  f: StockHeights,
+  tool: ToolpathTool,
+  moves: readonly Move[],
+  index: number,
+): AppResult<StockHeights> {
   const c = f.cell
   // liberal where the field is conservative: a cell the tool touches at all counts (the tool
   // grown by a cell's diagonal), so the cells a pass grazes at its radius (a facing row's end at
   // the stock corner) are in its region, and a warning means material well outside it
   const grown: ToolpathTool = { ...tool, diameter: tool.diameter + 2 * Math.SQRT2 * c }
-  // over the operation's moves only (an arc reaches its centre ± its radius), on f's grid (both
-  // anchored at the WCS origin)
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  const grow = (x: number, y: number, r = 0) => {
-    minX = Math.min(minX, x - r)
-    minY = Math.min(minY, y - r)
-    maxX = Math.max(maxX, x + r)
-    maxY = Math.max(maxY, y + r)
-  }
-  for (const m of moves) {
-    const p = moveEnd(m)
-    grow(p[0], p[1])
-    if (m.kind === 'arc')
-      grow(m.center[0], m.center[1], Math.hypot(p[0] - m.center[0], p[1] - m.center[1]))
-  }
+  // over the operation's moves only, on f's grid (both anchored at the WCS origin); an arc by what
+  // it sweeps (its ends and the axis extremes it passes, DF251), not its whole circle: a
+  // near-straight arc's centre may be metres away
+  const { lo, hi } = movesBounds(moves) ?? { lo: [0, 0], hi: [0, 0] }
   const R = grown.diameter / 2 + 2 * c
-  const extent: FieldExtent = { minX: minX - R, minY: minY - R, maxX: maxX + R, maxY: maxY + R }
+  const extent: FieldExtent = { minX: lo[0] - R, minY: lo[1] - R, maxX: hi[0] + R, maxY: hi[1] + R }
+  const w = extent.maxX - extent.minX
+  const h = extent.maxY - extent.minY
+  const cells = (w / c + 3) * (h / c + 3)
+  if (!(cells <= MAX_REGION_CELLS))
+    return fail(
+      'plan.check',
+      `An operation's moves span ${Math.round(w)} × ${Math.round(h)} mm, more than the material check holds`,
+      {
+        where: 'removalRegion',
+        data: { index, cells: Math.round(cells), limit: MAX_REGION_CELLS },
+        issues: [
+          {
+            path: [index],
+            rule: 'regionTooLarge',
+            message: `The operation's moves span ${Math.round(w)} × ${Math.round(h)} mm.`,
+            params: { width: w, height: h, cells, limit: MAX_REGION_CELLS },
+          },
+        ],
+      },
+    )
   const region = new StockHeights([0, 0], extent, c, [extent.minX, extent.minY])
   region.top.fill(Infinity)
   let at: Vec3 | undefined
@@ -355,7 +385,7 @@ function removalRegion(f: StockHeights, tool: ToolpathTool, moves: readonly Move
     if (m.kind !== 'rapid' && PLANNED.has(roleOf(m))) region.cut(grown, at, [m], -Infinity)
     at = moveEnd(m)
   }
-  return region
+  return Ok(region)
 }
 
 /** The removal region's floor at f's cell (i, j); +∞ outside it. */

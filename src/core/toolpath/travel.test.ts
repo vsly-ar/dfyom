@@ -7,6 +7,7 @@ import { planLinks, type LinkOperation, type LinkSettings } from './links'
 import { materialCheck, materialField, type MaterialOperation } from './material-check'
 import { raisedToolpaths } from './travel'
 import type { FeedRole, Move, Toolpath, Vec3 } from './model'
+import { expectOk } from '../../shared/testing/result'
 import { endMill } from './testing/fixtures'
 
 const D6 = endMill(6)
@@ -47,7 +48,7 @@ function travelHits(tps: readonly Toolpath[], before: readonly Toolpath[] = []) 
   const field = materialField([100, 60], [0, 0], [...tps, ...before], 3)
   for (const b of before) field.cut(D6, undefined, b.passes[0]!.moves, -Infinity)
   const ops: MaterialOperation[] = tps.map((toolpath) => ({ tool: D6, toolpath }))
-  return materialCheck(field, ops).hits.filter((h) => h.kind === 'travel')
+  return expectOk(materialCheck(field, ops)).hits.filter((h) => h.kind === 'travel')
 }
 
 /** A cut at Z −2 from (20, 30) to (30, 30), then `rest` from there. */

@@ -11,6 +11,7 @@
 import { z } from 'zod'
 import type { ArcMove, AxisRates, Move, Pass, RapidMove, Toolpath, Vec2, Vec3 } from './model'
 import type { PlannerSettings } from './motion-time'
+import { arcBounds } from './span'
 import { toolpathStats } from './stats'
 
 /** The clip of one tile, in its WCS (mm). `from`/`to` absent: the stock's end tile. */
@@ -437,18 +438,30 @@ function clipPaths(tp: Toolpath, clip: TileClip, mode: ClipMode, out: Out, R: nu
   }
 }
 
-/** A pass's span on the axis (move ends and arcs' full circles), without the tool. */
+/**
+ * A pass's span on the axis (move ends, arcs by what they sweep: DF251, not their whole circle),
+ * without the tool.
+ */
 function passSpan(start: Vec3 | undefined, moves: readonly Move[], axis: 0 | 1): [number, number] {
   let lo = Infinity
   let hi = -Infinity
   let at = start
   for (const m of moves) {
     if (m.kind !== 'rapid') {
-      const e = endOf(m)
-      const r = m.kind === 'arc' && at !== undefined ? arcGeom(at, m).r : 0
-      const c = m.kind === 'arc' ? m.center[axis] : e[axis]
-      lo = Math.min(lo, c - r, e[axis])
-      hi = Math.max(hi, c + r, e[axis])
+      const from = at
+      const pts =
+        m.kind === 'arc' && from !== undefined
+          ? arcBounds(from, {
+              to: m.to,
+              i: m.center[0] - from[0],
+              j: m.center[1] - from[1],
+              cw: m.cw,
+            })
+          : [endOf(m)]
+      for (const p of pts) {
+        lo = Math.min(lo, p[axis])
+        hi = Math.max(hi, p[axis])
+      }
     }
     at = endOf(m)
   }
