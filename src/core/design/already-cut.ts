@@ -137,15 +137,75 @@ export function cutMarksFor(
     else {
       const inRun = memberTest(runPart)
       const source = runPart.operations.some((o) => inRun(o.id, id)) ? runPart : part
+      const asCut = asCutOperations(source, id)
+      // DF249: a recut's run keeps the earlier runs' as-cut geometry (the same stock)
+      const earlier = again.has(id) ? earlierRuns(part.alreadyCutMarks?.[id], asCut) : []
       out[id] = {
         by: 'run',
         at,
         fingerprint: unitFingerprint(source, id),
-        asCut: asCutOperations(source, id),
+        asCut,
+        ...(earlier.length === 0 ? {} : { earlier }),
       }
     }
   }
   return Object.keys(out).length === 0 ? undefined : out
+}
+
+/**
+ * How many earlier runs a run mark keeps besides the latest (DF249): enough for a few recuts on
+ * one plate; the oldest leaves first (it then counts as not cut: more air, never less material).
+ */
+export const RUN_HISTORY = 3
+
+/**
+ * The earlier runs a new run mark with `asCut` keeps (DF249): the replaced mark's latest run and
+ * its own earlier ones, newest first, without runs whose operations equal a newer one's (they add
+ * nothing), at most `RUN_HISTORY`. None when the replaced mark kept no as-cut geometry.
+ * Doc: docs/modes/cut-state.md#run-marks-remember-every-run-df249
+ */
+function earlierRuns(
+  prev: CutMarkDTO | undefined,
+  asCut: readonly OperationDTO[],
+): { at: string; asCut: OperationDTO[] }[] {
+  if (prev?.by !== 'run' || prev.asCut === undefined || prev.asCut.length === 0) return []
+  const runs = [{ at: prev.at, asCut: prev.asCut }, ...(prev.earlier ?? [])]
+  const seen = new Set([hashJson(asCut.map(geometryOf))])
+  const out: { at: string; asCut: OperationDTO[] }[] = []
+  for (const r of runs) {
+    const key = hashJson(r.asCut.map(geometryOf))
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(r)
+    if (out.length === RUN_HISTORY) break
+  }
+  return out
+}
+
+/**
+ * Every run's as-cut operations of a run mark (DF249), the latest first: `asCut`, then `earlier`.
+ * Empty for a hand mark or a run mark without as-cut geometry.
+ */
+export function asCutRuns(mark: CutMarkDTO | undefined): readonly (readonly OperationDTO[])[] {
+  if (mark?.asCut === undefined || mark.asCut.length === 0) return []
+  return [mark.asCut, ...(mark.earlier ?? []).map((r) => r.asCut)]
+}
+
+/**
+ * `marks` without their earlier runs (DF249): a new stock is a new plate, so only the latest run
+ * (what the marks describe) is kept. `undefined` when nothing changes.
+ */
+export function withoutEarlierRuns(
+  marks: Readonly<Record<string, CutMarkDTO>> | undefined,
+): Record<string, CutMarkDTO> | undefined {
+  if (marks === undefined || !Object.values(marks).some((m) => m.earlier !== undefined))
+    return undefined
+  const out: Record<string, CutMarkDTO> = {}
+  for (const [id, m] of Object.entries(marks)) {
+    const { earlier: _, ...rest } = m
+    out[id] = rest
+  }
+  return out
 }
 
 /** The operations of unit `id` of `part` as a run mark keeps them (C4): roughing passes left out. */

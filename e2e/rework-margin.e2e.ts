@@ -1,10 +1,14 @@
 // Rework margin (hardening DF246, user report TG 2026-12-07) in the built app: cloned pockets in
-// aluminium, cut by a run (its mark, as Run sends it), then widened 9.82 → 9.9 mm and replanned.
+// aluminium, cut by a run (its mark, as Run sends it), then widened 9.82 → 9.9 mm (and shortened
+// to 15.5, the user's second run) and replanned.
 // 0.5.180 helixed down through the old pockets' air from the top; now each clone's clearing
 // starts with a rapid to just above its rework margin (the old floor less 0.5 mm) and cuts only
 // that margin, and the Plan dock's Clearing row reads Rework (its depth in the tooltip and the
-// params, its (i) to the article). Windows stay hidden (app.fixture.ts).
-// Docs: docs/modes/cut-state.md#rework-margin-df246, docs/conventions/testing.md#end-to-end
+// params, its (i) to the article). DF249: the second run's mark keeps the first run, so the
+// user's next edit (16 × 9.9, 5.7 deep) lies within both runs' cut: only the margin and the new
+// depth. Windows stay hidden (app.fixture.ts).
+// Docs: docs/modes/cut-state.md#rework-margin-df246,
+// docs/modes/cut-state.md#run-marks-remember-every-run-df249, docs/conventions/testing.md#end-to-end
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -21,10 +25,10 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-const pocketShape = (width: string) => ({
+const pocketShape = (width: string, length = '16') => ({
   kind: 'rectangle',
   center: ['12.5', '12.5'],
-  length: '16',
+  length,
   width,
   cornerRadius: '3.5',
 })
@@ -119,7 +123,7 @@ test('a run-cut pocket widened: the clearing reworks only the margin above the o
   await bridgeCall(page, 'design.pocket.update', {
     partId,
     operationId: 'pocket1',
-    shape: pocketShape('9.9'),
+    shape: pocketShape('9.9', '15.5'),
   })
   await bridgeCall(page, 'project.apply', {})
 
@@ -152,20 +156,38 @@ test('a run-cut pocket widened: the clearing reworks only the margin above the o
   await expect(dock.getByText('Rework from 4.5 mm', { exact: true }).first()).toBeVisible()
   await expect(dock.getByRole('button', { name: 'About Rework' })).toBeVisible()
 
-  // DF246 follow-up (0.5.189: "made the pockets a bit deeper and it started the usual slow helix
-  // down through the air"): the widened clones are run and marked, then made 0.25 mm longer per
-  // end (more than the walls' allowance) and 5.7 deep. The levels above the margin cut only the
-  // ends' rings; each clone still rapids down to the margin and clears from there to the new floor
+  // DF249: the widened clones are run and marked anew as Run sends it (`recut`); the mark keeps
+  // the first run. The user's edit back to 16 long, 5.7 deep: 0.25 mm per end beyond the second
+  // run, but the first cut 16 long – against both, nothing above the margin
   await bridgeCall(page, 'design.part.update', {
     partId,
     alreadyCut: ['clones1'],
     cutByRun: planId,
+    recut: ['clones1'],
   })
   await bridgeCall(page, 'project.apply', {})
   await bridgeCall(page, 'design.pocket.update', {
     partId,
     operationId: 'pocket1',
-    shape: { ...pocketShape('9.9'), length: '16.5' },
+    shape: pocketShape('9.9'),
+    depth: '5.7',
+  })
+  await bridgeCall(page, 'project.apply', {})
+  const both = await exportProgram('both-runs.nc')
+  expect(both).not.toMatch(/^G1 Z0 F/m)
+  expect(both.match(/^Z-4\nG1 Z-4\.5( F[\d.]+)?$/gm)).toHaveLength(3)
+  const bothZ = [...both.matchAll(/^G[123]\b.*Z(-?[\d.]+)/gm)].map((m) => Number(m[1]))
+  expect(Math.max(...bothZ)).toBeLessThanOrEqual(-4.5)
+  expect(Math.min(...bothZ)).toBeCloseTo(-5.7, 6)
+
+  // DF246 follow-up (0.5.189: "made the pockets a bit deeper and it started the usual slow helix
+  // down through the air"): 0.25 mm longer per end than either run (more than the walls'
+  // allowance), 5.7 deep. The levels above the margin cut only the ends' rings; each clone still
+  // rapids down to the margin and clears from there to the new floor
+  await bridgeCall(page, 'design.pocket.update', {
+    partId,
+    operationId: 'pocket1',
+    shape: pocketShape('9.9', '16.5'),
     depth: '5.7',
   })
   await bridgeCall(page, 'project.apply', {})

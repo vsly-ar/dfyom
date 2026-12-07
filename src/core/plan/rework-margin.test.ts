@@ -123,10 +123,11 @@ const feedEnds = (text: string) =>
  * `before` then `after` against `before` with `reference`: gouge and leftover areas (mm²), rapids
  * in material.
  */
-function oracle(before: string, after: string, reference: string) {
+function oracle(before: string | readonly string[], after: string, reference: string) {
   const cell = 0.05
+  const runs = typeof before === 'string' ? [before] : before
   const hm = new Heightmap(85, 25, cell)
-  for (const p of parseGcode(before)) hm.sweep(p.tool, p.toolpath, cell)
+  for (const run of runs) for (const p of parseGcode(run)) hm.sweep(p.tool, p.toolpath, cell)
   let rapidsInMaterial = 0
   for (const p of parseGcode(after)) {
     const slim = { ...p.tool, diameter: p.tool.diameter - 0.02 }
@@ -140,8 +141,8 @@ function oracle(before: string, after: string, reference: string) {
     }
   }
   const ref = new Heightmap(85, 25, cell)
-  // the run's pockets were longer (16 of 15.5 mm): what it cut stays cut
-  for (const p of parseGcode(before)) ref.sweep(p.tool, p.toolpath, cell)
+  // the runs' pockets may reach beyond the edit (16 of 15.5 mm): what they cut stays cut
+  for (const run of runs) for (const p of parseGcode(run)) ref.sweep(p.tool, p.toolpath, cell)
   for (const p of parseGcode(reference)) ref.sweep(p.tool, p.toolpath, cell)
   let gouge = 0
   let left = 0
@@ -278,6 +279,53 @@ describe('rework margin (DF246)', () => {
     expect(above(after)).toBeLessThan(above(ref) * 0.3)
     expect(feedLength(after)).toBeLessThan(feedLength(ref) * 0.6)
   }, 180_000)
+
+  // DF249: the user's real sequence – a run cut 16 × 9.82, a second run 15.5 × 9.9 (the recut
+  // replaced the mark), then the edit to 16 × 9.9 × 5.7. Against both runs (the mark keeps the
+  // earlier run) the longer ends lie within the walls' allowance: nothing above the margin
+  it("the user's two runs, then lengthened and deepened: the union of the runs leaves only the margin", async () => {
+    const { s, svc } = await setup()
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const run1 = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
+    await s.run('design.part.update', {
+      partId: s.partId,
+      alreadyCut: ['clones1'],
+      cutByRun: planId,
+    })
+    await s.run('project.apply', {})
+    await widen(s)
+    await s.run('project.apply', {})
+    const run2 = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
+    // the second run finishes the recut and marks it anew (C4), keeping the first run (DF249)
+    await s.run('design.part.update', {
+      partId: s.partId,
+      alreadyCut: ['clones1'],
+      cutByRun: planId,
+      recut: ['clones1'],
+    })
+    const mark = s.d.doc.parts[s.partId]!.alreadyCutMarks!['clones1']!
+    expect(mark.earlier?.length).toBe(1)
+    await s.run('project.apply', {})
+    await lengthenAndDeepen(s)
+    await s.run('project.apply', {})
+    const after = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
+    // every feed ends at or below the margin's level: no clipped end runs above it any more
+    expect(Math.max(...feedEnds(after))).toBeLessThanOrEqual(FLOOR + REWORK_MARGIN + 1e-6)
+    expect(Math.min(...feedEnds(after))).toBeCloseTo(NEW_FLOOR, 6)
+    expect(after.match(/^Z-4\nG1 Z-4\.5( F[\d.]+)?$/gm)?.length).toBe(3)
+    const r = await setup()
+    await lengthenAndDeepen(r.s)
+    await r.s.run('project.apply', {})
+    const id = await r.s.create({ machineLibraryItemId: r.s.machineId })
+    const ref = expectOk(await exportPlan(r.s.d.doc, id, r.svc as never)).text
+    const o = oracle([run1, run2], after, ref)
+    expect(o.gouge).toBe(0)
+    expect(o.left).toBeLessThan(0.5)
+    expect(o.rapidsInMaterial).toBe(0)
+    // against the latest run alone (DF246 follow-up) the ends were cut above the margin
+    const latest = await recut(lengthenAndDeepen, pocketShape('15.5', '9.9'))
+    expect(feedLength(after)).toBeLessThan(feedLength(latest.after))
+  }, 240_000)
 
   it('an operation that is not recut keeps its clearing from the top and no rework', async () => {
     const { s, svc } = await setup()

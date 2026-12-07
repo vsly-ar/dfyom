@@ -444,6 +444,13 @@ export const CutMarkDtoSchema = z.object({
    * only the difference to them. Absent on hand marks and run marks written before C4.
    */
   asCut: z.array(OperationDtoSchema).optional(),
+  /**
+   * DF249 (docs/modes/cut-state.md#run-marks-remember-every-run-df249): the as-cut operations of
+   * the earlier runs that cut this unit on this stock (each recut's run pushes the mark's `asCut`
+   * here), newest first, at most `RUN_HISTORY` (design/already-cut.ts). Plans count every run's
+   * removal, so the recut cuts the difference to all of them. Absent: only the latest run's.
+   */
+  earlier: z.array(z.object({ at: z.string(), asCut: z.array(OperationDtoSchema) })).optional(),
 })
 export type CutMarkDTO = z.output<typeof CutMarkDtoSchema>
 
