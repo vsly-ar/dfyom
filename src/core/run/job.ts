@@ -57,6 +57,7 @@ import { alignmentGate } from './alignment'
 import { runPlanHash } from './plan-hash'
 import { recordKey } from './operation-record'
 import { operationEndAt } from './operations'
+import { linePlace, planFeatures, programCopies } from './places'
 import type { RunOrigin } from './interruption'
 import type {
   JobAbout,
@@ -195,6 +196,12 @@ const CheckedProgramSchema = z.object({
       line: z.number().int(),
       kind: z.enum(['operation', 'pass']),
       label: z.string().optional(),
+      // DF248: where the point is (its pass row and Clones copy), for Start at and the resume
+      // dialog (docs/modes/run-recovery.md#start-at-and-resume-name-the-place-hardening-df248)
+      passId: z.string().optional(),
+      planOperationId: z.string().optional(),
+      pass: z.string().optional(),
+      copy: z.object({ name: z.string(), n: z.number().int(), count: z.number().int() }).optional(),
     }),
   ),
 })
@@ -206,11 +213,16 @@ const OutlineSchema = z.object({
   rect: z.array(z.tuple([z.number(), z.number()])),
 })
 
-/** The checked program with its resume points (`operationStarts`: a plan's operation lines). */
+/**
+ * The checked program with its resume points (`operationStarts`: a plan's operation lines; DF248:
+ * `operations`, their plan operations, name a point's operation when its pass does not).
+ */
 function checkedProgram(
   program: SenderProgram,
   operationStarts?: readonly number[],
+  operations?: readonly { readonly planOperationId: string; readonly fromLine: number }[],
 ): CheckedProgram {
+  const copies = programCopies(program.lines, program.lineOps)
   const points = resumePoints(
     scanProgram(program.lines, program),
     operationStarts === undefined ? {} : { operationStarts },
@@ -222,8 +234,20 @@ function checkedProgram(
       line: p.line,
       kind: p.kind,
       ...(p.label === undefined ? {} : { label: p.label }),
+      ...operationAtLine(operations, p.line),
+      ...linePlace(program, copies, p.line),
     })),
   }
+}
+
+/** DF248: the plan operation whose lines hold `line` (the last to start at or before it). */
+function operationAtLine(
+  operations:
+    readonly { readonly planOperationId: string; readonly fromLine: number }[] | undefined,
+  line: number,
+): { planOperationId?: string } {
+  const at = operations?.filter((o) => o.fromLine <= line).at(-1)
+  return at === undefined ? {} : { planOperationId: at.planOperationId }
 }
 
 /**
@@ -1077,6 +1101,8 @@ async function checkAndStart(
         }),
     origin,
     ...(from === undefined || fromLine !== undefined ? {} : { reentry: true as const }),
+    // DF248: the run card's feature level
+    ...featuresOf(plan, setupId),
     ...projectOf(ctx),
   }
   const started = await m.startJob(
@@ -1092,6 +1118,12 @@ async function checkAndStart(
   pause.started(started.isOk())
   if (started.isErr()) return Err(started.unwrapErr().withContext(where, { planId }))
   return Ok({ running: started.unwrap(), warnings })
+}
+
+/** DF248: the design feature of each plan operation of the setup (`planFeatures`), when any. */
+function featuresOf(plan: PlanDTO | undefined, setupId: string): Pick<JobAbout, 'features'> {
+  const features = plan === undefined ? [] : planFeatures(plan, setupId)
+  return features.length === 0 ? {} : { features }
 }
 
 /** DF129 RC6: the open project's id and file, for the run journal ("Open project" after a crash). */
@@ -1277,7 +1309,7 @@ export const runJobCheck = defineCommand({
     const program =
       args.program === true
         ? {
-            program: checkedProgram(senderProgram(e), operationStarts),
+            program: checkedProgram(senderProgram(e), operationStarts, e.operationLines),
           }
         : {}
     if (args.fromLine === undefined) {

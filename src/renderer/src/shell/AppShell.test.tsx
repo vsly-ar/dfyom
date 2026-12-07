@@ -2,7 +2,12 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
-import { createFakeBridge, fixtureDispatcher, type FakeBridge } from '../test/bridge'
+import {
+  createFakeBridge,
+  designDispatcher,
+  fixtureDispatcher,
+  type FakeBridge,
+} from '../test/bridge'
 import { untipped } from '../test/help-coverage'
 import { expectNoAxeViolations, renderUi } from '../test/render'
 import { createShell, ShellProvider } from './ShellContext'
@@ -275,6 +280,30 @@ describe('AppShell', () => {
       }),
     )
     await waitFor(() => expect(document.documentElement.dataset['theme']).toBe('light'))
+  })
+
+  it('DF248: with a project open, its own settings come first: Mark as cut after a run, off by default', async () => {
+    const bridge = createFakeBridge()
+    const d = await designDispatcher()
+    bridge.bind(d)
+    const { user } = renderShell(bridge)
+    await closeStockDialog(user)
+    await user.click(screen.getByRole('button', { name: 'Settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    expect(within(dialog).getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Project')
+    const mark = within(within(dialog).getByRole('region', { name: 'Project' })).getByRole(
+      'switch',
+      { name: 'Mark as cut after a run' },
+    )
+    expect(mark).not.toBeChecked()
+    expect(mark).toHaveAccessibleDescription(/Off by default, for batches/)
+    await user.click(mark)
+    await waitFor(() => expect(d.doc.settings).toEqual({ markCutAfterRun: true }))
+    await waitFor(() => expect(mark).toBeChecked())
+    await expectNoAxeViolations(dialog)
+    // off is the default: cleared, not stored
+    await user.click(mark)
+    await waitFor(() => expect(d.doc.settings).toBeUndefined())
   })
 
   it('shows connected agents in the status bar and links to the setting', async () => {

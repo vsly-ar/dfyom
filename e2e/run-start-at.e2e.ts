@@ -4,7 +4,9 @@
 // with its tool wait, the gCode panel marks the start line and skips the lines before it. The
 // run waits at the tool (the lead-in's note), runs to the end and ends Idle where the full
 // program ends, having streamed the lead-in and the lines from the start on only.
-// With DFYOM_RENDERS=1 light and dark renders go to design/features/renders/df129-start-at-*.png.
+// DF248: each option names its operation and pass row ("Pocket 1 · Walls · Pass 2 · line 1,234").
+// With DFYOM_RENDERS=1 light and dark renders go to design/features/renders/df129-start-at-*.png
+// and df248-start-at-list-*.png.
 // Windows stay hidden (fixture). Selectors are roles and accessible names.
 // Docs: docs/modes/run-recovery.md#implementation-rc3, docs/conventions/ui.md#run-mode-safety-ui
 import { resolve } from 'node:path'
@@ -163,11 +165,16 @@ test('run: start a plan at a pass start, with the lead-in and its tool wait (DF1
 
   // the pocket's passes are listed; take the last one
   await startAt.click()
-  const passes = page.getByRole('option', { name: /^Pass \d+ · line [\d,]+$/ })
+  // DF248: each pass start names its operation and pass row too
+  const passes = page.getByRole('option', { name: /^Pocket 1 · .+ · Pass \d+ · line [\d,]+$/ })
   // DF241: the pocket's levels stay down (no pass start between them); the walls pass starts one
   expect(await passes.count()).toBeGreaterThanOrEqual(1)
   const lastPass = (await passes.last().textContent()) ?? ''
   const fromLine = Number(/line ([\d,]+)$/.exec(lastPass)![1]!.replace(/,/g, ''))
+  await expect(
+    page.getByRole('option', { name: /^Pocket 1\b.* · Operation start · line [\d,]+$/ }),
+  ).toBeVisible()
+  await render(page, 'df248-start-at-list')
   await page.keyboard.press('Escape')
 
   // a line in the cut behind "Choose a line…": the in-material warning, allowed after reading it

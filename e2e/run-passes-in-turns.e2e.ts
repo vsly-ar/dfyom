@@ -3,8 +3,12 @@
 // "Pocket 1 × 2", cut instance by instance: Clearing, Walls, Clearing, Walls) runs on the virtual
 // machine. The Passes card follows the executing line: "Pass 1 of 2 · Pocket 1 × 2 · Clearing"
 // with its progress moving, then Walls, then Clearing again; never "Up next" once a pass started;
-// both rows running, both done at the end. Windows stay hidden (fixture).
-// Doc: docs/modes/run-operations.md#passes-cut-in-turns-df247
+// both rows running, both done at the end. DF248: the card's levels name the operation over both
+// passes and the copy ("1/2 · Pocket 1 clones"), each with its bar. With DFYOM_RENDERS=1 light
+// and dark renders of the card go to design/features/renders/df248-run-levels-*.png.
+// Windows stay hidden (fixture).
+// Doc: docs/modes/run-operations.md#passes-cut-in-turns-df247, #levels-on-the-card-df248
+import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test, zeroXyz } from './app.fixture'
@@ -17,6 +21,26 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   )
   expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
   return (r as Extract<CallReply, { ok: true }>).value as T
+}
+
+const RENDERS = process.env['DFYOM_RENDERS'] === '1'
+const rendersDir = resolve(__dirname, '../design/features/renders')
+
+async function render(page: Page, name: string): Promise<void> {
+  if (!RENDERS) return
+  for (const theme of ['light', 'dark'] as const) {
+    // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
+    await page.evaluate((t) => {
+      const doc = (
+        globalThis as unknown as {
+          document: { documentElement: { setAttribute(n: string, v: string): void } }
+        }
+      ).document
+      doc.documentElement.setAttribute('data-theme', t)
+    }, theme)
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${rendersDir}/${name}-${theme}.png` })
+  }
 }
 
 /** A pocket (Clearing and Walls) for one flat end mill, cloned once along X, and the plan. */
@@ -175,6 +199,14 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
     )
   const p0 = await percent()
   await expect.poll(percent, { timeout: 60_000 }).toBeGreaterThan(p0)
+  // DF248: the levels: the operation over both passes, the first copy, each with its bar
+  const levels = card.locator('[aria-label="Levels"]')
+  await expect(levels).toContainText('Pocket 1 × 2')
+  await expect(levels).toContainText(/Copy1\/2 · /)
+  await expect(card.getByRole('progressbar', { name: 'Operation level progress' })).toBeVisible()
+  await expect(card.getByRole('progressbar', { name: 'Copy level progress' })).toBeVisible()
+  await page.mouse.move(0, 0)
+  await render(page, 'df248-run-levels')
   // the first pocket's walls: pass 2 of 2; the clearing started, so never pending nor "Up next"
   const seen: string[] = []
   await expect

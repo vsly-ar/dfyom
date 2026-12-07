@@ -388,6 +388,11 @@ interface CardModel {
   }
   /** After the run: the line under the progress (the stop line). */
   readonly note?: string | undefined
+  /**
+   * DF248: the card shows the operation and the copy or feature under the pass (a plan's passes;
+   * their rows are kept empty when not live, so the card keeps its height).
+   */
+  readonly levelRows?: boolean
 }
 
 /** The row the card stands for when no operation is live: the furthest one reached. */
@@ -446,6 +451,7 @@ export function RunOperationsView({
           percent: now.phase === 'running' ? m.percent(now.progress) : undefined,
           progress: now.progress,
           live: { job, now },
+          levelRows: rows.some(isPassRow),
         }
       : {
           key: `rest:${row.key}:${row.status}`,
@@ -460,6 +466,7 @@ export function RunOperationsView({
             (row.status === 'stopped' || row.status === 'completedStopped')
               ? m.stopLineShort(row.stopLine)
               : undefined,
+          levelRows: rows.some(isPassRow),
         }
   return (
     <div className={styles['operations']}>
@@ -578,6 +585,7 @@ function PreviewView({
                   tool: shown?.tool,
                   head: m.statusLabel.running,
                   progress: 0,
+                  levelRows: plan,
                 }
               : {
                   key: 'starting',
@@ -585,6 +593,7 @@ function PreviewView({
                   tool: first.tool,
                   head: m.upNext,
                   progress: 0,
+                  levelRows: plan,
                 }
           }
           focused={false}
@@ -791,6 +800,71 @@ function StatusIcon({ status }: { status: RowStatus }): React.JSX.Element {
   return <Icon name={STATUS_ICON[status]} className={styles['opIcon']} />
 }
 
+type Levels = NonNullable<NonNullable<NonNullable<RunStatus['job']>['operation']>['levels']>
+type Level = NonNullable<Levels['operation']>
+
+/**
+ * Hardening DF248: the card's levels under the pass: the plan operation (when it has several
+ * passes) and the Clones copy ("Clones 1 · 12/48") or the design feature, each a row with its
+ * name, bar, percentage and time left, right-aligned. Both rows are always there (empty without a
+ * level), so the card keeps its height (DF34)
+ * (docs/modes/run-operations.md#levels-on-the-card-df248).
+ */
+function LevelRows({ levels }: { levels: Levels | undefined }): React.JSX.Element {
+  const f = levels?.feature
+  const featureKind = f === undefined ? m.level.feature : m.level[f.kind]
+  const featureName =
+    f === undefined
+      ? undefined
+      : f.kind === 'copy' && f.n !== undefined && f.count !== undefined
+        ? m.copyName(f.label, f.n, f.count)
+        : f.label
+  return (
+    <dl className={styles['opLevels']} aria-label={m.levels}>
+      <LevelRow
+        kind={m.level.operation}
+        level={levels?.operation}
+        name={levels?.operation?.label}
+      />
+      <LevelRow kind={featureKind} level={f} name={featureName} />
+    </dl>
+  )
+}
+
+function LevelRow({
+  kind,
+  level,
+  name,
+}: {
+  kind: string
+  level: Level | undefined
+  name: string | undefined
+}): React.JSX.Element {
+  return (
+    <div className={styles['opLevel']} data-level={level === undefined ? 'none' : ''}>
+      <dt>{kind}</dt>
+      <dd className={styles['opLevelName']}>
+        {name === undefined ? m.noLevel : <TruncatedText>{name}</TruncatedText>}
+      </dd>
+      <dd className={styles['mono']}>{level === undefined ? '' : m.percent(level.progress)}</dd>
+      <dd className={styles['mono']}>
+        {level === undefined ? '' : m.levelLeft(level.secondsLeft)}
+      </dd>
+      {/* the bar under its row, the card's width (the navigator is narrow) */}
+      <dd className={styles['opLevelBar']}>
+        {level === undefined ? null : (
+          <Progress
+            label={m.levelProgress(kind)}
+            value={Math.round(level.progress * 1000)}
+            max={1000}
+            valueText={m.percent(level.progress)}
+          />
+        )}
+      </dd>
+    </div>
+  )
+}
+
 /**
  * The phase under the card's progress. Inside the card's keyed body, so a new operation starts
  * with its own phase at once; the move role changes several times a second: held as the gCode
@@ -902,6 +976,7 @@ function OperationCard({
           )}
           <span className={styles['mono']}>{now === undefined ? '' : m.left(now.secondsLeft)}</span>
         </div>
+        {model.levelRows === true ? <LevelRows levels={now?.levels} /> : null}
       </div>
       {/* RO4: outside the keyed body, so it does not slide with a new operation */}
       <SkipButton program={program} />

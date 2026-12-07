@@ -31,6 +31,7 @@ import { InterruptionSchema, type RunOrigin } from './interruption'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import type { WorkAreaSetting } from './work-area'
 import type { RunOperation } from './operations'
+import type { OperationFeature } from './places'
 import { OperationRecordSchema } from './operation-record'
 
 export const CONNECTION_STATES = ['closed', 'connecting', 'open'] as const
@@ -58,6 +59,15 @@ export type RunFile = z.output<typeof RunFileSchema>
  * How the last run job ended (hardening M5, docs/modes/run-machine.md#section-resume-m5): a plan
  * run's always; a file run's only when interrupted (DF129 RC5, `file` instead of the plan).
  */
+/** DF248: one level of the run card (`LevelNow`, core/run/places.ts). */
+const LevelSchema = z.object({
+  label: z.string(),
+  progress: z.number(),
+  secondsLeft: z.number(),
+  n: z.number().int().exactOptional(),
+  count: z.number().int().exactOptional(),
+})
+
 export const LastRunSchema = z.object({
   jobId: z.string(),
   /** A plan run's plan and setup. */
@@ -189,6 +199,17 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
           phase: z.enum(['running', 'next']),
           progress: z.number(),
           secondsLeft: z.number(),
+          /**
+           * Hardening DF248: the levels above the pass (`runLevels`): its plan operation (when it
+           * has several passes) and the Clones copy or design feature it cuts, each with its
+           * progress and seconds left (docs/modes/run-operations.md#levels-on-the-card-df248).
+           */
+          levels: z
+            .object({
+              operation: LevelSchema.exactOptional(),
+              feature: LevelSchema.extend({ kind: z.enum(['copy', 'feature']) }).exactOptional(),
+            })
+            .exactOptional(),
         })
         .exactOptional(),
       /** DF226 RO1: the program's estimated seconds left at the run's pace, once timed. */
@@ -298,6 +319,11 @@ export interface JobAbout {
    * map to the full program's from their ends (docs/modes/run-operations.md#stop-line).
    */
   readonly reentry?: true
+  /**
+   * Hardening DF248: the design feature each plan operation cuts (`planFeatures`), for the run
+   * card's feature level; absent: none (docs/modes/run-operations.md#levels-on-the-card-df248).
+   */
+  readonly features?: readonly OperationFeature[]
   /**
    * DF129 RC6: the project the plan is in (its id, and its file once saved), so the recovery panel
    * after a crash can offer "Open project" (docs/modes/run-recovery.md#implementation-rc6).

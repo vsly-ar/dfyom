@@ -175,7 +175,16 @@ export const shellMessages = {
   settingsDialog: {
     title: 'Settings',
     description: 'Settings apply to every window and are kept for the next start.',
-    groups: { appearance: 'Appearance', editing: 'Editing', run: 'Run', agents: 'Agents' },
+    groups: {
+      appearance: 'Appearance',
+      editing: 'Editing',
+      run: 'Run',
+      agents: 'Agents',
+      /** Hardening DF248: the open project's own settings, saved with it. */
+      project: 'Project',
+    },
+    /** DF248 (docs/modes/cut-state.md#mark-as-cut-after-a-run-df248). */
+    markCutAfterRun: 'Mark as cut after a run',
     theme: 'Theme',
     themes: { light: 'Light', dark: 'Dark', system: 'System' } satisfies Record<
       ThemeSetting,
@@ -255,6 +264,11 @@ export const shellMessages = {
         what: 'After a connection lost during a run, DFYOM connects to the same machine again for up to 2 minutes.',
         why: 'It only reads the controller; nothing moves.',
         more: settingsAt('reconnect-automatically'),
+      },
+      markCutAfterRun: {
+        what: 'A real run to the end marks what it cut [[already-cut|already cut]], with Undo.',
+        why: 'Off by default, for batches: the run end offers Mark cut. Saved with this project.',
+        more: settingsAt('project'),
       },
       advancedUser: {
         what: 'Skips the confirmations before Home, Start spindle and Move to touch-off spot.',

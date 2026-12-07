@@ -58,6 +58,7 @@ export const RUN_ARTICLES = {
   resume: { article: 'resume-from-line' },
   resumeLine: { article: 'resume-from-line', anchor: 'where-it-stopped' },
   resumeCheck: { article: 'resume-from-line', anchor: 'before-resuming' },
+  resumeMapped: { article: 'resume-from-line', anchor: 'after-the-plan-changed' },
   cutMarks: { article: 'resume-from-line', anchor: 'cut-marks' },
   quickCuts: { article: 'quick-cuts' },
   calibration: { article: 'run-calibration' },
@@ -1523,6 +1524,9 @@ export const runMessages = {
     /** An option of the select: an operation's first pass, or a later pass. */
     operationStart: (line: number) => `Operation start · line ${line.toLocaleString('en-GB')}`,
     pass: (k: number, line: number) => `Pass ${k} · line ${line.toLocaleString('en-GB')}`,
+    /** DF248: an option with its place (pass, operation, copy) before the step and line. */
+    placed: (where: string, step: string) => `${where} · ${step}`,
+    copy: (n: number, count: number) => `copy ${n}/${count}`,
     beforeOperations: 'Before the first operation',
     skipped: (from: number) =>
       from <= 2
@@ -2224,6 +2228,17 @@ export const runMessages = {
     /** Plan workbench PW7: a plan's rows are its setup's passes. */
     passList: 'Passes',
     passCount: (n: number, total: number) => `Pass ${n} of ${total}`,
+    /**
+     * Hardening DF248: the card's levels under the pass (docs/modes/run-operations.md#levels-on-the-card-df248):
+     * the plan operation, and the Clones copy or the design feature, each with its bar.
+     */
+    levels: 'Levels',
+    level: { operation: 'Operation', copy: 'Copy', feature: 'Feature' },
+    levelProgress: (kind: string) => `${kind} level progress`,
+    /** The copy's number first: the narrow card cuts the name. */
+    copyName: (name: string, n: number, count: number) => `${n}/${count} · ${name}`,
+    levelLeft: (seconds: number) => duration(seconds),
+    noLevel: '–',
     status: {
       pending: (seconds: number) => duration(seconds),
       running: (share: number) => `${Math.floor(share * 100)} %`,
@@ -2362,6 +2377,11 @@ export const runMessages = {
     partialHint:
       'Completed (stopped) operations stopped above 90 % of their time. Their last part may be the finishing pass or the last depth, so they are not ticked: tick one only if its cut is good.',
     mark: 'Mark as already cut',
+    /** DF248: a run to the end in a project that does not mark by itself. */
+    doneOffer: (n: number) => (n === 1 ? 'Cut: 1 operation' : `Cut: ${n} operations`),
+    doneHint:
+      'The run cut these operations to the end. Mark them already cut for a one-off part, so Plan builds on what is cut; leave them for a batch, where the next blank needs them again. To mark by itself after every run, turn on Mark as cut after a run in Project settings.',
+    markCut: 'Mark cut',
     notNow: 'Not now',
     changed: 'Nothing marked: plan changed',
     changedHint:
@@ -2503,6 +2523,23 @@ export const runMessages = {
     stoppedRemoved:
       'The operation the run stopped in is no longer in this setup. Choose where to resume.',
     reordered: 'The operations were reordered since the stop. Check where to resume.',
+    /** DF248: where the resume starts and how it was found (labels; the sentences are the (i)). */
+    resumeStartsAtLabel: 'Starts at',
+    resumeStartsAt: (place: string | undefined, line: number) =>
+      `${place === undefined ? '' : `${place} · `}line ${line.toLocaleString('en-GB')}`,
+    resumeStartReading: 'Reading the program…',
+    resumeMappedLabel: 'Mapped',
+    resumeMapped: { same: 'Same program', operation: 'By operation', none: 'Not mapped' },
+    resumeMappedHint: {
+      same: 'The plan is unchanged: the resume starts at the start of the chosen operation or pass in the program that ran.',
+      operation:
+        'The plan changed since the stop, so the program is exported again from the current plan and its line numbers differ. The stop is found by its operation and pass, never by its line: the resume starts at the first line of that pass in the new program.',
+      none: 'The operation the run stopped in is no longer in this setup, so nothing maps to it. Choose where to resume.',
+    },
+    resumeCopyHint:
+      'In a Clones the pass starts again at its first copy: copies already cut are cut again in the air unless marked already cut.',
+    resumeNotMapped: 'Not mapped: choose where to resume',
+    resumeChoose: 'Choose…',
     /** DF93: a file run. */
     file: 'File',
     fileSettingsMismatch:

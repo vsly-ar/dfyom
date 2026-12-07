@@ -67,6 +67,7 @@ import {
   wholeProgram,
   type RunOperation,
 } from '../operations'
+import { programCopies, runLevels, type ProgramCopy } from '../places'
 import {
   endRecord,
   inOriginFile,
@@ -218,6 +219,12 @@ interface Job {
   readonly about: JobAbout | FileJobAbout | undefined
   /** Plan workbench PW7: the setup's pass at a 1-based line of the program (none for files). */
   readonly passAt: (line: number) => string | undefined
+  /**
+   * Hardening DF248: the program's line map's operations and its clone position comments, for
+   * the run card's levels (none for files).
+   */
+  readonly lineOps: Int32Array | undefined
+  readonly copies: readonly ProgramCopy[]
   /** Lines acknowledged (last progress). */
   done: number
   /** Waiting at a tool change (last phase). */
@@ -1077,16 +1084,32 @@ export class MachineClient implements MachineService {
     if (job.ops === undefined || timeline === undefined) return {}
     const line = job.executing?.line
     const done = line === undefined ? 0 : (timeline[line - 1] ?? 0)
-    const now = currentOperation(job.ops, timeline, line, runPace(job.streamingSeconds, done))
+    const pace = runPace(job.streamingSeconds, done)
+    const now = currentOperation(job.ops, timeline, line, pace)
+    // DF248: the operation and the copy or feature above the pass
+    const levels = runLevels(job.ops, timeline, line, {
+      lineOps: job.lineOps,
+      copies: job.copies,
+      features: job.about !== undefined && 'features' in job.about ? job.about.features : undefined,
+      pace,
+    })
+    const round = <L extends { progress: number; secondsLeft: number }>(l: L): L => ({
+      ...l,
+      progress: Math.round(l.progress * 1000) / 1000,
+      secondsLeft: Math.round(l.secondsLeft),
+    })
+    const shown = {
+      ...(levels.operation === undefined ? {} : { operation: round(levels.operation) }),
+      ...(levels.feature === undefined ? {} : { feature: round(levels.feature) }),
+    }
     return {
       secondsLeft: Math.round(now.secondsLeft),
       ...(now.operation === undefined
         ? {}
         : {
             operation: {
-              ...now.operation,
-              progress: Math.round(now.operation.progress * 1000) / 1000,
-              secondsLeft: Math.round(now.operation.secondsLeft),
+              ...round(now.operation),
+              ...(Object.keys(shown).length === 0 ? {} : { levels: shown }),
             },
           }),
     }
@@ -1568,6 +1591,8 @@ export class MachineClient implements MachineService {
         const k = program.linePasses?.[line - 1]
         return k === undefined || k < 0 ? undefined : program.passes?.[k]?.id
       },
+      lineOps: program.lineOps,
+      copies: programCopies(program.lines, program.lineOps),
     }
     this.job = job
     // DF226 RO3: a run of another setup program or file starts a new record (back if refused)

@@ -16,6 +16,7 @@ import {
   type ResumeFinding,
   type ResumePoint,
 } from '../../../../core/run/recovery'
+import type { PlacedPoint } from './start-at'
 import type { PartialUnit } from '../../../../core/run/cut-marks'
 import type { RecordEntry } from '../../../../core/run/operation-record'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
@@ -106,6 +107,8 @@ export type CutMarksState =
       readonly units: readonly string[]
       /** DF226 RO6 (OQ8): completed (stopped) units, offered not ticked with their percentage. */
       readonly partial?: readonly PartialUnit[]
+      /** DF248: a run to the end whose project does not mark by itself ("Mark cut"). */
+      readonly done?: true
     }
   | { readonly jobId: string; readonly kind: 'waiting' | 'changed' | 'none' | 'closed' }
 
@@ -336,7 +339,8 @@ export interface CheckedProgramView {
   readonly key: string
   readonly lines: readonly string[]
   readonly sections: readonly { readonly fromLine: number; readonly label: string }[]
-  readonly points: readonly ResumePoint[]
+  /** DF248: with their places (pass row, Clones copy). */
+  readonly points: readonly PlacedPoint[]
 }
 
 /**
@@ -1476,6 +1480,10 @@ export function createRunStore(
           startHash: undefined,
           stopResume: undefined,
           stopAfter: false,
+          // DF248: a fresh check reads the program now (the plan may have changed since the
+          // stop), so "Starts at" names the line the resume starts at in it
+          preflightCheck: { state: 'idle' },
+          startProgram: undefined,
           // PW7: an operation cut in sections resumes at the section's first pass
           resumeFrom:
             from ??

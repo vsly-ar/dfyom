@@ -1,9 +1,11 @@
 /**
- * Project-level commands. Doc: docs/architecture/persistence.md#save
+ * Project-level commands. Doc: docs/architecture/persistence.md#save; project settings (DF248):
+ * docs/modes/cut-state.md#mark-as-cut-after-a-run-df248
  */
 import { z } from 'zod'
-import { fail } from '../../shared/result'
+import { fail, Ok } from '../../shared/result'
 import { defineCommand } from '../commands/define'
+import { ProjectSettingsSchema } from './document'
 import { isProjectFileName } from './storage'
 
 const SaveOutcomeSchema = z.object({
@@ -53,5 +55,31 @@ export const projectSave = defineCommand({
         ? { confirm: args.confirm }
         : { target: args.target, confirm: args.confirm },
     )
+  },
+})
+
+/**
+ * Hardening DF248: changes the project settings (one undo step); a field given replaces its
+ * value, `null` clears it back to the default. UI first (Project settings): not an agent tool
+ * (tools/list budget, v0.5 Q229).
+ */
+export const projectSettingsUpdate = defineCommand({
+  kind: 'document',
+  name: 'project.settings.update',
+  summary: 'Change the project settings.',
+  title: () => 'Project settings',
+  machine: false,
+  agentTool: false,
+  args: z.object({
+    markCutAfterRun: z.boolean().nullable().optional(),
+  }),
+  result: ProjectSettingsSchema,
+  run(draft, args) {
+    const next = { ...draft.settings }
+    if (args.markCutAfterRun === null) delete next.markCutAfterRun
+    else if (args.markCutAfterRun !== undefined) next.markCutAfterRun = args.markCutAfterRun
+    if (Object.keys(next).length === 0) delete draft.settings
+    else draft.settings = next
+    return Ok({ ...next })
   },
 })

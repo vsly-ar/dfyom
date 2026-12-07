@@ -11,8 +11,20 @@ import { useEffect, useId, useMemo, useRef } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { planMessages } from '../../messages/plan'
-import { runMessages } from '../../messages/run'
-import { Icon, Button, Checkbox, Dialog, DialogClose, ErrorMessage, Select } from '../../ui'
+import { runMessages, runTip } from '../../messages/run'
+import {
+  Icon,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogClose,
+  ErrorMessage,
+  LabelInfo,
+  Select,
+  TruncatedText,
+} from '../../ui'
+import { resumeMapping } from '../../../../core/run/places'
+import { placeText } from './start-at'
 import { useReplica, useSettings, useShell } from '../../shell/ShellContext'
 import type { Interruption } from '../../../../core/run/interruption'
 import type { RunStatus } from '../../../../core/run/service'
@@ -97,6 +109,66 @@ export function RunDialogs(): React.JSX.Element {
   )
 }
 
+/**
+ * Hardening DF248: the resume dialog's "Starts at" (the pass, operation, copy and line in the
+ * program exported now) and "Mapped" (same program, by operation after a plan change, or not
+ * mapped), the explanation behind the (i)
+ * (docs/modes/run-recovery.md#start-at-and-resume-name-the-place-hardening-df248).
+ */
+function ResumeStartFacts({
+  mapping,
+  reading,
+  label,
+}: {
+  mapping: ReturnType<typeof resumeMapping>
+  /** The program's points are not in yet. */
+  reading: boolean
+  /** The chosen start's own label (the operation and pass), without a program point. */
+  label: string | undefined
+}): React.JSX.Element {
+  const m = runMessages.preflight
+  const at =
+    mapping.kind === 'none'
+      ? m.resumeNotMapped
+      : mapping.line === undefined
+        ? reading
+          ? m.resumeStartReading
+          : (label ?? m.resumeNotMapped)
+        : m.resumeStartsAt(
+            placeText(
+              mapping.place ?? {},
+              mapping.place?.pass === undefined ? (label ?? labelOf(mapping)) : undefined,
+            ),
+            mapping.line,
+          )
+  const copyNote =
+    mapping.kind === 'operation' && mapping.place?.copy !== undefined ? ` ${m.resumeCopyHint}` : ''
+  return (
+    <dl className={styles['facts']} data-resume-start="">
+      <dt>{m.resumeStartsAtLabel}</dt>
+      <dd>
+        <TruncatedText>{at}</TruncatedText>
+      </dd>
+      <dt>{m.resumeMappedLabel}</dt>
+      <dd>
+        <LabelInfo
+          label={runMessages.about(m.resumeMappedLabel)}
+          info={runTip('resumeMapped', `${m.resumeMappedHint[mapping.kind]}${copyNote}`)}
+        >
+          {m.resumeMapped[mapping.kind]}
+        </LabelInfo>
+      </dd>
+    </dl>
+  )
+}
+
+/** The program point's own label (an operation start's comment) when it has no pass. */
+function labelOf(mapping: ReturnType<typeof resumeMapping>): string | undefined {
+  if (mapping.kind === 'none') return undefined
+  const p = mapping.place as { label?: string } | undefined
+  return p?.label
+}
+
 function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const store = useRunStore()
   const open = useRun((s) => s.preflightOpen)
@@ -121,6 +193,14 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     () => (resume && plan !== undefined ? resumeChanges(status.lastRun, plan, setupId) : undefined),
     [resume, plan, status.lastRun, setupId],
   )
+  // DF248: where the resume starts in the program exported now, and how it was found
+  const startProgram = useRun((s) => s.startProgram)
+  const mapping = resume
+    ? resumeMapping(from, startProgram?.points, {
+        changed: changes?.changed === true,
+        stopGone: changes?.removed === true && !points.some((x) => x.from === resumeFrom),
+      })
+    : undefined
   const settingsCheck = useRun((s) => s.settingsCheck)
   // a real machine: finalized plans and matching settings only (run-machine.md#pre-flight-on-a-real-machine)
   const serial = status.connection.target === 'serial'
@@ -141,7 +221,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const machineGate =
     runGates(status, { planChosen: plan !== undefined }).start ??
     realGate ??
-    (allCut ? m.allCutGate(info.setup.name) : null)
+    (allCut ? m.allCutGate(info.setup.name) : null) ??
+    // DF248: the stopped operation is gone: nothing maps until the user chooses a start
+    (mapping?.kind === 'none' ? m.resumeNotMapped : null)
   const units = doc.unitSystem
   // DF172 OT1: the trace's default height and the radius it names
   const traceSetup = info?.setup.id
@@ -271,10 +353,22 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
                   label: x.from === stoppedIn ? m.stoppedHere(label) : label,
                 }
               })}
-              {...(from === undefined ? {} : { value: from.from })}
+              // DF248: nothing maps to a stop in a removed operation: no start until one is chosen
+              {...(mapping?.kind === 'none'
+                ? { value: '', placeholder: m.resumeChoose }
+                : from === undefined
+                  ? {}
+                  : { value: from.from })}
               onValueChange={(v) => a.setResumeFrom(v)}
             />
           </div>
+          {mapping === undefined ? null : (
+            <ResumeStartFacts
+              mapping={mapping}
+              reading={startProgram === undefined}
+              label={from?.label}
+            />
+          )}
           {changes !== undefined && (changes.changed || changes.removed || changes.reordered) ? (
             <div className={styles['notice']} data-tone="warning" role="note">
               <Icon name="warning" />

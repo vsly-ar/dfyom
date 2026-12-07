@@ -776,6 +776,78 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
     expect(card).not.toHaveTextContent('Up next')
   })
 
+  it('DF248: the card shows its levels: the operation over its passes, the copy, each with its bar', async () => {
+    const t = await renderOps()
+    const passes: RunOperation[] = [
+      {
+        index: 0,
+        id: 'p1',
+        passId: 'p1.clear',
+        label: 'Pocket 1 × 48 · Clearing',
+        first: 2,
+        last: 50,
+        seconds: 600,
+      },
+      {
+        index: 1,
+        id: 'p1',
+        passId: 'p1.walls',
+        label: 'Pocket 1 × 48 · Walls',
+        first: 51,
+        last: 60,
+        seconds: 40,
+      },
+    ]
+    t.bridge.setRunProgram({ ...program(false), runOperations: passes })
+    const operation = {
+      index: 1,
+      id: 'p1',
+      passId: 'p1.walls',
+      label: passes[1]!.label,
+      phase: 'running' as const,
+      progress: 0.5,
+      secondsLeft: 20,
+    }
+    // before main has the levels: both rows there, empty (the card keeps its height)
+    t.emit(job({ executing: 55, operation, secondsLeft: 20 }))
+    const card = await screen.findByRole('region', { name: 'Current operation' })
+    const levels = await waitFor(() => card.querySelector('[aria-label="Levels"]') as HTMLElement)
+    expect(levels).toHaveTextContent(/^Operation–.*Feature–/)
+    expect(within(card).queryByRole('progressbar', { name: 'Operation level progress' })).toBeNull()
+    t.emit(
+      job({
+        executing: 55,
+        operation: {
+          ...operation,
+          levels: {
+            operation: { label: 'Pocket 1 × 48', progress: 0.97, secondsLeft: 20 },
+            feature: {
+              kind: 'copy',
+              label: 'Pocket 1 clones',
+              n: 12,
+              count: 48,
+              progress: 0.4,
+              secondsLeft: 8,
+            },
+          },
+        },
+        secondsLeft: 20,
+      }),
+    )
+    await waitFor(() => expect(levels).toHaveTextContent('Pocket 1 × 48'))
+    expect(levels).toHaveTextContent('Copy12/48 · Pocket 1 clones')
+    expect(levels).toHaveTextContent('97 %')
+    expect(levels).toHaveTextContent('40 %')
+    expect(
+      within(card).getByRole('progressbar', { name: 'Operation level progress' }),
+    ).toHaveAttribute('aria-valuenow', '970')
+    expect(within(card).getByRole('progressbar', { name: 'Copy level progress' })).toHaveAttribute(
+      'aria-valuenow',
+      '400',
+    )
+    await expectNoAxeViolations(card)
+  })
+
   it('a program of one operation shows neither card nor list', async () => {
     const t = await renderOps()
     t.bridge.setRunProgram({ ...program(true), runOperations: [OPS[0]!] })
