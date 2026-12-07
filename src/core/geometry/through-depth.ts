@@ -43,10 +43,10 @@ export const defaultRunsBefore: RunsBefore = (a, b) =>
 const COVER_AREA = 1e-3
 
 /**
- * Rework margin (mm, DF244): an as-cut removal (a recut unit's, DF135 C4) counts as cleared only
+ * Rework margin (mm, DF246): an as-cut removal (a recut unit's, DF135 C4) counts as cleared only
  * down to this much above the floor the run cut, so the recut re-clears its bottom levels in case
  * the Z zero differs from the run's (the user's "only for a few bottom steps in case the Z zero
- * slightly differs"). Doc: docs/modes/cut-state.md#rework-margin-df244
+ * slightly differs"). Doc: docs/modes/cut-state.md#rework-margin-df246
  */
 export const REWORK_MARGIN = 0.5
 
@@ -420,7 +420,7 @@ export interface MaterialBand {
   readonly top?: number
   readonly bottom?: number
   /**
-   * DF244: the column above `top` is air because a recut unit's as-cut removal cleared it (the
+   * DF246: the column above `top` is air because a recut unit's as-cut removal cleared it (the
    * run's own cut, as deep less the rework margin): pocket entries rapid down to just above `top`
    * instead of feeding down from the retract plane. Only with `top`; other bands keep their
    * approach (byte-equal programs).
@@ -579,7 +579,7 @@ export function materialBands(
     if (same.length > 0) {
       const cleared = clearedDepth(same, target, port)
       if (cleared > start + EPSILON) top = -cleared
-      // DF244: an as-cut removal cleared the column (the band is deeper without it)
+      // DF246: an as-cut removal cleared the column (the band is deeper without it)
       if (top !== undefined && same.some((c) => asCut?.has(c.id) === true)) {
         const without = same.filter((c) => asCut?.has(c.id) !== true)
         airDown = without.length === 0 || clearedDepth(without, target, port) < cleared - EPSILON

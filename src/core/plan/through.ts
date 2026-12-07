@@ -151,12 +151,12 @@ export function planThroughDepth(
 }
 
 /**
- * DF244: the depth below the stock face (mm) from which a recut pocket's clearing re-clears what
+ * DF246: the depth below the stock face (mm) from which a recut pocket's clearing re-clears what
  * the run already cut: its band's top when a recut unit's as-cut removal cleared the whole region
  * (`airDown`), else its partial coverage's level when an as-cut removal is part of it (the
  * earlier run's floor less the rework margin, or the floor of the new pocket when that is
  * shallower). Null for every other operation. Plan's Clearing pass shows it ("Rework").
- * Doc: docs/modes/cut-state.md#rework-margin-df244
+ * Doc: docs/modes/cut-state.md#rework-margin-df246
  */
 export function planRework(
   plan: LoadedPlan,

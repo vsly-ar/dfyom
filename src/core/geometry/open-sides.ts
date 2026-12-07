@@ -131,11 +131,11 @@ export function uncoveredRegion(
 
 /**
  * Whether the part of `region` outside `covered` lies within `allowance` of the region's boundary
- * (DF244): the band a clearing leaves for the walls pass, so above the cleared level the clearing
+ * (DF246): the band a clearing leaves for the walls pass, so above the cleared level the clearing
  * has nothing to cut there (a recut pocket widened by less than the finishing allowance per side:
  * the walls pass takes the added ring, at most its allowance's worth). Up to `SPLIT_SLIVER`; port
  * failures answer false (the clearing then cuts as before).
- * Doc: docs/modes/cut-state.md#rework-margin-df244
+ * Doc: docs/modes/cut-state.md#rework-margin-df246
  */
 export function withinAllowance(
   port: Region2dPort,

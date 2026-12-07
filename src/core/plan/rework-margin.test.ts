@@ -1,11 +1,11 @@
-// Rework margin (hardening DF244, the user's 300 × 100 plate, TG 2026-12-07): cloned pockets a run
+// Rework margin (hardening DF246, the user's 300 × 100 plate, TG 2026-12-07): cloned pockets a run
 // cut at 16 × 9.82 mm, 5 deep, then widened to 9.9 (and shortened to 15.5). 0.5.180 cleared every
 // level from the top in the old pocket's air (the split of a partly cleared pocket grew a 0.04 mm
 // ring into the whole pocket); now the clearing re-clears only the last 0.5 mm above the old floor
 // (a Z zero set differently), entered by a rapid down to just above it, and the walls take the
 // ring. Heightmap oracle: the run's program, then the recut, against one program of the edited
 // design: nothing cut that the design keeps, nothing left over, no rapid into material.
-// Doc: docs/modes/cut-state.md#rework-margin-df244
+// Doc: docs/modes/cut-state.md#rework-margin-df246
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
@@ -120,7 +120,7 @@ const feedLength = (text: string) =>
       return a + l
     }, 0)
 
-describe('rework margin (DF244)', () => {
+describe('rework margin (DF246)', () => {
   it("the user's widened clones: clearing only the margin above the old floor, the walls take the ring", async () => {
     const { s, svc } = await setup()
     const planId = await s.create({ machineLibraryItemId: s.machineId })

@@ -268,7 +268,7 @@ function requestOf(
   // (the band only: a pocket's partial coverage is resolved by its generator)
   const band: MaterialBand = {
     ...(input.material?.top === undefined ? {} : { top: input.material.top }),
-    // DF244: a recut's as-cut column above the top is air (pocket entries rapid down to it)
+    // DF246: a recut's as-cut column above the top is air (pocket entries rapid down to it)
     ...(input.material?.top !== undefined && input.material.airDown === true
       ? { airDown: true as const }
       : {}),

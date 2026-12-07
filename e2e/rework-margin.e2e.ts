@@ -1,10 +1,10 @@
-// Rework margin (hardening DF244, user report TG 2026-12-07) in the built app: cloned pockets in
+// Rework margin (hardening DF246, user report TG 2026-12-07) in the built app: cloned pockets in
 // aluminium, cut by a run (its mark, as Run sends it), then widened 9.82 → 9.9 mm and replanned.
 // 0.5.180 helixed down through the old pockets' air from the top; now each clone's clearing
 // starts with a rapid to just above its rework margin (the old floor less 0.5 mm) and cuts only
 // that margin, and the Plan dock's Clearing row reads Rework (its depth in the tooltip and the
 // params, its (i) to the article). Windows stay hidden (app.fixture.ts).
-// Docs: docs/modes/cut-state.md#rework-margin-df244, docs/conventions/testing.md#end-to-end
+// Docs: docs/modes/cut-state.md#rework-margin-df246, docs/conventions/testing.md#end-to-end
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'

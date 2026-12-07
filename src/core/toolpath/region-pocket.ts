@@ -856,7 +856,7 @@ export function generateRegionPocket(
     const mode = nodes !== tree ? 'full' : clipped !== undefined ? 'clipped' : 'tree'
     const same = firstMode === mode
     firstMode ??= mode
-    // DF244: over a recut's as-cut air (`airDown`) the first level's entries rapid down too
+    // DF246: over a recut's as-cut air (`airDown`) the first level's entries rapid down too
     const air = same || (k === 0 && input.material?.airDown === true)
     entryZ = air && top + SLOT_CLEARANCE < retract ? top + SLOT_CLEARANCE : undefined
     const lz = top + heights.retractHeight + tool.cornerRadius

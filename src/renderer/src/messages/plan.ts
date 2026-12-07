@@ -1572,7 +1572,7 @@ export const planMessages = {
     /** A shared pass's chip and its tooltip (`⧉ n`). */
     shared: (n: number) => `⧉ ${n}`,
     sharedTip: (n: number) => `Shared by ${n} operations`,
-    /** DF244: a recut pocket's Clearing row chip and its tooltip (depth below the stock face). */
+    /** DF246: a recut pocket's Clearing row chip and its tooltip (depth below the stock face). */
     rework: 'Rework',
     reworkTip: (depth: string) => `Rework from ${depth}`,
     reworkHint:

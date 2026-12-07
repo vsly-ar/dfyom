@@ -216,7 +216,7 @@ describe('cut state C4: cut only the difference', () => {
       }
     ).toolpath
     const levels = cuttingLevels(tp)
-    // DF244: from the rework margin above the old floor (a Z zero set differently this time)
+    // DF246: from the rework margin above the old floor (a Z zero set differently this time)
     expect(levels[0]!).toBeLessThan(POCKET.floor + REWORK_MARGIN - 1e-6)
     expect(levels.at(-1)!).toBeCloseTo(POCKET.floor - 2, 6)
     const ref = await reference(deepen('8'))
@@ -224,7 +224,7 @@ describe('cut state C4: cut only the difference', () => {
     expect(o.gouge).toBe(0)
     expect(o.left).toBeLessThan(1)
     expect(o.rapidsInMaterial).toBe(0)
-    // DF244: the margin's level only (nothing above it)
+    // DF246: the margin's level only (nothing above it)
     expect(o.airOverOld).toBeLessThan(10)
     expect(oracle(before, after.text, ref, 3.5, POCKET.floor + REWORK_MARGIN).airOverOld).toBe(0)
     // the whole pocket again (nothing marked) re-cuts the old pocket in the air
@@ -248,7 +248,7 @@ describe('cut state C4: cut only the difference', () => {
     expect(o.gouge).toBe(0)
     expect(o.left).toBeLessThan(1)
     expect(o.rapidsInMaterial).toBe(0)
-    // the tool works along the old wall at most above the rework margin (DF244): inside the
+    // the tool works along the old wall at most above the rework margin (DF246): inside the
     // old pocket only the margin's level re-traces its floor
     const above = POCKET.floor + REWORK_MARGIN
     expect(oracle(before, after, ref, 6.5, above).airOverOld).toBeLessThan(1)

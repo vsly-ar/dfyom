@@ -149,7 +149,7 @@ describe('uncoveredRegion', () => {
   })
 })
 
-// DF244: a recut pocket widened by less than the walls' allowance leaves the clearing nothing
+// DF246: a recut pocket widened by less than the walls' allowance leaves the clearing nothing
 describe('withinAllowance', () => {
   const pocket = region(rect(10, 10, 40, 20, 3))
   it('the added ring within the allowance: true; wider, or nothing covered: false', () => {

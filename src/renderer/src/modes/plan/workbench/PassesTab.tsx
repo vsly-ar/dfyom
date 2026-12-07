@@ -105,7 +105,7 @@ export function PassesTab({
   const kind = view?.kind
   const opTool = view?.tool?.name
   const keys = shown === undefined || kind === undefined ? [] : passKeys(shown.type, kind)
-  // DF244: the depth a recut pocket's clearing starts at (docs/modes/cut-state.md#rework-margin-df244)
+  // DF246: the depth a recut pocket's clearing starts at (docs/modes/cut-state.md#rework-margin-df246)
   const rework =
     view?.rework === undefined || view.rework === null ? undefined : lengthText(view.rework, units)
   return (
@@ -168,7 +168,7 @@ export function PassesTab({
                       <span className={styles['sharedChip']}>{w.shared(r.targets)}</span>
                     </Tooltip>
                   ) : null}
-                  {/* DF244: a recut pocket's clearing re-clears only from just above the old floor */}
+                  {/* DF246: a recut pocket's clearing re-clears only from just above the old floor */}
                   {rework !== undefined && r.type === 'clear' ? (
                     <Tooltip content={w.reworkTip(rework)} line={w.controlTips.rework}>
                       <span className={styles['sharedChip']} data-rework="">

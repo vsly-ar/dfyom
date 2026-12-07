@@ -316,7 +316,7 @@ describe('Plan workbench (v0.7 PW5)', () => {
     expect(t.bridge.helpOpens.at(-1)).toBe('roughing#roughing-tool')
   })
 
-  it('DF244: a recut pocket’s Clearing row shows Rework, its depth in the tooltip and the params, with its tip', async () => {
+  it('DF246: a recut pocket’s Clearing row shows Rework, its depth in the tooltip and the params, with its tip', async () => {
     // the material bands need the 2D port (jsdom: the vendored module read from the repository
     // root, as Shape.test.tsx)
     const fs = (

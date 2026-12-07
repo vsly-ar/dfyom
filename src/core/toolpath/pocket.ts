@@ -16,7 +16,7 @@ import { arcLeads, blendLink, segInside, tangentEnd, type Lead, type Pose } from
 import { ringClosest, ringFrom } from './region-rings'
 import { engagedPieces, pieceFeed } from './wall-engagement'
 
-/** DF244: how far above an as-cut air column's bottom the entry's rapid stops (region-pocket.ts' `SLOT_CLEARANCE`). */
+/** DF246: how far above an as-cut air column's bottom the entry's rapid stops (region-pocket.ts' `SLOT_CLEARANCE`). */
 const AIR_DOWN_CLEARANCE = 0.5
 
 /** Sizes within this count as equal when a tool must fit (mm), as in the DFM tool checks. */
@@ -214,7 +214,7 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     else {
       b.rapid(at(entryStart, heights.clearanceHeight), 'traverse')
       b.rapid(at(entryStart, retract), 'approach')
-      // DF244: over a recut's as-cut air the entry rapids down to just above the material
+      // DF246: over a recut's as-cut air the entry rapids down to just above the material
       const low = previous + AIR_DOWN_CLEARANCE
       if (input.material?.airDown === true && low < retract - 1e-9)
         b.rapid(at(entryStart, low), 'approach')

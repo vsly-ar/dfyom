@@ -31,7 +31,7 @@ const SPLIT_GAIN = 0.05
  * Whether cutting a partly cleared pocket in two (`rest` down to `level`, then `region` from
  * there) saves work: levels × area below the unsplit cut's, by at least `SPLIT_GAIN` (equal steps
  * per part can add a level, and a rest grown into the cleared part can cover most of the region).
- * `asCut` (DF244): a recut's split, weighed by the rest's area alone.
+ * `asCut` (DF246): a recut's split, weighed by the rest's area alone.
  */
 function splitSaves(
   region: Region,
@@ -46,7 +46,7 @@ function splitSaves(
   const top = cutTop(op.onZ, floor, band)
   const n = (a: number, b: number) => levels(a, b, stepdown).length
   const whole = regionArea(region)
-  // DF244: a recut's level is its rework margin above the old floor; the margin's re-clear is
+  // DF246: a recut's level is its rework margin above the old floor; the margin's re-clear is
   // safety either way, so the split is weighed above the level only
   if (asCut) return regionArea(rest) < whole * (1 - SPLIT_GAIN)
   const split = n(top, level) * regionArea(rest) + n(level, floor) * whole
@@ -169,7 +169,7 @@ export function pocketRequest(
           (region): GeneratorRequest => {
             const whole = { ...placed, region, ...rest }
             // partly cleared (DF61 follow-up): the uncovered part down to the cleared level,
-            // then the whole region from there; no split when it could skip material. DF244: a
+            // then the whole region from there; no split when it could skip material. DF246: a
             // recut pocket whose added material lies within the walls' allowance has nothing for
             // the clearing above the cleared level (the walls pass takes it)
             const uncovered =
@@ -197,7 +197,7 @@ export function pocketRequest(
                 ...turned,
                 inputs: [{ ...base, ...material, cutting: c, operation: whole, strategy }],
               }
-            // DF244: below a recut's as-cut level the entries rapid down to it (its column is
+            // DF246: below a recut's as-cut level the entries rapid down to it (its column is
             // air: the as-cut removal over the covered part, the upper input over the rest)
             const below = {
               material: {

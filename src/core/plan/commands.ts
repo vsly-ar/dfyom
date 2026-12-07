@@ -2172,7 +2172,7 @@ const operationList = defineQuery({
           .number()
           .nullable()
           .describe(
-            'DF244, mm below the stock face: a recut pocket re-clears what the earlier run cut only from this depth (its floor less 0.5 mm); null otherwise',
+            'DF246, mm below the stock face: a recut pocket re-clears what the earlier run cut only from this depth (its floor less 0.5 mm); null otherwise',
           ),
       }),
     ),
