@@ -474,6 +474,7 @@ Built 2026-12-07 in [`region-adaptive.ts`](../../src/core/toolpath/region-adapti
   - The pass fit made arcs of kilometres' radius on nearly straight stretches. An arc with a sagitta of ≤ half the fit tolerance is now its chord.
   - On the AC1 e2e pocket, one such arc's centre lay 5.3 m away. The material check sizes its removal region by each arc's whole circle, so `plan.warning.list` threw (`Array buffer allocation failed`), and the plan's warnings never showed. That was hidden before AC4.
   - With the fix, the e2e pocket shows its real `feeds.rubbing` warning (the preset's 900 mm/min at 18 000 rpm), and the e2e matches the Feeds tab with or without the warning suffix.
+- **Dock labels (found in the AC4 merge's e2e, failing before AC4 too):** in the Feeds tab at 1280 px, _Spindle speed_ with its drawing and (i) overran the 129 px label column by half a pixel and clipped. PW11's one-line rule failed in `plan-feeds-levels.e2e.ts`. The gap inside a field label is now 6 px, down from 7 ([`Field.module.css`](../../src/renderer/src/ui/Field/Field.module.css)); the inputs had no room to give.
 - **Tried and dropped:** starting each pass at the nearest frontier point instead of the latest pass, and leaving a level's last scraps to its end; neither beat the trim on the corpus in the diagnostic runs.
 - **Perf table:** `region-adaptive-feeds.perf.ts` gains these columns:
   - planner time (`toolpathStats` with GRBL's defaults on a light router, assumed: 200 mm/s² XY, 100 mm/s² Z, junction deviation 0.01 mm);

@@ -16,7 +16,9 @@
   min-height: var(--control-md);
   display: flex;
   align-items: center;
-  gap: 7px;
+  /* 6 px: the Plan dock's Feeds tab at 1280 px fits "Spindle speed" with its drawing and (i) in
+     the 129 px column its inputs leave (7 px clipped it by half a pixel, PW11's one-line rule) */
+  gap: 6px;
 }
 
 /* illustration: full colour and saturation focused or not (user, 2026-11-21); focus only thickens
