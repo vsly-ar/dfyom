@@ -1,9 +1,9 @@
-// Hardening DF143 on the virtual machine (hard limits on): the probe check (Probe Z waits until the
-// probe input went touching → open: "Touch probe"), and for an advanced user a limit switch hit
+// Hardening DF143 on the virtual machine (hard limits on): Probe Z (since DF244 not gated on the
+// session probe check, no probe input group on the Probing tab), and for an advanced user a limit switch hit
 // while jogging → "Unlock and back off" → jogging works again, the position unverified: Start run
 // waits until homed. DF168: Probe Z's dialog (also for an advanced user) waits for a touch.
 // ("Finalize and start" runs on the loopback serial port: run-serial.e2e.ts.)
-// Windows stay hidden (fixture).
+// Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: df244-probing-tab-{light,dark}.png at 1280×800.
 // Docs: docs/modes/run-probing.md#probe-check-df143, docs/modes/run-machine.md#unlock-and-back-off-df143,
 // docs/conventions/testing.md#end-to-end
 import { resolve } from 'node:path'
@@ -29,9 +29,29 @@ async function press(page: Page, input: 'x' | 'y' | 'z', pressed: boolean) {
   expect(r).toBeNull()
 }
 
+const SHOTS = process.env['DFYOM_SHOTS']
+
+/** DF244: the window at 1280×800 in light and dark, with DFYOM_SHOTS. */
+async function capture(page: Page, name: string): Promise<void> {
+  if (SHOTS === undefined) return
+  await page.setViewportSize({ width: 1280, height: 800 })
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => {
+      const doc = (
+        globalThis as unknown as {
+          document: { documentElement: { setAttribute(n: string, v: string): void } }
+        }
+      ).document
+      doc.documentElement.setAttribute('data-theme', t)
+    }, theme)
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` })
+  }
+}
+
 const FIXTURE = resolve(__dirname, '../src/core/run/__fixtures__/fusion-grbl.nc')
 
-test('the probe check, then a limit hit while jogging: Unlock and back off, Start waits for homing (DF143)', async ({
+test('Probe Z without the probe check (DF244), then a limit hit while jogging: Unlock and back off, Start waits for homing (DF143)', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -80,18 +100,13 @@ test('the probe check, then a limit hit while jogging: Unlock and back off, Star
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
 
-  // the probe check: Probe Z waits, the probe input live beside it; "Touch probe" passes it
-  // (the opened file revealed the gCode tab, RL1)
+  // hardening DF244: Probe Z does not wait for the session probe check, and the Probing tab has
+  // no probe input group; "Probe Z?" is the check (the opened file revealed the gCode tab, RL1)
   await dock.getByRole('tab', { name: 'Probing' }).click()
   const probeZ = dock.getByRole('button', { name: 'Probe Z' })
-  await expect(probeZ).toBeDisabled()
-  const input = dock.getByRole('group', { name: 'Probe input' })
-  // DF228 RL4: a short label, the sentence behind its (i)
-  await expect(input.getByText('Touch plate to bit')).toBeVisible()
-  await expect(input.getByText('Open', { exact: true })).toBeVisible()
-  await input.getByRole('button', { name: 'Touch probe' }).click()
-  await expect(input.getByText('Probe tested', { exact: true })).toBeVisible()
   await expect(probeZ).toBeEnabled()
+  await expect(dock.getByRole('group', { name: 'Probe input' })).toHaveCount(0)
+  await capture(page, 'df244-probing-tab')
   // DF168: an advanced user gets "Probe Z?" too; Probe waits for a touch since it opened
   await probeZ.click()
   const confirm = page.getByRole('alertdialog', { name: 'Probe Z?' })

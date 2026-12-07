@@ -1,6 +1,6 @@
 // Run's tool panels as dock tabs (hardening DF228 RL2, moved from the navigator's tab strip of
 // DF215): Probing (Probe Z, the tool setter, Set X/Y zero…, Check alignment…, Trace outline…, Map
-// stock surface…, Undo zero change, the probe input), Calibration (Work area…, Test homing
+// stock surface…, Undo zero change; DF244: no probe input), Calibration (Work area…, Test homing
 // repeatability…, Calibration cut…), Spindle and Quick cuts. Each reads the run store itself (no
 // navigator props), so the dock mounts it once and moves it between panes. A tab with gated
 // controls shows a reason chip at its top with its own controls' reasons (the navigator's chip
@@ -23,7 +23,6 @@ import {
 import { useTraceOutline } from './OutlineTraceDialog'
 import { useMachineOverrideLimits } from './OverridesSection'
 import { runnablePlans } from './plan-info'
-import { ProbeInput } from './ProbeInput'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { QuickCutsPanel } from './QuickCutsPanel'
 import { ReasonChip, useReasons } from './ReasonChip'
@@ -53,7 +52,11 @@ function TabBody({ tab, children }: { tab: string; children: React.ReactNode }):
   )
 }
 
-/** Probing: Probe Z, the tool setter, the X/Y zero routines and the probe input (DF88, RV3–RV10). */
+/**
+ * Probing: Probe Z, the tool setter and the X/Y zero routines (DF88, RV3–RV10). Hardening DF244:
+ * no probe input group (the Position panel's Inputs and each probing dialog show it), and Probe Z
+ * and the setter's Measure wait only for their dialog's touch (run-probing.md § DF244).
+ */
 export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element {
   const store = useRunStore()
   const a = store.getState()
@@ -79,7 +82,6 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
     xyZero: reasonId(xyZeroGate),
     check: `${base}-check`,
     trace: `${base}-trace`,
-    probe: `${base}-probe`,
   }
   // DF172 OT2: "Trace outline…" beside Check alignment (RQ9); a reason the chip already says is not
   // repeated beside the buttons
@@ -96,7 +98,6 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
       <div className={styles['probeGroup']} data-probe-group="zero">
         <ProbeZButton
           doc={doc}
-          input={ids.probe}
           thickness={plate}
           gate={gates.workZero}
           reasonId={ids.zero}
@@ -183,10 +184,6 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </Button>
           </Tooltip>
         )}
-      </div>
-      {/* v0.5 RV3 Test probe, DF143 the probe check: the input live from `Pn:P` (run-probing.md) */}
-      <div className={styles['probeGroup']} data-probe-group="input">
-        <ProbeInput doc={doc} id={ids.probe} compact />
       </div>
     </TabBody>
   )

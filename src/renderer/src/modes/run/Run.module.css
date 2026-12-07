@@ -3475,14 +3475,14 @@ p.endNote {
 
 /* DF228 RL6: the dock pane reflow, after the base rules it overrides */
 @container (min-width: 36rem) {
-  /* Probing: the work zero (Probe Z, the plate, the tool setter), the X/Y routines and the probe
-     input as columns, the reason chip across them */
-  /* at most three columns of at least 16 rem (a track's definite maximum would count the columns
+  /* Probing: the work zero (Probe Z, the plate, the tool setter) and the X/Y routines as columns
+     (hardening DF244: the probe input group is gone), the reason chip across them */
+  /* at most two columns of at least 16 rem (a track's definite maximum would count the columns
      by it, so the cap is in the minimum) */
   .dockTab[data-run-tab='probing'] {
     grid-template-columns: repeat(
       auto-fit,
-      minmax(max(16rem, calc((100% - 2 * var(--space-4)) / 3)), 1fr)
+      minmax(max(16rem, calc((100% - var(--space-4)) / 2)), 1fr)
     );
     column-gap: var(--space-4);
   }
