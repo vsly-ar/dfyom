@@ -14,7 +14,8 @@ import { designMessages } from '../../messages/design'
 import { useUi } from '../../shell/ShellContext'
 import { Icon, type MenuEntry, type MenuItem } from '../../ui'
 import { isChamferEdge, isWallEdge } from './chamfer-view'
-import { draftSource, draftSourceOptions, firstRow, firstRowGap } from './clones-view'
+import { draftSource, draftSourceOptions, firstRowGap } from './clones-view'
+import { useLeaveClonesDraft } from './ClonesInspector'
 import { clonesSource } from './feature-view'
 import { listRefusal } from './list-refusal'
 import { disabledOf, type DesignPart } from './model'
@@ -42,6 +43,7 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
   const select = useUi((s) => s.select)
   const setClonesDraft = useUi((s) => s.setClonesDraft)
   const setClonesRow = useUi((s) => s.setClonesRow)
+  const leaveDraft = useLeaveClonesDraft()
   const partId = part.dto.id
 
   // Chamfer: `design.chamfer.add` with the core defaults (width 0.5 mm / 1/64″, 90°) on this edge,
@@ -113,15 +115,16 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
         icon: <Icon name="chamfer" />,
         onSelect: () => void chamfer(op.id),
       })
-    // Make Clones… opens the draft in the inspector for this row (ui.md § Clones): nothing is
-    // written until "Make clones"; its first row puts one clone beside the source, a tool
-    // diameter apart
+    // Make Clones… opens the draft in the inspector for this row (ui.md § Clones): no rows at
+    // first, nothing written until "Make clones" or leaving it (DF240 CU3); a first row puts one
+    // clone beside the source, a tool diameter apart. An open draft is left (made) first.
     const choice = clonesSource(part, id)
     if (choice.ok)
       items.push({
         label: f.makeClones,
         icon: <Icon name="clones" />,
         onSelect: () => {
+          leaveDraft()
           const options = draftSourceOptions(part, choice)
           const feature = 'featureId' in choice.source
           const gap = firstRowGap(part, draftSource(options, new Set(), feature))
@@ -132,10 +135,11 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
             options,
             feature,
             unchecked: new Set(),
-            rows: [firstRow(choice.width, gap, part.units)],
+            rows: [],
             preview: null,
+            firstStep: choice.width + gap,
           })
-          setClonesRow({ owner: 'draft', row: 0 })
+          setClonesRow(null)
         },
       })
     if (remove === undefined) return items

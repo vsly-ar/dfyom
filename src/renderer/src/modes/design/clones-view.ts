@@ -236,14 +236,6 @@ export function addableFeatures(
   )
 }
 
-/**
- * The draft's first row: one clone along u by the source's footprint width plus the gap, so the
- * first ghost sits beside the source, never on it.
- */
-export function firstRow(width: number, gap: number, units: UnitSystem): RowArg {
-  return { kind: 'offset', count: 1, du: lengthText(width + gap, units), dv: lengthText(0, units) }
-}
-
 /** Named shapes an `along` row can follow: one item that resolves to a chain (F6). */
 export function alongShapes(shapes: readonly ShapeDTO[]): ShapeDTO[] {
   return shapes.filter((s) => alongChain(shapes, s.id).chain !== undefined)

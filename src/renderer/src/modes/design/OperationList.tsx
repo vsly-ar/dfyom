@@ -73,7 +73,12 @@ import { useBulkActions, useDesignMulti } from './MultiSelection'
 import { inOrder, rangeOf, toggled } from './multi-select'
 import { useSkipToggle } from './ClonesInspector'
 import { instanceId } from './clones-view'
-import { featureIcon, partOperationIconProps } from './operation-icon'
+import {
+  clonesItems,
+  clonesSourceIcon,
+  featureIcon,
+  partOperationIconProps,
+} from './operation-icon'
 
 export { featureIcon, operationIcon } from './operation-icon'
 
@@ -616,6 +621,30 @@ function OperationRow({
 }
 
 /**
+ * DF240 CU1 (ui.md § Clones in the navigator): a Clones row's icon, its source's with a small
+ * Clones badge at the bottom end corner, so two Clones rows tell apart at a glance.
+ */
+function ClonesIcon({
+  part,
+  feature,
+}: {
+  part: Pick<PartDTO, 'operations' | 'features'>
+  feature: FeatureDTO
+}): React.JSX.Element {
+  const icon = clonesSourceIcon(part, feature)
+  return (
+    <span className={styles['clonesIcon']} data-clones-icon={icon.name}>
+      <Icon name={icon.name} rotate={icon.rotate} />
+      {icon.name === 'clones' ? null : (
+        <span className={styles['clonesBadge']}>
+          <Icon name="clones" />
+        </span>
+      )}
+    </span>
+  )
+}
+
+/**
  * A feature row and, while open, its children one indent step in (ui.md § Feature rows): a hole's
  * owned operations, a Clones' Source and Clones groups. Without `actions` it is nested (a Clones'
  * source feature): no move or remove.
@@ -645,9 +674,14 @@ function FeatureRow({
   const menu = actions?.menu ?? ctx.rowMenu(feature.id)
   const reasonId = `${feature.id}-remove-reason`
   const childrenId = `${feature.id}-children`
+  // DF240 CU1: a Clones row names its source when its own name does not start with it
+  const sourceName = clones ? clonesItems(part.dto, feature)[0]?.name : undefined
   const name = f.rowName({
     name: feature.name,
     readout,
+    ...(sourceName !== undefined && !feature.name.startsWith(sourceName)
+      ? { clonesOf: sourceName }
+      : {}),
     operations: unit.ops.length,
     warnings: count,
   })
@@ -685,7 +719,11 @@ function FeatureRow({
             onKeyDown={(e) => ctx.key(e, feature.id)}
           >
             <Chevron open={open} name={feature.name} onToggle={() => ctx.toggle(feature.id)} />
-            <Icon name={featureIcon(feature)} />
+            {clones ? (
+              <ClonesIcon part={part.dto} feature={feature} />
+            ) : (
+              <Icon name={featureIcon(feature)} />
+            )}
             <span className={styles['featureText']}>
               <TruncatedText className={styles['opName']}>{feature.name}</TruncatedText>
               {readout.length > 0 ? (

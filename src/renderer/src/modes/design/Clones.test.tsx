@@ -1,5 +1,5 @@
 // Clones UI (v0.4 task U3) against the fake bridge bound to a real project runtime: the Make
-// Clones… draft (nothing written until Make clones, Escape cancels, the read-out from the
+// Clones… draft (no rows at first, made by Make clones, Escape or leaving it, DF240; the read-out from the
 // throttled preview, the 100-instance error), the rows editor, the Clones inspector's read-out,
 // Skip / Restore from the navigator's instance rows and the chips, and the instance inspector.
 // The canvas is stubbed (the viewport's markers: e2e/features.e2e.ts).
@@ -101,7 +101,11 @@ const addPocket = async (d: Dispatcher) => {
 
 const readout = () => within(inspector()).getAllByText(/instances? ·|limited to/)[0]!
 
-async function openDraft() {
+/**
+ * The row menu's Make Clones… on Pocket 1; the draft starts without rows (DF240 CU3), so unless
+ * `empty`, Add row → Offset puts one clone beside the source.
+ */
+async function openDraft({ empty = false }: { empty?: boolean } = {}) {
   const r = await renderDesign(addPocket)
   // the row menu's Make Clones… (DF16: right-click on the row)
   const row = await within(navigator()).findByRole('button', { name: /^Pocket 1/ })
@@ -109,27 +113,31 @@ async function openDraft() {
   const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1' })
   await r.user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
   await within(inspector()).findByRole('button', { name: 'Make clones' })
+  if (empty) return r
+  await r.user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
+  await r.user.click(await screen.findByRole('menuitem', { name: 'Offset' }))
   await waitFor(() => expect(readout()).toHaveTextContent('1 + 1 clone = 2 instances · 0 skipped'))
   return r
 }
 
 async function expandInstances(user: ReturnType<typeof renderUi>['user']) {
-  const row = await within(navigator()).findByRole('button', { name: /^Clones 1, ×/ })
+  const row = await within(navigator()).findByRole('button', { name: /^Pocket 1 clones, ×/ })
   row.focus()
   await user.keyboard('{ArrowRight}')
   await user.click(within(navigator()).getByRole('button', { name: /^\d+ clones?$/ }))
 }
 
 describe('Clones UI (U3)', () => {
-  it('Make Clones… opens a draft: Source, one offset row, read-out; Escape writes nothing', async () => {
-    const { user, part, d } = await openDraft()
+  it('Make Clones… opens an empty draft: Source, no rows; leaving it empty writes nothing (DF240)', async () => {
+    const { user, part, d } = await openDraft({ empty: true })
     const revision = d.revision
     expect(within(inspector()).getByText('New Clones')).toBeInTheDocument()
     expect(within(inspector()).getByText('Pocket 1')).toBeInTheDocument()
     const rows = within(inspector()).getByRole('list', { name: 'Rows in path order' })
-    expect(within(rows).getByRole('button', { name: /^Row 1: Offset, / })).toBeInTheDocument()
+    expect(within(rows).queryAllByRole('listitem')).toHaveLength(0)
+    expect(within(inspector()).getByRole('button', { name: 'Make clones' })).toBeDisabled()
     await expectNoAxeViolations()
-    within(inspector()).getByRole('button', { name: 'Cancel' }).focus()
+    within(inspector()).getByRole('button', { name: 'Add row' }).focus()
     await user.keyboard('{Escape}')
     await waitFor(() =>
       expect(within(inspector()).queryByRole('button', { name: 'Make clones' })).toBeNull(),
@@ -138,14 +146,110 @@ describe('Clones UI (U3)', () => {
     expect(d.revision).toBe(revision)
   })
 
-  it('DF47: Cancel then Make clones in a footer; row fields name the axis, with hint and drawing', async () => {
+  it('Escape makes the Clones as they are, named after the source, one undo step (DF240)', async () => {
+    const { user, part, d } = await openDraft()
+    const revision = d.revision
+    within(inspector()).getByRole('button', { name: 'Add row' }).focus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(part().features?.[0]?.kind).toBe('clones'))
+    expect(part().features?.[0]?.name).toBe('Pocket 1 clones')
+    expect(d.revision).toBe(revision + 1)
+    // the new Clones is selected: its row shows the pocket's icon with the Clones badge
+    const row = await within(navigator()).findByRole('button', { name: /^Pocket 1 clones, ×2/ })
+    expect(row.querySelector('[data-clones-icon="pocket"] [data-icon="clones"]')).not.toBeNull()
+    expect(row).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() =>
+      expect(within(inspector()).getByRole('tab', { name: 'Clones' })).toBeInTheDocument(),
+    )
+  })
+
+  it('leaving the draft by selecting another row makes it; Discard throws it away (DF240)', async () => {
+    const { user, part } = await openDraft()
+    // a click elsewhere in the navigator: the draft is made, the clicked row stays selected
+    await user.click(within(navigator()).getAllByRole('button', { name: /^Bracket/ })[0]!)
+    await waitFor(() => expect(part().features?.[0]?.kind).toBe('clones'))
+    expect(within(inspector()).queryByRole('button', { name: 'Make clones' })).toBeNull()
+    // a second draft (of the Clones itself: Clones v2) thrown away writes nothing
+    const row = await within(navigator()).findByRole('button', { name: /^Pocket 1 clones, ×/ })
+    await user.pointer({ keys: '[MouseRight]', target: row })
+    const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1 clones' })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Add row' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Offset' }))
+    await user.click(within(inspector()).getByRole('button', { name: 'Discard' }))
+    await waitFor(() =>
+      expect(within(inspector()).queryByRole('button', { name: 'Make clones' })).toBeNull(),
+    )
+    expect(part().features).toHaveLength(1)
+  })
+
+  it('a selected Clones has tabs: Clones and its source, whose inspector edits the source (DF240)', async () => {
+    const { user, part, d } = await renderDesign(async (d) => {
+      await addPocket(d)
+      await d.dispatch(
+        'design.clones.add',
+        {
+          partId: partId(d),
+          source: { operationIds: ['pocket1'] },
+          rows: [{ kind: 'offset', count: 2, du: '20', dv: '0' }],
+        },
+        ui,
+      )
+    })
+    await user.click(
+      await within(navigator()).findByRole('button', { name: /^Pocket 1 clones, ×3/ }),
+    )
+    const tabs = within(inspector()).getByRole('tablist', { name: 'Pocket 1 clones sections' })
+    expect(
+      within(tabs)
+        .getAllByRole('tab')
+        .map((t) => t.textContent),
+    ).toEqual(['Clones', 'Pocket 1'])
+    expect(within(tabs).getByRole('tab', { name: 'Clones' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await expectNoAxeViolations()
+    // the keyboard path: → to the source tab (Radix: arrow keys move and select)
+    within(tabs).getByRole('tab', { name: 'Clones' }).focus()
+    await user.keyboard('{ArrowRight}')
+    await waitFor(() =>
+      expect(within(tabs).getByRole('tab', { name: 'Pocket 1' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    )
+    const depth = within(inspector()).getByRole('combobox', { name: 'Depth' })
+    await user.clear(depth)
+    await user.type(depth, '4{Enter}')
+    await waitFor(() =>
+      expect(
+        (
+          part().operations.find((o) => o.id === 'clones1_3_pocket1') as {
+            depth?: { source?: string }
+          }
+        )?.depth?.source,
+      ).toMatch(/^4/),
+    )
+    await expectNoAxeViolations()
+    // the tab is remembered for this Clones while the window is open
+    await user.click(within(navigator()).getByRole('button', { name: /^Pocket 1,|^Pocket 1$/ }))
+    await user.click(within(navigator()).getByRole('button', { name: /^Pocket 1 clones, ×3/ }))
+    expect(within(inspector()).getByRole('tab', { name: 'Pocket 1' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(d.revision).toBeGreaterThan(0)
+  })
+
+  it('DF47: Discard then Make clones in a footer; row fields name the axis, with hint and drawing', async () => {
     const { user } = await openDraft()
     const footer = within(inspector()).getByRole('group', { name: 'Clones draft actions' })
     expect(
       within(footer)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Cancel', 'Make clones'])
+    ).toEqual(['Discard', 'Make clones'])
     // the offset row on the top face: Step X / Step Y, each with its (i) hint and illustration
     const stepX = within(inspector()).getByRole('combobox', { name: 'Step X' })
     expect(stepX).toHaveAccessibleDescription(/How far each clone sits from the one before/)
@@ -198,11 +302,12 @@ describe('Clones UI (U3)', () => {
   it('a grid row, Make clones, then skip from an instance row and restore from the chip', async () => {
     const { user, part } = await openDraft()
     await user.click(within(inspector()).getByRole('button', { name: `Remove row 1` }))
-    // the last row stays: removing it is refused with its reason
-    expect(within(inspector()).getByRole('button', { name: /^Row 1: Offset/ })).toBeInTheDocument()
+    // a draft may go back to no rows (DF240 CU3); a stored Clones keeps its last one
+    await waitFor(() =>
+      expect(within(inspector()).queryByRole('button', { name: /^Row 1: / })).toBeNull(),
+    )
     await user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Grid' }))
-    await user.click(within(inspector()).getByRole('button', { name: 'Remove row 1' }))
     await waitFor(() =>
       expect(within(inspector()).getByRole('button', { name: /^Row 1: Grid/ })).toBeInTheDocument(),
     )
@@ -214,6 +319,11 @@ describe('Clones UI (U3)', () => {
     await within(inspector()).findByRole('textbox', { name: 'Name' })
     expect(readout()).toHaveTextContent('1 + 3 clones = 4 instances · 0 skipped')
     // the Clones group of the navigator: Skip clone 3
+    // the stored Clones keeps its last row
+    expect(within(inspector()).getByRole('button', { name: 'Remove row 1' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
     await expandInstances(user)
     await user.click(within(navigator()).getByRole('button', { name: 'Skip clone 3' }))
     await waitFor(() =>
@@ -231,7 +341,7 @@ describe('Clones UI (U3)', () => {
     await waitFor(() => expect(part().features?.[0]?.kind).toBe('clones'))
     await expandInstances(user)
     await user.click(within(navigator()).getByRole('button', { name: 'Clone 2' }))
-    expect(within(inspector()).getByText('Clone 2 of Clones 1')).toBeInTheDocument()
+    expect(within(inspector()).getByText('Clone 2 of Pocket 1 clones')).toBeInTheDocument()
     expect(within(inspector()).getByText(/^u \d+\.\d{2} mm, v 30\.00 mm$/)).toBeInTheDocument()
     expect(within(inspector()).getByText('Pocket 1 · 2')).toBeInTheDocument()
     await expectNoAxeViolations()
@@ -262,7 +372,9 @@ describe('Clones UI (U3)', () => {
         ui,
       )
     })
-    await user.click(await within(navigator()).findByRole('button', { name: /^Clones 1, ×/ }))
+    await user.click(
+      await within(navigator()).findByRole('button', { name: /^Pocket 1 clones, ×/ }),
+    )
     await user.click(await within(inspector()).findByRole('button', { name: 'Add to source…' }))
     const hole = part().features!.find((f) => f.kind === 'hole')!
     await user.click(await screen.findByRole('menuitem', { name: hole.name }))
@@ -348,7 +460,7 @@ describe('Clones UI (U3)', () => {
       },
       { region2d: nodeRegion2d() },
     )
-    const row = await within(navigator()).findByRole('button', { name: /^Clones 1, ×/ })
+    const row = await within(navigator()).findByRole('button', { name: /^Bolt hole 1 clones, ×/ })
     await user.click(row)
     // the Clones inspector's findings: its instances 2–4 (the source's are the hole's)
     const findings = await within(inspector()).findByRole('list', { name: 'Warnings' })

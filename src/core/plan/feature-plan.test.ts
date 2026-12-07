@@ -78,19 +78,17 @@ describe('feature operations in a plan', () => {
     expect(rows[1]!.tool).not.toBe(rows[0]!.tool)
     const e = await t.exported()
     expect(e.stats.toolChanges).toBe(1)
-    const comments = e.lines.filter(
-      (l) => l.startsWith('(Bolt hole 1') || l.startsWith('(Clones 1'),
-    )
+    const comments = e.lines.filter((l) => l.startsWith('(Bolt hole 1'))
     // the counterbores in path order, each position named
     expect(comments).toEqual([
       '(Bolt hole 1 - counterbore x 3)',
-      '(Clones 1 #1)',
-      '(Clones 1 #2)',
-      '(Clones 1 #3)',
+      '(Bolt hole 1 clones #1)',
+      '(Bolt hole 1 clones #2)',
+      '(Bolt hole 1 clones #3)',
       '(Bolt hole 1 - drill x 3)',
-      '(Clones 1 #1)',
-      '(Clones 1 #2)',
-      '(Clones 1 #3)',
+      '(Bolt hole 1 clones #1)',
+      '(Bolt hole 1 clones #2)',
+      '(Bolt hole 1 clones #3)',
     ])
   })
 
@@ -110,10 +108,10 @@ describe('feature operations in a plan', () => {
     const e = await t.exported()
     expect(e.stats.toolChanges).toBe(1)
     // the generator visits nearest-neighbour from the start; each position named once
-    const positions = e.lines.filter((l) => l.startsWith('(Clones 1'))
+    const positions = e.lines.filter((l) => l.startsWith('(Bolt hole 1 clones'))
     expect(positions).toHaveLength(6)
     expect(new Set(positions.slice(3))).toEqual(
-      new Set(['(Clones 1 #1)', '(Clones 1 #2)', '(Clones 1 #3)']),
+      new Set(['(Bolt hole 1 clones #1)', '(Bolt hole 1 clones #2)', '(Bolt hole 1 clones #3)']),
     )
   })
 })

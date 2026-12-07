@@ -230,7 +230,7 @@ test('cloned hex recesses: one grouped finding for the clone group (DF182)', asy
 
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
-  await navigator.getByRole('button', { name: /^Clones 1, ×/ }).click()
+  await navigator.getByRole('button', { name: /^Bolt hole 1 clones, ×/ }).click()
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const findings = inspector.getByRole('list', { name: 'Warnings' })
   const group = findings.getByRole('listitem').filter({

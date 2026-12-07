@@ -381,7 +381,7 @@ describe('chamfer UI (U4)', () => {
       ).unwrap()
     }
     const { user, part, bridge } = await renderDesign((dd) => pocketAndClones(dd, true))
-    await user.click(await within(navigator()).findByRole('button', { name: /^Clones 1/ }))
+    await user.click(await within(navigator()).findByRole('button', { name: /^Pocket 1 clones/ }))
     const cut = await within(inspector()).findByRole('switch', { name: 'Already cut' })
     expect(cut).not.toBeChecked()
     // the source's mark from before Make Clones: Partly cut, its sentence behind the (i)
@@ -418,7 +418,9 @@ describe('chamfer UI (U4)', () => {
     expect(
       await within(inspector()).findByRole('button', { name: 'About Not marked' }),
     ).toBeInTheDocument()
-    expect(cut).toHaveAccessibleDescription(/Pocket 1 is part of Clones 1: mark Clones 1 instead/)
+    expect(cut).toHaveAccessibleDescription(
+      /Pocket 1 is part of Pocket 1 clones: mark Pocket 1 clones instead/,
+    )
     expect(cut).not.toBeChecked()
     await expectNoAxeViolations()
   })

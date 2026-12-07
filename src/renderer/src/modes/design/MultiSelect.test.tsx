@@ -211,7 +211,7 @@ describe('Design navigator multi-select (DF135)', () => {
       ).unwrap()
       ;(await pocket(dd, '80')).unwrap()
     })
-    const [c1, p2] = [await row('Clones 1'), await row('Pocket 2')]
+    const [c1, p2] = [await row('Pocket 1 clones'), await row('Pocket 2')]
     await user.click(c1)
     await user.keyboard('{Control>}')
     await user.click(p2)
@@ -226,11 +226,14 @@ describe('Design navigator multi-select (DF135)', () => {
     await user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
     // the draft lists both rows as its source; the multi-selection stays
     expect(await within(inspector()).findByText('New Clones')).toBeInTheDocument()
-    expect(within(inspector()).getByText('Clones 1')).toBeInTheDocument()
+    expect(within(inspector()).getByText('Pocket 1 clones')).toBeInTheDocument()
     expect(within(inspector()).getByText('Pocket 2')).toBeInTheDocument()
     expect(c1).toHaveAttribute('aria-pressed', 'true')
     expect(p2).toHaveAttribute('aria-pressed', 'true')
     await expectNoAxeViolations()
+    // no rows at first (DF240 CU3)
+    await user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Offset' }))
     await user.click(within(inspector()).getByRole('button', { name: 'Make clones' }))
     await waitFor(() => expect(part().features?.map((f) => f.id)).toContain('clones2'))
     const outer = part().features!.find((f) => f.id === 'clones2')!
@@ -239,7 +242,9 @@ describe('Design navigator multi-select (DF135)', () => {
       operationIds: expect.arrayContaining(['pocket1', 'pocket2']),
     })
     expect(d.history.undoable.length).toBe(before + 1)
-    expect(within(inspector()).getByRole('heading', { name: 'Clones 2' })).toBeVisible()
+    expect(
+      within(inspector()).getByRole('heading', { name: 'Pocket 1 clones +1 clones' }),
+    ).toBeVisible()
   })
 
   it('Make Clones… is not offered while a selected row cannot be a source', async () => {

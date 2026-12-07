@@ -403,7 +403,7 @@ describe('the reference', () => {
       { partId: s.partId, operationId: 'drill2' },
       'model.invariant',
     )
-    expect(e.message).toContain("change Clones 1's mirror row (row 1) first")
+    expect(e.message).toContain("change Drilling 1 clones's mirror row (row 1) first")
     // `at`, then the reference can go
     await s.run('design.clones.update', {
       partId: s.partId,

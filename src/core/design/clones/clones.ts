@@ -270,6 +270,78 @@ export function normalizeSource(
   return sourceOf(fids, [...own, ...oids.filter((o) => !own.includes(o))])
 }
 
+/** What `sourceItems` reads of a feature (a model or its DTO). */
+type SourceItemFeature = Pick<FeatureBase, 'id' | 'kind' | 'name'> & { readonly source?: unknown }
+/** What `sourceItems` reads of an operation (a DTO; a model's `featureId` is its owner's). */
+type SourceItemOperation = {
+  readonly id: string
+  readonly name: string
+  readonly featureId?: string | undefined
+}
+
+/**
+ * DF240 CU2 (docs/modes/features.md#clones-ux-hardening-df240): a source's top-level items in
+ * design order: its features (a member Clones once, its own source members not again) and plain
+ * operations, each with its name. Unknown ids are left out.
+ */
+export function sourceItems(
+  source: ClonesSource,
+  features: readonly { readonly feature: SourceItemFeature }[],
+  ops: readonly SourceItemOperation[],
+): { readonly id: string; readonly name: string; readonly feature: boolean }[] {
+  const m = sourceMembers(source)
+  const byId = (id: string) => features.find((l) => l.feature.id === id)?.feature
+  // what a member Clones holds is that Clones' item, not the group's
+  const inner = new Set<string>()
+  for (const id of m.featureIds) {
+    const f = byId(id)
+    if (f?.kind !== 'clones' || f.source === undefined) continue
+    const s = sourceMembers(f.source as ClonesSource)
+    for (const x of [...s.featureIds, ...s.operationIds]) inner.add(x)
+  }
+  const at = (id: string, feature: boolean) => {
+    const i = ops.findIndex((o) => (feature ? o.featureId === id : o.id === id))
+    return i < 0 ? ops.length : i
+  }
+  const items: { id: string; name: string; feature: boolean; at: number }[] = []
+  for (const id of m.featureIds) {
+    const f = byId(id)
+    if (f !== undefined && !inner.has(id))
+      items.push({ id, name: f.name, feature: true, at: at(id, true) })
+  }
+  for (const id of m.operationIds) {
+    const o = ops.find((x) => x.id === id)
+    if (o !== undefined && !inner.has(id))
+      items.push({ id, name: o.name, feature: false, at: at(id, false) })
+  }
+  return items.sort((a, b) => a.at - b.at).map(({ id, name, feature }) => ({ id, name, feature }))
+}
+
+/**
+ * DF240 CU2: a new Clones' default name from its source: "<first item> clones" ("Pocket 1
+ * clones"), "+N" for the other top-level items ("Pocket 1 +2 clones"); a name another feature
+ * already has takes the first free " 2", " 3", … Undefined for a source with no known item (the
+ * kind's "Clones <n>" then, and `sourceIssues` names the ids).
+ */
+export function clonesDefaultName(
+  source: ClonesSource,
+  features: readonly { readonly feature: SourceItemFeature }[],
+  ops: readonly SourceItemOperation[],
+): string | undefined {
+  const items = sourceItems(source, features, ops)
+  const first = items[0]
+  if (first === undefined) return undefined
+  const more = items.length > 1 ? ` +${items.length - 1}` : ''
+  const taken = new Set(features.map((l) => l.feature.name))
+  const named = (n: number) => {
+    const tail = `${more} clones${n > 1 ? ` ${n}` : ''}`
+    return `${first.name.slice(0, NAME_MAX - tail.length).trimEnd()}${tail}`
+  }
+  let n = 1
+  while (taken.has(named(n))) n++
+  return named(n)
+}
+
 export interface Clones extends FeatureBase {
   readonly kind: 'clones'
   readonly source: ClonesSource

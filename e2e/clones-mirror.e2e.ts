@@ -1,5 +1,5 @@
 // Clones mirror M2 (hardening DF126) in the built app: a 10 × 6 pocket at (20, 30) on a
-// 100 × 60 part, Make Clones… with its offset row (Step X 15), Add row → Mirror about the stock
+// 100 × 60 part, Make Clones… with an added offset row (Step X 15), Add row → Mirror about the stock
 // centre in u (+X), Make clones: 4 instances (the source at u 20, its clone at 35, their mirrors
 // at 80 and 65), the mirror line and its label in the viewport, the navigator's "mirrored"
 // instance rows and the instance inspector's position. With DFYOM_M2_DIR set it also captures
@@ -75,6 +75,9 @@ test('clones mirror: a linear row, then Mirror about the stock centre in X', asy
   await navigator.getByRole('button', { name: /^Pocket 1/ }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
   await expect(inspector.getByText('New Clones')).toBeVisible()
+  // the draft starts without rows (DF240 CU3): Add row → Offset puts one clone beside the source
+  await inspector.getByRole('button', { name: 'Add row' }).click()
+  await page.getByRole('menuitem', { name: 'Offset' }).click()
   const readout = inspector.getByText(/instances? ·/).first()
   await expect(readout).toHaveText('1 + 1 clone = 2 instances · 0 skipped')
   await setField(inspector, 'Step X', '15')
@@ -90,7 +93,7 @@ test('clones mirror: a linear row, then Mirror about the stock centre in X', asy
   await shoot(page, 'm2-draft')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
 
-  const clones = navigator.getByRole('button', { name: /^Clones 1, ×4/ })
+  const clones = navigator.getByRole('button', { name: /^Pocket 1 clones, ×4/ })
   await expect(clones).toHaveAttribute('aria-pressed', 'true')
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 on the line · 0 skipped')
   // the viewport: the mirror line's label and the mirrored instances' markers
@@ -108,11 +111,11 @@ test('clones mirror: a linear row, then Mirror about the stock centre in X', asy
   // the navigator: the mirror copies say so; the instance inspector has their place
   await clones.press('ArrowRight')
   await navigator.getByRole('button', { name: /^\d+ clones?$/ }).click()
-  const instances = navigator.getByRole('list', { name: 'Instances of Clones 1' })
+  const instances = navigator.getByRole('list', { name: 'Instances of Pocket 1 clones' })
   await expect(instances.getByRole('button', { name: /^Clone \d/ })).toHaveCount(3)
   await expect(instances.getByRole('button', { name: 'Clone 3, mirrored' })).toBeVisible()
   await instances.getByRole('button', { name: 'Clone 4, mirrored' }).click()
-  await expect(inspector.getByText('Clone 4 of Clones 1')).toBeVisible()
+  await expect(inspector.getByText('Clone 4 of Pocket 1 clones')).toBeVisible()
   await expect(inspector.getByText('u 65.00 mm, v 30.00 mm')).toBeVisible()
   await expect(inspector.getByText('In u (+X)')).toBeVisible()
   await shoot(page, 'm2-instance')

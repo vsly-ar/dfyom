@@ -26,7 +26,8 @@ import {
   type MenuItem,
 } from '../../ui'
 import styles from './Design.module.css'
-import { draftSource, draftSourceOptions, firstRow, firstRowGap } from './clones-view'
+import { draftSource, draftSourceOptions, firstRowGap } from './clones-view'
+import { useLeaveClonesDraft } from './ClonesInspector'
 import { clonesGroupSource, featureRemoveBlocked, operationUnits } from './feature-view'
 import { listRefusal } from './list-refusal'
 import { disabledOf, itemName, surfaceLabel, type DesignPart } from './model'
@@ -83,6 +84,7 @@ export function useBulkActions(
   const setRemovedToast = useUi((s) => s.setRemovedToast)
   const setClonesDraft = useUi((s) => s.setClonesDraft)
   const setClonesRow = useUi((s) => s.setClonesRow)
+  const leaveDraft = useLeaveClonesDraft()
   const partId = part.dto.id
   const plan = bulkPlan(ids, part.dto.alreadyCut ?? [], part.dto.disabled ?? [], disabledOf(part))
   // one design.part.update with the new list; a refusal is said, never dropped (DF236 follow-up)
@@ -121,9 +123,11 @@ export function useBulkActions(
       label: m.features.makeClones,
       icon: <Icon name="clones" />,
       onSelect: () => {
+        leaveDraft()
         const options = draftSourceOptions(part, clones)
         const feature = 'featureId' in clones.source
         const gap = firstRowGap(part, draftSource(options, new Set(), feature))
+        // DF240 CU3: no rows at first; a first row steps beside the source
         setClonesDraft({
           partId,
           openedFor: ids[0]!,
@@ -131,10 +135,11 @@ export function useBulkActions(
           options,
           feature,
           unchecked: new Set(),
-          rows: [firstRow(clones.width, gap, part.units)],
+          rows: [],
           preview: null,
+          firstStep: clones.width + gap,
         })
-        setClonesRow({ owner: 'draft', row: 0 })
+        setClonesRow(null)
       },
     })
   if (plan.markCut !== undefined) {

@@ -298,6 +298,12 @@ export interface UiState {
   /** The selected (expanded) row of the Clones editor shown: its path segment is amber (U3). */
   readonly clonesRow: ClonesRowFocus | null
   setClonesRow(focus: ClonesRowFocus | null): void
+  /**
+   * DF240 CU4: the inspector tab chosen per Clones feature (`clones` or a source item's id), per
+   * window for the session; never saved.
+   */
+  readonly clonesTabs: ReadonlyMap<string, string>
+  setClonesTab(featureId: string, tab: string): void
   /** A polite announcement of the design viewport ("Clone 4 skipped."; U3), or null. */
   readonly announcement: string | null
   announce(message: string | null): void
@@ -334,6 +340,11 @@ export interface ClonesDraftState {
   readonly rows: readonly ClonesRowArg[]
   /** The last preview's path (the viewport's ghosts), or null before the first or after a refusal. */
   readonly preview: ClonePathData | null
+  /**
+   * DF240 CU3: the step (mm) a first added row takes in a draft without rows: the source's
+   * footprint width plus a gap, so the first ghost sits beside the source.
+   */
+  readonly firstStep?: number
 }
 
 /** Which Clones editor's row is selected: a feature id, or `draft`. */
@@ -547,6 +558,11 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     setClonesDraft: (clonesDraft) => set({ clonesDraft }),
     clonesRow: null,
     setClonesRow: (clonesRow) => set({ clonesRow }),
+    clonesTabs: new Map(),
+    setClonesTab: (id, tab) =>
+      set((s) =>
+        s.clonesTabs.get(id) === tab ? {} : { clonesTabs: new Map(s.clonesTabs).set(id, tab) },
+      ),
     announcement: null,
     announce: (announcement) => set({ announcement }),
   }))

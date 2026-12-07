@@ -136,9 +136,13 @@ describe('clone groups in Plan (DF146 G1)', () => {
     }
     // the program names each position once per group
     const e = await t.exported()
-    const positions = e.lines.filter((l) => l.startsWith('(Clones 1'))
+    const positions = e.lines.filter((l) => l.startsWith('(Pocket 1 +2 clones'))
     expect(positions).toEqual(
-      Array.from({ length: 3 }, () => ['(Clones 1 #1)', '(Clones 1 #2)', '(Clones 1 #3)']).flat(),
+      Array.from({ length: 3 }, () => [
+        '(Pocket 1 +2 clones #1)',
+        '(Pocket 1 +2 clones #2)',
+        '(Pocket 1 +2 clones #3)',
+      ]).flat(),
     )
   }, 60_000) // plans and generates nine region toolpaths
 

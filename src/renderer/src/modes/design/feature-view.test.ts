@@ -190,7 +190,7 @@ describe('feature view', () => {
     })
     expect(clonesSource(p, 'pocket1')).toEqual({
       ok: false,
-      reason: 'Pocket 1 is already cloned by Clones 1.',
+      reason: 'Pocket 1 is already cloned by Pocket 1 clones.',
     })
   })
 
@@ -227,7 +227,7 @@ describe('feature view', () => {
     expect(inner.ops.map((o) => o.id)).toEqual(['clones1_2_drill1', 'clones1_3_drill1'])
     expect(clonesSource(p, 'clones1')).toEqual({
       ok: false,
-      reason: 'Clones 1 is already cloned by Clones 2.',
+      reason: 'Drilling 1 clones is already cloned by Pocket 1 +1 clones.',
     })
     // removing the inner Clones takes its source; the last member stays
     const source = { featureIds: ['clones1'], operationIds: ['pocket1', 'drill1'] }
@@ -344,7 +344,7 @@ describe('feature view', () => {
     const p = await nestedClones()
     expect(clonesGroupSource(p, ['clones1', 'pocket2'])).toEqual({
       ok: false,
-      reason: 'Clones 1 is already cloned by Clones 2.',
+      reason: 'Bolt hole 1 clones is already cloned by Pocket 1 +1 clones.',
     })
   })
 

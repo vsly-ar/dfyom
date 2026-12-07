@@ -257,10 +257,13 @@ describe('feature UI (U1)', () => {
         )
       ).unwrap()
     })
-    const clones = await within(navigator()).findByRole('button', { name: /^Clones 1,/ })
+    // DF240 CU2: named after its source
+    const clones = await within(navigator()).findByRole('button', {
+      name: new RegExp(`^${long} clones,`),
+    })
     clones.focus()
     await user.keyboard('{ArrowRight}')
-    const source = within(navigator()).getByRole('list', { name: 'Source of Clones 1' })
+    const source = within(navigator()).getByRole('list', { name: `Source of ${long} clones` })
     const hole = within(source).getByRole('button', { name: new RegExp(`^${long},`) })
     hole.focus()
     await user.keyboard('{ArrowRight}')
@@ -299,21 +302,27 @@ describe('feature UI (U1)', () => {
     ).toEqual(['Chamfer', 'Make Clones…', 'Mark as already cut', 'Disable', 'Remove'])
     await user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
     expect(pocket).toHaveAttribute('aria-pressed', 'true')
-    // the draft (U3) writes nothing until Make clones
+    // the draft (U3) writes nothing until Make clones; it starts without rows (DF240 CU3)
     const makeButton = await within(inspector()).findByRole('button', { name: 'Make clones' })
+    expect(makeButton).toBeDisabled()
+    await user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Offset' }))
     expect(part().features ?? []).toHaveLength(0)
+    await waitFor(() => expect(makeButton).toBeEnabled())
     await user.click(makeButton)
     await waitFor(() => expect(part().features?.[0]?.kind).toBe('clones'))
-    const row = await within(navigator()).findByRole('button', { name: /^Clones 1, ×2/ })
+    const row = await within(navigator()).findByRole('button', { name: /^Pocket 1 clones, ×2/ })
     expect(row).toHaveAttribute('aria-pressed', 'true')
     row.focus()
     await user.keyboard('{ArrowRight}')
-    const source = within(navigator()).getByRole('list', { name: 'Source of Clones 1' })
+    const source = within(navigator()).getByRole('list', { name: 'Source of Pocket 1 clones' })
     expect(within(source).getByRole('button', { name: /^Pocket 1/ })).toBeInTheDocument()
     const group = within(navigator()).getByRole('button', { name: /^1 clone$/ })
     expect(group).toHaveAttribute('aria-expanded', 'false')
     await user.click(group)
-    const instances = within(navigator()).getByRole('list', { name: 'Instances of Clones 1' })
+    const instances = within(navigator()).getByRole('list', {
+      name: 'Instances of Pocket 1 clones',
+    })
     expect(within(instances).getByText('Clone 2')).toBeInTheDocument()
     // the source pocket (10 mm) plus a gap of its tool's diameter along u (U3)
     // axes and unit named (DF44): X and Y on the top face

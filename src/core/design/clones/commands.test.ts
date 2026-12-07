@@ -93,12 +93,61 @@ describe('design.clones.add', () => {
       expect.objectContaining({
         id: 'clones1',
         kind: 'clones',
-        name: 'Clones 1',
+        name: 'Pocket 1 +1 clones',
         on: 'facing1.floor',
       }),
     ])
     // the source operations are plain operations still
     expect(s.op('pocket1').featureId).toBeUndefined()
+  })
+
+  it('names a new Clones after its source, unique; a given name and a rename win (DF240 CU2)', async () => {
+    const s = await setup()
+    await withSource(s)
+    // one item: "<name> clones"
+    const one = (await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['pocket2'] },
+      rows: [offsetRow(1, '-20')],
+    })) as { featureId: string }
+    const name = (id: string) => s.part().features?.find((f) => f.id === id)?.name
+    expect(name(one.featureId)).toBe('Pocket 2 clones')
+    // several top-level items: the first in design order, "+N" for the others
+    const two = await addClones(s)
+    expect(name(two.featureId)).toBe('Pocket 1 +1 clones')
+    // a Clones of a Clones is one item (its own source members are not counted again)
+    const outer = (await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { featureId: one.featureId },
+      rows: [{ kind: 'offset', count: 1, du: '0', dv: '-30' }],
+    })) as { featureId: string }
+    expect(name(outer.featureId)).toBe('Pocket 2 clones clones')
+    // a taken name gets the first free number; a given name is kept; renaming works
+    await s.run('design.clones.update', {
+      partId: s.partId,
+      featureId: two.featureId,
+      name: 'Lid pockets',
+    })
+    expect(name(two.featureId)).toBe('Lid pockets')
+    await s.run('design.feature.remove', { partId: s.partId, featureId: two.featureId })
+    await s.run('design.clones.update', {
+      partId: s.partId,
+      featureId: outer.featureId,
+      name: 'Pocket 1 clones',
+    })
+    const again = (await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['pocket1'] },
+      rows: [offsetRow(1, '20')],
+    })) as { featureId: string }
+    expect(name(again.featureId)).toBe('Pocket 1 clones 2')
+    const given = (await s.run('design.clones.add', {
+      partId: s.partId,
+      name: 'Drill copies',
+      source: { operationIds: ['drill1'] },
+      rows: [{ kind: 'offset', count: 1, du: '0', dv: '12' }],
+    })) as { featureId: string }
+    expect(name(given.featureId)).toBe('Drill copies')
   })
 
   it('a one-row grid accepts dv 0 and a one-column grid du 0 (DF90: the holes suggestion)', async () => {

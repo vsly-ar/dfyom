@@ -470,7 +470,7 @@ test('v0.4-llm-first exit criteria through the UI: the enclosure base from its S
   await render(page, 'holes-row')
   await holes.getByRole('button', { name: /^Add as Bolt hole on Facing 1 floor: 4 ×/ }).click()
   await expect(holes.getByText('4 Bolt holes added')).toBeVisible()
-  await expect(navigator.getByRole('button', { name: /^Clones 1, ×4/ })).toBeVisible()
+  await expect(navigator.getByRole('button', { name: /^Bolt hole 1 clones, ×4/ })).toBeVisible()
   await page.keyboard.press('ControlOrMeta+Enter')
   await expect(page.getByRole('button', { name: /^Apply \d+ change/ })).toHaveCount(0)
 
