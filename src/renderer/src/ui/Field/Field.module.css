@@ -67,6 +67,13 @@
   max-width: 32ch;
 }
 
+/* DF235: the full label heading the (i) tip on keyboard focus while the label is clipped */
+.tipLabel {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-weight: var(--weight-medium);
+}
+
 /* the label's text: one line, clipped with "…" when longer than the column (PW11; the column
    fits the labels where the pane has the room, useFieldLabelWidth) */
 .labelText {

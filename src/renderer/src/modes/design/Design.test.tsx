@@ -208,6 +208,40 @@ describe('design mode', () => {
     ])
   })
 
+  it('DF235 (regression from HL7): a label clipped with "…" is no Tab stop; Width to Thickness', async () => {
+    // jsdom lays nothing out: every TruncatedText (each field's label) reports clipped text
+    const proto = HTMLElement.prototype
+    const sw = Object.getOwnPropertyDescriptor(proto, 'scrollWidth')
+    const cw = Object.getOwnPropertyDescriptor(proto, 'clientWidth')
+    const clip = (n: number) => ({
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute('data-truncated-text') ? n : 0
+      },
+    })
+    Object.defineProperty(proto, 'scrollWidth', clip(300))
+    Object.defineProperty(proto, 'clientWidth', clip(60))
+    try {
+      await renderDesign(false)
+      const dialog = await screen.findByRole('dialog', { name: 'Stock' })
+      const w = within(dialog)
+      for (const el of dialog.querySelectorAll('[data-truncated-text]'))
+        expect(el).not.toHaveAttribute('tabindex')
+      await expectTabOrder(dialog, [
+        w.getByRole('textbox', { name: 'Part name' }),
+        w.getByRole('combobox', { name: 'Length (X)' }),
+        w.getByRole('combobox', { name: 'Width (Y)' }),
+        w.getByRole('combobox', { name: 'Thickness (Z)' }),
+        w.getByRole('textbox', { name: 'Material name' }),
+      ])
+    } finally {
+      if (sw) Object.defineProperty(proto, 'scrollWidth', sw)
+      else Reflect.deleteProperty(proto, 'scrollWidth')
+      if (cw) Object.defineProperty(proto, 'clientWidth', cw)
+      else Reflect.deleteProperty(proto, 'clientWidth')
+    }
+  })
+
   it('fills the block from a library stock; changed sizes save as a variant or update (DF13)', async () => {
     const ui = { kind: 'ui', id: 'test' } as const
     const values = {
