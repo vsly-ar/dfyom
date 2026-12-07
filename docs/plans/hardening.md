@@ -1,6 +1,6 @@
 # Hardening plan – bugs, UX, AX and the real machine (after v0.4)
 
-Status: draft (proposed 2026-11-22; awaits the user's dogfood feedback and answers to [Q49–Q56](#questions-for-the-user)) · Scope: [roadmap.md § Hardening](../roadmap.md#hardening--make-existing-features-work-well-draft) · Last updated: 2026-12-06
+Status: draft (proposed 2026-11-22; awaits the user's dogfood feedback and answers to [Q49–Q56](#questions-for-the-user)) · Scope: [roadmap.md § Hardening](../roadmap.md#hardening--make-existing-features-work-well-draft) · Last updated: 2026-12-07
 
 **Draft.** User direction **D43** (2026-11-22): after v0.4, find and fix bugs, improve UX and AX (agentic experience) and interact with a real machine – "get existing features/app to work well". The user dogfoods the installed app and sends feedback; it lands in the [intake](#intake-user-feedback-goes-here) and drives the order of sections 3–5. No new modelling features: anything that needs a new model, kind or operation goes to the [v0.4 follow-up](v0.4-llm-first.md) or later. Once accepted, this is the living plan: update it in the same commit as the work. [plans/v0.4.md](v0.4.md) is closed.
 
@@ -45,6 +45,8 @@ Help tips (user request 2026-12-06, DF229): planned as its own proposal, not har
 Axis calibration with a linear scale (user question 2026-12-06, DF232): drafted as its own proposal, not hardening rows (a new device, routine and gCode compensation): [proposal-dro-calibration.md](proposal-dro-calibration.md) (draft, on hold until the user's scale arrives; DRQ1, DRQ2, DRQ6, DRQ7 decided by the user; slices DR0–DR8); later, after X1. Managing GRBL settings from the app (DF233): done 2026-12-06 ([run-grbl-settings.md](../modes/run-grbl-settings.md); the user asked for it sooner).
 
 Laser support (user request 2026-12-06, DF234): drafted as its own proposal, not hardening rows (a new head, passes and a settings switch): [proposal-laser.md](proposal-laser.md) (draft, awaiting the user's review; questions LZQ1–LZQ8; slices LZ0–LZ7, laser witness marks first; the switch waits for DF233); later, after the real lid cut.
+
+Adaptive clearing (user request after the aluminium cut, Telegram 2026-12-07): drafted as its own proposal, not hardening rows (a new clearing strategy in the pass model): [proposal-adaptive-clearing.md](proposal-adaptive-clearing.md) (draft, awaiting the user's review; questions ACQ1–ACQ4 and ACQ10 for the user; slices AC0–AC7), [research](../research/2026-12-07-adaptive-clearing.md). The same cut's short-term fixes (stay-down between layers in offset clearing, corner feed reduction in the walls pass) are built in parallel and stay after adaptive.
 
 DXF and STEP import (user request 2026-11-30, an example job folder): researched and drafted as its own plan, not hardening rows (a new modelling capability): [v0.6-import.md](v0.6-import.md) (slices IM0–IM10; IQ1–IQ14 accepted; IM0 (DXF part), IM1–IM3 done), design [import.md](../modes/import.md), [research](../research/2026-11-30-dxf-step-import.md).
 
