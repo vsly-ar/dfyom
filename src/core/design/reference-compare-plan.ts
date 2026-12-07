@@ -20,6 +20,7 @@ import {
 import type { Vec2 } from '../geometry/model'
 import type { ToolpathTool } from '../toolpath/model'
 import type { CutMap, SimulateInput } from '../toolpath/simulate'
+import { toolProfile } from '../toolpath/tool-profile'
 import { fromWcs, setupWcs } from '../toolpath/wcs'
 import type { ReferenceMap } from './reference-compare'
 
@@ -602,8 +603,7 @@ export function cutHoles(input: SimulateInput): CutHole[] {
 
 /** A drill's diameter and the height of its point cone (mm). */
 function holeTool(tool: ToolpathTool): { diameter: number; point: number } {
-  const angle = tool.type === 'drill' ? (tool.pointAngle ?? 180) : 180
-  const half = (angle * Math.PI) / 360
-  const point = half >= Math.PI / 2 - 1e-9 ? 0 : tool.diameter / 2 / Math.tan(half)
+  // the point's height at the rim (`tool-profile.ts`; 0 for a flat end)
+  const point = tool.type === 'drill' ? toolProfile(tool).surface(tool.diameter / 2) : 0
   return { diameter: tool.diameter, point }
 }

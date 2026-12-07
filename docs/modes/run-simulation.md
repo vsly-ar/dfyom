@@ -66,7 +66,7 @@ This is a Z-**dexel** with one material interval per column. It represents every
 
 ### The sweep
 
-- **Kernel:** `CutGrid`'s exact per-segment sweep (`segment`, `toolProfile`) from [deviation.md § S9](deviation.md#implementation-s9-v2), generalised in place (one code path, no second kernel) by:
+- **Kernel:** `CutGrid`'s exact per-segment sweep (`segment`, `toolProfile` of `src/core/toolpath/tool-profile.ts`) from [deviation.md § S9](deviation.md#implementation-s9-v2), generalised in place (one code path, no second kernel) by:
   - an incremental entry, **one executed segment at a time**;
   - **rapids too**, since a rapid into material cuts and is a finding;
   - a **direction**: lower `top` from above, or raise `bot` from below;

@@ -9,6 +9,7 @@ import type { Vec2 } from '../geometry/model'
 import { chainBounds, regionLoops, type Bounds2, type Region } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
 import { segLength, segPoint, segSlice, segsLength, type Seg } from './path'
+import { segsBounds } from './span'
 import { loopRing, segClosest, segmentHits } from './region-rings'
 
 /** Runs shorter than this (mm) are dropped: 2D-library noise where a ring grazes the boundary. */
@@ -99,19 +100,6 @@ export function segHits(s: Seg, t: Seg): number[] {
   return out
 }
 
-/** A box of a piece (an arc's whole circle: a bound). */
-function segBox(s: Seg): Bounds2 {
-  if (s.kind === 'line')
-    return {
-      min: [Math.min(s.from[0], s.to[0]), Math.min(s.from[1], s.to[1])],
-      max: [Math.max(s.from[0], s.to[0]), Math.max(s.from[1], s.to[1])],
-    }
-  return {
-    min: [s.center[0] - s.radius, s.center[1] - s.radius],
-    max: [s.center[0] + s.radius, s.center[1] + s.radius],
-  }
-}
-
 const overlaps = (a: Bounds2 | undefined, b: Bounds2, slack = 1e-6) =>
   a !== undefined &&
   a.min[0] <= b.max[0] + slack &&
@@ -119,13 +107,8 @@ const overlaps = (a: Bounds2 | undefined, b: Bounds2, slack = 1e-6) =>
   a.min[1] <= b.max[1] + slack &&
   b.min[1] <= a.max[1] + slack
 
-function boxOf(segs: readonly Seg[]): Bounds2 {
-  const bs = segs.map(segBox)
-  return {
-    min: [Math.min(...bs.map((b) => b.min[0])), Math.min(...bs.map((b) => b.min[1]))],
-    max: [Math.max(...bs.map((b) => b.max[0])), Math.max(...bs.map((b) => b.max[1]))],
-  }
-}
+/** A box of pieces (an arc by what it sweeps, SM-3: `segsBounds`); never empty here. */
+const boxOf = (segs: readonly Seg[]): Bounds2 => segsBounds(segs)!
 
 /**
  * The closed `ring` clipped to where the tool disc is not wholly roughed: the stretches whose
@@ -154,9 +137,9 @@ export function clipRing(
   }
   const stretches: Stretch[] = []
   for (const [i, s] of ring.entries()) {
-    const sb = segBox(s)
+    const sb = boxOf([s])
     const us = [0, 1]
-    for (const t of boundary) if (overlaps(segBox(t), sb)) us.push(...segHits(s, t))
+    for (const t of boundary) if (overlaps(boxOf([t]), sb)) us.push(...segHits(s, t))
     us.sort((x, y) => x - y)
     const len = segLength(s)
     for (let k = 1; k < us.length; k++) {
@@ -213,7 +196,7 @@ export function restLinkClear(
   p: Vec2,
   q: Vec2,
 ): boolean {
-  const box = segBox({ kind: 'line', from: p, to: q })
+  const box = boxOf([{ kind: 'line', from: p, to: q }])
   const air = nearOf(area, box)
   const cuts = cut.map((c) => nearOf(c, box))
   const ts = [0, 1]

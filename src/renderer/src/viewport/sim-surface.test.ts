@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { ColumnMap, SIM_TILE } from '../../../core/run/sim/column-map'
 import { takeTiles, type SimTiles, type SimTilesHeader } from '../../../core/run/sim/tiles'
-import { toolProfile } from '../../../core/toolpath/simulate'
+import { toolProfile } from '../../../core/toolpath/tool-profile'
 import { endMill } from '../../../core/toolpath/testing/fixtures'
 import {
   applySimTiles,

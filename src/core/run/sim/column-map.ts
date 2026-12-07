@@ -13,8 +13,8 @@ import {
   cutGridSize,
   SIMULATE_CELL_MIN,
   SIMULATE_CELLS_MAX,
-  type ToolProfile,
 } from '../../toolpath/simulate'
+import type { ToolProfile } from '../../toolpath/tool-profile'
 import type { Vec3 } from '../../toolpath/model'
 
 /** Cells per tile side: the unit the view updates (docs/modes/run-simulation.md#where-it-runs). */

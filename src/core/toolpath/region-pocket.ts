@@ -72,6 +72,7 @@ import {
   type RoundLimit,
 } from './corner-rounding'
 import { clipRing, restArea, restLinkClear, type RestArea, type Run } from './region-rest'
+import { segsBounds } from './span'
 import type { SlotFinish, SlotPass } from '../geometry/slots'
 import { engagedPieces, pieceFeed } from './wall-engagement'
 import {
@@ -1145,7 +1146,7 @@ export function generateRegionPocket(
     const ringBoxes = new Map<readonly Seg[], Bounds2>()
     const ringBoxOf = (r: readonly Seg[]) => {
       let bx = ringBoxes.get(r)
-      if (bx === undefined) ringBoxes.set(r, (bx = segsBox(r)))
+      if (bx === undefined) ringBoxes.set(r, (bx = segsBounds(r)!))
       return bx
     }
     // DF241: the roughing's loops with their boxes; a ring's gap looks only at those near it
@@ -1611,30 +1612,6 @@ function boxDistance(b: Bounds2 | undefined, p: Vec2): number {
   const dx = Math.max(b.min[0] - p[0], 0, p[0] - b.max[0])
   const dy = Math.max(b.min[1] - p[1], 0, p[1] - b.max[1])
   return Math.hypot(dx, dy)
-}
-
-/** A box holding every piece of a ring (an arc's whole circle: a bound, not exact). */
-function segsBox(ring: readonly Seg[]): Bounds2 {
-  let x0 = Infinity
-  let y0 = Infinity
-  let x1 = -Infinity
-  let y1 = -Infinity
-  for (const s of ring) {
-    const pts: Vec2[] =
-      s.kind === 'line'
-        ? [s.from, s.to]
-        : [
-            [s.center[0] - s.radius, s.center[1] - s.radius],
-            [s.center[0] + s.radius, s.center[1] + s.radius],
-          ]
-    for (const p of pts) {
-      x0 = Math.min(x0, p[0])
-      y0 = Math.min(y0, p[1])
-      x1 = Math.max(x1, p[0])
-      y1 = Math.max(y1, p[1])
-    }
-  }
-  return { min: [x0, y0], max: [x1, y1] }
 }
 
 /**

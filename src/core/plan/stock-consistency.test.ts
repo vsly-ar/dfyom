@@ -35,11 +35,11 @@ import type { Move, Toolpath, ToolpathTool } from '../toolpath/model'
 import {
   CutGrid,
   simulateHeightmap,
-  toolProfile,
   Z_STEP,
   type CutMap,
   type SimulateSetup,
 } from '../toolpath/simulate'
+import { toolProfile } from '../toolpath/tool-profile'
 import { STOCK_CELL, StockHeights } from '../toolpath/stock-heights'
 import {
   ENCLOSURE_BOTTOM_NC,

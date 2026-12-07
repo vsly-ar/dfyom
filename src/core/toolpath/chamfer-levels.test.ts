@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest'
 import { chamferLevels, generateChamfer } from './chamfer'
 import type { ChamferInput, ChamferOperation, Toolpath, ToolpathTool } from './model'
 import { chamferInput, chamferMill } from './testing/fixtures'
-import { Heightmap, samples, steps, surfaceOf } from './testing/oracles'
+import { Heightmap, samples, steps } from './testing/oracles'
+import { reachSurface, toolProfile } from './tool-profile'
 import { expectToolpathGolden } from './testing/golden'
 import { violations } from './testing/rules'
 
@@ -52,7 +53,7 @@ function sweep(
   const R = tool.diameter / 2
   const S = Math.max(R, (shankDiameter ?? 0) / 2)
   const coneHeight = (tool.diameter - (tool.tipDiameter ?? 0)) / 2 / tan
-  const surface = surfaceOf(tool)
+  const surface = reachSurface(toolProfile(tool))
   const shank: string[] = []
   for (const s of steps(tp)) {
     if (s.move.kind === 'rapid') continue

@@ -31,13 +31,8 @@ import {
 } from './model'
 import { movesBounds } from './span'
 import { moveEnd } from './stats'
-import {
-  feedPieces,
-  STOCK_CELL,
-  StockHeights,
-  toolSurface,
-  type FieldExtent,
-} from './stock-heights'
+import { feedPieces, STOCK_CELL, StockHeights, type FieldExtent } from './stock-heights'
+import { reachSurface, toolProfile } from './tool-profile'
 
 /**
  * Travel stays this far above the material under the tool (mm; TG #616, TV-1): one constant with
@@ -121,8 +116,8 @@ const roleOf = (m: Move): MoveRole => (m.kind === 'drill' ? 'drill' : m.role)
  */
 export function cuttingHeight(tool: ToolpathTool): number {
   if (tool.type === 'chamferMill') {
-    const half = ((tool.angle ?? 90) * Math.PI) / 360
-    const cone = (tool.diameter / 2 - (tool.tipDiameter ?? 0) / 2) / Math.tan(half)
+    // the cone's height at the rim (`tool-profile.ts`)
+    const cone = toolProfile(tool).surface(tool.diameter / 2)
     return tool.fluteLength > 0 ? Math.min(cone, tool.fluteLength) : cone
   }
   return tool.fluteLength > 0 ? tool.fluteLength : Infinity
@@ -279,7 +274,7 @@ export interface TravelProbe {
 }
 
 export function travelProbe(tool: ToolpathTool): TravelProbe {
-  return { radius: tool.diameter / 2 - FOOTPRINT_INSET, under: (rho) => toolSurface(tool, rho) }
+  return { radius: tool.diameter / 2 - FOOTPRINT_INSET, under: reachSurface(toolProfile(tool)) }
 }
 
 /** The highest material a horizontal move a→b of the probe passes over (−∞ none). */

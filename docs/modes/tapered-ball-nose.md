@@ -74,7 +74,7 @@ Changes to [engraved-patterns.md § Line operation](engraved-patterns.md#line-op
 
 ## Simulation and deviation
 
-- **Tool profile:** `toolSurface` (`src/core/toolpath/stock-heights.ts`) and `toolProfile` (`src/core/toolpath/simulate.ts`) gain the ball-and-cone branch of [§ The tool](#the-tool), with the cutting radius as the profile's radius (DC/2, or the cone's radius at LCF when the flutes end first). `ToolpathTool` carries `tipDiameter` and `taperAngle` for the type.
+- **Tool profile:** `toolProfile` (`src/core/toolpath/tool-profile.ts`, the one profile since [stock model SM-3](../architecture/stock-model.md#primitives); `toolSurface` and the simulation's copy before it) gains the ball-and-cone branch of [§ The tool](#the-tool), with the cutting radius as the profile's radius (DC/2, or the cone's radius at LCF when the flutes end first). `ToolpathTool` carries `tipDiameter` and `taperAngle` for the type.
 - The height-field simulation, the safe-link stock field and the [deviation check](deviation.md) read the same profile, so nothing else changes. The sub-millimetre tip is narrower than the default simulation cell on a large part; the groove still shows (point-sampled at cell centres, as for a V-bit), and its width is exact only to a cell, as today.
 
 ## Feeds and speeds

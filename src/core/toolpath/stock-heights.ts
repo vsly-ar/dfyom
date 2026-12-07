@@ -8,6 +8,7 @@
  */
 import type { Move, ToolpathTool, Vec2, Vec3 } from './model'
 import { arcSweep, expandDrill } from './stats'
+import { reachSurface, toolProfile } from './tool-profile'
 
 /** Cell size of the field (mm), anchored at the setup's WCS origin. */
 export const STOCK_CELL = 0.5
@@ -19,60 +20,11 @@ const CHORD_TOL = 0.01
 /** A move at or below the stock top counts for the cleared footprint (mm). */
 const AT_TOP = 1e-9
 
-/**
- * Height of the tool's lower surface at radial distance `rho` above its tip (Infinity outside): flat,
- * bull nose, ball, a drill's point, a chamfer mill's cone over its tip diameter. Shared with the
- * test oracle `Heightmap`, so the field and the simulated cut agree about tool shapes.
- */
-export function toolSurface(tool: ToolpathTool, rho: number): number {
-  if (tool.type === 'taperedBallEndMill') {
-    const p = taperedBallProfile(tool)
-    return rho > p.radius + 1e-12 ? Infinity : p.surface(rho)
-  }
-  const R = tool.diameter / 2
-  if (rho > R + 1e-12) return Infinity
-  if (tool.type === 'chamferMill') {
-    // a cone of the included angle above a flat tip of `tipDiameter` (v0.4 T1)
-    const tip = (tool.tipDiameter ?? 0) / 2
-    return rho <= tip ? 0 : (rho - tip) / Math.tan(((tool.angle ?? 90) * Math.PI) / 360)
-  }
-  if (tool.type === 'drill') {
-    const half = ((tool.pointAngle ?? 180) * Math.PI) / 360
-    return half >= Math.PI / 2 - 1e-12 ? 0 : rho / Math.tan(half)
-  }
-  const re = tool.cornerRadius
-  const flat = R - re
-  if (rho <= flat) return 0
-  const d = Math.min(re, rho - flat)
-  return re - Math.sqrt(re * re - d * d)
-}
-
-/**
- * A tapered ball end mill's lower surface (docs/modes/tapered-ball-nose.md#the-tool): a ball of
- * radius r under a cone of θ per side, tangent to it, up to min(h_D, LCF); `radius` is the cutting
- * radius there (DC/2, or the cone's radius at the flute length when the flutes end first).
- */
-export function taperedBallProfile(tool: ToolpathTool): {
-  readonly radius: number
+/** A tool as `StockHeights.stamp` reads it: its radius and lower surface (`tool-profile.ts`). */
+interface Stamper {
+  readonly R: number
+  readonly flat: boolean
   readonly surface: (rho: number) => number
-} {
-  const R = tool.diameter / 2
-  const r = Math.min((tool.tipDiameter ?? 0) / 2, R)
-  const theta = ((tool.taperAngle ?? 0) * Math.PI) / 180
-  const tan = Math.tan(theta)
-  const rc = r * Math.cos(theta)
-  const ht = r * (1 - Math.sin(theta))
-  const lcf = tool.fluteLength
-  // the cutting radius at the flute length, capped at DC/2
-  const atFlutes =
-    lcf >= ht ? rc + (lcf - ht) * tan : Math.sqrt(Math.max(0, r * r - (r - Math.max(0, lcf)) ** 2))
-  return {
-    radius: Math.min(R, atFlutes),
-    surface: (rho) =>
-      rho <= rc || tan <= 0
-        ? r - Math.sqrt(Math.max(0, r * r - Math.min(rho, r) ** 2))
-        : ht + (rho - rc) / tan,
-  }
 }
 
 /** One straight XY piece of a feed move, stamped at its highest Z. */
@@ -271,8 +223,9 @@ export class StockHeights {
     const pieces: Piece[] = []
     let at = from
     for (const m of moves) at = feedPieces(at, m, pieces)
+    const stamp = this.stamper(tool)
     for (const p of pieces) {
-      this.stamp(tool, p, 'top')
+      this.stamp(stamp, p, 'top')
       if (p.zMin <= through + 1e-6) this.pin(tool.diameter / 2, p)
     }
     return at
@@ -293,10 +246,11 @@ export class StockHeights {
     const pieces: Piece[] = []
     let at = from
     for (const m of moves) at = feedPieces(at, m, pieces)
+    const stamp = this.stamper(tool)
     for (const p of pieces) {
       if (p.z > AT_TOP) continue
       if (stickout !== undefined && p.zMin + stickout < clearance) continue
-      this.stamp(tool, p, 'floor')
+      this.stamp(stamp, p, 'floor')
     }
     return at
   }
@@ -306,8 +260,8 @@ export class StockHeights {
    * the piece (the farthest of its corners: distance to a segment is convex), only where the
    * whole cell lies within the tool's radius.
    */
-  private stamp(tool: ToolpathTool, p: Piece, into: 'top' | 'floor'): void {
-    const R = tool.diameter / 2
+  private stamp(t: Stamper, p: Piece, into: 'top' | 'floor'): void {
+    const R = t.R
     const reach = R - p.extra
     if (!(reach > 0)) return
     const c = this.cell
@@ -328,7 +282,7 @@ export class StockHeights {
       for (let i = 0; i < w; i++)
         d2[j * w + i] = segDist2((this.i0 + ci0 + i) * c, y, p.ax, p.ay, dx, dy, l2)
     }
-    const flat = tool.type !== 'chamferMill' && tool.type !== 'drill' && tool.cornerRadius === 0
+    const { flat, surface } = t
     const r2 = reach * reach
     const arr = into === 'top' ? this.top : this.floor
     for (let j = 0; j < h - 1; j++) {
@@ -337,11 +291,17 @@ export class StockHeights {
       for (let i = 0; i < w - 1; i++) {
         const far = Math.max(d2[k0 + i]!, d2[k0 + i + 1]!, d2[k0 + w + i]!, d2[k0 + w + i + 1]!)
         if (far > r2) continue
-        const v = flat ? p.z : p.z + toolSurface(tool, Math.sqrt(far) + p.extra)
+        const v = flat ? p.z : p.z + surface(Math.sqrt(far) + p.extra)
         const k = row + ci0 + i
         if (v < arr[k]!) arr[k] = v
       }
     }
+  }
+
+  /** The tool's numbers `stamp` reads, taken once per call. */
+  private stamper(tool: ToolpathTool): Stamper {
+    const profile = toolProfile(tool)
+    return { R: tool.diameter / 2, flat: profile.flat, surface: reachSurface(profile) }
   }
 
   /** Pins every cell the tool touches at all along the piece. */

@@ -12,13 +12,8 @@
  */
 import { z } from 'zod'
 import { ToolpathToolSchema } from '../../toolpath/schemas'
-import {
-  cutGridSize,
-  SIMULATE_CELL_MIN,
-  SIMULATE_CELLS_MAX,
-  toolProfile,
-  type ToolProfile,
-} from '../../toolpath/simulate'
+import { cutGridSize, SIMULATE_CELL_MIN, SIMULATE_CELLS_MAX } from '../../toolpath/simulate'
+import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
 import { setupFrame } from '../../toolpath/wcs'
 import { MOTION_KINDS, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'

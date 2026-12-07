@@ -8,7 +8,8 @@ import { planLinks, type LinkOperation, type LinkSettings } from './links'
 import type { Move, Toolpath, ToolpathTool, Vec3 } from './model'
 import { generatePocket } from './pocket'
 import { generateProfile } from './profile'
-import { StockHeights, toolSurface } from './stock-heights'
+import { StockHeights } from './stock-heights'
+import { reachSurface, toolProfile } from './tool-profile'
 import { checkWorkholding } from '../plan/workholding/check'
 import { workholdingObstacles } from '../plan/workholding/obstacles'
 import { moveEnd } from './stats'
@@ -175,8 +176,8 @@ describe('StockHeights', () => {
   })
 
   it('the tool surface is shared with the oracle', () => {
-    expect(toolSurface(bullNose(6, 3), 3)).toBeCloseTo(3)
-    expect(toolSurface(D6, 3.1)).toBe(Infinity)
+    expect(reachSurface(toolProfile(bullNose(6, 3)))(3)).toBeCloseTo(3)
+    expect(reachSurface(toolProfile(D6))(3.1)).toBe(Infinity)
   })
 })
 
