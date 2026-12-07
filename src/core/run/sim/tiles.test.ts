@@ -2,7 +2,7 @@
 // the byte budget with the rest left owed, full snapshots, and the pose and preset of the
 // simulation. Spec: docs/modes/run-simulation.md#implementation-sm4
 import { describe, expect, it } from 'vitest'
-import { toolProfile } from '../../toolpath/simulate'
+import { toolProfile } from '../../toolpath/tool-profile'
 import { endMill } from '../../toolpath/testing/fixtures'
 import { ColumnMap, SIM_TILE, simulationCell } from './column-map'
 import { StockSimulation, type SimulationSetup } from './stock-simulation'

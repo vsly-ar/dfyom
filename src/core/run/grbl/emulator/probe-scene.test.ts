@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { emulator, outLines, send, settle, statusOf } from '../emulator.fixture'
 import type { EmulatorOptions } from './emulator'
-import type { ToolProfile } from '../../../toolpath/simulate'
+import type { ToolProfile } from '../../../toolpath/tool-profile'
 import {
   firstChange,
   heightAt,

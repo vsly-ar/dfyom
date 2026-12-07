@@ -6,7 +6,9 @@
  *
  * Pure. Headless.
  */
+import type { Bounds2 } from '../geometry/2d/model'
 import type { Move, Toolpath, Vec3 } from './model'
+import { segPoint, type Seg } from './path'
 import { arcSweep, expandDrill, moveEnd } from './stats'
 
 /** An arc as the program writes it: the centre as I/J offsets from its start. */
@@ -27,12 +29,62 @@ export function arcBounds(from: Vec3, b: ArcBlock): Vec3[] {
   const s = full ? (b.cw ? -2 * Math.PI : 2 * Math.PI) : arcSweep(from, { ...b, center: [cx, cy] })
   const pts: Vec3[] = [from, b.to]
   const zMin = Math.min(from[2], b.to[2])
-  for (let k = -8; k <= 8; k++) {
+  arcExtremes(cx, cy, r, a0, s, (x, y) => pts.push([x, y, zMin]))
+  return pts
+}
+
+/**
+ * The axis extremes (angles k·90°) an arc of centre (cx, cy) and radius r passes strictly inside
+ * its sweep `s` (signed, counter-clockwise > 0) from angle `a0`; its ends are the caller's. The
+ * one arc-bounds rule of every box and raster (SM-3): `arcBounds`, `segsBounds`, the cut map.
+ */
+export function arcExtremes(
+  cx: number,
+  cy: number,
+  r: number,
+  a0: number,
+  s: number,
+  push: (x: number, y: number) => void,
+): void {
+  if (s === 0) return
+  const k0 = Math.floor(Math.min(a0, a0 + s) / (Math.PI / 2)) - 1
+  const k1 = Math.ceil(Math.max(a0, a0 + s) / (Math.PI / 2)) + 1
+  for (let k = k0; k <= k1; k++) {
     const a = (k * Math.PI) / 2
     const t = (a - a0) / s
-    if (t > 0 && t < 1) pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a), zMin])
+    if (t > 0 && t < 1) push(cx + r * Math.cos(a), cy + r * Math.sin(a))
   }
-  return pts
+}
+
+/**
+ * Bounds of planar pieces (`Seg`, the generators' rings): a line's ends, an arc by what it sweeps
+ * (its ends and the axis extremes it passes), never its whole circle (SM-3, as `movesBounds`).
+ * Undefined without pieces.
+ */
+export function segsBounds(segs: readonly Seg[]): Bounds2 | undefined {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  const add = (x: number, y: number) => {
+    x0 = Math.min(x0, x)
+    y0 = Math.min(y0, y)
+    x1 = Math.max(x1, x)
+    y1 = Math.max(y1, y)
+  }
+  for (const s of segs) {
+    if (s.kind === 'line') {
+      add(s.from[0], s.from[1])
+      add(s.to[0], s.to[1])
+      continue
+    }
+    for (const u of [0, 1]) {
+      const p = segPoint(s, u)
+      add(p[0], p[1])
+    }
+    arcExtremes(s.center[0], s.center[1], s.radius, s.start, s.sweep, add)
+  }
+  return x0 <= x1 ? { min: [x0, y0], max: [x1, y1] } : undefined
 }
 
 /**

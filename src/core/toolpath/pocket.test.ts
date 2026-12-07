@@ -4,7 +4,8 @@ import { CHORD_TOLERANCE, type AnalyticContour as Contour } from '../geometry/mo
 import type { PocketOperation, ToolpathTool } from './model'
 import { generatePocket, inradius, ringOffsets } from './pocket'
 import { bullNose, endMill, pocketInput } from './testing/fixtures'
-import { Heightmap, insideDistance, samples, steps, toolSurface } from './testing/oracles'
+import { Heightmap, insideDistance, samples, steps } from './testing/oracles'
+import { reachSurface, toolProfile } from './tool-profile'
 import { expectToolpathGolden } from './testing/golden'
 import { cuttingLevels, stepsWithin, violations } from './testing/rules'
 
@@ -76,6 +77,7 @@ function checkPocket(op: PocketOperation, tool: ToolpathTool, over = {}) {
   const map = new Heightmap(stock.length, stock.width, 0.25)
   map.sweep(tool, tp, 0.1)
   const problems: string[] = []
+  const surface = reachSurface(toolProfile(tool))
   let interior = 0
   // a corner radius below the tool radius leaves the tool radius there: compare with what the
   // tool reaches from the contour inset by R
@@ -88,7 +90,7 @@ function checkPocket(op: PocketOperation, tool: ToolpathTool, over = {}) {
       const e = expectedHeight(op, d)
       if (h < e - 1e-6) problems.push(`gouge at ${p}: ${h} < ${e}`)
       // the tool swept over the inset at the floor: what a round (bull-nose) tool can reach
-      const reach = floor + toolSurface(tool, Math.max(0, -insideDistance(inset, c, p)))
+      const reach = floor + surface(Math.max(0, -insideDistance(inset, c, p)))
       if (!Number.isFinite(reach)) continue
       const target = Math.max(e, reach)
       if (d > op.floorRadius + 0.05 && target === floor) {

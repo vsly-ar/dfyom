@@ -24,6 +24,7 @@ import type {
 import { MoveBuilder } from '../toolpath/path'
 import { generatePocket } from '../toolpath/pocket'
 import { generateProfile } from '../toolpath/profile'
+import { movesBounds } from '../toolpath/span'
 import { toolpathStats } from '../toolpath/stats'
 import type { PlannerSettings } from '../toolpath/motion-time'
 import type { Machine } from '../library/machine'
@@ -525,11 +526,11 @@ export function toolpathReach(tp: Toolpath, radius: number): Rect | undefined {
     if (m.kind !== 'rapid' && m.to[2] < 0) {
       if (prev !== undefined) add(prev)
       add(m.to)
-      // an arc bulges up to its radius from the centre
-      if (m.kind === 'arc') {
-        const r = Math.hypot(m.to[0] - m.center[0], m.to[1] - m.center[1])
-        add([m.center[0] - r, m.center[1] - r])
-        add([m.center[0] + r, m.center[1] + r])
+      // an arc by what it sweeps (its bulges), never its whole circle (SM-3, `movesBounds`)
+      const b = m.kind === 'arc' && prev !== undefined ? movesBounds([m], prev) : undefined
+      if (b !== undefined) {
+        add(b.lo)
+        add(b.hi)
       }
     }
     prev = m.to

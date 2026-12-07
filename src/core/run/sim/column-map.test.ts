@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { NO_CLASS_STATS } from '../../toolpath/stats'
 import type { Move, ToolpathTool, Vec3 } from '../../toolpath/model'
-import { simulateHeightmap, toolProfile, Z_STEP, type CutMap } from '../../toolpath/simulate'
+import { simulateHeightmap, Z_STEP, type CutMap } from '../../toolpath/simulate'
+import { toolProfile } from '../../toolpath/tool-profile'
 import { bullNose, chamferMill, endMill } from '../../toolpath/testing/fixtures'
 import {
   ColumnMap,

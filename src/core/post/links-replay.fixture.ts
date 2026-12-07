@@ -14,7 +14,8 @@ import { LINK_RADIAL_MARGIN } from '../toolpath/links'
 import { FOOTPRINT_INSET, TRAVEL_MARGIN } from '../toolpath/material-check'
 import { STOCK_CELL } from '../toolpath/stock-heights'
 import { ROLE_CLASS, type MoveRole, type ToolpathTool, type Vec3 } from '../toolpath/model'
-import { Heightmap, toolSurface } from '../toolpath/testing/oracles'
+import { Heightmap } from '../toolpath/testing/oracles'
+import { reachSurface, toolProfile } from '../toolpath/tool-profile'
 import { toolChangePauses, type ProgramExport } from './export'
 import { roleOfCode } from './program'
 
@@ -358,6 +359,7 @@ function travelLow(hm: Heightmap, tool: ToolpathTool, m: ReplayMove): string | u
   if (Math.min(m.from[2], m.to[2]) >= TRAVEL_MARGIN) return undefined
   const reach = tool.diameter / 2 - FOOTPRINT_INSET - STOCK_CELL
   if (!(reach > 0)) return undefined
+  const surface = reachSurface(toolProfile(tool))
   const reach2 = reach * reach
   for (const p of along(m.from, m.to)) {
     if (p[2] >= TRAVEL_MARGIN) continue
@@ -372,7 +374,7 @@ function travelLow(hm: Heightmap, tool: ToolpathTool, m: ReplayMove): string | u
         const d2 = (x - p[0]) ** 2 + (y - p[1]) ** 2
         if (d2 > reach2) continue
         const material = hm.z[j * hm.nx + i]!
-        const gap = p[2] + toolSurface(tool, Math.sqrt(d2) + STOCK_CELL * Math.SQRT2) - material
+        const gap = p[2] + surface(Math.sqrt(d2) + STOCK_CELL * Math.SQRT2) - material
         if (gap < TRAVEL_MARGIN - CELL)
           return `at ${p.map(r3).join(',')} ${gap.toFixed(3)} mm over material (TV-1)`
       }
@@ -407,6 +409,7 @@ function collision(
   // the stock never rises above Z0: nothing to check above that (and above `need` for a link)
   if (p[2] >= Math.max(0, need)) return undefined
   const R = tool.diameter / 2
+  const surface = reachSurface(toolProfile(tool))
   const reach = need >= 0 ? R + LINK_RADIAL_MARGIN : R
   const i0 = Math.max(0, Math.floor((p[0] - reach) / hm.cell))
   const i1 = Math.min(hm.nx - 1, Math.ceil((p[0] + reach) / hm.cell))
@@ -426,7 +429,7 @@ function collision(
       // nothing cut here is above the tip by more than the tool's own surface can reach
       if (p[2] - material >= (link ? need : 0)) continue
       const rho = Math.sqrt(d2)
-      const strict = rho <= R ? p[2] + toolSurface(tool, rho) - material : Infinity
+      const strict = rho <= R ? p[2] + surface(rho) - material : Infinity
       let bad: number | undefined = strict < -TOL ? strict : undefined
       if (bad === undefined && link && !ends.some((q) => Math.hypot(x - q[0], y - q[1]) <= R)) {
         const gap = p[2] - material

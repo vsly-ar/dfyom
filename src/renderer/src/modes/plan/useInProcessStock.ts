@@ -1,7 +1,8 @@
 // The in-process stock of a plan for the Plan and Run scenes (hardening DF135, cut-state slice
 // C5): the window reads its already-cut operations' toolpaths (`plan.toolpath.get`, again after a
 // generation), runs the simulated cut of those alone (`inProcessStockInput`, `simulateHeightmap`)
-// and builds the solid (`inProcessStockMesh`), off the render, cached by the input's key (the
+// and builds the solid (`inProcessStockMesh`, reading the maps through the stock model's
+// `StockQuery`, SM-4 `cutMapsStock`), off the render, cached by the input's key (the
 // same cut toolpaths, stock and zeros give the same solid; switching modes or setups does not
 // recompute). Nothing while the plan has no cut operation or one of them has no toolpath yet.
 // A recut unit's as-cut regions are stamped into the maps (C4 follow-up, `asCutStamps`, with the
@@ -22,6 +23,7 @@ import { loadPlanDTO } from '../../../../core/plan/plan'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { simulateHeightmap } from '../../../../core/toolpath/simulate'
+import { cutMapsStock } from '../../../../core/stock/z-dexel'
 import { useRegion2d, useShell } from '../../shell/ShellContext'
 import type { InProcessStockView } from '../../viewport'
 
@@ -92,7 +94,7 @@ export function useInProcessStock(
       if (maps.isErr()) return setView(undefined)
       const stamped = stampAsCut(maps.unwrap(), input.stamps, input.simulate.stock)
       const made = {
-        mesh: inProcessStockMesh(stamped, input.simulate.stock),
+        mesh: inProcessStockMesh(cutMapsStock(stamped, input.simulate.stock)),
         operations: input.operations.length + input.recut.length,
       }
       remember(input.key, made)

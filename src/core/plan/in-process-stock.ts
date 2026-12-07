@@ -3,7 +3,8 @@
  * plan's already-cut operations, for the Plan and Run viewports. The removal is the simulated cut
  * (`simulateHeightmap`, deviation.md's cut map) of the cut operations' own toolpaths, in machining
  * order over every setup; the surface is drawn from the ±z maps as a closed height-field solid in
- * the part frame. Pure and headless: the renderer runs it on the toolpaths it already reads.
+ * the part frame, read through the stock model's `StockQuery` (SM-4, `cutMapsStock`). Pure and
+ * headless: the renderer runs it on the toolpaths it already reads.
  * Doc: docs/modes/cut-state.md#in-process-stock-display-c5
  */
 import type { StockSize } from '../geometry/face'
@@ -23,6 +24,7 @@ import {
   type SimulateInput,
   type SimulateSetup,
 } from '../toolpath/simulate'
+import { faceSetupFrame, type HeightField, type StockQuery } from '../stock/query'
 import { setupAlignment } from './alignment'
 import { asCutRemovals } from './as-cut'
 import { cutTest } from './cut'
@@ -265,16 +267,18 @@ export interface InProcessStockMesh {
 const EMPTY = 1e-3
 
 /**
- * The solid the ±z cut maps leave: per cell the material from the bottom map's top (part frame,
- * the raw bottom without one) up to the top map's (the raw top without one); a column with none
- * left is empty. Vertices sit at the cell centres (the outermost on the stock's sides), so the top
- * and bottom surfaces are smooth height fields joined by four side walls; an empty column drops
- * its triangles (a through cut has no inner wall). Maps of side directions are ignored.
+ * The solid the stock model leaves (SM-4: read through `StockQuery`, the ±z face frames' height
+ * fields; `cutMapsStock` of the ±z cut maps): per cell the material from the bottom field's top
+ * (part frame, the raw bottom without a cut) up to the top field's (the raw top without one); a
+ * column with none left is empty. Vertices sit at the cell centres (the outermost on the stock's
+ * sides), so the top and bottom surfaces are smooth height fields joined by four side walls; an
+ * empty column drops its triangles (a through cut has no inner wall).
  */
-export function inProcessStockMesh(maps: readonly CutMap[], stock: StockSize): InProcessStockMesh {
-  const top = maps.find((m) => m.direction === '+z')
-  const bottom = maps.find((m) => m.direction === '-z')
-  const cell = top?.cell ?? bottom?.cell ?? SIMULATE_CELL
+export function inProcessStockMesh(q: StockQuery): InProcessStockMesh {
+  const stock = q.stock
+  const top = q.heightField(faceSetupFrame('+z', stock), { mode: 'sample' })
+  const bottom = q.heightField(faceSetupFrame('-z', stock), { mode: 'sample' })
+  const cell = q.cell
   const { length: L, width: W, thickness: T } = stock
   const nu = Math.max(2, Math.ceil(L / cell - 1e-9))
   const nv = Math.max(2, Math.ceil(W / cell - 1e-9))
@@ -283,9 +287,9 @@ export function inProcessStockMesh(maps: readonly CutMap[], stock: StockSize): I
   const n = nu * nv
   const zTop = new Float64Array(n)
   const zBottom = new Float64Array(n).fill(-T)
-  if (top !== undefined)
+  if (top !== undefined && !top.raw)
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) zTop[j * nu + i] = read(top, i, j)
-  if (bottom !== undefined) {
+  if (bottom !== undefined && !bottom.raw) {
     // the bottom face frame is mirrored: read each column where the bottom map holds it
     const { m, t } = faceToFace('+z', '-z', stock)
     for (let j = 0; j < nv; j++)
@@ -344,8 +348,8 @@ function axis(count: number, cell: number, size: number): Float64Array {
   return out
 }
 
-/** The top map's material top at display cell (i, j) (the same grid as the `+z` map). */
-function read(map: CutMap, i: number, j: number): number {
+/** The top field's material top at display cell (i, j) (the same grid as the `+z` field). */
+function read(map: HeightField, i: number, j: number): number {
   return map.h[Math.min(map.nv - 1, j) * map.nu + Math.min(map.nu - 1, i)]!
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Vec3 } from '../../toolpath/model'
-import { toolProfile } from '../../toolpath/simulate'
+import { toolProfile } from '../../toolpath/tool-profile'
 import { bullNose, chamferMill, drill, endMill } from '../../toolpath/testing/fixtures'
 import { firstChange } from '../grbl/emulator/probe-scene'
 import type { MotionKind, MotionSegment } from '../grbl/emulator/motion-tap'

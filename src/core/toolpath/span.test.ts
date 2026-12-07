@@ -2,7 +2,7 @@
 // Doc: docs/modes/safe-links.md#material-check-df224
 import { describe, expect, it } from 'vitest'
 import type { Move, Vec3 } from './model'
-import { movesBounds } from './span'
+import { movesBounds, segsBounds } from './span'
 
 const arc = (to: Vec3, center: [number, number], cw: boolean): Move => ({
   kind: 'arc',
@@ -65,5 +65,31 @@ describe('movesBounds (DF251)', () => {
     }
     close(movesBounds([drill]), [3, 4], [3, 4])
     expect(movesBounds([])).toBeUndefined()
+  })
+})
+
+describe('segsBounds (stock model SM-3)', () => {
+  it("a ring's arcs by what they sweep, a whole circle whole", () => {
+    const b = segsBounds([
+      { kind: 'arc', center: [0, 0], radius: 2, start: 0, sweep: Math.PI / 2 },
+    ])!
+    expect(b.min[0]).toBeCloseTo(0, 12)
+    expect(b.min[1]).toBeCloseTo(0, 12)
+    expect(b.max).toEqual([2, 2])
+    // over the −X extreme, from 135° to 225°
+    const west = segsBounds([
+      { kind: 'arc', center: [10, 0], radius: 1, start: (3 * Math.PI) / 4, sweep: Math.PI / 2 },
+    ])!
+    expect(west.min[0]).toBe(9)
+    expect(west.max[0]).toBeCloseTo(10 - Math.SQRT1_2, 12)
+    const circle = segsBounds([
+      { kind: 'arc', center: [1, 1], radius: 3, start: 1, sweep: -2 * Math.PI },
+    ])!
+    expect(circle).toEqual({ min: [-2, -2], max: [4, 4] })
+    expect(segsBounds([{ kind: 'line', from: [3, -1], to: [-2, 4] }])).toEqual({
+      min: [-2, -1],
+      max: [3, 4],
+    })
+    expect(segsBounds([])).toBeUndefined()
   })
 })

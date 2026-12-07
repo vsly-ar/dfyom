@@ -35,7 +35,7 @@ Heavy operations (toolpath generation, simulation, optimization) run off the UI 
 
 ## Open questions
 
-- Stock model (in-process stock for planning, verification, display, 3+2): [proposal-stock-model.md](proposal-stock-model.md) (draft).
+- Stock model (in-process stock for planning, verification, display, 3+2): [stock-model.md](stock-model.md) (models, roles, tolerances, invariants, the headless `StockQuery` in `src/core/stock/`); the target design and its slices in [proposal-stock-model.md](proposal-stock-model.md) (accepted 2026-12-07).
 - Command layer design: [commands.md](commands.md) ([ADR 0005](../decisions/0005-shared-command-layer.md)).
 - Persistence: [persistence.md](persistence.md) ([ADR 0006](../decisions/0006-project-archive-with-working-folder.md)).
 - Geometry: [geometry.md](geometry.md) ([ADR 0007](../decisions/0007-layered-geometry-without-brep-kernel.md)).

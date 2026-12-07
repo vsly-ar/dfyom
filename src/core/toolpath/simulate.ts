@@ -15,8 +15,9 @@ import { fail, Ok, type AppResult } from '../../shared/result'
 import { localStock, type Direction, type StockSize } from '../geometry/face'
 import { noSteps, type Steps } from '../workers/steps'
 import type { Move, Toolpath, ToolpathTool, Vec2, Vec3 } from './model'
+import { arcExtremes } from './span'
 import { arcSweep, expandDrill } from './stats'
-import { taperedBallProfile } from './stock-heights'
+import { toolProfile, type ToolProfile } from './tool-profile'
 import { fromWcs, setupWcs, type WcsRotation } from './wcs'
 
 /** Default cell (mm): deviation.md § The command. */
@@ -67,43 +68,6 @@ export interface CutMap {
    * input order; 0 = never cut (V3 names the operation of a region, deviation.md#result).
    */
   readonly by: Uint16Array
-}
-
-/** The lower surface of a tool above its tip at radial distance ρ ≤ R (`toolSurface`). */
-export interface ToolProfile {
-  readonly radius: number
-  /** A flat end: the surface is 0 everywhere under the tool. */
-  readonly flat: boolean
-  readonly surface: (rho: number) => number
-}
-
-/** `toolSurface` with the tool's constants taken once (no `Math.tan` per cell). */
-export function toolProfile(tool: ToolpathTool): ToolProfile {
-  if (tool.type === 'taperedBallEndMill') return { ...taperedBallProfile(tool), flat: false }
-  const R = tool.diameter / 2
-  if (tool.type === 'chamferMill') {
-    const tip = (tool.tipDiameter ?? 0) / 2
-    const tan = Math.tan(((tool.angle ?? 90) * Math.PI) / 360)
-    return { radius: R, flat: false, surface: (rho) => (rho <= tip ? 0 : (rho - tip) / tan) }
-  }
-  if (tool.type === 'drill') {
-    const half = ((tool.pointAngle ?? 180) * Math.PI) / 360
-    if (half >= Math.PI / 2 - 1e-12) return { radius: R, flat: true, surface: () => 0 }
-    const tan = Math.tan(half)
-    return { radius: R, flat: false, surface: (rho) => rho / tan }
-  }
-  const re = Math.min(tool.cornerRadius, R)
-  if (re <= 0) return { radius: R, flat: true, surface: () => 0 }
-  const flat = R - re
-  return {
-    radius: R,
-    flat: false,
-    surface: (rho) => {
-      if (rho <= flat) return 0
-      const d = Math.min(re, rho - flat)
-      return re - Math.sqrt(re * re - d * d)
-    },
-  }
 }
 
 /** The cells along u and v of a map of `length` × `width` at `cell` (as `CutGrid` lays them). */
@@ -375,13 +339,12 @@ export class CutGrid {
     let maxX = cx + r * Math.max(lx, hx)
     let minY = cy + r * Math.min(ly, hy)
     let maxY = cy + r * Math.max(ly, hy)
-    for (let k = Math.ceil(lo / (Math.PI / 2)); k * (Math.PI / 2) <= hi; k++) {
-      const q = ((k % 4) + 4) % 4
-      if (q === 0) maxX = cx + r
-      else if (q === 1) maxY = cy + r
-      else if (q === 2) minX = cx - r
-      else minY = cy - r
-    }
+    arcExtremes(cx, cy, r, lo, hi - lo, (x, y) => {
+      minX = Math.min(minX, x)
+      maxX = Math.max(maxX, x)
+      minY = Math.min(minY, y)
+      maxY = Math.max(maxY, y)
+    })
     const [i0, i1] = this.range(minX - R, maxX + R, nu)
     const [j0, j1] = this.range(minY - R, maxY + R, this.nv)
     if (i1 < i0 || j1 < j0) return

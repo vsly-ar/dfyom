@@ -22,7 +22,8 @@ import {
 import { asCutLevel } from './chamfer'
 import { generateRequest, GeneratorRequestSchema } from './request'
 import { chamferMill, HEIGHTS, RATES } from './testing/fixtures'
-import { Heightmap, samples, steps, surfaceOf } from './testing/oracles'
+import { Heightmap, samples, steps } from './testing/oracles'
+import { reachSurface, toolProfile } from './tool-profile'
 import { expectToolpathGolden } from './testing/golden'
 import { violations } from './testing/rules'
 
@@ -304,7 +305,7 @@ function bevelErrors(
   // (this oracle was the whole test time; docs/conventions/testing.md#load-stable-tests).
   const { cell, nx, z } = map
   const shankReach = R - cell
-  const surface = surfaceOf(i.tool)
+  const surface = reachSurface(toolProfile(i.tool))
   for (const s of steps(tp)) {
     if (s.move.kind === 'rapid') continue
     for (const p of samples(s, 0.04)) {

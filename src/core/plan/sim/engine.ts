@@ -12,8 +12,10 @@ import { ColumnMap, MARK_RAPID, type SimStart } from '../../run/sim/column-map'
 import { columnsOf } from '../../run/sim/columns'
 import { takeTiles, type SimTiles, type SimTilesHeader } from '../../run/sim/tiles'
 import type { Vec3 } from '../../toolpath/model'
-import { simulateHeightmap, toolProfile, type ToolProfile } from '../../toolpath/simulate'
+import { simulateHeightmap } from '../../toolpath/simulate'
+import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
 import { stampAsCut } from '../in-process-stock'
+import { cutMapsStock } from '../../stock/z-dexel'
 import type { PlanSimJob } from './job'
 
 /** The index of the first segment whose end is past `t` (`ends.length` when none). */
@@ -101,7 +103,12 @@ export class PlanSimulation {
     if (maps.isErr()) return Err(maps.unwrapErr())
     const stamped = stampAsCut(maps.unwrap(), job.stamps, job.stock)
     const probe = new ColumnMap(job.stock, job.cell)
-    const start = columnsOf(stamped, probe.nu, probe.nv, job.stock.thickness)
+    const start = columnsOf(
+      cutMapsStock(stamped, job.stock, { cell: job.cell }),
+      probe.nu,
+      probe.nv,
+      job.stock.thickness,
+    )
     return Ok(new PlanSimulation(job, id, start))
   }
 

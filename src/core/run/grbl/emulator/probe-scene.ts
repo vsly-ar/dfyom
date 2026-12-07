@@ -11,7 +11,7 @@
  * (away). Every target in the scene closes the input (a conductive surface with the clip on the
  * bit, or any surface for a 3D probe); a non-conductive stock is simply left out.
  */
-import type { ToolProfile } from '../../../toolpath/simulate'
+import type { ToolProfile } from '../../../toolpath/tool-profile'
 import type { Vec3 } from './planner'
 
 /** The probing end of the tool: a flat-end cylinder (the bit) or a ball (a 3D probe's stylus). */
