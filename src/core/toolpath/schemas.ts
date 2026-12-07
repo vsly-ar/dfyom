@@ -236,15 +236,19 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
     region: RegionSchema,
     onZ: z.number(),
     depth: z.number(),
-    // DF108/DF122: a roughing pocket; rest machining after it
+    // DF108/DF122: a roughing pocket; rest machining after it (DF246 follow-up: or after the
+    // region a recut's as-cut pocket cleared)
     roughing: z.literal(true).optional(),
     restAfter: z
-      .object({
-        radius: z.number(),
-        cornerRadius: z.number(),
-        wall: z.number(),
-        floorDepth: z.number(),
-      })
+      .union([
+        z.object({
+          radius: z.number(),
+          cornerRadius: z.number(),
+          wall: z.number(),
+          floorDepth: z.number(),
+        }),
+        z.object({ cleared: RegionSchema, floorDepth: z.number() }),
+      ])
       .optional(),
     // H1: the slot rule's slots (geometry/slots.ts); DF164: a narrow slot's finishing loop
     slots: z

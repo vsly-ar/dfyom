@@ -31,7 +31,7 @@ import {
   type Seg3,
 } from './path'
 import { TOOL_FIT_TOLERANCE } from './pocket'
-import { REST_TOLERANCE, type RestAfter } from './region-pocket'
+import { REST_TOLERANCE, type RoughingRest } from './region-pocket'
 import { arcLeads, blendLink, tangentEnd, type Lead, type Pose } from './leads'
 import { ringCornerRadius, roundCorners } from './corner-rounding'
 import { clipRing, restArea, restLinkClear, type RestArea } from './region-rest'
@@ -93,8 +93,10 @@ export interface RegionProfileOperation {
   readonly restAfter?: ProfileRestAfter | undefined
 }
 
-/** DF122 R4: what a roughing profile cleared: `RestAfter` and the slot it cut (`roughingSlot`). */
-export interface ProfileRestAfter extends RestAfter {
+/**
+ * DF122 R4: what a roughing profile cleared: `RoughingRest` and the slot it cut (`roughingSlot`).
+ */
+export interface ProfileRestAfter extends RoughingRest {
   readonly slotWidth: number
 }
 

@@ -151,4 +151,27 @@ test('a run-cut pocket widened: the clearing reworks only the margin above the o
   await expect(passes.getByRole('button', { name: /^Walls/ })).not.toContainText('Rework')
   await expect(dock.getByText('Rework from 4.5 mm', { exact: true }).first()).toBeVisible()
   await expect(dock.getByRole('button', { name: 'About Rework' })).toBeVisible()
+
+  // DF246 follow-up (0.5.189: "made the pockets a bit deeper and it started the usual slow helix
+  // down through the air"): the widened clones are run and marked, then made 0.25 mm longer per
+  // end (more than the walls' allowance) and 5.7 deep. The levels above the margin cut only the
+  // ends' rings; each clone still rapids down to the margin and clears from there to the new floor
+  await bridgeCall(page, 'design.part.update', {
+    partId,
+    alreadyCut: ['clones1'],
+    cutByRun: planId,
+  })
+  await bridgeCall(page, 'project.apply', {})
+  await bridgeCall(page, 'design.pocket.update', {
+    partId,
+    operationId: 'pocket1',
+    shape: { ...pocketShape('9.9'), length: '16.5' },
+    depth: '5.7',
+  })
+  await bridgeCall(page, 'project.apply', {})
+  const deeper = await exportProgram('deeper.nc')
+  expect(deeper).not.toMatch(/^G1 Z0 F/m)
+  expect(deeper.match(/^Z-4\nG1 Z-4\.5( F[\d.]+)?$/gm)).toHaveLength(3)
+  const deeperZ = [...deeper.matchAll(/^G[123]\b.*Z(-?[\d.]+)/gm)].map((m) => Number(m[1]))
+  expect(Math.min(...deeperZ)).toBeCloseTo(-5.7, 6)
 })

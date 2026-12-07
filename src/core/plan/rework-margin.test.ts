@@ -42,7 +42,7 @@ const pocketShape = (length: string, width: string) => ({
   cornerRadius: '3.5',
 })
 
-async function setup() {
+async function setup(shape = pocketShape('16', '9.82')) {
   const svc = {
     region2d,
     toolpaths: createToolpathCache(),
@@ -52,7 +52,7 @@ async function setup() {
   await s.run('design.pocket.add', {
     partId: s.partId,
     on: 'stock.top',
-    shape: pocketShape('16', '9.82'),
+    shape,
     depth: '5',
   })
   await s.run('design.clones.add', {
@@ -71,6 +71,53 @@ const widen = async (s: PlanSetup) => {
     shape: pocketShape('15.5', '9.9'),
   })
 }
+
+const NEW_FLOOR = -5.7
+const deepen = async (s: PlanSetup) => {
+  await s.run('design.pocket.update', { partId: s.partId, operationId: 'pocket1', depth: '5.7' })
+}
+const widenAndDeepen = async (s: PlanSetup) => {
+  await widen(s)
+  await deepen(s)
+}
+
+/** The user's next edit (DF246 follow-up): the run's 15.5 × 9.9 pockets back to 16 long, 5.7 deep. */
+const lengthenAndDeepen = async (s: PlanSetup) => {
+  await s.run('design.pocket.update', {
+    partId: s.partId,
+    operationId: 'pocket1',
+    shape: pocketShape('16', '9.9'),
+    depth: '5.7',
+  })
+}
+
+/** The run's program, then the edited plan's (`edit` after the run's mark), and the reference. */
+async function recut(
+  edit: (s: PlanSetup) => Promise<void>,
+  shape?: ReturnType<typeof pocketShape>,
+) {
+  const { s, svc } = await setup(shape)
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  const before = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
+  await s.run('design.part.update', { partId: s.partId, alreadyCut: ['clones1'], cutByRun: planId })
+  await s.run('project.apply', {})
+  await edit(s)
+  await s.run('project.apply', {})
+  const after = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
+  const r = await setup(shape)
+  await edit(r.s)
+  await r.s.run('project.apply', {})
+  const id = await r.s.create({ machineLibraryItemId: r.s.machineId })
+  const ref = expectOk(await exportPlan(r.s.d.doc, id, r.svc as never)).text
+  return { s, planId, before, after, ref }
+}
+
+/** Every feed move's end z (a helix or ramp: its samples' lowest). */
+const feedEnds = (text: string) =>
+  parseGcode(text)
+    .flatMap((p) => steps(p.toolpath))
+    .filter((st) => st.move.kind !== 'rapid')
+    .map((st) => samples(st, 0.5).at(-1)![2])
 
 /**
  * `before` then `after` against `before` with `reference`: gouge and leftover areas (mm²), rapids
@@ -172,6 +219,64 @@ describe('rework margin (DF246)', () => {
     expect(o.rapidsInMaterial).toBe(0)
     // far less work than cutting the pockets again from the top
     expect(feedLength(after)).toBeLessThan(feedLength(ref) * 0.4)
+  }, 180_000)
+
+  // DF246 follow-up (the user's next run, TG 2026-12-07: "now I made the pockets a bit deeper
+  // and it started the usual slow helix down through the air")
+  it.each([
+    ['deepened', deepen],
+    ['widened (within the allowance) and deepened', widenAndDeepen],
+  ])(
+    '%s clones: down fast to the margin, then the margin and the new depth',
+    async (_, edit) => {
+      const { s, planId, before, after, ref } = await recut(edit)
+      const ends = feedEnds(after)
+      expect(Math.max(...ends)).toBeLessThanOrEqual(FLOOR + REWORK_MARGIN + 1e-6)
+      expect(Math.min(...ends)).toBeCloseTo(NEW_FLOOR, 6)
+      expect(after).toMatch(/^Z-4\nG1 Z-4\.5( F[\d.]+)?$/m)
+      expect(after).not.toMatch(/^G1 Z0 F/m)
+      const list = s.query('plan.operation.list', { planId }) as {
+        operations: { rework: number | null }[]
+      }
+      expect(list.operations.some((o) => Math.abs((o.rework ?? 0) - 4.5) < 1e-6)).toBe(true)
+      const o = oracle(before, after, ref)
+      expect(o.gouge).toBe(0)
+      expect(o.left).toBeLessThan(0.5)
+      expect(o.rapidsInMaterial).toBe(0)
+      expect(feedLength(after)).toBeLessThan(feedLength(ref) * 0.5)
+    },
+    180_000,
+  )
+
+  it("the user's lengthened and deepened clones: rings clipped to the added ends above the margin", async () => {
+    // the run cut 15.5 × 9.9 (the widened clones); now 16 long (0.25 mm per end, more than the
+    // walls' allowance) and 5.7 deep. 0.5.189 found no split that skips nothing and cleared every
+    // pocket from the top
+    const { before, after, ref } = await recut(lengthenAndDeepen, pocketShape('15.5', '9.9'))
+    expect(after).not.toMatch(/^G1 Z0 F/m)
+    // the whole region from the margin's level down, entered by a rapid to just above it
+    expect(after.match(/^Z-4\nG1 Z-4\.5( F[\d.]+)?$/gm)?.length).toBe(3)
+    expect(Math.min(...feedEnds(after))).toBeCloseTo(NEW_FLOOR, 6)
+    const o = oracle(before, after, ref)
+    expect(o.gouge).toBe(0)
+    expect(o.left).toBeLessThan(0.5)
+    expect(o.rapidsInMaterial).toBe(0)
+    // above the margin only the clipped rings at the ends (and their links): a fraction of the
+    // whole pocket's levels
+    const above = (text: string) =>
+      parseGcode(text)
+        .flatMap((p) => steps(p.toolpath))
+        .filter((st) => st.move.kind !== 'rapid')
+        .filter((st) => samples(st, 0.5).every((q) => q[2] > FLOOR + REWORK_MARGIN + 1e-6))
+        .reduce((a, st) => {
+          const pts = samples(st, 0.5)
+          let l = 0
+          for (let i = 1; i < pts.length; i++)
+            l += Math.hypot(...([0, 1, 2] as const).map((k) => pts[i]![k] - pts[i - 1]![k]))
+          return a + l
+        }, 0)
+    expect(above(after)).toBeLessThan(above(ref) * 0.3)
+    expect(feedLength(after)).toBeLessThan(feedLength(ref) * 0.6)
   }, 180_000)
 
   it('an operation that is not recut keeps its clearing from the top and no rework', async () => {

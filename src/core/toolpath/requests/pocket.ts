@@ -172,11 +172,18 @@ export function pocketRequest(
             // then the whole region from there; no split when it could skip material. DF246: a
             // recut pocket whose added material lies within the walls' allowance has nothing for
             // the clearing above the cleared level (the walls pass takes it)
+            const recut = partial?.asCut === true
+            const within =
+              recut && withinAllowance(region2d, region, partial!.region, w.finishAllowance)
+            // DF246 follow-up: a recut pocket with more added than the allowance (longer, wider,
+            // and deeper or not) clears above the level only the rings that reach the added
+            // material, clipped to what the as-cut pocket cleared (rest machining, DF122 R3); a
+            // roughing rest keeps C4's split of the uncovered part
+            const clippedUpper = recut && !within && rest.restAfter === undefined
             const uncovered =
               partial === undefined
                 ? undefined
-                : partial.asCut === true &&
-                    withinAllowance(region2d, region, partial.region, w.finishAllowance)
+                : within || clippedUpper
                   ? { pieces: [] }
                   : uncoveredRegion(region2d, region, partial.region, reach, R)
             if (
@@ -207,6 +214,29 @@ export function pocketRequest(
               },
             }
             const lower = { ...base, ...below, cutting: c, operation: whole, strategy }
+            const asDeep = partial.level <= placed.onZ - placed.depth + 1e-9
+            if (clippedUpper) {
+              // the whole region down to the level, its rings clipped to what the as-cut pocket
+              // left; roughing levels only when the lower input follows (its finishing pass
+              // takes the walls at full depth)
+              const clipped = {
+                ...base,
+                ...material,
+                cutting: c,
+                operation: {
+                  ...whole,
+                  depth: placed.onZ - partial.level,
+                  ...(asDeep ? {} : { roughing: true as const }),
+                  restAfter: { cleared: partial.region, floorDepth: placed.onZ - partial.level },
+                },
+                strategy,
+              }
+              return {
+                kind: 'regionPocket',
+                ...turned,
+                inputs: asDeep ? [clipped] : [clipped, lower],
+              }
+            }
             if (uncovered.pieces.length === 0)
               return { kind: 'regionPocket', ...turned, inputs: [lower] }
             const upper = {
@@ -223,7 +253,7 @@ export function pocketRequest(
             }
             // DF135 C4: a recut pocket's as-cut version cleared down to its floor (widened,
             // the old one as deep): the whole-region pass would only re-trace the old floor
-            if (partial.asCut === true && partial.level <= placed.onZ - placed.depth + 1e-9)
+            if (partial.asCut === true && asDeep)
               return { kind: 'regionPocket', ...turned, inputs: [upper] }
             return { kind: 'regionPocket', ...turned, inputs: [upper, lower] }
           },
