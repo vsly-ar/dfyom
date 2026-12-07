@@ -17,7 +17,9 @@ import type { Move, Toolpath, ToolpathTool } from '../toolpath/model'
 import { parseGcode } from '../toolpath/testing/gcode'
 import { Heightmap, samples, steps } from '../toolpath/testing/oracles'
 import { cuttingLevels } from '../toolpath/testing/rules'
-import { cutChangedUnits, recutUnits } from '../design/already-cut'
+import { cutChangedUnits, recutUnits, RUN_HISTORY } from '../design/already-cut'
+import { asCutRemovals, recutAsCut } from './as-cut'
+import { loadPlan } from './plan'
 import type { PlanWarning } from './checks'
 import { cutTest } from './cut'
 import type { PlanDTO } from './plan.dto'
@@ -98,9 +100,12 @@ interface Oracle {
   readonly airOverOld: number
 }
 
-/** `before` then `after` against `reference` (one program of the edited design, raw stock). */
+/**
+ * `before` (the runs' programs, in order) then `after` against `reference` (one program of the
+ * edited design, raw stock).
+ */
 function oracle(
-  before: string,
+  before: string | readonly string[],
   after: string,
   reference: string,
   inset = 3.5,
@@ -108,7 +113,8 @@ function oracle(
 ): Oracle {
   const cell = 0.1
   const hm = new Heightmap(SIZE.length, SIZE.width, cell)
-  for (const p of programCuts(before)) hm.sweep(p.tool, p.tp, cell)
+  const runs = typeof before === 'string' ? [before] : before
+  for (const run of runs) for (const p of programCuts(run)) hm.sweep(p.tool, p.tp, cell)
   const inside = (x: number, y: number) =>
     x > POCKET.x0 + inset && x < POCKET.x1 - inset && y > POCKET.y0 + inset && y < POCKET.y1 - inset
   let rapidsInMaterial = 0
@@ -343,3 +349,166 @@ describe('cut state C4: cut only the difference', () => {
     expect((await exportPlan(s.d.doc, planId, svc as never)).isErr()).toBe(true)
   }, 120_000)
 })
+
+// DF249: a run mark keeps every run's as-cut geometry on the plate (the recut's run pushes the
+// replaced mark's), so a later edit cuts the difference to all of them
+// Doc: docs/modes/cut-state.md#run-marks-remember-every-run-df249
+describe('run marks remember every run (DF249)', () => {
+  const pocket = (length: string, width: string, depth: string) => async (s: PlanSetup) => {
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: 'pocket1',
+      shape: { kind: 'rectangle', center: ['40', '25'], length, width, cornerRadius: '3' },
+      depth,
+    })
+  }
+  /** The run of plan `planId` cut the recut pocket again: marked anew, as Run does (C4). */
+  const recutMark = async (s: PlanSetup, planId: string) => {
+    await s.run('design.part.update', {
+      partId: s.partId,
+      alreadyCut: ['facing1', 'pocket1'],
+      cutByRun: planId,
+      recut: ['pocket1'],
+    })
+    await s.run('project.apply', {})
+  }
+  const markOf = (s: PlanSetup) => s.d.doc.parts[s.partId]!.alreadyCutMarks?.['pocket1']
+  const depthsOf = (s: PlanSetup) =>
+    (markOf(s)?.earlier ?? []).map(
+      (r) => (r.asCut[0] as { depth: { source: string } }).depth.source,
+    )
+
+  it('each recut run pushes the replaced one, newest first, capped and without repeats', async () => {
+    const { s } = await setup()
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    await runMarks(s, planId)
+    expect(markOf(s)?.earlier).toBeUndefined()
+    const depths = ['7', '7.5', '8', '8.5', '9']
+    for (const d of depths) {
+      await deepen(d)(s)
+      await s.run('project.apply', {})
+      await recutMark(s, planId)
+    }
+    // the latest run (9) in asCut, the earlier ones newest first, at most RUN_HISTORY
+    expect(RUN_HISTORY).toBe(3)
+    expect(depthsOf(s)).toEqual(['8.5', '8', '7.5'])
+    // a run that cut what an earlier one did (back to 8, then cut again): no repeat
+    await deepen('8')(s)
+    await s.run('project.apply', {})
+    await recutMark(s, planId)
+    expect(depthsOf(s)).toEqual(['9', '8.5', '7.5'])
+    // every run is a removal of its own: the latest `#asCut`, the earlier ones numbered
+    await deepen('10')(s)
+    await s.run('project.apply', {})
+    const plan = loadPlan(s.d.doc, planId, 'test').unwrap()
+    expect(asCutRemovals(plan, region2d).map((r) => r.geometry.id)).toEqual([
+      'pocket1#asCut',
+      'pocket1#asCut1',
+      'pocket1#asCut2',
+      'pocket1#asCut3',
+    ])
+    expect(recutAsCut(s.d.doc.parts[s.partId]!)['pocket1']).toHaveLength(4)
+  }, 120_000)
+
+  it('a mark without earlier runs hashes and removes as before (C4)', async () => {
+    const { s } = await setup()
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    await runMarks(s, planId)
+    await deepen('8')(s)
+    await s.run('project.apply', {})
+    const part = s.d.doc.parts[s.partId]!
+    // the latest run's operations alone, as C4 hashed them
+    expect(recutAsCut(part)['pocket1']).toEqual(markOf(s)!.asCut)
+    const plan = loadPlan(s.d.doc, planId, 'test').unwrap()
+    expect(asCutRemovals(plan, region2d).map((r) => r.geometry.id)).toEqual(['pocket1#asCut'])
+  }, 120_000)
+
+  it('a new stock, Mark as not cut and Clear cut marks forget the earlier runs', async () => {
+    const { s } = await setup()
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    await runMarks(s, planId)
+    await deepen('7')(s)
+    await s.run('project.apply', {})
+    await recutMark(s, planId)
+    expect(depthsOf(s)).toEqual(['6'])
+    // a new stock is a new plate: the latest run stays, the earlier ones go
+    await s.run('design.part.update', { partId: s.partId, stock: { thickness: '13' } })
+    expect(markOf(s)?.asCut).toBeDefined()
+    expect(markOf(s)?.earlier).toBeUndefined()
+    // the same stock again writes nothing
+    await deepen('8')(s)
+    await s.run('project.apply', {})
+    await recutMark(s, planId)
+    await s.run('design.part.update', { partId: s.partId, stock: { thickness: '13' } })
+    expect(depthsOf(s)).toEqual(['7'])
+    // Mark as not cut, then a run cuts it in full: a fresh mark
+    await s.run('design.part.update', { partId: s.partId, alreadyCut: ['facing1'] })
+    expect(markOf(s)).toBeUndefined()
+    await s.run('design.part.update', {
+      partId: s.partId,
+      alreadyCut: ['facing1', 'pocket1'],
+      cutByRun: planId,
+    })
+    expect(markOf(s)?.by).toBe('run')
+    expect(markOf(s)?.earlier).toBeUndefined()
+    // a hand mark keeps no runs; Clear cut marks drops every mark
+    await deepen('9')(s)
+    await s.run('project.apply', {})
+    await recutMark(s, planId)
+    expect(depthsOf(s)).toEqual(['8'])
+    await s.run('design.part.update', { partId: s.partId, alreadyCut: [] })
+    expect(s.d.doc.parts[s.partId]!.alreadyCutMarks).toBeUndefined()
+    await s.run('design.part.update', { partId: s.partId, alreadyCut: ['facing1', 'pocket1'] })
+    expect(markOf(s)).toMatchObject({ by: 'hand' })
+    expect(markOf(s)?.earlier).toBeUndefined()
+  }, 120_000)
+
+  it('two runs of different depths, then deeper: each run counts only down to its own floor', async () => {
+    // run 1: 40 × 30, 6 deep; run 2: 50 × 40 but 3 deep (the ring; the old pocket is deeper);
+    // then 50 × 40, 8 deep. The ring was cut to 3.5 only, the old pocket to 6.5 (faced top −0.5):
+    // the union never claims the ring below its own floor
+    const { s, svc } = await setup()
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const run1 = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
+    await runMarks(s, planId)
+    await pocket('50', '40', '3')(s)
+    await s.run('project.apply', {})
+    const run2 = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
+    await recutMark(s, planId)
+    expect(depthsOf(s)).toEqual(['6'])
+    await pocket('50', '40', '8')(s)
+    await s.run('project.apply', {})
+    const after = expectOk(await exportPlan(s.d.doc, planId, svc as never)).text
+    const ref = await reference(pocket('50', '40', '8'))
+    const o = oracle([run1, run2], after, ref, 3.5, POCKET.floor + REWORK_MARGIN)
+    expect(o.gouge).toBe(0)
+    expect(o.left).toBeLessThan(1)
+    expect(o.rapidsInMaterial).toBe(0)
+    // inside the first run's pocket nothing above its floor's margin
+    expect(o.airOverOld).toBe(0)
+    // the ring starts at the second run's floor's margin, not higher
+    const tp = (
+      s.query('plan.toolpath.get', {
+        planId,
+        planOperationId: opOf(s.plan(planId), 'pocket1').id,
+      }) as { toolpath: Toolpath }
+    ).toolpath
+    expect(cuttingLevels(tp)[0]!).toBeLessThanOrEqual(-3.5 + REWORK_MARGIN + 1e-6)
+    expect(cuttingLevels(tp)[0]!).toBeGreaterThan(POCKET.floor)
+    // against the latest run alone (the ring 3 deep, the middle too) the middle is cut from 3
+    expect(feedLengthOf(after)).toBeLessThan(feedLengthOf(ref) * 0.6)
+  }, 180_000)
+})
+
+/** Feed length (mm) of a program. */
+const feedLengthOf = (text: string) =>
+  parseGcode(text)
+    .flatMap((p) => steps(p.toolpath))
+    .filter((st) => st.move.kind !== 'rapid')
+    .reduce((a, st) => {
+      const pts = samples(st, 0.5)
+      let l = 0
+      for (let i = 1; i < pts.length; i++)
+        l += Math.hypot(...([0, 1, 2] as const).map((k) => pts[i]![k] - pts[i - 1]![k]))
+      return a + l
+    }, 0)

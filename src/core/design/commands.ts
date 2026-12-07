@@ -76,7 +76,7 @@ import {
   type Shape,
 } from './operation'
 import { checkDisabledList, disabledState, dropDisabledWarnings } from './disabled'
-import { checkCutList, cutMarksFor } from './already-cut'
+import { checkCutList, cutMarksFor, withoutEarlierRuns } from './already-cut'
 import { baseOf } from './frozen-memo'
 import {
   AnchorDtoSchema,
@@ -1798,8 +1798,13 @@ const partUpdate = defineCommand({
       if (snap.isErr()) return snap
       // the same values and link write nothing (not even a new takenAt)
       const next = snap.unwrap()
-      if (prev?.libraryItemId !== next.libraryItemId || !deepEqual(prev?.values, next.values))
+      if (prev?.libraryItemId !== next.libraryItemId || !deepEqual(prev?.values, next.values)) {
         draft.snapshots[target.stock] = next
+        // DF249: a new stock is a new plate; the run marks keep only their latest run
+        // (cut-state.md#run-marks-remember-every-run-df249)
+        const latest = withoutEarlierRuns(target.alreadyCutMarks)
+        if (latest !== undefined) target.alreadyCutMarks = latest
+      }
     }
     const loaded = restock ? load(draft, args.partId, where) : first
     if (loaded.isErr()) return loaded

@@ -32,7 +32,7 @@ Clear a pass's box to switch it off: it cuts nothing and stays in the list to sw
 
 ## Rework
 
-A pocket a run already cut and that was edited since (wider, deeper) is cut again for the difference only. Its Clearing row then shows **Rework**: the levels above the old floor are air and are left out, the tool goes down fast to just above the old floor and clears only the last 0.5 mm of it again (in case Z zero was set a little differently this time), and everything below it when the pocket is deeper. A pocket widened by no more than the [[finishing-allowance|finishing allowance]] per side leaves the added ring to the Walls pass; widened more, the levels above the old floor cut only along the added walls. The tooltip shows the depth the clearing starts at.
+A pocket a run already cut and that was edited since (wider, deeper) is cut again for the difference only. Its Clearing row then shows **Rework**: the levels above the old floor are air and are left out, the tool goes down fast to just above the old floor and clears only the last 0.5 mm of it again (in case Z zero was set a little differently this time), and everything below it when the pocket is deeper. A pocket widened by no more than the [[finishing-allowance|finishing allowance]] per side leaves the added ring to the Walls pass; widened more, the levels above the old floor cut only along the added walls. When several runs cut the pocket (each edit run and marked), the old pocket is all of them together, each as deep as that run cut. The tooltip shows the depth the clearing starts at.
 
 ## Adding a pass
 

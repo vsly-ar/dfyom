@@ -6,7 +6,7 @@
  * through depths and openings (plan/through.ts) count what the run already removed.
  * Doc: docs/modes/cut-state.md#cutting-only-the-difference-c4
  */
-import { recutUnits } from '../design/already-cut'
+import { asCutRuns, recutUnits } from '../design/already-cut'
 import { unitOfOperation } from '../design/disabled'
 import { toGeometryInput } from '../design/geometry-input'
 import { partFromDTO } from '../design/operation'
@@ -26,7 +26,10 @@ import {
 import type { MaterialBand } from '../geometry/through-depth'
 import type { LoadedPlan } from './plan'
 
-/** The id suffix of a hidden as-cut removal (never a design id: ids are word characters). */
+/**
+ * The id suffix of a hidden as-cut removal (never a design id: ids are word characters): the
+ * latest run's; an earlier run's adds its place in the mark's `earlier` (DF249: `#asCut1`, …).
+ */
 const SUFFIX = '#asCut'
 
 /** One hidden removal: an as-cut operation's geometry (`id` + `#asCut`) and where it sits. */
@@ -40,23 +43,32 @@ export interface AsCutRemoval {
   readonly setup: number
 }
 
-/** Whether a geometry id is a hidden as-cut removal's. */
-export const isAsCutId = (id: string): boolean => id.endsWith(SUFFIX)
+/** Whether a geometry id is a hidden as-cut removal's (any run's). */
+export const isAsCutId = (id: string): boolean => /#asCut\d*$/.test(id)
 
 /**
  * The recut units' as-cut operations by unit (C4): what the input hash takes, so a recut
- * operation regenerates when it starts or stops being recut. Empty without recut units.
+ * operation regenerates when it starts or stops being recut. A mark with earlier runs (DF249)
+ * gives every run's, latest first; one without, the latest's alone (the hashes of C4). Empty
+ * without recut units.
  */
-export function recutAsCut(part: PartDTO): Readonly<Record<string, readonly OperationDTO[]>> {
-  const out: Record<string, readonly OperationDTO[]> = {}
-  for (const id of recutUnits(part)) out[id] = part.alreadyCutMarks?.[id]?.asCut ?? []
+export function recutAsCut(
+  part: PartDTO,
+): Readonly<Record<string, readonly OperationDTO[] | readonly (readonly OperationDTO[])[]>> {
+  const out: Record<string, readonly OperationDTO[] | readonly (readonly OperationDTO[])[]> = {}
+  for (const id of recutUnits(part)) {
+    const runs = asCutRuns(part.alreadyCutMarks?.[id])
+    out[id] = runs.length > 1 ? runs : (runs[0] ?? [])
+  }
   return out
 }
 
 /**
- * The hidden as-cut removals of the plan's recut units. A unit whose as-cut operations no longer
- * evaluate in the part (a surface they stood on is gone) or that no plan operation machines has
- * none: it is then cut in full again (more air, never less material).
+ * The hidden as-cut removals of the plan's recut units: every run's the mark keeps (DF249, the
+ * latest's and its earlier runs'), each run's operations evaluated on their own, so the removal
+ * model unions what the runs cleared, each down to its own floor. A run whose as-cut operations no
+ * longer evaluate in the part (a surface they stood on is gone) adds none; a unit that no plan
+ * operation machines has none: it is then cut in full again (more air, never less material).
  */
 export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined): AsCutRemoval[] {
   const dto = plan.dto.design.part
@@ -74,33 +86,36 @@ export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined):
   })
   const out: AsCutRemoval[] = []
   for (const unit of units) {
-    const asCut = dto.alreadyCutMarks?.[unit]?.asCut ?? []
+    const runs = asCutRuns(dto.alreadyCutMarks?.[unit])
     const own = dto.operations.filter((o) => unitOfOperation(dto, o.id) === unit)
     const places = own
       .map((o) => placeOf.get(o.id))
       .filter((p): p is { index: number; setup: number } => p !== undefined)
-    if (asCut.length === 0 || places.length === 0) continue
+    if (runs.length === 0 || places.length === 0) continue
     const first = places.reduce((a, b) => (b.index < a.index ? b : a))
-    // the as-cut operations in place of the unit's current ones (where its first one was)
     const at = dto.operations.findIndex((o) => unitOfOperation(dto, o.id) === unit)
-    const operations = [
-      ...dto.operations.slice(0, at).filter((o) => !own.includes(o)),
-      ...asCut,
-      ...dto.operations.slice(at).filter((o) => !own.includes(o)),
-    ]
-    const variant = partFromDTO({ ...dto, operations })
-    if (variant.isErr()) continue
-    const input = toGeometryInput(variant.unwrap(), plan.stock, port)
-    if (input.isErr()) continue
-    const ids = new Set(asCut.map((o) => o.id))
-    for (const g of input.unwrap().operations)
-      if (ids.has(g.id))
-        out.push({
-          geometry: { ...g, id: g.id + SUFFIX },
-          unit,
-          index: first.index,
-          setup: first.setup,
-        })
+    runs.forEach((asCut, run) => {
+      // the run's as-cut operations in place of the unit's current ones (where its first one was)
+      const operations = [
+        ...dto.operations.slice(0, at).filter((o) => !own.includes(o)),
+        ...asCut,
+        ...dto.operations.slice(at).filter((o) => !own.includes(o)),
+      ]
+      const variant = partFromDTO({ ...dto, operations })
+      if (variant.isErr()) return
+      const input = toGeometryInput(variant.unwrap(), plan.stock, port)
+      if (input.isErr()) return
+      const ids = new Set(asCut.map((o) => o.id))
+      const suffix = run === 0 ? SUFFIX : SUFFIX + String(run)
+      for (const g of input.unwrap().operations)
+        if (ids.has(g.id))
+          out.push({
+            geometry: { ...g, id: g.id + suffix },
+            unit,
+            index: first.index,
+            setup: first.setup,
+          })
+    })
   }
   return out
 }
@@ -125,6 +140,8 @@ export function asCutTops(
   const out = new Map<string, MaterialBand>()
   for (const r of removals) {
     const twin = r.geometry
+    // the latest run's twin only (DF249: an earlier run's groove may differ)
+    if (!twin.id.endsWith(SUFFIX)) continue
     const id = twin.id.slice(0, -SUFFIX.length)
     const op = ops.find((o) => o.id === id)
     if (op === undefined) continue
