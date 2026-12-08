@@ -1,7 +1,10 @@
 // Test-only: the 3+2 plan of stock model SM-10c/SM-10d (a 30 × 16 r4 pocket 6 mm deep on a 15°
 // plane over the front edge of the top face of a 100 × 60 × 30 block, beside a Ø14 pocket 3 mm
-// deep on the top), planned on the test machine, with its exports collected. Not app code.
-// Doc: docs/architecture/stock-model.md#sm-10c-implemented, #sm-10d-implemented
+// deep on the top), planned on the test machine, with its exports collected. SM-10h's variants:
+// `cover`, a 40 × 30 top pocket 8 mm deep over the plane pocket (cut first, in the axis setup);
+// `inner`, a 16 × 10 r4 pocket 10 mm deep on the plane inside the plane pocket (a second tilted
+// operation of the same tool: a link between them). Not app code.
+// Doc: docs/architecture/stock-model.md#sm-10c-implemented, #sm-10d-implemented, #sm-10h-implemented
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createDispatcher, type Dispatcher } from '../commands/dispatcher'
@@ -26,7 +29,9 @@ export const TILTED_PLANE: UserPlaneDTO = {
 }
 
 /** A plan on the 100 × 60 × 30 block: a pocket on the 15° plane and a pocket on the top face. */
-export async function tiltedPlan() {
+export async function tiltedPlan(
+  opts: { readonly cover?: boolean; readonly inner?: boolean } = {},
+) {
   const ui = uiSource()
   const s = await planSetup({ part: false, stock: testStock('30') })
   const doc = s.d.doc
@@ -37,6 +42,7 @@ export async function tiltedPlan() {
       return Promise.resolve(Ok({ filePath: target }))
     },
   }
+  const toolpaths = createToolpathCache()
   const d: Dispatcher = createDispatcher({
     registry: expectOk(createAppRegistry()),
     doc: {
@@ -47,7 +53,7 @@ export async function tiltedPlan() {
     services: {
       workers: createInProcessWorkers(),
       library: s.library,
-      toolpaths: createToolpathCache(),
+      toolpaths,
       exportFiles: files,
     },
   })
@@ -71,9 +77,28 @@ export async function tiltedPlan() {
     shape: { kind: 'circle', center: ['20', '48'], diameter: '14' },
     depth: '3',
   })
+  if (opts.cover === true)
+    await run('design.pocket.add', {
+      partId,
+      shape: { kind: 'rectangle', center: ['50', '20'], length: '40', width: '30' },
+      depth: '8',
+    })
+  if (opts.inner === true)
+    await run('design.pocket.add', {
+      partId,
+      on: 'plane1',
+      shape: {
+        kind: 'rectangle',
+        center: ['50', '20'],
+        length: '16',
+        width: '10',
+        cornerRadius: '4',
+      },
+      depth: '10',
+    })
   await run('project.apply', {})
   const { planId } = (await run('plan.create', { partId, machineLibraryItemId: s.machineId })) as {
     planId: string
   }
-  return { d, run, planId, written, ui }
+  return { d, run, planId, written, ui, toolpaths }
 }

@@ -34,6 +34,7 @@ import type { PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 import { surfacePlane } from './order'
 import type { TiltGeometry } from '../geometry/plane'
+import type { TiltTruth } from '../toolpath/tilt'
 import { setupTilt } from './setup-frame'
 import { loadPlan, setupOf, type LoadedPlan } from './plan'
 import { planMaterialBands, planThroughDepths } from './through'
@@ -93,6 +94,12 @@ export interface PlanOperationInput {
    * latest. Absent = none.
    */
   readonly planeFaced?: number
+  /**
+   * SM-10h: on a tilted setup, the truth before the operation (the earlier setups and the setup's
+   * earlier operations, `tiltTruth`), set by `ensureToolpath` before the request is built: no operation starts above its material. Not in
+   * the hash: the chained `inputHash` covers the earlier operations. Absent = the stock box.
+   */
+  readonly tiltTruth?: TiltTruth
   /** The tool copy and its id in the plan's snapshots (`Toolpath.tool`). */
   readonly tool: Tool
   readonly toolSnapshotId: string

@@ -41,7 +41,8 @@ import { STOCK_CELL } from '../toolpath/stock-heights'
 import { fromWcs, toWcs, type SetupWcs } from '../toolpath/wcs'
 import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { simulateTilt } from '../toolpath/simulate'
-import { tiltGround } from '../toolpath/tilt'
+import { tiltGround, type TiltTruth } from '../toolpath/tilt'
+import { tiltTruth } from './tilt-truth'
 import { stockSizeOf } from './aids'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { PlanWarning } from './checks'
@@ -62,6 +63,21 @@ export interface Before {
  * stock frame (up to their WCS), so one's cut carries into another's field.
  */
 const approachOf = (s: Frame): string => s.tilt?.plane.id ?? s.direction
+
+/**
+ * An earlier setup's operation the setup `first` reads: one of its approach, or (SM-10h) any
+ * when `first` is tilted (the truth after every earlier setup is its field's top).
+ */
+const readsEarlier = (first: Frame, earlier: Frame): boolean =>
+  first.tilt !== undefined || approachOf(earlier) === approachOf(first)
+
+/**
+ * SM-10h: the truth after the earlier setups (`before`, every approach) in a tilted setup's frame;
+ * undefined for an axis setup or without earlier setups.
+ */
+function truthOf(plan: LoadedPlan, first: Frame, before: readonly Before[]): TiltTruth | undefined {
+  return first.tilt === undefined ? undefined : tiltTruth(first, stockSizeOf(plan), before)
+}
 
 /** The setup's WCS turn, from its resolved frame (SM-10r). */
 function wcsOf(plan: LoadedPlan, s: Frame): SetupWcs {
@@ -279,6 +295,11 @@ export interface SetupTravel {
    * Line or chamfer, or any without the claims (no 2D port).
    */
   readonly unchecked: readonly boolean[]
+  /**
+   * SM-10h: a tilted setup's truth after every earlier setup (the field's top under the stock
+   * box); absent for an axis setup or without earlier setups.
+   */
+  readonly truth?: TiltTruth
 }
 
 function setupTravel(
@@ -293,12 +314,15 @@ function setupTravel(
       ? []
       : before.filter((b) => approachOf(b.input.setup) === approachOf(first.setup))
   const claims = first === undefined ? undefined : setupClaims(plan, first.setup, port)
+  const truth =
+    first === undefined || before === undefined ? undefined : truthOf(plan, first.setup, before)
   return {
     seed: first === undefined ? [] : earlierOf(plan, first.setup, same),
     key: same.map((b) => b.input.inputHash),
     sources: same.map((b) => b.toolpath),
     ...(claims === undefined ? {} : { claims }),
     unchecked: recutOps(plan, all, claims),
+    ...(truth === undefined ? {} : { truth }),
   }
 }
 
@@ -330,7 +354,8 @@ function checkSetup(
       ...(path === undefined || recut[i] === true ? { skip: true } : {}),
     }
   })
-  // SM-10c: a tilted setup's field covers its footprint, its top the tilted stock box
+  // SM-10c: a tilted setup's field covers its footprint, its top the tilted stock box; SM-10h: no
+  // higher than the truth after every earlier setup
   const tilt = first.setup.tilt
   const face = tilt?.stock ?? localStock(first.setup.direction, stockSizeOf(plan))
   const stock: [number, number] =
@@ -345,7 +370,14 @@ function checkSetup(
     [-zero[0], -zero[1]],
     [...ops.map((o) => o.toolpath), ...earlier.map((b) => b.toolpath)],
     radius,
-    tilt === undefined ? undefined : tiltGround(tilt, first.setup.rotation, first.setup.zero),
+    tilt === undefined
+      ? undefined
+      : tiltGround(
+          tilt,
+          first.setup.rotation,
+          first.setup.zero,
+          truthOf(plan, first.setup, before),
+        ),
   )
   for (const b of earlier) cutField(field, b.tool, b.toolpath)
   // what the claims stand on: the setup's already-cut operations (and each other)
@@ -361,8 +393,9 @@ function checkSetup(
 }
 
 /**
- * The earlier setups' toolpaths of `all`'s face (generated where stale), for the export's travel
- * pass and check; undefined when one cannot be generated (its cut is unknown).
+ * The earlier setups' toolpaths of `all`'s face (every earlier setup for a tilted setup, SM-10h:
+ * its truth), generated where stale, for the export's travel pass, check and holder check;
+ * undefined when one cannot be generated (its cut is unknown).
  */
 export async function earlierSetups(
   doc: ProjectDoc,
@@ -386,7 +419,7 @@ export async function earlierSetups(
     )
     if (ins.isErr()) return undefined
     for (const input of ins.unwrap()) {
-      if (approachOf(input.setup) !== approachOf(first.setup)) continue
+      if (!readsEarlier(first.setup, input.setup)) continue
       const tp = await ensureToolpath(
         services.toolpaths,
         services.workers,
@@ -448,11 +481,11 @@ function currentBefore(
 ): Before[] | undefined {
   const index = plan.setups.findIndex((s) => s.id === setup.id)
   const own = inputs.find((i) => i.setup.id === setup.id)?.setup
-  const approach = own === undefined ? undefined : approachOf(own)
   const earlierIds = new Set(plan.setups.slice(0, Math.max(0, index)).map((s) => s.id))
   const before: Before[] = []
   for (const input of inputs) {
-    if (!earlierIds.has(input.setup.id) || approachOf(input.setup) !== approach) continue
+    if (!earlierIds.has(input.setup.id) || own === undefined || !readsEarlier(own, input.setup))
+      continue
     const tp = toolpaths.get(input.inputHash)
     if (tp === undefined) return undefined
     before.push({ input, toolpath: tp })

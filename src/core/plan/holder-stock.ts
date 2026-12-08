@@ -33,8 +33,9 @@ import { CutGrid, toFace } from '../toolpath/simulate'
 import { moveEnd } from '../toolpath/stats'
 import { toolProfile } from '../toolpath/tool-profile'
 import { fromWcs, setupWcs } from '../toolpath/wcs'
-import { stockWOver, type TiltGeometry } from '../geometry/plane'
-import { tiltGround } from '../toolpath/tilt'
+import type { TiltGeometry } from '../geometry/plane'
+import { groundTopOver, tiltGround, type TiltTruth } from '../toolpath/tilt'
+import { tiltTruth } from './tilt-truth'
 import { stockSizeOf } from './aids'
 import type { PlanWarning } from './checks'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
@@ -126,9 +127,15 @@ export function holderStockCheck(
   const checked = new Set(
     entries.flatMap((e, i) => (envelopes[i]!.length > 0 ? [e.input.planOperationId] : [])),
   )
-  // SM-10c: a tilted setup's parts against its stock box, in its frame
-  const tilt = entries[0]?.input.setup.tilt
-  if (tilt !== undefined) return tiltedHolderCheck(entries, envelopes, checked, tilt)
+  // SM-10c: a tilted setup's parts against its stock box, in its frame; SM-10h: under the truth
+  // after the earlier setups (the entries of other setups, every approach)
+  const own = entries.at(-1)?.input.setup
+  const tilt = own?.tilt
+  if (own !== undefined && tilt !== undefined) {
+    const earlier = entries.filter((e) => e.input.setup.id !== own.id)
+    const truth = tiltTruth(own, stockSizeOf(plan), earlier)
+    return tiltedHolderCheck(entries, envelopes, checked, tilt, truth)
+  }
   const dips = entries.map(
     (e, i) =>
       envelopes[i]!.length > 0 &&
@@ -215,16 +222,18 @@ function operationHit(
 /**
  * SM-10c: the check on a tilted setup, in its frame (WCS: Z0 on the plane, the stock rising above
  * it). Per move of an operation of the program, each part's bottom (the move's lowest tip + the
- * part's `zFrom`) against the **uncut** stock box's highest w over the move's square widened by
- * the part's radius + `HOLDER_STOCK_MARGIN` (`stockWOver`, exact at a vertex). Conservative: what
- * earlier operations cut is not subtracted, so a nut is never let into a cavity (a hit asks for a
- * longer stickout). Doc: docs/architecture/stock-model.md#sm-10c-implemented
+ * part's `zFrom`) against the stock box's highest w over the move's square widened by the part's
+ * radius + `HOLDER_STOCK_MARGIN` (`stockWOver`, exact at a vertex), no higher than the truth after
+ * the earlier setups (SM-10h, `groundTopOver`). Conservative: what this setup's own earlier
+ * operations cut is not subtracted, so a nut is never let into its cavity (a hit asks for a longer
+ * stickout). Doc: docs/architecture/stock-model.md#sm-10c-implemented, #sm-10h-implemented
  */
 function tiltedHolderCheck(
   entries: readonly HolderEntry[],
   envelopes: readonly ClearanceSegment[][],
   checked: ReadonlySet<string>,
   tilt: TiltGeometry,
+  truth: TiltTruth | undefined,
 ): HolderStockResult {
   const hits: HolderStockHit[] = []
   let swept = false
@@ -232,7 +241,7 @@ function tiltedHolderCheck(
     const env = envelopes[i]!
     if (!e.check || e.input.cut === true || env.length === 0) continue
     const s = e.input.setup
-    const g = tiltGround(tilt, s.rotation, s.zero)
+    const g = tiltGround(tilt, s.rotation, s.zero, truth)
     const own: { hit: IndexedHit; end: readonly [number, number] }[] = []
     let at: Vec3 | undefined
     let index = 0
@@ -264,7 +273,7 @@ function tiltedHolderCheck(
             Math.max(...xy.map((q) => q[0])) + r,
             Math.max(...xy.map((q) => q[1])) + r,
           ]
-          const top = stockWOver(g.frame, g.part, lo, hi)?.top
+          const top = groundTopOver(g, lo, hi)
           if (top === undefined || top - partZ <= CLEARANCE_TOL) continue
           if (worst === undefined || top - partZ > worst.depth)
             worst = { part: seg.part, depth: top - partZ, partZ, material: top, tipZ: tip }
@@ -317,10 +326,11 @@ export function currentSetupHolder(
   const earlierIds = new Set(plan.setups.slice(0, Math.max(0, index)).map((s) => s.id))
   const entries: HolderEntry[] = []
   for (const input of inputs) {
+    // SM-10h: a tilted setup reads every earlier setup (its truth)
     if (
       !earlierIds.has(input.setup.id) ||
-      input.setup.direction !== direction ||
-      input.setup.tilt?.plane.id !== plane
+      (plane === undefined &&
+        (input.setup.direction !== direction || input.setup.tilt !== undefined))
     )
       continue
     const tp = toolpaths.get(input.inputHash)

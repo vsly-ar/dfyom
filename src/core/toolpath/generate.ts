@@ -25,6 +25,7 @@ import type { ProjectDoc } from '../project/document'
 import { loadPlan } from '../plan/plan'
 import { asCutStamps, type AsCutStamp } from '../plan/in-process-stock'
 import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
+import { tiltTruth } from '../plan/tilt-truth'
 import { hashJson } from '../plan/snapshot'
 import { readsTruth } from '../stock/adaptive-seed'
 import type { GeneratorRequest } from './request'
@@ -211,6 +212,40 @@ async function seeded(
 }
 
 /**
+ * SM-10h: `input` with the truth before it when it is on a tilted setup (the earlier setups and
+ * the setup's own earlier operations; their toolpaths ensured first, in machining order), so each
+ * operation starts at the material left (`tiltedTargets`). Unknown (an earlier operation fails, the plan cannot be read): the input as
+ * it is (the stock box, as before SM-10h); an abort aborts.
+ * Doc: docs/architecture/stock-model.md#sm-10h-implemented
+ */
+async function withTiltTruth(
+  cache: ToolpathCache,
+  workers: WorkerPort,
+  input: PlanOperationInput,
+  ctl: WorkerControl,
+  region2d: Region2dPort | undefined,
+  upstream: PlanUpstream,
+): AsyncAppResult<PlanOperationInput> {
+  if (input.setup.tilt === undefined) return Ok(input)
+  const before = upstream.before(input.planOperationId)
+  if (before.isErr()) return Ok(input)
+  const earlier: UpstreamEntry[] = []
+  const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
+  for (const e of before.unwrap().inputs) {
+    const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
+    if (tp.isErr()) return tp.unwrapErr().code === 'op.aborted' ? tp : Ok(input)
+    earlier.push({ input: e, toolpath: tp.unwrap().toolpath })
+  }
+  const stock = {
+    length: input.stock.length.canonical,
+    width: input.stock.width.canonical,
+    thickness: input.stock.thickness.canonical,
+  }
+  const truth = tiltTruth(input.setup, stock, earlier)
+  return Ok(truth === undefined ? input : { ...input, tiltTruth: truth })
+}
+
+/**
  * The current toolpath of one plan operation: the cache entry for its `inputHash`, else
  * generated on the `toolpath` lane and stored. Shared by the job and the export.
  *
@@ -232,7 +267,10 @@ export async function ensureToolpath(
     cache.remember(input.planId, input.planOperationId, input.inputHash)
     return Ok({ toolpath: hit, status: 'cached' })
   }
-  const request = toGeneratorInputs(input, region2d)
+  // SM-10h: a tilted setup's operation starts at what the earlier setups left
+  const truthful = await withTiltTruth(cache, workers, input, ctl, region2d, upstream)
+  if (truthful.isErr()) return truthful
+  const request = toGeneratorInputs(truthful.unwrap(), region2d)
   if (request.isErr()) return request
   let req = request.unwrap()
   let view: string | undefined
