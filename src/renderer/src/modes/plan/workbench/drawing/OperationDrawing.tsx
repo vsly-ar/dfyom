@@ -46,6 +46,7 @@ import { loadedPlanOf, type PlanOperationView } from '../../model'
 import { usePlanData } from '../../plan-store'
 import { useOperationUpdate } from '../../useOperationUpdate'
 import type { PassRow } from '../workbench-model'
+import { useDecorRelief } from './useDecorRelief'
 import {
   bandTops,
   dragDelta,
@@ -133,6 +134,10 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const shownTp = roughing ? tps.rough?.toolpath : own
   const passId = pass?.id
   const passType = pass?.type
+  // PW14b: a decorative pass's relief (its pattern shaded) under its toolpath
+  const decorTool = pass !== undefined && isDecorType(pass.type) ? dto?.tool : undefined
+  const decorLib = decorTool === undefined ? undefined : loaded?.tools.get(decorTool)
+  const relief = useDecorRelief(decorTool === undefined ? undefined : shownTp, decorLib, decorTool)
   const others = tps.others
   const model = sheetModel({
     shownTp,
@@ -467,7 +472,19 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
                     data-testid="drawing-union"
                   />
                 ) : null}
-                <g data-testid="drawing-pass" className={overlay ? styles['quiet'] : undefined}>
+                {relief !== undefined ? (
+                  <image
+                    className={styles['relief']}
+                    data-testid="drawing-relief"
+                    href={relief.href}
+                    preserveAspectRatio="none"
+                    {...reliefBox(relief, (p) => toScreenIn('plan', p))}
+                  />
+                ) : null}
+                <g
+                  data-testid="drawing-pass"
+                  className={overlay || relief !== undefined ? styles['quiet'] : undefined}
+                >
                   {roleLayers(model.shown, (p) => toScreenIn('plan', p), 'plan')}
                 </g>
                 {overlay ? (
@@ -1019,6 +1036,16 @@ function segmentsPath(
 }
 
 /** A box grown by `by` (mm), as a closed path. */
+/** PW14b: the relief image's screen box from its corners in the toolpath's frame. */
+function reliefBox(
+  r: { x0: number; y0: number; x1: number; y1: number },
+  scr: (p: Pt) => Pt,
+): { x: number; y: number; width: number; height: number } {
+  const a = scr([r.x0, r.y1])
+  const b = scr([r.x1, r.y0])
+  return { x: a[0], y: a[1], width: b[0] - a[0], height: b[1] - a[1] }
+}
+
 function boxPath(b: Box2, scr: (p: Pt) => Pt, by: number): string {
   const lo = scr([b.min[0] - by, b.min[1] - by])
   const hi = scr([b.max[0] + by, b.max[1] + by])

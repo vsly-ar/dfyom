@@ -1,0 +1,201 @@
+/**
+ * PW14b: a decorative pass's relief, the look of its pattern before simulating: its toolpath's
+ * feeds stamped with the tool's profile every half cell over a fine local grid of the strokes'
+ * bounds only, starting flat at the decorated surface (a preview, not the simulation: a stamp
+ * sits on the nearest cell), then shaded by its normals (a hillshade lit from the upper left).
+ * The drawing lays it under the toolpath; the cell is as fine as `budget` cells allow (at least
+ * `RELIEF_CELL_MIN`): a 60 × 40 mm floor at about 0.13 mm, finer than the simulation's column
+ * map (0.25 mm). Pure and headless.
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14b
+ */
+import type { Move, Toolpath, ToolpathTool, Vec3 } from './model'
+import { toolProfile, type ToolProfile } from './tool-profile'
+
+/** The relief's finest cell (mm). */
+export const RELIEF_CELL_MIN = 0.05
+/** The relief's cell budget: 0.6 MB of heights and of pixels; about 50 ms for a 60 × 40 mm floor. */
+export const RELIEF_BUDGET = 150_000
+
+/** A relief: depths below the decorated surface on a grid (row 0 at `y0`). */
+export interface DecorRelief {
+  /** The grid's lower-left corner in the toolpath's frame (mm). */
+  readonly x0: number
+  readonly y0: number
+  readonly cell: number
+  readonly nu: number
+  readonly nv: number
+  /** The decorated surface's z (the toolpath's frame). */
+  readonly surface: number
+  /** Per cell the depth cut below the surface (mm, ≥ 0), row by row from `y0`. */
+  readonly depth: Float32Array
+  /** The deepest cut (mm). */
+  readonly deepest: number
+}
+
+/**
+ * The relief of a decorative pass's toolpath cut by `tool`; undefined without a cut. The surface
+ * is where its strokes are entered (the lowest end of an approach feed, `generateDecor`).
+ */
+export function decorRelief(
+  tp: Toolpath,
+  tool: ToolpathTool,
+  budget: number = RELIEF_BUDGET,
+): DecorRelief | undefined {
+  const moves = tp.passes.flatMap((p) => p.moves)
+  let surface = Infinity
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const m of moves) {
+    if (m.kind !== 'line') continue
+    if (m.role === 'approach') surface = Math.min(surface, m.to[2])
+    if (m.role === 'cut' || m.role === 'plunge') {
+      x0 = Math.min(x0, m.to[0])
+      y0 = Math.min(y0, m.to[1])
+      x1 = Math.max(x1, m.to[0])
+      y1 = Math.max(y1, m.to[1])
+    }
+  }
+  if (!(x1 >= x0) || !Number.isFinite(surface)) return undefined
+  const profile = toolProfile(tool)
+  // the tool reaches out only as far as its profile is above the deepest tip (the kernel)
+  const reach = contactReach(profile, surface - minZ(moves))
+  x0 -= reach
+  y0 -= reach
+  x1 += reach
+  y1 += reach
+  const length = x1 - x0
+  const width = y1 - y0
+  let cell = Math.max(RELIEF_CELL_MIN, Math.sqrt((length * width) / budget) * 1.001)
+  while (Math.ceil(length / cell) * Math.ceil(width / cell) > budget) cell *= 1.01
+  const nu = Math.max(1, Math.ceil(length / cell))
+  const nv = Math.max(1, Math.ceil(width / cell))
+  const h = new Float32Array(nu * nv).fill(surface)
+  // the kernel: per cell offset within the reach, the profile's height above the tip there
+  const k = Math.ceil(reach / cell)
+  const kernel: number[] = []
+  for (let dj = -k; dj <= k; dj++)
+    for (let di = -k; di <= k; di++) {
+      const rho = Math.hypot(di, dj) * cell
+      if (rho <= reach) kernel.push(di, dj, profile.flat ? 0 : profile.surface(rho))
+    }
+  const stamp = (x: number, y: number, z: number) => {
+    const ci = Math.round((x - x0) / cell - 0.5)
+    const cj = Math.round((y - y0) / cell - 0.5)
+    for (let q = 0; q < kernel.length; q += 3) {
+      const i = ci + kernel[q]!
+      const j = cj + kernel[q + 1]!
+      if (i < 0 || j < 0 || i >= nu || j >= nv) continue
+      const v = z + kernel[q + 2]!
+      const o = j * nu + i
+      if (v < h[o]!) h[o] = v
+    }
+  }
+  // each feed below the surface, stamped every half cell (a scallop of well under a micron)
+  let at: Vec3 | undefined
+  for (const m of moves) {
+    if (m.kind !== 'line' || at === undefined) {
+      at = m.kind === 'drill' ? [m.at[0], m.at[1], m.retract] : m.to
+      continue
+    }
+    const a = at
+    const b = m.to
+    at = b
+    if (a[2] >= surface && b[2] >= surface) continue
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (cell / 2)))
+    for (let t = 0; t <= n; t++) {
+      const f = t / n
+      const z = a[2] + (b[2] - a[2]) * f
+      if (z < surface) stamp(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, z)
+    }
+  }
+  const depth = new Float32Array(nu * nv)
+  let deepest = 0
+  for (let o = 0; o < depth.length; o++) {
+    const d = surface - h[o]!
+    depth[o] = d
+    if (d > deepest) deepest = d
+  }
+  return { x0, y0, cell, nu, nv, surface, depth, deepest }
+}
+
+/** The lowest z of the feed moves' ends. */
+function minZ(moves: readonly Move[]): number {
+  let z = Infinity
+  for (const m of moves) if (m.kind === 'line') z = Math.min(z, m.to[2])
+  return z
+}
+
+/** The radius at which the profile rises `depth` above its tip (its radius beyond). */
+function contactReach(p: ToolProfile, depth: number): number {
+  if (p.flat || depth <= 0) return p.radius
+  if (p.surface(p.radius) <= depth) return p.radius
+  let lo = 0
+  let hi = p.radius
+  for (let k = 0; k < 50; k++) {
+    const mid = (lo + hi) / 2
+    if (p.surface(mid) <= depth) lo = mid
+    else hi = mid
+  }
+  return hi
+}
+
+/** The light the relief is shaded by: from the upper left, 45° up (unit vector). */
+const LIGHT: Vec3 = (() => {
+  const l: Vec3 = [-1, 1, Math.SQRT2]
+  const n = Math.hypot(...l)
+  return [l[0] / n, l[1] / n, l[2] / n]
+})()
+
+/**
+ * The relief as RGBA pixels (`nu` × `nv`, the first row the top, at `y0 + nv·cell`): a grey
+ * from its normals (central differences, lit by `LIGHT`), `exaggerate` × the slopes so a shallow
+ * pattern still reads; cells not cut are transparent.
+ */
+export function reliefPixels(r: DecorRelief, exaggerate = 2): Uint8ClampedArray {
+  const { nu, nv, cell, depth } = r
+  const out = new Uint8ClampedArray(nu * nv * 4)
+  const at = (i: number, j: number) =>
+    depth[Math.min(nv - 1, Math.max(0, j)) * nu + Math.min(nu - 1, Math.max(0, i))]!
+  for (let j = 0; j < nv; j++)
+    for (let i = 0; i < nu; i++) {
+      const d = depth[j * nu + i]!
+      const o = ((nv - 1 - j) * nu + i) * 4
+      if (d < 1e-3) continue
+      // the surface z = −depth: its slopes
+      const dx = (-(at(i + 1, j) - at(i - 1, j)) / (2 * cell)) * exaggerate
+      const dy = (-(at(i, j + 1) - at(i, j - 1)) / (2 * cell)) * exaggerate
+      const lit = (-dx * LIGHT[0] - dy * LIGHT[1] + LIGHT[2]) / Math.hypot(dx, dy, 1)
+      const g = Math.round(255 * (0.18 + 0.78 * Math.max(0, lit)))
+      out[o] = g
+      out[o + 1] = g
+      out[o + 2] = g
+      out[o + 3] = 255
+    }
+  return out
+}
+
+/**
+ * The relief as an RGBA texture to multiply over a shaded surface (the simulation's and the 3D
+ * view's overlay), row 0 at `y0`: white where it is lit as a flat floor or more (no change),
+ * down to `shadow` where it faces away, `exaggerate` × the slopes; cells not cut white.
+ */
+export function reliefMultiply(r: DecorRelief, exaggerate = 2, shadow = 0.35): Uint8ClampedArray {
+  const { nu, nv, cell, depth } = r
+  const out = new Uint8ClampedArray(nu * nv * 4).fill(255)
+  const at = (i: number, j: number) =>
+    depth[Math.min(nv - 1, Math.max(0, j)) * nu + Math.min(nu - 1, Math.max(0, i))]!
+  for (let j = 0; j < nv; j++)
+    for (let i = 0; i < nu; i++) {
+      if (depth[j * nu + i]! < 1e-3) continue
+      const dx = (-(at(i + 1, j) - at(i - 1, j)) / (2 * cell)) * exaggerate
+      const dy = (-(at(i, j + 1) - at(i, j - 1)) / (2 * cell)) * exaggerate
+      const lit = (-dx * LIGHT[0] - dy * LIGHT[1] + LIGHT[2]) / Math.hypot(dx, dy, 1)
+      // a flat floor is lit LIGHT[2]: it keeps its shade
+      const f = Math.min(1, shadow + ((1 - shadow) * Math.max(0, lit)) / LIGHT[2])
+      const o = (j * nu + i) * 4
+      out[o] = out[o + 1] = out[o + 2] = Math.round(255 * f)
+    }
+  return out
+}

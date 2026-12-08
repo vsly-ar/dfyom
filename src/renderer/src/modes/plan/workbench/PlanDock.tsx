@@ -2,14 +2,15 @@
 // registry (`PLAN_DOCK_TABS`: Passes, Feeds, Presets) and its own layouts (`dockLayouts['plan.*']`),
 // shown while a plan operation is selected. Passes: the operation's pass list and the shown pass's
 // params (PassesTab.tsx); Feeds: today's feeds-and-speeds card of the operation's cutting pass
-// (FeedsGroup.tsx); Presets: the shown pass's ranked presets, the applied one and Save as preset
+// (FeedsGroup.tsx), a decorative pass's own when it is the shown pass (DecorFeeds.tsx, PW14b); Presets: the shown pass's ranked presets, the applied one and Save as preset
 // (PresetsTab.tsx, PW12). A finding about one of these fields (the inspector's Checks, the plan's list)
 // shows its tab (the dock's `reveal`, a user's action), selects its pass and focuses the field.
 // Doc: docs/plans/proposal-plan-workbench.md#the-dock-in-plan, #implementation-pw5,
 // docs/modes/run-layout.md#311-implementation-notes
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
-import { flatOperation } from '../../../../../core/plan/passes/persisted'
+import { isDecorType } from '../../../../../core/plan/passes/model'
+import { flatOperation, operationPasses } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
 import { planMessages } from '../../../messages/plan'
@@ -25,6 +26,7 @@ import { FeedsLevel } from '../FeedsLevel'
 import { FEED_FIELDS } from '../operation-fields'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { useOperationUpdate } from '../useOperationUpdate'
+import { DecorFeeds } from './DecorFeeds'
 import { FinishFeeds } from './FinishFeeds'
 import { PassesTab } from './PassesTab'
 import { PresetsTab } from './PresetsTab'
@@ -72,6 +74,11 @@ export function PlanDock({
   const rows = passRows(plan, op)
   const chosen = usePlanState((s) => s.passChoice[op.id])
   const shown = shownPass(rows, chosen)
+  // PW14b: a decorative pass shown: the Feeds tab shows its own feeds
+  const decorPass =
+    shown !== undefined && isDecorType(shown.type)
+      ? operationPasses(plan, op).find((p) => p.id === shown.id)
+      : undefined
   const hasTool = view?.tool != null
   // PW11: the operation's toolpath, for the cutting pass's time at each feeds level
   const toolpathEntry = usePlanData(plan.id)?.toolpaths[op.id]
@@ -165,50 +172,65 @@ export function PlanDock({
     ),
     feeds: tab(
       'feeds',
-      <>
-        <FeedsGroup
+      decorPass !== undefined && shown !== undefined && isDecorType(shown.type) ? (
+        <DecorFeeds
           plan={plan}
           op={flat}
           view={view}
-          fields={kind === undefined ? [] : feedFields(kind)}
-          hasTool={hasTool}
+          pass={decorPass}
+          type={shown.type}
           units={units}
           readOnly={readOnly}
           findings={findings}
-          onUpdate={update}
+          onPasses={passes}
           onCancelGesture={cancelGesture}
-          level={
-            hasTool && view !== undefined ? (
-              <FeedsLevel
-                view={view}
-                ownLevel={flat.level}
-                machineLevel={machineFeedsLevel(plan)}
-                toolpath={toolpath}
-                outdated={toolpathOutdated}
-                passType={rows.find((r) => r.enabled && !NOT_CUTTING.has(r.type))?.type}
-                units={units}
-                readOnly={readOnly}
-                onLevel={(level) => update({ level })}
-                onLoad={(load) => update({ load })}
-                adaptive={adaptiveInput(view, toolDiameter)}
-              />
-            ) : undefined
-          }
         />
-        {/* PW6: each finishing pass's own feeds */}
-        {hasTool && view !== undefined ? (
-          <FinishFeeds
+      ) : (
+        <>
+          <FeedsGroup
             plan={plan}
-            planOp={op}
             op={flat}
             view={view}
+            fields={kind === undefined ? [] : feedFields(kind)}
+            hasTool={hasTool}
             units={units}
             readOnly={readOnly}
-            onPasses={passes}
+            findings={findings}
+            onUpdate={update}
             onCancelGesture={cancelGesture}
+            level={
+              hasTool && view !== undefined ? (
+                <FeedsLevel
+                  view={view}
+                  ownLevel={flat.level}
+                  machineLevel={machineFeedsLevel(plan)}
+                  toolpath={toolpath}
+                  outdated={toolpathOutdated}
+                  passType={rows.find((r) => r.enabled && !NOT_CUTTING.has(r.type))?.type}
+                  units={units}
+                  readOnly={readOnly}
+                  onLevel={(level) => update({ level })}
+                  onLoad={(load) => update({ load })}
+                  adaptive={adaptiveInput(view, toolDiameter)}
+                />
+              ) : undefined
+            }
           />
-        ) : null}
-      </>,
+          {/* PW6: each finishing pass's own feeds */}
+          {hasTool && view !== undefined ? (
+            <FinishFeeds
+              plan={plan}
+              planOp={op}
+              op={flat}
+              view={view}
+              units={units}
+              readOnly={readOnly}
+              onPasses={passes}
+              onCancelGesture={cancelGesture}
+            />
+          ) : null}
+        </>
+      ),
     ),
     presets: tab(
       'presets',

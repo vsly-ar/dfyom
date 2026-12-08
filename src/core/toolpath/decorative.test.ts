@@ -21,6 +21,7 @@ import {
 import type { ToolpathTool, Vec2 } from './model'
 import { pathMetrics } from './metrics'
 import { TEXTURE_LENGTH, TEXTURE_PITCH } from '../plan/passes/decor'
+import { decorRelief, RELIEF_BUDGET, reliefPixels } from './decor-relief'
 import { simulateHeightmap } from './simulate'
 import { bullNose, chamferMill } from './testing/fixtures'
 
@@ -271,5 +272,34 @@ describe('texture look (PW14b)', () => {
     const phase = (y: number) => (((Math.min(...rows.get(y)!) % step) + step) % step) / step
     const shift = (((phase(ys[1]!) - phase(ys[0]!)) % 1) + 1) % 1
     expect(shift).toBeCloseTo(0.5, 6)
+  })
+})
+
+describe('relief (PW14b)', () => {
+  it.each(['texture', 'raster', 'crosshatch'] as const)(
+    '%s: a fine grid over the strokes only, depths within the max depth, shaded',
+    (pattern) => {
+      const i = input({ pattern })
+      const r = decorRelief(generateDecor(i).unwrap(), i.tool)!
+      expect(r.surface).toBeCloseTo(SURFACE, 9)
+      expect(r.cell).toBeLessThan(0.1)
+      expect(r.nu * r.nv).toBeLessThanOrEqual(RELIEF_BUDGET)
+      // the area 13–47 × 13–37 grown by the tool radius
+      expect(r.x0).toBeGreaterThan(10 - 1e-6)
+      expect(r.x0 + r.nu * r.cell).toBeLessThan(50 + 2 * r.cell)
+      expect(r.deepest).toBeLessThanOrEqual(0.6 + 0.011)
+      expect(r.deepest).toBeGreaterThan(0.25)
+      const px = reliefPixels(r)
+      expect(px.length).toBe(r.nu * r.nv * 4)
+      const lit = new Set<number>()
+      for (let k = 0; k < px.length; k += 4) if (px[k + 3] === 255) lit.add(px[k]!)
+      // a pattern, not a flat tint: many greys
+      expect(lit.size).toBeGreaterThan(50)
+    },
+  )
+  it('no cut, no relief', () => {
+    const i = input({ pattern: 'texture' })
+    const empty = { ...generateDecor(i).unwrap(), passes: [] }
+    expect(decorRelief(empty, i.tool)).toBeUndefined()
   })
 })

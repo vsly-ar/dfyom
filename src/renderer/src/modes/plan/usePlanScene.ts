@@ -13,7 +13,8 @@
 // - the frame, DF184's tile window, DF198 SP4's reach and BH2–BH4's bed holes:
 //   plan-scene-placement.ts;
 // - DF122's rest region (`shownRest`), DF132 H5's holder ghost (plan-scene-holder.ts) and DF135
-//   C5's in-process stock (useInProcessStock.ts).
+//   C5's in-process stock (useInProcessStock.ts); PW14b: the decorative passes' reliefs
+//   (useDecorOverlays.ts).
 // - v0.7 PW5: with a plan operation selected, its toolpath at full strength and the others faded
 //   (`focused`); a click on a drawn toolpath selects its operation (`onToolpathClick`); the
 //   framing is workbench/usePlanFocus.ts.
@@ -41,6 +42,7 @@ import { sceneWorkholding } from './plan-scene-workholding'
 import { useAidOverlay } from './useAidOverlay'
 import { useAlignmentOverlays } from './useAlignmentOverlays'
 import { useClampDrag } from './useClampDrag'
+import { useDecorOverlays } from './useDecorOverlays'
 import { useInProcessStock } from './useInProcessStock'
 import { planSimStore, usePlanSim } from './workbench/sim/plan-sim-store'
 import { useScenePlan } from './useScenePlan'
@@ -130,6 +132,19 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   }, [sim, simActive, simStockId, simMaterial])
   const simTool =
     simActive && (simStockId !== undefined || simMesh !== undefined) ? (simTip ?? null) : null
+  // PW14b: the decorative passes' reliefs: in the Simulation view those cut by the playhead (a
+  // tilted job's truth is drawn as it is), in the 3D view every generated one
+  const decorAll = useDecorOverlays(doc, plan, setup, data)
+  const simTime = usePlanSim((s) => s.time)
+  const simTilted = usePlanSim((s) => s.tilted)
+  const decor = useMemo(() => {
+    if (!simActive) return decorAll
+    const job = sim.job()
+    if (simTilted || job === undefined || simStockId === undefined) return []
+    return decorAll.filter((d) =>
+      job.units.some((u) => u.planOperationId === d.id && u.end <= simTime + 1e-6),
+    )
+  }, [decorAll, simActive, simTilted, simStockId, simTime, sim])
   return useMemo(() => {
     if (data === undefined || plan === undefined || setup === undefined || doc === undefined)
       return null
@@ -188,8 +203,10 @@ export function usePlanScene(mode: AppMode): RunScene | null {
           ? {}
           : { inProcessStock }),
       ...simLayer,
+      ...(decor.length === 0 ? {} : { decor }),
     }
   }, [
+    decor,
     inProcessStock,
     simMesh,
     simLayer,
