@@ -146,6 +146,9 @@ export interface QuantityInputBaseProps {
   stepKey?: string
   /** Static explanation of the field: the (i) tip on the title row (DF105); a `HelpTip` (DF229). */
   info?: TipContent
+  /** v0.7 PW16: the (i)'s active views and their id (Field `views`, `viewsId`). */
+  views?: FieldProps['views']
+  viewsId?: string | undefined
   /** DF229 (HL2): the `$N` chip after the label (`Field`'s `code`). */
   code?: number | readonly number[] | undefined
   /** Provenance tag at the title row's end ("Preset", "Default"); `title` = the full sentence. */
@@ -274,6 +277,8 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     stepUncapped = false,
     stepKey,
     info,
+    views,
+    viewsId,
     code,
     tag,
     inheritedTolerance,
@@ -1044,6 +1049,8 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
         label={label}
         illustration={illustration}
         {...(info !== undefined ? { info } : {})}
+        views={views}
+        viewsId={viewsId}
         {...(code !== undefined ? { code } : {})}
         {...(tag !== undefined ? { tag } : {})}
         onLabelPress={returnToInput}

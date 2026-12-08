@@ -59,6 +59,17 @@
   color: var(--text);
 }
 
+/* v0.7 PW16: an active (i) (a param sketch) in the label: the plain (i)'s place and glyph size,
+   its own button look (ui/info: the accent underline) */
+.label .activeInfo {
+  margin: -6px -6px -6px -2px;
+}
+
+.label .activeInfo svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
 .info svg {
   width: var(--icon-sm);
   height: var(--icon-sm);

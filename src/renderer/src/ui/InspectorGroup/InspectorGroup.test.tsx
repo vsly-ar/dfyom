@@ -17,6 +17,31 @@ const field = (label: string) => (
 )
 
 describe('InspectorGroup', () => {
+  it('PW16: with views its (i) is an active (i), the view opening under the title', async () => {
+    const { user } = renderUi(
+      <InspectorGroup
+        title="Walls"
+        info="Finishes the walls."
+        infoLabel="About the Walls pass"
+        views={[{ kind: 'anim', label: 'Pass motion', render: () => <p>motion body</p> }]}
+        viewsId="test.pass"
+      >
+        {field('Allowance')}
+      </InspectorGroup>,
+    )
+    const info = screen.getByRole('button', { name: 'About the Walls pass' })
+    expect(info).toHaveAttribute('aria-expanded', 'false')
+    await user.click(info)
+    const view = screen.getByRole('group', { name: 'Pass motion' })
+    const region = screen.getByRole('region', { name: 'Walls' })
+    expect(region).toContainElement(view)
+    expect(
+      view.compareDocumentPosition(screen.getByLabelText('Allowance')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    await expectNoAxeViolations()
+  })
+
   it('is a region named by its title with an h3 heading; later groups draw a rule', () => {
     renderUi(
       <div>

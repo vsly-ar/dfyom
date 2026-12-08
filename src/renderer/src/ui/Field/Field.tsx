@@ -6,6 +6,9 @@
 // The title row carries the static explanation as an (i) tip (`info`) and a provenance tag
 // (`tag`); a press on it can focus without side effects (`onLabelPress`):
 // docs/conventions/inspector-layout.md#info-tips-df105, #title-row-click-df111
+// v0.7 PW16: with `views` the (i) is an active (i) (a param sketch, info-tips.md#active-i): a
+// button after the label, its inline views in a slot above the row (Field renders it); the
+// control is then named by the label's text alone (`aria-labelledby`).
 import { Icon } from '../icons/Icon'
 import {
   cloneElement,
@@ -21,7 +24,9 @@ import {
   type ReactNode,
 } from 'react'
 import { Button } from '../Button/Button'
+import { ActiveInfo, type ActiveView } from '../info/ActiveInfo'
 import { Info } from '../info/Info'
+import { InfoSlot, useInfoSlotHost } from '../info/infoSlot'
 import { grblNumbers, isHelpTip, type TipContent } from '../info/help-tip'
 import { GrblCode, tipParts } from '../info/HelpTipView'
 import { Tooltip } from '../Tooltip/Tooltip'
@@ -103,6 +108,7 @@ function tipNames(info: TipContent | undefined, code: number | readonly number[]
 export interface FieldControlProps {
   id?: string
   'aria-describedby'?: string
+  'aria-labelledby'?: string
   'aria-invalid'?: boolean
   readOnly?: boolean
 }
@@ -143,6 +149,12 @@ export interface FieldProps {
    * A `HelpTip` (DF229) lays out what, why, Typical, Unset, GRBL and More › and is hoverable.
    */
   info?: TipContent
+  /**
+   * v0.7 PW16: the active (i)'s views (a `sketch` of what the value means from real data); with
+   * `viewsId`, its stable id (`plan.param.stepover`). Needs `info` (the hover text).
+   */
+  views?: readonly ActiveView[] | undefined
+  viewsId?: string | undefined
   /**
    * DF229 (HL2): the GRBL settings the field mirrors, as a `$N` chip after the label text
    * (inspector-layout.md rule 9). When `info` is a help tip naming the same settings, the chip is
@@ -186,6 +198,8 @@ export function Field({
   kind = 'value',
   children,
   info,
+  views,
+  viewsId,
   code,
   tag,
   onLabelPress,
@@ -203,6 +217,10 @@ export function Field({
   const lockReasonId = `${base}-lock-reason`
   const infoId = `${base}-info`
   const tagId = `${base}-tag`
+  const labelTextId = `${base}-label`
+  const host = useInfoSlotHost()
+  const active =
+    info !== undefined && views !== undefined && views.length > 0 && viewsId !== undefined
   const lockName = lock?.name ?? (typeof label === 'string' ? `Lock ${label}` : 'Lock value')
   const lockDisabled = lock?.disabledReason !== undefined
 
@@ -331,6 +349,8 @@ export function Field({
     ? cloneElement(children, {
         id: controlId,
         ...(describedBy ? { 'aria-describedby': describedBy } : {}),
+        // PW16: the active (i) button sits in the label; the name stays the label's text
+        ...(active ? { 'aria-labelledby': labelTextId } : {}),
         ...(invalid ? { 'aria-invalid': true } : {}),
         ...(readOnly && kind === 'value' ? { readOnly: true } : {}),
       })
@@ -340,228 +360,246 @@ export function Field({
   const hasSupport = shown !== undefined || hasOthers
 
   return (
-    <div
-      data-kind={kind}
-      data-layout={layout}
-      data-readonly={readOnly || undefined}
-      data-invalid={invalid || undefined}
-      data-pending={pending !== undefined || undefined}
-      // F1 on the field opens its help article (DF229, inspector-layout.md rule 10)
-      data-help-article={tip?.article}
-      ref={fieldRef}
-      className={[styles['field'], className].filter(Boolean).join(' ')}
-      {...focusHandlers}
-    >
-      <label
-        htmlFor={controlId}
-        className={styles['label']}
-        {...(onLabelPress
-          ? {
-              onClick: (e: React.MouseEvent<HTMLLabelElement>) => {
-                e.preventDefault()
-                onLabelPress()
-              },
-            }
-          : {})}
+    <>
+      {active ? host.slot : null}
+      <div
+        data-kind={kind}
+        data-layout={layout}
+        data-readonly={readOnly || undefined}
+        data-invalid={invalid || undefined}
+        data-pending={pending !== undefined || undefined}
+        // F1 on the field opens its help article (DF229, inspector-layout.md rule 10)
+        data-help-article={tip?.article}
+        ref={fieldRef}
+        className={[styles['field'], className].filter(Boolean).join(' ')}
+        {...focusHandlers}
       >
-        {illustration ? <span className={styles['illustration']}>{illustration}</span> : null}
-        {/* PW11: one line; a label longer than its column clips with "…" (useFieldLabelWidth
+        <label
+          htmlFor={controlId}
+          className={styles['label']}
+          {...(onLabelPress
+            ? {
+                onClick: (e: React.MouseEvent<HTMLLabelElement>) => {
+                  e.preventDefault()
+                  onLabelPress()
+                },
+              }
+            : {})}
+        >
+          {illustration ? <span className={styles['illustration']}>{illustration}</span> : null}
+          {/* PW11: one line; a label longer than its column clips with "…" (useFieldLabelWidth
             widens the column where the pane has the room) */}
-        {typeof label === 'string' ? (
-          <span className={styles['labelText']} data-label-text="">
-            <TruncatedText revealOnFocus={info === undefined}>{label}</TruncatedText>
+          {typeof label === 'string' ? (
+            <span className={styles['labelText']} data-label-text="" id={labelTextId}>
+              <TruncatedText revealOnFocus={info === undefined}>{label}</TruncatedText>
+            </span>
+          ) : (
+            <span className={styles['labelText']} data-label-text="" id={labelTextId}>
+              {label}
+            </span>
+          )}
+          {code === undefined ? null : <GrblCode n={code} spoken={!tipNames(info, code)} />}
+          {active ? (
+            <InfoSlot value={host.el}>
+              <ActiveInfo
+                id={infoId}
+                label={infoMessages.about(typeof label === 'string' ? label : '')}
+                infoId={viewsId}
+                views={views}
+                side="top"
+                align="start"
+                testId="field-info"
+                className={styles['activeInfo']}
+              >
+                {info}
+              </ActiveInfo>
+            </InfoSlot>
+          ) : tip !== undefined ? (
+            <Tooltip
+              content={
+                infoFocus && labelClipped && typeof label === 'string' ? (
+                  <>
+                    <span className={styles['tipLabel']} data-testid="field-tip-label">
+                      {label}
+                    </span>
+                    {tip.content}
+                  </>
+                ) : (
+                  tip.content
+                )
+              }
+              side="top"
+              align="start"
+              open={infoHover || infoFocus}
+              onOpenChange={setInfoHover}
+              hoverable={tip.help}
+            >
+              <span
+                className={styles['info']}
+                aria-hidden="true"
+                data-testid="field-info"
+                // a press on (i) neither focuses the control nor opens anything (DF105 rule 6)
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                }}
+              >
+                <Icon name="info" />
+              </span>
+            </Tooltip>
+          ) : null}
+        </label>
+        {tip !== undefined && !active ? (
+          <span id={infoId} hidden>
+            {tip.text}
           </span>
-        ) : (
-          <span className={styles['labelText']} data-label-text="">
-            {label}
+        ) : null}
+        {tag !== undefined ? (
+          <span id={tagId} hidden>
+            {tag.title}
           </span>
-        )}
-        {code === undefined ? null : <GrblCode n={code} spoken={!tipNames(info, code)} />}
-        {tip !== undefined ? (
-          <Tooltip
-            content={
-              infoFocus && labelClipped && typeof label === 'string' ? (
-                <>
-                  <span className={styles['tipLabel']} data-testid="field-tip-label">
-                    {label}
-                  </span>
-                  {tip.content}
-                </>
-              ) : (
-                tip.content
-              )
-            }
-            side="top"
-            align="start"
-            open={infoHover || infoFocus}
-            onOpenChange={setInfoHover}
-            hoverable={tip.help}
-          >
-            <span
-              className={styles['info']}
-              aria-hidden="true"
-              data-testid="field-info"
-              // a press on (i) neither focuses the control nor opens anything (DF105 rule 6)
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
+        ) : null}
+        {lock ? (
+          <Tooltip content={lock.disabledReason ?? lockName}>
+            <button
+              type="button"
+              className={styles['lock']}
+              aria-label={lockName}
+              aria-pressed={lock.locked}
+              {...(lockDisabled ? { 'aria-disabled': true, 'aria-describedby': lockReasonId } : {})}
+              onClick={() => {
+                if (!lockDisabled) lock.onLockedChange(!lock.locked)
               }}
             >
-              <Icon name="info" />
-            </span>
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <rect x="3.5" y="7" width="9" height="6.5" rx="1.2" />
+                <path
+                  d={lock.locked ? 'M5.5 7V5a2.5 2.5 0 0 1 5 0v2' : 'M5.5 7V5a2.5 2.5 0 0 1 4.9-.7'}
+                />
+              </svg>
+            </button>
           </Tooltip>
         ) : null}
-      </label>
-      {tip !== undefined ? (
-        <span id={infoId} hidden>
-          {tip.text}
-        </span>
-      ) : null}
-      {tag !== undefined ? (
-        <span id={tagId} hidden>
-          {tag.title}
-        </span>
-      ) : null}
-      {lock ? (
-        <Tooltip content={lock.disabledReason ?? lockName}>
-          <button
-            type="button"
-            className={styles['lock']}
-            aria-label={lockName}
-            aria-pressed={lock.locked}
-            {...(lockDisabled ? { 'aria-disabled': true, 'aria-describedby': lockReasonId } : {})}
-            onClick={() => {
-              if (!lockDisabled) lock.onLockedChange(!lock.locked)
-            }}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-              <rect x="3.5" y="7" width="9" height="6.5" rx="1.2" />
-              <path
-                d={lock.locked ? 'M5.5 7V5a2.5 2.5 0 0 1 5 0v2' : 'M5.5 7V5a2.5 2.5 0 0 1 4.9-.7'}
-              />
-            </svg>
-          </button>
-        </Tooltip>
-      ) : null}
-      <div className={styles['control']} {...(pending !== undefined ? { title: pending } : {})}>
-        {/* PW11: the provenance tag inside the input box (FieldInput), not on the title row */}
-        <FieldTagContext.Provider value={tag}>{control}</FieldTagContext.Provider>
-      </div>
-      {hasSupport ? (
-        <div ref={supportRef} className={styles['support']} data-tier={tier}>
-          {shown !== undefined ? (
-            <div ref={echoRef} id={echoId} className={styles['item']} data-severity="echo">
-              <span />
-              <span>{shown}</span>
-              <span />
-            </div>
-          ) : null}
-          {primary ? (
-            <div className={styles['item']} data-severity={primary.severity}>
-              {primary.icon ?? ICON[primary.severity]}
-              <MessageText id={statusId} message={primary} />
-              <span className={styles['actions']}>
-                {primary.fix ? (
-                  // a warning's fix is the suggested action (primary); an error's fix is a plain
-                  // correction of the typed text, as on the design system page
-                  primary.severity === 'error' || primary.fix.plain === true ? (
-                    <Button size="sm" onClick={primary.fix.onApply}>
-                      {primary.fix.label}
-                    </Button>
-                  ) : (
+        <div className={styles['control']} {...(pending !== undefined ? { title: pending } : {})}>
+          {/* PW11: the provenance tag inside the input box (FieldInput), not on the title row */}
+          <FieldTagContext.Provider value={tag}>{control}</FieldTagContext.Provider>
+        </div>
+        {hasSupport ? (
+          <div ref={supportRef} className={styles['support']} data-tier={tier}>
+            {shown !== undefined ? (
+              <div ref={echoRef} id={echoId} className={styles['item']} data-severity="echo">
+                <span />
+                <span>{shown}</span>
+                <span />
+              </div>
+            ) : null}
+            {primary ? (
+              <div className={styles['item']} data-severity={primary.severity}>
+                {primary.icon ?? ICON[primary.severity]}
+                <MessageText id={statusId} message={primary} />
+                <span className={styles['actions']}>
+                  {primary.fix ? (
+                    // a warning's fix is the suggested action (primary); an error's fix is a plain
+                    // correction of the typed text, as on the design system page
+                    primary.severity === 'error' || primary.fix.plain === true ? (
+                      <Button size="sm" onClick={primary.fix.onApply}>
+                        {primary.fix.label}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon={primary.fix.icon ?? <Icon name="check" />}
+                        onClick={primary.fix.onApply}
+                      >
+                        {primary.fix.label}
+                      </Button>
+                    )
+                  ) : null}
+                  {primary.fix && primary.alternative && primary.severity !== 'error' ? (
                     <Button
                       size="sm"
-                      variant="primary"
-                      icon={primary.fix.icon ?? <Icon name="check" />}
-                      onClick={primary.fix.onApply}
+                      {...(primary.alternative.icon ? { icon: primary.alternative.icon } : {})}
+                      onClick={primary.alternative.onApply}
                     >
-                      {primary.fix.label}
+                      {primary.alternative.label}
                     </Button>
-                  )
-                ) : null}
-                {primary.fix && primary.alternative && primary.severity !== 'error' ? (
-                  <Button
-                    size="sm"
-                    {...(primary.alternative.icon ? { icon: primary.alternative.icon } : {})}
-                    onClick={primary.alternative.onApply}
-                  >
-                    {primary.alternative.label}
-                  </Button>
-                ) : null}
-                {primary.severity === 'soft' ? (
-                  <Tooltip content="Dismiss">
-                    <button
-                      ref={dismissRef}
-                      type="button"
-                      className={styles['quick']}
-                      aria-label="Dismiss warning"
-                      onClick={() => {
-                        focusNext.current = 'show'
-                        setDismissed((d) => new Set(d).add(primary.id))
-                      }}
-                    >
-                      <Icon name="close" />
-                    </button>
-                  </Tooltip>
-                ) : null}
-              </span>
-            </div>
-          ) : null}
-          {second ? (
-            <div className={styles['item']} data-severity={second.severity}>
-              {second.icon ?? ICON[second.severity]}
-              <MessageText id={secondId} message={second} />
-              <span />
-            </div>
-          ) : null}
-          {lock?.disabledReason !== undefined ? (
-            <div className={styles['item']} data-severity="note">
-              <Icon name="lock" />
-              <span id={lockReasonId}>{lock.disabledReason}</span>
-              <span />
-            </div>
-          ) : null}
-          {dismissedCount > 0 ? (
-            <button
-              ref={showRef}
-              type="button"
-              className={styles['more']}
-              onClick={() => {
-                focusNext.current = 'dismiss'
-                setDismissed(new Set())
-              }}
-            >
-              <Icon name="warning" />
-              {dismissedCount} dismissed · Show
-            </button>
-          ) : null}
-          {rest.length > 0 ? (
-            <>
+                  ) : null}
+                  {primary.severity === 'soft' ? (
+                    <Tooltip content="Dismiss">
+                      <button
+                        ref={dismissRef}
+                        type="button"
+                        className={styles['quick']}
+                        aria-label="Dismiss warning"
+                        onClick={() => {
+                          focusNext.current = 'show'
+                          setDismissed((d) => new Set(d).add(primary.id))
+                        }}
+                      >
+                        <Icon name="close" />
+                      </button>
+                    </Tooltip>
+                  ) : null}
+                </span>
+              </div>
+            ) : null}
+            {second ? (
+              <div className={styles['item']} data-severity={second.severity}>
+                {second.icon ?? ICON[second.severity]}
+                <MessageText id={secondId} message={second} />
+                <span />
+              </div>
+            ) : null}
+            {lock?.disabledReason !== undefined ? (
+              <div className={styles['item']} data-severity="note">
+                <Icon name="lock" />
+                <span id={lockReasonId}>{lock.disabledReason}</span>
+                <span />
+              </div>
+            ) : null}
+            {dismissedCount > 0 ? (
               <button
+                ref={showRef}
                 type="button"
                 className={styles['more']}
-                aria-expanded={expanded}
-                aria-controls={moreId}
-                onClick={() => setExpanded((e) => !e)}
+                onClick={() => {
+                  focusNext.current = 'dismiss'
+                  setDismissed(new Set())
+                }}
               >
-                {expanded ? 'Fewer' : `${rest.length} more`}
-                <Icon name="chevron-down" className={styles['chevron']} />
+                <Icon name="warning" />
+                {dismissedCount} dismissed · Show
               </button>
-              <div id={moreId} className={styles['extra']} hidden={!expanded}>
-                {rest.map((m) => (
-                  <div key={m.id} className={styles['item']} data-severity={m.severity}>
-                    {m.icon ?? ICON[m.severity]}
-                    <MessageText message={m} />
-                    <span />
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
+            ) : null}
+            {rest.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  className={styles['more']}
+                  aria-expanded={expanded}
+                  aria-controls={moreId}
+                  onClick={() => setExpanded((e) => !e)}
+                >
+                  {expanded ? 'Fewer' : `${rest.length} more`}
+                  <Icon name="chevron-down" className={styles['chevron']} />
+                </button>
+                <div id={moreId} className={styles['extra']} hidden={!expanded}>
+                  {rest.map((m) => (
+                    <div key={m.id} className={styles['item']} data-severity={m.severity}>
+                      {m.icon ?? ICON[m.severity]}
+                      <MessageText message={m} />
+                      <span />
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </>
   )
 }
 

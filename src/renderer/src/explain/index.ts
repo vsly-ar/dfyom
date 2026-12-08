@@ -14,3 +14,23 @@ export { OverrideChart, overrideMarks, type OverrideChartInput } from './Overrid
 export { PlateSketch, PROBE_CYCLE, ProbeCycleAnim, probeTip, type ProbeCycle } from './ProbeViews'
 export { SetterSketch } from './SetterSketch'
 export { sketchTiles, TileSketch, type TileSketchInput } from './TileSketch'
+export {
+  cutSurface,
+  HelixSketch,
+  LeadSketch,
+  PeckSketch,
+  RampSketch,
+  ScallopSketch,
+  type LeadInput,
+  type PeckInput,
+  type ScallopInput,
+} from './ParamSketches'
+export {
+  motionAt,
+  motionClock,
+  PassLevelsSketch,
+  PassMotionAnim,
+  type PassLevelsInput,
+  type PassMotionInput,
+  type PassPath,
+} from './PassViews'

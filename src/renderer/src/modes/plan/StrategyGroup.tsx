@@ -4,7 +4,8 @@
 // entered value or the resolved default, with "Use default" on an entered one. Every edit is one
 // `plan.operation.update { strategy }` command (sent as pass edits, PW4). v0.7 PW5: the Plan
 // dock's Passes tab shows one group per pass, its keys only (`passKeys`, the pass type's
-// `fieldsOf`), titled by the pass. Doc: docs/conventions/ui.md#plan-mode-task-37
+// `fieldsOf`), titled by the pass; v0.7 PW16: the pass's (i) on the title (its views, `passInfo`)
+// and its fields' sketches (`paramViews`). Doc: docs/conventions/ui.md#plan-mode-task-37
 // (Strategy), docs/modes/plan-v0.1.md#pass-strategies-v01
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
@@ -23,6 +24,8 @@ import {
   type FieldIconName,
   type FieldMessage,
   type StepKind,
+  type ActiveView,
+  type TipContent,
   InspectorGroup,
 } from '../../ui'
 import { defaultUnit, quantityOf } from '../design/model'
@@ -189,6 +192,8 @@ export function StrategyGroup({
   passKeys,
   title = t.groups.strategy,
   slope = false,
+  paramViews,
+  passInfo,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -202,6 +207,16 @@ export function StrategyGroup({
   slope?: boolean
   /** The group's title (PW5: the pass's name). */
   title?: string
+  /** PW16: a field's (i) views (its sketch from real data), by key; none: a plain (i). */
+  paramViews?:
+    | ((
+        key: StrategyKey,
+        strategy: PlanOperationView['strategy'],
+      ) => readonly ActiveView[] | undefined)
+    | undefined
+  /** PW16: the pass's active (i) on the title: its tip, views and stable id. */
+  passInfo?:
+    { tip: TipContent; label: string; views: readonly ActiveView[]; id: string } | undefined
   /** One `plan.operation.update`; `gesture` for a live adjust-panel step. */
   onUpdate: (args: object, gesture?: string) => void
   /** Escape in a field's adjust popover (QuantityInput `onCancelGesture`). */
@@ -331,6 +346,8 @@ export function StrategyGroup({
             kind="toggle"
             readOnly={readOnly}
             info={s.tips[key]}
+            views={paramViews?.(key, view.strategy)}
+            viewsId={`plan.param.${key}`}
             // DF256: the stock a clipped facing cannot reach
             {...(key === 'workAreaClip'
               ? { messages: fieldMessages(findings, `strategy.${key}`, units) }
@@ -396,6 +413,7 @@ export function StrategyGroup({
           units={units}
           readOnly={readOnly}
           findings={withFixes(key, fieldMessages(findings, `strategy.${key}`, units))}
+          views={paramViews?.(key, view.strategy)}
           onSet={(v, gesture) => set(key, v, gesture)}
           onCancelGesture={onCancelGesture}
         />
@@ -404,7 +422,17 @@ export function StrategyGroup({
   }
 
   return (
-    <InspectorGroup title={title}>
+    <InspectorGroup
+      title={title}
+      {...(passInfo === undefined
+        ? {}
+        : {
+            info: passInfo.tip,
+            infoLabel: passInfo.label,
+            views: passInfo.views,
+            viewsId: passInfo.id,
+          })}
+    >
       {keys.filter((k) => !rareKeys.has(k)).map(field)}
       {rare.length > 0 ? (
         <InspectorGroup.More
@@ -643,6 +671,7 @@ function StrategyQuantity({
   units,
   readOnly,
   findings,
+  views,
   onSet,
   onCancelGesture,
 }: {
@@ -653,6 +682,8 @@ function StrategyQuantity({
   units: UnitSystem
   readOnly: boolean
   findings: FieldMessage[]
+  /** PW16: the field's sketch views. */
+  views?: readonly ActiveView[] | undefined
   onSet: (source: string | null, gesture?: string) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
 }): React.JSX.Element {
@@ -692,6 +723,8 @@ function StrategyQuantity({
       {...(tag !== undefined ? { tag } : {})}
       illustration={<FieldIcon name={ICON[strategyKey] ?? 'length'} />}
       info={s.tips[strategyKey]}
+      views={views}
+      viewsId={`plan.param.${strategyKey}`}
       readOnly={readOnly}
       messages={messages}
       onCommit={(q, gesture) => onSet(q.source, gesture)}

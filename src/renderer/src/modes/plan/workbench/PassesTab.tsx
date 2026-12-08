@@ -10,6 +10,8 @@
 // values (overrides) with a reset; a pass of one operation offers Share with ▾ (`passes: [{ id,
 // join }]`, the passes it may join: `shareChoices`).
 // Sections (Basics · Entry · Depths · Linking) are not built yet.
+// PW16: the shown pass's (i) on its field group (motion, levels, article) and its fields'
+// sketches (learning.tsx).
 // Doc: docs/plans/proposal-plan-workbench.md#the-dock-in-plan, #implementation-pw5,
 // #implementation-pw8
 import type { PlanWarning } from '../../../../../core/plan/checks'
@@ -40,6 +42,7 @@ import { passKeys, shareChoices, type PassRow } from './workbench-model'
 import { RoughPass } from './RoughPass'
 import { DecorPass } from './DecorPass'
 import { PassStats } from './PassStats'
+import { usePassLearning } from './learning'
 import { OperationMetrics } from '../Metrics'
 import type { Toolpath } from '../../../../../core/toolpath/model'
 import styles from './Workbench.module.css'
@@ -123,6 +126,7 @@ export function PassesTab({
 }): React.JSX.Element {
   const kind = view?.kind
   const opTool = view?.tool?.name
+  const learning = usePassLearning({ plan, op, view, shown, units })
   const keys = shown === undefined || kind === undefined ? [] : passKeys(shown.type, kind)
   // DF246: the depth a recut pocket's clearing starts at (docs/modes/cut-state.md#rework-margin-df246)
   const rework =
@@ -265,6 +269,8 @@ export function PassesTab({
                 title={passName('clear', kind)}
                 onPasses={onPasses}
                 onCancelGesture={onCancelGesture}
+                passInfo={learning.passInfo}
+                paramViews={learning.paramViews}
               />
             ) : isDecorType(shown.type) ? (
               <DecorPass
@@ -279,6 +285,8 @@ export function PassesTab({
                 findings={findings}
                 onPasses={onPasses}
                 onCancelGesture={onCancelGesture}
+                passInfo={learning.passInfo}
+                paramViews={learning.paramViews}
               />
             ) : (
               <StrategyGroup
@@ -292,6 +300,8 @@ export function PassesTab({
                 title={passName(shown.type, kind)}
                 onUpdate={onUpdate}
                 onCancelGesture={onCancelGesture}
+                passInfo={learning.passInfo}
+                paramViews={learning.paramViews}
               />
             )}
             {shown.enabled ? (

@@ -275,6 +275,25 @@ describe('Plan workbench (v0.7 PW5)', () => {
     )
   })
 
+  it('PW16: the walls pass’s lead radius opens its sketch; the pass (i) offers its article', async () => {
+    const t = await renderWorkbench()
+    await t.select('Pocket 1')
+    const group = await showPass(t.user, 'Walls')
+    const more = within(group).getByRole('button', { name: /More/ })
+    if (more.getAttribute('aria-expanded') !== 'true') await t.user.click(more)
+    const lead = within(group).getByRole('button', { name: 'About Lead radius' })
+    await t.user.click(lead)
+    const view = await within(group).findByRole('group', { name: 'Leads' })
+    expect(within(view).getByRole('img')).toHaveAccessibleName(/quarter arcs of R/)
+    // the field keeps its name: the label's text alone
+    expect(within(group).getByLabelText('Lead radius', { selector: 'input' })).toHaveAccessibleName(
+      'Lead radius',
+    )
+    await expectNoAxeViolations()
+    // the pass's own (i) on the group's title: its views (no toolpath yet: the article)
+    expect(within(group).getByRole('button', { name: 'About the Walls pass' })).toBeInTheDocument()
+  })
+
   it('[ and ] step the shown pass, W toggles the Drawing; not from a text field', async () => {
     const t = await renderWorkbench()
     await t.select('Pocket 1')
