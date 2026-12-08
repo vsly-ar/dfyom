@@ -1,0 +1,340 @@
+/**
+ * Holder and shank against the stock as cut (stock model SM-9): a setup's operations whose
+ * collet nut, spindle body or wider shank goes below the stock face (the plane rule's `reach`)
+ * are walked move by move over the truth of their face – the earlier operations of the face
+ * swept in machining order, what runs cut, the recut units' as-cut stamps – so the nut may dip
+ * into a cavity wide enough for it, and a wall it meets is a hit. Plan shows the hits once the
+ * toolpaths are current (`currentSetupHolder`, `holderStockFindings`); the export refuses them
+ * (`holderStockCheck` over the final moves). Without a holder or a toolpath the plane rule stays.
+ * Doc: docs/modes/tool-holder.md#holder-against-the-stock,
+ * docs/architecture/stock-model.md#holder-and-shank-vs-stock-sm-9
+ *
+ * Pure, headless.
+ */
+import type { Region2dPort } from '../geometry/2d/port'
+import { localStock, type StockSize } from '../geometry/face'
+import { resolveHolder } from '../library/holder'
+import {
+  CLEARANCE_TOL,
+  HOLDER_STOCK_MARGIN,
+  lowestPart,
+  sweepChecked,
+  type ClearanceHit,
+  type ClearancePart,
+  type ClearanceSegment,
+  type IndexedHit,
+} from '../stock/clearance'
+import { stampSurface } from '../stock/z-dexel'
+import type { ToolpathCache } from '../toolpath/cache'
+import { toolpathTool } from '../toolpath/inputs'
+import type { SetupLinks } from '../toolpath/links'
+import type { Move, Toolpath, Vec3 } from '../toolpath/model'
+import { CutGrid, toFace } from '../toolpath/simulate'
+import { moveEnd } from '../toolpath/stats'
+import { toolProfile } from '../toolpath/tool-profile'
+import { fromWcs, setupWcs } from '../toolpath/wcs'
+import { stockSizeOf } from './aids'
+import type { PlanWarning } from './checks'
+import { asCutStamps, type AsCutStamp } from './in-process-stock'
+import type { PlanOperationInput } from './inputs'
+import type { LoadedPlan } from './plan'
+import type { SetupDTO } from './plan.dto'
+import { stockEnvelope } from './workholding/envelope'
+import { holderSizes } from './workholding/findings'
+
+/** The truth's cell for the check (mm): fine enough under the 1 mm margin, coarser past 1 M cells. */
+export const HOLDER_CELL = 0.25
+const HOLDER_CELLS_MAX = 1_000_000
+
+/** The check's cell for a face (`HOLDER_CELL`, coarser so the face holds at most 1 M cells). */
+export function holderCell(face: StockSize): number {
+  const fit = Math.sqrt((face.length * face.width) / HOLDER_CELLS_MAX)
+  return Math.max(HOLDER_CELL, Math.ceil(fit * 20) / 20)
+}
+
+/** An operation of the face in machining order, its toolpath (its setup's WCS) and whether to check it. */
+export interface HolderEntry {
+  readonly input: PlanOperationInput
+  readonly toolpath: Toolpath
+  /** Checked: an operation of the setup's program; else it only cuts the truth. */
+  readonly check: boolean
+}
+
+/** One operation's hits: the worst move, how many moves hit, the stickout that clears them. */
+export interface HolderStockHit extends ClearanceHit {
+  readonly planOperationId: string
+  /** The worst move's end in the WCS (mm). */
+  readonly at: readonly [number, number]
+  readonly moveIndex: number
+  readonly moves: number
+  /**
+   * The stickout that lifts the nut and body clear of every hit (mm, not rounded): the highest
+   * material over the tip less the part's height above the nut face; absent for a shank hit
+   * (a longer stickout does not lift the shank).
+   */
+  readonly neededStickout?: number
+}
+
+export interface HolderStockResult {
+  readonly hits: readonly HolderStockHit[]
+  /**
+   * The operations checked against the truth (they have a nut or a wider shank): their plane-rule
+   * `reach` gives way to the hits.
+   */
+  readonly checked: ReadonlySet<string>
+  /** The truth was swept (some part went below the face); false: the plane rule cleared all. */
+  readonly swept: boolean
+}
+
+/** The envelope parts of an operation checked against the stock (`stockEnvelope`). */
+export function operationEnvelope(input: PlanOperationInput): ClearanceSegment[] {
+  const t = input.tool
+  return stockEnvelope(
+    {
+      diameter: t.diameter.canonical,
+      ...(t.shankDiameter.isSome() ? { shankDiameter: t.shankDiameter.unwrap().canonical } : {}),
+      fluteLength: t.fluteLength.canonical,
+    },
+    input.stickout,
+    resolveHolder(t, input.machine).mapOr(undefined, holderSizes),
+  )
+}
+
+/** The lowest tip Z of a toolpath's moves (its WCS, mm). */
+function lowestTip(tp: Toolpath): number {
+  let low = Number.POSITIVE_INFINITY
+  for (const p of tp.passes)
+    for (const m of p.moves) low = Math.min(low, m.kind === 'drill' ? m.bottom : m.to[2])
+  return low
+}
+
+/**
+ * The check over one face's operations (`entries`, every one of the same direction, in machining
+ * order: the earlier setups' first, cut ones anywhere) with the plan's as-cut `stamps`. Only
+ * entries with a part going below the face are walked move by move; the rest only cut the truth
+ * (cut ones first: they ran before this program). Nothing is swept when no part goes below the
+ * face.
+ */
+export function holderStockCheck(
+  plan: LoadedPlan,
+  entries: readonly HolderEntry[],
+  stamps: readonly AsCutStamp[] = [],
+): HolderStockResult {
+  const envelopes = entries.map((e) => (e.check ? operationEnvelope(e.input) : []))
+  const checked = new Set(
+    entries.flatMap((e, i) => (envelopes[i]!.length > 0 ? [e.input.planOperationId] : [])),
+  )
+  const dips = entries.map(
+    (e, i) =>
+      envelopes[i]!.length > 0 &&
+      lowestTip(e.toolpath) + lowestPart(envelopes[i]!) < -CLEARANCE_TOL,
+  )
+  const last = dips.lastIndexOf(true)
+  const first = entries[0]
+  if (last < 0 || first === undefined) return { hits: [], checked, swept: false }
+  const direction = first.input.setup.direction
+  const size = stockSizeOf(plan)
+  const face = localStock(direction, size)
+  const grid = new CutGrid(face.length, face.width, holderCell(face))
+  for (const st of stamps)
+    if (st.direction === direction) stampSurface(grid, face.thickness, [0, 0], st)
+  const ctx = { face: 0, floor: -face.thickness, margin: HOLDER_STOCK_MARGIN }
+  // the moves of an entry in the face frame, beside its own (WCS) for the messages
+  const facePasses = (e: HolderEntry): { wcs: readonly Move[]; face: readonly Move[] }[] => {
+    const s = e.input.setup
+    const wcs = setupWcs(s.direction, s.rotation, size, s.zero)
+    return e.toolpath.passes.map((p) => ({
+      wcs: p.moves,
+      face: wcs === undefined ? p.moves : toFace(p.moves, (q) => fromWcs(q, wcs)),
+    }))
+  }
+  const cut = (e: HolderEntry) => {
+    const profile = toolProfile(toolpathTool(e.input.tool, e.input.toolSnapshotId))
+    let at: Vec3 | undefined
+    for (const p of facePasses(e)) at = grid.cut(profile, at, p.face)
+  }
+  // what runs cut lies before this program
+  for (const e of entries) if (e.input.cut === true) cut(e)
+  const hits: HolderStockHit[] = []
+  for (let i = 0; i <= last; i++) {
+    const e = entries[i]!
+    if (e.input.cut === true) continue
+    if (!dips[i]) {
+      cut(e)
+      continue
+    }
+    const profile = toolProfile(toolpathTool(e.input.tool, e.input.toolSnapshotId))
+    const own: { hit: IndexedHit; end: readonly [number, number] }[] = []
+    let at: Vec3 | undefined
+    let index = 0
+    for (const p of facePasses(e)) {
+      const swept = sweepChecked(grid, profile, at, p.face, envelopes[i]!, ctx, index)
+      for (const h of swept.hits) {
+        const end = moveEnd(p.wcs[h.index - index]!)
+        own.push({ hit: h, end: [end[0], end[1]] })
+      }
+      at = swept.at
+      index += p.face.length
+    }
+    if (own.length === 0) continue
+    const worst = own.reduce((a, b) => (b.hit.hit.depth > a.hit.hit.depth ? b : a))
+    // the stickout that lifts every nut and body hit clear: material − tip − part above the nut face
+    const stickout = e.input.stickout
+    const lifts = own
+      .filter((o) => o.hit.hit.part !== 'shank')
+      .map(
+        (o) => o.hit.hit.material - o.hit.hit.tipZ - (o.hit.hit.partZ - o.hit.hit.tipZ - stickout),
+      )
+    hits.push({
+      ...worst.hit.hit,
+      planOperationId: e.input.planOperationId,
+      at: worst.end,
+      moveIndex: worst.hit.index,
+      moves: own.length,
+      ...(lifts.length === 0 ? {} : { neededStickout: Math.max(...lifts) }),
+    })
+  }
+  return { hits, checked, swept: true }
+}
+
+// ── Plan findings ─────────────────────────────────────────────────────────────────────────
+
+const CACHE_SIZE = 16
+const cache = new Map<string, { paths: readonly Toolpath[]; result: HolderStockResult }>()
+
+/**
+ * The check of a setup for Plan's findings, from the toolpath cache and the setup's current links
+ * (undefined with full retraction): the earlier setups of its face and the setup's own toolpaths
+ * must all be current, else undefined (the plane rule's warning stays). Cached by the toolpath
+ * objects, like the material check.
+ */
+export function currentSetupHolder(
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  toolpaths: ToolpathCache,
+  setup: SetupDTO,
+  links: SetupLinks | undefined,
+  port?: Region2dPort,
+): HolderStockResult | undefined {
+  const own = inputs.filter((i) => i.setup.id === setup.id)
+  if (own.length === 0 || own.length !== setup.operations.length) return undefined
+  // nothing to check: no operation has a nut or a wider shank
+  if (own.every((i) => operationEnvelope(i).length === 0)) return undefined
+  const direction = own[0]!.setup.direction
+  const index = plan.setups.findIndex((s) => s.id === setup.id)
+  const earlierIds = new Set(plan.setups.slice(0, Math.max(0, index)).map((s) => s.id))
+  const entries: HolderEntry[] = []
+  for (const input of inputs) {
+    if (!earlierIds.has(input.setup.id) || input.setup.direction !== direction) continue
+    const tp = toolpaths.get(input.inputHash)
+    if (tp === undefined) return undefined
+    entries.push({ input, toolpath: tp, check: false })
+  }
+  for (const [i, input] of own.entries()) {
+    const tp = toolpaths.get(input.inputHash)
+    if (tp === undefined) return undefined
+    // as the export: cut operations and those empty in a tile are not in the program
+    const program = input.cut !== true && (input.tileClip === undefined || tp.passes.length > 0)
+    entries.push({
+      input,
+      toolpath: program ? (links?.toolpaths[i] ?? tp) : tp,
+      check: program,
+    })
+  }
+  const stamps = asCutStamps(plan, port)
+  const key = JSON.stringify([
+    setup.id,
+    entries.map((e) => [e.input.inputHash, e.check]),
+    stamps.length === 0 ? null : JSON.stringify(stamps),
+  ])
+  const objects = entries.map((e) => e.toolpath)
+  const hit = cache.get(key)
+  if (hit !== undefined && hit.paths.every((t, i) => t === objects[i])) {
+    cache.delete(key)
+    cache.set(key, hit)
+    return hit.result
+  }
+  const result = holderStockCheck(plan, entries, stamps)
+  cache.delete(key)
+  cache.set(key, { paths: objects, result })
+  if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
+  return result
+}
+
+const mm = (v: number): string => String(Math.round(v * 100) / 100 || 0)
+const PART_WORD: Readonly<Record<ClearancePart, string>> = {
+  shank: 'shank',
+  nut: 'collet nut',
+  body: 'spindle body',
+}
+
+/** A hit's message, without the operation's name (WCS, mm). */
+export function holderStockMessage(h: HolderStockHit, input: PlanOperationInput): string {
+  const more = h.moves > 1 ? ` (and ${h.moves - 1} more move${h.moves === 2 ? '' : 's'})` : ''
+  const where = `near X${mm(h.at[0])} Y${mm(h.at[1])}`
+  const met = `material up to Z${mm(h.material)} lies within ${HOLDER_STOCK_MARGIN} mm of it (tip Z${mm(h.tipZ)})${more}`
+  if (h.part === 'shank') {
+    const shank = input.tool.shankDiameter.mapOr(0, (q) => q.canonical)
+    return `the Ø${mm(shank)} shank above the ${mm(input.tool.fluteLength.canonical)} mm flutes reaches Z${mm(h.partZ)} and meets the stock as cut ${where}: ${met}; use a tool with longer flutes or a slimmer shank, or widen the cut`
+  }
+  const holder = resolveHolder(input.tool, input.machine).mapOr(undefined, holderSizes)
+  const size = h.part === 'nut' ? holder?.nutDiameter : holder?.bodyDiameter
+  const what = [holder?.name, size === undefined ? undefined : `Ø${mm(size)}`]
+    .filter((x) => x !== undefined)
+    .join(', ')
+  const need = Math.ceil((h.neededStickout ?? 0) * 10 - 1e-6) / 10
+  return `the ${PART_WORD[h.part]}${what === '' ? '' : ` (${what})`} dips to Z${mm(h.partZ)} and meets the stock as cut ${where}: ${met}; chuck the tool with at least ${need} mm out, or cut it in a wider cavity`
+}
+
+/** Plan's error per hit operation: `plan.check`, rule `holderStock` (the export refuses it). */
+export function holderStockFindings(
+  setupId: string,
+  own: readonly PlanOperationInput[],
+  result: HolderStockResult,
+): PlanWarning[] {
+  return result.hits.flatMap((h): PlanWarning[] => {
+    const input = own.find((i) => i.planOperationId === h.planOperationId)
+    if (input === undefined) return []
+    return [
+      {
+        code: 'plan.check',
+        severity: 'error',
+        message: holderStockMessage(h, input),
+        planOperationId: h.planOperationId,
+        field: h.part === 'shank' ? 'tool' : 'stickout',
+        rule: 'holderStock',
+        params: {
+          setupId,
+          part: h.part,
+          x: round(h.at[0]),
+          y: round(h.at[1]),
+          z: round(h.tipZ),
+          partZ: round(h.partZ),
+          material: round(h.material),
+          depth: round(h.depth),
+          moveIndex: h.moveIndex,
+          moves: h.moves,
+          ...(h.neededStickout === undefined ? {} : { neededStickout: h.neededStickout }),
+        },
+      },
+    ]
+  })
+}
+
+const round = (v: number) => Math.round(v * 1000) / 1000 || 0
+
+/**
+ * The plane rule's `reach` finding of an operation the truth decides (`reachPending`: a nut or a
+ * wider shank, depth past the stickout), dropped where the check ran (`checked`). In place.
+ */
+export function dropCheckedReach(findings: PlanWarning[], checked: ReadonlySet<string>): void {
+  const keep = findings.filter(
+    (f) => !(reachPending(f) && f.planOperationId !== undefined && checked.has(f.planOperationId)),
+  )
+  findings.splice(0, findings.length, ...keep)
+}
+
+/** The plane rule's `reach` finding waiting for the truth (a warning with `params.stock`). */
+export function reachPending(f: PlanWarning): boolean {
+  return f.code === 'plan.check' && f.rule === 'reach' && f.params['stock'] === 'pending'
+}

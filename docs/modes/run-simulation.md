@@ -90,12 +90,13 @@ This is a Z-**dexel** with one material interval per column. It represents every
 
 Recorded on the simulated stock, listed in the simulation panel and marked in the 3D view ([SMQ8](#questions-for-the-user)):
 
-| Finding           | When                                                                                                                                   |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `rapidInMaterial` | A rapid segment lowered a cell (DF224/DF225's rule seen from the other side: the rapid already ran).                                   |
-| `spindleOff`      | A segment cut material with the spindle stopped.                                                                                       |
-| `outsideStock`    | A feed move below the stock top ran entirely beside the stock (air cut where the program expected material: usually a wrong X/Y zero). |
-| `throughBottom`   | The tool reached below the stock bottom (into the virtual spoilboard).                                                                 |
+| Finding           | When                                                                                                                                                                                                                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rapidInMaterial` | A rapid segment lowered a cell (DF224/DF225's rule seen from the other side: the rapid already ran).                                                                                                                                                                                           |
+| `spindleOff`      | A segment cut material with the spindle stopped.                                                                                                                                                                                                                                               |
+| `outsideStock`    | A feed move below the stock top ran entirely beside the stock (air cut where the program expected material: usually a wrong X/Y zero).                                                                                                                                                         |
+| `throughBottom`   | The tool reached below the stock bottom (into the virtual spoilboard).                                                                                                                                                                                                                         |
+| `holder`          | The collet nut, the spindle body or a shank wider than the cut came within 1 mm of the simulated stock (`part`; stock model SM-9, [stock-model.md § Holder and shank vs stock](../architecture/stock-model.md#holder-and-shank-vs-stock-sm-9)). Only for a tool whose setup gives it a holder. |
 
 Each finding has the line or the jog, the position, the tool, and the depth into material. The run is **not** stopped: practice goes on, and the findings tell the story afterwards. A finding never becomes an alarm of the emulator; the controller would not know either.
 

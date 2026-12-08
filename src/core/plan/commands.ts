@@ -125,6 +125,7 @@ import {
   setupRetraction,
 } from './setup-links'
 import { currentSetupMaterial, currentSetupTravel, materialFindings } from './material-check'
+import { currentSetupHolder, dropCheckedReach, holderStockFindings } from './holder-stock'
 import { RETRACTIONS } from '../toolpath/links'
 import { RapidMoveSchema } from '../toolpath/schemas'
 import { designChanged, hasPlanEdits, planStale } from './snapshot'
@@ -2926,6 +2927,22 @@ const warningList = defineQuery({
               material,
             ),
           )
+        // SM-9: the nut, body and a wider shank against the stock as cut, once current; the plane
+        // rule's pending `reach` gives way to its hits
+        const holder =
+          inputs === undefined || cache === undefined
+            ? undefined
+            : currentSetupHolder(plan, inputs, cache, s, own, ctx.services.region2d)
+        if (holder !== undefined) {
+          dropCheckedReach(findings, holder.checked)
+          findings.push(
+            ...holderStockFindings(
+              s.id,
+              inputs!.filter((i) => i.setup.id === s.id),
+              holder,
+            ),
+          )
+        }
         links.push({ setupId: s.id, links: own === undefined ? null : linksSummaryDTO(own, timed) })
       }
     }

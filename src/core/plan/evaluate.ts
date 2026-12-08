@@ -19,6 +19,7 @@ import { Quantity } from '../quantity/quantity'
 import {
   feedFindings,
   neededStickout,
+  reachPendingOf,
   rigidityFindings,
   stockFindings,
   toolFindings,
@@ -461,11 +462,18 @@ export function evaluateOperation(
     stickout,
     strategy,
   }
+  // SM-9: with the holder's sizes known, a cut past the stickout is the stock's to decide (the
+  // nut may dip into a cavity wide enough for it): the plane rule's `reach` waits as a warning
+  // until the toolpath is checked against the truth (`holder-stock.ts`); a candidate tool
+  // (`plan.tool.suggest`) keeps the plane rule
+  const truthDecides = candidate === undefined && resolveHolder(t, plan.machine).isSome()
   for (const f of toolFindings({
     ...checkInput,
     ...(stepdown.isSome() ? { stepdown: stepdown.unwrap() } : {}),
   }))
-    push(f)
+    if (truthDecides && f.field === 'stickout' && f.rule === 'reach')
+      push(reachPendingOf(f), 'plan.check', 'warning')
+    else push(f)
   if (aid?.kind === 'witnessMark')
     for (const f of markToolFindings(t, stickout, markDepth)) push(f, f.code, 'error')
   // DF75, DF130: warnings, never disqualifying (plan-v0.1.md § Reach and rigidity warnings)

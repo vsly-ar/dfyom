@@ -11,6 +11,15 @@
  * Pure and headless: the host hands it segments and the executing line; it never stops the run.
  */
 import { z } from 'zod'
+import {
+  CLEARANCE_TOL,
+  HOLDER_STOCK_MARGIN,
+  lowestPart,
+  pathHit,
+  type ClearanceHit,
+  type ClearancePart,
+  type ClearanceSegment,
+} from '../../stock/clearance'
 import { ToolpathToolSchema } from '../../toolpath/schemas'
 import { cutGridSize, SIMULATE_CELL_MIN, SIMULATE_CELLS_MAX } from '../../toolpath/simulate'
 import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
@@ -56,12 +65,21 @@ export const FINDING_KINDS = [
   'spindleOff',
   'outsideStock',
   'throughBottom',
+  // SM-9: the collet nut, spindle body or a wider shank in material
+  'holder',
 ] as const
 export type FindingKind = (typeof FINDING_KINDS)[number]
 
 const Num = z.number().refine(Number.isFinite, 'must be finite')
 const Pos = z.number().positive().max(10_000)
 const Vec3Schema = z.tuple([Num, Num, Num]).readonly()
+const PARTS = ['shank', 'nut', 'body'] as const satisfies readonly ClearancePart[]
+const ClearanceSegmentSchema = z.object({
+  part: z.enum(PARTS),
+  radius: Pos,
+  zFrom: z.number().min(0).max(10_000),
+  zTo: z.number().min(0).max(10_000).exactOptional(),
+})
 
 /**
  * DF227 SM6: how the virtual operator lays the stock for one setup (main builds it from the plan,
@@ -97,7 +115,17 @@ export const SimulationLayoutSchema = z.object({
     .exactOptional(),
   /** The program's tools by `T` number (a plan setup numbers them 1, 2, … in order of use). */
   tools: z
-    .array(z.object({ n: z.number().int().min(1).max(255), tool: ToolpathToolSchema }))
+    .array(
+      z.object({
+        n: z.number().int().min(1).max(255),
+        tool: ToolpathToolSchema,
+        /**
+         * SM-9: the parts above the flutes the stock must not touch (`stockEnvelope`: a wider
+         * shank, the collet nut, the spindle body), at the tool's stickout; absent: none known.
+         */
+        envelope: z.array(ClearanceSegmentSchema).max(3).exactOptional(),
+      }),
+    )
     .max(255),
   /** The `T` in the spindle at the start (the setup's first tool); absent: none known. */
   spindle: z.number().int().min(1).max(255).exactOptional(),
@@ -144,6 +172,8 @@ export const SimulationFindingSchema = z.object({
   tool: z.number().int(),
   /** mm: into material, below the up face (`outsideStock`) or past the far face (`throughBottom`). */
   depth: Num,
+  /** SM-9 (`holder`): the part in material. */
+  part: z.enum(PARTS).exactOptional(),
 })
 export type SimulationFinding = z.output<typeof SimulationFindingSchema>
 
@@ -184,6 +214,8 @@ interface Installed {
   readonly n: number | undefined
   readonly key: string
   readonly profile: ToolProfile
+  /** SM-9: the parts above the flutes checked against the stock (empty: none known). */
+  readonly envelope: readonly ClearanceSegment[]
   /** The plan-wide index the column map's `tool` byte records (1, 2, … by first use). */
   readonly mark: number
 }
@@ -210,7 +242,14 @@ export class StockSimulation implements ProbeSurface {
   /** The laid setup (SM6: the next one after a setup change); `stock`, `cell`, `preset` stay. */
   private laid: SimulationSetup
   /** The laid setup's tools by `T` number. */
-  private table = new Map<number, { readonly key: string; readonly profile: ToolProfile }>()
+  private table = new Map<
+    number,
+    {
+      readonly key: string
+      readonly profile: ToolProfile
+      readonly envelope: readonly ClearanceSegment[]
+    }
+  >()
   /** DF227 SM6: the tools' plan-wide indexes for the map's `tool` byte, so setups don't mix them. */
   private readonly marks = new Map<string, number>()
   private installed: Installed | undefined
@@ -329,9 +368,9 @@ export class StockSimulation implements ProbeSurface {
 
   private useTools(tools: SimulationLayout['tools']): void {
     this.table = new Map()
-    for (const { n, tool } of tools) {
+    for (const { n, tool, envelope } of tools) {
       const key = toolKey(tool)
-      this.table.set(n, { key, profile: toolProfile(tool) })
+      this.table.set(n, { key, profile: toolProfile(tool), envelope: envelope ?? [] })
       if (!this.marks.has(key)) this.marks.set(key, Math.min(255, this.marks.size + 1))
     }
   }
@@ -613,9 +652,12 @@ export class StockSimulation implements ProbeSurface {
     // a probe touches by design: no spindle-off finding for its overtravel
     const spindleOff = !seg.spindleOn && seg.kind !== 'probe'
     const mark = (seg.rapid ? MARK_RAPID : 0) | (spindleOff ? MARK_SPINDLE_OFF : 0)
+    // SM-9: the nut, body and a wider shank against the stock before the segment cuts it
+    const holder = this.holderHit(tool.envelope, a, b)
     const r = this.map.sweep(a, b, this.fromBelow, profile, tool.mark, mark)
-    // [kind, depth, the material level entered (removal findings)]
-    const found: [FindingKind, number, number | undefined][] = []
+    // [kind, depth, the material level entered (removal findings), the part]
+    const found: [FindingKind, number, number | undefined, ClearancePart?][] = []
+    if (holder !== undefined) found.push(['holder', holder.depth, undefined, holder.part])
     if (r.depth >= FINDING_DEPTH) {
       const entry = r.tipLow + r.depth
       if (seg.rapid) found.push(['rapidInMaterial', r.depth, entry])
@@ -637,7 +679,7 @@ export class StockSimulation implements ProbeSurface {
     const program = seg.kind === 'feed' || seg.kind === 'rapid'
     const line = program ? lineOf?.() : undefined
     const at: Vec3 = [r3(seg.to[0] - wco[0]), r3(seg.to[1] - wco[1]), r3(seg.to[2] - wco[2])]
-    for (const [kind, own, entry] of found) {
+    for (const [kind, own, entry, part] of found) {
       const prev = before.get(kind)
       if (prev !== undefined && prev.motion === seg.kind && prev.line === line) {
         const depth = Math.max(own, prev.entry === undefined ? 0 : prev.entry - r.tipLow)
@@ -655,11 +697,41 @@ export class StockSimulation implements ProbeSurface {
         at,
         tool: n,
         depth: r3(own),
+        ...(part === undefined ? {} : { part }),
       }
       this.total++
       if (this.listed.length < FINDINGS_LISTED) this.listed.push(finding)
       this.open.set(kind, { finding, motion: seg.kind, line, entry })
     }
+  }
+
+  /**
+   * SM-9: the worst part of `envelope` in the material before the segment a → b (tip, stock
+   * frame), read in the sweep's own frame (from below: z′ = −z) on the column map's surface.
+   */
+  private holderHit(
+    envelope: readonly ClearanceSegment[],
+    a: Vec3,
+    b: Vec3,
+  ): ClearanceHit | undefined {
+    if (envelope.length === 0) return undefined
+    const below = this.fromBelow
+    const face = below ? 0 : this.setup.stock.thickness
+    const az = below ? -a[2] : a[2]
+    const bz = below ? -b[2] : b[2]
+    const low = Math.min(az, bz)
+    if (low + lowestPart(envelope) >= face - CLEARANCE_TOL) return undefined
+    return pathHit(
+      {
+        surface: this.map.surface(below),
+        face,
+        floor: face - this.setup.stock.thickness,
+        margin: HOLDER_STOCK_MARGIN,
+      },
+      [a[0], a[1], b[0], b[1]],
+      low,
+      envelope,
+    )
   }
 
   /** DF227 SM8: practice errors are on. */

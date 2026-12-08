@@ -520,6 +520,24 @@ function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): numb
 }
 
 /**
+ * Stock model SM-9: the plane rule's `reach` finding when the holder's sizes are known – a
+ * warning that waits for the truth (`params.stock` `pending`): the collet nut goes below the stock
+ * face, which is right in a cavity wider than the nut, and the toolpath's check against the stock
+ * as cut (`plan/holder-stock.ts`) replaces it with its hits or clears it.
+ * Doc: docs/modes/tool-holder.md#holder-against-the-stock
+ */
+export function reachPendingOf(f: Finding): Finding {
+  const depth = typeof f.params['depth'] === 'number' ? f.params['depth'] : 0
+  const stickout = typeof f.params['stickout'] === 'number' ? f.params['stickout'] : 0
+  const r2 = (v: number) => Math.round(v * 100) / 100
+  return {
+    ...f,
+    message: `the cut goes ${r2(depth)} mm deep with a ${r2(stickout)} mm stickout: the collet nut dips ${r2(depth - stickout)} mm below the stock top, which is checked against the stock as cut once the toolpath is generated`,
+    params: { ...f.params, stock: 'pending' },
+  }
+}
+
+/**
  * The minimum stickout of a plan operation (hardening DF130, mm): its deepest cut below the stock
  * top (as the `reach` check measures it) + `STICKOUT_CLEARANCE` for the collet nut; 0 without
  * operations. Not rounded. Doc: docs/modes/plan-v0.1.md#minimum-stickout-hardening-df130

@@ -10,6 +10,8 @@ import { defineCommand } from '../commands/define'
 import type { JobProgress, Services } from '../commands/context'
 import { PlanWarningSchema } from '../plan/checks'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
+import { holderStockCheck, holderStockFindings } from '../plan/holder-stock'
+import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
 import { setupAlignment, setupAlignmentErrors } from '../plan/alignment'
@@ -408,6 +410,38 @@ export async function exportPlan(
           rule: h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial',
           message: `${generated[h.index]!.label}: ${materialMessage(h)}`,
           params: materialParams(h),
+        })),
+      },
+    )
+  // SM-9: the nut, body and a wider shank of the program's operations against the stock as cut
+  // (the earlier setups of the face, what runs cut, the program's own moves in order); without
+  // the earlier setups (one cannot be generated) the truth starts at the stock top (only more hits)
+  const holder = holderStockCheck(
+    plan,
+    [
+      ...(before ?? []).map((b) => ({ ...b, check: false })),
+      ...all.map((input, i) => ({
+        input,
+        toolpath: inProgramSet.has(i) ? linkedPath(i) : generated[i]!.toolpath,
+        check: inProgramSet.has(i),
+      })),
+    ],
+    asCutStamps(plan, services.region2d),
+  )
+  const holderHits = holderStockFindings(setup.id, all, holder)
+  const firstHolder = holderHits[0]
+  if (firstHolder !== undefined)
+    return fail(
+      'plan.check',
+      `${generated[all.findIndex((x) => x.planOperationId === firstHolder.planOperationId)]!.label}: ${firstHolder.message}`,
+      {
+        where,
+        data: { planId, setupId: setup.id },
+        issues: holderHits.map((f) => ({
+          path: [f.planOperationId ?? setup.id, f.field ?? 'stickout'],
+          rule: f.rule,
+          message: f.message,
+          params: f.params,
         })),
       },
     )
