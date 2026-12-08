@@ -61,7 +61,7 @@ import { PROVENANCES } from '../library/cutting-preset.dto'
 import { fieldsOf, isCutType, ownsTool } from './passes/fields'
 import { DECOR_TOOLS, decorStrategyView, decorTool } from './passes/decor'
 import { isDecorType } from './passes/model'
-import { slopeTool } from './passes/slope'
+import { slopeOf, slopeTool } from './passes/slope'
 import { passName } from './passes/sections'
 import { passTypes } from './passes/types-query'
 import {
@@ -178,7 +178,7 @@ import { defaultOrder, operationDependencies } from './order'
 import { toolRuns } from './tool-runs'
 import { applyStrategyArgs, strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
-import { designToolFindings } from './tool-resolution'
+import { designToolFindings, dropShadowedNoTool } from './tool-resolution'
 import { alignmentFindings, alignmentSources, setupZero } from './alignment'
 import { placementZero } from './tiling'
 import { AlignmentSourceDtoSchema } from './alignment.dto'
@@ -1777,7 +1777,7 @@ const operationUpdate = defineCommand({
       // slope finish's by the slope's angle (passes/slope.ts `slopeTool`)
       if (isDecorType(p.type)) {
         const target = plan.part.operations.find((o) => o.id === op.designOperationIds[0])
-        const tilt = slopeOf(plan, target)
+        const tilt = slopeOf(plan.part, target)
         const item =
           p.type === 'slope' && tilt !== undefined
             ? slopeTool(tilt.angle, tilt.widest, c.tools)
@@ -2950,6 +2950,7 @@ const warningList = defineQuery({
           },
         ]
     dropShadowedShortStickout(findings)
+    dropShadowedNoTool(findings)
     // DF135: an already-cut operation keeps its errors (they block its removal) and its cut
     // findings only (docs/modes/cut-state.md#what-a-cut-operation-means-in-its-plan)
     if (loaded.isOk()) {
@@ -3201,24 +3202,3 @@ export const PLAN_QUERIES: readonly QueryDef[] = [
   toolSuggest,
   warningList,
 ]
-
-/**
- * DF280: a sloped floor's angle (degrees) and the widest Ø its automatic slope tool may have (a
- * third of a rectangle's or circle's narrowest side; unbounded otherwise).
- */
-function slopeOf(
-  plan: LoadedPlan,
-  op: LoadedPlan['part']['operations'][number] | undefined,
-): { readonly angle: number; readonly widest: number } | undefined {
-  if ((op?.kind !== 'pocket' && op?.kind !== 'facing') || op.slope === undefined) return undefined
-  const plane = plan.part.planes?.find((p) => p.id === op.slope)
-  if (plane === undefined) return undefined
-  const shape = op.kind === 'pocket' ? op.shape : undefined
-  const narrow =
-    shape?.kind === 'rectangle'
-      ? Math.min(shape.length.canonical, shape.width.canonical)
-      : shape?.kind === 'circle'
-        ? shape.diameter.canonical
-        : Infinity
-  return { angle: plane.angle.canonical, widest: narrow / 3 }
-}

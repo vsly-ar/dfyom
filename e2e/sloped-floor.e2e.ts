@@ -1,6 +1,6 @@
 // DF280 sloped floors in the built app, hidden like every window: a pocket's Floor set to Sloped in
 // the Design inspector makes a plane (front edge, 15°) and slopes the floor; at 45° the Plan's
-// Add pass › Slope finish takes the matching 90° V-bit by itself (flank passes; slice 3: Roughing
+// slope finish (DF292: there by default) takes the matching 90° V-bit by itself (flank passes; slice 3: Roughing
 // offered beside it), the drawing and the simulation show it; the ball instead (a raster) too.
 // With DFYOM_SLOPE_SHOTS=<dir> it writes the captures: the Design inspector and view, the Plan
 // drawing, the simulation close-ups of the V-bit flank, the ball raster and the overlap.
@@ -174,7 +174,7 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
     machineLibraryItemId: machine.id,
   })
 
-  // ── Plan: Add pass › Slope finish takes the V-bit by itself ──────────────────────────────────
+  // ── Plan: DF292 the new plan's slope finish took the V-bit by itself ─────────────────────────
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
   const dock = page.getByRole('region', { name: 'Dock' })
@@ -183,9 +183,17 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
   await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await dock.getByRole('button', { name: 'Add pass' }).click()
-  // slice 3: a roughing pass of its own tool is offered too
-  await expect(page.getByRole('menuitem', { name: 'Roughing', exact: true })).toBeVisible()
-  await page.getByRole('menuitem', { name: 'Slope finish', exact: true }).click()
+  // slice 3: a roughing pass of its own tool is offered too (DF297: under Machining); the slope
+  // finish is there already, so it is not offered
+  const menu = page.getByRole('menu', { name: 'Add pass' })
+  await expect(
+    menu
+      .getByRole('group', { name: 'Machining' })
+      .getByRole('menuitem', { name: 'Roughing', exact: true }),
+  ).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Slope finish', exact: true })).toHaveCount(0)
+  await shoot(page, 'add-pass')
+  await page.keyboard.press('Escape')
   const row = passes.getByRole('button', { name: /^Slope finish/ })
   await expect(row).toContainText('V 90')
   await row.click()
@@ -299,16 +307,11 @@ test('DF280 slice 2: overlapping slopes at 10° and 20°, a flat pocket over the
         { planId },
       )
     ).operations
+  // DF292: each took its slope finish (the Ball 6, machined as `<op>_slope`) with the plan
   const sloped = (await listed()).filter((o) =>
     ['pocket1', 'pocket2'].includes(o.designOperationIds[0] ?? ''),
   )
-  expect(sloped).toHaveLength(2)
-  for (const o of sloped)
-    await call('plan.operation.update', {
-      planId,
-      planOperationId: o.id,
-      passes: [{ type: 'slope' }],
-    })
+  expect(sloped.map((o) => o.id.endsWith('_slope'))).toEqual([false, true, false, true])
   const errors = (
     await call<{ warnings: { severity: string }[] }>('plan.warning.list', { planId })
   ).warnings.filter((w) => w.severity === 'error')

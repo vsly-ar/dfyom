@@ -63,15 +63,13 @@ describe('snapshot ids are never reused over an existing record', () => {
       const { warnings } = expectOk(t.d.query('plan.warning.list', { planId: t.planId }, t.ui))
         .value as { warnings: PlanWarning[] }
       const mine = warnings.filter((w) => w.planOperationId === op.id && w.severity === 'error')
-      expect(mine.map((w) => [w.code, w.rule])).toEqual([
-        ['plan.check', 'noTool'],
-        ['plan.toolUnresolved', 'noFittingTool'],
-      ])
-      expect(mine[1]).toMatchObject({
+      // DF291: one cause, one finding (no `noTool` beside it)
+      expect(mine.map((w) => [w.code, w.rule])).toEqual([['plan.toolUnresolved', 'noFittingTool']])
+      expect(mine[0]).toMatchObject({
         field: 'tool',
         params: { check: 'cornerRadius', closest: 'Flat 4', radius: 2, cornerRadius: 1 },
       })
-      expect(mine[1]!.message).toMatch(
+      expect(mine[0]!.message).toMatch(
         /^Pocket \d+ \(.+\): no library tool passes the plan checks; the smallest, Flat 4, fails: tool radius must be at most the corner radius; /,
       )
     }, 60_000)

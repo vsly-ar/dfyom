@@ -194,3 +194,21 @@ function noFittingTool(
     },
   }
 }
+
+/**
+ * UX audit 2026-12-08 #2 (hardening DF291): one cause, one finding. An operation left without a
+ * tool because no library tool fits (or none matches its locked design tool) has
+ * `plan.toolUnresolved`, which names the limit; its `plan.check` `noTool` ("no tool assigned")
+ * says the same less well and is dropped. In place.
+ * Doc: docs/modes/plan-v0.2.md#tool-resolution-from-the-design-tool-field
+ */
+export function dropShadowedNoTool(findings: PlanWarning[]): void {
+  const unresolved = new Set(
+    findings.filter((f) => f.code === 'plan.toolUnresolved').map((f) => f.planOperationId),
+  )
+  if (unresolved.size === 0) return
+  const keep = findings.filter(
+    (f) => !(f.code === 'plan.check' && f.rule === 'noTool' && unresolved.has(f.planOperationId)),
+  )
+  findings.splice(0, findings.length, ...keep)
+}

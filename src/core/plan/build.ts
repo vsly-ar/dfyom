@@ -53,7 +53,16 @@ import { cutFirst, cutTest, type CutTest } from './cut'
 import { cloneSources } from './clone-groups'
 import { alreadyCutOperations } from '../design/already-cut'
 import { checkPartFits, sameValue } from './validity'
-import { clearPreset, syncPasses } from './passes/persisted'
+import {
+  clearPreset,
+  defaultPass,
+  insertPass,
+  orderedPasses,
+  passTypesOf,
+  syncPasses,
+  targetOf,
+} from './passes/persisted'
+import { slopeOf, slopeTool } from './passes/slope'
 
 export interface BuildContext {
   readonly ids: IdGenerator
@@ -431,6 +440,9 @@ export function createPlan(
   syncPasses(plan)
   const rough = chooseRoughTools(plan, c)
   if (rough.isErr()) return Err(rough.unwrapErr().withContext(where))
+  // DF292: a sloped floor's slope finish by default
+  const slope = addSlopeFinishes(plan, part.unwrap(), new Set(operations.map((o) => o.id)), c)
+  if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
   return Ok(plan)
 }
 
@@ -461,6 +473,44 @@ export function chooseRoughTools(
         p.tool = id.unwrap()
       }
     }
+  return Ok(undefined)
+}
+
+/**
+ * UX audit 2026-12-08 #3 (hardening DF292): a sloped floor gets its slope finish by default. Each
+ * listed plan operation (new to the plan, or its floor sloped since the last rebuild) whose design
+ * operation is sloped and takes a `slope` pass gets one with `slopeTool`'s automatic tool, when a
+ * library tool fits and the operation has none yet; no tool fits: no pass (the `slopeSteps`
+ * finding says so, with its fix). Mutates `plan`.
+ * Doc: docs/modes/sloped-floor.md#finishing-the-slope-pass
+ */
+export function addSlopeFinishes(
+  plan: PlanDTO,
+  part: Part,
+  planOperationIds: ReadonlySet<string>,
+  c: Pick<BuildContext, 'ids' | 'now' | 'tools'>,
+): AppResult<void> {
+  for (const s of plan.setups) {
+    let added = false
+    for (const o of s.operations) {
+      if (!planOperationIds.has(o.id) || o.tileOf !== undefined || o.aid !== undefined) continue
+      if (!passTypesOf(plan, o).includes('slope')) continue
+      if (s.passes.some((p) => p.type === 'slope' && targetOf(p, o.id) !== undefined)) continue
+      const tilt = slopeOf(
+        part,
+        part.operations.find((d) => d.id === o.designOperationIds[0]),
+      )
+      const item = tilt === undefined ? undefined : slopeTool(tilt.angle, tilt.widest, c.tools)
+      if (item === undefined) continue
+      const id = toolCopyOf(plan, item, c)
+      if (id.isErr()) return Err(id.unwrapErr())
+      const pass = defaultPass(o, 'slope', new Set(s.passes.map((p) => p.id)))
+      // where a pass the user adds goes: right after the operation's last pass
+      insertPass(s.passes, { ...pass, tool: id.unwrap() }, o.id)
+      added = true
+    }
+    if (added) s.passes = orderedPasses(s)
+  }
   return Ok(undefined)
 }
 
@@ -747,6 +797,19 @@ export function rebuildPlan(
   syncPasses(synced, current)
   const rough = chooseRoughTools(synced, c)
   if (rough.isErr()) return Err(rough.unwrapErr().withContext(where))
+  // DF292: a new sloped floor, or one sloped since, gets its slope finish by default
+  const flatBefore = (id: string | undefined) => {
+    const o = before.operations.find((x) => x.id === id)
+    return o !== undefined && (o.kind === 'pocket' || o.kind === 'facing') && o.slope === undefined
+  }
+  const slopeIds = new Set([
+    ...freshIds,
+    ...synced.setups.flatMap((s) =>
+      s.operations.filter((o) => flatBefore(o.designOperationIds[0])).map((o) => o.id),
+    ),
+  ])
+  const slope = addSlopeFinishes(synced, part.unwrap(), slopeIds, c)
+  if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
   return Ok(synced)
 }
 

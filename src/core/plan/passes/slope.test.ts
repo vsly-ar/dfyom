@@ -242,10 +242,13 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
       { center: ['40', '25'], length: '50', width: '30', depth: '2', angle: '15°' },
     ])
     const pocket = ops()[0]!
+    const steps = () =>
+      warnings().some((w) => w.planOperationId === pocket.id && w.rule === 'slopeSteps')
+    // DF292: the plan gives a sloped floor its slope finish (the ball) by default
+    expect(steps()).toBe(false)
     // without a slope pass the steps stay: a warning
-    expect(warnings().some((w) => w.planOperationId === pocket.id && w.rule === 'slopeSteps')).toBe(
-      true,
-    )
+    await update(pocket.id, { passes: [{ type: 'slope', remove: true }] })
+    expect(steps()).toBe(true)
     await update(pocket.id, { passes: [{ type: 'slope', feeds }] })
     const rough = toolpath(pocket.id)
     const finish = toolpath(decorPlanOperationId(pocket.id, 'slope'))
@@ -333,6 +336,63 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
     const w = warnings().find((x) => x.rule === 'slopeFlank')
     expect(w?.severity).toBe('warning')
     expect(w?.params).toMatchObject({ match: 140 })
+  })
+
+  it('DF292: a slope finish by default when a tool fits; removed, a rebuild leaves it out', async () => {
+    const pocket = {
+      center: ['40', '25'] as [string, string],
+      length: '50',
+      width: '30',
+      depth: '2',
+    }
+    const { s, planId, ops, update, warnings } = await sloped([{ ...pocket, angle: '15°' }])
+    const slopes = (id = planId) =>
+      s
+        .plan(id)
+        .setups.flatMap((x) => x.passes)
+        .filter((p) => p.type === 'slope')
+    const toolOfPass = (id = planId) =>
+      s.plan(id).snapshots.find((x) => x.id === slopes(id)[0]?.tool)?.values as { name?: string }
+    expect(slopes()).toHaveLength(1)
+    expect(toolOfPass().name).toBe('Ball 6')
+    expect(warnings().some((w) => w.rule === 'slopeSteps')).toBe(false)
+    await update(ops()[0]!.id, { passes: [{ type: 'slope', remove: true }] })
+    await s.run('plan.rebuild', { planId })
+    expect(slopes()).toHaveLength(0)
+    // a floor sloped after the plan was made gets it on the rebuild
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      // at least 18 mm wide: the Ball 6 is no wider than a third of it
+      shape: {
+        kind: 'rectangle',
+        center: ['40', '25'],
+        length: '30',
+        width: '20',
+        cornerRadius: '4',
+      },
+      depth: '1',
+    })
+    await s.run('project.apply', {})
+    const later = await s.create({ machineLibraryItemId: s.machineId })
+    // pocket1's, not the flat pocket2's
+    expect(slopes(later)).toHaveLength(1)
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: 'pocket2',
+      slope: 'plane1',
+    })
+    await s.run('project.apply', {})
+    await s.run('plan.rebuild', { planId: later })
+    expect(slopes(later)).toHaveLength(2)
+    // no tool fits (a flat end mill only): no pass, the steps warning
+    const none = await sloped([{ ...pocket, angle: '15°' }], [])
+    expect(
+      none.s
+        .plan(none.planId)
+        .setups.flatMap((x) => x.passes)
+        .some((p) => p.type === 'slope'),
+    ).toBe(false)
+    expect(none.warnings().some((w) => w.rule === 'slopeSteps')).toBe(true)
   })
 
   it('two overlapping slopes (10° and 20°) and a flat pocket over them: no gouge below either', async () => {

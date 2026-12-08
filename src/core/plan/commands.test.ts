@@ -115,7 +115,7 @@ describe('plan.create', () => {
     expect(p.snapshots.filter((x) => x.kind === 'tool')).toHaveLength(4)
   })
 
-  it('without a library or without fitting tools, operations have no tool (a plan.check error)', async () => {
+  it('without fitting tools, operations have no tool (plan.toolUnresolved, DF291: no noTool beside it)', async () => {
     const s = await planSetup()
     // flat6 is the only profile tool: a 2 mm slot fits none
     await s.run('design.profile.update', {
@@ -130,6 +130,9 @@ describe('plan.create', () => {
       warnings: { rule: string; planOperationId?: string }[]
     }
     expect(w.warnings).toContainEqual(
+      expect.objectContaining({ rule: 'noFittingTool', planOperationId: profile.id }),
+    )
+    expect(w.warnings).not.toContainEqual(
       expect.objectContaining({ rule: 'noTool', planOperationId: profile.id }),
     )
   })

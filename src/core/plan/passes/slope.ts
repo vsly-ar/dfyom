@@ -3,6 +3,7 @@
  * decorative passes' machinery): its defaults, tool rules and checks, and its automatic tool.
  * Doc: docs/modes/sloped-floor.md#tool-rules-slopetool
  */
+import type { Part } from '../../design/operation'
 import type { LibraryItem } from '../../library/library-item'
 import { Tool } from '../../library/tool'
 import type { DecorStrategy } from '../../toolpath/decorative'
@@ -134,4 +135,26 @@ export function slopeTool(
     )
     .sort(by)
   return balls[0]?.i
+}
+
+/**
+ * DF280: a sloped floor's angle (degrees) and the widest Ø its automatic slope tool may have (a
+ * third of a rectangle's or circle's narrowest side; unbounded otherwise); undefined for a flat
+ * floor or another kind.
+ */
+export function slopeOf(
+  part: Pick<Part, 'planes'>,
+  op: Part['operations'][number] | undefined,
+): { readonly angle: number; readonly widest: number } | undefined {
+  if ((op?.kind !== 'pocket' && op?.kind !== 'facing') || op.slope === undefined) return undefined
+  const plane = part.planes?.find((p) => p.id === op.slope)
+  if (plane === undefined) return undefined
+  const shape = op.kind === 'pocket' ? op.shape : undefined
+  const narrow =
+    shape?.kind === 'rectangle'
+      ? Math.min(shape.length.canonical, shape.width.canonical)
+      : shape?.kind === 'circle'
+        ? shape.diameter.canonical
+        : Infinity
+  return { angle: plane.angle.canonical, widest: narrow / 3 }
 }
