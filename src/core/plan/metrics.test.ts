@@ -6,7 +6,13 @@ import type { Services } from '../commands/context'
 import { uiSource } from '../commands/testing'
 import { stockMetrics } from '../stock/plan-metrics'
 import { createToolpathCache } from '../toolpath/cache'
-import { createPlanMetricsService, planMetricsWait, type PlanMetrics } from './metrics'
+import {
+  createPlanMetricsService,
+  LEFTOVER_TOLERANCE,
+  leftoverOf,
+  planMetricsWait,
+  type PlanMetrics,
+} from './metrics'
 import { planSetup } from './plan.fixture'
 
 const ui = uiSource()
@@ -102,5 +108,24 @@ describe('plan metrics (SM-11)', () => {
     const after = expectOk(await planMetricsWait(s.d.doc, planId, svc))!
     expect(after.plan.leftover!.volume).toBe(100)
     expect(after.plan.leftover!.share).toBeGreaterThan(0)
+    // the grid's noise (a few mm³ either way, under 0.1 % of what the design removes) reads 0
+    volume.v = truthVolume + 2
+    const noise = expectOk(await planMetricsWait(s.d.doc, planId, svc))!
+    expect(noise.plan.leftover).toEqual({ volume: 0, share: 0 })
+    expect(Object.is(noise.plan.leftover!.volume, -0)).toBe(false)
+    // an overcut beyond it stays negative
+    volume.v = truthVolume + 100
+    const over = expectOk(await planMetricsWait(s.d.doc, planId, svc))!
+    expect(over.plan.leftover!.volume).toBe(-100)
+    expect(over.plan.leftover!.share).toBeLessThan(0)
+  })
+
+  it('leftoverOf: within the tolerance 0, never negative; beyond it signed', () => {
+    expect(leftoverOf(-2, 6000)).toEqual({ volume: 0, share: 0 })
+    expect(leftoverOf(5.9, 6000)).toEqual({ volume: 0, share: 0 })
+    expect(leftoverOf(-7, 6000)).toEqual({ volume: -7, share: -0.001 })
+    expect(leftoverOf(600, 6000)).toEqual({ volume: 600, share: 0.1 })
+    expect(leftoverOf(0.4, undefined)).toEqual({ volume: 0, share: 0 })
+    expect(LEFTOVER_TOLERANCE).toBe(0.001)
   })
 })

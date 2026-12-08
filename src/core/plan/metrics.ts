@@ -198,6 +198,24 @@ const r1 = (x: number) => Math.round(x * 10) / 10 || 0
 const r3 = (x: number) => Math.round(x * 1000) / 1000 || 0
 const r0 = (x: number) => Math.round(x) || 0
 
+/**
+ * Below this share of the material the design removes, the leftover is the grid's noise (the
+ * metric cell's walls: −2 mm³ on a plain pocket) and reads 0, never negative; it is the share's
+ * own resolution in `plan_get`.
+ */
+export const LEFTOVER_TOLERANCE = 0.001
+
+/** The leftover (truth − design, mm³) and its share of what the design removes, noise as 0. */
+export function leftoverOf(
+  volume: number,
+  designRemoves: number | undefined,
+): { volume: number; share: number } {
+  const removes = designRemoves !== undefined && designRemoves > 1e-6 ? designRemoves : undefined
+  const tolerance = removes === undefined ? 0.5 : LEFTOVER_TOLERANCE * removes
+  if (Math.abs(volume) <= tolerance) return { volume: 0, share: 0 }
+  return { volume: r0(volume), share: removes === undefined ? 0 : r3(volume / removes) }
+}
+
 const AirSchema = z
   .object({
     feed: z.number().describe('mm'),
@@ -356,13 +374,7 @@ export function assembleMetrics(
   const leftover =
     ready === undefined || sources.partVolume === undefined
       ? null
-      : {
-          volume: r0(ready.volume - sources.partVolume),
-          share:
-            designRemoves !== undefined && designRemoves > 1e-6
-              ? r3((ready.volume - sources.partVolume) / designRemoves)
-              : 0,
-        }
+      : leftoverOf(ready.volume - sources.partVolume, designRemoves)
   return {
     truth: truth.state,
     outdated,
