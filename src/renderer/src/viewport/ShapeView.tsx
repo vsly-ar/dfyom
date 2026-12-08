@@ -29,6 +29,8 @@ import type { UnitSystem } from '../../../core/project/document'
 import type { Quantity } from '../../../core/quantity/quantity'
 import { shapeMessages } from '../messages/shape'
 import { snapMessages } from '../messages/snap'
+import { viewportMessages } from '../messages/viewport'
+import { ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from './canvas-zoom'
 import {
   Icon,
   QuantityInput,
@@ -960,6 +962,20 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             pressed={props.showItems}
             tooltipSide="bottom"
             onClick={() => props.onShowItems(!props.showItems)}
+          />
+          <ToolbarButton
+            label={viewportMessages.zoomIn}
+            shortcut={ZOOM_IN_SHORTCUT}
+            icon={<Icon name="zoom-in" />}
+            tooltipSide="bottom"
+            onClick={() => flat.zoomStep(1)}
+          />
+          <ToolbarButton
+            label={viewportMessages.zoomOut}
+            shortcut={ZOOM_OUT_SHORTCUT}
+            icon={<Icon name="zoom-out" />}
+            tooltipSide="bottom"
+            onClick={() => flat.zoomStep(-1)}
           />
           <ToolbarButton
             label={m.fit}

@@ -8,7 +8,7 @@ Before L2 the floating viewport toolbar held Top, Front, Right, Iso and Fit (key
 
 ## Decisions (confirmed, D27)
 
-1. **C1 – The cube replaces Top, Front, Right and Iso.** It sits at the viewport's top right, where the toolbar is now. Below it a small floating toolbar keeps **Fit** (`F`) and adds a **Views** menu button (the keyboard and screen-reader equivalent, [Accessibility](#accessibility)).
+1. **C1 – The cube replaces Top, Front, Right and Iso.** It sits at the viewport's top right, where the toolbar is now. Below it a small floating toolbar keeps **Fit** (`F`), **Zoom in** and **Zoom out** (hardening DF335, [ui.md § Canvas zoom](ui.md#canvas-zoom-df335)) and adds a **Views** menu button (the keyboard and screen-reader equivalent, [Accessibility](#accessibility)).
 2. **C2 – 26 clickable regions.** 6 faces, 12 edge chamfers and 8 corner chamfers, as in common CAD view cubes. A face looks straight at it; an edge looks from the bisector of its two faces (45°); a corner looks from its three faces (isometric). The front-right-top corner is today's Iso (`[1, −1, 1]`).
 3. **C3 – Each face view shows that face in its face frame.** Looking at a face puts its [face frame](../modes/design-v0.2.md#face-frame) `u` to the right and `v` up on screen, so `[u, v]` positions and the face-frame axes read directly: sides with Z up, Top with Y up (as today), **Bottom with −Y up** (the part rolled over the X axis, design-v0.2 decision 7). Today's Top tilt away from the pole (`1e-3`) applies to Bottom too.
 4. **C4 – Fit as today.** A click looks from the region's direction and fits the part, like the presets (`fitPose`); clicking the face already in view does nothing.

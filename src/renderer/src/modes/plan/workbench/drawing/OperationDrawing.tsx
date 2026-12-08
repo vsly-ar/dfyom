@@ -44,6 +44,8 @@ import {
   type Size,
 } from '../../../../viewport/FlatCanvas'
 import { fitView } from '../../../../viewport/flat-view'
+import { ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from '../../../../viewport/canvas-zoom'
+import { viewportMessages } from '../../../../messages/viewport'
 import { isError, loadedPlanOf, type PlanOperationView } from '../../model'
 import { usePlanData, usePlanState, usePlanStore } from '../../plan-store'
 import { useOperationUpdate } from '../../useOperationUpdate'
@@ -739,6 +741,20 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
                 }}
               />
             ) : null}
+            <ToolbarButton
+              label={viewportMessages.zoomIn}
+              shortcut={ZOOM_IN_SHORTCUT}
+              icon={<Icon name="zoom-in" />}
+              tooltipSide="top"
+              onClick={() => flat.zoomStep(1)}
+            />
+            <ToolbarButton
+              label={viewportMessages.zoomOut}
+              shortcut={ZOOM_OUT_SHORTCUT}
+              icon={<Icon name="zoom-out" />}
+              tooltipSide="top"
+              onClick={() => flat.zoomStep(-1)}
+            />
             <ToolbarButton
               label={m.fit}
               shortcut="F"

@@ -4,7 +4,7 @@ section: Getting started
 aliases: viewport, view cube, views, toolpath legend, camera
 ---
 
-The 3D view shows the part, its stock and, in Plan and Run, the toolpaths and the machine. By default left-drag orbits, right-drag pans and the wheel zooms to the pointer; a two-finger trackpad scroll pans and a pinch zooms.
+The 3D view shows the part, its stock and, in Plan and Run, the toolpaths and the machine. By default left-drag orbits, right-drag pans and the mouse wheel zooms to the pointer (Shift and the wheel pans sideways); a two-finger trackpad scroll pans and a pinch zooms. The Shape Editor and the Plan drawing take the wheel, the trackpad and the zoom keys the same way.
 
 ## View cube
 
@@ -13,6 +13,7 @@ The cube at the top right shows which way you look. A click on a face looks stra
 ## Fit and Views
 
 - **Fit** (`F`) frames everything shown, from the direction you look now.
+- **Zoom in** and **Zoom out** under it, or `Cmd` (`Ctrl` on Windows and Linux) with `+` and `−` while the pointer is over the view; `Cmd+0` fits. Away from a view these keys zoom the whole window, as does View › Zoom In.
 - **Views** lists the standard views with their keys: `1` Top, `2` Front, `3` Right, `4` Isometric, and `Shift+1` to `Shift+3` Bottom, Back and Left. In Plan and Run it also has the setup view and, with a bed hole pattern, the bed holes.
 - The keys work while the 3D view has focus; the arrow keys orbit, Shift and the arrows pan, plus and minus zoom.
 

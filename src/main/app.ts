@@ -9,6 +9,7 @@ import { IPC, SETTINGS_ARG, WINDOW_KIND_ARG, type WindowKind } from '../shared/p
 import type { AppSettings } from '../shared/settings'
 import type { SimPreset } from '../core/run/sim/column-map'
 import { createAppHost } from './host/app-host'
+import { attachCanvasZoom, registerCanvasZoomIpc } from './canvas-zoom'
 import { registerProjectIpc, type WindowFactory, type WindowSessions } from './ipc'
 import { startLogging } from './logging/electron'
 import { MACHINE_UTILITY_ENTRY_PATH } from './machine/bundled'
@@ -159,6 +160,8 @@ function createAppWindow(
   starts.set(win, start)
   win.once('ready-to-show', () => ready.set(win, true))
   win.webContents.once('did-finish-load', () => loaded.add(win))
+  // Cmd/Ctrl + plus, minus, 0 zoom the canvas under the pointer, not the interface (DF335)
+  attachCanvasZoom(win)
   // A file dropped where the window does not take it must not replace the app with the file
   // (v0.6 IM9: the project window imports drops itself, docs/modes/import.md#ui).
   win.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -455,6 +458,7 @@ void app.whenReady().then(async () => {
     },
   }
   registerRunFileIpc(runFiles)
+  registerCanvasZoomIpc()
   // The one Library window (docs/conventions/ui-library-window.md): created hidden, shown by the
   // factory (never in hidden test runs).
   const libraryWindows = createLibraryWindows(host, sessions, {

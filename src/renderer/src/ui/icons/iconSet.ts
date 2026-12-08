@@ -916,6 +916,19 @@ export const ICON_SET = {
       { rect: [5.5, 5.5, 5, 5, 0.5], a: true },
     ],
   },
+  // DF335: the canvases' zoom buttons (a lens with plus / minus)
+  'zoom-in': {
+    label: 'Zoom in',
+    group: 'view',
+    src: 'b22',
+    parts: [{ circle: [7, 7, 4.5] }, { d: 'M10.25 10.25L14 14' }, { d: 'M7 5v4M5 7h4', a: true }],
+  },
+  'zoom-out': {
+    label: 'Zoom out',
+    group: 'view',
+    src: 'b22',
+    parts: [{ circle: [7, 7, 4.5] }, { d: 'M10.25 10.25L14 14' }, { d: 'M5 7h4', a: true }],
+  },
   iso: {
     label: 'Isometric',
     group: 'view',

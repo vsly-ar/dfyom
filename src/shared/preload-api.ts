@@ -6,6 +6,7 @@
  * reachable by LLM agents (docs/architecture/llm-api.md).
  */
 import type { ActionEvent } from '../core/commands/action-log'
+import type { CanvasZoom } from './canvas-zoom'
 import type { EvaluationStatus } from '../core/design/evaluation'
 import type { FittedLoop } from '../core/design/reference-section'
 import type { PartEvaluation } from '../core/geometry/evaluate'
@@ -184,6 +185,13 @@ export const IPC = {
   planMetrics: 'dfyom:plan.metrics',
   /** Main → renderer: a native application menu item was chosen (`MenuAction`). */
   menuAction: 'dfyom:menu.action',
+  /**
+   * Renderer → main (send): whether a canvas is the zoom target now (pointer over it, or focus in
+   * it; hardening DF335, docs/conventions/ui.md#canvas-zoom-df335).
+   */
+  canvasZoomTarget: 'dfyom:canvas.zoomTarget',
+  /** Main → renderer: a canvas zoom key main took from the interface zoom (`CanvasZoom`). */
+  canvasZoom: 'dfyom:canvas.zoom',
   /**
    * Renderer → main (invoke): open (or focus) the Library window on a tab / item (`LibraryTarget`),
    * with the asking window's project as its context (docs/conventions/ui-library-window.md).
@@ -789,6 +797,15 @@ export interface PreloadApi {
   /** The native application menu's items for this window. */
   readonly menu: {
     onAction(listener: (action: MenuAction) => void): () => void
+  }
+  /**
+   * Canvas zoom keys (hardening DF335): the renderer reports whether a canvas is the zoom target;
+   * while one is, main takes Cmd/Ctrl + plus, minus and 0 from the interface zoom and sends them
+   * here.
+   */
+  readonly canvas: {
+    setZoomTarget(on: boolean): void
+    onZoom(listener: (zoom: CanvasZoom) => void): () => void
   }
   /** This window's lifecycle (closing a project with its last window). */
   readonly window: {
