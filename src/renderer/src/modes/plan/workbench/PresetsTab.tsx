@@ -101,7 +101,9 @@ export function PresetsTab({
       : undefined
   const toolSnapshot = pass?.type === 'rough' ? (rough?.tool?.snapshotId ?? pass.tool) : op.tool
   const ranked =
-    pass === undefined ? [] : passPresets(plan, toolSnapshot, pass.type, lib.candidates, now)
+    pass === undefined
+      ? []
+      : passPresets(plan, toolSnapshot, pass.type, lib.candidates, now, view?.kind)
   if (pass === undefined || pass.type === 'mark')
     return (
       <InspectorGroup title={w.presets}>

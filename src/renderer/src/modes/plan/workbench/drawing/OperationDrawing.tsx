@@ -7,7 +7,11 @@
 // (stored on the plan operation, `drawing`, one undo step per drag; a right-click resets it) and
 // edited in place by a double-click on its value (the dock's write path). The paper (fit, wheel
 // zoom, pan, grid) is the shared FlatCanvas. Labels only; sentences under (i).
-// Doc: docs/plans/proposal-plan-workbench.md#2d-drawing-view, #implementation-pw9
+// AC6: the engagement overlay (a toolbar toggle, shown for a pass that measured its engagement):
+// the shown pass's cutting moves coloured by the angle the generator recorded against the pass's
+// limit, the other layers quiet, a legend with each band's share of the cut.
+// Doc: docs/plans/proposal-plan-workbench.md#2d-drawing-view, #implementation-pw9,
+// docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { fieldContext } from '../../../../../../core/design/operation'
 import { isCutType } from '../../../../../../core/plan/passes/fields'
@@ -42,8 +46,12 @@ import { usePlanData } from '../../plan-store'
 import { useOperationUpdate } from '../../useOperationUpdate'
 import type { PassRow } from '../workbench-model'
 import {
+  bandTops,
   dragDelta,
   draggedOffset,
+  engagementBand,
+  engagementShares,
+  ENGAGEMENT_BANDS,
   EXT_GAP_PX,
   EXT_OVERRUN_PX,
   resetPosition,
@@ -61,6 +69,7 @@ import {
   type Dimension,
   type DrawSegment,
   type DrawingView,
+  type EngagementBand,
   type PassMoves,
   type PlacedDimension,
   type Pt,
@@ -82,6 +91,9 @@ const SECTION_MIN = 150
 const SECTION_MAX_SHARE = 0.42
 
 const EMPTY: PassMoves = { segments: [], drills: [], helix: undefined, entry: undefined }
+
+/** AC6: the engagement overlay's state, kept for the window (a pass switch or remount keeps it). */
+let overlayOn = false
 
 export interface OperationDrawingProps {
   readonly doc: ProjectDoc
@@ -294,6 +306,11 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
 
   const reduced = useReducedMotion()
   const summaryId = useId()
+  // ── AC6: the engagement overlay ──────────────────────────────────────────────────────────
+  const [engagementOn, setEngagementOn] = useState(overlayOn)
+  const limit = model.shown.engagementLimit
+  const overlay = engagementOn && limit !== undefined && shownTp !== undefined
+  const shares = overlay ? engagementShares(model.shown) : undefined
   const menuDim = placed.find((p) => p.dimension.key === menuKey)
   const menuItems: MenuItem[] =
     menuDim === undefined
@@ -448,9 +465,28 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
                     data-testid="drawing-union"
                   />
                 ) : null}
-                <g data-testid="drawing-pass">
+                <g data-testid="drawing-pass" className={overlay ? styles['quiet'] : undefined}>
                   {roleLayers(model.shown, (p) => toScreenIn('plan', p), 'plan')}
                 </g>
+                {overlay ? (
+                  <g data-testid="drawing-engagement">
+                    {ENGAGEMENT_BANDS.map((band) => (
+                      <path
+                        key={band}
+                        className={styles[`eng-${band}`]}
+                        data-band={band}
+                        d={segmentsPath(
+                          model.shown.segments,
+                          (s) =>
+                            s.engagement !== undefined &&
+                            engagementBand(s.engagement, limit) === band,
+                          (p) => toScreenIn('plan', p),
+                          'plan',
+                        )}
+                      />
+                    ))}
+                  </g>
+                ) : null}
                 {holes(model.shown)}
                 {model.shown.entry !== undefined
                   ? (() => {
@@ -610,8 +646,25 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
             {m.noToolpath}
           </LabelInfo>
         ) : null}
+        {overlay && shares !== undefined ? (
+          <EngagementLegend limit={limit} shares={shares} />
+        ) : null}
         <div className={styles['tools']}>
           <Toolbar label={m.sheet} floating>
+            {limit !== undefined && !nothing ? (
+              <ToolbarButton
+                label={m.engagement}
+                line={m.engagementLine}
+                icon={<Icon name="engagement" />}
+                tooltipSide="top"
+                pressed={engagementOn}
+                data-testid="drawing-engagement-toggle"
+                onClick={() => {
+                  overlayOn = !engagementOn
+                  setEngagementOn(overlayOn)
+                }}
+              />
+            ) : null}
             <ToolbarButton
               label={m.fit}
               shortcut="F"
@@ -866,6 +919,58 @@ function DimensionEditor({
       }}
       onBlur={onCancel}
     />
+  )
+}
+
+/**
+ * AC6: the overlay's legend: a swatch per band with its upper bound (degrees) and its share of
+ * the measured cut length; the (i) says what it shows.
+ */
+function EngagementLegend({
+  limit,
+  shares,
+}: {
+  limit: number
+  shares: Readonly<Record<EngagementBand, number>>
+}): React.JSX.Element {
+  const total = ENGAGEMENT_BANDS.reduce((a, b) => a + shares[b], 0)
+  const tops = bandTops(limit)
+  const pct = (b: EngagementBand) => (total > 0 ? Math.round((100 * shares[b]) / total) : 0)
+  const range = (b: EngagementBand): string =>
+    b === 'over' ? m.bandOver(tops.atLimit) : m.bandUpTo(tops[b])
+  return (
+    <div
+      className={styles['legend']}
+      role="group"
+      aria-label={m.engagement}
+      data-testid="drawing-engagement-legend"
+    >
+      <div className={styles['legendTitle']}>
+        <LabelInfo
+          as="span"
+          label={m.engagementLimit(limit)}
+          info={planTip('drawingEngagement', m.engagementHint)}
+        >
+          {m.engagementLimit(limit)}
+        </LabelInfo>
+      </div>
+      <ul className={styles['legendRows']}>
+        {ENGAGEMENT_BANDS.map((b) => (
+          <li key={b} data-band={b} aria-label={m.bandAlt(m.bands[b], range(b), pct(b))}>
+            <span className={styles['swatch']} data-band={b} aria-hidden="true" />
+            <span className={styles['legendName']} aria-hidden="true">
+              {m.bands[b]}
+            </span>
+            <span className={styles['legendRange']} aria-hidden="true">
+              {range(b)}
+            </span>
+            <span className={styles['legendShare']} aria-hidden="true">
+              {m.share(pct(b))}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

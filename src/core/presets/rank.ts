@@ -24,6 +24,12 @@ export interface RankContext {
   readonly materialName?: string
   readonly machineId?: string
   readonly rigidity?: Rigidity
+  /**
+   * AC6: the pass takes the clearing strategy (a pocket's clear or rough pass): an adaptive preset
+   * (`params.clearing` adaptive, its feed raised for chip thinning) applies only there, never to a
+   * full-width slot (a profile) or a facing.
+   */
+  readonly takesClearing?: boolean
   /** ms since the epoch (recency). */
   readonly now: number
 }
@@ -96,6 +102,10 @@ const TIP_ANGLE_TOLERANCE = 0.5
 
 const DAY_MS = 86_400_000
 
+/** AC6: a preset that switches its pass to adaptive clearing (its feeds are adaptive's). */
+export const isAdaptivePreset = (c: PresetCandidate): boolean =>
+  c.params?.['clearing'] === 'adaptive'
+
 /** Whether `c` may apply to the pass at all (the hard filters). */
 export function presetApplies(c: PresetCandidate, ctx: RankContext): boolean {
   const k = c.key
@@ -111,6 +121,7 @@ export function presetApplies(c: PresetCandidate, ctx: RankContext): boolean {
     return false
   // a tool's own presets are for that tool only
   if (c.source === 'tool' && k.toolId !== ctx.toolId) return false
+  if (isAdaptivePreset(c) && ctx.takesClearing !== true) return false
   return true
 }
 
@@ -184,6 +195,8 @@ export function rankPresets(
       (a, b) =>
         b.score - a.score ||
         Number(b.match.passType) - Number(a.match.passType) ||
+        // AC6: adaptive stays opt-in: on a tie, the preset that keeps the pass's strategy first
+        Number(isAdaptivePreset(a.candidate)) - Number(isAdaptivePreset(b.candidate)) ||
         a.candidate.name.localeCompare(b.candidate.name),
     )
 }

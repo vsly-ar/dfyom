@@ -1,9 +1,11 @@
 // The Feeds tab's feeds level (v0.7 PW11) against the fake bridge bound to a real project runtime:
 // the level (the machine's by default), choosing one sends the cutting pass's `feeds.level`, the
 // load gauge, the level chart behind the line's (i), Why closed by default; the provenance tag
-// inside the input box (not on the title row); tips on every control; axe.
-// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw11
-import { screen, waitFor, within } from '@testing-library/react'
+// inside the input box (not on the title row); tips on every control; axe. AC6: an adaptive pass's
+// optimal load line and its (i)'s views (optimal load sketch, chip thinning chart).
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw11,
+// docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
@@ -25,9 +27,17 @@ vi.mock('../../../viewport/Scene', () => ({
   CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
 }))
 
-async function renderFeeds() {
+async function renderFeeds(o: { adaptive?: boolean } = {}) {
   const s = await planSetup()
   const planId = await s.create({ machineLibraryItemId: s.machineId })
+  if (o.adaptive === true) {
+    const op = opsOf(s.plan(planId)).find((x) => x.designOperationIds[0] === 'pocket1')!
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: op.id,
+      passes: [{ id: `${op.id}.clear`, params: { clearing: 'adaptive' } }],
+    })
+  }
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   const shell = createShell(bridge)
@@ -154,6 +164,33 @@ describe('Feeds level in the Plan dock (PW11)', () => {
       ),
     )
     await expectNoAxeViolations()
+  })
+
+  it('AC6: an adaptive pass shows its optimal load; its (i) opens the sketch and the chip chart', async () => {
+    const t = await renderFeeds({ adaptive: true })
+    const line = await within(t.feeds).findByTestId('optimal-load')
+    expect(line).toHaveTextContent(/^Optimal load [\d.]+ mm · φ \d+° · × [\d.]+/)
+    const info = within(line).getByRole('button', { name: 'About optimal load' })
+    await t.user.click(info)
+    const sketch = await within(t.feeds).findByRole('group', { name: 'Optimal load' })
+    expect(within(sketch).getByRole('img').getAttribute('aria-label')).toMatch(
+      /% of the diameter\) inside its edge/,
+    )
+    await expectNoAxeViolations()
+    // the other view from the views menu
+    fireEvent.contextMenu(info)
+    await t.user.click(await screen.findByRole('menuitemradio', { name: 'Chip thinning' }))
+    const chart = await within(t.feeds).findByTestId('chip-thinning-chart')
+    expect(within(chart).getByRole('img').getAttribute('aria-label')).toMatch(
+      /the feed is raised [\d.]+ ×/,
+    )
+    await expectNoAxeViolations()
+  })
+
+  it('AC6: offset clearing has no optimal load line', async () => {
+    const t = await renderFeeds()
+    await within(t.feeds).findByRole('combobox', { name: 'Level' })
+    expect(within(t.feeds).queryByTestId('optimal-load')).toBeNull()
   })
 
   it('every Feeds control has its tip; the source tag sits in the input box', async () => {

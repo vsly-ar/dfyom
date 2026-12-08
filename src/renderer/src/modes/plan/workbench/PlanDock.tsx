@@ -20,6 +20,7 @@ import { ErrorMessage, InspectorGroup, LabelInfo, useFieldLabelWidth } from '../
 import { FeedsGroup } from '../FeedsGroup'
 import { revealPlanField, severityOf } from '../field-slot'
 import { editable, feedFields, machineFeedsLevel, type PlanOperationView } from '../model'
+import type { AdaptiveInput } from '../../../explain'
 import { FeedsLevel } from '../FeedsLevel'
 import { FEED_FIELDS } from '../operation-fields'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
@@ -50,6 +51,7 @@ export function PlanDock({
   units,
   findings,
   insetRight = 0,
+  toolDiameter,
 }: {
   plan: PlanDTO
   op: PlanOperationDTO
@@ -58,6 +60,8 @@ export function PlanDock({
   findings: readonly PlanWarning[]
   /** Px covered by the narrow-window inspector overlay: the dock ends beside it. */
   insetRight?: number
+  /** AC6: the operation's tool Ø (mm), for an adaptive pass's optimal load line. */
+  toolDiameter?: number | undefined
 }): React.JSX.Element {
   const store = usePlanStore()
   const cancelGesture = useCancelGesture()
@@ -186,6 +190,7 @@ export function PlanDock({
                 readOnly={readOnly}
                 onLevel={(level) => update({ level })}
                 onLoad={(load) => update({ load })}
+                adaptive={adaptiveInput(view, toolDiameter)}
               />
             ) : undefined
           }
@@ -262,4 +267,16 @@ function DockTabRoot({
       {children}
     </div>
   )
+}
+
+/** AC6: an adaptive clearing pass's optimal load inputs (Ø, a_e, chip load); else undefined. */
+function adaptiveInput(
+  view: PlanOperationView,
+  diameter: number | undefined,
+): AdaptiveInput | undefined {
+  const ae = view.feeds.stepover?.value
+  if (view.strategy['clearing'] !== 'adaptive' || diameter === undefined || !(diameter > 0))
+    return undefined
+  if (ae === undefined || !(ae > 0)) return undefined
+  return { diameter, ae, ...(view.chipLoad != null ? { chipLoad: view.chipLoad } : {}) }
 }

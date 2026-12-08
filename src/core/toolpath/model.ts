@@ -92,6 +92,12 @@ export interface LineMove {
   readonly to: Vec3
   readonly feed: number
   readonly role: FeedRole
+  /**
+   * AC6: the engagement angle (degrees, the generator's raster probe) measured along an adaptive
+   * pass's cutting move; absent elsewhere. Compared with its pass's `engagement.limit`.
+   * Doc: docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
+   */
+  readonly engagement?: number
 }
 
 /** XY-plane arc from the previous position; a Z change makes it a helix. Sweeps at most 180°. */
@@ -102,6 +108,8 @@ export interface ArcMove {
   readonly cw: boolean
   readonly feed: number
   readonly role: FeedRole
+  /** AC6: as `LineMove.engagement`. */
+  readonly engagement?: number
 }
 
 /**
@@ -153,6 +161,20 @@ export interface Pass {
    * writes `M3 S…` before it (and its spin-up wait). Absent = the toolpath's `spindleSpeed`.
    */
   readonly spindleSpeed?: number
+  /**
+   * AC6: an adaptive pass's engagement (degrees, the generator's raster probe): its limit (the
+   * optimal load's angle) and the largest and 95th percentile (by length) over its measured cutting
+   * moves. Absent on passes without measured moves.
+   * Doc: docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
+   */
+  readonly engagement?: PassEngagement
+}
+
+/** AC6: a pass's measured engagement against its limit (degrees). */
+export interface PassEngagement {
+  readonly limit: number
+  readonly max: number
+  readonly p95: number
 }
 
 export interface ToolpathStats {

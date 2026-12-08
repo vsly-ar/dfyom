@@ -22,6 +22,8 @@ export interface DrawSegment {
   readonly role: MoveRole
   readonly group: RoleGroup
   readonly rapid: boolean
+  /** AC6: the engagement measured along the move (degrees, adaptive cutting moves only). */
+  readonly engagement?: number
 }
 
 /** A drill cycle: its hole, top, bottom, retract level and each peck's bottom (Z, mm). */
@@ -49,6 +51,8 @@ export interface PassMoves {
   readonly helix: Helix | undefined
   /** Where its first entry (plunge, ramp or drill) starts, plan view. */
   readonly entry: Pt | undefined
+  /** AC6: the largest engagement limit of its passes (degrees), when they measured any. */
+  readonly engagementLimit?: number
 }
 
 export interface Box2 {
@@ -69,14 +73,30 @@ export function passMoves(toolpath: Toolpath, keep: (p: Pass) => boolean): PassM
   let helix: Helix | undefined
   let entry: Pt | undefined
   let pos: Vec3 | undefined
-  const push = (a: Vec3, b: Vec3, role: MoveRole, rapid: boolean, kept: boolean) => {
+  let limit: number | undefined
+  const push = (
+    a: Vec3,
+    b: Vec3,
+    role: MoveRole,
+    rapid: boolean,
+    kept: boolean,
+    engagement?: number,
+  ) => {
     if (!kept) return
     if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < EPS) return
-    segments.push({ a, b, role, group: segmentGroupOfRole(role), rapid })
+    segments.push({
+      a,
+      b,
+      role,
+      group: segmentGroupOfRole(role),
+      rapid,
+      ...(engagement === undefined ? {} : { engagement }),
+    })
     if (entry === undefined && (role === 'plunge' || role === 'ramp')) entry = [a[0], a[1]]
   }
   for (const pass of toolpath.passes) {
     const kept = keep(pass)
+    if (kept && pass.engagement !== undefined) limit = Math.max(limit ?? 0, pass.engagement.limit)
     for (const m of pass.moves) {
       if (m.kind === 'drill') {
         const pecks =
@@ -129,15 +149,28 @@ export function passMoves(toolpath: Toolpath, keep: (p: Pass) => boolean): PassM
                   c[1] + r * Math.sin(ang),
                   from[2] + (m.to[2] - from[2]) * t,
                 ]
-          push(prev, p, m.role, false, kept)
+          push(prev, p, m.role, false, kept, m.engagement)
           prev = p
         }
         continue
       }
-      push(from, m.to, m.role, m.kind === 'rapid', kept)
+      push(
+        from,
+        m.to,
+        m.role,
+        m.kind === 'rapid',
+        kept,
+        m.kind === 'line' ? m.engagement : undefined,
+      )
     }
   }
-  return { segments, drills, helix, entry }
+  return {
+    segments,
+    drills,
+    helix,
+    entry,
+    ...(limit === undefined ? {} : { engagementLimit: limit }),
+  }
 }
 
 /** The moves of one plan pass (`Pass.passId`); all of them for `undefined`. */
@@ -735,3 +768,51 @@ export function sectionScale(
 
 /** What a reset of a dragged dimension writes (`plan.operation.update { drawing }`, undoable). */
 export const resetPosition = (key: string): Record<string, null> => ({ [key]: null })
+
+// ---------------------------------------------------------------- engagement overlay (AC6)
+
+/**
+ * AC6: the engagement overlay's bands, as shares of the pass's limit: light (≤ 50 %), under
+ * (≤ 85 %), at the limit (≤ 100 % plus the generator's 1° step), over. Upper bounds; the last is
+ * open.
+ */
+export const ENGAGEMENT_BANDS = ['light', 'under', 'atLimit', 'over'] as const
+export type EngagementBand = (typeof ENGAGEMENT_BANDS)[number]
+const BAND_TOP: Readonly<Record<Exclude<EngagementBand, 'over'>, number>> = {
+  light: 0.5,
+  under: 0.85,
+  atLimit: 1,
+}
+/** Degrees over the limit still read as at it (the raster's 1° probe step, AC0). */
+export const ENGAGEMENT_SLACK_DEG = 1
+
+/** The band of an engagement `deg` against `limit` (degrees). */
+export function engagementBand(deg: number, limit: number): EngagementBand {
+  if (!(limit > 0)) return 'over'
+  if (deg > limit + ENGAGEMENT_SLACK_DEG) return 'over'
+  const r = deg / limit
+  return r <= BAND_TOP.light ? 'light' : r <= BAND_TOP.under ? 'under' : 'atLimit'
+}
+
+/** The upper bound of each band in degrees for a limit (the legend's ticks). */
+export const bandTops = (
+  limit: number,
+): Readonly<Record<Exclude<EngagementBand, 'over'>, number>> => ({
+  light: BAND_TOP.light * limit,
+  under: BAND_TOP.under * limit,
+  atLimit: limit + ENGAGEMENT_SLACK_DEG,
+})
+
+/** The cutting length (mm, in XY) of each band among the measured segments. */
+export function engagementShares(
+  moves: PassMoves,
+): Readonly<Record<EngagementBand, number>> | undefined {
+  const limit = moves.engagementLimit
+  if (limit === undefined) return undefined
+  const out: Record<EngagementBand, number> = { light: 0, under: 0, atLimit: 0, over: 0 }
+  for (const s of moves.segments) {
+    if (s.engagement === undefined) continue
+    out[engagementBand(s.engagement, limit)] += Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1])
+  }
+  return out
+}

@@ -3,7 +3,7 @@
 // (i) (docs/conventions/ui.md#labels-not-sentences-df228).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9, docs/conventions/ui.md#internationalization
 import type { UnitSystem } from '../../../core/project/document'
-import type { DimKey } from '../modes/plan/workbench/drawing/drawing-model'
+import type { DimKey, EngagementBand } from '../modes/plan/workbench/drawing/drawing-model'
 
 const trim = (v: number, digits: number): string => String(Number(v.toFixed(digits)))
 
@@ -70,5 +70,20 @@ export const drawingMessages = {
   resetOf: (name: string): string => `Reset position: ${name}`,
   summary: (operation: string, pass: string, count: number): string =>
     `Drawing of ${operation}, ${pass}: plan and section, ${count} dimension${count === 1 ? '' : 's'}.`,
+  /** AC6: the engagement overlay (toolbar toggle, legend, its (i)). */
+  engagement: 'Engagement',
+  engagementLine: 'Cutting moves by measured engagement',
+  engagementLimit: (deg: number): string => `Engagement · limit ${trim(deg, 0)}°`,
+  engagementHint:
+    'Each cutting move of the adaptive pass is coloured by the engagement angle measured along it, against the pass’s limit (the angle of its optimal load). Light: under half the limit, where the feed is raised to keep the chip. At limit: the steady cut. Over: a few degrees over in tight corners of the loop round the walls, where the feed is lowered. The share is of the cut length.',
+  bands: { light: 'Light', under: 'Under', atLimit: 'At limit', over: 'Over' } satisfies Record<
+    EngagementBand,
+    string
+  >,
+  bandUpTo: (deg: number): string => `≤ ${trim(deg, 0)}°`,
+  bandOver: (deg: number): string => `> ${trim(deg, 0)}°`,
+  share: (pct: number): string => `${pct} %`,
+  bandAlt: (name: string, range: string, pct: number): string =>
+    `${name}, ${range}: ${pct} % of the cut`,
   keys: 'Drag a dimension to move it, right-click it to put it back; double-click its value, or press Enter on it in the list, to edit it. F fits the drawing.',
 }

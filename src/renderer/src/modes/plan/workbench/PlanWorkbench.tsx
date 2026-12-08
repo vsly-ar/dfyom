@@ -23,7 +23,12 @@ import {
   useRememberedTab,
 } from '../../../ui'
 import { planStepScale } from '../machine-limits'
-import { allPlanOperations, planOperationName, type PlanOperationView } from '../model'
+import {
+  allPlanOperations,
+  loadedPlanOf,
+  planOperationName,
+  type PlanOperationView,
+} from '../model'
 import { usePlanData, usePlanState, usePlanStore } from '../plan-store'
 import { findingsOf, useChosenPlan, usePlanSelection } from '../usePlan'
 import { OperationDrawing } from './drawing/OperationDrawing'
@@ -197,6 +202,11 @@ function Workbench({
         units={doc.unitSystem}
         findings={findings}
         insetRight={insetRight}
+        toolDiameter={
+          op.tool === undefined
+            ? undefined
+            : loadedPlanOf(doc, plan)?.tools.get(op.tool)?.diameter.canonical
+        }
       />
     </>
   )

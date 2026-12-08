@@ -107,6 +107,10 @@ The level's (i) charts each level's stepdown, stepover and time for the pass; th
 
 An adaptive pass (Strategy › Adaptive) is fed for its bounded engagement: the feed is raised so the thinnest-engaged chip still equals the slot's chip (chip thinning), the stepdown is deeper at the same cutting force as a slot (equal force), and each move's feed follows the engagement measured along it, up to 1.5 × and the machine's limit. Its helix entry, and any part the pass clears by offset rings instead, run at the slot's values. **Why** lists these.
 
+## Optimal load
+
+An adaptive pass shows its **Optimal load** under the cut load: the stepover it holds everywhere (a_e), the angle φ the tool's edge stays in the material over each turn, and the factor its feed is raised by for chip thinning. Its (i) draws both: the tool over the crescent it cuts, and the chip along the engaged angle against a slot's chip at the same chip load. The drawing's **Engagement** overlay shows where the generated pass actually holds that angle.
+
 ## Finishing passes
 
 A walls [[plan-passes|pass]] takes its own spindle speed and feed; a floor pass also its own plunge rate and stepover. A finishing pass has no preset, auto mode or locks of its own: it starts from the operation's values. When its spindle speed differs, the program sets the new speed before that pass.

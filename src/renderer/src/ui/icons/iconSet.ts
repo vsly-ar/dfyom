@@ -787,6 +787,17 @@ export const ICON_SET = {
     parts: [{ d: 'M3.5 3l7 5-7 5zM12.5 3v10' }],
   },
   // ── views ───────────────────────────────────────────────────────────────────────────────────
+  // AC6: the tool's disc with its engaged arc (the drawing's engagement overlay)
+  engagement: {
+    label: 'Engagement',
+    group: 'view',
+    src: 'b22',
+    parts: [
+      { circle: [7, 9, 4.5] },
+      { d: 'M7 4.5a4.5 4.5 0 0 1 4.5 4.5', a: true },
+      { d: 'M2.5 2.5h11' },
+    ],
+  },
   fit: {
     label: 'Fit',
     group: 'view',

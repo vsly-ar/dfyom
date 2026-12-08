@@ -19,7 +19,7 @@ The chips on each row say what matched. Eight show; **More** lists the rest.
 
 ## Provenance
 
-- **Built-in**: shipped with DFYOM; conservative starting values for common tools and materials.
+- **Built-in**: shipped with DFYOM; conservative starting values for common tools and materials. The **Adaptive clearing** and **Adaptive roughing** built-ins (a flat end mill, per material) also switch the pass to adaptive clearing, at its [[feeds-and-speeds#optimal-load|optimal load]]; they are listed only for a pocket's clearing and roughing, after the offset built-in of the same match. Switching such a pass back to offset clearing removes the preset, since its raised feed would overload the first, full-width ring.
 - **Recommended**: saved from the feeds calculator's values.
 - **Mine**: saved from values you entered or chose.
 - **Proven**: marked after a good cut.

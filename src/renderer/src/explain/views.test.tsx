@@ -3,10 +3,15 @@
 import { screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { expectNoAxeViolations, renderUi } from '../test/render'
+import { rctf } from '../../../core/feeds-speeds/formulas'
+import { loadAngle } from '../../../core/toolpath/region-adaptive'
 import {
+  ChipThinningChart,
   HomingAnim,
   homingCornerOf,
   homingPose,
+  OptimalLoadSketch,
+  optimalLoadAngle,
   OverrideChart,
   overrideMarks,
   PlateSketch,
@@ -15,6 +20,7 @@ import {
   probeTip,
   SetterSketch,
   sketchTiles,
+  thinning,
   TileSketch,
 } from '.'
 
@@ -158,5 +164,44 @@ describe('tiles', () => {
     )
     expect(img).toHaveTextContent('Tile 2')
     await expectNoAxeViolations()
+  })
+})
+
+describe('adaptive (AC6)', () => {
+  const input = { diameter: 6, ae: 0.72, chipLoad: 0.05 }
+
+  it('takes φ and the thinning factor from the core functions the generator and feeds use', () => {
+    expect(optimalLoadAngle(input)).toBeCloseTo(loadAngle(0.72, 3), 6)
+    expect(thinning(input)).toBeCloseTo(rctf(0.72, 6), 9)
+    // a half-diameter cut: 90°, no thinning
+    expect(optimalLoadAngle({ diameter: 6, ae: 3 })).toBeCloseTo(90, 6)
+    expect(thinning({ diameter: 6, ae: 3 })).toBe(1)
+  })
+
+  it('draws the optimal load with a_e, its share of Ø and φ in the text alternative', async () => {
+    renderUi(<OptimalLoadSketch input={input} units="mm" />)
+    const img = screen.getByRole('img')
+    const phi = Math.round(optimalLoadAngle(input))
+    expect(img.getAttribute('aria-label')).toMatch(/0\.72 mm \(12 % of the diameter\)/)
+    expect(img.getAttribute('aria-label')).toContain(`over ${phi}°`)
+    expect(screen.getByTestId('optimal-load-arc')).toBeInTheDocument()
+    await expectNoAxeViolations()
+  })
+
+  it('charts the chip along the engaged angle: raised by the factor, thickest at the slot’s', async () => {
+    renderUi(<ChipThinningChart input={input} units="mm" />)
+    const k = thinning(input)
+    const label = screen.getByRole('img').getAttribute('aria-label') ?? ''
+    expect(label).toContain(`${Number(k.toFixed(2))} ×`)
+    // the slot's chip load is the programmed one ÷ the factor
+    expect(label).toContain(`Chip load ${Number((0.05 / k).toFixed(3))} mm`)
+    await expectNoAxeViolations()
+  })
+
+  it('draws no chart without a chip load', () => {
+    const { container } = renderUi(
+      <ChipThinningChart input={{ diameter: 6, ae: 0.72 }} units="mm" />,
+    )
+    expect(container.querySelector('svg')).toBeNull()
   })
 })

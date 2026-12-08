@@ -57,7 +57,13 @@ export const RapidMoveSchema = z.object({
 
 const MoveSchema: z.ZodType<Move> = z.discriminatedUnion('kind', [
   RapidMoveSchema,
-  z.object({ kind: z.literal('line'), to: Vec3Schema, feed: z.number(), role: FeedRoleSchema }),
+  z.object({
+    kind: z.literal('line'),
+    to: Vec3Schema,
+    feed: z.number(),
+    role: FeedRoleSchema,
+    engagement: z.number().exactOptional(),
+  }),
   z.object({
     kind: z.literal('arc'),
     to: Vec3Schema,
@@ -65,6 +71,7 @@ const MoveSchema: z.ZodType<Move> = z.discriminatedUnion('kind', [
     cw: z.boolean(),
     feed: z.number(),
     role: FeedRoleSchema,
+    engagement: z.number().exactOptional(),
   }),
   z.object({
     kind: z.literal('drill'),
@@ -94,12 +101,17 @@ export const ToolpathStatsSchema = z.object({
   }),
 })
 
+const PassEngagementSchema = z
+  .object({ limit: z.number(), max: z.number(), p95: z.number() })
+  .describe('Adaptive engagement, degrees: limit, max and p95 measured')
+
 const PassSchema = z.object({
   kind: z.enum(['rough', 'finish', 'floor', 'drill']),
   moves: z.array(MoveSchema).readonly(),
   operationId: z.string().exactOptional(),
   passId: z.string().exactOptional(),
   spindleSpeed: z.number().exactOptional(),
+  engagement: PassEngagementSchema.exactOptional(),
 })
 
 /** Full check of every move. */
@@ -141,6 +153,7 @@ export const ToolpathSpotSchema: z.ZodType<Toolpath> = z.object({
         operationId: z.string().exactOptional(),
         passId: z.string().exactOptional(),
         spindleSpeed: z.number().exactOptional(),
+        engagement: PassEngagementSchema.exactOptional(),
       }),
     )
     .readonly(),

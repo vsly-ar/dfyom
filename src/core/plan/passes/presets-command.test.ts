@@ -1,8 +1,10 @@
 // Cutting presets through the plan's commands (v0.7 PW12): applying a built-in or a library preset
 // copies its values (scaled to the tool, adapted to the machine) and params into the pass; the
 // preset's revision drives the Update chip; refusals; auto mode, a tool preset and a tool change
-// clear it; plan.operation.feeds.get ranks presets and counts unreadable ones.
-// Spec: docs/plans/proposal-plan-workbench.md#implementation-pw12
+// clear it; plan.operation.feeds.get ranks presets and counts unreadable ones. AC6: an adaptive
+// built-in switches the pocket's clearing to adaptive; a profile refuses it.
+// Spec: docs/plans/proposal-plan-workbench.md#implementation-pw12,
+// docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
 import { describe, expect, it } from 'vitest'
 import { presetState } from '../../presets/apply'
 import { findPreset, presetToSave } from './preset'
@@ -159,6 +161,75 @@ describe('cutting presets through plan.operation.update (PW12)', () => {
       'plan.pass',
     )
     expect(e3.issues[0]).toMatchObject({ rule: 'presetNotFor' })
+  })
+
+  it('AC6: an adaptive built-in switches the pocket’s clearing to adaptive; a profile refuses it', async () => {
+    const { s, planId, listed, pocket, passes, update } = await setup()
+    const clear = passes().find((p) => p.type === 'clear')!
+    expect(pocket().strategy['clearing']).not.toBe('adaptive')
+    await update([
+      { id: clear.id, feeds: { preset: 'builtin-clear-adaptive-flatendmill-aluminum' } },
+    ])
+    expect(pocket().strategy['clearing']).toBe('adaptive')
+    expect(pocket().presetName).toBe('Adaptive clearing · Aluminium · flat')
+    // the optimal load 0.1 D on the 6 mm tool, at most (adaptive's 50 % start in a metal lowers it)
+    const ae = pocket().feeds['stepover']!
+    expect(ae.source).toBe('preset')
+    expect(ae.value).toBeGreaterThan(0)
+    expect(ae.value).toBeLessThanOrEqual(0.6)
+    // a profile's cutting pass is a slot: refused
+    const profile = listed().find((o) => o.kind === 'profile')!
+    {
+      await s.run('plan.tool.assign', {
+        planId,
+        planOperationId: profile.id,
+        toolLibraryItemId: s.tools.flat6,
+      })
+      const cut = operationPasses(s.plan(planId), { id: profile.id }).find(
+        (p) => p.type === 'profile' || p.type === 'clear',
+      )!
+      const e = await s.failWith(
+        'plan.operation.update',
+        {
+          planId,
+          planOperationId: profile.id,
+          passes: [
+            { id: cut.id, feeds: { preset: 'builtin-clear-adaptive-flatendmill-aluminum' } },
+          ],
+        },
+        'plan.pass',
+      )
+      expect(e.issues[0]).toMatchObject({ rule: 'presetNotFor' })
+    }
+  })
+
+  it('AC6: switching the clearing back to offset drops an adaptive preset (a slot at its raised feed), reported', async () => {
+    const { pocket, passes, update } = await setup()
+    const clear = passes().find((p) => p.type === 'clear')!
+    const adaptive = 'builtin-clear-adaptive-flatendmill-aluminum'
+    const before = pocket().feeds
+    await update([{ id: clear.id, feeds: { preset: adaptive } }])
+    const raised = pocket().feeds['feedRate']!
+    expect(raised.source).toBe('preset')
+    // another edit that keeps adaptive: kept, nothing reported
+    expect(await update([{ id: clear.id, params: { bothWays: 'on' } }])).toEqual({})
+    expect(appliedOf(passes().find((p) => p.id === clear.id))?.id).toBe(adaptive)
+    // back to offset: dropped and reported; the feeds resolve as without it
+    const r = await update([{ id: clear.id, params: { clearing: 'offset' } }])
+    expect(r).toEqual({
+      presetsDropped: [{ passId: clear.id, preset: 'Adaptive clearing · Aluminium · flat' }],
+    })
+    expect(appliedOf(passes().find((p) => p.id === clear.id))).toBeUndefined()
+    expect(pocket().presetName).not.toBe('Adaptive clearing · Aluminium · flat')
+    // (as before the preset: the tool's own aluminium preset again)
+    expect(pocket().feeds).toEqual(before)
+    expect(pocket().feeds['feedRate']!.value).not.toBe(raised.value)
+    // the reverse: an offset preset stays when the pass turns adaptive (the generator caps it)
+    await update([{ id: clear.id, feeds: { preset: 'builtin-clear-flatendmill-aluminum' } }])
+    expect(await update([{ id: clear.id, params: { clearing: 'adaptive' } }])).toEqual({})
+    expect(appliedOf(passes().find((p) => p.id === clear.id))?.id).toBe(
+      'builtin-clear-flatendmill-aluminum',
+    )
   })
 
   it('auto mode, a tool preset or null clear it; a tool change clears it', async () => {

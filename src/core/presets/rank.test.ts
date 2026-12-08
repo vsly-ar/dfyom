@@ -1,11 +1,22 @@
-// Ranking cutting presets (v0.7 PW12): hard filters, points, order, built-ins.
-// Spec: docs/plans/proposal-plan-workbench.md#presets, #implementation-pw12
+// Ranking cutting presets (v0.7 PW12): hard filters, points, order, built-ins. AC6: the adaptive
+// built-ins (from AC3's model) and their guard (only a pass that takes the clearing strategy).
+// Spec: docs/plans/proposal-plan-workbench.md#presets, #implementation-pw12,
+// docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
 import { describe, expect, it } from 'vitest'
 import { PASS_TYPES } from '../plan/passes/model'
 import { PRESET_PASS_TYPES } from '../library/cutting-preset.dto'
-import { BUILTIN_PRESETS, BUILTIN_REVISION } from './builtin'
+import { ADAPTIVE_OPTIMAL_LOAD } from '../feeds-speeds/data'
+import { equalForceStepdown, rctf } from '../feeds-speeds/formulas'
+import { ADAPTIVE_MAX_AP, BUILTIN_PRESETS, BUILTIN_REVISION } from './builtin'
 import type { PresetCandidate } from './candidate'
-import { POINTS, presetApplies, rankPresets, scorePreset, type RankContext } from './rank'
+import {
+  isAdaptivePreset,
+  POINTS,
+  presetApplies,
+  rankPresets,
+  scorePreset,
+  type RankContext,
+} from './rank'
 
 const NOW = Date.parse('2026-12-06T12:00:00Z')
 const ctx: RankContext = {
@@ -134,5 +145,77 @@ describe('rank.ts', () => {
     // a hardwood walls pass of a 6 mm flat end mill finds its built-in first among built-ins
     const top = rankPresets(BUILTIN_PRESETS, ctx)[0]!
     expect(top.candidate.id).toBe('builtin-walls-flatendmill-hardwood')
+  })
+})
+
+describe('adaptive built-ins (AC6)', () => {
+  const adaptive = BUILTIN_PRESETS.filter(isAdaptivePreset)
+  const byId = (id: string) => BUILTIN_PRESETS.find((p) => p.id === id)!
+
+  it('one per class for a flat end mill’s clear and rough passes, switching the pass to adaptive', () => {
+    expect(adaptive.map((p) => p.id).sort()).toEqual(
+      ['clear', 'rough']
+        .flatMap((t) =>
+          ['softwood', 'hardwood', 'sheetgood', 'plastic', 'aluminum'].map(
+            (c) => `builtin-${t}-adaptive-flatendmill-${c}`,
+          ),
+        )
+        .sort(),
+    )
+    for (const p of adaptive) {
+      expect(p.key.toolType).toBe('flatEndMill')
+      expect(p.params).toEqual({ clearing: 'adaptive' })
+      expect(p.revision).toBe(BUILTIN_REVISION)
+    }
+    expect(byId('builtin-clear-adaptive-flatendmill-aluminum').name).toBe(
+      'Adaptive clearing · Aluminium · flat',
+    )
+  })
+
+  it('takes its values from the class’s clearing built-in through AC3’s model', () => {
+    for (const p of adaptive) {
+      const cls = p.key.materialClass!
+      const base = byId(`builtin-clear-flatendmill-${cls}`.toLowerCase()).ratios!
+      const k = ADAPTIVE_OPTIMAL_LOAD.hobby[cls === 'aluminum' ? 'machining' : 'router']
+      const r = p.ratios!
+      expect(r.ae, p.id).toBe(k)
+      expect(r.vc).toBe(base.vc)
+      // the thickest chip is the slot's: the chip load ÷ F3's factor is the base's
+      expect(r.fz / rctf(k, 1)).toBeCloseTo(base.fz, 6)
+      expect(r.ap).toBeCloseTo(Math.min(ADAPTIVE_MAX_AP, equalForceStepdown(base.ap!, k)), 3)
+      // the helix plunges at the base's rate
+      expect(r.plunge! * r.fz).toBeCloseTo(base.plunge! * base.fz, 5)
+    }
+    // pinned: aluminium 0.1 D at 1.67 × the chip, 0.6 D deep; softwood 0.2 D, capped 1.5 D
+    expect(byId('builtin-clear-adaptive-flatendmill-aluminum').ratios).toEqual({
+      vc: 120,
+      fz: 0.006667,
+      plunge: 0.18,
+      ap: 0.6,
+      ae: 0.1,
+    })
+    expect(byId('builtin-clear-adaptive-flatendmill-softwood').ratios).toEqual({
+      vc: 300,
+      fz: 0.015,
+      plunge: 0.24,
+      ap: 1.5,
+      ae: 0.2,
+    })
+  })
+
+  it('applies only to a pass that takes the clearing strategy; on a tie the offset one first', () => {
+    const al = byId('builtin-clear-adaptive-flatendmill-aluminum')
+    const pocket: RankContext = { ...ctx, passType: 'clear', materialClass: 'aluminum' }
+    expect(presetApplies(al, { ...pocket, takesClearing: true })).toBe(true)
+    expect(presetApplies(al, { ...pocket, passType: 'rough', takesClearing: true })).toBe(true)
+    // a profile (a full-width slot) or a facing: never
+    expect(presetApplies(al, { ...pocket, passType: 'profile' })).toBe(false)
+    expect(presetApplies(al, pocket)).toBe(false)
+    const ranked = rankPresets(BUILTIN_PRESETS, { ...pocket, takesClearing: true }).map(
+      (r) => r.candidate.id,
+    )
+    expect(ranked.indexOf('builtin-clear-flatendmill-aluminum')).toBeLessThan(
+      ranked.indexOf('builtin-clear-adaptive-flatendmill-aluminum'),
+    )
   })
 })
