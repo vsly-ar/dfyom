@@ -27,7 +27,12 @@ import type { ProjectDoc } from '../project/document'
 import { Quantity } from '../quantity/quantity'
 import { recutAsCut } from './as-cut'
 import { cutTest } from './cut'
-import { evaluateOperation, planFindings, type DecorSpec } from './evaluate'
+import {
+  evaluateOperation,
+  planFindings,
+  type DecorSpec,
+  type OperationEvaluation,
+} from './evaluate'
 import { namedPlanMessages } from './labels'
 import type { PassFeeds, ResolvedFeeds } from './feeds'
 import type { PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
@@ -46,7 +51,15 @@ import type { ResolvedStrategy } from './strategy'
 import type { KeepOut } from '../toolpath/keep-out'
 import { setupWorkholding } from './workholding/setup'
 import { SINGLE_KINDS } from '../toolpath/inputs'
-import { aidGeometry, isAid, type AidGeometry } from './aids'
+import {
+  aidFootprint,
+  aidGeometry,
+  isAid,
+  setupToFace,
+  stockSizeOf,
+  type AidGeometry,
+} from './aids'
+import type { AidCapsule } from '../toolpath/widen-slot'
 import type { TileClip } from '../toolpath/tile-clip'
 import { tileClipOf, tileDeferred } from './tiling'
 import { settingsOf } from './passes/persisted'
@@ -147,6 +160,13 @@ export interface PlanOperationInput {
    */
   readonly keepOut?: KeepOut
   /**
+   * AC7b: an adaptive through outside roughing profile (`widens`): the setup's alignment aids as
+   * capsules in the face frame, which its widened slot keeps out of (with `keepOut`, its setup's
+   * workholding). Absent for every other operation (their hashes unchanged).
+   * Doc: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
+   */
+  readonly widenAids?: readonly AidCapsule[]
+  /**
    * An alignment aid's geometry in the face frame (S14): a registration hole's centre and Ø (a
    * through drilling), a witness mark's line or spot at its V-bit depth. Absent for every other.
    * Doc: docs/modes/alignment.md#implementation-slice-2
@@ -197,6 +217,40 @@ export interface PlanOperationInput {
    * input marks a cached toolpath stale.
    */
   readonly inputHash: string
+}
+
+/**
+ * AC7b: an adaptive through `outside` roughing profile, whose slot widens into the offcut (its
+ * input then carries its setup's workholding and aids).
+ * Doc: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
+ */
+export function widens(e: Pick<OperationEvaluation, 'kind' | 'ops' | 'strategy'>): boolean {
+  return (
+    e.kind === 'profile' &&
+    e.strategy.kind === 'profile' &&
+    e.strategy.clearing === 'adaptive' &&
+    e.ops.some(
+      (o) =>
+        o.kind === 'profile' && o.roughing === true && o.side === 'outside' && o.depth.isNone(),
+    )
+  )
+}
+
+/** AC7b: the alignment aids of `setup` (its plan operations') as capsules in its face frame. */
+function setupAidCapsules(plan: LoadedPlan, setup: SetupDTO): AidCapsule[] {
+  const stock = stockSizeOf(plan)
+  return setup.operations.flatMap((o): AidCapsule[] => {
+    if (o.aid === undefined) return []
+    const f = aidFootprint(o.aid)
+    return [
+      {
+        id: o.id,
+        a: setupToFace(setup, stock, f.a),
+        b: setupToFace(setup, stock, f.b),
+        r: f.r,
+      },
+    ]
+  })
 }
 
 /** One clone instance's own inputs (DF146, `PlanOperationInput.instances`). */
@@ -376,8 +430,11 @@ export function planOperationInputs(
         const m = planMaterialBands(plan, port).get(o.id)
         if (m !== undefined) materials.set(o.id, m)
       }
+    // AC7b: an adaptive through outside roughing profile widens its slot into the offcut, kept
+    // out of the workholding and the aids
+    const widening = !tilted && widens(e)
     const keepOutOf = (h: typeof holding): KeepOut | undefined =>
-      (e.kind === 'facing' || e.kind === 'pocket') && h.prisms.length > 0
+      (e.kind === 'facing' || e.kind === 'pocket' || widening) && h.prisms.length > 0
         ? {
             zones: h.prisms.map((p) => ({
               itemId: p.itemId,
@@ -388,6 +445,7 @@ export function planOperationInputs(
           }
         : undefined
     const keepOut = keepOutOf(holding)
+    const widenAids = widening ? setupAidCapsules(plan, own) : undefined
     // no error findings: tool, stickout and feeds are present
     const toolSnapshotId = op.tool!
     const aid =
@@ -455,6 +513,7 @@ export function planOperationInputs(
       ...(planeFaced === undefined ? {} : { planeFaced }),
       ...(isCut(op) ? { cut: true as const } : {}),
       ...(keepOut === undefined ? {} : { keepOut }),
+      ...(widenAids === undefined || widenAids.length === 0 ? {} : { widenAids }),
       ...(aid === undefined ? {} : { aid }),
       ...(restAfter === undefined ? {} : { restAfter }),
       ...(leave === undefined || leave.floor <= 0 ? {} : { roughingFloor: leave.floor }),
@@ -465,7 +524,12 @@ export function planOperationInputs(
         ? {}
         : { tileClip: tileClipOf(own.tile, zero, tileDeferred(own, op.id)) }),
       // the keep-out joins this operation's hash, not the chain (later operations keep theirs)
-      inputHash: keepOut === undefined ? chain : hashJson({ chain, keepOut }),
+      inputHash:
+        widenAids !== undefined && widenAids.length > 0
+          ? hashJson({ chain, keepOut, widenAids })
+          : keepOut === undefined
+            ? chain
+            : hashJson({ chain, keepOut }),
     }
     if (asked(op.id)) out.push(input)
     // its tile copies: the same work in their setups, clipped to their tiles (DF184)
@@ -473,7 +537,13 @@ export function planOperationInputs(
       const si = setupInput(c.setup)
       const k = keepOutOf(si.holding)
       const before = c.setup.operations[c.setup.operations.findIndex((o) => o.id === c.op.id) - 1]
-      const { keepOut: _k, previousPlanOperationId: _p, tileClip: _t, ...rest } = input
+      const {
+        keepOut: _k,
+        widenAids: _w,
+        previousPlanOperationId: _p,
+        tileClip: _t,
+        ...rest
+      } = input
       const hash = hashJson({ chain, copy: c.op.id, setup: setupHash(c.setup, si) })
       out.push({
         ...rest,

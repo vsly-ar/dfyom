@@ -52,6 +52,7 @@ import { toolpathStats } from './stats'
 import { turnToolpath, type SetupWcs } from './wcs'
 import { clipModeOf, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
+import type { WidenKept } from './widen-slot'
 import { Vec2Schema, Vec3Schema } from '../geometry/schemas'
 
 /**
@@ -99,6 +100,12 @@ export type SingleRequest = (
    * `plan.workholding.unmachined` finding; host side only (the worker ignores it).
    */
   readonly unmachined?: readonly Unmachined[]
+  /**
+   * AC7b: an adaptive roughing profile's slot widened into the offcut, with what narrowed it, for
+   * the `plan.adaptive.widenFallback` finding; host side only (the worker ignores it).
+   * Doc: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
+   */
+  readonly widen?: { readonly kept: readonly WidenKept[] }
   /**
    * Tiling (docs/modes/tiling.md#ownership-and-clipping): the tile's owned range and reach in its
    * WCS; the toolpath is clipped after the turn and shift. Absent = not tiled.

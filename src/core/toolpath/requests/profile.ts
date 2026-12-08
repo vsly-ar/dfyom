@@ -3,7 +3,8 @@
  * `walls` pass): the v0.1 generator for v0.1 shapes, else the general one (roughing, rests).
  * Docs: docs/modes/plan-v0.3.md#wiring-t1-t2, docs/modes/roughing.md#implementation-r4
  */
-import { Err, type AppResult } from '../../../shared/result'
+import { Err, Ok, type AppResult } from '../../../shared/result'
+import type { Region } from '../../geometry/2d/model'
 import {
   isAnalyticOperation,
   type OperationGeometry,
@@ -16,6 +17,7 @@ import type { RegionProfileOperation } from '../region-profile'
 import type { GeneratorRequest } from '../request'
 import { milling, single, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
+import { widenedSlot, type WidenKept } from '../widen-slot'
 
 /**
  * DF122 R4: the slot a roughing profile cuts: its owner's, a through profile's widened to the
@@ -61,6 +63,43 @@ export function regionProfileOperation(
   }
 }
 
+/**
+ * AC7b (ACQ13): an adaptive through outside roughing profile's slot widened into the offcut
+ * (`widenedSlot`), kept out of the setup's workholding (`keepOut`), the part's other operations on
+ * this face and the setup's aids (`widenAids`). Not on a tilted setup, nor when the tabs stand
+ * higher than the skin (the widened floor must stay at least as thick as the tabs it anchors).
+ * Doc: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
+ */
+function widenRoughing(
+  ctx: RequestContext,
+  owner: Extract<OperationGeometry, { kind: 'profile' }>,
+  operation: RegionProfileOperation,
+  wall: number,
+): AppResult<{ readonly region: Region; readonly kept: readonly WidenKept[] } | undefined> {
+  const { input, region2d, stock, tool, wcs } = ctx
+  // a through cut (the roughing itself stops above its skin)
+  if (region2d === undefined || input.setup.tilt !== undefined || owner.depth !== undefined)
+    return Ok(undefined)
+  const skin = input.roughingFloor ?? 0
+  const tabbed = owner.tabs.count > 0 || (owner.tabs.positions?.length ?? 0) > 0
+  if (tabbed && skin < owner.tabs.thickness - 1e-9) return Ok(undefined)
+  const own = new Set([...input.operations.map((o) => o.id), owner.id, owner.roughingOf ?? ''])
+  const others = [...ctx.partOperations.values()].filter(
+    (o) =>
+      !own.has(o.id) && (o.direction ?? '+z') === input.setup.direction && o.plane === undefined,
+  )
+  return widenedSlot(region2d, {
+    operation,
+    diameter: tool.diameter,
+    wall,
+    stock: { length: stock.length, width: stock.width },
+    others,
+    keepOut: input.keepOut,
+    aids: input.widenAids,
+    wcs,
+  })
+}
+
 export function profileRequest(
   ctx: RequestContext,
   pass: PassOfType<'profile' | 'clear'>,
@@ -73,7 +112,7 @@ export function profileRequest(
   if (params.isErr()) return Err(params.unwrapErr())
   const { s, w } = params.unwrap()
   return single(ctx, 'profile').andThen((op) =>
-    milling(pass, passes, ctx.id).map((c): GeneratorRequest => {
+    milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
       const strategy = {
         entry: s.entry,
         rampAngle: s.rampAngle,
@@ -97,11 +136,11 @@ export function profileRequest(
       const after = input.restAfter
       const roughing = op.roughing === true
       if (isAnalyticOperation(op) && !roughing && after === undefined && s.clearing !== 'adaptive')
-        return {
+        return Ok({
           kind: 'profile',
           ...turned,
           inputs: [{ ...base, ...material, cutting: c, operation: op, strategy }],
-        }
+        })
       const plain = regionProfileOperation(op, stock)
       const operation = roughing
         ? {
@@ -126,20 +165,28 @@ export function profileRequest(
                 slotWidth: roughingSlot(plain, 2 * after.radius, after.wall),
               },
             }
-      return {
+      // AC7b: an adaptive through outside roughing slot widened into the offcut
+      const widen =
+        roughing && s.clearing === 'adaptive'
+          ? widenRoughing(ctx, op, operation, w.finishAllowance)
+          : Ok(undefined)
+      if (widen.isErr()) return Err(widen.unwrapErr())
+      const wide = widen.unwrap()
+      return Ok({
         kind: 'regionProfile',
         ...turned,
+        ...(wide === undefined ? {} : { widen: { kept: wide.kept } }),
         inputs: [
           {
             ...base,
             ...material,
             cutting: c,
-            operation,
+            operation: wide === undefined ? operation : { ...operation, widened: wide.region },
             // the documented default 0.5 D (plan-v0.3.md § Profile); PW13: the walls pass's
             strategy: { ...strategy, leadRadius: w.leadRadius ?? tool.diameter / 2 },
           },
         ],
-      }
+      })
     }),
   )
 }
