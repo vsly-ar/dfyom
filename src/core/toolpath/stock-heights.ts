@@ -256,6 +256,19 @@ export class StockHeights {
   }
 
   /**
+   * The cleared footprint of a holder part (the envelope rule of a tilted setup, links.ts): a
+   * flat disc of `radius` at `zFrom` above the tip of every feed move at or below the stock top
+   * lowers the clamp floor (the part filled that column from there up).
+   */
+  clearPart(radius: number, zFrom: number, moves: readonly Move[]): void {
+    const pieces: Piece[] = []
+    let at: Vec3 | undefined
+    for (const m of moves) at = feedPieces(at, m, pieces)
+    const stamp: Stamper = { R: radius, flat: true, surface: () => 0 }
+    for (const p of pieces) if (p.z <= AT_TOP) this.stamp(stamp, { ...p, z: p.z + zFrom }, 'floor')
+  }
+
+  /**
    * Lowers `top` or `floor` per cell to the tool's envelope at the cell's farthest point from
    * the piece (the farthest of its corners: distance to a segment is convex), only where the
    * whole cell lies within the tool's radius.

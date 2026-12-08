@@ -26,7 +26,7 @@ import { defineCommand, defineQuery, type AnyCommand, type QueryDef } from '../c
 import { listedAs } from '../commands/json-schema'
 import type { ListedArgs } from '../commands/define'
 import type { PendingChange } from '../commands/apply'
-import type { CommandContext } from '../commands/context'
+import { freshId, type CommandContext } from '../commands/context'
 import type { ReferenceResolver } from '../expression/evaluate'
 import { quantityFromSource } from '../expression/quantity'
 import { ItemIdSchema, NAME_MAX } from '../library/item'
@@ -1677,7 +1677,7 @@ const partAdd = defineCommand({
         ],
         where,
       })
-    const snapshotId = ctx.ids.next('snapshot')
+    const snapshotId = freshId(ctx.ids, 'snapshot', (x) => Object.hasOwn(draft.snapshots, x))
     const snap = stockSnapshot(draft, args, snapshotId, ctx, where)
     if (snap.isErr()) return snap
     const partId = ctx.ids.next('part')

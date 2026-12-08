@@ -106,8 +106,15 @@ export function loadPlanDTO(
     models.set(dto.id, s.unwrap())
     cache?.snapshots.set(dto, s.unwrap())
   }
-  const stock = models.get(plan.design.part.stock)?.values
-  if (!(stock instanceof Stock)) return broken(plan, 'the stock copy is missing', where)
+  const stockModel = models.get(plan.design.part.stock)
+  if (stockModel === undefined) return broken(plan, 'the stock copy is missing', where)
+  const stock = stockModel.values
+  // a copy under the stock's id that is another kind (a tool snapshot written over it) is named
+  // as such, never "missing"
+  if (!(stock instanceof Stock))
+    return broken(plan, `the stock copy is not a stock (a ${stockModel.kind})`, where, {
+      snapshotId: plan.design.part.stock,
+    })
   const tools = new Map<string, Tool>()
   for (const [id, s] of models) if (s.values instanceof Tool) tools.set(id, s.values)
   let machine: Option<Machine> = None

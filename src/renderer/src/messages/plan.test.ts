@@ -194,6 +194,18 @@ describe('plan finding texts', () => {
     ).toBe(
       'No library tool that matches the design’s locked 1/4" flat end mill passes the plan checks. No library tool fits. Add a matching tool to the library, or assign another tool here.',
     )
+    // an unlocked tool no library tool fits: the limit the smallest one fails
+    expect(
+      findingText(
+        finding({
+          code: 'plan.toolUnresolved',
+          rule: 'noFittingTool',
+          params: { check: 'cornerRadius', closest: 'Flat 4', alternatives: '' },
+        }),
+      ),
+    ).toBe(
+      'No library tool passes the plan checks: the smallest, Flat 4, is too wide for the corner radius. Add a tool that fits to the library, or change the design.',
+    )
     // an unknown check still reads as a sentence
     expect(
       findingText(

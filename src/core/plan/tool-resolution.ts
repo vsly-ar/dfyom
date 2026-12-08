@@ -7,6 +7,7 @@
  */
 import type { Region2dPort } from '../geometry/2d/port'
 import type { LibraryItem } from '../library/library-item'
+import { Tool } from '../library/tool'
 import type { PlanWarning } from './checks'
 import { planDesignTool } from './design-tool'
 import type { LoadedPlan } from './plan'
@@ -63,7 +64,9 @@ const FIXES =
  * - `plan.designToolReplaced` (info): an unlocked specific design tool fails a plan check and
  *   another tool is assigned;
  * - `plan.designToolFailed` (error): a locked specific design tool fails a plan check (it stays);
- * - `plan.toolUnresolved` (error): a locked generalized tool has no matching library tool.
+ * - `plan.toolUnresolved` (error): a locked generalized tool has no matching library tool; rule
+ *   `noFittingTool`: an unlocked one (or none) where no library tool passes the plan checks, with
+ *   the check the smallest library tool fails (`params.check`, `closest`).
  * `params.alternatives` / `alternativeIds` list the fitting library tools (comma-separated).
  */
 export function designToolFindings(
@@ -75,6 +78,19 @@ export function designToolFindings(
   for (const op of plan.operations) {
     if (op.toolSource !== 'design') continue
     const design = planDesignTool(plan, op)
+    // an unlocked design tool (or none) that no library tool passes leaves the operation without
+    // a tool: name the limit, not only "no tool assigned"
+    if (op.tool === undefined && !design.mapOr(false, (d) => d.locked)) {
+      const unfit = noFittingTool(
+        plan,
+        op,
+        library,
+        design.mapOr(undefined, (d) => d.label),
+        port,
+      )
+      if (unfit !== undefined) out.push(unfit)
+      continue
+    }
     if (design.isNone()) continue
     const d = design.unwrap()
     const alternatives = () => {
@@ -130,4 +146,51 @@ export function designToolFindings(
     }
   }
   return out
+}
+
+/**
+ * `plan.toolUnresolved`, rule `noFittingTool`: no library tool passes the plan checks of an
+ * operation left without a tool. The limit named is the first check the smallest library tool of
+ * the right type fails (the likeliest to fit a corner, slot or pocket; any tool when none has it), e.g. "the corner radius 1 mm is smaller
+ * than the tool radius 2 mm". Undefined when a tool passes (resolution kept none for another
+ * reason) or the library has no tools.
+ */
+function noFittingTool(
+  plan: LoadedPlan,
+  op: PlanOperationDTO,
+  library: readonly LibraryItem[],
+  designTool: string | undefined,
+  port?: Region2dPort,
+): PlanWarning | undefined {
+  const tools = library
+    .map((i) => i.values)
+    .filter((t): t is Tool => t instanceof Tool)
+    .sort((a, b) => a.diameter.canonical - b.diameter.canonical)
+  const judged: { tool: Tool; failed: PlanWarning }[] = []
+  for (const tool of tools) {
+    const failed = failedCheck(plan, op, tool, port)
+    if (failed === undefined) return undefined
+    judged.push({ tool, failed })
+  }
+  // the smallest of the right type; a drill or chamfer mill smaller than every end mill says less
+  const pick = judged.find((j) => j.failed.rule !== 'toolType') ?? judged[0]
+  if (pick === undefined) return undefined
+  const { tool: closest, failed } = pick
+  return {
+    planOperationId: op.id,
+    field: 'tool',
+    code: 'plan.toolUnresolved',
+    severity: 'error',
+    message: `no library tool passes the plan checks; the smallest, ${closest.name}, fails: ${failed.message}; add a tool that fits to the library or change the design`,
+    rule: 'noFittingTool',
+    params: {
+      ...failed.params,
+      check: failed.rule ?? '',
+      checkField: failed.field ?? 'tool',
+      closest: closest.name,
+      ...(designTool !== undefined && { designTool }),
+      alternatives: '',
+      alternativeIds: '',
+    },
+  }
 }

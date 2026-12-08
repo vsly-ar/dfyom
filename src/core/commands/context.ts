@@ -44,6 +44,18 @@ export interface IdGenerator {
   next(prefix: string): string
 }
 
+/**
+ * A new id of `ids` that `taken` does not hold: a record is never written over an existing one
+ * under a repeated id (a deterministic generator restarted over a loaded document repeats ids; a
+ * tool snapshot once replaced a part's stock snapshot that way, hardening.md's plane-pocket row).
+ */
+export function freshId(ids: IdGenerator, prefix: string, taken: (id: string) => boolean): string {
+  for (;;) {
+    const id = ids.next(prefix)
+    if (!taken(id)) return id
+  }
+}
+
 /** Wall clock in epoch milliseconds; fake in tests. */
 export interface Clock {
   now(): number

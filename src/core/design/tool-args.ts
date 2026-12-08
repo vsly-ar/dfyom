@@ -7,7 +7,7 @@
 import type { Draft } from 'immer'
 import { z } from 'zod'
 import { collect, Err, fail, None, Ok, Some, type AppResult } from '../../shared/result'
-import type { CommandContext } from '../commands/context'
+import { freshId, type CommandContext } from '../commands/context'
 import { ItemIdSchema } from '../library/item'
 import type { LibraryItem } from '../library/library-item'
 import { deepEqual, takeSnapshot } from '../library/snapshot'
@@ -47,7 +47,7 @@ export function toolSnapshotFor(
     (s) => s.kind === 'tool' && s.libraryItemId === item.id && deepEqual(s.values, values),
   )
   if (found !== undefined) return Ok(found.id)
-  const id = ctx.ids.next('snapshot')
+  const id = freshId(ctx.ids, 'snapshot', (x) => Object.hasOwn(draft.snapshots, x))
   return takeSnapshot(item, id, new Date(ctx.clock.now()).toISOString()).map((s) => {
     draft.snapshots[id] = s.toDTO()
     return id

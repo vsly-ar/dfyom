@@ -14,7 +14,7 @@ import {
   type ApplyHook,
   type DocumentHook,
 } from '../../commands/define'
-import type { CommandContext } from '../../commands/context'
+import { freshId, type CommandContext } from '../../commands/context'
 import { deepEqual } from '../../library/snapshot'
 import type { DfmWarning } from '../../geometry/model'
 import type { SnapshotDTO } from '../../library/snapshot'
@@ -208,7 +208,8 @@ export function regeneratePieces(
   for (const plan of pieces) {
     const prev = byIndex.get(plan.n)
     const partId = prev?.id ?? ctx.ids.next('part')
-    const snapshotId = prev?.stock ?? ctx.ids.next('snapshot')
+    const snapshotId =
+      prev?.stock ?? freshId(ctx.ids, 'snapshot', (x) => Object.hasOwn(draft.snapshots, x))
     const record = pieceRecord(plan, baseOf(source), split, units)
     // generated operations keep the tool the piece's Apply chose (A4: kept per operation)
     const ops = record.operations.map((o) => {

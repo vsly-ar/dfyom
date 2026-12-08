@@ -17,7 +17,12 @@ import {
   type AnyCommand,
   type AnyQueryDef,
 } from '../commands/define'
-import type { CommandContext, JobContext, QueryContext } from '../commands/context'
+import {
+  freshId,
+  type CommandContext,
+  type JobContext,
+  type QueryContext,
+} from '../commands/context'
 import { quantityFromSource } from '../expression/quantity'
 import { NAME_MAX } from '../library/item'
 import { valuesFromDTO, type ItemValuesDTO } from '../library/library-item'
@@ -858,7 +863,7 @@ export function partForBody(
   )
   if (dims.isErr()) return Err(dims.unwrapErr().withContext(where))
   const [length, width, depth] = dims.unwrap()
-  const snapshotId = ctx.ids.next('snapshot')
+  const snapshotId = freshId(ctx.ids, 'snapshot', (x) => Object.hasOwn(draft.snapshots, x))
   const snap = valuesFromDTO({
     ...(snapshot.values as ItemValuesDTO & object),
     length,
