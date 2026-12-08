@@ -2829,6 +2829,62 @@ describe('machine client', () => {
     expect(spawned).toBe(2)
   })
 
+  it.each(['virtual', 'serial'] as const)(
+    'DF342: a lost open %s connection: the virtual host stays for the reconnect, a serial one ends',
+    async (kind) => {
+      let spawned = 0
+      let terminated = 0
+      const lose: Array<() => void> = []
+      const client = new MachineClient({
+        logLevel: 'warn',
+        factory: (events) => {
+          spawned++
+          lose.push(() =>
+            events.message({ type: 'event', kind: 'connectionLost', data: { reason: 'cable' } }),
+          )
+          return {
+            post: (raw) => {
+              const m = raw as { type: string; requestId?: string }
+              const send = (x: unknown) => queueMicrotask(() => events.message(x))
+              if (m.type === 'init') send({ type: 'ready', protocol: 1 })
+              if (m.type === 'connect')
+                send({
+                  type: 'reply',
+                  requestId: m.requestId,
+                  result: {
+                    ok: true,
+                    value: {
+                      target: kind,
+                      version: '1.1h',
+                      settings: {},
+                      workZero: [0, 0, 0],
+                      modes: [],
+                      homed: true,
+                    },
+                  },
+                })
+            },
+            terminate: () => {
+              terminated++
+              queueMicrotask(() => events.exit(null))
+            },
+          }
+        },
+      })
+      clients.push(client)
+      const target = { kind: 'virtual' as const, settings: {}, homing: true, timeScale: 1 as const }
+      expectOk(await client.connect({ ...target, machineKey: 'k' }))
+      lose.at(-1)?.()
+      await waitFor(() => client.status().connection.state === 'closed', 1000)
+      expect(client.status().connection.state).toBe('closed')
+      expect(client.status().connection.lost).toEqual({ target: kind })
+      expect(terminated).toBe(kind === 'virtual' ? 0 : 1)
+      expectOk(await client.connect({ ...target, machineKey: 'k' }))
+      // the virtual reconnect reaches the kept host (its stock); a serial one a fresh host
+      expect(spawned).toBe(kind === 'virtual' ? 1 : 2)
+    },
+  )
+
   it('an open right after a close starts a fresh host, not the one still exiting', async () => {
     // A worker or utility process ends some time after `terminate` (late under load). The next
     // connect went to that host, which answered nothing and then exited: "the machine host

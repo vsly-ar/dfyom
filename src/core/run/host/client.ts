@@ -1860,8 +1860,10 @@ export class MachineClient implements MachineService {
           this.markLost()
           const duringRun = this.job !== undefined
           // DF342: the virtual machine's host stays for the reconnect: it keeps the simulated
-          // stock (its cuts, pose and findings), as a real cable drop moves neither
-          const keep = this.conn?.target === 'virtual'
+          // stock (its cuts, pose and findings), as a real cable drop moves neither. Only an
+          // open one: a loss while connecting (and every serial loss) ends the host, as before,
+          // so the connect still in flight cannot reopen a connection that was let go of
+          const keep = this.conn?.state === 'open' && this.conn.target === 'virtual'
           this.conn = undefined
           this.hostStatus = undefined
           this.step = undefined
