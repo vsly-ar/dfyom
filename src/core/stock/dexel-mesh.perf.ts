@@ -1,5 +1,5 @@
 /**
- * Stock model SM-10f budget (docs/architecture/stock-model.md#sm-10f-implemented): the truth's
+ * Stock model SM-10f/SM-10g budget (docs/architecture/stock-model.md#mesh-weight-sm-10g): the truth's
  * surface (`dexelMesh`) of the SM-6 perf models, the enclosure programs at the display cell
  * (`inProcessCell`) and at 0.25 mm: time and triangles, the Z family alone and all three, and the
  * enclosure top tilted 15° (SM-10a's perf model). Outside `npm run check`: `npm run perf`.
@@ -23,10 +23,18 @@ import { faceSetupFrame, type StockQuery } from './query'
 import { simulateStock } from './simulate-stock'
 import { TriDexel } from './tri-dexel'
 
-/** The budget per mesh at the display cell (ms, on a loaded machine): the window's redraw. */
-const BUDGET_MS = 250
-/** The display mesh's triangles at the display cell (the window's GPU budget). */
-const TRIANGLES_MAX = 1_500_000
+/**
+ * The budget per mesh at the display cell (ms, on a loaded machine): the window's redraw. SM-10g:
+ * 60–80 ms measured for the axis setups (116–127 ms before merging), ~110 ms tilted.
+ */
+const BUDGET_MS = 150
+/**
+ * SM-10g: an axis setup's mesh at the display cell no heavier than the old height-field mesh
+ * (513k triangles); merging flat floors and straight walls draws ~240k.
+ */
+const AXIS_TRIANGLES_MAX = 513_000
+/** A tilted setup's (walls off the lattice are not merged): ~680k measured, 918k before. */
+const TILTED_TRIANGLES_MAX = 900_000
 
 /** The lowest of three medians of `n` runs each, after a warm-up (as tri-dexel.perf.ts). */
 function median(n: number, fn: () => unknown): number {
@@ -49,13 +57,13 @@ const top = () => parseGcode(readGcode(ENCLOSURE_TOP_NC))
 const bottom = () => parseGcode(readGcode(ENCLOSURE_BOTTOM_NC))
 
 function report(name: string, q: StockQuery): { ms: number; stats: DexelMeshStats } {
-  const stats: DexelMeshStats = { vertices: 0, triangles: 0, exact: 0, edges: 0 }
+  const stats: DexelMeshStats = { vertices: 0, triangles: 0, exact: 0, edges: 0, merged: 0 }
   const ms = median(3, () => dexelMesh(q))
   dexelMesh(q, stats)
   console.log(
     `SM-10f mesh, ${name} at ${q.cell} mm (${q.families.map((f) => f.axis).join('')}): ` +
       `${ms.toFixed(0)} ms, ${stats.triangles} triangles, ${stats.vertices} vertices, ` +
-      `${stats.edges} crossing edges (${stats.exact} walls on their own X or Y ray)`,
+      `${stats.edges} crossing edges (${stats.exact} walls on their own X or Y ray), ${stats.merged} merged (flat rectangles, wall strips)`,
   )
   return { ms, stats }
 }
@@ -77,7 +85,7 @@ describe('the truth surface (SM-10f budgets)', () => {
         const { ms, stats } = report('enclosure top + bottom', m)
         if (cell === display) {
           expect(ms).toBeLessThan(BUDGET_MS)
-          expect(stats.triangles).toBeLessThan(TRIANGLES_MAX)
+          expect(stats.triangles).toBeLessThan(AXIS_TRIANGLES_MAX)
         }
       }
     })
@@ -99,6 +107,6 @@ describe('the truth surface (SM-10f budgets)', () => {
     m.flush()
     const { ms, stats } = report('enclosure top tilted 15°', m)
     expect(ms).toBeLessThan(BUDGET_MS)
-    expect(stats.triangles).toBeLessThan(TRIANGLES_MAX)
+    expect(stats.triangles).toBeLessThan(TILTED_TRIANGLES_MAX)
   })
 })
