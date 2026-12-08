@@ -398,6 +398,8 @@ export const RegionProfileInputSchema: z.ZodType<RegionProfileInput> = z.object(
         slotWidth: z.number(),
       })
       .optional(),
+    // AC7b: an adaptive roughing slot widened into the offcut
+    widened: RegionSchema.optional(),
   }),
   strategy: ProfileStrategySchema.extend({ leadRadius: z.number() }),
 })
