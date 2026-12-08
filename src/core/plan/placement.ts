@@ -20,7 +20,7 @@ import { setupZero } from './alignment'
 import type { PlanWarning } from './checks'
 import type { LoadedPlan } from './plan'
 import { PLACEMENT_LIMIT_MM, type PlacementDTO, type SetupDTO } from './plan.dto'
-import { setupStockSize } from './setups'
+import { setupPosedSize } from './posed-size'
 import { cutExtent, tileWindow } from './tiling'
 import { bedPatternMm, bedPitch } from '../library/bed'
 import { wholePitchPlacement } from './placement-pick'
@@ -239,7 +239,8 @@ export function placementFindings(
   const out: PlanWarning[] = []
   for (const s of plan.setups) {
     if (s.placement === undefined) continue
-    const size = setupStockSize(plan.stock, s)
+    // SM-10d: the posed stock (a tilted setup's box on its fixture)
+    const size = setupPosedSize(plan, s)
     const zero = setupZero(plan, s, port)
     for (const [i, axis] of PLACEMENT_AXES.entries()) {
       const placement = s.placement[axis]

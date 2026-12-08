@@ -38,7 +38,8 @@ import {
 import { passShapes } from './passes/derive'
 import { orderFindings } from './order'
 import { placementFindings, type ToolpathExtent } from './placement'
-import { setupFindings, setupRotation, setupStockSize } from './setups'
+import { setupFindings, setupRotation } from './setups'
+import { setupPosedSize } from './posed-size'
 import type { SetupDTO } from './plan.dto'
 import type { Machine } from '../library/machine'
 import { clipShortfall, rowsAlongAxis, setupWindow } from '../toolpath/facing-clip'
@@ -704,7 +705,8 @@ export function planFindings(
     for (const s of plan.setups) {
       // the clearance height the program uses: it follows the workholding (WH-C)
       const clearance = setupWorkholding(s, plan).clearance
-      const whole = setupStockSize(plan.stock, s)
+      // SM-10d: the posed stock (a tilted setup's box on its fixture) against the travel
+      const whole = setupPosedSize(plan, s)
       // tiling (DF184): a tile holds only its window and margins under the travel
       const size =
         s.tile === undefined
@@ -729,7 +731,8 @@ export function planFindings(
         const e = evaluated.get(o.id)
         if (e !== undefined) out.push(...facingClipFindings(e, s, whole, m))
       }
-      // DF68: the top only (the lowest Z needs the toolpath: export checks it)
+      // DF68: the top only (the lowest Z needs the toolpath: export checks it); SM-10d: a tilted
+      // setup's stack from the table (its fixture) to the stock's highest point
       out.push(
         ...zHeadroomFindings(m, {
           setupId: s.id,
@@ -738,6 +741,15 @@ export function planFindings(
           tools: s.operations.flatMap((o) => tools.get(o.id) ?? []),
         }),
       )
+      if (whole.tilted?.fixtureKnown === false && m.noseToTable.isSome())
+        out.push({
+          code: 'plan.machine',
+          severity: 'warning',
+          field: 'setup.fixtureHeight',
+          rule: 'fixtureHeightUnknown',
+          message: `the fixture's height under the stock of ${s.name} is not set: the Z headroom check counts the stock as lying on the table; set the fixture height`,
+          params: { setupId: s.id },
+        })
     }
     const unknown = zHeadroomUnknown(m)
     if (unknown !== undefined) out.push(unknown)

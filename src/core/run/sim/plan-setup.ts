@@ -24,6 +24,15 @@ import { toolpathTool } from '../../toolpath/inputs'
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
 import { simulationCell } from './column-map'
 import type { SimulationLayout, SimulationSetup } from './stock-simulation'
+import { planeGeometry } from '../../design/plane'
+import { DIRECTION } from '../../geometry/face'
+import { planeHinge } from '../../geometry/plane'
+import { setupTilt } from '../../plan/inputs'
+import { setupFixtureHeight } from '../../plan/posed-size'
+import { tiltedFrame } from '../../stock/simulate-stock'
+import type { SetupFrame } from '../../stock/query'
+import { simulateTilt } from '../../toolpath/simulate'
+import { posedBox, tiltedPose, type StockPose } from './stock-pose'
 
 /** The up face lies this far (mm) below the travel's top, plus the workholding's clearance. */
 export const STOCK_TOP_MARGIN = 5
@@ -90,7 +99,8 @@ export function setupTools(
  * #setup-changes-carry-the-stock): its orientation, `simulatedStockCorner` (`placed` when the
  * setup has a stock placement on both axes), a tile's push, its tools by `T` with the first one,
  * and its work zero on the laid stock (the corner plus the setup's zero, as `prepareWorkZero`).
- * Undefined for a side setup (no column map for it until tri-dexel, SMQ2) or past 255 tools.
+ * Undefined for a side setup (no column map for it until tri-dexel, SMQ2), a tilted setup (SM-10d,
+ * STQ10: verified headlessly, `tiltedRunOf`) or past 255 tools.
  */
 export function simulationLayoutOf(
   plan: LoadedPlan,
@@ -99,7 +109,8 @@ export function simulationLayoutOf(
   port?: Region2dPort,
 ): SimulationLayout | undefined {
   const direction = setupDirection(setup)
-  if (direction !== '+z' && direction !== '-z') return undefined
+  // stock model SM-10d (STQ10 (a)): a tilted setup is no column map's either, as a side setup
+  if ((direction !== '+z' && direction !== '-z') || setup.plane !== undefined) return undefined
   const tools = setupTools(plan, setup)
   if (tools.length > 255) return undefined
   const corner = simulatedStockCorner(plan, machine, setup)
@@ -151,3 +162,73 @@ export function simulationSetupOf(
   return { ...layout, stock, cell: simulationCell(stock), planId: plan.dto.id }
 }
 //SM6END
+
+/**
+ * Stock model SM-10d: how the virtual operator lays a tilted setup's stock on its fixture
+ * (docs/architecture/stock-model.md#sm-10d-implemented): the pose as the flat lay and the
+ * fixture's turn about the hinge edge (`tiltedPose`), the posed stock centred on the travel in X/Y
+ * (or at its placement), its highest point `STOCK_TOP_MARGIN` + the clearance below the travel's
+ * top, and the work zero (G54 MPos) where the setup frame's origin lies (the footprint's lowest
+ * (u, v) corner, Z0 on the plane). `angleError` (degrees): the fixture holds the stock that much
+ * steeper (negative: flatter) about the same hinge edge, while the work zero stays where the plan
+ * puts it (a wrong angle). Undefined for an axis setup.
+ */
+export function tiltedRunOf(
+  plan: LoadedPlan,
+  machine: Machine,
+  setup: SetupDTO,
+  opts: { readonly angleError?: number; readonly port?: Region2dPort } = {},
+):
+  | {
+      readonly pose: StockPose
+      /** The setup's WCS in the stock frame (Plan's sweep frame). */
+      readonly frame: SetupFrame
+      readonly workZero: Vec3
+      readonly tools: ReturnType<typeof setupTools>
+      readonly spindle: number | undefined
+      readonly fixtureHeight: number | undefined
+    }
+  | undefined {
+  const tilt = setupTilt(setup, plan)
+  const plane = plan.part.planes?.find((p) => p.id === setup.plane)
+  if (tilt === undefined || plane === undefined) return undefined
+  const stock = {
+    length: plan.stock.length.canonical,
+    width: plan.stock.width.canonical,
+    thickness: plan.stock.thickness.canonical,
+  }
+  const frame = tiltedFrame(
+    simulateTilt(tilt),
+    { rotation: setupRotation(setup), zero: setupZero(plan, setup, opts.port) },
+    stock,
+  )
+  const geometry = planeGeometry(plane)
+  const h = planeHinge(geometry, stock)
+  // the part frame's stock spans z [−T, 0], the stock frame's [0, T]
+  const pivot: Vec3 = [h.pivot[0], h.pivot[1], h.pivot[2] + stock.thickness]
+  const up = DIRECTION[geometry.face].n
+  const rad = Math.PI / 180
+  const at = (zero: Vec3, error: number) =>
+    tiltedPose(frame, zero, { pivot, axis: h.axis }, up, Math.abs(h.angle), error * rad)
+  // laid with the work zero at the machine origin, then moved
+  const b = posedBox(at([0, 0, 0], 0), stock)
+  const place = (axis: 0 | 1): number => {
+    const name = axis === 0 ? 'x' : 'y'
+    const travel = machine.travel[name].canonical
+    const placed = setup.placement?.[name]
+    return placed === undefined
+      ? -travel / 2 - (b.min[axis] + b.max[axis]) / 2
+      : -travel + placed - b.min[axis]
+  }
+  const clearance = setupWorkholding(setup, plan).clearance
+  const workZero: Vec3 = [place(0), place(1), -STOCK_TOP_MARGIN - clearance - b.max[2]]
+  const tools = setupTools(plan, setup)
+  return {
+    pose: at(workZero, opts.angleError ?? 0),
+    frame,
+    workZero,
+    tools,
+    spindle: tools.length > 0 ? 1 : undefined,
+    fixtureHeight: setupFixtureHeight(setup),
+  }
+}

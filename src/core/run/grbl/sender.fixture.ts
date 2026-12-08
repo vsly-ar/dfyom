@@ -173,14 +173,15 @@ export function start(
  * Streams a program through the virtual machine of `machine` (no homing, so no soft limits),
  * continuing at once at every DFYOM tool change and `M0`; expects no `error:`, no `ALARM`, no
  * trace violation and an Idle machine at the end. Returns the run summary. `start`: where the
- * machine and G54 are at power-up (MPos, default 0,0,0 both: machine and work frame the same);
+ * machine and G54 are at power-up (MPos, default 0,0,0 both: machine and work frame the same)
+ * and the motion tap that sees every executed segment (SM-10d);
  * `atToolChange(k)`: lines the operator sends during the k-th tool-change wait (0, 1, …), each
  * run to the end before the next (not counted in `seconds`, as a wait).
  */
 export async function streamProgram(
   lines: readonly string[],
   machine: Machine,
-  start: Pick<EmulatorOptions, 'position' | 'workOffset'> = {},
+  start: Pick<EmulatorOptions, 'position' | 'workOffset' | 'motionTap'> = {},
   atToolChange?: (k: number) => readonly string[],
 ): Promise<RunSummary> {
   const emu = expectOk(

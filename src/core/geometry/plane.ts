@@ -45,6 +45,19 @@ export const PLANE_ANGLE_MAX = 90
  * their meaning, `n` points out of the material, the hinge edge lies in the plane (w = 0).
  */
 export function planeFrame(plane: PlaneGeometry, stock: StockSize): Placement {
+  const h = planeHinge(plane, stock)
+  return turnFrame(faceFrame(plane.face, stock), h.axis, h.angle, h.pivot)
+}
+
+/**
+ * The plane's turn (part frame): the face frame turned by `angle` (radians, right-handed about the
+ * unit `axis`) about the hinge edge's line through `pivot` gives `planeFrame`. SM-10d: the virtual
+ * operator's fixture turns the stock about this edge (Run's pose, a wrong angle about it).
+ */
+export function planeHinge(
+  plane: PlaneGeometry,
+  stock: StockSize,
+): { readonly axis: Vec3; readonly angle: number; readonly pivot: Vec3 } {
   const f = faceFrame(plane.face, stock)
   const face = localStock(plane.face, stock)
   const a = (plane.angle * Math.PI) / 180
@@ -57,8 +70,7 @@ export function planeFrame(plane: PlaneGeometry, stock: StockSize): Placement {
         : plane.hinge === 'vMin'
           ? [f.u, -a, [0, 0]]
           : [f.u, a, [0, face.width]]
-  const pivot = applyPlacement(f, [at[0], at[1], 0])
-  return turnFrame(f, axis, angle, pivot)
+  return { axis, angle, pivot: applyPlacement(f, [at[0], at[1], 0]) }
 }
 
 /** A box in a frame's (u, v, w). */

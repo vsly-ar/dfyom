@@ -25,6 +25,7 @@ import { cutGridSize, SIMULATE_CELL_MIN, SIMULATE_CELLS_MAX } from '../../toolpa
 import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
 import { setupFrame } from '../../toolpath/wcs'
+import type { StockPose } from './stock-pose'
 import { MOTION_KINDS, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'
 import { seededRandom, type ProbeSurface } from '../grbl/emulator/probe-scene'
 import {
@@ -256,6 +257,9 @@ export class StockSimulation implements ProbeSurface {
   /**
    * Physical machine frame → stock frame: `stock[i] = o[i] + Σ m[i][j]·(p[j] − corner[j])` as
    * the setup lays it (`laid.corner`); `em`, `ec` the same with the practice error (`err`) on top.
+   * This is the pose's **lay** only (`stockPose`): a fixture's turn (a tilted setup, later a
+   * rotary's A) stays a factor of its own (`StockPose.fixture`, SM-10d), never multiplied into
+   * `m`; the column map takes none (a tilted setup is refused as a side setup, STQ10).
    */
   private o: Vec3 = [0, 0, 0]
   private m: readonly Vec3[] = []
@@ -510,6 +514,17 @@ export class StockSimulation implements ProbeSurface {
     this.open.clear()
     this.dent = undefined
     this.grid.revision++
+  }
+
+  /**
+   * SM-10d: the pose as its factors (`StockPose`): the lay (`m`, the corner and the practice
+   * error) as a frame from the machine into the stock frame, no fixture turn.
+   */
+  stockPose(): StockPose {
+    const { o, em: m, ec: c } = this
+    const col = (j: number): Vec3 => [m[0]![j]!, m[1]![j]!, m[2]![j]!]
+    const at = (i: number) => o[i]! - (m[i]![0] * c[0] + m[i]![1] * c[1] + m[i]![2] * c[2])
+    return { lay: { origin: [at(0), at(1), at(2)], u: col(0), v: col(1), n: col(2) } }
   }
 
   /**
