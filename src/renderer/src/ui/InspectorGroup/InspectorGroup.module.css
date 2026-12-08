@@ -198,6 +198,12 @@
   max-width: 32ch;
 }
 
+/* v0.7 PW16: an active (i) on the title is a real button: its 24 px hit area stays inside the
+   header's right edge (the pane's), the glyph 6 px in from where a plain (i) sits */
+.header .activeInfo {
+  margin-right: 0;
+}
+
 /* the folding body: height and opacity with --motion-base (0 under reduced motion: instant) */
 .body {
   display: grid;

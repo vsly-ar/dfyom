@@ -271,6 +271,7 @@ function InspectorGroupRoot({
               label={infoLabel ?? infoMessages.about(title)}
               align="end"
               testId="group-info"
+              className={styles['activeInfo']}
               active={views}
               infoId={viewsId}
             >
