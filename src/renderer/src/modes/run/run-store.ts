@@ -535,6 +535,11 @@ export interface RunState {
   /** DF228 RL2: whether this window's dock showed the Simulation tab once (`revealSimulationTab`). */
   readonly simulationTabShown: boolean
   /**
+   * DF341: counts the banner chip's "show the findings" asks; the Simulation tab scrolls its
+   * Findings list into view and focuses it on each (`showSimFindings`).
+   */
+  readonly simFindingsReveal: number
+  /**
    * DF84: the current or last run job's program (`useRunProgram`); one fetch shared by the gCode
    * panel and the operations list (hardening DF226 RO2).
    */
@@ -816,6 +821,11 @@ export interface RunState {
    * (selects it, expands a collapsed dock); later ones leave the user's tab as it is.
    */
   revealSimulationTab(): void
+  /**
+   * DF341: the simulation banner's findings chip: the dock shows the Simulation tab (selects it,
+   * expands a collapsed dock) and its Findings list (docs/modes/run-simulation.md#findings-on-screen-df341).
+   */
+  showSimFindings(): void
   setCheckAlignOpen(open: boolean): void
   /**
    * DF172 OT1: opens the trace dialog; from the pre-flight it closes the pre-flight but keeps its
@@ -1262,6 +1272,7 @@ export function createRunStore(
       gcode: { follow: true },
       dockReveal: undefined,
       simulationTabShown: false,
+      simFindingsReveal: 0,
       program: undefined,
       gcodeReveal: undefined,
       focusedOperation: undefined,
@@ -1866,6 +1877,12 @@ export function createRunStore(
                 dockReveal: { tab: 'simulation', seq: (s.dockReveal?.seq ?? 0) + 1 },
               },
         ),
+      showSimFindings: () =>
+        set((s) => ({
+          simulationTabShown: true,
+          dockReveal: { tab: 'simulation', seq: (s.dockReveal?.seq ?? 0) + 1 },
+          simFindingsReveal: s.simFindingsReveal + 1,
+        })),
       setCheckAlignOpen: (checkAlignOpen) => set({ checkAlignOpen }),
       openOutlineTrace: (outlineTrace) =>
         set(

@@ -891,16 +891,19 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
       </Section>
 
       {/* at the end: an alarm, a lost connection or a refusal never moves the controls (DF34) */}
-      {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users) */}
-      <AlarmPanel
-        status={status}
-        backOff={{
-          distance: backOffMm,
-          units,
-          busy: busy('run.machine.backOff'),
-          onBackOff: () => void a.backOff(backOffMm),
-        }}
-      />
+      {/* DF173 G2: "Unlock and back off" for every user (DF143 offered it to advanced users);
+          DF344: not GRBL's start-up lock, which the badge and the Homing section say already */}
+      {needsHoming(status) ? null : (
+        <AlarmPanel
+          status={status}
+          backOff={{
+            distance: backOffMm,
+            units,
+            busy: busy('run.machine.backOff'),
+            onBackOff: () => void a.backOff(backOffMm),
+          }}
+        />
+      )}
       <DoorPanel status={status} />
       <LostConnectionWarning status={status} />
       <ReconnectStatus status={status} onStop={() => void a.reconnect('cancel')} />

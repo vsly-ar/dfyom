@@ -4,6 +4,9 @@
 // control names in its `aria-describedby` ("Home, dimmed, Connect to a machine first."). The
 // navigator shows the shared one (a polite status); each dock tab with gated controls shows its own
 // at its top with the reasons of its controls (RL2), not live, so a change is announced once.
+// DF344: a chip whose only reason is homing shows nothing (its line stays reserved, the sentences
+// stay for the controls' descriptions): the toolbar badge says "Needs homing" and the Homing
+// section "Not homed", beside Home (docs/modes/run.md#run-mode-presentation-df46).
 // Doc: docs/modes/run-layout.md#43-blocking-reasons-and-errors
 import { useId } from 'react'
 import { runMessages, runTip } from '../../messages/run'
@@ -51,15 +54,20 @@ export function ReasonChip({
 }): React.JSX.Element {
   const short = status ?? shortReason(reasons[0]?.text ?? null)
   const info = reasons.length === 0 ? next : reasons.map((r) => r.text).join(' ')
+  // DF344: "Home first" is said by the badge and the Homing section already
+  const homingOnly =
+    status === undefined &&
+    reasons.length > 0 &&
+    reasons.every((r) => r.text === runMessages.why.homeFirst)
   return (
     <div className={styles['reasonRow']} data-run-reason="">
       <span
         {...(live ? { role: 'status', 'aria-label': m.status } : {})}
         className={styles['reasonStatus']}
       >
-        <StatusChip tone={short.tone}>{short.label}</StatusChip>
+        {homingOnly ? null : <StatusChip tone={short.tone}>{short.label}</StatusChip>}
       </span>
-      {info === undefined ? null : (
+      {info === undefined || homingOnly ? null : (
         <Info label={runMessages.about(m.status)} align="start" testId="reason-info">
           {runTip('run', info)}
         </Info>

@@ -366,6 +366,10 @@ const hostExited = (code: number | null): AppError =>
     data: { exitCode: code },
   })
 
+/** DF342: the run's end when the virtual machine's connection was lost (its host stays). */
+const connectionLost = (): AppError =>
+  new AppError('machine.connection', 'the machine connection was lost', { where: WHERE })
+
 export class MachineClient implements MachineService {
   private host: Host | undefined
   private readonly pending = new Map<string, (r: AppResult<unknown>) => void>()
@@ -651,6 +655,8 @@ export class MachineClient implements MachineService {
         ...rest,
         // the time scale the connection had when lost
         timeScale: this.timeScale,
+        // DF342: the simulated stock as the cable pull left it (cuts, pose, findings)
+        keepSimulation: true,
         ...(seen === undefined ? {} : { position: seen.mpos, workZero: seen.workZero }),
       }
     }
@@ -1790,6 +1796,8 @@ export class MachineClient implements MachineService {
         return
       }
       case 'status':
+        // DF342: a kept host's last word on a lost connection
+        if (this.conn === undefined) return
         this.hostStatus = m.status
         this.followSetter(m.status)
         if (m.status.buffer !== undefined)
@@ -1851,12 +1859,18 @@ export class MachineClient implements MachineService {
           this.recorder(this.job?.jobId)?.flag('connectionLost')
           this.markLost()
           const duringRun = this.job !== undefined
-          host.expectExit = true
+          // DF342: the virtual machine's host stays for the reconnect: it keeps the simulated
+          // stock (its cuts, pose and findings), as a real cable drop moves neither
+          const keep = this.conn?.target === 'virtual'
           this.conn = undefined
           this.hostStatus = undefined
           this.step = undefined
           this.reserved = undefined
-          host.handle.terminate()
+          if (keep) this.endWaiters(connectionLost())
+          else {
+            host.expectExit = true
+            host.handle.terminate()
+          }
           // DF129 RC4: lost during a run: reconnect by itself (never otherwise)
           if (duringRun) this.startReconnect()
           this.notify()
@@ -1897,6 +1911,11 @@ export class MachineClient implements MachineService {
   private drop(host: Host, e: AppError): void {
     this.host = undefined
     host.resolveReady(Err(e))
+    this.endWaiters(e)
+  }
+
+  /** The waiting requests and the job get `e` (the host itself may stay, DF342). */
+  private endWaiters(e: AppError): void {
     for (const resolve of this.pending.values()) resolve(Err(e))
     this.pending.clear()
     const job = this.job

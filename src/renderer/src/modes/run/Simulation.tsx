@@ -3,12 +3,14 @@
 // dialog and confirmation carries while simulating. A simulation is the virtual machine
 // (connection target 'virtual'), so nobody mistakes it for the real machine or the other way round.
 // DF228 RL4: the banner reads "Simulation · 10×" with an (i) (docs/modes/run-layout.md#42-run-inventory).
+// DF341: then the findings' count chip (docs/modes/run-simulation.md#findings-on-screen-df341).
 // Doc: docs/conventions/ui.md#run-mode-safety-ui
 import { useLayoutEffect, useRef } from 'react'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages, runTip } from '../../messages/run'
 import { DialogTagProvider, Icon, Info } from '../../ui'
 import { useRun } from './run-store'
+import { SimFindingsChip } from './SimFindings'
 import { SimFindingsAnnouncer } from './SimulationPanel'
 import styles from './Run.module.css'
 
@@ -74,6 +76,8 @@ export function SimulationBanner({ insetRight = 0 }: { insetRight?: number }): R
             <span aria-hidden="true" className={styles['simBannerScale']}>
               {runMessages.timeScale(scale)}
             </span>
+            {/* DF341: the findings' count on screen; a click shows the list */}
+            <SimFindingsChip />
             {/* DF228 RL4: "Simulation · 10×" with the sentence behind the (i); the region's name
                 keeps "nothing is sent to a machine" (safety) */}
             <Info label={runMessages.about(m.banner)} side="bottom" testId="sim-banner-info">

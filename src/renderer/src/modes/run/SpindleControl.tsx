@@ -4,13 +4,15 @@
 // minSpeed–maxSpeed, "Start spindle" (confirmed; Idle only, its gate's reason as the description)
 // (DF143: not for an advanced user) and "Stop spindle" (never confirmed, whenever connected outside a run: in a jog the host cancels
 // the jog first). While it turns, a committed speed is sent at once (in a jog through the spindle
-// override). A manual spindle or laser mode shows why there is no control.
+// override). A manual spindle or laser mode shows why there is no control. DF345: the slider and
+// the pressed preset show the commanded speed under a run, else the chosen one, else the expected
+// tool's planned speed (not the range's middle).
 // Doc: docs/modes/run-machine.md#spindle-while-jogging-rv1, docs/modes/run.md#tool-panels-in-tabs-df215
 import { useId, useState } from 'react'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages, runTip } from '../../messages/run'
 import { Button, ConfirmDialog, LabelInfo, Slider } from '../../ui'
-import { spindleStartGate, spindleStopGate } from './machine-state'
+import { activeJob, spindleStartGate, spindleStopGate } from './machine-state'
 import type { MachineOverrideLimits } from './plan-info'
 import styles from './Run.module.css'
 
@@ -85,7 +87,16 @@ export function SpindleControl({
   const turning = status.spindle > 0
   const unavailable =
     machine.spindleControl === 'manual' ? m.manual : status.laserMode === true ? m.laser : undefined
-  const shown = Math.min(range.max, Math.max(range.min, drag ?? speed ?? range.initial))
+  const clamp = (v: number) => Math.min(range.max, Math.max(range.min, v))
+  const planned = tool?.rpm === undefined ? undefined : clamp(tool.rpm)
+  // DF345: the speed shown (slider, pressed preset) is the commanded one while it turns under a
+  // run, else the one chosen here, else the turning speed, the expected tool's planned speed, or
+  // the range's middle
+  const commanded = turning ? status.spindle : undefined
+  const owned = activeJob(status) !== undefined && commanded !== undefined
+  const shown = clamp(
+    drag ?? (owned ? commanded : (speed ?? commanded ?? planned ?? range.initial)),
+  )
   const startGate = spindleStartGate(status)
   const stopGate = spindleStopGate(status)
   const startShared = startGate === null ? '' : sharedReason(startGate)
@@ -99,7 +110,6 @@ export function SpindleControl({
         : turning
           ? m.on(formatRpm(status.spindle), status.spindleDirection)
           : m.off
-  const clamp = (v: number) => Math.min(range.max, Math.max(range.min, v))
   // a slider commit, a preset or "Use … rpm": while it turns a new speed applies at once (Idle, or
   // a jog of a spindle started here: the host changes it through the spindle override)
   const commit = (v: number) => {
@@ -108,7 +118,6 @@ export function SpindleControl({
     const jogging = status.state.startsWith('Jog') && status.manualSpindle !== undefined
     if (turning && (startGate === null || jogging)) void onSpindle(true, v)
   }
-  const planned = tool?.rpm === undefined ? undefined : clamp(tool.rpm)
   return (
     <div className={styles['spindle']} data-spindle="">
       <div className={styles['spindleReadout']}>

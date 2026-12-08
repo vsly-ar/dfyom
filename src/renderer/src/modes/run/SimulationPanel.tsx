@@ -14,7 +14,6 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { SIM_PRESETS, simulationCell, type SimPreset } from '../../../../core/run/sim/column-map'
 import { SIM_PRESET_NAMES } from '../../../../core/run/sim/tiles'
 import { cutGridSize } from '../../../../core/toolpath/simulate'
-import type { SimulationFinding } from '../../../../core/run/sim/stock-simulation'
 import type { UnitSystem } from '../../../../core/project/document'
 import { simulationMessages as m } from '../../messages/simulation'
 import { Button, ConfirmDialog, ErrorMessage, Icon, Info, Select, Tooltip } from '../../ui'
@@ -27,6 +26,7 @@ import { useRun } from './run-store'
 import { useSimStock } from './sim-stock-store'
 import { SimColours } from './SimColours'
 import { SimPractice } from './SimPractice'
+import { findingWhere } from './SimFindings'
 import { useZeroAtStockCorner } from './sim-zero'
 import styles from './SimulationPanel.module.css'
 
@@ -64,10 +64,6 @@ function Head({ title, info, infoLabel }: { title: string; info: HelpTip; infoLa
   )
 }
 
-function findingWhere(f: SimulationFinding): string {
-  return f.line !== undefined ? m.line(f.line) : m.motion[f.motion]
-}
-
 export function SimulationPanel(): React.JSX.Element | null {
   const { bridge } = useShell()
   const replica = useReplica()
@@ -85,6 +81,19 @@ export function SimulationPanel(): React.JSX.Element | null {
   const zeroHint = useId()
   const remember = useSettings((s) => s.update)
   const zero = useZeroAtStockCorner()
+  // DF341: the banner's findings chip: the list scrolled into view and focused
+  const findingsReveal = useRun((s) => s.simFindingsReveal)
+  const findingsRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (findingsReveal === 0) return
+    // after the dock has shown the tab
+    const t = setTimeout(() => {
+      const el = findingsRef.current
+      el?.scrollIntoView({ block: 'nearest' })
+      el?.focus({ preventScroll: true })
+    }, 0)
+    return () => clearTimeout(t)
+  }, [findingsReveal])
   if (sim === undefined) return null
 
   const act = async (args: { reset?: true; preset?: SimPreset }): Promise<void> => {
@@ -190,7 +199,13 @@ export function SimulationPanel(): React.JSX.Element | null {
         head={<Head title={m.colours.title} info={runTip('simPractice', m.colours.info)} />}
       />
 
-      <section className={styles['section']} aria-label={m.findings}>
+      <section
+        ref={findingsRef}
+        className={styles['section']}
+        aria-label={m.findings}
+        tabIndex={-1}
+        data-sim-findings=""
+      >
         <Head title={m.findings} info={runTip('simFindings', m.findingsInfo)} />
         {sim.findings.length === 0 ? (
           <p className={styles['empty']}>{m.noFindings}</p>

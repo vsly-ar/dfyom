@@ -2,7 +2,7 @@
 // about to run (`plan.warning.list`, read when the dialog opens and at each revision), counted in
 // the facts with "Show in Plan", and listed by title (the sentence behind each (i)); a finding's
 // subject opens Plan with its operation selected, "Show in Plan" with the setup selected.
-// Notes (info) are left out: they never warn. The run is not refused here: the soft-limit check
+// Notes (info) are left out: they never warn. DF343: one card per cause (Plan's DF300 grouping). The run is not refused here: the soft-limit check
 // and the export's own refusals stay the gates.
 // Doc: docs/modes/run.md#plan-checks-before-a-run-df292
 import { useEffect, useState } from 'react'
@@ -13,7 +13,7 @@ import { runMessages } from '../../messages/run'
 import { useReplica, useShell } from '../../shell/ShellContext'
 import { Button, Icon, WarningList } from '../../ui'
 import { usePlanStore } from '../plan/plan-store'
-import { planWarningLabels, planWarningView } from '../plan/plan-warnings'
+import { planWarningLabels, planWarningViews } from '../plan/plan-warnings'
 import { useRunStore } from './run-store'
 import styles from './Run.module.css'
 
@@ -119,7 +119,11 @@ export function PlanChecksRow({
   )
 }
 
-/** The findings by title; a subject opens Plan with its operation selected. */
+/**
+ * The findings by title; a subject opens Plan with its operation selected. DF343: one card per
+ * cause, as Plan's summary (DF300's `planWarningViews`): "Tool rubs" on four passes is one card
+ * naming them. No fixes here: the plan is changed in Plan.
+ */
 export function PlanChecksList({
   plan,
   findings,
@@ -139,7 +143,7 @@ export function PlanChecksList({
     >
       <WarningList
         labels={planWarningLabels}
-        items={findings.map((w, i) => planWarningView(w, plan, show, i, units))}
+        items={planWarningViews(findings, plan, { onSelect: (id) => show(id), units })}
       />
     </section>
   )

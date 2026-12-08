@@ -92,6 +92,19 @@ export const simulationMessages = {
   },
   /** Announced politely (at most once a second) when findings are added. */
   announce: (n: number) => (n === 1 ? '1 simulation finding' : `${n} simulation findings`),
+  /** DF341: the banner's findings chip (the count on screen; a click shows the list). */
+  chip: {
+    label: (n: number) => (n === 1 ? '1 simulation finding' : `${n} simulation findings`),
+    tip: 'Show the list',
+  },
+  /** DF341: Start run?'s latest crash-class finding (labels; the sentence behind the (i)). */
+  crash: {
+    title: 'Simulated crash',
+    count: (n: number) => (n === 1 ? '1 finding' : `${n} findings`),
+    line: (kind: string, where: string, depth: string) => `${kind} · ${where} · ${depth}`,
+    info: 'The simulated machine went where a real one would have crashed or broken the tool: through the stock’s bottom, a rapid or a stopped spindle in material, or the holder in material. Often a work zero set too low or on the wrong corner. The run is not refused. Reset stock starts again from the raw stock.',
+    show: 'Show',
+  },
   /**
    * SM8: the start state, practice errors and "Lay stock at work zero" (labels; the explanation
    * behind the (i), the button's hint as its description).

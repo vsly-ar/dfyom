@@ -388,6 +388,12 @@ export const VirtualTargetSchema = z.object({
    * and the program's tools (docs/modes/run-simulation.md#implementation-sm3); absent: no stock.
    */
   simulation: SimulationSetupSchema.exactOptional(),
+  /**
+   * Hardening DF342: auto-reconnect after a lost connection: the host's simulated stock from the
+   * lost connection is kept (its cuts, pose, practice errors and findings), not laid again from
+   * `simulation` (docs/modes/run-simulation.md#a-lost-connection-keeps-the-stock-df342).
+   */
+  keepSimulation: z.literal(true).exactOptional(),
 })
 export type VirtualTarget = z.output<typeof VirtualTargetSchema>
 

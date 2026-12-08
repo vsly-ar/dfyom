@@ -393,6 +393,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   let log: Logger = noopLogger
   let forwarder: LogForwarder | undefined
   let conn: Connection | undefined
+  /**
+   * DF342: the simulated stock of a virtual connection that was lost, for the reconnect
+   * (`VirtualTarget.keepSimulation`); dropped by the next connect.
+   */
+  let lostSim: StockSimulation | undefined
   let connecting = false
   /** DF227 SM2: the motion tap's listeners; the emulator taps only while there is one. */
   const motionListeners = new Set<MotionTap>()
@@ -818,9 +823,16 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       unplug,
       controllerSide,
       ...(target.kind === 'virtual' && target.simulation !== undefined
-        ? { sim: new StockSimulation(target.simulation) }
+        ? {
+            // DF342: a reconnect after a lost connection finds the stock as the loss left it
+            sim:
+              target.keepSimulation === true && lostSim !== undefined
+                ? lostSim
+                : new StockSimulation(target.simulation),
+          }
         : {}),
     }
+    lostSim = undefined
     conn = c
     lastPosted = undefined
     syncMotionTap()
@@ -3180,8 +3192,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         // "status reply missing", a banner) go out first, or the log never says why
         forwarder?.flush()
         post({ type: 'event', kind: 'connectionLost', data: { reason: e.reason } })
-        // the connection is gone: main closes it and starts a fresh host on the next open
+        // the connection is gone: main closes it and starts a fresh host on the next open; the
+        // virtual machine's host stays and keeps its simulated stock for the reconnect (DF342)
         if (conn === c) {
+          if (c.target === 'virtual') lostSim = c.sim
           conn = undefined
           status.cancel()
           c.clock.dispose()
