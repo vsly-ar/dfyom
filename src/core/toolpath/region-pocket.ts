@@ -910,13 +910,10 @@ export function generateRegionPocket(
     let free = false
     for (const cut of a.plan.cuts) {
       const segs = cut.kind === 'pass' ? a.passes[k++]! : cut.ring
-      // AC3: each move's feed from its measured engagement (rated at the limit)
-      const degs =
-        ad === undefined
-          ? undefined
-          : cut.kind === 'pass'
-            ? passSegDegrees(cut.points, cut.deg, segs)
-            : cut.segDeg
+      // AC3: each move's feed from its measured engagement (rated at the limit); AC6: recorded
+      // on the moves either way (the drawing's engagement overlay, the pass's summary)
+      const measured = cut.kind === 'pass' ? passSegDegrees(cut.points, cut.deg, segs) : cut.segDeg
+      const degs = ad === undefined ? undefined : measured
       const moveFeed = (j: number): number => {
         if (degs === undefined) return feed
         const kf = engagementFeedFactor(degs[j] ?? 0, a.plan.probeLimitDeg)
@@ -943,7 +940,8 @@ export function generateRegionPocket(
           : cut.kind === 'pass' && cut.conventional === true
             ? !materialLeft
             : materialLeft
-      flat(segs, z).forEach((s, j) => b.seg(s, moveFeed(j), 'cut', side))
+      b.engagementLimit(a.plan.probeLimitDeg)
+      flat(segs, z).forEach((s, j) => b.seg(s, moveFeed(j), 'cut', side, measured[j]))
       free = cut.free
       ringEnd = undefined
     }

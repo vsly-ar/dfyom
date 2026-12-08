@@ -124,6 +124,47 @@
   opacity: 0.4;
 }
 
+/* AC6: the engagement overlay: the pass's own layers quiet, its measured cutting moves by band
+   (the viewport's categorical data colours; over the limit the danger red, thicker) */
+.quiet {
+  opacity: 0.3;
+}
+
+.eng-light,
+.swatch[data-band='light'] {
+  --eng: var(--vp-cut-tool-1);
+}
+
+.eng-under,
+.swatch[data-band='under'] {
+  --eng: var(--vp-cut-tool-3);
+}
+
+.eng-atLimit,
+.swatch[data-band='atLimit'] {
+  --eng: var(--vp-cut-tool-2);
+}
+
+.eng-over,
+.swatch[data-band='over'] {
+  --eng: var(--danger);
+}
+
+.eng-light,
+.eng-under,
+.eng-atLimit,
+.eng-over {
+  fill: none;
+  stroke: var(--eng);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.eng-over {
+  stroke-width: 2.5;
+}
+
 .union {
   fill: none;
   stroke: var(--text-muted);
@@ -264,6 +305,55 @@ circle.entry {
 
 .scaleLabel > * {
   font-size: var(--text-xs);
+}
+
+/* AC6: the engagement legend, under the plan view's label */
+.legend {
+  position: absolute;
+  top: calc(var(--space-2) + 1.25rem);
+  left: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--bg-chrome);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.legendTitle > * {
+  font-size: var(--text-xs);
+}
+
+.legendRows {
+  display: grid;
+  grid-template-columns: auto auto auto auto;
+  column-gap: var(--space-2);
+  row-gap: 1px;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legendRows > li {
+  display: contents;
+}
+
+.swatch {
+  align-self: center;
+  width: 14px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--eng);
+}
+
+.legendName {
+  color: var(--text);
+}
+
+.legendRange,
+.legendShare {
+  color: var(--text-muted);
+  text-align: right;
 }
 
 .titleBlock {

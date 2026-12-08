@@ -7,7 +7,7 @@
 import { contourElements, offsetContour, type ContourElement } from '../geometry/contour'
 import { insideArcFeed } from '../feeds-speeds/formulas'
 import { EPSILON, type AnalyticContour as Contour, type Vec2, type Vec3 } from '../geometry/model'
-import type { FeedRole, Move, Pass, PassKind, RapidRole } from './model'
+import type { FeedRole, Move, Pass, PassEngagement, PassKind, RapidRole } from './model'
 
 /** A planar path piece; an arc runs from `start` by `sweep` (counter-clockwise > 0). */
 export type Seg =
@@ -237,7 +237,7 @@ const same = (a: Vec3, b: Vec3) =>
  * one ended. Arcs are split into pieces of at most 180° (unambiguous for G2/G3 and previews).
  */
 export class MoveBuilder {
-  private readonly passes: { kind: PassKind; moves: Move[] }[] = []
+  private readonly passes: { kind: PassKind; moves: Move[]; limit?: number }[] = []
   private current: Vec3 | undefined
 
   /** `arcs`: the concave-arc feed rule (DF220 A3) for `seg` calls that name the material side. */
@@ -274,20 +274,33 @@ export class MoveBuilder {
    * material side (`materialLeft`: on the left of the travel) and the builder's `arcs` rule, an
    * arc with the material outside it feeds at `concaveArcFeed` (DF220 A3); without, at `feed`.
    */
-  seg(s: Seg3, feed: number, role: FeedRole, materialLeft?: boolean): void {
+  seg(s: Seg3, feed: number, role: FeedRole, materialLeft?: boolean, engagement?: number): void {
     const { seg, z0, z1 } = s
     if (materialLeft !== undefined && this.arcs !== undefined)
       feed = concaveArcFeed(seg, materialLeft, feed, this.arcs)
+    // AC6: the engagement measured along the move (adaptive passes), kept on each of its pieces
+    const e = engagement === undefined ? {} : { engagement: Math.round(engagement * 10) / 10 }
     if (seg.kind === 'line') {
-      this.line([seg.to[0], seg.to[1], z1], feed, role)
+      const to: Vec3 = [seg.to[0], seg.to[1], z1]
+      if (this.current !== undefined && same(this.current, to)) return
+      this.push({ kind: 'line', to, feed, role, ...e }, to)
       return
     }
     const n = Math.max(1, Math.ceil(Math.abs(seg.sweep) / Math.PI - 1e-9))
     for (let k = 1; k <= n; k++) {
       const [x, y] = segPoint(seg, k / n)
       const to: Vec3 = [x, y, z0 + ((z1 - z0) * k) / n]
-      this.push({ kind: 'arc', to, center: seg.center, cw: seg.sweep < 0, feed, role }, to)
+      this.push({ kind: 'arc', to, center: seg.center, cw: seg.sweep < 0, feed, role, ...e }, to)
     }
+  }
+
+  /**
+   * AC6: the current pass's engagement limit (degrees); the built pass then carries its
+   * `engagement` summary over the moves that recorded one. The largest limit given wins.
+   */
+  engagementLimit(deg: number): void {
+    const p = this.passes.at(-1)
+    if (p !== undefined) p.limit = Math.max(p.limit ?? 0, deg)
   }
 
   drill(m: Extract<Move, { kind: 'drill' }>): void {
@@ -296,6 +309,55 @@ export class MoveBuilder {
 
   /** Passes with at least one move. */
   build(): Pass[] {
-    return this.passes.filter((p) => p.moves.length > 0)
+    return this.passes
+      .filter((p) => p.moves.length > 0)
+      .map(({ kind, moves, limit }) => {
+        const engagement = limit === undefined ? undefined : passEngagement(moves, limit)
+        return engagement === undefined ? { kind, moves } : { kind, moves, engagement }
+      })
   }
+}
+
+/**
+ * AC6: a pass's engagement summary: the limit, and the largest and 95th-percentile (by length in
+ * XY) engagement over its moves that recorded one (rounded to 0.1°); undefined when none did.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
+ */
+export function passEngagement(moves: readonly Move[], limit: number): PassEngagement | undefined {
+  const rows: { deg: number; len: number }[] = []
+  let at: Vec3 | undefined
+  for (const m of moves) {
+    const from = at
+    at = m.kind === 'drill' ? [m.at[0], m.at[1], m.retract] : m.to
+    if (m.kind !== 'line' && m.kind !== 'arc') continue
+    if (m.engagement === undefined || from === undefined) continue
+    rows.push({ deg: m.engagement, len: moveLengthXY(from, m) })
+  }
+  if (rows.length === 0) return undefined
+  rows.sort((a, b) => a.deg - b.deg)
+  const total = rows.reduce((a, r) => a + r.len, 0)
+  let p95 = rows.at(-1)!.deg
+  let run = 0
+  for (const r of rows) {
+    run += r.len
+    if (run >= 0.95 * total - 1e-12) {
+      p95 = r.deg
+      break
+    }
+  }
+  const r1 = (v: number) => Math.round(v * 10) / 10
+  return { limit: r1(limit), max: r1(rows.at(-1)!.deg), p95: r1(p95) }
+}
+
+/** A line's or arc's length in XY from `from` (arcs at most 180°, as the builder splits them). */
+function moveLengthXY(from: Vec3, m: Extract<Move, { kind: 'line' | 'arc' }>): number {
+  const chord = Math.hypot(m.to[0] - from[0], m.to[1] - from[1])
+  if (m.kind === 'line') return chord
+  const r = Math.hypot(from[0] - m.center[0], from[1] - m.center[1])
+  if (!(r > 0)) return chord
+  const a0 = Math.atan2(from[1] - m.center[1], from[0] - m.center[0])
+  const a1 = Math.atan2(m.to[1] - m.center[1], m.to[0] - m.center[0])
+  let sweep = m.cw ? a0 - a1 : a1 - a0
+  while (sweep < 0) sweep += 2 * Math.PI
+  return r * sweep
 }

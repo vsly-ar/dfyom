@@ -7,7 +7,10 @@ import { describe, expect, it } from 'vitest'
 import { mergeDrawing } from '../../../../../../core/plan/drawing'
 import type { Move, Pass, Toolpath, Vec3 } from '../../../../../../core/toolpath/model'
 import {
+  bandTops,
   cutLevels,
+  engagementBand,
+  engagementShares,
   lineOf,
   movesOfPass,
   passDimensions,
@@ -371,5 +374,63 @@ describe('drawing model (PW9)', () => {
     const placed = placeDimensions(dims, { 'op.walls.finishStepdown': [1, 1] }, new Map(), opts)
     expect(placed.map((p) => p.dimension.dim)).toEqual(['allowance'])
     expect(lineOf(dims[0]!, [0, 0], opts).line[0]).toEqual(dims[0]!.a)
+  })
+})
+
+// AC6 (docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes): the overlay's data
+describe('engagement overlay (AC6)', () => {
+  const measured = (to: Vec3, engagement: number): Move => ({
+    kind: 'line',
+    to,
+    feed: 600,
+    role: 'cut',
+    engagement,
+  })
+  const adaptive: Pass = {
+    kind: 'rough',
+    passId: 'clear',
+    engagement: { limit: 40, max: 44, p95: 39 },
+    moves: [
+      { kind: 'rapid', to: [0, 0, 5], role: 'approach' },
+      line([0, 0, -2], 'plunge'),
+      measured([10, 0, -2], 10), // light: 10 mm
+      measured([10, 20, -2], 30), // under: 20 mm
+      measured([40, 20, -2], 40.5), // at limit (within 1°): 30 mm
+      measured([40, 25, -2], 44), // over: 5 mm
+      line([0, 25, -2], 'link'),
+    ],
+  }
+
+  it('passMoves keeps each move’s engagement and the pass’s limit', () => {
+    const m = passMoves(tp([adaptive]), () => true)
+    expect(m.engagementLimit).toBe(40)
+    expect(m.segments.filter((s) => s.engagement !== undefined).map((s) => s.engagement)).toEqual([
+      10, 30, 40.5, 44,
+    ])
+    expect(m.segments.find((s) => s.role === 'link')?.engagement).toBeUndefined()
+    // an offset pass has none
+    expect(
+      passMoves(tp([{ kind: 'rough', moves: ring(5, 5, -1) }]), () => true).engagementLimit,
+    ).toBeUndefined()
+  })
+
+  it('bands: ≤ ½ limit light, ≤ 0.85 under, ≤ limit + 1° at limit, else over', () => {
+    expect(engagementBand(0, 40)).toBe('light')
+    expect(engagementBand(20, 40)).toBe('light')
+    expect(engagementBand(20.1, 40)).toBe('under')
+    expect(engagementBand(34, 40)).toBe('under')
+    expect(engagementBand(34.1, 40)).toBe('atLimit')
+    expect(engagementBand(41, 40)).toBe('atLimit')
+    expect(engagementBand(41.1, 40)).toBe('over')
+    expect(engagementBand(10, 0)).toBe('over')
+    expect(bandTops(40)).toEqual({ light: 20, under: 34, atLimit: 41 })
+  })
+
+  it('shares: the cut length (XY) per band', () => {
+    const m = passMoves(tp([adaptive]), () => true)
+    expect(engagementShares(m)).toEqual({ light: 10, under: 20, atLimit: 30, over: 5 })
+    expect(
+      engagementShares(passMoves(tp([{ kind: 'rough', moves: ring(5, 5, -1) }]), () => true)),
+    ).toBeUndefined()
   })
 })

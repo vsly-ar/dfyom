@@ -21,3 +21,13 @@ Depths are often small beside the part's size, so the section strip can stretch 
 ## Outdated toolpaths
 
 A toolpath whose inputs changed is drawn as last generated and marked outdated until it is generated again. An operation with no toolpath yet shows **No toolpath**. See [[plan-mode#toolpaths]].
+
+## Engagement overlay
+
+For an [[pass-strategy#clearing-strategy|adaptive]] pass, the **Engagement** button in the drawing's toolbar colours each cutting move by the engagement angle measured along it when the toolpath was made, against the pass's limit (the angle of its optimal load; the legend gives it):
+
+- **Light**: up to half the limit, such as the end of a pass running out into cleared ground. The feed is raised there so the chip stays the same.
+- **Under** and **At limit**: the steady cut the pass is built for.
+- **Over**: more than a degree over the limit, mostly in tight corners of the loop round the walls. The feed is lowered there.
+
+Each band's share of the cut length is beside it. Offset clearing has no measured engagement, so the button shows only for adaptive passes.

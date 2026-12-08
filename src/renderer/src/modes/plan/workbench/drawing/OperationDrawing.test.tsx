@@ -2,8 +2,10 @@
 // with generated toolpaths: a pocket's Drawing (the default) draws the clearing in plan and
 // section with its dimensions; a drag writes one `drawing` offset (undoable, not pending); a
 // double-click on a value edits the param through the dock's write path; the accessible list;
-// axe. The 3D canvas is stubbed.
-// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9
+// axe. AC6: an adaptive pass's engagement overlay (toggle, bands, legend). The 3D canvas is
+// stubbed.
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9,
+// docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -35,7 +37,7 @@ const fs = (
   }
 ).process.getBuiltinModule('node:fs')
 
-async function renderDrawing() {
+async function renderDrawing(o: { adaptive?: boolean } = {}) {
   const region2d = loadRegion2dSync(
     fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
   ).expect('the vendored 2D module loads')
@@ -67,6 +69,13 @@ async function renderDrawing() {
     planOperationId: op.id,
     toolLibraryItemId: s.tools.flat6,
   })
+  // AC6: the clearing pass adaptive (its moves record their engagement)
+  if (o.adaptive === true)
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: op.id,
+      passes: [{ id: `${op.id}.clear`, params: { clearing: 'adaptive' } }],
+    })
   const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))
     .value as { jobId: string }
   expectOk(await s.d.job(jobId).unwrap().result)
@@ -215,5 +224,44 @@ describe('Plan operation drawing (v0.7 PW9)', () => {
     // the accessible list offers the reset only while a dimension is moved
     const list = within(t.sheet).getByRole('list', { name: 'Dimensions' })
     expect(within(list).queryByRole('button', { name: /^Reset position/ })).toBeNull()
+  })
+
+  it('AC6: an adaptive pass’s engagement overlay: toggle, bands, legend; offset has none; axe', async () => {
+    const t = await renderDrawing({ adaptive: true })
+    const toggle = await within(t.sheet).findByRole('button', { name: 'Engagement' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(within(t.sheet).queryByTestId('drawing-engagement')).toBeNull()
+    await t.user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    const layer = await within(t.sheet).findByTestId('drawing-engagement')
+    const drawn = [...layer.querySelectorAll('path[data-band]')].filter(
+      (p) => (p.getAttribute('d') ?? '') !== '',
+    )
+    expect(drawn.length).toBeGreaterThan(0)
+    const legend = within(t.sheet).getByRole('group', { name: 'Engagement' })
+    expect(within(legend).getByText(/^Engagement · limit \d+°$/)).toBeInTheDocument()
+    const rows = within(legend).getAllByRole('listitem')
+    expect(rows.map((r) => r.getAttribute('data-band'))).toEqual([
+      'light',
+      'under',
+      'atLimit',
+      'over',
+    ])
+    // the shares add up to the whole cut (each rounded)
+    const pcts = rows.map((r) =>
+      Number(/(\d+) % of the cut/.exec(r.getAttribute('aria-label')!)![1]),
+    )
+    expect(Math.abs(pcts.reduce((a, b) => a + b, 0) - 100)).toBeLessThanOrEqual(2)
+    await expectNoAxeViolations()
+    // off again: the layer and legend go
+    await t.user.click(toggle)
+    expect(within(t.sheet).queryByTestId('drawing-engagement')).toBeNull()
+    expect(within(t.sheet).queryByRole('group', { name: 'Engagement' })).toBeNull()
+  })
+
+  it('AC6: offset clearing offers no engagement overlay', async () => {
+    const t = await renderDrawing()
+    await waitFor(() => expect(t.sheet.querySelectorAll('[data-dim]').length).toBeGreaterThan(0))
+    expect(within(t.sheet).queryByRole('button', { name: 'Engagement' })).toBeNull()
   })
 })

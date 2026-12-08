@@ -51,6 +51,7 @@ const OPERATION = {
   adapted: { article: 'feeds-and-speeds', anchor: 'adapted-to-the-machine' },
   chipLoad: { article: 'feeds-and-speeds', anchor: 'chip-load' },
   feedsLevel: { article: 'feeds-and-speeds', anchor: 'feeds-level' },
+  optimalLoad: { article: 'feeds-and-speeds', anchor: 'optimal-load' },
   finishFeeds: { article: 'feeds-and-speeds', anchor: 'finishing-passes' },
   calculation: { article: 'feeds-and-speeds', anchor: 'the-calculation' },
   passes: { article: 'plan-passes' },
@@ -73,6 +74,7 @@ const OPERATION = {
   drawingEdit: { article: 'plan-drawing', anchor: 'editing-in-the-drawing' },
   zScale: { article: 'plan-drawing', anchor: 'z-scale' },
   drawingOutdated: { article: 'plan-drawing', anchor: 'outdated-toolpaths' },
+  drawingEngagement: { article: 'plan-drawing', anchor: 'engagement-overlay' },
   simulation: { article: 'plan-simulation' },
   simulationLimits: { article: 'plan-simulation', anchor: 'limits' },
 } as const satisfies Readonly<Record<string, More>>
