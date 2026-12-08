@@ -91,7 +91,7 @@ function seedOf(
 }
 
 describe('SM-8 seeding from the truth', () => {
-  // the flag is off by default (SM-8b): on here
+  // the flag is on by default (2026-12-07); on here whatever the run sets
   let flag = false
   beforeEach(() => {
     flag = truthSeedFlag.adaptive

@@ -13,7 +13,7 @@ export default defineConfig({
           environment: 'node',
           // bundles the test worker entry for the real worker_threads tests (docs/architecture/workers.md#testing)
           globalSetup: ['src/main/workers/global-setup.ts'],
-          // code-level flags for a whole run (the region stack, SM-7: DFYOM_REGION_STACK=1)
+          // code-level flags for a whole run (the region stack, SM-7: DFYOM_REGION_STACK=1; adaptive seeding, SM-8, off: DFYOM_TRUTH_SEED=0)
           setupFiles: ['src/core/testing/flags.setup.ts'],
           // Not Vitest's 5 s: on a loaded, swapping machine (load 100–300, 13 GB swap in use) every
           // worker froze for ≈ 5 s at once, and a 40 ms test failed at 5.5 s. 15 s rides out such a

@@ -167,7 +167,7 @@ function airOf(
 }
 
 describe('SM-8 adaptive seeding through the plan', () => {
-  // the flag is off by default (SM-8b): these tests switch it on
+  // the flag is on by default (2026-12-07); these tests switch it on whatever the run sets
   let flag = false
   beforeEach(() => {
     flag = truthSeedFlag.adaptive
