@@ -501,3 +501,87 @@ circle.entry {
 .sheet[data-split] {
   border-right: 1px solid var(--border);
 }
+
+/* PW16: the explain overlay: entries named, feed arrows, every stepover; neutral ink, the accent
+   only on the entry dots */
+.legends {
+  position: absolute;
+  top: calc(var(--space-2) + 1.25rem);
+  left: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: flex-start;
+}
+
+.legends > .legend {
+  position: static;
+}
+
+.explainRows {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text);
+}
+
+.explain {
+  pointer-events: none;
+  animation: explain-in var(--motion-base) var(--ease-emphasized);
+}
+
+@keyframes explain-in {
+  from {
+    opacity: 0;
+  }
+}
+
+:global(:root[data-motion='reduce']) .explain {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .explain {
+    animation: none;
+  }
+}
+
+.explainArrow {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.explainChain,
+.explainLeader {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.explainHit {
+  fill: var(--text);
+}
+
+.explainDot {
+  fill: var(--bg-chrome);
+  stroke: var(--accent-icon);
+  stroke-width: 1.5;
+}
+
+.explainLabel,
+.explainText {
+  fill: var(--text);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--bg-chrome);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.explainText {
+  fill: var(--text-muted);
+}

@@ -4,6 +4,7 @@
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9, docs/conventions/ui.md#internationalization
 import type { UnitSystem } from '../../../core/project/document'
 import type { DimKey, EngagementBand } from '../modes/plan/workbench/drawing/drawing-model'
+import type { ExplainEntry } from '../modes/plan/workbench/drawing/explain-overlay'
 
 const trim = (v: number, digits: number): string => String(Number(v.toFixed(digits)))
 
@@ -87,5 +88,20 @@ export const drawingMessages = {
   share: (pct: number): string => `${pct} %`,
   bandAlt: (name: string, range: string, pct: number): string =>
     `${name}, ${range}: ${pct} % of the cut`,
+  /** PW16: the explain overlay (toolbar toggle, legend, its (i)). */
+  explain: 'Explain',
+  explainOverlay: 'Explain overlay',
+  explainLine: 'Entries, feed direction and every stepover',
+  explainHint:
+    'Names where each kind of entry first goes into the material (helix, ramp, plunge, lead-in, lead-out) and counts them; arrows show the feed direction along the cuts; ticks mark every stepover across the rows at the deepest level.',
+  entries: {
+    helix: 'Helix',
+    ramp: 'Ramp',
+    plunge: 'Plunge',
+    leadIn: 'Lead-in',
+    leadOut: 'Lead-out',
+  } satisfies Record<ExplainEntry, string>,
+  entryCount: (name: string, n: number): string => `${name}: ${n}`,
+  stepovers: (n: number): string => `${n} stepover${n === 1 ? '' : 's'}`,
   keys: 'Drag a dimension to move it, right-click it to put it back; double-click its value, or press Enter on it in the list, to edit it. F fits the drawing.',
 }

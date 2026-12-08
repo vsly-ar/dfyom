@@ -5,7 +5,7 @@
 // optimal load line and its (i)'s views (optimal load sketch, chip thinning chart).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw11,
 // docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
@@ -56,7 +56,7 @@ async function renderFeeds(o: { adaptive?: boolean } = {}) {
   await r.user.click([...rows()].find((b) => (b.textContent ?? '').startsWith('Pocket 1'))!)
   const feeds = await openDockTab('Feeds')
   const pocket = () => opsOf(s.plan(planId)).find((o) => o.designOperationIds[0] === 'pocket1')!
-  return { ...r, s, planId, bridge, feeds, pocket }
+  return { ...r, s, planId, bridge, shell, feeds, pocket }
 }
 
 describe('Feeds level in the Plan dock (PW11)', () => {
@@ -185,6 +185,19 @@ describe('Feeds level in the Plan dock (PW11)', () => {
       /the feed is raised [\d.]+ ×/,
     )
     await expectNoAxeViolations()
+  })
+
+  it('PW16: turning Show why on opens the Why', async () => {
+    const t = await renderFeeds()
+    await within(t.feeds).findByRole('combobox', { name: 'Level' })
+    const why = within(t.feeds).getByRole('button', { name: 'Why' })
+    expect(why).toHaveAttribute('aria-expanded', 'false')
+    act(() =>
+      t.shell.settings.setState({
+        settings: { ...t.shell.settings.getState().settings, showWhy: true },
+      }),
+    )
+    await waitFor(() => expect(why).toHaveAttribute('aria-expanded', 'true'))
   })
 
   it('AC6: offset clearing has no optimal load line', async () => {

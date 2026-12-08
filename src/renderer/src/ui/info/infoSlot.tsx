@@ -44,6 +44,8 @@ export interface InfoChoices {
   choices: Readonly<Record<string, string>>
   /** Remembers the new picks (all of them, as `chooseView` makes them). */
   choose(choices: Record<string, string>): void
+  /** v0.7 PW16: the app's Show why setting: explanations start open (the Why, the explain overlay). */
+  showWhy?: boolean | undefined
 }
 
 const ChoicesContext = createContext<InfoChoices>({ choices: {}, choose: () => {} })
@@ -51,11 +53,16 @@ const ChoicesContext = createContext<InfoChoices>({ choices: {}, choose: () => {
 export function InfoChoicesProvider(
   props: InfoChoices & { children: ReactNode },
 ): React.JSX.Element {
-  const { choices, choose } = props
+  const { choices, choose, showWhy } = props
   return (
-    <ChoicesContext.Provider value={{ choices, choose }}>{props.children}</ChoicesContext.Provider>
+    <ChoicesContext.Provider value={{ choices, choose, showWhy }}>
+      {props.children}
+    </ChoicesContext.Provider>
   )
 }
+
+/** v0.7 PW16: whether explanations start open (the Show why setting; off outside the app). */
+export const useShowWhy = (): boolean => useContext(ChoicesContext).showWhy ?? false
 
 /** The view the (i) `id` opens on a click, and a way to change it. */
 export function useInfoChoice(

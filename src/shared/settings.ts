@@ -199,6 +199,8 @@ const fields = {
   theme: z.enum(THEMES),
   /** App-level reduced motion, independent of the OS preference; `data-motion='reduce'`. */
   reduceMotion: z.boolean(),
+  /** v0.7 PW16 (PQ8): explanations start open (Plan's Why, the drawing's explain overlay). */
+  showWhy: z.boolean(),
   /** Serve agents over local HTTP (llm-api.md#local-http); default on. */
   allowLocalAgents: z.boolean(),
   /** Last panel layout per panel group id; new windows start from it. */
@@ -357,6 +359,7 @@ const fields = {
 export const AppSettingsSchema = z.object({
   theme: fields.theme.default('system'),
   reduceMotion: fields.reduceMotion.default(false),
+  showWhy: fields.showWhy.default(false),
   allowLocalAgents: fields.allowLocalAgents.default(true),
   layouts: fields.layouts.default({}),
   defaultAnchor: fields.defaultAnchor.default({ u: 'centre', v: 'centre' }),
@@ -411,6 +414,7 @@ export function mergeSettings(
   return {
     theme: patch.theme ?? current.theme,
     reduceMotion: patch.reduceMotion ?? current.reduceMotion,
+    showWhy: patch.showWhy ?? current.showWhy,
     allowLocalAgents: patch.allowLocalAgents ?? current.allowLocalAgents,
     layouts: { ...current.layouts, ...(patch.layouts ?? {}) },
     defaultAnchor: patch.defaultAnchor ?? current.defaultAnchor,

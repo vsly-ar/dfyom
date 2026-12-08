@@ -6,7 +6,7 @@
 // stubbed.
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9,
 // docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { Ok } from '../../../../../../shared/result'
@@ -105,7 +105,7 @@ async function renderDrawing(o: { adaptive?: boolean } = {}) {
   const sheet = await screen.findByRole('region', { name: 'Drawing sheet' })
   const opNow = () => s.plan(planId).setups[0]!.operations.find((o) => o.id === op.id)!
   const updates = () => bridge.calls.filter((c) => c.name === 'plan.operation.update')
-  return { ...r, s, planId, op, opNow, bridge, sheet, updates }
+  return { ...r, s, planId, op, opNow, bridge, shell, sheet, updates }
 }
 
 describe('Plan operation drawing (v0.7 PW9)', () => {
@@ -257,6 +257,40 @@ describe('Plan operation drawing (v0.7 PW9)', () => {
     await t.user.click(toggle)
     expect(within(t.sheet).queryByTestId('drawing-engagement')).toBeNull()
     expect(within(t.sheet).queryByRole('group', { name: 'Engagement' })).toBeNull()
+  })
+
+  it('PW16: Explain names the entries, arrows the feed, chains the stepovers; legend; axe', async () => {
+    const t = await renderDrawing()
+    const toggle = await within(t.sheet).findByRole('button', { name: 'Explain' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(within(t.sheet).queryByTestId('drawing-explain')).toBeNull()
+    await t.user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    const layer = await within(t.sheet).findByTestId('drawing-explain')
+    expect(layer.querySelectorAll('[data-entry]').length).toBeGreaterThan(0)
+    expect(layer.querySelectorAll('path[transform*="rotate"]').length).toBeGreaterThan(0)
+    expect(within(t.sheet).getByTestId('drawing-explain-stepovers')).toBeInTheDocument()
+    const legend = within(t.sheet).getByRole('group', { name: 'Explain' })
+    expect(within(legend).getByText(/^\d+ stepovers?$/)).toBeInTheDocument()
+    expect(
+      within(legend).getAllByText(/^(Helix|Ramp|Plunge|Lead-in|Lead-out): \d+$/).length,
+    ).toBeGreaterThan(0)
+    await expectNoAxeViolations()
+    await t.user.click(toggle)
+    expect(within(t.sheet).queryByTestId('drawing-explain')).toBeNull()
+    expect(within(t.sheet).queryByRole('group', { name: 'Explain' })).toBeNull()
+  })
+
+  it('PW16: turning Show why on turns Explain on', async () => {
+    const t = await renderDrawing()
+    const toggle = await within(t.sheet).findByRole('button', { name: 'Explain' })
+    act(() =>
+      t.shell.settings.setState({
+        settings: { ...t.shell.settings.getState().settings, showWhy: true },
+      }),
+    )
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'))
+    expect(within(t.sheet).getByTestId('drawing-explain')).toBeInTheDocument()
   })
 
   it('AC6: offset clearing offers no engagement overlay', async () => {

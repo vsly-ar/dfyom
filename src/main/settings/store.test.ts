@@ -33,6 +33,7 @@ describe('settings store', () => {
     expect(loaded).toEqual({
       theme: 'dark',
       reduceMotion: false,
+      showWhy: false,
       allowLocalAgents: false,
       layouts: { shell: { navigator: 20, viewport: 80 }, other: { a: 100 } },
       defaultAnchor: { u: 'centre', v: 'centre' },

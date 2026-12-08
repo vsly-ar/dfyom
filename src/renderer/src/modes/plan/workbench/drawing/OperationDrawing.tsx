@@ -32,6 +32,7 @@ import {
   Toolbar,
   ToolbarButton,
   useReducedMotion,
+  useShowWhy,
   type MenuItem,
 } from '../../../../ui'
 import { dimHeads } from '../../../../ui/explain'
@@ -78,6 +79,7 @@ import {
   type ViewScales,
 } from './drawing-model'
 import { useDrawingToolpaths } from './useDrawingToolpaths'
+import { EXPLAIN_ENTRIES, explainMarks, type ExplainMarks } from './explain-overlay'
 import styles from './OperationDrawing.module.css'
 
 /** A press that moves less than this (px) is a click (ui.md). */
@@ -96,6 +98,9 @@ const EMPTY: PassMoves = { segments: [], drills: [], helix: undefined, entry: un
 
 /** AC6: the engagement overlay's state, kept for the window (a pass switch or remount keeps it). */
 let overlayOn = false
+/** PW16: the explain overlay's state for the window, toggled under a Show why setting; until
+ * toggled (or once the setting changes), the setting's. */
+let explainOn: { on: boolean; showWhy: boolean } | undefined
 
 export interface OperationDrawingProps {
   readonly doc: ProjectDoc
@@ -318,6 +323,18 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const limit = model.shown.engagementLimit
   const overlay = engagementOn && limit !== undefined && shownTp !== undefined
   const shares = overlay ? engagementShares(model.shown) : undefined
+  // ── PW16: the explain overlay ────────────────────────────────────────────────────────────
+  const showWhy = useShowWhy()
+  const [explainShown, setExplainShown] = useState(
+    explainOn !== undefined && explainOn.showWhy === showWhy ? explainOn.on : showWhy,
+  )
+  // a change of the setting applies at once
+  const [explainFrom, setExplainFrom] = useState(showWhy)
+  if (explainFrom !== showWhy) {
+    setExplainFrom(showWhy)
+    setExplainShown(showWhy)
+  }
+  const marks = explainShown && shownTp !== undefined ? explainMarks(model.shown) : undefined
   const menuDim = placed.find((p) => p.dimension.key === menuKey)
   const menuItems: MenuItem[] =
     menuDim === undefined
@@ -508,6 +525,13 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
                   </g>
                 ) : null}
                 {holes(model.shown)}
+                {marks !== undefined ? (
+                  <ExplainLayer
+                    marks={marks}
+                    scr={(p) => toScreenIn('plan', p)}
+                    gap={(mm) => m.value(mm, units, false)}
+                  />
+                ) : null}
                 {model.shown.entry !== undefined
                   ? (() => {
                       const c = toScreenIn('plan', model.shown.entry)
@@ -666,8 +690,13 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
             {m.noToolpath}
           </LabelInfo>
         ) : null}
-        {overlay && shares !== undefined ? (
-          <EngagementLegend limit={limit} shares={shares} />
+        {(overlay && shares !== undefined) || marks !== undefined ? (
+          <div className={styles['legends']}>
+            {overlay && shares !== undefined ? (
+              <EngagementLegend limit={limit} shares={shares} />
+            ) : null}
+            {marks !== undefined ? <ExplainLegend marks={marks} /> : null}
+          </div>
         ) : null}
         <div className={styles['tools']}>
           <Toolbar label={m.sheet} floating>
@@ -682,6 +711,20 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
                 onClick={() => {
                   overlayOn = !engagementOn
                   setEngagementOn(overlayOn)
+                }}
+              />
+            ) : null}
+            {!nothing ? (
+              <ToolbarButton
+                label={m.explain}
+                line={m.explainLine}
+                icon={<Icon name="info" />}
+                tooltipSide="top"
+                pressed={explainShown}
+                data-testid="drawing-explain-toggle"
+                onClick={() => {
+                  explainOn = { on: !explainShown, showWhy }
+                  setExplainShown(explainOn.on)
                 }}
               />
             ) : null}
@@ -989,6 +1032,134 @@ function EngagementLegend({
             </span>
           </li>
         ))}
+      </ul>
+    </div>
+  )
+}
+
+/** PW16: the explain overlay's marks on the plan view (decorative; the legend says them). */
+function ExplainLayer({
+  marks,
+  scr,
+  gap,
+}: {
+  marks: ExplainMarks
+  scr: (p: Pt) => Pt
+  gap: (mm: number) => string
+}): React.JSX.Element {
+  const c = marks.chain
+  const along = (v: number): Pt => (c!.axis === 0 ? [v, c!.at] : [c!.at, v])
+  return (
+    <g data-testid="drawing-explain" className={styles['explain']} aria-hidden="true">
+      {marks.arrows.map((a, i) => {
+        const p = scr(a.at)
+        // screen Y points down: the plan angle mirrors
+        const deg = (-a.angle * 180) / Math.PI
+        return (
+          <path
+            key={i}
+            className={styles['explainArrow']}
+            d="M-3.5 -3L1.5 0L-3.5 3"
+            transform={`translate(${p[0]} ${p[1]}) rotate(${deg})`}
+          />
+        )
+      })}
+      {c !== undefined ? (
+        <g data-testid="drawing-explain-stepovers">
+          {(() => {
+            const a = scr(along(c.hits[0]!))
+            const b = scr(along(c.hits[c.hits.length - 1]!))
+            return (
+              <path className={styles['explainChain']} d={`M${a[0]} ${a[1]}L${b[0]} ${b[1]}`} />
+            )
+          })()}
+          {c.hits.map((h, i) => {
+            const p = scr(along(h))
+            const d = c.axis === 0 ? 'M0 -4V4' : 'M-4 0H4'
+            const next = c.hits[i + 1]
+            const q = next === undefined ? undefined : scr(along(next))
+            const room = q === undefined ? 0 : Math.hypot(q[0] - p[0], q[1] - p[1])
+            const text = next === undefined ? '' : gap(next - h)
+            return (
+              <g key={i}>
+                <path
+                  className={styles['explainChain']}
+                  d={d}
+                  transform={`translate(${p[0]} ${p[1]})`}
+                />
+                <circle className={styles['explainHit']} cx={p[0]} cy={p[1]} r={2} />
+                {q !== undefined && room > textWidth(text) + 6 && c.axis === 0 ? (
+                  <text
+                    className={styles['explainText']}
+                    x={(p[0] + q[0]) / 2}
+                    y={p[1] - 6}
+                    textAnchor="middle"
+                  >
+                    {text}
+                  </text>
+                ) : null}
+              </g>
+            )
+          })}
+        </g>
+      ) : null}
+      {marks.callouts.map((k, i) => {
+        const p = scr(k.at)
+        // entries starting at one spot (a plunge, then its lead-in): their labels stacked
+        const below = marks.callouts
+          .slice(0, i)
+          .filter((o) => Math.hypot(scr(o.at)[0] - p[0], scr(o.at)[1] - p[1]) < 24).length
+        const dy = 14 * below
+        return (
+          <g key={k.kind} data-entry={k.kind}>
+            <circle className={styles['explainDot']} cx={p[0]} cy={p[1]} r={3} />
+            {/* down and left of its start: the dimensions sit above and right of the probe */}
+            <path
+              className={styles['explainLeader']}
+              d={`M${p[0] - 3} ${p[1] + 3}l-10 ${10 + dy}h-4`}
+            />
+            <text
+              className={styles['explainLabel']}
+              x={p[0] - 19}
+              y={p[1] + 13 + dy}
+              textAnchor="end"
+              dominantBaseline="middle"
+            >
+              {m.entries[k.kind]}
+            </text>
+          </g>
+        )
+      })}
+    </g>
+  )
+}
+
+function ExplainLegend({ marks }: { marks: ExplainMarks }): React.JSX.Element {
+  const shown = EXPLAIN_ENTRIES.filter((k) => marks.counts[k] > 0)
+  const steps = marks.chain === undefined ? 0 : marks.chain.hits.length - 1
+  return (
+    <div
+      className={styles['legend']}
+      role="group"
+      aria-label={m.explain}
+      data-testid="drawing-explain-legend"
+    >
+      <div className={styles['legendTitle']}>
+        <LabelInfo
+          as="span"
+          label={m.explainOverlay}
+          info={planTip('drawingExplain', m.explainHint)}
+        >
+          {m.explainOverlay}
+        </LabelInfo>
+      </div>
+      <ul className={styles['explainRows']}>
+        {shown.map((k) => (
+          <li key={k} data-entry={k}>
+            {m.entryCount(m.entries[k], marks.counts[k])}
+          </li>
+        ))}
+        {steps > 0 ? <li>{m.stepovers(steps)}</li> : null}
       </ul>
     </div>
   )

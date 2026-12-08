@@ -31,6 +31,7 @@ import {
   Slider,
   useInfoSlotHost,
   type FieldMessage,
+  useShowWhy,
 } from '../../ui'
 import { Chart, type ChartMark } from '../../ui/explain/Chart'
 import {
@@ -119,7 +120,15 @@ export function FeedsLevel({
 }): React.JSX.Element | null {
   const host = useInfoSlotHost()
   const whyId = useId()
-  const [whyOpen, setWhyOpen] = useState(false)
+  // PW16: the Show why setting opens it from the start
+  // (and follows it when it changes)
+  const showWhy = useShowWhy()
+  const [whyOpen, setWhyOpen] = useState(showWhy)
+  const [whyFrom, setWhyFrom] = useState(showWhy)
+  if (whyFrom !== showWhy) {
+    setWhyFrom(showWhy)
+    setWhyOpen(showWhy)
+  }
   // the thumb while dragging (committed on release or key press)
   const [dragged, setDragged] = useState<number | undefined>(undefined)
   const level = view.level
