@@ -26,6 +26,19 @@
   background: var(--bg-raised);
 }
 
+/* DF355 (UX audit 2026-12-08 2 #9): in the Library editor the drawing goes above below 620 px,
+   so the fields keep their width (inputs of 55 px at a 1000 px window before) */
+@container library-editor (max-width: 620px) {
+  .withAside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .aside {
+    position: static;
+    order: -1;
+  }
+}
+
 @container (max-width: 34rem) {
   .withAside {
     grid-template-columns: minmax(0, 1fr);
