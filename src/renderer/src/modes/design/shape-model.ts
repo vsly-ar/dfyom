@@ -120,6 +120,21 @@ export function dragSource(dto: QuantityDTO | undefined, mm: number, stepMm: num
   return dto.source.slice(0, nominal.start) + text + dto.source.slice(nominal.end)
 }
 
+/** The number at a parameter path of an item's numbers (`segments.2.to.0`), if any. */
+export function numberAtPath(item: ItemNumbers | undefined, path: ParamPath): number | undefined {
+  let v: unknown = item
+  for (const seg of path) v = (v as Record<string | number, unknown> | undefined)?.[seg]
+  return typeof v === 'number' ? v : undefined
+}
+
+/**
+ * DF321: the source a field shows while a handle drags its value to `mm` (the stored source with
+ * its number replaced, to 0.01 mm), whether or not the shape can take it.
+ */
+export function liveSource(dto: QuantityDTO | undefined, mm: number): string {
+  return dragSource(dto, mm, 0.01)
+}
+
 /** The 1-2-5 step at or above `x` (> 0). */
 export function niceStep(x: number): number {
   const e = 10 ** Math.floor(Math.log10(x))
@@ -170,7 +185,7 @@ const len = (mm: number, units: UnitSystem): string =>
 /** The kinds drawn from scratch (an offset item needs a source shape: "Offset…", task U3). */
 export type DrawnItemKind = Exclude<ShapeItemKind, 'offset'>
 
-/** Items a new shape (or a new item of a shape) starts with, as command args. */
+/** Items a new shape (or a new item of a shape) starts with, as command args (a path: empty, DF320). */
 export function newItemArgs(kind: DrawnItemKind, units: UnitSystem): Record<string, unknown> {
   const l = (mm: number) => len(mm, units)
   const inch = units === 'inch'
@@ -189,19 +204,9 @@ export function newItemArgs(kind: DrawnItemKind, units: UnitSystem): Record<stri
       return { kind, center: centre, length: inch ? '1.5' : l(40), width: inch ? '0.5' : l(12) }
     case 'polygon':
       return { kind, center: centre, sides: '6', diameter: inch ? '1.25' : l(30) }
-    case 'path': {
-      const [w, h, r] = inch ? ['1.5', '0.75', '0.375'] : ['40', '20', '10']
-      return {
-        kind,
-        start: ['0', '0'],
-        segments: [
-          { kind: 'line', to: [w, '0'] },
-          { kind: 'arc', to: [w, h], radius: r, cw: false },
-          { kind: 'line', to: ['0', h] },
-        ],
-        closed: true,
-      }
-    }
+    case 'path':
+      // DF320: a new path is its start point only; "Add segment" draws it segment by segment
+      return { kind, start: ['0', '0'], segments: [], closed: true }
   }
 }
 

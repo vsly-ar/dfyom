@@ -6,15 +6,18 @@
 // view takes the focus then. It reports the shape it shows (the project window tints its users)
 // and shares the project's last import with the project window (`useShapeEditorLink`). Keys: Ctrl/Cmd+Z and Shift+Z (Ctrl+Y) undo and redo, F6 cycles
 // toolbar, list, view and inspector; other menu items go to the project window (main routes them).
+// DF320: the list and the inspector are resizable panels (a drag on their inner edge, arrows on
+// the focused handle, a double-click resets); the layout is kept in the settings
+// (`layouts['shape-editor']`), as the project window keeps its own.
 // Doc: docs/conventions/ui.md#shape-editor-window-df94, #shape-editor
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { ShapeEditorTarget } from '../../../../shared/preload-api'
 import { designMessages } from '../../messages/design'
 import { shapeMessages } from '../../messages/shape'
 import { shellMessages } from '../../messages/shell'
 import { undoEdit, useHistorySteps } from '../../shell/hooks'
 import { isKeyEcho, noteKeyAction } from '../../shell/key-echo'
-import { useReplica, useShell, useUi } from '../../shell/ShellContext'
+import { useReplica, useSettings, useShell, useUi } from '../../shell/ShellContext'
 import {
   cycleRegion,
   IS_MAC,
@@ -26,11 +29,15 @@ import {
   ApplyScope,
   EmptyState,
   Icon,
+  Panel,
+  PanelGroup,
+  PanelResizeHandle,
   Toast,
   ToastAnchor,
   ToastRegion,
   Toolbar,
   UndoRedo,
+  type PanelGroupLayout,
 } from '../../ui'
 import { MachineToolbar } from '../run'
 import { ShapeEditorLayer } from './ShapeEditorView'
@@ -43,6 +50,40 @@ import { useReportShownShape, useShapeEditorLink } from './useShapeEditorLink'
 const w = shapeMessages.window
 const region = { [REGION_ATTR]: '', tabIndex: -1 }
 const VIEW_SELECTOR = `[role="region"][aria-label="${shapeMessages.view.region}"]`
+
+/** The panels' sizes (DF320): the inspector as the project window's (20rem, min 16rem, DF140). */
+export const SHAPE_EDITOR_PANELS = {
+  list: { default: '14rem', min: '10rem', max: '30%' },
+  inspector: { default: '20rem', min: '16rem', max: '55%' },
+  view: { min: '16rem' },
+} as const
+/** The settings key of the window's layout (ui.md#remembered-window-state-and-dialog-folders). */
+export const SHAPE_EDITOR_LAYOUT = 'shape-editor'
+/** Saved layouts wait this long after the last resize (as the project window's). */
+const LAYOUT_SAVE_MS = 400
+
+/** The remembered layout and its saver: only layouts the user made are written. */
+function useShapeEditorLayout(): {
+  layout: PanelGroupLayout | undefined
+  onLayoutChanged: (layout: PanelGroupLayout, byUser: boolean) => void
+} {
+  const { settings } = useShell()
+  const layout = useSettings((s) => s.settings.layouts[SHAPE_EDITOR_LAYOUT])
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const onLayoutChanged = useCallback(
+    (next: PanelGroupLayout, byUser: boolean) => {
+      if (!byUser) return
+      clearTimeout(timer.current)
+      timer.current = setTimeout(
+        () => settings.getState().update({ layouts: { [SHAPE_EDITOR_LAYOUT]: next } }),
+        LAYOUT_SAVE_MS,
+      )
+    },
+    [settings],
+  )
+  return { layout, onLayoutChanged }
+}
 
 /** Follows main's target: the part and shape to show; the view takes the focus on each. */
 function useShapeEditorTarget(): void {
@@ -127,6 +168,7 @@ export function ShapeEditorWindow(): React.JSX.Element {
   const removedEdit = useUi((s) => s.removedToastEdit)
   const setRemovedToast = useUi((s) => s.setRemovedToast)
   const partId = useUi((s) => s.designPart)
+  const { layout, onLayoutChanged } = useShapeEditorLayout()
   useShapeEditorTarget()
   useShapeEditorKeys(
     () => history.step('undo'),
@@ -179,29 +221,56 @@ export function ShapeEditorWindow(): React.JSX.Element {
             <MachineToolbar />
           </div>
         </header>
-        <nav aria-label={w.list} className={styles['list']} {...region}>
-          {shown === undefined ? null : (
-            <ShapeList
-              part={shown}
-              onRemoved={(name) => setRemovedToast(shapeMessages.navigator.removed(name))}
-              onChosen={() => {}}
-            />
-          )}
-        </nav>
-        <main aria-label={w.view} className={styles['view']}>
-          {shape === undefined ? <div className={styles['empty']}>{empty}</div> : null}
-          <ShapeEditorLayer />
-          <ToastAnchor />
-        </main>
-        <aside
-          aria-label={shellMessages.regions.inspector}
-          className={styles['inspector']}
-          {...region}
+        <PanelGroup
+          id={SHAPE_EDITOR_LAYOUT}
+          defaultLayout={layout}
+          onLayoutChanged={onLayoutChanged}
+          className={styles['workspace']}
         >
-          {shown !== undefined && shape !== undefined ? (
-            <ShapeInspector key={shape.id} part={shown} shape={shape} />
-          ) : null}
-        </aside>
+          <Panel
+            id="list"
+            defaultSize={SHAPE_EDITOR_PANELS.list.default}
+            minSize={SHAPE_EDITOR_PANELS.list.min}
+            maxSize={SHAPE_EDITOR_PANELS.list.max}
+            fixedOnResize
+          >
+            <nav aria-label={w.list} className={styles['list']} {...region}>
+              {shown === undefined ? null : (
+                <ShapeList
+                  part={shown}
+                  onRemoved={(name) => setRemovedToast(shapeMessages.navigator.removed(name))}
+                  onChosen={() => {}}
+                />
+              )}
+            </nav>
+          </Panel>
+          <PanelResizeHandle label={w.resizeList} />
+          <Panel id="view" minSize={SHAPE_EDITOR_PANELS.view.min}>
+            <main aria-label={w.view} className={styles['view']}>
+              {shape === undefined ? <div className={styles['empty']}>{empty}</div> : null}
+              <ShapeEditorLayer />
+              <ToastAnchor />
+            </main>
+          </Panel>
+          <PanelResizeHandle label={w.resizeInspector} />
+          <Panel
+            id="inspector"
+            defaultSize={SHAPE_EDITOR_PANELS.inspector.default}
+            minSize={SHAPE_EDITOR_PANELS.inspector.min}
+            maxSize={SHAPE_EDITOR_PANELS.inspector.max}
+            fixedOnResize
+          >
+            <aside
+              aria-label={shellMessages.regions.inspector}
+              className={styles['inspector']}
+              {...region}
+            >
+              {shown !== undefined && shape !== undefined ? (
+                <ShapeInspector key={shape.id} part={shown} shape={shape} />
+              ) : null}
+            </aside>
+          </Panel>
+        </PanelGroup>
         <ToastRegion>
           {removed !== null ? (
             <Toast

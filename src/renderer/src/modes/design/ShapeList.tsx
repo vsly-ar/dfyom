@@ -15,6 +15,7 @@
 // row (else the previous one, else "Add shape"). Doc: docs/conventions/ui.md#navigator-and-add,
 // docs/conventions/ui.md#import-svg-where-it-is-looked-for-df49,
 // docs/conventions/ui.md#design-sidebar-and-setup-dialogs-v04-d45, docs/modes/design-v0.3.md#what-a-shape-is
+import { isIncompletePath } from '../../../../core/design/shape-items'
 import { useId, useRef, useState } from 'react'
 import type { ShapeItemKind } from '../../../../core/design/shape.dto'
 import { chainBounds } from '../../../../core/geometry/2d/model'
@@ -287,16 +288,20 @@ export function ShapeList({
   }
 
   const empty = !(part.dto.shapes ?? []).some((s) => s.owner === undefined)
+  const drawsNothingYet = (id: string) =>
+    (part.dto.shapes?.find((s) => s.id === id)?.items ?? []).every(isIncompletePath)
   /** A row's item kind (one item) and read-out "Path · 250 × 178" (DF48). */
   const rowLook = (row: ShapeRow): { single?: ShapeItemKind; readout: string } => {
     const items = part.dto.shapes?.find((s) => s.id === row.id)?.items ?? []
     const single = items.length === 1 ? items[0]?.kind : undefined
     const kind =
-      single === 'path' && row.kind === 'path'
-        ? m.openPath
-        : single !== undefined
-          ? shapeMessages.kinds[single]
-          : m.items(items.length || row.items)
+      row.kind === undefined && items.length > 0 && items.every(isIncompletePath)
+        ? m.emptyPath
+        : single === 'path' && row.kind === 'path'
+          ? m.openPath
+          : single !== undefined
+            ? shapeMessages.kinds[single]
+            : m.items(items.length || row.items)
     const b = row.bounds
     const size = b === undefined ? undefined : ([b.max[0] - b.min[0], b.max[1] - b.min[1]] as const)
     return {
@@ -329,7 +334,8 @@ export function ShapeList({
           {rows.map((listed) => {
             const row = { ...listed, ...rowLook(listed) }
             const used = row.usedBy.length > 0
-            const failed = row.kind === undefined
+            // DF320: a shape whose paths have no outline yet is empty, not failed
+            const failed = row.kind === undefined && !drawsNothingYet(row.id)
             const reason = used ? m.referenced(row.usedBy.map(opName)) : undefined
             const reasonId = `${row.id}-reason`
             const menu: MenuEntry[] = [
@@ -339,9 +345,11 @@ export function ShapeList({
                 description: m.offsetDescription,
                 disabledReason: failed
                   ? m.offsetFailed
-                  : row.kind === 'path'
-                    ? m.offsetOpen
-                    : undefined,
+                  : row.kind === undefined
+                    ? m.offsetEmpty
+                    : row.kind === 'path'
+                      ? m.offsetOpen
+                      : undefined,
                 onSelect: () => setOffsetOf(row.id),
               },
               'separator',

@@ -1,5 +1,5 @@
 // User-facing strings of the Shape UI (task U1): the navigator's Shapes group, the Shape Editor
-// (item list, fields, segment table, flat view, handles) and the SVG import report. Terms from
+// (item list, fields, segment list, flat view, handles) and the SVG import report. Terms from
 // docs/glossary.md. Doc: docs/conventions/ui.md#shapes-v03, #internationalization
 import type { OffsetDirection, ShapeItemKind, ShapeOp } from '../../../core/design/shape.dto'
 import type { UnitSystem } from '../../../core/project/document'
@@ -56,6 +56,8 @@ export const shapeMessages = {
   kinds: KIND,
   /** The Shape Editor window (DF94, ui.md § Shape Editor window). */
   window: {
+    resizeList: 'Resize shape list',
+    resizeInspector: 'Resize inspector',
     /** The document title; main adds the app name and version. */
     title: (project: string | null) => (project === null ? 'Shapes' : `Shapes · ${project}`),
     toolbar: 'Shape Editor toolbar',
@@ -83,6 +85,8 @@ export const shapeMessages = {
       size === undefined ? kind : `${kind} · ${rough(size[0], units)} × ${rough(size[1], units)}`,
     items: (n: number) => plural(n, 'item'),
     openPath: 'Open path',
+    /** DF320: a shape whose paths have no outline yet. */
+    emptyPath: 'Empty path',
     failed: 'Does not resolve',
     removed: (name: string) => `Removed ${name}`,
     /** U3: the row menu's entry that makes a new shape offsetting this one. */
@@ -90,6 +94,7 @@ export const shapeMessages = {
     offsetDescription: 'A new shape that grows or shrinks this one and follows its edits.',
     offsetOpen: 'An open path cannot be offset yet.',
     offsetFailed: 'This shape does not resolve: fix it first.',
+    offsetEmpty: 'An empty path cannot be offset.',
     referenced: (names: readonly string[]) =>
       `Used by ${names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`}`,
   },
@@ -250,28 +255,34 @@ export const shapeMessages = {
   segments: {
     title: 'Segments',
     label: (item: string) => `Segments of ${item}`,
-    number: '#',
     type: 'Type',
     x: 'End X',
     y: 'End Y',
     radius: 'Radius',
     direction: 'Direction',
     large: 'Large arc',
-    /** The narrow column header of "Large arc" (its accessible name stays the long one). */
-    largeShort: 'Large',
     fillet: 'Fillet',
+    /** The short labels in front of a segment's fields (DF320); the long ones name the fields. */
+    short: { x: 'X', y: 'Y', radius: 'R' },
     types: { line: 'Line', arc: 'Arc', tangentArc: 'Tangent arc' },
     cw: 'CW',
     ccw: 'CCW',
     add: 'Add segment',
+    /** The path's first row (DF320): its start point; never removed. */
+    start: 'Start',
+    startRow: 'Start point',
     remove: (k: number) => `Remove segment ${k}`,
     removed: (k: number) => `Removed segment ${k}`,
     actions: (k: number) => `Actions for segment ${k}`,
     moveUp: (k: number) => `Move segment ${k} up`,
     moveDown: (k: number) => `Move segment ${k} down`,
     row: (k: number) => `Segment ${k}`,
-    cell: (k: number, column: string) => `Segment ${k} ${column}`,
-    keys: "Arrows move between cells, Enter edits, Alt+↑/↓ moves a row, Delete on # removes it. Right-click a row, or press Shift+F10 on a cell, for the row's actions.",
+    cell: (k: number, field: string) => `Segment ${k} ${field}`,
+    /** A row's fillet toggle (DF320): reveals the fillet at the row's end point, or removes it. */
+    addFillet: (row: string) => `Fillet at the end of ${row}`,
+    removeFillet: (row: string) => `Remove the fillet of ${row}`,
+    removeStartFillet: 'Remove the fillet at start',
+    keys: 'Alt+Up or Down moves a segment, Delete removes it; Shift+F10 opens its actions.',
     /** DF229 HL6: the columns' help tips (an (i) in each header; a cell's description). */
     tips: {
       type: {
@@ -319,7 +330,7 @@ export const shapeMessages = {
     noOutline: 'No outline yet',
     invalid: 'Invalid · last valid outline shown',
     /** A path with more than 20 segments shows the handles of the selected segment only (L3-7). */
-    pickSegment: 'Click a segment or a table row for its handles',
+    pickSegment: 'Click a segment or a segment row for its handles',
     showItems: 'Show items',
     fit: 'Fit',
     close: 'Back to the part',

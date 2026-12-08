@@ -7,7 +7,12 @@
 // "Snap" toggle and the snap grid setting) and the reference section on that face.
 // Doc: docs/conventions/ui.md#shape-editor, #shape-editor-window-df94, docs/architecture/shapes.md#where-the-2d-layer-runs
 import { useMemo, useState } from 'react'
-import { resolveShape, type ResolvedShape, type ShapeSummary } from '../../../../core/design/shape'
+import {
+  onlyIncomplete,
+  resolveShape,
+  type ResolvedShape,
+  type ShapeSummary,
+} from '../../../../core/design/shape'
 import type { Element } from '../../../../core/geometry/2d/model'
 import { chainBounds } from '../../../../core/geometry/2d/model'
 import type { Issue } from '../../../../shared/errors/app-error'
@@ -140,15 +145,20 @@ function ShapeEditorView({
   }, [shape, preview, shapeId])
 
   // the live outline: the current definition through the renderer's port
-  const live = useMemo((): { drawing: FlatDrawing | null; issues: readonly Issue[] } => {
+  const live = useMemo((): {
+    drawing: FlatDrawing | null
+    issues: readonly Issue[]
+    empty?: boolean
+  } => {
     if (port === undefined || shape === undefined) return { drawing: null, issues: [] }
     const def = definitionNumbers(shape.items, part?.dto.shapes ?? [], shape.id)
     if (def === undefined) return { drawing: null, issues: [] }
     if (preview?.shapeId === shapeId) def[preview.index] = preview.item
     const r = resolveShape(port, def)
-    return r.isOk()
-      ? { drawing: drawingOfResolved(r.unwrap()), issues: [] }
-      : { drawing: null, issues: r.unwrapErr().issues }
+    if (r.isOk()) return { drawing: drawingOfResolved(r.unwrap()), issues: [] }
+    // DF320: paths with no outline yet: nothing to draw, nothing wrong
+    if (onlyIncomplete(r.unwrapErr().issues)) return { drawing: null, issues: [], empty: true }
+    return { drawing: null, issues: r.unwrapErr().issues }
   }, [port, shape, preview, shapeId, part?.dto.shapes])
 
   const fromSummary = useMemo(
@@ -157,13 +167,16 @@ function ShapeEditorView({
   )
   const current = port !== undefined ? live.drawing : fromSummary
   if (current !== null && current !== lastGood) setLastGood(current)
-  const drawing = current ?? lastGood
+  if (live.empty === true && lastGood !== null) setLastGood(null)
+  const drawing = live.empty === true ? null : (current ?? lastGood)
   const issues: readonly Issue[] =
-    live.issues.length > 0
-      ? live.issues
-      : stored?.shapeId === shapeId
-        ? stored.issues
-        : (info?.issues ?? [])
+    live.empty === true
+      ? []
+      : live.issues.length > 0
+        ? live.issues
+        : stored?.shapeId === shapeId
+          ? stored.issues
+          : (info?.issues ?? [])
   const bad = firstBad(issues, items)
   const onFace = useMemo(() => faceContext(part, shapeId, port), [part, shapeId, port])
   const snapOn = useUi((s) => s.snapOn)

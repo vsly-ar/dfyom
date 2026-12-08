@@ -290,6 +290,12 @@
   color: var(--text-muted);
 }
 
+/* DF321: the dragged value of a position the shape cannot take */
+.valueChip[data-invalid] {
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+
 .valueChip {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
