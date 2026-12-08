@@ -65,8 +65,10 @@ export function AlignmentPanel({ doc }: { doc: ProjectDoc }): React.JSX.Element 
   const zeroText =
     placed === undefined
       ? undefined
-      : m.zeroAt(
-          placed.zeroPoint !== undefined
+      : m.pictureZero({
+          up: DIRECTION_LABEL[placed.orientation.up],
+          corner: placed.corner,
+          ...(placed.zeroPoint !== undefined
             ? { point: placed.zeroPoint }
             : placed.zero[0] === 0 && placed.zero[1] === 0
               ? {}
@@ -75,8 +77,8 @@ export function AlignmentPanel({ doc }: { doc: ProjectDoc }): React.JSX.Element 
                     formatHeight(placed.zero[0], units),
                     formatHeight(placed.zero[1], units),
                   ],
-                },
-        )
+                }),
+        })
   return (
     <section
       ref={panel}

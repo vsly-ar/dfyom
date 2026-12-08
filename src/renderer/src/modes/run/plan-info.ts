@@ -5,7 +5,10 @@
 // Doc: docs/modes/run-v0.1.md#run-job (decision 5), docs/modes/plan-v0.2.md#setup-change-in-run
 import type { StockMaterial } from '../../../../core/library/stock'
 import type { Direction } from '../../../../core/geometry/face'
-import type { Placement, Vec2 } from '../../../../core/geometry/model'
+import type { Placement, Vec2, Vec3 } from '../../../../core/geometry/model'
+import type { SetupHeader } from '../../../../core/post/program'
+import { planSetupHeader } from '../../../../core/plan/setup-header'
+import { fixtureGlyph } from '../plan/plan-scene-fixture'
 import { setupAlignment } from '../../../../core/plan/alignment'
 import { cutTest } from '../../../../core/plan/cut'
 import { planOpLabel } from '../../../../core/plan/labels'
@@ -296,6 +299,105 @@ export function setupPlacement(
         ? []
         : [{ id: p.id, name: p.name, n: i + 1, at: [p.frame[0], p.frame[1]] as const }],
     ),
+  }
+}
+
+/** Hardening DF291: the stock posed on its fixture, in the WCS (mm, the work zero at 0). */
+export interface PosedStock {
+  /** The stock box's corners: bit 0 → +X of the part, bit 1 → +Y, bit 2 → the top (part frame). */
+  readonly box: readonly Vec3[]
+  /** The box's faces as corner indices in a loop, with their WCS outward normals. */
+  readonly faces: readonly { readonly loop: readonly number[]; readonly n: Vec3 }[]
+  /** The fixture glyph's triangles and edges (WCS points), as Plan's scene draws it. */
+  readonly fixture?: {
+    readonly triangles: readonly (readonly [Vec3, Vec3, Vec3])[]
+    readonly edges: readonly (readonly [Vec3, Vec3])[]
+    readonly known: boolean
+  }
+}
+
+/** What the setup-change prompt says (DF291): the header the export writes and the pose. */
+export interface SetupInstructions {
+  /** The export's header for the setup (`planSetupHeader`): faces, corner, zero, tilt. */
+  readonly header: SetupHeader
+  /** A tilted setup's stock on its fixture; absent for an axis setup (the upright picture). */
+  readonly posed?: PosedStock
+}
+
+const BOX_FACES: readonly { readonly loop: readonly number[]; readonly n: Vec3 }[] = [
+  { loop: [0, 2, 3, 1], n: [0, 0, -1] },
+  { loop: [4, 5, 7, 6], n: [0, 0, 1] },
+  { loop: [0, 1, 5, 4], n: [0, -1, 0] },
+  { loop: [2, 6, 7, 3], n: [0, 1, 0] },
+  { loop: [0, 4, 6, 2], n: [-1, 0, 0] },
+  { loop: [1, 3, 7, 5], n: [1, 0, 0] },
+]
+
+/**
+ * Hardening DF291: the setup-change prompt's facts from the plan (single source with the export:
+ * `planSetupHeader` over the same alignment zero) and, for a tilted setup, the stock and its
+ * fixture glyph taken into the WCS through the resolved frame (SM-10r). `undefined` when the
+ * plan's copy does not load.
+ */
+export function setupInstructions(
+  plan: PlanDTO,
+  setupId: string | undefined,
+  units: UnitSystem,
+): SetupInstructions | undefined {
+  const loaded = loadPlanDTO(plan, units, 'run UI')
+  if (loaded.isErr()) return undefined
+  const lp = loaded.unwrap()
+  const setup = runSetup(plan, setupId)
+  const a = setupAlignment(lp, setup)
+  const zeroOn = a.points.find((p) => p.id === a.zeroPoint)?.name
+  const header = planSetupHeader(lp, setup, {
+    zero: a.zero,
+    ...(zeroOn === undefined ? {} : { zeroOn }),
+  })
+  if (setup.plane === undefined || header.tilt === undefined) return { header }
+  const size = {
+    length: lp.stock.length.canonical,
+    width: lp.stock.width.canonical,
+    thickness: lp.stock.thickness.canonical,
+  }
+  const f = setupFrameOf(setup, lp, a.zero).part
+  const dot = (p: Vec3, q: Vec3) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+  const toWcs = (p: Vec3): Vec3 => {
+    const d: Vec3 = [p[0] - f.origin[0], p[1] - f.origin[1], p[2] - f.origin[2]]
+    return [dot(d, f.u), dot(d, f.v), dot(d, f.n)]
+  }
+  const turn = (n: Vec3): Vec3 => [dot(n, f.u), dot(n, f.v), dot(n, f.n)]
+  const box = Array.from({ length: 8 }, (_, i) =>
+    toWcs([i & 1 ? size.length : 0, i & 2 ? size.width : 0, i & 4 ? 0 : -size.thickness]),
+  )
+  const glyph = fixtureGlyph(setup, plan.design.part.planes, size)
+  const at = (xs: Float32Array, k: number): Vec3 => toWcs([xs[k]!, xs[k + 1]!, xs[k + 2]!])
+  return {
+    header,
+    posed: {
+      box,
+      faces: BOX_FACES.map((x) => ({ loop: x.loop, n: turn(x.n) })),
+      ...(glyph === undefined
+        ? {}
+        : {
+            fixture: {
+              triangles: Array.from(
+                { length: glyph.triangles.length / 9 },
+                (_, t) =>
+                  [
+                    at(glyph.triangles, 9 * t),
+                    at(glyph.triangles, 9 * t + 3),
+                    at(glyph.triangles, 9 * t + 6),
+                  ] as const,
+              ),
+              edges: Array.from(
+                { length: glyph.edges.length / 6 },
+                (_, e) => [at(glyph.edges, 6 * e), at(glyph.edges, 6 * e + 3)] as const,
+              ),
+              known: glyph.known,
+            },
+          }),
+    },
   }
 }
 

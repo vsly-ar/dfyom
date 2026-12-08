@@ -16,7 +16,7 @@
 // docs/modes/run-workholding.md#implementation-rw6 (the guard's line until the new zero is set),
 // docs/modes/run-simulation.md#implementation-sm6 (in a simulation: the stock turned, its zero),
 // docs/modes/bed-hole-pattern.md#implementation-notes-bh5 (the bed bolts by hole)
-import { useId } from 'react'
+import { useId, useMemo } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -26,11 +26,18 @@ import { formatHeight, planMessages } from '../../messages/plan'
 import { quantityOf } from '../design/model'
 import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
 import { planPartName } from '../plan/model'
-import { runMessages } from '../../messages/run'
+import { runMessages, type SetupZero } from '../../messages/run'
+import { setupChangeWords } from './setup-change'
 import { Icon, Button, Dialog } from '../../ui'
 import { JogPad, useJogControls } from './JogPad'
 import { formatLength, runGates } from './machine-state'
-import { planRunInfo, setupChangeTools, setupPlacement } from './plan-info'
+import {
+  planRunInfo,
+  setupChangeTools,
+  setupInstructions,
+  setupPlacement,
+  type PosedStock,
+} from './plan-info'
 import { ChangeLayout, StepCards } from './ChangeLayout'
 import { useRun, useRunStore } from './run-store'
 import { WorkZeroButtons } from './RunNavigator'
@@ -76,11 +83,20 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // DF133 RW6: the new setup's items are outlined and jogs unchecked until its zero is set
   const wh = useRunWorkholding()
   const plan = planId === undefined ? undefined : doc.plans[planId]
+  // DF291: the export's header for the setup (faces, corner, zero, tilt) and a tilted pose
+  const instructions = useMemo(
+    () =>
+      plan === undefined || setupId === undefined
+        ? undefined
+        : setupInstructions(plan, setupId, doc.unitSystem),
+    [plan, setupId, doc.unitSystem],
+  )
   if (setupId === undefined || plan === undefined) return null
   const a = store.getState()
   const info = planRunInfo(plan, setupId)
   const n = info.setups.findIndex((s) => s.id === info.setup.id) + 1
-  const up = DIRECTION_LABEL[info.setup.direction]
+  const header = instructions?.header
+  const up = header?.up ?? DIRECTION_LABEL[info.setup.direction]
   // DF208: the first tool against the one in the spindle
   const tools = setupChangeTools(plan, info.setup.id)
   const placed = setupPlacement(plan, setupId, doc.unitSystem)
@@ -94,25 +110,19 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const aligned =
     points === 0 || stepOf(status.alignment, planId, info.setup.id)?.confirmed === true
   const startGate = gates.start ?? (aligned ? null : m.align.pending)
-  // DF78 (N7): the zero's offset or point, in words
-  const moved =
-    placed !== undefined &&
-    (placed.zeroPoint !== undefined || placed.zero[0] !== 0 || placed.zero[1] !== 0)
-  const zeroText =
-    placed === undefined
+  // DF78 (N7), DF291: the zero to set as the export's header says it (its numbers as written)
+  const tilt = header?.tilt
+  const words =
+    header === undefined
       ? undefined
-      : m.zeroAt(
-          placed.zeroPoint !== undefined
-            ? { point: placed.zeroPoint }
-            : placed.zero[0] === 0 && placed.zero[1] === 0
-              ? {}
-              : {
-                  offset: [
-                    formatHeight(placed.zero[0], units),
-                    formatHeight(placed.zero[1], units),
-                  ],
-                },
+      : setupChangeWords(
+          header,
+          plan.setups.find((s) => s.id === info.setup.id),
+          units,
         )
+  const zero: SetupZero = words?.zero ?? { up, corner: placed?.corner ?? 'front left' }
+  const tiltStep = words?.tilt
+  const zeroText = m.pictureZero(zero)
   // tiling (DF184): a pushed tile's step instead of the turn
   const tile = plan.setups.find((s) => s.id === info.setup.id)?.tile
   // DF198 BH5: the bolts to put in the bed's holes, by hole
@@ -137,7 +147,11 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
       size="xl"
       onOpenChange={(o) => a.setSetupChangeOpen(o)}
       title={m.title(n, info.setup.name)}
-      description={m.description(n, up)}
+      description={m.description(
+        n,
+        up,
+        tilt === undefined ? undefined : { plane: tilt.plane, fixture: tilt.fixture },
+      )}
       footer={
         <RunDialogFooter>
           {/* DF206: outlined, so Start never reads as the way out */}
@@ -211,8 +225,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         {placed ? (
           <SetupPicture
             orientation={placed.orientation}
-            zero={placed.zero}
+            // DF291: a tilted setup's stock on its fixture, in the WCS (the zero at its origin)
+            zero={instructions?.posed === undefined ? placed.zero : [0, 0]}
             zeroText={zeroText}
+            {...(instructions?.posed === undefined
+              ? {}
+              : { posed: instructions.posed, tilt: tilt?.fixture })}
             points={placed.points}
             current={pointerAt(stepOf(status.alignment, planId, info.setup.id), status.wpos)}
             caption={planPartName(doc, plan)}
@@ -220,17 +238,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         ) : null}
         <dl className={styles['facts']}>
           <dt>{m.zeroToSet}</dt>
-          <dd>
-            {m.zeroText(moved ? zeroText?.replace(/^X /, 'at X ') : undefined)}
-            {placed && placed.zeroPoint === undefined
-              ? ` ${moved ? m.offsetCorner(placed.corner) : m.zeroCorner(placed.corner)}`
-              : ''}
-          </dd>
+          <dd data-zero-to-set="">{m.zeroFact(zero)}</dd>
           {placed ? (
             <>
               <dt>{m.stockOnMachine}</dt>
               <dd className={styles['mono']}>
-                {placed.orientation.size
+                {(header?.stock ?? placed.orientation.size)
                   .map((v, i) => `${'XYZ'[i]} ${formatLength(v, units)}`)
                   .join(' × ')}{' '}
                 {runMessages.dro.units[units]}
@@ -241,6 +254,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
             <>
               <dt>{m.fixture}</dt>
               <dd data-tilted-fixture="">{tilted}</dd>
+            </>
+          )}
+          {tilt === undefined ? null : (
+            <>
+              <dt>{m.hinge}</dt>
+              <dd data-hinge="">{m.hingeValue(tilt.hinge, tilt.side)}</dd>
             </>
           )}
           {bolts.length === 0 ? null : (
@@ -264,7 +283,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         </dl>
         <StepCards
           label={runMessages.toolChange.steps}
-          cards={[...m.cards(n, up, zeroText, push), startCard]}
+          cards={[...m.cards(n, up, zero, push, tiltStep), startCard]}
           note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}
           last={
             <>
@@ -307,6 +326,53 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
 
 type P3 = readonly [number, number, number]
 
+/** The view direction towards the viewer of `iso` (front-right-top). */
+const VIEW: P3 = [1, -1, 1]
+
+/**
+ * DF291: a tilted setup's posed stock: the fixture glyph's faces and edges first (under the
+ * stock), then the box's faces that face the viewer, the one facing most up marked as the top.
+ */
+function PosedBox({ posed, at }: { posed: PosedStock; at: (p: P3) => string }): React.JSX.Element {
+  const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  const seen = posed.faces.filter((f) => dot(f.n, VIEW) > 1e-9)
+  const top = seen.reduce((a, f) => (f.n[2] > a.n[2] ? f : a), seen[0]!)
+  const f = posed.fixture
+  return (
+    <>
+      {f === undefined ? null : (
+        <g data-fixture="">
+          {f.triangles.map((t, i) => (
+            <polygon key={i} className={styles['fixtureFace']} points={t.map(at).join(' ')} />
+          ))}
+          {f.edges.map(([a, b], i) => {
+            const [x1, y1] = at(a).split(',')
+            const [x2, y2] = at(b).split(',')
+            return (
+              <line
+                key={i}
+                className={styles['fixtureEdge']}
+                data-nominal={f.known ? undefined : ''}
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+              />
+            )
+          })}
+        </g>
+      )}
+      {seen.map((x, i) => (
+        <polygon
+          key={i}
+          className={styles[x === top ? 'stockTop' : 'stockSide']}
+          points={x.loop.map((c) => at(posed.box[c]!)).join(' ')}
+        />
+      ))}
+    </>
+  )
+}
+
 /** Isometric view from front-right-top (machine +X, −Y, +Z): SVG x right, y down. */
 const iso = ([x, y, z]: P3): [number, number] => [
   (x + y) / Math.SQRT2,
@@ -330,6 +396,8 @@ export function SetupPicture({
   current,
   compact = false,
   caption,
+  posed,
+  tilt,
 }: {
   orientation: SetupOrientation
   /** DF78 (N7): the work zero from the front-left corner of the top (mm); the ring is drawn there. */
@@ -348,16 +416,28 @@ export function SetupPicture({
   compact?: boolean
   /** The part on the stock, named while the project has several (split parts S0). */
   caption?: string | undefined
+  /**
+   * Hardening DF291: a tilted setup's stock posed on its fixture (WCS, the work zero at the
+   * origin): drawn instead of the upright box, the fixture under it.
+   */
+  posed?: PosedStock | undefined
+  /** DF291: the fixture's word for the picture's label ("wedge"). */
+  tilt?: string | undefined
 }): React.JSX.Element {
   const [X, Y, Z] = orientation.size
+  const fixture = posed?.fixture
   const corners: P3[] = [
-    [0, 0, 0],
-    [X, 0, 0],
-    [X, Y, 0],
-    [0, Y, 0],
-    [0, 0, -Z],
-    [X, 0, -Z],
-    [X, Y, -Z],
+    ...(posed === undefined
+      ? ([
+          [0, 0, 0],
+          [X, 0, 0],
+          [X, Y, 0],
+          [0, Y, 0],
+          [0, 0, -Z],
+          [X, 0, -Z],
+          [X, Y, -Z],
+        ] as P3[])
+      : [...posed.box, ...(fixture?.edges.flat() ?? [])]),
     // the zero may lie off the stock: keep it in the picture
     [zero[0], zero[1], 0],
     ...points.map((p): P3 => [p.at[0], p.at[1], 0]),
@@ -390,35 +470,42 @@ export function SetupPicture({
           label(orientation.front),
           label(orientation.right),
           zeroText,
+          tilt,
         )}
+        data-posed={posed === undefined ? undefined : ''}
       >
-        <polygon
-          className={styles['stockSide']}
-          points={face([
-            [0, 0, 0],
-            [X, 0, 0],
-            [X, 0, -Z],
-            [0, 0, -Z],
-          ])}
-        />
-        <polygon
-          className={styles['stockSide']}
-          points={face([
-            [X, 0, 0],
-            [X, Y, 0],
-            [X, Y, -Z],
-            [X, 0, -Z],
-          ])}
-        />
-        <polygon
-          className={styles['stockTop']}
-          points={face([
-            [0, 0, 0],
-            [X, 0, 0],
-            [X, Y, 0],
-            [0, Y, 0],
-          ])}
-        />
+        {posed === undefined ? null : <PosedBox posed={posed} at={at} />}
+        {posed !== undefined ? null : (
+          <>
+            <polygon
+              className={styles['stockSide']}
+              points={face([
+                [0, 0, 0],
+                [X, 0, 0],
+                [X, 0, -Z],
+                [0, 0, -Z],
+              ])}
+            />
+            <polygon
+              className={styles['stockSide']}
+              points={face([
+                [X, 0, 0],
+                [X, Y, 0],
+                [X, Y, -Z],
+                [X, 0, -Z],
+              ])}
+            />
+            <polygon
+              className={styles['stockTop']}
+              points={face([
+                [0, 0, 0],
+                [X, 0, 0],
+                [X, Y, 0],
+                [0, Y, 0],
+              ])}
+            />
+          </>
+        )}
         {points.map((p) => {
           const [cx, cy] = at([p.at[0], p.at[1], 0]).split(',').map(Number) as [number, number]
           const r = p.id === current ? 5.5 : 4

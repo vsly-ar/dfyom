@@ -1,9 +1,17 @@
 // Doc: docs/architecture/grbl.md#setup-header-hardening-df58
 import { describe, expect, it } from 'vitest'
-import { DIRECTIONS, type Direction } from '../geometry/face'
+import { DIRECTIONS, oppositeDirection, type Direction } from '../geometry/face'
 import type { Vec3 } from '../geometry/model'
-import { setupFrame, type WcsRotation } from '../toolpath/wcs'
-import { setupCorner, setupHeader, setupMotion } from './setup-header'
+import { setupFrame, setupOrientation, type WcsRotation } from '../toolpath/wcs'
+import type { SetupDTO } from './plan.dto'
+import { setupTilt } from './setup-frame'
+import {
+  hingeOnMachine,
+  planSetupHeader,
+  setupCorner,
+  setupHeader,
+  setupMotion,
+} from './setup-header'
 
 const stock = { length: 250, width: 100, thickness: 20 }
 const s = (direction: Direction, rotation: WcsRotation = 0) => ({ direction, rotation })
@@ -155,5 +163,70 @@ describe('setupCorner / setupHeader (DF58)', () => {
     expect(top).toMatchObject({ number: 2, count: 2, up: 'top', stock: [100, 250, 20] })
     expect(top.fromFirst).toBe(setupMotion(setups[0]!, setups[1]!, stock))
     expect(top.fromFirst).toMatch(/^flip about X, then turn 90 deg C?CW$/)
+  })
+})
+
+// Hardening DF291: a tilted setup's hinge edge on the machine (the setup-change cards and the
+// header): the side where the part face beside the hinge lies, and the zero corner on its end.
+describe('hingeOnMachine (DF291)', () => {
+  const size = { length: 100, width: 60, thickness: 30 }
+  const q = (v: number) => ({ canonical: v }) as never
+  const plan = (face: Direction, hinge: 'uMin' | 'uMax' | 'vMin' | 'vMax') =>
+    ({
+      stock: { length: q(size.length), width: q(size.width), thickness: q(size.thickness) },
+      part: { planes: [{ id: 'plane1', name: 'Bevel', face, hinge, angle: q(15) }] },
+    }) as unknown as Parameters<typeof hingeOnMachine>[1]
+
+  it('the hinge lies where the part face beside it sits on the machine', () => {
+    for (const face of DIRECTIONS)
+      for (const hinge of ['uMin', 'uMax', 'vMin', 'vMax'] as const)
+        for (const rotation of [0, 90, 180, 270] as const) {
+          const p = plan(face, hinge)
+          const setup = { plane: 'plane1', direction: face, rotation }
+          const tilt = setupTilt(setup, p)!
+          const got = hingeOnMachine(setup, p, tilt)
+          // the part face beside the hinge edge, named as the base face sits unturned
+          const o0 = setupOrientation(face, 0, size)
+          const beside = {
+            uMin: oppositeDirection(o0.right),
+            uMax: o0.right,
+            vMin: o0.front,
+            vMax: oppositeDirection(o0.front),
+          }[hinge]
+          const o = setupOrientation(face, rotation, size)
+          const want =
+            o.front === beside
+              ? 'front'
+              : oppositeDirection(o.front) === beside
+                ? 'back'
+                : o.right === beside
+                  ? 'right'
+                  : 'left'
+          expect(got.side, `${face} ${hinge} ${rotation}`).toBe(want)
+          // the corner is the hinge's end only on the front or left side
+          if (got.side === 'back' || got.side === 'right') expect(got.zeroEnd).toBeUndefined()
+          else
+            expect(got.zeroEnd, `${face} ${hinge} ${rotation}`).toBe(
+              got.side === 'front' ? 'left' : 'front',
+            )
+        }
+  })
+
+  it('planSetupHeader: the tilt with the hinge side; an axis setup none', () => {
+    const p = plan('-y', 'vMax')
+    const setups = [
+      { id: 's1', direction: '+z', operations: [] },
+      { id: 's2', direction: '-y', plane: 'plane1', fixture: 'wedge', operations: [] },
+    ] as unknown as SetupDTO[]
+    const all = { ...p, setups } as unknown as Parameters<typeof planSetupHeader>[0]
+    const axis = planSetupHeader(all, setups[0]!)
+    expect(axis.tilt).toBeUndefined()
+    expect(axis.corner).toBe('front left')
+    const h = planSetupHeader(all, setups[1]!)
+    expect(h.number).toBe(2)
+    expect(h.up).toBe('front')
+    expect(h.tilt).toMatchObject({ plane: 'Bevel', angle: 15, fixture: 'wedge' })
+    expect(h.tilt!.hinge).toBe('top edge of the front face')
+    expect(h.tilt!.side).toBe(hingeOnMachine(setups[1]!, p, setupTilt(setups[1]!, p)!).side)
   })
 })

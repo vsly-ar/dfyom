@@ -12,7 +12,9 @@ import type { SetupHeader } from '../post/program'
 import type { Overreach } from '../toolpath/overreach'
 import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { setupOrientation, setupZeroCorner } from '../toolpath/wcs'
+import type { LoadedPlan } from './plan'
 import type { SetupDTO, TiltFixture } from './plan.dto'
+import { setupFrameOf, setupTilt } from './setup-frame'
 import { setupDirection, setupRotation } from './setups'
 
 type Mat = readonly [Vec3, Vec3, Vec3]
@@ -55,13 +57,15 @@ const FIXTURE_WORD: Readonly<Record<TiltFixture, string>> = {
  * SM-10c: the header's tilt of a tilted setup (`SetupHeader.tilt`): the plane's name and angle,
  * the base face's edge it turns about (named as the face sits unturned: "front edge of the top
  * face"), the fixture (STQ8: a wedge unless the setup names one) and how far Z0 lies below the
- * stock's highest point. Undefined for an axis setup.
+ * stock's highest point; hardening DF291: where the hinge edge lies on the machine and whether
+ * the zero corner is its end (`hingeOnMachine`). Undefined for an axis setup.
  */
 export function setupTiltHeader(
   setup: Pick<SetupDTO, 'plane' | 'fixture'>,
   plane: Pick<UserPlane, 'name' | 'face' | 'hinge'> & { readonly angle: number },
   tilt: Pick<TiltGeometry, 'top'>,
   stock: StockSize,
+  hinge: HingeOnMachine,
 ): SetupHeader['tilt'] {
   if (setup.plane === undefined) return undefined
   const o = setupOrientation(plane.face, 0, stock)
@@ -77,6 +81,114 @@ export function setupTiltHeader(
     hinge: `${edge[plane.hinge]} edge of the ${DIRECTION_LABEL[plane.face]} face`,
     fixture: FIXTURE_WORD[setup.fixture ?? 'wedge'],
     top: tilt.top,
+    side: hinge.side,
+    ...(hinge.zeroEnd === undefined ? {} : { zeroEnd: hinge.zeroEnd }),
+  }
+}
+
+/** Hardening DF291: a tilted setup's hinge edge on the machine (`SetupHeader.tilt`). */
+export interface HingeOnMachine {
+  /** The footprint's side the hinge edge lies on, seen from the operator. */
+  readonly side: 'front' | 'back' | 'left' | 'right'
+  /** The zero corner (X0 Y0 Z0 without an offset) is this end of the hinge edge; absent: not on it. */
+  readonly zeroEnd?: 'left' | 'front'
+}
+
+/**
+ * Hardening DF291: where a tilted setup's hinge edge lies on the machine, from its resolved frame
+ * (SM-10r, the zero at the corner) and its plane's turn: the edge's line taken into the WCS, its
+ * side of the footprint, and whether the corner lies on it (a `uMin`/`vMin` hinge unturned: the
+ * corner is the hinge's left or front end, at Z0 since the hinge lies in the plane).
+ */
+export function hingeOnMachine(
+  setup: Pick<SetupDTO, 'plane' | 'direction' | 'rotation'>,
+  plan: Pick<LoadedPlan, 'stock' | 'part'>,
+  tilt: Pick<TiltGeometry, 'turn' | 'stock'>,
+): HingeOnMachine {
+  const f = setupFrameOf(setup, plan, [0, 0]).part
+  const toWcs = (p: Vec3): Vec3 => {
+    const d: Vec3 = [p[0] - f.origin[0], p[1] - f.origin[1], p[2] - f.origin[2]]
+    return [dot(d, f.u), dot(d, f.v), dot(d, f.n)]
+  }
+  const pivot = toWcs(tilt.turn.pivot)
+  const along = (a: Vec3) => [Math.abs(dot(a, f.u)), Math.abs(dot(a, f.v))] as const
+  const [ax, ay] = along(tilt.turn.axis)
+  const turned = setupRotation(setup) % 180 !== 0
+  const sx = turned ? tilt.stock.width : tilt.stock.length
+  const sy = turned ? tilt.stock.length : tilt.stock.width
+  const eps = 1e-6
+  if (ax >= ay)
+    return {
+      side: pivot[1] < sy / 2 ? 'front' : 'back',
+      ...(Math.abs(pivot[1]) < eps && Math.abs(pivot[2]) < eps ? { zeroEnd: 'left' } : {}),
+    }
+  return {
+    side: pivot[0] < sx / 2 ? 'left' : 'right',
+    ...(Math.abs(pivot[0]) < eps && Math.abs(pivot[2]) < eps ? { zeroEnd: 'front' } : {}),
+  }
+}
+
+/**
+ * SM-10c: a tilted setup's header: the tilt line (plane, angle, hinge edge, fixture, DF291 the
+ * hinge on the machine) and the stock as it sits on the machine (its footprint turned as the
+ * WCS, the plane's material below Z0 and the stock above it). Empty for an axis setup.
+ */
+export function setupTiltLines(
+  plan: Pick<LoadedPlan, 'stock' | 'part'>,
+  setup: SetupDTO,
+  tilt: TiltGeometry | undefined,
+): Partial<Pick<SetupHeader, 'tilt' | 'stock'>> {
+  const plane = plan.part.planes?.find((p) => p.id === setup.plane)
+  if (tilt === undefined || plane === undefined) return {}
+  const size = {
+    length: plan.stock.length.canonical,
+    width: plan.stock.width.canonical,
+    thickness: plan.stock.thickness.canonical,
+  }
+  const header = setupTiltHeader(
+    setup,
+    { ...plane, angle: plane.angle.canonical },
+    tilt,
+    size,
+    hingeOnMachine(setup, plan, tilt),
+  )
+  const { length: L, width: W, thickness: T } = tilt.stock
+  const turned = setupRotation(setup) % 180 !== 0
+  return {
+    ...(header === undefined ? {} : { tilt: header }),
+    stock: [turned ? W : L, turned ? L : W, T + tilt.top],
+  }
+}
+
+/**
+ * Hardening DF291: a setup's header as the export writes it, without the program's own lines
+ * (reach, clamps, workholding items): the faces, the corner, the zero (`alignment`: its offset or
+ * point, as `setupAlignment` gives it) and a tilted setup's tilt. Run's setup-change prompt reads
+ * it, so its cards say what the program's header says.
+ */
+export function planSetupHeader(
+  plan: Pick<LoadedPlan, 'stock' | 'part' | 'setups'>,
+  setup: SetupDTO,
+  alignment?: Pick<SetupHeader, 'zero' | 'zeroOn' | 'alignment'>,
+): SetupHeader {
+  const index = Math.max(
+    0,
+    plan.setups.findIndex((s) => s.id === setup.id),
+  )
+  const setups = plan.setups.some((s) => s.id === setup.id) ? plan.setups : [setup]
+  return {
+    ...setupHeader(
+      setups,
+      index,
+      {
+        length: plan.stock.length.canonical,
+        width: plan.stock.width.canonical,
+        thickness: plan.stock.thickness.canonical,
+      },
+      undefined,
+      alignment,
+    ),
+    ...setupTiltLines(plan, setup, setupTilt(setup, plan)),
   }
 }
 

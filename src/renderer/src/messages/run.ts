@@ -174,6 +174,38 @@ export function duration(seconds: number): string {
   return `${Math.floor(min / 60)} h ${pad(min % 60)} min`
 }
 
+/** DF291: a tilted setup's hinge edge on the machine (`SetupHeader.tilt.side`). */
+export type HingeSide = 'front' | 'back' | 'left' | 'right'
+
+const HINGE_SIDE: Readonly<Record<HingeSide, string>> = {
+  front: 'towards you',
+  back: 'away from you',
+  left: 'on the left',
+  right: 'on the right',
+}
+
+/**
+ * Hardening DF291: the zero the setup-change prompt asks for, read from the export's header
+ * (`planSetupHeader`): the up face and the part corner at the zero, its offset or point, and a
+ * tilted setup's Z0 below the stock's highest point and the hinge end the corner is.
+ */
+export interface SetupZero {
+  readonly up: string
+  readonly corner: string
+  readonly offset?: readonly [string, string]
+  readonly point?: string
+  readonly tilt?: { readonly below: string; readonly end?: 'left' | 'front' }
+}
+
+/** DF291: a tilted setup's first step: the fixture, its angle and the hinge edge's place. */
+export interface SetupTiltStep {
+  readonly fixture: 'wedge' | 'sineVise' | 'anglePlate'
+  readonly angle: string
+  /** The hinge edge in part words ("top edge of the front face"). */
+  readonly edge: string
+  readonly side: HingeSide
+}
+
 /**
  * A step card of the tool-change and setup-change dialogs (DF206): `bold`, its important part,
  * then `rest` (starting with its own space or punctuation).
@@ -345,7 +377,8 @@ export const runMessages = {
         'The machine backed off a limit switch without homing, so steps may be lost: re-home before cutting.',
       zeroAtHome:
         'The work zero is at machine 0, the home corner: jog to the stock’s zero corner and set it.',
-      noMachines: 'No machine in the library yet. Add one in the Library window.',
+      noMachines:
+        'No machine in the library yet. Add one with New machine…, or in the Library window.',
       ready: 'Ready to jog.',
       readyNoPlan: 'Ready to jog (manual control).',
       lost: 'Connection to the machine lost. It may still be moving and the spindle may still be on: use the emergency stop.',
@@ -2460,6 +2493,19 @@ export const runMessages = {
     workZero: 'Work zero (G54, machine coordinates)',
     tools: 'Tools in order',
     noTools: 'No tools assigned',
+    /** Hardening DF292: the setup's open Plan findings (errors and warnings), a link to Plan. */
+    planChecks: 'Plan checks',
+    planChecksNone: 'None open',
+    planChecksReading: 'Reading…',
+    planChecksCount: (errors: number, warnings: number) =>
+      [
+        errors === 0 ? '' : `${errors} ${errors === 1 ? 'error' : 'errors'}`,
+        warnings === 0 ? '' : `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`,
+      ]
+        .filter((x) => x !== '')
+        .join(' · '),
+    showInPlan: 'Show in Plan',
+    planChecksList: 'Plan checks of this setup',
     softLimits: 'Soft limits',
     softLimitsChecking: 'Checking…',
     softLimitsOk: 'Inside the travel at this work zero.',
@@ -2684,66 +2730,119 @@ export const runMessages = {
 
   setupChange: {
     title: (n: number, name: string) => `Setup change: setup ${n}, ${name}`,
-    /** DF207: the setup's state to check, not a flip instruction (the stock may already lie so). */
-    description: (n: number, face: string) =>
-      `Setup ${n - 1} is done. Setup ${n} cuts the ${face} face: check the stock, set the work zero, then start.`,
+    /**
+     * DF207: the setup's state to check, not a flip instruction (the stock may already lie so);
+     * DF291: a tilted setup names its plane and fixture.
+     */
+    description: (n: number, face: string, tilt?: { plane: string; fixture: string }) =>
+      tilt === undefined
+        ? `Setup ${n - 1} is done. Setup ${n} cuts the ${face} face: check the stock, set the work zero, then start.`
+        : `Setup ${n - 1} is done. Setup ${n} cuts ${tilt.plane} on the ${tilt.fixture}: check the stock, set the work zero, then start.`,
     picture: (
       up: string,
       front: string,
       right: string,
-      zero = 'the front-left corner of the top',
+      zero = 'the front-left corner of the up face',
+      tilt?: string,
     ) =>
-      `The stock on the machine: ${up} face up, ${front} face towards you, ${right} face on the right. The work zero is ${zero}.`,
-    /** DF78 (N7): where the setup's work zero is, in words for the picture and the steps. */
-    zeroAt: (zero: { readonly offset?: readonly [string, string]; readonly point?: string }) =>
-      zero.point !== undefined
-        ? `on ${zero.point}`
-        : zero.offset !== undefined
-          ? `X ${zero.offset[0]}, Y ${zero.offset[1]} from the front-left corner of the top`
-          : 'the front-left corner of the top',
+      `The stock on the machine${tilt === undefined ? '' : ` on the ${tilt}`}: ${up} face up, ${front} face towards you, ${right} face on the right. The work zero is ${zero}.`,
+    /** DF291: the work zero in the picture's label (`SetupZero`, from the export's header). */
+    pictureZero: (z: SetupZero) =>
+      z.point !== undefined
+        ? `on ${z.point}`
+        : z.tilt !== undefined
+          ? z.offset === undefined && z.tilt.end !== undefined
+            ? `the ${z.tilt.end} end of the hinge edge`
+            : 'the front-left corner of the stock seen from above'
+          : z.offset === undefined
+            ? `the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
+            : `X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`,
     faces: { up: 'Up', front: 'Front', right: 'Right' },
     workZero: 'Work zero',
     /** The zero to set (M7, docs/modes/run-machine.md#run-status-and-the-zero-to-set-m7). */
     zeroToSet: 'Zero to set',
-    zeroText: (zero = 'at the front-left corner of the top') =>
-      `X0 Y0 ${zero}, Z0 on the top surface.`,
-    zeroCorner: (corner: string) => `This is the part’s ${corner} corner.`,
-    /** DF78 (N9): the zero is offset from the corner. */
-    offsetCorner: (corner: string) => `That corner is the part’s ${corner} corner.`,
+    /**
+     * DF291: the zero to set as the export's header says it: an axis setup's corner of its up face
+     * (front left on the machine) and Z0 on that face; a tilted setup's corner seen from above
+     * (the hinge edge's end when it is one) and Z0 on the plane.
+     */
+    zeroFact: (z: SetupZero) =>
+      z.point !== undefined
+        ? `X0 Y0 on ${z.point} · Z0 on the ${z.up} face`
+        : z.tilt !== undefined
+          ? `${
+              z.offset !== undefined
+                ? `X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from the front-left corner seen from above`
+                : z.tilt.end !== undefined
+                  ? `X0 Y0 at the ${z.tilt.end} end of the hinge edge`
+                  : 'X0 Y0 at the front-left corner seen from above'
+            } · Z0 on the plane, ${z.tilt.below} below the highest point`
+          : `${
+              z.offset !== undefined
+                ? `X0 Y0 at X ${z.offset[0]}, Y ${z.offset[1]} from the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
+                : `X0 Y0 at the ${z.corner.replace(' ', '-')} corner of the ${z.up} face`
+            } (front left on the machine) · Z0 on the ${z.up} face`,
     stockOnMachine: 'Stock on the machine',
     /** SM-10e: a tilted setup's fixture, tilt and height. */
     fixture: 'Fixture',
     fixtureValue: (fixture: string, angle: string, edge: string, height: string | undefined) =>
       [fixture, angle, edge, height ?? 'height unknown'].join(' · '),
+    /** DF291: a tilted setup's hinge edge, in part words, and where it goes on the machine. */
+    hinge: 'Hinge edge',
+    hingeValue: (edge: string, side: HingeSide) =>
+      `${edge.charAt(0).toUpperCase()}${edge.slice(1)} · ${HINGE_SIDE[side]}`,
     /** DF198 BH5: the setup's bed bolts by hole ("B2, B10, O2, O10"). */
     bedBolts: 'Bed bolts',
     zeroLabel: 'X0 Y0',
-    /** DF207: the cards; the last one is the start (`startCard`). */
+    /**
+     * DF207: the cards; the last one is the start (`startCard`). DF291: a tilted setup's first
+     * card sets the fixture's angle and lays the stock with its hinge edge on the low side; the
+     * zero card says what the export's header says.
+     */
     cards: (
       n: number,
       up: string,
-      zero = 'the front-left corner of the top',
+      z: SetupZero,
       push?: string,
+      tilt?: SetupTiltStep,
     ): StepCard[] => [
-      push === undefined
-        ? {
-            bold: `Setup ${n} cuts the ${up} face`,
-            rest: `: the stock sits ${up} face up, as in the picture, and is clamped. Raise the spindle clear (jog Z+) before you turn or re-clamp it.`,
-          }
-        : { bold: push, rest: ' Raise the spindle clear (jog Z+) first.' },
-      zero === 'the front-left corner of the top'
-        ? {
-            bold: 'Set the work zero',
-            rest: ' on the top: X and Y at its front-left corner, Z on its surface.',
-          }
-        : zero.startsWith('on ')
+      push !== undefined
+        ? { bold: push, rest: ' Raise the spindle clear (jog Z+) first.' }
+        : tilt !== undefined
           ? {
-              bold: `Set the work zero ${zero}`,
-              rest: ': X and Y on the mark, Z on the top surface.',
+              bold:
+                tilt.fixture === 'wedge'
+                  ? `Lay the stock on the ${tilt.angle} wedge`
+                  : `Set the ${tilt.fixture === 'sineVise' ? 'sine vise' : 'angle plate'} to ${tilt.angle}`,
+              rest: `: ${up} face up, the ${tilt.edge} on the low side, ${HINGE_SIDE[tilt.side]}. Raise the spindle clear (jog Z+) first.`,
+            }
+          : {
+              bold: `Setup ${n} cuts the ${up} face`,
+              rest: `: the stock sits ${up} face up, as in the picture, and is clamped. Raise the spindle clear (jog Z+) before you turn or re-clamp it.`,
+            },
+      z.point !== undefined
+        ? {
+            bold: `Set the work zero on ${z.point}`,
+            rest: `: X and Y on the mark, Z on the ${z.up} face.`,
+          }
+        : z.tilt !== undefined
+          ? {
+              bold: 'Set the work zero',
+              rest: `: X0 Y0 ${
+                z.offset !== undefined
+                  ? `at X ${z.offset[0]}, Y ${z.offset[1]} from the front-left corner of the stock seen from above`
+                  : z.tilt.end !== undefined
+                    ? `at the ${z.tilt.end} end of the hinge edge (the front-left corner seen from above)`
+                    : 'at the front-left corner of the stock seen from above'
+              }, Z0 on the plane: on the hinge edge, ${z.tilt.below} below the stock’s highest point.`,
             }
           : {
               bold: 'Set the work zero',
-              rest: ` on the top: X and Y ${zero.replace(/^the /, 'at the ')}, Z on its surface.`,
+              rest: ` on the ${z.up} face: X0 Y0 ${
+                z.offset !== undefined
+                  ? `at X ${z.offset[0]}, Y ${z.offset[1]} from its ${z.corner.replace(' ', '-')} corner`
+                  : `at its ${z.corner.replace(' ', '-')} corner`
+              } (front left on the machine), Z0 on its surface.`,
             },
     ],
     /**
