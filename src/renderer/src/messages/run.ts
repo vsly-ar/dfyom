@@ -2711,6 +2711,10 @@ export const runMessages = {
     /** DF78 (N9): the zero is offset from the corner. */
     offsetCorner: (corner: string) => `That corner is the part’s ${corner} corner.`,
     stockOnMachine: 'Stock on the machine',
+    /** SM-10e: a tilted setup's fixture, tilt and height. */
+    fixture: 'Fixture',
+    fixtureValue: (fixture: string, angle: string, edge: string, height: string | undefined) =>
+      [fixture, angle, edge, height ?? 'height unknown'].join(' · '),
     /** DF198 BH5: the setup's bed bolts by hole ("B2, B10, O2, O10"). */
     bedBolts: 'Bed bolts',
     zeroLabel: 'X0 Y0',

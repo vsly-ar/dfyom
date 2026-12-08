@@ -54,6 +54,8 @@ export interface InProcessStockRequest {
   readonly planId: string
   /** The setups' work zeros as the window knows them (Plan's alignment answer), else the core's. */
   readonly zeros?: Readonly<Record<string, Vec2>> | undefined
+  /** SM-10e: the stock after this plan operation (`inProcessStockInput`'s `through`). */
+  readonly through?: string | undefined
   readonly region2d?: Region2dPort | undefined
   /** A cut operation's toolpath as `plan.toolpath.get` answers it. */
   readonly toolpathOf: (planOperationId: string) => CutToolpathEntry | undefined
@@ -79,6 +81,7 @@ export async function planInProcessStock(
     r.toolpathOf,
     zeros === undefined ? undefined : (s) => zeros[s.id] ?? [0, 0],
     asCutStamps(plan, r.region2d),
+    r.through,
   )
   if (input.kind !== 'ready') return Ok(null)
   const hit = r.cache?.get(input.key)

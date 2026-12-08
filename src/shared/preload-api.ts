@@ -423,6 +423,8 @@ export type ReferenceCompareViewReply =
 export interface InProcessStockRequest {
   readonly planId: string
   readonly zeros?: Readonly<Record<string, readonly [number, number]>>
+  /** SM-10e: the stock after this plan operation (Plan's Simulation view of a tilted setup). */
+  readonly through?: string
 }
 
 /**

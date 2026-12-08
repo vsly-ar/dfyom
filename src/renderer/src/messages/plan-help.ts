@@ -81,6 +81,7 @@ const OPERATION = {
 const SETUP = {
   setups: { article: 'plan-setups' },
   upFace: { article: 'plan-setups', anchor: 'up-face' },
+  tilted: { article: 'plan-setups', anchor: 'tilted-setups' },
   workZero: { article: 'plan-setups', anchor: 'work-zero' },
   rotation: { article: 'plan-setups', anchor: 'rotation' },
   points: { article: 'plan-setups', anchor: 'alignment-points' },

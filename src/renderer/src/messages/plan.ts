@@ -543,6 +543,20 @@ export const planMessages = {
     aidInsetDefault: 'Use default',
     aidInsetHint:
       'Marks: how far each line runs inside the edge (4 mm). Holes: the wall to the stock edge (3 mm). Empty: the default.',
+    /** SM-10e: a tilted setup's tilt, fixture and fixture height. */
+    tilt: 'Tilt',
+    tiltMeta: (angle: string, edge: string, fixture: string) => `${angle} · ${edge} · ${fixture}`,
+    tiltValue: (angle: string, edge: string, plane: string) => `${angle} · ${edge} · ${plane}`,
+    tiltHint: (plane: string) =>
+      `The stock sits tilted so ${plane} looks at the spindle; Z0 is on the plane.`,
+    fixture: 'Fixture',
+    fixtures: { sineVise: 'Sine vise', anglePlate: 'Angle plate', wedge: 'Wedge' },
+    fixtureHint:
+      'What holds the stock at the plane’s angle. The fixture is this setup’s workholding: no clamps or vise items.',
+    fixtureHeight: 'Fixture height',
+    fixtureHeightPlaceholder: 'Unknown',
+    fixtureHeightHint:
+      'How far the fixture lifts the stock’s lowest corner above the table: the Z headroom and travel checks need it.',
     clearanceHeight: 'Clearance height',
     /** HL5: the clearance field's (i) when no note replaces it. */
     clearanceHint:

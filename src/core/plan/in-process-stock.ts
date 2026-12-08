@@ -81,8 +81,18 @@ export function inProcessStockInput(
   toolpathOf: (planOperationId: string) => CutToolpathEntry | undefined,
   zeroOf?: (setup: SetupDTO) => Vec2,
   stamps: readonly AsCutStamp[] = [],
+  /**
+   * SM-10e: the stock after this plan operation: it and every operation before it in machining
+   * order count as cut (Plan's Simulation view of a tilted setup shows the truth it leaves).
+   */
+  through?: string,
 ): InProcessStockInput {
-  const isCut = cutTest(plan.dto.design.part)
+  const cutBefore = cutTest(plan.dto.design.part)
+  const order = plan.setups.flatMap((s) => s.operations.map((o) => o.id))
+  const upTo = through === undefined ? -1 : order.indexOf(through)
+  const done = new Set(upTo < 0 ? [] : order.slice(0, upTo + 1))
+  const isCut = (op: Parameters<typeof cutBefore>[0] & { readonly id: string }) =>
+    done.has(op.id) || cutBefore(op)
   const stock: StockSize = {
     length: plan.stock.length.canonical,
     width: plan.stock.width.canonical,

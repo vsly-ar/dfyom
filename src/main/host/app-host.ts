@@ -232,12 +232,14 @@ export interface AppHost extends SessionHost, HostPort {
   /**
    * A plan's in-process stock for the window's scene (cut-state C5, stock model SM-5: swept and
    * meshed by the compute worker, the last few solids kept per project); null when there is
-   * nothing to draw. `zeros`: the setups' work zeros as the window knows them.
+   * nothing to draw. `zeros`: the setups' work zeros as the window knows them; `through`: the
+   * stock after that plan operation (SM-10e).
    */
   inProcessStock(
     key: string,
     planId: string,
     zeros?: Readonly<Record<string, Vec2>>,
+    through?: string,
   ): AsyncAppResult<InProcessStockView | null>
   /**
    * Stdin end, app quit: abort jobs and close every project (unsaved changes stay recoverable).
@@ -798,6 +800,7 @@ class Host implements AppHost {
     key: string,
     planId: string,
     zeros?: Readonly<Record<string, Vec2>>,
+    through?: string,
   ): AsyncAppResult<InProcessStockView | null> {
     const where = 'stock.inProcess'
     const rt = this.runtimes.get(key)
@@ -807,6 +810,7 @@ class Host implements AppHost {
       doc: d.doc,
       planId,
       zeros,
+      through,
       region2d: this.o.region2d,
       toolpathOf: (planOperationId) => {
         const got = d.query('plan.toolpath.get', { planId, planOperationId }, HOST_SOURCE)

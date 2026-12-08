@@ -24,6 +24,7 @@ import { Some } from '../../../../shared/result'
 import { QuantityDtoSchema } from '../../../../core/quantity/quantity.dto'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
+import { setupFrameOf } from '../../../../core/plan/setup-frame'
 import { setupDirection, setupRotation } from '../../../../core/plan/setups'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -280,7 +281,11 @@ export function setupPlacement(
   const a = setupAlignment(loaded.unwrap(), setup)
   const point = a.points.find((p) => p.id === a.zeroPoint)
   return {
-    frame: setupFrame(direction, rotation, stock, a.zero),
+    // SM-10e: a tilted setup's WCS is its plane's (the resolved frame)
+    frame:
+      setup.plane === undefined
+        ? setupFrame(direction, rotation, stock, a.zero)
+        : setupFrameOf(setup, loaded.unwrap(), a.zero).part,
     orientation: setupOrientation(direction, rotation, stock),
     zero: a.zero,
     ...(point === undefined ? {} : { zeroPoint: point.name }),

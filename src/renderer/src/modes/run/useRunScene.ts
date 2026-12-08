@@ -58,6 +58,8 @@ import {
 import type { SetupLinksView, ZRefRunView } from '../plan/plan-store'
 import { useInProcessStock } from '../plan/useInProcessStock'
 import { activeJob, isConnected } from './machine-state'
+import { loadPlanDTO } from '../../../../core/plan/plan'
+import { fixtureGlyph } from '../plan/plan-scene-fixture'
 import { machineBedHoles, planRunInfo, setupClearance, setupPlacement } from './plan-info'
 import { runBedOverlay } from './run-bed'
 import { boltHoles } from '../../../../core/plan/workholding/bed-bolts'
@@ -439,6 +441,19 @@ export function useRunScene(mode: AppMode): RunScene | null {
   }, [infoShow, envelope, toolSetter])
   // DF135 C5: the material left after the plan's already-cut operations (a file run has no plan)
   const inProcessStock = useInProcessStock(plan, active)
+  // SM-10e: a tilted setup's fixture under the stock
+  const fixture = useMemo(() => {
+    const setup = plan && runSetupId ? plan.setups.find((s) => s.id === runSetupId) : undefined
+    if (plan === undefined || setup?.plane === undefined) return undefined
+    const loaded = loadPlanDTO(plan, units, 'run fixture')
+    if (loaded.isErr()) return undefined
+    const s = loaded.unwrap().stock
+    return fixtureGlyph(setup, plan.design.part.planes, {
+      length: s.length.canonical,
+      width: s.width.canonical,
+      thickness: s.thickness.canonical,
+    })
+  }, [plan, runSetupId, units])
   // DF227 SM4: the simulated stock at its pose and its findings (docs/modes/run-simulation.md#implementation-sm4)
   const simStore = useSimStockStore()
   const simulated = status.simulation
@@ -577,6 +592,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(ghost === undefined ? {} : { ghost }),
             ...(workholding.ghostInside ? { ghostColliding: true } : {}),
             ...(inProcessStock === undefined ? {} : { inProcessStock }),
+            ...(fixture === undefined ? {} : { fixture }),
             ...(simStock === undefined ? {} : { simStock }),
             ...(simFindings === undefined ? {} : { simFindings }),
             ...(simBox === undefined ? {} : { simBox }),
@@ -601,6 +617,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       ghost,
       workholding,
       inProcessStock,
+      fixture,
       simStock,
       simFindings,
       simBox,

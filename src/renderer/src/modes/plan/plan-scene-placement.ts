@@ -55,7 +55,7 @@ export function placementOverlays(input: PlacementInput): PlacementOverlays {
   const placed =
     placementPreview?.setupId === setup.id ? placementPreview.placement : setup.placement
   const loaded = placed === undefined ? undefined : loadedPlanOf(doc, plan)
-  const frame = setupPlacement(setup, stock, zero)
+  const frame = setupPlacement(setup, stock, zero, plan.design.part.planes)
   if (loaded === undefined) return { frame, ...(tileWindow === undefined ? {} : { tileWindow }) }
   const reach = reachOutline(placed, loaded.machine, setupXY(setup, stock), zero)
   // DF198 BH2: the bed's holes through the placement (columns or rows with one placed axis);

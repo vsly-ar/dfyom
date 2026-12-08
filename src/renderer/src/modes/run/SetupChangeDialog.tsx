@@ -18,10 +18,13 @@
 // docs/modes/bed-hole-pattern.md#implementation-notes-bh5 (the bed bolts by hole)
 import { useId } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
-import type { ProjectDoc } from '../../../../core/project/document'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
+import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { SetupOrientation } from '../../../../core/toolpath/wcs'
 import { sortHoleLabels } from '../../../../core/run/run-bed-bolts'
-import { formatHeight } from '../../messages/plan'
+import { formatHeight, planMessages } from '../../messages/plan'
+import { quantityOf } from '../design/model'
+import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
 import { planPartName } from '../plan/model'
 import { runMessages } from '../../messages/run'
 import { Icon, Button, Dialog } from '../../ui'
@@ -40,6 +43,25 @@ import { withToolName } from './ToolName'
 import styles from './Run.module.css'
 
 const m = runMessages.setupChange
+
+/** SM-10e: a tilted setup's fixture, tilt and fixture height in words; undefined: an axis setup. */
+export function tiltedFixtureText(
+  plan: PlanDTO,
+  setupId: string,
+  units: UnitSystem,
+): string | undefined {
+  const setup = plan.setups.find((s) => s.id === setupId)
+  const plane = plan.design.part.planes?.find((p) => p.id === setup?.plane)
+  if (setup === undefined || plane === undefined) return undefined
+  const height =
+    setup.fixtureHeight === undefined ? undefined : quantityOf(setup.fixtureHeight)?.canonical
+  return m.fixtureValue(
+    planMessages.setup.fixtures[setup.fixture ?? 'wedge'],
+    angleText(planeAngle(plane)),
+    hingeLabel(plane.face, plane.hinge),
+    height === undefined ? undefined : formatHeight(height, units),
+  )
+}
 
 export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element | null {
   const store = useRunStore()
@@ -62,6 +84,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // DF208: the first tool against the one in the spindle
   const tools = setupChangeTools(plan, info.setup.id)
   const placed = setupPlacement(plan, setupId, doc.unitSystem)
+  // SM-10e: a tilted setup's fixture and tilt ("Wedge · 15° · Front edge · 25 mm")
+  const tilted = tiltedFixtureText(plan, info.setup.id, doc.unitSystem)
   const gates = runGates(status, { planChosen: true })
   const units = doc.unitSystem
   const starting = pending.includes('run.job.start')
@@ -172,6 +196,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               planId={plan.id}
               setupId={info.setup.id}
               direction={info.setup.direction}
+              tilted={tilted !== undefined}
             />
             <dl className={styles['facts']}>
               <dt>{m.workZero}</dt>
@@ -212,6 +237,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               </dd>
             </>
           ) : null}
+          {tilted === undefined ? null : (
+            <>
+              <dt>{m.fixture}</dt>
+              <dd data-tilted-fixture="">{tilted}</dd>
+            </>
+          )}
           {bolts.length === 0 ? null : (
             <>
               <dt>{m.bedBolts}</dt>

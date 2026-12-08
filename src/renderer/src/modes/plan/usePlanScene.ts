@@ -30,7 +30,8 @@ import type { AppMode } from '../../../../core/modes'
 import { useReplica, useUi } from '../../shell/ShellContext'
 import { toolpathLines, type RunScene } from '../../viewport'
 import { simStockBox } from '../../viewport/sim-surface'
-import { currentSetup, setupZeroOf, shownRest } from './model'
+import { currentSetup, planStockSize, setupZeroOf, shownRest } from './model'
+import { fixtureGlyph } from './plan-scene-fixture'
 import { usePlanSelection } from './usePlan'
 import { usePlanCommand, usePlanData, usePlanState, usePlanStore } from './plan-store'
 import { holderOverlay } from './plan-scene-holder'
@@ -95,7 +96,19 @@ export function usePlanScene(mode: AppMode): RunScene | null {
           ),
     [plan, data?.alignment],
   )
-  const inProcessStock = useInProcessStock(plan, mode === 'plan' && showStock, zeros)
+  // SM-10e: the Simulation view of a tilted setup draws the truth after the shown operation
+  const simStatus = usePlanSim((s) => s.status)
+  const simActiveNow = usePlanSim((s) => s.active)
+  const tiltedResult =
+    mode === 'plan' && simActiveNow && simStatus === 'tilted' && selected !== null
+      ? selected
+      : undefined
+  const inProcessStock = useInProcessStock(
+    plan,
+    mode === 'plan' && (showStock || tiltedResult !== undefined),
+    zeros,
+    tiltedResult,
+  )
   // PW5: a toolpath clicked in the view selects its operation (not framed: the user looks at it)
   const pickToolpath = useCallback(
     (id: string | undefined) => {
@@ -157,6 +170,10 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     const rest = shownRest(plan, setup, selected, data.toolpaths)
     // DF132 H5: the shown operation's holder ghost
     const ghost = holderOverlay({ doc, plan, setup, selected, preview, data, units })
+    // SM-10e: a tilted setup's fixture under the stock
+    const stockSize = planStockSize(doc, plan)
+    const fixture =
+      stockSize === undefined ? undefined : fixtureGlyph(setup, plan.design.part.planes, stockSize)
     return {
       lines: toolpaths.length === 0 ? null : toolpathLines(toolpaths),
       done: 0,
@@ -173,11 +190,18 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(workholding === undefined ? {} : { workholding }),
       ...(rest === undefined ? {} : { rest: { patch: rest.patch, level: rest.level } }),
       ...(ghost === undefined ? {} : { holder: ghost }),
-      ...(inProcessStock === undefined ? {} : { inProcessStock }),
+      ...(fixture === undefined ? {} : { fixture }),
+      ...(inProcessStock === undefined
+        ? {}
+        : {
+            inProcessStock:
+              tiltedResult === undefined ? inProcessStock : { ...inProcessStock, solid: true },
+          }),
       ...simLayer,
     }
   }, [
     inProcessStock,
+    tiltedResult,
     simLayer,
     simTool,
     placementPreview,

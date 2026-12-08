@@ -52,6 +52,7 @@ import { InfoHighlight, type InfoHighlightOverlay } from './InfoHighlight'
 import { OutlinePath, type OutlineOverlay } from './OutlinePath'
 import { HoverTarget, type HoverTargetOverlay } from './HoverTarget'
 import { HolderGhost, type HolderGhostOverlay } from './HolderGhost'
+import { FixtureLayer, type FixtureView } from './FixtureLayer'
 import { InProcessStockLayer, type InProcessStockView } from './InProcessStockLayer'
 import {
   SimFindingMarkers,
@@ -183,6 +184,8 @@ export interface RunScene {
    * (docs/modes/cut-state.md#in-process-stock-display-c5); absent: none.
    */
   readonly inProcessStock?: InProcessStockView | undefined
+  /** SM-10e: a tilted setup's fixture under the stock (part frame); absent: none. */
+  readonly fixture?: FixtureView | undefined
   /**
    * Hardening DF227 SM4: the simulated stock as cut, laid at its pose (work coordinates through
    * the offset), drawn instead of the part (docs/modes/run-simulation.md#implementation-sm4);
@@ -442,6 +445,7 @@ export function RunLayer({
       {run.inProcessStock && !run.simStock ? (
         <InProcessStockLayer stock={run.inProcessStock} palette={palette} />
       ) : null}
+      {run.fixture ? <FixtureLayer fixture={run.fixture} palette={palette} /> : null}
       <group ref={groupRef} {...(matrix === undefined ? {} : { matrix, matrixAutoUpdate: false })}>
         {geometries?.solid ? (
           <lineSegments geometry={geometries.solid} raycast={noRaycast} renderOrder={2}>

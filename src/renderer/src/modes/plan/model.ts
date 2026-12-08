@@ -6,7 +6,7 @@
 // Doc: docs/modes/plan-v0.1.md#commands-and-queries-v01, docs/conventions/ui.md#plan-mode-task-37
 import type { FeedsLevel } from '../../../../core/library/machine.dto'
 import { disabledState, unitOfOperation } from '../../../../core/design/disabled'
-import type { OperationKind, PartDTO } from '../../../../core/design/part.dto'
+import type { OperationKind, PartDTO, UserPlaneDTO } from '../../../../core/design/part.dto'
 import { SurfaceTable } from '../../../../core/design/surfaces'
 import type { Direction, StockSize } from '../../../../core/geometry/face'
 import type { Placement } from '../../../../core/geometry/model'
@@ -25,6 +25,7 @@ import type {
 } from '../../../../core/plan/plan.dto'
 import { setupCorner as coreSetupCorner } from '../../../../core/plan/setup-header'
 import { setupDirection, setupRotation } from '../../../../core/plan/setups'
+import { setupFrameIn } from '../../../../core/plan/setup-frame'
 import type { AdaptReason } from '../../../../core/feeds-speeds/preset'
 import { STRATEGY_KEYS, type StrategyKey } from '../../../../core/plan/strategy'
 import { ALLOWED, TRANSITIONS } from '../../../../core/plan/status'
@@ -43,6 +44,7 @@ import {
   type ToolpathState,
 } from '../../messages/plan'
 import type { DesignPart } from '../design/model'
+import { planeGeometryOf } from '../design/plane-view'
 import { stockValues, toolValues } from './snapshot-values'
 
 /** Plans the picker offers: every plan of the project, archived ones last. */
@@ -246,7 +248,15 @@ export function setupPlacement(
   setup: SetupDTO,
   stock: StockSize,
   zero?: readonly [number, number],
+  /** SM-10e: the plan's planes (its design copy): a tilted setup's WCS is its plane's. */
+  planes?: readonly UserPlaneDTO[],
 ): Placement {
+  if (setup.plane !== undefined) {
+    const dto = planes?.find((p) => p.id === setup.plane)
+    const g = dto === undefined ? undefined : planeGeometryOf(dto)
+    if (g !== undefined && Number.isFinite(g.angle))
+      return setupFrameIn(setup, g, stock, zero === undefined ? undefined : [zero[0], zero[1]]).part
+  }
   return setupFrame(
     setupDirection(setup),
     setupRotation(setup),
