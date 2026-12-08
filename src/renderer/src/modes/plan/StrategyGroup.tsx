@@ -33,6 +33,7 @@ import {
   CHOICE_KEYS,
   shownStrategyKeys,
   strategyQuantity,
+  toolDiameter,
   type PlanOperationView,
 } from './model'
 import { toolValues } from './snapshot-values'
@@ -45,7 +46,13 @@ const s = t.strategy
 function choiceValues(key: StrategyKey, kind: PlanOperationView['kind']): readonly string[] {
   switch (key) {
     case 'direction':
+    case 'finishDirection':
       return ['climb', 'conventional']
+    // PW13: the walls pass's leads, the clearing's order
+    case 'lead':
+      return ['arc', 'line', 'none']
+    case 'order':
+      return ['depth', 'region']
     case 'pattern':
       return ['zigzag', 'oneWay']
     case 'axis':
@@ -81,6 +88,8 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   minPeck: 'depth',
   stockRadial: 'allowance',
   stockAxial: 'allowance',
+  leadRadius: 'diameter',
+  helixAngle: 'chamfer',
 }
 
 /** The strategy parameters entered as a quantity (every other key is a choice). */
@@ -95,6 +104,9 @@ type QuantityStrategyKey = Exclude<
   | 'clearing'
   | 'bothWays'
   | 'workAreaClip'
+  | 'finishDirection'
+  | 'lead'
+  | 'order'
 >
 
 /** Adjust steps per strategy length (inspector-layout.md § Step assignment per field). */
@@ -114,6 +126,8 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   minPeck: 'fit',
   stockRadial: 'fit',
   stockAxial: 'fit',
+  leadRadius: 'small',
+  helixAngle: 'angle',
 }
 const isQuantityKey = (key: StrategyKey): key is QuantityStrategyKey => key in STRATEGY_STEP
 
@@ -161,12 +175,16 @@ export function StrategyGroup({
     (k) => passKeys === undefined || passKeys.includes(k),
   )
   const toolType = toolValues(plan, op.tool)?.type
+  const toolD = toolDiameter(plan, op.tool)
 
   // S5: entry details, allowance and finish stepdown are rarely changed: a More row (DF256:
   // a facing's overshoot and its clip are main fields)
   // (inspector-layout.md § Per-inspector target layout), open while a problem is in it
   // (a pass whose keys are all rare, the walls pass, shows them in the open group)
-  const rareKeys = keys.every((k) => RARE_KEYS.has(k)) ? new Set<StrategyKey>() : RARE_KEYS
+  // PW13: the advanced options stay behind More even then
+  const rareKeys = keys.filter((k) => !ADVANCED_KEYS.has(k)).every((k) => RARE_KEYS.has(k))
+    ? ADVANCED_KEYS
+    : RARE_KEYS
   const rare = keys.filter((k) => rareKeys.has(k))
   // DF136 H2 (Q208): the thin-wall hint opens it too (its fix is the point)
   const rareProblem = findings.some(
@@ -258,12 +276,7 @@ export function StrategyGroup({
                 value: v,
                 label: s.choices[key]?.[v] ?? v,
               }))}
-              value={String(
-                resolved ??
-                  (key === 'springPass' || key === 'bothWays' || key === 'workAreaClip'
-                    ? 'off'
-                    : ''),
-              )}
+              value={String(resolved ?? choiceDefault(key, view.strategy))}
               disabled={readOnly}
               onValueChange={(v) => {
                 if (v !== resolved || op.strategy[key] === undefined) set(key, v)
@@ -294,7 +307,9 @@ export function StrategyGroup({
           strategyKey={key}
           label={label}
           stored={stored}
-          resolved={typeof resolved === 'number' ? resolved : undefined}
+          resolved={
+            typeof resolved === 'number' ? resolved : quantityDefault(key, view.strategy, toolD)
+          }
           units={units}
           readOnly={readOnly}
           findings={withFixes(key, fieldMessages(findings, `strategy.${key}`, units))}
@@ -321,8 +336,56 @@ export function StrategyGroup({
   )
 }
 
+/**
+ * A choice's shown value when it resolves to nothing (absent = its default): PW13's walls
+ * direction follows the clearing's, leads are arcs, the order is by depth.
+ */
+function choiceDefault(key: StrategyKey, resolved: PlanOperationView['strategy']): string {
+  switch (key) {
+    case 'springPass':
+    case 'bothWays':
+    case 'workAreaClip':
+      return 'off'
+    case 'finishDirection':
+      return String(resolved['direction'] ?? 'climb')
+    case 'lead':
+      return 'arc'
+    case 'order':
+      return 'depth'
+    default:
+      return ''
+  }
+}
+
+/** PW13: a length or angle shown when it resolves to nothing: the lead radius D/2, the helix angle the ramp angle's. */
+function quantityDefault(
+  key: StrategyKey,
+  resolved: PlanOperationView['strategy'],
+  toolD: number | undefined,
+): number | undefined {
+  if (key === 'leadRadius') return toolD === undefined ? undefined : toolD / 2
+  if (key === 'helixAngle') {
+    const ramp = resolved['rampAngle']
+    return typeof ramp === 'number' ? ramp : undefined
+  }
+  return undefined
+}
+
+/**
+ * PW13's advanced options (docs/plans/proposal-plan-workbench.md#implementation-pw13): always
+ * behind the More row, also in a group whose other keys are all rare (the walls pass).
+ */
+const ADVANCED_KEYS: ReadonlySet<StrategyKey> = new Set<StrategyKey>([
+  'finishDirection',
+  'lead',
+  'leadRadius',
+  'order',
+  'helixAngle',
+])
+
 /** Strategy parameters behind the group's More row (changed in under ~1 in 5 uses). */
 const RARE_KEYS: ReadonlySet<StrategyKey> = new Set<StrategyKey>([
+  ...ADVANCED_KEYS,
   'helixDiameter',
   'rampAngle',
   'finishAllowance',

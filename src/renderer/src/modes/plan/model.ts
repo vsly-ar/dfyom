@@ -814,7 +814,7 @@ export function feedFields(kind: OperationKind): readonly FeedField[] {
 // ── strategy ──────────────────────────────────────────────────────────────────────────────
 
 /** Strategy parameters entered as an angle (°); the other quantities are lengths. */
-export const ANGLE_KEYS: ReadonlySet<StrategyKey> = new Set(['rampAngle'])
+export const ANGLE_KEYS: ReadonlySet<StrategyKey> = new Set(['rampAngle', 'helixAngle'])
 /** Strategy parameters that are a choice of a few values. */
 export const CHOICE_KEYS: ReadonlySet<StrategyKey> = new Set([
   'direction',
@@ -825,6 +825,10 @@ export const CHOICE_KEYS: ReadonlySet<StrategyKey> = new Set([
   'springPass',
   'bothWays',
   'workAreaClip',
+  // PW13
+  'finishDirection',
+  'lead',
+  'order',
 ])
 
 /** A resolved strategy length (mm) or angle (°) as a quantity in the project units. */
@@ -861,7 +865,12 @@ export function shownStrategyKeys(
         // PW6: a floor pass's allowance with the floor pass
         if (key === 'floorAllowance') return resolved['floorAllowance'] !== undefined
         if (key === 'springPass') return Number(resolved['finishAllowance'] ?? 0) > 0
-        if (key === 'helixDiameter') return entry === 'helix'
+        // PW13: the walls pass's options with a walls pass; the lead radius with arc leads
+        if (key === 'finishDirection' || key === 'lead')
+          return Number(resolved['finishAllowance'] ?? 0) > 0
+        if (key === 'leadRadius')
+          return Number(resolved['finishAllowance'] ?? 0) > 0 && resolved['lead'] === undefined
+        if (key === 'helixDiameter' || key === 'helixAngle') return entry === 'helix'
         if (key === 'rampAngle') return entry !== 'plunge'
         if (key === 'finishStepdown') return Number(resolved['finishAllowance'] ?? 0) > 0
         if (key === 'breakthrough') return through
@@ -872,8 +881,15 @@ export function shownStrategyKeys(
         if (key === 'breakthrough') return through
         // AC7: both ways with adaptive clearing only (as a pocket's)
         if (key === 'bothWays') return resolved['clearing'] === 'adaptive'
-        if (key === 'finishStepdown' || key === 'springPass')
+        if (
+          key === 'finishStepdown' ||
+          key === 'springPass' ||
+          key === 'finishDirection' ||
+          key === 'lead'
+        )
           return Number(resolved['finishAllowance'] ?? 0) > 0
+        if (key === 'leadRadius')
+          return Number(resolved['finishAllowance'] ?? 0) > 0 && resolved['lead'] === undefined
         return key !== 'rampAngle' || entry === 'ramp'
       case 'drilling':
         if (key === 'peckDepth' || key === 'peckDecrement')

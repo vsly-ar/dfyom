@@ -15,6 +15,8 @@ import { expect, revealField, test } from './app.fixture'
 const SHOTS = process.env['DFYOM_PW5_SHOTS']
 /** PW6: the separate finishing and drilling passes' captures (1280 × 800, light). */
 const SHOTS6 = process.env['DFYOM_PW6_SHOTS']
+/** PW13: the advanced strategies' captures (as PW6's). */
+const SHOTS13 = process.env['DFYOM_PW13_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -57,7 +59,18 @@ async function shoot(page: Page, name: string): Promise<void> {
  * the capture is about after the resize.
  */
 async function shoot6(page: Page, name: string, before?: () => Promise<void>): Promise<void> {
-  if (SHOTS6 === undefined) return
+  await shootTo(SHOTS6, 'pw6', page, name, before)
+}
+
+/** `shoot6`'s captures into `dir` with file names `<prefix>-<name>-…` (PW13: `pw13`). */
+async function shootTo(
+  dir: string | undefined,
+  prefix: string,
+  page: Page,
+  name: string,
+  before?: () => Promise<void>,
+): Promise<void> {
+  if (dir === undefined) return
   const theme = (t: string | null) =>
     page.evaluate((v) => {
       const el = (
@@ -77,7 +90,7 @@ async function shoot6(page: Page, name: string, before?: () => Promise<void>): P
   for (const t of ['light', 'dark'] as const) {
     await theme(t)
     await page.waitForTimeout(400)
-    await page.screenshot({ path: `${SHOTS6}/pw6-${name}-${t}.png` })
+    await page.screenshot({ path: `${dir}/${prefix}-${name}-${t}.png` })
   }
   await theme('light')
   await page.setViewportSize({ width: 1024, height: 700 })
@@ -85,7 +98,7 @@ async function shoot6(page: Page, name: string, before?: () => Promise<void>): P
   await before?.()
   await page.mouse.move(1, 1)
   await page.waitForTimeout(400)
-  await page.screenshot({ path: `${SHOTS6}/pw6-${name}-1024-light.png` })
+  await page.screenshot({ path: `${dir}/${prefix}-${name}-1024-light.png` })
   await theme(null)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.waitForTimeout(300)
@@ -297,6 +310,89 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
   })
 
   // ── every toolpath generates ───────────────────────────────────────────────────────────────
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+})
+
+test('PW13: the walls pass’s direction and leads, the clearing’s order and helix angle behind More', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const planId = await workbenchPlan(page)
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const dock = dockOf(page)
+  const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
+  await list.getByRole('button', { name: /^Pocket 1/ }).click()
+  await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
+  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  const passes = dock.getByRole('list', { name: 'Passes of the operation' })
+  const strategy = async () =>
+    (
+      await bridgeCall<{ operations: { kind: string; strategy: Record<string, unknown> }[] }>(
+        page,
+        'plan.operation.list',
+        { planId },
+      )
+    ).operations.find((o) => o.kind === 'pocket')!.strategy
+
+  // ── Walls: More › Cut direction Conventional, Lead-in/out Line ─────────────────────────────
+  await passes.getByRole('button', { name: /^Walls/ }).click()
+  const walls = dock.getByRole('region', { name: 'Walls', exact: true })
+  const wallsMore = walls.getByRole('button', { name: /More/ })
+  await expect(wallsMore).toContainText('Lead-in/out')
+  if ((await wallsMore.getAttribute('aria-expanded')) !== 'true') await wallsMore.click()
+  const direction = walls.getByRole('radiogroup', { name: 'Cut direction' })
+  await expect(direction.getByRole('radio', { name: 'Climb' })).toBeChecked()
+  await expect(walls.getByLabel('Lead radius', { exact: true })).toHaveValue('3 mm')
+  await direction.getByRole('radio', { name: 'Conventional' }).click()
+  await expect(direction.getByRole('radio', { name: 'Conventional' })).toBeChecked()
+  await walls
+    .getByRole('radiogroup', { name: 'Lead-in/out' })
+    .getByRole('radio', { name: 'Line' })
+    .click()
+  // straight leads have no radius
+  await expect(walls.getByLabel('Lead radius', { exact: true })).toHaveCount(0)
+  await expect.poll(async () => (await strategy())['finishDirection']).toBe('conventional')
+  expect((await strategy())['lead']).toBe('line')
+  await expectFits(walls)
+  await shootTo(SHOTS13, 'pw13', page, 'walls-more', async () => {
+    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    await passes.getByRole('button', { name: /^Walls/ }).click()
+    await expectFits(walls)
+  })
+
+  // ── Clearing: More › Order By region, Helix angle ──────────────────────────────────────────
+  await passes.getByRole('button', { name: /^Clearing/ }).click()
+  const clearing = dock.getByRole('region', { name: 'Clearing', exact: true })
+  await revealField(clearing, 'Helix angle')
+  // the helix angle follows the ramp angle until entered
+  await expect(clearing.getByLabel('Helix angle', { exact: true })).toHaveValue('3°')
+  await clearing
+    .getByRole('radiogroup', { name: 'Order' })
+    .getByRole('radio', { name: 'By region' })
+    .click()
+  const helix = clearing.getByLabel('Helix angle', { exact: true })
+  await helix.fill('2')
+  await helix.press('Enter')
+  await page.mouse.click(1, 400)
+  await expect.poll(async () => (await strategy())['helixAngle']).toBe(2)
+  expect((await strategy())['order']).toBe('region')
+  await helix.scrollIntoViewIfNeeded()
+  await expectFits(clearing)
+  await shootTo(SHOTS13, 'pw13', page, 'clearing-more', async () => {
+    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    await passes.getByRole('button', { name: /^Clearing/ }).click()
+    await clearing.getByLabel('Helix angle', { exact: true }).scrollIntoViewIfNeeded()
+  })
+
+  // ── the toolpath generates with them ───────────────────────────────────────────────────────
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
 })

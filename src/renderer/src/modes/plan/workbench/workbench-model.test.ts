@@ -145,6 +145,9 @@ describe('Roughing pass clearing fields (PW8)', () => {
       'entry',
       'helixDiameter',
       'rampAngle',
+      // PW13
+      'helixAngle',
+      'order',
       'cornerRadius',
       'clearing',
       'bothWays',
