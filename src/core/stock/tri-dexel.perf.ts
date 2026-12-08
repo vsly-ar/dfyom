@@ -33,9 +33,16 @@ const MB = 1024 * 1024
 const CEILING = 8
 /**
  * SM-10a: the tilted sweep resamples through a frame grid; the rays along a row or column walk its
- * runs (measured 2.4–2.9× on a loaded machine, 5.7–9× before the runs).
+ * runs (measured 2.4–2.9× on a loaded machine, 5.7–9× before the runs; 2.0–2.1× since the interval
+ * pool reuses its slots, 2026-12-08).
  */
-const TILTED_CEILING = 5
+const TILTED_CEILING = 4
+
+/** The models' fingerprints (`fingerprint`), taken before the pool reused its slots (2026-12-08). */
+const TOP_BOTTOM = 'db4efb7ed76de41e'
+const SIDE = '7ff90b48343f19b6'
+const MEMORY = '4ce9192028628034'
+const TILTED = '9aab1ee4364e76b2'
 
 /** Whether two snapshots hold the same values, typed arrays compared byte for byte. */
 function sameBytes(a: unknown, b: unknown): boolean {
@@ -53,6 +60,37 @@ function sameBytes(a: unknown, b: unknown): boolean {
   return ka.every((k) =>
     sameBytes((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
   )
+}
+
+/**
+ * A fingerprint of a snapshot's values (keys sorted, typed arrays byte for byte; FNV-1a in two
+ * lanes): the interval pool's layout (slots reused, compacted) never changes the truth, so these
+ * stay pinned until a change means to cut differently (then they are updated with it).
+ */
+function fingerprint(o: unknown): string {
+  let a = 0x811c9dc5
+  let b = 0x01000193
+  const byte = (x: number) => {
+    a = Math.imul(a ^ x, 0x01000193) >>> 0
+    b = Math.imul(b ^ x, 0x0100019d) >>> 0
+  }
+  const text = (t: string) => {
+    for (let i = 0; i < t.length; i++) byte(t.charCodeAt(i) & 0xff)
+  }
+  const walk = (v: unknown): void => {
+    if (ArrayBuffer.isView(v)) {
+      text(`T${v.byteLength}`)
+      const x = new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
+      for (let i = 0; i < x.length; i++) byte(x[i]!)
+    } else if (typeof v !== 'object' || v === null) text(`V${String(v)}`)
+    else
+      for (const k of Object.keys(v).sort()) {
+        text(`K${k}`)
+        walk((v as Record<string, unknown>)[k])
+      }
+  }
+  walk(o)
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')
 }
 
 /** The lowest of three medians of `n` runs each, after a warm-up (as z-dexel.perf.ts). */
@@ -94,6 +132,7 @@ describe('the tri-dexel (SM-6 budgets)', () => {
         `tri-dexel ${xyz.toFixed(0)} ms (${(xyz / z).toFixed(2)}×); model ` +
         `${(zOnly.model.bytes / MB).toFixed(1)} MB → ${(sim.model.bytes / MB).toFixed(1)} MB`,
     )
+    expect(fingerprint(sim.model.snapshot())).toBe(TOP_BOTTOM)
     expect(xyz).toBeLessThan(CEILING * z)
   })
 
@@ -120,6 +159,7 @@ describe('the tri-dexel (SM-6 budgets)', () => {
         `(${(xyz / z).toFixed(2)}×); volume ${sim.model.volume().toFixed(0)} vs ` +
         `${ref.volume().toFixed(0)} mm³ from the top`,
     )
+    expect(fingerprint(sim.model.snapshot())).toBe(SIDE)
     expect(xyz).toBeLessThan(CEILING * z)
   })
 
@@ -147,6 +187,7 @@ describe('the tri-dexel (SM-6 budgets)', () => {
         `${(m.bytes / MB).toFixed(1)} MB (snapshot ${(snap.bytes / MB).toFixed(1)} MB), ` +
         `carved in ${carveMs.toFixed(0)} ms`,
     )
+    expect(fingerprint(snap)).toBe(MEMORY)
     expect(m.bytes).toBeLessThanOrEqual(160 * MB)
   })
 
@@ -213,6 +254,7 @@ describe('the tri-dexel (SM-6 budgets)', () => {
         `${stats.spans} spans; height field in the frame (${field.nu} × ${field.nv}) ` +
         `${fieldMs.toFixed(0)} ms; model ${(m.bytes / MB).toFixed(1)} MB`,
     )
+    expect(fingerprint(m.snapshot())).toBe(TILTED)
     expect(tri).toBeLessThan(TILTED_CEILING * z)
   })
 })

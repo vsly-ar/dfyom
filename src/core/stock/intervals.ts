@@ -1,9 +1,11 @@
 /**
  * Material intervals per ray (stock model SM-5): a pooled store of sorted, disjoint
  * `[enter, exit]` intervals (float32) for `n` rays of one family. A ray nobody carved holds the
- * whole `[lo, hi]` and costs nothing; a carved ray gets a slot in one shared array, moved to its
- * end with half as much room again when it outgrows it (the pool compacts once a quarter of it is
- * left behind; a snapshot's state is compacted). Growth by halves keeps a model with every ray in
+ * whole `[lo, hi]` and costs nothing; a carved ray gets a slot in one shared array, moved to a
+ * slot with half as much room again when it outgrows it. A slot left behind is taken again by the
+ * next ray needing that room (a free list per room, linked through the slots themselves); the pool
+ * compacts once a quarter of it is left behind all the same, and a snapshot's state is compacted,
+ * so the layout never shows in a state or an answer. Growth by halves keeps a model with every ray in
  * three intervals within its 64 MB at 300 × 200 × 50 mm, 0.25 mm (z-dexel.perf.ts).
  * Doc: docs/architecture/stock-model.md#the-z-dexel-kernel-sm-5
  *
@@ -40,6 +42,10 @@ export class IntervalPool {
   private used: number
   /** Floats of slots left behind by moved rays. */
   private waste = 0
+  /** Per room (intervals): the first slot left behind of that room, linked through `links`. */
+  private free: number[] = []
+  /** `data`'s buffer read as int32: a free slot's first float holds the next free slot. */
+  private links = new Int32Array(0)
 
   /** `n` rays, each the whole `[lo, hi]` (stock-frame coordinates along the family's axis). */
   constructor(
@@ -58,6 +64,7 @@ export class IntervalPool {
     p.count = s.count?.slice()
     p.room = s.room?.slice()
     p.data = s.data.slice()
+    p.links = new Int32Array(p.data.buffer)
     p.used = s.used
     return p
   }
@@ -163,10 +170,22 @@ export class IntervalPool {
       const L = Math.fround(this.lo)
       const H = Math.fround(this.hi)
       if (hi <= L || lo >= H) return 0
-      const after: number[] = []
-      if (L < lo) after.push(L, lo)
-      if (H > hi) after.push(hi, H)
-      this.write(k, after)
+      // the ray's first slot, written in place (no temporary array: SM-10a's transfer carves
+      // about a million rays for the first time)
+      const at = this.firstSlot(k)
+      const d = this.data
+      let m = 0
+      if (L < lo) {
+        d[at] = L
+        d[at + 1] = lo
+        m = 1
+      }
+      if (H > hi) {
+        d[at + 2 * m] = hi
+        d[at + 2 * m + 1] = H
+        m++
+      }
+      this.count![k] = m
       return Math.min(H, hi) - Math.max(L, lo)
     }
     // SM-6 cuts rays from the side millions of times: in place, without copies
@@ -186,13 +205,7 @@ export class IntervalPool {
         d[s + 2 * q + 2] = hi
         d[s + 2 * q + 3] = b
         count[k] = n + 1
-      } else {
-        const after: number[] = []
-        for (let p = 0; p < n; p++)
-          if (p === q) after.push(a, lo, hi, b)
-          else after.push(d[s + 2 * p]!, d[s + 2 * p + 1]!)
-        this.write(k, after)
-      }
+      } else this.split(k, q, lo, hi)
       return hi - lo
     }
     let removed = 0
@@ -220,47 +233,84 @@ export class IntervalPool {
     return removed
   }
 
-  /** Writes ray k's intervals (flat pairs), moving it to a larger slot when they do not fit. */
-  private write(k: number, flat: readonly number[]): void {
+  /** Ray k's first slot (`FIRST_ROOM` intervals, none yet); returns where it starts. */
+  private firstSlot(k: number): number {
     if (this.start === undefined) {
       this.start = new Int32Array(this.n).fill(WHOLE)
       this.count = new Uint16Array(this.n)
       this.room = new Uint16Array(this.n)
     }
-    const start = this.start
+    const s = this.take(FIRST_ROOM)
+    this.start[k] = s
+    this.room![k] = FIRST_ROOM
+    return s
+  }
+
+  /**
+   * Ray k's interval q cut in two by `(lo, hi)` when its slot is full: the ray moves to a slot
+   * with half as much room again, copied with the cut in place (no temporary array).
+   */
+  private split(k: number, q: number, lo: number, hi: number): void {
+    const start = this.start!
     const count = this.count!
     const room = this.room!
-    const need = flat.length / 2
-    let s = start[k]!
-    if (s === WHOLE || need > room[k]!) {
-      if (s !== WHOLE) this.waste += 2 * room[k]!
-      const r = Math.max(FIRST_ROOM, s === WHOLE ? need : room[k]! + (room[k]! >> 1), need)
-      s = this.allocate(2 * r)
-      start[k] = s
-      room[k] = r
-    }
-    for (let q = 0; q < flat.length; q++) this.data[s + q] = flat[q]!
-    count[k] = need
+    const n = count[k]!
+    const old = room[k]!
+    const r = Math.max(FIRST_ROOM, old + (old >> 1), n + 1)
+    const t = this.take(r) // may lay the pool anew: read `data` after it
+    const d = this.data
+    const s = start[k]!
+    for (let p = 0; p < 2 * q + 1; p++) d[t + p] = d[s + p]!
+    d[t + 2 * q + 1] = lo
+    d[t + 2 * q + 2] = hi
+    for (let p = 2 * q + 1; p < 2 * n; p++) d[t + p + 2] = d[s + p]!
+    start[k] = t
+    room[k] = r
+    count[k] = n + 1
+    this.release(s, old)
     if (this.waste > this.used / 4 && this.used > 1024) this.compact()
+  }
+
+  /** A slot of `room` intervals: one left behind of that room, else at the end of the pool. */
+  private take(room: number): number {
+    const at = this.free[room] ?? WHOLE
+    if (at === WHOLE) return this.allocate(2 * room)
+    this.free[room] = this.links[at]!
+    this.waste -= 2 * room
+    return at
+  }
+
+  /** The slot at `at` of `room` intervals left behind (taken again by the next ray needing it). */
+  private release(at: number, room: number): void {
+    this.links[at] = this.free[room] ?? WHOLE
+    this.free[room] = at
+    this.waste += 2 * room
   }
 
   /** `floats` more at the end of the pool; returns where they start. */
   private allocate(floats: number): number {
     if (this.used + floats > this.data.length) {
       const need = this.used + floats
-      const grown = new Float32Array(Math.max(1024, need + (need >> 1)))
+      const grown = new Float32Array(Math.max(1024, need + (need >> 2)))
       grown.set(this.data.subarray(0, this.used))
       this.data = grown
+      this.links = new Int32Array(grown.buffer)
     }
     const at = this.used
     this.used += floats
     return at
   }
 
-  /** Moves every carved ray's slot to the front, in ray order (deterministic). */
+  /**
+   * Moves every carved ray's intervals to the front, in ray order (deterministic), each slot
+   * keeping its room. Only the intervals are copied, element by element (a view per ray cost more
+   * than the copy).
+   */
   private compact(): void {
     const start = this.start!
+    const count = this.count!
     const room = this.room!
+    const from = this.data
     let total = 0
     for (let k = 0; k < this.n; k++) if (start[k] !== WHOLE) total += 2 * room[k]!
     const data = new Float32Array(Math.max(1024, total + (total >> 2)))
@@ -268,12 +318,15 @@ export class IntervalPool {
     for (let k = 0; k < this.n; k++) {
       const s = start[k]!
       if (s === WHOLE) continue
-      data.set(this.data.subarray(s, s + 2 * room[k]!), at)
+      const e = 2 * count[k]!
+      for (let p = 0; p < e; p++) data[at + p] = from[s + p]!
       start[k] = at
       at += 2 * room[k]!
     }
     this.data = data
+    this.links = new Int32Array(data.buffer)
     this.used = at
     this.waste = 0
+    this.free = []
   }
 }
