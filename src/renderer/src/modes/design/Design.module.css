@@ -2512,3 +2512,30 @@
   align-content: start;
   min-height: 0;
 }
+
+/* SM-10e: a plane row of the navigator's "Planes" group (PlanesGroup.tsx): the row selects it */
+.planeButton {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.planeButton[aria-pressed='true'] .importName {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.planeButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

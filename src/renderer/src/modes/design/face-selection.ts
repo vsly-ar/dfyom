@@ -33,6 +33,8 @@ export interface SelectedFace {
   /** Nominal level below the stock face of its direction (0 on the stock face, −depth below). */
   readonly faceZ: number
   readonly stockFace: boolean
+  /** SM-10e: the user plane the face lies on (the plane itself or a floor on it). */
+  readonly plane?: string
 }
 
 /** The face a surface id names when it may carry operations (a face target), else undefined. */
@@ -47,8 +49,13 @@ export function faceOf(part: DesignPart, surface: string): SelectedFace | undefi
     direction: e.direction,
     faceZ: e.faceZ.toNumber(),
     stockFace: STOCK_FACES.includes(e.id),
+    ...(e.plane === undefined ? {} : { plane: e.plane }),
   }
 }
+
+/** SM-10e: whether the face is a user plane itself (not a floor on one). */
+export const isPlaneFace = (face: SelectedFace | undefined): boolean =>
+  face?.plane !== undefined && face.plane === face.id
 
 /** The selected face, if the design selection is a face that still exists. */
 export function selectedFace(
@@ -70,7 +77,8 @@ export function clickedFace(
 ): SelectedFace | undefined {
   if (part === undefined) return undefined
   const face = faceOf(part, surface)
-  return face !== undefined && (face.stockFace || alt) ? face : undefined
+  // SM-10e: a user plane is selected as a stock face is
+  return face !== undefined && (face.stockFace || isPlaneFace(face) || alt) ? face : undefined
 }
 
 /** Where Add puts an operation of `kind` with `face` selected: its `on` and the room it has there. */
@@ -90,6 +98,8 @@ export function addTarget(
   stock: StockSize,
 ): AddTarget {
   const local = localStock(face.direction, stock)
+  // SM-10e: a facing on a plane faces the whole plane
+  if (kind === 'facing' && isPlaneFace(face)) return { on: face.id, room: local }
   if (kind === 'facing' || kind === 'profile')
     return { on: STOCK_FACE[face.direction], room: local }
   return {

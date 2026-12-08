@@ -5,7 +5,7 @@
 import type { OperationKind } from '../../../../core/design/part.dto'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import { useSettings } from '../../shell/ShellContext'
-import { addTarget, selectedFace, type SelectedFace } from './face-selection'
+import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './face-selection'
 import { facingDepthSuggestion } from './facing-depth'
 import { lineAcross } from './line-geometry'
 import { addArgs, type DesignPart } from './model'
@@ -30,6 +30,8 @@ export interface AddOperation {
   addEngraving(): Promise<void>
   /** DF185: a ridge along the cut-out profile (layer-joints.md § UI). */
   addJoint(): Promise<void>
+  /** SM-10e: a plane tilted from the selected face's direction (else the top); selected. */
+  addPlane(): Promise<void>
 }
 
 export function useAddOperation(part: DesignPart): AddOperation {
@@ -93,5 +95,13 @@ export function useAddOperation(part: DesignPart): AddOperation {
     const r = await call('design.joint.set', { partId: part.dto.id, side: 'ridge' })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
-  return { face, add, addHole, addPattern, addEngraving, addJoint }
+  // SM-10e: a plane on the selected face's direction (the defaults: 15° about its front edge)
+  const addPlane = async () => {
+    const r = await call('design.plane.set', {
+      partId: part.dto.id,
+      ...(face !== undefined ? { face: face.direction } : {}),
+    })
+    if (r.ok) select(faceSelectionId((r.value as { planeId: string }).planeId))
+  }
+  return { face, add, addHole, addPattern, addEngraving, addJoint, addPlane }
 }

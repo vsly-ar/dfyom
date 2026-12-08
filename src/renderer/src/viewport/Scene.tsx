@@ -46,6 +46,7 @@ import { deviationColours, type DeviationView } from './deviation'
 import { RunLayer, type RunScene, type ToolpathView } from './RunLayer'
 import { SplitLayer, type SplitOverlay } from './SplitLayer'
 import { ConstructionLayer, type ConstructionOverlay } from './ConstructionLayer'
+import { PlaneLayer, type PlaneView } from './PlaneLayer'
 
 export interface SceneProps {
   /** DF228 RL1: the frame loop is paused (Run's maximised dock covers the view). */
@@ -71,6 +72,8 @@ export interface SceneProps {
   hovered?: string | null
   /** Construction surfaces' dashed outlines, pickable in pick mode (DF118 V3). */
   construction?: readonly ConstructionOverlay[] | null
+  /** User planes (SM-10e): translucent sections, hinge edges, the selected one's angle. */
+  planes?: readonly PlaneView[] | null
   /** Face-frame axes of the selected operation's face (task F1). */
   frame?: FrameOverlay | null
   /** Anchor marker of the selected feature (task F2). */
@@ -149,7 +152,11 @@ export function Scene(props: SceneProps): React.JSX.Element {
       ) : (
         <>
           {/* DF227 SM4: the simulated stock is drawn instead of the part */}
-          {mesh && triangleCount(mesh) > 0 && props.run?.simStock === undefined ? (
+          {/* SM-10e: as the tilted setup's cut stock (the solid in-process stock) */}
+          {mesh &&
+          triangleCount(mesh) > 0 &&
+          props.run?.simStock === undefined &&
+          props.run?.inProcessStock?.solid !== true ? (
             <PartMesh {...props} mesh={mesh} />
           ) : null}
           {/* DF227 SM4b: not over the simulated stock (its dashed edges read as seams there) */}
@@ -200,6 +207,14 @@ export function Scene(props: SceneProps): React.JSX.Element {
           palette={palette}
           reducedMotion={props.reducedMotion ?? false}
           onHover={props.onHover}
+          onClick={props.onClick}
+        />
+      ) : null}
+      {props.planes && props.planes.length > 0 && !props.split ? (
+        <PlaneLayer
+          planes={props.planes}
+          palette={palette}
+          reducedMotion={props.reducedMotion ?? false}
           onClick={props.onClick}
         />
       ) : null}

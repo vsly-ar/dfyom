@@ -387,6 +387,7 @@ export function itemName(part: PartDTO, id: string): string {
   return (
     part.operations.find((o) => o.id === id)?.name ??
     part.features?.find((f) => f.id === id)?.name ??
+    part.planes?.find((p) => p.id === id)?.name ??
     m.unknownOperation
   )
 }
@@ -399,6 +400,9 @@ export const dfmNames = (part: PartDTO): DfmNames => ({
 
 /** Human name of a surface id from the part's operation names ("Pocket 1 floor", "Stock top"). */
 export function surfaceLabel(part: PartDTO, id: string): string {
+  // SM-10e: a user plane is a face target named by itself ("Bevel")
+  const plane = part.planes?.find((p) => p.id === id)
+  if (plane !== undefined) return plane.name
   const dot = id.indexOf('.')
   const owner = dot < 0 ? id : id.slice(0, dot)
   const role = dot < 0 ? '' : id.slice(dot + 1)
@@ -482,11 +486,21 @@ export function onChoices(
   table: SurfaceTable,
   index: number,
   kind: OperationKind,
+  /** SM-10e: an operation (not a feature) may stand on a user plane. */
+  operation = false,
 ): SurfaceChoice[] {
   const stockOnly = kind === 'facing' || kind === 'profile'
+  // SM-10e: facing, pocket and drilling stand on user planes too (a facing on the whole plane)
+  const onPlanes = operation && (kind === 'facing' || kind === 'pocket' || kind === 'drilling')
   const choices = table
     .before(index)
-    .filter((e) => (stockOnly ? STOCK_FACES.includes(e.id) : e.onTarget))
+    .filter((e) =>
+      e.plane !== undefined && !onPlanes
+        ? false
+        : stockOnly
+          ? STOCK_FACES.includes(e.id) || (kind === 'facing' && e.id === e.plane)
+          : e.onTarget,
+    )
     .map((e) => choice(part, e))
     .toSorted(byDirection)
   return disambiguate(part, choices, (c) => c.id)
@@ -507,6 +521,8 @@ export function referenceChoices(
 ): ReferenceChoice[] {
   const choices = table
     .before(index)
+    // SM-10b: a plane's surfaces lie on no part-frame axis (no formula name)
+    .filter((e) => e.plane === undefined)
     .toSorted((a, b) => DIRECTIONS.indexOf(a.direction) - DIRECTIONS.indexOf(b.direction))
     .map((e) => ({ id: coordinateName(e), surface: e.id, label: surfaceLabel(part, e.id) }))
   return disambiguate(part, choices, (c) => c.surface)

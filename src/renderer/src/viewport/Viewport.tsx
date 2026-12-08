@@ -103,6 +103,7 @@ import { ToolpathLegend } from './ToolpathLegend'
 import { classifyWheel, type WheelHistory } from './wheel'
 import { useTokens } from './useTokens'
 import type { ConstructionOverlay } from './ConstructionLayer'
+import type { PlaneView } from './PlaneLayer'
 import styles from './Viewport.module.css'
 
 /** `--delay-indicator` (tokens.css): the outdated tint of a pending evaluation waits this long. */
@@ -167,6 +168,8 @@ export interface ViewportProps {
    * the `pickable` ones take hover and clicks in pick mode, with a normal glyph at their centroid.
    */
   construction?: readonly ConstructionOverlay[] | null
+  /** User planes (stock model SM-10e): drawn translucent; a click selects one or picks it as On. */
+  planes?: readonly PlaneView[] | null
   /** Thin dashed guide loops (part frame): the rotated bounding box while rotation has focus (U2). */
   guide?: readonly OutlineLoop[] | null
   /** Finding markers (part frame): rings round the places a selected item’s findings name, in `--warning` (edge chamfers E3). */
@@ -335,6 +338,7 @@ export function Viewport({
   guide = null,
   findings = null,
   construction = null,
+  planes = null,
   highlight = null,
   ghosts = null,
   referenceOverlay = null,
@@ -954,6 +958,7 @@ export function Viewport({
               : null
           }
           construction={construction}
+          planes={planes}
           hovered={
             pick && hovered && pick.eligible.has(hovered.surface) ? hovered.surface : highlight
           }

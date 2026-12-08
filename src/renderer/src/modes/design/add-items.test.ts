@@ -43,7 +43,7 @@ describe('Add items (DF98)', () => {
       for (const why of Object.values(ADD_EXCEPTIONS[s])) expect(why, s).toMatch(/\S/)
     }
     // Pattern was missing from the empty list and the face; a layer joint is in the menu only
-    expect(SURFACES.map((s) => addItemsFor(s).length)).toEqual([9, 8, 8])
+    expect(SURFACES.map((s) => addItemsFor(s).length)).toEqual([10, 9, 9])
   })
 
   it('labels each item once per surface', () => {

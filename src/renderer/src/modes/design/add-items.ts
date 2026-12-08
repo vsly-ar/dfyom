@@ -7,6 +7,7 @@
 import type { OperationKind } from '../../../../core/design/part.dto'
 import { designMessages } from '../../messages/design'
 import type { IconName } from '../../ui'
+import { isPlaneFace, type SelectedFace } from './face-selection'
 import type { AddOperation } from './useAddOperation'
 
 const m = designMessages
@@ -14,13 +15,13 @@ const f = designMessages.features
 
 /** An operation kind Add makes from the stock (not a chamfer: it needs an edge). */
 export type AddKind = Exclude<OperationKind, 'chamfer'>
-export type AddItemId = AddKind | 'hole' | 'pattern' | 'engraving' | 'joint'
+export type AddItemId = AddKind | 'hole' | 'pattern' | 'engraving' | 'joint' | 'plane'
 /** Where Add items are offered. */
 export type AddSurface = 'menu' | 'empty' | 'face'
 
 export interface AddItem {
   readonly id: AddItemId
-  readonly group: 'operations' | 'features'
+  readonly group: 'operations' | 'features' | 'planes'
   readonly icon: IconName
   /** The design command it sends. */
   readonly command: string
@@ -38,6 +39,8 @@ export const ADD_ITEMS: readonly AddItem[] = [
   { id: 'engraving', group: 'features', icon: 'engraving', command: 'design.engraving.add' },
   // DF185 (layer-joints.md § UI): one folded tool adds it
   { id: 'joint', group: 'features', icon: 'layer-joint', command: 'design.joint.set' },
+  // SM-10e (stock-model.md § UI minimum): a stock face tilted about an edge, one folded tool
+  { id: 'plane', group: 'planes', icon: 'plane', command: 'design.plane.set' },
 ]
 
 /** Items a surface leaves out on purpose, with the reason. */
@@ -79,6 +82,12 @@ export function addItemLabel(id: AddItemId, surface: AddSurface): string {
         ? m.navigator.empty.addPattern
         : m.face.addPattern
   if (id === 'joint') return f.addJoint
+  if (id === 'plane')
+    return surface === 'menu'
+      ? m.planes.add
+      : surface === 'empty'
+        ? m.planes.addEmpty
+        : m.planes.addHere
   if (id === 'engraving')
     return surface === 'menu'
       ? f.addEngraving
@@ -90,7 +99,18 @@ export function addItemLabel(id: AddItemId, surface: AddSurface): string {
 
 /** The item's one-line description (the menu's tooltip, DF18). */
 export function addItemDescription(id: AddItemId): string {
-  return m.describe[id]
+  return id === 'plane' ? m.planes.describe : m.describe[id]
+}
+
+/**
+ * SM-10e: why an item cannot go on the selected face because it lies on a user plane (a plane
+ * takes a facing on itself, a pocket and a drilling; stock-model.md § SM-10b); undefined when it can.
+ */
+export function planeRefusal(id: AddItemId, face: SelectedFace | undefined): string | undefined {
+  if (face?.plane === undefined || id === 'plane') return undefined
+  if (id === 'pocket' || id === 'drilling') return undefined
+  if (id === 'facing' && isPlaneFace(face)) return undefined
+  return m.planes.onlyOn
 }
 
 /** Runs the item through `useAddOperation` (on the selected face, if any). */
@@ -99,5 +119,6 @@ export function runAddItem(add: AddOperation, id: AddItemId): Promise<void> {
   if (id === 'pattern') return add.addPattern()
   if (id === 'engraving') return add.addEngraving()
   if (id === 'joint') return add.addJoint()
+  if (id === 'plane') return add.addPlane()
   return add.add(id)
 }

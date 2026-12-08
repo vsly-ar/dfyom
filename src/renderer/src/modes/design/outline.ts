@@ -222,9 +222,12 @@ export function surfaceFace(on: string, stock: Stock, table: SurfaceTable): Oper
   const direction = entry.mapOr<Direction>('+z', (e) => e.direction)
   const size = stockSize(stock)
   const d = DIRECTION[direction]
+  // SM-10e: a surface on a user plane is drawn in the plane's frame (its w is the plane frame's)
+  const plane = entry.mapOr<string | undefined>(undefined, (e) => e.plane)
+  const tilted = plane === undefined ? undefined : table.planeFrame(plane)
   return {
     direction,
-    frame: faceFrame(direction, size),
+    frame: tilted ?? faceFrame(direction, size),
     w: entry.mapOr(0, (e) => e.faceZ.toNumber()),
     local: { length: size[d.uSize], width: size[d.vSize], thickness: size[d.extent] },
   }

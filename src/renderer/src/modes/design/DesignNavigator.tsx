@@ -39,7 +39,14 @@ import { TooltipSlot } from '../../ui/Tooltip/TooltipSlot'
 import styles from './Design.module.css'
 import { failingOperation, type DesignPart } from './model'
 import { useAddOperation } from './useAddOperation'
-import { addItemDescription, addItemLabel, addItemsFor, runAddItem } from './add-items'
+import {
+  addItemDescription,
+  addItemLabel,
+  addItemsFor,
+  planeRefusal,
+  runAddItem,
+} from './add-items'
+import { PlanesGroup } from './PlanesGroup'
 import { OperationList } from './OperationList'
 import { ImportsGroup } from './ImportsGroup'
 import { operationUnits } from './feature-view'
@@ -224,15 +231,17 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
   // Add puts operations on the selected face, if any (DF22; useAddOperation; DF4 facing depth
   // inside); the items come from add-items.ts, as the empty list's and the face's buttons (DF98)
   const adder = useAddOperation(part)
-  const addItems: MenuEntry[] = (['operations', 'features'] as const).map((group) => ({
+  const addItems: MenuEntry[] = (['operations', 'features', 'planes'] as const).map((group) => ({
     group: f.groups[group],
-    // named by the kind alone (DF17), described in a tooltip (DF18)
+    // named by the kind alone (DF17), described in a tooltip (DF18); SM-10e: with a plane
+    // selected, what a plane does not take is disabled with the reason
     items: addItemsFor('menu')
       .filter((i) => i.group === group)
       .map((i) => ({
         label: addItemLabel(i.id, 'menu'),
         description: addItemDescription(i.id),
         icon: <Icon name={i.icon} />,
+        disabledReason: planeRefusal(i.id, adder.face),
         onSelect: () => void runAddItem(adder, i.id),
       })),
   }))
@@ -356,6 +365,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
           onRemoved={setRemovedToast}
         />
       )}
+      <PlanesGroup part={part} />
       {piece === undefined ? <ImportsGroup part={part} /> : null}
       <ToastRegion>
         {removed !== null ? (
