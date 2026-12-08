@@ -13,8 +13,9 @@ import { NO_CLASS_STATS } from '../toolpath/stats'
 import { bullNose, endMill } from '../toolpath/testing/fixtures'
 import { toolProfile } from '../toolpath/tool-profile'
 import { CrossBatch, faceAxes, sectionRadius, type CrossTarget } from './cross-sweep'
+import { dexelMesh } from './dexel-mesh'
 import { IntervalPool } from './intervals'
-import { meshVolume, triDexelMesh } from './mesh'
+import { meshVolume } from './mesh'
 import { faceSetupFrame } from './query'
 import { SnapshotCache, simulateStock } from './simulate-stock'
 import { TriDexel } from './tri-dexel'
@@ -184,9 +185,9 @@ describe('snapshots with three families', () => {
 describe('the display mesh', () => {
   it('draws the uncut box closed and outward (its volume the stock), and a cut stock smaller', () => {
     const m = new TriDexel(STOCK, 0.25, { families: 'xyz' })
-    const box = triDexelMesh(m)
+    const box = dexelMesh(m)
     expect(meshVolume(box)).toBeCloseTo(40 * 30 * 10, 3)
-    const cut = triDexelMesh(expectOk(simulateStock(withSide())).model)
+    const cut = dexelMesh(expectOk(simulateStock(withSide())).model)
     expect(cut.indices.length).toBeGreaterThan(box.indices.length)
   })
 })

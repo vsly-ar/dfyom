@@ -76,7 +76,7 @@ SM-4: `src/core/stock/` (headless: no DOM or Node imports), the proposal's [API 
 
 - **Contract:** `src/core/stock/query.ts`: `StockQuery` (`key`, `stock`, `cell`, `families`, `intervals`, `materialAlong`, `heightField`, `volume`), `SetupFrame` (origin, u, v, n in the stock frame: origin at the stock box's lower-left-bottom corner), `RayFamily`, `Interval`, `HeightField`, `faceSetupFrame` (a stock face's frame, the face frames of `geometry/face.ts` moved into the stock frame). Tri-dexel-ready: families and intervals per ray; only `z` exists.
 - **Implementations:** the Z-dexel kernel `ZDexel` (`src/core/stock/z-dexel.ts`, [below](#the-z-dexel-kernel-sm-5)), which also implements `StockModel` (`sweep`, `snapshot`); Run's `ColumnMap` holds one (`model`). Test-only: `stock/testing/legacy-cut-maps.ts` reads the offline cut maps as SM-4 did (the byte-equality reference).
-- **Readers:** Plan's in-process display (`inProcessStockMesh`, `stock/mesh.ts`, reads the ±z height fields), Run's "As cut so far" and Plan simulation's start stock (`columnsOf` reads them into a column map's heights). Their output is unchanged (byte-equal on whole-cell stocks).
+- **Readers:** Plan's in-process display (`inProcessStockMesh`, `stock/mesh.ts`, read the ±z height fields until SM-10f meshed the rays, [§ SM-10f](#sm-10f-implemented)), Run's "As cut so far" and Plan simulation's start stock (`columnsOf` reads them into a column map's heights). Their output is unchanged (byte-equal on whole-cell stocks).
 - **Limits:** with the Z family alone (no side setup), `materialAlong` only along ±z and `heightField` only for the ±z face frames. Since SM-6 a plan with a side setup gets all three families: every axis, all six faces, `sample` and `upper` ([§ The tri-dexel](#the-tri-dexel-sm-6)). The region stack is SM-7's ([§ The region stack](#the-region-stack-sm-7)), read by adaptive rests since SM-8 ([§ Adaptive seeding](#adaptive-seeding-sm-8)); `clearance` is SM-9's free function over `heightField` ([§ Holder and shank vs stock](#holder-and-shank-vs-stock-sm-9)); `occupancy` is not built yet.
 
 ## The Z-dexel kernel (SM-5)
@@ -210,12 +210,7 @@ So 3× is out of reach in TypeScript with these semantics: the own face's cut an
 
 - **Stamps** (C4) lower the Z family as before. The X and Y rays above the stamped floor are carved across each stamped run of Z rays, from centre to centre (conservative).
 
-**Display.** With more than one family, `inProcessStockMesh` draws `triDexelMesh`:
-
-- one cell-sized square at each end of each interval of each family, facing out of the material;
-- squares of one row at the same end merged into one.
-
-Walls appear exactly where the X and Y rays meet them. The squares meet at cell edges, so the surface is not a closed solid. With the Z family alone the height-field mesh is unchanged.
+**Display.** Since SM-10f `inProcessStockMesh` draws the truth's closed surface from every family it holds (`dexelMesh`, [§ SM-10f implemented](#sm-10f-implemented)). Before, with more than one family it drew `triDexelMesh` (a cell-sized square at each interval end, not a closed solid), and with the Z family alone a ±z height-field solid.
 
 **Not yet (later slices or follow-ups).**
 

@@ -13,6 +13,8 @@ import type { Move, ToolpathTool, Vec3 } from '../toolpath/model'
 import { bullNose, endMill } from '../toolpath/testing/fixtures'
 import { toolProfile } from '../toolpath/tool-profile'
 import { CROSS_AXES } from './cross-sweep'
+import { dexelMesh } from './dexel-mesh'
+import { meshVolume } from './mesh'
 import { FrameGrid, type FrameTarget, type FrameWalk } from './frame-sweep'
 import { fromFrame, toFrame, turnFrame } from './frames'
 import { faceSetupFrame, type RayAxis, type SetupFrame } from './query'
@@ -219,6 +221,11 @@ describe('the tri-dexel swept from tilted setup frames (SM-10a) against the Mani
             `${axis} removed ${v} vs ${removed}`,
           ).toBeLessThan(0.03)
         expect(Math.abs(box - model.volume() - removed) / removed).toBeLessThan(0.02)
+        // SM-10f: the drawn surface removes what the solid does (within 0.2 % measured)
+        const drawn = box - meshVolume(dexelMesh(model))
+        expect(Math.abs(drawn - removed) / removed, `drawn ${drawn} vs ${removed}`).toBeLessThan(
+          0.01,
+        )
         // points near the cut and anywhere: every family agrees with the oracle away from its surface
         const next = lcg(fx.name.length * 104729)
         let decided = 0
