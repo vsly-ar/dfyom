@@ -13,6 +13,7 @@ import {
   contactRadius,
   dir,
   EPS,
+  fadeEnds,
   loopsBounds,
   noise,
   rows,
@@ -28,6 +29,13 @@ const MIN_PIECE = 0.3
 const SAMPLE = 0.5
 /** The largest turn between two points of a spiral (radians). */
 const MAX_TURN = Math.PI / 18
+/**
+ * PW15b spiral: a turn clipped by the area's boundary fades out over this many contact radii (at
+ * the max depth), and a clipped piece shorter than `SPIRAL_KEEP` ramps is left out (the corners'
+ * short bumpy fragments).
+ */
+const SPIRAL_FADE = 2
+const SPIRAL_KEEP = 3
 /** PW15 radial: the fewest rays reaching the hub (the longest ones: 6 to 11). */
 const MAIN_RAYS = 6
 /** PW15 radial: a ray ramps in over this many contact radii at its inner end. */
@@ -43,7 +51,7 @@ export function decorPatternStrokes(
 ): Stroke[] {
   switch (s.pattern) {
     case 'spiral':
-      return spiralStrokes(loops, s, surface, rnd)
+      return spiralStrokes(loops, s, tool, surface, rnd)
     case 'radial':
       return radialStrokes(loops, s, tool, surface, rnd)
     case 'perlee':
@@ -73,10 +81,14 @@ export function patternCentre(
  * the area's farthest point, one continuous cut clipped to the area. Its depth: with `waves`, a
  * cosine of `waves` lobes per turn between the min and max depth (the lobes line up turn after
  * turn: a rosette); without, the raster's seeded jitter along its length (none at a 100 % min).
+ * PW15b: where the boundary cuts a turn, its depth fades to the surface over `SPIRAL_FADE`
+ * contact radii (a tapered end, as a ray's start), and pieces shorter than `SPIRAL_KEEP` fades
+ * (the corners' scraps) are left out: a clean edge.
  */
 function spiralStrokes(
   loops: readonly Vec2[][],
   s: DecorStrategy,
+  tool: ToolpathTool,
   surface: number,
   rnd: () => number,
 ): Stroke[] {
@@ -103,7 +115,13 @@ function spiralStrokes(
     if (r >= end) break
     theta += Math.min(turnStep, SAMPLE / Math.max(r, SAMPLE))
   }
-  return clipPolyline(loops, pts, MIN_PIECE)
+  const ramp = SPIRAL_FADE * contactRadius(tool, s.depthMax)
+  const start = pts[0]!
+  const same = (q: Vec3) => Math.hypot(q[0] - start[0], q[1] - start[1]) < 1e-9
+  // every end but the spiral's own start (its centre) is where the boundary cut it
+  return clipPolyline(loops, pts, Math.max(MIN_PIECE, SPIRAL_KEEP * ramp)).map((piece) =>
+    fadeEnds(piece, ramp, surface, { start: !same(piece[0]!), end: true }),
+  )
 }
 
 /** The number of trailing zero bits of `i` (> 0). */
@@ -180,7 +198,8 @@ function radialStrokes(
  * Perlée (perlage, engine turning): spots `spot` Ø, `pitch` apart along rows at `angle`, the rows
  * `pitch` apart and every other shifted half a pitch (a staggered grid, each spot overlapping its
  * neighbours). Each spot is one swirl at the max depth: down at its centre, an Archimedean spiral
- * out (a quarter of the tool Ø per turn at most), closed by a full circle at the rim, so its last
+ * out (a flat end half its Ø a turn, another tool its contact radius), closed by a full circle
+ * at the rim, so its last
  * marks run round its centre. The spots are cut row after row, each row the same way (as perlage
  * is laid): every spot's marks lie over the one before it alike, the fish-scale look (the
  * relief's sheen shows it; the depth is the same everywhere). Spots crossing the boundary are cut
@@ -193,15 +212,17 @@ function perleeStrokes(
   surface: number,
 ): Stroke[] {
   const spot = s.spot ?? 2 * tool.diameter
+  const rho = contactRadius(tool, s.depthMax)
   // the tool's centre orbits so its edge (where it cuts at the spot's depth) draws the spot's rim
-  const orbit = Math.max(0, spot / 2 - contactRadius(tool, s.depthMax))
-  // the swirl clears the spot inside the last circle: a flat end at half its Ø a turn, another
-  // tool where it leaves a scallop of a tenth of the depth
-  const cut = contactRadius(tool, s.depthMax)
-  const swirl = Math.max(
-    0.05,
-    toolProfile(tool).flat ? tool.diameter / 2 : 2 * contactRadius(tool, s.depthMax / 10),
-  )
+  const orbit = Math.max(0, spot / 2 - rho)
+  // the swirl clears the spot inside the last circle: a flat end at half its Ø a turn (the circle
+  // alone clears an orbit within its radius); PW15b: another tool at its contact radius a turn, a
+  // light swirl (a scallop of about a quarter of the depth, not a tenth's close grooves), and an
+  // orbit within that radius (the default spot) is a plunge at the centre and the circle: one
+  // dimple with its ring of marks
+  const flat = toolProfile(tool).flat
+  const cut = rho
+  const swirl = Math.max(0.05, flat ? tool.diameter / 2 : rho)
   const u = dir(s.angle)
   const n: Vec2 = [-u[1], u[0]]
   let ulo = Infinity

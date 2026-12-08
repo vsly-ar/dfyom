@@ -22,11 +22,12 @@ import {
 } from './decorative'
 import type { ToolpathTool, Vec2 } from './model'
 import { pathMetrics } from './metrics'
-import { TEXTURE_LENGTH, TEXTURE_PITCH } from '../plan/passes/decor'
+import { perleeSpot, TEXTURE_LENGTH, TEXTURE_PITCH } from '../plan/passes/decor'
 import { decorRelief, RELIEF_BUDGET, reliefPixels } from './decor-relief'
 import { simulateHeightmap } from './simulate'
 import { bullNose, chamferMill, endMill } from './testing/fixtures'
-import { radialRays, swirlSpot } from './decor-patterns'
+import { decorPatternStrokes, radialRays, swirlSpot } from './decor-patterns'
+import { polylineLength } from './decor-geometry'
 
 const ball = (d: number): ToolpathTool => ({ ...bullNose(d, d / 2), type: 'ballEndMill' })
 
@@ -408,6 +409,25 @@ describe('spiral (PW15)', () => {
   })
 })
 
+describe('spiral edge (PW15b)', () => {
+  it('clipped turns fade to the surface at the boundary; no scraps left in the corners', () => {
+    const i = pw15('spiral', { waves: 12, depthMin: 0.5 })
+    const loops = flattenRegion(i.operation.area)
+    const strokes = decorPatternStrokes(loops, i.strategy, i.tool, SURFACE, () => 0.5)
+    const ramp = 2 * contactRadius(i.tool, i.strategy.depthMax)
+    expect(strokes.length).toBeGreaterThan(5)
+    for (const [k, st] of strokes.entries()) {
+      expect(polylineLength(st)).toBeGreaterThanOrEqual(3 * ramp - 1e-9)
+      // the end where the boundary cut it is at the surface (the first piece starts at the centre)
+      expect(st.at(-1)![2]).toBeCloseTo(SURFACE, 9)
+      if (k > 0) expect(st[0]![2]).toBeCloseTo(SURFACE, 9)
+      for (const q of st) expect(q[2]).toBeGreaterThanOrEqual(SURFACE - i.strategy.depthMax - 1e-9)
+    }
+    // the first piece starts at the centre at depth (the rosette's lobe there)
+    expect(strokes[0]![0]![2]).toBeLessThan(SURFACE - 0.4)
+  })
+})
+
 describe('radial (PW15)', () => {
   it('rays at most the pitch apart at the rim, never closer than half that inward', () => {
     const reach = 25
@@ -470,6 +490,49 @@ describe('perlée (PW15)', () => {
     // a larger spot: a swirl out to the orbit first
     const big = swirlSpot([0, 0], 6, 3, 3, 0.1, -3)
     expect(big.length).toBeGreaterThan(pts.length)
+  })
+})
+
+describe('perlée with a ball (PW15b)', () => {
+  it('the default spot is a dimple and its ring: down at the centre, out, one circle', () => {
+    const tool = ball(6)
+    const spot = perleeSpot(tool, 0.1)
+    const rho = contactRadius(tool, 0.1)
+    expect(spot).toBeCloseTo(4 * rho, 9)
+    const i = input({ pattern: 'perlee', depthMax: 0.1, pitch: spot / 2, spot }, tool)
+    const strokes = decorPatternStrokes(
+      flattenRegion(i.operation.area),
+      i.strategy,
+      tool,
+      SURFACE,
+      () => 0.5,
+    )
+    expect(strokes.length).toBeGreaterThan(100)
+    // a spot wholly inside: its centre, then every point on the orbit ρ (no swirl turns)
+    const whole = strokes.filter((st) => st.length > 12)
+    expect(whole.length).toBeGreaterThan(50)
+    for (const st of whole) {
+      const c = st[0]!
+      for (const q of st.slice(1)) expect(Math.hypot(q[0] - c[0], q[1] - c[1])).toBeCloseTo(rho, 6)
+    }
+    // the spots still cover the floor
+    const tp = generateDecor(i).unwrap()
+    const map = simulateHeightmap({
+      stock: STOCK,
+      cell: 0.2,
+      setups: [{ direction: '+z', rotation: 0, toolpaths: [{ tool, toolpath: tp }] }],
+    }).unwrap()[0]!
+    let inside = 0
+    let cut = 0
+    for (let j = 0; j < map.nv; j++)
+      for (let k = 0; k < map.nu; k++) {
+        const x = (k + 0.5) * map.cell
+        const y = (j + 0.5) * map.cell
+        if (x <= 14 || x >= 46 || y <= 14 || y >= 36) continue
+        inside++
+        if (map.h[j * map.nu + k]! < SURFACE - 0.03) cut++
+      }
+    expect(cut / inside).toBeGreaterThan(0.99)
   })
 })
 

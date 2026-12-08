@@ -49,8 +49,22 @@ export const decorDepthDefault = (type: DecorType): number =>
 /** PW15: fluting's default pitch and ramp, × the flute's width at its depth. */
 export const FLUTE_PITCH = 1.5
 export const FLUTE_RAMP = 3
-/** PW15: perlée's default spot Ø, × the tool Ø (its pitch half the spot). */
+/** PW15: perlée's default spot Ø with a flat end mill, × the tool Ø (its pitch half the spot). */
 export const PERLEE_SPOT = 2
+/**
+ * PW15b: perlée's default spot Ø with another tool (a ball, a bull nose, a V-bit), × its contact
+ * radius ρ at the max depth (at least half the tool Ø): the tool goes down at the spot's centre,
+ * swirls out once and rounds its rim (orbit ρ), so each spot reads as one clean dimple with its
+ * ring of marks, not a stack of swirl grooves.
+ */
+export const PERLEE_SPOT_ROUND = 4
+
+/** PW15b: perlée's default spot Ø (mm) for `tool` at `depthMax`. */
+export function perleeSpot(tool: ToolpathTool, depthMax: number): number {
+  return tool.type === 'flatEndMill'
+    ? PERLEE_SPOT * tool.diameter
+    : Math.max(PERLEE_SPOT_ROUND * contactRadius(tool, depthMax), tool.diameter / 2)
+}
 
 /**
  * PW14b: a texture's default shape from the tool's contact radius ρ at the max depth (the half
@@ -89,7 +103,7 @@ export function resolveDecor(
   const scallop =
     mm(s.scallop) ?? depthMax * (type === 'crosshatch' || type === 'radial' ? 0.8 : 0.5)
   const rho = contactRadius(tool, depthMax)
-  const spot = type === 'perlee' ? (mm(s.spot) ?? PERLEE_SPOT * tool.diameter) : undefined
+  const spot = type === 'perlee' ? (mm(s.spot) ?? perleeSpot(tool, depthMax)) : undefined
   const pitch =
     mm(s.pitch) ??
     Math.max(

@@ -38,8 +38,14 @@ const ball = (d: string) => ({
 })
 
 /** The lid with a 60 × 40 × 8 pocket, a flat 6 and a ball 6 (or `tools`) in the library. */
-async function lid(tools = [ball('6')]) {
-  const s = await planSetup({ part: false, stock: LID })
+async function lid(
+  tools = [ball('6')],
+  material?: { readonly name: string; readonly class: 'hardwood' | 'aluminum' },
+) {
+  const s = await planSetup({
+    part: false,
+    stock: material === undefined ? LID : { ...LID, material },
+  })
   const ids: string[] = []
   for (const t of [flat6(), ...tools]) {
     const r = (await s.run('library.tool.add', { values: libraryInput(t) })) as { id: string }
@@ -182,6 +188,32 @@ describe('decorative passes 2 (PW15)', () => {
     ).operations.find((o) => o.id === decorPlanOperationId(pocket.id, 'perlee'))!
     expect(row.strategy).toMatchObject({ spot: 12, pitch: 6, depthMax: 0.1 })
     for (const z of cutZ(toolpath(row.id))) expect(z).toBeCloseTo(-8.1, 9)
+  })
+
+  it('PW15b: default feeds stay within the machine; the expected rpm clamp is no finding', async () => {
+    // aluminium and a ball at 0.3 mm: the calculator wants far more than the spindle's max
+    const { s, planId, pocket, update, warnings } = await lid([ball('6')], {
+      name: '6061',
+      class: 'aluminum',
+    })
+    await update({ passes: [{ type: 'spiral' }, { type: 'flute' }] })
+    const machine = s.plan(planId).machine
+    expect(machine).toBeDefined()
+    const rows = (
+      s.query('plan.operation.list', { planId }) as {
+        operations: {
+          id: string
+          feeds: Record<string, { value: number; source: string; derivation?: { step: string }[] }>
+        }[]
+      }
+    ).operations
+    for (const type of ['spiral', 'flute'] as const) {
+      const row = rows.find((o) => o.id === decorPlanOperationId(pocket.id, type))!
+      expect(row.feeds['spindleSpeed']!.source).toBe('calculator')
+      // the fixture machine's spindle tops out at 30000 rpm
+      expect(row.feeds['spindleSpeed']!.value).toBeLessThanOrEqual(30000)
+    }
+    expect(warnings().filter((w) => w.code === 'feeds.rpmAboveMachine')).toEqual([])
   })
 
   it('a spiral refuses a flat end mill; a fluting built-in preset sets its size and feeds', async () => {
