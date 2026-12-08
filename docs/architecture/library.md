@@ -114,6 +114,16 @@ Built in PW12 of the Plan workbench: library kind **`cuttingPreset`** (model `Pa
 - **Commands:** `library.cuttingPreset.{add,update,remove,list}`; no `.get` (the list carries every field; the `tools/list` budget) and no `fromSnapshot` (a plan copies a preset's values into the pass, not a snapshot). The Library window has no tab for them yet (`LIBRARY_TAB_KINDS` unchanged): Plan's Presets tab lists, applies and saves them.
 - **Import/export:** none beyond copying the files: the library has no import/export of items other than the GRBL `$$` import of a machine.
 
+### Starter tools (DF310)
+
+Hardening DF310 (UX audit 2026-12-08 #7, its first-run part), accepted by delegation, built on a branch 2026-12-08. The library still starts empty and nothing is seeded. But a first plan made with no tools ends in red findings that come from library setup, not from the design. So Plan offers the starter set where that state shows.
+
+- **Where:** the Plan navigator's plan section, while the tool library is empty and the plan is editable: a "No tools" label with its (i) and **Add starter tools**. The machine half of #7 was already covered: the Plan the part card has New machine… (DF45) and Run has it beside its machine select (DF293).
+- **The set** (`src/core/library/starter-tools.ts`, `starterTools(units)`, `library.tool.add` input in the project's unit system): Flat 6 (Ø 6, 2 flutes, LCF 20, OAL 50), Flat 3 (Ø 3, LCF 12, OAL 38), Drill 6 (118°, LCF 30, OAL 66) and V-bit 90° (Ø 12, edge 8.5, OAL 45). Inch projects get Flat 1/4, Flat 1/8, Drill 1/4 and a ½″ V-bit. All carbide, no presets: auto mode's calculator gives the feeds, and the user adds presets in the Library.
+- **Then:** the plan is rebuilt (`plan.rebuild`) when it has no plan-only edits, so its tool resolution picks them. With edits it is not rebuilt, and the user assigns tools in the inspector.
+- **Not done:** the audit's three-row "Shop" checklist in Design, Plan and Run (machine, tools with a material preset, stock). It is a larger onboarding piece for the user to decide on.
+- **Tests:** `library/starter-tools.test.ts` (valid in both unit systems; a plan made with no tools gets tools on the rebuild), `Plan.test.tsx` (DF310: the label, its tip, four adds and the rebuild, the row gone).
+
 ## Machine
 
 v0.1: a 3-axis router or mill on a GRBL-family controller ([ADR 0013](../decisions/0013-grbl-first-controller.md)). Limit fields mirror GRBL `$` settings ([GRBL v1.1 configuration](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Configuration)), so they can be imported from `$$` output ([GRBL `$$` import](#grbl--import)) and configure the virtual machine.

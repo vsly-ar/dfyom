@@ -170,7 +170,7 @@ export function PartSetupDialogs({
             dialog={{
               title: m.stock,
               description: s.setupDescription,
-              info: s.setupInfo,
+              about: { label: s.setupInfo, more: { article: 'stock-setup' } },
               open: true,
               onOpenChange,
               onCloseAutoFocus: returnFocus,
@@ -193,7 +193,7 @@ export function PartSetupDialogs({
           dialog={{
             title: designMessages.parts.newTitle,
             description: designMessages.parts.newDescription,
-            info: designMessages.parts.newInfo,
+            about: { label: designMessages.parts.newInfo, more: { article: 'split-parts' } },
             open: true,
             onOpenChange,
             onCloseAutoFocus: returnFocus,
@@ -209,7 +209,10 @@ export function PartSetupDialogs({
           dialog={{
             title: m.stock,
             description: m.stockEditDescription,
-            info: m.stockEditInfo,
+            about: {
+              label: m.stockEditInfo,
+              more: { article: 'stock-setup', anchor: 'changing-the-stock' },
+            },
             open: true,
             onOpenChange,
             onCloseAutoFocus: returnFocus,

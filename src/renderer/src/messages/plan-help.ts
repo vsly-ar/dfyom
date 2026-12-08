@@ -48,6 +48,8 @@ const OPERATION = {
   presetSave: { article: 'plan-presets', anchor: 'save-as-preset' },
   presetUnreadable: { article: 'plan-presets', anchor: 'unreadable-presets' },
   toolSetup: { article: 'plan-tool', anchor: 'tool-setup' },
+  // DF310: the starter tools on an empty tool library
+  starter: { article: 'plan-tool', anchor: 'starter-tools' },
   feeds: { article: 'feeds-and-speeds' },
   feedSource: { article: 'feeds-and-speeds', anchor: 'where-a-value-comes-from' },
   locks: { article: 'feeds-and-speeds', anchor: 'locks' },

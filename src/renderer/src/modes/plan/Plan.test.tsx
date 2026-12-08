@@ -103,6 +103,32 @@ describe('Plan mode', () => {
     await expectNoAxeViolations()
   })
 
+  it('DF310: an empty tool library offers the starter tools; the plan then picks them', async () => {
+    const t = await renderPlan({
+      plan: false,
+      setup: async (s) => {
+        for (const id of Object.values(s.tools)) {
+          const { revision } = s.query('library.tool.get', { id }) as { revision: number }
+          await s.run('library.tool.remove', { id, revision, confirm: true })
+        }
+        await s.create({ machineLibraryItemId: s.machineId })
+      },
+    })
+    await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
+    const add = await within(t.nav()).findByRole('button', { name: 'Add starter tools' })
+    // the label on screen, its sentence behind the (i)
+    expect(within(t.nav()).getByText('No tools')).toBeVisible()
+    expect(untipped(t.nav()).missing).toEqual([])
+    await expectNoAxeViolations()
+    // (the plan picking them on the rebuild: core starter-tools.test.ts)
+    await t.user.click(add)
+    await waitFor(() => expect(t.callsOf('plan.rebuild')).toHaveLength(1))
+    expect(t.callsOf('library.tool.add')).toHaveLength(4)
+    await waitFor(() =>
+      expect(within(t.nav()).queryByRole('button', { name: 'Add starter tools' })).toBeNull(),
+    )
+  })
+
   it('chooses the machine in the Plan start card: none, several, the last used (DF45)', async () => {
     // an empty machine library: no select, "Create plan" disabled with the reason, New machine…
     let machines: { id: string; name: string }[] = []

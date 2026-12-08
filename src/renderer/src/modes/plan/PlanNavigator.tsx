@@ -11,6 +11,7 @@ import { useId, useState } from 'react'
 import { cutIds } from '../../../../core/plan/cut'
 import type { PlanDTO, PlanStatus } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
+import { starterTools } from '../../../../core/library/starter-tools'
 import { gcodeFileStem } from '../../../../core/post/file-name'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { applyMessages } from '../../messages/apply'
@@ -230,6 +231,14 @@ function PlanView({
           send={send}
           onRebuild={() => (edits > 0 ? setDiscard('rebuild') : void send('plan.rebuild', {}))}
         />
+        <StarterTools
+          plan={plan}
+          units={doc.unitSystem}
+          onAdded={() =>
+            // the plan picks its tools from them on a rebuild (kept edits: the user assigns)
+            edits === 0 && allows(plan, 'plan.rebuild') ? send('plan.rebuild', {}) : undefined
+          }
+        />
       </NavigatorSection>
 
       <MachineSection plan={plan} send={send} units={doc.unitSystem} />
@@ -265,6 +274,63 @@ function PlanView({
         }
       />
       <ExportDialog />
+    </div>
+  )
+}
+
+// ── starter tools ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * Hardening DF310 (UX audit 2026-12-08 #7): an empty tool library leaves every operation without
+ * a tool; one action adds the starter set (`starterTools`) and rebuilds the plan so it picks them.
+ * Doc: docs/architecture/library.md#starter-tools-df310
+ */
+function StarterTools({
+  plan,
+  units,
+  onAdded,
+}: {
+  plan: PlanDTO
+  units: ProjectDoc['unitSystem']
+  onAdded: () => unknown
+}): React.JSX.Element | null {
+  const { bridge } = useShell()
+  // read again after the adds (the library's change event does too)
+  const [added, setAdded] = useState(0)
+  const tools = useLibraryItems('tool', added)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<AppErrorData | undefined>(undefined)
+  if (tools === undefined || tools.length !== 0 || !editable(plan)) return null
+  const add = async () => {
+    setBusy(true)
+    for (const t of starterTools(units)) {
+      const r = await bridge.call('library.tool.add', { values: t.values, units })
+      if (!r.ok) {
+        setError(r.error)
+        setBusy(false)
+        return
+      }
+    }
+    setError(undefined)
+    await onAdded()
+    setAdded((n) => n + 1)
+    setBusy(false)
+  }
+  return (
+    <div className={styles['banner']} role="status">
+      <span className={styles['actions']}>
+        <LabelInfo
+          as="span"
+          label={m.about(m.stale.noTools)}
+          info={planTip('starter', m.stale.noToolsHint)}
+        >
+          {m.stale.noTools}
+        </LabelInfo>
+        <Button size="sm" icon={<Icon name="add" />} disabled={busy} onClick={() => void add()}>
+          {m.stale.addStarterTools}
+        </Button>
+      </span>
+      {error ? <ErrorMessage error={error} title={m.inspector.commandFailed} /> : null}
     </div>
   )
 }

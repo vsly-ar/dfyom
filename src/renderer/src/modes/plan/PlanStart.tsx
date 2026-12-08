@@ -11,6 +11,7 @@ import type { ProjectDoc } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
 import { planMessages } from '../../messages/plan'
+import { planTip } from '../../messages/plan-help'
 import { useShell, useSettings, useUi } from '../../shell/ShellContext'
 import { useDesignPartOf } from '../design/useDesign'
 import { Button, ErrorMessage, Field, FieldIcon, Icon, Info, Select } from '../../ui'
@@ -124,7 +125,7 @@ function PlanStartCard({
               {m.title}
             </h2>
             <Info label={m.info} id={descriptionId} align="start" side="bottom">
-              {m.description}
+              {planTip('plan', m.description)}
             </Info>
           </div>
           {parts.length > 1 ? (

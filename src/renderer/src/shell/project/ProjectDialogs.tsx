@@ -105,7 +105,7 @@ function NewProjectDialog({
       onOpenChange={onOpenChange}
       title={m.newDialog.title}
       description={m.newDialog.description}
-      info={m.newDialog.info}
+      about={{ label: m.newDialog.info, more: { article: 'projects', anchor: 'starting' } }}
       footer={
         <>
           <DialogClose>

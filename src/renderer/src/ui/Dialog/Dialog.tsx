@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from 'react'
 import { ApplyScope, MODAL_ATTR } from '../ApplyButton/ApplyScope'
+import type { HelpTip } from '../info/help-tip'
 import { Info } from '../info/Info'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Dialog.module.css'
@@ -83,10 +84,10 @@ export interface DialogProps {
   hideDescription?: boolean
   /**
    * Hardening DF308 (labels, not sentences; docs/conventions/ui.md#labels-not-sentences-df228):
-   * the description goes behind an (i) beside the title, named by this label ("About new
-   * projects"); it stays the dialog's accessible description.
+   * the description goes behind an (i) beside the title, a help tip named `label` ("About new
+   * projects") whose More › opens `more`; it stays the dialog's accessible description.
    */
-  info?: string
+  about?: { readonly label: string; readonly more: NonNullable<HelpTip['more']> }
   children?: ReactNode
   /** Action buttons, right-aligned in the footer (at most one primary). */
   footer?: ReactNode
@@ -139,7 +140,7 @@ export function Dialog({
   title,
   description,
   hideDescription = false,
-  info,
+  about,
   children,
   footer,
   trigger,
@@ -158,7 +159,7 @@ export function Dialog({
   // Tab from a field whose blur removes nodes (an adjust panel) still reaches the next one (DF235)
   const focusGuard = useFocusMoveGuard()
   const infoId = useId()
-  const inInfo = info !== undefined && typeof description === 'string'
+  const inInfo = about !== undefined && typeof description === 'string'
   return (
     <RadixDialog.Root modal={modal} open={isOpen} onOpenChange={setOpen}>
       {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
@@ -184,8 +185,8 @@ export function Dialog({
               title={<RadixDialog.Title className={styles['title']}>{title}</RadixDialog.Title>}
               info={
                 inInfo ? (
-                  <Info label={info} id={infoId} align="start" side="bottom">
-                    {description}
+                  <Info label={about.label} id={infoId} align="start" side="bottom">
+                    {{ what: description, more: about.more }}
                   </Info>
                 ) : undefined
               }

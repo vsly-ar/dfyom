@@ -152,7 +152,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         up,
         tilt === undefined ? undefined : { plane: tilt.plane, fixture: tilt.fixture },
       )}
-      info={m.info}
+      about={{ label: m.info, more: { article: 'plan-setups' } }}
       footer={
         <RunDialogFooter>
           {/* DF206: outlined, so Start never reads as the way out */}

@@ -105,7 +105,7 @@ export interface StockEdit {
 /** The dialog's own props (title, description, open state, focus return). */
 type StockDialogProps = Pick<
   DialogProps,
-  'title' | 'description' | 'info' | 'open' | 'onOpenChange' | 'onCloseAutoFocus'
+  'title' | 'description' | 'about' | 'open' | 'onOpenChange' | 'onCloseAutoFocus'
 >
 
 export function StockSetup({

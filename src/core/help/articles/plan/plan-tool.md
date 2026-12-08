@@ -1,7 +1,7 @@
 ---
 title: Tool in Plan
 section: Plan
-aliases: plan tool, why this tool, tool setup
+aliases: plan tool, why this tool, tool setup, starter tools, no tools
 ---
 
 Each plan operation is cut with one tool from the Library, chosen automatically or by you.
@@ -21,3 +21,7 @@ The **Tool preset** (the tool's own [[cutting-presets|cutting preset]]) gives th
 ## Tool setup
 
 How far the tool sticks out of the collet and which holder it sits in matter for depth and clearance: see [[tool-changes#minimum-stickout|minimum stickout]] and the [[tool-holder]].
+
+## Starter tools
+
+With an empty tool library no operation has a tool, and the plan shows **No tools**. **Add starter tools** adds a common first set to the Library: a 6 mm and a 3 mm two-flute flat end mill, a 6 mm drill and a 12 mm 90° V-bit (inch projects: ¼″, ⅛″, ¼″ and ½″). The plan is then rebuilt and picks its tools from them; a plan with plan-only edits keeps them, and you choose the tools in the inspector. Edit the tools in the Library to match the ones you own.

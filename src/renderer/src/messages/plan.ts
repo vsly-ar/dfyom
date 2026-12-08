@@ -108,6 +108,11 @@ export const planMessages = {
     partRemoved: 'Part removed',
     partRemovedHint: 'The part of this plan was removed from the design.',
     rebuild: 'Rebuild plan',
+    /** DF310: an empty tool library: its label, its (i) and the one action. */
+    noTools: 'No tools',
+    noToolsHint:
+      'The tool library is empty, so no operation has a tool. Add starter tools: a 6 mm and a 3 mm flat end mill, a 6 mm drill and a 90° V-bit (inch projects: ¼″, ⅛″, ¼″, ½″). The plan then picks its tools from them.',
+    addStarterTools: 'Add starter tools',
     discardTitle: (n: number) =>
       `Rebuild discards ${plural(n, 'plan-only edit', 'plan-only edits')}`,
     discardDraftTitle: (n: number) =>
