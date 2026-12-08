@@ -6,37 +6,28 @@
 // the header after the material check, the travel pass and the holder check.
 import Module, { type Manifold, type ManifoldToplevel } from 'manifold-3d/manifold.js'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
-import { createDispatcher, type Dispatcher } from '../commands/dispatcher'
-import { createInProcessWorkers } from '../commands/jobs'
-import { createAppRegistry } from '../commands/registry'
-import { fakeIds, uiSource } from '../commands/testing'
-import { testStock } from '../design/design.fixture'
-import type { UserPlaneDTO } from '../design/part.dto'
+import { uiSource } from '../commands/testing'
 import { applyPlacement, type Placement, type Vec3 } from '../geometry/model'
 import { planeFrame } from '../geometry/plane'
 import { nodeManifoldSource } from '../geometry/testing/node-wasm'
-import { qty } from '../library/library.fixture'
-import type { ExportFiles } from '../post/plan-export'
 import { CROSS_AXES } from '../stock/cross-sweep'
 import type { RayAxis } from '../stock/query'
 import { simulateStock, tiltedFrame } from '../stock/simulate-stock'
 import { lcg, oracleFill } from '../stock/testing/manifold-oracle'
 import type { TriDexel } from '../stock/tri-dexel'
-import { createToolpathCache } from '../toolpath/cache'
 import { toolpathTool } from '../toolpath/inputs'
 import type { Toolpath } from '../toolpath/model'
 import { simulateTilt, type SimulateSetup } from '../toolpath/simulate'
 import { setupTilt } from './inputs'
 import { loadPlan } from './plan'
-import { planSetup } from './plan.fixture'
 import { setupDirection } from './setups'
+import { TILTED_STOCK, tiltedPlan } from './tilted.fixture'
 
 const ui = uiSource()
 const CELL = 0.25
 const BAND = 3 * CELL
-const STOCK = { length: 100, width: 60, thickness: 30 }
+const STOCK = TILTED_STOCK
 const DEG = Math.PI / 180
 
 let wasm: ManifoldToplevel
@@ -46,66 +37,6 @@ beforeAll(async () => {
   wasm = await factory({ wasmBinary: nodeManifoldSource().wasmBinary })
   wasm.setup()
 })
-
-const PLANE: UserPlaneDTO = {
-  id: 'plane1',
-  name: 'Bevel',
-  face: '+z',
-  hinge: 'vMin',
-  angle: qty('angle', '15°'),
-}
-
-/** A plan on the 100 × 60 × 30 block: a pocket on the 15° plane and a pocket on the top face. */
-async function tiltedPlan() {
-  const s = await planSetup({ part: false, stock: testStock('30') })
-  const doc = s.d.doc
-  const written: string[] = []
-  const files: ExportFiles = {
-    write(target, text) {
-      written.push(text)
-      return Promise.resolve(Ok({ filePath: target }))
-    },
-  }
-  const d: Dispatcher = createDispatcher({
-    registry: expectOk(createAppRegistry()),
-    doc: {
-      ...doc,
-      parts: { ...doc.parts, [s.partId]: { ...doc.parts[s.partId]!, planes: [PLANE] } },
-    },
-    ids: fakeIds(),
-    services: {
-      workers: createInProcessWorkers(),
-      library: s.library,
-      toolpaths: createToolpathCache(),
-      exportFiles: files,
-    },
-  })
-  const run = async (name: string, args: object) => expectOk(await d.dispatch(name, args, ui)).value
-  const partId = s.partId
-  // the axis pocket first in design order would not matter: the tilted setup comes last
-  await run('design.pocket.add', {
-    partId,
-    on: 'plane1',
-    shape: {
-      kind: 'rectangle',
-      center: ['50', '20'],
-      length: '30',
-      width: '16',
-      cornerRadius: '4',
-    },
-    depth: '6',
-  })
-  await run('design.pocket.add', {
-    partId,
-    shape: { kind: 'circle', center: ['20', '48'], diameter: '14' },
-    depth: '3',
-  })
-  await run('project.apply', {})
-  const { planId } = (await run('plan.create', { partId, machineLibraryItemId: s.machineId })) as {
-    planId: string
-  }
-  return { d, run, planId, written }
-}
 
 /** The design solid (stock frame): the box less the plane pocket's column and the top pocket. */
 function designSolid(): Manifold {

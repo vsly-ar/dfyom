@@ -382,6 +382,8 @@ export function alignmentSources(
   setup: SetupDTO,
   port?: Region2dPort,
 ): AlignmentSourceOption[] {
+  // SM-10d: a tilted setup's points would be placed through its base face's frame: none offered
+  if (setup.plane !== undefined) return []
   const candidates: AlignmentSourceDTO[] = [
     ...STOCK_CORNERS.map((corner) => ({ corner })),
     ...STOCK_EDGES.map((edge) => ({ edge })),
@@ -432,6 +434,19 @@ export function alignmentFindings(plan: LoadedPlan, port?: Region2dPort): PlanWa
   for (const [i, setup] of plan.setups.entries()) {
     const a = setupAlignment(plan, setup, port)
     const base = { code: 'plan.alignment' as const, field: 'alignment' }
+    // SM-10d: alignment points (and a zero on one) are placed through the base face's frame, not
+    // the tilted setup frame: refused until they are placed on the plane
+    if (setup.plane !== undefined) {
+      if (a.points.length > 0 || a.zeroPoint !== undefined)
+        out.push({
+          ...base,
+          severity: 'error',
+          rule: 'tiltedSetup',
+          message: `${setup.name} is a tilted setup: alignment points are not placed on its plane yet; zero it on the stock corner (or an offset from it) and remove its points`,
+          params: { setupId: setup.id },
+        })
+      continue
+    }
     for (const p of a.points) {
       const params = { setupId: setup.id, alignmentPointId: p.id }
       if (p.frame === undefined)

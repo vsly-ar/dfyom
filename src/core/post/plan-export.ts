@@ -19,6 +19,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import type { SetupHeader } from './program'
 import { aidName, planOpLabel, positionComment } from '../plan/labels'
 import { setupHeader, setupTiltHeader } from '../plan/setup-header'
+import { setupFixtureHeight } from '../plan/posed-size'
 import type { TiltGeometry } from '../geometry/plane'
 import { runStickoutNeeded, toolRuns } from '../plan/tool-runs'
 import { chooseSetup, setupRotation, setupStockSize } from '../plan/setups'
@@ -589,9 +590,11 @@ export async function exportPlan(
         name: setup.name,
         id: setup.id,
         clearanceHeight: all[0]!.setup.clearanceHeight,
-        // SM-10c: a tilted setup's material below Z0 (the plane)
+        // SM-10c: a tilted setup's material below Z0 (the plane); SM-10d: on its fixture
         stockThickness:
-          all[0]?.setup.tilt?.stock.thickness ?? setupStockSize(plan.stock, setup).z[1],
+          all[0]?.setup.tilt === undefined
+            ? setupStockSize(plan.stock, setup).z[1]
+            : all[0].setup.tilt.stock.thickness + (setupFixtureHeight(setup) ?? 0),
         // DF198 SP3: the toolpaths against the placed stock's reach
         ...(setup.placement === undefined ? {} : { placement: { at: setup.placement, zero } }),
         header: {

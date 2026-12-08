@@ -286,6 +286,7 @@ export function splitSetup(
   if (source.rotation !== undefined) created.rotation = source.rotation
   if (source.plane !== undefined) created.plane = source.plane
   if (source.fixture !== undefined) created.fixture = source.fixture
+  if (source.fixtureHeight !== undefined) created.fixtureHeight = source.fixtureHeight
   created.operations = source.operations.filter((o) => chosen.has(o.id))
   const setups = [...plan.setups]
   setups[at] = { ...source, operations: source.operations.filter((o) => !chosen.has(o.id)) }

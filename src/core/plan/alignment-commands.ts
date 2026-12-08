@@ -244,6 +244,18 @@ export const planAlignmentSet = defineCommand({
     const plan = before.unwrap()
     const setup = plan.setups.find((s) => s.id === args.setupId)
     if (setup === undefined) return unknownSetup(args.setupId, 'setupId', where)
+    // SM-10d: points would be placed through the base face's frame, not the tilted setup's
+    if (setup.plane !== undefined && args.points.length > 0)
+      return fail('plan.alignment', 'a tilted setup takes no alignment points yet', {
+        where,
+        issues: [
+          {
+            path: ['points'],
+            rule: 'tiltedSetup',
+            message: 'zero a tilted setup on the stock corner or an offset from it',
+          },
+        ],
+      })
     const existing = new Set((setup.alignment ?? []).map((p) => p.id))
     const issues = args.points.flatMap((p, i) => {
       if (p.id !== undefined && !existing.has(p.id))

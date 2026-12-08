@@ -427,7 +427,13 @@ export const SetupDtoSchema = z
       .enum(TILT_FIXTURES)
       .optional()
       .describe(
-        'What holds a tilted setup at its angle (a wedge under the stock, no obstacle above it); only with `plane`; absent = sineVise',
+        'What holds a tilted setup at its angle (a wedge under the stock, no obstacle above it); only with `plane`; absent = wedge',
+      ),
+    // stock model SM-10d: docs/architecture/stock-model.md#sm-10d-implemented
+    fixtureHeight: length()
+      .optional()
+      .describe(
+        "A tilted setup's fixture under the stock's lowest point (the Z headroom and travel checks); only with `plane`; absent = unknown",
       ),
     workOffset: z.literal('G54').describe('Work coordinate system (v0.1: G54 only)'),
     clearanceHeight: length().describe('Up from the stock top'),
@@ -481,6 +487,12 @@ export const SetupDtoSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['fixture'],
+        message: 'fixtureNeedsPlane: only on a tilted setup',
+      })
+    if (s.fixtureHeight !== undefined && s.plane === undefined)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fixtureHeight'],
         message: 'fixtureNeedsPlane: only on a tilted setup',
       })
     if (s.plane !== undefined)

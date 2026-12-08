@@ -92,7 +92,6 @@ import {
   directionMismatch,
   mergeSetups,
   setupApproach,
-  setupStockSize,
   splitSetup,
   unknownSetup,
 } from './setups'
@@ -142,6 +141,7 @@ import {
   planStickouts,
   workholdingFindings,
 } from './workholding/findings'
+import { setupPosedSize } from './posed-size'
 import { setupWorkholding } from './workholding/setup'
 import { defaultClearance } from './build'
 import { applyTiling, refuseTiled, TilingArgSchema } from './tiling-commands'
@@ -1013,6 +1013,9 @@ const setupUpdate = defineCommand({
       .enum(TILT_FIXTURES)
       .optional()
       .describe('Tilted setup only: what holds the angle (default wedge)'),
+    fixtureHeight: Src.nullable()
+      .optional()
+      .describe('Tilted: fixture under the stock; null = unknown'),
     passOrder: z
       .union([
         z.array(z.string().min(1).max(200)).min(1),
@@ -1054,9 +1057,17 @@ const setupUpdate = defineCommand({
         ? undefined
         : Quantity.parse(args.clampHeight, ctxL).mapErr((e) => e.prefixIssues('clampHeight'))
     if (clamp?.isErr()) return Err(clamp.unwrapErr().withContext(where))
+    // SM-10d: the fixture's height under a tilted stock
+    const fixtureHeight =
+      args.fixtureHeight === undefined || args.fixtureHeight === null
+        ? undefined
+        : Quantity.parse(args.fixtureHeight, ctxL).mapErr((e) => e.prefixIssues('fixtureHeight'))
+    if (fixtureHeight?.isErr()) return Err(fixtureHeight.unwrapErr().withContext(where))
     const issues: Issue[] = []
     if (clamp !== undefined && clamp.unwrap().canonical < 0)
       issues.push({ path: ['clampHeight'], rule: 'nonNegative', message: 'must be ≥ 0' })
+    if (fixtureHeight !== undefined && fixtureHeight.unwrap().canonical < 0)
+      issues.push({ path: ['fixtureHeight'], rule: 'nonNegative', message: 'must be ≥ 0' })
     if (retract.canonical <= 0)
       issues.push({ path: ['retractHeight'], rule: 'positive', message: 'must be > 0' })
     if (clearance.canonical <= retract.canonical)
@@ -1086,6 +1097,21 @@ const setupUpdate = defineCommand({
           where,
         )
       target.fixture = args.fixture
+    }
+    if (args.fixtureHeight !== undefined) {
+      if (target.plane === undefined)
+        return invalid(
+          [
+            {
+              path: ['fixtureHeight'],
+              rule: 'fixtureNeedsPlane',
+              message: 'only a tilted setup has a fixture',
+            },
+          ],
+          where,
+        )
+      if (fixtureHeight === undefined) delete target.fixtureHeight
+      else target.fixtureHeight = lengthDTO(fixtureHeight.unwrap())
     }
     if (args.retractHeight !== undefined) target.retractHeight = lengthDTO(retract)
     // DF64: `minimum` and an unknown clamp height are stored as absent
@@ -2008,7 +2034,7 @@ function setupBedMatch(loaded: LoadedPlan, setup: SetupDTO, port?: Region2dPort)
   const machine = loaded.machine
   if (machine.isNone() || machine.unwrap().bed.isNone() || setup.placement === undefined) return
   const m = machine.unwrap()
-  const size = setupStockSize(loaded.stock, setup)
+  const size = setupPosedSize(loaded, setup)
   const both = setup.placement.x !== undefined && setup.placement.y !== undefined
   const match = bedMatch({
     holes: m.bedHoles(),
