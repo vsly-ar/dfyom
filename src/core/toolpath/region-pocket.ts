@@ -120,6 +120,18 @@ export interface RegionPocketOperation {
    * Doc: docs/architecture/stock-model.md#adaptive-seeding-sm-8
    */
   readonly seed?: AdaptiveSeed | undefined
+  /**
+   * DF280 slice 2: the truth before the operation holds no material in the region (every level
+   * already cut by earlier operations): nothing is cut, the input yields no pass.
+   * Doc: docs/modes/sloped-floor.md#implementation-notes-df280-slice-2
+   */
+  readonly air?: true | undefined
+  /**
+   * DF280 slice 2: the tool-centre positions whose tool reaches material the truth before the
+   * operation holds; the finishing ring is cut only in its runs through it (`keptRuns`). Absent:
+   * whole rings, as before.
+   */
+  readonly finishKeep?: Region | undefined
 }
 
 /**
@@ -1320,6 +1332,31 @@ export function generateRegionPocket(
         gap: gapNear(ringBoxOf(lead.ring)),
         materialLeft: finishLeft,
       })
+      // DF280 slice 2: only the runs of the ring whose tool reaches material left before the
+      // operation; each run from its start, no leads (a whole ring keeps its own)
+      const keep = op.finishKeep
+      if (keep !== undefined) {
+        const runs = keptRuns(port, keep, pieces)
+        if (runs.length === 0) continue
+        if (runs.length > 1 || runs[0]!.length < pieces.length) {
+          for (const run of runs) {
+            const start = segPoint(run[0]!.seg, 0)
+            for (const [k, z] of finishZ.entries()) {
+              const s = pass(roughZ.length + k)
+              if (s.isErr()) return Err(s.unwrapErr())
+              goTo(start)
+              b.line(at(start, z), cutting.plungeRate, 'plunge')
+              for (const p of run) {
+                const f = pieceFeed(p, finishFeed, cutting.plungeRate, tool.diameter, finishLeft)
+                for (const sg of flat([p.seg], z)) b.seg(sg, f, 'cut')
+              }
+              const pos = b.position!
+              b.rapid([pos[0], pos[1], retract], 'retract')
+            }
+          }
+          continue
+        }
+      }
       goTo(lead.start)
       // DF136: a lead start in the roots is cleared down to the floor by every roughing level
       // (its disc lies in their sweep; + the corner radius for a bull nose's scallops)
@@ -1737,6 +1774,39 @@ function boxDistance(b: Bounds2 | undefined, p: Vec2): number {
   const dx = Math.max(b.min[0] - p[0], 0, p[0] - b.max[0])
   const dy = Math.max(b.min[1] - p[1], 0, p[1] - b.max[1])
   return Math.hypot(dx, dy)
+}
+
+/** Sampling step along a finishing ring's pieces (mm, DF280 slice 2's `keptRuns`). */
+const KEEP_STEP = 0.5
+
+/**
+ * DF280 slice 2 (`RegionPocketOperation.finishKeep`): a finishing ring's pieces in runs of
+ * consecutive ones with a tool position (sampled every `KEEP_STEP`) in `keep`; the runs through
+ * the ring's start joined (the ring is closed). Empty: the ring only touches air.
+ */
+export function keptRuns<P extends { readonly seg: Seg }>(
+  port: Region2dPort,
+  keep: Region,
+  pieces: readonly P[],
+): P[][] {
+  const on = pieces.map((p) => {
+    const n = Math.max(1, Math.ceil(segLength(p.seg) / KEEP_STEP))
+    for (let k = 0; k <= n; k++) if (port.contains(keep, segPoint(p.seg, k / n))) return true
+    return false
+  })
+  const runs: P[][] = []
+  let cur: P[] | undefined
+  for (const [i, p] of pieces.entries()) {
+    if (!on[i]) {
+      cur = undefined
+      continue
+    }
+    if (cur === undefined) runs.push((cur = []))
+    cur.push(p)
+  }
+  if (runs.length > 1 && on[0] === true && on.at(-1) === true)
+    runs[0] = [...runs.pop()!, ...runs[0]!]
+  return runs
 }
 
 /**

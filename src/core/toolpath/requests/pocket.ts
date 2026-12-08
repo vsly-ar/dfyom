@@ -24,7 +24,7 @@ import { keepOutRegion } from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { floorOf, paramsOf, wallsOf } from './params'
-import { slopedOf, slopeRoughRequest } from './slope'
+import { flatAgainstTruth, slopedOf, slopeRoughRequest } from './slope'
 
 /** The least share of the work a split must save. */
 const SPLIT_GAIN = 0.05
@@ -56,6 +56,27 @@ function splitSaves(
 }
 
 export function pocketRequest(
+  ctx: RequestContext,
+  pass: PassOfType<'clear'>,
+  passes: readonly DerivedPass[],
+): AppResult<GeneratorRequest> {
+  // DF280 slice 2: a flat pocket after a sloped floor on its face skips what is already cut
+  const op = ctx.targets[0]
+  if (
+    ctx.input.slopeTruth !== undefined &&
+    ctx.targets.length === 1 &&
+    op?.kind === 'pocket' &&
+    op.slope === undefined
+  ) {
+    const got = flatAgainstTruth(ctx, pass, passes, pocketRegion(op))
+    if (got.isErr()) return Err(got.unwrapErr())
+    const g = got.unwrap()
+    return 'request' in g ? Ok(g.request) : pocketOf(g.ctx, pass, passes)
+  }
+  return pocketOf(ctx, pass, passes)
+}
+
+function pocketOf(
   ctx: RequestContext,
   pass: PassOfType<'clear'>,
   passes: readonly DerivedPass[],

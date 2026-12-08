@@ -188,6 +188,7 @@ export function StrategyGroup({
   onCancelGesture,
   passKeys,
   title = t.groups.strategy,
+  slope = false,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -197,6 +198,8 @@ export function StrategyGroup({
   findings: readonly PlanWarning[]
   /** PW5: only these keys (a pass's own, `fieldsOf`); absent: every key of the kind. */
   passKeys?: readonly StrategyKey[] | undefined
+  /** DF280 slice 2: a slope finish: its `angle` is the pass direction, Across | Along. */
+  slope?: boolean
   /** The group's title (PW5: the pass's name). */
   title?: string
   /** One `plan.operation.update`; `gesture` for a live adjust-panel step. */
@@ -259,6 +262,34 @@ export function StrategyGroup({
   const field = (key: StrategyKey) => {
     const resolved = view.strategy[key]
     const label = s.labels[key]
+    // DF280 slice 2: a slope finish runs across the slope (angle 0, the default) or along it
+    if (key === 'angle' && slope) {
+      const along = typeof resolved === 'number' && resolved >= 45
+      return (
+        <Slot key={key} field="strategy.angle">
+          <Field
+            label={s.slopeDirection}
+            kind="toggle"
+            readOnly={readOnly}
+            info={s.tips.slopeDirection}
+            messages={fieldMessages(findings, 'strategy.angle', units)}
+          >
+            <SegmentedControl<string>
+              label={s.slopeDirection}
+              options={['across', 'along'].map((v) => ({
+                value: v,
+                label: s.choices['slopeDirection']?.[v] ?? v,
+              }))}
+              value={along ? 'along' : 'across'}
+              disabled={readOnly}
+              onValueChange={(v) => {
+                if ((v === 'along') !== along) set('angle', v === 'along' ? '90°' : null)
+              }}
+            />
+          </Field>
+        </Slot>
+      )
+    }
     if (key === 'cycle')
       return (
         <Slot key={key} field="strategy.cycle">

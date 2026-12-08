@@ -80,6 +80,12 @@ const plane = z
   })
   .exactOptional()
 
+/**
+ * DF280: a sloped floor (face frame). Without it the geometry worker's parse dropped the slope and
+ * the app drew a flat floor (slice 2, docs/modes/sloped-floor.md#implementation-notes-df280-slice-2).
+ */
+const slope = z.object({ gradient: Vec2Schema, z0: z.number() }).exactOptional()
+
 export const FacingGeometrySchema = z.object({
   kind: z.literal('facing'),
   id: z.string(),
@@ -87,6 +93,7 @@ export const FacingGeometrySchema = z.object({
   plane,
   depth: z.number(),
   region: ShapeSchema.exactOptional(),
+  slope,
 })
 export const PocketGeometrySchema = z.object({
   kind: z.literal('pocket'),
@@ -99,6 +106,7 @@ export const PocketGeometrySchema = z.object({
   floorRadius: z.number(),
   through: z.literal(true).exactOptional(),
   throughDepth: z.number().exactOptional(),
+  slope,
 })
 export const DrillingGeometrySchema = z.object({
   kind: z.literal('drilling'),

@@ -16,7 +16,9 @@ import { regionRange, slopeUphill, type SlopeFloor } from '../../geometry/slope'
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { levels } from '../common'
 import { facingRegion, regionFacingArea } from '../keep-out'
+import { AIR_EPS, materialIn, truthTop } from '../slope-truth'
 import type { GeneratorRequest } from '../request'
+import type { RegionPocketInput } from '../region-pocket'
 import { cutting, milling, WHERE, type RequestContext } from './context'
 import { paramsOf, wallsOf } from './params'
 
@@ -61,6 +63,12 @@ function slopeRegion(
       ? Ok(facingRegion(ctx.stock.length, ctx.stock.width, overshoot))
       : regionFacingArea(port, op.region, ctx.stock, overshoot)
   return area.map((region) => ({ region, onZ: 0 }))
+}
+
+/** A pocket strategy without adaptive clearing (offset rings). */
+function offsetOnly<S extends { readonly clearing?: 'adaptive' }>(s: S): Omit<S, 'clearing'> {
+  const { clearing: _, ...rest } = s
+  return rest
 }
 
 /** The half-plane `slope(p) ≤ z` as a large rectangle (face frame). */
@@ -136,17 +144,64 @@ export function slopeRoughRequest(
             cornerRadius: p.cornerRadius,
             ...(p.clearing === 'adaptive' ? { clearing: 'adaptive' as const } : {}),
           }
-    const inputs = []
-    const top = band.top ?? onZ
-    // the whole region down to the shallowest point plus the leave
-    if (Math.min(top, onZ) > shallow + 1e-9)
+    const inputs: RegionPocketInput[] = []
+    const truth = ctx.input.slopeTruth
+    // one level: `r` cut from `from` down to `z`. Slice 2, against the truth before the
+    // operation: its roughing keeps only the part of `r` that still holds material above `z`
+    // (grown so the tool's edge reaches every bit of it), from the highest material there, and
+    // the walls' finishing ring of the whole `r` follows on its runs where the tool reaches
+    // material; a level with none is left out
+    const level = (r: Region, z: number, from: number, first = false): AppResult<void> => {
+      const operation = { region: r, onZ, depth: onZ - z }
+      if (truth === undefined) {
+        // slice 1: the first input over the band, each level from the level above
+        const material = first ? ctx.material : { material: { ...band, top: from } }
+        inputs.push({ ...base, ...material, cutting: c, operation, strategy })
+        return Ok(undefined)
+      }
+      const cell = truth.sample.cell
+      const rough = materialIn(port, truth, r, () => z, R + allowance + 2 * cell)
+      if (rough.isErr()) return Err(rough.unwrapErr())
+      const m = rough.unwrap()
+      const t = Math.min(from, truthTop(truth, m, R) ?? -Infinity)
+      if (m.pieces.length === 0 || t <= z + 1e-9) return Ok(undefined)
+      const material = { material: { ...band, top: t } }
+      // all of `r` holds material: as without a truth
+      if (regionArea(m) >= regionArea(r) * (1 - 1e-6)) {
+        inputs.push({ ...base, ...material, cutting: c, operation, strategy })
+        return Ok(undefined)
+      }
+      const keep = materialIn(port, truth, r, () => z, R + 2 * cell)
+      if (keep.isErr()) return Err(keep.unwrapErr())
       inputs.push({
         ...base,
-        ...ctx.material,
+        ...material,
         cutting: c,
-        operation: { region, onZ, depth: onZ - shallow },
+        operation: { ...operation, region: m, roughing: true as const },
         strategy,
       })
+      if (w !== undefined)
+        inputs.push({
+          ...base,
+          ...material,
+          cutting: c,
+          operation: {
+            ...operation,
+            restAfter: { cleared: r, floorDepth: onZ - z },
+            finishKeep: keep.unwrap(),
+          },
+          // the walls only (everything counts as cleared): offset, never seeded (SM-8 would
+          // re-clear from the truth before the operation)
+          strategy: offsetOnly(strategy),
+        })
+      return Ok(undefined)
+    }
+    // the whole region down to the shallowest point plus the leave
+    const top = Math.min(band.top ?? onZ, onZ)
+    if (top > shallow + 1e-9) {
+      const got = level(region, shallow, top, true)
+      if (got.isErr()) return Err(got.unwrapErr())
+    }
     // then down the slope: equal steps from there to the deepest point plus the leave
     let above = Math.min(top, shallow)
     for (const z of g < 1e-9 ? [] : levels(shallow, deep, c.stepdown)) {
@@ -156,15 +211,19 @@ export function slopeRoughRequest(
       const inset = port.offset(part.unwrap(), R + allowance)
       if (inset.isErr()) return Err(inset.unwrapErr())
       if (regionArea(inset.unwrap()) < LEAST_AREA) continue
-      inputs.push({
-        ...base,
-        material: { ...band, top: above },
-        cutting: c,
-        operation: { region: part.unwrap(), onZ, depth: onZ - z },
-        strategy,
-      })
+      const got = level(part.unwrap(), z, above)
+      if (got.isErr()) return Err(got.unwrapErr())
       above = z
     }
+    // slice 2: every level already cut by earlier operations: nothing to cut
+    if (inputs.length === 0)
+      inputs.push({
+        ...base,
+        ...ctx.material,
+        cutting: c,
+        operation: { region, onZ, depth: onZ - deep, air: true as const },
+        strategy,
+      })
     return Ok({ kind: 'regionPocket', ...turned, inputs } as GeneratorRequest)
   })
 }
@@ -190,7 +249,25 @@ export function slopeRequest(
   if (where.isErr()) return Err(where.unwrapErr())
   const { region, onZ } = where.unwrap()
   // a pocket: the tool never touches a wall; a facing's centre covers its face
-  const area = op.kind === 'pocket' ? port.offset(region, tool.diameter / 2) : Ok(region)
+  const whole = op.kind === 'pocket' ? port.offset(region, tool.diameter / 2) : Ok(region)
+  if (whole.isErr()) return Err(whole.unwrapErr())
+  // slice 2: only where the truth before the pass holds material above the slope (grown by the
+  // tool's radius: a ball touches uphill of its axis); a floor earlier operations finished or cut
+  // below the plane gets no pass
+  const truth = ctx.input.slopeTruth
+  const slope = op.slope
+  const area =
+    truth === undefined
+      ? whole
+      : materialIn(
+          port,
+          truth,
+          region,
+          (u, v) => slope.z0 + slope.gradient[0] * u + slope.gradient[1] * v,
+          tool.diameter / 2 + 2 * truth.sample.cell,
+          // within the scallop of the plane: finished
+          (s.scallop ?? 0.02) + AIR_EPS,
+        ).andThen((m) => (m.pieces.length === 0 ? Ok(m) : port.intersect(m, whole.unwrap())))
   if (area.isErr()) return Err(area.unwrapErr())
   return cutting(pass.feeds, ['spindleSpeed', 'feedRate', 'plungeRate'], ctx.id).map(
     (c): GeneratorRequest => ({
@@ -220,4 +297,54 @@ export function slopeRequest(
       ],
     }),
   )
+}
+
+/**
+ * DF280 slice 2: a flat pocket or facing on a face with a sloped floor, against the truth before
+ * it (`slopeTruth`): over air only (no material above its floor in its region) the request that
+ * cuts nothing; else the context with the material's top no higher than the truth's over the
+ * region (the levels above it were air). Without a truth, the context as it is.
+ * Doc: docs/modes/sloped-floor.md#implementation-notes-df280-slice-2
+ */
+export function flatAgainstTruth(
+  ctx: RequestContext,
+  pass: PassOfType<'clear'>,
+  passes: readonly DerivedPass[],
+  where: { readonly region: Region; readonly onZ: number; readonly depth: number },
+): AppResult<{ readonly ctx: RequestContext } | { readonly request: GeneratorRequest }> {
+  const truth = ctx.input.slopeTruth
+  const port = ctx.region2d
+  if (truth === undefined || port === undefined) return Ok({ ctx })
+  const R = ctx.tool.diameter / 2
+  const floor = where.onZ - where.depth
+  const m = materialIn(port, truth, where.region, () => floor, R)
+  if (m.isErr()) return Err(m.unwrapErr())
+  if (m.unwrap().pieces.length === 0)
+    return milling(pass, passes, ctx.id).map((c) => ({
+      request: {
+        kind: 'regionPocket',
+        ...ctx.turned,
+        inputs: [
+          {
+            ...ctx.base,
+            ...ctx.material,
+            cutting: c,
+            operation: { ...where, air: true as const },
+            strategy: {
+              entry: 'ramp' as const,
+              helixDiameter: 0.8 * ctx.tool.diameter,
+              rampAngle: RAMP_ANGLE,
+              finishAllowance: 0,
+              finishStepdown: where.depth,
+              direction: 'climb' as const,
+            },
+          },
+        ],
+      } as GeneratorRequest,
+    }))
+  const top = truthTop(truth, m.unwrap(), R)
+  const was = ctx.band.top ?? where.onZ
+  if (top === undefined || top >= was - 1e-9) return Ok({ ctx })
+  const band = { ...ctx.band, top }
+  return Ok({ ctx: { ...ctx, band, material: { material: band } } })
 }

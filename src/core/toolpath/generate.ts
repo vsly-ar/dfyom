@@ -25,7 +25,7 @@ import type { ProjectDoc } from '../project/document'
 import { loadPlan } from '../plan/plan'
 import { asCutStamps, type AsCutStamp } from '../plan/in-process-stock'
 import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
-import { tiltTruth } from '../plan/tilt-truth'
+import { mayReadSlopeTruth, readsSlopeTruth, slopeTruth, tiltTruth } from '../plan/tilt-truth'
 import { hashJson } from '../plan/snapshot'
 import { readsTruth } from '../stock/adaptive-seed'
 import type { GeneratorRequest } from './request'
@@ -226,9 +226,12 @@ async function withTiltTruth(
   region2d: Region2dPort | undefined,
   upstream: PlanUpstream,
 ): AsyncAppResult<PlanOperationInput> {
-  if (input.setup.tilt === undefined) return Ok(input)
+  // DF280 slice 2: an axis pocket or facing on a face with a sloped floor reads it too
+  const axis = input.setup.tilt === undefined
+  if (axis && !mayReadSlopeTruth(input)) return Ok(input)
   const before = upstream.before(input.planOperationId)
   if (before.isErr()) return Ok(input)
+  if (axis && !readsSlopeTruth(input, before.unwrap().inputs)) return Ok(input)
   const earlier: UpstreamEntry[] = []
   const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
   for (const e of before.unwrap().inputs) {
@@ -240,6 +243,10 @@ async function withTiltTruth(
     length: input.stock.length.canonical,
     width: input.stock.width.canonical,
     thickness: input.stock.thickness.canonical,
+  }
+  if (axis) {
+    const truth = slopeTruth(input.setup, stock, earlier)
+    return Ok(truth === undefined ? input : { ...input, slopeTruth: truth })
   }
   const truth = tiltTruth(input.setup, stock, earlier)
   return Ok(truth === undefined ? input : { ...input, tiltTruth: truth })

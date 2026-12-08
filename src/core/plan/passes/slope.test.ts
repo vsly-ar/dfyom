@@ -17,6 +17,9 @@ import { toolProfile } from '../../toolpath/tool-profile'
 import { slopePlan } from '../../toolpath/slope-finish'
 import type { PlanWarning } from '../checks'
 import { planOperationInputs } from '../inputs'
+import { readsSlopeTruth, slopeTruth } from '../tilt-truth'
+import type { UpstreamEntry } from '../truth-before'
+import { GeneratorRequestSchema } from '../../toolpath/request'
 import { flat6, opsOf, planSetup } from '../plan.fixture'
 import { decorPlanOperationId } from './roughing'
 
@@ -57,6 +60,7 @@ async function sloped(
     readonly angle?: string
   }[],
   tools: readonly object[] = [ball('6')],
+  more?: (s: Awaited<ReturnType<typeof planSetup>>) => Promise<void>,
 ) {
   const s = await planSetup({ part: false, stock: STOCK })
   const ids: string[] = []
@@ -86,6 +90,7 @@ async function sloped(
       ...(slope === undefined ? {} : { slope }),
     })
   }
+  if (more !== undefined) await more(s)
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const feeds = { overrides: { spindleSpeed: '18000', feedRate: '1200', plungeRate: '300' } }
@@ -106,6 +111,34 @@ async function sloped(
   }
   const warnings = () =>
     (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
+  /**
+   * Every plan operation's toolpath in machining order, as `ensureToolpath` makes them: slice 2
+   * gives an operation that reads it (`readsSlopeTruth`) the truth after the ones before
+   * (`slopeTruth`); `truth: false` generates each from the claims alone (slice 1).
+   */
+  const chain = (truth: boolean) => {
+    const all = expectOk(planOperationInputs(s.d.doc, planId, undefined, port))
+    const stock = { length: 80, width: 50, thickness: 20 }
+    const done: UpstreamEntry[] = []
+    const out: { id: string; tp: Toolpath; cutter: ToolpathTool; request: GeneratorRequest }[] = []
+    for (const input of all) {
+      const t =
+        truth &&
+        readsSlopeTruth(
+          input,
+          done.map((d) => d.input),
+        )
+          ? slopeTruth(input.setup, stock, done)
+          : undefined
+      const req = expectOk(
+        toGeneratorInputs(t === undefined ? input : { ...input, slopeTruth: t }, port),
+      ) as GeneratorRequest & { readonly inputs: readonly { tool: ToolpathTool }[] }
+      const tp = expectOk(generateRequest(req as never, undefined, () => Ok(port)))
+      done.push({ input, toolpath: tp })
+      out.push({ id: input.planOperationId, tp, cutter: req.inputs[0]!.tool, request: req })
+    }
+    return out
+  }
   return {
     s,
     planId,
@@ -115,6 +148,7 @@ async function sloped(
     toolpath,
     request,
     warnings,
+    chain,
     ids,
   }
 }
@@ -302,29 +336,52 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
   })
 
   it('two overlapping slopes (10° and 20°) and a flat pocket over them: no gouge below either', async () => {
-    const { ops, update, feeds, toolpath } = await sloped([
+    const { ops, update, feeds, chain } = await sloped([
       { center: ['30', '25'], length: '40', width: '30', depth: '1', angle: '10°' },
       { center: ['50', '25'], length: '40', width: '30', depth: '1', angle: '20°' },
       { center: ['40', '25'], length: '20', width: '10', depth: '3' },
     ])
-    const [a, b, flat] = ops()
+    const [a, b] = ops()
     await update(a!.id, { passes: [{ type: 'slope', feeds }] })
     await update(b!.id, { passes: [{ type: 'slope', feeds }] })
-    const f = new Field(0.1, [80, 50])
-    const air: string[] = []
-    for (const id of [
-      a!.id,
-      decorPlanOperationId(a!.id, 'slope'),
-      b!.id,
-      decorPlanOperationId(b!.id, 'slope'),
-      flat!.id,
-    ]) {
-      const tp = toolpath(id)
-      const before = f.air
-      expect(f.sweep(tp, toolOf(tp))).toBeLessThanOrEqual(1e-6)
-      air.push(`${id} ${(f.air - before).toFixed(0)} of ${tp.stats.cutLength.toFixed(0)} mm`)
+    // slice 1 (the claims) against slice 2 (the truth before each operation), machining order
+    const run = (truth: boolean) => {
+      const f = new Field(0.1, [80, 50])
+      const rows: { id: string; air: number; fed: number; s: number }[] = []
+      for (const { id, tp, cutter, request } of chain(truth)) {
+        // what the worker gets: the request's schema
+        const parsed = GeneratorRequestSchema.safeParse(request)
+        expect(parsed.success, `${id} ${parsed.error?.message.slice(0, 400)}`).toBe(true)
+        const before = f.air
+        expect(f.sweep(tp, cutter), id).toBeLessThanOrEqual(1e-6)
+        rows.push({
+          id,
+          air: f.air - before,
+          fed: tp.stats.cutLength,
+          s: tp.stats.estimatedSeconds,
+        })
+      }
+      return { f, rows }
     }
-    console.log(`DF280 overlap: fed in air ${air.join(', ')}`)
+    const old = run(false)
+    const now = run(true)
+    const line = (r: { id: string; air: number; fed: number; s: number }) =>
+      `${r.id} ${r.air.toFixed(0)} of ${r.fed.toFixed(0)} mm (${r.s.toFixed(1)} s)`
+    console.log(
+      `DF280 overlap, fed in air: claims ${old.rows.map(line).join(', ')}; truth ${now.rows.map(line).join(', ')}`,
+    )
+    // slice 2: well under half the air, the flat pocket over the slopes none at all (air only),
+    // the second slope's clearing under 60 % of its air; the same stock left
+    const total = (x: typeof old) => x.rows.reduce((t, r) => t + r.air, 0)
+    expect(total(now)).toBeLessThan(total(old) / 2)
+    expect(now.rows[2]!.air).toBeLessThan(old.rows[2]!.air * 0.6)
+    expect(now.rows[4]!.fed).toBe(0)
+    let differ = 0
+    for (let k = 0; k < now.f.z.length; k++)
+      differ = Math.max(differ, Math.abs(now.f.z[k]! - old.f.z[k]!))
+    console.log(`DF280 overlap: largest difference of the stock left ${differ.toFixed(3)} mm`)
+    expect(differ).toBeLessThanOrEqual(0.05)
+    const f = now.f
     // the floor: the lowest of what each pocket asks for where it lies
     const t10 = Math.tan((10 * Math.PI) / 180)
     const t20 = Math.tan((20 * Math.PI) / 180)
@@ -339,6 +396,62 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
     for (let u = 0.05; u < 80; u += 0.1)
       for (let v = 0.05; v < 50; v += 0.1) below = Math.min(below, f.at(u, v) - floor(u, v))
     expect(below).toBeGreaterThanOrEqual(-0.01)
+  }, 180_000)
+
+  it('a sloped facing (the whole face, 10°, depth 0.5): against the cut stock, levels without a wall allowance', async () => {
+    const { ops, update, feeds, request, toolpath, warnings } = await sloped(
+      [],
+      [ball('6')],
+      async (s) => {
+        await s.run('design.plane.set', { partId: s.partId, hinge: 'vMin', angle: '10°' })
+        await s.run('design.facing.add', { partId: s.partId, depth: '0.5', slope: 'plane1' })
+      },
+    )
+    const facing = ops()[0]!
+    await update(facing.id, { passes: [{ type: 'slope', feeds }] })
+    const g = Math.tan((10 * Math.PI) / 180)
+    // the floor: z = −0.5 − g v over the whole face (the shallowest point is the hinge edge)
+    const plane = (v: number) => -0.5 - g * v
+    const req = request(facing.id) as GeneratorRequest & {
+      readonly inputs: readonly { strategy: { finishAllowance: number }; material?: unknown }[]
+    }
+    expect(req.kind).toBe('regionPocket')
+    // a facing has no walls to finish: every level is cut to its region (the step's edge is
+    // the slope plus the leave, the stock edges open)
+    expect(req.inputs.length).toBeGreaterThan(2)
+    expect(req.inputs.every((i) => i.strategy.finishAllowance === 0)).toBe(true)
+    expect(GeneratorRequestSchema.safeParse(req).success).toBe(true)
+    const rough = toolpath(facing.id)
+    const finish = toolpath(decorPlanOperationId(facing.id, 'slope'))
+    const f = new Field(0.1, [80, 50])
+    expect(f.sweep(rough, toolOf(rough))).toBeLessThanOrEqual(1e-6)
+    // after the roughing: the leave (0.2 normal) everywhere, the top faced at the hinge
+    let lowest = Infinity
+    let highest = -Infinity
+    for (let u = 0.05; u < 80; u += 0.1)
+      for (let v = 0.05; v < 50; v += 0.1) {
+        lowest = Math.min(lowest, f.at(u, v) - plane(v))
+        highest = Math.max(highest, f.at(u, v) - plane(v))
+      }
+    expect(lowest).toBeGreaterThanOrEqual(0.2 * Math.sqrt(1 + g * g) - 0.02)
+    // steps of at most one stepdown (the flat 6's, 2 mm here at most) above the leave
+    expect(highest).toBeLessThanOrEqual(0.2 * Math.sqrt(1 + g * g) + 3 + 0.02)
+    expect(f.sweep(finish, toolOf(finish))).toBeLessThanOrEqual(1e-6)
+    // after the finish: never below the plane, the scallop inside (the ball's radius off the
+    // face's edges)
+    let below = Infinity
+    let cusp = 0
+    for (let u = 0.05; u < 80; u += 0.1)
+      for (let v = 0.05; v < 50; v += 0.1) {
+        const d = f.at(u, v) - plane(v)
+        below = Math.min(below, d)
+        if (u > 3.5 && u < 76.5 && v > 3.5 && v < 46.5) cusp = Math.max(cusp, d)
+      }
+    expect(below).toBeGreaterThanOrEqual(-0.005)
+    expect(cusp * Math.cos(Math.atan(g))).toBeLessThanOrEqual(0.02 + g * 0.05 + 0.005)
+    expect(
+      warnings().filter((w) => w.planOperationId?.startsWith(facing.id) && w.severity === 'error'),
+    ).toEqual([])
   }, 180_000)
 })
 

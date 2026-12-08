@@ -14,7 +14,7 @@ import type { PlanOperationInput } from '../../plan/inputs'
 import { faceWindow, setupSize, setupWindow, type ClipAxes } from '../facing-clip'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { floorOf, paramsOf } from './params'
-import { slopedOf, slopeRoughRequest } from './slope'
+import { flatAgainstTruth, slopedOf, slopeRoughRequest } from './slope'
 
 /** Ramp angle of a facing cleared around workholding (degrees, as the pocket default). */
 const FACING_RAMP_ANGLE = 3
@@ -29,55 +29,79 @@ export function facingRequest(
     // DF280: a sloped floor is cleared in stepped levels down the slope
     const sloped = slopedOf(face)
     if (sloped !== undefined) return slopeRoughRequest(ctx, pass, passes, sloped)
-    // PW6: a floor pass: the facing stops its allowance above the face depth, then one more
-    // level at the depth at the floor pass's feeds (its passes are `floor`)
-    const lift = floor?.params.floorAllowance ?? 0
-    const main = facingOf(
-      ctx,
-      pass,
-      passes,
-      floor === undefined ? face : { ...face, depth: face.depth - lift },
-    )
-    if (floor === undefined || main.isErr()) return main
-    const top = Math.min(ctx.band.top ?? Infinity, -face.depth + lift)
-    return main.andThen((r) =>
-      floorCutting(floor, ctx.id).map((c): GeneratorRequest => {
-        if (r.kind === 'facing') {
-          const i = r.inputs[0]!
-          return {
-            ...r,
-            inputs: [
-              i,
-              {
-                ...i,
-                material: { ...ctx.band, top },
-                cutting: c,
-                operation: face,
-                strategy: { ...i.strategy, floorPass: true },
-              },
-            ],
-          }
-        }
-        if (r.kind === 'regionPocket') {
-          const i = r.inputs[0]!
-          return {
-            ...r,
-            inputs: [
-              i,
-              {
-                ...i,
-                material: { ...ctx.band, top },
-                cutting: c,
-                operation: { ...i.operation, depth: face.depth },
-                strategy: { ...i.strategy, finishStepdown: face.depth, floorPass: true },
-              },
-            ],
-          }
-        }
-        return r
-      }),
-    )
+    // DF280 slice 2: a flat facing after a sloped floor on its face skips what is already cut
+    if (ctx.input.slopeTruth !== undefined && ctx.region2d !== undefined) {
+      const area =
+        face.region === undefined
+          ? Ok(facingRegion(ctx.stock.length, ctx.stock.width, 0))
+          : regionFacingArea(ctx.region2d, face.region, ctx.stock, 0)
+      const got = area.andThen((region) =>
+        flatAgainstTruth(ctx, pass, passes, { region, onZ: 0, depth: face.depth }),
+      )
+      if (got.isErr()) return Err(got.unwrapErr())
+      const g = got.unwrap()
+      if ('request' in g) return Ok(g.request)
+      return flatFacing(g.ctx, pass, passes, face, floor)
+    }
+    return flatFacing(ctx, pass, passes, face, floor)
   })
+}
+
+function flatFacing(
+  ctx: RequestContext,
+  pass: PassOfType<'clear'>,
+  passes: readonly DerivedPass[],
+  face: FacingOperation,
+  floor: PassOfType<'floor'> | undefined,
+): AppResult<GeneratorRequest> {
+  // PW6: a floor pass: the facing stops its allowance above the face depth, then one more
+  // level at the depth at the floor pass's feeds (its passes are `floor`)
+  const lift = floor?.params.floorAllowance ?? 0
+  const main = facingOf(
+    ctx,
+    pass,
+    passes,
+    floor === undefined ? face : { ...face, depth: face.depth - lift },
+  )
+  if (floor === undefined || main.isErr()) return main
+  const top = Math.min(ctx.band.top ?? Infinity, -face.depth + lift)
+  return main.andThen((r) =>
+    floorCutting(floor, ctx.id).map((c): GeneratorRequest => {
+      if (r.kind === 'facing') {
+        const i = r.inputs[0]!
+        return {
+          ...r,
+          inputs: [
+            i,
+            {
+              ...i,
+              material: { ...ctx.band, top },
+              cutting: c,
+              operation: face,
+              strategy: { ...i.strategy, floorPass: true },
+            },
+          ],
+        }
+      }
+      if (r.kind === 'regionPocket') {
+        const i = r.inputs[0]!
+        return {
+          ...r,
+          inputs: [
+            i,
+            {
+              ...i,
+              material: { ...ctx.band, top },
+              cutting: c,
+              operation: { ...i.operation, depth: face.depth },
+              strategy: { ...i.strategy, finishStepdown: face.depth, floorPass: true },
+            },
+          ],
+        }
+      }
+      return r
+    }),
+  )
 }
 
 /** The facing's own request (its rough pass) over `operation`. */

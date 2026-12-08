@@ -6,6 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { evaluatePart } from '../geometry/evaluate'
+import { PartGeometryInputSchema } from '../geometry/schemas'
 import { loadManifold } from '../geometry/manifold'
 import type { SolidKernel } from '../geometry/solid-port'
 import { designSetup, type DesignSetup } from './design.fixture'
@@ -63,6 +64,9 @@ describe('sloped floors (DF280)', () => {
     expect(slope!.z0 + slope!.gradient[1] * 22).toBeCloseTo(-2, 9)
     const removed = 30 * (2 * 16 + (T15 * 16 * 16) / 2)
     expect(e.volume).toBeCloseTo(BOX - removed, 2)
+    // slice 2: the geometry worker parses its input; the slope survives (it was dropped: flat)
+    const parsed = PartGeometryInputSchema.parse(input)
+    expect(parsed.operations[0]).toEqual(op)
     expect(e.pieces).toBe(1)
     expect(e.surfaces).toContain('pocket1.floor')
     // the sloped floor is no face target
@@ -78,9 +82,10 @@ describe('sloped floors (DF280)', () => {
   it('a whole-face facing at depth 0 is the plane (the bevel); flat records stay unchanged', async () => {
     const s = await setup('10°', 'uMax')
     await s.run('design.facing.add', { partId: s.partId, depth: '0', slope: 'plane1' })
-    const { e } = evaluate(s)
+    const { e, input } = evaluate(s)
     const wedge = (60 * 100 * 100 * Math.tan((10 * Math.PI) / 180)) / 2
     expect(e.volume).toBeCloseTo(BOX - wedge, 1)
+    expect(PartGeometryInputSchema.parse(input).operations[0]).toEqual(input.operations[0])
     // flat: no slope field in the record
     const f = await designSetup({ thickness: '30' })
     await f.run('design.facing.add', { partId: f.partId, depth: '1' })
