@@ -111,6 +111,32 @@ describe('generatePocket', () => {
     await expectToolpathGolden(generatePocket(input).unwrap(), '__golden__/pocket-circle-helix.txt')
   })
 
+  it('DF271: over a recut’s as-cut air the walls’ entry rapids down to just above its level', () => {
+    const op = pocket(rect(20, 12, 3), 5)
+    const base = pocketInput(stock, op, endMill(6))
+    const finish = (material?: object) => {
+      const tp = generatePocket({ ...base, ...(material === undefined ? {} : { material }) })
+      return tp.unwrap().passes.find((p) => p.kind === 'finish')!.moves
+    }
+    const fresh = finish()
+    const recut = finish({ top: -4.5, airDown: true })
+    // from the retract plane, a fed plunge all the way (nothing cut before: as before DF271)
+    expect(fresh.find((m) => m.kind === 'line' && m.role === 'plunge')).toBeDefined()
+    expect(fresh.some((m) => m.kind === 'rapid' && m.role === 'approach')).toBe(false)
+    // the recut: a rapid to the walls level + 0.5, the plunge only from there; the rest the same
+    const at = recut.findIndex((m) => m.kind === 'rapid' && m.role === 'approach')
+    expect(recut[at]).toMatchObject({
+      kind: 'rapid',
+      to: [expect.any(Number), expect.any(Number), -4.5],
+    })
+    expect(recut[at + 1]).toMatchObject({
+      kind: 'line',
+      role: 'plunge',
+      to: [expect.any(Number), expect.any(Number), -5],
+    })
+    expect(recut.filter((_, k) => k !== at)).toEqual(fresh)
+  })
+
   it('golden: rounded rectangle, plunge entry, no finishing', async () => {
     const op = pocket(rect(20, 12, 3), 2)
     const input = pocketInput(stock, op, endMill(6), {
