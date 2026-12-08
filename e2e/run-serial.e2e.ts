@@ -179,13 +179,12 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
     await expect(machine.getByText(`Serial · ${PORT}`)).toBeVisible()
 
-    // M3: GRBL starts locked ($22=1): the panel says so and what to do, as the next step (DF46)
-    const alarm = navigator.getByRole('region', { name: 'Needs homing' })
-    await expect(alarm.getByRole('heading', { name: 'Needs homing' })).toBeVisible()
-    // DF228 RL4: what to do is the headline's (i)
-    await expect(alarm.getByTestId('alarm-info')).toHaveAccessibleDescription(/Home the machine\./)
-    // at the end of the navigator (DF34): scrolled to for the render
-    await alarm.scrollIntoViewIfNeeded()
+    // M3: GRBL starts locked ($22=1): the badge says so and the Homing header "Not homed",
+    // beside Home, the next step (DF46); DF344: no second panel at the navigator's end
+    const badge = machine.getByText('Needs homing')
+    await expect(badge).toBeVisible()
+    await expect(navigator.getByText('Not homed', { exact: true })).toBeVisible()
+    await expect(navigator.getByRole('region', { name: 'Needs homing' })).toHaveCount(0)
     await render(page, 'm3-alarm-panel')
     await navigator.getByRole('button', { name: 'Home' }).scrollIntoViewIfNeeded()
 
@@ -195,7 +194,7 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
       .getByRole('button', { name: 'Home' })
       .click()
     await expect(machine.getByText('Idle')).toBeVisible({ timeout: 60_000 })
-    await expect(alarm).toBeHidden()
+    await expect(badge).toBeHidden()
     await expect(cell('Machine position X')).toHaveText('-1.000')
 
     // M3, DF88: hold to jog X− (no jog mode: a press held past the delay), release: the axis

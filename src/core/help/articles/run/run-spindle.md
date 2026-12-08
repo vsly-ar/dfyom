@@ -8,7 +8,7 @@ The Spindle tab starts and stops the spindle by hand, outside a program, for exa
 
 ## Speed
 
-The slider and the presets set the [[spindle-speed|spindle speed]] in rpm; **Use** takes the expected tool's planned speed. Hobby routers run 10,000–24,000 rpm.
+The slider and the presets set the [[spindle-speed|spindle speed]] in rpm. They start at the expected tool's planned speed, and during a run they show the speed the program commands; **Use** takes the planned speed again. Hobby routers run 10,000–24,000 rpm.
 
 ## Start and stop
 

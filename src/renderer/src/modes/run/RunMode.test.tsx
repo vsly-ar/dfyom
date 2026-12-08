@@ -489,8 +489,9 @@ describe('Run mode', () => {
     const tool = t.dock().querySelector('[data-planned-tool]')!
     expect(tool).toHaveTextContent('Tool Flat 6 · planned 18000 rpm')
     expect(tool.querySelector('strong')).toHaveTextContent('Flat 6')
+    // DF345: the expected tool's planned speed, not the range's middle
     const slider = panel.getByRole('slider', { name: 'Spindle speed' })
-    expect(slider).toHaveAttribute('aria-valuetext', '12000 rpm')
+    expect(slider).toHaveAttribute('aria-valuetext', '18000 rpm')
     // presets at 25/50/75/100 % of the range's top; the chosen one pressed
     const presets = within(panel.getByRole('group', { name: 'Speed presets' }))
     expect(presets.getAllByRole('button').map((b) => b.textContent)).toEqual([
@@ -499,10 +500,11 @@ describe('Run mode', () => {
       '18000',
       '24000',
     ])
-    expect(presets.getByRole('button', { name: '12000 rpm' })).toHaveAttribute(
+    expect(presets.getByRole('button', { name: '18000 rpm' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
+    expect(panel.getByRole('button', { name: 'Use 18000 rpm' })).toBeDisabled()
     await t.user.click(presets.getByRole('button', { name: '6000 rpm' }))
     expect(slider).toHaveAttribute('aria-valuetext', '6000 rpm')
     // "Use 18000 rpm": the planned speed
@@ -571,9 +573,12 @@ describe('Run mode', () => {
       // GRBL's start-up lock, then after Unlock: idle, still not homed
       if (state === 'Idle') t.machine.push({ state: 'Idle', homed: false })
       await waitFor(() => once())
-      // the navigator's reason line: a neutral hint, not a second state
+      // DF344: the navigator's reason line says nothing more (the badge and the Homing header
+      // say it); the gated controls keep the sentence as their description
       const reason = within(t.nav().querySelector<HTMLElement>('[data-run-reason]')!)
-      if (state === 'Alarm') expect(reason.getByText('Home first')).toBeInTheDocument()
+      expect(reason.queryByText('Home first')).toBeNull()
+      // DF344: no "Needs homing" panel at the navigator's end either
+      expect(within(t.nav()).queryByRole('region', { name: 'Needs homing' })).toBeNull()
       // Position: no chip; its numbers' description says it
       expect(within(inspector).queryByText('Not homed', { exact: true })).toBeNull()
       expect(
@@ -2407,17 +2412,16 @@ describe('Run mode', () => {
     const t = await renderRun()
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Connect' }))
     const nav = within(t.nav())
-    // locked at start ($22=1), no alarm code: the next step, not an error (DF46)
-    let panel = await nav.findByRole('region', { name: 'Needs homing' })
-    expect(within(panel).getByRole('heading', { name: 'Needs homing' })).toBeInTheDocument()
-    // DF228 RL4: what happened and the next steps are the headline's (i)
-    expect(infoText(within(panel).getByTestId('alarm-info'))).toContain('Home the machine.')
+    // locked at start ($22=1), no alarm code: the badge and the Homing header say it, no panel
+    // here (DF344)
+    await screen.findByRole('group', { name: 'Machine' })
+    expect(nav.queryByRole('region', { name: 'Needs homing' })).toBeNull()
     // a hard limit: check the switch, Reset and unlock (DF173 G2), home before the next run
     t.machine.push({
       state: 'Alarm',
       alarm: { code: 1, text: 'Hard limit triggered. Machine position is likely lost.' },
     })
-    panel = nav.getByRole('region', { name: 'Alarm' })
+    const panel = nav.getByRole('region', { name: 'Alarm' })
     expect(within(panel).getByRole('heading', { name: 'Alarm 1: hard limit' })).toBeInTheDocument()
     const steps = infoText(within(panel).getByTestId('alarm-info'))
     expect(steps).toContain('Next: Check what tripped it: a crash, chips, a loose wire.')

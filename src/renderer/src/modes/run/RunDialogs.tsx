@@ -73,6 +73,7 @@ import { bedFollowArg, useBedMap } from './useBedMap'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { FilePreflightDialog } from './RunFile'
 import { PlanChecksList, PlanChecksRow, setupFindings, usePlanFindings } from './PlanChecks'
+import { SimCrashNotice } from './SimFindings'
 import { useFinalizeAndStart } from './finalize-start'
 import { AllCutOffer, useRunCutMarks } from './CutMarks'
 import { withToolName } from './ToolName'
@@ -218,6 +219,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const settingsCheck = useRun((s) => s.settingsCheck)
   // a real machine: finalized plans and matching settings only (run-machine.md#pre-flight-on-a-real-machine)
   const serial = status.connection.target === 'serial'
+  const simulating = status.connection.target === 'virtual'
   const realGate =
     !serial || plan === undefined
       ? null
@@ -560,6 +562,8 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           />
         )}
       </dl>
+      {/* DF341: the simulation's latest crash, with Reset stock (never a gate) */}
+      {simulating ? <SimCrashNotice units={units} /> : null}
       {!hardFindings && plan !== undefined && findings !== undefined ? (
         <PlanChecksList plan={plan} findings={findings} units={units} />
       ) : null}
