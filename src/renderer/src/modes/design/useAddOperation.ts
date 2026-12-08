@@ -3,6 +3,7 @@
 // material below it (DF22); the new item is selected. Doc: docs/modes/design.md#design-ui-task-36,
 // docs/conventions/ui.md#selection-and-picking
 import type { OperationKind } from '../../../../core/design/part.dto'
+import { patternAddArgs } from '../../../../core/design/pattern/add-defaults'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import { useSettings } from '../../shell/ShellContext'
 import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './face-selection'
@@ -75,11 +76,15 @@ export function useAddOperation(part: DesignPart): AddOperation {
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
-  // a pattern with the patterns.md defaults over the selected face (else the top); selected
+  // a pattern on the selected face (else the top); selected. DF309: a modest start, the face's
+  // middle half and at most PATTERN_ADD_CELLS cells (patterns.md § Add defaults)
   const addPattern = async () => {
+    const room =
+      face === undefined ? stockDims(part) : addTarget(face, 'pocket', stockDims(part)).room
     const r = await call('design.pattern.add', {
       partId: part.dto.id,
       ...(face !== undefined ? { on: face.id } : {}),
+      ...patternAddArgs([room.length, room.width], part.units),
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }

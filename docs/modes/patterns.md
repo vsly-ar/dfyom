@@ -126,7 +126,7 @@ cnc-code's layers (a fine lace standing on a coarse grid) become two features (Q
 
 Follows [ui.md § Features (v0.4)](../conventions/ui.md#features-v04). The L-review comes with P2.
 
-- **Add → Pattern**, next to Hole and Clones, opens the inspector with the defaults, on the selected face. A "Decorate" submenu can come when a third decorative feature (engraving, text) arrives.
+- **Add → Pattern**, next to Hole and Clones, opens the inspector with the defaults, on the selected face, but a modest area and spacing ([Add defaults (DF309)](#add-defaults-df309)). A "Decorate" submenu can come when a third decorative feature (engraving, text) arrives.
 - **Navigator:** a feature row ("Pattern 1", icon, "312 cells", rolled-up badge) nesting its owned shape, pocket and chamfer rows. The owned rows are read-only except for the tool fields.
 - **Inspector groups:**
   - **Cell:** a picker with the part's closed shapes as thumbnails, plus the primitives with their size fields, and rotation and scale.
@@ -366,6 +366,15 @@ Status: accepted (user, Telegram 2026-12-08: "can a 'wrap' or 'connect' option b
 
 - **Proof:** `geometry/fold.test.ts` (every face with each neighbour's plane on the shared edge at 15°, 40° and 70°: 72 developments, rigid, the flap beyond the hinge; a plane of the face itself refused), `pattern/fold.test.ts` (the plane's cells on the top's 10 mm pitch with no phase jump; each cell split at the hinge meets its other half there, 6 mm tall together; the plane pocket removes its area × depth less the shared wedge; the refusals), `plan/fold-plan.test.ts` (the plane pocket planned in the tilted setup, toolpaths generated).
 - **UI:** the Fold select in the Area group lists only the planes that fold over `on` and is hidden when there are none; the read-out adds "48 on Plane 1".
+
+## Add defaults (DF309)
+
+Hardening DF309 (UX audit 2026-12-08 #15), accepted by delegation, built on a branch 2026-12-08. **Add → Pattern** made 241 Ø 8 cells over the whole stock top of the lid: over its pockets, bolt holes and plane, with "Heavy shape" and "Heavy pattern" at once.
+
+- **Decision:** Add → Pattern sends a **margin of a quarter of the face each way** (at least the 5 mm / 3/16″ default; rounded up to 1 mm / 1/16″), so the pattern starts on the face's middle half. It also sends the **smallest gap from the 2 mm / 1/16″ default up, in the same steps, that keeps at most 60 cells** of the default Ø 8 staggered lattice (an upper-bound estimate; whole cells only). The 100 × 60 test block gets 15 cells at the default gap; a 400 × 300 face gets a wider gap and at most 60 cells, never "Heavy pattern". Everything else is the [Model](#model) defaults.
+- **Why not the face minus the other features:** that needs an owned boundary shape with keep-outs, which waits for P4 (Q127). A margin needs no new model and is one field the user widens in the Area group.
+- **Agents:** `design.pattern.add`'s own defaults (whole face, margin 5, gap 2) are unchanged. An agent states its area and spacing.
+- **Code:** `pattern/add-defaults.ts` (`patternAddArgs`, `PATTERN_ADD_CELLS`), used by `useAddOperation.ts`. Tests: `pattern/add-defaults.test.ts` (the arguments, inch text in sixteenths, the real layout's count on the test block and a 400 × 300 face, no `dfm.patternHeavy`).
 
 ## Decided here (not questions)
 
