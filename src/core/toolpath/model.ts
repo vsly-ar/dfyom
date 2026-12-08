@@ -344,6 +344,20 @@ export interface PocketStrategy {
   readonly cornerRadius?: number
   /** PW6: the walls pass repeats its last finishing level once (a spring pass). */
   readonly springPass?: true
+  /**
+   * PW13: the walls pass's own direction (absent: `direction`), its leads (absent: tangent arcs,
+   * else straight, else none; `line`: straight only; `none`: down on the wall ring) and its lead
+   * arc radius (absent: R). Doc: docs/plans/proposal-plan-workbench.md#implementation-pw13
+   */
+  readonly finishDirection?: CutDirection
+  readonly lead?: 'line' | 'none'
+  readonly leadRadius?: number
+  /**
+   * PW13: the entry helix's slope (degrees; absent: `rampAngle`) and the order over separate
+   * regions (`region`: each down to its floor before the next; absent: level by level).
+   */
+  readonly helixAngle?: number
+  readonly order?: 'region'
   /** PW6: the input is a floor pass (region pockets: its passes are `floor`, not `rough`). */
   readonly floorPass?: true
   /**
@@ -413,6 +427,14 @@ export interface ProfileStrategy {
   readonly cornerRadius?: number
   /** PW6: the walls pass repeats its last finishing level once (a spring pass). */
   readonly springPass?: true
+  /**
+   * PW13: the walls pass's own direction (absent: `direction`), its leads (absent: tangent arcs,
+   * else straight, else none; `line`: straight only; `none`: down on the wall ring) and its lead
+   * arc radius (absent: R; a region profile's input always has one). Doc: docs/plans/proposal-plan-workbench.md#implementation-pw13
+   */
+  readonly finishDirection?: CutDirection
+  readonly lead?: 'line' | 'none'
+  readonly leadRadius?: number
   /**
    * AC7: the slot (the clearing band of a roughing profile, a slot wider than the tool) cleared
    * adaptively, as a pocket's (`PocketStrategy.clearing`); absent: the offset slot passes. Region

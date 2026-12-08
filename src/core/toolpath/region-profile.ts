@@ -48,7 +48,7 @@ import {
 import { TOOL_FIT_TOLERANCE } from './pocket'
 import { generateRegionPocket, REST_TOLERANCE, type RoughingRest } from './region-pocket'
 import { toolpathStats } from './stats'
-import { arcLeads, blendLink, tangentEnd, type Lead, type Pose } from './leads'
+import { arcLeads, blendLink, leadOptions, tangentEnd, type Lead, type Pose } from './leads'
 import { ringCornerRadius, roundCorners } from './corner-rounding'
 import { clipRing, restArea, restLinkClear, type RestArea } from './region-rest'
 import {
@@ -345,7 +345,15 @@ function profileCut(
   if (plan.isErr())
     return Err(plan.unwrapErr().withContext(where, { planOperationId: input.planOperationId }))
   // DF122 R4: a roughing profile has no finishing pass
-  const passes = op.roughing === true ? { ...plan.unwrap(), finish: [] } : plan.unwrap()
+  // PW13: the walls pass's own direction: its rings reversed (the offcut on the other side)
+  const turnFinish = st.finishDirection !== undefined && st.finishDirection !== st.direction
+  const planned = plan.unwrap()
+  const passes =
+    op.roughing === true
+      ? { ...planned, finish: [] }
+      : turnFinish
+        ? { ...planned, finish: planned.finish.map(reverseRing) }
+        : planned
   // DF122 R4: what an earlier roughing profile cleared, as tool-centre positions of this tool
   let rest: RestArea | undefined
   if (op.restAfter !== undefined && op.closed && !on) {
@@ -648,13 +656,19 @@ function profileCut(
       })
       const r = todo.splice(bi, 1)[0]!
       const p = ringClosest(r.segs, P0)!
+      // PW13: the walls pass's lead options
+      const leads = leadOptions(
+        st.lead === undefined ? {} : { lead: st.lead },
+        st.leadRadius,
+        passes.straight,
+      )
       const lead = profileLead(
         port,
         ringFrom(r.segs, p.index, p.u),
         r.offcutLeft,
-        st.leadRadius,
+        leads.radius,
         passes.free,
-        passes.straight,
+        leads.straight,
       )
       for (const [k, z] of finishZ.entries()) {
         const s = pass(zs.length + k)
@@ -1083,6 +1097,11 @@ export function zigzag(fwd: readonly Seg[], length: number): { walked: Seg[]; ba
 }
 
 // ---------------------------------------------------------------- leads
+
+/** PW13: a closed ring the other way round (the offcut then on its other side). */
+function reverseRing(r: Ring): Ring {
+  return { segs: [...r.segs].reverse().map(segReverse), offcutLeft: !r.offcutLeft }
+}
 
 /**
  * Lead-in and lead-out of the finishing ring `ring` (closed, from its start): `arcLeads` (quarter

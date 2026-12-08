@@ -20,7 +20,15 @@ import type { PocketInput, Toolpath } from './model'
 import { flat, MoveBuilder, ringSegs, segPoint, slope, stayDownRamp, type Seg } from './path'
 import { contourDistance, offsetContour } from '../geometry/contour'
 import { cornerCap, MIN_CORNER_RADIUS, ringCornerRadius } from './corner-rounding'
-import { arcLeads, blendLink, segInside, tangentEnd, type Lead, type Pose } from './leads'
+import {
+  arcLeads,
+  blendLink,
+  leadOptions,
+  segInside,
+  tangentEnd,
+  type Lead,
+  type Pose,
+} from './leads'
 import { ringClosest, ringFrom } from './region-rings'
 import { engagedPieces, pieceFeed } from './wall-engagement'
 
@@ -142,13 +150,17 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     const rc = ringShape(o)
     return rc === undefined ? [] : ringSegs(contour, rc, c, s0, cw)
   }
+  // PW13: the walls pass's own direction (absent: the clearing's)
+  const fcw = st.finishDirection === undefined ? cw : st.finishDirection === 'conventional'
   const wallRingOf = (o: number): Seg[] =>
     offsetContour(contour, o)
-      .map((rc) => ringSegs(contour, rc, c, s0, cw))
+      .map((rc) => ringSegs(contour, rc, c, s0, fcw))
       .unwrapOr([])
   const floor = op.onZ - op.depth
   const retract = op.onZ + heights.retractHeight
   const tan = Math.tan((st.rampAngle * Math.PI) / 180)
+  // PW13: the entry helix's own slope
+  const helixTan = Math.tan(((st.helixAngle ?? st.rampAngle) * Math.PI) / 180)
   const feed = cutting.feedRate
 
   // Entry: helix → ramp → plunge, whichever fits first (from the requested one on), keeping the
@@ -242,7 +254,7 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
       }
       const turns = Math.max(
         1,
-        Math.ceil((previous - z) / (2 * Math.PI * helixRadius * tan) - 1e-9),
+        Math.ceil((previous - z) / (2 * Math.PI * helixRadius * helixTan) - 1e-9),
       )
       b.line(at(helixStart, previous), cutting.plungeRate, 'approach')
       for (const s of slope(Array<Seg>(turns).fill(circle), previous, z))
@@ -298,14 +310,16 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
     const finishFeed = cutting.finishFeedRate ?? feed
     const wallRing = wallRingOf(wall)
     const roughed = inBand(c, ringShape(outermost)!, undefined)
+    // PW13: the walls pass's lead options
+    const leads = leadOptions(st, R, outermost - wall)
     const lead: Lead =
       wallRing.length > 0
         ? arcLeads(
             wallRing,
-            !cw,
-            R,
+            !fcw,
+            leads.radius,
             inBand(c, offsetContour(contour, wall).unwrap(), undefined),
-            outermost - wall,
+            leads.straight,
             roughed,
           )
         : { start: c, leadIn: [], ring: [], leadOut: [] }
@@ -320,6 +334,7 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
       b.rapid(at(lead.start, low), 'approach')
     // DF241: slower where the ring's engagement rises above the wall's (inside corners, the
     // corner material the rounded last roughing ring leaves), keeping the wall's chip
+    const finishLeft = fcw
     const roughShape = ringShape(outermost)
     const pieces = engagedPieces(lead.ring, {
       radius: R,
@@ -328,19 +343,19 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
         roughShape === undefined
           ? outermost - wall
           : contourDistance(roughShape, [p[0] - c[0], p[1] - c[1]]),
-      materialLeft,
+      materialLeft: finishLeft,
     })
     for (const [k, z] of finishZ.entries()) {
       const step = pass(roughZ.length + k)
       if (step.isErr()) return Err(step.unwrapErr())
       if (k > 0) relead(b, lead.start, roughed, retract, finishFeed)
       b.line(at(lead.start, z), cutting.plungeRate, 'plunge')
-      for (const s of flat(lead.leadIn, z)) b.seg(s, finishFeed, 'leadIn', materialLeft)
+      for (const s of flat(lead.leadIn, z)) b.seg(s, finishFeed, 'leadIn', finishLeft)
       for (const p of pieces) {
-        const f = pieceFeed(p, finishFeed, cutting.plungeRate, tool.diameter, materialLeft)
+        const f = pieceFeed(p, finishFeed, cutting.plungeRate, tool.diameter, finishLeft)
         for (const s of flat([p.seg], z)) b.seg(s, f, 'cut')
       }
-      for (const s of flat(lead.leadOut, z)) b.seg(s, finishFeed, 'leadOut', materialLeft)
+      for (const s of flat(lead.leadOut, z)) b.seg(s, finishFeed, 'leadOut', finishLeft)
     }
     b.rapid(at(xyOf(b.position!), retract), 'retract')
   }

@@ -15,6 +15,9 @@ const ROUGH_POCKET: readonly StrategyKey[] = [
   'entry',
   'helixDiameter',
   'rampAngle',
+  // PW13
+  'helixAngle',
+  'order',
   'cornerRadius',
   'clearing',
   'bothWays',
@@ -30,7 +33,15 @@ const CUT_PROFILE: readonly StrategyKey[] = [
   'breakthrough',
   'cornerRadius',
 ]
-const WALLS: readonly StrategyKey[] = ['finishAllowance', 'finishStepdown', 'springPass']
+const WALLS: readonly StrategyKey[] = [
+  'finishAllowance',
+  'finishStepdown',
+  'springPass',
+  // PW13: the walls pass's own direction and leads
+  'finishDirection',
+  'lead',
+  'leadRadius',
+]
 /** PW8: a roughing pass's stock to leave on the walls (radial) and the floor (axial). */
 const STOCK: readonly StrategyKey[] = ['stockRadial', 'stockAxial']
 
@@ -82,9 +93,17 @@ export function typeKeys(type: PassType): readonly StrategyKey[] {
  * stock to leave, entry, direction); the rest are pass-wide (a different value means Separate).
  */
 export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } = {
-  rough: [...STOCK, 'direction', 'entry', 'helixDiameter', 'rampAngle', 'breakthrough'],
-  clear: ['direction', 'entry', 'helixDiameter', 'rampAngle', 'breakthrough'],
-  walls: ['finishAllowance', 'finishStepdown'],
+  rough: [
+    ...STOCK,
+    'direction',
+    'entry',
+    'helixDiameter',
+    'rampAngle',
+    'helixAngle',
+    'breakthrough',
+  ],
+  clear: ['direction', 'entry', 'helixDiameter', 'rampAngle', 'helixAngle', 'breakthrough'],
+  walls: ['finishAllowance', 'finishStepdown', 'finishDirection', 'lead', 'leadRadius'],
   floor: ['floorAllowance'],
   profile: ['direction', 'entry', 'rampAngle', 'breakthrough'],
   drill: ['rampAngle', 'breakthrough'],

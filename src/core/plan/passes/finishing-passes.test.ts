@@ -222,3 +222,60 @@ describe('peck schedule (PW6)', () => {
     for (const m of drills) expect(m).toMatchObject({ cycle: 'peck', decrement: 1, minPeck: 1 })
   })
 })
+
+// PW13 (docs/plans/proposal-plan-workbench.md#implementation-pw13): the walls pass's direction and
+// leads, the clearing's order and helix angle, set through the public commands
+describe('advanced strategies (PW13)', () => {
+  it('the walls pass: its own direction and leads reach its generator; the roughing unchanged', async () => {
+    const { ofKind, update, toolpath, s, planId } = await setup()
+    const pocket = ofKind('pocket')
+    const moves = (tp: Toolpath, kind: string) =>
+      tp.passes.filter((p) => p.kind === kind).flatMap((p) => p.moves)
+    const before = toolpath(pocket.id).tp
+    await update(pocket.id, {
+      passes: [
+        {
+          id: `${pocket.id}.walls`,
+          params: { finishDirection: 'conventional', lead: 'line', leadRadius: '1 mm' },
+        },
+      ],
+    })
+    const listed = ofKind('pocket').strategy
+    expect(listed['finishDirection']).toBe('conventional')
+    expect(listed['lead']).toBe('line')
+    expect(listed['leadRadius']).toBe(1)
+    const { request, tp } = toolpath(pocket.id)
+    expect(request.inputs[0]!.strategy).toMatchObject({
+      finishDirection: 'conventional',
+      lead: 'line',
+      leadRadius: 1,
+    })
+    expect(moves(tp, 'rough')).toEqual(moves(before, 'rough'))
+    expect(moves(tp, 'finish')).not.toEqual(moves(before, 'finish'))
+    // `arc` is the default: stored as entered, resolved as absent
+    await update(pocket.id, { passes: [{ id: `${pocket.id}.walls`, params: { lead: 'arc' } }] })
+    expect(ofKind('pocket').strategy['lead']).toBeUndefined()
+    // a clearing key on the walls pass is refused
+    await s.failWith(
+      'plan.operation.update',
+      {
+        planId,
+        planOperationId: pocket.id,
+        passes: [{ id: `${pocket.id}.walls`, params: { order: 'region' } }],
+      },
+      'input.malformed',
+    )
+  })
+
+  it('the clearing: order by region and its own helix angle', async () => {
+    const { ofKind, update, toolpath } = await setup()
+    const pocket = ofKind('pocket')
+    await update(pocket.id, { passes: [{ params: { order: 'region', helixAngle: '2' } }] })
+    expect(ofKind('pocket').strategy['order']).toBe('region')
+    expect(ofKind('pocket').strategy['helixAngle']).toBe(2)
+    expect(toolpath(pocket.id).request.inputs[0]!.strategy).toMatchObject({
+      order: 'region',
+      helixAngle: 2,
+    })
+  })
+})
