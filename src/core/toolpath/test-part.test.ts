@@ -8,6 +8,7 @@ import type { Vec2 } from '../geometry/model'
 import { TEST_STOCK, testPart, type TestOperation } from '../geometry/testing/test-part'
 import type { ProfileOperation } from './model'
 import { Heightmap, insideDistance } from './testing/oracles'
+import { rapidClearance } from './testing/region-coverage'
 import { violations } from './testing/rules'
 import { testPartToolpaths } from './testing/test-part'
 
@@ -63,6 +64,20 @@ describe('test part: toolpaths remove what the geometry removes', () => {
   it('every toolpath keeps the generic properties (rapids included)', () => {
     for (const { tp, rules } of toolpaths())
       expect(violations(tp, rules), tp.planOperationId).toEqual([])
+  })
+
+  it('DF272: no pocket rapid enters material; one down below the retract plane ends ≥ 0.5 over it', () => {
+    const pockets = testPart().operations.filter((o) => o.kind === 'pocket')
+    expect(pockets.length).toBeGreaterThan(0)
+    let checked = 0
+    for (const { tool, tp } of toolpaths()) {
+      const op = pockets.find((o) => `op-${o.id}` === tp.planOperationId)
+      if (op === undefined) continue
+      checked++
+      const margins = { retractZ: op.onZ + 2, vertical: 0.5, horizontal: 2, radial: 1 }
+      expect(rapidClearance(tp, tool, TEST_STOCK, margins, { top: op.onZ }), op.id).toEqual([])
+    }
+    expect(checked).toBe(pockets.length)
   })
 
   it('matches the analytic removal on a 0.25 mm heightmap', { timeout: 60_000 }, () => {

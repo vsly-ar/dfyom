@@ -23,6 +23,7 @@
 //     before each operation: the runs' programs less the rework margin, the plan's earlier
 //     operations exact) equal P1's wherever both have a band, and the truth refutes no claim
 //     (docs/architecture/stock-model.md#the-region-stack-sm-7).
+// (f) DF272: no rapid of the program enters material (T2's grid per ±z face, what ran before it).
 // Each recut operation's air feed (the proposal's metric, `stock/air-feed.ts`: fed moves removing
 // less than 0.01 mm³/mm, move by move on T2's grid) is printed, not asserted, with each plan pass's
 // share (DF271: the walls pass's).
@@ -450,6 +451,51 @@ interface Air extends AirFeed {
   readonly byPass: Readonly<Record<string, AirFeed>>
 }
 
+/** (f) A rapid removing more than this (mm, the stock oracle's tolerance) is in material. */
+const RAPID_DEPTH = 0.01
+
+/**
+ * (f) DF272: every rapid of the program (±z faces) against what really ran before it, on T2's
+ * grid per face: the runs, then the program's operations in order, each rapid probed (as a feed
+ * move, with a tool 2 × `RAPID_DEPTH` narrower on the diameter: a sliver at the disc's edge is
+ * the raster's) before the next feed move cuts. Returns the rapids in material (none: clean).
+ */
+function rapidsInMaterial(
+  ran: readonly Entry[],
+  program: readonly Entry[],
+  stock: StockSize,
+): string[] {
+  const out: string[] = []
+  for (const direction of ['+z', '-z'] as const) {
+    const local = localStock(direction, stock)
+    const grid = new CutGrid(local.length, local.width, AIR_CELL)
+    const fmt = (p: Vec3) => p.map((n) => n.toFixed(3)).join(',')
+    for (const e of ran)
+      if (e.direction === direction)
+        grid.cut(
+          toolProfile(e.tool),
+          undefined,
+          faceToolpath(e, stock).passes.flatMap((p) => p.moves),
+        )
+    for (const e of program) {
+      if (e.direction !== direction) continue
+      const profile = toolProfile(e.tool)
+      const slim = toolProfile({ ...e.tool, diameter: e.tool.diameter - 2 * RAPID_DEPTH })
+      let at: Vec3 | undefined
+      for (const m of faceToolpath(e, stock).passes.flatMap((p) => p.moves)) {
+        if (m.kind === 'rapid' && at !== undefined) {
+          grid.resetStats()
+          grid.cut(slim, at, [{ kind: 'line', to: m.to, feed: 1, role: 'approach' }])
+          if (grid.stats.depth > RAPID_DEPTH)
+            out.push(`${e.id}: rapid to ${fmt(m.to)} ${grid.stats.depth.toFixed(3)} mm deep`)
+          at = m.to
+        } else at = grid.cut(profile, at, [m]) ?? at
+      }
+    }
+  }
+  return out
+}
+
 // ── (e) The region stack against P1 ──────────────────────────────────────────────────────────
 
 interface StackResult {
@@ -598,6 +644,8 @@ interface Report {
   readonly kernel: readonly KernelResult[]
   /** (d): what the three-family sweep of the end got wrong (empty: nothing). */
   readonly tri: readonly string[]
+  /** (f): the program's rapids in material (empty: none). */
+  readonly rapids: readonly string[]
 }
 
 interface KernelResult {
@@ -736,7 +784,16 @@ function check(job: Job): Report {
   )
   const final = { stock, cell, setups: simulateSetups(done) }
   kernel.push(...kernelAgrees('the end', final, expectOk(simulateHeightmap(final))))
-  return { claims: results, skipped, air, stack, fields, kernel, tri: triAgrees(final) }
+  return {
+    claims: results,
+    skipped,
+    air,
+    stack,
+    fields,
+    kernel,
+    tri: triAgrees(final),
+    rapids: rapidsInMaterial(ran, program, stock),
+  }
 }
 
 function print(name: string, r: Report): void {
@@ -759,6 +816,7 @@ function print(name: string, r: Report): void {
   const equal = r.kernel.filter((k) => k.equal).length
   lines.push(`  (c) kernel ±z maps byte-equal: ${equal} of ${r.kernel.length}`)
   lines.push(`  (d) three families: ${r.tri.length === 0 ? 'agree' : r.tri.join('; ')}`)
+  lines.push(`  (f) rapids in material: ${r.rapids.length === 0 ? 'none' : r.rapids.join('; ')}`)
   const st = r.stack
   if (st !== undefined)
     lines.push(
@@ -798,6 +856,7 @@ function expectConsistent(name: string, r: Report): void {
     `${name}: the kernel's maps`,
   ).toEqual([])
   expect(r.tri, `${name}: the three families`).toEqual([])
+  expect(r.rapids, `${name}: rapids in material`).toEqual([])
   if (r.stack !== undefined) {
     expect(r.stack.differ, `${name}: the region stack vs P1`).toEqual([])
     expect(r.stack.refuted, `${name}: claims the truth refutes`).toEqual([])
@@ -1052,7 +1111,16 @@ describe('planner claims against the simulated cut', { timeout: 60_000 }, () => 
       const fields = fieldsAgree(entries, setups, ENCLOSURE_STOCK)
       const input = { stock: ENCLOSURE_STOCK, cell: STOCK_CELL, setups }
       const kernel = kernelAgrees('the end', input, expectOk(simulateHeightmap(input)))
-      const r: Report = { claims: [], skipped: [], air: [], fields, kernel, tri: triAgrees(input) }
+      // (f) not checked here: the plan corpus checks the rapids (these are exported programs)
+      const r: Report = {
+        claims: [],
+        skipped: [],
+        air: [],
+        fields,
+        kernel,
+        tri: triAgrees(input),
+        rapids: [],
+      }
       expectConsistent(String(url).split('/').at(-1)!, r)
     }
   })

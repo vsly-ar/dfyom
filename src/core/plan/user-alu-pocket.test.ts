@@ -117,7 +117,7 @@ describe('the user’s aluminium pocket (DF241)', () => {
   it('the rectangle: one ramp per level from the level above, 2 lifts, 12 % faster', async () => {
     const { tp, lines } = await aluPocket('rect')
     expect(lines.filter((l) => l === 'G0 Z2')).toHaveLength(2) // to the walls pass, and the end
-    expect(tp.stats.estimatedSeconds).toBeCloseTo(2261.4, 0)
+    expect(tp.stats.estimatedSeconds).toBeCloseTo(2256.4, 0) // DF272: the walls entry −5.0 s
     expect(tp.stats.estimatedSeconds).toBeLessThan(0.9 * 2572.8)
   }, 60_000) // plans and streams a 27-level pocket
   it('the region: lifts only where an island blocks the way, 5 % faster', async () => {
