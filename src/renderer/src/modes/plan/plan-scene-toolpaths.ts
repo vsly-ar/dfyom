@@ -4,6 +4,10 @@
 // between operations as rapids, docs/modes/safe-links.md#where-it-runs, and since DF225 the
 // travel pass's raised runs, docs/modes/safe-links.md#travel-pass-df225-t2); DF135: an already-cut
 // operation's toolpath is left out unless "Show cut toolpaths" is on (docs/modes/cut-state.md).
+// PW15b: a decorated floor's clearing lines left out while its decorative pass is shown or cut
+// (`decoratedFloors`, `withoutFloorLines`).
+import { isDecorType } from '../../../../core/plan/passes/model'
+import { decorPlanOperationId } from '../../../../core/plan/passes/roughing'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { cutIds } from '../../../../core/plan/cut'
 import { programToolpaths } from '../../../../core/toolpath/links'
@@ -54,5 +58,45 @@ export function sceneToolpaths(
     toolpaths: linked.filter(shown),
     outdated: outdated.filter(shown),
     ids: drawnIds.filter(shown),
+  }
+}
+
+/**
+ * PW15b: the plan operations whose decorated floor the scene shows without its clearing lines
+ * (they would hide the pattern): the targets of an enabled decorative pass of `setup` that is
+ * the dock's shown pass of the selected operation (`passChoice`), or whose decorative operation
+ * (`<op>_<type>`) `cut` says the playhead has passed.
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw15b
+ */
+export function decoratedFloors(
+  setup: Pick<SetupDTO, 'passes'>,
+  selected: string | null,
+  passChoice: Readonly<Record<string, string>>,
+  cut: (decorOperationId: string) => boolean,
+): ReadonlySet<string> {
+  const out = new Set<string>()
+  for (const p of setup.passes) {
+    if (!isDecorType(p.type) || !p.enabled) continue
+    const type = p.type
+    const shown = selected !== null && passChoice[selected] === p.id
+    for (const t of p.targets)
+      if ((shown && t.op === selected) || cut(decorPlanOperationId(t.op, type))) out.add(t.op)
+  }
+  return out
+}
+
+/**
+ * The scene's toolpaths with the floor's clearing (`rough`) and floor finishing (`floor`) passes
+ * of the `floors` operations left out (their walls stay); the others as they are.
+ */
+export function withoutFloorLines(st: SceneToolpaths, floors: ReadonlySet<string>): SceneToolpaths {
+  if (floors.size === 0) return st
+  return {
+    ...st,
+    toolpaths: st.toolpaths.map((tp, i) =>
+      floors.has(st.ids[i]!)
+        ? { ...tp, passes: tp.passes.filter((p) => p.kind !== 'rough' && p.kind !== 'floor') }
+        : tp,
+    ),
   }
 }

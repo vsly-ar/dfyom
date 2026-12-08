@@ -48,7 +48,7 @@ A raster is parallel rows at the **Angle** from the X axis, cut back and forth. 
 
 ## Spiral
 
-A spiral is one continuous groove from the centre out, its turns the **Pitch** apart (from the scallop when empty), like a record or a spun finish. **Angle** turns its start. With **Waves per turn**, the depth swells and falls between the min and max depth that many times a turn, and the swells line up turn after turn: a rosette. Waves leave the min depth at 50 % unless you set it. Without waves, a min depth under 100 % wanders with the seed.
+A spiral is one continuous groove from the centre out, its turns the **Pitch** apart (from the scallop when empty), like a record or a spun finish. Where the edge of the area cuts a turn, the groove tapers out to the surface, and scraps too short to taper (in the corners) are left out. **Angle** turns its start. With **Waves per turn**, the depth swells and falls between the min and max depth that many times a turn, and the swells line up turn after turn: a rosette. Waves leave the min depth at 50 % unless you set it. Without waves, a min depth under 100 % wanders with the seed.
 
 ## Radial
 
@@ -62,7 +62,7 @@ A spiral's and a radial's centre is the middle of the area (the middle of its bo
 
 Perlée (perlage, engine turning) is the watchmaker's finish of overlapping round spots. Each spot is one swirl at the max depth: down at its centre, out in a spiral where the spot is wider than the tool can clear in one turn, then a full circle round its rim, so its last marks run round its centre. The spots sit **Pitch** apart in rows at the **Angle**, the rows as far apart and every other one shifted half a pitch; they are cut row after row, each row the same way, so every spot's marks lie over the one before alike and the light makes the fish-scale pattern. The depth is the same everywhere: the pattern is in the tool marks.
 
-**Spot Ø** is each spot's diameter (2 × the tool Ø when empty); the pitch is half of it. A pitch wider than the spot leaves the floor between spots, and the plan warns. Keep perlée shallow: 0.05 to 0.1 mm is enough for the marks.
+**Spot Ø** is each spot's diameter; the pitch is half of it. Left empty, a flat end mill's spots are 2 × its Ø. Another tool's spots are 4 × the half width of its cut at the max depth (at least half its Ø): the tool goes down at the centre and rounds the rim once, so each spot is one clean dimple with its ring of marks (a 6 mm ball at 0.1 mm: 3.1 mm spots). A larger spot swirls out first, a turn every half width. A pitch wider than the spot leaves the floor between spots, and the plan warns. Keep perlée shallow: 0.05 to 0.1 mm is enough for the marks.
 
 ## Fluting
 

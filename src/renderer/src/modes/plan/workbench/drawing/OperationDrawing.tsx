@@ -476,6 +476,7 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
                   <image
                     className={styles['relief']}
                     data-testid="drawing-relief"
+                    data-relief-ms={Math.round(relief.ms)}
                     href={relief.href}
                     preserveAspectRatio="none"
                     {...reliefBox(relief, (p) => toScreenIn('plan', p))}

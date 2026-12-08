@@ -140,6 +140,47 @@ export function clipPolyline(
   return out
 }
 
+/**
+ * PW15b: `piece` with its depth below `surface` faded to nothing over `ramp` (mm, along it) at
+ * each end where `fade` says so (a cosine: the cut tapers out like a ray's start instead of
+ * ending in the ball's full-depth print at the boundary); the fading part is sampled at least
+ * every `step`. A piece shorter than two ramps fades in and out over half its length each.
+ */
+export function fadeEnds(
+  piece: readonly Vec3[],
+  ramp: number,
+  surface: number,
+  fade: { readonly start: boolean; readonly end: boolean },
+  step = 0.25,
+): Stroke {
+  if ((!fade.start && !fade.end) || ramp <= 0 || piece.length < 2) return [...piece]
+  const total = polylineLength(piece)
+  const r = Math.min(ramp, total / (fade.start && fade.end ? 2 : 1))
+  const weight = (s: number): number => {
+    let w = 1
+    if (fade.start && s < r) w = Math.min(w, (1 - Math.cos((s / r) * Math.PI)) / 2)
+    if (fade.end && total - s < r) w = Math.min(w, (1 - Math.cos(((total - s) / r) * Math.PI)) / 2)
+    return Math.max(0, w)
+  }
+  const fading = (s: number) => (fade.start && s < r) || (fade.end && total - s < r)
+  const at = (q: Vec3, s: number): Vec3 => [q[0], q[1], surface - (surface - q[2]) * weight(s)]
+  const out: Stroke = [at(piece[0]!, 0)]
+  let s = 0
+  for (let i = 1; i < piece.length; i++) {
+    const a = piece[i - 1]!
+    const b = piece[i]!
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const n = fading(s) || fading(s + len) ? Math.max(1, Math.ceil(len / step)) : 1
+    for (let k = 1; k <= n; k++) {
+      const t = k / n
+      const q: Vec3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+      out.push(at(q, s + len * t))
+    }
+    s += len
+  }
+  return out
+}
+
 /** A polyline's length in the plane (mm). */
 export function polylineLength(pts: readonly Vec3[]): number {
   let l = 0

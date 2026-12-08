@@ -1708,7 +1708,7 @@ export const planMessages = {
         },
         spot: {
           what: 'Diameter of each perlée spot.',
-          unset: '2 × the tool Ø',
+          unset: 'A flat end mill 2 × its Ø; another tool 4 × its cut’s half width',
           more: PLAN_ARTICLES.decorPerlee,
         },
         ramp: {

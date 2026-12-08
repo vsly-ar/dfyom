@@ -537,7 +537,7 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })
   const planId = await workbenchPlan(page)
-  await bridgeCall(page, 'library.tool.add', {
+  const ball = await bridgeCall<{ id: string }>(page, 'library.tool.add', {
     values: {
       name: 'Ball 6',
       type: 'ballEndMill',
@@ -615,7 +615,14 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
     await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
     await expect(sheet).toBeVisible()
     await expect(sheet.getByText('No toolpath')).toHaveCount(0)
-    await expect(sheet.getByTestId('drawing-relief')).toHaveCount(1)
+    // PW15b: the relief arrives from the window's relief worker
+    const relief = sheet.getByTestId('drawing-relief')
+    await expect(relief).toHaveCount(1)
+    console.log(
+      `PW15b relief ${p.id}: ${await relief.getAttribute('data-relief-ms')} ms in the worker`,
+    )
+    // PW15b: the decorative pass's rpm clamp to the machine's max is no finding
+    await expect(page.getByText('Spindle speed above the max')).toHaveCount(0)
     await shootTo(SHOTS15, 'pw15', page, `${p.id}-drawing`, async () => {
       await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
       await passes.getByRole('button', { name: new RegExp(`^${p.name}`) }).click()
@@ -647,6 +654,57 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
       await page.screenshot({ path: `${SHOTS15}/pw15-${p.id}-simulation-close-light.png` })
       await zoom(60)
     }
+  }
+
+  // ── PW15b: perlée with the ball: its own defaults (a dimple and a ring per spot) ─────────────
+  if (SHOTS15 !== undefined) {
+    const pocketId = (await ops()).find((o) => o.id.endsWith('_flute'))!.id.replace(/_flute$/, '')
+    const passId = (
+      await bridgeCall<{ plan: { setups: { passes: { id: string; type: string }[] }[] } }>(
+        page,
+        'plan.get',
+        { planId },
+      )
+    ).plan.setups[0]!.passes.find((x) => x.type === 'perlee')!.id
+    await bridgeCall(page, 'plan.operation.update', {
+      planId,
+      planOperationId: pocketId,
+      passes: [{ id: passId, tool: ball.id }],
+    })
+    await canvas.getByRole('radio', { name: 'Drawing' }).click()
+    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    for (const q of patterns) {
+      const on = passes.getByRole('checkbox', { name: `${q.name} on`, exact: true })
+      if ((await on.isChecked()) !== (q.id === 'perlee')) await on.click()
+    }
+    await passes.getByRole('button', { name: /^Perlée/ }).click()
+    await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+    await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
+    const relief = sheet.getByTestId('drawing-relief')
+    await expect(relief).toHaveCount(1)
+    console.log(
+      `PW15b relief perlee-ball: ${await relief.getAttribute('data-relief-ms')} ms in the worker`,
+    )
+    await shootTo(SHOTS15, 'pw15', page, 'perlee-ball-drawing', async () => {
+      await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+      await passes.getByRole('button', { name: /^Perlée/ }).click()
+    })
+    await canvas.getByRole('radio', { name: 'Simulation' }).click()
+    await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+    const time = bar.getByTestId('plan-sim-time')
+    const total = ((await time.textContent()) ?? '').split(' / ')[1]!
+    await bar.getByRole('slider', { name: 'Time' }).focus()
+    await page.keyboard.press('End')
+    await expect(time).toHaveText(`${total} / ${total}`)
+    await page.mouse.move(565, 330)
+    for (let k = 0; k < 2; k++) {
+      await page.mouse.wheel(0, -60)
+      await page.waitForTimeout(150)
+    }
+    await page.waitForTimeout(950)
+    await page.mouse.move(1, 1)
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${SHOTS15}/pw15-perlee-ball-simulation-close-light.png` })
   }
 })
 
