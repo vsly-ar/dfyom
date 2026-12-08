@@ -813,7 +813,12 @@ export const libraryMessages = {
     /** Hardening DF228 RL10: the empty list's label; `emptyHint` is its (i). */
     empty: (kind: LibraryTabKind) =>
       kind === 'stock' ? 'No stock yet' : `No ${kindWord[kind]}s yet`,
-    emptyHint: (kind: LibraryTabKind) => `Create one with “New ${kindWord[kind]}”.`,
+    emptyHint: (kind: LibraryTabKind) =>
+      kind === 'tool'
+        ? 'Create one with “New tool”, or add the starter tools: a 6 mm and a 3 mm flat end mill, a 6 mm drill and a 90° V-bit (inch: ¼″, ⅛″, ¼″, ½″).'
+        : `Create one with “New ${kindWord[kind]}”.`,
+    /** DF358: the empty Tools list's button (DF310's starter set). */
+    addStarterTools: 'Add starter tools',
     noMatch: (query: string) => `No match for “${query}”`,
     /** RL10: the empty editor's label; `noSelectionHint` is its (i). */
     noSelection: 'No item selected',

@@ -15,7 +15,7 @@ import { WORKHOLDING_TYPES, type WorkholdingType } from '../../../core/library/w
 import type { UnitSystem } from '../../../core/project/document'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import { libraryMessages } from '../messages/library'
-import { Icon, Info, LabelInfo, Select, StatusChip, Tooltip, TruncatedText } from '../ui'
+import { Button, Icon, Info, LabelInfo, Select, StatusChip, Tooltip, TruncatedText } from '../ui'
 import { TOOL_TYPE_ICON } from './toolTypeIcon'
 import { quantityOf, quantityText, type WorkholdingDraft } from './form'
 import {
@@ -247,6 +247,7 @@ export function ItemTable({
   units,
   onSelect,
   onEnter,
+  onAddStarter,
 }: {
   kind: LibraryTabKind
   listing: Listing
@@ -265,10 +266,13 @@ export function ItemTable({
   units: UnitSystem
   onSelect: (id: string) => void
   onEnter: () => void
+  /** DF358: the empty Tools list's "Add starter tools"; false: an add failed. */
+  onAddStarter?: (() => Promise<boolean>) | undefined
 }): React.JSX.Element {
   const cols = useMemo(() => columns(kind, units), [kind, units])
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'name', dir: 1 })
   const [type, setType] = useState<ToolType | WorkholdingType | typeof ALL>(ALL)
+  const [adding, setAdding] = useState(false)
   const grouped = kind === 'workholding'
   const grid = useRef<HTMLDivElement>(null)
   const col = cols.find((c) => c.key === sort.key) ?? nameCol
@@ -550,13 +554,30 @@ export function ItemTable({
       {empty ? (
         <div className={styles['emptyList']}>
           {count === 0 ? (
-            <LabelInfo
-              info={w.emptyHint(kind)}
-              label={libraryMessages.machine.about(w.empty(kind))}
-              className={styles['emptyLabel']}
-            >
-              {w.empty(kind)}
-            </LabelInfo>
+            <>
+              <LabelInfo
+                info={w.emptyHint(kind)}
+                label={libraryMessages.machine.about(w.empty(kind))}
+                className={styles['emptyLabel']}
+              >
+                {w.empty(kind)}
+              </LabelInfo>
+              {/* DF358: the first run's tools (DF310's starter set), as Plan offers them */}
+              {kind === 'tool' && onAddStarter !== undefined && listing.loaded ? (
+                <Button
+                  size="sm"
+                  icon={<Icon name="add" />}
+                  className={styles['emptyAction']}
+                  disabled={adding}
+                  onClick={() => {
+                    setAdding(true)
+                    void onAddStarter().finally(() => setAdding(false))
+                  }}
+                >
+                  {w.addStarterTools}
+                </Button>
+              ) : null}
+            </>
           ) : (
             <p>{w.noMatch(search)}</p>
           )}
