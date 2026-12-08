@@ -1,6 +1,6 @@
 # Stock model
 
-Status: implemented (stock model slices SM-1–SM-9, 2026-12-07); the rest of the design is accepted, not built: [proposal-stock-model.md](proposal-stock-model.md) (user, Telegram 2026-12-07, STQ1–STQ5 (a)) · Builds on: [cut-state.md](../modes/cut-state.md), [safe-links.md](../modes/safe-links.md), [run-simulation.md](../modes/run-simulation.md), [deviation.md](../modes/deviation.md) · Terms: [glossary.md](../glossary.md)
+Status: implemented (stock model slices SM-1–SM-9, 2026-12-07); the rest of the design is accepted, not built: [proposal-stock-model.md](proposal-stock-model.md) (user, Telegram 2026-12-07, STQ1–STQ5 (a)); SM-10 (3+2) designed in [§ Setup frames and 3+2](#setup-frames-and-32-sm-10) · Builds on: [cut-state.md](../modes/cut-state.md), [safe-links.md](../modes/safe-links.md), [run-simulation.md](../modes/run-simulation.md), [deviation.md](../modes/deviation.md) · Terms: [glossary.md](../glossary.md)
 
 The living architecture of **the material present at any point of the machining sequence**: which models exist, which one decides what, the tolerances they keep and the invariants that tie them together. The proposal owns the target design (tri-dexel truth, views per setup frame, verified claims, snapshots) and the slice plan ([§ 4](proposal-stock-model.md#4-staged-plan), [§ Progress](proposal-stock-model.md#progress)); this page describes what the code does today and owns the contracts' doc side.
 
@@ -354,6 +354,107 @@ Adaptive clearing AC5's rest part ([proposal-adaptive-clearing.md](../plans/prop
 **Proof.** `src/core/stock/clearance.test.ts`: the capsule against a brute force over every cell, emptied columns, the plane rule as the uncut case, a cavity's wall within the margin, arcs, `clearance` through a Z-dexel truth, the nut following its own cut. `src/core/plan/holder-stock.test.ts` (the fixtures): a 25 mm deep pocket at 20 mm stickout in the floor of a 15 mm cavity: in its middle the pending warning, then no finding, exported, and the independent G-code oracle clears the nut against the stock outside the cavity; beside the cavity's wall the `holderStock` error with 25 mm, the export refuses, 25 mm exports; without a holder the plane rule's error. `stock-simulation.test.ts`: Run's `holder` finding in a cavity's middle (none) and beside its wall, from below, and none without an envelope.
 
 **Not yet:** cuts from other faces under the nut (a side setup's slot below a top setup's nut counts as material); the read-out's stickout from the truth (it keeps DF130's plane rule, so it may ask for more than the check needs); the nut's own cut of a wall it meets (a hit, never material removed).
+
+## Setup frames and 3+2 (SM-10)
+
+Status: design (2026-12-08, agent, for the proposal's SM-10; STQ4 decided (a) by the user, 2026-12-07: a tilted setup on the 3-axis machine, no new machine axis). Slices SM-10a–e ([below](#slices-sm-10ae)); open questions STQ6–STQ10 with recommendations ([below](#questions-sm-10)). Progress in [proposal § Progress](proposal-stock-model.md#progress).
+
+**What 3+2 means here.** The machine stays a 3-axis router or mill. The stock is laid **tilted** on a fixture (an angle plate, a sine vise, a wedge) so that a **user plane** of the design faces the spindle. The program is ordinary 3-axis G-code in that setup's work coordinate system; the machine model, the post and GRBL are unchanged. The tilt is a fact of the setup, like a flip: the operator sets it and sets the work zero again on the tilted stock.
+
+### The user plane (design)
+
+The simplest definition that covers the three fixtures: **a stock face tilted about one of its edges by an angle**. An angle plate, a sine vise and a wedge all turn the stock about one horizontal axis, which is an edge of the face that goes up.
+
+| Field   | Value                                                                                                                                      |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`    | `plane1`, `plane2`, … per design; a **face target** (`on: 'plane1'`), as `stock.top` is                                                    |
+| `name`  | "Plane 1" by default                                                                                                                       |
+| `face`  | The base stock face (`+z`, `−z`, `±x`, `±y`): the face the plane is tilted from                                                            |
+| `hinge` | The edge of that face it turns about: `uMin`, `uMax`, `vMin`, `vMax` (the face frame's edges, seen from outside: left, right, front, back) |
+| `angle` | Degrees, a quantity (formulas allowed), 0 < angle < 90: the face beyond the hinge goes **into** the stock                                  |
+
+- **Frame.** The plane's frame is the base face's [face frame](../modes/design-v0.2.md#face-frame) turned rigidly about the hinge edge by the angle, in the sense that takes the face beyond the hinge into the stock. So `u` and `v` keep their meaning (a position on the plane is the base face's position, turned down), `n` points out of the material, `u × v = n`, and the hinge edge lies in the plane. Computed, never stored (`planeFrame`, SM-10b; SM-10a's `turnFrame` is the rigid turn).
+- **Operations on a plane.** Facing (everything above the plane: a bevel from the hinge edge), pocket and drilling, with `depth` along `−n` as on any face; floors of operations on a plane are face targets in the plane's frame (`<op>.floor`). A profile (a through cut) on a plane is later: its tabs and breakthrough need the opposite face's intersection.
+- **Persisted** as an optional `planes: UserPlane[]` on the design (absent: none); `on` stays a surface id. Pre-alpha: no `schemaVersion` change, nothing migrated ([migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)).
+- **Geometry** builds an operation in its frame and places it by the frame's rigid transform, as [geometry.md § Non-top faces](geometry.md#non-top-faces-v02) does for axis faces, now with a non-axis rotation (float64, before the float32 mesh I/O, G1's rule). **Slivers:** removals on one plane share one float64 placement, so their coincident planes agree; a plane's removal against an axis face's may leave slivers, ignored as pieces ≤ ε_V as today and guarded by a seeded random test (SM-10b).
+
+### The tilted setup (plan)
+
+- **Derivation.** Setups group by approach: the six directions and each user plane. A setup of a plane records `plane: 'plane1'` (optional; absent: an axis setup as today) and keeps `direction` = the plane's base face, so the card says "Top, tilted 15° about the front edge". Merge joins setups of the same plane only.
+- **Setup frame.** The plane's frame, turned 0/90/180/270° about `n` as today; the default work zero is the frame's origin (the base face's lower-left corner, turned with the plane), Z0 on the plane.
+- **The fixture.** A workholding item `tilt` (`fixture`: `sineVise`, `anglePlate` or `wedge`; one per tilted setup) says what holds the angle. It is drawn as a wedge under the stock and is no obstacle above the stock in SM-10 (a sine vise's jaws: STQ8). The program header names it ("Tilted 15° about the front edge: sine vise").
+- **Generation in the setup frame.** Generators work in a frame whose stock is `[0, L] × [0, W] × [−T, 0]` (`localStock`). In a tilted frame the stock is a turned box, so a generator gets the **stock top over its region**: the highest w of the stock box inside the region's prism (the box clipped by the prism's four planes is convex, so the maximum is at a vertex: exact). Levels start there; levels above the plane are partly air, which the air metric counts and SM-8's truth seeding may trim later. Safe heights: clearance above the stock's highest w (its eight corners) and the workholding; retract above the operation's own stock top.
+- **Links, the travel pass and the material check** read the truth's `upper` height field in the tilted frame instead of `StockHeights` (built in SM-10a; wired for tilted setups only in SM-10c, so axis setups keep their bytes).
+- **Claims** of a tilted setup live in its frame (bands, partial cover) and are verified against the truth like any other (SM-2's invariant with a tilted fixture). Claims of other frames do not project into it (the access checks only), as between axis directions today.
+- **Machine checks:** the turned stock's box along the machine axes plus the clearance fits the travel.
+
+### The stock truth in any frame (SM-10a)
+
+The truth stays in the stock frame and never turns; a tilted setup's moves are swept in their own frame, where they are ordinary 3-axis moves.
+
+| Option                                                                                                                                                                                                                                                                                                                    | Along a ray                                             | Cost and risk                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **(a) Resample through a setup-frame surface (chosen):** per sweep, a `CutGrid` in the setup frame over the moves' footprint, swept with the one kernel; then every ray of every family whose track crosses the footprint is walked through the grid's columns and loses, per column, its span above the column's surface | Floors parallel to the plane exact; walls within a cell | The kernel reused (every tool, arcs, helices, drill cycles); no booleans; one 2D walk per ray                   |
+| (b) Exact per-move ray sweep: a ray against the tool swept along a piece (convex for a line: a sublevel set of a convex function, nested 1-D searches; arcs in pieces)                                                                                                                                                    | Exact                                                   | About 10³ evaluations per ray and piece; a new kernel per tool shape and move kind; later, if a metric needs it |
+| (c) Manifold booleans of the operation's removal solid                                                                                                                                                                                                                                                                    | Exact up to tessellation                                | The proposal's (d): slow per move, slivers on coincident planes                                                 |
+
+**The sweep (a).**
+
+- **The frame grid:** a `CutGrid` at the truth's cell, cornered at the moves' footprint in (u, v) grown by the tool's radius and one cell, clipped to the stock's footprint; its heights start above the stock's highest w (nothing removed). The moves are cut into it with `CutGrid`'s own arithmetic (`Z_STEP`, `CHORD_TOL` as everywhere).
+- **The walk:** a ray of a family runs along its axis; in the frame u, v and w are linear along it. A 2D walk over the grid's columns its track crosses (cell by cell, Amanatides–Woo) gives each column's span of the ray; there the ray loses the part where w ≥ the column's height (one linear inequality). Adjacent removed spans join; each joined span is one `IntervalPool.subtract` (float32 cuts that commute, SM-6b's rule).
+- **Which rays:** of each held family, the rays whose track crosses the footprint's box, cut short where w along them stays below the grid's lowest height.
+- **Families:** a plan with a tilted setup holds all three (the `auto` rule treats it as a side setup). A model with the Z family alone carves its Z rays only.
+- **The face frames keep their paths** (byte-equal): a frame equal to a face frame number for number is swept as before; any other rigid frame takes the walk.
+- **A frame must be rigid:** `u`, `v`, `n` unit and orthogonal and `u × v = n`, within 1e-9; otherwise `input.malformed`, rule `frameNotRigid` (`rigidFrame`).
+
+**Tolerances and slivers.**
+
+| What                              | Value                                                                                                                                                                                                 |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Along a ray, a floor of the frame | Exact up to float rounding and `Z_STEP` (the kernel's)                                                                                                                                                |
+| Across, a wall of the frame       | Within half a cell in (u, v); a ray meeting the wall at angle β moves its end by up to `cell / (2 sin β)` (a ray nearly along a wall has the across-ray tolerance, as SM-6's rays near a curved wall) |
+| Truth vs an exact solid           | No point farther than one and a half cells from the exact surface on the wrong side; removed volume per family within 3 %, their mean within 2 % (the SM-6 oracle's bounds)                           |
+| Slivers                           | The truth does no booleans: a removal is an interval subtraction, so nothing thinner than float32 rounding appears; slivers are the design solids' (Manifold, SM-10b)                                 |
+| Conservative readers              | Never the `sample` field: T1's readers take `upper`                                                                                                                                                   |
+
+**Reads in any frame.**
+
+- `materialAlong(origin, dir)`, any unit `dir`: axis directions as before; any other walks the line through the columns of the family most aligned with `dir` (a ray stands for its cell's square column) and returns the intervals as distances along `dir` from `origin`.
+- `heightField(frame, 'sample')`, any rigid frame: a grid at the truth's cell over the stock's footprint in (u, v) (`origin` its corner); per cell the first material met along `−n` from above the stock, through the columns of the family most aligned with `n`; a cell over no material reads the stock's lowest w (as an emptied column reads the far face). `raw` while nothing was cut.
+- `heightField(frame, 'upper')`: per cell the highest `sample` of the cell and its eight neighbours, plus one cell (the column model's error on a slope up to 45°; T1's readers keep `TRAVEL_MARGIN` on top). Never below `sample`.
+- **Keys:** the chained snapshot key hashes the frame's twelve numbers with the setup (SM-10c, when `simulateStock` takes tilted setups).
+
+### Run and the virtual machine (SM-10d)
+
+- **Pose:** the stock's pose ([run-simulation.md § Frames](../modes/run-simulation.md#frames-and-the-stocks-pose)) gains the tilt: the setup's orientation (base face up, quarter turns), then the turn about the hinge edge by the angle, resting on the fixture. The probe scene holds the turned stock box (its corners and edges probe as they lie).
+- **The virtual operator** lays the stock on the fixture at the setup change; the 3D view shows the wedge under the stock.
+- **What is cut:** the executed motion (the motion tap), turned into the stock frame through the inverse pose, is swept into a tri-dexel in the setup frame. Run's live column map cannot hold tilted cuts: **SM-10d verifies headlessly** (the exported program run on the virtual machine with the tilted pose, its truth against Plan's within a cell) and gives "As cut so far" the tilted cuts; a live tilted simulation refuses as side setups do today (STQ10).
+
+### UI minimum (SM-10e)
+
+- **Design:** "Plane" in the add menu: a stock face, one of its four edges (the hinge, highlighted), the angle; the plane drawn translucent with its frame's arrows; planes in the `on` picker. Help under (i).
+- **Plan:** the setup card's tilt ("15° · front edge") and its fixture; the setup view shows the stock turned as it lies; the in-process stock draws the tri-dexel mesh.
+- **Run:** the setup-change picture and the 3D view show the fixture and the turned stock.
+
+### Slices (SM-10a–e)
+
+| Slice  | What                                                                                                                                                                                                                        | Proof                                                                                                                                                                                    | Exit                                                                                                     |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| SM-10a | **Core frame and truth** (headless, `src/core/stock/`): `rigidFrame`, `turnFrame`; the tri-dexel swept in any rigid frame (the walk); `materialAlong` along any direction; `heightField` in any frame, `sample` and `upper` | Tilted pockets (two tilts; flat end, bull nose and ball; arcs, a ramp) against the Manifold solid: volumes, point classification, floors exact; face frames byte-equal; budgets measured | `TriDexel.sweep` refuses no rigid frame; check green                                                     |
+| SM-10b | **User planes in design:** the record, `planeFrame`, surface ids, facing, pocket and drilling on a plane, DFM in the plane frame, placement with non-axis rotations                                                         | A pocket on a 15° plane vs its analytic volume; a bevel facing; 20 seeded random parts with planes and axis faces: one piece, no `airSurface` error, slivers ≤ ε_V                       | A design with a plane evaluates; its labels survive                                                      |
+| SM-10c | **Tilted setups in Plan:** derivation, the setup's `plane`, the `tilt` item, generation with the stock top over a region, links on `upper`, `simulateStock` with tilted setups (keys), export                               | A 3+2 pocket planned: its truth against the design solid (Manifold) within SM-10a's bounds; claims verified; material check and travel pass on the tilted field; goldens byte-equal      | A 3+2 pocket planned, verified, exported                                                                 |
+| SM-10d | **Run and the virtual machine:** the tilted pose, the fixture in the probe scene, the executed motion swept into the tri-dexel, "As cut so far"                                                                             | The exported program run headlessly on the virtual machine with a tilted fixture pose: its truth equals Plan's within a cell; a wrong angle shows as a finding                           | Verified on the virtual machine                                                                          |
+| SM-10e | **UI:** the plane in Design, the tilted setup in Plan, the fixture in Run, the tri-dexel drawn                                                                                                                              | e2e (hidden windows): create a plane, pocket on it, plan, simulate; screenshots                                                                                                          | A 3+2 pocket drawn: SM-10's exit (planned, verified, drawn; no axis assumption left in `src/core/stock`) |
+
+### Questions (SM-10)
+
+For the orchestrator or the user; the slices go on with the recommendations.
+
+1. **STQ6 – How the user defines a plane.** (a) **A stock face tilted about one of its edges by an angle.** (b) Three points, or a picked face of the design or the reference model. (c) Two angles (a compound sine plate). _Recommendation: (a)_: it is what the three fixtures do and needs one number; (c) as a second turn later; (b) when a reference model's face is to be matched.
+2. **STQ7 – Where the plane sits.** (a) **Through the hinge edge** (a facing on it makes a bevel from that edge; a pocket's `depth` places its floor). (b) With an offset along `n`. _Recommendation: (a)_: an offset is a facing's depth.
+3. **STQ8 – The fixture as an obstacle.** (a) **A `tilt` item drawn as a wedge under the stock, no obstacle above it**; no vise on a tilted setup. (b) The sine vise's jaws as obstacles in the tilted frame. _Recommendation: (a)_ in SM-10; (b) with the workholding library's next items.
+4. **STQ9 – The truth of a tilted sweep.** (a) **Resampled through a setup-frame surface (cell-level across, floors exact).** (b) An exact per-move ray sweep. _Recommendation: (a)_; (b) only if a metric or a finding needs walls exact on tilted setups.
+5. **STQ10 – Run's live simulation of a tilted setup.** (a) **Headless verification and "As cut so far" in SM-10; the live view refuses as for side setups.** (b) A live tri-dexel view in Run. _Recommendation: (a)_; (b) together with the side setups' live view, one piece of work.
 
 ## Code
 
