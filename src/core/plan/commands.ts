@@ -2387,7 +2387,7 @@ function rankedPresetsOf(
   const lib = libraryPresets(services.library?.list('cuttingPreset'))
   const pass = cutPassOf(plan.dto, e.planOperation)
   if (pass === undefined) return { presets: [], unreadablePresets: lib.unreadable }
-  const ranked = passPresets(plan.dto, e.planOperation.tool, pass.type, lib.candidates, now)
+  const ranked = passPresets(plan.dto, e.planOperation.tool, pass.type, lib.candidates, now, e.kind)
   return {
     presets: ranked.slice(0, PRESETS_SHOWN).map((r) => ({
       id: r.candidate.id,

@@ -4,8 +4,13 @@
  * richest for finishing (walls and floor, each with its allowance). Ratios of the tool Ø, so one
  * built-in serves every Ø of its tool type. Read-only; `BUILTIN_REVISION` grows when the values
  * change, so a pass that applied one shows Preset changed.
- * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw12
+ * AC6: adaptive clearing built-ins for a flat end mill's clear and rough passes per class
+ * (`params.clearing` adaptive), from the same class base through AC3's model.
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw12,
+ * docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
  */
+import { ADAPTIVE_OPTIMAL_LOAD } from '../feeds-speeds/data'
+import { equalForceStepdown, rctf } from '../feeds-speeds/formulas'
 import type { PresetPassType } from '../library/cutting-preset.dto'
 import { MATERIAL_CLASS_WORDS, type MaterialClass } from '../library/item'
 import type { ToolType } from '../library/tool.dto'
@@ -103,6 +108,38 @@ const TOOLS: Readonly<Record<PresetPassType, readonly ToolType[]>> = {
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+/** AC6: the pass types and tool type with adaptive built-ins. */
+const ADAPTIVE_PASSES: readonly PresetPassType[] = ['clear', 'rough']
+const ADAPTIVE_TOOL: ToolType = 'flatEndMill'
+/** AC6: an adaptive built-in's stepdown at most this × Ø (and the flute length, when applied). */
+export const ADAPTIVE_MAX_AP = 1.5
+
+/**
+ * AC6: a class's adaptive values from its clearing base through AC3's model, at Normal (the load
+ * slider and adaptive's 50 % start in metals scale them as any preset): the optimal load from
+ * the hobby row of `ADAPTIVE_OPTIMAL_LOAD` (metals vs router materials); the chip load raised by
+ * F3 `rctf` so the thickest chip is the base's slot chip; the F14 equal-force stepdown from the
+ * base's, at most `ADAPTIVE_MAX_AP` × Ø; the plunge ratio lowered by the same factor, so the
+ * helix entry plunges at the base's rate.
+ */
+export function adaptiveRatios(cls: MaterialClass, b: Base): PresetRatios {
+  const metal = cls === 'aluminum' || cls === 'brass' || cls === 'steel'
+  const k = ADAPTIVE_OPTIMAL_LOAD.hobby[metal ? 'machining' : 'router']
+  const thin = rctf(k, 1)
+  return roundRatios({
+    vc: b.vc,
+    fz: b.fz * thin,
+    plunge: 0.3 / thin,
+    ap: Math.min(ADAPTIVE_MAX_AP, equalForceStepdown(b.ap, k)),
+    ae: k,
+  })
+}
+
+const ADAPTIVE_WORD: Readonly<Partial<Record<PresetPassType, string>>> = {
+  clear: 'Adaptive clearing',
+  rough: 'Adaptive roughing',
+}
+
 function build(): readonly PresetCandidate[] {
   const out: PresetCandidate[] = []
   for (const pass of Object.keys(TOOLS) as PresetPassType[])
@@ -123,6 +160,18 @@ function build(): readonly PresetCandidate[] {
             : { params: { [params]: allowance } }),
         })
       }
+  for (const pass of ADAPTIVE_PASSES)
+    for (const [cls, base] of Object.entries(BASE) as [MaterialClass, Base][])
+      out.push({
+        id: `${BUILTIN_PREFIX}${pass}-adaptive-${ADAPTIVE_TOOL}-${cls}`.toLowerCase(),
+        source: 'builtin',
+        name: `${ADAPTIVE_WORD[pass]} · ${capital(MATERIAL_CLASS_WORDS[cls])} · ${TOOL_WORD[ADAPTIVE_TOOL]}`,
+        provenance: 'builtin',
+        revision: BUILTIN_REVISION,
+        key: { passType: pass, toolType: ADAPTIVE_TOOL, materialClass: cls },
+        ratios: adaptiveRatios(cls, base),
+        params: { clearing: 'adaptive' },
+      })
   return out
 }
 

@@ -33,6 +33,7 @@ import {
   type FeedField,
   type OverridesDTO,
 } from '../plan.dto'
+import { PASS_FIELDS } from './fields'
 import type { PassType } from './model'
 
 /** The library's presets as candidates, and how many items did not load (skipped, shown). */
@@ -73,8 +74,12 @@ export function rankContext(p: {
   readonly machineId?: string | undefined
   readonly machine: Option<MachineLimits>
   readonly now: number
+  /** The operation's kind (AC6: whether the pass takes the clearing strategy). */
+  readonly kind?: OperationKind | undefined
 }): RankContext {
   const angle = tipAngleOf(p.tool)
+  const takesClearing =
+    p.kind !== undefined && (PASS_FIELDS[p.passType][p.kind]?.includes('clearing') ?? false)
   return {
     passType: p.passType,
     toolType: p.tool.type,
@@ -86,6 +91,7 @@ export function rankContext(p: {
     ...(p.materialName === undefined ? {} : { materialName: p.materialName }),
     ...(p.machineId === undefined ? {} : { machineId: p.machineId }),
     ...(p.machine.isSome() ? { rigidity: p.machine.unwrap().rigidity } : {}),
+    ...(takesClearing ? { takesClearing } : {}),
     now: p.now,
   }
 }
@@ -134,6 +140,7 @@ export function applyPreset(
           materialClass: candidate.key.materialClass ?? 'other',
           machine: p.machine,
           now: 0,
+          kind: p.kind,
         })
   if (
     passType === undefined ||
@@ -197,6 +204,8 @@ export function passPresets(
   passType: PassType,
   library: readonly PresetCandidate[],
   now: number,
+  /** The operation's kind: without it, adaptive presets are left out (AC6). */
+  kind?: OperationKind,
 ): RankedPreset[] {
   if (passType === 'mark') return []
   const snap = (id: string | undefined) => plan.snapshots.find((s) => s.id === id)
@@ -223,6 +232,7 @@ export function passPresets(
       machineId: snap(plan.machine)?.libraryItemId,
       machine: machine instanceof Machine ? Some(machineLimits(machine)) : None,
       now,
+      kind,
     }),
   )
 }

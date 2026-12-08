@@ -116,7 +116,7 @@ test('PW12: save a pass as a preset, apply it in another operation, Update after
   // Pocket 1: built-ins ranked for its clearing pass (hardwood, flat end mill)
   let tab = await presetsOf(page, 1)
   const list = tab.getByRole('list', { name: 'Clearing presets' })
-  await expect(list.getByText('Clearing · Hardwood · flat')).toBeVisible()
+  await expect(list.getByText('Clearing · Hardwood · flat', { exact: true })).toBeVisible()
   await expect(list.getByText('Built-in').first()).toBeVisible()
   await shoot(page, 'pw12-presets')
 
