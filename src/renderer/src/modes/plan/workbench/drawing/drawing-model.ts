@@ -490,7 +490,7 @@ function drillDims(
 const FEED = (field: 'stepover' | 'stepdown'): EditTarget => ({ kind: 'feed', field })
 
 /**
- * PW14: a raster's or crosshatch's pitch: from the middle of its longest row square to the
+ * PW14: a raster's or crosshatch's (PW15: fluting's) pitch: from the middle of its longest row square to the
  * nearest row parallel to it (plan view); undefined with fewer than two parallel rows.
  */
 function pitchDim(moves: PassMoves, key: string): Dimension | undefined {
@@ -628,10 +628,16 @@ export function passDimensions(input: DimensionInput): Dimension[] {
     }
     // PW14: the decorative passes: rows' pitch (not a texture's strokes) and the max depth below
     // the surface (the operation's own lowest level: the floor or the faced level)
+    // (PW15: fluting's pitch too; a spiral's, a radial's and perlée's depth only)
     case 'raster':
     case 'crosshatch':
-    case 'texture': {
-      if (type !== 'texture') out.push(pitchDim(moves, k('pitch')))
+    case 'texture':
+    case 'flute':
+    case 'spiral':
+    case 'radial':
+    case 'perlee': {
+      if (type === 'raster' || type === 'crosshatch' || type === 'flute')
+        out.push(pitchDim(moves, k('pitch')))
       const surface = cutLevels(input.operation).at(-1)
       if (surface !== undefined && sec !== undefined)
         out.push(zDim(k('depthMax'), 'depthMax', x, surface, sec.min[1], PARAM('depthMax')))

@@ -77,6 +77,12 @@ const OPERATION = {
   decorTexture: { article: 'decorative-finishes', anchor: 'texture' },
   decorAngle: { article: 'decorative-finishes', anchor: 'raster-and-crosshatch' },
   decorSeed: { article: 'decorative-finishes', anchor: 'seed' },
+  // PW15
+  decorSpiral: { article: 'decorative-finishes', anchor: 'spiral' },
+  decorRadial: { article: 'decorative-finishes', anchor: 'radial' },
+  decorPerlee: { article: 'decorative-finishes', anchor: 'perlee' },
+  decorFlute: { article: 'decorative-finishes', anchor: 'fluting' },
+  decorCentre: { article: 'decorative-finishes', anchor: 'centre' },
   shared: { article: 'shared-passes' },
   ownValues: { article: 'shared-passes', anchor: 'own-values' },
   separate: { article: 'shared-passes', anchor: 'separate' },

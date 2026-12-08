@@ -197,6 +197,13 @@ export const StrategyDtoSchema = z
     variation: z.number().min(0).max(100).optional(),
     boundaryOffset: length().optional(),
     seed: z.number().int().min(0).max(999_999).optional(),
+    // PW15 (docs/plans/proposal-plan-workbench.md#implementation-pw15)
+    centreX: length().optional(),
+    centreY: length().optional(),
+    waves: z.number().int().min(0).max(72).optional(),
+    hub: length().optional(),
+    spot: length().optional(),
+    ramp: length().optional(),
   })
   .describe('Pass strategy parameters set for this operation; omitted ones take defaults')
 export type StrategyDTO = z.output<typeof StrategyDtoSchema>

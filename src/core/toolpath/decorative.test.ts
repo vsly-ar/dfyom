@@ -1,7 +1,9 @@
 // PW14 decorative finishes: the scallop formula, determinism from the seed, depth within min/max
 // and never below the surface less the max depth (on the generator's moves and on the swept
 // heightmap: the truth of what the toolpath removes), strokes inside the area, SM-11 metrics.
-// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14
+// PW15: spiral, radial, perlée and fluting: deterministic, the depth band, the truth, their
+// layouts (constant pitch, rays never closer than half the pitch, spots covering, ramped flutes).
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14, #implementation-pw15
 import { describe, expect, it } from 'vitest'
 import { line, type Region } from '../geometry/2d/model'
 import {
@@ -23,7 +25,8 @@ import { pathMetrics } from './metrics'
 import { TEXTURE_LENGTH, TEXTURE_PITCH } from '../plan/passes/decor'
 import { decorRelief, RELIEF_BUDGET, reliefPixels } from './decor-relief'
 import { simulateHeightmap } from './simulate'
-import { bullNose, chamferMill } from './testing/fixtures'
+import { bullNose, chamferMill, endMill } from './testing/fixtures'
+import { radialRays, swirlSpot } from './decor-patterns'
 
 const ball = (d: number): ToolpathTool => ({ ...bullNose(d, d / 2), type: 'ballEndMill' })
 
@@ -301,5 +304,198 @@ describe('relief (PW14b)', () => {
     const i = input({ pattern: 'texture' })
     const empty = { ...generateDecor(i).unwrap(), passes: [] }
     expect(decorRelief(empty, i.tool)).toBeUndefined()
+  })
+})
+
+// ── PW15: spiral, radial, perlée, fluting ─────────────────────────────────────────────────────
+
+const PW15: Readonly<Record<'spiral' | 'radial' | 'perlee' | 'flute', Partial<DecorStrategy>>> = {
+  spiral: { depthMax: 0.5, depthMin: 0.5, pitch: 2 },
+  radial: { depthMax: 0.6, depthMin: 0.6, pitch: 3, hub: 0 },
+  perlee: { depthMax: 0.1, depthMin: 1, pitch: 6, spot: 12 },
+  flute: { depthMax: 1.5, depthMin: 1, pitch: 8, ramp: 10 },
+}
+const pw15Tool = (pattern: keyof typeof PW15) => (pattern === 'perlee' ? endMill(6) : ball(6))
+const pw15 = (pattern: keyof typeof PW15, s: Partial<DecorStrategy> = {}) =>
+  input({ pattern, ...PW15[pattern], ...s }, pw15Tool(pattern))
+
+describe.each(['spiral', 'radial', 'perlee', 'flute'] as const)('%s (PW15)', (pattern) => {
+  it('is deterministic: the same input gives the same toolpath', () => {
+    const a = JSON.stringify(generateDecor(pw15(pattern)).unwrap())
+    expect(JSON.stringify(generateDecor(pw15(pattern)).unwrap())).toBe(a)
+  })
+
+  it('cuts within the depth band, inside the area', () => {
+    const i = pw15(pattern)
+    const max = i.strategy.depthMax
+    const moves = cuts(i)
+    expect(moves.length).toBeGreaterThan(10)
+    for (const m of moves) {
+      if (m.kind !== 'line') continue
+      expect(m.to[2]).toBeGreaterThanOrEqual(SURFACE - max - 1e-9)
+      expect(m.to[2]).toBeLessThanOrEqual(SURFACE + 1e-9)
+      // inside the area (13–47 × 13–37) or on its boundary
+      expect(m.to[0]).toBeGreaterThanOrEqual(13 - 1e-6)
+      expect(m.to[0]).toBeLessThanOrEqual(47 + 1e-6)
+      expect(m.to[1]).toBeGreaterThanOrEqual(13 - 1e-6)
+      expect(m.to[1]).toBeLessThanOrEqual(37 + 1e-6)
+    }
+    // the max depth is reached
+    expect(Math.min(...moves.map((m) => (m.kind === 'line' ? m.to[2] : 0)))).toBeLessThan(
+      SURFACE - max * 0.9,
+    )
+  })
+
+  it('the truth: the swept stock is never below the max depth, nothing cut outside', () => {
+    const i = pw15(pattern)
+    const tp = generateDecor(i).unwrap()
+    const map = simulateHeightmap({
+      stock: STOCK,
+      cell: 0.25,
+      setups: [{ direction: '+z', rotation: 0, toolpaths: [{ tool: i.tool, toolpath: tp }] }],
+    }).unwrap()[0]!
+    let lowest = 0
+    let outside = 0
+    for (let j = 0; j < map.nv; j++)
+      for (let k = 0; k < map.nu; k++) {
+        const h = map.h[j * map.nu + k]!
+        lowest = Math.min(lowest, h)
+        const x = (k + 0.5) * map.cell
+        const y = (j + 0.5) * map.cell
+        const inReach = x > 10 - 0.25 && x < 50 + 0.25 && y > 10 - 0.25 && y < 40 + 0.25
+        if (!inReach && h < 0) outside++
+      }
+    expect(lowest).toBeGreaterThanOrEqual(SURFACE - i.strategy.depthMax - 0.011)
+    expect(outside).toBe(0)
+  })
+
+  it('has a relief with its tool marks’ sheen', () => {
+    const i = pw15(pattern)
+    const r = decorRelief(generateDecor(i).unwrap(), i.tool)!
+    expect(r.deepest).toBeLessThanOrEqual(i.strategy.depthMax + 1e-6)
+    expect(r.sheen.length).toBe(r.nu * r.nv)
+    const greys = new Set<number>()
+    const px = reliefPixels(r)
+    for (let o = 0; o < px.length; o += 4) if (px[o + 3] === 255) greys.add(px[o]!)
+    expect(greys.size).toBeGreaterThan(30)
+  })
+})
+
+describe('spiral (PW15)', () => {
+  it('turns a constant pitch apart: one continuous cut out from the centre', () => {
+    const i = pw15('spiral', { depthMin: 1 })
+    const moves = cuts(i)
+    // the area's centre is (30, 25); the first cut point there
+    const first = moves[0]!
+    if (first.kind === 'line')
+      expect(Math.hypot(first.to[0] - 30, first.to[1] - 25)).toBeLessThan(0.6)
+    // every point on r = pitch · θ / 2π (θ unwrapped by whole turns)
+    for (const m of moves) {
+      if (m.kind !== 'line') continue
+      const r = Math.hypot(m.to[0] - 30, m.to[1] - 25)
+      const theta = (Math.atan2(m.to[1] - 25, m.to[0] - 30) + 2 * Math.PI) % (2 * Math.PI)
+      const turns = r / 2 - theta / (2 * Math.PI)
+      // (the clipped ends lie on chords: within 0.01 mm)
+      expect(Math.abs(turns - Math.round(turns))).toBeLessThan(0.005)
+    }
+  })
+  it('the seed moves its jitter; waves are a rosette, the same for any seed', () => {
+    const a = JSON.stringify(generateDecor(pw15('spiral')).unwrap())
+    expect(JSON.stringify(generateDecor(pw15('spiral', { seed: 7 })).unwrap())).not.toBe(a)
+    const w = (seed: number) =>
+      JSON.stringify(generateDecor(pw15('spiral', { waves: 12, seed })).unwrap())
+    expect(w(1)).toBe(w(2))
+  })
+})
+
+describe('radial (PW15)', () => {
+  it('rays at most the pitch apart at the rim, never closer than half that inward', () => {
+    const reach = 25
+    const rays = radialRays(reach, { pitch: 3, angle: 0, hub: 0 })
+    const n = rays.length
+    const rim = (2 * Math.PI * reach) / n
+    expect(rim).toBeLessThanOrEqual(3 + 1e-9)
+    expect(rim).toBeGreaterThan(2)
+    // the longest rays (the hub's) are 6 to 11
+    const main = rays.filter((r) => r.start === 0).length
+    expect(main).toBeGreaterThanOrEqual(6)
+    expect(main).toBeLessThanOrEqual(11)
+    for (let r = reach / 2 ** 6; r <= reach; r += 0.25) {
+      const live = rays.filter((x) => x.start <= r + 1e-9).length
+      if (live > main) expect((2 * Math.PI * r) / live).toBeGreaterThanOrEqual(rim / 2 - 1e-9)
+    }
+  })
+  it('the seed moves the rays’ depths', () => {
+    const a = JSON.stringify(generateDecor(pw15('radial')).unwrap())
+    expect(JSON.stringify(generateDecor(pw15('radial', { seed: 7 })).unwrap())).not.toBe(a)
+  })
+  it('each ray ramps in from the surface at its start', () => {
+    const tp = generateDecor(pw15('radial', { depthMin: 1 })).unwrap()
+    const moves = tp.passes.flatMap((p) => p.moves)
+    // most strokes are entered at the surface; only a ray cut short by the boundary plunges
+    const plunges = moves.filter((m) => m.kind === 'line' && m.role === 'plunge')
+    const entries = moves.filter((m) => m.kind === 'rapid' && m.role === 'traverse')
+    expect(plunges.length).toBeLessThan(entries.length)
+  })
+})
+
+describe('perlée (PW15)', () => {
+  it('overlapping spots in staggered rows cover the floor', () => {
+    const i = pw15('perlee')
+    const tp = generateDecor(i).unwrap()
+    const map = simulateHeightmap({
+      stock: STOCK,
+      cell: 0.2,
+      setups: [{ direction: '+z', rotation: 0, toolpaths: [{ tool: i.tool, toolpath: tp }] }],
+    }).unwrap()[0]!
+    let inside = 0
+    let cut = 0
+    for (let j = 0; j < map.nv; j++)
+      for (let k = 0; k < map.nu; k++) {
+        const x = (k + 0.5) * map.cell
+        const y = (j + 0.5) * map.cell
+        if (x <= 13 || x >= 47 || y <= 13 || y >= 37) continue
+        inside++
+        if (map.h[j * map.nu + k]! < SURFACE - 0.05) cut++
+      }
+    expect(cut / inside).toBeGreaterThan(0.99)
+  })
+  it('each spot ends with a full circle round its centre, the spot’s rim', () => {
+    // the circle alone clears the spot (orbit within the cutting radius): straight out, round
+    const pts = swirlSpot([0, 0], 3, 3, 3, 0.1, -3)
+    const ring = pts.slice(1)
+    for (const q of ring) expect(Math.hypot(q[0], q[1])).toBeCloseTo(3, 9)
+    expect(Math.abs(ring.at(-1)![0] - 3)).toBeLessThan(1e-9)
+    for (const q of pts) expect(q[2]).toBeCloseTo(-3.1, 12)
+    // a larger spot: a swirl out to the orbit first
+    const big = swirlSpot([0, 0], 6, 3, 3, 0.1, -3)
+    expect(big.length).toBeGreaterThan(pts.length)
+  })
+})
+
+describe('fluting (PW15)', () => {
+  it('flutes the pitch apart, ramped in and out from the surface', () => {
+    const tp = generateDecor(pw15('flute', { ramp: 10 })).unwrap()
+    const moves = tp.passes.flatMap((p) => p.moves)
+    // no plunge: each flute is entered at the surface and ramps down
+    expect(moves.filter((m) => m.kind === 'line' && m.role === 'plunge')).toEqual([])
+    const ys = [
+      ...new Set(
+        moves
+          .filter((m) => m.kind === 'line' && m.role === 'cut' && m.to[2] < SURFACE - 1.5 + 1e-9)
+          .map((m) => (m.kind === 'line' ? +m.to[1].toFixed(6) : 0)),
+      ),
+    ].sort((a, b) => a - b)
+    expect(ys.length).toBeGreaterThan(1)
+    for (let k = 1; k < ys.length; k++) expect(ys[k]! - ys[k - 1]!).toBeCloseTo(8, 6)
+    // half way along the ramp, half the depth
+    const flute = moves.filter(
+      (m) => m.kind === 'line' && m.role === 'cut' && Math.abs(m.to[1] - ys[0]!) < 1e-6,
+    )
+    // the first row runs +X from the area's edge (13, its ends pulled in by a micron)
+    const x0 = 13.001
+    const mid = flute.find((m) => m.kind === 'line' && Math.abs(m.to[0] - (x0 + 5)) < 1e-6)
+    expect(mid).toBeDefined()
+    if (mid?.kind === 'line') expect(mid.to[2]).toBeCloseTo(SURFACE - 0.75, 6)
   })
 })

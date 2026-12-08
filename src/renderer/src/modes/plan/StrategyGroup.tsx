@@ -119,13 +119,14 @@ type QuantityStrategyKey = Exclude<
 >
 
 /** PW14: a decorative pass's plain numbers (percent, the seed): a scalar field. */
-type DecorNumberKey = 'depthMin' | 'strokeMin' | 'overlap' | 'variation' | 'seed'
+type DecorNumberKey = 'depthMin' | 'strokeMin' | 'overlap' | 'variation' | 'seed' | 'waves'
 const NUMBER_STEP: Record<DecorNumberKey, StepKind> = {
   depthMin: 'small',
   strokeMin: 'small',
   overlap: 'small',
   variation: 'small',
   seed: 'small',
+  waves: 'small',
 }
 const isNumberKey = (key: StrategyKey): key is DecorNumberKey => key in NUMBER_STEP
 
@@ -156,6 +157,12 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   boundaryOffset: 'small',
   angle: 'angle',
   angle2: 'angle',
+  // PW15
+  centreX: 'small',
+  centreY: 'small',
+  hub: 'small',
+  spot: 'small',
+  ramp: 'small',
 }
 const isQuantityKey = (key: StrategyKey): key is QuantityStrategyKey => key in STRATEGY_STEP
 

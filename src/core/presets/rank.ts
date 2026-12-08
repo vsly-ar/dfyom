@@ -65,6 +65,14 @@ export const PASS_FAMILY: Readonly<Record<PresetPassType, string>> = {
   drill: 'drill',
   chamfer: 'v',
   engrave: 'v',
+  // PW15: a decorative pass's presets carry its pattern's params: each type its own family
+  texture: 'texture',
+  raster: 'raster',
+  crosshatch: 'crosshatch',
+  spiral: 'spiral',
+  radial: 'radial',
+  perlee: 'perlee',
+  flute: 'flute',
 }
 
 /** The pass types whose feeds are the operation's cutting feeds (a tool preset applies there). */

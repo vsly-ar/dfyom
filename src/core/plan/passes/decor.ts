@@ -1,9 +1,11 @@
 /**
- * PW14 decorative passes (`texture`, `raster`, `crosshatch`): their defaults (resolved on
+ * PW14 decorative passes (`texture`, `raster`, `crosshatch`; PW15 `spiral`, `radial`, `perlee`,
+ * `flute`): their defaults (resolved on
  * evaluation, never stored), the tool rules and the checks of their params. A decorative pass is
  * machined as a plan operation of its own in the machining view (`<op>_<type>`, passes/roughing.ts
  * `machiningDTO`), with its own tool; its generator is `toolpath/decorative.ts`.
- * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14,
+ * docs/plans/proposal-plan-workbench.md#implementation-pw15
  */
 import type { LibraryItem } from '../../library/library-item'
 import { Tool } from '../../library/tool'
@@ -21,17 +23,34 @@ import type { DecorType } from './model'
 /**
  * The tool types each decorative type takes (proposal § Decorative finishes): a ball (a core box
  * bit is modelled as one) or a tapered ball for all; a bull nose for a raster; a V-bit for a
- * crosshatch. A flat end mill is refused: it leaves square steps, not a finish.
+ * crosshatch. A flat end mill is refused: it leaves square steps, not a finish. PW15: a spiral,
+ * a radial and fluting a ball, a tapered ball or a V-bit; perlée (spot facing) a flat end mill
+ * first, also a bull nose, a ball or a V-bit (an engraving tool's rings).
  */
 export const DECOR_TOOLS: Readonly<Record<DecorType, readonly ToolpathToolType[]>> = {
   texture: ['ballEndMill', 'taperedBallEndMill'],
   raster: ['ballEndMill', 'taperedBallEndMill', 'bullNoseEndMill'],
   crosshatch: ['ballEndMill', 'taperedBallEndMill', 'chamferMill'],
+  spiral: ['ballEndMill', 'taperedBallEndMill', 'chamferMill'],
+  radial: ['ballEndMill', 'taperedBallEndMill', 'chamferMill'],
+  perlee: ['flatEndMill', 'bullNoseEndMill', 'ballEndMill', 'chamferMill'],
+  flute: ['ballEndMill', 'chamferMill', 'taperedBallEndMill'],
 }
 
-/** The default max depth (mm): a texture 0.5, a crosshatch 0.4, a raster 0.3. */
+/**
+ * The default max depth (mm): a texture 0.5, a crosshatch and a radial 0.4, a raster and a spiral
+ * 0.3, perlée 0.1 (engine turning is barely below the surface), fluting 1.
+ */
 export const decorDepthDefault = (type: DecorType): number =>
-  type === 'texture' ? 0.5 : type === 'crosshatch' ? 0.4 : 0.3
+  ({ texture: 0.5, raster: 0.3, crosshatch: 0.4, spiral: 0.3, radial: 0.4, perlee: 0.1, flute: 1 })[
+    type
+  ]
+
+/** PW15: fluting's default pitch and ramp, × the flute's width at its depth. */
+export const FLUTE_PITCH = 1.5
+export const FLUTE_RAMP = 3
+/** PW15: perlée's default spot Ø, × the tool Ø (its pitch half the spot). */
+export const PERLEE_SPOT = 2
 
 /**
  * PW14b: a texture's default shape from the tool's contact radius ρ at the max depth (the half
@@ -61,17 +80,27 @@ export function resolveDecor(
   passId: string,
 ): DecorStrategy & { readonly boundaryOffset: number } {
   const depthMax = mm(s.depthMax) ?? decorDepthDefault(type)
-  const depthMin = (s.depthMin ?? (type === 'texture' ? 60 : 100)) / 100
-  // a crosshatch's rows nearly apart (tall cusps: crisp diamonds), a raster's half-way
-  const scallop = mm(s.scallop) ?? depthMax * (type === 'crosshatch' ? 0.8 : 0.5)
+  const waves = type === 'spiral' ? (s.waves ?? 0) : undefined
+  // PW15: a spiral with waves swings between half and the whole max depth unless set
+  const depthMin =
+    (s.depthMin ?? (type === 'texture' ? 60 : waves !== undefined && waves > 0 ? 50 : 100)) / 100
+  // a crosshatch's and a radial's rows nearly apart (tall cusps: crisp diamonds, distinct rays at
+  // the rim), a raster's and a spiral's half-way
+  const scallop =
+    mm(s.scallop) ?? depthMax * (type === 'crosshatch' || type === 'radial' ? 0.8 : 0.5)
   const rho = contactRadius(tool, depthMax)
+  const spot = type === 'perlee' ? (mm(s.spot) ?? PERLEE_SPOT * tool.diameter) : undefined
   const pitch =
     mm(s.pitch) ??
     Math.max(
       0.05,
       type === 'texture'
         ? TEXTURE_PITCH * rho
-        : 2 * contactRadius(tool, Math.min(scallop, depthMax)),
+        : type === 'perlee'
+          ? spot! / 2
+          : type === 'flute'
+            ? FLUTE_PITCH * 2 * rho
+            : 2 * contactRadius(tool, Math.min(scallop, depthMax)),
     )
   const angle = mm(s.angle) ?? (type === 'crosshatch' ? 45 : 0)
   const pattern: DecorPattern = type
@@ -90,6 +119,13 @@ export function resolveDecor(
           variation: (s.variation ?? 30) / 100,
         }
       : {}),
+    ...(type === 'spiral' || type === 'radial'
+      ? { centreX: mm(s.centreX) ?? 0, centreY: mm(s.centreY) ?? 0 }
+      : {}),
+    ...(waves === undefined ? {} : { waves }),
+    ...(type === 'radial' ? { hub: mm(s.hub) ?? 0 } : {}),
+    ...(spot === undefined ? {} : { spot }),
+    ...(type === 'flute' ? { ramp: mm(s.ramp) ?? FLUTE_RAMP * 2 * rho } : {}),
     seed: s.seed ?? seedOf(passId),
     boundaryOffset: mm(s.boundaryOffset) ?? 0,
   }
@@ -129,8 +165,8 @@ export function decorIssues(
       severity: 'error',
       message:
         tool.type === 'flatEndMill'
-          ? `a flat end mill leaves square steps: a ${type} takes ${allowed.map(word).join(', ')}`
-          : `a ${type} takes ${allowed.map(word).join(', ')}`,
+          ? `a flat end mill leaves square steps: a ${NAME[type]} takes ${allowed.map(word).join(', ')}`
+          : `a ${NAME[type]} takes ${allowed.map(word).join(', ')}`,
       params: { toolType: tool.type, allowed: allowed.join(',') },
     })
   if (r.depthMax > tool.fluteLength + 1e-9)
@@ -166,7 +202,19 @@ export function decorIssues(
       message: `pitch ${fmt(r.pitch)} mm is under 2 % of the tool Ø (${fmt(least)} mm)`,
       params: { pitch: r.pitch, min: least },
     })
-  else if (type !== 'texture') {
+  else if (type === 'perlee') {
+    // PW15: spots further apart than their Ø leave the floor between them
+    const spot = r.spot ?? 0
+    if (r.pitch > spot + 1e-9)
+      out.push({
+        field: 'pitch',
+        rule: 'decorGap',
+        severity: 'warning',
+        message: `pitch ${fmt(r.pitch)} mm is wider than the spot (${fmt(spot)} mm): flat floor stays between the spots`,
+        params: { pitch: r.pitch, width: spot },
+      })
+  } else if (type !== 'texture' && type !== 'flute') {
+    // fluting's lands between the flutes are its look
     const width = 2 * contactRadius(tool, r.depthMax * r.depthMin)
     if (r.pitch > width + 1e-9)
       out.push({
@@ -182,6 +230,17 @@ export function decorIssues(
 
 /** The material a decorative cut keeps under it at least (mm). */
 export const DECOR_SKIN = 0.5
+
+/** A decorative type's name in messages. */
+const NAME: Readonly<Record<DecorType, string>> = {
+  texture: 'texture',
+  raster: 'raster',
+  crosshatch: 'crosshatch',
+  spiral: 'spiral',
+  radial: 'radial',
+  perlee: 'perlée',
+  flute: 'fluting pass',
+}
 
 const word = (t: ToolpathToolType): string =>
   ({

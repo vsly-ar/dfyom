@@ -6,12 +6,15 @@
  * change, so a pass that applied one shows Preset changed.
  * AC6: adaptive clearing built-ins for a flat end mill's clear and rough passes per class
  * (`params.clearing` adaptive), from the same class base through AC3's model.
+ * PW15: fluting built-ins at standard sizes (`FLUTING`), per class.
  * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw12,
+ * docs/plans/proposal-plan-workbench.md#implementation-pw15,
  * docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
  */
 import { ADAPTIVE_OPTIMAL_LOAD } from '../feeds-speeds/data'
 import { equalForceStepdown, rctf } from '../feeds-speeds/formulas'
 import type { PresetPassType } from '../library/cutting-preset.dto'
+import type { DecorType } from '../plan/passes/model'
 import { MATERIAL_CLASS_WORDS, type MaterialClass } from '../library/item'
 import type { ToolType } from '../library/tool.dto'
 import type { PresetCandidate, PresetRatios } from './candidate'
@@ -45,7 +48,10 @@ const ALLOWANCE: Readonly<Partial<Record<MaterialClass, string>>> = {
   aluminum: '0.1 mm',
 }
 
-const PASS_WORD: Readonly<Record<PresetPassType, string>> = {
+/** The pass types with feed built-ins per class (PW12); the decorative ones have fluting's (PW15). */
+type FeedPass = Exclude<PresetPassType, DecorType>
+
+const PASS_WORD: Readonly<Record<FeedPass, string>> = {
   rough: 'Roughing',
   clear: 'Clearing',
   profile: 'Profile',
@@ -66,7 +72,7 @@ const TOOL_WORD: Readonly<Record<ToolType, string>> = {
 }
 
 /** The values of a pass type from the class's clearing base. */
-function ratiosFor(pass: PresetPassType, b: Base): { ratios: PresetRatios; params?: string } {
+function ratiosFor(pass: FeedPass, b: Base): { ratios: PresetRatios; params?: string } {
   switch (pass) {
     case 'rough':
       return {
@@ -95,7 +101,7 @@ function ratiosFor(pass: PresetPassType, b: Base): { ratios: PresetRatios; param
 }
 
 /** Which tool types each pass type has built-ins for. */
-const TOOLS: Readonly<Record<PresetPassType, readonly ToolType[]>> = {
+const TOOLS: Readonly<Record<FeedPass, readonly ToolType[]>> = {
   rough: ['flatEndMill', 'bullNoseEndMill'],
   clear: ['flatEndMill', 'bullNoseEndMill'],
   profile: ['flatEndMill'],
@@ -142,7 +148,7 @@ const ADAPTIVE_WORD: Readonly<Partial<Record<PresetPassType, string>>> = {
 
 function build(): readonly PresetCandidate[] {
   const out: PresetCandidate[] = []
-  for (const pass of Object.keys(TOOLS) as PresetPassType[])
+  for (const pass of Object.keys(TOOLS) as FeedPass[])
     for (const toolType of TOOLS[pass])
       for (const [cls, base] of Object.entries(BASE) as [MaterialClass, Base][]) {
         const { ratios, params } = ratiosFor(pass, base)
@@ -172,8 +178,76 @@ function build(): readonly PresetCandidate[] {
         ratios: adaptiveRatios(cls, base),
         params: { clearing: 'adaptive' },
       })
+  // PW15: fluting at standard sizes per class, with an engraving's conservative feeds
+  for (const f of FLUTING)
+    for (const [cls, base] of Object.entries(BASE) as [MaterialClass, Base][]) {
+      const tool = f.toolType === 'chamferMill' ? `V-bit ${f.tipAngle}°` : `ball ${f.size}`
+      out.push({
+        id: `${BUILTIN_PREFIX}flute-${f.id}-${cls}`.toLowerCase(),
+        source: 'builtin',
+        name: `Fluting ${f.pitch} × ${f.depth} mm · ${capital(MATERIAL_CLASS_WORDS[cls])} · ${tool}`,
+        provenance: 'builtin',
+        revision: BUILTIN_REVISION,
+        key: {
+          passType: 'flute',
+          toolType: f.toolType,
+          ...(f.diameter === undefined ? {} : { diameter: f.diameter }),
+          ...(f.tipAngle === undefined ? {} : { tipAngle: f.tipAngle }),
+          materialClass: cls,
+        },
+        ratios: roundRatios({ vc: base.vc * 0.8, fz: base.fz * 0.6, plunge: 0.3 }),
+        params: { pitch: `${f.pitch} mm`, depthMax: `${f.depth} mm`, ramp: `${f.ramp} mm` },
+      })
+    }
   return out
 }
+
+/**
+ * PW15: the fluting built-ins' sizes (pitch, depth and ramp in mm): a 1/8", 1/4" and 1/2" (core
+ * box) ball at about 60 % of its radius deep with a land of a quarter to a half of the flute's
+ * width, a 90° and a 60° V-bit; ramps about 1.5 pitches long. A ball's Ø keys the ranking (±25 %
+ * scores), a V-bit's angle filters it.
+ */
+const FLUTING: readonly {
+  readonly id: string
+  readonly toolType: ToolType
+  readonly size?: string
+  readonly diameter?: number
+  readonly tipAngle?: number
+  readonly pitch: number
+  readonly depth: number
+  readonly ramp: number
+}[] = [
+  {
+    id: 'ball-3',
+    toolType: 'ballEndMill',
+    size: '1/8"',
+    diameter: 3.175,
+    pitch: 4,
+    depth: 1,
+    ramp: 6,
+  },
+  {
+    id: 'ball-6',
+    toolType: 'ballEndMill',
+    size: '1/4"',
+    diameter: 6.35,
+    pitch: 8,
+    depth: 2,
+    ramp: 12,
+  },
+  {
+    id: 'ball-12',
+    toolType: 'ballEndMill',
+    size: '1/2"',
+    diameter: 12.7,
+    pitch: 16,
+    depth: 4,
+    ramp: 24,
+  },
+  { id: 'v90', toolType: 'chamferMill', tipAngle: 90, pitch: 5, depth: 1.5, ramp: 8 },
+  { id: 'v60', toolType: 'chamferMill', tipAngle: 60, pitch: 4, depth: 2, ramp: 8 },
+]
 
 function roundRatios(r: PresetRatios): PresetRatios {
   const n = (v: number) => Number(v.toPrecision(4))

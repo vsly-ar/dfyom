@@ -76,6 +76,33 @@ const TEXTURE: readonly StrategyKey[] = [
   'boundaryOffset',
   'seed',
 ]
+/** PW15: the spiral's, radial's, perlée's and fluting's keys (Basics first, then More). */
+const SPIRAL: readonly StrategyKey[] = [
+  'depthMax',
+  'pitch',
+  'scallop',
+  'centreX',
+  'centreY',
+  'depthMin',
+  'waves',
+  'angle',
+  'boundaryOffset',
+  'seed',
+]
+const RADIAL: readonly StrategyKey[] = [
+  'depthMax',
+  'pitch',
+  'scallop',
+  'centreX',
+  'centreY',
+  'angle',
+  'hub',
+  'depthMin',
+  'boundaryOffset',
+  'seed',
+]
+const PERLEE: readonly StrategyKey[] = ['depthMax', 'spot', 'pitch', 'angle', 'boundaryOffset']
+const FLUTE: readonly StrategyKey[] = ['depthMax', 'pitch', 'angle', 'ramp', 'boundaryOffset']
 
 /** The strategy keys a pass type owns, per operation kind it may appear in. */
 export const PASS_FIELDS: {
@@ -113,6 +140,11 @@ export const PASS_FIELDS: {
   texture: { pocket: TEXTURE, facing: TEXTURE },
   raster: { pocket: RASTER, facing: RASTER },
   crosshatch: { pocket: CROSSHATCH, facing: CROSSHATCH },
+  // PW15: decorative finishes 2
+  spiral: { pocket: SPIRAL, facing: SPIRAL },
+  radial: { pocket: RADIAL, facing: RADIAL },
+  perlee: { pocket: PERLEE, facing: PERLEE },
+  flute: { pocket: FLUTE, facing: FLUTE },
 }
 
 /** The strategy keys a pass type owns in an operation of `kind`. */
@@ -149,6 +181,10 @@ export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } =
   texture: [],
   raster: [],
   crosshatch: [],
+  spiral: [],
+  radial: [],
+  perlee: [],
+  flute: [],
 }
 
 /**
@@ -169,6 +205,10 @@ export const SHAREABLE: { readonly [T in PassType]: boolean } = {
   texture: false,
   raster: false,
   crosshatch: false,
+  spiral: false,
+  radial: false,
+  perlee: false,
+  flute: false,
 }
 
 /**

@@ -4,7 +4,7 @@
  * floor inset by the tool radius, the floor's fillet and the boundary offset (a pocket: the tool
  * never touches a wall), a faced area inset by the contact radius at the max depth and the
  * boundary offset (the strokes stay off the stock's edges); workholding kept out as a facing's.
- * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14 (PW15: the new patterns' keys)
  */
 import { Err, fail, Ok, type AppResult } from '../../../shared/result'
 import { pocketRegion } from '../../geometry/outline'
@@ -84,6 +84,13 @@ export function decorRequest(
             ...(s.strokeMin === undefined ? {} : { strokeMin: s.strokeMin }),
             ...(s.overlap === undefined ? {} : { overlap: s.overlap }),
             ...(s.variation === undefined ? {} : { variation: s.variation }),
+            // PW15
+            ...(s.centreX === undefined ? {} : { centreX: s.centreX }),
+            ...(s.centreY === undefined ? {} : { centreY: s.centreY }),
+            ...(s.waves === undefined ? {} : { waves: s.waves }),
+            ...(s.hub === undefined ? {} : { hub: s.hub }),
+            ...(s.spot === undefined ? {} : { spot: s.spot }),
+            ...(s.ramp === undefined ? {} : { ramp: s.ramp }),
             seed: s.seed,
           },
         },

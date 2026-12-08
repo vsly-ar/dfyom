@@ -19,6 +19,8 @@ const SHOTS6 = process.env['DFYOM_PW6_SHOTS']
 const SHOTS13 = process.env['DFYOM_PW13_SHOTS']
 /** PW14: the decorative finishes' captures (as PW6's). */
 const SHOTS14 = process.env['DFYOM_PW14_SHOTS']
+/** PW15: spiral, radial, perlée and fluting: a drawing and a simulation close-up of each. */
+const SHOTS15 = process.env['DFYOM_PW15_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -525,6 +527,127 @@ test('PW14: a texture pass on the pocket floor with its own ball, drawn and simu
   // PW14b: the 3D view lays the relief on the pocket's floor too
   await canvas.getByRole('radio', { name: '3D' }).click()
   await shootTo(SHOTS14, 'pw14', page, 'texture-3d')
+})
+
+test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn and simulated', async ({
+  dfyom,
+}) => {
+  test.setTimeout(600_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const planId = await workbenchPlan(page)
+  await bridgeCall(page, 'library.tool.add', {
+    values: {
+      name: 'Ball 6',
+      type: 'ballEndMill',
+      diameter: '6',
+      fluteLength: '20',
+      overallLength: '60',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+    },
+  })
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const dock = dockOf(page)
+  const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
+  await list.getByRole('button', { name: /^Pocket 1/ }).click()
+  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  const passes = dock.getByRole('list', { name: 'Passes of the operation' })
+
+  // ── Add pass › each pattern: its own tool (perlée the flat end mill, the others the ball) ────
+  const patterns = [
+    { name: 'Spiral', id: 'spiral', tool: 'Ball 6' },
+    { name: 'Radial', id: 'radial', tool: 'Ball 6' },
+    { name: 'Perlée', id: 'perlee', tool: 'Flat 6' },
+    { name: 'Fluting', id: 'flute', tool: 'Ball 6' },
+  ] as const
+  for (const p of patterns) {
+    await dock.getByRole('button', { name: 'Add pass' }).click()
+    await page.getByRole('menuitem', { name: p.name, exact: true }).click()
+    // its row names its tool (shown when it is not the operation's)
+    await expect(
+      passes.getByRole('button', { name: new RegExp(`^${p.name}`) }),
+    ).toHaveAccessibleName(`${p.name}, ${p.tool}`)
+  }
+  const ops = async () =>
+    (
+      await bridgeCall<{ operations: { id: string; strategy: Record<string, unknown> }[] }>(
+        page,
+        'plan.operation.list',
+        { planId },
+      )
+    ).operations
+  // perlée's defaults follow its tool: 12 mm spots, 6 mm apart, 0.1 mm deep
+  await expect
+    .poll(async () => (await ops()).find((o) => o.id.endsWith('_perlee'))?.strategy)
+    .toMatchObject({ spot: 12, pitch: 6, depthMax: 0.1 })
+  // the spiral's params: waves per turn and the centre, under its own group
+  await passes.getByRole('button', { name: /^Spiral/ }).click()
+  const spiral = dock.getByRole('region', { name: 'Spiral', exact: true })
+  const waves = spiral.getByLabel('Waves per turn', { exact: true })
+  await revealField(spiral, 'Waves per turn')
+  await waves.fill('12')
+  await waves.press('Enter')
+  await page.mouse.click(1, 400)
+  await expect
+    .poll(async () => (await ops()).find((o) => o.id.endsWith('_spiral'))?.strategy['waves'])
+    .toBe(12)
+  await expectFits(spiral)
+
+  // ── one pattern at a time: the others off, generated, drawn (its relief) and simulated ───────
+  const canvas = page.getByRole('radiogroup', { name: 'Canvas view' })
+  const sheet = page.getByRole('region', { name: 'Drawing sheet' })
+  const bar = page.getByRole('group', { name: 'Simulation' })
+  for (const p of patterns) {
+    await canvas.getByRole('radio', { name: 'Drawing' }).click()
+    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    for (const q of patterns) {
+      const on = passes.getByRole('checkbox', { name: `${q.name} on`, exact: true })
+      if ((await on.isChecked()) !== (q === p)) await on.click()
+    }
+    await passes.getByRole('button', { name: new RegExp(`^${p.name}`) }).click()
+    await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+    await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
+    await expect(sheet).toBeVisible()
+    await expect(sheet.getByText('No toolpath')).toHaveCount(0)
+    await expect(sheet.getByTestId('drawing-relief')).toHaveCount(1)
+    await shootTo(SHOTS15, 'pw15', page, `${p.id}-drawing`, async () => {
+      await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+      await passes.getByRole('button', { name: new RegExp(`^${p.name}`) }).click()
+    })
+    // its own feeds
+    await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+    await expect(dock.locator(`[data-decor-feeds="${p.id}"]`)).toBeVisible()
+    // the simulation plays it to its end; close up on the floor
+    await canvas.getByRole('radio', { name: 'Simulation' }).click()
+    await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+    const time = bar.getByTestId('plan-sim-time')
+    const total = ((await time.textContent()) ?? '').split(' / ')[1]!
+    await bar.getByRole('slider', { name: 'Time' }).focus()
+    await page.keyboard.press('End')
+    await expect(time).toHaveText(`${total} / ${total}`)
+    if (SHOTS15 !== undefined) {
+      // in on the floor and back out after, so each pattern gets the same close-up
+      const zoom = async (dy: number) => {
+        await page.mouse.move(565, 330)
+        for (let k = 0; k < 2; k++) {
+          await page.mouse.wheel(0, dy)
+          await page.waitForTimeout(150)
+        }
+        await page.waitForTimeout(950)
+      }
+      await zoom(-60)
+      await page.mouse.move(1, 1)
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: `${SHOTS15}/pw15-${p.id}-simulation-close-light.png` })
+      await zoom(60)
+    }
+  }
 })
 
 test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D focus', async ({
