@@ -48,6 +48,8 @@ Typical: the full depth of the pocket.
 
 How a pocket's clearing (and its roughing) takes the material out. **Offset** cuts rings that follow the walls, starting with a full-width slot. **Adaptive** enters by a helix, then cuts passes that keep the tool's engagement at the stepover (no slot, no overloaded corners), then a loop round the walls. Between passes and down to the next level the tool stays down, just over the floor, in the area already cut; it lifts only where the way round would be long. A part too narrow for the tool to turn in, or with corners too sharp for the loop, keeps the rings. The floor pass and rest machining after a roughing tool keep the rings.
 
+A profile's slot can be cleared the same way when it is wider than the tool, and so can a profile's roughing: adaptive clears the slot, leaving the allowance on the wall, then the profile's own pass finishes the wall. With tabs, adaptive stops at the top of the tabs and the profile's passes cut below it. A slot narrower than about twice the tool keeps the profile's passes.
+
 Typical: offset. Adaptive in metal, with a stepover of about 0.1 × the tool diameter.
 
 ## Both ways

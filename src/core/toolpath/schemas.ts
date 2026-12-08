@@ -350,6 +350,8 @@ const ProfileStrategySchema = z.object({
   direction: Direction,
   cornerRadius: z.number().exactOptional(),
   springPass: z.literal(true).exactOptional(),
+  clearing: z.literal('adaptive').exactOptional(),
+  bothWays: z.literal(true).exactOptional(),
 })
 
 export const ProfileInputSchema: z.ZodType<ProfileInput> = z.object({

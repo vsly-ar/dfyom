@@ -208,7 +208,8 @@ describe('adaptive built-ins (AC6)', () => {
     const pocket: RankContext = { ...ctx, passType: 'clear', materialClass: 'aluminum' }
     expect(presetApplies(al, { ...pocket, takesClearing: true })).toBe(true)
     expect(presetApplies(al, { ...pocket, passType: 'rough', takesClearing: true })).toBe(true)
-    // a profile (a full-width slot) or a facing: never
+    // AC7: a profile's cutting pass takes it (its slot cleared adaptively); a facing never
+    expect(presetApplies(al, { ...pocket, passType: 'profile', takesClearing: true })).toBe(true)
     expect(presetApplies(al, { ...pocket, passType: 'profile' })).toBe(false)
     expect(presetApplies(al, pocket)).toBe(false)
     const ranked = rankPresets(BUILTIN_PRESETS, { ...pocket, takesClearing: true }).map(

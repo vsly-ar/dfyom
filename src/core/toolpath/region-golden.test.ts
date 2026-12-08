@@ -220,4 +220,23 @@ describe('golden files: region profiles', () => {
       expect(rules(tp, inp, onZ, floor, inp.strategy.rampAngle, () => true)).toEqual([])
       await expectToolpathGolden(tp, `__golden__/${name}.txt`)
     })
+
+  // AC7: a 14 mm slot round a rounded rectangle cleared adaptively at 0.1 D, then the wall's
+  // finishing pass (the engagement proofs in region-profile-adaptive.test.ts)
+  it('region-profile-adaptive-outside', async () => {
+    const base = profileInput(rect(0, 0, 24, 18, 4), { slotWidth: 14, depth: 3, through: false })
+    const inp: RegionProfileInput = {
+      ...base,
+      cutting: { ...base.cutting, stepover: 0.6 },
+      strategy: { ...base.strategy, clearing: 'adaptive' },
+    }
+    const tp = generateRegionProfile(inp, port).unwrap()
+    expect(tp.adaptiveFallbacks).toBeUndefined()
+    const zs = tp.passes.flatMap((p) =>
+      p.moves.flatMap((m) => (m.kind === 'drill' ? [] : [m.to[2]])),
+    )
+    expect(Math.min(...zs)).toBeCloseTo(-3, 9)
+    expect(rules(tp, inp, 0, -3, inp.strategy.rampAngle, () => true, true, RATES[0])).toEqual([])
+    await expectToolpathGolden(tp, `__golden__/region-profile-adaptive-outside.txt`)
+  })
 })

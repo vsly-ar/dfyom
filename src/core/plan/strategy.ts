@@ -75,6 +75,9 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'breakthrough',
   ],
   profile: [
+    // AC7: the slot's clearing band, adaptive as a pocket's (docs/plans/proposal-adaptive-clearing.md#ac7-implementation-notes)
+    'clearing',
+    'bothWays',
     'direction',
     'entry',
     'rampAngle',
@@ -142,7 +145,7 @@ export const StrategyArgSchema = z
     ),
     cornerRadius: clear(Src).describe('Rough ring corners: default D/4; 0 = sharp'),
     clearing: clear(z.enum(CLEARINGS)).describe(
-      'Pocket clearing: offset (default) or adaptive (engagement held at the stepover)',
+      'Pocket/profile clearing: offset (default) or adaptive (engagement held at the stepover)',
     ),
     bothWays: clear(z.enum(BOTH_WAYS)).describe(
       'Adaptive clearing: on cuts back conventional at half the optimal load where a pass ends instead of linking back (faster in narrow channels and round islands); default off (climb only)',
@@ -319,6 +322,10 @@ export type ResolvedStrategy =
       readonly springPass?: 'on'
       /** DF220 A1: corner radius of the rough passes, as the pocket's. */
       readonly cornerRadius: number
+      /** AC7: the slot cleared adaptively; absent: its offset passes (the default). */
+      readonly clearing?: 'adaptive'
+      /** AC4b/AC7: adaptive passes both ways (adaptive clearing only; absent: one way). */
+      readonly bothWays?: 'on'
     }
 
 /**
@@ -496,6 +503,9 @@ export function resolveStrategy(
         finishStepdown: mm(s.finishStepdown).unwrapOr(finishStepdownDefault(depth, c.tool, wood)),
         ...spring,
         cornerRadius,
+        // AC7: only when set (an absent key keeps today's resolved strategy and hashes)
+        ...(s.clearing === 'adaptive' ? { clearing: 'adaptive' as const } : {}),
+        ...(s.clearing === 'adaptive' && s.bothWays === 'on' ? { bothWays: 'on' as const } : {}),
       }
     }
     case 'line': {

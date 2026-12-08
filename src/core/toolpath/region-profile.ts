@@ -16,9 +16,24 @@ import { checkChain } from '../geometry/2d/wire'
 import { chainLength, chainPointAt } from '../geometry/2d/measure'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, cutLevels, cutTop, passSteps, springLevels, toolpath } from './common'
+import {
+  commonIssues,
+  cutLevels,
+  cutTop,
+  offsetCutting,
+  passSteps,
+  springLevels,
+  toolpath,
+} from './common'
 import { rowPositions } from './facing'
-import type { FeedRole, GeneratorInput, ProfileStrategy, Toolpath, ToolpathTool } from './model'
+import type {
+  AdaptiveFallback,
+  FeedRole,
+  GeneratorInput,
+  ProfileStrategy,
+  Toolpath,
+  ToolpathTool,
+} from './model'
 import {
   flat,
   MoveBuilder,
@@ -31,7 +46,8 @@ import {
   type Seg3,
 } from './path'
 import { TOOL_FIT_TOLERANCE } from './pocket'
-import { REST_TOLERANCE, type RoughingRest } from './region-pocket'
+import { generateRegionPocket, REST_TOLERANCE, type RoughingRest } from './region-pocket'
+import { toolpathStats } from './stats'
 import { arcLeads, blendLink, tangentEnd, type Lead, type Pose } from './leads'
 import { ringCornerRadius, roundCorners } from './corner-rounding'
 import { clipRing, restArea, restLinkClear, type RestArea } from './region-rest'
@@ -152,7 +168,25 @@ export function generateRegionProfile(
   port: Region2dPort,
   steps: Steps = noSteps,
 ): AppResult<Toolpath> {
-  const { tool, cutting, heights, operation: op, strategy: st } = input
+  // AC7: the slot cleared adaptively (docs/plans/proposal-adaptive-clearing.md#ac7-implementation-notes)
+  if (input.strategy.clearing === 'adaptive') return adaptiveProfile(input, port, steps)
+  // AC3: feeds rated as adaptive clearing, cut by the offset passes: at the slot values
+  if (input.cutting.adaptive !== undefined)
+    return profileCut({ ...input, cutting: offsetCutting(input.cutting) }, port, steps)
+  return profileCut(input, port, steps)
+}
+
+/** What `checkProfile` found: the loop as a region (closed), the wall's tool-centre distance. */
+interface Checked {
+  readonly L: Region
+  readonly wallD: number
+  /** The chain's length (0 when it is invalid). */
+  readonly length: number
+}
+
+/** The input's invariants and checks (`commonIssues` and the profile's own). */
+function checkProfile(input: RegionProfileInput, port: Region2dPort): AppResult<Checked> {
+  const { tool, cutting, operation: op, strategy: st } = input
   const where = 'generateRegionProfile'
   const R = tool.diameter / 2
   const sw = op.slotWidth
@@ -269,7 +303,32 @@ export function generateRegionProfile(
     }
   }
   const pre = issues.result(where, input.planOperationId)
-  if (pre.isErr()) return Err(pre.unwrapErr())
+  return pre.map(() => ({ L, wallD, length }))
+}
+
+/**
+ * Which rough levels `profileCut` cuts (AC7, after an adaptive clearing): `none` (only the
+ * finishing pass), or those from `top` down (the levels under the tabs' top).
+ */
+type RoughLevels = 'none' | { readonly top: number }
+
+/** The profile by its offset passes; `steps.step()` before every level and the finishing pass. */
+function profileCut(
+  input: RegionProfileInput,
+  port: Region2dPort,
+  steps: Steps,
+  roughLevels?: RoughLevels,
+): AppResult<Toolpath> {
+  const { tool, cutting, heights, operation: op, strategy: st } = input
+  const where = 'generateRegionProfile'
+  const R = tool.diameter / 2
+  const sw = op.slotWidth
+  const on = op.side === 'on'
+  const checked = checkProfile(input, port)
+  if (checked.isErr()) return Err(checked.unwrapErr())
+  const { L, wallD, length } = checked.unwrap()
+  const blind = !op.through
+  const tabs = op.tabs
 
   const spacing = profileStep(tool, cutting.stepover, blind)
   const climb = st.direction === 'climb'
@@ -421,8 +480,14 @@ export function generateRegionProfile(
   const canRamp = (segs: readonly Seg[], drop: number) =>
     st.entry === 'ramp' && drop > EPSILON && segsLength(segs) >= tool.diameter - EPSILON
 
-  // over the material earlier cuts left (DF61): no passes wholly in air
-  const zs = cutLevels(op.onZ, bottom, cutting.stepdown, input.material)
+  // over the material earlier cuts left (DF61): no passes wholly in air; AC7: after an adaptive
+  // clearing none, or the levels under the tabs' top
+  const roughMaterial =
+    typeof roughLevels === 'object'
+      ? { ...input.material, top: Math.min(input.material?.top ?? op.onZ, roughLevels.top) }
+      : input.material
+  const zs =
+    roughLevels === 'none' ? [] : cutLevels(op.onZ, bottom, cutting.stepdown, roughMaterial)
   const finishing = passes.finish.length > 0
   // DF76: finishing levels of `finishStepdown` (absent: one level at full depth)
   const finishZ = finishing
@@ -432,7 +497,7 @@ export function generateRegionProfile(
       )
     : []
   const pass = passSteps(steps, zs.length + finishZ.length)
-  let previous = cutTop(op.onZ, bottom, input.material)
+  let previous = cutTop(op.onZ, bottom, roughMaterial)
   let fromStart = true
   for (const [k, z] of zs.entries()) {
     const s = pass(k)
@@ -607,6 +672,128 @@ export function generateRegionProfile(
   if (b.position !== undefined && b.position[2] < retract) b.rapid(at(xy(), retract), 'retract')
   b.rapid(at(xy(), heights.clearanceHeight), 'retract')
   return Ok(toolpath(input, b.build()))
+}
+
+// ---------------------------------------------------------------- adaptive (AC7)
+
+/** AC7: the profile strategy without the adaptive keys (its offset passes). */
+function withoutClearing(st: RegionProfileStrategy): RegionProfileStrategy {
+  const { clearing: _clearing, bothWays: _bothWays, ...rest } = st
+  return rest
+}
+
+/**
+ * AC7: the profile with its slot cleared adaptively, as a pocket of the slot's material
+ * (`slotBand`, `generateRegionPocket` roughing with `clearing: 'adaptive'`, leaving the allowance),
+ * then its finishing pass by the offset generator; with tabs the clearing stops at their top and
+ * the offset passes cut the levels under it (lifting over the tabs). The whole profile is cut by
+ * its offset passes at the slot values (`offsetCutting`) when the tool cannot turn in the slot
+ * (`narrow`: narrower than about 2 D + the allowance, the US 7,577,490 design-around), when a
+ * piece of the clearing falls back (its `adaptiveFallbacks`), and in rest machining after a
+ * roughing profile (its clipped passes, as AC1's pockets without a seed).
+ * Doc: docs/plans/proposal-adaptive-clearing.md#ac7-implementation-notes
+ */
+function adaptiveProfile(
+  input: RegionProfileInput,
+  port: Region2dPort,
+  steps: Steps,
+): AppResult<Toolpath> {
+  const { tool, cutting, operation: op, strategy: st } = input
+  const where = 'generateRegionProfile'
+  const plain = { ...input, cutting: offsetCutting(cutting), strategy: withoutClearing(st) }
+  const offset = (fallbacks: readonly AdaptiveFallback[]) =>
+    profileCut(plain, port, steps).map((tp) =>
+      fallbacks.length === 0 ? tp : { ...tp, adaptiveFallbacks: fallbacks },
+    )
+  const checked = checkProfile(input, port)
+  if (checked.isErr()) return Err(checked.unwrapErr())
+  if (op.restAfter !== undefined) return offset([])
+  const ctx = { planOperationId: input.planOperationId }
+  const R = tool.diameter / 2
+  const a = st.finishAllowance
+  const L = checked.unwrap().L
+  const band = slotBand(port, op, L, a)
+  if (band.isErr()) return Err(band.unwrapErr().withContext(where, ctx))
+  const centre = port.offset(band.unwrap(), R + a)
+  if (centre.isErr()) return Err(centre.unwrapErr().withContext(where, ctx))
+  if (centre.unwrap().pieces.length === 0) return offset(['narrow'])
+  // tabs (a closed loop cut through, its slot not covering an opening): down to their top
+  let tabbed = op.tabs.positions.length > 0
+  if (tabbed && op.side === 'inside') {
+    const slug = port.offset(L, op.slotWidth)
+    if (slug.isErr()) return Err(slug.unwrapErr().withContext(where, ctx))
+    tabbed = slug.unwrap().pieces.length > 0
+  }
+  const tabTop = op.onZ - op.depth + op.tabs.thickness
+  const depth = tabbed
+    ? op.depth - op.tabs.thickness
+    : op.depth + (op.through ? st.breakthrough : 0)
+  const cleared = generateRegionPocket(
+    {
+      ...input,
+      operation: { region: band.unwrap(), onZ: op.onZ, depth, roughing: true },
+      strategy: {
+        entry: st.entry === 'plunge' ? 'plunge' : 'helix',
+        helixDiameter: ADAPTIVE_HELIX_SHARE * tool.diameter,
+        rampAngle: st.rampAngle,
+        finishAllowance: a,
+        finishStepdown: depth,
+        direction: st.direction,
+        ...(st.cornerRadius === undefined ? {} : { cornerRadius: st.cornerRadius }),
+        clearing: 'adaptive',
+        ...(st.bothWays === true ? { bothWays: true as const } : {}),
+      },
+    },
+    port,
+    steps,
+  )
+  if (cleared.isErr()) return Err(cleared.unwrapErr().withContext(where, ctx))
+  const fallbacks = cleared.unwrap().adaptiveFallbacks ?? []
+  if (fallbacks.length > 0) return offset(fallbacks)
+  // a roughing profile (no tabs, no finishing pass) is its clearing alone
+  if (op.roughing === true && !tabbed) return cleared
+  const rest = profileCut(plain, port, steps, tabbed ? { top: tabTop } : 'none')
+  if (rest.isErr()) return rest
+  const passes = [...cleared.unwrap().passes, ...rest.unwrap().passes]
+  return Ok({
+    ...cleared.unwrap(),
+    passes,
+    stats: toolpathStats(passes, input.maxFeedRate, input.planner),
+  })
+}
+
+/** AC7: the entry helix of an adaptive slot (× D; the pocket's default, profiles have no key). */
+export const ADAPTIVE_HELIX_SHARE = 0.8
+
+/**
+ * AC7: the slot's material as a region: an `outside`/`inside` profile's from the loop to the
+ * slot's far side plus `allowance` (the clearing leaves the allowance on both walls, so it reaches
+ * the far side; an inside slot that covers the opening: the whole opening); an `on` groove's
+ * between its walls (both finished), an open path's round it.
+ */
+export function slotBand(
+  port: Region2dPort,
+  op: RegionProfileOperation,
+  L: Region,
+  allowance: number,
+): AppResult<Region> {
+  const sw = op.slotWidth
+  if (!op.closed) return port.offsetPath(op.chain, sw / 2)
+  if (op.side === 'on')
+    return port
+      .offset(L, -sw / 2)
+      .andThen((outer) =>
+        port
+          .offset(L, sw / 2)
+          .andThen((inner) =>
+            inner.pieces.length === 0 ? Ok(outer) : port.difference(outer, inner),
+          ),
+      )
+  const far = sw + allowance
+  if (op.side === 'outside') return port.offset(L, -far).andThen((o) => port.difference(o, L))
+  return port
+    .offset(L, far)
+    .andThen((slug) => (slug.pieces.length === 0 ? Ok(L) : port.difference(L, slug)))
 }
 
 // ---------------------------------------------------------------- passes per kind

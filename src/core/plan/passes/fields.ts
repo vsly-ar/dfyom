@@ -20,7 +20,10 @@ const ROUGH_POCKET: readonly StrategyKey[] = [
   'bothWays',
   'breakthrough',
 ]
+// AC7: a profile's slot (its clearing band) may be cleared adaptively
 const CUT_PROFILE: readonly StrategyKey[] = [
+  'clearing',
+  'bothWays',
   'direction',
   'entry',
   'rampAngle',
