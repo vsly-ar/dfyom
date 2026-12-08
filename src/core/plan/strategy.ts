@@ -245,22 +245,22 @@ export const StrategyArgSchema = z
     ),
     // PW14: decorative passes (texture, raster, crosshatch); described in plan.pass.types only
     depthMax: clear(Src).describe(
-      'Decorative: deepest cut below the surface; default texture 0.5 mm, else 0.3 mm',
+      'Decorative: deepest cut below the surface; default texture 0.5, crosshatch 0.4, raster 0.3 mm',
     ),
     depthMin: clear(Src).describe(
-      'Decorative: shallowest cut, % of the max depth; default texture 50, else 100 (no jitter)',
+      'Decorative: shallowest cut, % of the max depth; default texture 60, else 100 (no jitter)',
     ),
     pitch: clear(Src).describe(
-      'Decorative: distance between rows; default from the scallop, texture 1.5 × the contact radius',
+      'Decorative: distance between rows; default from the scallop, texture 1.3 × the contact radius',
     ),
     scallop: clear(Src).describe(
-      'Raster/crosshatch: target scallop height, sets the pitch when no pitch; default half the max depth',
+      'Raster/crosshatch: target scallop height, sets the pitch when no pitch; default 50 % (crosshatch 80 %) of max depth',
     ),
     angle: clear(Src).describe('Decorative: row angle from X; default 0°, crosshatch 45°'),
     angle2: clear(Src).describe('Crosshatch: second angle; default angle + 90°'),
-    strokeLength: clear(Src).describe('Texture: longest stroke; default 3 D'),
-    strokeMin: clear(Src).describe('Texture: shortest stroke, % of the longest; default 60'),
-    overlap: clear(Src).describe('Texture: stroke overlap along a row, %; default 20'),
+    strokeLength: clear(Src).describe('Texture: longest stroke; default 5 × contact radius'),
+    strokeMin: clear(Src).describe('Texture: shortest stroke, % of the longest; default 70'),
+    overlap: clear(Src).describe('Texture: stroke overlap along a row, %; default 40'),
     variation: clear(Src).describe('Texture: random turn and shift of strokes, %; default 30'),
     boundaryOffset: clear(Src).describe(
       'Decorative: margin kept from the walls beyond the tool radius; default 0',

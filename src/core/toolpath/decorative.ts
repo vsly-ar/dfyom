@@ -1,7 +1,8 @@
 /**
- * Decorative finishes (Plan workbench PW14, PQ6 (1)): `texture` (short random strokes, the
- * "hand-tooled" look), `raster` (parallel rows, the "scalloped" look, depth jittered between the
- * min and max depth) and `crosshatch` (a raster at two angles) on a pocket floor or a faced area.
+ * Decorative finishes (Plan workbench PW14, PQ6 (1); PW14b retuned): `texture` (overlapping
+ * scoops laid like bricks, the "hand-tooled" look), `raster` (parallel rows, the "scalloped"
+ * look, depth jittered between the min and max depth) and `crosshatch` (a raster at two angles)
+ * on a pocket floor or a faced area.
  * The generator cuts below the target's surface (`surface`, the floor's z in the face frame) and
  * never deeper than `depthMax` below it; every stroke stays inside `area`, the tool-centre region
  * the request gives (the floor inset by the tool radius and the boundary offset). Deterministic:
@@ -61,10 +62,12 @@ export const DECOR_LIFT = 0.5
 const CHORD = 0.01
 /** Longest move of a jittered row (mm): the depth is sampled at least this often. */
 const ROW_SAMPLE = 1
-/** Moves of one texture stroke (its scoop profile). */
-const STROKE_SEGMENTS = 8
+/** Moves of one whole texture stroke (its scoop profile). */
+const STROKE_SEGMENTS = 12
 /** Largest angle variation of a texture stroke at variation 1 (degrees). */
-const MAX_TURN = 30
+const MAX_TURN = 20
+/** A clipped texture stroke shorter than this is left out (mm). */
+const MIN_PIECE = 0.3
 const EPS = 1e-9
 /** How far a row's ends stay inside the area (mm). */
 const TRIM = 1e-3
@@ -303,10 +306,46 @@ function rasterStrokes(
 }
 
 /**
- * Texture strokes: rows at `angle`, `pitch` apart; along each row strokes of a random length
- * (`strokeMin`–1 × `strokeLength`) spaced by (1 − `overlap`) of the longest, each turned and moved
- * by up to `variation` and dipping to a random depth (`depthMin`–1 × `depthMax`) in a scoop
- * (z = surface − d · sin(π t)), clipped to the area. Rows alternate direction.
+ * The scoop profile of a texture stroke, 0 at both ends and 1 at a third of its length:
+ * g(t) = 27/4 · t · (1 − t)². A gouge's cut: it bites in steeply and sweeps out tangentially,
+ * so every scoop has a short dark entry and a long shallow tail lit the same way.
+ */
+export const scoopProfile = (t: number): number => 6.75 * t * (1 - t) * (1 - t)
+
+interface ScoopPiece {
+  readonly lo: number
+  readonly hi: number
+}
+
+/** A scoop's line (start `p`, vector `d`) centred at `c` along `u`, `off` along `n`, clipped. */
+function scoop(
+  loops: readonly Vec2[][],
+  u: Vec2,
+  n: Vec2,
+  c: number,
+  off: number,
+  angle: number,
+  length: number,
+): { p: Vec2; d: Vec2; pieces: ScoopPiece[] } {
+  const m: Vec2 = [u[0] * c + n[0] * off, u[1] * c + n[1] * off]
+  const t = dir(angle)
+  const p: Vec2 = [m[0] - (t[0] * length) / 2, m[1] - (t[1] * length) / 2]
+  const d: Vec2 = [t[0] * length, t[1] * length]
+  const pieces = clipLine(loops, p, d)
+    .map(([t0, t1]) => ({ lo: Math.max(0, t0), hi: Math.min(1, t1) }))
+    .filter((q) => q.hi - q.lo > EPS)
+  return { p, d, pieces }
+}
+
+/**
+ * Texture strokes, the hand-tooled (adzed) look: overlapping scoops laid like bricks. Rows at
+ * `angle`, `pitch` apart; along each row a scoop every (1 − `overlap`) × `strokeLength`, the odd
+ * rows shifted half a step, so the scoops' tails meet the next rows' deepest parts and no flat
+ * floor stays between them. Each scoop's length (`strokeMin`–1 × `strokeLength`), depth
+ * (`depthMin`–1 × `depthMax`, profile `scoopProfile`), turn (± `variation` × `MAX_TURN`) and
+ * position (± `variation` × a quarter of the step and of the pitch) come from the seeded
+ * sequence; all are cut the same way (as a carver pulls the gouge), the rows visited in a zigzag.
+ * Clipped to the area: a scoop crossing the boundary is cut up to it.
  */
 function textureStrokes(
   loops: readonly Vec2[][],
@@ -315,45 +354,69 @@ function textureStrokes(
   rnd: () => number,
 ): Stroke[] {
   const L = s.strokeLength ?? 4 * s.pitch
-  const minL = s.strokeMin ?? 0.5
-  const step = L * (1 - (s.overlap ?? 0.2))
+  const minL = s.strokeMin ?? 0.7
+  const step = Math.max(L * (1 - (s.overlap ?? 0.4)), s.pitch / 4)
   const v = s.variation ?? 0.3
-  const out: Stroke[] = []
-  rows(loops, s.angle, s.pitch).forEach((spans, k) => {
-    const back = k % 2 === 1
-    const ordered = back ? [...spans].reverse() : spans
-    for (const [a0, b0] of ordered) {
-      const [a, b] = back ? [b0, a0] : [a0, b0]
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1])
-      const u: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]
-      const n: Vec2 = [-u[1], u[0]]
-      for (let c = step / 2; c < len + step / 2 - EPS; c += step) {
-        const length = L * (minL + (1 - minL) * rnd())
-        const depth = s.depthMax * (s.depthMin + (1 - s.depthMin) * rnd())
-        const turn = (rnd() * 2 - 1) * v * MAX_TURN
-        const across = (rnd() * 2 - 1) * v * s.pitch * 0.5
-        const along = (rnd() * 2 - 1) * v * step * 0.5
-        const m: Vec2 = [
-          a[0] + u[0] * (c + along) + n[0] * across,
-          a[1] + u[1] * (c + along) + n[1] * across,
-        ]
-        const t = dir(s.angle + (back ? 180 : 0) + turn)
-        const p: Vec2 = [m[0] - (t[0] * length) / 2, m[1] - (t[1] * length) / 2]
-        const d: Vec2 = [t[0] * length, t[1] * length]
-        for (const [t0, t1] of clipLine(loops, p, d)) {
-          const lo = Math.max(0, t0)
-          const hi = Math.min(1, t1)
-          if (hi - lo < EPS) continue
-          const stroke: Stroke = []
-          for (let i = 0; i <= STROKE_SEGMENTS; i++) {
-            const f = lo + ((hi - lo) * i) / STROKE_SEGMENTS
-            stroke.push([p[0] + d[0] * f, p[1] + d[1] * f, surface - depth * Math.sin(Math.PI * f)])
-          }
-          out.push(stroke)
-        }
-      }
+  const u = dir(s.angle)
+  const n: Vec2 = [-u[1], u[0]]
+  let nlo = Infinity
+  let nhi = -Infinity
+  let ulo = Infinity
+  let uhi = -Infinity
+  for (const l of loops)
+    for (const q of l) {
+      const a = q[0] * u[0] + q[1] * u[1]
+      const b = q[0] * n[0] + q[1] * n[1]
+      ulo = Math.min(ulo, a)
+      uhi = Math.max(uhi, a)
+      nlo = Math.min(nlo, b)
+      nhi = Math.max(nhi, b)
     }
-  })
+  if (!(nhi > nlo) || !(uhi > ulo)) return []
+  const count = Math.max(1, Math.ceil((nhi - nlo) / s.pitch - EPS))
+  const first = (nlo + nhi) / 2 - ((count - 1) * s.pitch) / 2
+  // scoops centred from half a scoop before the area to half a scoop after it
+  const from = ulo - L / 2
+  const across = Math.ceil((uhi - ulo + L) / step) + 1
+  const out: Stroke[] = []
+  for (let k = 0; k < count; k++) {
+    const off = first + k * s.pitch
+    const shift = k % 2 === 1 ? step / 2 : 0
+    // every scoop of the row draws its numbers in the same order, whichever way it is visited
+    const row: Stroke[][] = []
+    for (let j = 0; j < across; j++) {
+      const length = L * (minL + (1 - minL) * rnd())
+      const depth = s.depthMax * (s.depthMin + (1 - s.depthMin) * rnd())
+      const turn = (rnd() * 2 - 1) * v * MAX_TURN
+      const dAcross = (rnd() * 2 - 1) * v * s.pitch * 0.25
+      const dAlong = (rnd() * 2 - 1) * v * step * 0.25
+      const c = from + shift + j * step + dAlong
+      // a scoop the boundary cuts short is laid on its row, unturned, when that keeps more of it
+      // (the edge rows stay whole: a turned scoop there would leave the area)
+      const jittered = scoop(loops, u, n, c, off + dAcross, s.angle + turn, length)
+      const kept = (x: ScoopPiece[]) => x.reduce((sum, q) => sum + q.hi - q.lo, 0)
+      let lay = jittered
+      if (kept(jittered.pieces) < 1 - EPS) {
+        const plain = scoop(loops, u, n, c, off, s.angle, length)
+        if (kept(plain.pieces) > kept(jittered.pieces) + EPS) lay = plain
+      }
+      const { p, d } = lay
+      const pieces: Stroke[] = []
+      for (const { lo, hi } of lay.pieces) {
+        if ((hi - lo) * length < MIN_PIECE) continue
+        const segments = Math.max(2, Math.ceil(STROKE_SEGMENTS * (hi - lo)))
+        const stroke: Stroke = []
+        for (let i = 0; i <= segments; i++) {
+          const f = lo + ((hi - lo) * i) / segments
+          stroke.push([p[0] + d[0] * f, p[1] + d[1] * f, surface - depth * scoopProfile(f)])
+        }
+        pieces.push(stroke)
+      }
+      row.push(pieces)
+    }
+    const visit = k % 2 === 1 ? [...row].reverse() : row
+    for (const pieces of visit) out.push(...pieces)
+  }
   return out
 }
 

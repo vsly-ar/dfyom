@@ -11,6 +11,7 @@ import {
   generateDecor,
   insideLoops,
   scallopHeight,
+  scoopProfile,
   seedOf,
   stepoverForScallop,
   toolScallop,
@@ -19,6 +20,7 @@ import {
 } from './decorative'
 import type { ToolpathTool, Vec2 } from './model'
 import { pathMetrics } from './metrics'
+import { TEXTURE_LENGTH, TEXTURE_PITCH } from '../plan/passes/decor'
 import { simulateHeightmap } from './simulate'
 import { bullNose, chamferMill } from './testing/fixtures'
 
@@ -200,5 +202,74 @@ describe('raster', () => {
       ),
     ].sort((a, b) => a - b)
     for (let k = 1; k < ys.length; k++) expect(ys[k]! - ys[k - 1]!).toBeCloseTo(2, 6)
+  })
+})
+
+describe('texture look (PW14b)', () => {
+  const tool = ball(6)
+  const rho = contactRadius(tool, 0.5)
+  // the defaults `resolveDecor` gives a texture with this tool
+  const textured = (s: Partial<DecorStrategy> = {}) =>
+    input(
+      {
+        pattern: 'texture',
+        depthMax: 0.5,
+        depthMin: 0.6,
+        pitch: TEXTURE_PITCH * rho,
+        strokeLength: TEXTURE_LENGTH * rho,
+        strokeMin: 0.7,
+        overlap: 0.4,
+        variation: 0.3,
+        ...s,
+      },
+      tool,
+    )
+  it('the scoop bites in at a third of its length and sweeps out tangentially', () => {
+    expect(scoopProfile(0)).toBe(0)
+    expect(scoopProfile(1)).toBe(0)
+    expect(scoopProfile(1 / 3)).toBeCloseTo(1, 12)
+    for (let t = 0; t <= 1; t += 0.01) expect(scoopProfile(t)).toBeLessThanOrEqual(1 + 1e-12)
+  })
+  it('the default scoops cover the floor: no flat spot left inside the area', () => {
+    const tp = generateDecor(textured()).unwrap()
+    const map = simulateHeightmap({
+      stock: STOCK,
+      cell: 0.1,
+      setups: [{ direction: '+z', rotation: 0, toolpaths: [{ tool, toolpath: tp }] }],
+    }).unwrap()[0]!
+    let inside = 0
+    let cut = 0
+    for (let j = 0; j < map.nv; j++)
+      for (let k = 0; k < map.nu; k++) {
+        const x = (k + 0.5) * map.cell
+        const y = (j + 0.5) * map.cell
+        if (x <= 13 || x >= 47 || y <= 13 || y >= 37) continue
+        inside++
+        if (map.h[j * map.nu + k]! < SURFACE - 0.02) cut++
+      }
+    expect(cut / inside).toBeGreaterThan(0.99)
+  })
+  it('every scoop is cut the same way (+X at angle 0), the odd rows half a step along', () => {
+    const L = TEXTURE_LENGTH * rho
+    const tp = generateDecor(textured({ variation: 0, depthMin: 1, strokeMin: 1 })).unwrap()
+    const moves = tp.passes.flatMap((p) => p.moves)
+    moves.forEach((m, k) => {
+      const prev = moves[k - 1]
+      if (m.kind === 'line' && m.role === 'cut' && prev?.kind === 'line')
+        expect(m.to[0]).toBeGreaterThan(prev.to[0])
+    })
+    // each whole scoop's deepest point (a third along it), per row
+    const rows = new Map<number, number[]>()
+    for (const m of moves)
+      if (m.kind === 'line' && m.role === 'cut' && m.to[2] < SURFACE - 0.5 + 1e-9) {
+        const y = +m.to[1].toFixed(6)
+        rows.set(y, [...(rows.get(y) ?? []), m.to[0]])
+      }
+    const ys = [...rows.keys()].sort((a, b) => a - b)
+    expect(ys.length).toBeGreaterThan(4)
+    const step = L * 0.6
+    const phase = (y: number) => (((Math.min(...rows.get(y)!) % step) + step) % step) / step
+    const shift = (((phase(ys[1]!) - phase(ys[0]!)) % 1) + 1) % 1
+    expect(shift).toBeCloseTo(0.5, 6)
   })
 })
