@@ -125,7 +125,14 @@ export function planPart(doc: ProjectDoc, plan: PlanDTO): DesignPart {
     dto: plan.design.part,
     loaded,
     table:
-      loaded === undefined ? undefined : SurfaceTable.build(loaded.part.operations, loaded.stock),
+      loaded === undefined
+        ? undefined
+        : SurfaceTable.build(
+            loaded.part.operations,
+            loaded.stock,
+            loaded.part.shapes,
+            loaded.part.planes,
+          ),
   }
   partCache.set(plan, part)
   return part

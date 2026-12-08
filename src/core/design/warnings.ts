@@ -137,7 +137,14 @@ function stockLimitWarnings(
 ): DfmWarning[] {
   const facts = shapeFacts(part.operations, part.shapes, region2d)
   if (facts.isErr()) return []
-  const checked = checkOperations(part.operations, stock, undefined, facts.unwrap(), part.shapes)
+  const checked = checkOperations(
+    part.operations,
+    stock,
+    undefined,
+    facts.unwrap(),
+    part.shapes,
+    part.planes,
+  )
   if (checked.isOk()) return []
   return checked.unwrapErr().issues.flatMap((issue): DfmWarning[] => {
     const [head, operation, ...rest] = issue.path

@@ -22,6 +22,7 @@ import {
   type RoughingMargins,
   type Shape,
 } from './operation'
+import { planeRefusal } from './plane'
 import { roundRadiusHolds } from './round'
 import { circleThrough, INLINE_MIN_LENGTH } from './line-inline'
 import type { Vec2 } from '../geometry/model'
@@ -168,6 +169,12 @@ function checkAboveBottom(
   )
 }
 
+function nonNegative(c: Checker, q: Quantity, path: string): boolean {
+  const ok = q.exact.compare(ZERO) >= 0
+  c.check(ok, path, 'nonNegative', 'must be 0 or more', { actual: q.canonical })
+  return ok
+}
+
 /** "stock thickness" on ±z, else the stock size along the normal (messages). */
 const extentName = (d: Direction): string =>
   d === '+z' || d === '-z' ? 'the stock thickness' : 'the stock size along the face normal'
@@ -291,11 +298,17 @@ export function operationIssues(
     { allowed: targets.map((e) => e.id), actual: op.on },
   )
   const direction = on?.direction ?? '+z'
-  /** Stock extent along the normal of `on` (the thickness on the top face). */
-  const T = { exact: table.extent(direction), canonical: table.extent(direction).toNumber() }
+  /** Stock extent along the normal of `on` (the thickness on the top face; below a plane). */
+  const extent = on === undefined ? table.extent(direction) : table.extentOf(on)
+  const T = { exact: extent, canonical: extent.toNumber() }
+  // SM-10b: a whole-face facing, a blind pocket or a drilling may stand on a user plane
+  const plane = on?.plane
+  const refusal = plane === undefined ? undefined : planeRefusal(op)
+  c.check(refusal === undefined, 'on', 'planeOperation', refusal ?? '', { plane })
   switch (op.kind) {
     case 'facing':
-      if (c.positive(op.depth, 'depth'))
+      // on a plane (through its hinge edge, STQ7) depth 0 faces the bevel exactly
+      if (plane !== undefined ? nonNegative(c, op.depth, 'depth') : c.positive(op.depth, 'depth'))
         c.check(
           op.depth.exact.compare(T.exact) < 0,
           'depth',
@@ -681,8 +694,9 @@ export function checkOperations(
   edited?: string,
   shapeFacts?: ShapeFactsTable,
   shapes?: Part['shapes'],
+  planes?: Part['planes'],
 ): AppResult<void> {
-  const table = SurfaceTable.build(ops, stock, shapes)
+  const table = SurfaceTable.build(ops, stock, shapes, planes)
   const own: Issue[] = []
   const others: Issue[] = []
   ops.forEach((op, i) => {

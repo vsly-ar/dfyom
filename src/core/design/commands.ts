@@ -75,6 +75,7 @@ import {
   type Part,
   type Shape,
 } from './operation'
+import { planesFromDTO } from './plane'
 import { checkDisabledList, disabledState, dropDisabledWarnings } from './disabled'
 import { checkCutList, cutMarksFor, withoutEarlierRuns } from './already-cut'
 import { baseOf } from './frozen-memo'
@@ -288,7 +289,7 @@ type ShapeArgs = z.output<typeof ShapeArg>
  * sees its own edit) and the 2D port that places them (`services.region2d`).
  */
 export interface ShapeEnv {
-  readonly dto: Pick<PartDTO, 'shapes'>
+  readonly dto: Pick<PartDTO, 'shapes' | 'planes'>
   readonly port?: Region2dPort
 }
 
@@ -754,21 +755,26 @@ export function settle(
   const shapes = loadedShapes.unwrap()
   const facts = shapeFacts(ops, shapes, env.port)
   if (facts.isErr()) return Err(facts.unwrapErr().withContext(where))
+  // SM-10b: the part's user planes are face targets
+  const loadedPlanes = planesFromDTO(env.dto.planes)
+  if (loadedPlanes.isErr()) return Err(loadedPlanes.unwrapErr().withContext(where))
+  const planes = loadedPlanes.unwrap()
   if (edited !== undefined) {
     const own = operationIssues(
       ops,
       ops.findIndex((o) => o.id === edited),
       stock,
-      SurfaceTable.build(ops, stock, shapes),
+      SurfaceTable.build(ops, stock, shapes, planes),
       facts.unwrap(),
     )
     if (own.length > 0) return invalid(own, where)
   }
-  const refs = checkReferences(ops, stock)
+  const refs = checkReferences(ops, stock, planes)
   if (refs.isErr()) return Err(refs.unwrapErr().withContext(where))
-  const next = recalc && edited !== undefined ? recalculate(ops, stock, edited) : Ok([...ops])
+  const next =
+    recalc && edited !== undefined ? recalculate(ops, stock, edited, planes) : Ok([...ops])
   if (next.isErr()) return Err(next.unwrapErr().withContext(where))
-  const checked = checkOperations(next.unwrap(), stock, edited, facts.unwrap(), shapes)
+  const checked = checkOperations(next.unwrap(), stock, edited, facts.unwrap(), shapes, planes)
   return withoutKnown(checked, () => (before ? knownIssues(before, stock, env) : []))
     .map(() => next.unwrap())
     .mapErr((e) => e.withContext(where))
@@ -2046,7 +2052,7 @@ const operationRemove = defineCommand({
     const owned = refuseOwned(loaded.unwrap(), index.unwrap(), where, true)
     if (owned.isErr()) return owned
     const next = part.operations.filter((_, k) => k !== index.unwrap())
-    const refs = checkReferences(next, stock)
+    const refs = checkReferences(next, stock, part.planes)
     if (refs.isErr())
       return Err(refs.unwrapErr().withContext(where, { operationId: args.operationId }))
     if (next.length === part.operations.length - 1)
@@ -2103,7 +2109,7 @@ const operationMove = defineCommand({
       loaded.unwrap().features,
     )
     if (split.isErr()) return split
-    const refs = checkReferences(next, stock)
+    const refs = checkReferences(next, stock, part.planes)
     if (refs.isErr())
       return Err(refs.unwrapErr().withContext(where, { operationId: args.operationId }))
     if (resynced) writeOperations(draft, args.partId, next)

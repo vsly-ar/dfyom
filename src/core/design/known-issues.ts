@@ -5,6 +5,7 @@ import { fail, Ok, type AppResult } from '../../shared/result'
 import type { Stock } from '../library/stock'
 import type { ShapeEnv } from './commands'
 import { shapesOf, type Operation } from './operation'
+import { planesFromDTO } from './plane'
 import { shapeFacts } from './placement'
 import { checkOperations } from './validate'
 
@@ -18,7 +19,16 @@ export function knownIssues(
   if (shapes.isErr()) return []
   const facts = shapeFacts(ops, shapes.unwrap(), env.port)
   if (facts.isErr()) return []
-  const checked = checkOperations(ops, stock, undefined, facts.unwrap(), shapes.unwrap())
+  const planes = planesFromDTO(env.dto.planes)
+  if (planes.isErr()) return []
+  const checked = checkOperations(
+    ops,
+    stock,
+    undefined,
+    facts.unwrap(),
+    shapes.unwrap(),
+    planes.unwrap(),
+  )
   return checked.isErr() ? checked.unwrapErr().issues : []
 }
 

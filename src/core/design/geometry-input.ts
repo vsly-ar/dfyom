@@ -18,6 +18,7 @@ import type {
   LinePathLevels,
   Vec2,
   OperationGeometry,
+  OperationPlane,
   LoopChamferTab,
   PartGeometryInput,
   Shape as ShapeGeometry,
@@ -57,6 +58,7 @@ import { inlineGeometry } from './line-inline'
 import { operationReferences, surfaceDependants, SurfaceTable } from './surfaces'
 import { shapeCentre } from './anchor'
 import { instanceOf, stepOf } from './feature'
+import { userPlaneFrame } from './plane'
 
 const vec2 = (p: Point) => [p[0].canonical, p[1].canonical] as const
 
@@ -114,13 +116,18 @@ export function toGeometryInput(
    */
   snapshots?: ProjectDoc['snapshots'],
 ): AppResult<PartGeometryInput> {
-  const table = SurfaceTable.build(part.operations, stock, part.shapes)
+  const table = SurfaceTable.build(part.operations, stock, part.shapes, part.planes)
   const operations: OperationGeometry[] = []
   const references: SurfaceReference[] = []
+  // SM-10b: each user plane's frame, placed once (float64)
+  const planes = new Map(
+    (part.planes ?? []).map((p) => [p.id, { id: p.id, frame: userPlaneFrame(p, stock) }]),
+  )
   for (const [i, op] of part.operations.entries()) {
     const g = operationGeometry(op, i, table, part.shapes, port, part.operations, {
       built: operations,
       stock,
+      planes,
       ...(snapshots === undefined ? {} : { snapshots }),
     })
     if (g.isErr()) return Err(g.unwrapErr())
@@ -213,6 +220,7 @@ function operationGeometry(
   ctx: {
     readonly built: readonly OperationGeometry[]
     readonly stock: Stock
+    readonly planes: ReadonlyMap<string, OperationPlane>
     readonly snapshots?: ProjectDoc['snapshots']
   },
 ): AppResult<OperationGeometry> {
@@ -220,9 +228,13 @@ function operationGeometry(
   if (entry.isNone() || entry.unwrap().owner >= index)
     return bug(op, `on surface ${op.on} does not exist before the operation`)
   const on = entry.unwrap()
-  // `+z` is left out, so top-face inputs stay exactly as in v0.1
-  const direction: { direction?: Direction } =
-    on.direction === '+z' ? {} : { direction: on.direction }
+  // `+z` is left out, so top-face inputs stay exactly as in v0.1; on a user plane (SM-10b) its
+  // frame, positions and `onZ` read in it
+  const plane = on.plane === undefined ? undefined : ctx.planes.get(on.plane)
+  const direction: { direction?: Direction; plane?: OperationPlane } = {
+    ...(on.direction === '+z' ? {} : { direction: on.direction }),
+    ...(plane === undefined ? {} : { plane }),
+  }
   switch (op.kind) {
     case 'facing': {
       const base = { kind: 'facing', id: op.id, ...direction, depth: op.depth.canonical } as const

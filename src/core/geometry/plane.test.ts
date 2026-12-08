@@ -107,6 +107,13 @@ describe('planeFrame', () => {
       expect(
         unapplyPlacement(f, applyPlacement(base, [beyond[0]!, beyond[1]!, 0]))[2],
       ).toBeGreaterThan(0)
+      // the general section (from the frame alone) is the analytic one
+      const section = planeSection(plane, STOCK)
+      const general = sectionIn(f, STOCK)
+      expect(general.lo[0]).toBeCloseTo(section.u[0], 9)
+      expect(general.hi[0]).toBeCloseTo(section.u[1], 9)
+      expect(general.lo[1]).toBeCloseTo(section.v[0], 9)
+      expect(general.hi[1]).toBeCloseTo(section.v[1], 9)
       // positions keep their meaning along the hinge (u for a v hinge, v for a u hinge)
       const q = unapplyPlacement(f, applyPlacement(base, [hingeB[0]!, hingeB[1]!, 0]))
       expect(q[0]).toBeCloseTo(hingeB[0]!, 9)

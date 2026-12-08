@@ -80,7 +80,14 @@ export function designPart(doc: ProjectDoc, partId?: string | null): DesignPart 
     dto,
     loaded,
     table:
-      loaded === undefined ? undefined : SurfaceTable.build(loaded.part.operations, loaded.stock),
+      loaded === undefined
+        ? undefined
+        : SurfaceTable.build(
+            loaded.part.operations,
+            loaded.stock,
+            loaded.part.shapes,
+            loaded.part.planes,
+          ),
   }
   parts.set(dto.id, part)
   return part

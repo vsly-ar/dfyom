@@ -22,19 +22,10 @@ import {
 
 /** `plane1`, `plane2`, …: a plane's id is a face target (`on: 'plane1'`), as `stock.top` is. */
 export const PLANE_ID_PATTERN = /^plane[1-9]\d{0,5}$/
-export const isPlaneId = (id: string): boolean => PLANE_ID_PATTERN.test(id)
 
 /** The edge of the base face the plane turns about, in the face frame (seen from outside). */
 export const PLANE_HINGES = ['uMin', 'uMax', 'vMin', 'vMax'] as const
 export type PlaneHinge = (typeof PLANE_HINGES)[number]
-
-/** Display name of a hinge ("tilted 15° about the front edge"). */
-export const HINGE_LABEL: Readonly<Record<PlaneHinge, string>> = {
-  uMin: 'left',
-  uMax: 'right',
-  vMin: 'front',
-  vMax: 'back',
-}
 
 /** A plane resolved to float64: the base face, the hinge edge and the angle (degrees, 0 < a < 90). */
 export interface PlaneGeometry {
