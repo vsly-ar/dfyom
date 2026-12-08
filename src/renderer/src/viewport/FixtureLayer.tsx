@@ -1,4 +1,5 @@
-// A tilted setup's fixture (stock model SM-10e): the wedge under the stock that holds it at its
+// A tilted setup's fixture (stock model SM-10e; SM-10f: a glyph per type, wedge, angle plate or
+// sine vise): what holds the stock under it at its
 // plane's angle, in the part frame; a quiet neutral solid with its edges, dashed while the
 // fixture height is unknown (the foot is nominal then). Never picked. Props only.
 // Doc: docs/architecture/stock-model.md#sm-10e-implemented

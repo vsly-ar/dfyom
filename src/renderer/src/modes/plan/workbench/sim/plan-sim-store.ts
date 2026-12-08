@@ -3,10 +3,13 @@
 // layer reads it (`PlanSimSource`, a `SimStockSource` fed with the worker's tile messages through
 // `applySimTiles`) and the playback: the playhead, play/pause, the speed. The canvas's
 // Simulation view sets `active`; the plan scene draws the stock and the tool marker then.
+// SM-10f: a tilted setup's job plays on the stock model's truth; its surface arrives as a mesh
+// (`tiltedMesh`), drawn as the in-process stock is.
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
 import { createStore, useStore, type StoreApi } from 'zustand'
 import { tipAt } from '../../../../../../core/plan/sim/engine'
 import type { PlanSimInput, PlanSimJob } from '../../../../../../core/plan/sim/job'
+import type { InProcessStockMesh } from '../../../../../../core/stock/mesh'
 import { applySimTiles, type SimSurfaceData } from '../../../../viewport/sim-surface'
 import type { SimMaterialRef } from '../../../../viewport/sim-looks'
 import type { SimStockSource } from '../../../run/sim-stock-store'
@@ -30,8 +33,6 @@ export type PlanSimStatus =
   | 'ready'
   | 'waiting'
   | 'side'
-  /** SM-10e: a tilted setup: not played; the scene draws the truth after the scope. */
-  | 'tilted'
   | 'empty'
   | 'error'
 
@@ -53,6 +54,10 @@ export interface PlanSimState {
   readonly tip: readonly [number, number, number] | undefined
   readonly outdated: boolean
   readonly sides: boolean
+  /** SM-10f: the job is a tilted setup's (played on the truth, drawn as `tiltedMesh`). */
+  readonly tilted: boolean
+  /** SM-10f: a tilted job's truth surface at the time the worker reached (part frame). */
+  readonly tiltedMesh: InProcessStockMesh | undefined
   /** The worker's id of the laid stock (the layer starts over on a new one). */
   readonly stockId: number | undefined
   /** The stock's library Material (the simulated stock's look). */
@@ -135,6 +140,13 @@ export function createPlanSimStore(
       store.setState({ status: 'error', error: r.message, playing: false })
       return
     }
+    if (r.type === 'mesh') {
+      store.setState({
+        tiltedMesh: r.mesh,
+        ...(store.getState().status === 'laying' ? { status: 'ready' as const } : {}),
+      })
+      return
+    }
     data = applySimTiles(data, r.tiles)
     if (store.getState().status === 'laying')
       store.setState({ status: 'ready', stockId: r.tiles.header.id })
@@ -190,6 +202,8 @@ export function createPlanSimStore(
       tip: undefined,
       outdated: false,
       sides: false,
+      tilted: false,
+      tiltedMesh: undefined,
       stockId: undefined,
       ...extra,
     })
@@ -208,6 +222,8 @@ export function createPlanSimStore(
     tip: undefined,
     outdated: false,
     sides: false,
+    tilted: false,
+    tiltedMesh: undefined,
     stockId: undefined,
     material: undefined,
     setActive(active) {
@@ -246,7 +262,15 @@ export function createPlanSimStore(
         tip: tipOf(0),
         outdated: j.outdated,
         sides: j.sides,
+        tilted: j.tilted !== undefined,
+        tiltedMesh: undefined,
+        // a tilted job draws no tiles: the column stock of an earlier job goes
+        ...(j.tilted === undefined ? {} : { stockId: undefined }),
       })
+      if (j.tilted !== undefined && data !== undefined) {
+        data = undefined
+        changed()
+      }
       open().send({ type: 'load', id, job: j })
     },
     play() {

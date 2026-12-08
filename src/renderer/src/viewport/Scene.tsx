@@ -215,6 +215,8 @@ export function Scene(props: SceneProps): React.JSX.Element {
           planes={props.planes}
           palette={palette}
           reducedMotion={props.reducedMotion ?? false}
+          hovered={props.hovered ?? null}
+          onHover={props.onHover}
           onClick={props.onClick}
         />
       ) : null}

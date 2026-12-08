@@ -22,8 +22,6 @@ export function useInProcessStock(
   plan: PlanDTO | undefined,
   active: boolean,
   zeros?: Readonly<Record<string, Vec2>>,
-  /** SM-10e: the stock after this plan operation (the Simulation view of a tilted setup). */
-  through?: string,
 ): InProcessStockView | undefined {
   const { bridge, replica: events } = useShell()
   const [view, setView] = useState<InProcessStockView | undefined>(undefined)
@@ -41,7 +39,7 @@ export function useInProcessStock(
   const recut = useMemo(() => (plan === undefined ? 0 : recutUnits(plan.design.part).size), [plan])
   const zeroKey = zeros === undefined ? '' : JSON.stringify(zeros)
   useEffect(() => {
-    if (!active || plan === undefined || (cut === 0 && recut === 0 && through === undefined)) {
+    if (!active || plan === undefined || (cut === 0 && recut === 0)) {
       setView(undefined)
       return
     }
@@ -51,7 +49,6 @@ export function useInProcessStock(
       .inProcess({
         planId: plan.id,
         ...(given === undefined ? {} : { zeros: given }),
-        ...(through === undefined ? {} : { through }),
       })
       .then((r) => {
         if (!live) return
@@ -60,6 +57,6 @@ export function useInProcessStock(
     return () => {
       live = false
     }
-  }, [active, plan, cut, recut, zeroKey, generated, bridge, through])
+  }, [active, plan, cut, recut, zeroKey, generated, bridge])
   return active ? view : undefined
 }

@@ -96,19 +96,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
           ),
     [plan, data?.alignment],
   )
-  // SM-10e: the Simulation view of a tilted setup draws the truth after the shown operation
-  const simStatus = usePlanSim((s) => s.status)
-  const simActiveNow = usePlanSim((s) => s.active)
-  const tiltedResult =
-    mode === 'plan' && simActiveNow && simStatus === 'tilted' && selected !== null
-      ? selected
-      : undefined
-  const inProcessStock = useInProcessStock(
-    plan,
-    mode === 'plan' && (showStock || tiltedResult !== undefined),
-    zeros,
-    tiltedResult,
-  )
+  const inProcessStock = useInProcessStock(plan, mode === 'plan' && showStock, zeros)
   // PW5: a toolpath clicked in the view selects its operation (not framed: the user looks at it)
   const pickToolpath = useCallback(
     (id: string | undefined) => {
@@ -125,6 +113,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   const simStockId = usePlanSim((s) => s.stockId)
   const simTip = usePlanSim((s) => s.tip)
   const simMaterial = usePlanSim((s) => s.material)
+  // SM-10f: a tilted setup plays on the truth: its surface drawn opaque as the stock
+  const simMesh = usePlanSim((s) => (s.active && s.tilted ? s.tiltedMesh : undefined))
   const simLayer = useMemo(() => {
     if (!simActive || simStockId === undefined) return undefined
     const header = sim.source.get()?.header
@@ -138,7 +128,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(header === undefined ? {} : { simBox: simStockBox(header, offset) }),
     }
   }, [sim, simActive, simStockId, simMaterial])
-  const simTool = simActive && simStockId !== undefined ? (simTip ?? null) : null
+  const simTool =
+    simActive && (simStockId !== undefined || simMesh !== undefined) ? (simTip ?? null) : null
   return useMemo(() => {
     if (data === undefined || plan === undefined || setup === undefined || doc === undefined)
       return null
@@ -191,17 +182,16 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(rest === undefined ? {} : { rest: { patch: rest.patch, level: rest.level } }),
       ...(ghost === undefined ? {} : { holder: ghost }),
       ...(fixture === undefined ? {} : { fixture }),
-      ...(inProcessStock === undefined
-        ? {}
-        : {
-            inProcessStock:
-              tiltedResult === undefined ? inProcessStock : { ...inProcessStock, solid: true },
-          }),
+      ...(simMesh !== undefined
+        ? { inProcessStock: { mesh: simMesh, operations: 1, solid: true } }
+        : inProcessStock === undefined
+          ? {}
+          : { inProcessStock }),
       ...simLayer,
     }
   }, [
     inProcessStock,
-    tiltedResult,
+    simMesh,
     simLayer,
     simTool,
     placementPreview,

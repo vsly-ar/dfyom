@@ -3,8 +3,7 @@
  * plan's already-cut operations, for the Plan and Run viewports. The removal is the stock model's
  * truth (SM-5: `simulateStock`, the Z-dexel kernel on deviation.md's cut map numbers) of the cut
  * operations' own toolpaths, in machining order over every setup, with C4's as-cut stamps; the
- * surface is drawn from its ±z face height fields as a closed height-field solid in the part
- * frame. Pure and headless: the compute worker runs it (`stock.inProcess`, SM-5) on the
+ * surface is the truth's own (SM-10f, `stock/dexel-mesh.ts`), a closed solid in the part frame. Pure and headless: the compute worker runs it (`stock.inProcess`, SM-5) on the
  * toolpaths the host holds.
  * Doc: docs/modes/cut-state.md#in-process-stock-display-c5
  */

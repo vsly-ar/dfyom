@@ -22,13 +22,14 @@ import { toolpathTool } from '../../toolpath/inputs'
 import type { Move, Pass, Toolpath, ToolpathTool, Vec3 } from '../../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../../toolpath/motion-time'
 import { simulateTilt, type SimulateInput, type SimulateSetup } from '../../toolpath/simulate'
-import { sideFamilies } from '../../toolpath/setup-frame'
+import { resolveSetupFrame, sideFamilies } from '../../toolpath/setup-frame'
+import type { SetupFrame } from '../../stock/query'
 import { setupTilt } from '../inputs'
 import { arcSweep, expandDrill, feedLength } from '../../toolpath/stats'
 import { fromWcs, setupWcs, toWcs } from '../../toolpath/wcs'
 import { simulationCell, type SimPreset } from '../../run/sim/column-map'
 import { setupAlignment } from '../alignment'
-import type { AsCutStamp, CutToolpathEntry } from '../in-process-stock'
+import { inProcessCell, type AsCutStamp, type CutToolpathEntry } from '../in-process-stock'
 import type { LoadedPlan } from '../plan'
 import type { PlanDTO, SetupDTO } from '../plan.dto'
 import { roughPlanOperationId } from '../passes/roughing'
@@ -74,6 +75,12 @@ export interface PlanSimJob {
   readonly preset: SimPreset
   /** The scope's setup is a bottom setup: the tool cuts from below in the stock frame. */
   readonly fromBelow: boolean
+  /**
+   * SM-10f: the scope's setup is tilted (a plane's): its WCS in the stock frame. The job then
+   * plays on the stock model's truth (`TiltedPlanSimulation`), not the column map, at `cell`
+   * (the in-process display's, `inProcessCell`), drawn as the truth's surface.
+   */
+  readonly tilted?: SetupFrame
   /** The stock frame → the scope setup's WCS, 3 × 4 row by row (`p = R · s + t`). */
   readonly pose: readonly number[]
   /** The start stock's cut (the units before the scope), at `cell`; absent: raw stock. */
@@ -111,11 +118,6 @@ export type PlanSimInput =
   | { readonly kind: 'waiting'; readonly missing: readonly string[] }
   /** The scope's setup is a side setup: the column map cannot cut a side face (tri-dexel later). */
   | { readonly kind: 'side' }
-  /**
-   * SM-10e: the scope's setup is tilted (a plane's): not played (the column map holds no tilted
-   * cut, STQ10); the window draws the truth after the scope instead (the in-process stock).
-   */
-  | { readonly kind: 'tilted' }
   /** Nothing of the scope is machined (no pass, the passes switched off). */
   | { readonly kind: 'empty' }
 
@@ -186,6 +188,19 @@ export function setupFrames(
   const ez = toSetup([0, 0, 1])
   const pose: number[] = []
   for (let i = 0; i < 3; i++) pose.push(ex[i]! - o[i]!, ey[i]! - o[i]!, ez[i]! - o[i]!, o[i]!)
+  return { toStock, pose }
+}
+
+/** SM-10f: a tilted setup's WCS (`frame`, in the stock frame) ↔ the stock frame. */
+export function tiltedFrames(frame: SetupFrame): { toStock: (p: Vec3) => Vec3; pose: number[] } {
+  const { origin: o, u, v, n } = frame
+  const toStock = (p: Vec3): Vec3 => [
+    o[0] + p[0] * u[0] + p[1] * v[0] + p[2] * n[0],
+    o[1] + p[0] * u[1] + p[1] * v[1] + p[2] * n[1],
+    o[2] + p[0] * u[2] + p[1] * v[2] + p[2] * n[2],
+  ]
+  const pose: number[] = []
+  for (const a of [u, v, n]) pose.push(a[0], a[1], a[2], -(a[0] * o[0] + a[1] * o[1] + a[2] * o[2]))
   return { toStock, pose }
 }
 
@@ -277,12 +292,30 @@ export function planSimInput(
   if (needed.length > 0) return { kind: 'waiting', missing: needed }
   const home = units[first]!.setup
   const zeroOf = (s: SetupDTO): Vec2 => opts.zeroOf?.(s) ?? setupAlignment(plan, s).zero
-  // SM-10e: a tilted setup is not played (STQ10); the window draws the truth after the scope
-  if (home.plane !== undefined) return { kind: 'tilted' }
-  const frames = setupFrames(setupDirection(home), setupRotation(home), stock, zeroOf(home))
+  // SM-10f: a tilted setup plays on the truth in its WCS (STQ10: the column map holds no tilted
+  // cut), at the in-process display's cell
+  const homeTilt = home.plane === undefined ? undefined : setupTilt(home, plan)
+  const tilted =
+    homeTilt === undefined
+      ? undefined
+      : resolveSetupFrame(
+          {
+            direction: setupDirection(home),
+            rotation: setupRotation(home),
+            zero: zeroOf(home),
+            tilt: simulateTilt(homeTilt),
+          },
+          stock,
+        ).sweep
+  const frames =
+    tilted !== undefined
+      ? tiltedFrames(tilted)
+      : home.plane !== undefined
+        ? undefined
+        : setupFrames(setupDirection(home), setupRotation(home), stock, zeroOf(home))
   if (frames === undefined) return { kind: 'side' }
   const preset = opts.preset ?? 'balanced'
-  const cell = simulationCell(stock, preset)
+  const cell = tilted !== undefined ? inProcessCell(stock) : simulationCell(stock, preset)
 
   // ── the start stock: the units before the scope's first, by setup, a section's passes together
   const setups: SimulateSetup[] = []
@@ -440,7 +473,8 @@ export function planSimInput(
       stock,
       cell,
       preset,
-      fromBelow: setupDirection(home) === '-z',
+      fromBelow: tilted === undefined && setupDirection(home) === '-z',
+      ...(tilted === undefined ? {} : { tilted }),
       pose: frames.pose,
       ...(setups.length === 0 ? {} : { start: { stock, cell, setups } }),
       stamps,
@@ -451,7 +485,8 @@ export function planSimInput(
       ends,
       units: out,
       duration: t,
-      sides,
+      // SM-10f: a tilted job starts from the truth itself, every family
+      sides: tilted === undefined && sides,
       outdated: reached.some((u) => u.stale),
       key,
     },

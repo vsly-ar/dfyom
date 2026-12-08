@@ -14,6 +14,8 @@ import type { SimulateInput } from '../toolpath/simulate'
 import { NO_CLASS_STATS } from '../toolpath/stats'
 import { bullNose, endMill } from '../toolpath/testing/fixtures'
 import { CROSS_AXES } from './cross-sweep'
+import { dexelMesh } from './dexel-mesh'
+import { meshVolume } from './mesh'
 import { faceSetupFrame, type RayAxis } from './query'
 import { simulateStock } from './simulate-stock'
 import { lcg, oracleRay as rayOf, oracleSolid } from './testing/manifold-oracle'
@@ -185,6 +187,11 @@ describe('the tri-dexel against the Manifold oracle (side setups)', () => {
             `${axis} removed ${v} vs ${removed}`,
           ).toBeLessThan(0.03)
         expect(Math.abs(box - model.volume() - removed) / removed).toBeLessThan(0.02)
+        // SM-10f: the drawn surface removes what the solid does (within 0.2 % measured)
+        const drawn = box - meshVolume(dexelMesh(model))
+        expect(Math.abs(drawn - removed) / removed, `drawn ${drawn} vs ${removed}`).toBeLessThan(
+          0.01,
+        )
         // rays of every family: those the cut reached, and a few elsewhere
         const next = lcg(fx.name.length * 7919)
         let checked = 0

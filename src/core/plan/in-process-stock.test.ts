@@ -118,8 +118,8 @@ describe('in-process stock (C5): the removed-material input', () => {
     // the solid: the faced block less the pocket (R3 corners), within the wall cells' slope
     const expected = 80 * 50 * 11.5 - (40 * 30 - (4 - Math.PI) * 9) * 6
     expect(Math.abs(meshVolume(mesh) - expected) / expected).toBeLessThan(0.01)
-    // 2 × 160 × 100 vertices; fast enough to run in the window (measured ~13 ms)
-    expect(mesh.positions.length).toBe(2 * 160 * 100 * 3)
+    // SM-10f: the truth's surface (≈ 142 k vertices); fast enough to run in the window
+    expect(mesh.positions.length / 3).toBeLessThan(160_000)
     expect(ms).toBeLessThan(1000)
   }, 120_000)
 
@@ -215,18 +215,15 @@ describe('in-process stock (C5): the mesh', () => {
 
   it('raises the bottom by the bottom field and empties a column cut through, mirrored', () => {
     const m = model(-0.5, -1)
-    expect(meshVolume(inProcessStockMesh(m))).toBeCloseTo(100 * 3.5, 4)
+    // SM-10f: the cut bottom between two nodes rounds its rim within a quarter cell
+    expect(Math.abs(meshVolume(inProcessStockMesh(m)) - 350) / 350).toBeLessThan(0.02)
     // through from below at the bottom frame's cells (0..2, 0..2): the part's back left corner
     for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) m.below.h[j * 10 + i] = -5
     const mesh = inProcessStockMesh(m)
-    const n = 100
-    const z = (i: number, j: number, under: boolean) =>
-      mesh.positions[3 * ((under ? n : 0) + j * 10 + i) + 2]!
-    expect(z(1, 8, true)).toBeCloseTo(0, 6) // at y = 8.5: bottom frame v = 1.5, cut through
-    expect(z(1, 1, true)).toBeCloseTo(-4, 6) // the front left corner is not
-    // no triangle touches an empty column
-    const empty = new Set([n + 8 * 10 + 1, 8 * 10 + 1])
-    expect([...mesh.indices].some((k) => empty.has(k))).toBe(false)
+    expect(Math.abs(meshVolume(mesh) - 91 * 3.5) / (91 * 3.5)).toBeLessThan(0.02)
+    // no vertex inside the emptied columns (x < 3, y > 7)
+    for (let v = 0; v < mesh.positions.length / 3; v++)
+      expect(mesh.positions[3 * v]! < 2.6 && mesh.positions[3 * v + 1]! > 7.4).toBe(false)
   })
 
   it('reads the bottom of each column on its own ray (SM-5: one grid, a width of 9.6 cells)', () => {
@@ -238,8 +235,17 @@ describe('in-process stock (C5): the mesh', () => {
     const field = m.heightField(faceSetupFrame('-z', odd), { mode: 'sample' })!
     expect(field.origin[1]).toBeCloseTo(-0.4, 12)
     const mesh = inProcessStockMesh(m)
-    const z = (i: number, j: number) => mesh.positions[3 * (100 + j * 10 + i) + 2]!
-    // each interior vertex row reads its own ray's bottom (part frame: −T + the cut from below)
-    for (let j = 1; j < 9; j++) expect(z(4, j)).toBeCloseTo(-5 + j * 0.1, 5)
+    // SM-10f: the vertex between rows j and j + 1 (y = j + 1, x = 5) is their bottoms' mean
+    const bottomAt = (x: number, y: number) => {
+      for (let v = 0; v < mesh.positions.length / 3; v++)
+        if (
+          Math.abs(mesh.positions[3 * v]! - x) < 1e-6 &&
+          Math.abs(mesh.positions[3 * v + 1]! - y) < 1e-6 &&
+          mesh.positions[3 * v + 2]! < -2.5
+        )
+          return mesh.positions[3 * v + 2]!
+      return NaN
+    }
+    for (let j = 1; j < 4; j++) expect(bottomAt(5, j + 1)).toBeCloseTo(-5 + (j + 0.5) * 0.1, 5)
   })
 })

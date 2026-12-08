@@ -76,7 +76,7 @@ SM-4: `src/core/stock/` (headless: no DOM or Node imports), the proposal's [API 
 
 - **Contract:** `src/core/stock/query.ts`: `StockQuery` (`key`, `stock`, `cell`, `families`, `intervals`, `materialAlong`, `heightField`, `volume`), `SetupFrame` (origin, u, v, n in the stock frame: origin at the stock box's lower-left-bottom corner), `RayFamily`, `Interval`, `HeightField`, `faceSetupFrame` (a stock face's frame, the face frames of `geometry/face.ts` moved into the stock frame). Tri-dexel-ready: families and intervals per ray; only `z` exists.
 - **Implementations:** the Z-dexel kernel `ZDexel` (`src/core/stock/z-dexel.ts`, [below](#the-z-dexel-kernel-sm-5)), which also implements `StockModel` (`sweep`, `snapshot`); Run's `ColumnMap` holds one (`model`). Test-only: `stock/testing/legacy-cut-maps.ts` reads the offline cut maps as SM-4 did (the byte-equality reference).
-- **Readers:** Plan's in-process display (`inProcessStockMesh`, `stock/mesh.ts`, reads the ±z height fields), Run's "As cut so far" and Plan simulation's start stock (`columnsOf` reads them into a column map's heights). Their output is unchanged (byte-equal on whole-cell stocks).
+- **Readers:** Plan's in-process display (`inProcessStockMesh`, `stock/mesh.ts`, read the ±z height fields until SM-10f meshed the rays, [§ SM-10f](#sm-10f-implemented)), Run's "As cut so far" and Plan simulation's start stock (`columnsOf` reads them into a column map's heights). Their output is unchanged (byte-equal on whole-cell stocks).
 - **Limits:** with the Z family alone (no side setup), `materialAlong` only along ±z and `heightField` only for the ±z face frames. Since SM-6 a plan with a side setup gets all three families: every axis, all six faces, `sample` and `upper` ([§ The tri-dexel](#the-tri-dexel-sm-6)). The region stack is SM-7's ([§ The region stack](#the-region-stack-sm-7)), read by adaptive rests since SM-8 ([§ Adaptive seeding](#adaptive-seeding-sm-8)); `clearance` is SM-9's free function over `heightField` ([§ Holder and shank vs stock](#holder-and-shank-vs-stock-sm-9)); `occupancy` is not built yet.
 
 ## The Z-dexel kernel (SM-5)
@@ -210,12 +210,7 @@ So 3× is out of reach in TypeScript with these semantics: the own face's cut an
 
 - **Stamps** (C4) lower the Z family as before. The X and Y rays above the stamped floor are carved across each stamped run of Z rays, from centre to centre (conservative).
 
-**Display.** With more than one family, `inProcessStockMesh` draws `triDexelMesh`:
-
-- one cell-sized square at each end of each interval of each family, facing out of the material;
-- squares of one row at the same end merged into one.
-
-Walls appear exactly where the X and Y rays meet them. The squares meet at cell edges, so the surface is not a closed solid. With the Z family alone the height-field mesh is unchanged.
+**Display.** Since SM-10f `inProcessStockMesh` draws the truth's closed surface from every family it holds (`dexelMesh`, [§ SM-10f implemented](#sm-10f-implemented)). Before, with more than one family it drew `triDexelMesh` (a cell-sized square at each interval end, not a closed solid), and with the Z family alone a ±z height-field solid.
 
 **Not yet (later slices or follow-ups).**
 
@@ -396,7 +391,7 @@ Adaptive clearing AC5's rest part ([proposal-adaptive-clearing.md](../plans/prop
 
 ## Setup frames and 3+2 (SM-10)
 
-Status: design (2026-12-08, agent, for the proposal's SM-10; SM-10a implemented 2026-12-08, measured [below](#sm-10a-measured); SM-10b implemented 2026-12-08 ([below](#sm-10b-implemented)); SM-10c implemented 2026-12-08 ([below](#sm-10c-implemented)); SM-10d implemented 2026-12-08 ([below](#sm-10d-implemented)); SM-10r implemented 2026-12-08 ([below](#sm-10r-implemented)); SM-10e implemented 2026-12-08 ([below](#sm-10e-implemented)); STQ4 decided (a) by the user, 2026-12-07: a tilted setup on the 3-axis machine, no new machine axis). Slices SM-10a–e ([below](#slices-sm-10ae)); STQ6–STQ10 decided (a) 2026-12-08 ([below](#questions-sm-10)). Progress in [proposal § Progress](proposal-stock-model.md#progress).
+Status: design (2026-12-08, agent, for the proposal's SM-10; SM-10a implemented 2026-12-08, measured [below](#sm-10a-measured); SM-10b implemented 2026-12-08 ([below](#sm-10b-implemented)); SM-10c implemented 2026-12-08 ([below](#sm-10c-implemented)); SM-10d implemented 2026-12-08 ([below](#sm-10d-implemented)); SM-10r implemented 2026-12-08 ([below](#sm-10r-implemented)); SM-10e implemented 2026-12-08 ([below](#sm-10e-implemented)); SM-10f implemented 2026-12-08, SM-10's exit met ([below](#sm-10f-implemented)); STQ4 decided (a) by the user, 2026-12-07: a tilted setup on the 3-axis machine, no new machine axis). Slices SM-10a–e ([below](#slices-sm-10ae)); STQ6–STQ10 decided (a) 2026-12-08 ([below](#questions-sm-10)). Progress in [proposal § Progress](proposal-stock-model.md#progress).
 
 **What 3+2 means here.** The machine stays a 3-axis router or mill. The stock is laid **tilted** on a fixture (an angle plate, a sine vise, a wedge) so that a **user plane** of the design faces the spindle. The program is ordinary 3-axis G-code in that setup's work coordinate system; the machine model, the post and GRBL are unchanged. The tilt is a fact of the setup, like a flip: the operator sets it and sets the work zero again on the tilted stock.
 
@@ -632,7 +627,33 @@ The one default to keep soft is SM-10c's per-setup zero on the plane (item 4).
 - **Simulation:** Plan's simulation job for a scope in a tilted setup is `tilted` (not `side`): the column map holds no tilted cut (STQ10). The Simulation view then draws **the truth after the scope's operation** (the in-process stock with `through`: that operation and every one before it in machining order counted as cut, `stock.inProcess { through }`), opaque in the stock's look instead of the part, with the chip "Tilted · result" and its (i). The mesh is the truth's ±z height fields (`stock/mesh.ts`), so a tilted wall's overhang reads as its top (conservative).
 - **Run:** the 3D view's frame is the resolved one (`plan-info.ts` `setupPlacement`) and draws the fixture; the setup-change dialog lists **Fixture** ("Sine vise · 12° · Front edge · 30 mm", "height unknown" when not set) and, simulating, says tilted setups are not simulated live (the side-setup choices stay; no `lay` call that would be refused). The export header carries the tilt since SM-10c.
 - **Proof:** `plane-commands.test.ts` (add, update, remove, undo, the refusals); `e2e/tilted-setup.e2e.ts` (hidden windows): Add › Plane, the angle, the readout and chip, a pocket on the plane and one on the top, Plan's tilted row and fixture fields, generation, the Simulation view `tilted` with the stock drawn, the export header naming the plane; `DFYOM_SM10E_SHOTS=<dir>` writes the captures.
-- **Still open:** a tilted setup is not played (the result only); the display mesh is ±z height fields, not a tri-dexel surface (SM-10's "no axis assumption left in `src/core/stock`" is not met by `mesh.ts`); earlier axis cuts not in a tilted field; links not lowered on a tilted setup; clicking a plane through the part selects the part face in front (the Planes rows select it).
+- **Still open** (the first two and the last closed by [SM-10f](#sm-10f-implemented)): a tilted setup is not played (the result only); the display mesh is ±z height fields, not a tri-dexel surface (SM-10's "no axis assumption left in `src/core/stock`" is not met by `mesh.ts`); earlier axis cuts not in a tilted field; links not lowered on a tilted setup; clicking a plane through the part selects the part face in front (the Planes rows select it).
+
+#### SM-10f implemented
+
+2026-12-08, closes SM-10's exit: a 3+2 pocket planned, verified, drawn and played; no axis assumption left in the stock's display.
+
+- **The truth's surface (`stock/dexel-mesh.ts`, `dexelMesh`):** surface nets on the lattice of ray centres. Each lattice edge lies on a ray (Z edges on the Z family's rays, X and Y edges on the X and Y families'), so a crossing is read from that edge's own ray, exactly: the interval end of the right kind nearest the edge's middle (the midpoint when that family is not held). Node occupancy comes from the Z family (its rays as runs of nodes, neighbouring rays compared run list against run list, so the work is per surface, not per cell). One vertex per cell, the mean of its crossings, snapped onto a stock face only when a crossing of its cell lies on that face; one quad per crossed edge from the four cells around it, wound outward. The mesh is **closed** and outward; stock faces stay sharp; an inner edge (a cut floor meeting a wall between nodes) rounds by up to a quarter cell. It replaces both the ±z height-field solid and `triDexelMesh` (open, stair squares): `inProcessStockMesh` is `dexelMesh` for every family set, so overhangs and tilted walls draw as cut and an axis setup draws the same surface.
+- **Accuracy:** the drawn volume is within 0.2 % of the Manifold oracle on the seven oracle fixtures (`tri-dexel.oracle.test.ts`, `frame-sweep.oracle.test.ts`, bound 1 %); `dexel-mesh.test.ts`: a box exact and closed (Z alone and tri-dexel, an odd size), a tilted floor flat within 1e-3, an undercut's roof drawn.
+- **Numbers** (`dexel-mesh.perf.ts`, the SM-6 perf models, this machine):
+
+  | Model                     | Cell    | Families | Time       | Triangles |
+  | ------------------------- | ------- | -------- | ---------- | --------- |
+  | Enclosure top + bottom    | 0.6 mm  | z        | 124 ms     | 1,172,820 |
+  | Enclosure top + bottom    | 0.6 mm  | xyz      | 123–128 ms | 1,172,820 |
+  | Enclosure top + bottom    | 0.25 mm | z        | 729–772 ms | 6,735,540 |
+  | Enclosure top + bottom    | 0.25 mm | xyz      | 787–839 ms | 6,735,540 |
+  | Enclosure top, tilted 15° | 0.6 mm  | xyz      | 101–109 ms | 917,768   |
+
+  Before: the height-field mesh (Z alone) 17–53 ms and 513k triangles at 0.6 mm, 123 ms and 2.96M at 0.25 mm; `triDexelMesh` 104 ms and 204k (open) at 0.6 mm. The closed surface costs more on an axis setup (about 2.3× the triangles, about 3× the time at the display cell); merging coplanar quads is the follow-up if it matters.
+
+- **Budget:** at the display cell (`inProcessCell`), **≤ 250 ms and ≤ 1.5M triangles** per mesh; `dexel-mesh.perf.ts` asserts both. Finer cells (0.25 mm) are for verification, not display.
+- **A tilted setup plays (`plan/sim/tilted-engine.ts`, `TiltedPlanSimulation`):** Plan's simulation job for a scope in a tilted setup carries the setup's frame (`PlanSimJob.tilted`, from `resolveSetupFrame`; the job kind `tilted` is gone) and the display cell. The engine holds the tri-dexel truth (all three families, the stamps and earlier setups as `simulateStock` lays them) and, on `advance`, sweeps the scope's segments into it in the setup's WCS (`sweepFrame`, deferred: batches of up to 256 whole segments of one tool, the partial segment cut to the time; rapids do not cut). Keyframes (`TriDexel.snapshot`, every max(256, n/8) segments) make a back seek a restore plus a short replay. The worker host posts the truth's surface (`dexelMesh`) when the time is reached and at most every 120 ms on the way (`{type: 'mesh'}`, buffers transferred); the store keeps it as `tiltedMesh` and the scene draws it as the stock. The bar is the axis setups' (play, scrub, speed), with a **Tilted** chip and its (i); no tool or column tiles.
+- **Playback numbers** (`tilted-display.test.ts`, the SM-10e plane pocket, 1224 segments, 357 s of cutting, 0.5 mm cell): start to end 97 ms; end back to 0 and forward again 40 ms; the end volume within 1 % of the through-truth.
+- **Picking a plane:** a plane's border (outline and hinge edge, a 10 px band, not drawn) is hit before any face (its hits are given distance 0), as it is drawn over the part; hovering it lights the plane, a click selects it (or picks it as On). The fill is picked only where nothing lies in front of it (`PlaneLayer`).
+- **Fixture glyphs per type** (`plan-scene-fixture.ts`): a wedge is the prism of SM-10e; an angle plate a top plate under the stock, a base plate on the table and the upright under the high edge; a sine vise the two plates, a roll under each end, the hinge under the low roll and the gauge-block stack under the high one. Same quiet look, dashed while the height is unknown.
+- **Proof:** the unit tests above; `plan-sim-tilted.test.ts` (the store with the in-thread host: ready, a mesh, no tiles, seek to the end and back); `plan-scene-fixture.test.ts` (each type under the stock and above the foot); `e2e/tilted-setup.e2e.ts` (hidden windows): the plane picked by its border, the Simulation ready with the Tilted chip, scrubbed and played; Run's setup change to the tilted setup lists "Sine vise · 12° · Front edge · 30 mm" and refuses to lay it live (`data-sim-refused="tilted"`). `DFYOM_SM10F_SHOTS=<dir>` writes the captures.
+- **Still open:** earlier axis cuts not in a tilted field; links not lowered on a tilted setup; Run does not lay a tilted setup live (STQ10); the tilted playback draws no tool; `stock.inProcess { through }` is kept in the core and IPC but no longer used by the renderer. The Z family's own `±z` sides and the axis frames' height-field fast paths stay: they are the families' grids, not an assumption about the setup (any frame goes through `sweepFrame`).
 
 ## Code
 
@@ -667,6 +688,8 @@ The one default to keep soft is SM-10c's per-setup zero on the plane (item 4).
 | `src/core/stock/keys.ts`                    | Content hashes and chained snapshot keys                              |
 | `src/core/stock/simulate-stock.ts`          | The sweep of a plan, snapshots, the snapshot cache                    |
 | `src/core/stock/mesh.ts`                    | The in-process stock's solid (`inProcessStock`, `inProcessStockMesh`) |
+| `src/core/stock/dexel-mesh.ts`              | The truth's closed surface (`dexelMesh`, SM-10f)                      |
+| `src/core/plan/sim/tilted-engine.ts`        | A tilted setup's playback (`TiltedPlanSimulation`, SM-10f)            |
 | `src/core/plan/in-process-stock-view.ts`    | The host's in-process stock request and mesh cache                    |
 | `src/core/toolpath/tool-profile.ts`         | The tool profile                                                      |
 | `src/core/toolpath/span.ts`                 | Arc and move bounds                                                   |
