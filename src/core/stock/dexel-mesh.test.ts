@@ -123,8 +123,6 @@ describe('the truth surface (SM-10f)', () => {
       if (nz < 0 && cz > -7.5 && cz < -6.5 && cy > 1 && cy < 7) roof++
     }
     expect(roof).toBeGreaterThan(50)
-    expect(Math.abs(meshVolume(mesh) - m.volume()) / (40 * 30 * 16 - m.volume())).toBeLessThan(
-      0.03,
-    )
+    expect(Math.abs(meshVolume(mesh) - m.volume()) / (40 * 30 * 16 - m.volume())).toBeLessThan(0.03)
   })
 })
