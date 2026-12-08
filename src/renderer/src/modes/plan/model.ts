@@ -870,6 +870,8 @@ export function shownStrategyKeys(
         return true
       case 'profile':
         if (key === 'breakthrough') return through
+        // AC7: both ways with adaptive clearing only (as a pocket's)
+        if (key === 'bothWays') return resolved['clearing'] === 'adaptive'
         if (key === 'finishStepdown' || key === 'springPass')
           return Number(resolved['finishAllowance'] ?? 0) > 0
         return key !== 'rampAngle' || entry === 'ramp'

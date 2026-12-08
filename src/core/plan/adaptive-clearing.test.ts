@@ -39,7 +39,7 @@ async function setup() {
     )!
   const setClearing = (v: string | null) =>
     update(pocket.id, { passes: [{ id: `${pocket.id}.clear`, params: { clearing: v } }] })
-  return { pocket, listed, input, setClearing }
+  return { s, planId, pocket, listed, input, setClearing }
 }
 
 describe('clearing strategy (AC1)', () => {
@@ -75,12 +75,54 @@ describe('clearing strategy (AC1)', () => {
     },
   )
 
-  it('is a key of the clearing and roughing passes of a pocket only', () => {
+  it('is a key of the clearing and roughing passes of a pocket and (AC7) a profile', () => {
     expect(fieldsOf('clear', 'pocket')).toContain('clearing')
     expect(fieldsOf('rough', 'pocket')).toContain('clearing')
     expect(fieldsOf('walls', 'pocket')).not.toContain('clearing')
-    expect(fieldsOf('clear', 'profile')).not.toContain('clearing')
+    expect(fieldsOf('profile', 'profile')).toContain('clearing')
+    expect(fieldsOf('rough', 'profile')).toContain('clearing')
+    expect(fieldsOf('clear', 'profile')).toContain('clearing')
+    expect(fieldsOf('walls', 'profile')).not.toContain('clearing')
+    expect(fieldsOf('clear', 'facing')).not.toContain('clearing')
     // pass-wide: a shared roughing pass clears all its targets one way
     expect(OVERRIDABLE.rough).not.toContain('clearing')
   })
+})
+
+describe('a profile’s slot cleared adaptively (AC7)', () => {
+  it(
+    'opt-in: unset keeps the hash; adaptive rates the feeds as adaptive and reaches the region generator',
+    { timeout: 120_000 },
+    async () => {
+      const { s, planId, listed } = await setup()
+      const profile = listed().find((o) => o.kind === 'profile')!
+      const input = () =>
+        expectOk(planOperationInputs(s.d.doc, planId, undefined, port)).find(
+          (i) => i.planOperationId === profile.id,
+        )!
+      const setClearing = (v: string | null) =>
+        s.run('plan.operation.update', {
+          planId,
+          planOperationId: profile.id,
+          passes: [{ id: `${profile.id}.profile`, params: { clearing: v } }],
+        })
+      const before = input()
+      await setClearing('adaptive')
+      expect(listed().find((o) => o.id === profile.id)!.strategy['clearing']).toBe('adaptive')
+      const request = expectOk(toGeneratorInputs(input(), port)) as SingleRequest
+      expect(request.kind).toBe('regionProfile')
+      const inp = (
+        request as unknown as {
+          inputs: { strategy: { clearing?: string }; cutting: { adaptive?: object } }[]
+        }
+      ).inputs[0]!
+      expect(inp.strategy.clearing).toBe('adaptive')
+      // rated as adaptive clearing (AC3): the slot values travel with it
+      expect(inp.cutting.adaptive).toBeDefined()
+      const tp = expectOk(generateRequest(request, undefined, () => Ok(port)))
+      expect(tp.passes.some((p) => p.kind === 'rough')).toBe(true)
+      await setClearing(null)
+      expect(input().inputHash).toBe(before.inputHash)
+    },
+  )
 })

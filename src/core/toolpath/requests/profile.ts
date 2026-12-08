@@ -83,12 +83,16 @@ export function profileRequest(
         direction: s.direction,
         cornerRadius: s.cornerRadius,
         ...(w.springPass === 'on' ? { springPass: true as const } : {}),
+        // AC7: the slot cleared adaptively (only when set: offset inputs and hashes unchanged)
+        ...(s.clearing === 'adaptive' ? { clearing: 'adaptive' as const } : {}),
+        ...(s.clearing === 'adaptive' && s.bothWays === 'on' ? { bothWays: true as const } : {}),
       }
       // DF122 R4: a roughing profile and its owner's rest machining take the general
-      // generator (clipping); profiles without roughing keep theirs (goldens byte-equal)
+      // generator (clipping); profiles without roughing keep theirs (goldens byte-equal); AC7:
+      // adaptive clearing too (as a pocket's sends even a v0.1 rectangle there)
       const after = input.restAfter
       const roughing = op.roughing === true
-      if (isAnalyticOperation(op) && !roughing && after === undefined)
+      if (isAnalyticOperation(op) && !roughing && after === undefined && s.clearing !== 'adaptive')
         return {
           kind: 'profile',
           ...turned,

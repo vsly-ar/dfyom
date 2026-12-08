@@ -338,8 +338,9 @@ export function evaluateOperation(
   })
   // PW11: the cutting pass's level, else the machine's default, else normal
   const machineLevel = plan.machine.andThen((m) => m.feedsLevel)
-  // AC1/AC3: an adaptive clearing pass (a pocket's clear or roughing operation)
-  const adaptive = strategy.kind === 'pocket' && strategy.clearing === 'adaptive'
+  // AC1/AC3: an adaptive clearing pass (a pocket's clear or roughing operation; AC7: a profile's)
+  const adaptive =
+    (strategy.kind === 'pocket' || strategy.kind === 'profile') && strategy.clearing === 'adaptive'
   const feedsInput: FeedsInput = {
     kind,
     tool: t,

@@ -413,6 +413,14 @@ export interface ProfileStrategy {
   readonly cornerRadius?: number
   /** PW6: the walls pass repeats its last finishing level once (a spring pass). */
   readonly springPass?: true
+  /**
+   * AC7: the slot (the clearing band of a roughing profile, a slot wider than the tool) cleared
+   * adaptively, as a pocket's (`PocketStrategy.clearing`); absent: the offset slot passes. Region
+   * profiles only (`region-profile.ts`). Doc: docs/plans/proposal-adaptive-clearing.md#ac7-implementation-notes
+   */
+  readonly clearing?: 'adaptive'
+  /** AC4b/AC7: with adaptive clearing, passes cut both ways (`PocketStrategy.bothWays`). */
+  readonly bothWays?: true
 }
 
 /** Max feed rate per axis (mm/min), from the machine copy; rapids run at it. */

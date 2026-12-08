@@ -25,9 +25,10 @@ export interface RankContext {
   readonly machineId?: string
   readonly rigidity?: Rigidity
   /**
-   * AC6: the pass takes the clearing strategy (a pocket's clear or rough pass): an adaptive preset
-   * (`params.clearing` adaptive, its feed raised for chip thinning) applies only there, never to a
-   * full-width slot (a profile) or a facing.
+   * AC6: the pass takes the clearing strategy (a pocket's clear or rough pass; AC7: a profile's
+   * cutting or rough pass, its slot cleared adaptively): an adaptive preset (`params.clearing`
+   * adaptive, its feed raised for chip thinning) applies only there, never to a facing, a drilling
+   * or a chamfer.
    */
   readonly takesClearing?: boolean
   /** ms since the epoch (recency). */

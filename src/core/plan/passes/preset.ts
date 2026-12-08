@@ -116,7 +116,8 @@ export interface PresetDropped {
  * clearing, the target's override first, is not adaptive, or the pass of `kind` takes no
  * clearing): an offset clearing's first ring is a slot, and the raised feed would over-feed it.
  * The pass's feeds then resolve as without the preset. A copy whose preset is no longer found
- * (a removed library item) is kept. Mutates `passes`; returns what it dropped.
+ * (a removed library item) is kept. AC7: a profile's cutting and rough passes take the clearing too
+ * (`PASS_FIELDS`), so theirs are kept while adaptive. Mutates `passes`; returns what it dropped.
  * Doc: docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
  */
 export function dropAdaptivePresets(

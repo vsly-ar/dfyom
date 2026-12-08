@@ -2,9 +2,11 @@
 // copies its values (scaled to the tool, adapted to the machine) and params into the pass; the
 // preset's revision drives the Update chip; refusals; auto mode, a tool preset and a tool change
 // clear it; plan.operation.feeds.get ranks presets and counts unreadable ones. AC6: an adaptive
-// built-in switches the pocket's clearing to adaptive; a profile refuses it.
+// built-in switches the pocket's clearing to adaptive; AC7: a profile's too (its slot cleared
+// adaptively), and back to offset drops it.
 // Spec: docs/plans/proposal-plan-workbench.md#implementation-pw12,
-// docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
+// docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes,
+// docs/plans/proposal-adaptive-clearing.md#ac7-implementation-notes
 import { describe, expect, it } from 'vitest'
 import { presetState } from '../../presets/apply'
 import { findPreset, presetToSave } from './preset'
@@ -163,7 +165,7 @@ describe('cutting presets through plan.operation.update (PW12)', () => {
     expect(e3.issues[0]).toMatchObject({ rule: 'presetNotFor' })
   })
 
-  it('AC6: an adaptive built-in switches the pocket’s clearing to adaptive; a profile refuses it', async () => {
+  it('AC6: an adaptive built-in switches the pocket’s clearing to adaptive; AC7: a profile’s too', async () => {
     const { s, planId, listed, pocket, passes, update } = await setup()
     const clear = passes().find((p) => p.type === 'clear')!
     expect(pocket().strategy['clearing']).not.toBe('adaptive')
@@ -177,30 +179,28 @@ describe('cutting presets through plan.operation.update (PW12)', () => {
     expect(ae.source).toBe('preset')
     expect(ae.value).toBeGreaterThan(0)
     expect(ae.value).toBeLessThanOrEqual(0.6)
-    // a profile's cutting pass is a slot: refused
-    const profile = listed().find((o) => o.kind === 'profile')!
-    {
-      await s.run('plan.tool.assign', {
-        planId,
-        planOperationId: profile.id,
-        toolLibraryItemId: s.tools.flat6,
-      })
-      const cut = operationPasses(s.plan(planId), { id: profile.id }).find(
-        (p) => p.type === 'profile' || p.type === 'clear',
-      )!
-      const e = await s.failWith(
-        'plan.operation.update',
-        {
-          planId,
-          planOperationId: profile.id,
-          passes: [
-            { id: cut.id, feeds: { preset: 'builtin-clear-adaptive-flatendmill-aluminum' } },
-          ],
-        },
-        'plan.pass',
-      )
-      expect(e.issues[0]).toMatchObject({ rule: 'presetNotFor' })
-    }
+    // AC7: a profile's cutting pass takes the clearing strategy: the preset turns its slot adaptive
+    const profile = () => listed().find((o) => o.kind === 'profile')!
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: profile().id,
+      toolLibraryItemId: s.tools.flat6,
+    })
+    const cut = operationPasses(s.plan(planId), { id: profile().id }).find(
+      (p) => p.type === 'profile',
+    )!
+    const onProfile = (passArgs: object[]) =>
+      s.run('plan.operation.update', { planId, planOperationId: profile().id, passes: passArgs })
+    expect(profile().strategy['clearing']).toBeUndefined()
+    await onProfile([
+      { id: cut.id, feeds: { preset: 'builtin-clear-adaptive-flatendmill-aluminum' } },
+    ])
+    expect(profile().strategy['clearing']).toBe('adaptive')
+    expect(profile().presetName).toBe('Adaptive clearing · Aluminium · flat')
+    // back to offset: the slot would be cut at the raised feed, so the preset is dropped
+    expect(await onProfile([{ id: cut.id, params: { clearing: 'offset' } }])).toEqual({
+      presetsDropped: [{ passId: cut.id, preset: 'Adaptive clearing · Aluminium · flat' }],
+    })
   })
 
   it('AC6: switching the clearing back to offset drops an adaptive preset (a slot at its raised feed), reported', async () => {

@@ -523,7 +523,7 @@ const ADAPTIVE_FALLBACK_LOAD = 0.1
 
 /**
  * The calculator's engagement: the strategy's (facing: its stepover, never an entered one; AC3:
- * an adaptive pocket at its entered stepover, else the calculator's optimal load).
+ * an adaptive pocket or, AC7, profile at its entered stepover, else the calculator’s optimal load).
  */
 function engagementOf(
   i: Pick<
@@ -536,13 +536,13 @@ function engagementOf(
   switch (i.kind) {
     case 'facing':
       return { kind: 'stepover', ae: 0.75 * D }
+    // AC7: a profile's slot cleared adaptively as a pocket
     case 'pocket':
+    case 'profile':
       if (i.clearing === 'adaptive') {
         const ae = i.overrides?.stepover?.canonical
         return ae === undefined ? { kind: 'adaptive' } : { kind: 'adaptive', ae }
       }
-      return { kind: 'slot' }
-    case 'profile':
       return { kind: 'slot' }
     case 'drilling':
       return i.tool.type === 'drill'
