@@ -445,13 +445,20 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
   await ok('project.save', { target: file })
   const partBefore = (await ok('design.part.get', { partId })).value
   const refsBefore = (await ok('design.reference.list', { partId })).value
-  const planBefore = (await ok('plan.get', { planId, detail: 'full' })).value
+  // SM-11's metrics are derived (the truth swept again after a reopen), not the record
+  const planBefore = {
+    ...(await ok<object>('plan.get', { planId, detail: 'full' })).value,
+    metrics: undefined,
+  }
   await ok('project.close', { key: created.value.key })
   const reopened = await ok<{ key: string; alreadyOpen: boolean }>('project.open', { file })
   expect(reopened.value.alreadyOpen).toBe(false)
   expect((await ok('design.part.get', { partId })).value).toEqual(partBefore)
   expect((await ok('design.reference.list', { partId })).value).toEqual(refsBefore)
-  expect((await ok('plan.get', { planId, detail: 'full' })).value).toEqual(planBefore)
+  expect({
+    ...(await ok<object>('plan.get', { planId, detail: 'full' })).value,
+    metrics: undefined,
+  }).toEqual(planBefore)
   // the reopened project exports the same programs
   for (const [i, setup] of plan.setups.entries()) {
     const again = join(dir, `enclosure-reopened-${i + 1}.nc`)

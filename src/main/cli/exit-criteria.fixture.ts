@@ -322,7 +322,11 @@ export async function exitCriteriaFlow(call: Call, dir: string): Promise<FlowRes
   const listed = (await ok<ProjectList>('project.list')).value.projects
   expect(listed).toEqual([expect.objectContaining({ key: created.value.key, dirty: false })])
   const partBefore = (await ok('design.part.get', { partId })).value
-  const planBefore = (await ok('plan.get', { planId, detail: 'full' })).value
+  // SM-11's metrics are derived (the truth swept again after a reopen), not the record
+  const planBefore = {
+    ...(await ok<object>('plan.get', { planId, detail: 'full' })).value,
+    metrics: undefined,
+  }
   await ok('project.close', { key: created.value.key })
   expect((await ok<ProjectList>('project.list')).value.projects).toEqual([])
   // the closed project is gone from the session (the flow's only failing call)
@@ -333,7 +337,10 @@ export async function exitCriteriaFlow(call: Call, dir: string): Promise<FlowRes
   const reopened = await ok<{ key: string; alreadyOpen: boolean }>('project.open', { file })
   expect(reopened.value.alreadyOpen).toBe(false)
   expect((await ok('design.part.get', { partId })).value).toEqual(partBefore)
-  expect((await ok('plan.get', { planId, detail: 'full' })).value).toEqual(planBefore)
+  expect({
+    ...(await ok<object>('plan.get', { planId, detail: 'full' })).value,
+    metrics: undefined,
+  }).toEqual(planBefore)
   // the reopened project exports the same program
   const again = join(dir, 'bracket-reopened.nc')
   await ok('plan.export', { planId, target: again })

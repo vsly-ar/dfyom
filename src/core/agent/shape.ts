@@ -437,6 +437,13 @@ export class ResultShaper {
         ...(typeof r?.['bedMatch'] === 'string' ? { bedMatch: r['bedMatch'] } : {}),
       }
     }
+    // SM-11: the optimisation metrics (mm, mm³), per operation by id (stock-model.md)
+    const metrics = isObj(value) && isObj(value['metrics']) ? value['metrics'] : undefined
+    const metricsOf = new Map<string, Obj>()
+    for (const o of (metrics?.['operations'] as Obj[] | undefined) ?? []) {
+      const { planOperationId, ...rest } = o
+      metricsOf.set(planOperationId as string, rest)
+    }
     const setups = ((plan['setups'] as Obj[]) ?? []).map((s, si) => {
       let setupSeconds: number | null = 0
       // DF225 U2: each current toolpath's class totals, by operation
@@ -504,6 +511,9 @@ export class ResultShaper {
           feeds,
           ...(Object.keys(adapted).length > 0 ? { adapted } : {}),
           seconds,
+          ...(metricsOf.has(id) ? { metrics: metricsOf.get(id) } : {}),
+          // PW8: its roughing pass's operation (`<op>_rough`)
+          ...(metricsOf.has(`${id}_rough`) ? { roughMetrics: metricsOf.get(`${id}_rough`) } : {}),
           toolpath:
             path === null || path === undefined
               ? 'none'
@@ -646,6 +656,16 @@ export class ResultShaper {
         stock: nameOf(taken['stock']),
         setups,
         seconds: planSeconds,
+        ...(metrics === undefined
+          ? {}
+          : {
+              metrics: {
+                truth: metrics['truth'],
+                outdated: metrics['outdated'],
+                ...(metrics['cell'] === undefined ? {} : { cell: metrics['cell'] }),
+                ...(isObj(metrics['plan']) ? metrics['plan'] : {}),
+              },
+            }),
         findings: countBy(findings),
       },
       detail: FULL_HINT,

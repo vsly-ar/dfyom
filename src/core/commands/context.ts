@@ -9,6 +9,7 @@ import type { Library } from '../library/library'
 import type { ProjectSession } from '../project/storage'
 import type { EvaluationService } from '../design/evaluation'
 import type { ToolpathCache } from '../toolpath/cache'
+import type { PlanMetricsService } from '../plan/metrics'
 import type { ExportFiles } from '../post/plan-export'
 import type { JobHandle, WorkerPort } from './jobs'
 import type { HistoryEntry } from './history'
@@ -66,6 +67,11 @@ export interface Services {
   readonly evaluations?: EvaluationService
   /** Toolpath cache of the project (docs/architecture/workers.md#toolpath-cache); absent = toolpath commands fail. */
   readonly toolpaths?: ToolpathCache
+  /**
+   * The truth's optimisation metrics (stock model SM-11, docs/architecture/stock-model.md#optimisation-metrics-sm-11);
+   * absent = `plan.get` answers `truth: pending` and never sweeps.
+   */
+  readonly metrics?: PlanMetricsService
   /** The shared library (docs/architecture/library.md#storage); absent = library commands fail. */
   readonly library?: Library
   /** Persistence of the open project (docs/architecture/persistence.md); absent in tests. */

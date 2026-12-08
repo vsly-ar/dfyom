@@ -8,7 +8,7 @@
  *
  * Pure, headless.
  */
-import type { FeedRole, Move, Vec3 } from '../toolpath/model'
+import type { ArcMove, FeedRole, LineMove, Move, Vec3 } from '../toolpath/model'
 import type { CutGrid } from '../toolpath/simulate'
 import { expandDrill, feedLength } from '../toolpath/stats'
 import type { ToolProfile } from '../toolpath/tool-profile'
@@ -51,13 +51,15 @@ export const NO_AIR_FEED: AirFeed = { feed: 0, air: 0, removed: 0, byRole: {} }
 
 /**
  * Sweeps `moves` (from `from`, the tip; undefined: from the first move's end) into `grid` move by
- * move and books each fed move's length as cutting or air. Rapids only move.
+ * move and books each fed move's length as cutting or air. Rapids only move. `each` (SM-11's air
+ * time and load) hears every fed move (drill cycles expanded) with its length and removal (mm³).
  */
 export function airFeed(
   grid: CutGrid,
   profile: ToolProfile,
   from: Vec3 | undefined,
   moves: readonly Move[],
+  each?: (m: LineMove | ArcMove, length: number, removed: number) => void,
 ): AirFeed {
   const area = grid.cell * grid.cell
   let feed = 0
@@ -76,6 +78,7 @@ export function airFeed(
     const v = grid.stats.height * area
     feed += length
     removed += v
+    each?.(m, length, v)
     if (v < AIR_REMOVAL * length) {
       air += length
       byRole[m.role] = (byRole[m.role] ?? 0) + length
