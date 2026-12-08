@@ -1,25 +1,27 @@
 // PW14b: the plan scene's decorative reliefs (viewport DecorLayer.tsx): per enabled decorative
 // pass of the window's setup with a tool, each target's machining operation `<op>_<type>`'s
 // toolpath (`plan.toolpath.get`, read again with the plan data) as a relief (core
-// `toolpath/decor-relief.ts`) shaded to multiply over the stock. Each relief is computed once
-// per toolpath (about 50 ms for a 60 × 40 mm floor). `simulated` picks the ones the scene shows:
-// in the Simulation view those its job has cut by the playhead, in the 3D view all.
-// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14b
+// `toolpath/decor-relief.ts`) shaded to multiply over the stock. PW15b: made off the main thread
+// by the window's relief worker (`decor-relief-client.ts`, kept by the toolpath's moves and the
+// tool), shown once there. The plan scene picks the ones it shows: in the Simulation view those
+// its job has cut by the playhead, in the 3D view all.
+// Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14b,
+// docs/plans/proposal-plan-workbench.md#implementation-pw15b
 import { useEffect, useMemo, useState } from 'react'
 import { isDecorType } from '../../../../core/plan/passes/model'
 import { decorPlanOperationId } from '../../../../core/plan/passes/roughing'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
-import { decorRelief, reliefMultiply } from '../../../../core/toolpath/decor-relief'
 import { toolpathTool } from '../../../../core/toolpath/inputs'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import { useShell } from '../../shell/ShellContext'
 import type { DecorOverlay } from '../../viewport/DecorLayer'
+import { reliefClient, type ReliefMade } from './decor-relief-client'
 import { loadedPlanOf, type ToolpathEntry } from './model'
 import type { PlanData } from './plan-store'
 
-/** A relief per toolpath object (toolpaths are immutable replies). */
-const reliefs = new WeakMap<Toolpath, DecorOverlay | null>()
+/** The overlay of a relief made (stable: the layer keeps its texture). */
+const overlays = new WeakMap<ReliefMade, DecorOverlay>()
 
 export function useDecorOverlays(
   doc: ProjectDoc | undefined,
@@ -64,35 +66,52 @@ export function useDecorOverlays(
     }
     // the plan data object changes with each revision and generation: read again then
   }, [bridge, plan, key, data, wanted])
-  return useMemo(() => {
+  // the reliefs wanted, each once made (a relief arriving re-renders)
+  const [arrived, setArrived] = useState(0)
+  const jobs = useMemo(() => {
     if (doc === undefined || plan === undefined || read.key !== `${plan.id}:${key}`) return []
     const loaded = loadedPlanOf(doc, plan)
-    const out: DecorOverlay[] = []
-    wanted.forEach((w, i) => {
+    return wanted.flatMap((w, i) => {
       const tp = read.toolpaths[i]
       const lib = loaded?.tools.get(w.tool)
-      if (tp === undefined || lib === undefined) return
-      let o = reliefs.get(tp)
-      if (o === undefined) {
-        const r = decorRelief(tp, toolpathTool(lib, w.tool))
-        o =
-          r === undefined
-            ? null
-            : {
-                id: w.id,
-                pixels: reliefMultiply(r),
-                nu: r.nu,
-                nv: r.nv,
-                x0: r.x0,
-                y0: r.y0,
-                x1: r.x0 + r.nu * r.cell,
-                y1: r.y0 + r.nv * r.cell,
-                z: r.surface,
-              }
-        reliefs.set(tp, o)
-      }
-      if (o !== null) out.push(o)
+      return tp === undefined || lib === undefined
+        ? []
+        : [{ id: w.id, tp, tool: toolpathTool(lib, w.tool) }]
     })
-    return out
   }, [doc, plan, key, read, wanted])
+  useEffect(() => {
+    let live = true
+    for (const j of jobs)
+      void reliefClient.relief(j.tp, j.tool).then(() => {
+        if (live) setArrived((n) => n + 1)
+      })
+    return () => {
+      live = false
+    }
+  }, [jobs])
+  return useMemo(() => {
+    void arrived
+    const out: DecorOverlay[] = []
+    for (const j of jobs) {
+      const r = reliefClient.ready(j.tp, j.tool)
+      if (r === undefined) continue
+      let o = overlays.get(r)
+      if (o?.id !== j.id) {
+        o = {
+          id: j.id,
+          pixels: r.multiply,
+          nu: r.nu,
+          nv: r.nv,
+          x0: r.x0,
+          y0: r.y0,
+          x1: r.x1,
+          y1: r.y1,
+          z: r.z,
+        }
+        overlays.set(r, o)
+      }
+      out.push(o)
+    }
+    return out
+  }, [jobs, arrived])
 }

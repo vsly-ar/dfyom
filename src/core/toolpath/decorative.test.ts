@@ -23,7 +23,7 @@ import {
 import type { ToolpathTool, Vec2 } from './model'
 import { pathMetrics } from './metrics'
 import { perleeSpot, TEXTURE_LENGTH, TEXTURE_PITCH } from '../plan/passes/decor'
-import { decorRelief, RELIEF_BUDGET, reliefPixels } from './decor-relief'
+import { decorRelief, RELIEF_BUDGET, reliefPixels, shallowBoost } from './decor-relief'
 import { simulateHeightmap } from './simulate'
 import { bullNose, chamferMill, endMill } from './testing/fixtures'
 import { decorPatternStrokes, radialRays, swirlSpot } from './decor-patterns'
@@ -301,6 +301,13 @@ describe('relief (PW14b)', () => {
       expect(lit.size).toBeGreaterThan(50)
     },
   )
+  it('PW15b: a shallow relief is shaded up to 3 × stronger', () => {
+    expect(shallowBoost({ deepest: 0.5 })).toBe(1)
+    expect(shallowBoost({ deepest: 0.3 })).toBeCloseTo(1, 12)
+    expect(shallowBoost({ deepest: 0.15 })).toBeCloseTo(2, 12)
+    expect(shallowBoost({ deepest: 0.05 })).toBe(3)
+  })
+
   it('no cut, no relief', () => {
     const i = input({ pattern: 'texture' })
     const empty = { ...generateDecor(i).unwrap(), passes: [] }

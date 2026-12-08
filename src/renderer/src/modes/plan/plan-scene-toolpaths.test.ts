@@ -12,7 +12,7 @@ import { NO_CLASS_STATS } from '../../../../core/toolpath/stats'
 import { endMill } from '../../../../core/toolpath/testing/fixtures'
 import { segmentGroup, toolpathLines } from '../../viewport/toolpath-lines'
 import type { ToolpathEntry } from './model'
-import { sceneToolpaths } from './plan-scene-toolpaths'
+import { decoratedFloors, sceneToolpaths, withoutFloorLines } from './plan-scene-toolpaths'
 import type { SetupLinksView } from './plan-store'
 
 const path = (x: number): Toolpath =>
@@ -149,5 +149,42 @@ describe('sceneToolpaths: raised travel (hardening DF225)', () => {
     expect(segment([30, 30, 0.5], [60, 30, 0.5])).toBeUndefined()
     expect(segmentGroup(lines, segment([30, 30, -2], [30, 30, 1])!)).toBe('nonCutting')
     expect(segmentGroup(lines, segment([60, 30, 1], [60, 30, 0.5])!)).toBe('nonCutting')
+  })
+})
+
+describe('decorated floors (PW15b)', () => {
+  const passes = {
+    passes: [
+      { id: 'clear', type: 'rough', enabled: true, targets: [{ op: 'a' }] },
+      { id: 'sp', type: 'spiral', enabled: true, targets: [{ op: 'a' }] },
+      { id: 'pe', type: 'perlee', enabled: false, targets: [{ op: 'b' }] },
+    ],
+  } as unknown as Pick<SetupDTO, 'passes'>
+  const none = () => false
+
+  it('the targets of the decorative pass shown in the dock, or cut by the playhead', () => {
+    expect([...decoratedFloors(passes, 'a', { a: 'sp' }, none)]).toEqual(['a'])
+    // another pass shown, or nothing selected: none
+    expect([...decoratedFloors(passes, 'a', { a: 'clear' }, none)]).toEqual([])
+    expect([...decoratedFloors(passes, null, { a: 'sp' }, none)]).toEqual([])
+    // the playhead past `a_spiral`; a pass that is off never counts
+    const cut = (id: string) => id === 'a_spiral' || id === 'b_perlee'
+    expect([...decoratedFloors(passes, null, {}, cut)]).toEqual(['a'])
+  })
+
+  it('leaves out the floor’s clearing and floor passes of those operations, keeps the walls', () => {
+    const tp = {
+      passes: [
+        { kind: 'rough', moves: [] },
+        { kind: 'finish', moves: [] },
+        { kind: 'floor', moves: [] },
+      ],
+    } as unknown as Toolpath
+    const st = { toolpaths: [tp, tp], outdated: [false, false], ids: ['a', 'b'] }
+    const out = withoutFloorLines(st, new Set(['a']))
+    expect(out.toolpaths[0]!.passes.map((p) => p.kind)).toEqual(['finish'])
+    expect(out.toolpaths[1]).toBe(tp)
+    expect(out.ids).toEqual(['a', 'b'])
+    expect(withoutFloorLines(st, new Set())).toBe(st)
   })
 })

@@ -20,6 +20,18 @@ const SUB = 4
 /** PW15: how much the tool marks' sheen changes a cell's shade (± half of it). */
 export const SHEEN = 0.3
 
+/**
+ * PW15b: a relief shallower than this (mm) is shaded stronger, up to `SHALLOW_MAX` × (its slopes
+ * and, by the root of that, its sheen): perlée at 0.1 mm reads as well as a 0.3 mm raster.
+ */
+const SHALLOW = 0.3
+const SHALLOW_MAX = 3
+
+/** PW15b: how much stronger a shallow relief is shaded (1 at `SHALLOW` and deeper). */
+export function shallowBoost(r: Pick<DecorRelief, 'deepest'>): number {
+  return Math.min(SHALLOW_MAX, Math.max(1, SHALLOW / Math.max(r.deepest, 1e-3)))
+}
+
 /** The relief's cell budget: 0.6 MB of heights and of pixels; about 50 ms for a 60 × 40 mm floor. */
 export const RELIEF_BUDGET = 150_000
 
@@ -50,7 +62,7 @@ export interface DecorRelief {
  * is where its strokes are entered (the lowest end of an approach feed, `generateDecor`).
  */
 export function decorRelief(
-  tp: Toolpath,
+  tp: Pick<Toolpath, 'passes'>,
   tool: ToolpathTool,
   budget: number = RELIEF_BUDGET,
 ): DecorRelief | undefined {
@@ -189,10 +201,12 @@ const LIGHT: Vec3 = (() => {
 
 /**
  * The relief as RGBA pixels (`nu` × `nv`, the first row the top, at `y0 + nv·cell`): a grey
- * from its normals (central differences, lit by `LIGHT`), `exaggerate` × the slopes so a shallow
+ * from its normals (central differences, lit by `LIGHT`), `exaggerate` × the slopes (PW15b: × the
+ * shallow boost) so a shallow
  * pattern still reads; cells not cut are transparent.
  */
-export function reliefPixels(r: DecorRelief, exaggerate = 2): Uint8ClampedArray {
+export function reliefPixels(r: DecorRelief, exaggerate = 2 * shallowBoost(r)): Uint8ClampedArray {
+  const sheen = SHEEN * Math.sqrt(shallowBoost(r))
   const { nu, nv, cell, depth } = r
   const out = new Uint8ClampedArray(nu * nv * 4)
   const at = (i: number, j: number) =>
@@ -206,7 +220,7 @@ export function reliefPixels(r: DecorRelief, exaggerate = 2): Uint8ClampedArray 
       const dx = (-(at(i + 1, j) - at(i - 1, j)) / (2 * cell)) * exaggerate
       const dy = (-(at(i, j + 1) - at(i, j - 1)) / (2 * cell)) * exaggerate
       const lit = (-dx * LIGHT[0] - dy * LIGHT[1] + LIGHT[2]) / Math.hypot(dx, dy, 1)
-      const mark = 1 + SHEEN * (r.sheen[j * nu + i]! - 0.5)
+      const mark = 1 + sheen * (r.sheen[j * nu + i]! - 0.5)
       const g = Math.round(255 * Math.min(1, (0.18 + 0.78 * Math.max(0, lit)) * mark))
       out[o] = g
       out[o + 1] = g
@@ -219,9 +233,15 @@ export function reliefPixels(r: DecorRelief, exaggerate = 2): Uint8ClampedArray 
 /**
  * The relief as an RGBA texture to multiply over a shaded surface (the simulation's and the 3D
  * view's overlay), row 0 at `y0`: white where it is lit as a flat floor or more (no change),
- * down to `shadow` where it faces away, `exaggerate` × the slopes; cells not cut white.
+ * down to `shadow` where it faces away, `exaggerate` × the slopes (PW15b: × the shallow boost);
+ * cells not cut white.
  */
-export function reliefMultiply(r: DecorRelief, exaggerate = 2, shadow = 0.35): Uint8ClampedArray {
+export function reliefMultiply(
+  r: DecorRelief,
+  exaggerate = 2 * shallowBoost(r),
+  shadow = 0.35,
+): Uint8ClampedArray {
+  const sheen = SHEEN * Math.sqrt(shallowBoost(r))
   const { nu, nv, cell, depth } = r
   const out = new Uint8ClampedArray(nu * nv * 4).fill(255)
   const at = (i: number, j: number) =>
@@ -233,7 +253,7 @@ export function reliefMultiply(r: DecorRelief, exaggerate = 2, shadow = 0.35): U
       const dy = (-(at(i, j + 1) - at(i, j - 1)) / (2 * cell)) * exaggerate
       const lit = (-dx * LIGHT[0] - dy * LIGHT[1] + LIGHT[2]) / Math.hypot(dx, dy, 1)
       // a flat floor is lit LIGHT[2]: it keeps its shade
-      const mark = 1 + SHEEN * (r.sheen[j * nu + i]! - 0.5)
+      const mark = 1 + sheen * (r.sheen[j * nu + i]! - 0.5)
       const f = Math.min(1, (shadow + ((1 - shadow) * Math.max(0, lit)) / LIGHT[2]) * mark)
       const o = (j * nu + i) * 4
       out[o] = out[o + 1] = out[o + 2] = Math.round(255 * f)
