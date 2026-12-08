@@ -150,9 +150,13 @@ The agent test of 2026-11-23 (TG #232) exported a bottom and a top setup whose h
   ```text
   (Tilt: Bevel, 15 deg about the front edge of the top face)
   (Fixture: wedge under the stock, the plane level on the machine)
+  (Hinge edge towards you, on the low side of the fixture)
   (Work zero G54 X0 Y0: front-left corner of the stock seen from above)
+  (That corner is the left end of the hinge edge)
   (Z0 on the plane: 15.529 mm below the stock's highest point)
   ```
+
+  Hardening DF291: the hinge edge's side on the machine (`towards you`, `away from you`, `on the left`, `on the right`) and, when the zero corner lies on it, which end (`left`, `front`), from the resolved setup frame (`hingeOnMachine`, `SetupHeader.tilt.side`/`zeroEnd`); a zero moved off the corner gives `Corner: front-left corner of the stock seen from above` and `Work zero G54 X0 Y0: X 10 Y 5 mm from that corner` as axis setups do (before, a tilted setup's moved zero was not written). Run's setup-change dialog reads the same header data ([run.md § DF206](../modes/run.md#tool-and-setup-change-dialogs-df206)).
 
   The plane's name (cut to fit the line), its angle, the base face's edge it turns about (named as the face sits unturned), the setup's fixture (`sine vise`, `angle plate`, `wedge`; a wedge unless the setup names one) and how far Z0 lies below the stock's highest point; then the reach lines. The program's moves are in the setup frame (Z0 on the plane), its clearance above the stock's highest point. No workholding lines: a tilted setup has no workholding items (STQ8). Axis setups keep their lines byte for byte.
 

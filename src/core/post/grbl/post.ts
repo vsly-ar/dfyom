@@ -172,6 +172,14 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
   return issues
 }
 
+/** DF291: a tilted setup's hinge edge on the machine, as the operator sees it. */
+const HINGE_SIDE = {
+  front: 'towards you',
+  back: 'away from you',
+  left: 'on the left',
+  right: 'on the right',
+} as const
+
 class Writer {
   private readonly lines: string[] = []
   private readonly units: Units
@@ -313,7 +321,17 @@ class Writer {
         `(${fitName('Tilt: ', tilt.plane, `, ${formatNumber(tilt.angle, 3)} deg about the ${tilt.hinge}`, MAX_LINE_BYTES - 2)})`,
       )
       this.comment(`Fixture: ${tilt.fixture} under the stock, the plane level on the machine`)
-      this.comment('Work zero G54 X0 Y0: front-left corner of the stock seen from above')
+      // DF291: where the hinge edge goes (the fixture's low side) and the corner on it
+      this.comment(`Hinge edge ${HINGE_SIDE[tilt.side]}, on the low side of the fixture`)
+      const corner = 'front-left corner of the stock seen from above'
+      if (h.zero === undefined) this.comment(`Work zero G54 X0 Y0: ${corner}`)
+      else this.comment(`Corner: ${corner}`)
+      if (tilt.zeroEnd !== undefined)
+        this.comment(`That corner is the ${tilt.zeroEnd} end of the hinge edge`)
+      if (h.zero !== undefined) {
+        const [zx, zy] = h.zero.map((v) => this.coord(v))
+        this.comment(`Work zero G54 X0 Y0: X ${zx} Y ${zy} ${this.p.units} from that corner`)
+      }
       this.comment(
         `Z0 on the plane: ${this.coord(tilt.top)} ${this.p.units} below the stock's highest point`,
       )

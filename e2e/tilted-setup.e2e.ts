@@ -56,6 +56,31 @@ async function shoot(page: Page, name: string): Promise<void> {
   await theme(null)
 }
 
+/** DF291-DF293: the UX audit's captures (light and dark) with DFYOM_UX_SHOTS=<dir>. */
+async function shootUx(page: Page, name: string): Promise<void> {
+  const dir = process.env['DFYOM_UX_SHOTS']
+  if (dir === undefined) return
+  await page.mouse.move(1, 1)
+  for (const t of ['light', 'dark'] as const) {
+    await page.evaluate((v) => {
+      ;(
+        globalThis as unknown as {
+          document: { documentElement: { setAttribute(n: string, v: string): void } }
+        }
+      ).document.documentElement.setAttribute('data-theme', v)
+    }, t)
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: `${dir}/${name}-${t}.png` })
+  }
+  await page.evaluate(() => {
+    ;(
+      globalThis as unknown as {
+        document: { documentElement: { removeAttribute(n: string): void } }
+      }
+    ).document.documentElement.removeAttribute('data-theme')
+  })
+}
+
 async function setField(scope: Locator, label: string, value: string): Promise<void> {
   const field = scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
   await field.fill(value)
@@ -326,6 +351,14 @@ test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it l
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
   await expect(offer).toBeVisible({ timeout: 30_000 })
+  // DF292: the setup's open Plan checks, with the way to them
+  await expect(preflight.locator('[data-plan-checks]')).not.toHaveAttribute(
+    'data-plan-checks',
+    'reading',
+    { timeout: 30_000 },
+  )
+  await expect(preflight.getByRole('button', { name: 'Show in Plan' })).toBeVisible()
+  await shootUx(page, 'start-run-plan-checks')
   await offer.getByRole('button', { name: 'Zero at stock corner' }).click()
   const start = preflight.getByRole('button', { name: 'Start simulation' })
   await expect(start).toBeEnabled({ timeout: 30_000 })
@@ -363,8 +396,33 @@ test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it l
   const before = (await status()).simulation!.removedVolume
   await note.getByRole('button', { name: 'Zero at stock corner' }).click()
   await expect(note.getByText('The work zero is on the stock corner.')).toBeVisible()
+  // DF291: the card, the facts and the picture say what the program's header says
+  const target = join(dfyom.dataDir, 'tilted-run.nc')
+  await call('plan.export', { planId, setupId: tilted.id, target, confirm: true })
+  const header = (prefix: string) =>
+    readFileSync(target, 'utf8')
+      .split('\n')
+      .find((l) => l.startsWith(`(${prefix}`))
+      ?.slice(prefix.length + 1, -1)
+  expect(header('Hinge edge ')).toBe('towards you, on the low side of the fixture')
+  expect(header('That corner is the ')).toBe('left end of the hinge edge')
+  const below = header('Z0 on the plane: ')!.replace(" below the stock's highest point", '')
+  await expect(change.locator('[data-zero-to-set]')).toHaveText(
+    `X0 Y0 at the left end of the hinge edge · Z0 on the plane, ${below} below the highest point`,
+  )
+  await expect(change.locator('[data-hinge]')).toHaveText(
+    'Front edge of the top face · towards you',
+  )
+  await expect(
+    change.getByRole('listitem').filter({
+      hasText:
+        'Set the sine vise to 12°: top face up, the front edge of the top face on the low side, towards you.',
+    }),
+  ).toBeVisible()
+  await expect(change.locator('svg[data-posed] [data-fixture]')).toBeVisible()
   await page.mouse.move(1, 1)
   await shoot(page, 'run-setup-change')
+  await shootUx(page, 'tilted-setup-change')
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   await expect

@@ -71,6 +71,7 @@ import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis } from './run-stor
 import { SerialPicker, SettingsWarning } from './SerialPicker'
 import { ConnectionLibraryDiffers } from './ConnectionLibraryDiffers'
 import { RunOperations } from './RunOperations'
+import { NewMachineDialog } from '../../library/NewMachineDialog'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { isSimulating } from './Simulation'
 import { RUN_INFO, useHomingViews, useWorkZeroViews } from './runInfoViews'
@@ -464,6 +465,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
           {machines !== undefined && machines.length === 0 ? (
             <p className={styles['labelInfo']}>{m.noMachinesShort}</p>
           ) : null}
+          {/* DF293: never a dead end: a machine is added here, as in Plan */}
+          <RunNewMachine units={units} disabled={connected} />
         </Section>
       ) : (
         // DF228 RL3: the first section is the plan's operations, with the plan and setup selects
@@ -554,6 +557,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
               {m.noMachinesShort}
             </LabelInfo>
           ) : null}
+          {manual ? <RunNewMachine units={units} disabled={connected} /> : null}
           {/* DF226 RO2–RO5, DF228 RL3: the card and the list (before a run: the plan's) */}
           <RunOperations doc={doc} planId={manual ? undefined : chosen} setupId={setupChosen} />
         </Section>
@@ -1065,5 +1069,31 @@ export function WorkZeroButtons({
       </div>
       {reasonShown ? <Why id={reasonId} reason={gate} /> : null}
     </>
+  )
+}
+
+/**
+ * Hardening DF293: "New machine…" under the machine select (no project, or manual control): the
+ * quick machine dialog Plan's start card has; the new machine becomes the chosen one.
+ */
+function RunNewMachine({
+  units,
+  disabled,
+}: {
+  units: UnitSystem
+  disabled: boolean
+}): React.JSX.Element {
+  const store = useRunStore()
+  return (
+    <div className={styles['buttons']} data-run-new-machine="">
+      <NewMachineDialog
+        units={units}
+        disabled={disabled}
+        onAdded={(id) => {
+          store.getState().setMachine(id)
+          return Promise.resolve(undefined)
+        }}
+      />
+    </div>
   )
 }

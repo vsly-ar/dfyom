@@ -201,6 +201,9 @@ describe('a 3+2 pocket in a tilted setup (SM-10c)', () => {
     expect(text).toContain('(Tilt: Bevel, 15 deg about the front edge of the top face)')
     expect(text).toContain('(Fixture: sine vise under the stock, the plane level on the machine)')
     expect(text).toContain('(Work zero G54 X0 Y0: front-left corner of the stock seen from above)')
+    // DF291: the hinge edge on the machine and the corner on its end
+    expect(text).toContain('(Hinge edge towards you, on the low side of the fixture)')
+    expect(text).toContain('(That corner is the left end of the hinge edge)')
     expect(text).toMatch(/^\(Z0 on the plane: 15\.529 mm below the stock's highest point\)$/m)
     // the program's deepest cut is the floor, 6 mm below the plane
     const zs = [...text.matchAll(/Z(-?\d+(?:\.\d+)?)/g)].map((x) => Number(x[1]))
