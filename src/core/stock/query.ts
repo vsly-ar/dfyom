@@ -92,14 +92,17 @@ export interface StockQuery {
   /** Material along ray (i, j) of the `axis` family: disjoint, ascending; [] outside or empty. */
   intervals(axis: RayAxis, i: number, j: number): readonly Interval[]
   /**
-   * Material intervals along the ray through `origin` in direction `dir` (ascending along the
-   * family's axis): the ray of the family along `dir` whose cell holds `origin`. Undefined for a
-   * direction no family runs along (resampled rays: SM-6, SM-10).
+   * Material intervals along the ray through `origin` in direction `dir`. Along an axis: the ray
+   * of the family along `dir` whose cell holds `origin` (ascending along the family's axis);
+   * undefined where no family runs along it. Along any other direction (the tri-dexel, SM-10a):
+   * resampled through the columns of the family most aligned with `dir`, as distances along the
+   * unit `dir` from `origin`; the Z-dexel alone answers only along ±z.
    */
   materialAlong(origin: Vec3, dir: Vec3): readonly Interval[] | undefined
   /**
    * The height field along `frame`'s tool axis at the model's own cell. SM-5: the ±z face frames
-   * (`faceSetupFrame`) in `sample` mode; undefined otherwise.
+   * (`faceSetupFrame`) in `sample` mode; SM-6: every face; SM-10a (the tri-dexel): any rigid frame,
+   * on a grid over the stock's footprint in the frame (never `raw`); undefined otherwise.
    */
   heightField(frame: SetupFrame, opts: { readonly mode: HeightFieldMode }): HeightField | undefined
   /** The material's volume (mm³): Σ interval length × cell² over the rays. */
@@ -115,7 +118,8 @@ export interface StockModel extends StockQuery {
    * Sweeps `moves` (feed moves cut, rapids only move) of a tool of `profile` from `from` (the tip;
    * undefined: from the first move's end) in `frame`, whose tool axis is +z of the moves; returns
    * the tip's end. SM-5: the ±z face frames (`faceSetupFrame`); another frame is refused
-   * (`unsupportedFrame`, SM-6).
+   * (`unsupportedFrame`). The tri-dexel (SM-6) takes every face frame and since SM-10a any rigid
+   * frame (`frameNotRigid` otherwise), resampled (docs/architecture/stock-model.md#the-stock-truth-in-any-frame-sm-10a).
    */
   sweep(
     frame: SetupFrame,

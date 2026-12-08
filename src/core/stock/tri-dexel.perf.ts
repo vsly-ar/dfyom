@@ -12,6 +12,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
+import type { Vec3 } from '../toolpath/model'
 import type { SimulateInput } from '../toolpath/simulate'
 import {
   ENCLOSURE_BOTTOM_NC,
@@ -20,12 +21,18 @@ import {
   parseGcode,
   readGcode,
 } from '../toolpath/testing/gcode'
+import { toolProfile } from '../toolpath/tool-profile'
+import type { FrameSweepStats } from './frame-sweep'
+import { turnFrame } from './frames'
+import { faceSetupFrame } from './query'
 import { simulateStock } from './simulate-stock'
 import { TriDexel } from './tri-dexel'
 
 const MB = 1024 * 1024
 /** The measured cost's ceiling (× the Z family; measured 4.1× and 4.8×): 3× is open (the header). */
 const CEILING = 8
+/** SM-10a: the tilted sweep resamples through a frame grid (measured 6–9× on a loaded machine). */
+const TILTED_CEILING = 12
 
 /** The lowest of three medians of `n` runs each, after a warm-up (as z-dexel.perf.ts). */
 function median(n: number, fn: () => unknown): number {
@@ -120,5 +127,49 @@ describe('the tri-dexel (SM-6 budgets)', () => {
         `carved in ${carveMs.toFixed(0)} ms`,
     )
     expect(m.bytes).toBeLessThanOrEqual(160 * MB)
+  })
+
+  it('sweeps the enclosure top program from the top tilted 15° (SM-10a) against the Z family', () => {
+    // the top turned 15° about its front edge (a sine vise): the program's moves in that frame
+    const S = ENCLOSURE_STOCK
+    const face = faceSetupFrame('+z', S)
+    const frame = turnFrame(face, face.u, (-15 * Math.PI) / 180, face.origin)
+    const program = top()
+    const above: SimulateInput = {
+      stock: S,
+      cell: 0.25,
+      setups: [{ direction: '+z', rotation: 0, toolpaths: program }],
+    }
+    const STEP = 2000 // simulateStock's moves per sweep call
+    const tilted = (stats?: FrameSweepStats) => {
+      const m = new TriDexel(S, 0.25, { families: 'xyz' })
+      for (const { tool, toolpath } of program) {
+        const profile = toolProfile(tool)
+        let at: Vec3 | undefined
+        for (const pass of toolpath.passes)
+          for (let k = 0; k < pass.moves.length; k += STEP)
+            at = expectOk(
+              m.sweepFrame(frame, profile, at, pass.moves.slice(k, k + STEP), { defer: true }),
+            )
+      }
+      m.flush(stats)
+      return m
+    }
+    const z = median(3, () => expectOk(simulateStock(above, { families: 'z' })))
+    const tri = median(3, () => tilted())
+    const stats: FrameSweepStats = { cells: 0, rays: 0, spans: 0 }
+    const m = tilted(stats)
+    const t = performance.now()
+    const field = m.heightField(frame, { mode: 'sample' })!
+    const fieldMs = performance.now() - t
+    const moves = program.reduce((n, p) => n + p.toolpath.passes[0]!.moves.length, 0)
+    console.log(
+      `SM-10a tilted sweep, enclosure top program (${moves} moves) on the top tilted 15° at ` +
+        `0.25 mm: Z from the top ${z.toFixed(0)} ms, tri-dexel tilted ${tri.toFixed(0)} ms ` +
+        `(${(tri / z).toFixed(2)}×); ${stats.cells} frame cells, ${stats.rays} rays walked, ` +
+        `${stats.spans} spans; height field in the frame (${field.nu} × ${field.nv}) ` +
+        `${fieldMs.toFixed(0)} ms; model ${(m.bytes / MB).toFixed(1)} MB`,
+    )
+    expect(tri).toBeLessThan(TILTED_CEILING * z)
   })
 })
