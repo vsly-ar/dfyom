@@ -104,13 +104,14 @@ export function setupMeta(
   setup: SetupDTO,
   info?: SetupAlignmentInfo,
 ): string {
-  // SM-10e: a tilted setup reads its tilt and fixture ("15° · Front edge · Wedge")
+  // SM-10e: a tilted setup reads its face, tilt and fixture ("Front · 15° · Top edge · Wedge", DF306)
   const plane =
     setup.plane === undefined
       ? undefined
       : plan.design.part.planes?.find((p) => p.id === setup.plane)
   if (plane !== undefined)
     return m.setup.tiltMeta(
+      DIRECTION_LABEL[plane.face],
       angleText(planeAngle(plane)),
       hingeLabel(plane.face, plane.hinge),
       m.setup.fixtures[setup.fixture ?? 'wedge'],

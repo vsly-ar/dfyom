@@ -277,6 +277,7 @@ export function SetupInspector({
                   label={m.tilt}
                   fact={{
                     value: m.tiltValue(
+                      DIRECTION_LABEL[tiltPlane.face],
                       angleText(planeAngle(tiltPlane)),
                       hingeLabel(tiltPlane.face, tiltPlane.hinge),
                       tiltPlane.name,

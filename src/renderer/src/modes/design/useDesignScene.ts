@@ -15,7 +15,7 @@ import { isDisabled } from '../../../../core/design/disabled'
 import { operationsUsingShape } from '../../../../core/design/shape-users'
 import { patternFacts } from '../../../../core/design/pattern/pattern'
 import { placedBox } from '../../../../core/design/reference'
-import { faceFrame, toPartFrame } from '../../../../core/geometry/face'
+import { DIRECTION_LABEL, faceFrame, toPartFrame } from '../../../../core/geometry/face'
 import { unapplyPlacement } from '../../../../core/geometry/model'
 import { useRegion2d, useUi } from '../../shell/ShellContext'
 import { designMessages } from '../../messages/design'
@@ -495,6 +495,7 @@ export function useDesignScene(): SceneProps {
               ? undefined
               : designMessages.planes.summary(
                   selectedPlane.name,
+                  DIRECTION_LABEL[selectedPlane.face],
                   angleText(planeAngle(selectedPlane)),
                   hingeLabel(selectedPlane.face, selectedPlane.hinge),
                 ),

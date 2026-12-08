@@ -160,9 +160,9 @@ test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after i
   await page.getByRole('menuitem', { name: 'Plane' }).click()
   const planeInspector = inspector.locator('[data-plane-inspector]')
   await expect(planeInspector).toBeVisible()
-  await expect(planeInspector.locator('[data-plane-readout]')).toHaveText('15° · Front edge')
+  await expect(planeInspector.locator('[data-plane-readout]')).toHaveText('Top · 15° · Front edge')
   await setField(planeInspector, 'Angle', '12')
-  await expect(planeInspector.locator('[data-plane-readout]')).toHaveText('12° · Front edge')
+  await expect(planeInspector.locator('[data-plane-readout]')).toHaveText('Top · 12° · Front edge')
   await expect(navigator.locator('[data-plane-row]')).toHaveCount(1)
   await expect(viewport.getByTestId('plane-angle-chip')).toHaveText('12°')
   // a pocket on the plane (positions on it), one on the top
@@ -232,13 +232,13 @@ test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after i
   const tilted = navigator.locator('li[data-tilted]')
   await expect(tilted).toHaveCount(1)
   await expect(tilted.first()).toContainText('Plane 1')
-  await expect(tilted.first()).toContainText('12° · Front edge · Wedge')
+  await expect(tilted.first()).toContainText('Top · 12° · Front edge · Wedge')
   await tilted.first().locator('button[aria-pressed]').first().click()
   const fixture = inspector.locator('[data-setup-field="fixture"]')
   await expect(fixture).toBeVisible()
   await fixture.getByRole('combobox').click()
   await page.getByRole('option', { name: 'Sine vise' }).click()
-  await expect(tilted.first()).toContainText('12° · Front edge · Sine vise')
+  await expect(tilted.first()).toContainText('Top · 12° · Front edge · Sine vise')
   await setField(inspector, 'Fixture height', '30')
   type PlanView = { plan: { setups: { id: string; plane?: string; fixtureHeight?: unknown }[] } }
   const tiltedSetup = async () =>
@@ -247,6 +247,19 @@ test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after i
     )!
   await expect.poll(async () => (await tiltedSetup()).fixtureHeight).toBeDefined()
   await shoot(page, 'plan-tilted-setup')
+
+  // DF306: the tilted setup's scene is posed in its WCS (the stock on its fixture); the top
+  // setup's is not
+  await expect(viewport).toHaveAttribute('data-posed', '')
+  await navigator
+    .locator('button[aria-pressed]', { hasText: /^1\. Top/ })
+    .first()
+    .click()
+  await expect(viewport).not.toHaveAttribute('data-posed', '')
+  await tilted.first().locator('button[aria-pressed]').first().click()
+  await expect(viewport).toHaveAttribute('data-posed', '')
+  await page.waitForTimeout(800)
+  await shoot(page, 'plan-tilted-posed')
 
   // ── the Simulation view of the plane's pocket: the stock model after it ────────────────────
   await tilted

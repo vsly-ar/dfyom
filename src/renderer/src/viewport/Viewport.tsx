@@ -7,9 +7,9 @@
 import { Canvas } from '@react-three/fiber'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Vector3, type PerspectiveCamera } from 'three'
-import type { Placement } from '../../../core/geometry/model'
+import type { Placement, SurfaceId } from '../../../core/geometry/model'
 import type { EvaluationStatus } from '../../../core/design/evaluation'
-import type { SurfaceId } from '../../../core/geometry/model'
+import { poseBox, pointsBox } from './pose'
 import type { UnitSystem } from '../../../core/project/document'
 import { snapMessages } from '../messages/snap'
 import { viewportMessages as msg } from '../messages/viewport'
@@ -440,10 +440,13 @@ export function Viewport({
     ],
   )
   const runLines = run?.lines ?? null
+  // DF306: a tilted setup's scene is drawn in its WCS (`RunScene.pose`)
+  const pose = run?.pose ?? null
   const runFrame = run?.frame
   const runEnvelope = run?.envelope
   const simBox = run?.simBox
-  const bounds = useMemo(
+  const fixtureTris = run?.fixture?.triangles
+  const partBounds = useMemo(
     () =>
       // DF227 SM4b: a simulated stock is what is looked at: framed alone, not the travel
       simBox !== undefined
@@ -462,6 +465,15 @@ export function Viewport({
           ),
     [mesh, stock, runLines, runFrame, runEnvelope, ghosts, simBox],
   )
+  // DF306: a posed scene is framed (and floored) in its pose, the fixture included
+  const bounds = useMemo(() => {
+    if (pose === null || partBounds === undefined) return partBounds
+    const fixture = fixtureTris === undefined ? undefined : pointsBox(fixtureTris)
+    return unionBox(
+      poseBox(partBounds, pose),
+      fixture === undefined ? undefined : poseBox(fixture, pose),
+    )
+  }, [partBounds, pose, fixtureTris])
 
   // pick mode: a normal glyph on every eligible face (ui.md#design-and-plan-controls-v02); an edge
   // pick draws the edges instead (edge-chamfers.md § UI)
@@ -532,6 +544,14 @@ export function Viewport({
     const tgt = c.getTarget(new Vector3(), true)
     lookFrom(normalize([pos.x - tgt.x, pos.y - tgt.y, pos.z - tgt.z]))
   }, [lookFrom])
+  // DF306: posing (or unposing) the scene frames it again from the current view, animated
+  const poseKey = pose === null ? '' : JSON.stringify(pose)
+  const posed = useRef(poseKey)
+  useEffect(() => {
+    if (posed.current === poseKey || bounds === undefined || !controls.current) return
+    posed.current = poseKey
+    fit()
+  }, [poseKey, bounds, fit])
   // DF227 SM4b: the simulated stock framed when it is laid (from Iso) and when the work zero
   // moves onto its corner or off it (the stock moves in the work frame; from the current view)
   const simFrame = run?.simFrame
@@ -882,6 +902,7 @@ export function Viewport({
       data-picking={pick ? '' : undefined}
       data-measuring={measureOn ? '' : undefined}
       data-hover={hovered && (!pick || pick.eligible.has(hovered.surface)) ? '' : undefined}
+      data-posed={pose ? '' : undefined}
       // the run scene for tests (DF129 RC6): segments drawn, how many dimmed as done, the ghost
       data-toolpath-segments={run?.lines?.segments}
       data-toolpath-done={run?.lines ? run.done : undefined}
@@ -940,6 +961,7 @@ export function Viewport({
       >
         <Scene
           paused={paused}
+          pose={pose}
           mesh={mesh}
           stock={stock}
           bounds={bounds}

@@ -235,6 +235,19 @@ describe('plan.toolpath.generate', () => {
     expect(runs).toEqual([])
   })
 
+  it('DF305: with skipErrors the operations with errors are skipped with them, the others generate', async () => {
+    const { port, runs } = countingPort()
+    const t = await setup({ port, resolve: false })
+    const r = expectOk(await t.generate({ skipErrors: true })) as Outcome
+    const skipped = r.operations.filter((o) => o.status === 'skipped')
+    const generated = r.operations.filter((o) => o.status === 'generated')
+    expect(skipped.length).toBeGreaterThan(0)
+    expect(generated.length).toBeGreaterThan(0)
+    expect(skipped.length + generated.length).toBe(t.order.length)
+    expect(skipped.every((o) => o.error?.code === 'plan.check')).toBe(true)
+    expect(runs).toEqual(t.order.filter((id) => generated.some((g) => g.planOperationId === id)))
+  })
+
   it('fails with internal.unexpected without a toolpath cache', async () => {
     const t = await setup({ services: { toolpaths: undefined } as never })
     // services spread keeps the key with value undefined

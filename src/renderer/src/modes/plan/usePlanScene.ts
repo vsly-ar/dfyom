@@ -223,6 +223,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(rest === undefined ? {} : { rest: { patch: rest.patch, level: rest.level } }),
       ...(ghost === undefined ? {} : { holder: ghost }),
       ...(fixture === undefined ? {} : { fixture }),
+      // DF306: a tilted setup is shown as it lies on its fixture (the scene in its WCS)
+      ...(fixture === undefined || placement.frame === undefined ? {} : { pose: placement.frame }),
       ...(simMesh !== undefined
         ? { inProcessStock: { mesh: simMesh, operations: 1, solid: true } }
         : inProcessStock === undefined

@@ -45,7 +45,7 @@ The canvas control switches the main view:
 
 ## Toolpaths
 
-Toolpaths are generated in the background from the plan's inputs and kept until an input changes. A toolpath whose inputs changed is shown as last generated and marked outdated until it is generated again. The Toolpaths group chooses what the views show. Once every toolpath is up to date it shows the **plan time**: the whole plan, every setup, without tool changes (the split per setup under its (i)).
+Toolpaths are generated in the background from the plan's inputs and kept until an input changes. An operation with an error is skipped and gets no toolpath until fixed; the others still generate, so you can preview and simulate them. Each setup's export waits only for its own errors. A toolpath whose inputs changed is shown as last generated and marked outdated until it is generated again. The Toolpaths group chooses what the views show. Once every toolpath is up to date it shows the **plan time**: the whole plan, every setup, without tool changes (the split per setup under its (i)).
 
 ## Plan metrics
 

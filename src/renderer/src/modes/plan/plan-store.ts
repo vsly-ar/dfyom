@@ -603,7 +603,8 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     async generate(planId) {
       if (get().generating !== undefined) return
       set({ generateError: undefined, failures: {}, progress: undefined })
-      const r = await bridge.call('plan.toolpath.generate', { planId })
+      // DF305: operations with error findings are skipped (they keep their findings), not the plan
+      const r = await bridge.call('plan.toolpath.generate', { planId, skipErrors: true })
       if (!r.ok) {
         set({ generateError: r.error })
         return

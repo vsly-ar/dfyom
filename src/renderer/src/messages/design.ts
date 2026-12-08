@@ -2280,8 +2280,9 @@ export const designMessages = {
         '+y': 'Back edge',
         '-x': 'Left edge',
       })[side],
-    /** The row's and the header's read-out: "15° · Front edge". */
-    readout: (angle: string, edge: string) => `${angle} · ${edge}`,
+    /** The row's and the header's read-out, the face named first: "Front · 15° · Top edge" (DF306). */
+    readout: (face: string, angle: string, edge: string) =>
+      `${face.charAt(0).toUpperCase()}${face.slice(1)} · ${angle} · ${edge}`,
     remove: 'Remove plane',
     removed: (name: string) => `${name} removed`,
     /** Add's reason for kinds a plane does not take (a label: why it is disabled). */
@@ -2325,8 +2326,8 @@ export const designMessages = {
     slopePlane: 'Plane',
     newPlane: 'New plane',
     /** The viewport's text summary. */
-    summary: (name: string, angle: string, edge: string) =>
-      `${name}: tilted ${angle} about the ${edge.toLowerCase()}, shown translucent.`,
+    summary: (name: string, face: string, angle: string, edge: string) =>
+      `${name}: the ${face} tilted ${angle} about its ${edge.toLowerCase()}, shown translucent.`,
   },
 
   /**

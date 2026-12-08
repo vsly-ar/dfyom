@@ -1,10 +1,16 @@
 // User planes in Design (stock model SM-10e): the hinge edge named by the side of the part it lies
-// on, the row's read-out ("15° · Front edge"), and what the viewport draws of a plane (part frame,
+// on, the row's read-out ("Top · 15° · Front edge"), and what the viewport draws of a plane (part frame,
 // mm): its section of the stock (translucent), the hinge edge, the base face's edge beyond it and
 // the angle's arc between them, from the core's `planeFrame` and `planeSection`. Pure.
 // Doc: docs/architecture/stock-model.md#sm-10e-implemented
 import type { UserPlaneDTO } from '../../../../core/design/part.dto'
-import { DIRECTION, faceFrame, localStock, type Direction } from '../../../../core/geometry/face'
+import {
+  DIRECTION,
+  DIRECTION_LABEL,
+  faceFrame,
+  localStock,
+  type Direction,
+} from '../../../../core/geometry/face'
 import { applyPlacement, type Vec3 } from '../../../../core/geometry/model'
 import {
   planeFrame,
@@ -46,9 +52,9 @@ export const planeAngle = (dto: UserPlaneDTO): number => quantityOf(dto.angle)?.
 /** "15°", "12.5°". */
 export const angleText = (deg: number): string => `${Math.round(deg * 100) / 100}°`
 
-/** The row's read-out: "15° · Front edge". */
+/** The row's read-out, the face first (DF306): "Top · 15° · Front edge". */
 export const planeReadout = (dto: UserPlaneDTO): string =>
-  p.readout(angleText(planeAngle(dto)), hingeLabel(dto.face, dto.hinge))
+  p.readout(DIRECTION_LABEL[dto.face], angleText(planeAngle(dto)), hingeLabel(dto.face, dto.hinge))
 
 export const planeGeometryOf = (dto: UserPlaneDTO): PlaneGeometry => ({
   id: dto.id,

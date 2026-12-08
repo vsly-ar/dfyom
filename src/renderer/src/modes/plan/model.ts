@@ -382,6 +382,34 @@ export function setupExportBlocked(warnings: readonly PlanWarning[], setup: Setu
   )
 }
 
+/**
+ * DF305: the plan operations Generate skips for error findings (their own, their setup's, or
+ * the plan's), as the core's `planErrorSplit` (docs/modes/plan-v0.1.md#toolpath-generation-job).
+ */
+export function erroredOperations(warnings: readonly PlanWarning[], plan: PlanDTO): Set<string> {
+  const out = new Set<string>()
+  for (const s of plan.setups)
+    for (const o of s.operations) {
+      // a tile copy (DF184) goes with tile 1's operation
+      const of = o.tileOf
+      const ofSetup = of === undefined ? undefined : setupOfOp(plan, of)?.id
+      const hit = warnings.some(
+        (w) =>
+          isError(w) &&
+          (w.planOperationId === undefined
+            ? w.params['setupId'] === undefined ||
+              w.params['setupId'] === s.id ||
+              w.params['setupId'] === ofSetup
+            : w.planOperationId === o.id || w.planOperationId === of),
+      )
+      if (hit) out.add(o.id)
+    }
+  return out
+}
+
+const setupOfOp = (plan: PlanDTO, id: string): SetupDTO | undefined =>
+  plan.setups.find((s) => s.operations.some((o) => o.id === id))
+
 /** The statuses the picker offers: the current one and its transitions. */
 export function statusChoices(plan: PlanDTO): PlanStatus[] {
   return [plan.status, ...TRANSITIONS[plan.status]]

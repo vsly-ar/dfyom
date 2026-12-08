@@ -8,6 +8,7 @@
  * on the document it started with, maps each input with `toGeneratorInputs` and runs the
  * generators through the `WorkerPort` (docs/architecture/workers.md#toolpath-cache).
  */
+import type { AppError } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import {
   chamferEdgeKind,
@@ -281,10 +282,76 @@ export interface RoughingReach {
   readonly floor: number
 }
 
+type PlanFinding = ReturnType<typeof planFindings>[number]
+
+/**
+ * Whether an error finding refuses the `wanted` operations: its own operation, else every
+ * operation of its setup (`params.setupId`), else every operation (DF305, as the per-setup export
+ * check `setupExportBlocked`).
+ */
+function refuses(plan: LoadedPlan, f: PlanFinding, wanted: (id: string) => boolean): boolean {
+  if (f.planOperationId !== undefined) return wanted(f.planOperationId)
+  const setupId = f.params['setupId']
+  if (setupId === undefined) return true
+  const setup = plan.setups.find((s) => s.id === setupId)
+  return setup === undefined || setup.operations.some((o) => wanted(o.id))
+}
+
+/** D4: error findings as one failure that names the operation ("Pocket 1 (op3): no tool assigned"). */
+function findingsError(
+  plan: LoadedPlan,
+  findings: readonly PlanFinding[],
+  where: string,
+): AppResult<never> {
+  const errors = namedPlanMessages(plan.dto, findings)
+  const first = errors[0]!
+  return fail(first.code === 'plan.order' ? 'plan.order' : 'plan.check', first.message, {
+    issues: errors.map((f) => ({
+      path: [f.planOperationId ?? plan.dto.id, ...(f.field === undefined ? [] : [f.field])],
+      rule: f.rule,
+      message: f.message,
+      params: f.params,
+    })),
+    where,
+    data: { planId: plan.dto.id },
+  })
+}
+
+/**
+ * DF305: the listed plan operations (all by default) split by their error findings as
+ * `planOperationInputs` refuses them: `ready` have none, `skipped` carry their own failure.
+ * Doc: docs/modes/plan-v0.1.md#toolpath-generation-job
+ */
+export function planErrorSplit(
+  doc: ProjectDoc,
+  planId: string,
+  planOperationIds?: readonly string[],
+  port?: Region2dPort,
+): AppResult<{ ready: string[]; skipped: { planOperationId: string; error: AppError }[] }> {
+  const where = 'planErrorSplit'
+  const loaded = loadPlan(doc, planId, where)
+  if (loaded.isErr()) return loaded
+  const plan = loaded.unwrap()
+  const errors = planFindings(plan, undefined, port).filter((f) => f.severity === 'error')
+  const ready: string[] = []
+  const skipped: { planOperationId: string; error: AppError }[] = []
+  // every plan operation, tile copies (DF184) included, as `planOperationInputs` by default
+  const ops = plan.setups.flatMap((s) => s.operations)
+  for (const id of planOperationIds ?? ops.map((o) => o.id)) {
+    // a tile copy is refused with tile 1's operation
+    const of = ops.find((o) => o.id === id)?.tileOf
+    const own = errors.filter((f) => refuses(plan, f, (o) => o === id || o === of))
+    if (own.length === 0) ready.push(id)
+    else skipped.push({ planOperationId: id, error: findingsError(plan, own, where).unwrapErr() })
+  }
+  return Ok({ ready, skipped })
+}
+
 /**
  * Inputs of the listed plan operations (all by default), in machining order. Error findings of
- * the plan (`plan.check`, `plan.order`) for those operations fail with their code; with the 2D
- * port these include the part's shape checks (`tabOutside`, …), as `plan.warning.list` shows them.
+ * the plan (`plan.check`, `plan.order`) for those operations (or their setups, or the whole plan)
+ * fail with their code; with the 2D port these include the part's shape checks (`tabOutside`, …),
+ * as `plan.warning.list` shows them.
  */
 export function planOperationInputs(
   doc: ProjectDoc,
@@ -304,26 +371,10 @@ export function planOperationInputs(
       if (o.tileOf !== undefined && asked(o.id))
         copies.set(o.tileOf, [...(copies.get(o.tileOf) ?? []), { op: o, setup: s }])
   const wanted = (id: string) => asked(id) || copies.has(id)
-  // D4: the failure names the operation ("Pocket 1 (op3): no tool assigned")
-  const errors = namedPlanMessages(
-    plan.dto,
-    planFindings(plan, undefined, port).filter(
-      (f) =>
-        f.severity === 'error' && (f.planOperationId === undefined || wanted(f.planOperationId)),
-    ),
+  const errors = planFindings(plan, undefined, port).filter(
+    (f) => f.severity === 'error' && refuses(plan, f, wanted),
   )
-  const first = errors[0]
-  if (first !== undefined)
-    return fail(first.code === 'plan.order' ? 'plan.order' : 'plan.check', first.message, {
-      issues: errors.map((f) => ({
-        path: [f.planOperationId ?? planId, ...(f.field === undefined ? [] : [f.field])],
-        rule: f.rule,
-        message: f.message,
-        params: f.params,
-      })),
-      where,
-      data: { planId },
-    })
+  if (errors.length > 0) return findingsError(plan, errors, where)
   const length = (dto: Parameters<typeof Quantity.fromDTO>[0]) =>
     Quantity.fromDTO(dto).mapOr(0, (q) => q.canonical)
   const out: PlanOperationInput[] = []

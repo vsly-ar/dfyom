@@ -44,7 +44,7 @@ import {
   type Size,
 } from '../../../../viewport/FlatCanvas'
 import { fitView } from '../../../../viewport/flat-view'
-import { isError, loadedPlanOf, type PlanOperationView } from '../../model'
+import { erroredOperations, loadedPlanOf, type PlanOperationView } from '../../model'
 import { usePlanData, usePlanState, usePlanStore } from '../../plan-store'
 import { useOperationUpdate } from '../../useOperationUpdate'
 import type { PassRow } from '../workbench-model'
@@ -124,8 +124,8 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const data = usePlanData(plan.id)
   const planStore = usePlanStore()
   const generating = usePlanState((s) => s.generating !== undefined)
-  // errors block Generate (the navigator's button says why)
-  const blocked = (data?.warnings ?? []).some(isError)
+  // DF305: this operation's errors block Generate here (the others' are skipped)
+  const blocked = erroredOperations(data?.warnings ?? [], plan).has(op.id)
   const passes = operationPasses(plan, op)
   const dto = passes.find((p) => p.id === pass?.id)
   const targets = dto?.targets.map((t) => t.op) ?? [op.id]

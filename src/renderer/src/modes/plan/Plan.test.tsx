@@ -337,7 +337,7 @@ describe('Plan mode', () => {
       expect(within(insp).getByRole('combobox', { name: 'Tool' })).toHaveTextContent(/^Flat 4/),
     )
     await assign(/^Drill 6/, t.s.tools.drill6)
-    // no preset and no calculator data: the fields say so (Plan dock, PW5); Generate is blocked
+    // no preset and no calculator data: the fields say so (Plan dock, PW5); Generate skips it (DF305)
     const feeds = await openDockTab('Feeds')
     await within(feeds).findAllByText(/No value: enter one/)
     expect(within(feeds).queryByRole('button', { name: /^Lock / })).toBeNull()
@@ -347,7 +347,8 @@ describe('Plan mode', () => {
     await within(presets).findByText(
       /^Auto \(calculator\) is unavailable\. No feeds-and-speeds data/,
     )
-    expect(within(t.nav()).getByRole('button', { name: 'Generate toolpaths' })).toBeDisabled()
+    expect(within(t.nav()).getByRole('button', { name: 'Generate toolpaths' })).toBeEnabled()
+    expect(within(t.nav()).getByText(/^Skips \d+ with errors$/)).toBeVisible()
     await openDockTab('Feeds')
     for (const [label, value] of [
       ['Spindle speed', '3000'],
@@ -488,7 +489,7 @@ describe('Plan mode', () => {
     expect(generate).toHaveAttribute('data-variant', 'default')
     expect(exportButton).toHaveAttribute('data-variant', 'primary')
     expect(exportButton).not.toHaveAccessibleDescription()
-    expect(t.callsOf('plan.toolpath.generate')).toEqual([{ planId: t.planId() }])
+    expect(t.callsOf('plan.toolpath.generate')).toEqual([{ planId: t.planId(), skipErrors: true }])
 
     t.bridge.setFileChoice({ export: '/out/Plan 1.nc' })
     t.bridge.handle('plan.export', () =>

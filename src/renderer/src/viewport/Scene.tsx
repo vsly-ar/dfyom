@@ -9,10 +9,13 @@ import {
   BufferGeometry,
   Color,
   EdgesGeometry,
+  Matrix4,
   SRGBColorSpace,
   type DirectionalLight,
 } from 'three'
+import type { Placement } from '../../../core/geometry/model'
 import { boxCenter, fitPose, FOV_DEG } from './camera'
+import { poseMatrix } from './pose'
 import { presetDirection } from './view-cube'
 import { isOutlined, vertexColours, type Palette, type Rgb, type SurfaceState } from './colours'
 import {
@@ -106,11 +109,35 @@ export interface SceneProps {
   toolpathView?: ToolpathView | undefined
   /** The exploded split preview, drawn in place of the part (split parts 4a polish). */
   split?: SplitOverlay | null
+  /**
+   * DF306: the scene posed in this frame (part frame; its axes become the world's): a tilted
+   * setup's WCS, so the stock lies on its fixture. The floor and axes stay level.
+   */
+  pose?: Placement | null
   onHover: (target: SurfaceTarget | undefined) => void
   onClick: (target: SurfaceTarget, event: ThreeEvent<MouseEvent>) => void
 }
 
 const noRaycast = (): void => {}
+
+/** DF306: the part-frame layers drawn in `pose`'s frame (none: as they are). */
+function PoseGroup({
+  pose,
+  children,
+}: {
+  pose: Placement | null | undefined
+  children: React.ReactNode
+}): React.JSX.Element {
+  const matrix = useMemo(
+    () => (pose ? new Matrix4().fromArray(poseMatrix(pose)) : new Matrix4()),
+    [pose],
+  )
+  return (
+    <group matrix={matrix} matrixAutoUpdate={false}>
+      {children}
+    </group>
+  )
+}
 
 /** An edge pick's candidates and the operation under the pointer. */
 export interface PickEdgesView {
@@ -142,124 +169,129 @@ export function Scene(props: SceneProps): React.JSX.Element {
       />
       <FrameOnce bounds={bounds} />
       <Lights bounds={bounds} />
-      {props.split ? (
-        <SplitLayer
-          split={props.split}
-          mesh={mesh}
-          palette={palette}
-          reducedMotion={props.reducedMotion ?? false}
-        />
-      ) : (
-        <>
-          {/* DF227 SM4: the simulated stock is drawn instead of the part */}
-          {/* SM-10e: as the tilted setup's cut stock (the solid in-process stock) */}
-          {mesh &&
-          triangleCount(mesh) > 0 &&
-          props.run?.simStock === undefined &&
-          props.run?.inProcessStock?.solid !== true ? (
-            <PartMesh {...props} mesh={mesh} />
-          ) : null}
-          {/* DF227 SM4b: not over the simulated stock (its dashed edges read as seams there) */}
-          {stock && props.run?.simStock === undefined ? (
-            <StockOutline box={stock} colour={palette.stock} />
-          ) : null}
-        </>
-      )}
-      {props.ghosts?.map((g) => (
-        <ReferenceGhost
-          key={g.id}
-          ghost={g}
-          faceColour={palette.stock}
-          edgeColour={palette.edge}
-          reducedMotion={props.reducedMotion ?? false}
-        />
-      ))}
-      {props.referenceOverlay ? (
-        <ReferenceOverlay
-          overlay={props.referenceOverlay}
-          palette={palette}
-          ringSize={Math.min(5, Math.max(0.8, span * 0.012))}
-          reducedMotion={props.reducedMotion ?? false}
-        />
-      ) : null}
-      {props.deviation ? (
-        <DeviationLayer
-          deviation={props.deviation}
-          palette={palette}
-          reducedMotion={props.reducedMotion ?? false}
-        />
-      ) : null}
-      {props.regionMarker ? (
-        <RegionMarker
-          marker={props.regionMarker}
-          palette={palette}
-          reducedMotion={props.reducedMotion ?? false}
-        />
-      ) : null}
-      {props.slotDimension ? <SlotDimension slot={props.slotDimension} palette={palette} /> : null}
-      {props.edgeSide ? <EdgeSideArrow view={props.edgeSide} palette={palette} /> : null}
-      {outline ? <LiveOutline loops={outline} colour={palette.selected} /> : null}
-      {marker ? <ErrorMarker at={marker} bounds={bounds} colour={palette.danger} /> : null}
-      {props.construction && props.construction.length > 0 && !props.split ? (
-        <ConstructionLayer
-          overlays={props.construction}
-          hovered={props.hovered ?? null}
-          palette={palette}
-          reducedMotion={props.reducedMotion ?? false}
-          onHover={props.onHover}
-          onClick={props.onClick}
-        />
-      ) : null}
-      {props.planes && props.planes.length > 0 && !props.split ? (
-        <PlaneLayer
-          planes={props.planes}
-          palette={palette}
-          reducedMotion={props.reducedMotion ?? false}
-          hovered={props.hovered ?? null}
-          onHover={props.onHover}
-          onClick={props.onClick}
-        />
-      ) : null}
-      {glyphs && glyphs.length > 0 ? (
-        <PickGlyphs
-          glyphs={glyphs}
-          hovered={props.hovered ?? null}
-          size={Math.min(30, Math.max(4, span * 0.08))}
-          palette={palette}
-          reducedMotion={props.reducedMotion ?? false}
-        />
-      ) : null}
-      {props.pickEdges ? <PickEdges view={props.pickEdges} colour={palette.selected} /> : null}
-      {props.findings && props.findings.length > 0 ? (
-        <FindingRings loops={props.findings} colour={palette.warning} />
-      ) : null}
-      {props.guide ? <GuideLoops loops={props.guide} colour={palette.edge} /> : null}
-      {frame ? <FrameAxes frame={frame} palette={palette} /> : null}
-      {props.tabs ? <TabMarkers tabs={props.tabs} palette={palette} /> : null}
-      {props.clonePath ? (
-        <ClonePathLayer
-          overlay={props.clonePath}
-          palette={palette}
-          reducedMotion={props.reducedMotion ?? false}
-        />
-      ) : null}
-      {anchor ? (
-        <AnchorMarker
-          anchor={anchor}
-          size={Math.min(6, Math.max(1, span * 0.015))}
-          palette={palette}
-        />
-      ) : null}
+      <PoseGroup pose={props.pose}>
+        {props.split ? (
+          <SplitLayer
+            split={props.split}
+            mesh={mesh}
+            palette={palette}
+            reducedMotion={props.reducedMotion ?? false}
+          />
+        ) : (
+          <>
+            {/* DF227 SM4: the simulated stock is drawn instead of the part */}
+            {/* SM-10e: as the tilted setup's cut stock (the solid in-process stock) */}
+            {mesh &&
+            triangleCount(mesh) > 0 &&
+            props.run?.simStock === undefined &&
+            props.run?.inProcessStock?.solid !== true ? (
+              <PartMesh {...props} mesh={mesh} />
+            ) : null}
+            {/* DF227 SM4b: not over the simulated stock (its dashed edges read as seams there) */}
+            {stock && props.run?.simStock === undefined ? (
+              <StockOutline box={stock} colour={palette.stock} />
+            ) : null}
+          </>
+        )}
+        {props.ghosts?.map((g) => (
+          <ReferenceGhost
+            key={g.id}
+            ghost={g}
+            faceColour={palette.stock}
+            edgeColour={palette.edge}
+            reducedMotion={props.reducedMotion ?? false}
+          />
+        ))}
+        {props.referenceOverlay ? (
+          <ReferenceOverlay
+            overlay={props.referenceOverlay}
+            palette={palette}
+            ringSize={Math.min(5, Math.max(0.8, span * 0.012))}
+            reducedMotion={props.reducedMotion ?? false}
+          />
+        ) : null}
+        {props.deviation ? (
+          <DeviationLayer
+            deviation={props.deviation}
+            palette={palette}
+            reducedMotion={props.reducedMotion ?? false}
+          />
+        ) : null}
+        {props.regionMarker ? (
+          <RegionMarker
+            marker={props.regionMarker}
+            palette={palette}
+            reducedMotion={props.reducedMotion ?? false}
+          />
+        ) : null}
+        {props.slotDimension ? (
+          <SlotDimension slot={props.slotDimension} palette={palette} />
+        ) : null}
+        {props.edgeSide ? <EdgeSideArrow view={props.edgeSide} palette={palette} /> : null}
+        {outline ? <LiveOutline loops={outline} colour={palette.selected} /> : null}
+        {marker ? <ErrorMarker at={marker} bounds={bounds} colour={palette.danger} /> : null}
+        {props.construction && props.construction.length > 0 && !props.split ? (
+          <ConstructionLayer
+            overlays={props.construction}
+            hovered={props.hovered ?? null}
+            palette={palette}
+            reducedMotion={props.reducedMotion ?? false}
+            onHover={props.onHover}
+            onClick={props.onClick}
+          />
+        ) : null}
+        {props.planes && props.planes.length > 0 && !props.split ? (
+          <PlaneLayer
+            planes={props.planes}
+            palette={palette}
+            reducedMotion={props.reducedMotion ?? false}
+            hovered={props.hovered ?? null}
+            onHover={props.onHover}
+            onClick={props.onClick}
+          />
+        ) : null}
+        {glyphs && glyphs.length > 0 ? (
+          <PickGlyphs
+            glyphs={glyphs}
+            hovered={props.hovered ?? null}
+            size={Math.min(30, Math.max(4, span * 0.08))}
+            palette={palette}
+            reducedMotion={props.reducedMotion ?? false}
+          />
+        ) : null}
+        {props.pickEdges ? <PickEdges view={props.pickEdges} colour={palette.selected} /> : null}
+        {props.findings && props.findings.length > 0 ? (
+          <FindingRings loops={props.findings} colour={palette.warning} />
+        ) : null}
+        {props.guide ? <GuideLoops loops={props.guide} colour={palette.edge} /> : null}
+        {frame ? <FrameAxes frame={frame} palette={palette} /> : null}
+        {props.tabs ? <TabMarkers tabs={props.tabs} palette={palette} /> : null}
+        {props.clonePath ? (
+          <ClonePathLayer
+            overlay={props.clonePath}
+            palette={palette}
+            reducedMotion={props.reducedMotion ?? false}
+          />
+        ) : null}
+        {anchor ? (
+          <AnchorMarker
+            anchor={anchor}
+            size={Math.min(6, Math.max(1, span * 0.015))}
+            palette={palette}
+          />
+        ) : null}
+        {props.run ? (
+          <RunLayer
+            run={props.run}
+            palette={palette}
+            reducedMotion={props.reducedMotion ?? false}
+            view={props.toolpathView}
+          />
+        ) : null}
+      </PoseGroup>
+      {/* the floor and the axes stay on the table: `bounds` is already posed (DF306) */}
       {bounds ? <Floor bounds={bounds} palette={palette} /> : null}
       <Axes bounds={bounds} palette={palette} />
-      {props.run ? (
-        <RunLayer
-          run={props.run}
-          palette={palette}
-          reducedMotion={props.reducedMotion ?? false}
-          view={props.toolpathView}
-        />
-      ) : null}
     </>
   )
 }

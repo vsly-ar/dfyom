@@ -546,8 +546,11 @@ export const planMessages = {
       'Marks: how far each line runs inside the edge (4 mm). Holes: the wall to the stock edge (3 mm). Empty: the default.',
     /** SM-10e: a tilted setup's tilt, fixture and fixture height. */
     tilt: 'Tilt',
-    tiltMeta: (angle: string, edge: string, fixture: string) => `${angle} · ${edge} · ${fixture}`,
-    tiltValue: (angle: string, edge: string, plane: string) => `${angle} · ${edge} · ${plane}`,
+    /** DF306: the face named first ("Front · 20° · Top edge · Wedge"). */
+    tiltMeta: (face: string, angle: string, edge: string, fixture: string) =>
+      `${capital(face)} · ${angle} · ${edge} · ${fixture}`,
+    tiltValue: (face: string, angle: string, edge: string, plane: string) =>
+      `${capital(face)} · ${angle} · ${edge} · ${plane}`,
     tiltHint: (plane: string) =>
       `The stock sits tilted so ${plane} looks at the spindle; Z0 is on the plane.`,
     fixture: 'Fixture',
@@ -1020,6 +1023,10 @@ export const planMessages = {
     /** RL10: Generate's reason chip; `blockedHint` is its (i) and the button's description. */
     blocked: 'Errors',
     blockedHint: 'Fix the errors before generating toolpaths.',
+    /** DF305 (UX audit 2026-12-08 #4): operations with errors are skipped, the rest generate. */
+    skips: (n: number) => `Skips ${n} with errors`,
+    skipsHint: (n: number) =>
+      `${plural(n, 'operation has', 'operations have')} errors and ${n === 1 ? 'gets' : 'get'} no toolpath until fixed; the others generate, preview and simulate.`,
     /** The reason's (i) names: never a button's name ("About Generate toolpaths" would clash). */
     aboutGenerate: 'generating',
     failed: 'Toolpaths not generated',

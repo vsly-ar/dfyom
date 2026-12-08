@@ -41,6 +41,7 @@ import {
   allows,
   designStale,
   editable,
+  erroredOperations,
   isError,
   pickerPlans,
   planEditCount,
@@ -524,6 +525,9 @@ function ToolpathSection({
     (o) => toolpathState(data?.toolpaths[o.id], failures[o.id]) === 'ready',
   ).length
   const blocked = (data?.warnings ?? []).some(isError)
+  // DF305: Generate skips the operations with errors; blocked only when nothing is left
+  const errored = erroredOperations(data?.warnings ?? [], plan)
+  const skipping = ops.filter((o) => errored.has(o.id)).length
   // one program per setup (task F6): with several setups the window's setup is exported
   const setup = useCurrentSetup(plan)
   const several = plan.setups.length > 1
@@ -531,9 +535,22 @@ function ToolpathSection({
   const failed = Object.keys(failures).length
   const busy = generating !== undefined
   // RL10: a reason is a short chip with its sentence in the (i) and the button's description
-  const generateWhy: Reason | null = blocked
-    ? { label: m.toolpaths.blocked, hint: m.toolpaths.blockedHint }
-    : null
+  const generateWhy: Reason | null =
+    skipping === ops.length && blocked
+      ? { label: m.toolpaths.blocked, hint: m.toolpaths.blockedHint }
+      : skipping > 0
+        ? {
+            label: m.toolpaths.skips(skipping),
+            hint: m.toolpaths.skipsHint(skipping),
+            tone: 'neutral',
+          }
+        : null
+  const generateOff = skipping === ops.length && blocked
+  // DF305: the export's own setup's toolpaths, counted for "Generates N first"
+  const setupOps = several ? setup.operations : ops
+  const setupMissing = setupOps.filter(
+    (o) => toolpathState(data?.toolpaths[o.id], failures[o.id]) !== 'ready',
+  ).length
   const exportWhy: Reason | null =
     plan.status === 'archived'
       ? { label: m.export.archived, hint: m.export.archivedHint }
@@ -550,11 +567,11 @@ function ToolpathSection({
     data === undefined || !allReady ? undefined : planTotals(plan, data.toolpaths, data.links)
   const exportNote: Reason | null =
     exportWhy ??
-    (allReady || busy
+    (setupMissing === 0 || busy
       ? null
       : {
-          label: m.export.generatesFirst(ops.length - ready),
-          hint: m.export.generatesFirstHint(ops.length - ready),
+          label: m.export.generatesFirst(setupMissing),
+          hint: m.export.generatesFirstHint(setupMissing),
           tone: 'neutral',
         })
   const exportLabel = exporting
@@ -612,7 +629,7 @@ function ToolpathSection({
         <Button
           variant={allReady ? 'default' : 'primary'}
           icon={<Icon name="refresh" />}
-          disabled={busy || generateWhy !== null}
+          disabled={busy || generateOff}
           {...(generateWhy === null ? {} : { 'aria-describedby': ids.generate })}
           onClick={() => void store.getState().generate(plan.id)}
         >

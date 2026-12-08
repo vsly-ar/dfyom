@@ -14,7 +14,7 @@ import type { WorkerControl, WorkerPort } from '../commands/jobs'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { PlanOperationInput } from '../plan/inputs'
 import { defineCommand, defineQuery } from '../commands/define'
-import { planOperationInputs } from '../plan/inputs'
+import { planErrorSplit, planOperationInputs } from '../plan/inputs'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
 import { derivePasses } from '../plan/passes/derive'
 import { tagPasses } from '../plan/passes/tag'
@@ -39,12 +39,12 @@ import { setupOrientation } from './wcs'
 
 const ErrorSchema = AppErrorDataSchema
 
-export const OPERATION_OUTCOMES = ['generated', 'cached', 'failed'] as const
+export const OPERATION_OUTCOMES = ['generated', 'cached', 'failed', 'skipped'] as const
 
 const OperationOutcome = z.object({
   planOperationId: z.string(),
   status: z.enum(OPERATION_OUTCOMES),
-  error: ErrorSchema.optional().describe('Only when failed'),
+  error: ErrorSchema.optional().describe('Only when failed or skipped (its error findings)'),
 })
 type OperationOutcome = z.output<typeof OperationOutcome>
 
@@ -321,24 +321,41 @@ export const toolpathGenerateJob = defineCommand({
       .array(PlanRecordIdSchema)
       .optional()
       .describe('Only these plan operations; default all'),
+    skipErrors: z
+      .boolean()
+      .optional()
+      .describe(
+        'Generate the operations without error findings and report the others skipped with their errors; default false fails the job on any error finding',
+      ),
   }),
   result: z.object({ operations: z.array(OperationOutcome) }),
   async run(doc, args, ctx) {
     const where = 'plan.toolpath.generate'
     const cache = cacheOf(ctx.services, where)
     if (cache.isErr()) return cache
+    // DF305: with skipErrors the operations with error findings are left out and reported
+    const split =
+      args.skipErrors === true
+        ? planErrorSplit(doc, args.planId, args.planOperationIds, ctx.services.region2d)
+        : undefined
+    if (split?.isErr() === true) return split
+    const skipped = split?.unwrap().skipped ?? []
     // plan.check / plan.order findings fail the job before any worker runs
     const inputs = planOperationInputs(
       doc,
       args.planId,
-      args.planOperationIds,
+      skipped.length === 0 ? args.planOperationIds : split!.unwrap().ready,
       ctx.services.region2d,
     )
     if (inputs.isErr()) return inputs
     const all = inputs.unwrap()
     const upstream = planUpstream(doc, args.planId, ctx.services.region2d)
     const total = all.length
-    const operations: OperationOutcome[] = []
+    const operations: OperationOutcome[] = skipped.map((s) => ({
+      planOperationId: s.planOperationId,
+      status: 'skipped',
+      error: s.error.toWireData(),
+    }))
     const completed: string[] = []
     const abortedJob = () =>
       fail('op.aborted', `${where} was aborted`, { where, data: { completed } })
