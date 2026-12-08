@@ -10,6 +10,7 @@ import type { EvaluationStatus } from '../core/design/evaluation'
 import type { FittedLoop } from '../core/design/reference-section'
 import type { PartEvaluation } from '../core/geometry/evaluate'
 import type { ProjectDoc } from '../core/project/document'
+import type { PlanMetrics } from '../core/plan/metrics'
 import type { RunProgram, RunStatus } from '../core/run/service'
 import type { RunJournal } from '../core/run/journal'
 import type { SimulatedInput } from '../core/run/host/protocol'
@@ -170,6 +171,11 @@ export const IPC = {
    * C5, stock model SM-5): swept and meshed by the compute worker, copied once.
    */
   stockInProcess: 'dfyom:stock.inProcess',
+  /**
+   * Renderer → main (invoke): a plan's optimisation metrics (`PlanMetricsReply`, stock model
+   * SM-11), waiting for the truth's sweep in the compute worker.
+   */
+  planMetrics: 'dfyom:plan.metrics',
   /** Main → renderer: a native application menu item was chosen (`MenuAction`). */
   menuAction: 'dfyom:menu.action',
   /**
@@ -440,6 +446,14 @@ export type InProcessStockReply =
   | { readonly ok: false; readonly error: AppErrorData }
 
 /**
+ * A plan's optimisation metrics (stock model SM-11, docs/architecture/stock-model.md#optimisation-metrics-sm-11):
+ * `plan.get`'s `metrics` once the truth is swept; `metrics: null` without toolpaths or a plan.
+ */
+export type PlanMetricsReply =
+  | { readonly ok: true; readonly metrics: PlanMetrics | null }
+  | { readonly ok: false; readonly error: AppErrorData }
+
+/**
  * Native application menu items (docs/conventions/ui.md#app-shell, decision 12); main sends the
  * chosen one to the focused window, which runs it like the matching button or shortcut.
  */
@@ -703,6 +717,8 @@ export interface PreloadApi {
   /** The stock model of the window's project (SM-5): the in-process stock solid of a plan (C5). */
   readonly stock: {
     inProcess(request: InProcessStockRequest): Promise<InProcessStockReply>
+    /** SM-11: the plan's optimisation metrics, the truth's included (it waits for the sweep). */
+    metrics(planId: string): Promise<PlanMetricsReply>
   }
   /**
    * The Library window (docs/conventions/ui-library-window.md): window plumbing around the

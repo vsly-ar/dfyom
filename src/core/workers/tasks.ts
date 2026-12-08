@@ -55,6 +55,7 @@ import {
   type SimulateInput,
 } from '../toolpath/simulate'
 import { inProcessStock, type InProcessStockMesh } from '../stock/mesh'
+import { stockMetrics, type StockMetrics, type StockMetricsInput } from '../stock/plan-metrics'
 import type { ZStamp } from '../stock/z-dexel'
 import { columnsOf } from '../run/sim/columns'
 import type { SimStart } from '../run/sim/column-map'
@@ -660,6 +661,41 @@ export const stockStartTask: WorkerTask<StockStartTaskInput, SimStart> = {
   },
 }
 
+/**
+ * The truth's optimisation metrics (stock model SM-11,
+ * docs/architecture/stock-model.md#optimisation-metrics-sm-11): per measured operation its air
+ * feed, removed volume and load on each face's height field, and the truth's volume after the plan
+ * (`simulateStock`, resuming from this worker's snapshots). The host keeps the results by key.
+ */
+export const planMetricsTask: WorkerTask<StockMetricsInput, StockMetrics> = {
+  name: 'plan.metrics',
+  lane: 'toolpath',
+  input: z.object({
+    simulate: SimulateInputSchema,
+    measure: z.array(z.string().nullable()),
+    stamps: z.array(ZStampSchema),
+  }),
+  output: z.object({
+    cell: z.number(),
+    operations: z.array(
+      z.object({
+        planOperationId: z.string(),
+        air: z.object({
+          feed: z.number(),
+          air: z.number(),
+          cuttingAir: z.number(),
+          seconds: z.number(),
+        }),
+        removed: z.number(),
+        load: z.object({ mean: z.number(), cv: z.number() }).nullable(),
+      }),
+    ),
+    volume: z.number(),
+  }),
+  timeoutMs: 240_000,
+  run: (input, ctl) => stockMetrics(input, { cache: stockSnapshots, steps: ctl.steps }),
+}
+
 /** SM-8: the truth before an operation that reads it, and the request to seed. */
 export interface ToolpathSeedTaskInput {
   readonly request: GeneratorRequest
@@ -811,6 +847,7 @@ export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   simulateHeightmapTask,
   stockInProcessTask,
   stockStartTask,
+  planMetricsTask,
   referenceHeightmapTask,
   svgImportTask,
   dxfImportTask,

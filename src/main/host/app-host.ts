@@ -61,6 +61,7 @@ import {
   referenceSection,
   stlMesh,
   stockInProcessTask,
+  planMetricsTask,
   type CompareViewOutput,
   type SectionOutput,
   type StlMesh,
@@ -73,6 +74,11 @@ import {
   type InProcessStockView,
 } from '../../core/plan/in-process-stock-view'
 import type { CutToolpathEntry } from '../../core/plan/in-process-stock'
+import {
+  createPlanMetricsService,
+  planMetricsWait,
+  type PlanMetrics,
+} from '../../core/plan/metrics'
 import { ghostMatrix } from '../../core/design/reference'
 import type { ReferenceDTO } from '../../core/design/reference.dto'
 import type { ErrorReporter } from '../../shared/boundary'
@@ -137,6 +143,8 @@ interface ProjectRuntime {
   readonly detach: () => void
   /** The in-process stock solids last made for its windows (C5, SM-5). */
   readonly inProcessStocks: InProcessStockCache
+  /** The dispatcher's services (SM-11's metrics read the toolpath cache and the truth's). */
+  readonly services: Services
   /** Revision of the last save (or of the open, if it had no unsaved changes); -1 = none. */
   clean: number
 }
@@ -241,6 +249,11 @@ export interface AppHost extends SessionHost, HostPort {
     zeros?: Readonly<Record<string, Vec2>>,
     through?: string,
   ): AsyncAppResult<InProcessStockView | null>
+  /**
+   * A plan's optimisation metrics (stock model SM-11): `plan.get`'s `metrics`, waiting for the
+   * truth's sweep (`plan.metrics` in the compute worker, kept by the project's metrics service).
+   */
+  planMetrics(key: string, planId: string): AsyncAppResult<PlanMetrics | null>
   /**
    * Stdin end, app quit: abort jobs and close every project (unsaved changes stay recoverable).
    * Returns the projects that had unsaved changes.
@@ -615,6 +628,13 @@ class Host implements AppHost {
       workers: this.o.workers,
       evaluations: scheduler,
       toolpaths: createToolpathCache(),
+      // SM-11: the truth's metrics, swept in the compute worker, kept by input key
+      metrics: createPlanMetricsService((input) =>
+        this.o.workers.run(planMetricsTask, input, {
+          signal: new AbortController().signal,
+          progress: () => undefined,
+        }),
+      ),
       library: this.library,
       project: session,
       ...(this.o.machine === undefined ? {} : { machine: this.o.machine }),
@@ -642,6 +662,7 @@ class Host implements AppHost {
         stopSaves()
       },
       inProcessStocks: new InProcessStockCache(),
+      services,
       clean: session.dirty ? -1 : dispatcher.revision,
     }
     const stopSaves = dispatcher.log.subscribe({ names: ['project.save'] }, (e) => {
@@ -823,6 +844,14 @@ class Host implements AppHost {
         }),
       cache: rt.inProcessStocks,
     })
+    return r.isErr() ? Err(r.unwrapErr().withContext(where, { planId })) : r
+  }
+
+  async planMetrics(key: string, planId: string): AsyncAppResult<PlanMetrics | null> {
+    const where = 'plan.metrics'
+    const rt = this.runtimes.get(key)
+    if (rt === undefined) return fail('input.malformed', 'the project is not open', { where })
+    const r = await planMetricsWait(rt.dispatcher.doc, planId, rt.services)
     return r.isErr() ? Err(r.unwrapErr().withContext(where, { planId })) : r
   }
 

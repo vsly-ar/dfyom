@@ -608,13 +608,20 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
   await ok('project.save', { target: file })
   const partBefore = (await ok('design.part.get', { partId })).value
   const shapesBefore = (await ok('design.shape.list', { partId })).value
-  const planBefore = (await ok('plan.get', { planId, detail: 'full' })).value
+  // SM-11's metrics are derived (the truth swept again after a reopen), not the record
+  const planBefore = {
+    ...(await ok<object>('plan.get', { planId, detail: 'full' })).value,
+    metrics: undefined,
+  }
   await ok('project.close', { key: created.value.key })
   const reopened = await ok<{ key: string; alreadyOpen: boolean }>('project.open', { file })
   expect(reopened.value.alreadyOpen).toBe(false)
   expect((await ok('design.part.get', { partId })).value).toEqual(partBefore)
   expect((await ok('design.shape.list', { partId })).value).toEqual(shapesBefore)
-  expect((await ok('plan.get', { planId, detail: 'full' })).value).toEqual(planBefore)
+  expect({
+    ...(await ok<object>('plan.get', { planId, detail: 'full' })).value,
+    metrics: undefined,
+  }).toEqual(planBefore)
   for (const [i, setup] of plan.setups.entries()) {
     const again = join(dir, `shapes-reopened-${i + 1}.nc`)
     await ok('plan.export', { planId, setupId: setup.id, target: again })

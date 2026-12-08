@@ -47,6 +47,10 @@ The canvas control switches the main view:
 
 Toolpaths are generated in the background from the plan's inputs and kept until an input changes. A toolpath whose inputs changed is shown as last generated and marked outdated until it is generated again. The Toolpaths group chooses what the views show.
 
+## Plan metrics
+
+With nothing selected, the plan's Metrics sum its program (operations already cut left out): air, removed material, sharp turns, arcs, retracts, stay-down and the largest engagement. **Leftover** is the simulated stock after the whole plan less the design part: tabs, allowances no finish removes and keep-outs are in it, so a plan that cuts the design exactly reads near 0. Each operation's metrics are in its Passes tab ([[plan-passes#metrics|Metrics]]).
+
 ## Export
 
 Export writes one gCode program per setup, with the tool changes the operator needs. An error in a setup's checks blocks its export; warnings do not.

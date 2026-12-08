@@ -21,6 +21,7 @@ import {
   type ProjectSnapshot,
   type ReferenceMeshReply,
   type InProcessStockReply,
+  type PlanMetricsReply,
   type ReferenceCompareViewReply,
   type ReferenceSectionReply,
   type WindowCloseRequest,
@@ -436,6 +437,17 @@ export function registerProjectIpc(
         : { ok: true, mesh: v.mesh, operations: v.operations }
     },
   )
+
+  // SM-11: a plan's optimisation metrics, the truth's swept in the compute worker
+  // (docs/architecture/stock-model.md#optimisation-metrics-sm-11)
+  ipcMain.handle(IPC.planMetrics, async (event, planId: unknown): Promise<PlanMetricsReply> => {
+    const key = sessionOf(event)?.session.boundKey
+    if (key === undefined || typeof planId !== 'string')
+      return { ok: false, error: NOT_A_WINDOW_ERROR }
+    const r = await host.planMetrics(key, planId)
+    if (r.isErr()) return { ok: false, error: agentError(r.unwrapErr()).error }
+    return { ok: true, metrics: r.unwrap() }
+  })
 
   ipcMain.handle(IPC.settingsUpdate, (event, patch: unknown): CallReply => {
     if (sessionOf(event) === undefined) return NOT_A_WINDOW

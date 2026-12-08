@@ -56,6 +56,8 @@ export interface EvaluationService {
    * stock); absent: the compare evaluates the design part instead.
    */
   evaluatePlan?(planId: string, signal: AbortSignal): AsyncAppResult<PartEvaluationState>
+  /** As `state`, for a plan's part (the scheduler's; SM-11's leftover); absent: not known. */
+  planState?(doc: ProjectDoc, planId: string): PartEvaluationState
 }
 
 /** The dispatcher, as the scheduler sees it. */

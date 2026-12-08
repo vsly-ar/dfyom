@@ -655,6 +655,68 @@ The one default to keep soft is SM-10c's per-setup zero on the plane (item 4).
 - **Proof:** the unit tests above; `plan-sim-tilted.test.ts` (the store with the in-thread host: ready, a mesh, no tiles, seek to the end and back); `plan-scene-fixture.test.ts` (each type under the stock and above the foot); `e2e/tilted-setup.e2e.ts` (hidden windows): the plane picked by its border, the Simulation ready with the Tilted chip, scrubbed and played; Run's setup change to the tilted setup lists "Sine vise · 12° · Front edge · 30 mm" and refuses to lay it live (`data-sim-refused="tilted"`). `DFYOM_SM10F_SHOTS=<dir>` writes the captures.
 - **Still open:** earlier axis cuts not in a tilted field; links not lowered on a tilted setup; Run does not lay a tilted setup live (STQ10); the tilted playback draws no tool; `stock.inProcess { through }` is kept in the core and IPC but no longer used by the renderer. The Z family's own `±z` sides and the axis frames' height-field fast paths stay: they are the families' grids, not an assumption about the setup (any frame goes through `sweepFrame`).
 
+## Optimisation metrics (SM-11)
+
+[Proposal § 5](proposal-stock-model.md#5-optimisation-engine-vision)'s metrics, measured per operation and per plan, shown in Plan and returned by `plan_get`. They score a plan for the user (and later the optimiser); none of them changes a toolpath.
+
+### Definitions
+
+Per **operation**: its toolpath as the export cuts it (the machining view: a roughing pass is its `<op>_rough` operation; its passes in the setup's pass order, `machiningSections`). Two kinds:
+
+- **Path metrics** read the moves alone (`src/core/toolpath/metrics.ts`, `pathMetrics`);
+- **Truth metrics** sweep the plan in machining order and measure each move against the material before it (`src/core/stock/plan-metrics.ts`, `stockMetrics`).
+
+| Metric     | Kind  | Definition                                                                                                                                                                                                                                                                                                                                                        |
+| ---------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Air feed   | truth | [§ The air-feed metric](#the-air-feed-metric) (`airFeed`): the feed length (mm), of it the air (fed moves removing less than 0.01 mm³ per mm), the air's share, the air at cutting feed (`cuttingAir`: without the stay-down links) and the air's time at the programmed feeds (s, no acceleration)                                                               |
+| Removed    | truth | The material the operation removes (mm³)                                                                                                                                                                                                                                                                                                                          |
+| Load       | truth | **Load constancy:** over the `cut` moves that are not air, the removal rate (mm³/min: the move's removed volume over its time at the programmed feed); its mean and its **coefficient of variation** (standard deviation ÷ mean), both weighted by time. A low CV is a constant load. Absent without such moves (a drilling)                                      |
+| Engagement | path  | The adaptive passes' measured engagement (AC6's per-move record, degrees): mean, p95 and max by length, the limit (the largest pass limit) and **over**, the share of the measured length above its own pass's limit. Absent without measured moves (offset passes, drilling)                                                                                     |
+| Smoothness | path  | **Sharp turns:** joints between two consecutive fed moves (each over 1 µm; a rapid or a drill cycle breaks the chain) where the direction turns by more than 30° (the tangents at the joint; an arc or helix by its end tangents); their count and **per metre** of feed. **Arc share:** the arcs' and helices' share of the feed length (G2/G3, not short lines) |
+| Continuity | path  | **Retracts** (moves with role `retract`, the Passes tab's count) and **rapids** (rapid moves); the **stay-down share**: the stay-down links' fed length over that plus the traverses' rapid length (the travel between cuts done staying down). Absent with neither                                                                                               |
+
+Per **plan** (the program: every operation not already cut):
+
+| Metric                 | Definition                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Air feed, removed      | The operations' sums; the share of the sums                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Engagement             | The largest max and the over share of all measured length                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Smoothness, continuity | Turns, retracts and rapids summed; per metre and the shares of the sums                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| **Leftover**           | The truth's volume after the whole plan (already-cut operations and their as-cut stamps included) minus the design part's (the plan's part evaluation, loose pieces included, so a through profile's frame counts on both sides), mm³, and its share of the material the design removes (stock − part). Signed: below 0 the truth removes more than the design (an overcut, or the cell). Tabs, an allowance no finish removes and workholding keep-outs are in it; the split by cause (rest, allowance, unreachable) is later |
+
+**Cycle time** is the plan's time estimate already ([plan-v0.1.md § Time estimate](../modes/plan-v0.1.md#time-estimate), by class DF225); the air's time is the one new split.
+
+### Rules
+
+| Rule                | Value                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The metric cell     | The finest cell from 0.1 mm up (0.05 mm steps) that keeps the largest face's grid within 1.5 M cells (`metricsCell`): 0.1 mm up to 122 × 122 mm, 0.2 mm at 300 × 200 mm. A finishing ring thinner than the cell may fall between the cell centres and read as air (the cell is in the result)                                                                                       |
+| The face's material | The air and the load are measured on each face's own height field (`CutGrid` in the face frame, as the corpus' air feed): the earlier operations of the same face (setups in order, sections in pass order) cut it first; material another face removed counts as there (a breakthrough from below reads as material from above). A tilted setup's operations have no truth metrics |
+| Already cut         | Operations already cut (DF135) are swept as the material before, not measured, and not in the plan's sums; the leftover's truth has them and the as-cut stamps (`simulateStock`)                                                                                                                                                                                                    |
+| Determinism         | Pure functions of the toolpaths, the stock, the frames and the cell                                                                                                                                                                                                                                                                                                                 |
+
+### Where it runs and its cache
+
+- **Path metrics** are computed when read and memoised per toolpath object (the toolpath cache holds the object, so the memo lives as long as the toolpath: its input hash is the key).
+- **Truth metrics** run in the compute worker (`plan.metrics`, toolpath lane): one sweep per face at the metric cell and `simulateStock` for the leftover's volume. The host keeps the last results per project by the input key (the cell, the stock, each section's operation, toolpath signature (its content and feeds) and pass type, the setups' frames, the stamps; the part evaluation's volume is read at answer time, so it is not in the key). `plan_get` reads that cache and never sweeps: a miss starts the job and answers `truth: "pending"` (ask again); a missing toolpath answers `"waiting"`; a toolpath that is not current is measured as last generated (`outdated: true`). Plan's window asks for them (`dfyom:plan.metrics`) after each generation, as the in-process stock.
+
+### Where it shows
+
+- **Plan dock, Passes tab:** under the pass numbers, the operation's metrics (air, load, engagement, sharp turns, arcs, stay-down) with (i).
+- **Plan summary** (nothing selected): a Metrics group for the plan (air, removed, leftover, engagement, sharp turns, arcs, retracts, stay-down) with (i).
+- **`plan_get`:** `metrics` (`plan.get`'s output only: output schemas are not in `tools/list`); the summary puts each operation's beside its time and the plan's at the top.
+
+### SM-11 implemented
+
+- Units: always mm, mm³, mm³/min, s and degrees in `plan_get`; the window converts (cm³ from 10 000 mm³, in³ in inch projects).
+- The plan's engagement p95 is the largest operation p95 (p95s do not add); its mean is length-weighted.
+- `plan_get` rounds to 3 significant places (shares to 0.001); the agent summary (`planSummary`) puts each operation's `metrics` (and `roughMetrics`, its roughing operation's) beside it and the plan's `metrics` with `truth` and `outdated`.
+- `airFeed` takes a per-move callback (`each`) so the load reads the same removal as the air, in one sweep.
+- `plan.metrics` (worker task) returns the per-operation truth and the volume; `createPlanMetricsService` keeps 8 results (LRU) and shares a running sweep among callers; an aborted sweep is not kept.
+- The window's `usePlanMetrics` asks `dfyom:plan.metrics` (`stock.metrics`), which waits for the sweep (`planMetricsWait`); `plan_get` (`planMetrics`) never waits.
+- Not yet: the leftover per operation and by cause; truth metrics on tilted setups (needs the frame sweep's per-move removal); the optimiser reading them.
+- Proof: `toolpath/metrics.test.ts` (turns, arcs, continuity, engagement), `stock/plan-metrics.test.ts` (cell, slot volume and load, the same slot again all air, an already-cut operation, key), `plan/metrics.test.ts` (waiting → pending → ready, one sweep, leftover); `e2e/plan-metrics.e2e.ts` (the summary's group, the Passes tab's, `plan_get`; captures with `DFYOM_SM11_SHOTS`).
+
 ## Code
 
 | Path                                        | What                                                                  |
@@ -680,6 +742,9 @@ The one default to keep soft is SM-10c's per-setup zero on the plane (item 4).
 | `src/core/geometry/region-stack.ts`         | The region stack's layers, the bands' readers, the view (SM-7)        |
 | `src/core/stock/region-stack.ts`            | The region stack's truth: contours, confirmed claims (SM-7)           |
 | `src/core/stock/air-feed.ts`                | The air-feed metric                                                   |
+| `src/core/toolpath/metrics.ts`              | Path metrics: engagement, sharp turns, arcs, continuity (SM-11)       |
+| `src/core/stock/plan-metrics.ts`            | Truth metrics: air, removed, load per operation; the cell (SM-11)     |
+| `src/core/plan/metrics.ts`                  | `plan_get`'s metrics, the key, the host's cache, leftover (SM-11)     |
 | `src/core/stock/adaptive-seed.ts`           | Who reads the truth, the seed an adaptive rest reads (SM-8)           |
 | `src/core/plan/truth-before.ts`             | The simulations of the truth before an operation (SM-8)               |
 | `src/core/plan/flags.ts`                    | The region-stack and truth-seed flags                                 |

@@ -123,6 +123,7 @@ import {
 import { planPendingApply } from './pending'
 import { mergeDrawing } from './drawing'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
+import { planMetrics, PlanMetricsSchema } from './metrics'
 import {
   clampFindings,
   currentSetupLinks,
@@ -2001,15 +2002,19 @@ const planGet = defineQuery({
       .describe(
         'DF198: per placed setup on the plan machine, what the machine reaches on the stock (setup frame, mm) and the bed holes the placement matches; absent = none placed',
       ),
+    // SM-11: docs/architecture/stock-model.md#optimisation-metrics-sm-11 (never sweeps here)
+    metrics: PlanMetricsSchema.optional(),
   }),
   run(doc, args, ctx) {
     const where = 'plan.get'
     return findPlanDTO(doc, args.planId, where).map((plan) => {
       const reach = placedReach(plan, doc.unitSystem, ctx.services.region2d)
+      const metrics = planMetrics(doc, args.planId, ctx.services)
       return {
         plan,
         effectiveClearance: effectiveClearances(plan, doc.unitSystem),
         ...(reach.length === 0 ? {} : { reach }),
+        ...(metrics === null ? {} : { metrics }),
       }
     })
   },
