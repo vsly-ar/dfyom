@@ -94,6 +94,54 @@ describe('design.shape.add', () => {
     expect(s.part().shapes).toBeUndefined()
   })
 
+  it('keeps a path built segment by segment: empty, one line, then a loop (DF320)', async () => {
+    const s = await setup()
+    const empty = { kind: 'path', start: ['0', '0'], segments: [], closed: true }
+    const r = (await s.run('design.shape.add', { partId: s.partId, items: [empty] })) as {
+      shapeId: string
+    }
+    const at = { partId: s.partId, shapeId: r.shapeId, index: 0 }
+    // empty: kept, and get says why it draws nothing (no resolved outline)
+    const got = query(s, 'design.shape.get', { partId: s.partId, shapeId: r.shapeId })
+    expect(JSON.stringify(got)).toContain('pathIncomplete')
+    // one line of a closed path encloses nothing yet: kept as well
+    await s.run('design.shape.item.update', {
+      ...at,
+      segments: [{ kind: 'line', to: ['10', '0'] }],
+    })
+    await s.run('design.shape.item.update', {
+      ...at,
+      segments: [
+        { kind: 'line', to: ['10', '0'] },
+        { kind: 'line', to: ['10', '10'] },
+      ],
+    })
+    const done = query(s, 'design.shape.get', { partId: s.partId, shapeId: r.shapeId })
+    expect(JSON.stringify(done)).not.toContain('pathIncomplete')
+    // a real error is still refused
+    await s.fail(
+      'design.shape.item.update',
+      {
+        ...at,
+        segments: [
+          { kind: 'line', to: ['10', '0'] },
+          { kind: 'arc', to: ['10', '30'], radius: '1' },
+        ],
+      },
+      'model.invariant',
+    )
+    // an empty path beside a rectangle adds nothing: the shape is the rectangle
+    await s.run('design.shape.update', {
+      partId: s.partId,
+      shapeId: r.shapeId,
+      items: [rect, { ...empty, op: 'subtract' }],
+    })
+    const both = query(s, 'design.shape.get', { partId: s.partId, shapeId: r.shapeId }) as {
+      resolved?: { area: number }
+    }
+    expect(both.resolved?.area).toBeCloseTo(40 * 20 - (4 - Math.PI) * 9, 3)
+  })
+
   it('fails without a 2D port', async () => {
     const s = await designSetup()
     await s.fail('design.shape.add', { partId: s.partId, items: [rect] }, 'internal.unexpected')

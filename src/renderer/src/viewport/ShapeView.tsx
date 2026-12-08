@@ -21,7 +21,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react'
-import { itemChain } from '../../../core/design/shape-items'
+import { isIncompletePath, itemChain } from '../../../core/design/shape-items'
 import type { ShapeItem } from '../../../core/design/shape.dto'
 import type { Bounds2, Element as Element2 } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
@@ -236,7 +236,12 @@ function itemElements(
   n: number,
 ): { elements: Element2[]; closed: boolean } | undefined {
   if (item === undefined) return undefined
-  const chain = itemChain(item, n, [])
+  const chain =
+    itemChain(item, n, []) ??
+    // DF320: a path being drawn (no outline yet) shows its segments so far, open
+    (item.kind === 'path' && isIncompletePath(item)
+      ? itemChain({ ...item, closed: false, fillets: [] }, n, [])
+      : undefined)
   return chain === undefined
     ? undefined
     : { elements: [...chain.loop.elements], closed: chain.closed }
@@ -288,6 +293,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     bounds: viewBounds,
     insetRight: inset,
     fitWhen: drawing !== null,
+    fitOnOverflow: drag === null,
   })
   const { fit } = flat
   const v = flat.view
@@ -995,6 +1001,8 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         <div
           className={styles['valueChip']}
           style={{ left: chipAt[0] + 14, top: chipAt[1] + 14 }}
+          // DF321: the dragged position always shows; a position the shape cannot take is tinted
+          data-invalid={bad !== null ? '' : undefined}
           data-testid="shape-value-chip"
         >
           {readoutText(drag?.last ?? keyDrag?.last ?? item, chipHandle, units, true)}

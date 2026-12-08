@@ -76,6 +76,11 @@ export function useFlatViewport(opts: {
   refitKey?: string
   fitWhen?: boolean
   margin?: number
+  /**
+   * DF320: until the user pans or zooms, fit again when the bounds grow out of the view (a path
+   * drawn segment by segment); false while a handle is dragged, so the view holds still.
+   */
+  fitOnOverflow?: boolean
 }): FlatViewport {
   const { rootRef, size, bounds } = opts
   const inset = opts.insetRight ?? 0
@@ -104,6 +109,18 @@ export function useFlatViewport(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size.width, size.height, fitWhen, inset, opts.refitKey])
   const current = view ?? fitted(size.width, size.height)
+  // DF320: bounds that left the (untouched) view fit again
+  const overflowFit = opts.fitOnOverflow ?? false
+  useEffect(() => {
+    if (!overflowFit || touched.current || !fitWhen || view === null || bounds === undefined) return
+    // the view is fitted to the new bounds once, like the size effect above (a guarded refit,
+    // not a render cascade: the next run finds the bounds in view)
+    if (!boundsInView(bounds, view, Math.max(size.width - inset, size.width / 3), size.height))
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      fit()
+    // the bounds and the flag only: the view's own changes never refit
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bounds, overflowFit])
 
   // wheel: zoom to the cursor, a trackpad scroll pans; not passive, so it can prevent scrolling
   useEffect(() => {
@@ -175,4 +192,13 @@ export function FlatGrid({
       ))}
     </g>
   )
+}
+
+/** Whether `b` lies within the `w` × `h` px drawn by `v` (screen y down). */
+export function boundsInView(b: Bounds2, v: FlatView, w: number, h: number): boolean {
+  const x0 = v.ox + b.min[0] * v.scale
+  const x1 = v.ox + b.max[0] * v.scale
+  const y0 = v.oy - b.max[1] * v.scale
+  const y1 = v.oy - b.min[1] * v.scale
+  return x0 >= 0 && y0 >= 0 && x1 <= w && y1 <= h
 }

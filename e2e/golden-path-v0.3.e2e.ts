@@ -421,19 +421,23 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await se.keyboard.press('Escape')
   await expect(chip).toHaveCount(0)
 
-  // ── the two step corners filleted in the segment table (X1: vertex 72 → 1, vertex 0 → 0.25) ─
-  const segmentsGrid = shapeInspector.getByRole('grid', { name: 'Segments of Path 1' })
-  await expect(segmentsGrid).toBeVisible()
-  const rows = await segmentsGrid.getByRole('row').count()
-  const segmentCount = rows - 1
+  // ── the two step corners filleted in the segment list (X1: vertex 72 → 1, vertex 0 → 0.25) ──
+  const segmentList = shapeInspector.getByRole('list', { name: 'Segments of Path 1' })
+  await expect(segmentList).toBeVisible()
+  const segmentCount = await segmentList.getByRole('listitem').count()
   for (const f of FILLETS) {
-    // a vertex is the end of the segment before it; vertex 0 of the closed path ends the last one
-    const label =
-      f.vertex === 0
-        ? (await input(shapeInspector, 'Fillet at start').count()) > 0
-          ? 'Fillet at start'
-          : `Segment ${segmentCount} Fillet`
-        : `Segment ${f.vertex} Fillet`
+    // a vertex is the end of the segment before it; vertex 0 of the closed path ends the last
+    // one, or the start row's closing line; a fillet's field shows by its toggle (DF320)
+    const atStart =
+      f.vertex === 0 &&
+      (await shapeInspector.getByRole('button', { name: 'Fillet at start' }).count()) > 0
+    const row = f.vertex === 0 ? segmentCount : f.vertex
+    const label = atStart ? 'Fillet at start' : `Segment ${row} Fillet`
+    await shapeInspector
+      .getByRole('button', {
+        name: atStart ? 'Fillet at start' : `Fillet at the end of Segment ${row}`,
+      })
+      .click()
     await setField(shapeInspector, label, f.radius)
     await expect(input(shapeInspector, label)).toHaveValue(new RegExp(`^${f.radius}`))
   }
@@ -544,7 +548,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
     await setField(inspector, 'Depth', '3.9')
   }
 
-  // ── an `on` groove along an open path: a line and a tangent arc, built in the segment table
+  // ── an `on` groove along an open path: a line and a tangent arc, built in the segment list
   shapes = await openPartSetup(page, 'Shapes')
   await shapes.getByRole('button', { name: 'Add shape' }).click()
   await page.getByRole('menuitem', { name: 'Path' }).click()
@@ -554,19 +558,14 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await expect(shapeInspector.getByRole('heading', { name: 'Label groove' })).toBeVisible()
   await shapeInspector.getByRole('switch', { name: 'Closed' }).click()
   await expect(shapeInspector.getByRole('switch', { name: 'Closed' })).not.toBeChecked()
-  // segment 1 stays the line to (40, 0); segment 2 becomes a tangent arc to (60, 20)
+  // a new path is its start only (DF320): a line, then a tangent arc to (60, 20)
+  for (let k = 0; k < 2; k++)
+    await shapeInspector.getByRole('button', { name: 'Add segment' }).click()
+  await setField(shapeInspector, 'Segment 1 End X', '40')
+  await setField(shapeInspector, 'Segment 1 End Y', '0')
   await choose(se, shapeInspector, 'Segment 2 Type', 'Tangent arc')
   await setField(shapeInspector, 'Segment 2 End X', '60')
   await setField(shapeInspector, 'Segment 2 End Y', '20')
-  // the row's actions are its context menu (DF70): right-click anywhere on the row
-  await shapeInspector
-    .getByRole('row')
-    .filter({ has: se.getByLabel('Segment 3 End X') })
-    .click({ button: 'right' })
-  await se
-    .getByRole('menu', { name: 'Actions for segment 3' })
-    .getByRole('menuitem', { name: 'Remove segment 3' })
-    .click()
   await expect(
     shapeInspector.getByRole('list', { name: 'Items in order' }).getByRole('button', {
       name: /Open path · 2 segments/,

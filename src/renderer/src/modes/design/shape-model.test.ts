@@ -14,8 +14,10 @@ import {
   issueField,
   issueItem,
   itemNumbers,
+  liveSource,
   newItemArgs,
   niceStep,
+  numberAtPath,
 } from './shape-model'
 
 const len = (s: string) => qty('length', s)
@@ -97,7 +99,22 @@ describe('shape model', () => {
   it('starts new items with sensible defaults in the project units', () => {
     expect(newItemArgs('rectangle', 'mm')).toMatchObject({ kind: 'rectangle', length: '40' })
     expect(newItemArgs('circle', 'mm')).toMatchObject({ kind: 'circle', diameter: '20' })
-    expect(newItemArgs('path', 'mm')).toMatchObject({ kind: 'path', closed: true })
+    // DF320: a new path is its start point only
+    expect(newItemArgs('path', 'mm')).toEqual({
+      kind: 'path',
+      start: ['0', '0'],
+      segments: [],
+      closed: true,
+    })
+  })
+
+  it('gives a dragged field the number under the pointer (DF321)', () => {
+    const n = itemNumbers(path)
+    expect(numberAtPath(n, ['segments', 1, 'to', 0])).toBe(40)
+    expect(numberAtPath(n, ['segments', 0, 'radius'])).toBeUndefined()
+    // the stored source with the dragged number, to 0.01 mm
+    expect(liveSource(len('40'), 55.123)).toBe('55.12')
+    expect(liveSource(len('20 mm'), 7.5)).toBe('7.5 mm')
   })
 })
 

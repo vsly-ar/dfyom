@@ -6,6 +6,8 @@
 // shapes, the report's "Edit shape" opens the first) and "Import report" for an imported shape.
 // Doc: docs/conventions/ui.md#shape-editor, #reordering-lists-d45, #import-svg-where-it-is-looked-for-df49,
 // docs/modes/design-v0.3.md#shape-definition
+import { Quantity } from '../../../../core/quantity/quantity'
+import { onlyIncomplete } from '../../../../core/design/shape'
 import { useRef, useState } from 'react'
 import type { ShapeDTO, ShapeItemDTO, ShapeOp } from '../../../../core/design/shape.dto'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
@@ -33,7 +35,6 @@ import {
   QuantityInput,
   ReorderStatus,
   SegmentedControl,
-  Switch,
   useReorder,
   type FieldIconName,
   type FieldMessage,
@@ -44,7 +45,7 @@ import {
 import styles from './Design.module.css'
 import { defaultUnit, quantityOf, type DesignPart } from './model'
 import { NameField } from './NameField'
-import { SegmentTable } from './SegmentTable'
+import { SegmentList } from './SegmentList'
 import { ImportReportDialog } from './ImportReportDialog'
 import { OffsetDialog } from './OffsetDialog'
 import { addShapeEntries, useSvgImport } from './ShapeList'
@@ -52,12 +53,13 @@ import { shapeLoops } from './ShapePicker'
 import { ShapeKindIcon } from './ShapeKindIcon'
 import { adjustedNote, RoundField } from './RoundField'
 import {
-  endVertex,
   fieldUpdate,
   issueField,
   itemNumbers,
   itemSources,
+  liveSource,
   newItemArgs,
+  numberAtPath,
   type DrawnItemKind,
 } from './shape-model'
 import { useCommand } from './useDesign'
@@ -233,18 +235,25 @@ export function ShapeInspector({
             onRemove={remove}
           />
         </InspectorGroup>
-        <InspectorGroup title={t.fields} heading={t.itemLabel(dto.kind, index + 1)}>
-          <ItemFields ctx={ctx} />
-        </InspectorGroup>
         {dto.kind === 'path' ? (
-          <SegmentTable
+          // DF320: a path's fields are its Start row and segment rows
+          <SegmentList
             ctx={ctx}
             selected={editor?.shapeId === shape.id ? editor.segment : null}
             onSelect={(k) => selectItem(index, k)}
           />
-        ) : null}
+        ) : (
+          <InspectorGroup title={t.fields} heading={t.itemLabel(dto.kind, index + 1)}>
+            <ItemFields ctx={ctx} />
+          </InspectorGroup>
+        )}
         <InspectorGroup title={t.summary}>
-          {info?.issues !== undefined && info.issues.length > 0 ? (
+          {info?.issues !== undefined && onlyIncomplete(info.issues) ? (
+            // DF320: paths with no outline yet: empty, not wrong
+            <p className={styles['shapeEmpty']} role="status">
+              {shapeMessages.view.noOutline}
+            </p>
+          ) : info?.issues !== undefined && info.issues.length > 0 ? (
             // RL10: a short error title; the sentence is its (i) and in the status text
             <p className={styles['shapeInvalid']} role="status">
               <span>{t.invalid}</span>
@@ -473,6 +482,12 @@ export function ShapeItemList({
 
 const KIND_OF: Record<string, QuantityKind> = { rotation: 'angle', sides: 'scalar' }
 
+/** DF321: the quantity a dragged field shows (its source with the dragged number), if it parses. */
+function liveQuantity(dto: QuantityDTO, mm: number): Quantity | undefined {
+  const q = Quantity.parse(liveSource(dto, mm), { kind: dto.kind, defaultUnit: dto.defaultUnit })
+  return q.isOk() ? q.unwrap() : undefined
+}
+
 /** The help tip of an item field by its first path step (`center`, `fillets` → the start fillet). */
 function tipOf(key: string): (typeof t.tips)[keyof typeof t.tips] | undefined {
   if (key === 'fillets') return t.tips.startFillet
@@ -507,6 +522,12 @@ export function ItemQuantity({
   let q: unknown = ctx.dto
   for (const seg of path) q = (q as Record<string | number, unknown> | undefined)?.[seg]
   const dto = q as QuantityDTO | undefined
+  // DF321: while a handle drags this value, the field shows where it is now, valid or not
+  const preview = useUi((s) => s.shapePreview)
+  const dragged =
+    preview?.shapeId === ctx.shape.id && preview.index === ctx.index
+      ? numberAtPath(preview.item, path)
+      : undefined
   const kind = KIND_OF[String(path[0])] ?? 'length'
   const unitKind = kind === 'angle' ? 'angle' : kind === 'scalar' ? 'scalar' : 'length'
   const error = ctx.errors?.byField.get(key)
@@ -524,7 +545,12 @@ export function ItemQuantity({
     stepKind,
     ...(path[0] === 'sides' ? { stepMax: 12 } : {}),
     defaultUnit: defaultUnit(unitKind, ctx.part.units),
-    value: dto === undefined ? undefined : quantityOf(dto),
+    value:
+      dto === undefined
+        ? undefined
+        : dragged !== undefined
+          ? (liveQuantity(dto, dragged) ?? quantityOf(dto))
+          : quantityOf(dto),
     onCancelGesture: ctx.cancelGesture,
     messages,
     ...(ctx.part.table ? { resolver: ctx.part.table.resolver(0) } : {}),
@@ -544,7 +570,7 @@ export function ItemQuantity({
   )
 }
 
-function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element {
+function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element | null {
   const item = ctx.dto
   const centre = (
     <div className={styles['pair']}>
@@ -661,46 +687,9 @@ function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element {
           />
         </>
       )
-    case 'path': {
-      const n = itemNumbers(item)
-      const closingLine =
-        n?.kind === 'path' && n.closed && endVertex(n, n.segments.length - 1) !== 0
-      const error = ctx.errors?.byField.get('closed')
-      return (
-        <>
-          <div className={styles['pair']}>
-            <ItemQuantity
-              ctx={ctx}
-              path={['start', 0]}
-              stepKind="xy"
-              label={t.startX}
-              icon="positionX"
-            />
-            <ItemQuantity
-              ctx={ctx}
-              path={['start', 1]}
-              stepKind="xy"
-              label={t.startY}
-              icon="positionY"
-            />
-          </div>
-          <Field
-            label={t.closed}
-            kind="toggle"
-            info={t.tips.closed}
-            messages={error ? [{ id: 'error:closed', severity: 'error', text: error }] : []}
-          >
-            <Switch
-              label={t.closed}
-              hideLabel
-              checked={item.closed}
-              onCheckedChange={(closed) => ctx.send({ closed })}
-            />
-          </Field>
-          {closingLine ? <StartFillet ctx={ctx} /> : null}
-        </>
-      )
-    }
+    case 'path':
+      // the Start row and the segment rows (SegmentList, DF320)
+      return null
     case 'offset': {
       // the source is fixed once added (pick another by removing the item and "Add item" →
       // "Offset…", U3); the core changes it by replacing the item list (design.shape.update)
@@ -733,45 +722,6 @@ function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element {
       )
     }
   }
-}
-
-/** The fillet at vertex 0 of a closed path that closes with a line (no segment row ends there). */
-function StartFillet({ ctx }: { ctx: ItemEditContext }): React.JSX.Element | null {
-  const item = ctx.dto
-  if (item.kind !== 'path') return null
-  const at = (item.fillets ?? []).findIndex((f) => f.vertex === 0)
-  if (at < 0)
-    return (
-      <QuantityInput
-        label={t.startFillet}
-        stepKind="small"
-        kind="length"
-        defaultUnit={defaultUnit('length', ctx.part.units)}
-        value={undefined}
-        optional
-        placeholder={t.noneZero}
-        info={t.tips.startFillet}
-        illustration={<FieldIcon name="corner" />}
-        onCommit={(v) => {
-          if (v === undefined) return
-          ctx.send({
-            fillets: [
-              ...((itemSources(item) as { fillets?: unknown[] }).fillets ?? []),
-              { vertex: 0, radius: v.source },
-            ],
-          })
-        }}
-      />
-    )
-  return (
-    <ItemQuantity
-      ctx={ctx}
-      path={['fillets', at, 'radius']}
-      stepKind="small"
-      label={t.startFillet}
-      icon="corner"
-    />
-  )
 }
 
 /**

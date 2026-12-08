@@ -182,21 +182,20 @@ test('shape editor: a segment row opens its actions by right-click and Shift+F10
   const shapes = await openPartSetup(first, 'Shapes')
   await shapes.getByRole('button', { name: 'Add shape' }).click()
   await first.getByRole('menuitem', { name: 'Path' }).click()
-  // the Shape Editor window (DF94) shows the path's segment table
+  // the Shape Editor window (DF94) shows the path's segment list: empty (DF320), three added
   const { page, inspector } = await shapeEditorWindow(dfyom.app)
-  const grid = inspector.getByRole('grid', { name: /Segments of Path 1/ })
-  await expect(grid).toBeVisible()
-  // no button in the row: its actions are the row's context menu
-  await expect(grid.getByRole('button', { name: /^Actions for segment/ })).toHaveCount(0)
+  const list = inspector.getByRole('list', { name: /Segments of Path 1/ })
+  for (let k = 0; k < 3; k++) await inspector.getByRole('button', { name: 'Add segment' }).click()
   // by CSS: the open menu hides the rest from the accessibility tree (modal)
-  const row = (n: number) => grid.locator('tbody tr').nth(n - 1)
-  const table = inspector.locator('table[role="grid"]')
+  const row = (n: number) =>
+    inspector.locator('ol[aria-label^="Segments of Path 1"] > li').nth(n - 1)
+  await expect(list.locator(':scope > li')).toHaveCount(3)
 
   // right-click on row 2: its menu at the pointer, the row selected
-  await row(2).click({ button: 'right' })
+  await row(2).click({ button: 'right', position: { x: 4, y: 4 } })
   const menu = page.getByRole('menu', { name: 'Actions for segment 2' })
   await expect(menu).toBeVisible()
-  await expect(table.locator('tbody tr').nth(1)).toHaveAttribute('aria-selected', 'true')
+  await expect(row(2)).toHaveAttribute('data-selected', '')
   await expect(menu.getByRole('menuitem')).toHaveText([
     /^Move segment 2 up/,
     /^Move segment 2 down/,
@@ -206,16 +205,16 @@ test('shape editor: a segment row opens its actions by right-click and Shift+F10
   await page.keyboard.press('Escape')
   await expect(menu).toBeHidden()
 
-  // Shift+F10 on a cell of row 3: its menu; Escape brings the focus back to the cell
-  const cell = row(3).getByRole('gridcell').first()
-  await cell.focus()
+  // Shift+F10 on row 3's number: its menu; Escape brings the focus back to it
+  const num = inspector.getByRole('button', { name: /^Segment 3:/ })
+  await num.focus()
   await page.keyboard.press('Shift+F10')
   await expect(page.getByRole('menu', { name: 'Actions for segment 3' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(cell).toBeFocused()
+  await expect(num).toBeFocused()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Remove segment 3' }).click()
-  await expect(grid.getByRole('row')).toHaveCount(3)
+  await expect(list.locator(':scope > li')).toHaveCount(2)
 })
 
 test('shapes dialog: a shape row opens its actions by right-click and Shift+F10 (DF70)', async ({

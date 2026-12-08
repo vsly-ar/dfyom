@@ -12,6 +12,7 @@ import {
   definitionOf,
   itemToDTO,
   lookupInDtos,
+  onlyIncomplete,
   resolveShape,
   withOffsetSources,
   type ShapeLookup,
@@ -32,7 +33,8 @@ export function nextShapeNumber(shapes: readonly ShapeDTO[]): number {
  * Resolves the items of shape `self` (the shape's invariants, offset sources from the part's
  * `shapes`) and returns their DTOs. The shapes offsetting `self` through any chain are resolved
  * again with the new items: one that would no longer resolve refuses the edit, its issues at
- * `shapes.<id>.items.<n>.<param>` (docs/modes/design-llm-first.md#offset-item).
+ * `shapes.<id>.items.<n>.<param>` (docs/modes/design-llm-first.md#offset-item). A shape that only
+ * draws nothing yet (`pathIncomplete`, DF320) is kept: it is empty, not invalid.
  */
 export function settleItems(
   port: Region2dPort,
@@ -45,7 +47,9 @@ export function settleItems(
   const mine = definitionOf(items)
   const lookup: ShapeLookup = (id) => (id === self ? mine : stored(id))
   const r = resolveShape(port, withOffsetSources(mine, lookup, new Set([self])))
-  if (r.isErr()) return Err(r.unwrapErr().withContext(where))
+  // DF320: a shape whose paths draw nothing yet is kept (built segment by segment)
+  if (r.isErr() && !onlyIncomplete(r.unwrapErr().issues))
+    return Err(r.unwrapErr().withContext(where))
   for (const id of shapesOffsetting({ shapes }, self)) {
     const def = lookup(id)
     if (def === undefined) continue
