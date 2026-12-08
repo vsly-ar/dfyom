@@ -116,6 +116,15 @@ The one difference, accepted as the fix SM-4 recorded: on a width that is not a 
 
 Deviation keeps `simulateHeightmap`: its reference maps sample the part on each face's own grid from v = 0, and the one-grid −z map would shift its samples against them by up to a cell on such stocks. Its numbers are unchanged.
 
+### Material fingerprints
+
+A model's **material fingerprint** (`materialFingerprint`, `src/core/stock/testing/fingerprint.ts`) hashes a snapshot's values (keys sorted, typed arrays byte for byte; FNV-1a in two lanes) **without its content key** (`key`, at every level): the key names how the material was reached, not the material, so a change of what keys hash leaves it alone; only a change that cuts differently moves it. A change that means to cut differently updates the pinned values with its reason.
+
+- `stock/material-fingerprint.test.ts` (in `npm run check`, under 1 s): the enclosure programs at 1 mm from the top and bottom into three families, from a +y side face, and tilted 15° through `sweepFrame`.
+- `stock/tri-dexel.perf.ts` (`npm run perf`): the same cases at 0.25 mm and the memory case.
+
+**Re-pinned 2026-12-08.** The perf file's first fingerprints (with the interval pool, `de629300`/`4f599a8f`) hashed the key too. SM-10r (`86d58f08`) changed the keys on purpose (the setup frame's twelve numbers, [§ SM-10r implemented](#sm-10r-implemented)), so the top + bottom and side values stopped matching while every material field (the Z surfaces, owners, pools, the X and Y families) stayed the same bytes. Found by bisecting `4f599a8f..c17ea4e7`; the key-free values read the same at `4f599a8f`, `33c7e559` (before SM-10r) and after SM-10h.
+
 ### Budgets (measured)
 
 `src/core/stock/z-dexel.perf.ts` (`npm run perf`, 2026-12-07):
@@ -136,7 +145,7 @@ SM-6 and SM-6b, `src/core/stock/tri-dexel.perf.ts` (`npm run perf`, 2026-12-07, 
 | Sweep, the enclosure top program on a +y face (250 × 40 × 200) vs from the top | ≤ 3× the Z family | 3.3 s vs 145 ms (22.7×) | **Not met:** 678 ms vs 141 ms (4.8×); the same volume (740 888 mm³)         |
 | Memory, 300 × 200 × 50 at 0.25 mm, three families (1.36 M rays)                | —                 | as SM-6b                | 25.2 MB uncut; 70.6 MB with every ray in three intervals (snapshot 63.6 MB) |
 
-The interval pool's slot reuse (2026-12-08, [§ SM-10a measured](#sm-10a-measured)): base and new alternated on one loaded machine, the lowest of three medians of five; every model's snapshot fingerprint unchanged (`tri-dexel.perf.ts` pins them):
+The interval pool's slot reuse (2026-12-08, [§ SM-10a measured](#sm-10a-measured)): base and new alternated on one loaded machine, the lowest of three medians of five; every model's snapshot fingerprint unchanged (`tri-dexel.perf.ts` pins them, [§ Material fingerprints](#material-fingerprints)):
 
 | What                                        | Before         | After                  |
 | ------------------------------------------- | -------------- | ---------------------- |
@@ -776,6 +785,7 @@ Per **plan** (the program: every operation not already cut):
 | `src/core/stock/frames.ts`                  | Rigid setup frames: `rigidFrame`, `turnFrame`, to and from (SM-10a)   |
 | `src/core/stock/frame-sweep.ts`             | `FrameGrid`, the walk, reads in any frame (SM-10a)                    |
 | `src/core/stock/testing/manifold-oracle.ts` | The Manifold oracle the tri-dexel tests share                         |
+| `src/core/stock/testing/fingerprint.ts`     | `materialFingerprint`: a snapshot's material, the key left out        |
 | `src/core/geometry/plane.ts`                | User planes: `planeFrame`, the section, DFM in the plane (SM-10b)     |
 | `src/core/toolpath/setup-frame.ts`          | One resolved setup frame per setup, the families from it (SM-10r)     |
 | `src/core/plan/setup-frame.ts`              | A plan setup's tilt geometry and resolved frame (SM-10r)              |

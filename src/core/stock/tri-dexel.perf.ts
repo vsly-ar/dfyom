@@ -26,6 +26,7 @@ import { FrameGrid, type FrameSweepStats } from './frame-sweep'
 import { turnFrame } from './frames'
 import { faceSetupFrame } from './query'
 import { simulateStock } from './simulate-stock'
+import { materialFingerprint as fingerprint } from './testing/fingerprint'
 import { TriDexel } from './tri-dexel'
 
 const MB = 1024 * 1024
@@ -38,11 +39,16 @@ const CEILING = 8
  */
 const TILTED_CEILING = 4
 
-/** The models' fingerprints (`fingerprint`), taken before the pool reused its slots (2026-12-08). */
-const TOP_BOTTOM = 'db4efb7ed76de41e'
-const SIDE = '7ff90b48343f19b6'
-const MEMORY = '4ce9192028628034'
-const TILTED = '9aab1ee4364e76b2'
+/**
+ * The models' material fingerprints (`materialFingerprint`, the content key left out). Re-pinned
+ * 2026-12-08: the values pinned with the interval pool hashed the snapshot's key too, which SM-10r
+ * (86d58f08) changed on purpose (the setup frame keyed by its twelve numbers); the material is the
+ * same bytes (these values read the same at 4f599a8f, the pool's merge).
+ */
+const TOP_BOTTOM = '28129e244d3e96e2'
+const SIDE = '930173f8af4a0886'
+const MEMORY = '7d141ef898a51fd4'
+const TILTED = 'a1140aac479b2332'
 
 /** Whether two snapshots hold the same values, typed arrays compared byte for byte. */
 function sameBytes(a: unknown, b: unknown): boolean {
@@ -60,37 +66,6 @@ function sameBytes(a: unknown, b: unknown): boolean {
   return ka.every((k) =>
     sameBytes((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
   )
-}
-
-/**
- * A fingerprint of a snapshot's values (keys sorted, typed arrays byte for byte; FNV-1a in two
- * lanes): the interval pool's layout (slots reused, compacted) never changes the truth, so these
- * stay pinned until a change means to cut differently (then they are updated with it).
- */
-function fingerprint(o: unknown): string {
-  let a = 0x811c9dc5
-  let b = 0x01000193
-  const byte = (x: number) => {
-    a = Math.imul(a ^ x, 0x01000193) >>> 0
-    b = Math.imul(b ^ x, 0x0100019d) >>> 0
-  }
-  const text = (t: string) => {
-    for (let i = 0; i < t.length; i++) byte(t.charCodeAt(i) & 0xff)
-  }
-  const walk = (v: unknown): void => {
-    if (ArrayBuffer.isView(v)) {
-      text(`T${v.byteLength}`)
-      const x = new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
-      for (let i = 0; i < x.length; i++) byte(x[i]!)
-    } else if (typeof v !== 'object' || v === null) text(`V${String(v)}`)
-    else
-      for (const k of Object.keys(v).sort()) {
-        text(`K${k}`)
-        walk((v as Record<string, unknown>)[k])
-      }
-  }
-  walk(o)
-  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')
 }
 
 /** The lowest of three medians of `n` runs each, after a warm-up (as z-dexel.perf.ts). */
