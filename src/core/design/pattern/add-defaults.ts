@@ -1,8 +1,9 @@
 /**
  * Hardening DF309 (UX audit 2026-12-08 #15): the margin and gap Add → Pattern sends, so a new
  * pattern starts modest instead of covering the whole face (241 cells and "Heavy pattern" on a
- * lid). The area is the face's middle half each way (a margin of a quarter of the face, at least
- * the default margin), and the gap grows from its default until the default cell's lattice holds
+ * lid). The area is the face's middle half each way, but at least four default cells across where
+ * the face less the default margin has room (a small face keeps a few cells, not one); the margin
+ * is never below the default. The gap grows from its default until the default cell's lattice holds
  * at most `PATTERN_ADD_CELLS` cells. The command's own defaults (patterns.md § Model, what an agent
  * gets) are unchanged.
  * Doc: docs/modes/patterns.md#add-defaults-df309
@@ -48,9 +49,12 @@ export function patternAddArgs(
   units: UnitSystem,
 ): { margin: [string, string]; spacing: { gap: string } } {
   const s = SIZES[units]
-  const marginSteps = extent.map((e) =>
-    Math.max(Math.round(s.margin / s.step), Math.ceil(e / 4 / s.step - 1e-9)),
-  ) as [number, number]
+  // the middle half, but room for four cells across where the face has it
+  const least = 3 * (s.cell + s.gap) + s.cell
+  const marginSteps = extent.map((e) => {
+    const side = Math.max(e / 2, Math.min(e - 2 * s.margin, least))
+    return Math.max(Math.round(s.margin / s.step), Math.floor((e - side) / 2 / s.step + 1e-9))
+  }) as [number, number]
   const area = extent.map((e, i) => e - 2 * marginSteps[i]! * s.step)
   let gapSteps = Math.round(s.gap / s.step)
   const count = (g: number) =>

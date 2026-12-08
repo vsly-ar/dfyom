@@ -11,20 +11,32 @@ const region2d = nodeRegion2d()
 const stock = (length: string, width: string) => ({ ...testStock(), length, width })
 
 describe('patternAddArgs (DF309)', () => {
-  it('keeps the default gap on a small face and the middle half of it', () => {
+  it('keeps the default gap on a small face and the middle half of it, four cells across', () => {
+    // 100 long: the middle 50; 60 wide: half is 30, so 38 (four Ø 8 cells, gap 2)
     expect(patternAddArgs([100, 60], 'mm')).toEqual({
-      margin: ['25 mm', '15 mm'],
+      margin: ['25 mm', '11 mm'],
       spacing: { gap: '2 mm' },
     })
+    // a 40 × 40 face: the face less the default margin (four cells do not fit)
+    expect(patternAddArgs([40, 40], 'mm').margin).toEqual(['5 mm', '5 mm'])
     // never less than the default margin
     expect(patternAddArgs([16, 12], 'mm').margin).toEqual(['5 mm', '5 mm'])
   })
 
   it('writes inches in sixteenths', () => {
     expect(patternAddArgs([101.6, 63.5], 'inch')).toEqual({
-      margin: ['1"', '5/8"'],
+      margin: ['1"', '1/2"'],
       spacing: { gap: '1/16"' },
     })
+  })
+
+  it('leaves a small face more than one cell (real layout)', async () => {
+    const s = await designSetup({ services: { region2d }, stock: stock('40', '40') })
+    const out = (await s.run('design.pattern.add', {
+      partId: s.partId,
+      ...patternAddArgs([40, 40], 'mm'),
+    })) as { cells: number }
+    expect(out.cells).toBeGreaterThanOrEqual(4)
   })
 
   it('caps the cells on a large face by a larger gap (real layout)', async () => {

@@ -51,6 +51,16 @@ test('patterns: add a pattern, change its lattice and cell', async ({ dfyom }) =
   await expect(inspector.getByRole('heading', { name: 'Pattern 1' })).toBeVisible()
   const readout = inspector.locator('[data-pattern-readout]')
   await expect(readout).toHaveText(/^\d+ cells$/)
+  // DF309: it starts on the middle of the face; one 5 mm margin gives the whole face, where the
+  // lattices' packing shows
+  const modest = Number((await readout.textContent())?.split(' ')[0])
+  expect(modest).toBeLessThanOrEqual(60)
+  await inspector.locator('[data-margin-per-side]').click()
+  await setField(inspector, 'Margin', '5')
+  await expect(inspector.locator('[data-feature-field="margin.0"]')).toHaveCount(0)
+  await expect
+    .poll(async () => Number((await readout.textContent())?.split(' ')[0]))
+    .toBeGreaterThan(modest)
   const staggered = Number((await readout.textContent())?.split(' ')[0])
   expect(staggered).toBeGreaterThan(10)
   await expect(

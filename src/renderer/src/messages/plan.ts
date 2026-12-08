@@ -1936,7 +1936,8 @@ export const planMessages = {
       notGenerated: 'Not generated',
       outdated: 'Outdated',
     },
-    presets: 'Pass presets',
+    /** DF307: the tab's group holds the tool preset and the pass presets. */
+    presets: 'Presets',
     noTool: 'No tool',
     noToolHint: 'Choose a tool in the inspector first: its presets show here.',
     /** v0.7 PW12: the Presets tab (PresetsTab.tsx) and Save as preset (SavePresetDialog.tsx). */
