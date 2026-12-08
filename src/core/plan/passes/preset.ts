@@ -25,15 +25,23 @@ import {
   toolCandidates,
   type PresetCandidate,
 } from '../../presets/candidate'
-import { presetApplies, rankPresets, type RankContext, type RankedPreset } from '../../presets/rank'
+import {
+  isAdaptivePreset,
+  presetApplies,
+  rankPresets,
+  type RankContext,
+  type RankedPreset,
+} from '../../presets/rank'
 import {
   feedFieldsOf,
   type PlanDTO,
+  type PassDTO,
   type AppliedPresetDTO,
   type FeedField,
   type OverridesDTO,
 } from '../plan.dto'
-import { PASS_FIELDS } from './fields'
+import { fieldsOf, PASS_FIELDS } from './fields'
+import { targetOf } from './persisted'
 import type { PassType } from './model'
 
 /** The library's presets as candidates, and how many items did not load (skipped, shown). */
@@ -94,6 +102,43 @@ export function rankContext(p: {
     ...(takesClearing ? { takesClearing } : {}),
     now: p.now,
   }
+}
+
+/** A pass whose applied adaptive preset `dropAdaptivePresets` removed. */
+export interface PresetDropped {
+  readonly passId: string
+  readonly preset: string
+}
+
+/**
+ * AC6: removes the applied copy of an adaptive preset (`params.clearing` adaptive: its feed is
+ * raised for chip thinning) from each of `opId`'s passes that no longer clears adaptively (its
+ * clearing, the target's override first, is not adaptive, or the pass of `kind` takes no
+ * clearing): an offset clearing's first ring is a slot, and the raised feed would over-feed it.
+ * The pass's feeds then resolve as without the preset. A copy whose preset is no longer found
+ * (a removed library item) is kept. Mutates `passes`; returns what it dropped.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
+ */
+export function dropAdaptivePresets(
+  passes: PassDTO[],
+  opId: string,
+  kind: OperationKind,
+  lookup: ItemLookup | undefined,
+): PresetDropped[] {
+  const dropped: PresetDropped[] = []
+  for (const pass of passes) {
+    const applied = pass.feeds?.preset
+    const target = targetOf(pass, opId)
+    if (applied === undefined || target === undefined || pass.type === 'mark') continue
+    const found = findPreset(applied.id, lookup)
+    if (found === undefined || !isAdaptivePreset(found)) continue
+    const clearing = target.overrides?.clearing ?? pass.params?.clearing
+    if (fieldsOf(pass.type, kind).includes('clearing') && clearing === 'adaptive') continue
+    const { preset: _, ...feeds } = pass.feeds!
+    pass.feeds = feeds
+    dropped.push({ passId: pass.id, preset: applied.name })
+  }
+  return dropped
 }
 
 /** The preset `id` names: a built-in, or a library item (None: missing or unreadable). */

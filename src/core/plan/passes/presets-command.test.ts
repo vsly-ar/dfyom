@@ -203,6 +203,35 @@ describe('cutting presets through plan.operation.update (PW12)', () => {
     }
   })
 
+  it('AC6: switching the clearing back to offset drops an adaptive preset (a slot at its raised feed), reported', async () => {
+    const { pocket, passes, update } = await setup()
+    const clear = passes().find((p) => p.type === 'clear')!
+    const adaptive = 'builtin-clear-adaptive-flatendmill-aluminum'
+    const before = pocket().feeds
+    await update([{ id: clear.id, feeds: { preset: adaptive } }])
+    const raised = pocket().feeds['feedRate']!
+    expect(raised.source).toBe('preset')
+    // another edit that keeps adaptive: kept, nothing reported
+    expect(await update([{ id: clear.id, params: { bothWays: 'on' } }])).toEqual({})
+    expect(appliedOf(passes().find((p) => p.id === clear.id))?.id).toBe(adaptive)
+    // back to offset: dropped and reported; the feeds resolve as without it
+    const r = await update([{ id: clear.id, params: { clearing: 'offset' } }])
+    expect(r).toEqual({
+      presetsDropped: [{ passId: clear.id, preset: 'Adaptive clearing · Aluminium · flat' }],
+    })
+    expect(appliedOf(passes().find((p) => p.id === clear.id))).toBeUndefined()
+    expect(pocket().presetName).not.toBe('Adaptive clearing · Aluminium · flat')
+    // (as before the preset: the tool's own aluminium preset again)
+    expect(pocket().feeds).toEqual(before)
+    expect(pocket().feeds['feedRate']!.value).not.toBe(raised.value)
+    // the reverse: an offset preset stays when the pass turns adaptive (the generator caps it)
+    await update([{ id: clear.id, feeds: { preset: 'builtin-clear-flatendmill-aluminum' } }])
+    expect(await update([{ id: clear.id, params: { clearing: 'adaptive' } }])).toEqual({})
+    expect(appliedOf(passes().find((p) => p.id === clear.id))?.id).toBe(
+      'builtin-clear-flatendmill-aluminum',
+    )
+  })
+
   it('auto mode, a tool preset or null clear it; a tool change clears it', async () => {
     const { s, planId, pocket, passes, update } = await setup()
     const id = passes().find((p) => p.type === 'clear')!.id

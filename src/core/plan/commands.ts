@@ -49,7 +49,13 @@ import { PlanWarningSchema, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
 import { editPasses, PassArgSchema } from './passes/edit'
-import { applyPreset, findPreset, libraryPresets, passPresets } from './passes/preset'
+import {
+  applyPreset,
+  dropAdaptivePresets,
+  findPreset,
+  libraryPresets,
+  passPresets,
+} from './passes/preset'
 import { PRESETS_SHOWN } from '../presets/rank'
 import { PROVENANCES } from '../library/cutting-preset.dto'
 import { fieldsOf, isCutType } from './passes/fields'
@@ -1269,7 +1275,12 @@ const operationUpdate = defineCommand({
       .optional()
       .describe('Drawing: [dx, dy] mm by <passId>.<dimKey>; null removes'),
   }),
-  result: Empty,
+  result: z.object({
+    presetsDropped: z
+      .array(z.object({ passId: z.string(), preset: z.string() }))
+      .optional()
+      .describe('AC6: adaptive presets removed from passes that no longer clear adaptively'),
+  }),
   run(draft, args, ctx) {
     const where = 'plan.operation.update'
     const loaded = loadedFor(draft, args.planId, where)
@@ -1682,6 +1693,8 @@ const operationUpdate = defineCommand({
         )
       tidyFeeds(p)
     }
+    // AC6: an adaptive preset's raised feed only on a pass that clears adaptively
+    const presetsDropped = dropAdaptivePresets(work, op.id, kind, ctx.services.library?.lookup)
     const { setup, index: i } = index.unwrap()
     const draftPlan = draft.plans[args.planId]!
     // PW8: a roughing pass's tool: the library tool named, else (a new pass, or null) the auto
@@ -1748,7 +1761,7 @@ const operationUpdate = defineCommand({
         else other.stickout = plainCopy(op.stickout)
       }
     }
-    return Ok({})
+    return Ok(presetsDropped.length > 0 ? { presetsDropped } : {})
   },
 })
 
