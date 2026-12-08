@@ -15,7 +15,7 @@ import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { rect } from '../geometry/2d/testing/fixtures'
 import { len, libraryInput } from '../library/library.fixture'
-import { airFeed, type AirFeed } from '../stock/air-feed'
+import { airFeed, cuttingAir, type AirFeed } from '../stock/air-feed'
 import { createToolpathCache } from '../toolpath/cache'
 import { toGeneratorInputs } from '../toolpath/inputs'
 import type { Toolpath, ToolpathTool } from '../toolpath/model'
@@ -242,14 +242,22 @@ describe('SM-8 adaptive seeding through the plan', () => {
     expect(cov.gouge).toBe(0)
     expect(cov.belowFloor).toBe(0)
     expect(cov.leftover).toBeLessThan(0.05)
-    // the air feed (measured: 542 of 1,130 mm fed against P3's 1,115 of 1,648 mm; the same
-    // 886 mm³ removed; 341 before AC5's stall fixes, whose passes skim more) and the time (26 s
-    // against 62 s; 28.5 s before AC5)
+    // the air feed (measured: 660 of 1,130 mm fed against P3's 1,115 of 1,648 mm, the same
+    // 886 mm³ removed; at cutting feed 30 mm against P3's 29, the rest stay-down links: DF261's
+    // trimming made the loop's 214 mm along the Ø 8's walls links; 244 mm before it) and the time
+    // (24.8 s against 62 s; 26 s before DF261, 28.5 s before AC5)
     const air = airOf(roughs, endMill(3), after.rest)
     const p3 = airOf(roughs, endMill(3), before.rest)
+    const show = (a: AirFeed, tp: Toolpath) =>
+      `${a.air.toFixed(1)} of ${a.feed.toFixed(1)} mm (at cutting feed ` +
+      `${cuttingAir(a).toFixed(1)}), ${tp.stats.estimatedSeconds.toFixed(1)} s`
+    console.log(
+      `SM-8 lid rest air feed: seeded ${show(air, after.rest)}; P3 ${show(p3, before.rest)}`,
+    )
     expect(air.removed).toBeCloseTo(p3.removed, 0)
-    expect(air.air).toBeLessThan(0.5 * p3.air)
-    expect(after.rest.stats.estimatedSeconds).toBeLessThan(before.rest.stats.estimatedSeconds)
+    expect(air.air).toBeLessThan(0.65 * p3.air)
+    expect(cuttingAir(air)).toBeLessThan(1.25 * cuttingAir(p3))
+    expect(after.rest.stats.estimatedSeconds).toBeLessThan(0.5 * before.rest.stats.estimatedSeconds)
   }, 300_000) // two plans, an oracle on a 10 M cell raster
 
   it('early cutoff: an edit outside the rest’s region of interest keeps its toolpath', async () => {

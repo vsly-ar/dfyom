@@ -12,7 +12,7 @@ import type { Move } from '../toolpath/model'
 import { CutGrid } from '../toolpath/simulate'
 import { endMill } from '../toolpath/testing/fixtures'
 import { toolProfile } from '../toolpath/tool-profile'
-import { airFeed } from './air-feed'
+import { addAirFeed, airFeed, cuttingAir, NO_AIR_FEED } from './air-feed'
 import { faceSetupFrame } from './query'
 import {
   clearedMask,
@@ -197,5 +197,25 @@ describe('the air-feed metric', () => {
     expect(a.removed).toBeGreaterThan(20 * 4 * 2 * 0.9)
     const again = airFeed(grid, flat, [5, 10, -2], [line([25, 10, -2])])
     expect(again.air).toBeCloseTo(again.feed, 9)
+  })
+
+  it('DF261: books the air per role; a stay-down link is not air at cutting feed', () => {
+    const grid = new CutGrid(30, 20, CELL)
+    const moves: Move[] = [
+      { kind: 'rapid', to: [5, 10, 1], role: 'traverse' },
+      line([5, 10, -2]),
+      line([25, 10, -2]),
+      { kind: 'line', to: [5, 10, -1.8], feed: 5000, role: 'link' },
+      line([25, 10, -2]),
+    ]
+    const a = airFeed(grid, flat, undefined, moves)
+    // the way back (a link) and the pass again (a cut), each 20 mm out and 0.2 mm down
+    const d = Math.hypot(20, 0.2)
+    expect(a.byRole.link).toBeCloseTo(d, 9)
+    expect(a.byRole.cut).toBeCloseTo(d, 9)
+    expect(cuttingAir(a)).toBeCloseTo(d, 9)
+    const sum = addAirFeed(addAirFeed(NO_AIR_FEED, a), a)
+    expect(sum.byRole.cut).toBeCloseTo(2 * d, 9)
+    expect(cuttingAir(sum)).toBeCloseTo(2 * d, 9)
   })
 })

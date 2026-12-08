@@ -935,6 +935,12 @@ interface Track {
   readonly removed: number
   /** AC4b: the side its material was on (`tm`: climb's; the other: a both-ways return). */
   readonly side: number
+  /**
+   * DF261 air-cut trimming: the leading steps in clear air (no engagement read, no cell cleared)
+   * the link may take instead, straight from the start (0: none): the cut starts at
+   * `points[lead]`.
+   */
+  readonly lead: number
 }
 
 /**
@@ -1200,6 +1206,16 @@ export function adaptivePiece(
    * last cutting step is not run (the raster forgets it: `Field.rollback`), so a pass that never
    * cuts has no point but its start.
    */
+  /** DF261: the tool's disc clear all along the straight from `a` to `b` (every cell or so). */
+  const chordClear = (a: Vec2, b: Vec2): boolean => {
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / cell))
+    for (let k = 0; k <= n; k++) {
+      const x = a[0] + ((b[0] - a[0]) * k) / n
+      const y = a[1] + ((b[1] - a[1]) * k) / n
+      if (!f.isAllowed(x, y) || f.engagement(x, y, 0) > 0) return false
+    }
+    return true
+  }
   const runPass = (p0: Vec2, h0: number, side: number, lim: number): AppResult<Track> => {
     const points: Vec2[] = [p0]
     const headings: number[] = [h0]
@@ -1217,6 +1233,9 @@ export function adaptivePiece(
     /** The last step's turn toward the material (rad), where the next step's search starts. */
     let turn: number | undefined
     let pivots = 0
+    /** DF261: the steps so far all in clear air, and the last one a link may go to straight. */
+    let clear = true
+    let lead = 0
     for (;;) {
       const t = tick()
       if (t.isErr()) return Err(t.unwrapErr())
@@ -1238,6 +1257,9 @@ export function adaptivePiece(
       turn = found.turn
       if (pick === undefined) break
       touch(pick.x, pick.y)
+      // DF261: whether the start sees this step straight through clear air, before the step
+      // stamps (the field is still as the link found it: the steps before cleared nothing)
+      const straight = clear && pick.e === 0 && chordClear(p0, [pick.x, pick.y])
       const removed = f.stamp(pick.x, pick.y, p) * cell * cell
       removedArea += removed
       p = [pick.x, pick.y]
@@ -1245,6 +1267,9 @@ export function adaptivePiece(
       points.push(p)
       headings.push(hd)
       deg.push(pick.e)
+      if (clear && pick.e === 0 && removed === 0) {
+        if (straight) lead = points.length - 1
+      } else clear = false
       // air: the step reads no engagement or clears (almost) nothing new
       if (pick.e < AIR_DEG || removed < AIR_SHARE * ae * pick.d) air += pick.d
       else {
@@ -1266,7 +1291,15 @@ export function adaptivePiece(
     removedArea = keptArea
     for (const d of deg) if (d > passMax) passMax = d
     // its start is the point it was started from: never a start again
-    return Ok({ points, deg, headings, next: 1, removed: removedArea, side })
+    return Ok({
+      points,
+      deg,
+      headings,
+      next: 1,
+      removed: removedArea,
+      side,
+      lead: Math.min(lead, kept - 1),
+    })
   }
 
   /**
@@ -1540,11 +1573,17 @@ export function adaptivePiece(
       if (tr.removed >= MIN_PASS_SHARE * ae * R) tracks.push(tr)
       here = tr.points.at(-1)!
       started = true
+      // DF261: the leading air is not cut: the link goes on straight through it (the disc clear
+      // all along) to where the pass meets material, at the link's feed and lift
+      const lead = tr.lead
       cuts.push({
         kind: 'pass',
-        points: tr.points,
-        deg: tr.deg,
-        link,
+        points: lead === 0 ? tr.points : tr.points.slice(lead),
+        deg: lead === 0 ? tr.deg : [0, ...tr.deg.slice(lead + 1)],
+        link:
+          lead === 0 || link.kind === 'retract'
+            ? link
+            : { kind: 'stay', path: [...link.path, tr.points[lead]!] },
         free: free(here),
         ...(tr.side === tm ? {} : { conventional: true as const }),
       })
@@ -1671,6 +1710,44 @@ export function adaptivePiece(
     }
     const holds = (segs: Seg[] | undefined): segs is Seg[] =>
       segs !== undefined && dryRun(peelPoints(segs)) <= limit
+    /**
+     * DF261 air-cut trimming: the peel without its ends in the air by the passes' own rule (a dry
+     * run's steps reading under `AIR_DEG` or clearing under `AIR_SHARE` of a_e per mm: T's edges
+     * either side of the arc, which the passes cleared up to a sliver the loop takes on the same
+     * edges), the point before the first that cuts kept as its start; undefined when none cuts.
+     */
+    const trimPeel = (segs: readonly Seg[]): Seg[] | undefined => {
+      const at: { s: number; p: Vec2 }[] = [{ s: 0, p: segPoint(segs[0]!, 0) }]
+      let s0 = 0
+      for (const sg of segs) {
+        const L = segLength(sg)
+        const n = Math.max(1, Math.ceil(L / (step / 2)))
+        for (let k = 1; k <= n; k++) at.push({ s: s0 + (L * k) / n, p: segPoint(sg, k / n) })
+        s0 += L
+      }
+      f.logging = true
+      f.mark()
+      let first = -1
+      let last = -1
+      let prev: { s: number; p: Vec2 } | undefined
+      for (const [i, q] of at.entries()) {
+        const e = f.engagement(q.p[0], q.p[1])
+        const removed = f.stamp(q.p[0], q.p[1], prev?.p) * cell * cell
+        // the start is judged by the step from it (it reads the disc's whole front)
+        const air = prev === undefined || e < AIR_DEG || removed < AIR_SHARE * ae * (q.s - prev.s)
+        prev = q
+        if (!air) {
+          if (first < 0) first = i
+          last = i
+        }
+      }
+      f.rollback()
+      f.logging = false
+      if (first < 0) return undefined
+      const a = at[Math.max(0, first - 1)]!.s
+      const b = at[last]!.s
+      return a <= 1e-9 && b >= s0 - 1e-9 ? [...segs] : sliceSegs(segs, a, b)
+    }
     let last = 0
     for (const c of sharp) {
       let r = rho
@@ -1687,29 +1764,34 @@ export function adaptivePiece(
         // cut the peel that held, then look for a smaller one
         const t = tick()
         if (t.isErr()) return Err(t.unwrapErr())
-        const p0 = segPoint(ok.segs[0]!, 0)
-        const link = started ? linkTo(here, p0) : ({ kind: 'retract' } as const)
-        started = true
-        let prev: Vec2 = p0
-        f.stamp(prev[0], prev[1])
-        const segDeg: number[] = []
-        for (const sg of ok.segs) {
-          const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
-          let segMax = 0
-          for (let k = 1; k <= n; k++) {
-            const p = segPoint(sg, k / n)
-            const e = f.engagement(p[0], p[1])
-            if (e > passMax) passMax = e
-            if (e > segMax) segMax = e
-            f.stamp(p[0], p[1], prev)
-            touch(p[0], p[1])
-            prev = p
+        // DF261: only the stretch that cuts is run (none: the peel is left out, the loop takes
+        // the slivers on T's edges)
+        const cut = trimPeel(ok.segs)
+        if (cut !== undefined) {
+          const p0 = segPoint(cut[0]!, 0)
+          const link = started ? linkTo(here, p0) : ({ kind: 'retract' } as const)
+          started = true
+          let prev: Vec2 = p0
+          f.stamp(prev[0], prev[1])
+          const segDeg: number[] = []
+          for (const sg of cut) {
+            const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
+            let segMax = 0
+            for (let k = 1; k <= n; k++) {
+              const p = segPoint(sg, k / n)
+              const e = f.engagement(p[0], p[1])
+              if (e > passMax) passMax = e
+              if (e > segMax) segMax = e
+              f.stamp(p[0], p[1], prev)
+              touch(p[0], p[1])
+              prev = p
+            }
+            segDeg.push(segMax)
           }
-          segDeg.push(segMax)
+          links.changed()
+          here = prev
+          cuts.push({ kind: 'loop', ring: cut, segDeg, link, free: free(here) })
         }
-        links.changed()
-        here = prev
-        cuts.push({ kind: 'loop', ring: ok.segs, segDeg, link, free: free(here) })
         let next: { r: number; segs: Seg[] } | undefined
         for (const k of [0.5, 0.7, 0.85]) {
           const rr = ok.r * k
@@ -1742,16 +1824,69 @@ export function adaptivePiece(
   /** AC5: the cells the rounded loop's tool reaches (undefined: T's own reach, `target`). */
   let loopReach: Uint8Array | undefined
 
-  /** SM-8: whether a loop reads material anywhere (sampled as the loop is cut, nothing stamped). */
-  const loopCuts = (ring: readonly Seg[]): boolean => {
+  /**
+   * DF261 air-cut trimming: the stretches of a loop (from its start, arc lengths `a`..`b` of
+   * `total`) that clear something, by a dry run cut as the loop is (`step` / 2 apart): a stretch
+   * runs from the sample before its first that clears a cell to its last (and, for a retract,
+   * out to the samples whose discs are clear, `clearAt`, as the loop's start); stretches
+   * apart by under `LOOP_GAP` R of air are one, and so is a stretch with the loop's end that
+   * close. The air clears no cell, so the field after the stretches is the field after the whole
+   * loop. None: the loop has nothing to cut.
+   */
+  interface Stretch {
+    a: number
+    b: number
+    /** Its ends moved out to where the disc is clear (`clearAt`). */
+    aClear: number
+    bClear: number
+  }
+  const loopStretches = (ring: readonly Seg[]): { stretches: Stretch[]; total: number } => {
+    const at: { s: number; cut: boolean; clear: boolean }[] = []
+    let s0 = 0
+    let prev: Vec2 | undefined
+    f.logging = true
+    f.mark()
     for (const sg of ring) {
-      const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
+      const L = segLength(sg)
+      const n = Math.max(1, Math.ceil(L / (step / 2)))
       for (let k = 1; k <= n; k++) {
         const p = segPoint(sg, k / n)
-        if (f.engagement(p[0], p[1], AIR_DEG) >= AIR_DEG) return true
+        const clear = f.clearAt(p[0], p[1])
+        at.push({ s: s0 + (L * k) / n, cut: f.stamp(p[0], p[1], prev) > 0, clear })
+        prev = p
       }
+      s0 += L
     }
-    return false
+    f.rollback()
+    f.logging = false
+    const out: Stretch[] = []
+    for (const [i, x] of at.entries()) {
+      if (!x.cut) continue
+      const a = i === 0 ? 0 : at[i - 1]!.s
+      // where the disc is clear before and after it (a retract comes down and lifts there)
+      let h = i - 1
+      while (h >= 0 && !at[h]!.clear) h--
+      const aClear = h < 0 ? 0 : at[h]!.s
+      let e = i
+      while (e < at.length - 1 && !at[e]!.clear) e++
+      const bClear = e === at.length - 1 ? s0 : at[e]!.s
+      const last = out.at(-1)
+      if (last !== undefined && a - last.b < LOOP_GAP * R) {
+        last.b = x.s
+        last.bClear = Math.max(last.b, bClear)
+      } else
+        out.push(
+          a < LOOP_GAP * R
+            ? { a: 0, aClear: 0, b: x.s, bClear: Math.max(x.s, bClear) }
+            : { a, aClear, b: x.s, bClear: Math.max(x.s, bClear) },
+        )
+    }
+    const tail = out.at(-1)
+    if (tail !== undefined && s0 - tail.b < LOOP_GAP * R) {
+      tail.b = s0
+      tail.bClear = s0
+    }
+    return { stretches: out, total: s0 }
   }
   // SM-8b: what a seeded level's passes left inside the tool-centre region (shrunk by a cell, as
   // `allowed`): the passes clear it all when they work; left there, they stalled (the frontier
@@ -1783,30 +1918,56 @@ export function adaptivePiece(
     }
     if (best === undefined) continue
     const from = ringFrom(ring, best.index, best.u)
-    // SM-8: a seeded level leaves out a loop with no material on it (the seed cleared it)
-    if (seeded && !loopCuts(from)) continue
-    const link: AdaptiveLink = started ? linkTo(here, best.p) : { kind: 'retract' }
-    started = true
-    let prev: Vec2 | undefined
-    const segDeg: number[] = []
-    for (const sg of from) {
-      const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
-      let segMax = 0
-      for (let k = 1; k <= n; k++) {
-        const t = tick()
-        if (t.isErr()) return Err(t.unwrapErr())
-        const p = segPoint(sg, k / n)
-        const e = f.engagement(p[0], p[1])
-        if (e > loopMax) loopMax = e
-        if (e > segMax) segMax = e
-        f.stamp(p[0], p[1], prev)
-        prev = p
+    // DF261 air-cut trimming: only the stretches of the loop that clear something are cut (a
+    // seeded level's loop on walls the seed cleared, SM-8, is left out whole); air between them
+    // of at least `LOOP_GAP` R is linked over, shorter air is cut through
+    const { stretches, total } = loopStretches(from)
+    for (const [k, st] of stretches.entries()) {
+      // the last stretch lifts where its disc is clear (what follows may be a retract)
+      const b = k === stretches.length - 1 ? st.bClear : st.b
+      let a = st.a
+      let link: AdaptiveLink = started
+        ? linkTo(here, segPoint(sliceSegs(from, a, b)[0] ?? from[0]!, 0))
+        : { kind: 'retract' }
+      if (link.kind === 'retract') {
+        if (k > 0) {
+          // no stay-down way over the air: cut through it, as before the trimming
+          a = stretches[k - 1]!.b
+          link = { kind: 'stay', path: [here] }
+        } else {
+          // a retract comes down where the disc is clear
+          a = st.aClear
+        }
       }
-      segDeg.push(segMax)
+      const whole = a <= 1e-9 && b >= total - 1e-9
+      const segs = whole ? [...from] : sliceSegs(from, a, b)
+      if (segs.length === 0) continue
+      started = true
+      let prev: Vec2 | undefined
+      if (!whole) {
+        prev = segPoint(segs[0]!, 0)
+        f.stamp(prev[0], prev[1])
+      }
+      const segDeg: number[] = []
+      for (const sg of segs) {
+        const n = Math.max(1, Math.ceil(segLength(sg) / (step / 2)))
+        let segMax = 0
+        for (let j = 1; j <= n; j++) {
+          const t = tick()
+          if (t.isErr()) return Err(t.unwrapErr())
+          const p = segPoint(sg, j / n)
+          const e = f.engagement(p[0], p[1])
+          if (e > loopMax) loopMax = e
+          if (e > segMax) segMax = e
+          f.stamp(p[0], p[1], prev)
+          prev = p
+        }
+        segDeg.push(segMax)
+      }
+      links.changed()
+      here = whole || prev === undefined ? best.p : prev
+      cuts.push({ kind: 'loop', ring: segs, segDeg, link, free: free(here) })
     }
-    links.changed()
-    here = best.p
-    cuts.push({ kind: 'loop', ring: from, segDeg, link, free: free(here) })
   }
   // AC2: to the next level's helix through this level, whatever its length (no lift at all);
   // a seeded level's next one starts where its own seed meets material (SM-8)
@@ -1890,6 +2051,26 @@ export const LOOP_MAX_DEG = 90
  * generated and checked after (the bracket's loop fails away from any corner).
  */
 export const EARLY_CORNER_DEG = 65
+/** DF261: the stretch of an open path `segs` from arc length `a` to `b` (mm, a < b). */
+export function sliceSegs(segs: readonly Seg[], a: number, b: number): Seg[] {
+  const out: Seg[] = []
+  let s0 = 0
+  for (const sg of segs) {
+    const L = segLength(sg)
+    const u0 = L > 0 ? Math.max(0, (a - s0) / L) : 0
+    const u1 = L > 0 ? Math.min(1, (b - s0) / L) : 0
+    if (u1 > u0 + 1e-12 && L > 0) out.push(u0 <= 0 && u1 >= 1 ? sg : segSlice(sg, u0, u1))
+    s0 += L
+  }
+  return out.filter((x) => segLength(x) > 1e-6)
+}
+
+/**
+ * DF261: air along the boundary loop shorter than this (in R) is cut through; longer air is
+ * linked over (a stay-down link's rise and fall need room, and saves little on less).
+ */
+const LOOP_GAP = 2
+
 /** AC5: a tangent break of T turning inwards by more than this (rad) is a corner to peel. */
 const PEEL_TURN = Math.PI / 18
 /** AC5: a peel runs this many R along T's edges either side of its arc. */

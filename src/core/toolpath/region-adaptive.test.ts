@@ -24,6 +24,7 @@ import {
   LOOP_MAX_DEG,
   probeLimit,
   sharpestCorner,
+  sliceSegs,
   type AdaptivePlan,
 } from './region-adaptive'
 import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
@@ -345,6 +346,25 @@ describe('adaptivePiece (one level)', () => {
         for (const s of fitPass(c.points))
           if (s.kind === 'arc')
             expect(s.radius * (1 - Math.cos(s.sweep / 2))).toBeGreaterThan(FIT_TOLERANCE / 2)
+  })
+
+  it('DF261: slices an open path by arc length (a peel or a loop trimmed to what it cuts)', () => {
+    const path: Seg[] = [
+      { kind: 'line', from: [0, 0], to: [10, 0] },
+      { kind: 'arc', center: [10, 5], radius: 5, start: -Math.PI / 2, sweep: Math.PI / 2 },
+      { kind: 'line', from: [15, 5], to: [15, 15] },
+    ]
+    const quarter = (5 * Math.PI) / 2
+    const cut = sliceSegs(path, 4, 10 + quarter + 3)
+    expect(cut.map((x) => x.kind)).toEqual(['line', 'arc', 'line'])
+    expect(segPoint(cut[0]!, 0)[0]).toBeCloseTo(4, 9)
+    const end = segPoint(cut[2]!, 1)
+    expect(end[0]).toBeCloseTo(15, 9)
+    expect(end[1]).toBeCloseTo(8, 9)
+    expect(cut.reduce((a, x) => a + segLength(x), 0)).toBeCloseTo(6 + quarter + 3, 9)
+    // whole segments are kept as they are; nothing outside the path
+    expect(sliceSegs(path, 0, 10 + quarter)).toEqual(path.slice(0, 2))
+    expect(sliceSegs(path, 30, 40)).toEqual([])
   })
 
   it('reaches every cut by a stay-down link and ends with the way to the next level (AC2)', () => {

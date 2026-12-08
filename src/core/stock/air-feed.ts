@@ -8,7 +8,7 @@
  *
  * Pure, headless.
  */
-import type { Move, Vec3 } from '../toolpath/model'
+import type { FeedRole, Move, Vec3 } from '../toolpath/model'
 import type { CutGrid } from '../toolpath/simulate'
 import { expandDrill, feedLength } from '../toolpath/stats'
 import type { ToolProfile } from '../toolpath/tool-profile'
@@ -23,6 +23,20 @@ export interface AirFeed {
   readonly air: number
   /** Material removed (mm³). */
   readonly removed: number
+  /** Of `air`, per move role (mm; a role with no air is absent). */
+  readonly byRole: Readonly<Partial<Record<FeedRole, number>>>
+}
+
+/** Air fed at cutting feed: every fed move's air but the stay-down links' (at the link feed). */
+export const cuttingAir = (a: AirFeed): number => a.air - (a.byRole.link ?? 0)
+
+const addRoles = (
+  a: AirFeed['byRole'],
+  b: AirFeed['byRole'],
+): Partial<Record<FeedRole, number>> => {
+  const out: Partial<Record<FeedRole, number>> = { ...a }
+  for (const [r, v] of Object.entries(b) as [FeedRole, number][]) out[r] = (out[r] ?? 0) + v
+  return out
 }
 
 /** `a + b`. */
@@ -30,9 +44,10 @@ export const addAirFeed = (a: AirFeed, b: AirFeed): AirFeed => ({
   feed: a.feed + b.feed,
   air: a.air + b.air,
   removed: a.removed + b.removed,
+  byRole: addRoles(a.byRole, b.byRole),
 })
 
-export const NO_AIR_FEED: AirFeed = { feed: 0, air: 0, removed: 0 }
+export const NO_AIR_FEED: AirFeed = { feed: 0, air: 0, removed: 0, byRole: {} }
 
 /**
  * Sweeps `moves` (from `from`, the tip; undefined: from the first move's end) into `grid` move by
@@ -48,6 +63,7 @@ export function airFeed(
   let feed = 0
   let air = 0
   let removed = 0
+  const byRole: Partial<Record<FeedRole, number>> = {}
   let at = from
   const one = (m: Exclude<Move, { kind: 'drill' }>) => {
     if (m.kind === 'rapid' || at === undefined) {
@@ -60,7 +76,10 @@ export function airFeed(
     const v = grid.stats.height * area
     feed += length
     removed += v
-    if (v < AIR_REMOVAL * length) air += length
+    if (v < AIR_REMOVAL * length) {
+      air += length
+      byRole[m.role] = (byRole[m.role] ?? 0) + length
+    }
   }
   for (const m of moves) {
     if (m.kind !== 'drill') one(m)
@@ -70,5 +89,5 @@ export function airFeed(
       at = [m.at[0], m.at[1], m.retract]
     }
   }
-  return { feed, air, removed }
+  return { feed, air, removed, byRole }
 }
