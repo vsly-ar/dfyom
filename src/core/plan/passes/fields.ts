@@ -6,7 +6,7 @@
  */
 import type { OperationKind } from '../../design/part.dto'
 import type { FeedField, StrategyDTO } from '../plan.dto'
-import { PASS_TYPES, type PassType } from './model'
+import { isDecorType, PASS_TYPES, type PassType } from './model'
 
 export type StrategyKey = keyof StrategyDTO
 
@@ -44,6 +44,38 @@ const WALLS: readonly StrategyKey[] = [
 ]
 /** PW8: a roughing pass's stock to leave on the walls (radial) and the floor (axial). */
 const STOCK: readonly StrategyKey[] = ['stockRadial', 'stockAxial']
+/** PW14: a decorative pass's keys (Basics first, then More; passes/decor.ts resolves them). */
+const RASTER: readonly StrategyKey[] = [
+  'depthMax',
+  'pitch',
+  'scallop',
+  'angle',
+  'depthMin',
+  'boundaryOffset',
+  'seed',
+]
+const CROSSHATCH: readonly StrategyKey[] = [
+  'depthMax',
+  'pitch',
+  'scallop',
+  'angle',
+  'angle2',
+  'depthMin',
+  'boundaryOffset',
+  'seed',
+]
+const TEXTURE: readonly StrategyKey[] = [
+  'depthMax',
+  'depthMin',
+  'strokeLength',
+  'strokeMin',
+  'pitch',
+  'angle',
+  'overlap',
+  'variation',
+  'boundaryOffset',
+  'seed',
+]
 
 /** The strategy keys a pass type owns, per operation kind it may appear in. */
 export const PASS_FIELDS: {
@@ -77,6 +109,10 @@ export const PASS_FIELDS: {
   engrave: { line: ['entry', 'rampAngle', 'breakthrough'] },
   // a witness mark (alignment aid S14) is planned as a chamfer-kind operation with a V-bit
   mark: { chamfer: [] },
+  // PW14: decorative finishes on a pocket floor or a faced area
+  texture: { pocket: TEXTURE, facing: TEXTURE },
+  raster: { pocket: RASTER, facing: RASTER },
+  crosshatch: { pocket: CROSSHATCH, facing: CROSSHATCH },
 }
 
 /** The strategy keys a pass type owns in an operation of `kind`. */
@@ -110,6 +146,9 @@ export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } =
   chamfer: ['entry', 'rampAngle'],
   engrave: ['entry', 'rampAngle', 'breakthrough'],
   mark: [],
+  texture: [],
+  raster: [],
+  crosshatch: [],
 }
 
 /**
@@ -126,6 +165,10 @@ export const SHAREABLE: { readonly [T in PassType]: boolean } = {
   chamfer: true,
   engrave: true,
   mark: false,
+  // PW14: one operation's own (a shared decorative pass is later, see the PW14 notes)
+  texture: false,
+  raster: false,
+  crosshatch: false,
 }
 
 /**
@@ -137,9 +180,14 @@ export const isFinishType = (t: PassType): boolean => t === 'walls' || t === 'fl
 
 /**
  * The types that cut an operation with its own tool (every type but the finishing ones and, PW8,
- * `rough`, whose tool is its own and which an operation may have or not).
+ * `rough` and, PW14, the decorative ones, whose tool is their own and which an operation may have
+ * or not).
  */
-export const isCutType = (t: PassType): boolean => !isFinishType(t) && t !== 'rough'
+export const isCutType = (t: PassType): boolean =>
+  !isFinishType(t) && t !== 'rough' && !isDecorType(t)
+
+/** The types with a tool of their own (PW8 `rough`, PW14 the decorative ones). */
+export const ownsTool = (t: PassType): boolean => t === 'rough' || isDecorType(t)
 export const CUT_TYPES: readonly PassType[] = PASS_TYPES.filter(isCutType)
 
 /**

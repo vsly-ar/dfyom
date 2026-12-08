@@ -32,6 +32,7 @@ import type {
 import type { EdgeChamferInput } from './edge-chamfer'
 import type { MarkInput } from './mark'
 import type { LineInput } from './line'
+import type { DecorInput } from './decorative'
 import type { RegionPocketInput } from './region-pocket'
 import type { RegionProfileInput } from './region-profile'
 
@@ -432,6 +433,26 @@ export const LineInputSchema: z.ZodType<LineInput> = z.object({
   }),
   operation: LineGeometrySchema.omit({ direction: true }),
   strategy: z.object({ entry: z.enum(['ramp', 'plunge']), rampAngle: z.number() }),
+})
+
+/** PW14: a decorative pass: its surface, the tool-centre area and the resolved params. */
+export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
+  ...base,
+  cutting: CuttingSchema.pick({ spindleSpeed: true, feedRate: true, plungeRate: true }),
+  operation: z.object({ id: z.string(), surface: z.number(), area: RegionSchema }),
+  strategy: z.object({
+    pattern: z.enum(['texture', 'raster', 'crosshatch']),
+    depthMax: z.number(),
+    depthMin: z.number(),
+    pitch: z.number(),
+    angle: z.number(),
+    angle2: z.number().exactOptional(),
+    strokeLength: z.number().exactOptional(),
+    strokeMin: z.number().exactOptional(),
+    overlap: z.number().exactOptional(),
+    variation: z.number().exactOptional(),
+    seed: z.number().int(),
+  }),
 })
 
 /** A witness mark (alignment aid, S14): a spot (`from` = `to`) or a line at `depth`, face frame. */

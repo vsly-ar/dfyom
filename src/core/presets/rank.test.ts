@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { PASS_TYPES } from '../plan/passes/model'
 import { PRESET_PASS_TYPES } from '../library/cutting-preset.dto'
+import { isDecorType } from '../plan/passes/model'
 import { ADAPTIVE_OPTIMAL_LOAD } from '../feeds-speeds/data'
 import { equalForceStepdown, rctf } from '../feeds-speeds/formulas'
 import { ADAPTIVE_MAX_AP, BUILTIN_PRESETS, BUILTIN_REVISION } from './builtin'
@@ -126,7 +127,9 @@ describe('rank.ts', () => {
   })
 
   it('has conservative built-ins with fixed ids for every pass type, richest for finishing', () => {
-    expect([...PRESET_PASS_TYPES].sort()).toEqual(PASS_TYPES.filter((t) => t !== 'mark').sort())
+    expect([...PRESET_PASS_TYPES].sort()).toEqual(
+      PASS_TYPES.filter((t) => t !== 'mark' && !isDecorType(t)).sort(),
+    )
     const ids = BUILTIN_PRESETS.map((p) => p.id)
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids).toContain('builtin-walls-flatendmill-hardwood')

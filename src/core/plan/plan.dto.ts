@@ -31,7 +31,7 @@ import type { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { WorkholdingItemDtoSchema } from './workholding/items'
 import { OVERRIDABLE, typeKeys } from './passes/fields'
-import { PASS_TYPES } from './passes/model'
+import { isDecorType, PASS_TYPES } from './passes/model'
 import { TileDtoSchema } from './tiling.dto'
 
 export type LengthDTO = QuantityDTO & { kind: 'length' }
@@ -184,6 +184,19 @@ export const StrategyDtoSchema = z
     // PW8: a roughing pass's stock to leave (docs/plans/proposal-plan-workbench.md#implementation-pw8)
     stockRadial: length().optional(),
     stockAxial: length().optional(),
+    // PW14: a decorative pass's (docs/plans/proposal-plan-workbench.md#implementation-pw14)
+    depthMax: length().optional(),
+    depthMin: z.number().min(0).max(100).optional(),
+    pitch: length().optional(),
+    scallop: length().optional(),
+    angle: quantityDto('angle').optional(),
+    angle2: quantityDto('angle').optional(),
+    strokeLength: length().optional(),
+    strokeMin: z.number().min(0).max(100).optional(),
+    overlap: z.number().min(0).max(90).optional(),
+    variation: z.number().min(0).max(100).optional(),
+    boundaryOffset: length().optional(),
+    seed: z.number().int().min(0).max(999_999).optional(),
   })
   .describe('Pass strategy parameters set for this operation; omitted ones take defaults')
 export type StrategyDTO = z.output<typeof StrategyDtoSchema>
@@ -367,11 +380,16 @@ export const PassDtoSchema = z
       .string()
       .min(1)
       .optional()
-      .describe("Roughing: id of its tool copy in the plan's snapshots"),
+      .describe("Roughing, decorative: id of its tool copy in the plan's snapshots"),
   })
   .superRefine((p, ctx) => {
-    if (p.tool !== undefined && p.type !== 'rough')
-      ctx.addIssue({ code: 'custom', path: ['tool'], message: 'only a roughing pass has a tool' })
+    // PW14: a decorative pass has its own tool too
+    if (p.tool !== undefined && p.type !== 'rough' && !isDecorType(p.type))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tool'],
+        message: 'only a roughing or decorative pass has a tool',
+      })
     // the params a type owns, the overridable ones per target (passes/fields.ts)
     const own = typeKeys(p.type)
     for (const k of Object.keys(p.params))

@@ -12,7 +12,7 @@ import type { AidGeometry } from '../aids'
 import type { PassFeeds } from '../feeds'
 import type { PlanOperationInput } from '../inputs'
 import type { ResolvedStrategy } from '../strategy'
-import type { DerivedPass, OperationRef, PassShape } from './model'
+import type { DecorParams, DecorType, DerivedPass, OperationRef, PassShape } from './model'
 
 /** What the passes' shapes are derived from (an aid: a witness `mark` or a registration hole). */
 export interface ShapeInput {
@@ -21,6 +21,8 @@ export interface ShapeInput {
   readonly strategy: ResolvedStrategy
   readonly aid?: AidGeometry | { readonly kind: AidGeometry['kind'] }
   readonly toolSnapshotId: string
+  /** PW14: a decorative operation's pass (`<op>_<type>`): its only pass. */
+  readonly decor?: { readonly type: DecorType; readonly params: DecorParams }
 }
 
 /** What derivation reads of a plan operation's input. */
@@ -62,6 +64,11 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
   const common = { enabled: true, targets, tool: input.toolSnapshotId }
   if (input.aid?.kind === 'mark')
     return [{ ...common, id: 'mark', type: 'mark', params: { kind: 'mark' } }]
+  // PW14: a decorative operation is cut by its decorative pass alone
+  if (input.decor !== undefined) {
+    const { type, params } = input.decor
+    return [{ ...common, id: type, type, params } as PassShape]
+  }
   // PW6: a floor pass where the strategy resolved its allowance (an enabled floor pass)
   const floorOf = (floorAllowance: number | undefined): PassShape[] =>
     floorAllowance === undefined

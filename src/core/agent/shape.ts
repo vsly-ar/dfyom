@@ -13,6 +13,8 @@ import { cutIds } from '../plan/cut'
 import { planOperationLabel, withoutOperationName } from '../plan/labels'
 import type { PassDTO, PlanDTO } from '../plan/plan.dto'
 import { tileStep } from '../plan/tiling'
+import { DECOR_TYPES } from '../plan/passes/model'
+import { decorPlanOperationId } from '../plan/passes/roughing'
 import type { TileDTO } from '../plan/tiling.dto'
 import type { ClassStats } from '../toolpath/model'
 import { addClassStats, NO_CLASS_STATS } from '../toolpath/stats'
@@ -514,6 +516,8 @@ export class ResultShaper {
           ...(metricsOf.has(id) ? { metrics: metricsOf.get(id) } : {}),
           // PW8: its roughing pass's operation (`<op>_rough`)
           ...(metricsOf.has(`${id}_rough`) ? { roughMetrics: metricsOf.get(`${id}_rough`) } : {}),
+          // PW14: its decorative passes' operations (`<op>_<type>`), by pass type
+          ...decorMetricsOf(id, metricsOf),
           toolpath:
             path === null || path === undefined
               ? 'none'
@@ -1205,4 +1209,14 @@ export function compact(v: unknown): unknown {
   for (const [k, x] of Object.entries(v))
     if (k !== 'stack' || typeof x !== 'string') out[k] = compact(x)
   return out
+}
+
+/** PW14: an operation's decorative passes' metrics (`<op>_<type>`), as `decorMetrics`; none: {}. */
+function decorMetricsOf(id: string, metricsOf: ReadonlyMap<string, unknown>): object {
+  const out: Record<string, unknown> = {}
+  for (const t of DECOR_TYPES) {
+    const m = metricsOf.get(decorPlanOperationId(id, t))
+    if (m !== undefined) out[t] = m
+  }
+  return Object.keys(out).length === 0 ? {} : { decorMetrics: out }
 }

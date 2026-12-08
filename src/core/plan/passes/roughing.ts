@@ -11,7 +11,9 @@
 import type { OperationDTO, PartDTO } from '../../design/part.dto'
 import type { LengthDTO, PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
 import type { PlanWarning } from '../checks'
+import { seedOf } from '../../toolpath/decorative'
 import { fieldsOf } from './fields'
+import { DECOR_TYPES, isDecorType, type DecorType } from './model'
 import { defaultPassTypes, roughable, targetOf } from './persisted'
 
 /** The plan operation a `rough` pass's target `op` is roughed by (in the machining view). */
@@ -20,6 +22,29 @@ export const roughPlanOperationId = (op: string): string => `${op}_rough`
 /** The plan operation a machining-view roughing operation roughs; undefined for others. */
 export const roughedPlanOperation = (id: string): string | undefined =>
   id.endsWith('_rough') ? id.slice(0, -'_rough'.length) : undefined
+
+/** PW14: the plan operation a decorative pass of `type` on `op` is machined as (`<op>_<type>`). */
+export const decorPlanOperationId = (op: string, type: DecorType): string => `${op}_${type}`
+
+/** PW14: the plan operation a machining-view decorative operation decorates; else undefined. */
+export function decoratedPlanOperation(id: string): string | undefined {
+  for (const t of DECOR_TYPES) if (id.endsWith(`_${t}`)) return id.slice(0, -t.length - 1)
+  return undefined
+}
+
+/**
+ * The stored plan operation a machining-view operation of its own tool belongs to: a roughing
+ * pass's (`<op>_rough`, PW8) or a decorative pass's (`<op>_texture`, …, PW14); undefined for the
+ * others.
+ */
+export const ownerPlanOperation = (id: string): string | undefined =>
+  roughedPlanOperation(id) ?? decoratedPlanOperation(id)
+
+/** The machining-view operation ids of `op`'s own-tool passes (its roughing, its decorations). */
+export const ownToolOperationIds = (op: string): string[] => [
+  roughPlanOperationId(op),
+  ...DECOR_TYPES.map((t) => decorPlanOperationId(op, t)),
+]
 
 /** The stock a roughing pass leaves (absent = the defaults: R1's finishing allowance, 0 / skin). */
 export interface RoughingStock {
@@ -102,7 +127,9 @@ export function machiningDTO(plan: PlanDTO): PlanDTO {
   const known = memo.get(plan)
   if (known !== undefined) return known
   const rough = (p: PassDTO) => p.type === 'rough' && p.enabled && p.tool !== undefined
-  if (!plan.setups.some((s) => s.passes.some(rough))) {
+  // PW14: a decorative pass with a tool is its own operation too (`<op>_<type>`)
+  const decor = (p: PassDTO) => isDecorType(p.type) && p.enabled && p.tool !== undefined
+  if (!plan.setups.some((s) => s.passes.some((p) => rough(p) || decor(p)))) {
     memo.set(plan, plan)
     return plan
   }
@@ -117,6 +144,10 @@ export function machiningDTO(plan: PlanDTO): PlanDTO {
     const added: PlanOperationDTO[] = []
     const passes: PassDTO[] = []
     for (const pass of setup.passes) {
+      if (isDecorType(pass.type)) {
+        if (decor(pass)) added.push(...decorOperations(setup, pass, passes))
+        continue
+      }
       if (pass.type !== 'rough') {
         passes.push(pass)
         continue
@@ -170,6 +201,38 @@ export function machiningDTO(plan: PlanDTO): PlanDTO {
     out.setups.push(added.length === 0 ? setup : withOperations(setup, added, passes))
   }
   memo.set(plan, out)
+  return out
+}
+
+/**
+ * PW14: a decorative pass's operations, one per target (`<op>_<type>`): the target's design
+ * operations with the pass's tool, cut by one pass of the type with the pass's params (its
+ * target's overrides on top; the seed fixed from the stored pass's id unless set) and feeds.
+ * Pushes their passes onto `passes`.
+ */
+function decorOperations(setup: SetupDTO, pass: PassDTO, passes: PassDTO[]): PlanOperationDTO[] {
+  const type = pass.type as DecorType
+  const out: PlanOperationDTO[] = []
+  for (const t of pass.targets) {
+    const target = setup.operations.find((o) => o.id === t.op)
+    if (target === undefined || target.tileOf !== undefined || target.aid !== undefined) continue
+    const op: PlanOperationDTO = {
+      id: decorPlanOperationId(target.id, type),
+      designOperationIds: [...target.designOperationIds],
+      tool: pass.tool!,
+      toolSource: 'plan',
+      ...(target.stickout === undefined ? {} : { stickout: target.stickout }),
+    }
+    out.push(op)
+    passes.push({
+      id: `${op.id}.${type}`,
+      type,
+      targets: [{ op: op.id }],
+      enabled: true,
+      params: { ...pass.params, ...t.overrides, seed: pass.params.seed ?? seedOf(pass.id) },
+      ...(pass.feeds === undefined ? {} : { feeds: pass.feeds }),
+    })
+  }
   return out
 }
 
@@ -245,8 +308,18 @@ export function roughPassFindings(
  */
 export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
   return findings.map((f) => {
-    const owner =
-      f.planOperationId === undefined ? undefined : roughedPlanOperation(f.planOperationId)
+    const id = f.planOperationId
+    const owner = id === undefined ? undefined : roughedPlanOperation(id)
+    // PW14: a decorative operation's go to the operation it decorates, as its pass's fields
+    const decorated = id === undefined ? undefined : decoratedPlanOperation(id)
+    if (decorated !== undefined) {
+      const type = id!.slice(decorated.length + 1)
+      return {
+        ...f,
+        planOperationId: decorated,
+        ...(f.field === undefined ? {} : { field: `passes.${type}.${f.field}` }),
+      }
+    }
     if (owner === undefined) return f
     return {
       ...f,

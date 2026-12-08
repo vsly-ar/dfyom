@@ -375,7 +375,7 @@ describe('plan.setup.update { passOrder }', () => {
 })
 
 describe('plan.pass.types', () => {
-  it('lists the eight types with their params per kind', async () => {
+  it('lists the types with their params per kind', async () => {
     const { s } = await setup()
     const r = s.query('plan.pass.types', {}) as {
       types: {
@@ -388,12 +388,15 @@ describe('plan.pass.types', () => {
     expect(r.types.map((t) => t.type).sort()).toEqual([
       'chamfer',
       'clear',
+      'crosshatch',
       'drill',
       'engrave',
       'floor',
       'mark',
       'profile',
+      'raster',
       'rough',
+      'texture',
       'walls',
     ])
     const walls = r.types.find((t) => t.type === 'walls')!

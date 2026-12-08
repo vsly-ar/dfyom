@@ -24,7 +24,7 @@ import type {
 import { mmLength } from '../aids'
 import { isCutType, SHAREABLE } from './fields'
 import { joinTarget, sameCutOf, separateUnlike } from './share'
-import type { PassType } from './model'
+import { DECOR_TYPES, isDecorType, type DecorType, type PassType } from './model'
 
 /**
  * An operation's view of its passes: the params of every pass that cuts it (its target
@@ -51,6 +51,11 @@ export interface OperationSettings {
   readonly finishFeeds?: Readonly<Partial<Record<'walls' | 'floor', OverridesDTO>>>
   /** PW12: the values of a cutting preset applied to its walls or floor pass (absent: none). */
   readonly finishPresets?: Readonly<Partial<Record<'walls' | 'floor', OverridesDTO>>>
+  /**
+   * PW14: a machining-view decorative operation's (`<op>_<type>`, passes/roughing.ts) pass type
+   * and params; absent on every other operation (its decorative passes are their own operations).
+   */
+  readonly decor?: { readonly type: DecorType; readonly params: StrategyDTO }
 }
 
 /** The operation kind a plan operation is evaluated as, from its DTO (an aid's: its cut). */
@@ -104,12 +109,13 @@ export function optionalPassTypes(
 ): readonly PassType[] {
   if (op.aid !== undefined) return []
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  const floors = d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true)
   return [
     // PW8: a roughing pass with its own tool (pockets, inside/outside profiles)
     ...(roughable(d) && d.featureRole !== 'hex' ? (['rough'] as const) : []),
-    ...(d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true)
-      ? (['floor'] as const)
-      : []),
+    ...(floors ? (['floor'] as const) : []),
+    // PW14: decorative finishes on a blind pocket's floor or a faced area
+    ...(floors && !(d.kind === 'pocket' && d.through === true) ? DECOR_TYPES : []),
   ]
 }
 
@@ -205,12 +211,19 @@ export function operationPasses(
 export const targetOf = (pass: PassDTO, opId: string): PassTargetDTO | undefined =>
   pass.targets.find((t) => t.op === opId)
 
-/** The pass that cuts `op` (its first non-`walls` pass), if any. */
+/**
+ * The pass that cuts `op` (its first non-`walls` pass), if any; PW14: a machining-view decorative
+ * operation's own pass.
+ */
 export function cutPassOf(
   plan: Pick<PlanDTO, 'setups'>,
   op: Pick<PlanOperationDTO, 'id' | 'tileOf'>,
 ): PassDTO | undefined {
-  return operationPasses(plan, op).find((p) => isCutType(p.type))
+  const passes = operationPasses(plan, op)
+  return (
+    passes.find((p) => isCutType(p.type)) ??
+    (passes.length === 1 && isDecorType(passes[0]!.type) ? passes[0] : undefined)
+  )
 }
 
 /** The operation's view of its passes (`OperationSettings`). */
@@ -225,9 +238,20 @@ export function settingsOf(
   let floor = false
   const finishFeeds: Partial<Record<'walls' | 'floor', OverridesDTO>> = {}
   const finishPresets: Partial<Record<'walls' | 'floor', OverridesDTO>> = {}
-  for (const p of operationPasses(plan, op)) {
+  let decor: OperationSettings['decor']
+  const passes = operationPasses(plan, op)
+  for (const p of passes) {
     // PW8: a roughing pass's values are its roughing operation's (passes/roughing.ts)
     if (p.type === 'rough') continue
+    // PW14: a decorative pass's are its own operation's; on that operation (its only pass) they
+    // are its `decor` and the pass gives its feeds
+    if (isDecorType(p.type)) {
+      if (passes.length === 1) {
+        decor = { type: p.type, params: { ...p.params, ...targetOf(p, id)?.overrides } }
+        cut = p
+      }
+      continue
+    }
     Object.assign(strategy, p.params, targetOf(p, id)?.overrides)
     if (isCutType(p.type)) cut ??= p
     else if (p.enabled && (p.type === 'walls' || p.type === 'floor')) {
@@ -258,6 +282,7 @@ export function settingsOf(
     ...(floor ? { floor: true as const } : {}),
     ...(Object.keys(finishFeeds).length > 0 ? { finishFeeds } : {}),
     ...(Object.keys(finishPresets).length > 0 ? { finishPresets } : {}),
+    ...(decor === undefined ? {} : { decor }),
   }
 }
 
@@ -298,6 +323,10 @@ export const TYPE_RANK: Readonly<Record<PassType, number>> = {
   mark: 0,
   walls: 1,
   floor: 2,
+  // PW14: decorative finishes after the floor is finished
+  texture: 3,
+  raster: 3,
+  crosshatch: 3,
 }
 
 /**
