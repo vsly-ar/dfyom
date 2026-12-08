@@ -959,17 +959,27 @@ describe('Run mode', () => {
   })
 
   // DF173 G6: a controller built with H homes one axis at a time
+  // DF262: Home X, Y, Z sit in the menu of Home's caret (a split button)
   it('Home X, Y, Z on a controller with single-axis homing', async () => {
     const t = await renderRun({ settings: () => ({ advancedUser: true }) })
     await connectAndHome(t)
     const nav = within(t.nav())
-    expect(nav.queryByRole('group', { name: 'Home one axis' })).toBeNull()
+    expect(nav.queryByRole('button', { name: 'Home one axis' })).toBeNull()
     t.machine.push({ singleAxisHoming: true, homed: false, homedAxes: ['Z'] })
-    const group = within(nav.getByRole('group', { name: 'Home one axis' }))
-    expect(group.getByText('Homed: Z')).toBeInTheDocument()
-    await t.user.click(group.getByRole('button', { name: 'Home X' }))
-    await waitFor(() => expect(t.callsOf('run.machine.home').at(-1)).toEqual({ axis: 'X' }))
+    expect(nav.getByText('Homed: Z')).toBeInTheDocument()
+    expect(nav.queryByRole('button', { name: 'Home X' })).toBeNull()
+    const caret = nav.getByRole('button', { name: 'Home one axis' })
+    expect(caret).toHaveAttribute('aria-haspopup', 'menu')
+    caret.focus()
+    await t.user.keyboard('{Enter}')
+    const menu = await screen.findByRole('menu', { name: 'Home one axis' })
     await expectNoAxeViolations()
+    await t.user.click(within(menu).getByRole('menuitem', { name: 'Home X' }))
+    await waitFor(() => expect(t.callsOf('run.machine.home').at(-1)).toEqual({ axis: 'X' }))
+    // the gate of Home holds for the caret too (a pressed switch of unknown end)
+    t.machine.push({ state: 'Idle', pins: 'X' })
+    expect(nav.getByRole('button', { name: 'Home' })).toBeDisabled()
+    expect(nav.getByRole('button', { name: 'Home one axis' })).toBeDisabled()
   })
 
   // DF173 G4: a pressed switch of unknown end: Home waits; an advanced user may "Home anyway"
@@ -3073,6 +3083,27 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     expect(t.callsOf('run.machine.home')).toHaveLength(0)
     await t.user.click(within(dialog).getByRole('button', { name: 'Home' }))
     await waitFor(() => expect(t.callsOf('run.machine.home')).toHaveLength(1))
+  })
+
+  // DF262: an axis chosen in Home's menu asks the same way; the confirmation keeps the focus
+  it('Home Y from the Home menu asks first on a real machine', async () => {
+    const t = await renderRun({ plate: '10' })
+    scriptSerial(t, true)
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
+    await t.user.click(nav.getByRole('button', { name: 'Connect' }))
+    await screen.findByRole('group', { name: 'Machine' })
+    t.machine.push({ singleAxisHoming: true })
+    nav.getByRole('button', { name: 'Home one axis' }).focus()
+    await t.user.keyboard('{Enter}')
+    const menu = await screen.findByRole('menu', { name: 'Home one axis' })
+    await t.user.click(within(menu).getByRole('menuitem', { name: 'Home Y' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Home the Y axis?' })
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement))
+    expect(t.callsOf('run.machine.home')).toHaveLength(0)
+    await t.user.click(within(dialog).getByRole('button', { name: 'Home' }))
+    await waitFor(() => expect(t.callsOf('run.machine.home').at(-1)).toEqual({ axis: 'Y' }))
   })
 
   it('"Don\'t ask again" skips the Home confirmation for this machine; Settings asks again (DF88)', async () => {
