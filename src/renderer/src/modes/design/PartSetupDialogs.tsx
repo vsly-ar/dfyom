@@ -170,6 +170,7 @@ export function PartSetupDialogs({
             dialog={{
               title: m.stock,
               description: s.setupDescription,
+              info: s.setupInfo,
               open: true,
               onOpenChange,
               onCloseAutoFocus: returnFocus,
@@ -192,6 +193,7 @@ export function PartSetupDialogs({
           dialog={{
             title: designMessages.parts.newTitle,
             description: designMessages.parts.newDescription,
+            info: designMessages.parts.newInfo,
             open: true,
             onOpenChange,
             onCloseAutoFocus: returnFocus,
@@ -207,6 +209,7 @@ export function PartSetupDialogs({
           dialog={{
             title: m.stock,
             description: m.stockEditDescription,
+            info: m.stockEditInfo,
             open: true,
             onOpenChange,
             onCloseAutoFocus: returnFocus,

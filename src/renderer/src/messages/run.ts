@@ -2483,6 +2483,8 @@ export const runMessages = {
   preflight: {
     title: 'Start run?',
     description: 'Check the run before the machine moves.',
+    /** DF308: the (i) the description sits behind. */
+    info: 'About starting a run',
     plan: 'Plan',
     setup: 'Setup',
     setupOf: (name: string, n: number, total: number) => `${name} (${n} of ${total})`,
@@ -2738,6 +2740,8 @@ export const runMessages = {
       tilt === undefined
         ? `Setup ${n - 1} is done. Setup ${n} cuts the ${face} face: check the stock, set the work zero, then start.`
         : `Setup ${n - 1} is done. Setup ${n} cuts ${tilt.plane} on the ${tilt.fixture}: check the stock, set the work zero, then start.`,
+    /** DF308: the (i) the description sits behind (the cards say the steps). */
+    info: 'About setup changes',
     picture: (
       up: string,
       front: string,
@@ -2807,18 +2811,18 @@ export const runMessages = {
       tilt?: SetupTiltStep,
     ): StepCard[] => [
       push !== undefined
-        ? { bold: push, rest: ' Raise the spindle clear (jog Z+) first.' }
+        ? { bold: push, rest: ' Jog Z+ clear first.' }
         : tilt !== undefined
           ? {
               bold:
                 tilt.fixture === 'wedge'
                   ? `Lay the stock on the ${tilt.angle} wedge`
                   : `Set the ${tilt.fixture === 'sineVise' ? 'sine vise' : 'angle plate'} to ${tilt.angle}`,
-              rest: `: ${up} face up, the ${tilt.edge} on the low side, ${HINGE_SIDE[tilt.side]}. Raise the spindle clear (jog Z+) first.`,
+              rest: `: ${up} face up, the ${tilt.edge} on the low side, ${HINGE_SIDE[tilt.side]}. Jog Z+ clear first.`,
             }
           : {
               bold: `Setup ${n} cuts the ${up} face`,
-              rest: `: the stock sits ${up} face up, as in the picture, and is clamped. Raise the spindle clear (jog Z+) before you turn or re-clamp it.`,
+              rest: `: ${up} face up, as in the picture, clamped. Jog Z+ clear before you turn or re-clamp it.`,
             },
       z.point !== undefined
         ? {
@@ -2858,11 +2862,11 @@ export const runMessages = {
       change
         ? {
             bold: `Start setup ${n} at tool change 1`,
-            rest: `: setup ${n} starts with ${first ?? 'another tool'}${inSpindle === undefined ? '' : `, not the ${inSpindle} in the spindle`}. The spindle rises to the tool-change height and the run waits for you to change the tool and touch it off; cutting begins when you continue there.`,
+            rest: `: ${first ?? 'another tool'} first${inSpindle === undefined ? '' : `, not the ${inSpindle} in the spindle`}. The run waits at the tool-change height for the change and touch-off.`,
           }
         : {
             bold: `Start cutting setup ${n}`,
-            rest: ` with ${first ?? 'the tool'} in the spindle: the spindle starts and the machine cuts at once. No tool change comes first.`,
+            rest: ` with ${first ?? 'the tool'} in the spindle: cutting starts at once, no tool change.`,
           },
     firstTool: 'First tool',
     inSpindle: 'In the spindle',

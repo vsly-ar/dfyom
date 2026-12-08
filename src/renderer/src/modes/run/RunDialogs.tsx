@@ -306,6 +306,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       onOpenChange={a.setPreflightOpen}
       title={resume ? m.resumeTitle : m.title}
       description={resume ? m.resumeDescription : m.description}
+      info={m.info}
       footer={
         <RunDialogFooter>
           <DialogClose>

@@ -8,12 +8,14 @@ import { Dialog as RadixDialog, VisuallyHidden } from 'radix-ui'
 import {
   createContext,
   useContext,
+  useId,
   useRef,
   useState,
   type ReactElement,
   type ReactNode,
 } from 'react'
 import { ApplyScope, MODAL_ATTR } from '../ApplyButton/ApplyScope'
+import { Info } from '../info/Info'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 import styles from './Dialog.module.css'
 import { useFocusMoveGuard } from './focus-guard'
@@ -51,14 +53,25 @@ export function DialogTagProvider({
   return <DialogTagContext.Provider value={tag}>{children}</DialogTagContext.Provider>
 }
 
-/** The title row: the title alone, or the title with the provider's tag beside it. */
-export function DialogHead({ title }: { title: ReactElement }): React.JSX.Element {
+/**
+ * The title row: the title alone, or the title with its (i) (`info`, DF308) and the provider's
+ * tag beside it.
+ */
+export function DialogHead({
+  title,
+  info,
+}: {
+  title: ReactElement
+  info?: ReactNode
+}): React.JSX.Element {
   const tag = useContext(DialogTagContext)
-  if (tag === undefined || tag === null || tag === false) return title
+  const noTag = tag === undefined || tag === null || tag === false
+  if (noTag && info === undefined) return title
   return (
     <div className={styles['head']}>
       {title}
-      {tag}
+      {info}
+      {noTag ? null : tag}
     </div>
   )
 }
@@ -68,6 +81,12 @@ export interface DialogProps {
   /** One-sentence summary, read with the title; hidden when `hideDescription`. */
   description?: ReactNode
   hideDescription?: boolean
+  /**
+   * Hardening DF308 (labels, not sentences; docs/conventions/ui.md#labels-not-sentences-df228):
+   * the description goes behind an (i) beside the title, named by this label ("About new
+   * projects"); it stays the dialog's accessible description.
+   */
+  info?: string
   children?: ReactNode
   /** Action buttons, right-aligned in the footer (at most one primary). */
   footer?: ReactNode
@@ -120,6 +139,7 @@ export function Dialog({
   title,
   description,
   hideDescription = false,
+  info,
   children,
   footer,
   trigger,
@@ -137,6 +157,8 @@ export function Dialog({
   useModalStack(isOpen && modal, content, () => setOpen(false))
   // Tab from a field whose blur removes nodes (an adjust panel) still reaches the next one (DF235)
   const focusGuard = useFocusMoveGuard()
+  const infoId = useId()
+  const inInfo = info !== undefined && typeof description === 'string'
   return (
     <RadixDialog.Root modal={modal} open={isOpen} onOpenChange={setOpen}>
       {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
@@ -152,6 +174,7 @@ export function Dialog({
           {...(size !== undefined && size !== 'md' ? { 'data-size': size } : {})}
           {...(placement === 'end' ? { 'data-placement': 'end' } : {})}
           {...(description === undefined ? { 'aria-describedby': undefined } : {})}
+          {...(inInfo ? { 'aria-describedby': infoId } : {})}
           {...(modal ? { [MODAL_ATTR]: '' } : {})}
           {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
           onOpenAutoFocus={skipInfoOnOpen}
@@ -159,8 +182,15 @@ export function Dialog({
           <InDialogContext.Provider value={true}>
             <DialogHead
               title={<RadixDialog.Title className={styles['title']}>{title}</RadixDialog.Title>}
+              info={
+                inInfo ? (
+                  <Info label={info} id={infoId} align="start" side="bottom">
+                    {description}
+                  </Info>
+                ) : undefined
+              }
             />
-            {description !== undefined ? (
+            {description !== undefined && !inInfo ? (
               hideDescription ? (
                 <VisuallyHidden.Root asChild>
                   <RadixDialog.Description>{description}</RadixDialog.Description>

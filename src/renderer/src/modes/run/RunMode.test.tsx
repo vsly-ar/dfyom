@@ -1781,7 +1781,9 @@ describe('Run mode', () => {
     const cards = within(within(prompt).getByRole('list', { name: 'Steps' })).getAllByRole(
       'listitem',
     )
-    expect(cards[0]).toHaveTextContent(/^1Setup 2 cuts the top face: the stock sits top face up/)
+    expect(cards[0]).toHaveTextContent(
+      /^1Setup 2 cuts the top face: top face up, as in the picture, clamped/,
+    )
     // DF291: the corner and the face as the export's header names them
     expect(cards[1]).toHaveTextContent(
       /^2Set the work zero on the top face: X0 Y0 at its front-left corner \(front left on the machine\), Z0 on its surface\.$/,
@@ -1795,7 +1797,7 @@ describe('Run mode', () => {
     )
     expect(prompt.querySelector('[data-spindle-tool] strong')).toHaveTextContent('Flat 6')
     expect(cards[2]).toHaveTextContent(
-      /^3Start cutting setup 2 with Flat 6 in the spindle: the spindle starts and the machine cuts at once\. No tool change comes first\./,
+      /^3Start cutting setup 2 with Flat 6 in the spindle: cutting starts at once, no tool change\./,
     )
     // the zero to set and the part corner it is (M7)
     expect(within(prompt).getByText('Zero to set')).toBeInTheDocument()
@@ -1847,7 +1849,7 @@ describe('Run mode', () => {
     )
     const steps = within(prompt).getByRole('list', { name: 'Steps' })
     expect(within(steps).getAllByRole('listitem').at(-1)).toHaveTextContent(
-      /Start setup 2 at tool change 1: setup 2 starts with Flat 6, not the Flat 4 in the spindle\. .*cutting begins when you continue there\./,
+      /Start setup 2 at tool change 1: Flat 6 first, not the Flat 4 in the spindle\. The run waits at the tool-change height for the change and touch-off\./,
     )
     await expectNoAxeViolations()
     await t.user.click(

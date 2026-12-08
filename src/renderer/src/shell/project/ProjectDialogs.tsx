@@ -105,6 +105,7 @@ function NewProjectDialog({
       onOpenChange={onOpenChange}
       title={m.newDialog.title}
       description={m.newDialog.description}
+      info={m.newDialog.info}
       footer={
         <>
           <DialogClose>

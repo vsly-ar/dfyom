@@ -1372,6 +1372,8 @@ export const designMessages = {
   stock: {
     title: 'Stock',
     setupTitle: 'Set up the part',
+    /** DF308: the (i) the description sits behind. */
+    setupInfo: 'About the stock',
     setupDescription:
       'Pick the stock the part is cut from. The part starts as the whole stock; operations remove material from it.',
     partName: 'Part name',
@@ -1460,6 +1462,8 @@ export const designMessages = {
     done: 'Done',
     stockDescription: 'The block the part is cut from.',
     /** DF95: the Stock dialog of a part edits its stock. */
+    /** DF308: the (i) the Stock dialog's description sits behind. */
+    stockEditInfo: 'About the stock',
     stockEditDescription:
       'The block the part is cut from. Change its size or material; Undo takes the change back.',
     /** "Choose one" only while there is one to choose (DF48). */
@@ -1491,6 +1495,7 @@ export const designMessages = {
     newPart: 'New part…',
     newTitle: 'New part',
     newDescription: 'Another part of this project, cut from its own block.',
+    newInfo: 'About new parts',
     /** "<project> <n>" with the first number no part uses yet. */
     nextName: (project: string, used: readonly string[]) => {
       const base = project.trim() === '' ? 'Part' : project.trim()

@@ -70,6 +70,8 @@ export const projectMessages = {
   newDialog: {
     title: 'New project',
     description: 'A new, untitled project. Save it to choose where its file goes.',
+    /** DF308: the (i) the description sits behind. */
+    info: 'About new projects',
     name: 'Project name',
     defaultName: 'Untitled',
     units: 'Unit system',

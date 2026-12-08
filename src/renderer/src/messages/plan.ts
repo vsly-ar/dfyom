@@ -61,6 +61,8 @@ export const planMessages = {
     description:
       'A plan turns the part into toolpaths: a setup per face it is machined from, a tool for every operation, feeds and speeds.',
     action: 'Create plan',
+    /** DF308: the card's (i), its description behind it. */
+    info: 'About plans',
     /** RL10: the navigator's empty state; `navigatorHint` is its (i). */
     navigator: 'No plan yet',
     navigatorHint: 'Create the plan in the view, on the Plan the part card.',

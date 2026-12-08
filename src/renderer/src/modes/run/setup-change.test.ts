@@ -74,7 +74,7 @@ describe('the setup-change prompt matches the export header (DF291)', () => {
         'sine vise under the stock, the plane level on the machine',
       )
       expect(cards[0]).toBe(
-        'Set the sine vise to 15°: top face up, the front edge of the top face on the low side, towards you. Raise the spindle clear (jog Z+) first.',
+        'Set the sine vise to 15°: top face up, the front edge of the top face on the low side, towards you. Jog Z+ clear first.',
       )
       expect(line(program, 'Hinge edge ')).toBe('towards you, on the low side of the fixture')
       // the zero: the corner seen from above, the hinge's left end, Z0 on the plane

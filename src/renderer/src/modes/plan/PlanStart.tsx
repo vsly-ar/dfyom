@@ -13,7 +13,7 @@ import { NewMachineDialog } from '../../library/NewMachineDialog'
 import { planMessages } from '../../messages/plan'
 import { useShell, useSettings, useUi } from '../../shell/ShellContext'
 import { useDesignPartOf } from '../design/useDesign'
-import { Button, ErrorMessage, Field, FieldIcon, Icon, Select } from '../../ui'
+import { Button, ErrorMessage, Field, FieldIcon, Icon, Info, Select } from '../../ui'
 import { usePlanCommand } from './plan-store'
 import styles from './Plan.module.css'
 import { useChosenPlan, useLibraryItems, type LibraryEntry } from './usePlan'
@@ -118,12 +118,15 @@ function PlanStartCard({
           <span className={styles['startIcon']} aria-hidden="true">
             <Icon name="toolpath" />
           </span>
-          <h2 id={titleId} className={styles['startTitle']}>
-            {m.title}
-          </h2>
-          <p id={descriptionId} className={styles['startText']}>
-            {m.description}
-          </p>
+          {/* DF308: the sentence behind the title's (i); still the card's description */}
+          <div className={styles['startHead']}>
+            <h2 id={titleId} className={styles['startTitle']}>
+              {m.title}
+            </h2>
+            <Info label={m.info} id={descriptionId} align="start" side="bottom">
+              {m.description}
+            </Info>
+          </div>
           {parts.length > 1 ? (
             <div className={styles['startMachine']}>
               <Field label={m.part} kind="toggle" className={styles['startField']}>
