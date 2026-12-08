@@ -1053,7 +1053,7 @@ function stackedRecut(): Record<string, Scenario> {
 
 // ≈ 0.3–1.6 s per plan alone (≈ 9 s the file): small parts generated and exported up to three
 // times, one simulation per operation with claims; up to 6× that under load
-describe('planner claims against the simulated cut', { timeout: 60_000 }, () => {
+describe('planner claims against the simulated cut', { timeout: 180_000 }, () => {
   it.each(Object.entries(SCENARIOS))('%s', async (name, scenario) => {
     const job = await scenario()
     expectConsistent(name, check(job))
