@@ -2292,7 +2292,23 @@ export const designMessages = {
         typical: '5–45°',
         more: at('face', 'planes'),
       },
+      // DF280: a sloped floor's Floor and Plane
+      floor: {
+        what: 'Flat: a level floor. Sloped: an inclined floor parallel to a plane of the part, cut on the top setup in steps, then smoothed by a slope finish pass.',
+        typical: '5–30°',
+        more: at('slope', 'sloped-floor'),
+      },
+      slopePlane: {
+        what: 'The plane the floor is parallel to: its angle, and the edge it falls away from. Depth is read at the floor’s shallowest point.',
+        more: at('slope', 'sloped-floor'),
+      },
     } satisfies Record<string, HelpTip>,
+    /** DF280: a pocket's or facing's Floor, Flat | Sloped, and its plane (sloped-floor.md). */
+    floor: 'Floor',
+    flat: 'Flat',
+    sloped: 'Sloped',
+    slopePlane: 'Plane',
+    newPlane: 'New plane',
     /** The viewport's text summary. */
     summary: (name: string, angle: string, edge: string) =>
       `${name}: tilted ${angle} about the ${edge.toLowerCase()}, shown translucent.`,

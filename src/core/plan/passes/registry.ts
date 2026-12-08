@@ -10,6 +10,7 @@ import type { OperationKind } from '../../design/part.dto'
 import type { PassGenerator } from '../../toolpath/requests/context'
 import { chamferRequest } from '../../toolpath/requests/chamfer'
 import { decorRequest } from '../../toolpath/requests/decor'
+import { slopeRequest } from '../../toolpath/requests/slope'
 import { drillingRequest } from '../../toolpath/requests/drilling'
 import { facingRequest } from '../../toolpath/requests/facing'
 import { lineRequest, markRequest } from '../../toolpath/requests/line'
@@ -77,6 +78,12 @@ export const PASS_REGISTRY: { readonly [T in PassType]: PassTypeDef<T> } = {
     type: 'flute',
     fields: PASS_FIELDS.flute,
     generate: { pocket: decorRequest, facing: decorRequest },
+  },
+  // DF280: the slope finish of a sloped floor (toolpath/requests/slope.ts)
+  slope: {
+    type: 'slope',
+    fields: PASS_FIELDS.slope,
+    generate: { pocket: slopeRequest, facing: slopeRequest },
   },
 }
 

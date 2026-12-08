@@ -22,6 +22,8 @@ import type {
   StrategyDTO,
 } from '../plan.dto'
 import { mmLength } from '../aids'
+import { Quantity } from '../../quantity/quantity'
+import { SLOPE_LEAVE } from './slope'
 import { isCutType, SHAREABLE } from './fields'
 import { joinTarget, sameCutOf, separateUnlike } from './share'
 import { DECOR_TYPES, isDecorType, type DecorType, type PassType } from './model'
@@ -47,6 +49,11 @@ export interface OperationSettings {
   readonly wallsOff?: true
   /** PW6: an enabled `floor` pass finishes its floor (a pocket's or facing's). */
   readonly floor?: true
+  /**
+   * DF280: a sloped floor's enabled `slope` pass asks the clearing to leave this on the slope
+   * (normal, mm); absent without one (the clearing goes down to the slope).
+   */
+  readonly slopeLeave?: number
   /** PW6: the values entered for its finishing passes' own feeds (absent: none entered). */
   readonly finishFeeds?: Readonly<Partial<Record<'walls' | 'floor', OverridesDTO>>>
   /** PW12: the values of a cutting preset applied to its walls or floor pass (absent: none). */
@@ -110,12 +117,18 @@ export function optionalPassTypes(
   if (op.aid !== undefined) return []
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
   const floors = d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true)
+  // DF280: a sloped floor takes the slope finish, not a floor pass or a decoration
+  if (floors && d.slope !== undefined)
+    // (slice 1: no roughing pass of its own tool: the clearing steps down the slope itself)
+    return ['slope']
   return [
     // PW8: a roughing pass with its own tool (pockets, inside/outside profiles)
     ...(roughable(d) && d.featureRole !== 'hex' ? (['rough'] as const) : []),
     ...(floors ? (['floor'] as const) : []),
     // PW14: decorative finishes on a blind pocket's floor or a faced area
-    ...(floors && !(d.kind === 'pocket' && d.through === true) ? DECOR_TYPES : []),
+    ...(floors && !(d.kind === 'pocket' && d.through === true)
+      ? DECOR_TYPES.filter((t) => t !== 'slope')
+      : []),
   ]
 }
 
@@ -239,6 +252,7 @@ export function settingsOf(
   const finishFeeds: Partial<Record<'walls' | 'floor', OverridesDTO>> = {}
   const finishPresets: Partial<Record<'walls' | 'floor', OverridesDTO>> = {}
   let decor: OperationSettings['decor']
+  let slopeLeave: number | undefined
   const passes = operationPasses(plan, op)
   for (const p of passes) {
     // PW8: a roughing pass's values are its roughing operation's (passes/roughing.ts)
@@ -263,6 +277,24 @@ export function settingsOf(
       if (p.feeds?.preset !== undefined) finishPresets[p.type] = p.feeds.preset.values
     }
   }
+  // DF280: the slope pass's stock to leave enters its sloped operation's clearing (in the
+  // machining view the pass targets its own operation `<op>_slope`)
+  const slope = (passSetupOf(plan, op)?.passes ?? []).find(
+    (p) =>
+      p.type === 'slope' &&
+      p.enabled &&
+      p.targets.some((t) => t.op === id || t.op === `${id}_slope`) &&
+      !(passes.length === 1 && passes[0] === p),
+  )
+  if (slope !== undefined) {
+    const dto = { ...slope.params, ...slope.targets[0]?.overrides }.stockAxial
+    slopeLeave =
+      dto === undefined
+        ? SLOPE_LEAVE
+        : Quantity.fromDTO(dto)
+            .ok()
+            .mapOr(SLOPE_LEAVE, (q) => q.canonical)
+  }
   const f: PassFeedsDTO | undefined = cut?.feeds
   const finishes = defaultPassTypes(plan, op).includes('walls')
   return {
@@ -283,6 +315,7 @@ export function settingsOf(
     ...(Object.keys(finishFeeds).length > 0 ? { finishFeeds } : {}),
     ...(Object.keys(finishPresets).length > 0 ? { finishPresets } : {}),
     ...(decor === undefined ? {} : { decor }),
+    ...(slopeLeave === undefined ? {} : { slopeLeave }),
   }
 }
 
@@ -331,6 +364,8 @@ export const TYPE_RANK: Readonly<Record<PassType, number>> = {
   radial: 3,
   perlee: 3,
   flute: 3,
+  // DF280: the slope finish after the clearing and its walls
+  slope: 3,
 }
 
 /**

@@ -1800,6 +1800,7 @@ export const planMessages = {
       radial: 'Radial',
       perlee: 'Perlée',
       flute: 'Fluting',
+      slope: 'Slope finish',
     },
     /** A facing operation's clearing pass. */
     facing: 'Facing',

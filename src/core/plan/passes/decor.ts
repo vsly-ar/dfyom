@@ -19,6 +19,7 @@ import {
 import type { ToolpathTool, ToolpathToolType } from '../../toolpath/model'
 import type { StrategyDTO } from '../plan.dto'
 import type { DecorType } from './model'
+import { SLOPE_LEAVE, SLOPE_SCALLOP, SLOPE_TOOLS, slopeIssues } from './slope'
 
 /**
  * The tool types each decorative type takes (proposal § Decorative finishes): a ball (a core box
@@ -35,6 +36,8 @@ export const DECOR_TOOLS: Readonly<Record<DecorType, readonly ToolpathToolType[]
   radial: ['ballEndMill', 'taperedBallEndMill', 'chamferMill'],
   perlee: ['flatEndMill', 'bullNoseEndMill', 'ballEndMill', 'chamferMill'],
   flute: ['ballEndMill', 'chamferMill', 'taperedBallEndMill'],
+  // DF280: the slope finish (passes/slope.ts)
+  slope: SLOPE_TOOLS,
 }
 
 /**
@@ -42,9 +45,16 @@ export const DECOR_TOOLS: Readonly<Record<DecorType, readonly ToolpathToolType[]
  * 0.3, perlée 0.1 (engine turning is barely below the surface), fluting 1.
  */
 export const decorDepthDefault = (type: DecorType): number =>
-  ({ texture: 0.5, raster: 0.3, crosshatch: 0.4, spiral: 0.3, radial: 0.4, perlee: 0.1, flute: 1 })[
-    type
-  ]
+  ({
+    texture: 0.5,
+    raster: 0.3,
+    crosshatch: 0.4,
+    spiral: 0.3,
+    radial: 0.4,
+    perlee: 0.1,
+    flute: 1,
+    slope: 0,
+  })[type]
 
 /** PW15: fluting's default pitch and ramp, × the flute's width at its depth. */
 export const FLUTE_PITCH = 1.5
@@ -79,6 +89,19 @@ export function resolveDecor(
   tool: ToolpathTool,
   passId: string,
 ): DecorStrategy & { readonly boundaryOffset: number } {
+  // DF280: the slope finish's own params (its spacing follows in the generator)
+  if (type === 'slope')
+    return {
+      pattern: 'slope',
+      depthMax: 0,
+      depthMin: 1,
+      pitch: 0,
+      angle: mm(s.angle) ?? 0,
+      scallop: mm(s.scallop) ?? SLOPE_SCALLOP,
+      stockAxial: mm(s.stockAxial) ?? SLOPE_LEAVE,
+      seed: 0,
+      boundaryOffset: 0,
+    }
   const depthMax = mm(s.depthMax) ?? decorDepthDefault(type)
   const waves = type === 'spiral' ? (s.waves ?? 0) : undefined
   // PW15: a spiral with waves swings between half and the whole max depth unless set
@@ -155,7 +178,10 @@ export function decorIssues(
   r: DecorStrategy,
   tool: ToolpathTool,
   below: number | undefined,
+  /** DF280: the slope's angle (degrees), for the slope finish. */
+  slopeAngle?: number,
 ): DecorIssue[] {
+  if (type === 'slope') return slopeIssues(r, tool, slopeAngle)
   const out: DecorIssue[] = []
   const allowed = DECOR_TOOLS[type]
   if (!allowed.includes(tool.type))
@@ -240,6 +266,7 @@ const NAME: Readonly<Record<DecorType, string>> = {
   radial: 'radial',
   perlee: 'perlée',
   flute: 'fluting pass',
+  slope: 'slope finish',
 }
 
 const word = (t: ToolpathToolType): string =>

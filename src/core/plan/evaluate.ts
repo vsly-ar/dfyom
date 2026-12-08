@@ -129,6 +129,12 @@ export interface DecorSpec {
   readonly params: ReturnType<typeof resolveDecor>
 }
 
+/** DF280: a sloped floor's angle (degrees), undefined when flat. */
+function slopeAngle(plan: LoadedPlan, op: Operation | undefined): number | undefined {
+  const id = op?.kind === 'pocket' || op?.kind === 'facing' ? op.slope : undefined
+  return id === undefined ? undefined : plan.part.planes?.find((p) => p.id === id)?.angle.canonical
+}
+
 /**
  * PW14: the material under the surface a decorative pass cuts (mm): a pocket's below its floor,
  * a facing's below its face; undefined for other kinds.
@@ -352,12 +358,29 @@ export function evaluateOperation(
             op.id,
           ),
         }
+  // DF280: a sloped floor without a slope pass keeps the clearing's steps
+  if (
+    decor === undefined &&
+    settings.slopeLeave === undefined &&
+    slopeAngle(plan, ops[0]) !== undefined
+  )
+    push(
+      {
+        field: 'passes',
+        rule: 'slopeSteps',
+        message: 'the slope keeps the clearing’s steps: add a slope pass',
+        params: { angle: slopeAngle(plan, ops[0])! },
+      },
+      'plan.check',
+      'warning',
+    )
   if (decor !== undefined)
     for (const { severity, ...f } of decorIssues(
       decor.type,
       decor.params,
       toolpathTool(t, op.tool ?? ''),
       materialUnder(plan, ops[0]),
+      slopeAngle(plan, ops[0]),
     ))
       push(f, 'plan.check', severity)
   for (const issue of strategyIssues(kind, stored, strategy, sctx))

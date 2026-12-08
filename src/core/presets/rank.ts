@@ -73,6 +73,8 @@ export const PASS_FAMILY: Readonly<Record<PresetPassType, string>> = {
   radial: 'radial',
   perlee: 'perlee',
   flute: 'flute',
+  // DF280: the slope finish (no presets yet: its feeds are its tool's)
+  slope: 'slope',
 }
 
 /** The pass types whose feeds are the operation's cutting feeds (a tool preset applies there). */

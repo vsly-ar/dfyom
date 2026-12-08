@@ -29,3 +29,11 @@ Typical: 3 mm (a 6 mm end mill) · 1.6 mm (1/8″).
 ## Floor fillet
 
 A rounded edge between floor and walls, for strength or looks. It needs a bull-nose or ball end mill; 0 is a sharp floor edge (a flat end mill). See [[floor-fillet]].
+
+## Sloped floor
+
+**Floor** Sloped makes the floor an inclined plane instead of a level one: a ramp, a drafted seat, a bevel. It is parallel to a [[face-target|plane]] of the part (pick one, or **New plane**: the front edge, 15°), which gives the angle and the side it falls to. **Depth** is read at the floor's shallowest point; the floor falls away from the plane's hinge edge from there. The walls stay vertical.
+
+It is cut on the ordinary top setup, 3-axis: Plan clears it in steps down the slope, then a **Slope finish** pass smooths the steps with a ball, a tapered ball or a V-bit. A V-bit whose flank matches the slope (a 90° V-bit on a 45° slope) finishes it in a few wide passes. Without the slope pass the steps stay (a warning says so).
+
+Typical: 5–30°. A floor radius is not combined with a slope.

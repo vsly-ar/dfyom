@@ -65,7 +65,7 @@ function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): 
       return 'chamfer'
     case 'engrave':
       return 'engraving'
-    // PW14: decorative finishes cut a floor or a face
+    // PW14: decorative finishes cut a floor or a face (DF280: and the slope finish)
     case 'texture':
     case 'raster':
     case 'crosshatch':
@@ -73,6 +73,7 @@ function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): 
     case 'radial':
     case 'perlee':
     case 'flute':
+    case 'slope':
       return kind === 'facing' ? 'facing' : 'pocket'
   }
 }

@@ -164,6 +164,8 @@ export interface PlanOperationInput {
    * Absent = 0 (to the floor). Doc: docs/modes/roughing.md#stock-to-leave-wall-and-floor
    */
   readonly roughingFloor?: number
+  /** DF280: the stock a sloped floor's clearing leaves on the slope (normal, mm). */
+  readonly slopeLeave?: number
   /**
    * A clone group (hardening DF146) of a kind cut one operation at a time (facing, pocket,
    * profile, Line): each instance's own `material`, `restAfter` and `roughingFloor` by design
@@ -447,6 +449,10 @@ export function planOperationInputs(
       passFeeds: e.passFeeds,
       strategy,
       ...(e.decor === undefined ? {} : { decor: e.decor }),
+      // DF280: what the slope pass asks the clearing to leave on a sloped floor
+      ...(settingsOf(plan.dto, op).slopeLeave === undefined
+        ? {}
+        : { slopeLeave: settingsOf(plan.dto, op).slopeLeave }),
       machine: plan.machine,
       ...(throughDepths.size === 0 ? {} : { throughDepths }),
       ...(material === undefined ? {} : { material }),

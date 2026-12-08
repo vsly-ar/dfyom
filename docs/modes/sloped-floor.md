@@ -6,15 +6,15 @@ A **sloped floor** is a pocket's or facing's floor that is an inclined plane ins
 
 ## Decisions (stated assumptions)
 
-| #    | Decision                                                                                                                                                                                                                                                                                                                                                 |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SF1  | **No new operation.** Pocket and facing get a **Floor** option, Flat \| Sloped. A sloped floor references a **user plane** (`slope: 'plane1'`), which gives its tilt and the direction it falls; the plane is created inline from the operation or picked from the part's planes.                                                                         |
-| SF2  | **Depth** stays "depth below `on`", read at the floor's **shallowest point** in the operation's region (the outline's point nearest the hinge). The floor is parallel to the plane. A whole-face facing's shallowest point is the hinge edge, so a sloped facing of depth 0 **is the plane** (the bevel a 3+2 facing on the plane cuts).                  |
-| SF3  | **Walls stay vertical** (along the face normal): a sloped pocket is its outline's prism down to the inclined floor. Floor fillets are not combined with a slope (floor radius 0).                                                                                                                                                                         |
-| SF4  | **Cut on the flat setup, 3-axis.** No tilted setup, no fixture; the program is ordinary 3-axis G-code. The clearing steps down level by level; the finish is a pass of its own tool.                                                                                                                                                                      |
-| SF5  | **Finish = a `slope` pass type**, an own-tool pass like the decorative ones (machined as `<op>_slope`), optional like `floor`. Its method follows its tool: ball, bull nose or tapered ball (ball contact) **raster**; a V-bit or tapered ball whose **flank** lies on the slope **flank passes**. One spacing rule for all ([below](#spacing-one-rule)). |
-| SF6  | **Downstream readers see the flat floor at its shallowest point** (claims, material bands, links, Z reference, as-cut): they all under-claim the removal, which is the safe side. Only the geometry, the toolpath and the depth/reach checks read the slope.                                                                                             |
-| SF7  | **Agent API: one optional arg** `slope` (a plane id; `null` = flat) on `design.pocket.add/update` and `design.facing.add/update`; the finish is `plan.operation.update { passes: [{ type: 'slope' }] }` with existing params (`scallop`, `angle`, `stockAxial`). No new tool ([tools/list budget](../architecture/llm-api.md)).                          |
+| #   | Decision                                                                                                                                                                                                                                                                                                                                                  |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SF1 | **No new operation.** Pocket and facing get a **Floor** option, Flat \| Sloped. A sloped floor references a **user plane** (`slope: 'plane1'`), which gives its tilt and the direction it falls; the plane is created inline from the operation or picked from the part's planes.                                                                         |
+| SF2 | **Depth** stays "depth below `on`", read at the floor's **shallowest point** in the operation's region (the outline's point nearest the hinge). The floor is parallel to the plane. A whole-face facing's shallowest point is the hinge edge, so a sloped facing of depth 0 **is the plane** (the bevel a 3+2 facing on the plane cuts).                  |
+| SF3 | **Walls stay vertical** (along the face normal): a sloped pocket is its outline's prism down to the inclined floor. Floor fillets are not combined with a slope (floor radius 0).                                                                                                                                                                         |
+| SF4 | **Cut on the flat setup, 3-axis.** No tilted setup, no fixture; the program is ordinary 3-axis G-code. The clearing steps down level by level; the finish is a pass of its own tool.                                                                                                                                                                      |
+| SF5 | **Finish = a `slope` pass type**, an own-tool pass like the decorative ones (machined as `<op>_slope`), optional like `floor`. Its method follows its tool: ball, bull nose or tapered ball (ball contact) **raster**; a V-bit or tapered ball whose **flank** lies on the slope **flank passes**. One spacing rule for all ([below](#spacing-one-rule)). |
+| SF6 | **Downstream readers see the flat floor at its shallowest point** (claims, material bands, links, Z reference, as-cut): they all under-claim the removal, which is the safe side. Only the geometry, the toolpath and the depth/reach checks read the slope.                                                                                              |
+| SF7 | **Agent API: one optional arg** `slope` (a plane id; `null` = flat) on `design.pocket.add/update` and `design.facing.add/update`; the finish is `plan.operation.update { passes: [{ type: 'slope' }] }` with existing params (`scallop`, `angle`, `stockAxial`). No new tool ([tools/list budget](../architecture/llm-api.md)).                           |
 
 ## Model
 
@@ -43,11 +43,11 @@ The pocket's or facing's own clearing (its `clear` pass, and a `rough` pass of i
 
 `slope` is an optional pass type of a sloped pocket or facing, with its own tool, machined as its own operation `<op>_slope` after the clearing (rank of a finishing pass). Feeds: its tool's (spindle, feed, plunge), as a decorative pass's.
 
-| Param        | Meaning                                                                                                                                      | Default  |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| `scallop`    | Target cusp height on the slope, measured normal to it                                                                                       | 0.02 mm  |
-| `angle`      | Pass direction: 0 = **across** the slope (along the hinge, constant Z, stepping down the slope), 90 = **along** the slope (up and down it)    | 0        |
-| `stockAxial` | The stock the clearing leaves on the slope for this pass (normal)                                                                            | 0.2 mm   |
+| Param        | Meaning                                                                                                                                    | Default |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `scallop`    | Target cusp height on the slope, measured normal to it                                                                                     | 0.02 mm |
+| `angle`      | Pass direction: 0 = **across** the slope (along the hinge, constant Z, stepping down the slope), 90 = **along** the slope (up and down it) | 0       |
+| `stockAxial` | The stock the clearing leaves on the slope for this pass (normal)                                                                          | 0.2 mm  |
 
 ### Tool on the plane (no gouge by construction)
 
@@ -87,9 +87,37 @@ Between two neighbouring passes the cusp is computed numerically from the profil
 
 Against the stock truth (as the stock-consistency tests): rough + finish of a sloped pocket on a fixture swept on a fine height field; (a) no point of the truth below the sloped plane by more than the sampling tolerance (no gouge), (b) inside the finish area the material above the plane is within `scallop` + tolerance, (c) no rapid in material, (d) flat floors: every golden byte-identical.
 
+## Overlapping slopes and operations over a slope
+
+Added 2026-12-08 (user, Telegram, via the orchestrator):
+
+- **Two or more sloped pockets on one face that overlap** (different angles, the same top setup) are allowed: the floor where they overlap is the **lower of the planes** (the removals unite). Each pocket's roughing and finish rest on its own plane, so neither cuts below its own plane, and the union is the lower one. Optimised planning: the second pocket plans **against the truth after the first** (as [SM-10h](../architecture/stock-model.md) does for tilted setups): its levels start at the material left, its roughing skips what the first removed (rest machining), its finish skips the air; the measure is its air feed (SM-11).
+- **Operations on the face "in the air" above a slope** (a flat pocket on `stock.top` whose area overlaps a sloped region) are placeable: validation does not refuse an operation because part of its area is already below its `on` surface. It plans against the truth: skips the air, stops at its own floor or the slope, whichever is lower (the removal's union).
+- **Later:** a pattern's or engraved pattern's lattice and lines may span adjacent planes (the top and a slope sharing the hinge edge) through an unfolded coordinate (the slope's distance from the hinge measured along it).
+
+Slice 1 builds the first two **correct** (no gouge below either plane, the floor the lower of them, nothing refused), with the downstream readers' flat-at-the-shallowest view (SF6): the second pocket still clears what the first cleared above its own plane (air). **Slice 2** makes it **optimal**: a sloped operation's clearing and finish read the truth after the earlier operations (the plan's tri-dexel truth over the region, as SM-10h's `TiltTruth`), start each level at the material left and drop the levels' regions and the finish passes that only cut air; the fixture below (10° and 20° overlapping, a flat pocket over both) is the measure.
+
 ## Implementation notes (DF280 slice 1)
 
-Filled in when built.
+Built 2026-12-08 on a branch (hardening DF280).
+
+- **Model and geometry** (`geometry/slope.ts`, design `slope` on pocket and facing, `validate.ts` `checkSlope`, `operations.ts` `sloped`): as above. The geometry input's `slope: { gradient, z0 }` is in the operation's face frame; `depth` stays the shallowest point's (SF6).
+- **Roughing** (`toolpath/requests/slope.ts` `slopeRoughRequest`, called from the pocket's and the facing's request when the target has a slope): one region-pocket input from the cut top down to the shallowest point + leave over the whole region, then one per level (equal steps of at most the stepdown down to the deepest point + leave), each over the region ∩ the half-plane `slope(p) + leave ≤ z` with its material top the level above. Pockets keep their walls pass and clearing (offset or adaptive); a facing's levels ramp (3°) with no allowance; open sides grow past the stock edge. Slice 1 leaves out on a sloped operation: the `rough` pass of its own tool, the `floor` pass, workholding keep-outs and partial-cover splits (the optional passes offer only `slope`).
+- **Leave:** the slope pass's `stockAxial` (normal; default 0.2 mm) reaches the clearing through the operation's settings (`OperationSettings.slopeLeave`, also in the machining view where the pass targets `<op>_slope`), so the clearing's hash moves with it; absent without a slope pass (the clearing goes to the plane, `slopeSteps` warns).
+- **Slope pass** (`slope` in `PASS_TYPES` and `DECOR_TYPES`: the decorative passes' own-tool machinery, `<op>_slope`; the decorations' optional-pass list leaves it out): params `scallop` (0.02 mm), `angle` (0 across, ≥ 45 along), `stockAxial` (0.2 mm); request `slopeRequest` (the decor request's kind, `operation.slope` set), generator `toolpath/slope-finish.ts` (`restOffset`, `slopePlan`, `generateSlopeFinish`). The cusp across the slope takes the least gap over every pass, not only the two neighbours: on a slope a ball's contact is uphill of its axis.
+- **Tool rules** (`plan/passes/slope.ts`): `SLOPE_TOOLS` ball, tapered ball, V-bit, bull nose; `slopeTool` (error) on another type, `slopeFlank` (warning, with the matching V-bit angle) when a V-bit misses the slope by more than 1°; the automatic tool `slopeTool()` (a matching V-bit or taper first, else the largest ball no wider than a third of the narrowest side); `slopeSteps` (warning) on a sloped floor without a slope pass.
+- **Design UI:** the Depth group's **Floor** Flat \| Sloped and **Plane** (the face's planes, **New plane**), `SlopeField.tsx`, help under (i) and the pocket article's _Sloped floor_ section. **Plan:** the Passes tab offers _Slope finish_ (the decorative pass's panel: tool, Scallop, Angle, Stock to leave).
+
+**tools/list:** 119,783 chars (budget 120,000): the `slope` arg on four design tools and the pass type in the pass enums.
+
+**Numbers** (`plan/passes/slope.test.ts`, swept on a 0.1 mm height field):
+
+| Case                                            | Result                                                                                                                                                                                                                      |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 50 × 30 pocket, 15°, ball Ø6                    | after the roughing ≥ 0.19 mm above the plane everywhere (leave 0.2 / cos θ less the cell); after the finish never below the plane (−0.005 mm tolerance), cusp × cos θ ≤ 0.02 + cell; no rapid into material                 |
+| 40 × 16 pocket, 45°, time                       | rough 61.1 s; finish ball Ø6 40.7 s (22 passes); V-bit 90° Ø12 flank 6.6 s (2 passes)                                                                                                                                       |
+| Spacing, ball Ø6 on 15°, scallop 0.02           | 0.670 mm horizontal (closed form 2√(2Rh − h²) cos θ)                                                                                                                                                                        |
+| 10° and 20° overlapping + flat pocket over both | never below the lowest plane; fed in air (slice 1, no truth): first pocket 141 of 1331 mm, its finish 3 of 1282, second pocket 983 of 2780 mm, its finish 3 of 1318, the flat pocket 308 mm (all in air) — slice 2's target |
 
 ## Later
 
@@ -100,8 +128,8 @@ Filled in when built.
 
 ## Questions for the user
 
-| #    | Question                                                                       | Recommendation (taken)                                                                                         |
-| ---- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| SFQ1 | Depth of a sloped pocket: at the plane's hinge, or at the pocket's shallowest? | The pocket's shallowest point (SF2): a ramp can start at 0 inside a pocket; a facing at depth 0 is the plane.  |
-| SFQ2 | Finish method by default                                                       | Across the slope (constant Z); flank passes picked automatically when a V-bit or taper matches the slope.      |
+| #    | Question                                                                       | Recommendation (taken)                                                                                        |
+| ---- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| SFQ1 | Depth of a sloped pocket: at the plane's hinge, or at the pocket's shallowest? | The pocket's shallowest point (SF2): a ramp can start at 0 inside a pocket; a facing at depth 0 is the plane. |
+| SFQ2 | Finish method by default                                                       | Across the slope (constant Z); flank passes picked automatically when a V-bit or taper matches the slope.     |
 | SFQ3 | A slope pass added automatically?                                              | No: optional like the floor pass; a sloped floor without one shows the `slopeSteps` warning with the fix.     |

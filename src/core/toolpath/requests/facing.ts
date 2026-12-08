@@ -14,6 +14,7 @@ import type { PlanOperationInput } from '../../plan/inputs'
 import { faceWindow, setupSize, setupWindow, type ClipAxes } from '../facing-clip'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { floorOf, paramsOf } from './params'
+import { slopedOf, slopeRoughRequest } from './slope'
 
 /** Ramp angle of a facing cleared around workholding (degrees, as the pocket default). */
 const FACING_RAMP_ANGLE = 3
@@ -25,6 +26,9 @@ export function facingRequest(
 ): AppResult<GeneratorRequest> {
   const floor = floorOf(passes)
   return single(ctx, 'facing').andThen((face) => {
+    // DF280: a sloped floor is cleared in stepped levels down the slope
+    const sloped = slopedOf(face)
+    if (sloped !== undefined) return slopeRoughRequest(ctx, pass, passes, sloped)
     // PW6: a floor pass: the facing stops its allowance above the face depth, then one more
     // level at the depth at the floor pass's feeds (its passes are `floor`)
     const lift = floor?.params.floorAllowance ?? 0
