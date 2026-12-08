@@ -10,11 +10,14 @@
  * the move's footprint (dilated by a cell): no material lies above it but a feature thinner than a
  * cell between that family's rays, which stays (the safe side). A model with only the Z family
  * (`families: 'z'`, every plan without a side setup) is the SM-5 kernel, its numbers unchanged.
- * Doc: docs/architecture/stock-model.md#the-tri-dexel-sm-6
+ *
+ * SM-10a: a move from any other rigid frame (a tilted setup) is resampled into the families
+ * through a grid in its frame (`frame-sweep.ts`); the reads answer in any frame and direction.
+ * Doc: docs/architecture/stock-model.md#the-tri-dexel-sm-6, #the-stock-truth-in-any-frame-sm-10a
  *
  * Pure, headless.
  */
-import { fail, Ok, type AppResult } from '../../shared/result'
+import { Ok, type AppResult } from '../../shared/result'
 import { DIRECTIONS, type Direction } from '../geometry/face'
 import type { Move, Vec3 } from '../toolpath/model'
 import type { CutGrid } from '../toolpath/simulate'
@@ -33,6 +36,16 @@ import {
   type LineTops,
   type Piece,
 } from './cross-sweep'
+import {
+  alignedSource,
+  frameHeightField,
+  materialOnLine,
+  FrameGrid,
+  type FrameSource,
+  type FrameSweepStats,
+  type FrameTarget,
+} from './frame-sweep'
+import { isRigid, rigidFrame } from './frames'
 import {
   faceSetupFrame,
   sameFrame,
@@ -64,9 +77,12 @@ export interface TriDexelSnapshot extends StockSnapshot {
 const AXES: readonly RayAxis[] = ['x', 'y', 'z']
 
 /** The Z family's carve as a cross target (stock z along its rays). */
-class ZTarget implements CrossTarget {
+class ZTarget implements CrossTarget, FrameTarget {
   readonly axis = 'z' as const
   constructor(readonly z: ZDexel) {}
+  get size(): number {
+    return this.z.stock.thickness
+  }
   get nu(): number {
     return this.z.nu
   }
@@ -94,6 +110,8 @@ export class TriDexel implements StockModel {
   private readonly batches = new Map<RayAxis, CrossBatch>()
   /** Scratch for a move's pieces. */
   private readonly pieces: Piece[] = []
+  /** The last tilted frame's grid (SM-10a), its cuts carried by `flush`. */
+  private frameGrid: FrameGrid | undefined
 
   constructor(
     readonly stock: StockBox,
@@ -138,12 +156,14 @@ export class TriDexel implements StockModel {
   }
 
   restore(s: TriDexelSnapshot): void {
+    this.frameGrid = undefined
     this.z.restore(s.z)
     if (s.x !== undefined) this.x?.restore(s.x)
     if (s.y !== undefined) this.y?.restore(s.y)
   }
 
   snapshot(): TriDexelSnapshot {
+    this.flush()
     const z = this.z.snapshot()
     const x = this.x?.snapshot()
     const y = this.y?.snapshot()
@@ -195,15 +215,10 @@ export class TriDexel implements StockModel {
     from: Vec3 | undefined,
     moves: readonly Move[],
   ): AppResult<Vec3 | undefined> {
-    if (this.kind === 'z') return this.z.sweep(frame, profile, from, moves)
     const d = this.directionOf(frame)
-    if (d === undefined)
-      return fail('input.malformed', 'the tri-dexel sweeps only from the stock faces', {
-        where: 'TriDexel.sweep',
-        issues: [
-          { path: ['frame'], rule: 'unsupportedFrame', message: 'a face setup frame (SM-10)' },
-        ],
-      })
+    if (d === undefined) return this.sweepFrame(frame, profile, from, moves)
+    this.flush()
+    if (this.kind === 'z') return this.z.sweep(frame, profile, from, moves)
     this.use(d)
     const own = directionAxis(d)
     const grid = this.grid(d)!
@@ -238,6 +253,54 @@ export class TriDexel implements StockModel {
     }
     for (const t of across) t.flush()
     return Ok(at)
+  }
+
+  /**
+   * SM-10a: a sweep from a rigid frame that is no stock face (a tilted setup), resampled into
+   * every held family through a grid in that frame (`FrameGrid`). A frame that is not rigid is
+   * refused (`frameNotRigid`). `defer`: the cut stays in the frame's grid until `flush` (every
+   * read, snapshot and sweep from another frame flushes first), so a toolpath swept in chunks is
+   * carried into the families once; otherwise it is carried at once.
+   */
+  sweepFrame(
+    frame: SetupFrame,
+    profile: ToolProfile,
+    from: Vec3 | undefined,
+    moves: readonly Move[],
+    opts: { readonly defer?: boolean; readonly stats?: FrameSweepStats } = {},
+  ): AppResult<Vec3 | undefined> {
+    return rigidFrame(frame, 'TriDexel.sweep').map((f) => {
+      if (this.frameGrid !== undefined && !sameFrame(this.frameGrid.frame, f)) this.flush()
+      if (this.frameGrid === undefined || !sameFrame(this.frameGrid.frame, f))
+        this.frameGrid = new FrameGrid(f, this.stock, this.cell)
+      const end = this.frameGrid.cut(profile, from, moves)
+      if (opts.defer !== true) this.flush(opts.stats)
+      return end
+    })
+  }
+
+  /**
+   * Carries a deferred frame sweep into the families (SM-10a). The model's reads call it; a
+   * caller reading `z`, `x` or `y` directly after a deferred sweep calls it first.
+   */
+  flush(stats?: FrameSweepStats): void {
+    const g = this.frameGrid
+    if (g === undefined || !g.pending) return
+    const targets: FrameTarget[] = [this.zTarget]
+    if (this.x !== undefined) targets.push(this.x)
+    if (this.y !== undefined) targets.push(this.y)
+    g.flush(targets, stats)
+  }
+
+  /** The held families as the reads in any frame walk them. */
+  private sources(): FrameSource[] {
+    const out: FrameSource[] = [
+      { axis: 'z', nu: this.z.nu, nv: this.z.nv, intervals: (i, j) => this.z.intervals('z', i, j) },
+    ]
+    for (const f of [this.x, this.y])
+      if (f !== undefined)
+        out.push({ axis: f.axis, nu: f.nu, nv: f.nv, intervals: (i, j) => f.intervals(i, j) })
+    return out
   }
 
   /**
@@ -363,6 +426,7 @@ export class TriDexel implements StockModel {
    * than the stamp's cells).
    */
   stamp(st: ZStamp): void {
+    this.flush()
     const z = this.z
     const { nu, nv } = z
     const above = st.direction === '+z'
@@ -405,13 +469,27 @@ export class TriDexel implements StockModel {
   }
 
   intervals(axis: RayAxis, i: number, j: number): readonly Interval[] {
+    this.flush()
     if (axis === 'z') return this.z.intervals('z', i, j)
     return this.sideFamily(axis)?.intervals(i, j) ?? []
   }
 
+  /**
+   * Along an axis: the family's ray whose cell holds `origin` (stock coordinates along the axis).
+   * Along any other direction (SM-10a): the line walked through the columns of the family most
+   * aligned with `dir`, as distances along the unit `dir` from `origin`.
+   */
   materialAlong(origin: Vec3, dir: Vec3): readonly Interval[] | undefined {
+    this.flush()
     const a = dir.findIndex((c) => c !== 0)
-    if (a < 0 || dir.some((c, k) => k !== a && c !== 0)) return undefined
+    if (a < 0) return undefined
+    if (dir.some((c, k) => k !== a && c !== 0)) {
+      const len = Math.hypot(dir[0], dir[1], dir[2])
+      if (!Number.isFinite(len)) return undefined
+      const unit: Vec3 = [dir[0] / len, dir[1] / len, dir[2] / len]
+      const src = alignedSource(this.sources(), unit)
+      return materialOnLine(src, this.stock, this.cell, origin, unit)
+    }
     const axis = AXES[a]!
     if (axis !== 'z' && this.sideFamily(axis) === undefined) return undefined
     const [p, q] = CROSS_AXES[axis]
@@ -431,8 +509,14 @@ export class TriDexel implements StockModel {
     frame: SetupFrame,
     opts: { readonly mode: HeightFieldMode },
   ): HeightField | undefined {
+    this.flush()
     const d = this.directionOf(frame)
-    if (d === undefined) return undefined
+    if (d === undefined) {
+      // SM-10a: any rigid frame, through the family most aligned with its axis
+      if (!isRigid(frame)) return undefined
+      const src = alignedSource(this.sources(), frame.n)
+      return frameHeightField(src, this.stock, this.cell, frame, opts.mode)
+    }
     if (opts.mode === 'upper') return this.upperField(d)
     if (d === '+z' || d === '-z') return this.z.heightField(frame, opts)
     return this.sideSample(d)
@@ -534,6 +618,7 @@ export class TriDexel implements StockModel {
 
   /** The material's volume: the mean of the families' (each describes the whole solid). */
   volume(): number {
+    this.flush()
     const vs = [this.z.volume()]
     if (this.x !== undefined) vs.push(this.x.volume())
     if (this.y !== undefined) vs.push(this.y.volume())
@@ -542,6 +627,7 @@ export class TriDexel implements StockModel {
 
   /** The Z family's ±z maps (`ZDexel.faceMaps`). */
   faceMaps(): ZFaceMap[] {
+    this.flush()
     return this.z.faceMaps()
   }
 

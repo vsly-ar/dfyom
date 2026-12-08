@@ -357,7 +357,7 @@ Adaptive clearing AC5's rest part ([proposal-adaptive-clearing.md](../plans/prop
 
 ## Setup frames and 3+2 (SM-10)
 
-Status: design (2026-12-08, agent, for the proposal's SM-10; STQ4 decided (a) by the user, 2026-12-07: a tilted setup on the 3-axis machine, no new machine axis). Slices SM-10a–e ([below](#slices-sm-10ae)); open questions STQ6–STQ10 with recommendations ([below](#questions-sm-10)). Progress in [proposal § Progress](proposal-stock-model.md#progress).
+Status: design (2026-12-08, agent, for the proposal's SM-10; SM-10a implemented 2026-12-08, measured [below](#sm-10a-measured); STQ4 decided (a) by the user, 2026-12-07: a tilted setup on the 3-axis machine, no new machine axis). Slices SM-10a–e ([below](#slices-sm-10ae)); open questions STQ6–STQ10 with recommendations ([below](#questions-sm-10)). Progress in [proposal § Progress](proposal-stock-model.md#progress).
 
 **What 3+2 means here.** The machine stays a 3-axis router or mill. The stock is laid **tilted** on a fixture (an angle plate, a sine vise, a wedge) so that a **user plane** of the design faces the spindle. The program is ordinary 3-axis G-code in that setup's work coordinate system; the machine model, the post and GRBL are unchanged. The tilt is a fact of the setup, like a flip: the operator sets it and sets the work zero again on the tilted stock.
 
@@ -400,9 +400,10 @@ The truth stays in the stock frame and never turns; a tilted setup's moves are s
 
 **The sweep (a).**
 
-- **The frame grid:** a `CutGrid` at the truth's cell, cornered at the moves' footprint in (u, v) grown by the tool's radius and one cell, clipped to the stock's footprint; its heights start above the stock's highest w (nothing removed). The moves are cut into it with `CutGrid`'s own arithmetic (`Z_STEP`, `CHORD_TOL` as everywhere).
+- **The frame grid (`FrameGrid`):** a `CutGrid` at the truth's cell over the stock's footprint in (u, v), kept per frame; its heights start above the stock's highest w (nothing removed). The moves are cut into it with `CutGrid`'s own arithmetic (`Z_STEP`, `CHORD_TOL` as everywhere). A transfer carries only the cells cut since the last one (`CutGrid`'s stats rect) and is idempotent. Blocks of 8 and 64 cells keep their lowest and highest height: a ray skips a block wholly above it and removes at once a stretch wholly above a block's highest height.
+- **Deferred transfer:** `sweepFrame(…, { defer: true })` leaves the cut in the frame's grid; every read, snapshot, stamp and sweep from another frame flushes first, and `restore` drops it. A toolpath swept in chunks (`MOVES_PER_STEP`) is then walked once. Code reading `z`, `x`, `y` directly after a deferred sweep calls `flush()`.
 - **The walk:** a ray of a family runs along its axis; in the frame u, v and w are linear along it. A 2D walk over the grid's columns its track crosses (cell by cell, Amanatides–Woo) gives each column's span of the ray; there the ray loses the part where w ≥ the column's height (one linear inequality). Adjacent removed spans join; each joined span is one `IntervalPool.subtract` (float32 cuts that commute, SM-6b's rule).
-- **Which rays:** of each held family, the rays whose track crosses the footprint's box, cut short where w along them stays below the grid's lowest height.
+- **Which rays:** of each held family, the rays whose track crosses the cut box (whole blocks), cut short where w along them stays below the box's lowest height.
 - **Families:** a plan with a tilted setup holds all three (the `auto` rule treats it as a side setup). A model with the Z family alone carves its Z rays only.
 - **The face frames keep their paths** (byte-equal): a frame equal to a face frame number for number is swept as before; any other rigid frame takes the walk.
 - **A frame must be rigid:** `u`, `v`, `n` unit and orthogonal and `u × v = n`, within 1e-9; otherwise `input.malformed`, rule `frameNotRigid` (`rigidFrame`).
@@ -420,9 +421,23 @@ The truth stays in the stock frame and never turns; a tilted setup's moves are s
 **Reads in any frame.**
 
 - `materialAlong(origin, dir)`, any unit `dir`: axis directions as before; any other walks the line through the columns of the family most aligned with `dir` (a ray stands for its cell's square column) and returns the intervals as distances along `dir` from `origin`.
-- `heightField(frame, 'sample')`, any rigid frame: a grid at the truth's cell over the stock's footprint in (u, v) (`origin` its corner); per cell the first material met along `−n` from above the stock, through the columns of the family most aligned with `n`; a cell over no material reads the stock's lowest w (as an emptied column reads the far face). `raw` while nothing was cut.
+- `heightField(frame, 'sample')`, any rigid frame: a grid at the truth's cell over the stock's footprint in (u, v) (`origin` its corner); per cell the first material met along `−n` from above the stock, through the columns of the family most aligned with `n`; a cell over no material reads the stock's lowest w (as an emptied column reads the far face). Never `raw` (a tilted frame has no raw grid to share).
 - `heightField(frame, 'upper')`: per cell the highest `sample` of the cell and its eight neighbours, plus one cell (the column model's error on a slope up to 45°; T1's readers keep `TRAVEL_MARGIN` on top). Never below `sample`.
 - **Keys:** the chained snapshot key hashes the frame's twelve numbers with the setup (SM-10c, when `simulateStock` takes tilted setups).
+
+#### SM-10a measured
+
+`tri-dexel.perf.ts` and `frame-sweep.oracle.test.ts`, 2026-12-08, an M-series laptop with other agents' runs alongside (numbers move about ±30 %):
+
+| What                                                                            | Measured                                                                   | Budget                                             |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------- |
+| Enclosure top program (26 170 moves) from the top tilted 15°, 0.25 mm, deferred | 836 ms vs 147 ms for the Z family from the top: 5.7× (6–10× on a busy run) | 3× the target (SM-6's side sweep: 4.6×); guard 12× |
+| Height field in the tilted frame (1000 × 815 cells)                             | 300 ms                                                                     | none set; T1 reads it once per setup               |
+| Model                                                                           | 50.6 MB (three families; the frame grid 6.5 MB more)                       | none set (SM-6's worst: 70.6 MB)                   |
+| Removed volume vs Manifold (three tilted fixtures)                              | within 0.2 % per family                                                    | 3 % per family, 2 % mean                           |
+| Point classification                                                            | no point wrong outside 1.5 cells of the exact surface                      | 1.5 cells                                          |
+
+Without the deferred transfer every 2000-move chunk walked every ray over the cut (minutes); without the block pyramid the transfer was 2.3 s. Over the 3× target, as SM-6 was: a known issue, the next lever is walking only the rays a block's change reaches.
 
 ### Run and the virtual machine (SM-10d)
 
@@ -458,28 +473,31 @@ For the orchestrator or the user; the slices go on with the recommendations.
 
 ## Code
 
-| Path                                     | What                                                                  |
-| ---------------------------------------- | --------------------------------------------------------------------- |
-| `src/core/stock/query.ts`                | `StockQuery`, frames, families, height fields                         |
-| `src/core/stock/z-dexel.ts`              | The Z-dexel kernel                                                    |
-| `src/core/stock/tri-dexel.ts`            | The tri-dexel truth (SM-6), the `upper` view                          |
-| `src/core/stock/side-family.ts`          | The X and Y families                                                  |
-| `src/core/stock/cross-sweep.ts`          | A move swept across another family's rays                             |
-| `src/core/stock/intervals.ts`            | Pooled material intervals per ray                                     |
-| `src/core/geometry/region-stack.ts`      | The region stack's layers, the bands' readers, the view (SM-7)        |
-| `src/core/stock/region-stack.ts`         | The region stack's truth: contours, confirmed claims (SM-7)           |
-| `src/core/stock/air-feed.ts`             | The air-feed metric                                                   |
-| `src/core/stock/adaptive-seed.ts`        | Who reads the truth, the seed an adaptive rest reads (SM-8)           |
-| `src/core/plan/truth-before.ts`          | The simulations of the truth before an operation (SM-8)               |
-| `src/core/plan/flags.ts`                 | The region-stack and truth-seed flags                                 |
-| `src/core/stock/clearance.ts`            | `clearance`, the holder and shank reader, the checked sweep (SM-9)    |
-| `src/core/plan/holder-stock.ts`          | The holder-vs-stock check, Plan's findings (SM-9)                     |
-| `src/core/stock/keys.ts`                 | Content hashes and chained snapshot keys                              |
-| `src/core/stock/simulate-stock.ts`       | The sweep of a plan, snapshots, the snapshot cache                    |
-| `src/core/stock/mesh.ts`                 | The in-process stock's solid (`inProcessStock`, `inProcessStockMesh`) |
-| `src/core/plan/in-process-stock-view.ts` | The host's in-process stock request and mesh cache                    |
-| `src/core/toolpath/tool-profile.ts`      | The tool profile                                                      |
-| `src/core/toolpath/span.ts`              | Arc and move bounds                                                   |
-| `src/core/toolpath/simulate.ts`          | T2's kernel (`CutGrid`) and the offline cut maps                      |
-| `src/core/run/sim/column-map.ts`         | Run's column map                                                      |
-| `src/core/toolpath/stock-heights.ts`     | T1                                                                    |
+| Path                                        | What                                                                  |
+| ------------------------------------------- | --------------------------------------------------------------------- |
+| `src/core/stock/query.ts`                   | `StockQuery`, frames, families, height fields                         |
+| `src/core/stock/z-dexel.ts`                 | The Z-dexel kernel                                                    |
+| `src/core/stock/tri-dexel.ts`               | The tri-dexel truth (SM-6), the `upper` view                          |
+| `src/core/stock/side-family.ts`             | The X and Y families                                                  |
+| `src/core/stock/cross-sweep.ts`             | A move swept across another family's rays                             |
+| `src/core/stock/intervals.ts`               | Pooled material intervals per ray                                     |
+| `src/core/stock/frames.ts`                  | Rigid setup frames: `rigidFrame`, `turnFrame`, to and from (SM-10a)   |
+| `src/core/stock/frame-sweep.ts`             | `FrameGrid`, the walk, reads in any frame (SM-10a)                    |
+| `src/core/stock/testing/manifold-oracle.ts` | The Manifold oracle the tri-dexel tests share                         |
+| `src/core/geometry/region-stack.ts`         | The region stack's layers, the bands' readers, the view (SM-7)        |
+| `src/core/stock/region-stack.ts`            | The region stack's truth: contours, confirmed claims (SM-7)           |
+| `src/core/stock/air-feed.ts`                | The air-feed metric                                                   |
+| `src/core/stock/adaptive-seed.ts`           | Who reads the truth, the seed an adaptive rest reads (SM-8)           |
+| `src/core/plan/truth-before.ts`             | The simulations of the truth before an operation (SM-8)               |
+| `src/core/plan/flags.ts`                    | The region-stack and truth-seed flags                                 |
+| `src/core/stock/clearance.ts`               | `clearance`, the holder and shank reader, the checked sweep (SM-9)    |
+| `src/core/plan/holder-stock.ts`             | The holder-vs-stock check, Plan's findings (SM-9)                     |
+| `src/core/stock/keys.ts`                    | Content hashes and chained snapshot keys                              |
+| `src/core/stock/simulate-stock.ts`          | The sweep of a plan, snapshots, the snapshot cache                    |
+| `src/core/stock/mesh.ts`                    | The in-process stock's solid (`inProcessStock`, `inProcessStockMesh`) |
+| `src/core/plan/in-process-stock-view.ts`    | The host's in-process stock request and mesh cache                    |
+| `src/core/toolpath/tool-profile.ts`         | The tool profile                                                      |
+| `src/core/toolpath/span.ts`                 | Arc and move bounds                                                   |
+| `src/core/toolpath/simulate.ts`             | T2's kernel (`CutGrid`) and the offline cut maps                      |
+| `src/core/run/sim/column-map.ts`            | Run's column map                                                      |
+| `src/core/toolpath/stock-heights.ts`        | T1                                                                    |
