@@ -38,6 +38,20 @@ export interface ItemChain {
 }
 
 type Path = readonly (string | number)[]
+
+/** The rule of a path being drawn that has no outline yet (DF320, design-v0.3.md § Shape definition). */
+export const PATH_INCOMPLETE = 'pathIncomplete'
+
+/**
+ * A path that draws nothing yet (DF320): no segments, or a closed path of one line (a line and
+ * its closing line back). It is skipped when its shape resolves; a shape of such paths only does
+ * not resolve (`pathIncomplete`), which the commands accept, so a path is built segment by segment.
+ */
+export function isIncompletePath(item: ShapeItem<unknown>): boolean {
+  if (item.kind !== 'path') return false
+  const n = item.segments.length
+  return n === 0 || (item.closed && n === 1 && item.segments[0]!.kind === 'line')
+}
 type Issues = Issue[]
 
 const DEG = Math.PI / 180
@@ -371,6 +385,10 @@ function pathChain(
   issues: Issues,
 ): Element[] | undefined {
   const before = issues.length
+  if (item.segments.length === 0) {
+    issue(issues, [...base, 'segments'], PATH_INCOMPLETE, 'the path has no segments yet')
+    return undefined
+  }
   const out: Element[] = []
   /** Element index where segment k starts (k = segments.length: the closing line, if any). */
   const segStart: number[] = []

@@ -205,7 +205,7 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       kind: z.literal('path'),
       op,
       start: point('start'),
-      segments: z.array(segment).min(1).max(PATH_SEGMENTS_MAX),
+      segments: z.array(segment).max(PATH_SEGMENTS_MAX),
       closed: dflt(z.boolean()).describe(
         'Closes with a line back to start if needed; default true',
       ),
