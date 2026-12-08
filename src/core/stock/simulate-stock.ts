@@ -21,11 +21,15 @@ import {
   type SimulateInput,
 } from '../toolpath/simulate'
 import { toolProfile, type ToolProfile } from '../toolpath/tool-profile'
-import { frameWcs, fromWcs, setupWcs, wcsPlacement } from '../toolpath/wcs'
-import type { SetupTilt, SimulateSetup } from '../toolpath/simulate'
+import { fromWcs } from '../toolpath/wcs'
+import {
+  frameNumbers,
+  needsSideFamilies,
+  resolveSetupFrame,
+  type ResolvedSetupFrame,
+} from '../toolpath/setup-frame'
 import { baseKey, chainKey, toolpathContent, type ContentHash } from './keys'
-import type { Direction } from '../geometry/face'
-import { faceSetupFrame, type SetupFrame, type SnapshotKey, type StockBox } from './query'
+import type { SnapshotKey } from './query'
 import { TriDexel, type Families, type TriDexelSnapshot } from './tri-dexel'
 import type { ZStamp } from './z-dexel'
 
@@ -110,11 +114,13 @@ export interface SimulateStockOptions {
   readonly families?: Families | 'auto'
 }
 
-/** One toolpath to sweep in its setup's face frame, or a setup that only lays its face. */
+/**
+ * One toolpath to sweep in its setup's frame, or a setup that only lays its face. SM-10r: the
+ * setup's resolved frame; an axis setup's moves are taken back into its face frame (`sweep`), a
+ * tilted setup's are swept in its WCS as they are.
+ */
 interface Unit {
-  readonly side: Direction
-  /** SM-10c: a tilted setup's WCS in the stock frame (its moves swept there as they are). */
-  readonly frame?: SetupFrame
+  readonly frame: ResolvedSetupFrame
   readonly label: string
   /** `simulateHeightmap`'s owner: 1-based over every setup's toolpaths in input order. */
   readonly owner: number
@@ -139,10 +145,10 @@ export function simulateStock(
       issues: [{ path: ['cell'], rule: 'tooSmall', message: `at least ${SIMULATE_CELL_MIN} mm` }],
     })
   const stock = input.stock
-  // SM-10c: a tilted setup is swept into every family, as a side setup
-  const sides = input.setups.some(
-    (s) => s.tilt !== undefined || (s.direction !== '+z' && s.direction !== '-z'),
-  )
+  // SM-10r: one resolved frame per setup; the families from the frames (a tilted setup is swept
+  // into every family, as a side setup)
+  const frames = input.setups.map((s) => resolveSetupFrame(s, stock))
+  const sides = frames.some(needsSideFamilies)
   const want = opts.families ?? 'auto'
   const families: Families = want === 'auto' ? (sides ? 'xyz' : 'z') : want
   const model = new TriDexel(stock, cell, { families })
@@ -163,40 +169,32 @@ export function simulateStock(
   const keys: SnapshotKey[] = [baseKey(stock, cell, families === 'z' ? 'face' : 'face+xyz')]
   const units: Unit[] = []
   let done = 0
-  for (const s of input.setups) {
-    const side = s.direction
-    const tilted = s.tilt === undefined ? undefined : tiltedFrame(s.tilt, s, stock)
-    if (families === 'z' && (tilted !== undefined || (side !== '+z' && side !== '-z'))) {
+  for (const [k, s] of input.setups.entries()) {
+    const resolved = frames[k]!
+    if (families === 'z' && needsSideFamilies(resolved)) {
       done += s.toolpaths.length
       continue
     }
-    const wcs = tilted === undefined ? setupWcs(side, s.rotation, stock, s.zero) : undefined
-    // the setup's frame enters every key after it (a re-zeroed setup moves its cut); a tilted
-    // setup's by its twelve numbers (SM-10c)
+    const tilted = resolved.tilted
+    const wcs = tilted ? undefined : resolved.turn
+    // SM-10r: the setup's frame enters every key after it by its twelve numbers (the WCS in the
+    // stock frame: a re-zeroed, turned or tilted setup, or another rotary index, moves its cut),
+    // with how it is swept (a face frame's path or SM-10a's walk)
     const frame = (h: ContentHash) => {
-      const out = h
-        .string(side)
-        .number(s.rotation)
-        .number(s.zero?.[0] ?? 0)
-        .number(s.zero?.[1] ?? 0)
-      if (tilted === undefined) return out
-      out.string('tilt')
-      for (const v of [tilted.origin, tilted.u, tilted.v, tilted.n])
-        out.number(v[0]).number(v[1]).number(v[2])
+      const out = h.string(tilted ? 'walk' : 'face')
+      for (const v of frameNumbers(resolved.wcs)) out.number(v)
       return out
     }
-    const at = tilted === undefined ? {} : { frame: tilted }
     if (s.toolpaths.length === 0) {
       keys.push(chainKey(keys.at(-1)!, (h) => frame(h.string('setup'))))
-      units.push({ side, ...at, label: '', owner: 0, moves: () => [], profile: undefined })
+      units.push({ frame: resolved, label: '', owner: 0, moves: () => [], profile: undefined })
       continue
     }
     for (const { tool, toolpath } of s.toolpaths) {
       keys.push(chainKey(keys.at(-1)!, (h) => toolpathContent(frame(h), tool, toolpath)))
       units.push({
-        side,
-        ...at,
-        label: `Simulating ${tilted === undefined ? side : 'tilted'}: ${toolpath.planOperationId}`,
+        frame: resolved,
+        label: `Simulating ${tilted ? 'tilted' : resolved.direction}: ${toolpath.planOperationId}`,
         owner: Math.min(done + 1, 0xffff),
         moves: () =>
           toolpath.passes.map((p) =>
@@ -235,11 +233,12 @@ export function simulateStock(
   const total = units.length
   for (let u = from; u < total; u++) {
     const unit = units[u]!
-    const tilted = unit.frame
-    if (tilted === undefined) model.use(unit.side)
+    const tilted = unit.frame.tilted
+    const side = unit.frame.direction
+    if (!tilted) model.use(side)
     if (unit.profile !== undefined) {
-      const frame = tilted ?? faceSetupFrame(unit.side, stock)
-      if (tilted === undefined) model.grid(unit.side)!.owner = unit.owner
+      const frame = unit.frame.sweep
+      if (!tilted) model.grid(side)!.owner = unit.owner
       const step = steps.step({ done: u, total, label: unit.label })
       if (step.isErr()) return step
       let at: Vec3 | undefined
@@ -252,10 +251,9 @@ export function simulateStock(
           }
           const chunk = moves.slice(k, k + MOVES_PER_STEP)
           // SM-10a's deferred transfer: a tilted toolpath is walked into the families once
-          const swept =
-            tilted === undefined
-              ? model.sweep(frame, unit.profile, at, chunk)
-              : model.sweepFrame(frame, unit.profile, at, chunk, { defer: true })
+          const swept = !tilted
+            ? model.sweep(frame, unit.profile, at, chunk)
+            : model.sweepFrame(frame, unit.profile, at, chunk, { defer: true })
           if (swept.isErr()) return swept
           at = swept.unwrap()
           count += MOVES_PER_STEP
@@ -275,22 +273,4 @@ export function simulateStock(
     cache?.put(model.snapshot())
   }
   return Ok({ model, keys: allKeys, resumed: from, sides })
-}
-
-/**
- * SM-10c: a tilted setup's WCS in the stock frame: its frame (part frame) turned and zeroed as
- * the setup's (`frameWcs`, `wcsPlacement`), lifted by the thickness (the stock frame's bottom).
- */
-export function tiltedFrame(
-  tilt: SetupTilt,
-  s: Pick<SimulateSetup, 'rotation' | 'zero'>,
-  stock: StockBox,
-): SetupFrame {
-  const f = wcsPlacement(tilt.frame, frameWcs(tilt.size, s.rotation, s.zero))
-  return {
-    origin: [f.origin[0], f.origin[1], f.origin[2] + stock.thickness],
-    u: f.u,
-    v: f.v,
-    n: f.n,
-  }
 }

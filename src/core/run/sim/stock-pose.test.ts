@@ -4,6 +4,7 @@
 // turning the stock about the hinge edge, the posed box, a tool in the posed run's findings.
 import { describe, expect, it } from 'vitest'
 import { planeFrame, planeHinge } from '../../geometry/plane'
+import { shiftTurn } from '../../stock/frames'
 import { expectOk } from '../../../shared/testing/result'
 import { endMill } from '../../toolpath/testing/fixtures'
 import { toolProfile } from '../../toolpath/tool-profile'
@@ -33,8 +34,8 @@ function bevel(angle = 15) {
   const T = STOCK.thickness
   return {
     wcs: { origin: [f.origin[0], f.origin[1], f.origin[2] + T] as Vec3, u: f.u, v: f.v, n: f.n },
-    hinge: { pivot: [h.pivot[0], h.pivot[1], h.pivot[2] + T] as Vec3, axis: h.axis },
-    tilt: Math.abs(h.angle),
+    // SM-10r: the tilt as a rigid turn of the base face (stock frame)
+    hinge: shiftTurn(h, [0, 0, T]),
   }
 }
 
@@ -66,9 +67,9 @@ describe('stock pose (SM-10d)', () => {
   })
 
   it('a tilted pose: the exact one is the WCS at the work zero, its lay flat, the hinge kept by a wrong angle', () => {
-    const { wcs, hinge, tilt } = bevel()
+    const { wcs, hinge } = bevel()
     const zero: Vec3 = [-300, -200, -50]
-    const pose = tiltedPose(wcs, zero, hinge, [0, 0, 1], tilt)
+    const pose = tiltedPose(wcs, zero, hinge, [0, 0, 1])
     // the work zero is the WCS origin; a point (x, y, z) of the WCS is at zero + (x, y, z)
     near(poseToStock(pose, zero), wcs.origin)
     const w: Vec3 = [12, 7, -3]
@@ -91,7 +92,7 @@ describe('stock pose (SM-10d)', () => {
     const sin = (deg: number) => Math.sin((deg * Math.PI) / 180)
     expect(poseFromStock(pose, back)[2] - zero[2]).toBeCloseTo(STOCK.width * sin(15), 9)
     // 2° steeper: the hinge edge stays where it lies, the back edge rises further
-    const wrong = tiltedPose(wcs, zero, hinge, [0, 0, 1], tilt, (2 * Math.PI) / 180)
+    const wrong = tiltedPose(wcs, zero, hinge, [0, 0, 1], (2 * Math.PI) / 180)
     near(poseFromStock(wrong, hinge.pivot), poseFromStock(pose, hinge.pivot))
     expect(poseFromStock(wrong, back)[2] - zero[2]).toBeCloseTo(STOCK.width * sin(17), 9)
     // the posed box: its highest point the back edge's top, its lowest the back edge's bottom
@@ -104,9 +105,9 @@ describe('stock pose (SM-10d)', () => {
   })
 
   it('the posed run: a rapid into the tilted stock is a finding, a feed none, the face probes as it lies', () => {
-    const { wcs, hinge, tilt } = bevel()
+    const { wcs, hinge } = bevel()
     const zero: Vec3 = [-300, -200, -50]
-    const pose: StockPose = tiltedPose(wcs, zero, hinge, [0, 0, 1], tilt)
+    const pose: StockPose = tiltedPose(wcs, zero, hinge, [0, 0, 1])
     const run = expectOk(
       PosedStockRun.create({
         stock: STOCK,

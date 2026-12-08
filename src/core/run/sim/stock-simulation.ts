@@ -24,7 +24,7 @@ import { ToolpathToolSchema } from '../../toolpath/schemas'
 import { cutGridSize, SIMULATE_CELL_MIN, SIMULATE_CELLS_MAX } from '../../toolpath/simulate'
 import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
-import { setupFrame } from '../../toolpath/wcs'
+import { resolveSetupFrame } from '../../toolpath/setup-frame'
 import type { StockPose } from './stock-pose'
 import { MOTION_KINDS, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'
 import { seededRandom, type ProbeSurface } from '../grbl/emulator/probe-scene'
@@ -307,12 +307,13 @@ export class StockSimulation implements ProbeSurface {
     return this.m[2]![2]! < 0
   }
 
-  /** The pose's rotation from a setup's orientation (`setupFrame`); the corner is the laid one's. */
+  /**
+   * The pose's rotation from a setup's orientation (its resolved frame, SM-10r: the WCS at the
+   * default zero, in the stock frame); the corner is the laid one's.
+   */
   private orient(direction: SimulationLayout['direction'], rotation: SimulationLayout['rotation']) {
-    const stock = this.laid.stock
-    const f = setupFrame(direction, rotation, stock)
-    // the part frame's stock spans z [−T, 0]; the stock frame's [0, T]
-    this.o = [f.origin[0], f.origin[1], f.origin[2] + stock.thickness]
+    const f = resolveSetupFrame({ direction, rotation }, this.laid.stock).wcs
+    this.o = [f.origin[0], f.origin[1], f.origin[2]]
     this.m = [0, 1, 2].map((i): Vec3 => [f.u[i]!, f.v[i]!, f.n[i]!])
   }
 

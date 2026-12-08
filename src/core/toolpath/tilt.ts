@@ -15,7 +15,9 @@ import type { StockSize } from '../geometry/face'
 import type { OperationGeometry, Placement, StockGeometry, Vec2 } from '../geometry/model'
 import { stockWOver, type TiltGeometry } from '../geometry/plane'
 import type { StockHeights } from './stock-heights'
-import { frameWcs, wcsPlacement, type WcsRotation } from './wcs'
+import { resolveSetupFrame } from './setup-frame'
+import { simulateTilt } from './simulate'
+import type { WcsRotation, WorkZero } from './wcs'
 
 /** Where errors of the tilted generation come from. */
 const WHERE = 'tiltedTargets'
@@ -178,15 +180,16 @@ export interface TiltGround {
   readonly part: StockSize
 }
 
-/** The ground of a tilted setup's WCS: its frame turned by `rotation`, zeroed at `zero`. */
-export function tiltGround(tilt: TiltGeometry, rotation: WcsRotation, zero?: Vec2): TiltGround {
-  return {
-    frame: wcsPlacement(
-      tilt.frame,
-      frameWcs([tilt.stock.length, tilt.stock.width], rotation, zero),
-    ),
-    part: tilt.part,
-  }
+/**
+ * The ground of a tilted setup's WCS: its resolved frame (SM-10r: the plane's frame turned by
+ * `rotation`, zeroed at `zero`) in the part frame.
+ */
+export function tiltGround(tilt: TiltGeometry, rotation: WcsRotation, zero?: WorkZero): TiltGround {
+  const frame = resolveSetupFrame(
+    { direction: tilt.plane.face, rotation, zero, tilt: simulateTilt(tilt) },
+    tilt.part,
+  )
+  return { frame: frame.part, part: tilt.part }
 }
 
 /**

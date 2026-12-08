@@ -26,7 +26,8 @@ import type { AxisRates, ToolpathTool } from './model'
 import type { FacingRows } from './facing'
 import type { GeneratorRequest, SingleRequest } from './request'
 import { WHERE, type RequestContext } from './requests/context'
-import { frameWcs, setupWcs } from './wcs'
+import { resolveSetupFrame } from './setup-frame'
+import { simulateTilt } from './simulate'
 import { tiltedTargets } from './tilt'
 import { machinePlanner } from './motion-time'
 
@@ -306,20 +307,20 @@ function requestOf(
   // the stock as seen in the setup: face rectangle on X/Y, extent along `n` as the thickness
   // (a tilted setup's: its footprint, from the request's Z0 down to the deepest material)
   const stock: StockGeometry = lifted?.stock ?? localStock(input.setup.direction, partStock)
+  // SM-10r: the setup's resolved frame gives the WCS turn (a tilted operation's lift on top)
+  const frame = resolveSetupFrame(
+    {
+      direction: input.setup.direction,
+      rotation: input.setup.rotation,
+      zero: input.setup.zero,
+      ...(tilt === undefined ? {} : { tilt: simulateTilt(tilt) }),
+    },
+    partStock,
+  )
   const wcs =
-    tilt === undefined || lifted === undefined
-      ? setupWcs(input.setup.direction, input.setup.rotation, partStock, input.setup.zero)
-      : {
-          ...(frameWcs(
-            [tilt.stock.length, tilt.stock.width],
-            input.setup.rotation,
-            input.setup.zero,
-          ) ?? {
-            rotation: 0 as const,
-            size: [tilt.stock.length, tilt.stock.width] as const,
-          }),
-          lift: lifted.lift,
-        }
+    lifted === undefined
+      ? frame.turn
+      : { ...(frame.turn ?? { rotation: 0 as const, size: frame.size }), lift: lifted.lift }
   const tool = toolpathTool(input.tool, pass.tool)
   const machine = input.machine.isSome() ? input.machine.unwrap() : undefined
   const maxFeedRate: AxisRates | undefined =

@@ -38,7 +38,9 @@ import type { ToolpathCache } from '../toolpath/cache'
 import type { SetupLinks } from '../toolpath/links'
 import type { TravelSeed } from '../toolpath/travel'
 import { STOCK_CELL } from '../toolpath/stock-heights'
-import { frameWcs, fromWcs, setupWcs, toWcs, type SetupWcs } from '../toolpath/wcs'
+import { fromWcs, toWcs, type SetupWcs } from '../toolpath/wcs'
+import { resolveSetupFrame } from '../toolpath/setup-frame'
+import { simulateTilt } from '../toolpath/simulate'
 import { tiltGround } from '../toolpath/tilt'
 import { stockSizeOf } from './aids'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
@@ -61,16 +63,19 @@ export interface Before {
  */
 const approachOf = (s: Frame): string => s.tilt?.plane.id ?? s.direction
 
+/** The setup's WCS turn, from its resolved frame (SM-10r). */
 function wcsOf(plan: LoadedPlan, s: Frame): SetupWcs {
   const t = s.tilt
-  return (
-    (t === undefined
-      ? setupWcs(s.direction, s.rotation, stockSizeOf(plan), s.zero)
-      : frameWcs([t.stock.length, t.stock.width], s.rotation, s.zero)) ?? {
-      rotation: 0,
-      size: [0, 0],
-    }
+  const frame = resolveSetupFrame(
+    {
+      direction: s.direction,
+      rotation: s.rotation,
+      zero: s.zero,
+      ...(t === undefined ? {} : { tilt: simulateTilt(t) }),
+    },
+    stockSizeOf(plan),
   )
+  return frame.turn ?? { rotation: 0, size: [0, 0] }
 }
 
 /** A toolpath from one setup's WCS into another's of the same face. */

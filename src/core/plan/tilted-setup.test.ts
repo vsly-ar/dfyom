@@ -13,7 +13,8 @@ import { planeFrame } from '../geometry/plane'
 import { nodeManifoldSource } from '../geometry/testing/node-wasm'
 import { CROSS_AXES } from '../stock/cross-sweep'
 import type { RayAxis } from '../stock/query'
-import { simulateStock, tiltedFrame } from '../stock/simulate-stock'
+import { simulateStock } from '../stock/simulate-stock'
+import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { lcg, oracleFill } from '../stock/testing/manifold-oracle'
 import type { TriDexel } from '../stock/tri-dexel'
 import { toolpathTool } from '../toolpath/inputs'
@@ -133,7 +134,10 @@ describe('a 3+2 pocket in a tilted setup (SM-10c)', () => {
     expect(Math.abs(box - model.volume() - removed) / removed).toBeLessThan(0.02)
 
     // points near the plane pocket and anywhere: every family agrees away from the surface
-    const frame = tiltedFrame(simulateTilt(tilt), { rotation: 0 }, STOCK)
+    const frame = resolveSetupFrame(
+      { direction: '+z', rotation: 0, tilt: simulateTilt(tilt) },
+      STOCK,
+    ).wcs
     const next = lcg(1015)
     let decided = 0
     let air = 0

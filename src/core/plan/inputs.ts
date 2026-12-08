@@ -33,8 +33,8 @@ import type { PassFeeds, ResolvedFeeds } from './feeds'
 import type { PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 import { surfacePlane } from './order'
-import { planeGeometry } from '../design/plane'
-import { tiltGeometry, type TiltGeometry } from '../geometry/plane'
+import type { TiltGeometry } from '../geometry/plane'
+import { setupTilt } from './setup-frame'
 import { loadPlan, setupOf, type LoadedPlan } from './plan'
 import { planMaterialBands, planThroughDepths } from './through'
 import type { MaterialBand, MaterialCover } from '../geometry/through-depth'
@@ -551,19 +551,4 @@ function wallSlot(plan: LoadedPlan, op: Operation | undefined): number | undefin
   return tool.isSome() ? tool.unwrap().diameter.canonical : undefined
 }
 
-/**
- * SM-10c: a tilted setup's frame (`tiltGeometry` of its plane over the plan's stock); undefined
- * for an axis setup or a plane the part no longer has (the plan's checks refuse that).
- */
-export function setupTilt(
-  setup: Pick<SetupDTO, 'plane'>,
-  plan: Pick<LoadedPlan, 'part' | 'stock'>,
-): TiltGeometry | undefined {
-  const plane = plan.part.planes?.find((p) => p.id === setup.plane)
-  if (setup.plane === undefined || plane === undefined) return undefined
-  return tiltGeometry(planeGeometry(plane), {
-    length: plan.stock.length.canonical,
-    width: plan.stock.width.canonical,
-    thickness: plan.stock.thickness.canonical,
-  })
-}
+export { setupFrameOf, setupTilt } from './setup-frame'
