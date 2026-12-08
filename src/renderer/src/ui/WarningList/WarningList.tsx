@@ -8,7 +8,9 @@
 // "Bolt hole 1 · hex recess — 37 instances", whose instances show on request. Hardening DF228
 // RL10: an item with a `title` shows the title, and its sentence behind an (i) that is also the
 // card's description; in a dialog (`sentence="visible"`) the sentence stays under the title.
-// Plan's findings, Design's DFM warnings and reference warnings all have titles.
+// Plan's findings, Design's DFM warnings and reference warnings all have titles. Hardening DF293
+// (UX audit 2026-12-08 #5): a group of one cause on several operations (`group.operations`) names
+// its operations, lists them on request, and carries one fix for all of them (`group.fix`).
 // Doc: docs/conventions/ui.md#warnings-and-dfm, #inventory-v01, #labels-not-sentences-df228
 import { Icon, type IconName } from '../icons/Icon'
 import { Info } from '../info/Info'
@@ -56,6 +58,15 @@ export interface WarningView {
     onSelect?: () => void
     /** The item's name in the instance list ("Bolt hole 1 · hex recess · 3"; default `subject`). */
     instance?: string
+    /**
+     * DF293: a group of one cause on several operations: the row's subject names the members'
+     * distinct subjects (`labels.operations`), the list shows each once.
+     */
+    operations?: boolean
+    /** DF293: the collapsed row's sentence (each operation's own when they differ). */
+    text?: ReactNode
+    /** DF293: the collapsed row's fix, for every member at once (one undo step). */
+    fix?: { label: string; onApply: () => void }
   }
 }
 
@@ -68,6 +79,13 @@ export interface WarningGroupLabels {
   hide: string
   /** Accessible name of the instance list. */
   list: (of: string) => string
+  /** DF293: the words of a group over operations (`WarningView.group.operations`). */
+  operations?: {
+    subject: (names: readonly string[]) => string
+    show: (n: number) => string
+    hide: string
+    list: (title: string) => string
+  }
 }
 
 export interface WarningListLabels {
@@ -147,7 +165,23 @@ export function WarningItem({
   const title = item.title
   const hideText = title !== undefined && sentence === 'info'
   const grouped = members.length > 1 && item.group !== undefined && labels.group !== undefined
-  const subject = grouped ? labels.group!.subject(item.group!.of, members.length) : item.subject
+  // DF293: a group over operations lists each operation once
+  const ops = grouped && item.group!.operations === true ? labels.group!.operations : undefined
+  const shownMembers =
+    ops === undefined
+      ? members
+      : members.filter((m, i) => members.findIndex((n) => n.subject === m.subject) === i)
+  const subject = !grouped
+    ? item.subject
+    : ops === undefined
+      ? labels.group!.subject(item.group!.of, members.length)
+      : shownMembers.length === 1
+        ? item.subject
+        : ops.subject(shownMembers.map((m) => m.subject ?? ''))
+  const text = grouped && item.group!.text !== undefined ? item.group!.text : item.text
+  // a group over operations shows only a fix for all of them (one member's would fix one)
+  const fix = ops !== undefined && shownMembers.length > 1 ? item.group!.fix : item.fix
+  const listed = !grouped || shownMembers.length > 1
   // a group without its own selection selects as its first item does
   const onSelect = grouped ? (item.group!.onSelect ?? item.onSelect) : item.onSelect
   const icon: IconName =
@@ -179,7 +213,7 @@ export function WarningItem({
                 align="start"
                 testId="finding-info"
               >
-                {item.text}
+                {text}
               </Info>
             ) : null}
           </span>
@@ -195,10 +229,10 @@ export function WarningItem({
         ) : null}
         {hideText ? null : (
           <span className={styles['text']} {...(title === undefined ? {} : { id: textId })}>
-            {item.text}
+            {text}
           </span>
         )}
-        {grouped ? (
+        {grouped && listed ? (
           <>
             <button
               type="button"
@@ -207,15 +241,19 @@ export function WarningItem({
               aria-controls={listId}
               onClick={() => setOpen((o) => !o)}
             >
-              {open ? labels.group!.hide : labels.group!.show(members.length)}
+              {open
+                ? (ops?.hide ?? labels.group!.hide)
+                : (ops?.show ?? labels.group!.show)(shownMembers.length)}
             </button>
             {open ? (
               <ul
                 id={listId}
                 className={styles['instances']}
-                aria-label={labels.group!.list(item.group!.of)}
+                aria-label={
+                  ops === undefined ? labels.group!.list(item.group!.of) : ops.list(title ?? '')
+                }
               >
-                {members.map((m) => (
+                {shownMembers.map((m) => (
                   <li key={m.id}>
                     {m.onSelect ? (
                       <button type="button" className={styles['instance']} onClick={m.onSelect}>
@@ -233,9 +271,9 @@ export function WarningItem({
         {item.pendingApply !== undefined ? (
           <span className={styles['pendingNote']}>{item.pendingApply}</span>
         ) : null}
-        {item.fix ? (
-          <Button size="sm" className={styles['fix']} onClick={item.fix.onApply}>
-            {item.fix.label}
+        {fix ? (
+          <Button size="sm" className={styles['fix']} onClick={fix.onApply}>
+            {fix.label}
           </Button>
         ) : null}
         {item.moreFixes?.map((f) => (

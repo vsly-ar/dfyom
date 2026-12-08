@@ -1009,6 +1009,14 @@ export const planMessages = {
     } satisfies Record<ToolpathState, string>,
     summary: (ready: number, total: number) =>
       ready === total ? 'All toolpaths up to date' : `${ready} of ${total} toolpaths up to date`,
+    /** DF294 (UX audit 2026-12-08 #8): the whole plan's time, its setups and tools. */
+    total: (seconds: number, setups: number, tools: number) =>
+      `≈ ${formatDuration(seconds)} · ${plural(setups, 'setup', 'setups')} · ${plural(tools, 'tool', 'tools')}`,
+    totalLabel: 'Plan time',
+    totalHint: (setups: readonly { readonly name: string; readonly seconds: number }[]) =>
+      `The toolpaths’ estimate without tool changes: ${setups
+        .map((s) => `${s.name} ${formatDuration(s.seconds)}`)
+        .join(', ')}.`,
     /** RL10: Generate's reason chip; `blockedHint` is its (i) and the button's description. */
     blocked: 'Errors',
     blockedHint: 'Fix the errors before generating toolpaths.',
@@ -1036,6 +1044,11 @@ export const planMessages = {
     /** DF48: the file name here; its folder on its own line, the full path as its tooltip. */
     doneDescription: (file: string) => `The GRBL program was written to ${file}.`,
     folder: (folder: string) => `In ${folder}`,
+    /** DF296 (UX audit 2026-12-08 #11): every setup, one file each. */
+    all: (n: number) => `Export all ${n} setups…`,
+    allDoneTitle: 'gCode exported for every setup',
+    allDoneDescription: (n: number) => `${n} GRBL programs were written, one per setup.`,
+    allFiles: 'Exported files',
     /** DF48: reveals the file; "Show in folder" off macOS. */
     showInFolder: (mac: boolean) => (mac ? 'Show in Finder' : 'Show in folder'),
     failedTitle: 'The gCode could not be exported',
@@ -1872,6 +1885,13 @@ export const planMessages = {
     ownValues: (n: number) => `${n} own ↺`,
     shareWith: 'Share with',
     addPass: 'Add pass',
+    /** DF297: the Add pass menu's groups. */
+    passGroups: {
+      machining: 'Machining',
+      finishing: 'Finishing',
+      decorative: 'Decorative',
+      drilling: 'Drilling',
+    },
     noParams: 'No parameters',
     noParamsHint: 'A witness mark plunges or cuts its line at its depth: nothing to set here.',
     noPass: 'No pass',
@@ -2018,6 +2038,23 @@ export const planMessages = {
       WarningTier,
       string
     >,
+    /**
+     * UX audit 2026-12-08 #5 (DF293): one card for a finding of one cause on several operations:
+     * its operations, the disclosure listing them.
+     */
+    operations: {
+      subject: (names: readonly string[]) =>
+        names.length <= 2 ? names.join(', ') : `${names.length} operations`,
+      show: (n: number) => `Show the ${n} operations`,
+      hide: 'Hide the operations',
+      list: (title: string) => `Operations with ${title}`,
+    },
+    /** DF293: one-click fixes (one command per operation, one undo step). */
+    fixes: {
+      spindle: (rpm: string) => `Use ${rpm}`,
+      feed: 'Use recommended feed',
+      slope: 'Add slope finish',
+    },
   },
 
   kinds: {
@@ -2307,6 +2344,30 @@ export const FINDING_TITLES: Readonly<
       workArea: 'Past the work area',
       maxFeedRate: 'Feed above the machine max',
       spindleRange: 'Spindle speed out of range',
+      // UX audit 2026-12-08 #2 (DF291): every rule a check emits has its own title
+      // (finding-rules.test.ts), so none reads "Tool check failed"
+      noTool: 'No tool',
+      untargeted: 'No pass cuts it',
+      unknownPreset: 'Preset not on the tool',
+      stockFit: 'Part past the stock copy',
+      slopeSteps: 'Slope left stepped',
+      slopeTool: 'Tool can’t finish a slope',
+      slopeFlank: 'V-bit angle misses the slope',
+      decorTool: 'Wrong tool for the finish',
+      decorDepth: 'Finish too deep for the tool',
+      decorThrough: 'Finish near the far side',
+      decorPitch: 'Pitch too fine',
+      decorGap: 'Flat left between the cuts',
+      notForKind: 'Not for this operation',
+      range: 'Value out of range',
+      positive: 'Value not above 0',
+      nonNegative: 'Value below 0',
+      linePlunge: 'Plunge needs a V-bit',
+      stepped: 'Stepped chamfer entry',
+      loopEntry: 'Contour entry needed',
+      throughFloor: 'No floor to finish',
+      plungeSize: 'Tool narrower than the chamfer',
+      plungeDepth: 'Plunge below the edge',
     },
   },
   'plan.order': {
@@ -2334,6 +2395,7 @@ export const FINDING_TITLES: Readonly<
       outsideReach: 'Cut past the reach',
       stockPastReach: 'Stock past the reach',
       zeroOutsideReach: 'Work zero out of reach',
+      fixtureHeightUnknown: 'Fixture height not set',
     },
   },
   'plan.restMaterial': { default: 'Material left uncut' },

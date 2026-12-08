@@ -2,6 +2,7 @@
 // finding (title, its sentence, the operation or setup it is about, its repeat group), used by the
 // plan summary, the operation's Checks block, the setup inspector, the status bar and export.
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/modes/features.md#findings-of-clone-groups-hardening-df182
+import { createElement } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import { cloneGroupOf, groupInstances } from '../../../../core/plan/labels'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
@@ -10,7 +11,9 @@ import { dfmMessages } from '../../messages/dfm'
 import { findingText, findingTitle, planMessages, type FindingNames } from '../../messages/plan'
 import type { WarningListLabels, WarningTier, WarningView } from '../../ui'
 import { withSourceFinding } from './fieldMessages'
-import { allPlanOperations, findingNames, planOperationName } from './model'
+import styles from './Plan.module.css'
+import { findingFix, groupFix, type FindingEdit } from './finding-fixes'
+import { allPlanOperations, findingNames, planOperationName, type PlanOperationView } from './model'
 
 const m = planMessages
 
@@ -22,7 +25,7 @@ export const planWarningLabels: WarningListLabels = {
   hide: 'Hide',
   tier: m.warnings.severity,
   about: m.about,
-  group: dfmMessages.group,
+  group: { ...dfmMessages.group, operations: m.warnings.operations },
 }
 
 const TIER: Record<PlanWarning['severity'], WarningTier> = {
@@ -95,4 +98,88 @@ function repeatGroup(
     of,
     ...(about === undefined ? {} : { instance: names.design(about) }),
   }
+}
+
+export interface PlanWarningViewOptions {
+  /** A subject selects its plan operation (the finding it came from, for a field to reveal). */
+  readonly onSelect?: ((planOperationId: string, w: PlanWarning) => void) | undefined
+  readonly units?: UnitSystem
+  /** The operations' views (feeds), for the fixes that read them. */
+  readonly operations?: readonly PlanOperationView[] | undefined
+  /** Sends a fix's edits (one command per operation, one undo step); without it, no fixes. */
+  readonly apply?: ((edits: readonly FindingEdit[]) => void) | undefined
+}
+
+/**
+ * Hardening DF293 (UX audit 2026-12-08 #5): the views of a list of plan findings: each as
+ * `planWarningView`, with its one-click fix (`findingFix`) where it has one, and the findings of
+ * one cause on several operations (the same code and title, not already a clone group) in one
+ * repeat group over operations, so the list shows one card naming them, with one fix for all
+ * when each has the same (`groupFix`).
+ */
+export function planWarningViews(
+  warnings: readonly PlanWarning[],
+  plan: PlanDTO,
+  o: PlanWarningViewOptions = {},
+): WarningView[] {
+  const units = o.units ?? 'mm'
+  const apply = o.apply
+  const fixes = warnings.map((w) =>
+    apply === undefined ? undefined : findingFix(w, o.operations, units),
+  )
+  const views = warnings.map((w, i) => {
+    const v = planWarningView(
+      w,
+      plan,
+      o.onSelect === undefined ? undefined : (id) => o.onSelect!(id, w),
+      i,
+      units,
+    )
+    const fix = fixes[i]
+    return fix === undefined || apply === undefined
+      ? v
+      : { ...v, fix: { label: fix.label, onApply: () => apply(fix.edits) } }
+  })
+  const byCause = new Map<string, number[]>()
+  views.forEach((v, i) => {
+    const w = warnings[i]!
+    if (v.group !== undefined || w.planOperationId === undefined) return
+    const key = ['cause', v.tier, w.code, v.title ?? w.rule].join('\u0000')
+    byCause.set(key, [...(byCause.get(key) ?? []), i])
+  })
+  for (const [key, at] of byCause) {
+    if (at.length < 2) continue
+    const members = at.map((i) => views[i]!)
+    const texts = members.map((m) => (typeof m.text === 'string' ? m.text : ''))
+    const same = texts.every((t) => t === texts[0])
+    const fix = apply === undefined ? undefined : groupFix(at.map((i) => fixes[i]))
+    // each operation's own sentence when they differ ("Pocket 1: …")
+    const text = same
+      ? undefined
+      : createElement(
+          'ul',
+          { className: styles['findingTexts'] },
+          members.map((m, k) =>
+            createElement(
+              'li',
+              { key: m.id },
+              m.subject === undefined ? texts[k] : `${m.subject}: ${texts[k]}`,
+            ),
+          ),
+        )
+    for (const i of at)
+      views[i] = {
+        ...views[i]!,
+        group: {
+          key,
+          of: views[i]!.title ?? '',
+          operations: true,
+          ...(text === undefined ? {} : { text }),
+          ...(fix === undefined || apply === undefined
+            ? {}
+            : { fix: { label: fix.label, onApply: () => apply(fix.edits) } }),
+        },
+      }
+  }
+  return views
 }

@@ -24,6 +24,8 @@ import styles from './Plan.module.css'
 import { PlanCopyGroup } from './PlanCopyGroup'
 import { usePlanCommand, usePlanState, usePlanStore } from './plan-store'
 import { planWarningLabels, planWarningView } from './plan-warnings'
+import { findingFix } from './finding-fixes'
+import { useFindingFixes } from './useFindingFixes'
 import { ToolGroup, useSuggestions } from './ToolGroup'
 import { ToolSetupGroup } from './ToolSetupGroup'
 import { useOperationUpdate } from './useOperationUpdate'
@@ -58,6 +60,8 @@ export function OperationInspector({
   const name = planOperationName(plan, op)
   const kind = view?.kind
   const { failed, send, update } = useOperationUpdate(plan, op, kind)
+  // DF293: the findings' one-click fixes (spindle range, recommended feed, slope finish)
+  const apply = useFindingFixes(plan)
 
   // a navigator row's error or warning count was clicked (DF67): focus the Checks block, once
   const store = usePlanStore()
@@ -92,25 +96,31 @@ export function OperationInspector({
     .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
     .map((w, i) => {
       // the header names the operation: no subject
-      const { subject: _, ...view } = planWarningView(w, plan, undefined, i, units)
+      const { subject: _, ...card } = planWarningView(w, plan, undefined, i, units)
       const field = w.field
       // a finding about a field names it and reveals it (its tab, accordion, More row; S5)
       const label = field === undefined ? undefined : fieldLabel(field)
       // (DF182: a collapsed row without its own selection takes this one, WarningList)
       const item =
         label === undefined || field === undefined
-          ? view
+          ? card
           : {
-              ...view,
+              ...card,
               subject: label,
               onSelect: () => reveal(field),
             }
-      return w.code === 'feeds.lockInactive' && field !== undefined && !readOnly
-        ? {
-            ...item,
-            fix: { label: t.unlock, onApply: () => update({ locks: { [field]: false } }) },
-          }
-        : item
+      if (w.code === 'feeds.lockInactive' && field !== undefined && !readOnly)
+        return {
+          ...item,
+          fix: { label: t.unlock, onApply: () => update({ locks: { [field]: false } }) },
+        }
+      const fix =
+        readOnly || apply === undefined
+          ? undefined
+          : findingFix(w, view === undefined ? [] : [view], units)
+      return fix === undefined || apply === undefined
+        ? item
+        : { ...item, fix: { label: fix.label, onApply: () => apply(fix.edits) } }
     })
 
   const hasDesign = op.aid === undefined && op.designOperationIds.length > 0

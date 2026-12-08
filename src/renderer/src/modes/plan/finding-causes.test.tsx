@@ -1,0 +1,184 @@
+// Hardening DF293 (UX audit 2026-12-08 #5): plan findings of one cause on several operations are
+// one card naming the operations (listed on request), with one fix for all where the fix is
+// unambiguous (the spindle clamped to the machine, the recommended feed, a slope finish).
+// Doc: docs/conventions/ui.md#warnings-and-dfm
+import { screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { PartDTO } from '../../../../core/design/part.dto'
+import type { PlanWarning } from '../../../../core/plan/checks'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
+import { WarningList } from '../../ui'
+import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { findingFix, groupFix } from './finding-fixes'
+import type { PlanOperationView } from './model'
+import { planWarningLabels, planWarningViews } from './plan-warnings'
+
+const part = {
+  operations: ['pocket1', 'pocket2', 'pocket3', 'profile1'].map((id, i) => ({
+    id,
+    name: i < 3 ? `Pocket ${i + 1}` : 'Profile 1',
+  })),
+  features: [],
+} as unknown as PartDTO
+
+const plan = {
+  id: 'plan1',
+  design: { part },
+  snapshots: [],
+  setups: [
+    {
+      id: 's1',
+      name: 'Top',
+      operations: ['pocket1', 'pocket2', 'pocket3', 'profile1'].map((d, i) => ({
+        id: `op${i + 1}`,
+        designOperationIds: [d],
+      })),
+      passes: [],
+    },
+  ],
+} as unknown as PlanDTO
+
+const spindle = (op: string): PlanWarning => ({
+  code: 'plan.machine',
+  severity: 'warning',
+  rule: 'spindleRange',
+  field: 'spindleSpeed',
+  planOperationId: op,
+  message: 'spindle speed is outside the spindle range (GRBL clamps silently)',
+  params: { spindleSpeed: 18000, min: 0, max: 12000 },
+})
+const rubs = (op: string, field: string, chip: number): PlanWarning => ({
+  code: 'feeds.rubbing',
+  severity: 'warning',
+  rule: field === 'feedRate' ? 'feeds.rubbing' : 'finishRubbing',
+  field,
+  planOperationId: op,
+  message: `Chips are thinner than the data minimum (${chip} mm): the tool rubs and heats.`,
+  params: { chipLoad: chip, minimum: 0.1 },
+})
+const feedView = (id: string, value: number, recommended: number | null) =>
+  ({
+    id,
+    feeds: {
+      feedRate: {
+        value,
+        unit: 'mm/min',
+        source: 'preset',
+        locked: false,
+        recommended: recommended === null ? null : { value: recommended, unit: 'mm/min' },
+      },
+    },
+  }) as unknown as PlanOperationView
+
+describe('plan findings of one cause (DF293)', () => {
+  it('one card per cause, naming its operations; one fix sends every operation’s edit', async () => {
+    const apply = vi.fn()
+    const select = vi.fn()
+    const findings = [
+      spindle('op1'),
+      rubs('op1', 'feedRate', 0.04),
+      rubs('op1', 'spindleSpeed', 0.05),
+      spindle('op2'),
+      rubs('op2', 'feedRate', 0.04),
+      spindle('op3'),
+      spindle('op4'),
+    ]
+    const items = planWarningViews(findings, plan, {
+      onSelect: select,
+      apply,
+      operations: [feedView('op1', 1500, 1800), feedView('op2', 1500, null)],
+    })
+    const { user, container } = renderUi(<WarningList labels={planWarningLabels} items={items} />)
+    const list = screen.getByRole('list', { name: 'Plan checks' })
+    // 7 findings, 2 cards
+    expect(list.querySelectorAll(':scope > li')).toHaveLength(2)
+    const [speed, rub] = [...list.querySelectorAll(':scope > li')] as HTMLElement[]
+    expect(within(speed!).getByText('Spindle speed out of range')).toBeTruthy()
+    within(speed!).getByRole('button', { name: '4 operations' })
+    await user.click(within(speed!).getByRole('button', { name: 'Show the 4 operations' }))
+    const ops = within(speed!).getByRole('list', {
+      name: 'Operations with Spindle speed out of range',
+    })
+    expect(
+      within(ops)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Pocket 1', 'Pocket 2', 'Pocket 3', 'Profile 1'])
+    await user.click(within(speed!).getByRole('button', { name: 'Use 12000 rpm' }))
+    expect(apply).toHaveBeenCalledWith(
+      ['op1', 'op2', 'op3', 'op4'].map((planOperationId) => ({
+        planOperationId,
+        overrides: { spindleSpeed: '12000 rpm' },
+      })),
+    )
+    // Tool rubs on two operations (twice on the first): their names, no fix (op2 has none)
+    within(rub!).getByRole('button', { name: 'Pocket 1, Pocket 2' })
+    expect(within(rub!).queryByRole('button', { name: /^Use/ })).toBeNull()
+    await expectNoAxeViolations(container)
+  })
+
+  it('a finding of one operation keeps its card; its own fix', () => {
+    const apply = vi.fn()
+    const [only] = planWarningViews([rubs('op1', 'feedRate', 0.04)], plan, {
+      apply,
+      operations: [feedView('op1', 1500, 1800)],
+    })
+    expect(only!.group).toBeUndefined()
+    expect(only!.subject).toBe('Pocket 1')
+    only!.fix!.onApply()
+    expect(apply).toHaveBeenCalledWith([
+      { planOperationId: 'op1', overrides: { feedRate: '1800 mm/min' } },
+    ])
+  })
+
+  it('the fixes: spindle to the limit it passes, the higher recommended feed, a slope finish', () => {
+    expect(
+      findingFix(
+        { ...spindle('op1'), params: { spindleSpeed: 4000, min: 5000, max: 12000 } },
+        [],
+        'mm',
+      )?.label,
+    ).toBe('Use 5000 rpm')
+    // a recommendation not above the feed: no fix
+    expect(findingFix(rubs('op1', 'feedRate', 0.04), [feedView('op1', 1500, 1400)], 'mm')).toBe(
+      undefined,
+    )
+    expect(
+      findingFix(
+        {
+          code: 'plan.check',
+          severity: 'warning',
+          rule: 'slopeSteps',
+          field: 'passes',
+          planOperationId: 'op3',
+          message: 'the slope keeps the clearing’s steps: add a slope pass',
+          params: { angle: 10 },
+        },
+        [],
+        'mm',
+      ),
+    ).toEqual({
+      label: 'Add slope finish',
+      kind: 'slope',
+      edits: [{ planOperationId: 'op3', passes: [{ type: 'slope' }] }],
+    })
+    // an own-tool pass's speed (ownerFindings' `passes.<type>.` field): that pass's feeds
+    expect(
+      findingFix({ ...spindle('op3'), field: 'passes.slope.spindleSpeed' }, [], 'mm')?.edits,
+    ).toEqual([
+      { planOperationId: 'op3', overrides: { spindleSpeed: '12000 rpm' }, passType: 'slope' },
+    ])
+    expect(findingFix({ ...spindle('op3'), field: 'passes.slope.feedRate' }, [], 'mm')).toBe(
+      undefined,
+    )
+    // a group's members with different fixes: none
+    const a = findingFix(spindle('op1'), [], 'mm')
+    const b = findingFix(
+      { ...spindle('op2'), params: { spindleSpeed: 1, min: 5000, max: 12000 } },
+      [],
+      'mm',
+    )
+    expect(groupFix([a, b])).toBeUndefined()
+    expect(groupFix([a, undefined])).toBeUndefined()
+  })
+})

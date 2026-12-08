@@ -26,8 +26,9 @@ import { PlanMetricsGroup } from './Metrics'
 import { allPlanOperations, editable, pieceBlank, snapshotName } from './model'
 import { fieldLabel } from './operation-fields'
 import styles from './Plan.module.css'
-import { usePlanCommand, usePlanStore } from './plan-store'
-import { planWarningLabels, planWarningView } from './plan-warnings'
+import { usePlanCommand, usePlanData, usePlanStore } from './plan-store'
+import { planWarningLabels, planWarningViews } from './plan-warnings'
+import { useFindingFixes } from './useFindingFixes'
 import { usePlanSelection } from './usePlan'
 
 const m = planMessages
@@ -55,6 +56,9 @@ export function PlanSummary({
   const call = usePlanCommand()
   const [, select] = usePlanSelection()
   const store = usePlanStore()
+  const data = usePlanData(plan.id)
+  // DF293: one-click fixes of the findings (spindle range, recommended feed, slope finish)
+  const apply = useFindingFixes(editable(plan) ? plan : undefined)
   const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
   const ops = allPlanOperations(plan)
   const machine = snapshotName(plan, plan.machine)
@@ -109,20 +113,18 @@ export function PlanSummary({
         <InspectorGroup title={m.warnings.title}>
           <WarningList
             labels={planWarningLabels}
-            items={warnings.map((w, i) =>
-              planWarningView(
-                w,
-                plan,
-                (id) => {
-                  select(id)
-                  // a finding about a field opens it in the operation's inspector (S5)
-                  if (w.field !== undefined && fieldLabel(w.field) !== undefined)
-                    store.getState().revealField(id, w.field)
-                },
-                i,
-                units,
-              ),
-            )}
+            // DF293: one cause on several operations is one card, with one fix for all
+            items={planWarningViews(warnings, plan, {
+              onSelect: (id, w) => {
+                select(id)
+                // a finding about a field opens it in the operation's inspector (S5)
+                if (w.field !== undefined && fieldLabel(w.field) !== undefined)
+                  store.getState().revealField(id, w.field)
+              },
+              units,
+              operations: data?.operations,
+              apply,
+            })}
             empty={m.warnings.none}
             outdated={outdated ? applyMessages.checksOutdated : undefined}
           />

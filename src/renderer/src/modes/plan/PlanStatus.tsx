@@ -10,7 +10,7 @@ import { Icon, Popover, StatusChip, WarningList } from '../../ui'
 import { DELAY_INDICATOR_MS } from '../../viewport'
 import { isError, isWarning } from './model'
 import { usePlanData, usePlanState } from './plan-store'
-import { planWarningLabels, planWarningView } from './plan-warnings'
+import { planWarningLabels, planWarningViews } from './plan-warnings'
 import styles from './Plan.module.css'
 import { useChosenPlan, usePlanSelection } from './usePlan'
 
@@ -55,18 +55,14 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
           <div className={styles['statusWarnings']}>
             <WarningList
               labels={planWarningLabels}
-              items={warnings.map((w, i) =>
-                planWarningView(
-                  w,
-                  plan,
-                  (id) => {
-                    select(id)
-                    setOpen(false)
-                  },
-                  i,
-                  doc.unitSystem,
-                ),
-              )}
+              // DF293: one cause on several operations is one card
+              items={planWarningViews(warnings, plan, {
+                onSelect: (id) => {
+                  select(id)
+                  setOpen(false)
+                },
+                units: doc.unitSystem,
+              })}
               empty={planMessages.warnings.none}
               outdated={data?.pendingApply === true ? applyMessages.checksOutdated : undefined}
             />
