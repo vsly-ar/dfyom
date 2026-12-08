@@ -1363,3 +1363,33 @@ button.deviationRow[aria-pressed='true'] {
 .levelChart {
   min-width: 0;
 }
+
+/* DF296: "Export all setups": one entry per file, its figures under it */
+.exportFiles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exportFile {
+  margin: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* DF293: a group's sentences, one per operation */
+.findingTexts {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+/* DF294: the plan time with its (i) on one line */
+.planTotal {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}

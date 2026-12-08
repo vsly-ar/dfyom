@@ -170,6 +170,13 @@ export interface PlanExportResult {
   readonly linksNote?: string
 }
 
+/** DF296: what "Export all setups" exports: the plan, the dialog's name, its setups. */
+export interface ExportAllRequest {
+  readonly planId: string
+  readonly name: string
+  readonly setups: readonly { readonly id: string; readonly label: string }[]
+}
+
 /** A region of the plan's simulated cut (`design.reference.compare`, source plan; V3). */
 export interface DeviationRegionView {
   /** The stock face looked from (`stock.top`). */
@@ -350,7 +357,15 @@ export interface PlanState {
   readonly deviation: DeviationRun | undefined
   /** The export dialog shows this result, or the error. */
   readonly exported:
-    | { readonly ok: true; readonly result: PlanExportResult; readonly setup?: string }
+    | {
+        readonly ok: true
+        readonly result: PlanExportResult
+        readonly setup?: string
+        /** DF296: every setup's file ("Export all setups"), in machining order. */
+        readonly files?: readonly { readonly setup: string; readonly result: PlanExportResult }[]
+        /** DF296: one setup of several was exported: the dialog offers them all. */
+        readonly all?: ExportAllRequest
+      }
     | { readonly ok: false; readonly error: AppErrorData }
     | undefined
   choose(planId: string | undefined): void
@@ -400,6 +415,17 @@ export interface PlanState {
     planId: string,
     name: string,
     setup?: { readonly id: string; readonly label: string },
+    all?: ExportAllRequest,
+  ): Promise<void>
+  /**
+   * DF296 (UX audit 2026-12-08 #11): exports every setup, one program each, beside the file the
+   * dialog chose: `<chosen stem>-s<n>.<ext>` (n: machining order, as `gcodeFileStem` names a
+   * setup's file). Stops at the first failure, which the outcome dialog shows.
+   */
+  exportAll(
+    planId: string,
+    name: string,
+    setups: readonly { readonly id: string; readonly label: string }[],
   ): Promise<void>
   closeExport(): void
   /**
@@ -598,7 +624,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
       set({ generating: undefined, progress: undefined })
       refresh()
     },
-    async exportPlan(planId, name, setup) {
+    async exportPlan(planId, name, setup, all) {
       if (get().exporting) return
       const target = await bridge.files.chooseExport(name)
       if (target === null) return
@@ -618,8 +644,46 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
               ok: true,
               result: r.value as PlanExportResult,
               ...(setup === undefined ? {} : { setup: setup.label }),
+              ...(all === undefined ? {} : { all }),
             }
           : { ok: false, error: r.error },
+      })
+      refresh()
+    },
+    async exportAll(planId, name, setups) {
+      if (get().exporting || setups.length === 0) return
+      const target = await bridge.files.chooseExport(name)
+      if (target === null) return
+      set({ exporting: true, exported: undefined })
+      const cut = Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')) + 1
+      const file = target.slice(cut)
+      const dot = file.lastIndexOf('.')
+      const stem = dot > 0 ? file.slice(0, dot) : file
+      const ext = dot > 0 ? file.slice(dot) : '.nc'
+      const files: { setup: string; result: PlanExportResult }[] = []
+      let failed: AppErrorData | undefined
+      for (const [i, setup] of setups.entries()) {
+        // the OS dialog asked before replacing the chosen name; the setups' files beside it
+        // are the same program's, replaced as one export (as a re-export replaces each)
+        const r = await bridge.call('plan.export', {
+          planId,
+          setupId: setup.id,
+          target: `${target.slice(0, cut)}${stem}-s${i + 1}${ext}`,
+          confirm: true,
+        })
+        if (!r.ok) {
+          failed = r.error
+          break
+        }
+        files.push({ setup: setup.label, result: r.value as PlanExportResult })
+      }
+      round++
+      set({
+        exporting: false,
+        exported:
+          failed !== undefined
+            ? { ok: false, error: failed }
+            : { ok: true, result: files[0]!.result, files },
       })
       refresh()
     },

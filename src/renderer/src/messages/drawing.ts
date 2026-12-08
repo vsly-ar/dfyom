@@ -23,6 +23,9 @@ export const drawingMessages = {
   unitsOf: (units: UnitSystem): string => (units === 'mm' ? 'mm' : 'in'),
   fit: 'Fit',
   noToolpath: 'No toolpath',
+  /** DF295: the empty sheet's action. */
+  generate: 'Generate toolpaths',
+  generating: 'Generating toolpaths…',
   noToolpathHint:
     'The drawing shows the passes as the toolpath cuts them. Generate toolpaths to draw this operation (press W for the 3D view).',
   outdated: 'Outdated',

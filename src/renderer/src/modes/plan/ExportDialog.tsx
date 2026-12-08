@@ -42,6 +42,59 @@ export function ExportDialog(): React.JSX.Element | null {
       </Dialog>
     )
   const r = exported.result
+  const files = exported.files
+  // DF296: every setup's file, each with its own figures; "Show in Finder" reveals the first
+  if (files !== undefined)
+    return (
+      <Dialog
+        open
+        onOpenChange={onOpenChange}
+        title={m.allDoneTitle}
+        description={m.allDoneDescription(files.length)}
+        footer={
+          <>
+            <Button
+              icon={<Icon name="open" />}
+              onClick={() => void bridge.files.showInFolder(r.filePath)}
+            >
+              {m.showInFolder(IS_MAC)}
+            </Button>
+            {close}
+          </>
+        }
+      >
+        <ul className={styles['exportFiles']} aria-label={m.allFiles}>
+          {files.map((f) => (
+            <li key={f.result.filePath}>
+              <TruncatedText as="p" className={styles['exportFile']} full={f.result.filePath}>
+                {f.setup} · {fileName(f.result.filePath)}
+              </TruncatedText>
+              <ul className={styles['stats']}>
+                <li>{m.lines(f.result.lines)}</li>
+                <li>{m.time(f.result.stats.estimatedSeconds)}</li>
+                <li>{m.toolChanges(f.result.stats.toolChanges)}</li>
+              </ul>
+            </li>
+          ))}
+        </ul>
+        <section aria-label={m.warnings}>
+          <WarningList
+            labels={{ ...planWarningLabels, list: m.warnings }}
+            sentence="visible"
+            items={files.flatMap((f, k) =>
+              f.result.warnings.filter(notZNote).map((w, i) => ({
+                id: `${k}:${w.code}:${w.rule}:${i}`,
+                tier: w.severity === 'info' ? ('soft' as const) : ('hard' as const),
+                title: findingTitle(w),
+                text: sentence(w.message),
+              })),
+            )}
+            empty={m.noWarnings}
+          />
+        </section>
+      </Dialog>
+    )
+  const all = exported.all
   // the file name in the description, its folder on one line (DF48: the full path wrapped)
   const cut = Math.max(r.filePath.lastIndexOf('/'), r.filePath.lastIndexOf('\\'))
   const name = cut < 0 ? r.filePath : r.filePath.slice(cut + 1)
@@ -60,6 +113,15 @@ export function ExportDialog(): React.JSX.Element | null {
           >
             {m.showInFolder(IS_MAC)}
           </Button>
+          {/* DF296: one setup of several exported: the others with it, one file each */}
+          {all !== undefined ? (
+            <Button
+              icon={<Icon name="export-gcode" />}
+              onClick={() => void store.getState().exportAll(all.planId, all.name, all.setups)}
+            >
+              {m.all(all.setups.length)}
+            </Button>
+          ) : null}
           {close}
         </>
       }
@@ -95,6 +157,11 @@ export function ExportDialog(): React.JSX.Element | null {
       </section>
     </Dialog>
   )
+}
+
+/** The file's name without its folder. */
+function fileName(path: string): string {
+  return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
 }
 
 /** DF68: the `zHeadroomUnknown` note is the Z headroom line, not a warning of the list. */

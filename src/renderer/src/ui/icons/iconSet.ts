@@ -507,6 +507,107 @@ export const ICON_SET = {
     src: 'b22',
     parts: [{ rect: [4.5, 6, 7, 4, 0.5], dash: '1.4 1.1' }, { rect: [2, 3.5, 12, 9, 3] }],
   },
+  // ── pass types (DF297, UX audit 2026-12-08 #13: the Add pass menu and the pass list; a
+  // section or top view, the pass's own cut the accent) ─────────────────────────────────────
+  // steps of the roughing levels down a wall
+  'pass-rough': {
+    label: 'Roughing pass',
+    group: 'operation',
+    src: 'b22',
+    parts: [{ d: 'M1.5 13.5h13' }, { d: 'M2 3.5h3v3h3v3h3v3h3', a: true }],
+  },
+  // a pocket in section, its two walls the accent
+  'pass-walls': {
+    label: 'Walls pass',
+    group: 'operation',
+    src: 'b22',
+    parts: [
+      { d: 'M4.5 13.5h7' },
+      { d: 'M2.5 2.5v9a2 2 0 0 0 2 2M13.5 2.5v9a2 2 0 0 1-2 2', a: true },
+    ],
+  },
+  // a pocket in section, its floor the accent
+  'pass-floor': {
+    label: 'Floor pass',
+    group: 'operation',
+    src: 'b22',
+    parts: [{ d: 'M2.5 2.5v11M13.5 2.5v11' }, { d: 'M2.5 13.5h11M5 10.5h6', a: true }],
+  },
+  // a sloped floor in section, the slope the accent
+  'pass-slope': {
+    label: 'Slope finish',
+    group: 'operation',
+    src: 'b22',
+    parts: [{ d: 'M1.5 3.5v10h13v-3' }, { d: 'M1.5 4.5l13 6', a: true }],
+  },
+  // a V groove in section along an edge line
+  'pass-mark': {
+    label: 'Mark pass',
+    group: 'operation',
+    src: 'b22',
+    parts: [{ d: 'M1.5 5.5H6M10 5.5h4.5M1.5 12.5h13' }, { d: 'M6 5.5l2 3 2-3', a: true }],
+  },
+  // decorative finishes (PW14, PW15): a face with the pattern as the accent
+  'pass-texture': {
+    label: 'Texture',
+    group: 'operation',
+    src: 'b22',
+    parts: [
+      { rect: [2.5, 2.5, 11, 11, 1.5] },
+      { d: 'M5.5 5.5h.01M10.5 5.5h.01M8 8h.01M5.5 10.5h.01M10.5 10.5h.01', a: true },
+    ],
+  },
+  'pass-raster': {
+    label: 'Raster',
+    group: 'operation',
+    src: 'b22',
+    parts: [{ rect: [2.5, 2.5, 11, 11, 1.5] }, { d: 'M5.5 5v6M8 5v6M10.5 5v6', a: true }],
+  },
+  'pass-crosshatch': {
+    label: 'Crosshatch',
+    group: 'operation',
+    src: 'b22',
+    parts: [
+      { rect: [2.5, 2.5, 11, 11, 1.5] },
+      { d: 'M5 8l3-3M5 11l6-6M8 11l3-3M5 8l3 3M5 5l6 6M8 5l3 3', a: true },
+    ],
+  },
+  // a spiral of growing half turns about the middle
+  'pass-spiral': {
+    label: 'Spiral',
+    group: 'operation',
+    src: 'b22',
+    parts: [{ d: 'M8 8a1.5 1.5 0 0 1 3 0a3 3 0 0 1-6 0a4.5 4.5 0 0 1 9 0', a: true }],
+  },
+  'pass-radial': {
+    label: 'Radial',
+    group: 'operation',
+    src: 'b22',
+    parts: [
+      { circle: [8, 8, 1.3], fill: true },
+      {
+        d: 'M8 1.5v4M8 10.5v4M1.5 8h4M10.5 8h4M3.4 3.4l2.5 2.5M10.1 10.1l2.5 2.5M12.6 3.4l-2.5 2.5M5.9 10.1l-2.5 2.5',
+        a: true,
+      },
+    ],
+  },
+  // perlée: overlapping swirled spots
+  'pass-perlee': {
+    label: 'Perlée',
+    group: 'operation',
+    src: 'b22',
+    parts: [{ circle: [5.5, 6, 3] }, { circle: [10.5, 6, 3] }, { circle: [8, 10.5, 3], a: true }],
+  },
+  // fluting in section: round grooves side by side
+  'pass-flute': {
+    label: 'Fluting',
+    group: 'operation',
+    src: 'b22',
+    parts: [
+      { d: 'M1.5 13.5h13' },
+      { d: 'M2 5.5a2 2 0 0 0 4 0a2 2 0 0 0 4 0a2 2 0 0 0 4 0', a: true },
+    ],
+  },
   // ── modes (the mode switcher; the run mode shares the Run icon) ───────────────────────────
   design: {
     label: 'Design',

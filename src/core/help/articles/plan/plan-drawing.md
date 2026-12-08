@@ -20,7 +20,7 @@ Depths are often small beside the part's size, so the section strip can stretch 
 
 ## Outdated toolpaths
 
-A toolpath whose inputs changed is drawn as last generated and marked outdated until it is generated again. An operation with no toolpath yet shows **No toolpath**. See [[plan-mode#toolpaths]].
+A toolpath whose inputs changed is drawn as last generated and marked outdated until it is generated again. An operation with no toolpath yet shows **No toolpath** with **Generate toolpaths** under it. See [[plan-mode#toolpaths]].
 
 ## Engagement overlay
 

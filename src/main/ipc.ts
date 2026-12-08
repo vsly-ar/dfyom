@@ -5,6 +5,7 @@
 // Doc: docs/architecture/llm-api.md#processes-and-hosting, docs/conventions/ui.md#app-shell,
 // docs/conventions/ui.md#project-files
 // Contract: src/shared/preload-api.ts
+import { dirname } from 'node:path'
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { agentError } from '../core/agent/results'
 import type { AgentSession, SessionInfo } from '../core/agent/session'
@@ -316,7 +317,14 @@ export function registerProjectIpc(
     return path
   })
   ipcMain.handle(IPC.fileShowInFolder, (event, path: unknown): boolean => {
-    if (typeof path !== 'string' || exportedPaths.get(event.sender)?.has(path) !== true)
+    if (typeof path !== 'string') return false
+    // DF296: "Export all setups" writes each setup's file beside the chosen one: a file in a
+    // folder the window chose an export in may be revealed too
+    const chosen = exportedPaths.get(event.sender)
+    if (
+      chosen === undefined ||
+      ![...chosen].some((p) => p === path || dirname(p) === dirname(path))
+    )
       return false
     shell.showItemInFolder(path)
     return true

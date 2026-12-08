@@ -37,7 +37,7 @@ const fs = (
   }
 ).process.getBuiltinModule('node:fs')
 
-async function renderDrawing(o: { adaptive?: boolean } = {}) {
+async function renderDrawing(o: { adaptive?: boolean; generate?: boolean } = {}) {
   const region2d = loadRegion2dSync(
     fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
   ).expect('the vendored 2D module loads')
@@ -76,9 +76,11 @@ async function renderDrawing(o: { adaptive?: boolean } = {}) {
       planOperationId: op.id,
       passes: [{ id: `${op.id}.clear`, params: { clearing: 'adaptive' } }],
     })
-  const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))
-    .value as { jobId: string }
-  expectOk(await s.d.job(jobId).unwrap().result)
+  if (o.generate !== false) {
+    const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))
+      .value as { jobId: string }
+    expectOk(await s.d.job(jobId).unwrap().result)
+  }
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   const shell = createShell(bridge)
@@ -109,6 +111,19 @@ async function renderDrawing(o: { adaptive?: boolean } = {}) {
 }
 
 describe('Plan operation drawing (v0.7 PW9)', () => {
+  it('DF295: without a toolpath the sheet offers Generate, and draws once it ran; axe', async () => {
+    const t = await renderDrawing({ generate: false })
+    const empty = within(t.sheet).getByTestId('drawing-empty')
+    expect(within(empty).getByText('No toolpath')).toBeInTheDocument()
+    await expectNoAxeViolations()
+    await t.user.click(within(empty).getByRole('button', { name: 'Generate toolpaths' }))
+    expect(t.bridge.calls.some((c) => c.name === 'plan.toolpath.generate')).toBe(true)
+    await waitFor(() => expect(t.sheet.querySelectorAll('[data-dim]').length).toBeGreaterThan(0), {
+      timeout: 10_000,
+    })
+    expect(within(t.sheet).queryByTestId('drawing-empty')).toBeNull()
+  })
+
   it('draws the clearing in plan and section with its dimensions; a drag stores one offset; axe', async () => {
     const t = await renderDrawing()
     const dims = await waitFor(() => {

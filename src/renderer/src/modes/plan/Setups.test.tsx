@@ -748,6 +748,33 @@ describe('Setup panel', () => {
       { planId: t.planId, setupId: top!.id, target: '/out/Plan 1 Top.nc', confirm: true },
     ])
     expect(bottom).toBeDefined()
+
+    // DF296: every setup from the dialog, one file each beside the chosen name
+    t.bridge.setFileChoice({ export: '/out/bracket.nc' })
+    t.bridge.handle('plan.export', (args) => {
+      const a = args as { setupId: string; target: string }
+      return ok({
+        filePath: a.target,
+        setupId: a.setupId,
+        lines: a.setupId === top!.id ? 120 : 80,
+        stats: { estimatedSeconds: 60, toolChanges: 1 },
+        warnings: [],
+        softLimitChecked: false,
+        regenerated: [],
+      })
+    })
+    await t.user.click(within(dialog).getByRole('button', { name: 'Export all 2 setups…' }))
+    const all = await screen.findByRole('dialog', { name: 'gCode exported for every setup' })
+    expect(t.bridge.exportDialogNames.at(-1)).toBe('bracket')
+    expect(t.callsOf('plan.export').slice(1)).toEqual([
+      { planId: t.planId, setupId: bottom!.id, target: '/out/bracket-s1.nc', confirm: true },
+      { planId: t.planId, setupId: top!.id, target: '/out/bracket-s2.nc', confirm: true },
+    ])
+    const files = within(all).getByRole('list', { name: 'Exported files' })
+    expect(files).toHaveTextContent('Setup Bottom (1 of 2) · bracket-s1.nc')
+    expect(files).toHaveTextContent('Setup Top (2 of 2) · bracket-s2.nc')
+    expect(files).toHaveTextContent('80 lines')
+    await expectNoAxeViolations()
   })
 })
 

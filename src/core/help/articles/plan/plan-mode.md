@@ -45,7 +45,7 @@ The canvas control switches the main view:
 
 ## Toolpaths
 
-Toolpaths are generated in the background from the plan's inputs and kept until an input changes. A toolpath whose inputs changed is shown as last generated and marked outdated until it is generated again. The Toolpaths group chooses what the views show.
+Toolpaths are generated in the background from the plan's inputs and kept until an input changes. A toolpath whose inputs changed is shown as last generated and marked outdated until it is generated again. The Toolpaths group chooses what the views show. Once every toolpath is up to date it shows the **plan time**: the whole plan, every setup, without tool changes (the split per setup under its (i)).
 
 ## Plan metrics
 
@@ -53,7 +53,11 @@ With nothing selected, the plan's Metrics sum its program (operations already cu
 
 ## Export
 
-Export writes one gCode program per setup, with the tool changes the operator needs. An error in a setup's checks blocks its export; warnings do not.
+Export writes one gCode program per setup, with the tool changes the operator needs. An error in a setup's checks blocks its export; warnings do not. After exporting one setup of several, **Export all setups…** writes every setup's program beside the file you choose, named `<name>-s1.nc`, `<name>-s2.nc`, … in machining order.
+
+## Checks
+
+One cause on several operations is one check naming them; **Show the operations** lists them. Where the fix is clear the check offers it, for all of them at once: **Use 12000 rpm** (a speed past the machine's spindle range), **Use recommended feed** (a tool that rubs at too low a feed), **Add slope finish** (a slope left stepped). Each fix is one undo step.
 
 ## Plan copy
 

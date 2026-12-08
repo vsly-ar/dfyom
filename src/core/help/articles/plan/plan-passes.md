@@ -37,7 +37,7 @@ A pocket a run already cut and that was edited since (wider, deeper) is cut agai
 
 ## Adding a pass
 
-**Add pass** offers the default passes the operation no longer has and the optional floor pass. A floor pass is offered for pockets and facings, not for a pocket that goes through; so are the [[decorative-finishes|decorative finishes]].
+**Add pass** offers the default passes the operation no longer has and the optional floor pass, grouped as **Machining**, **Finishing**, **Decorative** and **Drilling**, each pass type with its own icon. A floor pass is offered for pockets and facings, not for a pocket that goes through; so are the [[decorative-finishes|decorative finishes]].
 
 ## Pass order
 

@@ -157,6 +157,36 @@ export function setupTotals(
   return { seconds, classes }
 }
 
+/**
+ * Hardening DF294 (UX audit 2026-12-08 #8): the whole plan's time, the sum of its setups'
+ * (`setupTotals`), each setup's, and how many tools it uses; undefined while a setup's is unknown.
+ */
+export function planTotals(
+  plan: PlanDTO,
+  toolpaths: Readonly<Record<string, ToolpathEntry>>,
+  links: readonly SetupLinksView[],
+):
+  | {
+      readonly seconds: number
+      readonly setups: readonly { readonly name: string; readonly seconds: number }[]
+      readonly tools: number
+    }
+  | undefined {
+  const setups: { name: string; seconds: number }[] = []
+  for (const s of plan.setups) {
+    const t = setupTotals(plan, s, toolpaths, links.find((l) => l.setupId === s.id)?.links)
+    if (t === undefined) return undefined
+    setups.push({ name: s.name, seconds: t.seconds })
+  }
+  const tools = new Set(
+    plan.setups.flatMap((s) => [
+      ...s.operations.flatMap((o) => (o.tool === undefined ? [] : [o.tool])),
+      ...s.passes.flatMap((p) => (p.tool === undefined ? [] : [p.tool])),
+    ]),
+  )
+  return { seconds: setups.reduce((a, s) => a + s.seconds, 0), setups, tools: tools.size }
+}
+
 /** "Facing 1 floor · −0.5 mm" (a typographic minus, as the plan lists write levels). */
 const zValue = (c: ZRefCandidateView, units: UnitSystem): string =>
   m.zValue(c.label, lengthSource(c.level, units).replace(/^-/, '−'))

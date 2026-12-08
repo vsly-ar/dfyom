@@ -147,6 +147,15 @@ describe('Plan workbench (v0.7 PW5)', () => {
     // Add pass offers the optional floor pass
     within(passesTab).getByRole('button', { name: 'Add pass' }).focus()
     await t.user.keyboard('{Enter}')
+    // DF297: the pass types in groups (a group with nothing to add is left out)
+    const menu = await screen.findByRole('menu', { name: 'Add pass' })
+    for (const name of ['Machining', 'Finishing', 'Decorative'])
+      expect(within(menu).getByRole('group', { name })).toBeInTheDocument()
+    expect(
+      within(within(menu).getByRole('group', { name: 'Finishing' })).getByRole('menuitem', {
+        name: 'Floor',
+      }),
+    ).toBeInTheDocument()
     await t.user.click(await screen.findByRole('menuitem', { name: 'Floor' }))
     await waitFor(() =>
       expect(t.bridge.calls.filter((c) => c.name === 'plan.operation.update')).toContainEqual(

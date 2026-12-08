@@ -26,6 +26,7 @@ import { lengthSource } from '../../../../messages/dfm'
 import { drawingMessages as m } from '../../../../messages/drawing'
 import { planTip } from '../../../../messages/plan-help'
 import {
+  Button,
   ContextMenu,
   Icon,
   LabelInfo,
@@ -43,8 +44,8 @@ import {
   type Size,
 } from '../../../../viewport/FlatCanvas'
 import { fitView } from '../../../../viewport/flat-view'
-import { loadedPlanOf, type PlanOperationView } from '../../model'
-import { usePlanData } from '../../plan-store'
+import { isError, loadedPlanOf, type PlanOperationView } from '../../model'
+import { usePlanData, usePlanState, usePlanStore } from '../../plan-store'
 import { useOperationUpdate } from '../../useOperationUpdate'
 import type { PassRow } from '../workbench-model'
 import { useDecorRelief } from './useDecorRelief'
@@ -121,6 +122,10 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const { doc, plan, op, view, pass } = props
   const units = doc.unitSystem
   const data = usePlanData(plan.id)
+  const planStore = usePlanStore()
+  const generating = usePlanState((s) => s.generating !== undefined)
+  // errors block Generate (the navigator's button says why)
+  const blocked = (data?.warnings ?? []).some(isError)
   const passes = operationPasses(plan, op)
   const dto = passes.find((p) => p.id === pass?.id)
   const targets = dto?.targets.map((t) => t.op) ?? [op.id]
@@ -680,15 +685,21 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
             </LabelInfo>
           ) : null}
         </div>
+        {/* DF295 (UX audit 2026-12-08 #9): the sheet without a toolpath offers Generate */}
         {nothing ? (
-          <LabelInfo
-            className={styles['empty']}
-            label={m.noToolpath}
-            info={planTip('drawing', m.noToolpathHint)}
-            testId="drawing-empty"
-          >
-            {m.noToolpath}
-          </LabelInfo>
+          <div className={styles['empty']} data-testid="drawing-empty">
+            <LabelInfo label={m.noToolpath} info={planTip('drawing', m.noToolpathHint)}>
+              {m.noToolpath}
+            </LabelInfo>
+            <Button
+              variant="primary"
+              icon={<Icon name="refresh" />}
+              disabled={generating || blocked}
+              onClick={() => void planStore.getState().generate(plan.id)}
+            >
+              {generating ? m.generating : m.generate}
+            </Button>
+          </div>
         ) : null}
         {(overlay && shares !== undefined) || marks !== undefined ? (
           <div className={styles['legends']}>

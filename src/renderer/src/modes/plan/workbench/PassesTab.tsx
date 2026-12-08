@@ -49,37 +49,39 @@ import styles from './Workbench.module.css'
 
 const w = planMessages.workbench
 
-/** A pass type's icon (the operation icons; a facing operation's clearing is the facing icon). */
+/**
+ * A pass type's icon: the operation icons for the cutting passes (a facing operation's clearing
+ * is the facing icon), DF297 an own icon for every other pass type (the Add pass menu tells them
+ * apart).
+ */
 function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): IconName {
   switch (type) {
-    case 'rough':
-      return 'pocket'
     case 'clear':
       return kind === 'facing' ? 'facing' : 'pocket'
-    case 'walls':
     case 'profile':
       return 'profile'
-    case 'floor':
-      return kind === 'facing' ? 'facing' : 'pocket'
     case 'drill':
       return 'drilling'
     case 'chamfer':
-    case 'mark':
       return 'chamfer'
     case 'engrave':
       return 'engraving'
-    // PW14: decorative finishes cut a floor or a face (DF280: and the slope finish)
-    case 'texture':
-    case 'raster':
-    case 'crosshatch':
-    case 'spiral':
-    case 'radial':
-    case 'perlee':
-    case 'flute':
-    case 'slope':
-      return kind === 'facing' ? 'facing' : 'pocket'
+    default:
+      return `pass-${type}`
   }
 }
+
+/**
+ * DF297 (UX audit 2026-12-08 #13): the Add pass menu's groups, in this order: what cuts the
+ * shape, what finishes it, the decorative finishes, the holes. A group without an addable type
+ * is left out.
+ */
+const PASS_GROUPS: readonly (readonly [keyof typeof w.passGroups, readonly PassType[]])[] = [
+  ['machining', ['rough', 'clear', 'profile', 'engrave']],
+  ['finishing', ['walls', 'floor', 'slope', 'chamfer', 'mark']],
+  ['decorative', ['texture', 'raster', 'crosshatch', 'spiral', 'radial', 'perlee', 'flute']],
+  ['drilling', ['drill']],
+]
 
 /** A pass type's name in an operation of `kind` (a facing operation's `clear` is "Facing"). */
 export function passName(type: PassType, kind: PlanOperationView['kind'] | undefined): string {
@@ -210,11 +212,16 @@ export function PassesTab({
         {addable.length > 0 && !readOnly ? (
           <Menu
             label={w.addPass}
-            items={addable.map((t) => ({
-              label: passName(t, kind),
-              icon: <Icon name={passIcon(t, kind)} />,
-              onSelect: () => onPasses([{ type: t }]),
-            }))}
+            items={PASS_GROUPS.flatMap(([group, types]) => {
+              const items = types
+                .filter((t) => addable.includes(t))
+                .map((t) => ({
+                  label: passName(t, kind),
+                  icon: <Icon name={passIcon(t, kind)} />,
+                  onSelect: () => onPasses([{ type: t }]),
+                }))
+              return items.length === 0 ? [] : [{ group: w.passGroups[group], items }]
+            })}
           >
             <IconButton icon={<Icon name="add" />} label={w.addPass} line={w.controlTips.addPass} />
           </Menu>

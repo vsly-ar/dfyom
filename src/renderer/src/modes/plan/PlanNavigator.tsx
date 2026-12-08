@@ -60,6 +60,7 @@ import {
 import styles from './Plan.module.css'
 import { NavigatorSection } from './NavigatorSection'
 import { SetupList } from './SetupList'
+import { planTotals } from './ToolChanges'
 import { useChosenPlan, useCurrentSetup, useLibraryItems } from './usePlan'
 
 const m = planMessages
@@ -545,6 +546,8 @@ function ToolpathSection({
   // Export. Export regenerates missing and outdated toolpaths itself, so it stays enabled and
   // its hint says so.
   const allReady = ready === ops.length
+  const totals =
+    data === undefined || !allReady ? undefined : planTotals(plan, data.toolpaths, data.links)
   const exportNote: Reason | null =
     exportWhy ??
     (allReady || busy
@@ -565,6 +568,15 @@ function ToolpathSection({
       {data !== undefined ? (
         <p className={styles['why']} aria-live="polite">
           {busy ? m.toolpaths.generating : m.toolpaths.summary(ready, ops.length)}
+        </p>
+      ) : null}
+      {/* DF294: the whole plan's time once every toolpath is current, the split under (i) */}
+      {totals !== undefined && !busy ? (
+        <p className={`${styles['why']} ${styles['planTotal']}`} data-plan-total="">
+          <span>{m.toolpaths.total(totals.seconds, totals.setups.length, totals.tools)}</span>
+          <Info label={m.about(m.toolpaths.totalLabel)} align="start">
+            {planTip('toolpaths', m.toolpaths.totalHint(totals.setups))}
+          </Info>
         </p>
       ) : null}
       {busy ? (
@@ -628,6 +640,17 @@ function ToolpathSection({
                 ? {
                     id: setup.id,
                     label: m.export.setup(setup.name, index + 1, plan.setups.length),
+                  }
+                : undefined,
+              // DF296: the outcome offers every setup, one file each
+              several && plan.setups.every((s) => !setupExportBlocked(data?.warnings ?? [], s))
+                ? {
+                    planId: plan.id,
+                    name: gcodeFileStem(doc, plan.id),
+                    setups: plan.setups.map((s, i) => ({
+                      id: s.id,
+                      label: m.export.setup(s.name, i + 1, plan.setups.length),
+                    })),
                   }
                 : undefined,
             )
