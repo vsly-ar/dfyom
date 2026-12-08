@@ -118,6 +118,8 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   const simMaterial = usePlanSim((s) => s.material)
   // SM-10f: a tilted setup plays on the truth: its surface drawn opaque as the stock
   const simMesh = usePlanSim((s) => (s.active && s.tilted ? s.tiltedMesh : undefined))
+  // a tilted job's rapid marks (rapids cut, as the axis setups'), Run's finding rings
+  const simMarks = usePlanSim((s) => (s.active && s.tilted ? s.rapidMarks : undefined))
   const simLayer = useMemo(() => {
     if (!simActive || simStockId === undefined) return undefined
     const header = sim.source.get()?.header
@@ -218,10 +220,14 @@ export function usePlanScene(mode: AppMode): RunScene | null {
           ? {}
           : { inProcessStock }),
       ...simLayer,
+      ...(simMarks === undefined || simMarks.length === 0
+        ? {}
+        : { simFindings: { points: simMarks } }),
       ...(decor.length === 0 ? {} : { decor }),
     }
   }, [
     decor,
+    simMarks,
     floors,
     inProcessStock,
     simMesh,

@@ -1,8 +1,8 @@
 // The Plan simulation's host (v0.7 PW10): the column map of one job (`PlanSimulation`), swept
 // toward the latest asked time in slices of a few milliseconds, its changed tiles posted after
 // each slice as Run's tile messages. SM-10f: a tilted job plays on the stock model's truth
-// (`TiltedPlanSimulation`) and posts the truth's surface when the time is reached, and at most
-// every `MESH_MS` on the way. A Web Worker runs it (plan-sim.worker.ts); without `Worker`
+// (`TiltedPlanSimulation`) and posts the truth's surface, with the rapid marks, when the time is
+// reached, and at most every `MESH_MS` on the way. A Web Worker runs it (plan-sim.worker.ts); without `Worker`
 // (unit tests under jsdom) the window's own thread does, through the same host.
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10, docs/architecture/stock-model.md#sm-10f-implemented
 import type { AppResult } from '../../../../../../shared/result'
@@ -33,6 +33,8 @@ export type PlanSimReply =
       readonly type: 'mesh'
       readonly id: number
       readonly mesh: InProcessStockMesh
+      /** Where each rapid that removed material ended so far (stock frame, as the job's). */
+      readonly marks: readonly (readonly [number, number, number])[]
       readonly time: number
     }
   | { readonly type: 'error'; readonly id: number; readonly message: string }
@@ -81,7 +83,8 @@ export function createPlanSimHost(
     if (sim instanceof TiltedPlanSimulation) {
       const mesh = sim.mesh()
       meshed = now()
-      if (mesh !== undefined) post({ type: 'mesh', id, mesh, time: sim.time })
+      if (mesh !== undefined)
+        post({ type: 'mesh', id, mesh, marks: sim.marks().map((m) => m.at), time: sim.time })
       return
     }
     const tiles = sim?.tiles(full)

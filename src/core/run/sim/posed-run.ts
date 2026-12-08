@@ -2,9 +2,11 @@
  * A stock in any pose on the virtual machine (stock model SM-10d): the virtual machine's executed
  * motion (the SM2 motion tap) swept into the stock model's truth (a tri-dexel holding all three
  * families) through the inverse pose, so a tilted setup's program cuts what it would cut on the
- * fixture. Run's live column map cannot hold such cuts (STQ10 (a)): this is the headless
- * verification, its truth compared with Plan's (`truthDifference`), and the probe surface of the
- * turned stock on its fixture. Doc: docs/architecture/stock-model.md#sm-10d-implemented
+ * fixture. Run's live column map cannot hold such cuts: this is the headless verification, its
+ * truth compared with Plan's (`truthDifference`), the probe surface of the turned stock on its
+ * fixture and, since STQ10's live view, the simulated stock while Run lays a tilted setup
+ * (`StockSimulation.layTilted`). Doc: docs/architecture/stock-model.md#sm-10d-implemented,
+ * #tilted-playback-and-run-live-stq10
  *
  * Pure and headless: the caller hands it segments; it never stops the run.
  */
@@ -96,8 +98,12 @@ export class PosedStockRun implements ProbeSurface {
   private readonly list: PosedFinding[] = []
   /** The lowest stock point and the bed (MPos Z); the stock's box in X, Y. */
   private readonly low: number
-  private readonly bed: number
-  private readonly box: { readonly min: Vec3; readonly max: Vec3 }
+  /** The bed's top under the fixture (MPos Z). */
+  readonly bed: number
+  /** The posed stock box in the machine frame (MPos). */
+  readonly box: { readonly min: Vec3; readonly max: Vec3 }
+  /** mm³ removed so far, as seen along machine Z (the findings' surface). */
+  private removed = 0
 
   private constructor(
     readonly setup: PosedRunSetup,
@@ -183,6 +189,7 @@ export class PosedStockRun implements ProbeSurface {
       [{ kind: 'line', to: b, feed: 1, role: 'cut' }],
       { defer: true },
     )
+    this.removed += g.stats.height * g.cell * g.cell
     const depth = g.stats.depth
     if (swept.isErr() || g.stats.removed === 0 || depth < FINDING_DEPTH) return
     const at: Vec3 = [seg.to[0], seg.to[1], seg.to[2]]
@@ -203,6 +210,40 @@ export class PosedStockRun implements ProbeSurface {
 
   get findings(): readonly PosedFinding[] {
     return this.list
+  }
+
+  /** mm³ removed so far (seen along machine Z: an undercut's removal under material is not counted). */
+  get removedVolume(): number {
+    return this.removed
+  }
+
+  /** The tool in the spindle (`T`); undefined: none known. */
+  get spindleTool(): number | undefined {
+    return this.spindle?.n
+  }
+
+  /**
+   * The physical Z of the highest material under a disc of radius `r` about the physical point
+   * `p` (seen along machine Z); undefined when none lies under it.
+   */
+  surfaceUnder(p: Vec3, r: number): number | undefined {
+    const q = this.local(p)
+    const g = this.seen
+    const c = g.cell
+    const floor = -(g.opposite?.[0] ?? Infinity)
+    const i0 = Math.max(0, Math.floor((q[0] - r - g.ou) / c))
+    const i1 = Math.min(g.nu - 1, Math.floor((q[0] + r - g.ou) / c))
+    const j0 = Math.max(0, Math.floor((q[1] - r - g.ov) / c))
+    const j1 = Math.min(g.nv - 1, Math.floor((q[1] + r - g.ov) / c))
+    let best = -Infinity
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const h = g.h[j * g.nu + i]!
+        if (h <= floor) continue
+        const d = Math.hypot(g.ou + (i + 0.5) * c - q[0], g.ov + (j + 0.5) * c - q[1])
+        if (d <= r + c / 2 && h > best) best = h
+      }
+    return Number.isFinite(best) ? best + this.setup.ref[2] : undefined
   }
 
   /** The truth with every deferred cut carried into its families. */

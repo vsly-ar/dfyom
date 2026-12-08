@@ -4,7 +4,7 @@
 // `applySimTiles`) and the playback: the playhead, play/pause, the speed. The canvas's
 // Simulation view sets `active`; the plan scene draws the stock and the tool marker then.
 // SM-10f: a tilted setup's job plays on the stock model's truth; its surface arrives as a mesh
-// (`tiltedMesh`), drawn as the in-process stock is.
+// (`tiltedMesh`), drawn as the in-process stock is, with its rapid marks (`rapidMarks`).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
 import { createStore, useStore, type StoreApi } from 'zustand'
 import { tipAt } from '../../../../../../core/plan/sim/engine'
@@ -58,6 +58,8 @@ export interface PlanSimState {
   readonly tilted: boolean
   /** SM-10f: a tilted job's truth surface at the time the worker reached (part frame). */
   readonly tiltedMesh: InProcessStockMesh | undefined
+  /** A tilted job's rapid marks at that time: where each rapid into material ended (WCS). */
+  readonly rapidMarks: readonly (readonly [number, number, number])[]
   /** The worker's id of the laid stock (the layer starts over on a new one). */
   readonly stockId: number | undefined
   /** The stock's library Material (the simulated stock's look). */
@@ -141,8 +143,10 @@ export function createPlanSimStore(
       return
     }
     if (r.type === 'mesh') {
+      const pose = job?.pose
       store.setState({
         tiltedMesh: r.mesh,
+        rapidMarks: pose === undefined ? [] : r.marks.map((p) => poseApply(pose, p)),
         ...(store.getState().status === 'laying' ? { status: 'ready' as const } : {}),
       })
       return
@@ -204,6 +208,7 @@ export function createPlanSimStore(
       sides: false,
       tilted: false,
       tiltedMesh: undefined,
+      rapidMarks: [],
       stockId: undefined,
       ...extra,
     })
@@ -224,6 +229,7 @@ export function createPlanSimStore(
     sides: false,
     tilted: false,
     tiltedMesh: undefined,
+    rapidMarks: [],
     stockId: undefined,
     material: undefined,
     setActive(active) {
@@ -264,6 +270,7 @@ export function createPlanSimStore(
         sides: j.sides,
         tilted: j.tilted !== undefined,
         tiltedMesh: undefined,
+        rapidMarks: [],
         // a tilted job draws no tiles: the column stock of an earlier job goes
         ...(j.tilted === undefined ? {} : { stockId: undefined }),
       })

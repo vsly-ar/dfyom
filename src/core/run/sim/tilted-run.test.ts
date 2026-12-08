@@ -2,6 +2,8 @@
 // of a 3+2 setup streamed headlessly through the virtual machine with the stock laid tilted on its
 // fixture; the executed motion swept into the truth through the inverse pose equals Plan's truth
 // within a cell; a fixture at a wrong angle shows as a finding; the turned stock probes as it lies.
+// STQ10: Run's simulated stock lays the tilted setup live on its fixture (`layTilted`), the motion
+// cuts the truth Plan predicts, and the next setup change carries the cut back into the columns.
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../../shared/testing/result'
 import { loadPlan, type LoadedPlan } from '../../plan/plan'
@@ -16,9 +18,12 @@ import { toolProfile } from '../../toolpath/tool-profile'
 import type { MotionSegment } from '../grbl/emulator/motion-tap'
 import { streamProgram } from '../grbl/sender.fixture'
 import { columnsOf } from './columns'
-import { tiltedRunOf } from './plan-setup'
+import { simulationLayoutOf, simulationSetupOf, tiltedLayoutOf, tiltedRunOf } from './plan-setup'
 import { PosedStockRun } from './posed-run'
-import { poseFromStock } from './stock-pose'
+import { StockSimulation } from './stock-simulation'
+import { poseFromStock, poseMatrix, posedBox } from './stock-pose'
+import { dexelMesh } from '../../stock/dexel-mesh'
+import { meshVolume } from '../../stock/mesh'
 
 const CELL = 0.25
 
@@ -38,7 +43,7 @@ async function planned() {
     .split('\n')
     .filter((l) => l !== '')
   /** Plan's truth: every setup's toolpaths in its frame; `upTo` setups only, the rest laid empty. */
-  const truth = (upTo: number) => {
+  const truth = (upTo: number, cell = CELL) => {
     const setups: SimulateSetup[] = plan.setups.map((setup, k) => {
       const s = setupTilt(setup, plan)
       return {
@@ -64,7 +69,7 @@ async function planned() {
               }),
       }
     })
-    return expectOk(simulateStock({ stock: TILTED_STOCK, cell: CELL, setups })).model
+    return expectOk(simulateStock({ stock: TILTED_STOCK, cell, setups })).model
   }
   return { t, plan, lines, truth }
 }
@@ -148,5 +153,62 @@ describe('a 3+2 setup on the virtual machine (SM-10d)', () => {
     // beside the stock, low: no fixture height known, nothing to touch
     const beside = poseFromStock(exact.laid.pose, [TILTED_STOCK.length + 20, 30, 0])
     expect(exact.run.touches(tool, beside)).toBe(false)
+  }, 300_000)
+
+  it('STQ10: Run lays the tilted setup live; its cut is Plan’s; a setup change carries it back', async () => {
+    const { plan, lines, truth } = await planned()
+    const machine = plan.machine.unwrap()
+    const [axis, tilted] = plan.setups
+    const first = simulationSetupOf(plan, machine)!
+    const sim = new StockSimulation(first)
+    // the axis setup's cut as the start (as Run's "As cut so far" lays it on the map's grid)
+    const before = truth(1)
+    const start = columnsOf(before, sim.map.nu, sim.map.nv, TILTED_STOCK.thickness)
+    // the map's own grid: the truth at its cell
+    expect(sim.cell).toBe(CELL)
+    expect(sim.setStart(start)).toBe(true)
+
+    // the setup change to the tilted setup: laid on its fixture, once
+    const layout = tiltedLayoutOf(plan, machine, tilted!)!
+    expect(layout.cell).toBe(0.5)
+    expect(sim.layTilted(layout)).toBe(true)
+    expect(sim.layTilted(layout)).toBe(false)
+    expect(sim.tilted).toBe(true)
+    expect(sim.fromBelow).toBe(false)
+    expect(sim.workZero).toEqual(layout.workZero)
+    expect(sim.pose()).toEqual(poseMatrix(layout.pose))
+    expect(sim.box()).toEqual(posedBox(layout.pose, TILTED_STOCK))
+    // the stock's tilted top probes where it lies (the surface under a point of it)
+    const top = poseFromStock(layout.pose, [80, 50, TILTED_STOCK.thickness])
+    expect(sim.surfaceUnder(top, 0.1)).toBeCloseTo(top[2], 0)
+
+    // the exported program on the virtual machine, its motion cutting the simulated stock
+    await streamProgram(lines, machine, {
+      workOffset: layout.workZero,
+      motionTap: (seg) => sim.segment(seg, layout.workZero),
+    })
+    const summary = sim.summary()
+    expect(summary).toMatchObject({ tilted: true, cell: 0.5, findings: [] })
+    // the removal is the tilted setup's in Plan's truth at the same cell, within 1 %
+    const plannedCut = truth(1, 0.5).volume() - truth(2, 0.5).volume()
+    expect(Math.abs(summary.removedVolume - plannedCut) / plannedCut).toBeLessThan(0.01)
+    // the drawn surface is Plan's truth after the setup at the same cell, within 1 %
+    const live = meshVolume(sim.mesh()!)
+    const predicted = meshVolume(dexelMesh(truth(2, 0.5)))
+    expect(Math.abs(live - predicted) / predicted).toBeLessThan(0.01)
+
+    // the next setup change (back to the axis setup): off the fixture, the cut in the columns
+    expect(sim.lay(simulationLayoutOf(plan, machine, axis!)!)).toBe(true)
+    expect(sim.tilted).toBe(false)
+    expect(sim.mesh()).toBeUndefined()
+    const k = (x: number, y: number) =>
+      Math.floor(y / sim.cell) * sim.map.nu + Math.floor(x / sim.cell)
+    const a = (15 * Math.PI) / 180
+    const floor = TILTED_STOCK.thickness - 20 * Math.sin(a) - 6 / Math.cos(a)
+    expect(Math.abs(sim.map.top[k(50, 20 * Math.cos(a))]! - floor)).toBeLessThan(1)
+    // the axis setup's top pocket kept
+    expect(sim.map.top[k(20, 48)]).toBeCloseTo(TILTED_STOCK.thickness - 3, 3)
+    // the removal counts on
+    expect(sim.summary().removedVolume).toBeCloseTo(summary.removedVolume, 3)
   }, 300_000)
 })

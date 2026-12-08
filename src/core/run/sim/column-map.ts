@@ -176,6 +176,14 @@ export class ColumnMap {
     this.tool.fill(0)
     this.flags.fill(0)
     this.removedVolume = 0
+    this.markAll()
+  }
+
+  /**
+   * A change to every cell (a reset; STQ10: a tilted setup's cut carried back, `truthToColumns`):
+   * the revision counts it and every tile goes to the windows.
+   */
+  markAll(): void {
     this.revision++
     this.dirtyList.length = 0
     for (let t = 0; t < this.dirty.length; t++) {

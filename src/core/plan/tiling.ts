@@ -11,7 +11,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { localStock } from '../geometry/face'
 import { profileChain } from '../geometry/outline'
 import { resolveProfileTabs } from '../geometry/tab-hold'
-import type { Vec2 } from '../geometry/model'
+import { unapplyPlacement, type Vec2 } from '../geometry/model'
 import { bedPatternMm, bedPitch, type BedHole } from '../library/bed'
 import type { Machine } from '../library/machine'
 import type { TileClip } from '../toolpath/tile-clip'
@@ -23,6 +23,7 @@ import {
   markDepth,
   partGeometry,
   partOutline,
+  setupToPart,
   setupXY,
   stockSizeOf,
   touchesPart,
@@ -31,6 +32,9 @@ import { setupZero } from './alignment'
 import { AID, type AidDTO, type AlignmentPointDTO } from './alignment.dto'
 import type { PlanWarning } from './checks'
 import { planOpLabel } from './labels'
+import { setupFrameOf } from './setup-frame'
+import { setupDirection } from './setups'
+import { stockInFrame } from '../stock/frames'
 import type { LoadedPlan } from './plan'
 import type { PlacementDTO, PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { TILING, type TileAxis, type TileDTO } from './tiling.dto'
@@ -141,7 +145,8 @@ export function tileDeferred(setup: SetupDTO, planOperationId: string): boolean 
 
 /**
  * The cut extent on the axis (docs/modes/tiling.md#layout): the part's outline seen in the setup
- * grown by 5 mm and clamped to the stock; the stock without an outline.
+ * grown by 5 mm and clamped to the stock; the stock without an outline. A tilted setup's reads its
+ * resolved frame (`tiltedCutExtent`).
  */
 export function cutExtent(
   plan: LoadedPlan,
@@ -150,6 +155,7 @@ export function cutExtent(
   port?: Region2dPort,
 ): [number, number] {
   const i = axisIndex(axis)
+  if (setup.plane !== undefined) return tiltedCutExtent(plan, setup, i, port)
   const size = setupXY(setup, stockSizeOf(plan))[i]
   const outline = partOutline(plan, setup, port)
   if (outline === undefined) return [0, size]
@@ -162,6 +168,56 @@ export function cutExtent(
     }
   if (!Number.isFinite(lo)) return [0, size]
   return [Math.max(0, lo - 5), Math.min(size, hi + 5)]
+}
+
+/**
+ * Stock model SM-10 (docs/architecture/stock-model.md#sm-10h-implemented, "cutExtent"): a tilted
+ * setup's cut extent along the machine's X (`i` 0) or Y (1), measured from the posed stock's low
+ * side (the placement's `[0, stock]`, `setupPosedSize`). The outline outlines the part along its
+ * base face's axis (a through profile), so the part is the outline's prism through the stock: its
+ * corners turned into the setup's resolved frame (WCS), grown by 5 mm and clamped to the posed
+ * stock; the whole posed stock without an outline.
+ */
+export function tiltedCutExtent(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  i: 0 | 1,
+  port?: Region2dPort,
+): [number, number] {
+  const stock = stockSizeOf(plan)
+  // the frame at the corner zero: the extent is measured from the posed box, not the zero
+  const frame = setupFrameOf(setup, plan, [0, 0])
+  const box = stockInFrame(frame.wcs, stock)
+  const size = box.hi[i] - box.lo[i]
+  const outline = partOutline(plan, setup, port)
+  if (outline === undefined) return [0, size]
+  const depth = localStock(setupDirection(setup), stock).thickness
+  let lo = Infinity
+  let hi = -Infinity
+  for (const ring of outline)
+    for (const p of ring)
+      for (const z of [0, -depth]) {
+        const w = unapplyPlacement(frame.part, setupToPart(setup, stock, [p[0], p[1], z]))[i]!
+        lo = Math.min(lo, w - box.lo[i])
+        hi = Math.max(hi, w - box.lo[i])
+      }
+  if (!Number.isFinite(lo)) return [0, size]
+  return [Math.max(0, lo - 5), Math.min(size, hi + 5)]
+}
+
+/**
+ * The setup's work zero `zero` (`setupZero`, from the corner the setup frame starts at) in the
+ * placement's frame: an axis setup's as it is; a tilted setup's from the posed stock's low side
+ * (the WCS's corner lies inside its posed box when the stock reaches before the plane's corner).
+ */
+export function placementZero(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  zero: readonly [number, number],
+): Vec2 {
+  if (setup.plane === undefined) return [zero[0], zero[1]]
+  const box = stockInFrame(setupFrameOf(setup, plan, [0, 0]).wcs, stockSizeOf(plan))
+  return [zero[0] - box.lo[0], zero[1] - box.lo[1]]
 }
 
 // ── tiling a setup ──────────────────────────────────────────────────────────────────────────

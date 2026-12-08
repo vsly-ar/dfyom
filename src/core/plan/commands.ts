@@ -180,6 +180,7 @@ import { applyStrategyArgs, strategyIssues, resolveStrategy } from './strategy'
 import { suggestTools } from './suggest'
 import { designToolFindings } from './tool-resolution'
 import { alignmentFindings, alignmentSources, setupZero } from './alignment'
+import { placementZero } from './tiling'
 import { AlignmentSourceDtoSchema } from './alignment.dto'
 import { checkAlignmentOrder, planAidSet } from './aid-commands'
 import {
@@ -3158,7 +3159,8 @@ function planReach(
     })
     const spans = toolpathSpanFindings(machine, setup, ops)
     if (setup.placement === undefined) return spans
-    const zero = setupZero(plan, setup, services.region2d)
+    // SM-10: a tilted setup's toolpaths from its posed stock's low side (`placementZero`)
+    const zero = placementZero(plan, setup, setupZero(plan, setup, services.region2d))
     if (ops.length > 0 && ops.length === kept.length)
       extents.set(setup.id, toolpathExtent(zero, ops))
     return [...spans, ...toolpathReachFindings(machine, setup, zero, ops)]

@@ -13,6 +13,11 @@ import { type ColumnMap, SIM_PRESETS, SIM_TILE, type SimPreset } from './column-
 
 /** The tile stream's byte budget per second (docs/modes/run-simulation.md#performance-budget). */
 export const SIM_TILE_BYTES_PER_S = 1_000_000
+/**
+ * STQ10: a tilted stock's surface goes to the windows at most this often (ms) while it is cut:
+ * meshing the truth takes tens of ms on the machine host's thread.
+ */
+export const SIM_MESH_MS = 500
 /** Bytes a tile costs on the wire per cell: `top` 4, `tool` 1, `under` 4 when not all zero. */
 const TOP_BYTES = 5
 const UNDER_BYTES = 4
@@ -64,6 +69,11 @@ export const SimTilesHeaderSchema = z.object({
   practice: z.literal(true).exactOptional(),
   /** DF227 SM8: Reset stock lays the stock as cut so far (the start state). */
   asCut: z.literal(true).exactOptional(),
+  /**
+   * STQ10: a tilted setup is laid on its fixture: the message carries the stock's surface
+   * (`mesh`) instead of tiles, and `pose` is the posed stock's (the lay and the fixture's turn).
+   */
+  tilted: z.literal(true).exactOptional(),
 })
 export type SimTilesHeader = z.output<typeof SimTilesHeaderSchema>
 
@@ -74,6 +84,16 @@ export const SimTilesSchema = z.object({
   /** Every tile of the map is in this message (the window may drop what it had). */
   full: z.boolean(),
   tiles: z.array(SimTileSchema),
+  /**
+   * STQ10: a tilted stock's surface (`header.tilted`): the truth's closed mesh in the part frame
+   * (the stock top at z = 0), drawn through `pose`.
+   */
+  mesh: z
+    .object({
+      positions: z.custom<Float32Array>((v) => v instanceof Float32Array),
+      indices: z.custom<Uint32Array>((v) => v instanceof Uint32Array),
+    })
+    .exactOptional(),
 })
 export type SimTiles = z.output<typeof SimTilesSchema>
 

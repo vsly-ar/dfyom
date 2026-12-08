@@ -26,7 +26,7 @@ import { setupAlignment } from '../plan/alignment'
 import { findPlanDTO, loadPlanDTO, snapshotById, type LoadedPlan } from '../plan/plan'
 import { setupZeroCorner } from '../toolpath/wcs'
 import { machineKeyOf } from './machine-key'
-import { simulationLayoutOf } from './sim/plan-setup'
+import { simulationLayoutOf, tiltedLayoutOf } from './sim/plan-setup'
 import { changedFields } from '../commands/apply'
 import { chooseSetup, setupDirection, setupRotation } from '../plan/setups'
 import { checkAllowed, statusError } from '../plan/status'
@@ -890,8 +890,8 @@ async function runJob(
 /**
  * DF227 SM6: in a simulation the virtual operator lays the stock for `setup` as the plan says
  * (docs/modes/run-simulation.md#setup-changes-carry-the-stock): the host turns, places or pushes
- * the cut stock; a setup laid already, a side setup (no column map for it), a simulation without a
- * stock or a real machine change nothing. Best effort: the run never fails on it.
+ * the cut stock, a tilted setup on its fixture (STQ10); a setup laid already, a side setup (no
+ * column map for it), a simulation without a stock or a real machine change nothing. Best effort: the run never fails on it.
  */
 async function layForSetup(
   m: MachineService,
@@ -901,7 +901,13 @@ async function layForSetup(
 ): Promise<void> {
   if (m.target !== 'virtual' || plan.machine.isNone()) return
   const lay = simulationLayoutOf(plan, plan.machine.unwrap(), setup, services.region2d)
-  if (lay !== undefined) await m.machine({ kind: 'simStock', lay })
+  if (lay !== undefined) {
+    await m.machine({ kind: 'simStock', lay })
+    return
+  }
+  // STQ10: a tilted setup on its fixture
+  const layTilted = tiltedLayoutOf(plan, plan.machine.unwrap(), setup, services.region2d)
+  if (layTilted !== undefined) await m.machine({ kind: 'simStock', layTilted })
 }
 
 async function runJobSteps(

@@ -3,8 +3,8 @@
 // pushed: `run.simulation.stock { lay }` when the dialog opens; a setup laid already changes
 // nothing), and "Zero at stock corner" puts G54 on its work zero. A side setup has no pose the
 // column map can cut (SMQ2), so the note asks "How did you turn the stock?" with Keep as it is,
-// Turn over (left–right), Turn over (front–back) and Reset to raw; a tilted setup (SM-10e) too,
-// saying it is not simulated live. A dialog, so sentences.
+// Turn over (left–right), Turn over (front–back) and Reset to raw. A tilted setup (STQ10) is laid
+// on its fixture as the plan says, with the cuts so far (`lay` too). A dialog, so sentences.
 // Doc: docs/modes/run-simulation.md#setup-changes-carry-the-stock, #implementation-sm6
 import { useEffect, useId, useState } from 'react'
 import type { Direction } from '../../../../core/geometry/face'
@@ -32,7 +32,7 @@ export function SimSetupNote({
   planId: string
   setupId: string
   direction: Direction
-  /** SM-10e: the setup stands on a plane: not laid live (STQ10). */
+  /** SM-10e: the setup stands on a plane: laid on its fixture (STQ10). */
   tilted?: boolean
 }): React.JSX.Element | null {
   const { bridge } = useShell()
@@ -40,7 +40,7 @@ export function SimSetupNote({
     (s) => s.status.connection.target === 'virtual' && s.status.simulation !== undefined,
   )
   const zero = useZeroAtStockCorner()
-  const side = tilted || (direction !== '+z' && direction !== '-z')
+  const side = !tilted && direction !== '+z' && direction !== '-z'
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   // the choice belongs to the setup it was made for
@@ -84,8 +84,8 @@ export function SimSetupNote({
       </h3>
       {side ? (
         <>
-          <p className={styles['hint']} data-sim-refused={tilted ? 'tilted' : 'side'}>
-            {tilted ? m.tilted : m.side}
+          <p className={styles['hint']} data-sim-refused="side">
+            {m.side}
           </p>
           <p className={styles['why']} id={ids.turn}>
             {m.howTurned}
@@ -111,7 +111,9 @@ export function SimSetupNote({
         </>
       ) : (
         <>
-          <p className={styles['hint']}>{m.turned}</p>
+          <p className={styles['hint']} data-sim-laid={tilted ? 'tilted' : 'flat'}>
+            {tilted ? m.tilted : m.turned}
+          </p>
           {zero.offered ? (
             <div className={styles['buttons']}>
               <Button

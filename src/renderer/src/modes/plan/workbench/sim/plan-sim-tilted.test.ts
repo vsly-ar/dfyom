@@ -1,6 +1,7 @@
 // SM-10f: the window's Plan simulation of a tilted setup (the store with its host on this thread):
 // the job laid on the truth, its surface as `tiltedMesh`, ready to play; a seek sends the surface
-// at the new time (less material forward, the start again back); no column tiles.
+// at the new time (less material forward, the start again back); no column tiles. STQ10: rapids
+// that cut leave rapid marks (`rapidMarks`, in the setup's WCS), none on the plan's own job.
 // Doc: docs/architecture/stock-model.md#sm-10f-implemented
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../../../../../shared/testing/result'
@@ -46,6 +47,7 @@ describe('the Plan simulation of a tilted setup (SM-10f)', () => {
     expect(store.getState().stockId).toBeUndefined()
     expect(store.source.get()).toBeUndefined()
     expect(store.getState().tip).toBeDefined()
+    expect(store.getState().rapidMarks).toEqual([])
 
     store.getState().seek(input.job.duration)
     await until(() => store.getState().tiltedMesh !== start)
@@ -57,5 +59,24 @@ describe('the Plan simulation of a tilted setup (SM-10f)', () => {
     expect(meshVolume(store.getState().tiltedMesh!)).toBeCloseTo(meshVolume(start), 3)
     store.getState().setActive(false)
     expect(store.getState().tiltedMesh).toBeUndefined()
+
+    // the same moves as rapids: each that cuts leaves a mark, in the WCS, cleared on load
+    const rushed = {
+      ...input,
+      job: {
+        ...input.job,
+        key: `${input.job.key}:rushed`,
+        rapid: new Uint8Array(input.job.rapid.length).fill(1),
+      },
+    }
+    store.getState().setActive(true)
+    store.getState().load(rushed)
+    await until(() => store.getState().status === 'ready')
+    store.getState().seek(rushed.job.duration)
+    await until(() => store.getState().rapidMarks.length > 10)
+    for (const m of store.getState().rapidMarks) expect(m.every(Number.isFinite)).toBe(true)
+    store.getState().load(input)
+    expect(store.getState().rapidMarks).toEqual([])
+    store.getState().setActive(false)
   }, 120_000)
 })

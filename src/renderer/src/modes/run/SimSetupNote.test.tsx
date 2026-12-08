@@ -1,7 +1,7 @@
 // Hardening DF227 SM6: the setup-change dialog's simulation note against the fake bridge: the
 // stock laid for the setup when the dialog opens, Zero at stock corner on the laid setup's work
-// zero, a side setup's "How did you turn the stock?" and its choices, nothing on a real
-// connection; axe. Spec: docs/modes/run-simulation.md#implementation-sm6
+// zero, a side setup's "How did you turn the stock?" and its choices, a tilted setup laid on its
+// fixture (STQ10), nothing on a real connection; axe. Spec: docs/modes/run-simulation.md#implementation-sm6
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { ColumnMap } from '../../../../core/run/sim/column-map'
@@ -52,14 +52,18 @@ function SimStockUser(): null {
   return null
 }
 
-function renderNote(direction: Direction = '-z', target: 'virtual' | 'serial' = 'virtual') {
+function renderNote(
+  direction: Direction = '-z',
+  target: 'virtual' | 'serial' = 'virtual',
+  tilted = false,
+) {
   const bridge = createFakeBridge()
   bridge.handle('run.simulation.stock', () => ({ ok: true, value: {}, revision: 0 }))
   bridge.handle('run.workZero.set', () => ({ ok: true, value: {}, revision: 0 }))
   const r = renderUi(
     <ShellProvider shell={createShell(bridge)}>
       <SimStockUser />
-      <SimSetupNote open planId="p1" setupId="s2" direction={direction} />
+      <SimSetupNote open planId="p1" setupId="s2" direction={direction} tilted={tilted} />
     </ShellProvider>,
   )
   act(() => bridge.emitRunStatus(status(target)))
@@ -114,6 +118,23 @@ describe('Run: the setup change in a simulation (DF227 SM6)', () => {
       'aria-pressed',
       'true',
     )
+    await expectNoAxeViolations(t.container)
+  })
+
+  it('STQ10: a tilted setup is laid on its fixture as the plan says, zeroed at its corner', async () => {
+    const t = renderNote('+z', 'virtual', true)
+    await waitFor(() =>
+      expect(calls(t.bridge, 'run.simulation.stock')).toEqual([
+        { lay: { planId: 'p1', setupId: 's2' } },
+      ]),
+    )
+    act(() => t.bridge.emitSimTiles(tiles(3, false)))
+    const note = await screen.findByRole('region', { name: 'Simulation' })
+    expect(note.querySelector('[data-sim-laid="tilted"]')).toHaveTextContent(
+      'laid on the fixture as this setup says',
+    )
+    expect(screen.queryByRole('group', { name: 'How did you turn the stock?' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Zero at stock corner' })).toBeInTheDocument()
     await expectNoAxeViolations(t.container)
   })
 

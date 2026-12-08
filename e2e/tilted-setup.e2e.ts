@@ -5,9 +5,12 @@
 // export's header names the plane. SM-10f: the plane picked in the viewport by its border (the
 // stock top still picked inside it); the Simulation plays the tilted setup (ready, the Tilted chip,
 // scrubbed to the end and back, played); Run's setup-change dialog to the tilted setup names its
-// fixture and refuses to lay it live. With DFYOM_SM10E_SHOTS=<dir> (or DFYOM_SM10F_SHOTS) it writes
-// the review captures (1280 × 800, light and dark).
-// Doc: docs/architecture/stock-model.md#sm-10e-implemented, #sm-10f-implemented
+// fixture. STQ10: the dialog lays the stock on the fixture, zeroed at its corner, and the run cuts
+// it there (the simulation's summary tilted, material removed); the tilted playback with its
+// rapids cutting leaves no rapid ring on the plan's own job. With DFYOM_SM10E_SHOTS=<dir> (or DFYOM_SM10F_SHOTS) it
+// writes the review captures (1280 × 800, light and dark).
+// Doc: docs/architecture/stock-model.md#sm-10e-implemented, #sm-10f-implemented,
+// #tilted-playback-and-run-live-stq10
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
@@ -264,7 +267,7 @@ test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after i
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('SM-10f: Run’s setup change to a tilted setup names the fixture and refuses to lay it live', async ({
+test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it live and cuts it', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -340,18 +343,121 @@ test('SM-10f: Run’s setup change to a tilted setup names the fixture and refus
     )
     .toBe(true)
 
-  // the setup change: the fixture line, the live refusal and the turn choices
+  // the setup change: the fixture line; the stock laid on the fixture, zeroed at its corner
   await expect(change.locator('[data-tilted-fixture]')).toHaveText(
     'Sine vise · 12° · Front edge · 30 mm',
   )
   const note = change.getByRole('region', { name: 'Simulation' })
-  await expect(note.locator('[data-sim-refused="tilted"]')).toHaveText(
-    /Tilted setups are not simulated live yet/,
+  await expect(note.locator('[data-sim-laid="tilted"]')).toContainText(
+    'laid on the fixture as this setup says',
   )
-  await expect(note.getByRole('button', { name: 'Keep as it is' })).toBeVisible()
-  await note.getByRole('button', { name: 'Keep as it is' }).click()
-  await expect(note.getByRole('status')).toHaveText('The stock stays as it lies.')
+  await expect(note.locator('[data-sim-refused]')).toHaveCount(0)
+  await expect(note.getByRole('group', { name: 'How did you turn the stock?' })).toHaveCount(0)
+  type Status = {
+    state: string
+    job?: { phase: string }
+    simulation?: { removedVolume: number; tilted?: true; findings: unknown[] }
+  }
+  const status = () => call<Status>('run.status.get')
+  await expect.poll(async () => (await status()).simulation?.tilted).toBe(true)
+  const before = (await status()).simulation!.removedVolume
+  await note.getByRole('button', { name: 'Zero at stock corner' }).click()
+  await expect(note.getByText('The work zero is on the stock corner.')).toBeVisible()
   await page.mouse.move(1, 1)
   await shoot(page, 'run-setup-change')
+  await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
+  await expect(change).toBeHidden()
+  await expect
+    .poll(
+      async () => {
+        if (await waits().isVisible())
+          await waits().getByRole('button', { name: 'Continue' }).click()
+        const s = await status()
+        return s.job === undefined || s.job.phase === 'done' ? s.state : 'running'
+      },
+      { timeout: 240_000 },
+    )
+    .toBe('Idle')
+  // the plane pocket (14 × 10 r3, 2 deep under the plane) cut on the fixture with the block's
+  // material above the plane over it (the plane 30 · tan 12° ≈ 6.4 mm under the top at the
+  // pocket): ≈ 1.1 cm³, measured 1,106 mm³; no finding
+  const done = (await status()).simulation!
+  expect(done.tilted).toBe(true)
+  expect(done.removedVolume - before).toBeGreaterThan(900)
+  expect(done.removedVolume - before).toBeLessThan(1300)
+  expect(done.findings).toEqual([])
+  await page.waitForTimeout(1200)
+  await page.mouse.move(1, 1)
+  await shoot(page, 'run-tilted-cut')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('STQ10: the tilted playback cuts with its rapids; the plan’s own rapids leave no ring', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const { partId, machineId } = await library(page)
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  await call('design.plane.set', { partId, angle: '15°' })
+  // a pocket on the plane and, on the top, a deeper clearing over it (machined first): the plane
+  // pocket's toolpath starts low, at the material the clearing leaves (SM-10h)
+  await call('design.pocket.add', {
+    partId,
+    on: 'plane1',
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '20'],
+      length: '30',
+      width: '16',
+      cornerRadius: '4',
+    },
+    depth: '6',
+  })
+  await call('design.pocket.add', {
+    partId,
+    shape: { kind: 'rectangle', center: ['50', '20'], length: '40', width: '30' },
+    depth: '8',
+  })
+  await call('project.apply', {})
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machineId,
+  })
+  type PlanView = { plan: { setups: { plane?: string }[] } }
+  const setups = (await call<PlanView>('plan.get', { planId })).plan.setups
+  expect(setups.some((s) => s.plane === 'plane1')).toBe(true)
+  await page.keyboard.press('ControlOrMeta+2')
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+
+  // the plan's own playback, rapids cutting: none enters the material (SM-10h), so no ring (a
+  // rapid that cuts is ringed: plan/sim tilted-display.test.ts, plan-sim-tilted.test.ts)
+  const row = navigator.locator('li[data-tilted]').first()
+  await row
+    .getByRole('button', { name: /^Pocket 1/ })
+    .first()
+    .click()
+  const canvas = page.getByRole('radiogroup', { name: 'Canvas view' })
+  await canvas.getByRole('radio', { name: 'Simulation' }).click()
+  const bar = page.getByRole('group', { name: 'Simulation' })
+  await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+  const slider = bar.getByRole('slider', { name: 'Time' })
+  const marks = page.locator('[data-sim-findings]')
+  await slider.focus()
+  await page.keyboard.press('End')
+  await page.waitForTimeout(800)
+  await expect(marks).toHaveCount(0)
+
+  // played back to the start: the stock as it was
+  await page.keyboard.press('Home')
+  await expect(bar.getByTestId('plan-sim-time')).toHaveText(/^0:00 \//)
+  await expect(marks).toHaveCount(0)
+  await page.keyboard.press('End')
+  await page.waitForTimeout(1000)
+  await shoot(page, 'simulation-tilted-rapids')
   expect(dfyom.rendererErrors).toEqual([])
 })

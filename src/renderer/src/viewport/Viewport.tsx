@@ -890,6 +890,8 @@ export function Viewport({
       data-ghost={run?.ghost ? '' : undefined}
       // DF135 C5: the in-process stock drawn, by its already-cut operations
       data-in-process-stock={run?.inProcessStock?.operations}
+      // STQ10: the simulation's finding rings drawn (a tilted playback's rapid marks)
+      data-sim-findings={run?.simFindings?.points.length}
       onKeyDown={onKeyDown}
       onPointerMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect()

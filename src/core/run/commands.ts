@@ -23,13 +23,14 @@ import type { Region2dPort } from '../geometry/2d/port'
 import {
   simulatedStockCorner,
   simulationLayoutOf,
+  tiltedLayoutOf,
   simulationSetupOf,
   STOCK_TOP_MARGIN,
 } from './sim/plan-setup'
 import { SIM_PRESET_NAMES, SimStockMapSchema } from './sim/tiles'
 import type { SimPreset, SimStart } from './sim/column-map'
 import { asCutStart } from './sim/start-state'
-import { SIM_TURNS, type SimulationLayout } from './sim/stock-simulation'
+import { SIM_TURNS, type SimulationLayout, type TiltedLayout } from './sim/stock-simulation'
 import type { ProjectDoc } from '../project/document'
 import type { Vec3 } from '../toolpath/model'
 import { machineSettings } from './grbl/emulator/settings'
@@ -1635,6 +1636,7 @@ export const runSimulationStock = defineCommand({
   async run(doc, args, ctx) {
     const where = 'run.simulation.stock'
     let lay: SimulationLayout | undefined
+    let layTilted: TiltedLayout | undefined
     if (args.lay !== undefined) {
       const loaded = loadPlan(doc, args.lay.planId, where)
       if (loaded.isErr()) return loaded
@@ -1648,8 +1650,11 @@ export const runSimulationStock = defineCommand({
           ],
         })
       lay = simulationLayoutOf(plan, plan.machine.unwrap(), setup, ctx.services.region2d)
-      // a side setup: no pose the column map can cut (SMQ2); the dialog asks how it was turned
+      // STQ10: a tilted setup is laid on its fixture
       if (lay === undefined)
+        layTilted = tiltedLayoutOf(plan, plan.machine.unwrap(), setup, ctx.services.region2d)
+      // a side setup: no pose the column map can cut (SMQ2); the dialog asks how it was turned
+      if (lay === undefined && layTilted === undefined)
         return fail('input.malformed', 'a side setup is not laid in a simulation', {
           where,
           issues: [{ path: ['lay', 'setupId'], rule: 'sideSetup', message: 'turn it by hand' }],
@@ -1679,6 +1684,7 @@ export const runSimulationStock = defineCommand({
         ...(start === undefined ? {} : { start }),
         ...(args.preset === undefined ? {} : { preset: args.preset }),
         ...(lay === undefined ? {} : { lay }),
+        ...(layTilted === undefined ? {} : { layTilted }),
         ...(args.turn === undefined ? {} : { turn: args.turn }),
       },
       where,

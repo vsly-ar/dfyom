@@ -17,7 +17,11 @@
 // heights: neutral within the threshold, over-cut and material left ramps, the Material look
 // outside the part) and Tool (an R8 texture of the map's plan-wide tool byte, uploaded with the
 // heights; the tool colours in turn, the Material look on raw cells).
-// Doc: docs/modes/run-simulation.md#implementation-sm4, #implementation-sm4b, #implementation-sm7
+// STQ10: a tilted stock on its fixture is the truth's surface (`SimSurfaceData.mesh`, the part
+// frame lifted onto the stock frame), drawn through the same pose in the raw colour of the
+// Material look, lit and reflecting the same room; the colour modes read the column map only.
+// Doc: docs/modes/run-simulation.md#implementation-sm4, #implementation-sm4b, #implementation-sm7,
+// docs/architecture/stock-model.md#tilted-playback-and-run-live-stq10
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useState } from 'react'
 import {
@@ -472,10 +476,13 @@ export function SimStockLayer({
   const { source } = stock
   // React re-renders on a new grid only; tiles go straight to the GPU
   const [data, setData] = useState<SimSurfaceData | undefined>(() => source.get())
+  // STQ10: a tilted stock's surface (a new mesh per message)
+  const [posed, setPosed] = useState(() => source.get()?.mesh)
   useEffect(() => {
     const sync = () => {
       const d = source.get()
       setData((now) => (now?.heights === d?.heights ? now : d))
+      setPosed(d?.mesh)
       invalidate()
     }
     sync()
@@ -668,6 +675,32 @@ export function SimStockLayer({
     }
   })
 
+  // STQ10: the tilted stock's surface, the part frame lifted onto the stock frame
+  const thickness = header?.stock.thickness
+  const posedGeometry = useMemo(() => {
+    if (posed === undefined || thickness === undefined) return undefined
+    const g = new BufferGeometry()
+    g.setAttribute('position', new BufferAttribute(posed.positions, 3))
+    g.setIndex(new BufferAttribute(posed.indices, 1))
+    g.computeVertexNormals()
+    g.translate(0, 0, thickness)
+    return g
+  }, [posed, thickness])
+  useEffect(() => () => posedGeometry?.dispose(), [posedGeometry])
+  const posedMaterial = useMemo(
+    () =>
+      new MeshStandardMaterial({
+        color: linear(look.raw),
+        roughness: look.rawRoughness,
+        metalness: look.rawMetalness,
+        envMap: env,
+        envMapIntensity: look.reflect,
+        side: FrontSide,
+      }),
+    [look, env],
+  )
+  useEffect(() => () => posedMaterial.dispose(), [posedMaterial])
+
   const pose = header?.pose
   const [ox, oy, oz] = stock.offset
   const matrix = useMemo(
@@ -676,6 +709,17 @@ export function SimStockLayer({
     [pose, ox, oy, oz],
   )
   useEffect(() => invalidate(), [matrix, invalidate])
+  if (matrix !== undefined && header?.tilted === true)
+    return posedGeometry === undefined ? null : (
+      <group matrix={matrix} matrixAutoUpdate={false}>
+        <mesh
+          geometry={posedGeometry}
+          material={posedMaterial}
+          raycast={noRaycast}
+          renderOrder={1}
+        />
+      </group>
+    )
   if (patch === undefined || walls === undefined || matrix === undefined) return null
   return (
     <group matrix={matrix} matrixAutoUpdate={false}>

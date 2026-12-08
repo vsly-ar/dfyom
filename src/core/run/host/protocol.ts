@@ -14,6 +14,7 @@ import { SETTER_STALE_REASONS } from '../tool-setter'
 import {
   SIM_TURNS,
   SimulationLayoutSchema,
+  TiltedLayoutSchema,
   SimPracticeSchema,
   SimulationSetupSchema,
   SimulationSummarySchema,
@@ -661,6 +662,12 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
      * refused during a run (docs/modes/run-simulation.md#implementation-sm6).
      */
     lay: SimulationLayoutSchema.exactOptional(),
+    /**
+     * STQ10: a setup change lays a tilted setup's stock on its fixture (the cut stock carried into
+     * the truth; a setup laid already: nothing); refused during a run
+     * (docs/architecture/stock-model.md#tilted-playback-and-run-live-stq10).
+     */
+    layTilted: TiltedLayoutSchema.exactOptional(),
     turn: z.enum(SIM_TURNS).exactOptional(),
     /**
      * DF227 SM7: answers a copy of the whole column map (`SimStockMap`) for the compare with the

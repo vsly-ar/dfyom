@@ -105,7 +105,13 @@ import type { MotionSegment, MotionTap } from '../grbl/emulator/motion-tap'
 import { PLANNER_BLOCKS } from '../grbl/emulator/planner'
 import { DEFAULT_ARC_TOLERANCE, estimateExecuting, ProgramTracer } from '../executing'
 import { StockSimulation } from '../sim/stock-simulation'
-import { SIM_TILE_BYTES_PER_S, simStockMapOf, takeTiles, type SimTilesHeader } from '../sim/tiles'
+import {
+  SIM_MESH_MS,
+  SIM_TILE_BYTES_PER_S,
+  simStockMapOf,
+  takeTiles,
+  type SimTilesHeader,
+} from '../sim/tiles'
 import { VirtualGrblTransport } from '../grbl/virtual-transport'
 import { sortPorts, type SerialPorts } from '../serial'
 import type { ControllerTransport } from '../transport'
@@ -409,8 +415,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const wco = emu.workCoordinateOffset
     const before = sim.map.revision
     sim.segment(segment, wco, () => executingLine(c, emu, segment, wco))
-    // DF227 SM4: the changed tiles go to the windows, throttled (wall time)
-    if (sim.map.revision !== before) simTilesPush.soon()
+    // DF227 SM4: the changed tiles go to the windows, throttled (wall time); STQ10: a tilted
+    // stock's surface, at most every `SIM_MESH_MS`
+    if (sim.map.revision !== before) {
+      if (sim.tilted) simMeshPush.soon()
+      else simTilesPush.soon()
+    }
   }
   /**
    * DF227 SM3: the run's line `segment` belongs to, by the executing-line estimate (DF84) on the
@@ -468,7 +478,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
 
   // ── throttled pushes (wall time) ──────────────────────────────────────────────────────────
 
-  function throttled(send: () => void): { now(): void; soon(): void; cancel(): void } {
+  function throttled(
+    send: () => void,
+    every = throttleMs,
+  ): { now(): void; soon(): void; cancel(): void } {
     let last = Number.NEGATIVE_INFINITY
     let cancel: (() => void) | undefined
     const fire = () => {
@@ -481,7 +494,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       now: fire,
       soon() {
         if (cancel !== undefined) return
-        const wait = last + throttleMs - timers.now()
+        const wait = last + every - timers.now()
         if (wait <= 0) fire()
         else cancel = timers.setTimeout(fire, wait)
       },
@@ -543,12 +556,35 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     }
     const full = tiles.full
     tiles.full = false
+    if (sim.tilted) {
+      // STQ10: a tilted stock is drawn as the truth's surface, not as tiles
+      postSimMesh(sim, { ...header, tilted: true })
+      return
+    }
     const m = takeTiles(sim.map, header, full, (SIM_TILE_BYTES_PER_S * throttleMs) / 1000)
     if (m === undefined) return
     post({ type: 'simTiles', tiles: m })
     // tiles still owed: another message after the interval
     if (sim.map.hasDirtyTiles()) simTilesPush.soon()
   })
+  /**
+   * STQ10: a tilted stock's surface (`StockSimulation.mesh`, the truth at the display cell) in a
+   * tile message without tiles; meshing takes tens of ms, so at most every `SIM_MESH_MS`.
+   */
+  function postSimMesh(sim: StockSimulation, header: SimTilesHeader): void {
+    const mesh = sim.mesh()
+    if (mesh === undefined) return
+    post({
+      type: 'simTiles',
+      tiles: { header, revision: sim.map.revision, full: true, tiles: [], mesh },
+    })
+  }
+  const simMeshPush = throttled(() => {
+    const c = conn
+    if (c?.sim === undefined || !c.sim.tilted) return
+    c.simTiles = { id: c.simTiles?.id ?? ++simStocks, full: true }
+    simTilesPush.now()
+  }, SIM_MESH_MS)
   /** DF227 SM4: the next tile message is a full snapshot (laid, reset, re-gridded, asked for). */
   function simSnapshot(c: Connection): void {
     if (c.sim === undefined) return
@@ -1283,11 +1319,20 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           status.now()
           return Ok(undefined)
         }
-        if (action.lay !== undefined || action.turn !== undefined) {
+        if (
+          action.lay !== undefined ||
+          action.layTilted !== undefined ||
+          action.turn !== undefined
+        ) {
           // DF227 SM6: the virtual operator turns the stock between setups, never mid-run
           if (c.job !== undefined) return stateError('cannot turn the stock during a run', state)
+          // STQ10: a tilted setup's stock on its fixture
           const moved =
-            action.lay === undefined ? (sim.turnOver(action.turn!), true) : sim.lay(action.lay)
+            action.layTilted !== undefined
+              ? sim.layTilted(action.layTilted)
+              : action.lay === undefined
+                ? (sim.turnOver(action.turn!), true)
+                : sim.lay(action.lay)
           // SM8: an empty spindle took the setup's first tool, with its length
           syncToolLength(c)
           // a new pose: the windows get it whole, under a new id (fit and Zero at stock corner)

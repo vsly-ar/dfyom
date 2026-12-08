@@ -5,7 +5,8 @@
 // `inner`, a 16 × 10 r4 pocket 10 mm deep on the plane inside the plane pocket (a second tilted
 // operation of the same tool: a link between them); `small`, the inner pocket 12 × 8 r2 (a Ø4
 // tool, the auto choice takes a library tool snapshot), `innerOn: 'top'` puts it on the top face,
-// `innerRadius` another corner radius; `holder`, a machine with that holder. Not app code.
+// `innerRadius` another corner radius; `holder`, a machine with that holder; `profile`, a through
+// outside profile (the part's outline, the tilted cut extent). Not app code.
 // Doc: docs/architecture/stock-model.md#sm-10c-implemented, #sm-10d-implemented, #sm-10h-implemented
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
@@ -40,6 +41,8 @@ export async function tiltedPlan(
     readonly innerRadius?: string
     /** A machine with this holder (`{ preset: 'er11' }`); absent = the test machine, none. */
     readonly holder?: object
+    /** A through outside profile 84 × 44 about the top's centre (the part's outline). */
+    readonly profile?: boolean
   } = {},
 ) {
   const ui = uiSource()
@@ -114,6 +117,13 @@ export async function tiltedPlan(
         cornerRadius: opts.small === true ? (opts.innerRadius ?? '2') : '4',
       },
       depth: '10',
+    })
+  if (opts.profile === true)
+    await run('design.profile.add', {
+      partId,
+      shape: { kind: 'rectangle', center: ['50', '30'], length: '84', width: '44' },
+      side: 'outside',
+      tabs: { count: '0' },
     })
   await run('project.apply', {})
   const { planId } = (await run('plan.create', { partId, machineLibraryItemId: machineId })) as {

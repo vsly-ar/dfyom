@@ -23,7 +23,8 @@ import type { ClearanceSegment } from '../../stock/clearance'
 import { toolpathTool } from '../../toolpath/inputs'
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
 import { simulationCell } from './column-map'
-import type { SimulationLayout, SimulationSetup } from './stock-simulation'
+import type { SimulationLayout, SimulationSetup, TiltedLayout } from './stock-simulation'
+import { inProcessCell } from '../../plan/in-process-stock'
 import { DIRECTION } from '../../geometry/face'
 import { setupFixtureHeight } from '../../plan/posed-size'
 import { setupFrameOf } from '../../plan/setup-frame'
@@ -96,7 +97,7 @@ export function setupTools(
  * setup has a stock placement on both axes), a tile's push, its tools by `T` with the first one,
  * and its work zero on the laid stock (the corner plus the setup's zero, as `prepareWorkZero`).
  * Undefined for a side setup (no column map for it until tri-dexel, SMQ2), a tilted setup (SM-10d,
- * STQ10: verified headlessly, `tiltedRunOf`) or past 255 tools.
+ * STQ10: laid on its fixture instead, `tiltedLayoutOf`) or past 255 tools.
  */
 export function simulationLayoutOf(
   plan: LoadedPlan,
@@ -105,7 +106,7 @@ export function simulationLayoutOf(
   port?: Region2dPort,
 ): SimulationLayout | undefined {
   const direction = setupDirection(setup)
-  // stock model SM-10d (STQ10 (a)): a tilted setup is no column map's either, as a side setup
+  // a tilted setup is no column map's: it is laid on its fixture (`tiltedLayoutOf`, STQ10)
   if ((direction !== '+z' && direction !== '-z') || setup.plane !== undefined) return undefined
   const tools = setupTools(plan, setup)
   if (tools.length > 255) return undefined
@@ -218,5 +219,36 @@ export function tiltedRunOf(
     tools,
     spindle: tools.length > 0 ? 1 : undefined,
     fixtureHeight: setupFixtureHeight(setup),
+  }
+}
+
+/**
+ * STQ10: how the virtual operator lays a tilted setup live (`StockSimulation.layTilted`,
+ * docs/architecture/stock-model.md#tilted-playback-and-run-live-stq10): `tiltedRunOf`'s exact
+ * pose, work zero and tools, the fixture's height and the display cell (`inProcessCell`: the view
+ * draws the truth's surface). Undefined for an axis setup or past 255 tools.
+ */
+export function tiltedLayoutOf(
+  plan: LoadedPlan,
+  machine: Machine,
+  setup: SetupDTO,
+  port?: Region2dPort,
+): TiltedLayout | undefined {
+  const run = tiltedRunOf(plan, machine, setup, port === undefined ? {} : { port })
+  if (run === undefined || run.tools.length > 255) return undefined
+  const { lay, fixture } = run.pose
+  const stock = {
+    length: plan.stock.length.canonical,
+    width: plan.stock.width.canonical,
+    thickness: plan.stock.thickness.canonical,
+  }
+  return {
+    setupId: setup.id,
+    pose: { lay, ...(fixture === undefined ? {} : { fixture }) },
+    workZero: run.workZero,
+    tools: run.tools,
+    ...(run.spindle === undefined ? {} : { spindle: run.spindle }),
+    ...(run.fixtureHeight === undefined ? {} : { fixtureHeight: run.fixtureHeight }),
+    cell: inProcessCell(stock),
   }
 }

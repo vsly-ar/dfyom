@@ -19,7 +19,7 @@ A [[face-target#planes|plane]]'s operations get a setup of their own, named afte
 
 The setup's operations start where the material is: what the setups before it (and its own earlier operations) already cut is not cut again in the air. Links between its operations come down over the area the tool has already cleared, as on a flat setup; the **clamp height** counts from the stock's highest point.
 
-Simulation plays a tilted setup on the stock model: the stock as it lies on the plane, cut along the toolpath as you play or drag the time, at the display's grid and with the tool but without rapid marks (**Tilted**). Run shows the setup with its fixture; the live machine view and the alignment probing are for flat setups only.
+Simulation plays a tilted setup on the stock model: the stock as it lies on the plane, cut along the toolpath as you play or drag the time, at the display's grid, with the tool and a red ring where a rapid cut material (**Tilted**). Run shows the setup with its fixture; the [[simulation|Run simulation]] lays the stock on the fixture at the setup change and cuts it as it lies. Alignment probing is for flat setups only.
 
 ## Work zero
 
