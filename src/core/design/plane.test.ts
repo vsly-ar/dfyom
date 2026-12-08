@@ -1,6 +1,6 @@
 /**
  * User planes in design (stock model SM-10b): the record loads, operations on a plane pass the
- * design commands, the design evaluates with its labels, formulas and plans keep out.
+ * design commands, the design evaluates with its labels, formulas keep out (plans take them, SM-10c).
  * Doc: docs/architecture/stock-model.md#the-user-plane-design
  */
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -130,9 +130,8 @@ describe('a design with a user plane', () => {
     expect(warnings.warnings.map((x) => x.code)).not.toContain('dfm.stockLimit')
     expect(warnings.warnings.map((x) => x.code)).not.toContain('dfm.holeOutsideStock')
 
-    // plans refuse operations on a plane until tilted setups (SM-10c)
-    const refused = expectErrCode(checkPart(loaded.part, loaded.stock), 'plan.setup')
-    expect(refused.issues.map((i) => i.rule)).toEqual(['tiltedSetup', 'tiltedSetup', 'tiltedSetup'])
+    // plans take operations on a plane (SM-10c lifted the tilted-setup refusal)
+    expectOk(checkPart(loaded.part, loaded.stock))
 
     // edits beside the plane's operations still settle (the planes are face targets throughout)
     await s.run('design.pocket.add', {
@@ -166,6 +165,22 @@ describe('a design with a user plane', () => {
     )
     // a depth beyond the material below the plane
     expect(await rules('design.pocket.add', { shape, depth: '80' })).toContain('aboveStockBottom')
+
+    // SM-10c: the material under the pocket's own footprint counts (along −n, out through the
+    // bottom or the front face), not the plane's thinnest point: 20 mm mid-plane (≥ 21 mm there)
+    // passes; near the far edge (≤ 16.3 mm, the bottom) and by the hinge (the front face) not
+    const small = (v: string) => ({
+      kind: 'rectangle',
+      center: ['50', v],
+      length: '10',
+      width: '10',
+      cornerRadius: '2',
+    })
+    await s.run('design.pocket.add', { partId, on: 'plane1', shape: small('30'), depth: '20' })
+    for (const v of ['55', '8'])
+      expect(await rules('design.pocket.add', { shape: small(v), depth: '20' }), v).toContain(
+        'aboveStockBottom',
+      )
   })
 
   it('has no formula names on a plane: `pocket1.floor.z` of a plane floor is unknown', async () => {
