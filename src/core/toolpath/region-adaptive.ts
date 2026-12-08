@@ -1910,18 +1910,22 @@ const FIT_CORNER = 0.6
  * an arc whose sagitta is at most half the tolerance is its chord (a line within 1.5 × the
  * tolerance of the points): the fit made arcs of kilometres' radius on nearly straight stretches,
  * whose centres lie far outside the stock (the material check's removal region, sized by each
- * arc's whole circle, then could not be allocated: `plan.warning.list` threw).
+ * arc's whole circle, then could not be allocated: `plan.warning.list` threw). DF260: the fit
+ * holds the pass as a path (`PolylineFitOptions.path`): every segment within the tolerance of the
+ * polyline's chords, the flat arcs' chords measured too (they were 1.5 × the tolerance, and a
+ * biarc from a long straight chord into a tight turn bulged up to 0.07 mm off the chord).
  */
 export function fitPass(points: readonly Vec2[]): Seg[] {
   if (points.length < 2) return []
-  const fit = fitOpenPolyline(points, { tolerance: FIT_TOLERANCE, cornerAngle: FIT_CORNER })
+  const fit = fitOpenPolyline(points, {
+    tolerance: FIT_TOLERANCE,
+    cornerAngle: FIT_CORNER,
+    path: { flatSagitta: FIT_TOLERANCE / 2 },
+  })
   const out: Seg[] = []
   for (const e of fit.elements) {
     const s = elementSeg(e)
-    if (s === undefined) continue
-    if (s.kind === 'arc' && s.radius * (1 - Math.cos(s.sweep / 2)) <= FIT_TOLERANCE / 2)
-      out.push({ kind: 'line', from: segPoint(s, 0), to: segPoint(s, 1) })
-    else out.push(s)
+    if (s !== undefined) out.push(s)
   }
   return out
 }

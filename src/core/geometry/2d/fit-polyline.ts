@@ -26,6 +26,12 @@
  * 6. Slivers: a stretch holding an element under `MIN_ELEMENT` (0.05 mm) is refitted as one line
  *    or arc over its vertices (or with a neighbour's), within the tolerance, leaving at most a
  *    small tangent break (`mergeSlivers`).
+ *
+ * A **path** (`PolylineFitOptions.path`, a toolpath's polyline: the chords are the path, not
+ * samples of a curve) is held both ways (DF260): every element within the tolerance of the
+ * polyline's chords, not only every vertex within the tolerance of the elements (a biarc from a
+ * long straight chord into a small arc bulged 0.07 mm off the chord between two vertices), and
+ * an arc whose sagitta is at most `flatSagitta` is fitted as its chord, measured like any element.
  */
 import type { Vec2 } from '../model'
 import { arcSweep, type Element } from './model'
@@ -35,6 +41,11 @@ export interface PolylineFitOptions {
   readonly tolerance: number
   /** A vertex turning more than this (radians) may be a corner. */
   readonly cornerAngle: number
+  /**
+   * The polyline is a path (open fits only): the elements stay within `tolerance` of its chords
+   * too (`pathDeviation`), and arcs whose sagitta is at most `flatSagitta` (mm) are lines.
+   */
+  readonly path?: { readonly flatSagitta: number }
 }
 
 export interface PolylineFit {
@@ -257,6 +268,129 @@ interface RunFit {
   readonly maxDeviation: number
 }
 
+/** Distance of `p` from the segment a–b. */
+function segmentDistance(p: P, a: P, b: P): number {
+  const d = sub(b, a)
+  const l2 = dot(d, d)
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, dot(sub(p, a), d) / l2))
+  return dist(p, add(a, mul(d, t)))
+}
+
+/** The point at fraction `f` ∈ [0, 1] of an element. */
+function pointAt(e: Element, f: number): P {
+  if (e.kind === 'line') return add(e.a, mul(sub(e.b, e.a), f))
+  const r = dist(e.a, e.centre)
+  const ang = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0]) + f * arcSweep(e)
+  return [e.centre[0] + r * Math.cos(ang), e.centre[1] + r * Math.sin(ang)]
+}
+
+/** The fraction of an arc at angle `ang` (radians), in [0, 2π / |sweep|). */
+function arcFraction(e: Element & { kind: 'arc' }, ang: number): number {
+  const sweep = arcSweep(e)
+  const a0 = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0])
+  const turn = 2 * Math.PI
+  const rel = ((((ang - a0) * Math.sign(sweep)) % turn) + turn) % turn
+  return rel / Math.abs(sweep)
+}
+
+/** The fraction of the element's point nearest `p`. */
+function footOn(e: Element, p: P): number {
+  if (e.kind === 'line') {
+    const d = sub(e.b, e.a)
+    const l2 = dot(d, d)
+    return l2 === 0 ? 0 : Math.max(0, Math.min(1, dot(sub(p, e.a), d) / l2))
+  }
+  const f = arcFraction(e, Math.atan2(p[1] - e.centre[1], p[0] - e.centre[0]))
+  if (f <= 1) return f
+  return dist(p, e.a) <= dist(p, e.b) ? 0 : 1
+}
+
+/**
+ * Largest distance of the chain `els` from the polyline `q` (its first vertex the chain's start,
+ * its last the chain's end), both ways (DF260): each vertex from its nearest point of the chain,
+ * and the chain between two vertices' nearest points (taken in order along the chain) from the
+ * chord between them. Exact: on a piece of an element the distance to the chord's segment is
+ * largest at the piece's ends or where the arc's radius runs along the chord's normal or
+ * direction or through one of the chord's ends.
+ */
+function pathDeviation(els: readonly Element[], q: readonly P[]): number {
+  const n = els.length
+  if (n === 0 || q.length < 2) return 0
+  let worst = 0
+  const feet = [0]
+  for (let v = 1; v + 1 < q.length; v++) {
+    const p = q[v]!
+    let best = Infinity
+    let at = 0
+    for (let k = 0; k < n; k++) {
+      const f = footOn(els[k]!, p)
+      const d = dist(p, pointAt(els[k]!, f))
+      if (d < best) {
+        best = d
+        at = k + f
+      }
+    }
+    worst = Math.max(worst, best)
+    feet.push(Math.max(at, feet[feet.length - 1]!))
+  }
+  feet.push(n)
+  for (let v = 0; v + 1 < q.length; v++) {
+    const a = q[v]!
+    const b = q[v + 1]!
+    const t0 = feet[v]!
+    const t1 = feet[v + 1]!
+    const chord = sub(b, a)
+    for (let k = Math.min(n - 1, Math.floor(t0)); k < n && k <= t1; k++) {
+      const e = els[k]!
+      const f0 = Math.max(0, t0 - k)
+      const f1 = Math.min(1, t1 - k)
+      if (f1 < f0) continue
+      const fs = [f0, f1]
+      if (e.kind === 'arc')
+        for (const w of [left(chord), chord, sub(a, e.centre), sub(b, e.centre)]) {
+          if (w[0] === 0 && w[1] === 0) continue
+          const base = Math.atan2(w[1], w[0])
+          for (const ang of [base, base + Math.PI]) {
+            const f = arcFraction(e, ang)
+            if (f > f0 && f < f1) fs.push(f)
+          }
+        }
+      for (const f of fs) worst = Math.max(worst, segmentDistance(pointAt(e, f), a, b))
+    }
+  }
+  return worst
+}
+
+/** The arc as its chord when its sagitta is at most `flat` (mm). */
+function flattened(e: Element, flat: number): Element {
+  if (e.kind !== 'arc') return e
+  const sweep = arcSweep(e)
+  return Math.abs(sweep) < Math.PI && dist(e.a, e.centre) * (1 - Math.cos(sweep / 2)) <= flat
+    ? { kind: 'line', a: e.a, b: e.b }
+    : e
+}
+
+/**
+ * Measures elements fitted over the run's vertices `q[i..j]`: their largest deviation (every
+ * inner vertex within the span of an element, `deviationMany`; a path's chords too,
+ * `pathDeviation`) with the elements as they are kept (a path's flat arcs as lines), or
+ * undefined past the tolerance.
+ */
+type Measure = (
+  els: readonly Element[],
+  i: number,
+  j: number,
+) => { els: Element[]; dev: number } | undefined
+
+function measurer(q: readonly P[], tol: number, path: PolylineFitOptions['path']): Measure {
+  return (els, i, j) => {
+    const use = path === undefined ? [...els] : els.map((e) => flattened(e, path.flatSagitta))
+    let dev = deviationMany(use, q.slice(i + 1, j), tol)
+    if (path !== undefined && dev <= tol) dev = Math.max(dev, pathDeviation(use, q.slice(i, j + 1)))
+    return dev <= tol ? { els: use, dev } : undefined
+  }
+}
+
 /** `a` turned by `angle` (radians, positive = left). */
 function rotate(a: P, angle: number): P {
   const c = Math.cos(angle)
@@ -359,8 +493,10 @@ function fitRun(
   tol: number,
   maxLeft: number,
   ends: RunEnds = {},
+  path?: PolylineFitOptions['path'],
 ): RunFit {
   const m = q.length - 1
+  const measure = measurer(q, tol, path)
   const tans = runTangents(q, closed)
   // given end tangents (an open run continuing a fixed element) come first, the circle's second
   if (!closed && ends.start !== undefined) {
@@ -387,13 +523,11 @@ function fitRun(
     return r === undefined ? undefined : { ...r, tj }
   }
   const attemptTangents = (j: number, tj: P): { els: Element[]; dev: number } | undefined => {
-    const inner = q.slice(i + 1, j)
     const chord = unit(sub(q[j]!, q[i]!))
     const along = (t: P) => Math.abs(Math.atan2(cross(t, chord), dot(t, chord))) <= LINE_TANGENT
     if (along(ti) && along(tj)) {
-      const ln: Element = { kind: 'line', a: q[i]!, b: q[j]! }
-      const dev = deviation(ln, inner, tol)
-      if (dev <= tol) return { els: [ln], dev }
+      const ln = measure([{ kind: 'line', a: q[i]!, b: q[j]! }], i, j)
+      if (ln !== undefined) return ln
     }
     const bi = biarc(q[i]!, ti, q[j]!, tj)
     if (bi === undefined) return undefined
@@ -405,11 +539,10 @@ function fitRun(
           ? { kind: 'line', a: e.a, b: e.b }
           : e,
       )
-      const dev = deviationMany(snapped, inner, tol)
-      if (dev <= tol) return { els: snapped, dev }
+      const got = measure(snapped, i, j)
+      if (got !== undefined) return got
     }
-    const dev = deviationMany(bi, inner, tol)
-    return dev <= tol ? { els: bi, dev } : undefined
+    return measure(bi, i, j)
   }
   while (i < m) {
     let good = i + 1
@@ -450,8 +583,8 @@ function fitRun(
     i = good
     ti = best.tj
   }
-  mergeSlivers(q, stretches, tol, maxLeft)
-  alignFilletStarts(q, stretches, tol)
+  mergeSlivers(q, stretches, maxLeft, measure)
+  alignFilletStarts(q, stretches, tol, measure)
   for (const st of stretches) {
     out.push(...st.els)
     worst = Math.max(worst, st.dev)
@@ -471,7 +604,7 @@ function fitRun(
  * biarc to the next stretch's end with its end tangent kept; the candidate whose smallest radius
  * is largest wins when that is larger than the fit's, every vertex within `tol`.
  */
-function alignFilletStarts(q: readonly P[], st: Stretch[], tol: number): void {
+function alignFilletStarts(q: readonly P[], st: Stretch[], tol: number, measure: Measure): void {
   const radiusOf = (els: readonly Element[]) =>
     Math.min(...els.map((e) => (e.kind === 'arc' ? dist(e.a, e.centre) : Infinity)))
   for (let k = 0; k + 1 < st.length; k++) {
@@ -493,14 +626,17 @@ function alignFilletStarts(q: readonly P[], st: Stretch[], tol: number): void {
         if (Math.abs(angleBetween(tIn, startTangent(e))) > LINE_TANGENT) continue
       } else e = arcThrough(q[a.i]!, tIn, q[t]!)
       if (e.kind === 'arc' && Math.abs(arcSweep(e)) > MAX_SWEEP) continue
-      const leadDev = deviation(e, q.slice(a.i + 1, t), tol)
-      if (!(leadDev <= tol)) continue
+      const leadFit = measure([e], a.i, t)
+      if (leadFit === undefined) continue
       const bi = biarc(q[t]!, endTangent(e), q[b.j]!, tOut)
       if (bi === undefined || bi.some((x) => elementLength(x) < MIN_ELEMENT)) continue
-      const dev = deviationMany(bi, q.slice(t + 1, b.j), tol)
-      if (!(dev <= tol)) continue
-      const r = radiusOf([e, ...bi])
-      if (r > best.r * (1 + 1e-6)) best = { t, lead: e, els: bi, dev, leadDev, r }
+      const biFit = measure(bi, t, b.j)
+      if (biFit === undefined) continue
+      const r = radiusOf([...leadFit.els, ...biFit.els])
+      if (r > best.r * (1 + 1e-6)) {
+        const [lead1] = leadFit.els
+        best = { t, lead: lead1!, els: biFit.els, dev: biFit.dev, leadDev: leadFit.dev, r }
+      }
     }
     if (best.t < 0) continue
     st.splice(
@@ -571,7 +707,7 @@ function arcThrough3(a: P, b: P, c: P): Element | undefined {
  * the merge limits (`MERGE_RIGHT`, `maxLeft`); of the candidates the one with the smallest break wins. Feature-rich sections
  * (spike S8) otherwise keep short facets between nearly tangent runs as their own elements.
  */
-function mergeSlivers(q: readonly P[], st: Stretch[], tol: number, maxLeft: number): void {
+function mergeSlivers(q: readonly P[], st: Stretch[], maxLeft: number, measure: Measure): void {
   const breakOk = (t: number) => (t >= 0 ? t <= maxLeft : -t < MERGE_RIGHT)
   const hasSliver = (s: Stretch) => s.els.some((e) => elementLength(e) < MIN_ELEMENT)
   const candidates = (i: number, j: number, tIn: P | undefined, tOut: P | undefined) => {
@@ -587,10 +723,12 @@ function mergeSlivers(q: readonly P[], st: Stretch[], tol: number, maxLeft: numb
   /** Best single element over q[i..j] between the neighbours' end and start tangents. */
   const single = (i: number, j: number, tIn: P | undefined, tOut: P | undefined) => {
     let best: { e: Element; dev: number; brk: number } | undefined
-    for (const e of candidates(i, j, tIn, tOut)) {
-      if (elementLength(e) < MIN_ELEMENT && dist(q[i]!, q[j]!) >= MIN_ELEMENT) continue
-      const dev = deviation(e, q.slice(i + 1, j), tol)
-      if (!(dev <= tol)) continue
+    for (const c of candidates(i, j, tIn, tOut)) {
+      if (elementLength(c) < MIN_ELEMENT && dist(q[i]!, q[j]!) >= MIN_ELEMENT) continue
+      const got = measure([c], i, j)
+      if (got === undefined) continue
+      const e = got.els[0]!
+      const dev = got.dev
       const b0 = tIn === undefined ? 0 : angleBetween(tIn, startTangent(e))
       const b1 = tOut === undefined ? 0 : angleBetween(endTangent(e), tOut)
       if (!breakOk(b0) || !breakOk(b1)) continue
@@ -779,10 +917,17 @@ export function fitOpenPolyline(
       elements.push({ kind: 'line', a: q[0]!, b: q[1]! })
       continue
     }
-    const r = fitRun(q, false, o.tolerance, o.cornerAngle / 2, {
-      ...(k === 0 && ends.start !== undefined ? { start: ends.start } : {}),
-      ...(k + 2 === cuts.length && ends.end !== undefined ? { end: ends.end } : {}),
-    })
+    const r = fitRun(
+      q,
+      false,
+      o.tolerance,
+      o.cornerAngle / 2,
+      {
+        ...(k === 0 && ends.start !== undefined ? { start: ends.start } : {}),
+        ...(k + 2 === cuts.length && ends.end !== undefined ? { end: ends.end } : {}),
+      },
+      o.path,
+    )
     elements.push(...r.elements)
     maxDeviation = Math.max(maxDeviation, r.maxDeviation)
   }

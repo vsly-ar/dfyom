@@ -3,7 +3,7 @@
 // Spec: docs/modes/reference-tools.md#test-plans (P1 section and fitting)
 import { describe, expect, it } from 'vitest'
 import type { Vec2 } from '../model'
-import { fitClosedPolyline, MIN_ELEMENT } from './fit-polyline'
+import { fitClosedPolyline, fitOpenPolyline, MIN_ELEMENT } from './fit-polyline'
 import { arcRadius, arcSweep, signedArea, type Element } from './model'
 import { insideCorners } from '../shape-measure'
 
@@ -206,3 +206,93 @@ const len = (e: Element) =>
   e.kind === 'line'
     ? Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1])
     : Math.abs(arcSweep(e)) * arcRadius(e)
+
+/** Distance of p from the polyline (its chords). */
+function polylineDistance(p: Vec2, pts: readonly Vec2[]): number {
+  let best = Infinity
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i]!
+    const b = pts[i + 1]!
+    const d: Vec2 = [b[0] - a[0], b[1] - a[1]]
+    const l2 = d[0] * d[0] + d[1] * d[1]
+    const t =
+      l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2))
+    best = Math.min(best, Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]))
+  }
+  return best
+}
+
+/** Largest distance of the elements (sampled every 2 µm) from the polyline. */
+function elementsOff(els: readonly Element[], pts: readonly Vec2[]): number {
+  let worst = 0
+  for (const e of els) {
+    const n = Math.max(2, Math.ceil(len(e) / 0.002))
+    for (let k = 0; k <= n; k++) {
+      let p: Vec2
+      if (e.kind === 'line')
+        p = [e.a[0] + ((e.b[0] - e.a[0]) * k) / n, e.a[1] + ((e.b[1] - e.a[1]) * k) / n]
+      else {
+        const r = arcRadius(e)
+        const a = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0]) + (arcSweep(e) * k) / n
+        p = [e.centre[0] + r * Math.cos(a), e.centre[1] + r * Math.sin(a)]
+      }
+      worst = Math.max(worst, polylineDistance(p, pts))
+    }
+  }
+  return worst
+}
+
+/** A 3 mm line, a turn of radius r through `sweep`, a 3 mm line, sampled every h (a peel's shape). */
+function lineArcLine(r: number, sweep: number, h: number): Vec2[] {
+  const pts: Vec2[] = []
+  for (let x = 0; x < 3 - 1e-9; x += h) pts.push([x, 0])
+  const n = Math.max(1, Math.ceil((r * sweep) / h))
+  for (let k = 0; k < n; k++) {
+    const a = -Math.PI / 2 + (k / n) * sweep
+    pts.push([3 + r * Math.cos(a), r + r * Math.sin(a)])
+  }
+  const end = -Math.PI / 2 + sweep
+  const e: Vec2 = [3 + r * Math.cos(end), r + r * Math.sin(end)]
+  for (let s = 0; s <= 3 + 1e-9; s += h)
+    pts.push([e[0] - s * Math.sin(end), e[1] + s * Math.cos(end)])
+  return pts
+}
+
+describe('fitOpenPolyline as a path (DF260)', () => {
+  const pathOpts = { tolerance: TOL, cornerAngle: 0.6, path: { flatSagitta: TOL / 2 } }
+
+  it('a vertex-only fit bulges off a long chord where a line meets a small arc', () => {
+    // the bug: every vertex within the tolerance, the biarc 0.07 mm off the straight chord
+    const pts = lineArcLine(0.3, Math.PI / 4, 0.1)
+    const f = fitOpenPolyline(pts, { tolerance: TOL, cornerAngle: 0.6 })
+    expect(f.maxDeviation).toBeLessThanOrEqual(TOL)
+    expect(elementsOff(f.elements, pts)).toBeGreaterThan(0.05)
+  })
+
+  it.each(
+    [0.3, 0.6, 1, 2].flatMap((r) =>
+      [0.05, 0.1, 0.2].flatMap((h) => [45, 90, 135].map((deg) => [r, h, deg] as const)),
+    ),
+  )('keeps every element within the tolerance of the chords: r %s, h %s, %s°', (r, h, deg) => {
+    const pts = lineArcLine(r, (deg * Math.PI) / 180, h)
+    const f = fitOpenPolyline(pts, pathOpts)
+    expect(elementsOff(f.elements, pts)).toBeLessThanOrEqual(TOL + 1e-6)
+    expect(f.maxDeviation).toBeLessThanOrEqual(TOL)
+    // a chain from the first vertex to the last
+    expect(f.elements[0]!.a).toEqual(pts[0])
+    expect(f.elements.at(-1)!.b).toEqual(pts.at(-1))
+    for (let k = 1; k < f.elements.length; k++)
+      expect(f.elements[k]!.a).toEqual(f.elements[k - 1]!.b)
+  })
+
+  it('fits flat arcs as their chords, measured: no arc with a sagitta under flatSagitta', () => {
+    // a circle of 5 km radius: one long flat arc without the path option
+    const pts: Vec2[] = Array.from({ length: 60 }, (_, k) => {
+      const a = -Math.PI / 2 + (k * 0.2) / 5000
+      return [5000 * Math.cos(a), 5000 + 5000 * Math.sin(a)]
+    })
+    const f = fitOpenPolyline(pts, pathOpts)
+    expect(f.elements.every((e) => e.kind === 'line')).toBe(true)
+    expect(elementsOff(f.elements, pts)).toBeLessThanOrEqual(TOL + 1e-6)
+  })
+})

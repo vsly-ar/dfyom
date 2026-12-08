@@ -31,7 +31,7 @@ import { proveAdaptive } from './testing/adaptive-proof'
 import { cutting, endMill, HEIGHTS, RATES } from './testing/fixtures'
 import { placeLoops, pocketDeepCuts, pocketRapids, regionCoverage } from './testing/region-coverage'
 import { violations } from './testing/rules'
-import { segPoint, type Seg } from './path'
+import { segLength, segPoint, type Seg } from './path'
 import { steps as pathSteps } from './testing/oracles'
 import { triangle } from './testing/region-fixtures'
 
@@ -42,6 +42,11 @@ const ALLOWANCE = 0.2
  * steps (≈ 1–3°) and the 2° probe spacing used here.
  */
 const TOL = 4
+/**
+ * More a single sample may read at a turn at the minimum cutting radius: the fit's 0.01 mm
+ * (`FIT_TOLERANCE`) either side of the pass's polyline moves the reading by up to 2° there (DF260).
+ */
+const FIT_DEG = 2
 
 function input(
   loops: Loop[],
@@ -271,8 +276,58 @@ describe('adaptivePiece (one level)', () => {
     }
     let worst = 0
     for (const q of pass.points) worst = Math.max(worst, Math.min(...segs.map((sg) => dist(q, sg))))
-    // the fit's tolerance, and a sliver merge's small excess (fit-polyline.ts step 6)
-    expect(worst).toBeLessThan(0.02)
+    expect(worst).toBeLessThanOrEqual(FIT_TOLERANCE + 1e-9)
+  })
+
+  it('keeps every fitted segment within the tolerance of every pass polyline (DF260)', () => {
+    // both ways: a segment sampled every 5 µm against the polyline's chords between the vertices
+    // it starts and ends at (it bulged up to 0.02 mm off them here, 0.07 mm where a straight chord
+    // meets a tight turn)
+    const toChords = (q: Vec2, pts: readonly Vec2[], from: number, to: number): number => {
+      let best = Infinity
+      for (let i = Math.max(0, from - 1); i < Math.min(pts.length - 1, to + 1); i++) {
+        const a = pts[i]!
+        const b = pts[i + 1]!
+        const dx = b[0] - a[0]
+        const dy = b[1] - a[1]
+        const l2 = dx * dx + dy * dy
+        const t =
+          l2 === 0 ? 0 : Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2))
+        best = Math.min(best, Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy))
+      }
+      return best
+    }
+    let worst = 0
+    let checked = 0
+    for (const c of run().cuts) {
+      if (c.kind !== 'pass') continue
+      let from = 0
+      let held: Seg[] = []
+      for (const sg of fitPass(c.points)) {
+        // a line or a biarc's two arcs end at a vertex of the pass after the one they start at
+        held.push(sg)
+        const end = segPoint(sg, 1)
+        let to = from + 1
+        while (
+          to < c.points.length &&
+          Math.hypot(c.points[to]![0] - end[0], c.points[to]![1] - end[1]) > 1e-6
+        )
+          to++
+        if (to === c.points.length) continue
+        for (const h of held) {
+          const n = Math.max(2, Math.ceil(segLength(h) / 0.005))
+          for (let k = 0; k <= n; k++)
+            worst = Math.max(worst, toChords(segPoint(h, k / n), c.points, from, to))
+          checked++
+        }
+        from = to
+        held = []
+      }
+      expect(held).toEqual([])
+      expect(from).toBe(c.points.length - 1)
+    }
+    expect(checked).toBeGreaterThan(100)
+    expect(worst).toBeLessThanOrEqual(FIT_TOLERANCE + 1e-6)
   })
 
   it('fits a nearly straight stretch as lines, not as an arc of kilometres (AC4)', () => {
@@ -459,8 +514,11 @@ describe('AC5: no stall across stepovers (0.1–0.45 D), proved with the oracles
     expect(tp.adaptiveFallbacks).toBeUndefined()
     const p = prove(inp, tp)
     expect(p.rapidsInMaterial).toBe(0)
-    expect(p.passes.max).toBeLessThanOrEqual(p.limit + TOL)
-    // measured: max 56/68/86/68/86°, p99 52/66/84/66/84° at limits 53.1/66.4/84.3°
+    // + FIT_DEG: the island at 0.3 D turns at the minimum radius beside the island, where 0.01 mm
+    // reads ± 2°: its pass polyline reads 70°, the fit held to the polyline both ways (DF260) 72°,
+    // the looser fit before 68°
+    expect(p.passes.max).toBeLessThanOrEqual(p.limit + TOL + FIT_DEG)
+    // measured: max 54/70/86/72/86°, p99 52/66/84/66/84° at limits 53.1/66.4/84.3°
     expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 1)
     expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
     const cov = coverage(inp, tp)
