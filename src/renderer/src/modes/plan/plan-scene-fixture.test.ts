@@ -72,4 +72,37 @@ describe('fixtureGlyph (SM-10e)', () => {
     // two rolls (12-gons), the hinge and the gauge-block stack
     expect(counts).toEqual([12, 36, 24 + 2 * (24 + 20) + 24])
   })
+
+  it('SM-10g: the base plate is the top plate’s footprint, straight under it; the plates thin', () => {
+    const plane: UserPlaneDTO = { ...PLANE, angle: qty('angle', '12°') }
+    const n = planeFrame({ id: 'plane1', face: '+z', hinge: 'vMin', angle: 12 }, STOCK).n
+    const g = fixtureGlyph(
+      { plane: 'plane1', fixture: 'sineVise', fixtureHeight: qty('length', '30') },
+      [plane],
+      STOCK,
+    )!
+    const pts = points(g.triangles)
+    // the first prism the top plate, the second the base plate (12 triangles, 36 points each)
+    const mean = (ps: number[][]) => [0, 1, 2].map((a) => ps.reduce((s, p) => s + p[a]!, 0) / 36)
+    const plate = pts.slice(0, 36)
+    const base = pts.slice(36, 72)
+    const off = [0, 1, 2].map((a) => mean(base)[a]! - mean(plate)[a]!)
+    // the offset is along n: straight under the plate's underside (its middle is half the plate's
+    // thickness above that, along the stock's own normal)
+    const along = off[0]! * n[0] + off[1]! * n[1] + off[2]! * n[2]
+    expect(Math.hypot(...off.map((x, a) => x - along * n[a]!))).toBeLessThan(
+      0.5 * 0.03 * 60 * Math.sin((12 * Math.PI) / 180) + 1e-6,
+    )
+    expect(along).toBeLessThan(-25)
+    // the footprint: as long as the plate across the hinge, the plate's tilted width foreshortened
+    const span = (ps: number[][], a: number) =>
+      Math.max(...ps.map((p) => p[a]!)) - Math.min(...ps.map((p) => p[a]!))
+    expect(span(base, 0)).toBeCloseTo(span(plate, 0), 3)
+    expect(span(base, 0)).toBeLessThan(STOCK.length)
+    // thin plates: under 2 mm here (3 % of the shorter side)
+    const thick = (ps: number[][]) =>
+      Math.max(...ps.map((p) => p[0]! * n[0] + p[1]! * n[1] + p[2]! * n[2])) -
+      Math.min(...ps.map((p) => p[0]! * n[0] + p[1]! * n[1] + p[2]! * n[2]))
+    expect(thick(base)).toBeCloseTo(0.03 * 60, 3)
+  })
 })

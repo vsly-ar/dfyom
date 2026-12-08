@@ -5,7 +5,8 @@
 // corner (the fixture height, else a nominal one). SM-10f: a glyph per fixture type: a wedge is
 // that prism; an angle plate a top plate, a base plate and the upright under the high edge; a
 // sine vise the two plates, the gauge-block stack under the high edge and the roll under the low
-// one. Pure.
+// one. SM-10g: the plates a little inside the stock face, thin; the base plate the top plate's
+// footprint straight under it (not the whole face's). Pure.
 // Doc: docs/architecture/stock-model.md#sm-10e-implemented, #sm-10f-implemented
 import type { UserPlaneDTO } from '../../../../core/design/part.dto'
 import { DIRECTION, type StockSize } from '../../../../core/geometry/face'
@@ -99,22 +100,34 @@ export function fixtureGlyph(
     setup.fixtureHeight === undefined ? undefined : quantityOf(setup.fixtureHeight)?.canonical
   const foot = height !== undefined && height > 0 ? height : nominalFixtureFoot(stock)
   const floor = Math.min(...box.map((c) => dot(c, up))) - foot
-  const bottom = top.map((c): Vec3 => {
-    const t = dot(c, up) - floor
-    return [c[0] - t * up[0], c[1] - t * up[1], c[2] - t * up[2]]
-  })
   const glyph = new Glyph()
   const type = setup.fixture ?? 'wedge'
-  if (type === 'wedge') glyph.prism(top, bottom)
+  if (type === 'wedge')
+    glyph.prism(
+      top,
+      top.map((c) => sub(c, scale(up, dot(c, up) - floor))),
+    )
   else {
     // SM-10f: a sine vise or angle plate: a top plate under the stock, a base plate on the
     // table, and what holds the angle between them
     const h = (c: Vec3) => dot(c, up) - floor
-    const plate = Math.max(0.5, Math.min(0.25 * foot, 0.04 * Math.min(stock.length, stock.width)))
-    const under = top.map((c) => sub(c, scale(d, plate)))
-    glyph.prism(top, under)
-    const base = bottom.map((c) => add(c, scale(up, plate)))
-    glyph.prism(base, bottom)
+    const side = Math.min(stock.length, stock.width)
+    const plate = Math.max(0.5, Math.min(0.2 * foot, 0.03 * side, 6))
+    // the top plate a little inside the stock face (its edges read), the stock on it
+    const inset = Math.min(0.06 * side, 6)
+    const e1 = unit(sub(top[1]!, top[0]!))
+    const e2 = unit(sub(top[3]!, top[0]!))
+    const toward = (c: Vec3, e: Vec3) => scale(e, Math.sign(dot(sub(centre, c), e)) * inset)
+    const plateTop = top.map((c) => add(c, add(toward(c, e1), toward(c, e2))))
+    const under = plateTop.map((c) => sub(c, scale(d, plate)))
+    glyph.prism(plateTop, under)
+    // the base plate: the top plate's footprint on the table, straight under it
+    const floorOf = (c: Vec3) => sub(c, scale(up, h(c)))
+    const foot0 = under.map(floorOf)
+    glyph.prism(
+      foot0.map((c) => add(c, scale(up, plate))),
+      foot0,
+    )
     // the low and high edges of the top plate's underside; `w` runs along the plate from the
     // low edge to the high one
     const order = [0, 1, 2, 3].sort((p, q) => h(under[p]!) - h(under[q]!))

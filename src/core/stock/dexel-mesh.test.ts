@@ -67,12 +67,34 @@ describe('the truth surface (SM-10f)', () => {
     )
   })
 
+  it('draws flat floors and straight walls whole (SM-10g): closed, the same volume, few triangles', () => {
+    for (const families of ['z', 'xyz'] as const) {
+      const m = new TriDexel(STOCK, 0.25, { families })
+      // a square-cornered pocket 4 deep: level passes of a 6 mm end mill, then its outline
+      const moves = zigzag(10, 30, 10, 20, 2, -4)
+      moves.push(line([10, 20, -4]), line([10, 10, -4]), line([30, 10, -4]))
+      expectOk(m.sweep(faceSetupFrame('+z', STOCK), toolProfile(endMill(6)), undefined, moves))
+      const stats: DexelMeshStats = { vertices: 0, triangles: 0, exact: 0, edges: 0, merged: 0 }
+      const mesh = dexelMesh(m, stats)
+      expect(closed(mesh)).toBe(true)
+      expect(Math.abs(meshVolume(mesh) - m.volume()) / (40 * 30 * 16 - m.volume())).toBeLessThan(
+        0.01,
+      )
+      // one quad per crossing edge would be two triangles each: the faces, floor and walls merge
+      expect(stats.merged).toBeGreaterThan(0)
+      expect(stats.triangles).toBeLessThan(stats.edges / 2)
+      // every triangle wound outward: the mesh's volume is positive and the box's top stays at 0
+      const zs = [...mesh.positions].filter((_, k) => k % 3 === 2)
+      expect(Math.max(...zs)).toBe(0)
+    }
+  })
+
   it('lays a tilted floor flat and meets its volume, closed', () => {
     const face = faceSetupFrame('+z', STOCK)
     const frame = turnFrame(face, face.u, (-20 * Math.PI) / 180, face.origin)
     const m = new TriDexel(STOCK, 0.25, { families: 'xyz' })
     expectOk(m.sweep(frame, toolProfile(endMill(6)), undefined, zigzag(8, 32, 8, 20, 3, -3)))
-    const stats: DexelMeshStats = { vertices: 0, triangles: 0, exact: 0, edges: 0 }
+    const stats: DexelMeshStats = { vertices: 0, triangles: 0, exact: 0, edges: 0, merged: 0 }
     const mesh = dexelMesh(m, stats)
     expect(closed(mesh)).toBe(true)
     const box = 40 * 30 * 16
