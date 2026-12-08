@@ -161,9 +161,13 @@ describe('plan.setup.update tiling', () => {
     expect(marks).toHaveLength(2)
     expect(marks.map((m) => flatOperation(s.plan(planId), m).auto)).toEqual([true, true])
     const onMarks = warnings(s, planId).filter((w) => marks.some((m) => m.id === w.planOperationId))
+    // DF351: the spindle at its max with the chip load kept is a note, so no feeds warning
     expect(onMarks.filter((w) => w.code.startsWith('feeds.') && w.severity === 'warning')).toEqual(
-      onMarks.filter((w) => w.code === 'feeds.rpmAboveMachine'),
+      [],
     )
+    expect(
+      onMarks.filter((w) => w.code === 'feeds.rpmAboveMachine').map((w) => w.severity),
+    ).toEqual(['info', 'info'])
     expect(onMarks.some((w) => w.code === 'feeds.chipLoadHigh')).toBe(false)
     // the same mark on the preset (auto off) warns: the test's preset is the thick one
     await s.run('plan.operation.update', {
