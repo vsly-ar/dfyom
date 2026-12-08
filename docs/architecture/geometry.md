@@ -252,7 +252,7 @@ All libraries sit behind interfaces (ports) in `src/core`; heavy evaluation runs
 ### Later
 
 - Free-form shapes (deferred): Minkowski fallback for contours that fail loft validity; measure it on non-convex pockets first.
-- 4th/5th axis: `z = f(x, y)` surfaces stop working there; what replaces them.
+- 4th/5th axis: `z = f(x, y)` surfaces stop working there; what replaces them (indexed and continuous 4th axis against the stock model: [stock-model.md § Rotary fit](stock-model.md#rotary-fit-4th-axis)).
 - Raster-to-vector tracing: `@visioncortex/vtracer` (MIT, WASM, Bézier output, still alpha) or Potrace (GPL, best black-and-white quality – allowed by [ADR 0014](../decisions/0014-gpl-3-or-later-license.md)); how much the user can tune the tracing.
 - Medial axis for V-carving – candidates: JSPoly (JS port of Boost.Polygon Voronoi, used by Kiri:Moto; segments only), `flo-mat` (MIT, works on Béziers directly), CGAL via WASM (GPL, allowed). Needs its own spike.
 - Arc-preserving offsets and booleans: measured by spike S1; decided in [ADR 0019](../decisions/0019-2d-geometry-library.md) (accepted, D29); design in [shapes.md](shapes.md).
