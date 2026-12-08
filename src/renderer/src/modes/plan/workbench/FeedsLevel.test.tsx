@@ -8,7 +8,13 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { Ok } from '../../../../../shared/result'
+import { expectOk } from '../../../../../shared/testing/result'
+import { createInProcessWorkers } from '../../../../../core/commands/jobs'
+import { uiSource } from '../../../../../core/commands/testing'
+import { loadRegion2dSync } from '../../../../../core/geometry/2d/cavalier'
 import { opsOf, planSetup } from '../../../../../core/plan/plan.fixture'
+import { createToolpathCache } from '../../../../../core/toolpath/cache'
 import { operationPasses } from '../../../../../core/plan/passes/persisted'
 import { App } from '../../../App'
 import { createShell, ShellProvider } from '../../../shell/ShellContext'
@@ -219,5 +225,95 @@ describe('Feeds level in the Plan dock (PW11)', () => {
     const label = (speed as HTMLInputElement).labels![0]!
     expect(label.querySelector('[data-field-tag]')).toBeNull()
     expect(speed).toHaveAccessibleDescription(/preset|calculator|default|Entered/i)
+  })
+
+  it('DF357: after switching the clearing strategy the Time line shows the other one’s time', async () => {
+    const fs = (
+      globalThis as unknown as {
+        process: { getBuiltinModule(id: 'node:fs'): { readFileSync(p: string): Uint8Array } }
+      }
+    ).process.getBuiltinModule('node:fs')
+    const region2d = loadRegion2dSync(
+      fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
+    ).expect('the vendored 2D module loads')
+    const s = await planSetup({
+      part: false,
+      services: {
+        region2d,
+        toolpaths: createToolpathCache(),
+        workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+      },
+    })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: {
+        kind: 'rectangle',
+        center: ['40', '30'],
+        length: '40',
+        width: '30',
+        cornerRadius: '4',
+      },
+      depth: '2',
+      floorRadius: '0',
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const op = s.plan(planId).setups[0]!.operations[0]!
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: op.id,
+      toolLibraryItemId: s.tools.flat6,
+    })
+    const generate = async () => {
+      const { jobId } = expectOk(
+        await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()),
+      ).value as { jobId: string }
+      expectOk(await s.d.job(jobId).unwrap().result)
+    }
+    await generate()
+    const bridge = createFakeBridge()
+    bridge.bind(s.d)
+    const shell = createShell(bridge)
+    shell.ui.getState().setMode('plan')
+    const r = renderUi(
+      <ShellProvider shell={shell}>
+        <App />
+      </ShellProvider>,
+    )
+    const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+    const rows = () =>
+      within(nav())
+        .getByRole('list', { name: 'Plan operations in machining order' })
+        .querySelectorAll(':scope > li > button')
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0))
+    await r.user.click([...rows()].find((b) => (b.textContent ?? '').startsWith('Pocket 1'))!)
+    const feeds = await openDockTab('Feeds')
+    const time = () => feeds.querySelector('[data-level-time]')!
+    await waitFor(() => expect(time()).toHaveTextContent(/^Time ≈ \S/))
+    const offset = /≈ (.+)$/.exec(time().textContent ?? '')![1]!
+    expect(time()).not.toHaveTextContent('offset')
+    // adaptive: the offset toolpath says nothing of its time; the offset time beside
+    await act(async () => {
+      await s.run('plan.operation.update', {
+        planId,
+        planOperationId: op.id,
+        passes: [{ id: `${op.id}.clear`, params: { clearing: 'adaptive' } }],
+      })
+    })
+    await waitFor(() => expect(time()).toHaveTextContent(`Time – · offset ≈ ${offset}`))
+    await act(async () => {
+      await generate()
+    })
+    await waitFor(() => expect(time().textContent).toMatch(/^Time ≈ .+ · offset ≈ /))
+    expect(time()).toHaveTextContent(`offset ≈ ${offset}`)
+    // back to offset: adaptive's time beside
+    await act(async () => {
+      await s.run('plan.operation.update', {
+        planId,
+        planOperationId: op.id,
+        passes: [{ id: `${op.id}.clear`, params: { clearing: 'offset' } }],
+      })
+    })
+    await waitFor(() => expect(time()).toHaveTextContent(/· adaptive ≈ /))
   })
 })

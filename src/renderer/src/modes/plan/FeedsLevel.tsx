@@ -41,6 +41,7 @@ import {
   thinning,
   type AdaptiveInput,
 } from '../../explain'
+import { STRATEGY_KEYS } from '../../../../core/plan/strategy'
 import { lengthText, type LevelRowView, type PlanOperationView } from './model'
 import styles from './Plan.module.css'
 
@@ -54,7 +55,24 @@ const MACHINE = '__machine'
  * outdates it). Keyed by the operation; `toolpath` tells that toolpath apart from a later one
  * (the plan data reload makes new objects of the same toolpath).
  */
-const CUT_AT = new Map<string, { toolpath: string; level: FeedsLevel }>()
+const CUT_AT = new Map<string, { toolpath: string; level: FeedsLevel; clearing?: Clearing }>()
+type Clearing = 'offset' | 'adaptive'
+/**
+ * Hardening DF357 (UX audit 2026-12-08 2 #12): the cutting pass's time with each clearing
+ * strategy, as last generated (keyed by the operation), with the tool it was cut with: the Time
+ * line shows the other strategy's beside this one's ("≈ 18 min · offset ≈ 3 min") while the tool
+ * is the same (each at its own level: adaptive's default level differs). Session memory only.
+ * Doc: docs/plans/proposal-adaptive-clearing.md#time-beside-the-other-strategy-df357
+ */
+const STRATEGY_TIME = new Map<
+  string,
+  Partial<Record<Clearing, { tool: string; seconds: number }>>
+>()
+const clearingOf = (view: Pick<PlanOperationView, 'strategy' | 'kind'>): Clearing | undefined => {
+  const keys: readonly string[] | undefined = STRATEGY_KEYS[view.kind]
+  if (keys?.includes('clearing') !== true) return undefined
+  return view.strategy['clearing'] === 'adaptive' ? 'adaptive' : 'offset'
+}
 const toolpathKey = (t: Toolpath): string =>
   `${t.tool}:${t.spindleSpeed}:${t.passes.length}:${t.stats.estimatedSeconds}`
 
@@ -132,18 +150,35 @@ export function FeedsLevel({
   // the thumb while dragging (committed on release or key press)
   const [dragged, setDragged] = useState<number | undefined>(undefined)
   const level = view.level
+  const clearing = clearingOf(view)
   if (toolpath != null && level != null && !outdated)
-    CUT_AT.set(toolpath.planOperationId, { toolpath: toolpathKey(toolpath), level: level.value })
+    CUT_AT.set(toolpath.planOperationId, {
+      toolpath: toolpathKey(toolpath),
+      level: level.value,
+      ...(clearing === undefined ? {} : { clearing }),
+    })
   if (level == null) return null
   const cut = toolpath == null ? undefined : CUT_AT.get(toolpath.planOperationId)
-  const base =
-    toolpath == null
-      ? undefined
-      : cut !== undefined && cut.toolpath === toolpathKey(toolpath)
-        ? cut.level
-        : level.value
+  const sameCut = toolpath != null && cut !== undefined && cut.toolpath === toolpathKey(toolpath)
+  const base = toolpath == null ? undefined : sameCut ? cut.level : level.value
   const times = levelTimes(view, toolpath, passType, base)
-  const now = times[level.value]
+  // DF357: a toolpath cut with the other clearing strategy says nothing of this one's time
+  const otherCut = sameCut && clearing !== undefined && cut.clearing !== clearing
+  const now = otherCut ? undefined : times[level.value]
+  if (toolpath != null && !outdated && clearing !== undefined && now !== undefined) {
+    const kept = STRATEGY_TIME.get(view.id) ?? {}
+    STRATEGY_TIME.set(view.id, {
+      ...kept,
+      [clearing]: { tool: toolpath.tool, seconds: now },
+    })
+  }
+  const other: Clearing | undefined =
+    clearing === undefined ? undefined : clearing === 'adaptive' ? 'offset' : 'adaptive'
+  const otherTime = other === undefined ? undefined : STRATEGY_TIME.get(view.id)?.[other]
+  const compared =
+    other !== undefined && otherTime !== undefined && otherTime.tool === view.tool?.snapshotId
+      ? l.otherStrategyTime(other, formatDuration(otherTime.seconds))
+      : undefined
   const load = view.spindleLoad ?? null
   const messages: FieldMessage[] = [
     ...(level.held === true
@@ -198,6 +233,12 @@ export function FeedsLevel({
         <span className={styles['levelTime']} data-level-time="">
           <span className={styles['muted']}>{l.time}</span>{' '}
           {now === undefined ? '–' : l.timeValue(formatDuration(now))}
+          {compared === undefined ? null : (
+            <span className={styles['muted']} data-other-strategy="">
+              {' · '}
+              {compared}
+            </span>
+          )}
         </span>
         <InfoSlot value={host.el}>
           <Info

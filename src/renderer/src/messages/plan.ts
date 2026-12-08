@@ -1243,6 +1243,9 @@ export const planMessages = {
       customTip: 'A cut load between the level stops; the level shown is the nearest.',
       time: 'Time',
       timeValue: (text: string) => `≈ ${text}`,
+      /** DF357: the same pass's time with the other clearing strategy, last generated. */
+      otherStrategyTime: (strategy: 'offset' | 'adaptive', text: string) =>
+        `${strategy === 'adaptive' ? 'adaptive' : 'offset'} ≈ ${text}`,
       /** The chart's (i) name and its view. */
       about: 'levels',
       chartView: 'Levels',
