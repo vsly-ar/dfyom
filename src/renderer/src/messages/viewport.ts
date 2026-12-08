@@ -28,6 +28,9 @@ export const viewportMessages = {
     left: 'Left',
   } satisfies Record<ViewPreset, string>,
   fit: 'Fit',
+  /** DF335: the zoom buttons of every canvas (3D view, Shape Editor, Plan drawing). */
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
   /** The Views menu (the view cube's keyboard and screen-reader equivalent, ui-view-cube.md). */
   views: 'Views',
   /**
@@ -36,6 +39,8 @@ export const viewportMessages = {
    */
   controlTips: {
     fit: 'Everything in view, from the same direction',
+    zoomIn: 'Towards the centre · the wheel zooms to the pointer',
+    zoomOut: 'Away from the centre · the wheel zooms to the pointer',
     views: 'Standard views and their keys',
     cube: 'Click to look from here · drag to orbit',
   },

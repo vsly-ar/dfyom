@@ -39,6 +39,7 @@ import type { RunJournal } from '../core/run/journal'
 import type { SimTiles } from '../core/run/sim/tiles'
 import type { AppErrorData } from '../shared/errors/app-error'
 import type { ActionEvent } from '../core/commands/action-log'
+import type { CanvasZoom } from '../shared/canvas-zoom'
 
 /** Subscribes to a main → renderer channel; returns the unsubscribe. */
 function on<T>(channel: string, listener: (value: T) => void): () => void {
@@ -218,6 +219,10 @@ const api: PreloadApi = {
   },
   menu: {
     onAction: (listener) => on<MenuAction>(IPC.menuAction, listener),
+  },
+  canvas: {
+    setZoomTarget: (on) => ipcRenderer.send(IPC.canvasZoomTarget, on === true),
+    onZoom: (listener) => on<CanvasZoom>(IPC.canvasZoom, listener),
   },
   window: {
     onCloseRequest: (listener) => on<WindowCloseRequest>(IPC.windowCloseRequest, listener),
