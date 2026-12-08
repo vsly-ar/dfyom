@@ -54,6 +54,7 @@ pass rough
   rapid retract
 pass finish
   rapid traverse
+  rapid approach
   line plunge
   arc leadIn
   line cut

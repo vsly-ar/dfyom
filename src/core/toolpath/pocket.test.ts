@@ -8,6 +8,7 @@ import { Heightmap, insideDistance, samples, steps } from './testing/oracles'
 import { reachSurface, toolProfile } from './tool-profile'
 import { expectToolpathGolden } from './testing/golden'
 import { cuttingLevels, stepsWithin, violations } from './testing/rules'
+import { rapidClearance } from './testing/region-coverage'
 
 const stock = { length: 60, width: 40, thickness: 20 }
 const pocket = (contour: Contour, depth: number, floorRadius = 0, onZ = 0): PocketOperation => ({
@@ -55,6 +56,8 @@ function checkPocket(op: PocketOperation, tool: ToolpathTool, over = {}) {
       plungeRate: input.cutting.plungeRate,
       rampAngle: input.strategy.rampAngle,
       retractZ: op.onZ + 2,
+      // DF272: the walls' entry rapids below the retract plane; checked against material below
+      lowRapids: true,
       clearanceZ: 10,
       targetZ: floor,
       contains: (p) =>
@@ -62,6 +65,15 @@ function checkPocket(op: PocketOperation, tool: ToolpathTool, over = {}) {
         (p[2] >= floor - 1e-9 && insideDistance(op.shape.contour, c, [p[0], p[1]]) >= R - 1e-9),
     }),
   ).toEqual([])
+  // DF272: no rapid enters material, and one down below the retract plane ends ≥ 0.5 mm over it
+  const rapids = rapidClearance(
+    tp,
+    tool,
+    stock,
+    { retractZ: op.onZ + 2, vertical: 0.5, horizontal: 2, radial: 1 },
+    { cell: 0.1, top: op.onZ },
+  )
+  expect(rapids.slice(0, 3)).toEqual([])
   // roughing leaves the finishing allowance on the walls (clamped to the inradius)
   const keep = Math.min(R + input.strategy.finishAllowance, inradius(op.shape.contour)) - 1e-9
   const roughIntoAllowance = steps(tp)
@@ -111,30 +123,36 @@ describe('generatePocket', () => {
     await expectToolpathGolden(generatePocket(input).unwrap(), '__golden__/pocket-circle-helix.txt')
   })
 
-  it('DF271: over a recut’s as-cut air the walls’ entry rapids down to just above its level', () => {
+  it('DF272: the walls’ entry rapids down to just above the walls level over its own roughing', () => {
     const op = pocket(rect(20, 12, 3), 5)
-    const base = pocketInput(stock, op, endMill(6))
-    const finish = (material?: object) => {
+    const finish = (tool: ToolpathTool, material?: object) => {
+      const base = pocketInput(stock, op, tool)
       const tp = generatePocket({ ...base, ...(material === undefined ? {} : { material }) })
       return tp.unwrap().passes.find((p) => p.kind === 'finish')!.moves
     }
-    const fresh = finish()
-    const recut = finish({ top: -4.5, airDown: true })
-    // from the retract plane, a fed plunge all the way (nothing cut before: as before DF271)
-    expect(fresh.find((m) => m.kind === 'line' && m.role === 'plunge')).toBeDefined()
-    expect(fresh.some((m) => m.kind === 'rapid' && m.role === 'approach')).toBe(false)
-    // the recut: a rapid to the walls level + 0.5, the plunge only from there; the rest the same
-    const at = recut.findIndex((m) => m.kind === 'rapid' && m.role === 'approach')
-    expect(recut[at]).toMatchObject({
-      kind: 'rapid',
-      to: [expect.any(Number), expect.any(Number), -4.5],
-    })
-    expect(recut[at + 1]).toMatchObject({
+    const entry = (moves: ReturnType<typeof finish>) => {
+      const at = moves.findIndex((m) => m.kind === 'rapid' && m.role === 'approach')
+      expect(at).toBeGreaterThan(0)
+      const three = [moves[at - 1]!, moves[at]!, moves[at + 1]!]
+      return three.map((m) => (m.kind === 'drill' ? expect.unreachable() : m))
+    }
+    // nothing cut before: the roughing's own rings cleared the lead start's column to the floor,
+    // so a rapid from the retract plane to the walls level + 0.5, the plunge only from there
+    const fresh = finish(endMill(6))
+    const [over, down, plunge] = entry(fresh)
+    expect(over).toMatchObject({ kind: 'rapid', role: 'traverse' })
+    expect(over!.to[2]).toBeCloseTo(2, 12)
+    expect(down).toMatchObject({ kind: 'rapid', to: [over!.to[0], over!.to[1], -4.5] })
+    expect(plunge).toMatchObject({
       kind: 'line',
       role: 'plunge',
-      to: [expect.any(Number), expect.any(Number), -5],
+      to: [over!.to[0], over!.to[1], -5],
     })
-    expect(recut.filter((_, k) => k !== at)).toEqual(fresh)
+    // DF271's recut over the as-cut air: the same walls pass
+    expect(finish(endMill(6), { top: -4.5, airDown: true })).toEqual(fresh)
+    // a bull nose: + its corner radius (the scallops the rings leave)
+    const [, bull] = entry(finish(bullNose(6, 1)))
+    expect(bull!.to[2]).toBeCloseTo(-5 + 0.5 + 1, 12)
   })
 
   it('golden: rounded rectangle, plunge entry, no finishing', async () => {

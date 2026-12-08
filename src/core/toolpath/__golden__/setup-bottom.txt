@@ -49,7 +49,7 @@ pass rough
   rapid 98.4019 58 10
 
 toolpath planOp-21 tool snapshot-9 S18000
-stats cut 404.8303 rapid 31.3278 s 38.6679
+stats cut 400.3303 rapid 35.8278 s 37.5879
 pass rough
   rapid 43.2 30 10
   rapid 43.2 30 1.5
@@ -133,6 +133,7 @@ pass rough
   rapid 50.3 28.2 1.5
 pass finish
   rapid 47 31 1.5
+  rapid 47 31 -3
   line 47 31 -3.5 F200
   arc 50 28 -3.5 c 50 31 ccw F1114.172
   line 53.75 28 -3.5 F2228.3441

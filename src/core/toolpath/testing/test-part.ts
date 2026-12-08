@@ -48,6 +48,9 @@ export function testPartToolpaths(): { tool: ToolpathTool; tp: Toolpath; rules: 
         rules: {
           ...mill,
           retractZ: op.onZ + 2,
+          // DF272: the walls' entry rapids below the retract plane (test-part.test.ts checks it
+          // against material with `rapidClearance`)
+          lowRapids: true,
           targetZ: floor,
           contains: (p) =>
             p[2] > op.onZ + 1e-9 ||

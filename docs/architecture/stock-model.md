@@ -307,7 +307,7 @@ Hardening DF271 (2026-12-08, agent, the DF261 follow-up): the walls pass of a re
 | DF250: stacked recut, Pocket 1 / Pocket 2     | 11.7 / 9.7 mm, 92.8 / 32.0 s | 5.2 / 9.7 mm, 91.2 / 32.0 s |
 | C4: Pocket 1 lengthened 10 mm one way (new)   | 59.2 mm, 38.8 s              | the same (margin)           |
 
-Times are the operation's estimate; (a)–(e) of the corpus hold. Left in the walls pass: the floor ring in the margin's band (kept), the new copy's own plunge through the pocket its roughing just cleared (any v0.1 pocket's walls plunge from the retract plane; a follow-up, it changes every v0.1 golden).
+Times are the operation's estimate; (a)–(e) of the corpus hold. Left in the walls pass: the floor ring in the margin's band (kept), the new copy's own plunge through the pocket its roughing just cleared (any v0.1 pocket's walls plunged from the retract plane; since hardening DF272 every v0.1 pocket rapids to 0.5 mm above its walls level over its own roughing, recut or not: [plan-v0.1.md § Pocket](../modes/plan-v0.1.md#pocket-offset-clearing)).
 
 ## Adaptive seeding (SM-8)
 

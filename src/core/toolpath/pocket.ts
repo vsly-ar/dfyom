@@ -310,11 +310,13 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
           )
         : { start: c, leadIn: [], ring: [], leadOut: [] }
     b.rapid(at(lead.start, retract), 'traverse')
-    // DF271: over a recut's as-cut air (`airDown`) the walls' entry rapids down too, to just above
-    // the first walls level (region-pocket.ts' rule): the lead's start lies in the roughed region,
-    // which the as-cut pocket and this pocket's own levels cleared down to the floor
+    // DF272 (DF136's rule, region-pocket.ts): a lead start in the roughed region (the roughing's
+    // tool-centre region) is cleared down to the floor by the roughing levels (its disc lies in
+    // their sweep; + the corner radius for a bull nose's scallops), and above the band's top by
+    // earlier cuts over the whole region: the walls' entry rapids down to just above the first
+    // walls level, recut (DF271) or not, and feeds the last AIR_DOWN_CLEARANCE only
     const low = (finishZ[0] ?? retract) + AIR_DOWN_CLEARANCE + tool.cornerRadius
-    if (input.material?.airDown === true && low < retract - 1e-9 && roughed(lead.start))
+    if (roughZ.length > 0 && low < retract - 1e-9 && roughed(lead.start))
       b.rapid(at(lead.start, low), 'approach')
     // DF241: slower where the ring's engagement rises above the wall's (inside corners, the
     // corner material the rounded last roughing ring leaves), keeping the wall's chip

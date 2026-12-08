@@ -204,7 +204,8 @@ describe('as-cut Clones placements stay where the run cut them (DF250)', () => {
     expect(firstLevelNear(after, 37.5)).toBeLessThanOrEqual(MARGIN_TOP + 1e-6)
     // DF271: the run's copies are entered over their old air by the walls too (a rapid to just
     // above the walls level, before: a 7 mm plunge at the plunge feed from the retract plane);
-    // the new copy keeps its plunge
+    // the new copy's roughing still enters from the retract plane (DF272: its walls rapid down
+    // over its own roughing too)
     for (const u of [12.5, 37.5])
       expect(plungeTopNear(after, u), `u ${u}`).toBeLessThanOrEqual(MARGIN_TOP + 0.5 + 1e-6)
     expect(plungeTopNear(after, 62.5)).toBeGreaterThan(0)
