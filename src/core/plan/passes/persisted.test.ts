@@ -397,7 +397,16 @@ describe('plan.pass.types', () => {
       'walls',
     ])
     const walls = r.types.find((t) => t.type === 'walls')!
-    expect(walls.kinds['pocket']).toEqual(['finishAllowance', 'finishStepdown', 'springPass'])
+    expect(walls.kinds['pocket']).toEqual([
+      'finishAllowance',
+      'finishStepdown',
+      'springPass',
+      // PW13
+      'finishDirection',
+      'lead',
+      'leadRadius',
+    ])
+    expect(walls.params['lead']).toMatch(/arc \(default/)
     expect(r.types.find((t) => t.type === 'floor')!.kinds).toEqual({
       pocket: ['floorAllowance'],
       facing: ['floorAllowance'],

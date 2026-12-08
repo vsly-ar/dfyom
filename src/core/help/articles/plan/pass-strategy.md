@@ -32,6 +32,8 @@ How the tool gets down into the material at each level: a **helix** (spiral down
 
 Typical: helix Ø 0.8 × the tool diameter; ramp angle 3° (0.5–30°).
 
+**Helix angle** gives the helix its own slope; empty, it follows the ramp angle. A shallower helix is gentler in a small bore, where the tool cuts all round.
+
 ## Finishing allowance
 
 The material the clearing leaves on the walls for the walls pass to take in one light cut. See [[finishing-allowance]].
@@ -43,6 +45,20 @@ Typical: 0.2 mm; 0.5 mm in softwood and hardwood.
 The depth of each level of the walls pass. By default one level the full depth, at most the tool's [[flute-length|flute length]] (and at most 2 × the diameter in wood).
 
 Typical: the full depth of the pocket.
+
+## Walls direction and leads
+
+The walls pass can run the other way from the clearing: its own **Cut direction**, empty to follow the clearing's. Conventional on the last light cut can leave a cleaner wall where the grain tears.
+
+**Lead-in/out** is how it meets and leaves the wall. **Arc** comes in on a tangent arc from the cleared side, and falls back to a line, then none, where the arc does not fit. **Line** comes straight in along the wall's normal. **None** goes down on the wall itself. **Lead radius** sets the arc's radius; smaller arcs fit tighter corners.
+
+Typical: arc, radius 0.5 × the tool diameter.
+
+## Order
+
+With separate regions in one pass (a pattern's cells, a shared roughing over several pockets): **By depth** cuts each level across all of them, then the next level. **By region** takes each region down to its floor before moving on, so the tool travels and lifts less.
+
+Typical: by depth; by region for many small pockets.
 
 ## Clearing strategy
 

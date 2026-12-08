@@ -229,6 +229,52 @@ describe('Plan workbench (v0.7 PW5)', () => {
     )
   })
 
+  it('PW13: the walls pass’s direction and leads behind More; an edit goes to the walls pass', async () => {
+    const t = await renderWorkbench()
+    await t.select('Pocket 1')
+    await openDockTab('Passes')
+    const group = await showPass(t.user, 'Walls')
+    // the allowance stays in the open group; the advanced options wait behind More
+    expect(within(group).getByLabelText('Finishing allowance', { selector: 'input' })).toBeVisible()
+    const more = within(group).getByRole('button', { name: /More/ })
+    expect(more).toHaveTextContent(/Cut direction.*Lead-in\/out.*Lead radius/)
+    if (more.getAttribute('aria-expanded') !== 'true') await t.user.click(more)
+    const d = toolDiameter(t.s.plan(t.planId), t.pocket().tool)!
+    expect(within(group).getByLabelText('Lead radius', { selector: 'input' })).toHaveValue(
+      `${Number((d / 2).toFixed(3))} mm`,
+    )
+    // the walls direction shows the clearing's until set
+    const direction = within(group).getByRole('radiogroup', { name: 'Cut direction' })
+    expect(within(direction).getByRole('radio', { name: 'Climb' })).toBeChecked()
+    await expectNoAxeViolations()
+    await t.user.click(within(direction).getByRole('radio', { name: 'Conventional' }))
+    const wallsId = operationPasses(t.s.plan(t.planId), t.pocket()).find(
+      (p) => p.type === 'walls',
+    )!.id
+    await waitFor(() =>
+      expect(
+        t.bridge.calls.filter(
+          (c) => c.name === 'plan.operation.update' && JSON.stringify(c.args).includes(wallsId),
+        ),
+      ).toContainEqual(
+        expect.objectContaining({
+          args: expect.objectContaining({
+            passes: [expect.objectContaining({ params: { finishDirection: 'conventional' } })],
+          }),
+        }),
+      ),
+    )
+    // Lead-in/out None hides the lead radius
+    await t.user.click(
+      within(within(group).getByRole('radiogroup', { name: 'Lead-in/out' })).getByRole('radio', {
+        name: 'None',
+      }),
+    )
+    await waitFor(() =>
+      expect(within(group).queryByLabelText('Lead radius', { selector: 'input' })).toBeNull(),
+    )
+  })
+
   it('[ and ] step the shown pass, W toggles the Drawing; not from a text field', async () => {
     const t = await renderWorkbench()
     await t.select('Pocket 1')

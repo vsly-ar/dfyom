@@ -20,6 +20,23 @@ export const MIN_BLEND_RADIUS = 0.05
 /** Pieces of a blend shorter than this are dropped (mm). */
 const MIN_PIECE = 1e-6
 
+/**
+ * PW13: the finishing ring's lead options as `arcLeads` takes them: the arc radius (0: no arcs,
+ * `line` and `none`) and the straight leads' length (0: none, `none`). Absent options are
+ * today's: arcs of `R` (the default 0.5 D), else straight leads of the allowance.
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw13
+ */
+export function leadOptions(
+  st: { readonly lead?: 'line' | 'none'; readonly leadRadius?: number },
+  R: number,
+  straight: number,
+): { readonly radius: number; readonly straight: number } {
+  return {
+    radius: st.lead === undefined ? (st.leadRadius ?? R) : 0,
+    straight: st.lead === 'none' ? 0 : straight,
+  }
+}
+
 /** Unit tangent at the start of a piece. */
 export function tangentAt(s: Seg): Vec2 {
   if (s.kind === 'line') {

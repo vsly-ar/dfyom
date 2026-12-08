@@ -134,6 +134,17 @@ export const BOTH_WAYS = ['off', 'on'] as const
  * the fixed overshoot (docs/modes/plan-v0.1.md#overshoot-clipped-to-the-work-area-df256).
  */
 export const WORK_AREA_CLIPS = ['off', 'x', 'y', 'xy'] as const
+/**
+ * PW13: the walls pass's lead-in/out (docs/plans/proposal-plan-workbench.md#implementation-pw13):
+ * `arc` (the default, DF220 A2: tangent arcs, else straight, else none), `line` (straight leads
+ * along the normal only) or `none` (the tool goes down on the wall ring).
+ */
+export const LEADS = ['arc', 'line', 'none'] as const
+/**
+ * PW13: a pocket clearing's order over its separate regions: `depth` (the default: every region at
+ * one level, then the next level) or `region` (each region down to its floor before the next).
+ */
+export const CUT_ORDERS = ['depth', 'region'] as const
 
 /**
  * The strategy parameters the user set (sparse: an omitted one takes its default when the plan
@@ -153,6 +164,12 @@ export const StrategyDtoSchema = z
     finishAllowance: length().optional(),
     finishStepdown: length().optional(),
     springPass: z.enum(SPRING_PASS).optional(),
+    // PW13 (docs/plans/proposal-plan-workbench.md#implementation-pw13): absent = today's
+    finishDirection: z.enum(DIRECTIONS).optional(),
+    lead: z.enum(LEADS).optional(),
+    leadRadius: length().optional(),
+    order: z.enum(CUT_ORDERS).optional(),
+    helixAngle: quantityDto('angle').optional(),
     floorAllowance: length().optional(),
     cornerRadius: length().optional(),
     clearing: z.enum(CLEARINGS).optional(),

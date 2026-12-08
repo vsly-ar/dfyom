@@ -1418,6 +1418,11 @@ export const planMessages = {
         minPeck: 'Minimum peck',
         stockRadial: 'Stock to leave, walls',
         stockAxial: 'Stock to leave, floor',
+        finishDirection: 'Cut direction',
+        lead: 'Lead-in/out',
+        leadRadius: 'Lead radius',
+        order: 'Order',
+        helixAngle: 'Helix angle',
       } satisfies Record<StrategyKey, string>,
       choices: {
         direction: { climb: 'Climb', conventional: 'Conventional' },
@@ -1429,6 +1434,9 @@ export const planMessages = {
         bothWays: { off: 'Off', on: 'On' },
         workAreaClip: { off: 'Off', x: 'X', y: 'Y', xy: 'X Y' },
         clearing: { offset: 'Offset', adaptive: 'Adaptive' },
+        finishDirection: { climb: 'Climb', conventional: 'Conventional' },
+        lead: { arc: 'Arc', line: 'Line', none: 'None' },
+        order: { depth: 'By depth', region: 'By region' },
       } as Record<string, Record<string, string>>,
       /** DF23: a through profile's depth, linked to its breakthrough. */
       cutDepth: 'Cut depth',
@@ -1570,6 +1578,31 @@ export const planMessages = {
           what: 'Left on the floor by the roughing tool for the operation’s own tool.',
           unset: '0 mm; a through profile keeps a 0.5 mm skin',
           more: PLAN_ARTICLES.stockToLeave,
+        },
+        finishDirection: {
+          what: 'Which way the walls pass runs, apart from the clearing: conventional can leave a cleaner wall in wood that tears.',
+          unset: 'The clearing’s cut direction',
+          more: { article: 'pass-strategy', anchor: 'walls-direction-and-leads' },
+        },
+        lead: {
+          what: 'How the walls pass meets and leaves the wall: a tangent arc, a straight line from the cleared side, or none (down on the wall).',
+          typical: 'Arc (default; a line, then none, where an arc does not fit)',
+          more: { article: 'pass-strategy', anchor: 'walls-direction-and-leads' },
+        },
+        leadRadius: {
+          what: 'Radius of the lead arcs; smaller where the cleared room is tight.',
+          typical: '0.5 × D (default): 3 mm on a 6 mm tool',
+          more: { article: 'pass-strategy', anchor: 'walls-direction-and-leads' },
+        },
+        order: {
+          what: 'With separate regions: each level across all of them, or each region down to its floor before the next.',
+          typical: 'By depth (default) · By region for many small pockets',
+          more: { article: 'pass-strategy', anchor: 'order' },
+        },
+        helixAngle: {
+          what: 'Slope of the entry helix, apart from the ramp angle: shallower is gentler in a small bore.',
+          unset: 'The ramp angle',
+          more: { article: 'pass-strategy', anchor: 'entry' },
         },
         cutDepth: {
           what: 'From the stock face to the bottom of the through cut: the material plus the breakthrough.',

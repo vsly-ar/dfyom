@@ -76,7 +76,9 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
     }
     case 'pocket':
     case 'profile': {
-      const { finishAllowance, finishStepdown, ...rest } = s
+      const { finishAllowance, finishStepdown, ...rest0 } = s
+      // PW13: the walls pass's direction and leads
+      const { finishDirection, lead, leadRadius, ...rest } = rest0
       const { springPass, ...noSpring } = rest
       const { floorAllowance, ...main } =
         noSpring.kind === 'pocket' ? noSpring : { ...noSpring, floorAllowance: undefined }
@@ -89,6 +91,9 @@ export function passShapes(input: ShapeInput): readonly PassShape[] {
           finishAllowance,
           finishStepdown,
           ...(springPass === undefined ? {} : { springPass }),
+          ...(finishDirection === undefined ? {} : { finishDirection }),
+          ...(lead === undefined ? {} : { lead }),
+          ...(leadRadius === undefined ? {} : { leadRadius }),
         },
       }
       const op = input.operations[0]

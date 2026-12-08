@@ -82,6 +82,12 @@ export function pocketRequest(
         direction: s.direction,
         cornerRadius: s.cornerRadius,
         ...(w.springPass === 'on' ? { springPass: true as const } : {}),
+        // PW13: only when set (inputs and hashes unchanged without them)
+        ...(w.finishDirection === undefined ? {} : { finishDirection: w.finishDirection }),
+        ...(w.lead === undefined ? {} : { lead: w.lead }),
+        ...(w.leadRadius === undefined ? {} : { leadRadius: w.leadRadius }),
+        ...(s.helixAngle === undefined ? {} : { helixAngle: s.helixAngle }),
+        ...(s.order === 'region' ? { order: 'region' as const } : {}),
       }
       // a through pocket (patterns P4) goes `breakthrough` below the opposite face, or below
       // the material an earlier setup left under it (its `throughDepth`, DF50)

@@ -37,6 +37,8 @@ import {
   CLEARINGS,
   BOTH_WAYS,
   WORK_AREA_CLIPS,
+  LEADS,
+  CUT_ORDERS,
   type StrategyDTO,
 } from './plan.dto'
 
@@ -54,9 +56,16 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'entry',
     'helixDiameter',
     'rampAngle',
+    // PW13: the entry helix's own angle, the order over separate regions
+    'helixAngle',
+    'order',
     'finishAllowance',
     'finishStepdown',
     'springPass',
+    // PW13: the walls pass's direction and leads
+    'finishDirection',
+    'lead',
+    'leadRadius',
     'floorAllowance',
     'cornerRadius',
     'breakthrough',
@@ -85,6 +94,10 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'finishAllowance',
     'finishStepdown',
     'springPass',
+    // PW13: the walls pass's direction and leads
+    'finishDirection',
+    'lead',
+    'leadRadius',
     'cornerRadius',
     'stockRadial',
     'stockAxial',
@@ -110,8 +123,12 @@ const LENGTH_KEYS = [
   'breakthrough',
   'stockRadial',
   'stockAxial',
+  'leadRadius',
 ] as const
 type LengthKey = (typeof LENGTH_KEYS)[number]
+
+/** Strategy parameters entered as an angle (°). */
+const ANGLE_KEYS: ReadonlySet<StrategyKey> = new Set(['rampAngle', 'helixAngle'])
 
 const Src = z.string().min(1).max(256)
 const clear = <S extends z.ZodType>(s: S) => s.nullable().optional()
@@ -140,6 +157,15 @@ export const StrategyArgSchema = z
     springPass: clear(z.enum(SPRING_PASS)).describe(
       'Walls: on repeats the last finishing level once; default off',
     ),
+    finishDirection: clear(z.enum(DIRECTIONS)).describe("Walls: default the cut's direction"),
+    lead: clear(z.enum(LEADS)).describe(
+      'Walls lead-in/out: arc (default; else line, else none), line (straight only) or none',
+    ),
+    leadRadius: clear(Src).describe('Walls: lead arc radius; default D/2'),
+    order: clear(z.enum(CUT_ORDERS)).describe(
+      'Pocket clearing: depth (default: all regions per level) or region (each to its floor first)',
+    ),
+    helixAngle: clear(Src).describe('Pocket entry helix: 0.5°–30°; default the ramp angle'),
     floorAllowance: clear(Src).describe(
       'Floor pass (pocket/facing): floor stock the cut leaves for it; default 0.2 mm / 0.008"',
     ),
@@ -197,10 +223,10 @@ export function applyStrategyArgs(
       continue
     }
     if (value === null) delete next[key]
-    else if (key === 'rampAngle' || (LENGTH_KEYS as readonly string[]).includes(key)) {
+    else if (ANGLE_KEYS.has(key) || (LENGTH_KEYS as readonly string[]).includes(key)) {
       const q = Quantity.parse(
         value as string,
-        fieldContext(key === 'rampAngle' ? 'angle' : 'length', units),
+        fieldContext(ANGLE_KEYS.has(key) ? 'angle' : 'length', units),
       ).mapErr((e) => e.prefixIssues('strategy', key))
       parsed.push(q)
       if (q.isOk()) next[key] = q.unwrap().toDTO()
@@ -281,8 +307,16 @@ export type ResolvedStrategy =
       readonly finishStepdown: number
       /** PW6: the walls pass repeats its last level (absent: off). */
       readonly springPass?: 'on'
+      /** PW13: the walls pass's own direction, leads and lead radius (absent: today's). */
+      readonly finishDirection?: Direction
+      readonly lead?: 'line' | 'none'
+      readonly leadRadius?: number
       /** PW6: with a floor pass, the stock the cut leaves on the floor (mm); absent without one. */
       readonly floorAllowance?: number
+      /** PW13: the entry helix's slope (°); absent: `rampAngle`. */
+      readonly helixAngle?: number
+      /** PW13: each separate region down to its floor before the next; absent: by depth. */
+      readonly order?: 'region'
       /** DF220 A1: corner radius of the roughing rings (default D/4 = 0.5 R; 0 = sharp). */
       readonly cornerRadius: number
       /** AC1: adaptive clearing; absent: offset rings (the default). */
@@ -320,6 +354,10 @@ export type ResolvedStrategy =
       readonly finishStepdown: number
       /** PW6: the walls pass repeats its last level (absent: off). */
       readonly springPass?: 'on'
+      /** PW13: the walls pass's own direction, leads and lead radius (absent: today's). */
+      readonly finishDirection?: Direction
+      readonly lead?: 'line' | 'none'
+      readonly leadRadius?: number
       /** DF220 A1: corner radius of the rough passes, as the pocket's. */
       readonly cornerRadius: number
       /** AC7: the slot cleared adaptively; absent: its offset passes (the default). */
@@ -368,7 +406,9 @@ export interface StrategyContext {
   readonly floor?: boolean
 }
 
-const mm = (dto: StrategyDTO[LengthKey] | StrategyDTO['rampAngle']): Option<number> =>
+const mm = (
+  dto: StrategyDTO[LengthKey] | StrategyDTO['rampAngle'] | StrategyDTO['helixAngle'],
+): Option<number> =>
   dto === undefined
     ? None
     : Quantity.fromDTO(dto)
@@ -414,6 +454,13 @@ export function resolveStrategy(
   const floor =
     c.floor === true ? { floorAllowance: mm(s.floorAllowance).unwrapOr(DEF.floorAllowance[u]) } : {}
   const spring = s.springPass === 'on' ? { springPass: 'on' as const } : {}
+  // PW13: the walls pass's options, only when set (absent keys keep today's strategy and requests)
+  const walls = {
+    ...spring,
+    ...(s.finishDirection === undefined ? {} : { finishDirection: s.finishDirection }),
+    ...(s.lead === 'line' || s.lead === 'none' ? { lead: s.lead } : {}),
+    ...mm(s.leadRadius).mapOr<{ leadRadius?: number }>({}, (leadRadius) => ({ leadRadius })),
+  }
   switch (kind) {
     case 'facing':
       return {
@@ -451,8 +498,10 @@ export function resolveStrategy(
         rampAngle,
         finishAllowance: roughedToWall && s.finishAllowance === undefined ? 0 : finishAllowance,
         finishStepdown: mm(s.finishStepdown).unwrapOr(finishStepdownDefault(depth, c.tool, wood)),
-        ...spring,
+        ...walls,
         ...floor,
+        ...mm(s.helixAngle).mapOr<{ helixAngle?: number }>({}, (helixAngle) => ({ helixAngle })),
+        ...(s.order === 'region' ? { order: 'region' as const } : {}),
         cornerRadius,
         // AC1: only when set (an absent key keeps today's resolved strategy and hashes)
         ...(s.clearing === 'adaptive' ? { clearing: 'adaptive' as const } : {}),
@@ -501,7 +550,7 @@ export function resolveStrategy(
         breakthrough,
         finishAllowance,
         finishStepdown: mm(s.finishStepdown).unwrapOr(finishStepdownDefault(depth, c.tool, wood)),
-        ...spring,
+        ...walls,
         cornerRadius,
         // AC7: only when set (an absent key keeps today's resolved strategy and hashes)
         ...(s.clearing === 'adaptive' ? { clearing: 'adaptive' as const } : {}),
@@ -719,6 +768,10 @@ export function strategyIssues(
     )
   if ('rampAngle' in r && (r.rampAngle < 0.5 || r.rampAngle > 30))
     bad('rampAngle', 'range', 'must be 0.5° to 30°', { min: 0.5, max: 30 })
+  if ('helixAngle' in r && r.helixAngle !== undefined && (r.helixAngle < 0.5 || r.helixAngle > 30))
+    bad('helixAngle', 'range', 'must be 0.5° to 30°', { min: 0.5, max: 30 })
+  if ('leadRadius' in r && r.leadRadius !== undefined && r.leadRadius <= 0)
+    bad('leadRadius', 'positive', 'must be > 0')
   if ('finishAllowance' in r && r.finishAllowance < 0)
     bad('finishAllowance', 'nonNegative', 'must be ≥ 0')
   if ('breakthrough' in r && (r.breakthrough ?? 0) < 0)

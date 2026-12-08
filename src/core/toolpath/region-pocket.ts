@@ -50,7 +50,7 @@ import {
   type Seg,
 } from './path'
 import { TOOL_FIT_TOLERANCE } from './pocket'
-import { blendLink, LEAD_FRACTIONS, tangentAt, tangentEnd, type Pose } from './leads'
+import { blendLink, LEAD_FRACTIONS, leadOptions, tangentAt, tangentEnd, type Pose } from './leads'
 import { LINK_RADIAL_MARGIN } from './links'
 import {
   deepestPoint,
@@ -525,6 +525,8 @@ export function generateRegionPocket(
   const floor = op.onZ - op.depth
   const retract = op.onZ + heights.retractHeight
   const tan = Math.tan((st.rampAngle * Math.PI) / 180)
+  // PW13: the entry helix's own slope
+  const helixTan = Math.tan(((st.helixAngle ?? st.rampAngle) * Math.PI) / 180)
   const feed = cutting.feedRate
   // DF166: an entry helix of radius r bores a hole of 2r + D; its centre feed keeps the planned
   // chip at that wall (F13)
@@ -717,7 +719,7 @@ export function generateRegionPocket(
         start: angle,
         sweep: cw ? -2 * Math.PI : 2 * Math.PI,
       }
-      const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * radius * tan) - 1e-9))
+      const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * radius * helixTan) - 1e-9))
       const f = helixFeed(radius)
       approach(start)
       b.line(at(start, top), cutting.plungeRate, 'approach')
@@ -877,7 +879,7 @@ export function generateRegionPocket(
       start: angle,
       sweep: cw ? -2 * Math.PI : 2 * Math.PI,
     }
-    const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * radius * tan) - 1e-9))
+    const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * radius * helixTan) - 1e-9))
     // AC3: the helix bore is a slot: at the slot feed when the pass is rated as adaptive
     const f =
       ad === undefined
@@ -1156,73 +1158,97 @@ export function generateRegionPocket(
   // DF136 low entries: the paths of the first level cut, the same at every level after it while
   // the tree and the clipping stay the same (they change once, below the roughing's floor)
   let firstMode: string | undefined
-  // DF108: rest machining may leave no ring to cut (the roughing cleared every node)
-  for (const [k, z] of roughZ.entries()) {
-    const nodes = levelTree(z)
-    if (nodes.length === 0 && slots.length === 0) continue
-    const mode = nodes !== tree ? 'full' : clipped !== undefined ? 'clipped' : 'tree'
-    const same = firstMode === mode
-    firstMode ??= mode
-    // DF246: over a recut's as-cut air (`airDown`) the first level's entries rapid down too
-    const air = same || (k === 0 && input.material?.airDown === true)
-    entryZ = air && top + SLOT_CLEARANCE < retract ? top + SLOT_CLEARANCE : undefined
-    const lz = top + heights.retractHeight + tool.cornerRadius
-    linkZ = same && rest === undefined && lz < retract - 1e-9 ? lz : undefined
-    // an adaptive piece's own stay-down between levels (AC2) replaces DF241's for the whole pocket
-    stayDownLevel =
-      same && rest === undefined && clipped === undefined && nodes === tree && adaptive.size === 0
-    adaptiveDown = same && rest === undefined && clipped === undefined && nodes === tree
-    if (nodes === tree) leaves = treeLeaves.unwrap()
-    else {
-      if (fullLeaves === undefined) {
-        const got = leafMap(fullTree)
-        if (got.isErr()) return Err(got.unwrapErr())
-        fullLeaves = got.unwrap()
-      }
-      leaves = fullLeaves
+  // PW13 (docs/plans/proposal-plan-workbench.md#implementation-pw13): by region, each root (a
+  // separate region) down to its floor before the next, nearest first, its levels as a pocket of
+  // its own (the first from the retract plane, the rest low); only where every level cuts the
+  // whole tree (no rest, no clipping, no slots, no seeded plans). Else level by level (`group`
+  // undefined: every root at each level).
+  const byRegion =
+    st.order === 'region' &&
+    rest === undefined &&
+    clipped === undefined &&
+    slots.length === 0 &&
+    seededPlans === undefined &&
+    tree.length > 1
+  const remaining = byRegion ? [...tree] : undefined
+  const top0 = top
+  for (;;) {
+    const group = remaining === undefined ? undefined : nearestFirst(remaining)
+    if (group !== undefined) {
+      remaining!.splice(remaining!.indexOf(group), 1)
+      top = top0
+      firstMode = undefined
     }
-    const s = pass(k)
-    if (s.isErr()) return Err(s.unwrapErr())
-    b.pass(st.floorPass === true ? 'floor' : 'rough')
-    levelTop = top
-    levelZ = z
-    if (clipped !== undefined && nodes === tree && nodes.length > 0) {
-      if (clipped.components.length === 0) {
-        if (slots.length === 0) continue
-      } else {
+    // DF108: rest machining may leave no ring to cut (the roughing cleared every node)
+    for (const [k, z] of roughZ.entries()) {
+      const whole = levelTree(z)
+      const nodes = group === undefined ? whole : [group]
+      if (nodes.length === 0 && slots.length === 0) continue
+      const mode = whole !== tree ? 'full' : clipped !== undefined ? 'clipped' : 'tree'
+      const same = firstMode === mode
+      firstMode ??= mode
+      // DF246: over a recut's as-cut air (`airDown`) the first level's entries rapid down too
+      const air = same || (k === 0 && input.material?.airDown === true)
+      entryZ = air && top + SLOT_CLEARANCE < retract ? top + SLOT_CLEARANCE : undefined
+      const lz = top + heights.retractHeight + tool.cornerRadius
+      linkZ = same && rest === undefined && lz < retract - 1e-9 ? lz : undefined
+      // an adaptive piece's own stay-down between levels (AC2) replaces DF241's for the whole pocket
+      stayDownLevel =
+        same && rest === undefined && clipped === undefined && whole === tree && adaptive.size === 0
+      adaptiveDown = same && rest === undefined && clipped === undefined && whole === tree
+      if (whole === tree) leaves = treeLeaves.unwrap()
+      else {
         if (fullLeaves === undefined) {
           const got = leafMap(fullTree)
           if (got.isErr()) return Err(got.unwrapErr())
           fullLeaves = got.unwrap()
         }
         leaves = fullLeaves
-        const r = cutRestLevel(clipped, z, top)
+      }
+      const s = pass(k)
+      if (s.isErr()) return Err(s.unwrapErr())
+      b.pass(st.floorPass === true ? 'floor' : 'rough')
+      levelTop = top
+      levelZ = z
+      if (clipped !== undefined && whole === tree && nodes.length > 0) {
+        if (clipped.components.length === 0) {
+          if (slots.length === 0) continue
+        } else {
+          if (fullLeaves === undefined) {
+            const got = leafMap(fullTree)
+            if (got.isErr()) return Err(got.unwrapErr())
+            fullLeaves = got.unwrap()
+          }
+          leaves = fullLeaves
+          const r = cutRestLevel(clipped, z, top)
+          if (r.isErr()) return Err(r.unwrapErr())
+        }
+      } else {
+        const left = [...nodes]
+        let visited = 0
+        while (left.length > 0) {
+          // an abort point per group of pieces within a level (patterns P1: a level of 2 000 cells)
+          if (++visited % PIECES_PER_STEP === 0) {
+            const g = steps.step()
+            if (g.isErr()) return Err(g.unwrapErr())
+          }
+          const r = nearestFirst(left)!
+          left.splice(left.indexOf(r), 1)
+          const a = (seededPlans?.[k] ?? adaptive).get(r)
+          if (a !== undefined) cutAdaptive(a, z, top)
+          else visit(r, z, top)
+        }
+      }
+      // H1: the slots of this level, nearest end first (zigzag across the block)
+      if (slots.length > 0) {
+        const r = cutSlots(z, top)
         if (r.isErr()) return Err(r.unwrapErr())
       }
-    } else {
-      const left = [...nodes]
-      let visited = 0
-      while (left.length > 0) {
-        // an abort point per group of pieces within a level (patterns P1: a level of 2 000 cells)
-        if (++visited % PIECES_PER_STEP === 0) {
-          const g = steps.step()
-          if (g.isErr()) return Err(g.unwrapErr())
-        }
-        const r = nearestFirst(left)!
-        left.splice(left.indexOf(r), 1)
-        const a = (seededPlans?.[k] ?? adaptive).get(r)
-        if (a !== undefined) cutAdaptive(a, z, top)
-        else visit(r, z, top)
-      }
+      // DF164: no lift at the level's end; the next level's entry (or the finishing) lifts only
+      // when it starts elsewhere, by a low link where the levels above cleared the way
+      top = z
     }
-    // H1: the slots of this level, nearest end first (zigzag across the block)
-    if (slots.length > 0) {
-      const r = cutSlots(z, top)
-      if (r.isErr()) return Err(r.unwrapErr())
-    }
-    // DF164: no lift at the level's end; the next level's entry (or the finishing) lifts only
-    // when it starts elsewhere, by a low link where the levels above cleared the way
-    top = z
+    if (remaining === undefined || remaining.length === 0) break
   }
   entryZ = undefined
   linkZ = undefined
@@ -1232,11 +1258,15 @@ export function generateRegionPocket(
 
   // DF74: the finishing feed keeps the chip load at the allowance's radial engagement
   const finishFeed = cutting.finishFeedRate ?? feed
+  // PW13: the walls pass's own direction (absent: the clearing's) and lead options
+  const fcw = st.finishDirection === undefined ? cw : st.finishDirection === 'conventional'
+  const finishLeft = fcw
+  const leads = leadOptions(st, R, a)
   if (finishing) {
     b.pass('finish')
     const finishRegion: Region = { pieces: finishPieces }
     const loops = regionLoops(finishRegion)
-      .map((l) => loopRing(l, cw))
+      .map((l) => loopRing(l, fcw))
       .filter((r) => r.length > 0)
     const ringBoxes = new Map<readonly Seg[], Bounds2>()
     const ringBoxOf = (r: readonly Seg[]) => {
@@ -1280,7 +1310,7 @@ export function generateRegionPocket(
             ),
       )
       const ring0 = loops.splice(bi, 1)[0]!
-      const lead = finishLead(port, ring0, wall, roots, R, a, cw)
+      const lead = finishLead(port, ring0, wall, roots, R, a, fcw, leads.radius, leads.straight)
       // DF241: slower where the ring's engagement rises above the wall's (inside corners, the
       // corner material the rounded last roughing ring leaves), keeping the wall's chip; the gap
       // to the roughing's tool-centre region from its loops near the ring
@@ -1288,7 +1318,7 @@ export function generateRegionPocket(
         radius: R,
         allowance: a,
         gap: gapNear(ringBoxOf(lead.ring)),
-        materialLeft,
+        materialLeft: finishLeft,
       })
       goTo(lead.start)
       // DF136: a lead start in the roots is cleared down to the floor by every roughing level
@@ -1300,12 +1330,12 @@ export function generateRegionPocket(
         const s = pass(roughZ.length + k)
         if (s.isErr()) return Err(s.unwrapErr())
         b.line(at(lead.start, z), cutting.plungeRate, 'plunge')
-        for (const sg of flat(lead.leadIn, z)) b.seg(sg, finishFeed, 'leadIn', materialLeft)
+        for (const sg of flat(lead.leadIn, z)) b.seg(sg, finishFeed, 'leadIn', finishLeft)
         for (const p of pieces) {
-          const f = pieceFeed(p, finishFeed, cutting.plungeRate, tool.diameter, materialLeft)
+          const f = pieceFeed(p, finishFeed, cutting.plungeRate, tool.diameter, finishLeft)
           for (const sg of flat([p.seg], z)) b.seg(sg, f, 'cut')
         }
-        for (const sg of flat(lead.leadOut, z)) b.seg(sg, finishFeed, 'leadOut', materialLeft)
+        for (const sg of flat(lead.leadOut, z)) b.seg(sg, finishFeed, 'leadOut', finishLeft)
         if (k < finishZ.length - 1) b.line(at(lead.start, z), finishFeed, 'link')
       }
       const pos = b.position!
@@ -1338,7 +1368,7 @@ export function generateRegionPocket(
             fromA = isA
           }
       const sl = left.splice(pick, 1)[0]!
-      const loop = slotFinishLoop(sl, sl.finish!, fromA, cw)
+      const loop = slotFinishLoop(sl, sl.finish!, fromA, fcw)
       goTo(loop.start)
       // the centre line's column is cleared down to the floor by every roughing level
       const low = finishZ[0]! + SLOT_CLEARANCE + tool.cornerRadius
@@ -1350,7 +1380,7 @@ export function generateRegionPocket(
         b.line(at(loop.start, z), cutting.plungeRate, 'plunge')
         // out from the centre line to the wall, the loop, back to the centre line
         for (const [i, sg] of flat(loop.segs, z).entries())
-          b.seg(sg, finishFeed, i === 0 ? 'leadIn' : i === last ? 'leadOut' : 'cut', materialLeft)
+          b.seg(sg, finishFeed, i === 0 ? 'leadIn' : i === last ? 'leadOut' : 'cut', finishLeft)
       }
       const pos = b.position!
       b.rapid([pos[0], pos[1], retract], 'retract')
@@ -1766,6 +1796,9 @@ export function finishLead(
   R: number,
   allowance: number,
   cw: boolean,
+  // PW13: the walls pass's lead options (`leadOptions`); absent: arcs of R, straight of the allowance
+  radius = R,
+  straight = allowance,
 ): Lead {
   let li = 0
   ring0.forEach((s, i) => {
@@ -1783,8 +1816,8 @@ export function finishLead(
   const side = cw ? -1 : 1
   const n: Vec2 = [-t[1] * side, t[0] * side]
   const wallLoops = regionLoops(wall)
-  for (const f of LEAD_FRACTIONS) {
-    const r = R * f
+  for (const f of radius > EPSILON ? LEAD_FRACTIONS : []) {
+    const r = radius * f
     const c: Vec2 = [P[0] + r * n[0], P[1] + r * n[1]]
     const S: Vec2 = [c[0] - r * t[0], c[1] - r * t[1]]
     const E: Vec2 = [c[0] + r * t[0], c[1] + r * t[1]]
@@ -1806,8 +1839,8 @@ export function finishLead(
       }
     }
   }
-  const L: Vec2 = [P[0] + allowance * n[0], P[1] + allowance * n[1]]
-  if (allowance > EPSILON && port.contains(roughed, L))
+  const L: Vec2 = [P[0] + straight * n[0], P[1] + straight * n[1]]
+  if (straight > EPSILON && port.contains(roughed, L))
     return {
       start: L,
       leadIn: [{ kind: 'line', from: L, to: P }],

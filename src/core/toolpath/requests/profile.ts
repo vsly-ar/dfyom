@@ -83,6 +83,10 @@ export function profileRequest(
         direction: s.direction,
         cornerRadius: s.cornerRadius,
         ...(w.springPass === 'on' ? { springPass: true as const } : {}),
+        // PW13: only when set (inputs and hashes unchanged without them)
+        ...(w.finishDirection === undefined ? {} : { finishDirection: w.finishDirection }),
+        ...(w.lead === undefined ? {} : { lead: w.lead }),
+        ...(w.leadRadius === undefined ? {} : { leadRadius: w.leadRadius }),
         // AC7: the slot cleared adaptively (only when set: offset inputs and hashes unchanged)
         ...(s.clearing === 'adaptive' ? { clearing: 'adaptive' as const } : {}),
         ...(s.clearing === 'adaptive' && s.bothWays === 'on' ? { bothWays: true as const } : {}),
@@ -131,8 +135,8 @@ export function profileRequest(
             ...material,
             cutting: c,
             operation,
-            // no plan parameter yet: the documented default 0.5 D (plan-v0.3.md § Profile)
-            strategy: { ...strategy, leadRadius: tool.diameter / 2 },
+            // the documented default 0.5 D (plan-v0.3.md § Profile); PW13: the walls pass's
+            strategy: { ...strategy, leadRadius: w.leadRadius ?? tool.diameter / 2 },
           },
         ],
       }

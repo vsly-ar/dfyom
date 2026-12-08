@@ -22,7 +22,15 @@ import {
   TOOL_FIT_TOLERANCE,
   wallMiddle,
 } from './pocket'
-import { arcLeads, blendLink, segInside, tangentEnd, type Lead, type Pose } from './leads'
+import {
+  arcLeads,
+  blendLink,
+  leadOptions,
+  segInside,
+  tangentEnd,
+  type Lead,
+  type Pose,
+} from './leads'
 import { ringCornerRadius } from './corner-rounding'
 import { diskHitsBands, liftOverTabs, tabBands } from './tabs'
 
@@ -147,10 +155,12 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
       ? { ...rc0, cornerRadius: corners.get(d)! }
       : rc0
   }
-  const ring = (d: number, s: number): Seg[] => {
+  const ring = (d: number, s: number, dir = cw): Seg[] => {
     const rc = ringShape(d)
-    return rc === undefined ? [] : ringSegs(shape, rc, c, s, cw)
+    return rc === undefined ? [] : ringSegs(shape, rc, c, s, dir)
   }
+  // PW13: the walls pass's own direction (absent: the cut's)
+  const fcw = st.finishDirection === undefined ? cw : outside === (st.finishDirection === 'climb')
   /** Shape arc length nearest to a point. */
   const paramOf = (p: Vec2) => contourParam(shape, [p[0] - c[0], p[1] - c[1]])
 
@@ -177,7 +187,13 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
    * lifts and drops are `cut`, as is a ramp's piece flattened on a tab's top. Pieces on a pass
    * (`onPass`) feed arcs by the concave-arc rule (DF220 A3).
    */
-  const emit = (pieces: readonly Seg3[], role: FeedRole, f = feed, onPass = role !== 'link') => {
+  const emit = (
+    pieces: readonly Seg3[],
+    role: FeedRole,
+    f = feed,
+    onPass = role !== 'link',
+    left = partLeft,
+  ) => {
     for (const piece of pieces) {
       const pos = b.position!
       if (Math.abs(pos[2] - piece.z0) > EPSILON)
@@ -186,7 +202,7 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
         piece,
         f,
         role === 'ramp' && piece.z1 >= piece.z0 - EPSILON ? 'cut' : role,
-        onPass ? partLeft : undefined,
+        onPass ? left : undefined,
       )
     }
   }
@@ -273,8 +289,9 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
   if (finishing) {
     b.pass('finish')
     const finishFeed = cutting.finishFeedRate ?? feed
-    const wall = ring(R, start)
-    const leadRing = ring(first, start)
+    const wall = ring(R, start, fcw)
+    const leadRing = ring(first, start, fcw)
+    const finishLeft = outside !== fcw
     // the slot's tool centres (the passes at R and at the far side, unrounded) and the roughed
     // band (the rough passes from `first` to the far one)
     const wallShape = ringContour(R)
@@ -284,9 +301,18 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
       firstShape === undefined
         ? () => false
         : inBand(c, firstShape, covers ? undefined : ringShape(far))
+    // PW13: the walls pass's lead options
+    const leads = leadOptions(st, R, first - R)
     const lead: Lead =
       wall.length > 0 && wallShape !== undefined
-        ? arcLeads(wall, outside === cw, R, inBand(c, wallShape, farShape), first - R, roughed)
+        ? arcLeads(
+            wall,
+            outside === fcw,
+            leads.radius,
+            inBand(c, wallShape, farShape),
+            leads.straight,
+            roughed,
+          )
         : {
             start: leadRing.length > 0 ? segPoint(leadRing[0]!, 0) : c,
             leadIn: [],
@@ -304,7 +330,7 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
         const to = lead.start
         if (Math.hypot(to[0] - pos[0], to[1] - pos[1]) > EPSILON) {
           if (segInside({ kind: 'line', from: xy(pos), to }, roughed, BAND_SAMPLES))
-            emit(lift(lineTo(to, finishZ[k - 1]!)), 'link', finishFeed)
+            emit(lift(lineTo(to, finishZ[k - 1]!)), 'link', finishFeed, false)
           else {
             b.rapid([pos[0], pos[1], retract], 'retract')
             b.rapid(at(to, retract), 'traverse')
@@ -312,9 +338,9 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
         }
       }
       b.line(at(lead.start, liftZ(lead.start, z)), cutting.plungeRate, 'plunge')
-      emit(lift(flat(lead.leadIn, z)), 'leadIn', finishFeed)
-      emit(lift(flat(lead.ring, z)), 'cut', finishFeed)
-      emit(lift(flat(lead.leadOut, z)), 'leadOut', finishFeed)
+      emit(lift(flat(lead.leadIn, z)), 'leadIn', finishFeed, true, finishLeft)
+      emit(lift(flat(lead.ring, z)), 'cut', finishFeed, true, finishLeft)
+      emit(lift(flat(lead.leadOut, z)), 'leadOut', finishFeed, true, finishLeft)
     }
     b.rapid(at(xy(b.position!), retract), 'retract')
   }

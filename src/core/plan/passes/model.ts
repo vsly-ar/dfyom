@@ -34,13 +34,23 @@ export type OperationRef =
   | { readonly kind: 'aid'; readonly id: string }
 
 type Resolved<K extends ResolvedStrategy['kind']> = Extract<ResolvedStrategy, { kind: K }>
-type FinishKeys = 'finishAllowance' | 'finishStepdown' | 'springPass' | 'floorAllowance'
+type FinishKeys =
+  | 'finishAllowance'
+  | 'finishStepdown'
+  | 'springPass'
+  | 'floorAllowance'
+  | 'finishDirection'
+  | 'lead'
+  | 'leadRadius'
 
 /**
- * Wall finishing: the stock the rough pass leaves on the walls, the finishing levels and (PW6)
- * the spring pass.
+ * Wall finishing: the stock the rough pass leaves on the walls, the finishing levels, (PW6)
+ * the spring pass and (PW13) its own direction and leads.
  */
-export type WallsParams = Pick<Resolved<'pocket'>, 'finishAllowance' | 'finishStepdown'> & {
+export type WallsParams = Pick<
+  Resolved<'pocket'>,
+  'finishAllowance' | 'finishStepdown' | 'finishDirection' | 'lead' | 'leadRadius'
+> & {
   readonly springPass?: 'on'
 }
 /** Floor finishing (PW6): the stock the cutting pass leaves on the floor for it (mm). */
