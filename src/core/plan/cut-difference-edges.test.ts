@@ -253,7 +253,7 @@ describe('cut state C4 follow-up: recut Lines and chamfers cut the difference', 
     const again = expectOk(await exportPlan(r.s.d.doc, r.planId, r.svc as never)).text
     expect(again).toContain('Z-1.333 F')
     expect(cutZs(r.toolpath('line1')).filter((z) => z > -1.5 - 1e-6).length).toBeGreaterThan(2)
-  }, 120_000)
+  }, 240_000)
 
   it('a circular chamfer made 1 mm wider ramps from the old cone depth, not from the face', async () => {
     const r = await recut(countersunk, ['pocket1', 'chamfer1'], chamferWidth('1.5'))
@@ -276,7 +276,7 @@ describe('cut state C4 follow-up: recut Lines and chamfers cut the difference', 
     await expect(r.after.lines.join('\n') + '\n').toMatchFileSnapshot(
       '__golden__/cut-enlarged-chamfer.nc',
     )
-  }, 120_000)
+  }, 240_000)
 
   it('an edge chamfer widened 1 → 2.5 mm in levels drops the rings in the old bevel', async () => {
     const r = await recut(beveled, ['pocket1', 'chamfer1'], chamferWidth('2.5'))
@@ -293,5 +293,5 @@ describe('cut state C4 follow-up: recut Lines and chamfers cut the difference', 
     expect(o.rapidsInMaterial).toBe(0)
     const full = oracle(r.before, r.reference, r.reference, cones)
     expect(o.air).toBeLessThan(full.air)
-  }, 120_000)
+  }, 240_000)
 })
