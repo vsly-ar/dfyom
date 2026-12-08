@@ -32,7 +32,7 @@ import type {
 import type { EdgeChamferInput } from './edge-chamfer'
 import type { MarkInput } from './mark'
 import type { LineInput } from './line'
-import type { DecorInput } from './decorative'
+import { DECOR_PATTERNS, type DecorInput } from './decorative'
 import type { RegionPocketInput } from './region-pocket'
 import type { RegionProfileInput } from './region-profile'
 
@@ -441,7 +441,7 @@ export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
   cutting: CuttingSchema.pick({ spindleSpeed: true, feedRate: true, plungeRate: true }),
   operation: z.object({ id: z.string(), surface: z.number(), area: RegionSchema }),
   strategy: z.object({
-    pattern: z.enum(['texture', 'raster', 'crosshatch']),
+    pattern: z.enum(DECOR_PATTERNS),
     depthMax: z.number(),
     depthMin: z.number(),
     pitch: z.number(),
@@ -452,6 +452,12 @@ export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
     overlap: z.number().exactOptional(),
     variation: z.number().exactOptional(),
     seed: z.number().int(),
+    centreX: z.number().exactOptional(),
+    centreY: z.number().exactOptional(),
+    waves: z.number().exactOptional(),
+    hub: z.number().exactOptional(),
+    spot: z.number().exactOptional(),
+    ramp: z.number().exactOptional(),
   }),
 })
 

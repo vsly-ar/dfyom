@@ -27,14 +27,30 @@ export const PASS_TYPES = [
   'texture',
   'raster',
   'crosshatch',
+  // PW15: decorative finishes 2
+  'spiral',
+  'radial',
+  'perlee',
+  'flute',
 ] as const
 export type PassType = (typeof PASS_TYPES)[number]
 
-/** PW14: the decorative pass types (docs/plans/proposal-plan-workbench.md#decorative-finishes). */
-export const DECOR_TYPES = ['texture', 'raster', 'crosshatch'] as const
+/**
+ * PW14: the decorative pass types (docs/plans/proposal-plan-workbench.md#decorative-finishes);
+ * PW15 adds spiral, radial, perlée and fluting.
+ */
+export const DECOR_TYPES = [
+  'texture',
+  'raster',
+  'crosshatch',
+  'spiral',
+  'radial',
+  'perlee',
+  'flute',
+] as const
 export type DecorType = (typeof DECOR_TYPES)[number]
 export const isDecorType = (t: string): t is DecorType =>
-  t === 'texture' || t === 'raster' || t === 'crosshatch'
+  (DECOR_TYPES as readonly string[]).includes(t)
 
 /**
  * What a pass cuts: a design operation, or a plan-only alignment aid (its plan operation's id).
@@ -120,6 +136,10 @@ export type DerivedPass =
   | PassOf<'texture', DecorParams>
   | PassOf<'raster', DecorParams>
   | PassOf<'crosshatch', DecorParams>
+  | PassOf<'spiral', DecorParams>
+  | PassOf<'radial', DecorParams>
+  | PassOf<'perlee', DecorParams>
+  | PassOf<'flute', DecorParams>
 
 export type PassOfType<T extends PassType> = Extract<DerivedPass, { type: T }>
 

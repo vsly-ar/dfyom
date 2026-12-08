@@ -1436,6 +1436,13 @@ export const planMessages = {
         variation: 'Variation, %',
         seed: 'Seed',
         boundaryOffset: 'Edge margin',
+        // PW15
+        centreX: 'Centre X',
+        centreY: 'Centre Y',
+        waves: 'Waves per turn',
+        hub: 'Hub radius',
+        spot: 'Spot Ø',
+        ramp: 'Ramp length',
       } satisfies Record<StrategyKey, string>,
       choices: {
         direction: { climb: 'Climb', conventional: 'Conventional' },
@@ -1619,26 +1626,28 @@ export const planMessages = {
         },
         depthMax: {
           what: 'Deepest the pattern cuts below the surface; never closer than 0.5 mm to the part’s bottom.',
-          typical: 'Texture 0.5 mm · crosshatch 0.4 mm · raster 0.3 mm',
+          typical:
+            'Texture 0.5 mm · crosshatch, radial 0.4 mm · raster, spiral 0.3 mm · perlée 0.1 mm · fluting 1 mm',
           more: PLAN_ARTICLES.decorDepth,
         },
         depthMin: {
           what: 'Shallowest cut as a share of the max depth: the depth wanders between the two.',
-          typical: 'Texture 60 % · raster 100 % (even)',
+          typical: 'Texture 60 % · spiral with waves 50 % · others 100 % (even)',
           more: PLAN_ARTICLES.decorDepth,
         },
         pitch: {
-          what: 'Distance between rows or strokes.',
-          unset: 'From the scallop and the tool’s profile; texture 1.3 × the scoop’s half width',
+          what: 'Distance between rows or strokes; a spiral’s turns, a radial’s rays at the rim, perlée’s spots.',
+          unset:
+            'From the scallop and the tool’s profile; texture 1.3 × the scoop’s half width; perlée half the spot; fluting 1.5 × the flute’s width',
           more: PLAN_ARTICLES.decorPitch,
         },
         scallop: {
           what: 'Ridge height left between two rows; sets the pitch when no pitch is entered.',
-          unset: 'Half the max depth; crosshatch 80 %',
+          unset: 'Half the max depth; crosshatch and radial 80 %',
           more: PLAN_ARTICLES.decorPitch,
         },
         angle: {
-          what: 'Direction of the rows or strokes, from the X axis.',
+          what: 'Direction of the rows or strokes from the X axis; a spiral’s start, a radial’s first ray.',
           typical: 'Raster 0° · crosshatch 45°',
           more: PLAN_ARTICLES.decorAngle,
         },
@@ -1676,6 +1685,36 @@ export const planMessages = {
           what: 'Extra distance the pattern keeps from the walls or the stock’s edges.',
           typical: '0 mm',
           more: PLAN_ARTICLES.decor,
+        },
+        centreX: {
+          what: 'Where the pattern’s centre lies, along X from the middle of the area.',
+          typical: '0 mm (the middle)',
+          more: PLAN_ARTICLES.decorCentre,
+        },
+        centreY: {
+          what: 'Where the pattern’s centre lies, along Y from the middle of the area.',
+          typical: '0 mm (the middle)',
+          more: PLAN_ARTICLES.decorCentre,
+        },
+        waves: {
+          what: 'Depth swells per turn of the spiral, between the min and max depth: a rosette.',
+          typical: '0 (none) · 6–24',
+          more: PLAN_ARTICLES.decorSpiral,
+        },
+        hub: {
+          what: 'Radius the longest rays start at: a plain disc left at the centre.',
+          typical: '0 mm',
+          more: PLAN_ARTICLES.decorRadial,
+        },
+        spot: {
+          what: 'Diameter of each perlée spot.',
+          unset: '2 × the tool Ø',
+          more: PLAN_ARTICLES.decorPerlee,
+        },
+        ramp: {
+          what: 'How long each flute tapers in and out at its ends.',
+          unset: '3 × the flute’s width',
+          more: PLAN_ARTICLES.decorFlute,
         },
         cutDepth: {
           what: 'From the stock face to the bottom of the through cut: the material plus the breakthrough.',
@@ -1757,6 +1796,10 @@ export const planMessages = {
       texture: 'Texture',
       raster: 'Decorative raster',
       crosshatch: 'Crosshatch',
+      spiral: 'Spiral',
+      radial: 'Radial',
+      perlee: 'Perlée',
+      flute: 'Fluting',
     },
     /** A facing operation's clearing pass. */
     facing: 'Facing',
@@ -1881,8 +1924,8 @@ export const planMessages = {
         more: PLAN_ARTICLES.roughingTool,
       },
       decorTool: {
-        what: 'The pass’s own tool: a ball end mill; a raster also takes a bull nose, a crosshatch a V-bit. A flat end mill is refused.',
-        unset: 'Auto: the library ball nearest Ø 6',
+        what: 'The pass’s own tool: a ball end mill; a raster also takes a bull nose; a crosshatch, spiral, radial or fluting a V-bit. Perlée takes a flat end mill first. A flat end mill is refused elsewhere.',
+        unset: 'Auto: the library ball nearest Ø 6 (perlée: a flat end mill)',
         more: PLAN_ARTICLES.decorTool,
       },
       passFeeds: {

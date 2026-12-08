@@ -57,6 +57,27 @@ export const PASS_REGISTRY: { readonly [T in PassType]: PassTypeDef<T> } = {
     fields: PASS_FIELDS.crosshatch,
     generate: { pocket: decorRequest, facing: decorRequest },
   },
+  // PW15
+  spiral: {
+    type: 'spiral',
+    fields: PASS_FIELDS.spiral,
+    generate: { pocket: decorRequest, facing: decorRequest },
+  },
+  radial: {
+    type: 'radial',
+    fields: PASS_FIELDS.radial,
+    generate: { pocket: decorRequest, facing: decorRequest },
+  },
+  perlee: {
+    type: 'perlee',
+    fields: PASS_FIELDS.perlee,
+    generate: { pocket: decorRequest, facing: decorRequest },
+  },
+  flute: {
+    type: 'flute',
+    fields: PASS_FIELDS.flute,
+    generate: { pocket: decorRequest, facing: decorRequest },
+  },
 }
 
 /** The strategy fields a pass type owns in an operation of `kind` (the renderer's contract, PW5). */

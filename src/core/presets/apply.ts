@@ -9,6 +9,7 @@ import type { PresetPassType } from '../library/cutting-preset.dto'
 import type { Tool } from '../library/tool'
 import type { MachineLimits } from '../feeds-speeds/suggest'
 import type { FeedField } from '../plan/plan.dto'
+import { isDecorType } from '../plan/passes/model'
 import type { PresetCandidate, PresetRatios, PresetSource } from './candidate'
 
 /** The feeds fields a preset of each pass type writes (walls and floor: their own, PW6). */
@@ -18,6 +19,8 @@ export function presetFields(
 ): readonly FeedField[] {
   if (passType === 'walls') return ['spindleSpeed', 'feedRate']
   if (passType === 'floor') return ['spindleSpeed', 'feedRate', 'plungeRate', 'stepover']
+  // PW15: a decorative pass's generator reads these (toolpath/requests/decor.ts)
+  if (isDecorType(passType)) return ['spindleSpeed', 'feedRate', 'plungeRate']
   return cuttingFields
 }
 

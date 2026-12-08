@@ -6,7 +6,7 @@ import type { Toolpath } from '../../toolpath/model'
 import type { ResolvedFeeds } from '../feeds'
 import { STRATEGY_KEYS, type ResolvedStrategy } from '../strategy'
 import { derivePasses } from './derive'
-import { PASS_TYPES } from './model'
+import { DECOR_TYPES, PASS_TYPES } from './model'
 import { fieldsOf, generatorOf, kindsOf, PASS_REGISTRY } from './registry'
 import { tagPasses } from './tag'
 import { Some } from '../../../shared/result'
@@ -113,10 +113,8 @@ describe('pass registry', () => {
       const owned = passes.flatMap((p) => fieldsOf(p.type, kind))
       expect(new Set(owned).size, kind).toBe(owned.length)
       // PW8: a roughing pass's stock to leave belongs to the roughing pass (never derived)
-      // PW14: so do a decorative pass's params (its own machining operation)
-      const decor = new Set(
-        (['texture', 'raster', 'crosshatch'] as const).flatMap((t) => fieldsOf(t, kind)),
-      )
+      // PW14: so do a decorative pass's params (its own machining operation; PW15's too)
+      const decor = new Set(DECOR_TYPES.flatMap((t) => fieldsOf(t, kind)))
       const own = STRATEGY_KEYS[kind].filter(
         (k) => k !== 'stockRadial' && k !== 'stockAxial' && !decor.has(k),
       )

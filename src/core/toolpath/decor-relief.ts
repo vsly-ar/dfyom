@@ -13,6 +13,13 @@ import { toolProfile, type ToolProfile } from './tool-profile'
 
 /** The relief's finest cell (mm). */
 export const RELIEF_CELL_MIN = 0.05
+/** PW15: a cut within this of a cell's depth (mm) leaves its tool marks there. */
+const MARK_TOL = 2e-3
+/** PW15: the stamp's centre is placed to 1/`SUB` of a cell. */
+const SUB = 4
+/** PW15: how much the tool marks' sheen changes a cell's shade (± half of it). */
+export const SHEEN = 0.3
+
 /** The relief's cell budget: 0.6 MB of heights and of pixels; about 50 ms for a 60 × 40 mm floor. */
 export const RELIEF_BUDGET = 150_000
 
@@ -30,6 +37,12 @@ export interface DecorRelief {
   readonly depth: Float32Array
   /** The deepest cut (mm). */
   readonly deepest: number
+  /**
+   * PW15: per cell the sheen of its tool marks, 0–1: how square to the light's azimuth the marks
+   * of the last cut at its final depth run (a rotating cutter's marks are arcs about its axis), so
+   * a turned spot shows its bright bow tie and the spot cut last lies over its neighbours.
+   */
+  readonly sheen: Float32Array
 }
 
 /**
@@ -72,27 +85,53 @@ export function decorRelief(
   const nu = Math.max(1, Math.ceil(length / cell))
   const nv = Math.max(1, Math.ceil(width / cell))
   const h = new Float32Array(nu * nv).fill(surface)
-  // the kernel: per cell offset within the reach, the profile's height above the tip there
-  const k = Math.ceil(reach / cell)
-  const kernel: number[] = []
-  for (let dj = -k; dj <= k; dj++)
-    for (let di = -k; di <= k; di++) {
-      const rho = Math.hypot(di, dj) * cell
-      if (rho <= reach) kernel.push(di, dj, profile.flat ? 0 : profile.surface(rho))
+  const sheen = new Float32Array(nu * nv).fill(0.5)
+  const k = Math.ceil(reach / cell) + 1
+  const lx = LIGHT[0] / Math.hypot(LIGHT[0], LIGHT[1])
+  const ly = LIGHT[1] / Math.hypot(LIGHT[0], LIGHT[1])
+  // PW15: kernels for `SUB` × `SUB` positions of the stamp's centre within its cell (no staircase
+  // on a V-bit's slopes): per cell offset the profile's height above the tip and the sheen of the
+  // marks there (they run square to the radius: bright where the radius lies along the light)
+  const kernels: Float32Array[] = []
+  for (let sj = 0; sj < SUB; sj++)
+    for (let si = 0; si < SUB; si++) {
+      const fx = (si + 0.5) / SUB - 0.5
+      const fy = (sj + 0.5) / SUB - 0.5
+      const kernel: number[] = []
+      for (let dj = -k; dj <= k; dj++)
+        for (let di = -k; di <= k; di++) {
+          const dx = (di - fx) * cell
+          const dy = (dj - fy) * cell
+          const rho = Math.hypot(dx, dy)
+          if (rho > reach) continue
+          const c = rho < 1e-9 ? Math.SQRT1_2 : (dx * lx + dy * ly) / rho
+          kernel.push(di, dj, profile.flat ? 0 : profile.surface(rho), c * c)
+        }
+      kernels.push(Float32Array.from(kernel))
     }
+  // a cut reaching a cell's depth again (within `MARK_TOL`) leaves its marks there
   const stamp = (x: number, y: number, z: number) => {
-    const ci = Math.round((x - x0) / cell - 0.5)
-    const cj = Math.round((y - y0) / cell - 0.5)
-    for (let q = 0; q < kernel.length; q += 3) {
+    const fi = (x - x0) / cell - 0.5
+    const fj = (y - y0) / cell - 0.5
+    const ci = Math.round(fi)
+    const cj = Math.round(fj)
+    const si = Math.min(SUB - 1, Math.floor((fi - ci + 0.5) * SUB))
+    const sj = Math.min(SUB - 1, Math.floor((fj - cj + 0.5) * SUB))
+    const kernel = kernels[sj * SUB + si]!
+    for (let q = 0; q < kernel.length; q += 4) {
       const i = ci + kernel[q]!
       const j = cj + kernel[q + 1]!
       if (i < 0 || j < 0 || i >= nu || j >= nv) continue
       const v = z + kernel[q + 2]!
       const o = j * nu + i
+      if (v > h[o]! + MARK_TOL) continue
       if (v < h[o]!) h[o] = v
+      sheen[o] = kernel[q + 3]!
     }
   }
-  // each feed below the surface, stamped every half cell (a scallop of well under a micron)
+  // each feed below the surface, stamped every half cell (a scallop of well under a micron); a
+  // flat end every cell (its bottom leaves no scallop)
+  const spacing = profile.flat ? cell : cell / 2
   let at: Vec3 | undefined
   for (const m of moves) {
     if (m.kind !== 'line' || at === undefined) {
@@ -103,7 +142,7 @@ export function decorRelief(
     const b = m.to
     at = b
     if (a[2] >= surface && b[2] >= surface) continue
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (cell / 2)))
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / spacing))
     for (let t = 0; t <= n; t++) {
       const f = t / n
       const z = a[2] + (b[2] - a[2]) * f
@@ -117,7 +156,7 @@ export function decorRelief(
     depth[o] = d
     if (d > deepest) deepest = d
   }
-  return { x0, y0, cell, nu, nv, surface, depth, deepest }
+  return { x0, y0, cell, nu, nv, surface, depth, deepest, sheen }
 }
 
 /** The lowest z of the feed moves' ends. */
@@ -167,7 +206,8 @@ export function reliefPixels(r: DecorRelief, exaggerate = 2): Uint8ClampedArray 
       const dx = (-(at(i + 1, j) - at(i - 1, j)) / (2 * cell)) * exaggerate
       const dy = (-(at(i, j + 1) - at(i, j - 1)) / (2 * cell)) * exaggerate
       const lit = (-dx * LIGHT[0] - dy * LIGHT[1] + LIGHT[2]) / Math.hypot(dx, dy, 1)
-      const g = Math.round(255 * (0.18 + 0.78 * Math.max(0, lit)))
+      const mark = 1 + SHEEN * (r.sheen[j * nu + i]! - 0.5)
+      const g = Math.round(255 * Math.min(1, (0.18 + 0.78 * Math.max(0, lit)) * mark))
       out[o] = g
       out[o + 1] = g
       out[o + 2] = g
@@ -193,7 +233,8 @@ export function reliefMultiply(r: DecorRelief, exaggerate = 2, shadow = 0.35): U
       const dy = (-(at(i, j + 1) - at(i, j - 1)) / (2 * cell)) * exaggerate
       const lit = (-dx * LIGHT[0] - dy * LIGHT[1] + LIGHT[2]) / Math.hypot(dx, dy, 1)
       // a flat floor is lit LIGHT[2]: it keeps its shade
-      const f = Math.min(1, shadow + ((1 - shadow) * Math.max(0, lit)) / LIGHT[2])
+      const mark = 1 + SHEEN * (r.sheen[j * nu + i]! - 0.5)
+      const f = Math.min(1, (shadow + ((1 - shadow) * Math.max(0, lit)) / LIGHT[2]) * mark)
       const o = (j * nu + i) * 4
       out[o] = out[o + 1] = out[o + 2] = Math.round(255 * f)
     }

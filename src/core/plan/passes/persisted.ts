@@ -327,6 +327,10 @@ export const TYPE_RANK: Readonly<Record<PassType, number>> = {
   texture: 3,
   raster: 3,
   crosshatch: 3,
+  spiral: 3,
+  radial: 3,
+  perlee: 3,
+  flute: 3,
 }
 
 /**

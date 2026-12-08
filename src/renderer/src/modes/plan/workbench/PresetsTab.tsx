@@ -6,11 +6,15 @@
 // Doc: docs/plans/proposal-plan-workbench.md#presets, #implementation-pw12
 import { useState } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
-import { isCutType } from '../../../../../core/plan/passes/fields'
+import { isCutType, ownsTool } from '../../../../../core/plan/passes/fields'
+import { isDecorType } from '../../../../../core/plan/passes/model'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import { operationPasses, type FlatOperation } from '../../../../../core/plan/passes/persisted'
 import { passPresets } from '../../../../../core/plan/passes/preset'
-import { roughPlanOperationId } from '../../../../../core/plan/passes/roughing'
+import {
+  decorPlanOperationId,
+  roughPlanOperationId,
+} from '../../../../../core/plan/passes/roughing'
 import type {
   FeedField,
   PassDTO,
@@ -46,7 +50,7 @@ import styles from './Workbench.module.css'
 const w = planMessages.workbench
 const p = w.presetsTab
 
-/** The shown pass's values in use (canonical): its own feeds row. */
+/** The shown pass's values in use (canonical): its own feeds row (a rough or decorative pass's own operation's). */
 function valuesInUse(
   pass: PassDTO,
   view: PlanOperationView | undefined,
@@ -58,7 +62,7 @@ function valuesInUse(
       if (v !== null) out[f as FeedField] = v.value
     return out
   }
-  const row = pass.type === 'rough' ? rough : view
+  const row = ownsTool(pass.type) ? rough : view
   for (const [f, v] of Object.entries(row?.feeds ?? {}))
     if (v !== null) out[f as FeedField] = v.value
   return out
@@ -95,11 +99,18 @@ export function PresetsTab({
   const data = usePlanData(plan.id)
   const pass =
     shown === undefined ? undefined : operationPasses(plan, op).find((x) => x.id === shown.id)
-  const rough =
-    pass?.type === 'rough'
-      ? data?.operations?.find((o) => o.id === roughPlanOperationId(op.tileOf ?? op.id))
-      : undefined
-  const toolSnapshot = pass?.type === 'rough' ? (rough?.tool?.snapshotId ?? pass.tool) : op.tool
+  // a roughing pass's (PW15: a decorative pass's) values and tool are its own operation's
+  const ownOp =
+    pass === undefined
+      ? undefined
+      : pass.type === 'rough'
+        ? roughPlanOperationId(op.tileOf ?? op.id)
+        : isDecorType(pass.type)
+          ? decorPlanOperationId(op.tileOf ?? op.id, pass.type)
+          : undefined
+  const rough = ownOp === undefined ? undefined : data?.operations?.find((o) => o.id === ownOp)
+  const toolSnapshot =
+    pass !== undefined && ownsTool(pass.type) ? (rough?.tool?.snapshotId ?? pass.tool) : op.tool
   const ranked =
     pass === undefined
       ? []

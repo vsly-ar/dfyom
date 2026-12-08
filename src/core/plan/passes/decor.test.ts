@@ -2,7 +2,8 @@
 // machining view's own operation with the pass's tool (auto: a ball), refusal of a flat end mill,
 // a reproducible toolpath from the seed, depth within the floor and its min/max checked on the
 // simulated heightmap, and the findings (depth over the material below).
-// Spec: docs/plans/proposal-plan-workbench.md#implementation-pw14
+// PW15: spiral, radial, perlée (a flat end mill) and fluting with its built-in presets.
+// Spec: docs/plans/proposal-plan-workbench.md#implementation-pw14, #implementation-pw15
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../../shared/result'
 import { expectOk } from '../../../shared/testing/result'
@@ -142,5 +143,72 @@ describe('decorative passes (PW14)', () => {
     const w = warnings().filter((x) => x.planOperationId === pocket.id)
     expect(w.some((x) => x.rule === 'decorThrough' && x.severity === 'error')).toBe(true)
     expect(s.plan(planId)).toBeDefined()
+  })
+})
+
+describe('decorative passes 2 (PW15)', () => {
+  it('a spiral and a radial: the auto ball, within the floor’s depth band', async () => {
+    const { s, planId, pocket, update, feeds, toolpath } = await lid()
+    await update({
+      passes: [
+        { type: 'spiral', feeds },
+        { type: 'radial', feeds },
+      ],
+    })
+    for (const type of ['spiral', 'radial'] as const) {
+      const z = cutZ(toolpath(decorPlanOperationId(pocket.id, type)))
+      expect(z.length).toBeGreaterThan(20)
+      const max = type === 'spiral' ? 0.3 : 0.4
+      expect(Math.min(...z)).toBeGreaterThanOrEqual(-8 - max - 1e-9)
+      expect(Math.max(...z)).toBeLessThanOrEqual(-8 + 1e-9)
+    }
+    const plan = s.plan(planId)
+    const spiral = plan.setups[0]!.passes.find((p) => p.type === 'spiral')!
+    const copy = plan.snapshots.find((x) => x.id === spiral.tool)!
+    expect((copy.values as { name: string }).name).toBe('Ball 6')
+  })
+
+  it('perlée takes the flat end mill: 12 mm spots 6 mm apart at 0.1 mm by default', async () => {
+    const { s, planId, pocket, update, feeds, toolpath } = await lid()
+    await update({ passes: [{ type: 'perlee', feeds }] })
+    const plan = s.plan(planId)
+    const pass = plan.setups[0]!.passes.find((p) => p.type === 'perlee')!
+    const copy = plan.snapshots.find((x) => x.id === pass.tool)!
+    expect((copy.values as { name: string }).name).toBe('Flat 6')
+    const row = (
+      s.query('plan.operation.list', { planId }) as {
+        operations: { id: string; strategy: Record<string, unknown> }[]
+      }
+    ).operations.find((o) => o.id === decorPlanOperationId(pocket.id, 'perlee'))!
+    expect(row.strategy).toMatchObject({ spot: 12, pitch: 6, depthMax: 0.1 })
+    for (const z of cutZ(toolpath(row.id))) expect(z).toBeCloseTo(-8.1, 9)
+  })
+
+  it('a spiral refuses a flat end mill; a fluting built-in preset sets its size and feeds', async () => {
+    const { s, planId, pocket, update, feeds, toolpath, flatId } = await lid()
+    const r = await s.d.dispatch(
+      'plan.operation.update',
+      { planId, planOperationId: pocket.id, passes: [{ type: 'spiral', tool: flatId, feeds }] },
+      uiSource(),
+    )
+    expect(r.isErr()).toBe(true)
+    expect(JSON.stringify(r.unwrapErr())).toContain('decorTool')
+    await update({ passes: [{ type: 'flute' }] })
+    const flute = s.plan(planId).setups[0]!.passes.find((p) => p.type === 'flute')!
+    await update({ passes: [{ id: flute.id, feeds: { preset: 'builtin-flute-ball-6-hardwood' } }] })
+    const after = s.plan(planId).setups[0]!.passes.find((p) => p.type === 'flute')!
+    expect(after.feeds?.preset?.name).toBe('Fluting 8 × 2 mm · Hardwood · ball 1/4"')
+    expect(after.params).toMatchObject({
+      pitch: { source: '8 mm' },
+      depthMax: { source: '2 mm' },
+      ramp: { source: '12 mm' },
+    })
+    const tp = toolpath(decorPlanOperationId(pocket.id, 'flute'))
+    expect(Math.min(...cutZ(tp))).toBeCloseTo(-10, 9)
+    // the preset's feeds reach the fluting's own operation
+    const feed = tp.passes
+      .flatMap((p) => p.moves)
+      .find((m) => m.kind === 'line' && m.role === 'cut')
+    expect(feed?.kind === 'line' ? feed.feed : 0).toBeGreaterThan(0)
   })
 })

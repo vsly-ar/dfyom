@@ -127,13 +127,12 @@ describe('rank.ts', () => {
   })
 
   it('has conservative built-ins with fixed ids for every pass type, richest for finishing', () => {
-    expect([...PRESET_PASS_TYPES].sort()).toEqual(
-      PASS_TYPES.filter((t) => t !== 'mark' && !isDecorType(t)).sort(),
-    )
+    // PW15: the decorative types take presets too; fluting is the one with built-ins
+    expect([...PRESET_PASS_TYPES].sort()).toEqual(PASS_TYPES.filter((t) => t !== 'mark').sort())
     const ids = BUILTIN_PRESETS.map((p) => p.id)
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids).toContain('builtin-walls-flatendmill-hardwood')
-    for (const t of PRESET_PASS_TYPES)
+    for (const t of PRESET_PASS_TYPES.filter((x) => !isDecorType(x) || x === 'flute'))
       expect(
         BUILTIN_PRESETS.some((p) => p.key.passType === t),
         t,

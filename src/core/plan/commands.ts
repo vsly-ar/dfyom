@@ -1507,12 +1507,12 @@ const operationUpdate = defineCommand({
             ],
             where,
           })
-        const passTool =
-          pass.type === 'rough'
-            ? pass.tool === undefined
-              ? undefined
-              : plan.tools.get(pass.tool)
-            : tool
+        // PW15: a decorative pass's preset is for its own tool, as a roughing pass's
+        const passTool = ownsTool(pass.type)
+          ? pass.tool === undefined
+            ? undefined
+            : plan.tools.get(pass.tool)
+          : tool
         if (passTool === undefined)
           return fail('input.malformed', 'the pass has no tool', {
             issues: [{ path: at('preset'), rule: 'noTool', message: 'assign a tool first' }],
@@ -1534,7 +1534,7 @@ const operationUpdate = defineCommand({
         if (applied.isErr()) return applied
         const { preset, params } = applied.unwrap()
         f.preset = preset
-        if (isCutType(pass.type) || pass.type === 'rough') {
+        if (isCutType(pass.type) || ownsTool(pass.type)) {
           delete f.presetName
           delete f.auto
           delete f.locked

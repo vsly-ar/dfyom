@@ -66,6 +66,13 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'variation',
     'boundaryOffset',
     'seed',
+    // PW15 (passes/decor.ts)
+    'centreX',
+    'centreY',
+    'waves',
+    'hub',
+    'spot',
+    'ramp',
   ],
   pocket: [
     // AC1: first, the Passes tab's Strategy select heads the clearing pass
@@ -105,6 +112,13 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'variation',
     'boundaryOffset',
     'seed',
+    // PW15 (passes/decor.ts)
+    'centreX',
+    'centreY',
+    'waves',
+    'hub',
+    'spot',
+    'ramp',
   ],
   drilling: [
     'cycle',
@@ -162,6 +176,11 @@ const LENGTH_KEYS = [
   'scallop',
   'strokeLength',
   'boundaryOffset',
+  'centreX',
+  'centreY',
+  'hub',
+  'spot',
+  'ramp',
 ] as const
 type LengthKey = (typeof LENGTH_KEYS)[number]
 
@@ -178,6 +197,7 @@ const NUMBER_KEYS: Readonly<Partial<Record<StrategyKey, readonly [number, number
   overlap: [0, 90],
   variation: [0, 100],
   seed: [0, 999_999, true],
+  waves: [0, 72, true],
 }
 
 const Src = z.string().min(1).max(256)
@@ -245,18 +265,20 @@ export const StrategyArgSchema = z
     ),
     // PW14: decorative passes (texture, raster, crosshatch); described in plan.pass.types only
     depthMax: clear(Src).describe(
-      'Decorative: deepest cut below the surface; default texture 0.5, crosshatch 0.4, raster 0.3 mm',
+      'Decorative: deepest cut below the surface; default texture 0.5, crosshatch/radial 0.4, raster/spiral 0.3, perlée 0.1, fluting 1 mm',
     ),
     depthMin: clear(Src).describe(
-      'Decorative: shallowest cut, % of the max depth; default texture 60, else 100 (no jitter)',
+      'Decorative: shallowest cut, % of the max depth; default texture 60, spiral with waves 50, else 100 (no jitter)',
     ),
     pitch: clear(Src).describe(
-      'Decorative: distance between rows; default from the scallop, texture 1.3 × the contact radius',
+      'Decorative: distance between rows (radial: rays at the rim, perlée: spots); default from the scallop, texture 1.3 × the contact radius, perlée ½ spot, fluting 1.5 × flute width',
     ),
     scallop: clear(Src).describe(
-      'Raster/crosshatch: target scallop height, sets the pitch when no pitch; default 50 % (crosshatch 80 %) of max depth',
+      'Raster/crosshatch/spiral/radial: target scallop height, sets the pitch when no pitch; default 50 % (crosshatch, radial 80 %) of max depth',
     ),
-    angle: clear(Src).describe('Decorative: row angle from X; default 0°, crosshatch 45°'),
+    angle: clear(Src).describe(
+      'Decorative: row angle from X (spiral: its start, radial: the first ray); default 0°, crosshatch 45°',
+    ),
     angle2: clear(Src).describe('Crosshatch: second angle; default angle + 90°'),
     strokeLength: clear(Src).describe('Texture: longest stroke; default 5 × contact radius'),
     strokeMin: clear(Src).describe('Texture: shortest stroke, % of the longest; default 70'),
@@ -267,6 +289,15 @@ export const StrategyArgSchema = z
     ),
     seed: clear(Src).describe(
       'Decorative: random seed 0–999999; default from the pass id (same seed, same toolpath)',
+    ),
+    // PW15: spiral, radial, perlée, fluting; described in plan.pass.types only
+    centreX: clear(Src).describe('Spiral/radial: centre X from the area centre; default 0'),
+    centreY: clear(Src).describe('Spiral/radial: centre Y from the area centre; default 0'),
+    waves: clear(Src).describe('Spiral: depth waves per turn 0–72; default 0 (none)'),
+    hub: clear(Src).describe('Radial: radius the longest rays start at; default 0'),
+    spot: clear(Src).describe('Perlée: spot Ø; default 2 × tool Ø'),
+    ramp: clear(Src).describe(
+      'Fluting: ramp in/out length at each flute end; default 3 × flute width',
     ),
   })
   .describe('Pass strategy parameters; omitted keys stay, null resets to the default')

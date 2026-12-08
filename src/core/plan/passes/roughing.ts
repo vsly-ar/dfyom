@@ -12,7 +12,7 @@ import type { OperationDTO, PartDTO } from '../../design/part.dto'
 import type { LengthDTO, PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
 import type { PlanWarning } from '../checks'
 import { seedOf } from '../../toolpath/decorative'
-import { fieldsOf } from './fields'
+import { fieldsOf, typeKeys } from './fields'
 import { DECOR_TYPES, isDecorType, type DecorType } from './model'
 import { defaultPassTypes, roughable, targetOf } from './persisted'
 
@@ -229,7 +229,12 @@ function decorOperations(setup: SetupDTO, pass: PassDTO, passes: PassDTO[]): Pla
       type,
       targets: [{ op: op.id }],
       enabled: true,
-      params: { ...pass.params, ...t.overrides, seed: pass.params.seed ?? seedOf(pass.id) },
+      // PW15: only the types with randomness take a seed (perlée and fluting have none)
+      params: {
+        ...pass.params,
+        ...t.overrides,
+        ...(typeKeys(type).includes('seed') ? { seed: pass.params.seed ?? seedOf(pass.id) } : {}),
+      },
       ...(pass.feeds === undefined ? {} : { feeds: pass.feeds }),
     })
   }

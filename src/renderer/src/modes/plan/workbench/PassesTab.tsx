@@ -69,6 +69,10 @@ function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): 
     case 'texture':
     case 'raster':
     case 'crosshatch':
+    case 'spiral':
+    case 'radial':
+    case 'perlee':
+    case 'flute':
       return kind === 'facing' ? 'facing' : 'pocket'
   }
 }
