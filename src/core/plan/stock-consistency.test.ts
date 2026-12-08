@@ -1,6 +1,7 @@
 // Claims against the simulated cut (architecture review of the material models, recommendation 3):
 // for every plan of a corpus (stacked pockets and partial cover, a pattern on a pattern's floor,
-// the cut-state scenarios – hand marks, C4's deepened and enlarged pocket, DF246's widened Clones,
+// the cut-state scenarios – hand marks, C4's deepened, enlarged and one-way lengthened pocket
+// (DF271), DF246's widened Clones,
 // DF249's two runs, DF250's added copy and stacked recut – and the enclosure programs):
 // (a) every level the planner claims cleared before an operation – its material band's top over
 //     its region (P1), its partial cover (P1 with the as-cut removals, P2), the `airDown` levels,
@@ -23,7 +24,8 @@
 //     operations exact) equal P1's wherever both have a band, and the truth refutes no claim
 //     (docs/architecture/stock-model.md#the-region-stack-sm-7).
 // Each recut operation's air feed (the proposal's metric, `stock/air-feed.ts`: fed moves removing
-// less than 0.01 mm³/mm, move by move on T2's grid) is printed, not asserted.
+// less than 0.01 mm³/mm, move by move on T2's grid) is printed, not asserted, with each plan pass's
+// share (DF271: the walls pass's).
 // SM-8: the recut scenarios again with every pocket cleared adaptively, the rework reading the
 // truth (`truthSeedFlag` on) and not (off, the "before"): (a)–(e) hold, the air feeds are printed
 // side by side (docs/architecture/stock-model.md#adaptive-seeding-sm-8).
@@ -58,7 +60,7 @@ import {
 import { toolProfile } from '../toolpath/tool-profile'
 import { faceSetupFrame } from '../stock/query'
 import { simulateStock } from '../stock/simulate-stock'
-import { airFeed, cuttingAir, type AirFeed } from '../stock/air-feed'
+import { addAirFeed, airFeed, cuttingAir, NO_AIR_FEED, type AirFeed } from '../stock/air-feed'
 import type { TruthBefore } from '../stock/region-stack'
 import { STOCK_CELL, StockHeights } from '../toolpath/stock-heights'
 import {
@@ -417,7 +419,7 @@ const AIR_CELL = 0.05
  * move on T2's grid (`CutGrid`, exact at the cell centres; the stock oracle's heightmap probe took
  * minutes on whole pockets).
  */
-function airOf(before: readonly Entry[], op: Entry, stock: StockSize): AirFeed {
+function airOf(before: readonly Entry[], op: Entry, stock: StockSize): Air {
   const local = localStock(op.direction, stock)
   const grid = new CutGrid(local.length, local.width, AIR_CELL)
   for (const e of before)
@@ -427,8 +429,25 @@ function airOf(before: readonly Entry[], op: Entry, stock: StockSize): AirFeed {
         undefined,
         faceToolpath(e, stock).passes.flatMap((p) => p.moves),
       )
-  const moves = faceToolpath(op, stock).passes.flatMap((p) => p.moves)
-  return airFeed(grid, toolProfile(op.tool), undefined, moves)
+  // pass by pass (DF271: the walls pass's own air), the grid lowered as they go
+  const byPass: Record<string, AirFeed> = {}
+  let total = NO_AIR_FEED
+  let from: Vec3 | undefined
+  for (const p of faceToolpath(op, stock).passes) {
+    const a = airFeed(grid, toolProfile(op.tool), from, p.moves)
+    const key = p.passId ?? p.kind
+    byPass[key] = addAirFeed(byPass[key] ?? NO_AIR_FEED, a)
+    total = addAirFeed(total, a)
+    const last = p.moves.at(-1)
+    if (last !== undefined)
+      from = last.kind === 'drill' ? [last.at[0], last.at[1], last.retract] : last.to
+  }
+  return { ...total, byPass }
+}
+
+/** An operation's air feed, and per plan pass (`passId`, else the pass kind). */
+interface Air extends AirFeed {
+  readonly byPass: Readonly<Record<string, AirFeed>>
 }
 
 // ── (e) The region stack against P1 ──────────────────────────────────────────────────────────
@@ -571,7 +590,7 @@ function fieldsAgree(
 interface Report {
   readonly claims: readonly ClaimResult[]
   readonly skipped: readonly string[]
-  readonly air: readonly { op: string; air: AirFeed; seconds: number }[]
+  readonly air: readonly { op: string; air: Air; seconds: number }[]
   /** (e), absent for programs without a plan. */
   readonly stack?: StackResult
   readonly fields: readonly FieldResult[]
@@ -656,7 +675,7 @@ function check(job: Job): Report {
   const cell = cellOf(stock)
   const results: ClaimResult[] = []
   const kernel: KernelResult[] = []
-  const air: { op: string; air: AirFeed; seconds: number }[] = []
+  const air: { op: string; air: Air; seconds: number }[] = []
   // (e) the truth before each design operation: the runs (less the rework margin) and the plan's
   // earlier operations (exact), each swept on the uncut stock
   const runs = expectOk(simulateStock({ stock, cell, setups: simulateSetups(ran) })).model
@@ -752,7 +771,11 @@ function print(name: string, r: Report): void {
     lines.push(
       `  air feed of recut ${a.op}: ${a.air.air.toFixed(1)} of ${a.air.feed.toFixed(1)} mm ` +
         `(${((a.air.air / Math.max(a.air.feed, 1e-9)) * 100).toFixed(1)} %), ` +
-        `at cutting feed ${cuttingAir(a.air).toFixed(1)} mm`,
+        `at cutting feed ${cuttingAir(a.air).toFixed(1)} mm (` +
+        Object.entries(a.air.byPass)
+          .map(([k, v]) => `${k} ${cuttingAir(v).toFixed(1)}`)
+          .join(', ') +
+        `), ${a.seconds.toFixed(1)} s`,
     )
   console.log(lines.join('\n'))
 }
@@ -886,6 +909,13 @@ const SCENARIOS: Record<string, Scenario> = {
     const job = await blockWithPocket()
     await job.run(['facing1', 'pocket1'])
     await pocketUpdate(job, 'pocket1', { shape: rect(40, 25, 50, 40) })
+    await job.plan()
+    return job
+  },
+  'run, then Pocket 1 lengthened by 10 mm one way (C4, DF271)': async () => {
+    const job = await blockWithPocket()
+    await job.run(['facing1', 'pocket1'])
+    await pocketUpdate(job, 'pocket1', { shape: rect(45, 25, 50, 30) })
     await job.plan()
     return job
   },
