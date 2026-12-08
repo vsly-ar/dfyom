@@ -1099,54 +1099,89 @@ export const runMessages = {
     button: 'Work area…',
     title: 'Work area',
     description:
-      'Jog slowly to each end the machine reaches safely and mark it. Moves stay inside the marks less the margin; the controller’s soft limits stay the outer bound.',
-    steps:
-      'Jog slowly to the last safe point of each end (the spindle body clear of the gantry, fixtures and cables), then press its Mark button. An end you do not mark stays bounded by the travel. The end at the homing switch needs no mark: homing reaches it, so moves may go up to it.',
-    /** Hardening DF171: the side at the homing switch is the travel's end, never marked. */
-    switchSide: 'Homing switch',
-    switchSideHint: (axis: string, side: 'min' | 'max') =>
-      `${axis} ${side} is the homing switch’s end: homing reaches it, so it is bounded by the travel only.`,
-    unused: 'unused',
+      'Find the far ends of the axes from the stop switches; moves stay inside them less the margin, the controller’s soft limits the outer bound.',
     homeFirst: 'Home the machine first: marks are machine coordinates.',
     noMachine: 'Choose a library machine: the work area is saved with it.',
-    idleFirst: 'Wait until the machine is idle to mark.',
-    table: 'Marked ends',
-    columns: { axis: 'Axis', min: 'Min', max: 'Max', travel: 'Travel' },
+    idleFirst: 'Wait until the machine is idle.',
     unmarked: '—',
-    mark: (axis: string, side: 'min' | 'max') => `Mark ${axis} ${side}`,
-    clearSide: (axis: string, side: 'min' | 'max') => `Clear ${axis} ${side}`,
-    crossed: (axis: string) =>
-      `${axis} min must stay below ${axis} max: clear the other mark first.`,
+    /** Hardening DF268: the area the dialog keeps (margin, Clear). */
+    area: 'Work area',
     margin: 'Margin',
     marginHint:
       'Kept inside every marked end: jogs, Go to and probing stop this far before a mark.',
     marginTooWide: (axis: string) =>
       `The margin is wider than half the marked ${axis} span: nothing can move on ${axis}.`,
     clear: 'Clear work area',
-    clearHint: 'To mark an end further out, clear it first: moves stay inside the current marks.',
     saved: (what: string) => `${what} saved.`,
     cleared: 'Work area cleared.',
-    /** A `$13n` line to copy (Q219; the user writes it in Machine settings, DF233). */
+    /** A `$13n` line's (i) (Q219; Apply… writes it, DF266). */
     lower: (axis: string, reach: string, travel: string, setting: string, unit: string) =>
-      `The marked ${axis} end is ${reach} ${unit} from the homing switch; the controller allows ${travel} ${unit} (${setting}). To make its soft limits stop there too, set:`,
+      `The ${axis} far mark is ${reach} ${unit} from the homing switch; the controller allows ${travel} ${unit} (${setting}). Set ${setting} to it to make the soft limits stop there too.`,
     raise: (axis: string, reach: string, travel: string, setting: string, unit: string) =>
-      `Your machine reaches ${reach} ${unit} in ${axis}; the controller allows ${travel} ${unit} (${setting}). Raise ${setting} with your controller’s tool to use it:`,
+      `The machine reaches ${reach} ${unit} in ${axis}; the controller allows ${travel} ${unit} (${setting}). Raise ${setting} to use it.`,
     copy: (line: string) => `Copy ${line}`,
     copied: (line: string) => `${line} copied to the clipboard.`,
     copyFailed: 'Could not copy to the clipboard.',
     close: 'Close',
+    /** Hardening DF268: the per-axis table, closed under Details. */
+    details: {
+      summary: 'Details',
+      hint: 'Per axis: the controller’s travel ($13n), the area DFYOM keeps (the marks less the margin, else the travel), the far mark and, after a calibration, the distance between the switches and where the far switch is (machine coordinates).',
+      table: 'Work area per axis',
+      columns: {
+        axis: 'Axis',
+        travel: 'Controller',
+        area: 'Work area',
+        far: 'Far mark',
+        between: 'Between the switches',
+        switch: 'Far switch',
+      },
+    },
+    /** Hardening DF266: Apply the `$13n` travel to the library machine and the controller. */
+    apply: {
+      label: 'Controller travel differs',
+      open: 'Apply…',
+      title: 'Apply the travel?',
+      description:
+        'The travel between the switches, as the controller’s $13n and the library machine’s travel.',
+      row: (setting: string, axis: string, travel: string, reach: string, unit: string) =>
+        `${setting} ${axis} ${travel} → ${reach} ${unit}`,
+      toLibrary: 'Library machine',
+      toController: 'Controller',
+      notConnected: 'not connected',
+      confirm: 'Apply',
+      controllerDone: (written: number, failed: number) =>
+        failed === 0
+          ? `Controller: ${written} written`
+          : `Controller: ${written} written, ${failed} failed`,
+      notInLibrary: (settings: string) => `Not in the library: ${settings}`,
+      libraryDone: 'Library machine updated',
+    },
     /** Hardening DF221: Work area calibration (docs/modes/run.md#work-area-calibration-df221). */
     calibrate: {
       heading: 'Calibrate between the stop switches',
-      intro:
-        'If your machine has a stop switch at both ends of an axis, DFYOM can find them: the axis moves slowly from switch to switch and the far one becomes the mark.',
+      /** DF268: the heading's (i), the whole method (no sentences on screen). */
+      headingHint:
+        'With a stop switch at both ends of an axis, DFYOM finds the far one and saves it as the far mark. Hard and soft limits are off meanwhile ($20=0, $21=0) and written back after, also after a Stop, an alarm or an error. Each axis: touch the homing switch; a rapid to 10 % of the travel (at least 10 mm) short of where the far switch should be (the smaller of $13n and the library travel), the stopping distance kept within half of that; on at the homing feed to the switch, back off, slowly onto it again (the measure); a rapid back, slowly onto the homing switch (lost steps show here). The next of X and Y rapids toward its own far switch while the current one comes back. A switch nearer than expected is met on the rapid or the seek; one further is searched up to 1.1 × the larger travel + 10 mm. Z moves alone, X and Y only with Z at the top.',
       axes: 'Axes to calibrate',
       axis: (axis: string) => axis,
-      zHint: 'Z has a bottom switch',
+      zLabel: 'Z',
+      zHint:
+        'Only for a Z with a bottom switch. Z goes down to it and back to the top before X and Y move.',
+      /** DF268: Z only after both are ticked. */
+      zPreconditions: 'Before calibrating Z',
+      toolOut: 'Tool removed',
+      toolOutHint:
+        'Take the bit out of the collet: Z goes all the way down to its bottom switch, and a bit would hit the bed or the spoilboard.',
+      bedClear: 'Clear below the spindle',
+      bedClearHint:
+        'Nothing on the bed under the spindle at the bottom of Z: no stock, clamps, probe or tool setter in its path.',
+      zToolFirst: 'Tick Tool removed to calibrate Z.',
+      zClearFirst: 'Tick Clear below the spindle to calibrate Z.',
       start: 'Calibrate…',
       confirmTitle: 'Calibrate the work area?',
-      confirm: (axes: string) =>
-        `The machine moves ${axes} from end to end at a slow feed, onto each stop switch and back. Keep clear of the machine and keep a hand on the emergency stop. DFYOM turns hard and soft limits off ($20=0, $21=0) for the calibration and back on afterwards, also after a Stop or an error.`,
+      confirm: (axes: string, z: boolean) =>
+        `The machine moves ${axes} from end to end, at rapid speed until it nears a stop switch, then slowly onto it, and back. Keep clear of the machine and keep a hand on the emergency stop. DFYOM turns hard and soft limits off ($20=0, $21=0) for the calibration and back on afterwards, also after a Stop or an error.${z ? ' Take the tool out first.' : ''}`,
       confirmLabel: 'Calibrate',
       stop: 'Stop calibration',
       steps: {
@@ -1170,20 +1205,15 @@ export const runMessages = {
         `Not written back: ${lines} (a work area calibration interrupted on ${date} left them changed).`,
       writeBack: (lines: string) => `Write ${lines}`,
       result: 'Calibration result',
-      columns: {
-        axis: 'Axis',
-        travel: 'Between the switches',
-        far: 'Far switch',
-        current: 'Current mark',
-        setting: 'Controller',
-      },
+      /** DF268: one line per axis: the travel between the switches. */
+      resultLine: (axis: string, travel: string, unit: string) => `${axis} ${travel} ${unit}`,
       lostSteps: (axis: string, shift: string, unit: string) =>
         `${axis} came back ${shift} ${unit} off its home switch: it lost steps on the way. Check belts, pulleys and the feed, home again and calibrate again.`,
       unverified: 'Home the machine before a run: its position is unverified.',
       save: 'Save to the machine in the library',
+      savedShort: 'Saved',
       saved: 'The far marks were saved to the library machine.',
       nothingToSave: 'No axis can be saved: every calibrated axis lost steps.',
-      manual: 'Or mark the ends by hand',
     },
   },
 

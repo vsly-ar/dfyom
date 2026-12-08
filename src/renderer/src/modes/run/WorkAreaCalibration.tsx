@@ -1,16 +1,18 @@
-// Work area calibration (hardening DF221), the first part of the Work area dialog: the axes to
-// seek (Z unticked), a pre-flight confirm every time, `run.workArea.calibrate` (a job) with its
-// progress from the run status and the dialog's Stop calibration, then the result: the travel
-// between the switches, the far switch, the current mark, `$13n`; "Save to the machine in the
-// library" writes the far marks through the dialog's `run.workArea.set`; `$13n` lines to copy only
-// (Q219). A pending restore this connection did not write back by itself (DF237) shows with
-// its lines and a button that writes them (`run.workArea.restoreSettings`).
+// Work area calibration (hardening DF221; DF267 rapids, DF268 the revamp), the first part of the
+// Work area dialog: the axes to seek (Z unticked; with Z ticked two preconditions, tool removed and
+// clear below the spindle), a pre-flight confirm every time, `run.workArea.calibrate` (a job) with
+// its progress from the run status and the dialog's Stop calibration, then the result: one line per
+// axis (the travel between the switches), "Save to the machine in the library" (the far marks
+// through the dialog's `run.workArea.set`) and the `$13n` lines with Apply… (TravelApply, DF266).
+// The per-axis table is the dialog's Details. A pending restore this connection did not write back
+// by itself (DF237) shows with its lines and a button that writes them
+// (`run.workArea.restoreSettings`). Sentences live in the (i) (DF268).
 // Doc: docs/modes/run.md#work-area-calibration-df221
 import { useId, useState } from 'react'
+import type { LibraryItemDTO } from '../../../../core/library/library-item'
 import {
   seekMarks,
   seekSuggestions,
-  switchSide,
   WORK_AREA_AXES,
   type SeekAxisResult,
   type WorkAreaAxis,
@@ -18,17 +20,18 @@ import {
 } from '../../../../core/run/work-area'
 import type { Envelope } from '../../../../core/run/grbl/envelope'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { runMessages } from '../../messages/run'
+import { runMessages, runTip } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
-import { Button, Checkbox, ConfirmDialog, ErrorMessage, Icon } from '../../ui'
+import { Button, Checkbox, ConfirmDialog, ErrorMessage, Info, LabelInfo } from '../../ui'
 import { formatLength, isConnected } from './machine-state'
 import { useRun } from './run-store'
+import { TravelApply } from './TravelApply'
 import styles from './Run.module.css'
 
 const m = runMessages.workArea
 const c = m.calibrate
 
-interface Outcome {
+export interface CalibrationOutcome {
   readonly axes: readonly SeekAxisResult[]
   readonly positionUnverified: boolean
 }
@@ -49,21 +52,37 @@ export function WorkAreaCalibration(props: {
   /** The dialog's `run.workArea.set` write. */
   write: (args: { marks: WorkAreaMarks }, what: string) => Promise<boolean>
   copy: (line: string) => void
+  /** The library machine (Apply writes its travel, DF266). */
+  item: LibraryItemDTO | undefined
+  /** The last calibration's result, kept by the dialog (its Details show it). */
+  outcome: CalibrationOutcome | undefined
+  onOutcome: (o: CalibrationOutcome | undefined) => void
+  onLibraryChanged: () => void
 }): React.JSX.Element {
-  const { env, marks, margin, units, why, whyId, saving, write, copy } = props
+  const { env, marks, margin, units, why, whyId, saving, write, copy, outcome, onOutcome } = props
   const { bridge } = useShell()
   const status = useRun((s) => s.status)
   const [axes, setAxes] = useState<Record<WorkAreaAxis, boolean>>({ x: true, y: true, z: false })
+  // DF268: Z only with the tool out and nothing under the spindle at the bottom of Z
+  const [toolOut, setToolOut] = useState(false)
+  const [bedClear, setBedClear] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [running, setRunning] = useState(false)
-  const [outcome, setOutcome] = useState<Outcome | undefined>(undefined)
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const [note, setNote] = useState('')
   const [saved, setSaved] = useState(false)
   const headingId = useId()
+  const zWhyId = useId()
   const unit = runMessages.dro.units[units]
   const f = (mm: number) => formatLength(mm, units)
   const chosen = WORK_AREA_AXES.filter((a) => axes[a])
+  const zMissing = !axes.z
+    ? undefined
+    : !toolOut
+      ? c.zToolFirst
+      : !bedClear
+        ? c.zClearFirst
+        : undefined
   const progress = isConnected(status) ? status.calibration : undefined
   const restored = isConnected(status) ? status.settingsRestored : undefined
   const pending = isConnected(status) ? status.pendingRestore : undefined
@@ -82,7 +101,7 @@ export function WorkAreaCalibration(props: {
   const start = async () => {
     setConfirming(false)
     setError(undefined)
-    setOutcome(undefined)
+    onOutcome(undefined)
     setNote('')
     setSaved(false)
     setRunning(true)
@@ -96,7 +115,7 @@ export function WorkAreaCalibration(props: {
       if (!w.ok) return setError(w.error)
       const o = (w.value as { outcome?: { ok: boolean; value?: unknown; error?: AppErrorData } })
         .outcome
-      if (o?.ok === true) return setOutcome(o.value as Outcome)
+      if (o?.ok === true) return onOutcome(o.value as CalibrationOutcome)
       const e = o?.error
       if (e === undefined) return
       // DF239: whether the settings are back is said after every error (an alarm too)
@@ -120,26 +139,55 @@ export function WorkAreaCalibration(props: {
       (ok) => ok && setSaved(true),
     )
   }
-  const settingOf = (i: number) =>
-    env === undefined ? undefined : `$13${i} = ${f(env.travel[i]!)} ${unit}`
+  const startWhy = why ?? zMissing ?? null
 
   return (
     <section aria-labelledby={headingId} data-work-area-calibration="">
-      <p id={headingId} className={styles['sectionLabel']}>
-        {c.heading}
-      </p>
-      <p className={styles['hint']}>{c.intro}</p>
+      <div className={styles['labelInfo']}>
+        <p id={headingId} className={styles['sectionLabel']}>
+          {c.heading}
+        </p>
+        <Info label={runMessages.about(c.heading)} align="start" testId="calibration-info">
+          {runTip('workArea', c.headingHint)}
+        </Info>
+      </div>
       <div role="group" aria-label={c.axes} className={styles['buttons']}>
         {WORK_AREA_AXES.map((a) => (
           <Checkbox
             key={a}
-            label={a === 'z' ? `${c.axis('Z')} (${c.zHint})` : c.axis(a.toUpperCase())}
+            label={c.axis(a.toUpperCase())}
             checked={axes[a]}
             disabled={running}
             onCheckedChange={(v) => setAxes((s) => ({ ...s, [a]: v === true }))}
           />
         ))}
+        <Info label={runMessages.about(c.zLabel)} align="start">
+          {runTip('workArea', c.zHint)}
+        </Info>
       </div>
+      {axes.z ? (
+        <div role="group" aria-label={c.zPreconditions} className={styles['zPreconditions']}>
+          <LabelInfo label={runMessages.about(c.toolOut)} info={runTip('workArea', c.toolOutHint)}>
+            <Checkbox
+              label={c.toolOut}
+              checked={toolOut}
+              disabled={running}
+              onCheckedChange={(v) => setToolOut(v === true)}
+            />
+          </LabelInfo>
+          <LabelInfo
+            label={runMessages.about(c.bedClear)}
+            info={runTip('workArea', c.bedClearHint)}
+          >
+            <Checkbox
+              label={c.bedClear}
+              checked={bedClear}
+              disabled={running}
+              onCheckedChange={(v) => setBedClear(v === true)}
+            />
+          </LabelInfo>
+        </div>
+      ) : null}
       <div className={styles['buttons']}>
         {running ? (
           <Button size="sm" onClick={stop}>
@@ -148,13 +196,16 @@ export function WorkAreaCalibration(props: {
         ) : (
           <Button
             size="sm"
-            disabled={why !== null || chosen.length === 0 || saving}
-            aria-describedby={why === null ? undefined : whyId}
+            disabled={startWhy !== null || chosen.length === 0 || saving}
+            aria-describedby={why !== null ? whyId : zMissing !== undefined ? zWhyId : undefined}
             onClick={() => setConfirming(true)}
           >
             {c.start}
           </Button>
         )}
+        <span id={zWhyId} hidden>
+          {zMissing ?? ''}
+        </span>
       </div>
       <p role="status" className={styles['hint']} data-calibration-progress="">
         {running && progress !== undefined
@@ -178,45 +229,19 @@ export function WorkAreaCalibration(props: {
       )}
       {error === undefined ? null : <ErrorMessage error={error} />}
       {outcome === undefined ? null : (
-        <>
-          <table className={styles['settingsTable']} aria-label={c.result}>
-            <thead>
-              <tr>
-                <th scope="col">{c.columns.axis}</th>
-                <th scope="col">{c.columns.travel}</th>
-                <th scope="col">{c.columns.far}</th>
-                <th scope="col">{c.columns.current}</th>
-                <th scope="col">{c.columns.setting}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {results.map((r) => {
-                const i = WORK_AREA_AXES.indexOf(r.axis)
-                const far =
-                  env === undefined
-                    ? undefined
-                    : switchSide(env.homingMask, i) === 'max'
-                      ? 'min'
-                      : 'max'
-                const current = far === undefined ? undefined : marks[r.axis]?.[far]
-                return (
-                  <tr
-                    key={r.axis}
-                    data-axis={r.axis}
-                    data-lost-steps={r.lostSteps ? '' : undefined}
-                  >
-                    <th scope="row">{r.axis.toUpperCase()}</th>
-                    <td className={styles['mono']}>{`${f(r.travel)} ${unit}`}</td>
-                    <td className={styles['mono']}>{`${f(r.far)} ${unit}`}</td>
-                    <td className={styles['mono']}>
-                      {current === undefined ? m.unmarked : `${f(current)} ${unit}`}
-                    </td>
-                    <td className={styles['mono']}>{settingOf(i) ?? m.unmarked}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+        <div className={styles['calibrationResult']} data-calibration-result="">
+          <ul aria-label={c.result} className={styles['resultLines']}>
+            {results.map((r) => (
+              <li
+                key={r.axis}
+                data-axis={r.axis}
+                data-lost-steps={r.lostSteps ? '' : undefined}
+                className={styles['mono']}
+              >
+                {c.resultLine(r.axis.toUpperCase(), f(r.travel), unit)}
+              </li>
+            ))}
+          </ul>
           {results
             .filter((r) => r.lostSteps)
             .map((r) => (
@@ -234,44 +259,24 @@ export function WorkAreaCalibration(props: {
           ) : (
             <div className={styles['buttons']}>
               <Button size="sm" disabled={saving || saved} onClick={save}>
-                {c.save}
+                {saved ? c.savedShort : c.save}
               </Button>
             </div>
           )}
-          {suggestions.map((s) => (
-            <div key={s.axis} className={styles['notice']} data-suggestion={s.setting}>
-              <Icon name="info" />
-              <div>
-                <p className={styles['hint']}>
-                  {(s.kind === 'raise' ? m.raise : m.lower)(
-                    s.axis.toUpperCase(),
-                    f(s.reach),
-                    f(s.travel),
-                    s.setting,
-                    unit,
-                  )}
-                </p>
-                <div className={styles['buttons']}>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={<Icon name="copy" />}
-                    aria-label={m.copy(s.line)}
-                    onClick={() => copy(s.line)}
-                  >
-                    <span className={styles['mono']}>{s.line}</span>
-                  </Button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </>
+          <TravelApply
+            suggestions={suggestions}
+            item={props.item}
+            units={units}
+            copy={copy}
+            onLibraryChanged={props.onLibraryChanged}
+          />
+        </div>
       )}
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
         title={c.confirmTitle}
-        description={c.confirm(chosen.map((a) => a.toUpperCase()).join(' and '))}
+        description={c.confirm(chosen.map((a) => a.toUpperCase()).join(' and '), axes.z)}
         confirmLabel={c.confirmLabel}
         onConfirm={() => void start()}
       />

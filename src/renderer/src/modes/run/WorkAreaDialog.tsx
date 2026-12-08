@@ -1,39 +1,38 @@
-// Work area (v0.5 RV7, Q223): after homing the user jogs (the pad inside the dialog) to the last
-// safe point of each end and marks it; every mark, clear and margin change writes the library
-// machine through `run.workArea.set`, and the open connection follows at once (jogs, Go to, "→0",
-// probing and the run's soft-limit check stop at the marks less the margin). The marks are compared
-// with `$130–$132`: a `$13n=` line to copy, never written (Q219). Nothing here moves the machine
-// except the jog pad and, above it, Work area calibration (DF221, WorkAreaCalibration.tsx).
+// Work area (v0.5 RV7, Q223; hardening DF221, DF268): the dialog is Work area calibration
+// (WorkAreaCalibration.tsx: the far marks from the stop switches, saved to the library machine)
+// and the area it keeps: the margin, Clear work area and the closed Details (per axis the
+// controller's travel, the area, the far mark and the last calibration). Every write goes through
+// `run.workArea.set`, and the open connection follows at once (jogs, Go to, "→0", probing and the
+// run's soft-limit check stop at the marks less the margin). Marking by hand (the jog pad and the
+// Mark buttons) was removed in DF268. The `$13n` lines of stored marks: TravelApply (DF266).
 // Doc: docs/modes/run.md#work-area-rv7
 import { useId, useMemo, useState } from 'react'
+import type { LibraryItemDTO } from '../../../../core/library/library-item'
 import type { ProjectDoc } from '../../../../core/project/document'
 import {
-  markProblem,
   switchSide,
   travelSuggestions,
-  withMark,
   workAreaBounds,
   WORK_AREA_AXES,
-  type WorkAreaAxis,
   type WorkAreaMarks,
 } from '../../../../core/run/work-area'
-import { travelRange } from '../../../../core/run/grbl/envelope'
+import type { Envelope } from '../../../../core/run/grbl/envelope'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { runMessages, runTip } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
-import { Button, Dialog, ErrorMessage, Field, FieldInput, Icon } from '../../ui'
+import { Button, Dialog, ErrorMessage, Field, FieldInput, Icon, Info } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import { parseGoToField } from './GoToDialog'
-import { JogPad, useJogControls, useMachineJog } from './JogPad'
-import { formatLength, isConnected, runGates } from './machine-state'
+import { useMachineJog } from './JogPad'
+import { formatLength, isConnected } from './machine-state'
 import { workAreaOfValues } from './plan-info'
 import { useRun, useRunStore, useRunUnits } from './run-store'
 import { RunDialogFooter } from './RunStop'
-import { WorkAreaCalibration } from './WorkAreaCalibration'
+import { TravelApply } from './TravelApply'
+import { WorkAreaCalibration, type CalibrationOutcome } from './WorkAreaCalibration'
 import styles from './Run.module.css'
 
 const m = runMessages.workArea
-const SIDES = ['min', 'max'] as const
 
 /** Mounted with the run dialogs; open while the run store's `workAreaOpen` is set. */
 export function WorkAreaDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element | null {
@@ -47,13 +46,11 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
   const status = useRun((s) => s.status)
   const units = useRunUnits(doc)
   const unit = runMessages.dro.units[units]
-  const jog = useJogControls(doc)
   const key = useMachineJog(doc).key
   // read again after each write (the window's library broadcast may come later)
   const [writes, setWrites] = useState(0)
   const machines = useLibraryItems('machine', writes)
-  const item = machines?.find((x) => x.id === key) as
-    { id: string; revision: number; [field: string]: unknown } | undefined
+  const item = machines?.find((x) => x.id === key) as LibraryItemDTO | undefined
   const stored = useMemo(() => workAreaOfValues(item), [item])
   // the field shows the stored margin until edited, and again after the edit is saved
   const [marginEdit, setMarginEdit] = useState<string | undefined>(undefined)
@@ -61,16 +58,15 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const [announce, setAnnounce] = useState('')
   const [writing, setWriting] = useState(false)
+  const [outcome, setOutcome] = useState<CalibrationOutcome | undefined>(undefined)
   // the revision the last write made: until the list read again shows it, `item` (its revision,
-  // its marks) is stale, and a mark, clear or margin edit then would be refused (command.conflict)
-  // or build on old marks; the controls wait, as during the write itself
+  // its marks) is stale, and a write then would be refused (command.conflict) or build on old
+  // marks; the controls wait, as during the write itself
   const [written, setWritten] = useState(0)
   const saving = writing || (item !== undefined && item.revision < written)
-  const ids = { jog: useId(), why: useId() }
-  const f = (mm: number) => formatLength(mm, units)
+  const ids = { why: useId() }
 
   const env = isConnected(status) ? status.envelope : undefined
-  const gates = runGates(status, { planChosen: false })
   const why =
     item === undefined
       ? m.noMachine
@@ -102,24 +98,6 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
     } else setError(r.error)
     return r.ok
   }
-  const mark = (axis: WorkAreaAxis, side: 'min' | 'max') => {
-    const i = WORK_AREA_AXES.indexOf(axis)
-    const at = store.getState().status.mpos[i]!
-    if (markProblem(stored.marks, axis, side, at) !== undefined) {
-      setAnnounce(m.crossed(axis.toUpperCase()))
-      return
-    }
-    void write(
-      { marks: withMark(stored.marks, axis, side, at) },
-      m.saved(m.mark(axis.toUpperCase(), side).replace(/^Mark /, '')),
-    )
-  }
-  const clearSide = (axis: WorkAreaAxis, side: 'min' | 'max') => {
-    void write(
-      { marks: withMark(stored.marks, axis, side, undefined) },
-      m.saved(m.clearSide(axis.toUpperCase(), side)),
-    )
-  }
   const margin = parseGoToField(marginText, units)
   const commitMargin = () => {
     if (margin === undefined || margin < 0 || margin > 100) return
@@ -133,7 +111,6 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
       .then(() => setAnnounce(m.copied(line)))
       .catch(() => setAnnounce(m.copyFailed))
 
-  const suggestions = env === undefined ? [] : travelSuggestions(env, stored.marks)
   const bounds =
     env === undefined
       ? undefined
@@ -144,11 +121,14 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
           env.forcedOrigin === true,
         )
   const tooWide = WORK_AREA_AXES.filter(
-    (a, i) => bounds !== undefined && bounds.min[i]! > bounds.max[i]! + 1e-9,
+    (_a, i) => bounds !== undefined && bounds.min[i]! > bounds.max[i]! + 1e-9,
   )
   const anyMark = WORK_AREA_AXES.some(
     (a) => stored.marks[a]?.min !== undefined || stored.marks[a]?.max !== undefined,
   )
+  // the stored marks' `$13n` lines (a calibration's own lines show with its result)
+  const storedSuggestions =
+    env === undefined || outcome !== undefined ? [] : travelSuggestions(env, stored.marks)
   const close = () => store.getState().setWorkAreaOpen(false)
 
   return (
@@ -176,77 +156,19 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
           saving={saving}
           write={write}
           copy={copy}
+          item={item}
+          outcome={outcome}
+          onOutcome={setOutcome}
+          onLibraryChanged={() => setWrites((n) => n + 1)}
         />
-        <p className={styles['sectionLabel']}>{m.calibrate.manual}</p>
-        <p className={styles['hint']}>{m.steps}</p>
-        <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} />
-        <table className={styles['settingsTable']} aria-label={m.table}>
-          <thead>
-            <tr>
-              <th scope="col">{m.columns.axis}</th>
-              <th scope="col">{m.columns.min}</th>
-              <th scope="col">{m.columns.max}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {WORK_AREA_AXES.map((a, i) => (
-              <tr key={a} data-axis={a}>
-                <th scope="row">
-                  {a.toUpperCase()}
-                  {env === undefined ? null : (
-                    <span className={styles['settingName']}>
-                      {' '}
-                      {m.columns.travel} {f(travelRange(env, i)[0])} … {f(travelRange(env, i)[1])}{' '}
-                      {unit}
-                    </span>
-                  )}
-                </th>
-                {SIDES.map((side) => {
-                  const v = stored.marks[a]?.[side]
-                  // DF171: the switch's end is the travel's end; a mark left there is unused
-                  const atSwitch = env !== undefined && switchSide(env.homingMask, i) === side
-                  return (
-                    <td key={side} data-switch-side={atSwitch ? '' : undefined}>
-                      <span className={styles['mono']} data-mark={`${a}-${side}`}>
-                        {v === undefined
-                          ? atSwitch
-                            ? m.switchSide
-                            : m.unmarked
-                          : `${f(v)} ${unit}${atSwitch ? ` (${m.unused})` : ''}`}
-                      </span>
-                      <div className={styles['buttons']}>
-                        {atSwitch ? (
-                          <span className={styles['hint']}>
-                            {m.switchSideHint(a.toUpperCase(), side)}
-                          </span>
-                        ) : (
-                          <Button
-                            size="sm"
-                            disabled={why !== null || saving}
-                            aria-describedby={why === null ? undefined : ids.why}
-                            onClick={() => mark(a, side)}
-                          >
-                            {m.mark(a.toUpperCase(), side)}
-                          </Button>
-                        )}
-                        {v === undefined ? null : (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={saving || item === undefined}
-                            aria-label={m.clearSide(a.toUpperCase(), side)}
-                            icon={<Icon name="close" />}
-                            onClick={() => clearSide(a, side)}
-                          />
-                        )}
-                      </div>
-                    </td>
-                  )
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <TravelApply
+          suggestions={storedSuggestions}
+          item={item}
+          units={units}
+          copy={copy}
+          onLibraryChanged={() => setWrites((n) => n + 1)}
+        />
+        <p className={styles['sectionLabel']}>{m.area}</p>
         <Field
           label={m.margin}
           info={runTip('workArea', m.marginHint)}
@@ -272,34 +194,6 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
             }}
           />
         </Field>
-        {suggestions.map((s) => (
-          <div key={s.axis} className={styles['notice']} data-suggestion={s.setting}>
-            <Icon name="info" />
-            <div>
-              <p className={styles['hint']}>
-                {(s.kind === 'raise' ? m.raise : m.lower)(
-                  s.axis.toUpperCase(),
-                  f(s.reach),
-                  f(s.travel),
-                  s.setting,
-                  unit,
-                )}
-              </p>
-              <div className={styles['buttons']}>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={<Icon name="copy" />}
-                  aria-label={m.copy(s.line)}
-                  onClick={() => copy(s.line)}
-                >
-                  <span className={styles['mono']}>{s.line}</span>
-                </Button>
-              </div>
-            </div>
-          </div>
-        ))}
-        <p className={styles['hint']}>{m.clearHint}</p>
         <div className={styles['buttons']}>
           <Button
             size="sm"
@@ -309,6 +203,13 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
             {m.clear}
           </Button>
         </div>
+        <WorkAreaDetails
+          env={env}
+          marks={stored.marks}
+          bounds={bounds}
+          outcome={outcome}
+          units={units}
+        />
         <p id={ids.why} className={styles['why']} role="status">
           {why ?? ''}
         </p>
@@ -318,5 +219,104 @@ function WorkAreaOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Eleme
         </p>
       </div>
     </Dialog>
+  )
+}
+
+/**
+ * Hardening DF268: the per-axis table, closed by default under "Details" with its (i): the
+ * controller's travel, the area DFYOM keeps, the far mark and, after a calibration, the switch
+ * positions and the distance between them.
+ */
+function WorkAreaDetails({
+  env,
+  marks,
+  bounds,
+  outcome,
+  units,
+}: {
+  env: Envelope | undefined
+  marks: WorkAreaMarks
+  bounds: { min: readonly number[]; max: readonly number[] } | undefined
+  outcome: CalibrationOutcome | undefined
+  units: 'mm' | 'inch'
+}): React.JSX.Element {
+  const unit = runMessages.dro.units[units]
+  const f = (mm: number) => `${formatLength(mm, units)} ${unit}`
+  const d = m.details
+  const measured = outcome?.axes ?? []
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  return (
+    <div
+      className={styles['workAreaDetails']}
+      data-work-area-details=""
+      data-open={open || undefined}
+    >
+      <div className={styles['labelInfo']}>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={open}
+          aria-controls={id}
+          icon={<Icon name="chevron-down" />}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {d.summary}
+        </Button>
+        <Info label={runMessages.about(d.summary)} align="start">
+          {runTip('workArea', d.hint)}
+        </Info>
+      </div>
+      {open ? (
+        <table id={id} className={styles['settingsTable']} aria-label={d.table}>
+          <thead>
+            <tr>
+              <th scope="col">{d.columns.axis}</th>
+              <th scope="col">{d.columns.travel}</th>
+              <th scope="col">{d.columns.area}</th>
+              <th scope="col">{d.columns.far}</th>
+              {measured.length > 0 ? (
+                <>
+                  <th scope="col">{d.columns.between}</th>
+                  <th scope="col">{d.columns.switch}</th>
+                </>
+              ) : null}
+            </tr>
+          </thead>
+          <tbody>
+            {WORK_AREA_AXES.map((a, i) => {
+              const side = env === undefined ? undefined : switchSide(env.homingMask, i)
+              const farSide = side === 'max' ? 'min' : 'max'
+              const mark = side === undefined ? undefined : marks[a]?.[farSide]
+              const r = measured.find((x) => x.axis === a)
+              return (
+                <tr key={a} data-axis={a} data-lost-steps={r?.lostSteps === true ? '' : undefined}>
+                  <th scope="row">{a.toUpperCase()}</th>
+                  <td className={styles['mono']}>
+                    {env === undefined ? m.unmarked : `$13${i} ${f(env.travel[i]!)}`}
+                  </td>
+                  <td className={styles['mono']} data-area={a}>
+                    {bounds === undefined
+                      ? m.unmarked
+                      : `${formatLength(bounds.min[i]!, units)} … ${formatLength(bounds.max[i]!, units)} ${unit}`}
+                  </td>
+                  <td className={styles['mono']} data-mark={`${a}-${farSide}`}>
+                    {mark === undefined ? m.unmarked : f(mark)}
+                  </td>
+                  {measured.length > 0 ? (
+                    <>
+                      <td className={styles['mono']}>
+                        {r === undefined ? m.unmarked : f(r.travel)}
+                      </td>
+                      <td className={styles['mono']}>{r === undefined ? m.unmarked : f(r.far)}</td>
+                    </>
+                  ) : null}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      ) : null}
+    </div>
   )
 }
