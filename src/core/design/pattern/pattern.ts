@@ -50,6 +50,7 @@ import {
   type ShapeDTO,
   type ShapeItem,
 } from '../shape.dto'
+import { cutsIntoWarnings } from '../cuts-into'
 import { SurfaceTable } from '../surfaces'
 import { shapeDefinition } from '../placement'
 import { resolveShape, shapeFromDTO, type NamedShape } from '../shape'
@@ -883,6 +884,8 @@ function patternWarnings(
   }
   out.push(...tallWebOf(p, facts, geometry.region2d))
   out.push(...chamferMeetsOf(p, facts, geometry.region2d, _stock))
+  // DF350: cells that cut into another feature's walls or area on the face
+  out.push(...cutsIntoWarnings(p, 'cells', _ops, geometry))
   const chords = regionLoops(contour.region).reduce(
     (s, l) => s + flattenLoop(l, 'shrink').points.length,
     0,

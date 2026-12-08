@@ -655,10 +655,14 @@ export const DFM_WARNING_CODES = [
   // engraved pattern (E3, `operation` = the feature id): docs/modes/engraved-patterns.md#dfm
   'dfm.engravingEmpty',
   'dfm.engravingHeavy',
-  // patterns P1 (`operation` = the feature id): docs/modes/patterns.md#checks-and-dfm
+  // DF350: grooves cut into another feature (docs/modes/engraved-patterns.md#dfm)
+  'dfm.engravingCutsInto',
+  // patterns P1 (`operation` = the feature id): docs/modes/patterns.md#dfm
   'dfm.patternEmpty',
   'dfm.patternHeavy',
   'dfm.patternThinWeb',
+  // DF350: cells cut into another feature (docs/modes/patterns.md#dfm)
+  'dfm.patternCutsInto',
   // heatsink presets H1: docs/modes/pattern-presets.md#dfm-heatsinks-in-aluminium
   'dfm.patternTallWeb',
   // split parts 4a (`operation` = the split id, `params.rule` the rule): docs/modes/split-parts.md#dfm-near-a-split

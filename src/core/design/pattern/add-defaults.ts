@@ -65,3 +65,27 @@ export function patternAddArgs(
     spacing: { gap: text(gapSteps, units) },
   }
 }
+
+/** The engraved pattern's default margin in mm (engraving.ts: 3 mm; 1/8" in inches). */
+const ENGRAVING_MARGIN: Readonly<Record<UnitSystem, { margin: number; step: number }>> = {
+  mm: { margin: 3, step: 1 },
+  inch: { margin: 3.175, step: 1.5875 },
+}
+
+/**
+ * Hardening DF350 (UX audit 2026-12-08 2 #2): the `margin` Add → Engraved pattern sends, DF309's
+ * modest start for patterns: a quarter of the face's shorter side (the motif on the face's middle,
+ * not over every other feature), never below the default margin; rounded down to 1 mm or 1/16".
+ * One margin applies on every side (`design.engraving.add`), so the shorter side sets it. The
+ * command's own default (3 mm, what an agent gets) is unchanged.
+ * Doc: docs/modes/engraved-patterns.md#add-defaults-df350
+ */
+export function engravingAddArgs(
+  extent: readonly [number, number],
+  units: UnitSystem,
+): { margin: string } {
+  const s = ENGRAVING_MARGIN[units]
+  const quarter = Math.min(extent[0], extent[1]) / 4
+  const steps = Math.max(Math.round(s.margin / s.step), Math.floor(quarter / s.step + 1e-9))
+  return { margin: text(steps, units) }
+}

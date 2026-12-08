@@ -25,7 +25,14 @@ import { Quantity } from '../../quantity/quantity'
 import type { QuantityDTO } from '../../quantity/quantity.dto'
 import { Rational } from '../../quantity/rational'
 import { derivedLength } from '../hole'
-import type { ExpandedOperation, ExpansionContext, FeatureBase, FeatureKindSpec } from '../feature'
+import type {
+  ExpandedOperation,
+  ExpansionContext,
+  FeatureBase,
+  FeatureKindSpec,
+  SpanGeometry,
+} from '../feature'
+import { cutsIntoWarnings } from '../cuts-into'
 import { FeatureDtoSchema, type FeatureDTO } from '../feature.dto'
 import { lineDeepest, type Anchor, type LineDepth, type Operation, type Point } from '../operation'
 import { grooveWidth } from '../../geometry/line'
@@ -646,7 +653,7 @@ function engravingWarnings(
   _stock: Stock,
   _units: unknown,
   shapes: readonly ShapeDTO[],
-  geometry: { readonly region2d?: Region2dPort | undefined },
+  geometry: SpanGeometry,
 ): DfmWarning[] {
   const r = engravingResolved(e.id, shapes, geometry.region2d)
   if (r === undefined) return []
@@ -677,6 +684,8 @@ function engravingWarnings(
       parameter: 'motif',
       params: { feature: e.id, elements, length: Math.round(length) },
     })
+  // DF350: grooves that cut into another feature's walls or area on the face
+  out.push(...cutsIntoWarnings(e, 'grooves', _ops, geometry))
   return out
 }
 

@@ -79,6 +79,13 @@ function cutFree(ids: unknown, name: DfmNames): string {
   return `: it is cut free by ${list(shown)}`
 }
 
+/** DF350: the features a pattern's cells or grooves cut into, by name; three at most, then "n more". */
+function intoNames(ids: unknown, name: DfmNames): string {
+  const names = Array.isArray(ids) ? [...new Set(ids.map((id) => name.item(String(id))))] : []
+  if (names.length === 0) return 'another feature'
+  return list(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)
+}
+
 type Render = (p: DfmWarning['params'], L: (mm: unknown) => string, name: DfmNames) => string
 
 const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
@@ -210,6 +217,9 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     p['cells'] === undefined
       ? `The pattern's outlines have ${num(p['chords'])} segments: the part updates more slowly.`
       : `${num(p['cells'])} cells: the part updates more slowly.`,
+  // DF350: the other features by name (design order)
+  'dfm.patternCutsInto': (p, _L, name) =>
+    `${num(p['count'])} ${p['count'] === 1 ? 'cell cuts' : 'cells cut'} into ${intoNames(p['into'], name)}: widen the margin or move the pattern.`,
   'dfm.patternThinWeb': (p, L) =>
     p['island'] === true
       ? `An island is only ${L(p['web'])} wide (under ${L(p['limit'])}): it may break off. Make the cell larger.`
@@ -277,6 +287,9 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     'No line lies inside the boundary less the margin: make the margin smaller or move the motif.',
   'dfm.engravingHeavy': (p, L) =>
     `${num(p['elements'])} lines and arcs, ${L(p['length'])} in all: the part updates more slowly.`,
+  // DF350: the other features by name (design order)
+  'dfm.engravingCutsInto': (p, _L, name) =>
+    `Grooves cut into ${intoNames(p['into'], name)}: widen the margin or move the motif.`,
   'dfm.chamferTabs': (p, L, name) =>
     `The bottom bevel stops ${L(p['gap'])} short across each of the ${String(p['count'])} tabs of ${name.item(String(p['edgeOf']))}, so they keep holding the part. Finish those stretches by hand when you remove the tabs.`,
 }
@@ -535,9 +548,11 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.lineMerge': 'Grooves merge',
   'dfm.engravingEmpty': 'No line inside',
   'dfm.engravingHeavy': 'Heavy engraving',
+  'dfm.engravingCutsInto': 'Grooves cut into a feature',
   'dfm.patternEmpty': 'No cell fits',
   'dfm.patternHeavy': 'Heavy pattern',
   'dfm.patternThinWeb': 'Thin web',
+  'dfm.patternCutsInto': 'Cells cut into a feature',
   'dfm.patternTallWeb': 'Tall web',
   'design.split': 'Near a split',
 }
