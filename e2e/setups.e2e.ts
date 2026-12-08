@@ -202,12 +202,17 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
   const feed = (await openDockTab(page, 'Feeds')).getByLabel('Feed rate', { exact: true }).first()
   await feed.fill('9000')
   await feed.press('Enter')
-  const count = pocketRow.locator('[title*="click to show them in the inspector"]').first()
+  // HL5: the count's tooltip (a control tooltip, no native title) says what a click does
+  const count = pocketRow.locator('[data-findings]').first()
   await expect(count).toBeVisible()
   await pocketRow.click({ position: { x: 24, y: 12 } }) // deselect
   const before = (await count.boundingBox())!
   await pocketRow.hover()
   expect(await count.boundingBox()).toEqual(before)
+  await count.hover()
+  await expect(
+    page.getByRole('tooltip', { name: /^\d+ warnings?: click to show them in the inspector$/ }),
+  ).toBeVisible()
   await count.click()
   const checks = inspector.getByRole('region', { name: 'Checks' })
   await expect(checks).toBeFocused()
