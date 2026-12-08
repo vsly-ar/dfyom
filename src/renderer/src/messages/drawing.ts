@@ -45,6 +45,8 @@ export const drawingMessages = {
     decrement: 'Peck decrement',
     minPeck: 'Minimum peck',
     retract: 'Retract',
+    pitch: 'Pitch',
+    depthMax: 'Max depth',
   } satisfies Record<DimKey, string>,
   /** A finishing pass's or floor pass's allowance names its own field. */
   wallsAllowance: 'Finishing allowance',

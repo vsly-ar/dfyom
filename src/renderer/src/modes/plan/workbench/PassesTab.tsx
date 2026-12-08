@@ -14,7 +14,7 @@
 // #implementation-pw8
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
-import type { PassType } from '../../../../../core/plan/passes/model'
+import { isDecorType, type PassType } from '../../../../../core/plan/passes/model'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO } from '../../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
@@ -38,6 +38,7 @@ import { lengthText, type PlanOperationView } from '../model'
 import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
 import { RoughPass } from './RoughPass'
+import { DecorPass } from './DecorPass'
 import { PassStats } from './PassStats'
 import { OperationMetrics } from '../Metrics'
 import type { Toolpath } from '../../../../../core/toolpath/model'
@@ -64,6 +65,11 @@ function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): 
       return 'chamfer'
     case 'engrave':
       return 'engraving'
+    // PW14: decorative finishes cut a floor or a face
+    case 'texture':
+    case 'raster':
+    case 'crosshatch':
+      return kind === 'facing' ? 'facing' : 'pocket'
   }
 }
 
@@ -124,7 +130,9 @@ export function PassesTab({
             const name = passName(r.type, kind)
             const selected = r.id === shown?.id
             // PW8: a roughing pass shows its own tool
-            const tool = r.type === 'rough' ? roughToolName(plan, r.id) : opTool
+            // PW14: so does a decorative pass
+            const tool =
+              r.type === 'rough' || isDecorType(r.type) ? roughToolName(plan, r.id) : opTool
             return (
               <li
                 key={r.id}
@@ -253,6 +261,20 @@ export function PassesTab({
                 onPasses={onPasses}
                 onCancelGesture={onCancelGesture}
               />
+            ) : isDecorType(shown.type) ? (
+              <DecorPass
+                plan={plan}
+                op={op}
+                view={view}
+                pass={passOf(plan, shown.id)!}
+                type={shown.type}
+                units={units}
+                readOnly={readOnly || !shown.enabled}
+                title={passName(shown.type, kind)}
+                findings={findings}
+                onPasses={onPasses}
+                onCancelGesture={onCancelGesture}
+              />
             ) : (
               <StrategyGroup
                 plan={plan}
@@ -284,7 +306,7 @@ export function PassesTab({
   )
 }
 
-/** A roughing pass's tool name (its plan copy); undefined without one. */
+/** A roughing (or decorative, PW14) pass's tool name (its plan copy); undefined without one. */
 function roughToolName(plan: PlanDTO, id: string): string | undefined {
   const tool = passOf(plan, id)?.tool
   const copy = plan.snapshots.find((x) => x.id === tool)

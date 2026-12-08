@@ -814,7 +814,12 @@ export function feedFields(kind: OperationKind): readonly FeedField[] {
 // ── strategy ──────────────────────────────────────────────────────────────────────────────
 
 /** Strategy parameters entered as an angle (°); the other quantities are lengths. */
-export const ANGLE_KEYS: ReadonlySet<StrategyKey> = new Set(['rampAngle', 'helixAngle'])
+export const ANGLE_KEYS: ReadonlySet<StrategyKey> = new Set([
+  'rampAngle',
+  'helixAngle',
+  'angle',
+  'angle2',
+])
 /** Strategy parameters that are a choice of a few values. */
 export const CHOICE_KEYS: ReadonlySet<StrategyKey> = new Set([
   'direction',
