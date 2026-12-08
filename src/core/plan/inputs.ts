@@ -40,6 +40,7 @@ import { setupDirection, setupRotation } from './setups'
 import { surfacePlane } from './order'
 import type { TiltGeometry } from '../geometry/plane'
 import type { TiltTruth } from '../toolpath/tilt'
+import type { SlopeTruth } from '../toolpath/slope-truth'
 import { setupTilt } from './setup-frame'
 import { loadPlan, setupOf, type LoadedPlan } from './plan'
 import { planMaterialBands, planThroughDepths } from './through'
@@ -113,6 +114,13 @@ export interface PlanOperationInput {
    * the hash: the chained `inputHash` covers the earlier operations. Absent = the stock box.
    */
   readonly tiltTruth?: TiltTruth
+  /**
+   * DF280 slice 2: on an axis setup, the truth before a pocket or facing that is sloped or follows
+   * a sloped operation on its face (`readsSlopeTruth`), set by `ensureToolpath` as `tiltTruth`:
+   * its clearing and slope finish skip what earlier operations cut. Not in the hash (the chained
+   * `inputHash` covers the earlier operations). Absent = the claims.
+   */
+  readonly slopeTruth?: SlopeTruth
   /** The tool copy and its id in the plan's snapshots (`Toolpath.tool`). */
   readonly tool: Tool
   readonly toolSnapshotId: string

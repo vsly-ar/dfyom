@@ -49,6 +49,7 @@ import {
   RegionProfileInputSchema,
 } from './schemas'
 import { toolpathStats } from './stats'
+import { toolpath } from './common'
 import { turnToolpath, type SetupWcs } from './wcs'
 import { clipModeOf, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
@@ -145,8 +146,9 @@ const SingleRequestSchema: z.ZodType<SingleRequest> = z.discriminatedUnion('kind
   z.object({ kind: z.literal('profile'), inputs: one(ProfileInputSchema), wcs, tile }),
   z.object({
     kind: z.literal('regionPocket'),
-    // a partly cleared pocket's two parts, and (PW6) its floor pass after them
-    inputs: z.array(RegionPocketInputSchema).min(1).max(3).readonly(),
+    // a partly cleared pocket's two parts, and (PW6) its floor pass after them; DF280: a sloped
+    // floor's clearing, one input per level down the slope
+    inputs: z.array(RegionPocketInputSchema).min(1).max(1000).readonly(),
     wcs,
     tile,
   }),
@@ -322,11 +324,17 @@ function generateLocal(
         // then the whole region below it, as one toolpath
         const parts: Toolpath[] = []
         for (const input of request.inputs) {
+          // DF280 slice 2: an input over air only cuts nothing
+          if (input.operation.air === true) continue
           const tp = generateRegionPocket(input, port, steps)
           if (tp.isErr()) return tp
           parts.push(tp.unwrap())
         }
-        return Ok(joinedParts(parts, request.inputs[0]!))
+        return Ok(
+          parts.length === 0
+            ? toolpath(request.inputs[0]!, [])
+            : joinedParts(parts, request.inputs[0]!),
+        )
       })
     case 'regionProfile': {
       const input = request.inputs[0]!

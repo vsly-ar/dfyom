@@ -11,8 +11,9 @@
  * Doc: docs/architecture/stock-model.md#sm-10h-implemented
  */
 import type { StockSize } from '../geometry/face'
-import type { SetupFrame } from '../stock/query'
+import { faceSetupFrame, type SetupFrame } from '../stock/query'
 import { simulateStock } from '../stock/simulate-stock'
+import type { SlopeTruth } from '../toolpath/slope-truth'
 import { STOCK_CELL } from '../toolpath/stock-heights'
 import type { TiltTruth } from '../toolpath/tilt'
 import { frameNumbers } from '../toolpath/setup-frame'
@@ -65,5 +66,82 @@ export function tiltTruth(
     field === undefined ? null : { key, field, toJSON: () => `tiltTruth:${key}` }
   cache.set(key, got)
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
+  return got ?? undefined
+}
+
+/** DF280 slice 2: whether a plan operation machines a sloped floor (a pocket's or facing's). */
+export const isSloped = (input: PlanOperationInput): boolean =>
+  input.operations.some(
+    (o) => (o.kind === 'pocket' || o.kind === 'facing') && o.slope !== undefined,
+  )
+
+/**
+ * DF280 slice 2: the cheap test before `readsSlopeTruth` (no earlier inputs needed): an axis
+ * pocket or facing of a part with a sloped floor.
+ */
+export const mayReadSlopeTruth = (input: PlanOperationInput): boolean =>
+  input.setup.tilt === undefined &&
+  (input.kind === 'pocket' || input.kind === 'facing') &&
+  input.part.operations.some(
+    (o) => (o.kind === 'pocket' || o.kind === 'facing') && o.slope !== undefined,
+  )
+
+/**
+ * DF280 slice 2: whether an axis operation plans against the truth before it: a pocket or
+ * facing (any of its passes: the clearing, the slope finish) on an axis setup that is sloped
+ * itself or follows a sloped operation on the same face. Every other operation (and so every
+ * golden without a slope) reads the claims as before.
+ * Doc: docs/modes/sloped-floor.md#implementation-notes-df280-slice-2
+ */
+export function readsSlopeTruth(
+  input: PlanOperationInput,
+  earlier: readonly PlanOperationInput[],
+): boolean {
+  if (input.setup.tilt !== undefined) return false
+  if (input.kind !== 'pocket' && input.kind !== 'facing') return false
+  const face = earlier.filter(
+    (e) => e.setup.tilt === undefined && e.setup.direction === input.setup.direction,
+  )
+  if (face.length === 0) return false
+  return isSloped(input) || face.some(isSloped)
+}
+
+const slopeCache = new Map<string, SlopeTruth | null>()
+
+/**
+ * DF280 slice 2: the truth after `earlier` (the operations before an axis operation, in
+ * machining order) in the setup's face frame at the seed's cell (`seedCell`): both readers
+ * (`upper` and `sample`); undefined without earlier operations or when the sweep fails (the
+ * claims then, as before: only more material).
+ */
+export function slopeTruth(
+  setup: PlanOperationInput['setup'],
+  stock: StockSize,
+  earlier: readonly UpstreamEntry[],
+): SlopeTruth | undefined {
+  if (setup.tilt !== undefined || earlier.length === 0) return undefined
+  const cell = seedCell(stock)
+  const frame = faceSetupFrame(setup.direction, stock)
+  const key = JSON.stringify([
+    earlier.map((e) => (e.input.cut === true ? `${e.input.inputHash}:cut` : e.input.inputHash)),
+    cell,
+    frameNumbers(frame),
+  ])
+  const hit = slopeCache.get(key)
+  if (hit !== undefined) {
+    slopeCache.delete(key)
+    slopeCache.set(key, hit)
+    return hit ?? undefined
+  }
+  const sim = simulateStock({ stock, cell, setups: setupsOf(earlier) })
+  const model = sim.isOk() ? sim.unwrap().model : undefined
+  const upper = model?.heightField(frame, { mode: 'upper' })
+  const sample = model?.heightField(frame, { mode: 'sample' })
+  const got: SlopeTruth | null =
+    upper === undefined || sample === undefined
+      ? null
+      : { key, upper, sample, toJSON: () => `slopeTruth:${key}` }
+  slopeCache.set(key, got)
+  if (slopeCache.size > CACHE_SIZE) slopeCache.delete(slopeCache.keys().next().value!)
   return got ?? undefined
 }
