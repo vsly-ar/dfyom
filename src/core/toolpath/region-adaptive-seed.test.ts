@@ -16,6 +16,7 @@ import {
   seededAdaptive,
   type RegionPocketInput,
 } from './region-pocket'
+import { levelStalled, STALL_AREA } from './region-adaptive'
 import { proveAdaptive } from './testing/adaptive-proof'
 import { cutting, endMill, HEIGHTS, RATES } from './testing/fixtures'
 import { regionCoverage } from './testing/region-coverage'
@@ -87,54 +88,97 @@ describe('SM-8: adaptive levels from a seed', () => {
     expect(tp.passes.some((p) => p.kind === 'finish')).toBe(true)
   })
 
-  it('SM-8b: passes that stall (material left inside) never ship: the offset rest, stalled', () => {
-    // 2.4 mm stepover (0.4 D): the seeded frontier runs out with ~200 mm² left inside the
-    // tool-centre region (measured 214 mm²); the loop would bite it at full width
-    const tp = generate(input(OLD, 2.4))
-    expect(tp.adaptiveFallbacks).toEqual(['stalled'])
-    const { clearing: _c, ...offset } = input(undefined, 2.4).strategy
-    const { adaptiveFallbacks: _f, ...rest } = tp
-    expect(rest).toEqual(generate({ ...input(undefined, 2.4), strategy: offset }))
-  }, 120_000)
+  it('SM-8b: the guard: a level that left material over STALL_AREA never ships', () => {
+    expect(levelStalled({ stalledArea: 0, uncutArea: 0 })).toBe(false)
+    expect(levelStalled({ stalledArea: STALL_AREA, uncutArea: STALL_AREA })).toBe(false)
+    expect(levelStalled({ stalledArea: 214, uncutArea: 0 })).toBe(true)
+    expect(levelStalled({ stalledArea: 0, uncutArea: 0.1 })).toBe(true)
+  })
 
-  it('the band round a cut pocket: no helix, passes at the load, nothing left, no gouge', () => {
-    const tp = generate(input(OLD))
-    expect(tp.adaptiveFallbacks).toBeUndefined()
-    const roles = tp.passes
-      .filter((p) => p.kind === 'rough')
-      .flatMap((p) => p.moves.map((m) => (m.kind === 'drill' ? undefined : m.role)))
-    expect(roles).not.toContain('ramp')
-    expect(roles).toContain('plunge')
-    const cell = 0.02
-    const p = proveAdaptive(tp, {
-      radius: 3,
-      optimalLoad: 0.6,
-      centre: port.offset(REGION, 3 + ALLOWANCE).unwrap(),
-      bounds: { min: [0, 0], max: [SIZE.length, SIZE.width] },
-      cell,
-      initial: seedHeights(OLD, cell),
-      sampling: { step: 0.1, angleStep: 2 },
-    })
-    // the entries plunge in the seed's air (an oracle reading of 0 there)
-    expect(p.bore.samples).toBe(0)
-    expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
-    // measured: p99 38° at a limit of 36.9° (the oracle's whole-degree bins: 0.13° over AC1's
-    // limit + 1°)
-    expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 2)
-    expect(p.rapidsInMaterial).toBe(0)
-    const cov = regionCoverage(
-      REGION,
-      port.offset(REGION, 3).unwrap(),
-      tp,
-      tool,
-      SIZE,
-      -6,
-      0.1,
-      0.01,
-    )
-    expect(cov.gouge).toBe(0)
-    expect(cov.belowFloor).toBe(0)
-    // the seed's area is what an earlier cut took: it counts as cut (nothing left outside it)
-    expect(cov.leftover).toBeLessThan(0.05 + 40 * 30)
-  }, 120_000)
+  // AC5: 0.1–0.45 D; at 0.4 D the frontier's starts stalled before AC5 (214 mm² left, `stalled`)
+  it.each([0.6, 1.5, 2.4, 2.7])(
+    'the band round a cut pocket at %s mm stepover: no helix, passes at the load, nothing left, no gouge',
+    (stepover) => {
+      const tp = generate(input(OLD, stepover))
+      expect(tp.adaptiveFallbacks).toBeUndefined()
+      const roles = tp.passes
+        .filter((p) => p.kind === 'rough')
+        .flatMap((p) => p.moves.map((m) => (m.kind === 'drill' ? undefined : m.role)))
+      expect(roles).not.toContain('ramp')
+      expect(roles).toContain('plunge')
+      const cell = 0.02
+      const p = proveAdaptive(tp, {
+        radius: 3,
+        optimalLoad: stepover,
+        centre: port.offset(REGION, 3 + ALLOWANCE).unwrap(),
+        bounds: { min: [0, 0], max: [SIZE.length, SIZE.width] },
+        cell,
+        initial: seedHeights(OLD, cell),
+        sampling: { step: 0.1, angleStep: 2 },
+      })
+      // the entries plunge in the seed's air (an oracle reading of 0 there)
+      expect(p.bore.samples).toBe(0)
+      expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
+      // measured: p99 38° at a limit of 36.9° (the oracle's whole-degree bins: 0.13° over AC1's
+      // limit + 1°)
+      expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 2)
+      expect(p.rapidsInMaterial).toBe(0)
+      const cov = regionCoverage(
+        REGION,
+        port.offset(REGION, 3).unwrap(),
+        tp,
+        tool,
+        SIZE,
+        -6,
+        0.1,
+        0.01,
+      )
+      expect(cov.gouge).toBe(0)
+      expect(cov.belowFloor).toBe(0)
+      // the seed's area is what an earlier cut took: it counts as cut (nothing left outside it)
+      expect(cov.leftover).toBeLessThan(0.05 + 40 * 30)
+    },
+    120_000,
+  )
+})
+
+describe('AC5: corner peeling', () => {
+  // C4's enlarged pocket as a roughing: T keeps its sharp corners (the region's r3 under R + the
+  // allowance); before AC5 its loop read 99–101° at every stepover and the level fell back
+  // (boundary). A loop into the sharp corner reads ≈ 110° however much is peeled first (the
+  // corner wraps the tool), so the loop rounds it at the last peel's radius: a cusp ≤ 0.42 r
+  // deep is left in front of the allowance (measured 2.06, 0.62, 0.40 mm² over the 4 corners)
+  it.each([0.6, 1.5, 2.7])(
+    'a roughing band at %s mm stepover: the corners peeled at the load, the loop under it',
+    (stepover) => {
+      const base = input(OLD, stepover)
+      const tp = generate({ ...base, operation: { ...base.operation, roughing: true } })
+      expect(tp.adaptiveFallbacks).toBeUndefined()
+      const cell = 0.02
+      const centre = port.offset(REGION, 3 + ALLOWANCE).unwrap()
+      const p = proveAdaptive(tp, {
+        radius: 3,
+        optimalLoad: stepover,
+        centre,
+        bounds: { min: [0, 0], max: [SIZE.length, SIZE.width] },
+        cell,
+        initial: seedHeights(OLD, cell),
+        sampling: { step: 0.1, angleStep: 2 },
+      })
+      // measured: passes max 38/62/86°, p99 38/60/86° at limits 36.9/60/84.3°; loop max 30/50/52°
+      expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
+      expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 2)
+      expect(p.loop.max).toBeLessThanOrEqual(p.limit + 4)
+      expect(p.rapidsInMaterial).toBe(0)
+      // the allowance kept (no cut past the roughing's wall)
+      const rough = port.offset(REGION, ALLOWANCE).unwrap()
+      expect(regionCoverage(rough, centre, tp, tool, SIZE, -6, 0.1, 0.01).gouge).toBe(0)
+      // the band outside the earlier pocket: only the corner cusps left within reach
+      const band = port.difference(rough, OLD).unwrap()
+      const cov = regionCoverage(band, centre, tp, tool, SIZE, -6, 0.1, 0.01)
+      expect(cov.leftover).toBeLessThan(2.5)
+      expect(cov.belowFloor).toBe(0)
+    },
+    120_000,
+  )
 })

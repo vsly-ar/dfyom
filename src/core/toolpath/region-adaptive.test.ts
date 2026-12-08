@@ -441,3 +441,31 @@ describe('adaptive region pockets, proved with the oracles', () => {
     expect(r.isErr() && r.unwrapErr().code).toBe('op.aborted')
   })
 })
+
+// AC5: before it, wide stepovers stalled (the frontier ran out of starts with material left)
+// and the level fell back to offset rings, from scratch too: the user's pocket at 0.3 D left
+// 654 mm², the island 0.3–0.45 D
+describe('AC5: no stall across stepovers (0.1–0.45 D), proved with the oracles', () => {
+  const cases: [string, number, Loop[]][] = [
+    ["the user's 40 × 30 r4", 0.2, [rect(0, 0, 40, 30, 4)]],
+    ["the user's 40 × 30 r4", 0.3, [rect(0, 0, 40, 30, 4)]],
+    ["the user's 40 × 30 r4", 0.45, [rect(0, 0, 40, 30, 4)]],
+    ['50 × 40 r4 with an island', 0.3, [rect(0, 0, 50, 40, 4), hole(circle(25, 20, 6))]],
+    ['50 × 40 r4 with an island', 0.45, [rect(0, 0, 50, 40, 4), hole(circle(25, 20, 6))]],
+  ]
+  it.each(cases)('%s at %s D', { timeout: 120_000 }, (_name, so, loops) => {
+    const inp = input(loops, { tool: endMill(6), depth: 1, so })
+    const tp = generateRegionPocket(inp, port).unwrap()
+    expect(tp.adaptiveFallbacks).toBeUndefined()
+    const p = prove(inp, tp)
+    expect(p.rapidsInMaterial).toBe(0)
+    expect(p.passes.max).toBeLessThanOrEqual(p.limit + TOL)
+    // measured: max 56/68/86/68/86°, p99 52/66/84/66/84° at limits 53.1/66.4/84.3°
+    expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 1)
+    expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
+    const cov = coverage(inp, tp)
+    expect(cov.leftover).toBeLessThan(0.5)
+    expect(cov.gouge).toBe(0)
+    expect(rules(inp, tp)).toEqual([])
+  })
+})
