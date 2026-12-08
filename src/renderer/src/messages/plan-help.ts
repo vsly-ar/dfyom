@@ -26,6 +26,9 @@ const PLAN = {
   moveClasses: { article: 'plan-operations', anchor: 'time-by-move-class' },
   // DF257: the Passes tab's toolpath numbers
   passStats: { article: 'plan-passes', anchor: 'toolpath-numbers' },
+  // SM-11: the optimisation metrics, per operation and per plan
+  metrics: { article: 'plan-passes', anchor: 'metrics' },
+  planMetrics: { article: 'plan-mode', anchor: 'plan-metrics' },
   deviation: { article: 'deviation' },
   deviationStats: { article: 'deviation', anchor: 'statistics' },
 } as const satisfies Readonly<Record<string, More>>

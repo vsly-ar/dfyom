@@ -830,6 +830,36 @@ export const planMessages = {
     },
   },
 
+  /**
+   * Stock model SM-11: the optimisation metrics (OperationMetrics.tsx, the plan summary's group):
+   * docs/architecture/stock-model.md#optimisation-metrics-sm-11
+   */
+  metrics: {
+    title: 'Metrics',
+    about: 'metrics',
+    hint: 'Air: fed moves removing less than 0.01 mm³ per mm, against the material each earlier operation leaves. Load: the removal rate on cutting moves; CV is its variation, low is constant. Engagement: measured on adaptive passes against the limit. Sharp turns: direction changes over 30° per metre of feed. Arcs: the arcs’ share of the feed. Stay-down: travel between cuts done staying down.',
+    planHint:
+      'The program’s operations together. Leftover: the simulated stock after the plan less the design part, tabs and allowances included.',
+    air: 'Air',
+    removed: 'Removed',
+    load: 'Load',
+    engagement: 'Engagement',
+    turns: 'Sharp turns',
+    arcs: 'Arcs',
+    retracts: 'Retracts',
+    stayDown: 'Stay-down',
+    leftover: 'Leftover',
+    rough: 'Roughing',
+    measuring: 'Measuring',
+    waiting: 'Not generated',
+    failed: 'Not measured',
+    outdated: 'Outdated',
+    tilted: 'Tilted',
+    perMetre: (n: string) => `${n} /m`,
+    cv: (n: string) => `CV ${n}`,
+    over: (n: string) => `${n} over`,
+  },
+
   // the setup's tool runs (hardening DF66): docs/modes/plan-v0.4.md#tool-changes-per-setup-hardening-df66
   /** Plan workbench PW7: the setup's pass order (`PassOrder.tsx`). */
   passOrder: {

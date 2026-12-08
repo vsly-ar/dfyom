@@ -1,0 +1,77 @@
+/* Stock model SM-11: the optimisation metrics (Metrics.tsx). Neutral numbers in the stats'
+   type; a share is a thin neutral bar under its value, growing in when it changes. */
+.block {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.title {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  position: relative;
+  padding: 1px var(--space-2) 2px 0;
+  text-align: left;
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.table th[scope='row'],
+.table th[scope='col'] {
+  color: var(--text-muted);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.bar {
+  position: absolute;
+  right: var(--space-2);
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--text-muted);
+  transform-origin: left;
+  transition: width var(--motion-base) var(--ease-emphasized);
+  animation: grow var(--motion-base) var(--ease-emphasized);
+}
+
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar > span {
+    transition: none;
+    animation: none;
+  }
+}

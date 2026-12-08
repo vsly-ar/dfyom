@@ -22,6 +22,7 @@ import {
 import { NameField } from '../design/NameField'
 import { blankText } from '../design/split-view'
 import { DeviationPanel } from './DeviationPanel'
+import { PlanMetricsGroup } from './Metrics'
 import { allPlanOperations, editable, pieceBlank, snapshotName } from './model'
 import { fieldLabel } from './operation-fields'
 import styles from './Plan.module.css'
@@ -126,6 +127,8 @@ export function PlanSummary({
             outdated={outdated ? applyMessages.checksOutdated : undefined}
           />
         </InspectorGroup>
+        {/* SM-11: the plan's optimisation metrics */}
+        <PlanMetricsGroup plan={plan} units={units} />
         <DeviationPanel doc={doc} plan={plan} units={units} />
       </div>
     </div>

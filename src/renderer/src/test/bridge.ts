@@ -32,6 +32,7 @@ import type {
   ReferenceCompareViewReply,
   ReferenceCompareViewRequest,
   ReferenceMeshReply,
+  PlanMetricsReply,
   ReferenceSectionReply,
   ReferenceSectionRequest,
   WindowCloseRequest,
@@ -154,6 +155,8 @@ export interface FakeBridge extends PreloadApi {
   readonly exportDialogNames: string[]
   /** Paths passed to `files.showInFolder` (DF48). */
   readonly shownInFolder: string[]
+  /** Answers `stock.metrics` (SM-11; default: no metrics). */
+  setPlanMetrics(handler: (planId: string) => PlanMetricsReply | Promise<PlanMetricsReply>): void
   /** The reference ids whose ghost mesh was asked for (`reference.mesh`), in order. */
   readonly referenceMeshCalls: string[]
   /** Answers `reference.mesh` (default: one triangle). */
@@ -307,6 +310,10 @@ export function createFakeBridge(
     svg: string | null
     import: string | null
   } = { open: null, save: null, export: null, reference: null, svg: null, import: null }
+  let planMetrics = (_planId: string): PlanMetricsReply | Promise<PlanMetricsReply> => ({
+    ok: true,
+    metrics: null,
+  })
   const referenceMeshCalls: string[] = []
   let referenceMesh = (_id: string): ReferenceMeshReply | Promise<ReferenceMeshReply> => ({
     ok: true,
@@ -521,6 +528,7 @@ export function createFakeBridge(
     // no as-cut stamps); the cut toolpaths read through this bridge's `plan.toolpath.get` (a
     // test's handler applies, as main reads its own query)
     stock: {
+      metrics: (planId) => Promise.resolve(planMetrics(planId)),
       inProcess: async (request) => {
         const p = project
         if (p === undefined) return { ok: false, error: NO_PROJECT_ERROR }
@@ -561,6 +569,9 @@ export function createFakeBridge(
         referenceCompareViewCalls.push(request)
         return Promise.resolve(referenceCompareView(request))
       },
+    },
+    setPlanMetrics(handler) {
+      planMetrics = handler
     },
     referenceMeshCalls,
     setReferenceMesh(handler) {

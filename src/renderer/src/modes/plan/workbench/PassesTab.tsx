@@ -39,6 +39,7 @@ import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
 import { RoughPass } from './RoughPass'
 import { PassStats } from './PassStats'
+import { OperationMetrics } from '../Metrics'
 import type { Toolpath } from '../../../../../core/toolpath/model'
 import styles from './Workbench.module.css'
 
@@ -274,6 +275,8 @@ export function PassesTab({
                 units={units}
               />
             ) : null}
+            {/* SM-11: the operation's metrics */}
+            <OperationMetrics plan={plan} planOperationId={op.id} units={units} />
           </>
         )}
       </div>

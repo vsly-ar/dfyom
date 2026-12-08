@@ -45,3 +45,17 @@ The setup's **Pass order** lists every pass of the setup in the order the progra
 ## Toolpath numbers
 
 Under a pass's parameters, the numbers of its generated toolpath: time, cut length (fed moves), rapid length, levels (cutting depths), plunges and ramps (entries straight down, and fed down while moving), retracts and holes. X, Y and Z give the tool tip's lowest and highest position in work coordinates, so you can compare them with the machine's travel. When the operation has more passes, its totals show beside the pass's. **Outdated** means the plan changed since the toolpath was generated; **Not generated** means there is none yet.
+
+## Metrics
+
+Under the toolpath numbers, how well the operation cuts, measured on its whole toolpath against the stock each earlier operation leaves:
+
+- **Air**: the share and length of fed moves that remove less than 0.01 mm³ per mm, and their time. Low is good.
+- **Removed**: the material the operation removes.
+- **Load**: the removal rate on cutting moves; **CV** is its variation (standard deviation over mean). Low CV is a constant load.
+- **Engagement**: measured on adaptive passes: mean, p95 and max against the limit; **over** is the share above it.
+- **Sharp turns**: direction changes over 30° between fed moves, per metre of feed. Fewer is smoother.
+- **Arcs**: the arcs' share of the feed (G2/G3 instead of short lines).
+- **Stay-down**: the share of the travel between cuts done staying down instead of over a retract.
+
+A roughing pass's operation shows its own line. **Measuring** means the stock is still being simulated; a tilted setup has no air or load yet.
