@@ -27,7 +27,9 @@ import { derivePasses } from './passes/derive'
 import { tagPasses } from './passes/tag'
 import { loadPlan } from './plan'
 import { setupTilt } from './setup-frame'
-import { currentSetupLinks } from './setup-links'
+import { cachedSetupLinks, currentSetupLinks, linkSettings } from './setup-links'
+import { currentSetupHolder } from './holder-stock'
+import { groundTopOver, tiltGround } from '../toolpath/tilt'
 import { setupDirection } from './setups'
 import { TILTED_STOCK, tiltedPlan } from './tilted.fixture'
 
@@ -41,14 +43,8 @@ const RAPID_DEPTH = 0.05
 describe('a tilted setup reads the truth before it (SM-10h)', () => {
   it('starts at the material left, lowers its link and keeps its rapids out of the truth', async () => {
     const t = await tiltedPlan({ cover: true, inner: true })
-    // a stickout that reaches the tilted clearance from the floor: the cleared footprint counts
-    // (`StockHeights.clear`), as on an axis setup
-    const first = expectOk(loadPlan(t.d.doc, t.planId, 'test'))
-    await t.run('plan.operation.update', {
-      planId: t.planId,
-      planOperationId: first.setups[1]!.operations[0]!.id,
-      stickout: '35',
-    })
+    // the default 25 mm stickout: the envelope rule lowers the link (the stickout rule asked for
+    // a tip + stickout reaching the 25.5 mm clearance from the −6 floor, 35 mm)
     const { jobId } = (await t.run('plan.toolpath.generate', { planId: t.planId })) as {
       jobId: string
     }
@@ -179,4 +175,68 @@ describe('a tilted setup reads the truth before it (SM-10h)', () => {
     const zs = [...t.written.at(-1)!.matchAll(/Z(-?\d+(?:\.\d+)?)/g)].map((x) => Number(x[1]))
     expect(Math.min(...zs)).toBeCloseTo(-10, 3)
   }, 240_000)
+
+  it('with a holder: the nut and body stay above the truth along the lowered link', async () => {
+    // the envelope rule (stock-model.md § Tilted links: the envelope rule) with an ER11 holder
+    const er11 = await linkedPlan({ preset: 'er11' })
+    expect(er11.links.collisions).toEqual([])
+    expect(er11.links.summary.low).toBe(1)
+    const link = er11.links.links[0]!
+    console.log(
+      `SM-10h link with ER11: level ${link.level.toFixed(2)}, ${(link.fullSeconds - link.seconds).toFixed(2)} s saved`,
+    )
+    // Plan's holder check against the truth finds nothing on the linked program
+    const { plan, inputs, setupDTO, links } = er11
+    expect(currentSetupHolder(plan, inputs, er11.t.toolpaths, setupDTO, links)?.hits).toEqual([])
+
+    // an Ø80 nut 5 mm above the tip (its own hash: the links' cache keys on it): over the link it
+    // would reach the stock's high side, so the link keeps it the margin above the truth over the
+    // nut's corridor (or stays at the clearance)
+    const wide = await linkedPlan({
+      preset: 'er11',
+      nutDiameter: '80 mm',
+      bodyDiameter: '90 mm',
+    })
+    const own = wide.inputs
+      .filter((i) => i.setup.id === wide.setupDTO.id)
+      .map((i) => ({ ...i, stickout: 5, inputHash: `${i.inputHash}:5`, generated: i.inputHash }))
+    const settings = linkSettings(wide.setupDTO, wide.plan.stock, wide.plan.machine)
+    const short = cachedSetupLinks(
+      own,
+      own.map((i) => wide.t.toolpaths.get(i.generated)!),
+      settings,
+      wide.travel,
+    )
+    const l = short.links[0]!
+    const s = own[0]!.setup
+    const ground = tiltGround(s.tilt!, s.rotation, s.zero, wide.travel.truth)
+    const r = 80 / 2 + 1
+    const top = groundTopOver(
+      ground,
+      [Math.min(l.exit[0], l.entry[0]) - r, Math.min(l.exit[1], l.entry[1]) - r],
+      [Math.max(l.exit[0], l.entry[0]) + r, Math.max(l.exit[1], l.entry[1]) + r],
+    )!
+    console.log(
+      `Ø80 nut at 5 mm: level ${l.level.toFixed(2)}, ground under the nut ${top.toFixed(2)}`,
+    )
+    // the nut would be in the material at the ER11 link's level
+    expect(link.level + 5).toBeLessThan(top)
+    expect(l.level + 5).toBeGreaterThanOrEqual(top + settings.margin - 1e-6)
+    expect(short.collisions).toEqual([])
+  }, 240_000)
 })
+
+/** The SM-10h plan (`cover`, `inner`) on a machine with `holder`, generated, with its links. */
+async function linkedPlan(holder: object) {
+  const t = await tiltedPlan({ cover: true, inner: true, holder })
+  const { jobId } = (await t.run('plan.toolpath.generate', { planId: t.planId })) as {
+    jobId: string
+  }
+  expectOk(await t.d.job(jobId).unwrap().result)
+  const plan = expectOk(loadPlan(t.d.doc, t.planId, 'test'))
+  const inputs = expectOk(planOperationInputs(t.d.doc, t.planId))
+  const setupDTO = t.d.doc.plans[t.planId]!.setups[1]!
+  const travel = currentSetupTravel(plan, inputs, t.toolpaths, setupDTO)
+  const links = currentSetupLinks(inputs, t.toolpaths, setupDTO, plan.stock, plan.machine, travel)!
+  return { t, plan, inputs, setupDTO, travel, links }
+}

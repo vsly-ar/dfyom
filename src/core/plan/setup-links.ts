@@ -163,7 +163,7 @@ export function cachedSetupLinks(
   // tilted stock box, in its footprint; SM-10h: under the truth after the earlier setups
   const tilt = inputs[0]?.setup.tilt
   if (tilt !== undefined)
-    settings = tiltedLinkSettings(settings, inputs[0]!.setup, tilt, travel?.truth)
+    settings = tiltedLinkSettings(settings, inputs[0]!.setup, tilt, travel?.truth, machine)
   // an already-cut operation (DF135) changes the links but not its hash
   const key = JSON.stringify([
     inputs.map((i) => (i.cut === true ? `${i.inputHash}:cut` : i.inputHash)),
@@ -180,10 +180,12 @@ export function cachedSetupLinks(
     cache.set(key, hit)
     return hit.links
   }
+  // a tilted setup's envelope rule reads each tool's own holder too (no items: margin 0)
+  const margin = settings.obstacles?.margin ?? (settings.envelope === true ? 0 : undefined)
   const ops =
     machine === undefined
       ? []
-      : linkOperations(inputs, toolpaths, machine, settings.obstacles?.margin, travel?.unchecked)
+      : linkOperations(inputs, toolpaths, machine, margin, travel?.unchecked)
   const links = planLinks(ops, settings, travel?.seed, travel?.claims?.claims)
   cache.delete(key)
   cache.set(key, { toolpaths: objects, links })
@@ -195,15 +197,18 @@ export function cachedSetupLinks(
  * SM-10c: a tilted setup's link settings: the program's clearance, the footprint turned as the
  * WCS, the deepest material as the through depth and the stock box as the links' and the travel
  * pass's field top. SM-10h: the field under the truth after the earlier setups (`truth`) and the
- * setup's own retraction, so links are lowered as on an axis setup: over the cleared footprint,
- * and outside it over the clamps when the clamp height is known, counted (as the clearance) from
- * the stock's highest point.
+ * setup's own retraction, so links are lowered over the cleared footprint, and outside it over
+ * the clamps when the clamp height is known, counted (as the clearance) from the stock's highest
+ * point. The envelope rule (`envelope`, docs/architecture/stock-model.md#tilted-links-the-envelope-rule)
+ * in place of the stickout rule: the machine's holder (a tool's own rides on its operation) kept
+ * above the truth and the clamps along each lowered link.
  */
 function tiltedLinkSettings(
   settings: LinkSettings,
   setup: PlanOperationInput['setup'],
   tilt: TiltGeometry,
   truth: TiltTruth | undefined,
+  machine: Option<Machine> | undefined,
 ): LinkSettings {
   const { length: L, width: W, thickness } = tilt.stock
   const turned = setup.rotation % 180 !== 0
@@ -214,6 +219,8 @@ function tiltedLinkSettings(
     clearance: setup.clearanceHeight,
     stock: [turned ? W : L, turned ? L : W, thickness],
     ground: tiltGround(tilt, setup.rotation, setup.zero, truth),
+    envelope: true,
+    ...(machine === undefined ? {} : linkHolder(machine, 0)),
   }
 }
 

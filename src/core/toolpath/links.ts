@@ -5,7 +5,8 @@
  * the clamps, and checks every link it writes against the field (the export guard). Pure,
  * deterministic, headless. Doc: docs/modes/safe-links.md
  */
-import { groundField, type TiltGround } from './tilt'
+import { HOLDER_STOCK_MARGIN } from '../stock/clearance'
+import { groundField, groundTopOver, type TiltGround } from './tilt'
 import type { PlannerSettings } from './motion-time'
 import {
   claimField,
@@ -113,6 +114,79 @@ export function holderFloor(
   return Math.max(nut, body)
 }
 
+/** A holder part above the tip: its radius and the height of its bottom above the tip (mm). */
+interface HolderPart {
+  readonly radius: number
+  readonly zFrom: number
+}
+
+/** The nut from the stickout and the body above the nut (tool-holder.md § Collision envelope). */
+function holderParts(holder: LinkHolder | undefined, stickout: number | undefined): HolderPart[] {
+  if (holder === undefined || stickout === undefined) return []
+  return [
+    { radius: holder.nutDiameter / 2, zFrom: stickout },
+    { radius: holder.bodyDiameter / 2, zFrom: stickout + holder.nutLength },
+  ]
+}
+
+/**
+ * The envelope rule of a tilted setup (`LinkSettings.envelope`): the lowest tip Z at which a
+ * holder part passes a→b. Its bottom stays the margin above the material, read as the holder
+ * check reads it on a tilted setup (`groundTopOver` of the segment's box grown by the part's
+ * radius + the margin: the truth before the setup, the stock box without one), and above the
+ * clamp floor of every cell within its radius + the radial margin that the footprint (stamped by
+ * the program's own cutters and holder parts, `StockHeights.clearPart`) does not prove free.
+ * Without a ground the field's material stands in.
+ */
+function envelopeFloor(
+  f: StockHeights,
+  a: Vec3,
+  b: Vec3,
+  part: HolderPart,
+  s: LinkSettings,
+  clamp: number,
+): number {
+  const c = f.cell
+  const half = c / 2
+  const grown = part.radius + LINK_RADIAL_MARGIN + half * Math.SQRT2
+  const g2 = grown * grown
+  const ci0 = Math.floor((Math.min(a[0], b[0]) - grown) / c) - f.i0
+  const ci1 = Math.floor((Math.max(a[0], b[0]) + grown) / c) - f.i0
+  const cj0 = Math.floor((Math.min(a[1], b[1]) - grown) / c) - f.j0
+  const cj1 = Math.floor((Math.max(a[1], b[1]) + grown) / c) - f.j0
+  // a corridor leaving the field crosses ground no footprint proves free
+  if (ci0 < 0 || cj0 < 0 || ci1 >= f.nx || cj1 >= f.ny) return clamp + s.margin - part.zFrom
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const l2 = dx * dx + dy * dy
+  let need = -Infinity
+  for (let j = cj0; j <= cj1; j++) {
+    const y = (f.j0 + j) * c + half
+    for (let i = ci0; i <= ci1; i++) {
+      const x = (f.i0 + i) * c + half
+      let t = l2 > 0 ? ((x - a[0]) * dx + (y - a[1]) * dy) / l2 : 0
+      t = t < 0 ? 0 : t > 1 ? 1 : t
+      const ex = x - a[0] - t * dx
+      const ey = y - a[1] - t * dy
+      if (ex * ex + ey * ey > g2) continue
+      const k = j * f.nx + i
+      const floor = f.floor[k]!
+      const obstacle = floor === Infinity ? clamp : Math.min(floor, clamp)
+      need = Math.max(need, s.ground === undefined ? Math.max(obstacle, f.height(k)) : obstacle)
+    }
+  }
+  if (s.ground !== undefined) {
+    const r = part.radius + Math.max(LINK_RADIAL_MARGIN, HOLDER_STOCK_MARGIN)
+    const top = groundTopOver(
+      s.ground,
+      [Math.min(a[0], b[0]) - r, Math.min(a[1], b[1]) - r],
+      [Math.max(a[0], b[0]) + r, Math.max(a[1], b[1]) + r],
+    )
+    if (top !== undefined) need = Math.max(need, top)
+  }
+  return need + s.margin - part.zFrom
+}
+
 /** The floor outside the cleared footprint: none with modelled items, else the clamp height. */
 const clampOf = (s: LinkSettings): number =>
   s.obstacles !== undefined ? -Infinity : (s.clampHeight ?? Infinity)
@@ -148,7 +222,14 @@ function linkFloor(
   const sb: [number, number] = [b[0] + zx, b[1] + zy]
   const items = s.obstacles?.floorAlong(sa, sb, tool.radius) ?? -Infinity
   const holders = tool.holders.map((h) => holderFloor(s.obstacles, h.holder, sa, sb, h.stickout))
-  return Math.max(need, items, ...holders)
+  // a tilted setup: the nut and body over the truth and outside the footprint over the clamps
+  const parts =
+    s.envelope === true
+      ? tool.holders.flatMap((h) =>
+          holderParts(h.holder, h.stickout).map((p) => envelopeFloor(f, a, b, p, s, clamp)),
+        )
+      : []
+  return Math.max(need, items, ...holders, ...parts)
 }
 
 export interface LinkSettings {
@@ -188,6 +269,15 @@ export interface LinkSettings {
    * SM-10h: under the truth after the earlier setups). Absent = the stock top at Z0.
    */
   readonly ground?: TiltGround
+  /**
+   * The envelope rule (tilted setups, docs/architecture/stock-model.md#tilted-links-the-envelope-rule):
+   * the cleared footprint counts every feed move below the stock top whatever its stickout (the
+   * tool, its nut and its body fill the column above the tip), each holder part stamps its own
+   * disc at its height, and a lowered link keeps every holder part above the material and the
+   * clamps (`envelopeFloor`). Absent = the stickout rule (axis setups: tip + stickout must reach
+   * the clearance for a move to count).
+   */
+  readonly envelope?: boolean
 }
 
 /** One link from operation `index − 1` into operation `index`. */
@@ -448,7 +538,13 @@ export function planLinks(
   const minimum = s.retraction === 'minimum'
   let field: StockHeights | undefined
   if (minimum && ops.length > 1) {
-    const rMax = Math.max(...ops.map((o) => o.tool.diameter / 2))
+    // the envelope rule reads the holder parts' corridors too
+    const rMax = Math.max(
+      ...ops.map((o) => o.tool.diameter / 2),
+      ...(s.envelope === true
+        ? ops.flatMap((o) => holderParts(o.holder ?? s.holder, o.stickout).map((p) => p.radius))
+        : []),
+    )
     field = new StockHeights(
       [s.stock[0], s.stock[1]],
       extentOf(ops, rMax + LINK_RADIAL_MARGIN + 2 * (s.cell ?? STOCK_CELL)),
@@ -457,7 +553,13 @@ export function planLinks(
     )
     // SM-10h: a tilted setup's material starts at its stock box under the earlier setups' truth
     if (s.ground !== undefined) groundField(field, s.ground)
-    for (const op of ops) field.clear(op.tool, undefined, flat(op.toolpath), clearance, op.stickout)
+    for (const op of ops)
+      if (s.envelope === true) {
+        const moves = flat(op.toolpath)
+        field.clear(op.tool, undefined, moves, clearance)
+        for (const p of holderParts(op.holder ?? s.holder, op.stickout))
+          field.clearPart(p.radius, p.zFrom, moves)
+      } else field.clear(op.tool, undefined, flat(op.toolpath), clearance, op.stickout)
   }
   const through = -s.stock[2]
   // the program's operation before (cut ones are not in it, DF135)
