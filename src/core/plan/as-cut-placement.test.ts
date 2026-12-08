@@ -20,6 +20,7 @@ import { createToolpathCache } from '../toolpath/cache'
 import { parseGcode } from '../toolpath/testing/gcode'
 import { samples, steps } from '../toolpath/testing/oracles'
 import { gcodeSweeps, stockOracle } from '../toolpath/testing/stock-oracle'
+import type { PlanWarning } from './checks'
 import { planSetup, type PlanSetup } from './plan.fixture'
 
 const region2d = nodeRegion2d()
@@ -116,7 +117,7 @@ async function recut(build: Build, cut: string[], edit: Build) {
   await r.s.run('project.apply', {})
   const id = await r.s.create({ machineLibraryItemId: r.s.machineId })
   const ref = expectOk(await exportPlan(r.s.d.doc, id, r.svc as never)).text
-  return { s, before, after, ref }
+  return { s, planId, before, after, ref }
 }
 
 /**
@@ -148,6 +149,30 @@ function firstLevelNear(text: string, u: number): number {
   return top
 }
 
+/**
+ * DF271: the highest point a fed move straight down (an entry's plunge) starts from within 6 mm
+ * of `u` (−∞: none).
+ */
+function plungeTopNear(text: string, u: number): number {
+  let top = -Infinity
+  for (const p of parseGcode(text))
+    for (const st of steps(p.toolpath)) {
+      if (st.move.kind === 'rapid') continue
+      const to = st.move.to
+      if (Math.hypot(to[0] - st.from[0], to[1] - st.from[1]) > 1e-6 || to[2] >= st.from[2]) continue
+      if (Math.abs(to[0] - u) < 6) top = Math.max(top, st.from[2])
+    }
+  return top
+}
+
+/** DF252/DF271: the material check finds no travel or engagement hit in the plan. */
+function checkClean(s: PlanSetup, planId: string) {
+  const view = s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }
+  expect(
+    view.warnings.filter((w) => w.code.startsWith('plan.travel') || w.code === 'plan.check'),
+  ).toEqual([])
+}
+
 const clean = (o: ReturnType<typeof oracle>) => {
   expect(o.gouge).toBe(0)
   expect(o.left).toBeLessThan(0.5)
@@ -169,10 +194,21 @@ const MARGIN_TOP = FLOOR + REWORK_MARGIN
 
 describe('as-cut Clones placements stay where the run cut them (DF250)', () => {
   it('a copy added after the run (x2 → x3) is cut from the top; the run’s copies are not', async () => {
-    const { before, after, ref } = await recut(clonesX2, ['clones1'], clonesRows(2, '25'))
+    const { s, planId, before, after, ref } = await recut(
+      clonesX2,
+      ['clones1'],
+      clonesRows(2, '25'),
+    )
     expect(firstLevelNear(after, 62.5)).toBeGreaterThan(-1)
     expect(firstLevelNear(after, 12.5)).toBeLessThanOrEqual(MARGIN_TOP + 1e-6)
     expect(firstLevelNear(after, 37.5)).toBeLessThanOrEqual(MARGIN_TOP + 1e-6)
+    // DF271: the run's copies are entered over their old air by the walls too (a rapid to just
+    // above the walls level, before: a 7 mm plunge at the plunge feed from the retract plane);
+    // the new copy keeps its plunge
+    for (const u of [12.5, 37.5])
+      expect(plungeTopNear(after, u), `u ${u}`).toBeLessThanOrEqual(MARGIN_TOP + 0.5 + 1e-6)
+    expect(plungeTopNear(after, 62.5)).toBeGreaterThan(0)
+    checkClean(s, planId)
     clean(oracle(before, after, ref))
   }, 180_000)
 
