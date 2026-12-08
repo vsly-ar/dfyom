@@ -107,6 +107,14 @@ export interface RegionProfileOperation {
    * cut whole. Doc: docs/modes/roughing.md#implementation-r4
    */
   readonly restAfter?: ProfileRestAfter | undefined
+  /**
+   * AC7b (ACQ13): an adaptive through `outside` roughing profile's clearing band widened into the
+   * offcut (`widenedSlot`: about 2.2 D + the wall, kept out of the workholding, the part's other
+   * operations and the alignment aids, clipped to the stock's reach; always holding the slot's own
+   * band). Only the adaptive clearing reads it; the offset passes (and every fallback) cut the
+   * slot. Absent: the slot's band. Doc: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
+   */
+  readonly widened?: Region | undefined
 }
 
 /**
@@ -726,7 +734,8 @@ function adaptiveProfile(
   const R = tool.diameter / 2
   const a = st.finishAllowance
   const L = checked.unwrap().L
-  const band = slotBand(port, op, L, a)
+  // AC7b: a widened roughing slot's band (docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes)
+  const band = op.widened !== undefined ? Ok(op.widened) : slotBand(port, op, L, a)
   if (band.isErr()) return Err(band.unwrapErr().withContext(where, ctx))
   const centre = port.offset(band.unwrap(), R + a)
   if (centre.isErr()) return Err(centre.unwrapErr().withContext(where, ctx))

@@ -347,6 +347,7 @@ function requestOf(
     region2d,
     id,
     targets: targetsOf(pass, ops),
+    partOperations: byId,
     stock,
     wcs,
     turned: wcs === undefined ? {} : { wcs },

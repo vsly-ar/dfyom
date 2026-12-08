@@ -2385,6 +2385,7 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.workholding.close': { default: 'Close to the workholding' },
   'plan.workholding.unmachined': { default: 'Uncut under the workholding' },
+  'plan.adaptiveWiden': { default: 'Adaptive slot not widened' },
   'plan.workholding.breakthrough': { default: 'Breakthrough into the workholding' },
   'plan.workholding.inPart': { default: 'Screw through the part' },
   'plan.workholding.partLoose': { default: 'Part cut free' },

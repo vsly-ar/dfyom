@@ -25,6 +25,7 @@ import { INSERT_RING_MARGIN, insertHits } from './bed-inserts'
 import { checkWorkholding, type CheckOperation, type Collision } from './check'
 import type { HolderSizes } from './envelope'
 import { heldFindings } from './held'
+import { widenFindings } from '../adaptive-widen'
 import { rangeFindings } from './devices'
 import { highestTop } from './obstacles'
 import { setupWorkholding, type SetupWorkholding } from './setup'
@@ -653,14 +654,12 @@ export function checkedWorkholdingFindings(
   const out = [...staticWorkholdingFindings(plan, setupId), ...heldFindings(plan, setupId, port)]
   const unchecked: PlanOperationInput[] = []
   if (inputs === undefined) return { findings: out, unchecked }
-  if (port !== undefined)
-    out.push(
-      ...unmachinedFindings(
-        plan,
-        inputs.filter((i) => setupId === undefined || i.setup.id === setupId),
-        port,
-      ),
-    )
+  if (port !== undefined) {
+    const mine = inputs.filter((i) => setupId === undefined || i.setup.id === setupId)
+    out.push(...unmachinedFindings(plan, mine, port))
+    // AC7b: a widened adaptive roughing slot cut by its offset passes, and what narrowed it
+    out.push(...widenFindings(plan, mine, current, port))
+  }
   for (const setup of plan.setups) {
     if (setupId !== undefined && setup.id !== setupId) continue
     const mine = inputs.filter((i) => i.setup.id === setup.id)

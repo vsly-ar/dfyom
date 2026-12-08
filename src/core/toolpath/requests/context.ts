@@ -49,6 +49,11 @@ export interface RequestContext {
   readonly band: MaterialBand
   /** The inputs' `material` field (absent for an empty band), spread into them. */
   readonly material: { readonly material?: MaterialBand }
+  /**
+   * AC7b: every operation of the part by id, as `partGeometry` resolves them (each in its own
+   * face frame), for a widened roughing slot's keep-outs.
+   */
+  readonly partOperations: ReadonlyMap<string, OperationGeometry>
 }
 
 /** A pass generator: the request of one pass over its targets (`passes`: its operation's). */
