@@ -136,19 +136,31 @@ export function PresetsTab({
   const isCut = isCutType(pass.type)
   const values = valuesInUse(pass, view, rough)
   const canSave = values.spindleSpeed !== undefined && values.feedRate !== undefined
-  const apply = (r: RankedPreset) => {
-    if (r.candidate.source === 'tool') onUpdate({ presetName: r.candidate.name })
-    else onPasses([{ id: pass.id, feeds: { preset: r.candidate.id } }])
-  }
-  const shownRows = all ? ranked : ranked.slice(0, PRESETS_SHOWN)
-  const appliedTool = isCut && applied === undefined ? flat.presetName : undefined
-  const isApplied = (r: RankedPreset) =>
-    r.candidate.source === 'tool'
-      ? appliedTool === r.candidate.name
-      : applied?.id === r.candidate.id && applied.source === r.candidate.source
+  // DF307: the tool's own presets are the Tool preset select's, not pass presets; the list shows
+  // the pass's own type first (a Profile preset on a Clearing pass waits behind More)
+  const rows = ranked.filter((r) => r.candidate.source !== 'tool')
+  const exact = rows.filter((r) => r.match.passType)
+  const base = exact.length > 0 ? exact : rows
+  const shownRows = all ? rows : base.slice(0, PRESETS_SHOWN)
+  const hidden = rows.length - shownRows.length
+  const toolPreset = isCut && op.tool !== undefined && applied === undefined
 
   return (
     <InspectorGroup title={w.presets}>
+      {/* DF307: the tool's preset choice first, apart from the pass presets; an applied pass
+          preset stands in for it until removed */}
+      {toolPreset ? (
+        <div className={styles['presetTool']}>
+          <PresetField
+            plan={plan}
+            op={flat}
+            view={view}
+            readOnly={readOnly}
+            findings={findings}
+            onUpdate={onUpdate}
+          />
+        </div>
+      ) : null}
       <div className={styles['presetHead']}>
         <LabelInfo label={planMessages.about(p.about)} info={planTip('presetRank', p.aboutHint)}>
           <span className={styles['shareTitle']}>{p.title(passName)}</span>
@@ -202,19 +214,7 @@ export function PresetsTab({
         </div>
       ) : null}
 
-      {/* the tool's preset choice; an applied pass preset stands in for it until removed */}
-      {isCut && op.tool !== undefined && applied === undefined ? (
-        <PresetField
-          plan={plan}
-          op={flat}
-          view={view}
-          readOnly={readOnly}
-          findings={findings}
-          onUpdate={onUpdate}
-        />
-      ) : null}
-
-      {ranked.length === 0 ? (
+      {rows.length === 0 ? (
         <LabelInfo
           className={styles['muted']}
           label={planMessages.about(p.none)}
@@ -229,21 +229,18 @@ export function PresetsTab({
               key={`${r.candidate.source}:${r.candidate.id}`}
               row={r}
               material={libraryMessages.classes}
-              applied={isApplied(r)}
+              applied={applied?.id === r.candidate.id && applied.source === r.candidate.source}
               readOnly={readOnly}
-              onApply={() => apply(r)}
+              onApply={() => onPasses([{ id: pass.id, feeds: { preset: r.candidate.id } }])}
             />
           ))}
         </ul>
       )}
       <div className={styles['presetActions']}>
-        {ranked.length > PRESETS_SHOWN ? (
-          <Tooltip
-            content={all ? p.fewer : p.more(ranked.length - PRESETS_SHOWN)}
-            line={w.controlTips.morePresets}
-          >
+        {all || hidden > 0 ? (
+          <Tooltip content={all ? p.fewer : p.more(hidden)} line={w.controlTips.morePresets}>
             <Button size="sm" variant="ghost" onClick={() => setAll((x) => !x)}>
-              {all ? p.fewer : p.more(ranked.length - PRESETS_SHOWN)}
+              {all ? p.fewer : p.more(hidden)}
             </Button>
           </Tooltip>
         ) : null}

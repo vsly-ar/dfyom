@@ -768,7 +768,7 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
   // the inspector keeps the operation level: Tool, Tool setup, Part (plan copy); no tabs
   await expect(inspector.getByRole('tablist')).toHaveCount(0)
   await expect(inspector.getByRole('region', { name: 'Tool', exact: true })).toBeVisible()
-  await expect(inspector.getByRole('combobox', { name: 'Cutting preset' })).toHaveCount(0)
+  await expect(inspector.getByRole('combobox', { name: 'Tool preset' })).toHaveCount(0)
   // the dock: Passes, Feeds, Presets; the pass list in machining order
   for (const name of ['Passes', 'Feeds', 'Presets'])
     await expect(dock.getByRole('tab', { name, exact: true })).toBeVisible()
@@ -806,7 +806,7 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
   ).toBeVisible()
   await shoot(page, 'op-feeds')
   await dock.getByRole('tab', { name: 'Presets', exact: true }).click()
-  await expect(dock.getByRole('combobox', { name: 'Cutting preset' })).toBeVisible()
+  await expect(dock.getByRole('combobox', { name: 'Tool preset' })).toBeVisible()
   await shoot(page, 'op-presets')
 
   // ── the Drawing (the default since PW9); W: 3D and back ──────────────────────────────────────

@@ -87,14 +87,14 @@ describe('Plan workbench (v0.7 PW5)', () => {
     expect(within(insp).queryByRole('tablist')).toBeNull()
     expect(within(insp).getByRole('region', { name: 'Tool' })).toBeInTheDocument()
     expect(within(insp).queryByRole('region', { name: 'Feeds and speeds' })).toBeNull()
-    expect(within(insp).queryByRole('combobox', { name: 'Cutting preset' })).toBeNull()
+    expect(within(insp).queryByRole('combobox', { name: 'Tool preset' })).toBeNull()
     await expectNoAxeViolations()
 
     // the Feeds and Presets tabs hold today's feeds card and the cutting preset
     const feeds = await openDockTab('Feeds')
     expect(within(feeds).getByRole('region', { name: 'Feeds and speeds' })).toBeInTheDocument()
     const presets = await openDockTab('Presets')
-    expect(within(presets).getByRole('combobox', { name: 'Cutting preset' })).toBeInTheDocument()
+    expect(within(presets).getByRole('combobox', { name: 'Tool preset' })).toBeInTheDocument()
     await expectNoAxeViolations()
   })
 

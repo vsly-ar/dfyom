@@ -1198,7 +1198,8 @@ export const planMessages = {
         : 'The design’s tool field changed. This plan keeps the tool chosen here.',
     otherTool: (name: string) => `${name} (current)`,
     stickout: 'Stickout',
-    preset: 'Cutting preset',
+    /** DF307: the tool's own preset (its library presets or Auto), apart from pass presets. */
+    preset: 'Tool preset',
     presetDefault: (name: string | null, auto: boolean) =>
       name !== null
         ? `Default (${name})`

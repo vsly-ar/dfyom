@@ -262,7 +262,7 @@ describe('Plan mode', () => {
     // v0.7 PW5: the cutting preset is on the Plan dock's Presets tab
     const presets = await openDockTab('Presets')
     // (opened from the keyboard: jsdom's 0 × 0 layout gives a click there to the shell's splitter)
-    within(presets).getByRole('combobox', { name: 'Cutting preset' }).focus()
+    within(presets).getByRole('combobox', { name: 'Tool preset' }).focus()
     await t.user.keyboard('{Enter}')
     await t.user.click(await screen.findByRole('option', { name: 'Auto (calculator)' }))
     await waitFor(() =>

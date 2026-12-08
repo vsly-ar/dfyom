@@ -58,6 +58,12 @@ describe('Presets tab in the Plan dock (PW12)', () => {
     const list = await within(t.tab).findByRole('list', { name: 'Clearing presets' })
     expect(within(list).getAllByRole('listitem').length).toBeLessThanOrEqual(8)
     expect(within(list).getAllByText('Built-in').length).toBeGreaterThan(0)
+    // DF307: the Tool preset select comes first, apart; the list holds pass presets of the
+    // pass's own type (no tool rows, no Profile preset on a Clearing pass until More)
+    const select = within(t.tab).getByRole('combobox', { name: 'Tool preset' })
+    expect(select.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(within(list).queryByText('Tool')).toBeNull()
+    expect(within(list).queryByText(/^Profile/)).toBeNull()
     await expectNoAxeViolations()
     expect(untipped(t.tab).missing).toEqual([])
 

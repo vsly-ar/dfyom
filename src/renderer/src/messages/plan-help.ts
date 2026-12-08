@@ -38,7 +38,7 @@ const OPERATION = {
   tool: { article: 'plan-tool' },
   toolChoice: { article: 'plan-tool', anchor: 'tool-choice' },
   whyTool: { article: 'plan-tool', anchor: 'why-this-tool' },
-  preset: { article: 'plan-tool', anchor: 'cutting-preset' },
+  preset: { article: 'plan-tool', anchor: 'tool-preset' },
   // v0.7 PW12: the Presets tab
   presets: { article: 'plan-presets' },
   presetRank: { article: 'plan-presets', anchor: 'how-presets-are-ranked' },

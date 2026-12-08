@@ -15,7 +15,7 @@ A preset is listed only for the same family of pass (roughing, clearing and prof
 - the plan's machine, else one as rigid ([[machine-rigidity]]);
 - proven presets, then your own, then the built-ins, and recently saved ones.
 
-The chips on each row say what matched. Eight show; **More** lists the rest.
+The chips on each row say what matched. Up to eight presets of the pass's own type show; **More** lists the rest, other passes of the family included (a profile preset on a pocket's clearing pass).
 
 ## Provenance
 
@@ -24,7 +24,7 @@ The chips on each row say what matched. Eight show; **More** lists the rest.
 - **Mine**: saved from values you entered or chose.
 - **Proven**: marked after a good cut.
 
-The tool's own [[cutting-presets|cutting presets]] are listed too, for its cutting pass.
+The tool's own [[cutting-presets|cutting presets]] are not in this list: the **Tool preset** select above it picks one of them (or the feeds calculator) for the cutting pass. An applied pass preset stands in for the tool preset until you remove it.
 
 ## Applying a preset
 
