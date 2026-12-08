@@ -15,6 +15,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { fieldContext } from '../../../../../../core/design/operation'
 import { isCutType } from '../../../../../../core/plan/passes/fields'
+import { isDecorType } from '../../../../../../core/plan/passes/model'
 import { operationPasses } from '../../../../../../core/plan/passes/persisted'
 import type { PassArg } from '../../../../../../core/plan/passes/edit'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../../core/plan/plan.dto'
@@ -122,7 +123,8 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const toolD = (id: string | undefined) =>
     id === undefined ? 0 : (loaded?.tools.get(id)?.diameter.canonical ?? 0)
   const opRadius = toolD(op.tool) / 2
-  const roughing = pass?.type === 'rough'
+  // PW14: a decorative pass is drawn as a roughing pass: its own operation's toolpath and tool
+  const roughing = pass?.type === 'rough' || (pass !== undefined && isDecorType(pass.type))
   const radius = roughing ? toolD(dto?.tool) / 2 : opRadius
   const cuttingId = passes.find((p) => isCutType(p.type) && p.enabled)?.id
 

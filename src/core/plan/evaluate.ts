@@ -36,6 +36,9 @@ import {
   type ResolvedFeeds,
 } from './feeds'
 import { passShapes } from './passes/derive'
+import { decorIssues, resolveDecor } from './passes/decor'
+import type { DecorType } from './passes/model'
+import { toolpathTool } from '../toolpath/inputs'
 import { orderFindings } from './order'
 import { placementFindings, type ToolpathExtent } from './placement'
 import { setupFindings, setupRotation } from './setups'
@@ -68,6 +71,7 @@ import {
 } from './plan.dto'
 import { cutPassOf, settingsOf, type OperationSettings } from './passes/persisted'
 import {
+  materialBelow,
   resolveStrategy,
   strategyIssues,
   type ResolvedStrategy,
@@ -112,6 +116,28 @@ export interface OperationEvaluation {
    */
   readonly feedsInput: Option<FeedsInput>
   readonly findings: readonly PlanWarning[]
+  /**
+   * PW14: a machining-view decorative operation's (`<op>_<type>`) pass type and resolved params;
+   * absent on every other operation and without a tool.
+   */
+  readonly decor?: DecorSpec
+}
+
+/** PW14: what a decorative operation cuts (`OperationEvaluation.decor`). */
+export interface DecorSpec {
+  readonly type: DecorType
+  readonly params: ReturnType<typeof resolveDecor>
+}
+
+/**
+ * PW14: the material under the surface a decorative pass cuts (mm): a pocket's below its floor,
+ * a facing's below its face; undefined for other kinds.
+ */
+function materialUnder(plan: LoadedPlan, op: Operation | undefined): number | undefined {
+  if (op?.kind === 'facing') return plan.stock.thickness.canonical - op.depth.canonical
+  if (op?.kind === 'pocket' && op.through !== true)
+    return materialBelow(op.on, plan.part.operations, plan.stock) - op.depth.canonical
+  return undefined
 }
 
 /**
@@ -313,6 +339,27 @@ export function evaluateOperation(
       message: `the tool has no preset "${settings.presetName}"`,
       params: { presetName: settings.presetName },
     })
+  // PW14: a decorative operation's params, tool rules and depth (passes/decor.ts)
+  const decor: DecorSpec | undefined =
+    settings.decor === undefined
+      ? undefined
+      : {
+          type: settings.decor.type,
+          params: resolveDecor(
+            settings.decor.type,
+            settings.decor.params,
+            toolpathTool(t, op.tool ?? ''),
+            op.id,
+          ),
+        }
+  if (decor !== undefined)
+    for (const { severity, ...f } of decorIssues(
+      decor.type,
+      decor.params,
+      toolpathTool(t, op.tool ?? ''),
+      materialUnder(plan, ops[0]),
+    ))
+      push(f, 'plan.check', severity)
   for (const issue of strategyIssues(kind, stored, strategy, sctx))
     push({
       field: issue.path.join('.'),
@@ -335,6 +382,7 @@ export function evaluateOperation(
         : strategy,
     ...(aid === undefined ? {} : { aid: { kind: aid.kind === 'witnessMark' ? 'mark' : 'hole' } }),
     toolSnapshotId: op.tool ?? '',
+    ...(decor === undefined ? {} : { decor }),
   })
   // PW11: the cutting pass's level, else the machine's default, else normal
   const machineLevel = plan.machine.andThen((m) => m.feedsLevel)
@@ -473,14 +521,16 @@ export function evaluateOperation(
     ...checkInput,
     ...(stepdown.isSome() ? { stepdown: stepdown.unwrap() } : {}),
   }))
-    if (truthDecides && f.field === 'stickout' && f.rule === 'reach')
+    // PW14: a decorative operation is not its pocket's clearing: only its reach applies
+    if (decor !== undefined && f.field !== 'stickout') continue
+    else if (truthDecides && f.field === 'stickout' && f.rule === 'reach')
       push(reachPendingOf(f), 'plan.check', 'warning')
     else push(f)
   if (aid?.kind === 'witnessMark')
     for (const f of markToolFindings(t, stickout, markDepth)) push(f, f.code, 'error')
   // DF75, DF130: warnings, never disqualifying (plan-v0.1.md § Reach and rigidity warnings)
   for (const f of rigidityFindings(checkInput)) push(f, 'plan.check', 'warning')
-  if (port !== undefined)
+  if (port !== undefined && decor === undefined)
     for (const { severity, ...f } of shapeToolFindings(
       {
         ops,
@@ -525,6 +575,7 @@ export function evaluateOperation(
     passFeeds,
     feedsInput: Some(feedsInput),
     findings,
+    ...(decor === undefined ? {} : { decor }),
   }
 }
 

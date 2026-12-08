@@ -32,7 +32,13 @@ import { setupAlignment } from '../alignment'
 import { inProcessCell, type AsCutStamp, type CutToolpathEntry } from '../in-process-stock'
 import type { LoadedPlan } from '../plan'
 import type { PlanDTO, SetupDTO } from '../plan.dto'
-import { roughPlanOperationId } from '../passes/roughing'
+import {
+  decorPlanOperationId,
+  ownerPlanOperation,
+  ownToolOperationIds,
+  roughPlanOperationId,
+} from '../passes/roughing'
+import { isDecorType } from '../passes/model'
 import { machiningSections, sectionToolpath } from '../passes/sections'
 import { setupDirection, setupRotation } from '../setups'
 
@@ -141,12 +147,9 @@ interface Unit {
   readonly stale: boolean
 }
 
-/** A roughing machining operation's owner (`<op>_rough` → `<op>`). */
-const SUFFIX = roughPlanOperationId('')
-
 /**
  * Whether a unit is in `scope`. `persisted` is the plan as stored: its `rough` pass is, in the
- * machining view, its targets' `<op>_rough` operations.
+ * machining view, its targets' `<op>_rough` operations (a decorative pass: `<op>_<type>`).
  */
 function inScope(
   unit: Pick<Unit, 'planOperationId' | 'passId'>,
@@ -155,10 +158,15 @@ function inScope(
 ): boolean {
   const op = unit.planOperationId
   if (scope.kind === 'operation')
-    return op === scope.planOperationId || op === roughPlanOperationId(scope.planOperationId)
+    return op === scope.planOperationId || ownToolOperationIds(scope.planOperationId).includes(op)
   const pass = persisted.setups.flatMap((s) => s.passes).find((p) => p.id === scope.passId)
   if (pass === undefined) return false
   if (pass.type === 'rough') return pass.targets.some((t) => roughPlanOperationId(t.op) === op)
+  // PW14: a decorative pass is its targets' `<op>_<type>` operations
+  if (isDecorType(pass.type)) {
+    const type = pass.type
+    return pass.targets.some((t) => decorPlanOperationId(t.op, type) === op)
+  }
   return unit.passId === scope.passId
 }
 
@@ -562,9 +570,10 @@ function plainSeconds(from: Vec3, m: TimedMove['m'], rates: Vec3): number {
   return Math.max(...[0, 1, 2].map((i) => Math.abs(m.to[i]! - from[i]!) / rates[i]!)) * 60
 }
 
-/** The owner of a roughing machining operation (`<op>_rough` → `<op>`), else the id itself. */
+/**
+ * The owner of a roughing or decorative machining operation (`<op>_rough`, `<op>_texture` →
+ * `<op>`), else the id itself.
+ */
 export function simOwner(planOperationId: string): string {
-  return planOperationId.endsWith(SUFFIX)
-    ? planOperationId.slice(0, -SUFFIX.length)
-    : planOperationId
+  return ownerPlanOperation(planOperationId) ?? planOperationId
 }

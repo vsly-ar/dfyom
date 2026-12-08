@@ -22,7 +22,7 @@ import {
   SHAREABLE,
   type StrategyKey,
 } from './fields'
-import { PASS_TYPES, type PassType } from './model'
+import { isDecorType, PASS_TYPES, type PassType } from './model'
 import {
   defaultPass,
   insertPass,
@@ -102,14 +102,14 @@ export const PassArgSchema = z.object({
   feeds: PassFeedsArgSchema.optional(),
   separate: z.literal(true).optional().describe('Own pass for this operation'),
   join: z.string().min(1).max(200).optional().describe('Share this pass id instead'),
-  remove: z.literal(true).optional().describe('Only walls, floor or rough'),
+  remove: z.literal(true).optional().describe('Not the cutting pass'),
   tool: z
     .string()
     .min(1)
     .max(200)
     .nullable()
     .optional()
-    .describe('Rough only: library tool id; null = auto (a new rough pass takes it)'),
+    .describe('Rough/decorative: library tool id; null = auto (a new one takes it)'),
 })
 export type PassArg = z.output<typeof PassArgSchema>
 
@@ -334,7 +334,8 @@ export function editPasses(
     if (a.feeds !== undefined) {
       // PW6: a finishing pass takes entered values for its own fields; its preset, auto mode
       // and locks are its cutting pass's
-      if (!cut) {
+      // PW14: a decorative pass's feeds are its own tool's, as a cutting pass's
+      if (!cut && !isDecorType(at.type)) {
         // PW12: a cutting preset applies to it too (its own values)
         const { overrides, preset: _preset, ...rest } = a.feeds
         const own = FINISH_FEED_FIELDS[at.type as 'walls' | 'floor']

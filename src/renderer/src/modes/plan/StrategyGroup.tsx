@@ -10,7 +10,7 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { StrategyKey } from '../../../../core/plan/strategy'
 import type { UnitSystem } from '../../../../core/project/document'
-import type { Quantity } from '../../../../core/quantity/quantity'
+import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { fail, Ok, type AppResult } from '../../../../shared/result'
 import { planMessages } from '../../messages/plan'
@@ -90,6 +90,14 @@ const ICON: Partial<Record<StrategyKey, FieldIconName>> = {
   stockAxial: 'allowance',
   leadRadius: 'diameter',
   helixAngle: 'chamfer',
+  // PW14
+  depthMax: 'depth',
+  pitch: 'stepover',
+  scallop: 'allowance',
+  strokeLength: 'length',
+  boundaryOffset: 'allowance',
+  angle: 'chamfer',
+  angle2: 'chamfer',
 }
 
 /** The strategy parameters entered as a quantity (every other key is a choice). */
@@ -107,7 +115,19 @@ type QuantityStrategyKey = Exclude<
   | 'finishDirection'
   | 'lead'
   | 'order'
+  | DecorNumberKey
 >
+
+/** PW14: a decorative pass's plain numbers (percent, the seed): a scalar field. */
+type DecorNumberKey = 'depthMin' | 'strokeMin' | 'overlap' | 'variation' | 'seed'
+const NUMBER_STEP: Record<DecorNumberKey, StepKind> = {
+  depthMin: 'small',
+  strokeMin: 'small',
+  overlap: 'small',
+  variation: 'small',
+  seed: 'small',
+}
+const isNumberKey = (key: StrategyKey): key is DecorNumberKey => key in NUMBER_STEP
 
 /** Adjust steps per strategy length (inspector-layout.md § Step assignment per field). */
 const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
@@ -128,6 +148,14 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   stockAxial: 'fit',
   leadRadius: 'small',
   helixAngle: 'angle',
+  // PW14
+  depthMax: 'fit',
+  pitch: 'small',
+  scallop: 'fit',
+  strokeLength: 'small',
+  boundaryOffset: 'small',
+  angle: 'angle',
+  angle2: 'angle',
 }
 const isQuantityKey = (key: StrategyKey): key is QuantityStrategyKey => key in STRATEGY_STEP
 
@@ -285,6 +313,23 @@ export function StrategyGroup({
           </Field>
         </Slot>
       )
+    if (isNumberKey(key)) {
+      const stored = op.strategy[key]
+      return (
+        <Slot key={key} field={`strategy.${key}`}>
+          <StrategyNumber
+            strategyKey={key}
+            label={label}
+            stored={typeof stored === 'number' ? stored : undefined}
+            resolved={typeof resolved === 'number' ? resolved : undefined}
+            readOnly={readOnly}
+            findings={fieldMessages(findings, `strategy.${key}`, units)}
+            onSet={(v, gesture) => set(key, v, gesture)}
+            onCancelGesture={onCancelGesture}
+          />
+        </Slot>
+      )
+    }
     if (!isQuantityKey(key)) return null
     const stored = op.strategy[key] as QuantityDTO | undefined
     const throughDepth = view.throughDepth ?? null
@@ -369,6 +414,66 @@ function quantityDefault(
     return typeof ramp === 'number' ? ramp : undefined
   }
   return undefined
+}
+
+/**
+ * PW14: a decorative pass's percent or seed: a bare number, the entered value or the resolved
+ * default (tagged), "Use default" on an entered one.
+ */
+function StrategyNumber({
+  strategyKey,
+  label,
+  stored,
+  resolved,
+  readOnly,
+  findings,
+  onSet,
+  onCancelGesture,
+}: {
+  strategyKey: DecorNumberKey
+  label: string
+  stored: number | undefined
+  resolved: number | undefined
+  readOnly: boolean
+  findings: FieldMessage[]
+  onSet: (source: string | null, gesture?: string) => void
+  onCancelGesture: (gesture: string) => Promise<boolean>
+}): React.JSX.Element {
+  const shown = stored ?? resolved
+  const q =
+    shown === undefined
+      ? undefined
+      : Quantity.parse(String(+shown.toFixed(2)), { kind: 'scalar', defaultUnit: '1' })
+  const tag = stored === undefined ? { text: s.defaultTag, title: s.defaultTip } : undefined
+  const messages: FieldMessage[] =
+    stored === undefined || readOnly
+      ? findings
+      : [
+          ...findings,
+          {
+            id: 'strategy.source',
+            severity: 'note',
+            text: s.entered,
+            fix: { label: s.useDefault, onApply: () => onSet(null) },
+          },
+        ]
+  return (
+    <QuantityInput
+      label={label}
+      kind="scalar"
+      defaultUnit="1"
+      value={q?.isOk() === true ? q.unwrap() : undefined}
+      stepKind={NUMBER_STEP[strategyKey]}
+      stepKey={`plan.strategy.${strategyKey}`}
+      {...(tag !== undefined ? { tag } : {})}
+      illustration={<FieldIcon name={strategyKey === 'seed' ? 'length' : 'allowance'} />}
+      info={s.tips[strategyKey]}
+      readOnly={readOnly}
+      messages={messages}
+      onCommit={(v, gesture) => onSet(v.source, gesture)}
+      onCancelGesture={onCancelGesture}
+    />
+  )
 }
 
 /**

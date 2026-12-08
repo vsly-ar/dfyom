@@ -12,17 +12,18 @@ The Passes tab lists the selected operation's passes in machining order. Each ro
 
 ## Pass types
 
-| Pass         | What it cuts                                                                                       |
-| ------------ | -------------------------------------------------------------------------------------------------- |
-| Roughing     | Most of the material with a larger tool, leaving stock for the operation's own tool: [[roughing]]. |
-| Clearing     | The area of a pocket level by level; called **Facing** in a facing operation.                      |
-| Walls        | The finishing ring along the walls, removing the [[finishing-allowance\|finishing allowance]].     |
-| Floor        | A last pass over the floor.                                                                        |
-| Profile      | The cut along an outline.                                                                          |
-| Drilling     | The holes.                                                                                         |
-| Chamfer      | The bevel along an edge or round a hole.                                                           |
-| Engraving    | A groove along a line.                                                                             |
-| Witness mark | A small V-bit mark for alignment: [[alignment-aids]].                                              |
+| Pass                                   | What it cuts                                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Roughing                               | Most of the material with a larger tool, leaving stock for the operation's own tool: [[roughing]]. |
+| Clearing                               | The area of a pocket level by level; called **Facing** in a facing operation.                      |
+| Walls                                  | The finishing ring along the walls, removing the [[finishing-allowance\|finishing allowance]].     |
+| Floor                                  | A last pass over the floor.                                                                        |
+| Profile                                | The cut along an outline.                                                                          |
+| Drilling                               | The holes.                                                                                         |
+| Chamfer                                | The bevel along an edge or round a hole.                                                           |
+| Engraving                              | A groove along a line.                                                                             |
+| Witness mark                           | A small V-bit mark for alignment: [[alignment-aids]].                                              |
+| Texture, Decorative raster, Crosshatch | A pattern in a floor or a faced surface, with its own tool: [[decorative-finishes]].               |
 
 Each pass type has its own [[pass-strategy|strategy]] fields.
 
@@ -36,7 +37,7 @@ A pocket a run already cut and that was edited since (wider, deeper) is cut agai
 
 ## Adding a pass
 
-**Add pass** offers the default passes the operation no longer has and the optional floor pass. A floor pass is offered for pockets and facings, not for a pocket that goes through.
+**Add pass** offers the default passes the operation no longer has and the optional floor pass. A floor pass is offered for pockets and facings, not for a pocket that goes through; so are the [[decorative-finishes|decorative finishes]].
 
 ## Pass order
 

@@ -58,7 +58,9 @@ import {
 } from './passes/preset'
 import { PRESETS_SHOWN } from '../presets/rank'
 import { PROVENANCES } from '../library/cutting-preset.dto'
-import { fieldsOf, isCutType } from './passes/fields'
+import { fieldsOf, isCutType, ownsTool } from './passes/fields'
+import { DECOR_TOOLS, decorStrategyView, decorTool } from './passes/decor'
+import { isDecorType } from './passes/model'
 import { passName } from './passes/sections'
 import { passTypes } from './passes/types-query'
 import {
@@ -1733,11 +1735,15 @@ const operationUpdate = defineCommand({
           : a.type !== undefined
             ? work.find((x) => x.type === a.type && targetOf(x, op.id) !== undefined)
             : undefined
-      if (p?.type !== 'rough') {
+      if (p === undefined || !ownsTool(p.type)) {
         if (a.tool !== undefined)
-          return fail('plan.pass', 'only a roughing pass has a tool of its own', {
+          return fail('plan.pass', 'only a roughing or decorative pass has a tool of its own', {
             issues: [
-              { path: ['passes', ai, 'tool'], rule: 'notForPass', message: 'not a rough pass' },
+              {
+                path: ['passes', ai, 'tool'],
+                rule: 'notForPass',
+                message: 'not a rough or decorative pass',
+              },
             ],
             where,
           })
@@ -1748,9 +1754,33 @@ const operationUpdate = defineCommand({
       if (typeof a.tool === 'string') {
         const item = libraryItem(ctx, 'tool', a.tool, `passes.${ai}.tool`, where)
         if (item.isErr()) return item
+        // PW14: a decorative pass takes its tool types only (a flat end mill is refused)
+        const v = item.unwrap().values
+        if (isDecorType(p.type) && v instanceof Tool && !DECOR_TOOLS[p.type].includes(v.type))
+          return fail('plan.pass', `a ${p.type} pass can't use a ${v.type}`, {
+            issues: [
+              {
+                path: ['passes', ai, 'tool'],
+                rule: 'decorTool',
+                message: `a ${p.type} takes ${DECOR_TOOLS[p.type].join(', ')}${v.type === 'flatEndMill' ? ' (a flat end mill leaves square steps)' : ''}`,
+              },
+            ],
+            where,
+          })
         const id = toolCopyOf(draftPlan as PlanDTO, item.unwrap(), c)
         if (id.isErr()) return Err(id.unwrapErr().withContext(where))
         p.tool = id.unwrap()
+        continue
+      }
+      // PW14: a decorative pass's automatic tool (passes/decor.ts `decorTool`)
+      if (isDecorType(p.type)) {
+        const item = decorTool(p.type, c.tools)
+        if (item === undefined) delete p.tool
+        else {
+          const id = toolCopyOf(draftPlan as PlanDTO, item, c)
+          if (id.isErr()) return Err(id.unwrapErr().withContext(where))
+          p.tool = id.unwrap()
+        }
         continue
       }
       const choice = roughingTool(
@@ -2332,7 +2362,10 @@ const operationList = defineQuery({
             chipLoad: e.feeds.andThen((f) => f.chipLoad).unwrapOr(null as unknown as number),
             finishFeeds: finishFeedsOf(e),
             ...levelsOf(e),
-            strategy: strategy as Record<string, number | string>,
+            // PW14: a decorative operation's resolved params (its pattern, depths, pitch, seed)
+            strategy: (e.decor === undefined
+              ? strategy
+              : decorStrategyView(e.decor.params)) as Record<string, number | string>,
             throughDepth: planThroughDepth(plan, e.ops, port),
             rework: planRework(plan, e.ops, port),
           }

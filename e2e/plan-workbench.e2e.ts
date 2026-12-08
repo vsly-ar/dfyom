@@ -17,6 +17,8 @@ const SHOTS = process.env['DFYOM_PW5_SHOTS']
 const SHOTS6 = process.env['DFYOM_PW6_SHOTS']
 /** PW13: the advanced strategies' captures (as PW6's). */
 const SHOTS13 = process.env['DFYOM_PW13_SHOTS']
+/** PW14: the decorative finishes' captures (as PW6's). */
+const SHOTS14 = process.env['DFYOM_PW14_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -395,6 +397,97 @@ test('PW13: the walls pass’s direction and leads, the clearing’s order and h
   // ── the toolpath generates with them ───────────────────────────────────────────────────────
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+})
+
+test('PW14: a texture pass on the pocket floor with its own ball, drawn and simulated', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const planId = await workbenchPlan(page)
+  await bridgeCall(page, 'library.tool.add', {
+    values: {
+      name: 'Ball 6',
+      type: 'ballEndMill',
+      diameter: '6',
+      fluteLength: '20',
+      overallLength: '60',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+      presets: [
+        {
+          name: 'Alu',
+          materialClass: 'aluminum',
+          spindleSpeed: '18000',
+          feedRate: '800',
+          plungeRate: '200',
+          stepdown: '0.5',
+          stepover: '1',
+        },
+      ],
+    },
+  })
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const dock = dockOf(page)
+  const list = navigator.getByRole('list', { name: 'Plan operations in machining order' })
+  await list.getByRole('button', { name: /^Pocket 1/ }).click()
+  await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+  const passes = dock.getByRole('list', { name: 'Passes of the operation' })
+
+  // ── Add pass › Texture: its own tool, the auto ball ──────────────────────────────────────────
+  await dock.getByRole('button', { name: 'Add pass' }).click()
+  await page.getByRole('menuitem', { name: 'Texture' }).click()
+  const row = passes.getByRole('button', { name: /^Texture/ })
+  await expect(row).toContainText('Ball 6')
+  await row.click()
+  const texture = dock.getByRole('region', { name: 'Texture', exact: true })
+  // its tool Select sits above the params group
+  await expect(dock.getByRole('combobox', { name: 'Tool' })).toBeVisible()
+  // the defaults resolved for the ball: 0.5 mm deep
+  await expect(texture.getByLabel('Max depth', { exact: true })).toHaveValue('0.5 mm')
+  const depth = texture.getByLabel('Max depth', { exact: true })
+  await depth.fill('0.6')
+  await depth.press('Enter')
+  await page.mouse.click(1, 400)
+  const decor = async () =>
+    (
+      await bridgeCall<{ operations: { id: string; strategy: Record<string, unknown> }[] }>(
+        page,
+        'plan.operation.list',
+        { planId },
+      )
+    ).operations.find((o) => o.id.endsWith('_texture'))
+  await expect.poll(async () => (await decor())?.strategy['depthMax']).toBe(0.6)
+  await expectFits(texture)
+
+  // ── generated, drawn (pitch is not a texture's; its max depth is) and simulated ──────────────
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
+  const canvas = page.getByRole('radiogroup', { name: 'Canvas view' })
+  await canvas.getByRole('radio', { name: 'Drawing' }).click()
+  const sheet = page.getByRole('region', { name: 'Drawing sheet' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByText('No toolpath')).toHaveCount(0)
+  await shootTo(SHOTS14, 'pw14', page, 'texture-drawing', async () => {
+    await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
+    await passes.getByRole('button', { name: /^Texture/ }).click()
+  })
+  // the simulation plays the texture pass to its end
+  await canvas.getByRole('radio', { name: 'Simulation' }).click()
+  const bar = page.getByRole('group', { name: 'Simulation' })
+  await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+  const time = bar.getByTestId('plan-sim-time')
+  const total = ((await time.textContent()) ?? '').split(' / ')[1]!
+  await bar.getByRole('slider', { name: 'Time' }).focus()
+  await page.keyboard.press('End')
+  await expect(time).toHaveText(`${total} / ${total}`)
+  await shootTo(SHOTS14, 'pw14', page, 'texture-simulation')
 })
 
 test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D focus', async ({

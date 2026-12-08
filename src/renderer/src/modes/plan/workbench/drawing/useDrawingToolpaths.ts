@@ -4,6 +4,7 @@
 // stored operations. Re-read with the plan data (a revision, a generation).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9
 import { useEffect, useState } from 'react'
+import { isDecorType } from '../../../../../../core/plan/passes/model'
 import type { Toolpath } from '../../../../../../core/toolpath/model'
 import { useShell } from '../../../../shell/ShellContext'
 import type { ToolpathEntry } from '../../model'
@@ -24,7 +25,7 @@ const drawn = (e: ToolpathEntry | undefined, pending: boolean): DrawnToolpath | 
 export interface DrawingToolpaths {
   /** The selected operation's toolpath. */
   readonly own: DrawnToolpath | undefined
-  /** A roughing pass: the operation's own roughing toolpath (`<op>_rough`). */
+  /** A roughing (decorative, PW14) pass: the operation's own one (`<op>_rough`, `<op>_<type>`). */
   readonly rough: DrawnToolpath | undefined
   /** A shared pass's other targets: their toolpaths (a roughing pass: their roughing ones). */
   readonly others: readonly DrawnToolpath[]
@@ -44,7 +45,8 @@ export function useDrawingToolpaths(
   const { bridge } = useShell()
   const pending = data?.pendingApply === true
   const own = drawn(data?.toolpaths[opId], pending)
-  const roughing = type === 'rough'
+  // PW14: a decorative pass is drawn as a roughing pass is: its targets' `<op>_<type>` operations
+  const roughing = type === 'rough' || (type !== undefined && isDecorType(type))
   const targetKey = targets.join('|')
   const [rough, setRough] = useState<{
     key: string
@@ -55,7 +57,7 @@ export function useDrawingToolpaths(
     let live = true
     const ids = targetKey.split('|').filter((t) => t !== '')
     void Promise.all(
-      ids.map((t) => bridge.call('plan.toolpath.get', { planId, planOperationId: `${t}_rough` })),
+      ids.map((t) => bridge.call('plan.toolpath.get', { planId, planOperationId: `${t}_${type}` })),
     ).then((replies) => {
       if (!live) return
       const byOp = new Map<string, DrawnToolpath>()
@@ -63,16 +65,16 @@ export function useDrawingToolpaths(
         const d = r.ok ? drawn(r.value as ToolpathEntry, pending) : undefined
         if (d !== undefined) byOp.set(ids[i]!, d)
       })
-      setRough({ key: `${planId}:${targetKey}`, byOp })
+      setRough({ key: `${planId}:${type}:${targetKey}`, byOp })
     })
     return () => {
       live = false
     }
     // the plan data object changes with each revision and generation: read again then
-  }, [bridge, planId, targetKey, roughing, data, pending])
+  }, [bridge, planId, targetKey, roughing, type, data, pending])
   const others = targets.filter((t) => t !== opId)
   if (roughing) {
-    const byOp = rough.key === `${planId}:${targetKey}` ? rough.byOp : new Map()
+    const byOp = rough.key === `${planId}:${type}:${targetKey}` ? rough.byOp : new Map()
     return {
       own,
       rough: byOp.get(opId),

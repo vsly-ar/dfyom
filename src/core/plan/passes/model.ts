@@ -5,6 +5,7 @@
  * Doc: docs/plans/proposal-plan-workbench.md#pass-model-core-headless
  */
 import type { PassFeeds } from '../feeds'
+import type { DecorStrategy } from '../../toolpath/decorative'
 import type { ResolvedStrategy } from '../strategy'
 
 /**
@@ -22,8 +23,18 @@ export const PASS_TYPES = [
   'chamfer',
   'engrave',
   'mark',
+  // PW14: decorative finishes on a pocket floor or a faced area, each with its own tool
+  'texture',
+  'raster',
+  'crosshatch',
 ] as const
 export type PassType = (typeof PASS_TYPES)[number]
+
+/** PW14: the decorative pass types (docs/plans/proposal-plan-workbench.md#decorative-finishes). */
+export const DECOR_TYPES = ['texture', 'raster', 'crosshatch'] as const
+export type DecorType = (typeof DECOR_TYPES)[number]
+export const isDecorType = (t: string): t is DecorType =>
+  t === 'texture' || t === 'raster' || t === 'crosshatch'
 
 /**
  * What a pass cuts: a design operation, or a plan-only alignment aid (its plan operation's id).
@@ -76,6 +87,8 @@ export type ChamferParams = Resolved<'chamfer'>
 export type EngraveParams = Resolved<'line'>
 /** A witness mark has no params (alignment aid, S14). */
 export type MarkParams = { readonly kind: 'mark' }
+/** PW14: a decorative pass's resolved params (its seed included). */
+export type DecorParams = DecorStrategy
 
 interface PassOf<T extends PassType, P> {
   /** Stable within its plan operation: a derived pass takes its type as id. */
@@ -104,6 +117,9 @@ export type DerivedPass =
   | PassOf<'chamfer', ChamferParams>
   | PassOf<'engrave', EngraveParams>
   | PassOf<'mark', MarkParams>
+  | PassOf<'texture', DecorParams>
+  | PassOf<'raster', DecorParams>
+  | PassOf<'crosshatch', DecorParams>
 
 export type PassOfType<T extends PassType> = Extract<DerivedPass, { type: T }>
 

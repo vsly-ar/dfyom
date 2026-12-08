@@ -9,6 +9,7 @@
 import type { OperationKind } from '../../design/part.dto'
 import type { PassGenerator } from '../../toolpath/requests/context'
 import { chamferRequest } from '../../toolpath/requests/chamfer'
+import { decorRequest } from '../../toolpath/requests/decor'
 import { drillingRequest } from '../../toolpath/requests/drilling'
 import { facingRequest } from '../../toolpath/requests/facing'
 import { lineRequest, markRequest } from '../../toolpath/requests/line'
@@ -40,6 +41,22 @@ export const PASS_REGISTRY: { readonly [T in PassType]: PassTypeDef<T> } = {
   chamfer: { type: 'chamfer', fields: PASS_FIELDS.chamfer, generate: { chamfer: chamferRequest } },
   engrave: { type: 'engrave', fields: PASS_FIELDS.engrave, generate: { line: lineRequest } },
   mark: { type: 'mark', fields: PASS_FIELDS.mark, generate: { chamfer: markRequest } },
+  // PW14: machined as its own operation (`<op>_<type>`, passes/roughing.ts `machiningDTO`)
+  texture: {
+    type: 'texture',
+    fields: PASS_FIELDS.texture,
+    generate: { pocket: decorRequest, facing: decorRequest },
+  },
+  raster: {
+    type: 'raster',
+    fields: PASS_FIELDS.raster,
+    generate: { pocket: decorRequest, facing: decorRequest },
+  },
+  crosshatch: {
+    type: 'crosshatch',
+    fields: PASS_FIELDS.crosshatch,
+    generate: { pocket: decorRequest, facing: decorRequest },
+  },
 }
 
 /** The strategy fields a pass type owns in an operation of `kind` (the renderer's contract, PW5). */

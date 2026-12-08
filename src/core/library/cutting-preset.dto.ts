@@ -7,14 +7,17 @@
  * Doc: docs/architecture/library.md#cutting-presets-library-kind-v07-pw12
  */
 import { z } from 'zod'
-import { PASS_TYPES, type PassType } from '../plan/passes/model'
+import { isDecorType, PASS_TYPES, type DecorType, type PassType } from '../plan/passes/model'
 import { ItemIdSchema, MaterialClassSchema, NOTES_MAX, quantityDto } from './item'
 import { RigiditySchema } from './machine.dto'
 import { PRESET_NAME_MAX, TOOL_TYPES } from './tool.dto'
 
-/** The pass types a preset can be for: every type with feeds (a witness mark has none). */
+/**
+ * The pass types a preset can be for: every type with feeds (a witness mark has none); the
+ * decorative ones (PW14) not yet (their feeds are their own tool's; presets for them are later).
+ */
 export const PRESET_PASS_TYPES = PASS_TYPES.filter(
-  (t): t is Exclude<PassType, 'mark'> => t !== 'mark',
+  (t): t is Exclude<PassType, 'mark' | DecorType> => t !== 'mark' && !isDecorType(t),
 )
 export type PresetPassType = (typeof PRESET_PASS_TYPES)[number]
 

@@ -42,7 +42,7 @@ import {
 } from '../plan.dto'
 import { fieldsOf, PASS_FIELDS } from './fields'
 import { targetOf } from './persisted'
-import type { PassType } from './model'
+import { isDecorType, type PassType } from './model'
 
 /** The library's presets as candidates, and how many items did not load (skipped, shown). */
 export function libraryPresets(listing: LibraryListing | undefined): {
@@ -176,7 +176,8 @@ export function applyPreset(
   path: readonly (string | number)[],
   where: string,
 ): AppResult<PresetApplied> {
-  const passType = p.passType === 'mark' ? undefined : p.passType
+  // PW14: no presets for decorative passes yet
+  const passType = p.passType === 'mark' || isDecorType(p.passType) ? undefined : p.passType
   const ctx =
     passType === undefined
       ? undefined
@@ -253,7 +254,7 @@ export function passPresets(
   /** The operation's kind: without it, adaptive presets are left out (AC6). */
   kind?: OperationKind,
 ): RankedPreset[] {
-  if (passType === 'mark') return []
+  if (passType === 'mark' || isDecorType(passType)) return []
   const snap = (id: string | undefined) => plan.snapshots.find((s) => s.id === id)
   const model = (id: string | undefined) => {
     const s = snap(id)

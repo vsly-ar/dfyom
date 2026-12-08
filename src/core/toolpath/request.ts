@@ -17,6 +17,7 @@ import { generateChamfer } from './chamfer'
 import { generateEdgeChamfer, type EdgeChamferInput } from './edge-chamfer'
 import { generateMark, type MarkInput } from './mark'
 import { generateLine, type LineInput } from './line'
+import { generateDecor, type DecorInput } from './decorative'
 import { generateDrilling } from './drilling'
 import { generateFacing } from './facing'
 import { generateRegionFacing } from './region-facing'
@@ -36,6 +37,7 @@ import { generateRegionPocket, type RegionPocketInput } from './region-pocket'
 import { generateRegionProfile, type RegionProfileInput } from './region-profile'
 import {
   ChamferInputSchema,
+  DecorInputSchema,
   DrillingInputSchema,
   EdgeChamferInputSchema,
   FacingInputSchema,
@@ -83,6 +85,8 @@ export type SingleRequest = (
   | { readonly kind: 'edgeChamfer'; readonly inputs: readonly EdgeChamferInput[] }
   | { readonly kind: 'mark'; readonly inputs: readonly MarkInput[] }
   | { readonly kind: 'line'; readonly inputs: readonly LineInput[] }
+  // PW14: a decorative pass (texture, raster, crosshatch)
+  | { readonly kind: 'decor'; readonly inputs: readonly DecorInput[] }
 ) & {
   /**
    * The setup's quarter turn (v0.2 task C3) and work zero (alignment phase 1): the inputs are in
@@ -155,6 +159,7 @@ const SingleRequestSchema: z.ZodType<SingleRequest> = z.discriminatedUnion('kind
     wcs,
     tile,
   }),
+  z.object({ kind: z.literal('decor'), inputs: one(DecorInputSchema), wcs, tile }),
 ])
 
 export const GeneratorRequestSchema: z.ZodType<GeneratorRequest> = z.union([
@@ -320,6 +325,8 @@ function generateLocal(
       const input = request.inputs[0]!
       return region2d().andThen((port) => generateRegionProfile(input, port, steps))
     }
+    case 'decor':
+      return generateDecor(request.inputs[0]!, steps)
   }
 }
 

@@ -1423,6 +1423,19 @@ export const planMessages = {
         leadRadius: 'Lead radius',
         order: 'Order',
         helixAngle: 'Helix angle',
+        // PW14: decorative finishes
+        depthMax: 'Max depth',
+        depthMin: 'Min depth, %',
+        pitch: 'Pitch',
+        scallop: 'Scallop',
+        angle: 'Angle',
+        angle2: 'Second angle',
+        strokeLength: 'Stroke length',
+        strokeMin: 'Shortest stroke, %',
+        overlap: 'Overlap, %',
+        variation: 'Variation, %',
+        seed: 'Seed',
+        boundaryOffset: 'Edge margin',
       } satisfies Record<StrategyKey, string>,
       choices: {
         direction: { climb: 'Climb', conventional: 'Conventional' },
@@ -1604,6 +1617,66 @@ export const planMessages = {
           unset: 'The ramp angle',
           more: { article: 'pass-strategy', anchor: 'entry' },
         },
+        depthMax: {
+          what: 'Deepest the pattern cuts below the surface; never closer than 0.5 mm to the part’s bottom.',
+          typical: 'Texture 0.5 mm · raster 0.3 mm',
+          more: PLAN_ARTICLES.decorDepth,
+        },
+        depthMin: {
+          what: 'Shallowest cut as a share of the max depth: the depth wanders between the two.',
+          typical: 'Texture 50 % · raster 100 % (even)',
+          more: PLAN_ARTICLES.decorDepth,
+        },
+        pitch: {
+          what: 'Distance between rows or strokes.',
+          unset: 'From the scallop and the tool’s profile',
+          more: PLAN_ARTICLES.decorPitch,
+        },
+        scallop: {
+          what: 'Ridge height left between two rows; sets the pitch when no pitch is entered.',
+          unset: 'Half the max depth',
+          more: PLAN_ARTICLES.decorPitch,
+        },
+        angle: {
+          what: 'Direction of the rows or strokes, from the X axis.',
+          typical: 'Raster 0° · crosshatch 45°',
+          more: PLAN_ARTICLES.decorAngle,
+        },
+        angle2: {
+          what: 'Direction of the crosshatch’s second set of rows.',
+          unset: 'The angle + 90°',
+          more: PLAN_ARTICLES.decorAngle,
+        },
+        strokeLength: {
+          what: 'Longest stroke of the texture.',
+          unset: '3 × the tool Ø',
+          more: PLAN_ARTICLES.decorTexture,
+        },
+        strokeMin: {
+          what: 'Shortest stroke as a share of the stroke length.',
+          typical: '60 %',
+          more: PLAN_ARTICLES.decorTexture,
+        },
+        overlap: {
+          what: 'How far strokes of one row run into the next one.',
+          typical: '20 %',
+          more: PLAN_ARTICLES.decorTexture,
+        },
+        variation: {
+          what: 'How much each stroke’s length, depth, turn and place wander: 0 is a regular pattern.',
+          typical: '30 %',
+          more: PLAN_ARTICLES.decorTexture,
+        },
+        seed: {
+          what: 'Number the random pattern grows from: the same seed cuts the same pattern again.',
+          unset: 'From the pass',
+          more: PLAN_ARTICLES.decorSeed,
+        },
+        boundaryOffset: {
+          what: 'Extra distance the pattern keeps from the walls or the stock’s edges.',
+          typical: '0 mm',
+          more: PLAN_ARTICLES.decor,
+        },
         cutDepth: {
           what: 'From the stock face to the bottom of the through cut: the material plus the breakthrough.',
           typical: 'The material + 0.5 mm',
@@ -1681,6 +1754,9 @@ export const planMessages = {
       chamfer: 'Chamfer',
       engrave: 'Engraving',
       mark: 'Witness mark',
+      texture: 'Texture',
+      raster: 'Decorative raster',
+      crosshatch: 'Crosshatch',
     },
     /** A facing operation's clearing pass. */
     facing: 'Facing',
@@ -1707,6 +1783,9 @@ export const planMessages = {
     roughTool: 'Roughing tool',
     roughAuto: 'Auto (largest that fits)',
     roughDefault: 'Default',
+    // PW14: a decorative pass's own tool (DecorPass.tsx)
+    decorTool: 'Tool',
+    decorAuto: 'Auto (ball, about Ø 6)',
     stockRadial: 'Stock to leave, walls',
     stockAxial: 'Stock to leave, floor',
     separate: 'Separate',
@@ -1800,6 +1879,11 @@ export const planMessages = {
         what: 'A larger end mill that clears the bulk first; the operation’s own tool then cuts only what it left.',
         unset: 'Auto: the largest library end mill that fits',
         more: PLAN_ARTICLES.roughingTool,
+      },
+      decorTool: {
+        what: 'The pass’s own tool: a ball end mill; a raster also takes a bull nose, a crosshatch a V-bit. A flat end mill is refused.',
+        unset: 'Auto: the library ball nearest Ø 6',
+        more: PLAN_ARTICLES.decorTool,
       },
       passFeeds: {
         what: 'This finishing pass’s own speed and feed for its light cut; it follows its cutting pass’s preset.',

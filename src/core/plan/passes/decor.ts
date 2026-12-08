@@ -1,0 +1,226 @@
+/**
+ * PW14 decorative passes (`texture`, `raster`, `crosshatch`): their defaults (resolved on
+ * evaluation, never stored), the tool rules and the checks of their params. A decorative pass is
+ * machined as a plan operation of its own in the machining view (`<op>_<type>`, passes/roughing.ts
+ * `machiningDTO`), with its own tool; its generator is `toolpath/decorative.ts`.
+ * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14
+ */
+import type { LibraryItem } from '../../library/library-item'
+import { Tool } from '../../library/tool'
+import { Quantity } from '../../quantity/quantity'
+import {
+  contactRadius,
+  seedOf,
+  type DecorPattern,
+  type DecorStrategy,
+} from '../../toolpath/decorative'
+import type { ToolpathTool, ToolpathToolType } from '../../toolpath/model'
+import type { StrategyDTO } from '../plan.dto'
+import type { DecorType } from './model'
+
+/**
+ * The tool types each decorative type takes (proposal § Decorative finishes): a ball (a core box
+ * bit is modelled as one) or a tapered ball for all; a bull nose for a raster; a V-bit for a
+ * crosshatch. A flat end mill is refused: it leaves square steps, not a finish.
+ */
+export const DECOR_TOOLS: Readonly<Record<DecorType, readonly ToolpathToolType[]>> = {
+  texture: ['ballEndMill', 'taperedBallEndMill'],
+  raster: ['ballEndMill', 'taperedBallEndMill', 'bullNoseEndMill'],
+  crosshatch: ['ballEndMill', 'taperedBallEndMill', 'chamferMill'],
+}
+
+/** The default max depth (mm): a texture 0.5, a raster or crosshatch 0.3. */
+export const decorDepthDefault = (type: DecorType): number => (type === 'texture' ? 0.5 : 0.3)
+
+const mm = (dto: StrategyDTO['depthMax'] | StrategyDTO['angle']): number | undefined =>
+  dto === undefined
+    ? undefined
+    : Quantity.fromDTO(dto)
+        .ok()
+        .mapOr<number | undefined>(undefined, (q) => q.canonical)
+
+/**
+ * A decorative pass's resolved params from its stored ones: `passId` (the stored pass's id)
+ * seeds it unless a seed is set. The pitch: the one entered, else (raster, crosshatch) the stepover
+ * of the scallop entered or of half the max depth, (texture) 1.5 × the contact radius at the max
+ * depth; never under 0.05 mm.
+ */
+export function resolveDecor(
+  type: DecorType,
+  s: StrategyDTO,
+  tool: ToolpathTool,
+  passId: string,
+): DecorStrategy & { readonly boundaryOffset: number } {
+  const depthMax = mm(s.depthMax) ?? decorDepthDefault(type)
+  const depthMin = (s.depthMin ?? (type === 'texture' ? 50 : 100)) / 100
+  const scallop = mm(s.scallop) ?? depthMax / 2
+  const pitch =
+    mm(s.pitch) ??
+    Math.max(
+      0.05,
+      type === 'texture'
+        ? 1.5 * contactRadius(tool, depthMax)
+        : 2 * contactRadius(tool, Math.min(scallop, depthMax)),
+    )
+  const angle = mm(s.angle) ?? (type === 'crosshatch' ? 45 : 0)
+  const pattern: DecorPattern = type
+  return {
+    pattern,
+    depthMax,
+    depthMin,
+    pitch,
+    angle,
+    ...(type === 'crosshatch' ? { angle2: mm(s.angle2) ?? angle + 90 } : {}),
+    ...(type === 'texture'
+      ? {
+          strokeLength: mm(s.strokeLength) ?? 3 * tool.diameter,
+          strokeMin: (s.strokeMin ?? 60) / 100,
+          overlap: (s.overlap ?? 20) / 100,
+          variation: (s.variation ?? 30) / 100,
+        }
+      : {}),
+    seed: s.seed ?? seedOf(passId),
+    boundaryOffset: mm(s.boundaryOffset) ?? 0,
+  }
+}
+
+/** A finding of a decorative pass's params: its field, rule, message and severity. */
+export interface DecorIssue {
+  readonly field: string
+  readonly rule: string
+  readonly message: string
+  readonly severity: 'error' | 'warning'
+  readonly params: Readonly<Record<string, string | number>>
+}
+
+const fmt = (n: number) => +n.toFixed(3)
+
+/**
+ * The checks of a decorative pass (rules `decorTool`, `decorDepth`, `decorThrough`, `decorPitch`,
+ * `decorGap`): a tool type it doesn't take (error, with the types it does); a max depth over the
+ * tool's flute length (error) or, for a ball, its radius (warning: the cut gets vertical sides);
+ * a max depth reaching through the material under the surface (error: never below the part, a
+ * 0.5 mm skin kept); a pitch under 2 % of the tool Ø (error: an endless toolpath) or rows that
+ * don't meet at the min depth (warning: flat bands between them).
+ */
+export function decorIssues(
+  type: DecorType,
+  r: DecorStrategy,
+  tool: ToolpathTool,
+  below: number | undefined,
+): DecorIssue[] {
+  const out: DecorIssue[] = []
+  const allowed = DECOR_TOOLS[type]
+  if (!allowed.includes(tool.type))
+    out.push({
+      field: 'tool',
+      rule: 'decorTool',
+      severity: 'error',
+      message:
+        tool.type === 'flatEndMill'
+          ? `a flat end mill leaves square steps: a ${type} takes ${allowed.map(word).join(', ')}`
+          : `a ${type} takes ${allowed.map(word).join(', ')}`,
+      params: { toolType: tool.type, allowed: allowed.join(',') },
+    })
+  if (r.depthMax > tool.fluteLength + 1e-9)
+    out.push({
+      field: 'depthMax',
+      rule: 'decorDepth',
+      severity: 'error',
+      message: `max depth ${fmt(r.depthMax)} mm is over the flute length (${fmt(tool.fluteLength)} mm)`,
+      params: { depthMax: r.depthMax, fluteLength: tool.fluteLength },
+    })
+  else if (tool.type === 'ballEndMill' && r.depthMax > tool.diameter / 2 + 1e-9)
+    out.push({
+      field: 'depthMax',
+      rule: 'decorDepth',
+      severity: 'warning',
+      message: `max depth ${fmt(r.depthMax)} mm is over the ball's radius: the cuts get vertical sides`,
+      params: { depthMax: r.depthMax, radius: tool.diameter / 2 },
+    })
+  if (below !== undefined && r.depthMax > below - DECOR_SKIN + 1e-9)
+    out.push({
+      field: 'depthMax',
+      rule: 'decorThrough',
+      severity: 'error',
+      message: `max depth ${fmt(r.depthMax)} mm leaves less than ${DECOR_SKIN} mm of the ${fmt(below)} mm under the surface`,
+      params: { depthMax: r.depthMax, below, skin: DECOR_SKIN },
+    })
+  const least = 0.02 * tool.diameter
+  if (r.pitch < least - 1e-9)
+    out.push({
+      field: 'pitch',
+      rule: 'decorPitch',
+      severity: 'error',
+      message: `pitch ${fmt(r.pitch)} mm is under 2 % of the tool Ø (${fmt(least)} mm)`,
+      params: { pitch: r.pitch, min: least },
+    })
+  else if (type !== 'texture') {
+    const width = 2 * contactRadius(tool, r.depthMax * r.depthMin)
+    if (r.pitch > width + 1e-9)
+      out.push({
+        field: 'pitch',
+        rule: 'decorGap',
+        severity: 'warning',
+        message: `pitch ${fmt(r.pitch)} mm is wider than the cut at the min depth (${fmt(width)} mm): flat bands stay between the rows`,
+        params: { pitch: r.pitch, width },
+      })
+  }
+  return out
+}
+
+/** The material a decorative cut keeps under it at least (mm). */
+export const DECOR_SKIN = 0.5
+
+const word = (t: ToolpathToolType): string =>
+  ({
+    flatEndMill: 'flat end mill',
+    bullNoseEndMill: 'bull nose',
+    ballEndMill: 'ball',
+    drill: 'drill',
+    chamferMill: 'V-bit',
+    taperedBallEndMill: 'tapered ball',
+  })[t]
+
+/** The tool Ø a decorative pass's automatic choice aims at (mm): a 1/4" ball's look. */
+const DECOR_AIM = 6.35
+
+/**
+ * The library tool a new decorative pass of `type` gets: the first of its tool types in
+ * `DECOR_TOOLS` order that the library has (a ball first), the Ø nearest `DECOR_AIM`, then the
+ * id; undefined when none (the pass waits for one: `plan.decorNoTool`).
+ */
+export function decorTool(
+  type: DecorType,
+  library: readonly LibraryItem[],
+): LibraryItem | undefined {
+  const allowed = DECOR_TOOLS[type]
+  const ranked = library
+    .filter((i) => i.values instanceof Tool && allowed.includes(i.values.type))
+    .map((i) => ({ i, t: i.values as Tool }))
+    .sort(
+      (a, b) =>
+        allowed.indexOf(a.t.type) - allowed.indexOf(b.t.type) ||
+        Math.abs(a.t.diameter.canonical - DECOR_AIM) -
+          Math.abs(b.t.diameter.canonical - DECOR_AIM) ||
+        a.i.id.localeCompare(b.i.id),
+    )
+  return ranked[0]?.i
+}
+
+/**
+ * A decorative operation's resolved params as `plan.operation.list` shows them (its `strategy`):
+ * lengths in mm, angles in °, the fractions as entered (percent), the seed.
+ */
+export function decorStrategyView(
+  r: ReturnType<typeof resolveDecor>,
+): Record<string, number | string> {
+  const pct = (v: number | undefined) => (v === undefined ? {} : { pct: +(v * 100).toFixed(6) })
+  const out: Record<string, number | string> = {}
+  for (const [k, v] of Object.entries(r)) if (v !== undefined) out[k] = v as number | string
+  for (const k of ['depthMin', 'strokeMin', 'overlap', 'variation'] as const) {
+    const p = pct(r[k]).pct
+    if (p !== undefined) out[k] = p
+  }
+  return out
+}

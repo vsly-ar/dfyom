@@ -27,7 +27,7 @@ import type { ProjectDoc } from '../project/document'
 import { Quantity } from '../quantity/quantity'
 import { recutAsCut } from './as-cut'
 import { cutTest } from './cut'
-import { evaluateOperation, planFindings } from './evaluate'
+import { evaluateOperation, planFindings, type DecorSpec } from './evaluate'
 import { namedPlanMessages } from './labels'
 import type { PassFeeds, ResolvedFeeds } from './feeds'
 import type { PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
@@ -114,6 +114,11 @@ export interface PlanOperationInput {
    */
   readonly passFeeds: readonly PassFeeds[]
   readonly strategy: ResolvedStrategy
+  /**
+   * PW14: a decorative operation's (`<op>_<type>`) pass and resolved params (its seed included);
+   * absent on every other operation. In the hash through its settings.
+   */
+  readonly decor?: DecorSpec
   readonly machine: Option<Machine>
   /**
    * Through profiles (DF50) and through holes (DF61) over material an earlier setup of the plan
@@ -441,6 +446,7 @@ export function planOperationInputs(
       feeds: e.feeds.unwrap(),
       passFeeds: e.passFeeds,
       strategy,
+      ...(e.decor === undefined ? {} : { decor: e.decor }),
       machine: plan.machine,
       ...(throughDepths.size === 0 ? {} : { throughDepths }),
       ...(material === undefined ? {} : { material }),

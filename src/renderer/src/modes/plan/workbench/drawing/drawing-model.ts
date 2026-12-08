@@ -315,6 +315,9 @@ export const DIM_KEYS = [
   'decrement',
   'minPeck',
   'retract',
+  // PW14: a decorative pass's row pitch and max depth
+  'pitch',
+  'depthMax',
 ] as const
 export type DimKey = (typeof DIM_KEYS)[number]
 
@@ -487,6 +490,46 @@ function drillDims(
 const FEED = (field: 'stepover' | 'stepdown'): EditTarget => ({ kind: 'feed', field })
 
 /**
+ * PW14: a raster's or crosshatch's pitch: from the middle of its longest row square to the
+ * nearest row parallel to it (plan view); undefined with fewer than two parallel rows.
+ */
+function pitchDim(moves: PassMoves, key: string): Dimension | undefined {
+  const cuts = moves.segments.filter(isCutting)
+  const len = (s: DrawSegment) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1])
+  const long = cuts.reduce<DrawSegment | undefined>(
+    (m, s) => (m === undefined || len(s) > len(m) ? s : m),
+    undefined,
+  )
+  if (long === undefined || len(long) < SAME) return undefined
+  const l = len(long)
+  const u: Pt = [(long.b[0] - long.a[0]) / l, (long.b[1] - long.a[1]) / l]
+  const n: Pt = [-u[1], u[0]]
+  const mid: Pt = [(long.a[0] + long.b[0]) / 2, (long.a[1] + long.b[1]) / 2]
+  let best: number | undefined
+  for (const s of cuts) {
+    const sl = len(s)
+    if (sl < SAME) continue
+    const cross = Math.abs(u[0] * (s.b[1] - s.a[1]) - u[1] * (s.b[0] - s.a[0])) / sl
+    if (cross > 1e-3) continue
+    const d = (s.a[0] - mid[0]) * n[0] + (s.a[1] - mid[1]) * n[1]
+    if (d > SAME && (best === undefined || d < best)) best = d
+  }
+  if (best === undefined) return undefined
+  const b: Pt = [mid[0] + n[0] * best, mid[1] + n[1] * best]
+  return {
+    key,
+    dim: 'pitch',
+    view: 'plan',
+    a: mid,
+    b,
+    value: best,
+    side: u,
+    rule: 'onFeature',
+    edit: PARAM('pitch'),
+  }
+}
+
+/**
  * The dimensions of the shown pass (proposal § 2D drawing view; the table in § Implementation
  * (PW9)): each only where its anchor exists in the moves.
  */
@@ -581,6 +624,17 @@ export function passDimensions(input: DimensionInput): Dimension[] {
     case 'drill': {
       const d = moves.drills[0]
       if (d !== undefined) out.push(...drillDims(d, k, input.radius))
+      break
+    }
+    // PW14: the decorative passes: rows' pitch (not a texture's strokes) and the max depth below
+    // the surface (the operation's own lowest level: the floor or the faced level)
+    case 'raster':
+    case 'crosshatch':
+    case 'texture': {
+      if (type !== 'texture') out.push(pitchDim(moves, k('pitch')))
+      const surface = cutLevels(input.operation).at(-1)
+      if (surface !== undefined && sec !== undefined)
+        out.push(zDim(k('depthMax'), 'depthMax', x, surface, sec.min[1], PARAM('depthMax')))
       break
     }
     default:

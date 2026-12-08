@@ -28,6 +28,9 @@ export const PASS_NAMES: Readonly<Record<PassType, string>> = {
   chamfer: 'Chamfer',
   engrave: 'Engraving',
   mark: 'Witness mark',
+  texture: 'Texture',
+  raster: 'Decorative raster',
+  crosshatch: 'Crosshatch',
 }
 
 /** `type`'s name for an operation of `kind` (a facing's clearing pass reads "Facing"). */

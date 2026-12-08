@@ -15,7 +15,7 @@
 import { alreadyCutOperations, recutUnits, roughingOwnerOf } from '../design/already-cut'
 import { topLevelUnits, unitOfOperation } from '../design/disabled'
 import type { PartDTO } from '../design/part.dto'
-import { machiningDTO, roughedPlanOperation } from '../plan/passes/roughing'
+import { machiningDTO, ownerPlanOperation } from '../plan/passes/roughing'
 import type { PlanDTO } from '../plan/plan.dto'
 import type { OperationRecord, RecordEntry } from './operation-record'
 import { runPlanHash } from './plan-hash'
@@ -199,28 +199,29 @@ export function foldRoughing(
   finished: readonly string[],
   stopped: ReadonlyMap<string, number>,
 ): { finished: string[]; stopped: Map<string, number> } {
-  const roughOf = new Map<string, string>()
+  // PW14: a decorative pass's `<op>_<type>` folds the same way (the owner: all its own-tool ops)
+  const roughOf = new Map<string, string[]>()
   for (const s of machiningDTO(plan).setups)
     for (const o of s.operations) {
-      const owner = roughedPlanOperation(o.id)
-      if (owner !== undefined && s.operations.some((x) => x.id === owner)) roughOf.set(owner, o.id)
+      const owner = ownerPlanOperation(o.id)
+      if (owner !== undefined && s.operations.some((x) => x.id === owner))
+        roughOf.set(owner, [...(roughOf.get(owner) ?? []), o.id])
     }
   if (roughOf.size === 0) return { finished: [...finished], stopped: new Map(stopped) }
-  const roughs = new Set(roughOf.values())
+  const roughs = new Set([...roughOf.values()].flat())
   const done = new Set(finished)
   const progress = (id: string) => (done.has(id) ? 1 : stopped.get(id))
   const outFinished = finished.filter((id) => {
     if (roughs.has(id)) return false
-    const rough = roughOf.get(id)
-    return rough === undefined || done.has(rough)
+    return (roughOf.get(id) ?? []).every((r) => done.has(r))
   })
   const outStopped = new Map<string, number>()
   for (const [id, p] of stopped) if (!roughs.has(id) && !roughOf.has(id)) outStopped.set(id, p)
-  for (const [owner, rough] of roughOf) {
-    if (done.has(owner) && done.has(rough)) continue
-    const own = progress(owner)
-    const theirs = progress(rough)
-    if (own !== undefined && theirs !== undefined) outStopped.set(owner, Math.min(own, theirs))
+  for (const [owner, list] of roughOf) {
+    const all = [owner, ...list]
+    if (all.every((x) => done.has(x))) continue
+    const ps = all.map(progress)
+    if (ps.every((x) => x !== undefined)) outStopped.set(owner, Math.min(...ps))
   }
   return { finished: outFinished, stopped: outStopped }
 }

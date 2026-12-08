@@ -46,7 +46,27 @@ export type StrategyKey = keyof StrategyDTO
 
 /** Strategy parameters each operation kind accepts. */
 export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[]>> = {
-  facing: ['direction', 'pattern', 'axis', 'overshoot', 'workAreaClip', 'floorAllowance'],
+  facing: [
+    'direction',
+    'pattern',
+    'axis',
+    'overshoot',
+    'workAreaClip',
+    'floorAllowance',
+    // PW14: a decorative pass's (passes/decor.ts)
+    'depthMax',
+    'depthMin',
+    'pitch',
+    'scallop',
+    'angle',
+    'angle2',
+    'strokeLength',
+    'strokeMin',
+    'overlap',
+    'variation',
+    'boundaryOffset',
+    'seed',
+  ],
   pocket: [
     // AC1: first, the Passes tab's Strategy select heads the clearing pass
     'clearing',
@@ -72,6 +92,19 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     // PW8: the roughing pass's (passes/fields.ts)
     'stockRadial',
     'stockAxial',
+    // PW14: a decorative pass's (passes/decor.ts)
+    'depthMax',
+    'depthMin',
+    'pitch',
+    'scallop',
+    'angle',
+    'angle2',
+    'strokeLength',
+    'strokeMin',
+    'overlap',
+    'variation',
+    'boundaryOffset',
+    'seed',
   ],
   drilling: [
     'cycle',
@@ -124,11 +157,28 @@ const LENGTH_KEYS = [
   'stockRadial',
   'stockAxial',
   'leadRadius',
+  'depthMax',
+  'pitch',
+  'scallop',
+  'strokeLength',
+  'boundaryOffset',
 ] as const
 type LengthKey = (typeof LENGTH_KEYS)[number]
 
 /** Strategy parameters entered as an angle (°). */
-const ANGLE_KEYS: ReadonlySet<StrategyKey> = new Set(['rampAngle', 'helixAngle'])
+const ANGLE_KEYS: ReadonlySet<StrategyKey> = new Set(['rampAngle', 'helixAngle', 'angle', 'angle2'])
+
+/**
+ * PW14: strategy parameters entered as plain numbers (percent, a seed): their range, and whether
+ * only whole numbers are taken.
+ */
+const NUMBER_KEYS: Readonly<Partial<Record<StrategyKey, readonly [number, number, boolean?]>>> = {
+  depthMin: [0, 100],
+  strokeMin: [0, 100],
+  overlap: [0, 90],
+  variation: [0, 100],
+  seed: [0, 999_999, true],
+}
 
 const Src = z.string().min(1).max(256)
 const clear = <S extends z.ZodType>(s: S) => s.nullable().optional()
@@ -193,6 +243,31 @@ export const StrategyArgSchema = z
     stockAxial: clear(Src).describe(
       'Roughing: stock to leave on the floor; default 0 (a through profile: a 0.5 mm skin)',
     ),
+    // PW14: decorative passes (texture, raster, crosshatch); described in plan.pass.types only
+    depthMax: clear(Src).describe(
+      'Decorative: deepest cut below the surface; default texture 0.5 mm, else 0.3 mm',
+    ),
+    depthMin: clear(Src).describe(
+      'Decorative: shallowest cut, % of the max depth; default texture 50, else 100 (no jitter)',
+    ),
+    pitch: clear(Src).describe(
+      'Decorative: distance between rows; default from the scallop, texture 1.5 × the contact radius',
+    ),
+    scallop: clear(Src).describe(
+      'Raster/crosshatch: target scallop height, sets the pitch when no pitch; default half the max depth',
+    ),
+    angle: clear(Src).describe('Decorative: row angle from X; default 0°, crosshatch 45°'),
+    angle2: clear(Src).describe('Crosshatch: second angle; default angle + 90°'),
+    strokeLength: clear(Src).describe('Texture: longest stroke; default 3 D'),
+    strokeMin: clear(Src).describe('Texture: shortest stroke, % of the longest; default 60'),
+    overlap: clear(Src).describe('Texture: stroke overlap along a row, %; default 20'),
+    variation: clear(Src).describe('Texture: random turn and shift of strokes, %; default 30'),
+    boundaryOffset: clear(Src).describe(
+      'Decorative: margin kept from the walls beyond the tool radius; default 0',
+    ),
+    seed: clear(Src).describe(
+      'Decorative: random seed 0–999999; default from the pass id (same seed, same toolpath)',
+    ),
   })
   .describe('Pass strategy parameters; omitted keys stay, null resets to the default')
 export type StrategyArgs = z.output<typeof StrategyArgSchema>
@@ -222,8 +297,20 @@ export function applyStrategyArgs(
       })
       continue
     }
+    const range = NUMBER_KEYS[key]
     if (value === null) delete next[key]
-    else if (ANGLE_KEYS.has(key) || (LENGTH_KEYS as readonly string[]).includes(key)) {
+    else if (range !== undefined) {
+      const n = Number(String(value).trim().replace(/%$/, ''))
+      const [min, max, whole] = range
+      if (!Number.isFinite(n) || n < min || n > max || (whole === true && !Number.isInteger(n)))
+        issues.push({
+          path: ['strategy', key],
+          rule: 'range',
+          message: `must be ${whole === true ? 'a whole number ' : ''}from ${min} to ${max}`,
+          params: { min, max },
+        })
+      else next[key] = n
+    } else if (ANGLE_KEYS.has(key) || (LENGTH_KEYS as readonly string[]).includes(key)) {
       const q = Quantity.parse(
         value as string,
         fieldContext(ANGLE_KEYS.has(key) ? 'angle' : 'length', units),
@@ -233,10 +320,16 @@ export function applyStrategyArgs(
     } else next[key] = value
   }
   if (issues.length > 0)
-    return fail('input.malformed', `${issues.length} strategy parameter(s) not for a ${kind}`, {
-      issues,
-      where: 'plan.operation.update',
-    })
+    return fail(
+      'input.malformed',
+      issues.every((i) => i.rule === 'notForKind')
+        ? `${issues.length} strategy parameter(s) not for a ${kind}`
+        : `${issues.length} strategy parameter(s) invalid for a ${kind}`,
+      {
+        issues,
+        where: 'plan.operation.update',
+      },
+    )
   return collect(parsed).map(() => next as StrategyDTO)
 }
 
@@ -426,7 +519,7 @@ export function holeDepth(
 }
 
 /** The material below the surface `on` along its normal (mm; the stock thickness on the top). */
-function materialBelow(on: string, allOps: readonly Operation[], stock: Stock): number {
+export function materialBelow(on: string, allOps: readonly Operation[], stock: Stock): number {
   const table = SurfaceTable.of(allOps, stock)
   return table
     .get(on)
