@@ -314,6 +314,13 @@ Status: accepted (user, Telegram 2026-12-08, with Pattern's: [patterns.md § Fol
 - **Agent API:** `fold` ("As design.pattern.add fold") and `connect: string | null` (a length) on `design.engraving.add` / `.update`. Results add `joined` (lines joined by Connect).
 - **UI:** the Area group gains **Fold** (as Pattern's), the Layout group a **Connect** switch with its tolerance, each with an (i). The viewport draws both Lines, so the motif continues over the fold.
 
+### Implemented (DF274)
+
+2026-12-08, on a branch. **Connect:** `geometry/line-connect.ts` (`connectLines`), applied after resolving (`resolve.ts`, `connected`); Waves at a 0.4 mm gap on a 150 × 100 lid: 81 → 9 lines (72 entries and lifts saved). **Fold:** `resolve.ts` (`resolveFolded`: placed over the developed area, lines crossing the hinge level-blended with `blendSteps`, then clipped to the portion, connected and mapped back); a Line on a plane in `design/plane.ts` (`planeRefusal`), `geometry/operations.ts` (`planeSolids`), `geometry/plane.ts` (`planeLocal`) and `toolpath/tilt.ts` (`tiltedTargets`: the Line's surface stays the plane). Results add `foldLines`.
+
+- **Proof:** `engraving/connect.test.ts`; `engraving/fold.test.ts` (diagonal tiles stepping from level 1 to 0.2 at a joint on the hinge: every run on the top ends where one on the plane starts, both at level 0.6; the plane Line evaluates); `plan/fold-plan.test.ts` (the plane Line in the tilted setup, generated).
+- **UI:** Connect is a switch in the Layout group with its tolerance below it (0.5 mm when switched on); Fold is in the Area group as Pattern's. The read-out adds "12 joined" and "40 on Plane 1".
+
 ## Decided here (not questions)
 
 - **Profile `on` is not extended** (EP-A). It would grow `design.profile.*`, the largest design tools (3.6 K + 3.0 K), and give one loop per operation. The Line keeps grooves of many paths in one operation.

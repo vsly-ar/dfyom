@@ -23,6 +23,11 @@ export const engravingMessages = {
   on: 'On',
   boundary: 'Boundary',
   boundaryFace: 'Whole face',
+  /** DF274: Fold (a plane the motif continues on) and Connect (join near line ends). */
+  fold: 'Fold',
+  foldOff: 'Off',
+  connect: 'Connect',
+  connectTolerance: 'Connect within',
   boundaryCenter: (i: 0 | 1) => (i === 0 ? 'Boundary u' : 'Boundary v'),
   boundaryRotation: 'Boundary rotation',
   margin: 'Margin',
@@ -79,8 +84,11 @@ export const engravingMessages = {
     tiles?: number,
     groove?: string,
     crossings?: number,
+    /** DF274: lines joined by Connect; the lines on the fold's plane. */
+    joined?: number,
+    folded?: { readonly lines: number; readonly plane: string },
   ) =>
-    `${tiles === undefined ? '' : `${tiles} ${tiles === 1 ? 'tile' : 'tiles'} · `}${lines} ${lines === 1 ? 'line' : 'lines'} · ${width} wide · ${length} of groove${groove === undefined ? '' : ` · grooves ≤ ${groove} wide`}${crossings === undefined || crossings === 0 ? '' : ` · ${crossings} ${crossings === 1 ? 'crossing' : 'crossings'}`}`,
+    `${tiles === undefined ? '' : `${tiles} ${tiles === 1 ? 'tile' : 'tiles'} · `}${lines} ${lines === 1 ? 'line' : 'lines'}${folded === undefined ? '' : ` · ${folded.lines} on ${folded.plane}`} · ${width} wide · ${length} of groove${groove === undefined ? '' : ` · grooves ≤ ${groove} wide`}${crossings === undefined || crossings === 0 ? '' : ` · ${crossings} ${crossings === 1 ? 'crossing' : 'crossings'}`}${joined === undefined || joined === 0 ? '' : ` · ${joined} joined`}`,
 
   /** DF229 HL6: the inspector fields' help tips, by field (docs/conventions/info-tips.md#copy-rules). */
   tips: {
@@ -147,6 +155,17 @@ export const engravingMessages = {
       what: 'Turns the boundary shape about its centre.',
       unset: '0°',
       more: { article: 'engraved-pattern', anchor: 'area' },
+    },
+    fold: {
+      what: 'Continues the motif over the edge onto a plane hinged there, as if the plane were unfolded flat; lines crossing the edge meet at the same depth.',
+      unset: 'off',
+      more: { article: 'engraved-pattern', anchor: 'area' },
+    },
+    connect: {
+      what: 'Joins line ends closer than this into one groove with a short bridge, so the tool lifts less.',
+      typical: '0.2–1 mm',
+      unset: 'off',
+      more: { article: 'engraved-pattern', anchor: 'layout' },
     },
     margin: {
       what: 'Keeps the motif this far inside the boundary or the face edge.',

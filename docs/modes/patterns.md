@@ -360,6 +360,13 @@ Status: accepted (user, Telegram 2026-12-08: "can a 'wrap' or 'connect' option b
 - **Agent API:** `fold: string | null` (a plane id) on `design.pattern.add` / `.update` (one plane for now; a plain id keeps `tools/list` inside its budget). Results add `foldCells` (cells or fragments on the plane). The plane's pocket shows in `operationIds` and takes `design.operation.tool.*`.
 - **UI:** the Area group gains a **Fold** select: Off, or a plane hinged on an edge of `on` (planes that cannot fold are not listed), with an (i). The read-out adds the plane's share ("312 cells · 48 on Plane 1"). The viewport draws both pockets' outlines, so the pattern continues over the fold.
 
+### Implemented (DF274)
+
+2026-12-08, on a branch. Code: `geometry/fold.ts` (`develop`: the hinge ends in both frames, D as a rotation by a multiple of 90° plus an offset, `foldHinge`), `design/fold.ts` (the rules, the fold records, `foldablePlanes` for the inspector), `pattern/layout.ts` (`resolveFolded`: the developed layout, clipped exactly at the portion, mapped back), the owned records in `pattern/pattern.ts`; the stored record carries `fold: { area, home, portion, back? }` (`FoldRecord`, shape.dto.ts). `ExpansionContext.planes` gives expansions the part's planes.
+
+- **Proof:** `geometry/fold.test.ts` (every face with each neighbour's plane on the shared edge at 15°, 40° and 70°: 72 developments, rigid, the flap beyond the hinge; a plane of the face itself refused), `pattern/fold.test.ts` (the plane's cells on the top's 10 mm pitch with no phase jump; each cell split at the hinge meets its other half there, 6 mm tall together; the plane pocket removes its area × depth less the shared wedge; the refusals), `plan/fold-plan.test.ts` (the plane pocket planned in the tilted setup, toolpaths generated).
+- **UI:** the Fold select in the Area group lists only the planes that fold over `on` and is hidden when there are none; the read-out adds "48 on Plane 1".
+
 ## Decided here (not questions)
 
 - **Feature, not a Clones row:** PT-A. Clones stay for functional repeats.

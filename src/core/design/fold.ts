@@ -11,7 +11,7 @@ import { develop, type Development } from '../geometry/fold'
 import type { Stock } from '../library/stock'
 import type { ExpansionContext } from './feature'
 import type { Operation } from './operation'
-import { planeGeometry } from './plane'
+import { planeGeometry, type UserPlane } from './plane'
 import type { FoldRecord } from './shape.dto'
 
 /** A plane a feature folds over, developed into its `on` face frame. */
@@ -94,4 +94,17 @@ export const foldRole = (planeId: string, what: 'Pocket' | 'Line'): string => `$
 export function foldRolePlane(role: string): string | undefined {
   const m = /^(plane[1-9]\d*)(Pocket|Line)$/.exec(role)
   return m?.[1]
+}
+
+/** The planes that fold over `on` (hinged on one of its edges, beyond it): the inspector's list. */
+export function foldablePlanes(
+  on: string,
+  planes: readonly UserPlane[] | undefined,
+  stock: Stock,
+): UserPlane[] {
+  const direction = stockFaceDirection(on)
+  if (direction === undefined) return []
+  return (planes ?? []).filter(
+    (p) => develop(direction, planeGeometry(p), stockSize(stock)) !== 'foldHinge',
+  )
 }
