@@ -32,6 +32,9 @@ import { namedPlanMessages } from './labels'
 import type { PassFeeds, ResolvedFeeds } from './feeds'
 import type { PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
+import { surfacePlane } from './order'
+import { planeGeometry } from '../design/plane'
+import { tiltGeometry, type TiltGeometry } from '../geometry/plane'
 import { loadPlan, setupOf, type LoadedPlan } from './plan'
 import { planMaterialBands, planThroughDepths } from './through'
 import type { MaterialBand, MaterialCover } from '../geometry/through-depth'
@@ -74,9 +77,22 @@ export interface PlanOperationInput {
      * through the setup record.
      */
     readonly placement?: { readonly x?: number | undefined; readonly y?: number | undefined }
+    /** Above Z0 (a tilted setup's: above the stock's highest point, SM-10c). */
     readonly clearanceHeight: number
     readonly retractHeight: number
+    /**
+     * Stock model SM-10c: a tilted setup's frame (`tiltGeometry`: the plane's frame at the corner
+     * of the stock's footprint, Z0 on the plane); generators get it as their face frame. Absent =
+     * an axis setup. Doc: docs/architecture/stock-model.md#sm-10c-implemented
+     */
+    readonly tilt?: TiltGeometry
   }
+  /**
+   * SM-10c: on a tilted setup, how deep a whole-plane facing earlier in the plan faced the plane
+   * (mm): no material is left above w = −planeFaced, so a later operation starts there at the
+   * latest. Absent = none.
+   */
+  readonly planeFaced?: number
   /** The tool copy and its id in the plan's snapshots (`Toolpath.tool`). */
   readonly tool: Tool
   readonly toolSnapshotId: string
@@ -240,6 +256,8 @@ export function planOperationInputs(
     const moved = zero[0] !== 0 || zero[1] !== 0
     // the clearance height follows the workholding unless the user set it (WH-C)
     const holding = setupWorkholding(own, plan)
+    // SM-10c: a tilted setup's frame; its clearance counts from the stock's highest point
+    const tilt = setupTilt(own, plan)
     const setup = {
       id: own.id,
       direction: setupDirection(own),
@@ -247,8 +265,9 @@ export function planOperationInputs(
       ...(moved ? { zero } : {}),
       workOffset: own.workOffset,
       ...(own.placement === undefined ? {} : { placement: own.placement }),
-      clearanceHeight: holding.clearance,
+      clearanceHeight: holding.clearance + (tilt?.top ?? 0),
       retractHeight: length(own.retractHeight),
+      ...(tilt === undefined ? {} : { tilt }),
     }
     return { zero, moved, holding, setup }
   }
@@ -285,9 +304,19 @@ export function planOperationInputs(
   const isCut = cutTest(plan.dto.design.part)
   let chain = ''
   let previous: string | undefined
+  // SM-10c: per user plane, the deepest whole-plane facing so far in machining order
+  const faced = new Map<string, number>()
+  const byId = new Map(plan.part.operations.map((o) => [o.id, o]))
   plan.operations.forEach((op, index) => {
     const own = setupOf(plan, op.id)
     const { zero, moved, holding, setup } = setupInput(own)
+    const planeFaced = own.plane === undefined ? undefined : faced.get(own.plane)
+    if (own.plane !== undefined)
+      for (const id of op.designOperationIds) {
+        const o = byId.get(id)
+        if (o?.kind === 'facing' && surfacePlane(o.on, byId, plan.part.planes) === own.plane)
+          faced.set(own.plane, Math.max(faced.get(own.plane) ?? 0, o.depth.canonical))
+      }
     const used = plan.dto.snapshots.filter(
       (s) => s.id === op.tool || s.id === plan.dto.design.part.stock || s.id === plan.dto.machine,
     )
@@ -312,7 +341,9 @@ export function planOperationInputs(
     previous = op.id
     if (!wanted(op.id)) return
     const e = evaluateOperation(plan, op)
-    const through = planThroughDepths(plan, port)
+    // SM-10c: the axis analyses (through depths, material bands) leave a plane's operations out
+    const tilted = setup.tilt !== undefined
+    const through = tilted ? new Map<string, number>() : planThroughDepths(plan, port)
     const throughDepths = new Map<string, number>()
     for (const o of e.ops) {
       // DF122 R4: a through roughing profile stops above the material its owner cuts through
@@ -322,12 +353,13 @@ export function planOperationInputs(
     // facings, pockets, profiles and Lines machine one design operation each (a recut Line's
     // material top: DF135 C4 follow-up)
     const material =
-      e.kind === 'facing' || e.kind === 'pocket' || e.kind === 'profile' || e.kind === 'line'
+      !tilted &&
+      (e.kind === 'facing' || e.kind === 'pocket' || e.kind === 'profile' || e.kind === 'line')
         ? planMaterialBands(plan, port).get(e.ops[0]?.id ?? '')
         : undefined
     const materials = new Map<string, MaterialBand>()
     // per hole, and per chamfer (a recut chamfer's bevel already cut: DF135 C4 follow-up)
-    if (e.kind === 'drilling' || e.kind === 'chamfer')
+    if (!tilted && (e.kind === 'drilling' || e.kind === 'chamfer'))
       for (const o of e.ops) {
         const m = planMaterialBands(plan, port).get(o.id)
         if (m !== undefined) materials.set(o.id, m)
@@ -407,6 +439,7 @@ export function planOperationInputs(
       ...(material === undefined ? {} : { material }),
       ...(materials.size === 0 ? {} : { materials }),
       ...(previousPlanOperationId === undefined ? {} : { previousPlanOperationId }),
+      ...(planeFaced === undefined ? {} : { planeFaced }),
       ...(isCut(op) ? { cut: true as const } : {}),
       ...(keepOut === undefined ? {} : { keepOut }),
       ...(aid === undefined ? {} : { aid }),
@@ -516,4 +549,21 @@ function wallSlot(plan: LoadedPlan, op: Operation | undefined): number | undefin
   if (cut === undefined) return undefined
   const tool = evaluateOperation(plan, cut).tool
   return tool.isSome() ? tool.unwrap().diameter.canonical : undefined
+}
+
+/**
+ * SM-10c: a tilted setup's frame (`tiltGeometry` of its plane over the plan's stock); undefined
+ * for an axis setup or a plane the part no longer has (the plan's checks refuse that).
+ */
+export function setupTilt(
+  setup: Pick<SetupDTO, 'plane'>,
+  plan: Pick<LoadedPlan, 'part' | 'stock'>,
+): TiltGeometry | undefined {
+  const plane = plan.part.planes?.find((p) => p.id === setup.plane)
+  if (setup.plane === undefined || plane === undefined) return undefined
+  return tiltGeometry(planeGeometry(plane), {
+    length: plan.stock.length.canonical,
+    width: plan.stock.width.canonical,
+    thickness: plan.stock.thickness.canonical,
+  })
 }

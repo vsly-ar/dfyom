@@ -37,6 +37,11 @@ export interface SetupWcs {
   readonly rotation: WcsRotation
   readonly size: Vec2
   readonly zero?: Vec2
+  /**
+   * SM-10c: a tilted setup's operation is generated with its own stock top as Z0 (`lift` above
+   * the plane); turning it into the WCS adds `lift` to every Z. Absent = 0 (axis setups).
+   */
+  readonly lift?: number
 }
 
 /** A zero that moves nothing (absent or `[0, 0]`) is left out, so goldens stay byte-identical. */
@@ -100,10 +105,13 @@ export function fromWcs(q: Vec2, wcs: SetupWcs): Vec2 {
 
 const xyz = (p: Vec3, wcs: SetupWcs): Vec3 => {
   const [x, y] = toWcs([p[0], p[1]], wcs)
-  return [x, y, p[2]]
+  return [x, y, wcs.lift === undefined ? p[2] : p[2] + wcs.lift]
 }
 
-/** A move in the WCS: positions and arc centers turn; Z, feeds and arc sense (a rotation) stay. */
+/**
+ * A move in the WCS: positions and arc centers turn; feeds and arc sense (a rotation) stay; Z
+ * stays (but a tilted setup's `lift`).
+ */
 function turnMove(m: Move, wcs: SetupWcs): Move {
   switch (m.kind) {
     case 'rapid':
@@ -112,8 +120,13 @@ function turnMove(m: Move, wcs: SetupWcs): Move {
       return { ...m, to: xyz(m.to, wcs) }
     case 'arc':
       return { ...m, to: xyz(m.to, wcs), center: toWcs(m.center, wcs) }
-    case 'drill':
-      return { ...m, at: toWcs(m.at, wcs) }
+    case 'drill': {
+      const at = toWcs(m.at, wcs)
+      const l = wcs.lift
+      return l === undefined
+        ? { ...m, at }
+        : { ...m, at, top: m.top + l, bottom: m.bottom + l, retract: m.retract + l }
+    }
   }
 }
 
@@ -162,6 +175,37 @@ export function setupFrame(
           : [v, neg(u)]
   const [a, b] = fromWcs([0, 0], wcs)
   return { origin: applyPlacement(face, [a, b, 0]), u: x, v: y, n }
+}
+
+/**
+ * SM-10c: the WCS of a frame whose footprint is `size` (a tilted setup's, `tiltGeometry`): the
+ * quarter turn and the work zero as `setupWcs` takes them for a face; undefined when it moves
+ * nothing.
+ */
+export function frameWcs(size: Vec2, rotation: WcsRotation, zero?: Vec2): SetupWcs | undefined {
+  const z = movedZero(zero)
+  if (rotation === 0 && z === undefined) return undefined
+  return { rotation, size, ...(z === undefined ? {} : { zero: z }) }
+}
+
+/**
+ * SM-10c: the WCS of `wcs` over the frame `base` (part frame), as `setupFrame` places it over a
+ * face frame: turned about `base.n`, its origin at the work zero.
+ */
+export function wcsPlacement(base: Placement, wcs: SetupWcs | undefined): Placement {
+  if (wcs === undefined) return base
+  const { u, v, n } = base
+  const neg = (a: Vec3): Vec3 => [-a[0] || 0, -a[1] || 0, -a[2] || 0]
+  const [x, y] =
+    wcs.rotation === 0
+      ? [u, v]
+      : wcs.rotation === 90
+        ? [neg(v), u]
+        : wcs.rotation === 180
+          ? [neg(u), neg(v)]
+          : [v, neg(u)]
+  const [a, b] = fromWcs([0, 0], wcs)
+  return { origin: applyPlacement(base, [a, b, 0]), u: x, v: y, n }
 }
 
 /**

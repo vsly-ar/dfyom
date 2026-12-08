@@ -12,6 +12,7 @@ import {
   RECORD_ID_PATTERN,
 } from '../design/part.dto'
 import { DIRECTIONS as FACE_DIRECTIONS } from '../geometry/face'
+import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { NAME_MAX, quantityDto } from '../library/item'
 import { FeedsLevelSchema } from '../library/machine.dto'
 import { LOAD_MAX, LOAD_MIN, LOAD_STEP } from '../feeds-speeds/levels'
@@ -371,6 +372,14 @@ export const PassDtoSchema = z
   })
 export type PassDTO = z.output<typeof PassDtoSchema>
 
+/**
+ * What holds a tilted setup at its angle (stock model SM-10c, STQ8): a sine vise, an angle plate
+ * or a wedge, drawn as a wedge under the stock, no obstacle above it.
+ * Doc: docs/architecture/stock-model.md#the-tilted-setup-plan
+ */
+export const TILT_FIXTURES = ['sineVise', 'anglePlate', 'wedge'] as const
+export type TiltFixture = (typeof TILT_FIXTURES)[number]
+
 /** Setup rotations about the spindle axis, degrees (docs/modes/plan-v0.2.md#setups-from-face-directions). */
 export const SETUP_ROTATIONS = [0, 90, 180, 270] as const
 export type SetupRotation = (typeof SETUP_ROTATIONS)[number]
@@ -406,6 +415,20 @@ export const SetupDtoSchema = z
       .literal(SETUP_ROTATIONS)
       .optional()
       .describe('Degrees about the spindle axis; absent = 0'),
+    // stock model SM-10c: docs/architecture/stock-model.md#the-tilted-setup-plan
+    plane: z
+      .string()
+      .regex(PLANE_ID_PATTERN)
+      .optional()
+      .describe(
+        'A tilted setup: the user plane that faces the spindle (its base face is `direction`); absent = an axis setup',
+      ),
+    fixture: z
+      .enum(TILT_FIXTURES)
+      .optional()
+      .describe(
+        'What holds a tilted setup at its angle (a wedge under the stock, no obstacle above it); only with `plane`; absent = sineVise',
+      ),
     workOffset: z.literal('G54').describe('Work coordinate system (v0.1: G54 only)'),
     clearanceHeight: length().describe('Up from the stock top'),
     clearanceHeightSet: z
@@ -453,6 +476,22 @@ export const SetupDtoSchema = z
     ),
   })
   .superRefine((s, ctx) => {
+    // SM-10c (STQ8): a tilted setup's fixture is its own; no item stands on or beside the stock
+    if (s.fixture !== undefined && s.plane === undefined)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fixture'],
+        message: 'fixtureNeedsPlane: only on a tilted setup',
+      })
+    if (s.plane !== undefined)
+      (s.workholding ?? []).forEach((w, i) => {
+        if (w.kind !== 'base')
+          ctx.addIssue({
+            code: 'custom',
+            path: ['workholding', i],
+            message: 'tiltedWorkholding: a tilted setup is held by its fixture (no clamps or vise)',
+          })
+      })
     // targets of this setup only (a validation rule, not a type limit: cross-setup targets may
     // relax it, proposal § Later: cross-setup targets); unique pass ids; one pass of a type per
     // operation

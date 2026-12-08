@@ -21,7 +21,8 @@ import type { Machine } from '../../library/machine'
 import { toolpathTool } from '../../toolpath/inputs'
 import type { Move, Pass, Toolpath, ToolpathTool, Vec3 } from '../../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../../toolpath/motion-time'
-import type { SimulateInput, SimulateSetup } from '../../toolpath/simulate'
+import { simulateTilt, type SimulateInput, type SimulateSetup } from '../../toolpath/simulate'
+import { setupTilt } from '../inputs'
 import { arcSweep, expandDrill, feedLength } from '../../toolpath/stats'
 import { fromWcs, setupWcs, toWcs } from '../../toolpath/wcs'
 import { simulationCell, type SimPreset } from '../../run/sim/column-map'
@@ -270,7 +271,11 @@ export function planSimInput(
   if (needed.length > 0) return { kind: 'waiting', missing: needed }
   const home = units[first]!.setup
   const zeroOf = (s: SetupDTO): Vec2 => opts.zeroOf?.(s) ?? setupAlignment(plan, s).zero
-  const frames = setupFrames(setupDirection(home), setupRotation(home), stock, zeroOf(home))
+  // SM-10c: a tilted setup is not simulated in Run yet (SM-10d), as a side setup
+  const frames =
+    home.plane === undefined
+      ? setupFrames(setupDirection(home), setupRotation(home), stock, zeroOf(home))
+      : undefined
   if (frames === undefined) return { kind: 'side' }
   const preset = opts.preset ?? 'balanced'
   const cell = simulationCell(stock, preset)
@@ -289,8 +294,16 @@ export function planSimInput(
       toolpaths.push({ tool: u0.tool, toolpath: { ...u0.toolpath, passes } })
     }
     const direction = setupDirection(setup)
-    if (direction !== '+z' && direction !== '-z') sides = true
-    setups.push({ direction, rotation: setupRotation(setup), zero: zeroOf(setup), toolpaths })
+    // SM-10c: an earlier tilted setup sweeps in its frame (into every family, as a side setup)
+    const tilt = setupTilt(setup, plan)
+    if (tilt !== undefined || (direction !== '+z' && direction !== '-z')) sides = true
+    setups.push({
+      direction,
+      rotation: setupRotation(setup),
+      zero: zeroOf(setup),
+      ...(tilt === undefined ? {} : { tilt: simulateTilt(tilt) }),
+      toolpaths,
+    })
   }
   const stamps = opts.stamps ?? []
   for (const st of stamps)

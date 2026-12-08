@@ -38,7 +38,8 @@ import type { ToolpathCache } from '../toolpath/cache'
 import type { SetupLinks } from '../toolpath/links'
 import type { TravelSeed } from '../toolpath/travel'
 import { STOCK_CELL } from '../toolpath/stock-heights'
-import { fromWcs, setupWcs, toWcs, type SetupWcs } from '../toolpath/wcs'
+import { frameWcs, fromWcs, setupWcs, toWcs, type SetupWcs } from '../toolpath/wcs'
+import { tiltGround } from '../toolpath/tilt'
 import { stockSizeOf } from './aids'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { PlanWarning } from './checks'
@@ -54,9 +55,18 @@ export interface Before {
   readonly toolpath: Toolpath
 }
 
+/**
+ * The setup's approach (SM-10c): its user plane, else its face. Setups of one approach share a
+ * stock frame (up to their WCS), so one's cut carries into another's field.
+ */
+const approachOf = (s: Frame): string => s.tilt?.plane.id ?? s.direction
+
 function wcsOf(plan: LoadedPlan, s: Frame): SetupWcs {
+  const t = s.tilt
   return (
-    setupWcs(s.direction, s.rotation, stockSizeOf(plan), s.zero) ?? {
+    (t === undefined
+      ? setupWcs(s.direction, s.rotation, stockSizeOf(plan), s.zero)
+      : frameWcs([t.stock.length, t.stock.width], s.rotation, s.zero)) ?? {
       rotation: 0,
       size: [0, 0],
     }
@@ -90,7 +100,7 @@ const EMPTY: MaterialCheck = { hits: [], engagements: [] }
 function earlierOf(plan: LoadedPlan, first: Frame, before: readonly Before[]): TravelSeed[] {
   const here = wcsOf(plan, first)
   return before
-    .filter((b) => b.input.setup.direction === first.direction)
+    .filter((b) => approachOf(b.input.setup) === approachOf(first))
     .map((b) => ({
       tool: toolpathTool(b.input.tool, b.input.toolSnapshotId),
       toolpath: reframe(b.toolpath, wcsOf(plan, b.input.setup), here),
@@ -168,7 +178,7 @@ export function setupClaims(
 ): SetupClaims | undefined {
   if (port === undefined) return undefined
   const cached = planStamps(plan, port)
-  const at = JSON.stringify([frame.direction, frame.rotation, frame.zero ?? null])
+  const at = JSON.stringify([approachOf(frame), frame.rotation, frame.zero ?? null])
   const hit = cached.claims.get(at)
   if (hit !== undefined) return hit
   const made = frameClaims(plan, frame, port, cached)
@@ -182,7 +192,9 @@ function frameClaims(
   port: Region2dPort,
   { stamps, key }: PlanStamps,
 ): SetupClaims {
-  const own = stamps.filter((st) => st.direction === frame.direction)
+  // a tilted setup has no as-cut claims (the stamps are of the ±z faces)
+  const own =
+    frame.tilt === undefined ? stamps.filter((st) => st.direction === frame.direction) : []
   if (own.length === 0) return { claims: [], key: '' }
   const wcs = wcsOf(plan, frame)
   const face = localStock(frame.direction, stockSizeOf(plan))
@@ -274,7 +286,7 @@ function setupTravel(
   const same =
     first === undefined || before === undefined
       ? []
-      : before.filter((b) => b.input.setup.direction === first.setup.direction)
+      : before.filter((b) => approachOf(b.input.setup) === approachOf(first.setup))
   const claims = first === undefined ? undefined : setupClaims(plan, first.setup, port)
   return {
     seed: first === undefined ? [] : earlierOf(plan, first.setup, same),
@@ -313,7 +325,9 @@ function checkSetup(
       ...(path === undefined || recut[i] === true ? { skip: true } : {}),
     }
   })
-  const face = localStock(first.setup.direction, stockSizeOf(plan))
+  // SM-10c: a tilted setup's field covers its footprint, its top the tilted stock box
+  const tilt = first.setup.tilt
+  const face = tilt?.stock ?? localStock(first.setup.direction, stockSizeOf(plan))
   const stock: [number, number] =
     first.setup.rotation % 180 !== 0 ? [face.width, face.length] : [face.length, face.width]
   const zero = first.setup.zero ?? [0, 0]
@@ -326,6 +340,7 @@ function checkSetup(
     [-zero[0], -zero[1]],
     [...ops.map((o) => o.toolpath), ...earlier.map((b) => b.toolpath)],
     radius,
+    tilt === undefined ? undefined : tiltGround(tilt, first.setup.rotation, first.setup.zero),
   )
   for (const b of earlier) cutField(field, b.tool, b.toolpath)
   // what the claims stand on: the setup's already-cut operations (and each other)
@@ -366,7 +381,7 @@ export async function earlierSetups(
     )
     if (ins.isErr()) return undefined
     for (const input of ins.unwrap()) {
-      if (input.setup.direction !== first.setup.direction) continue
+      if (approachOf(input.setup) !== approachOf(first.setup)) continue
       const tp = await ensureToolpath(
         services.toolpaths,
         services.workers,
@@ -427,11 +442,12 @@ function currentBefore(
   setup: SetupDTO,
 ): Before[] | undefined {
   const index = plan.setups.findIndex((s) => s.id === setup.id)
-  const direction = inputs.find((i) => i.setup.id === setup.id)?.setup.direction
+  const own = inputs.find((i) => i.setup.id === setup.id)?.setup
+  const approach = own === undefined ? undefined : approachOf(own)
   const earlierIds = new Set(plan.setups.slice(0, Math.max(0, index)).map((s) => s.id))
   const before: Before[] = []
   for (const input of inputs) {
-    if (!earlierIds.has(input.setup.id) || input.setup.direction !== direction) continue
+    if (!earlierIds.has(input.setup.id) || approachOf(input.setup) !== approach) continue
     const tp = toolpaths.get(input.inputHash)
     if (tp === undefined) return undefined
     before.push({ input, toolpath: tp })

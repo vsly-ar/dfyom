@@ -8,7 +8,12 @@
 import type { StockSize } from '../geometry/face'
 import type { Toolpath } from '../toolpath/model'
 import { toolpathTool } from '../toolpath/inputs'
-import { SIMULATE_CELL_MIN, type SimulateInput, type SimulateSetup } from '../toolpath/simulate'
+import {
+  SIMULATE_CELL_MIN,
+  simulateTilt,
+  type SimulateInput,
+  type SimulateSetup,
+} from '../toolpath/simulate'
 import type { AsCutStamp } from './in-process-stock'
 import type { PlanOperationInput } from './inputs'
 
@@ -47,6 +52,8 @@ function setupsOf(entries: readonly UpstreamEntry[]): SimulateSetup[] {
           direction: input.setup.direction,
           rotation: input.setup.rotation,
           zero: input.setup.zero,
+          // SM-10c: a tilted setup sweeps in its frame
+          ...(input.setup.tilt === undefined ? {} : { tilt: simulateTilt(input.setup.tilt) }),
           toolpaths: [tp],
         },
       })

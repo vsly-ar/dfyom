@@ -26,7 +26,9 @@ import type { Stock } from '../library/stock'
 import { Quantity } from '../quantity/quantity'
 import { Rational } from '../quantity/rational'
 import { Tolerance } from '../quantity/tolerance'
-import { depthBelow } from './plane'
+import type { Placement } from '../geometry/model'
+import { depthUnder } from '../geometry/plane'
+import { depthBelow, userPlaneFrame } from './plane'
 import { roundRadius, roundRadiusHolds } from './round'
 import {
   bottomEdgeFace,
@@ -169,6 +171,12 @@ class StockLevels {
   }
 }
 
+/** A user plane's frame and the stock size (float64 mm). */
+interface PlaneFrameOf {
+  readonly frame: Placement
+  readonly stock: { readonly length: number; readonly width: number; readonly thickness: number }
+}
+
 /** `SurfaceTable.of`: tables by operations array, then stock (weakly held). */
 const memo = new WeakMap<readonly Operation[], WeakMap<Stock, SurfaceTable>>()
 
@@ -179,6 +187,8 @@ export class SurfaceTable {
     private readonly levels: StockLevels,
     /** Per user plane, the deepest material below it (µm-rounded, SM-10b). */
     private readonly planeDepths: ReadonlyMap<string, Rational> = new Map(),
+    /** Per user plane, its frame and the stock (float64), for the depth under a footprint (SM-10c). */
+    private readonly planeFrames: ReadonlyMap<string, PlaneFrameOf> = new Map(),
   ) {}
 
   /**
@@ -213,9 +223,18 @@ export class SurfaceTable {
       })
     for (const d of DIRECTIONS) put(STOCK_FACE[d], -1, d, levels.face(d), true)
     const below = new Map<string, Rational>()
+    const frames = new Map<string, PlaneFrameOf>()
     for (const p of planes ?? []) {
       put(p.id, -1, p.face, exactLevel(zero), true, p.id)
       below.set(p.id, micrometres(depthBelow(p, stock)))
+      frames.set(p.id, {
+        frame: userPlaneFrame(p, stock),
+        stock: {
+          length: stock.length.canonical,
+          width: stock.width.canonical,
+          thickness: stock.thickness.canonical,
+        },
+      })
     }
     ops.forEach((op, i) => {
       // `on` must be earlier; a dangling `on` leaves the surface out (reported by checkReferences
@@ -277,7 +296,7 @@ export class SurfaceTable {
           break
       }
     })
-    return new SurfaceTable(map, levels, below)
+    return new SurfaceTable(map, levels, below, frames)
   }
 
   /**
@@ -315,6 +334,18 @@ export class SurfaceTable {
    */
   extentOf(e: SurfaceEntry): Rational {
     return e.plane === undefined ? this.extent(e.direction) : this.planeDepths.get(e.plane)!
+  }
+
+  /**
+   * The stock below `e` under a footprint (the disc of `radius` about `center`, `e`'s frame): on
+   * a user plane the least material below the plane over it (SM-10c, µm-rounded, `depthUnder`),
+   * so an operation elsewhere on the plane cannot break through unseen; else `extentOf`.
+   */
+  extentUnder(e: SurfaceEntry, center: readonly [number, number], radius: number): Rational {
+    const p = e.plane === undefined ? undefined : this.planeFrames.get(e.plane)
+    if (p === undefined) return this.extentOf(e)
+    const d = depthUnder(p.frame, p.stock, center, radius)
+    return d === undefined ? this.extentOf(e) : micrometres(d)
   }
 
   /**

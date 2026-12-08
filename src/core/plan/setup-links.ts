@@ -6,6 +6,8 @@
  * Doc: docs/modes/safe-links.md#agent-api-and-settings
  */
 import type { Holder } from '../library/holder'
+import type { TiltGeometry } from '../geometry/plane'
+import { tiltGround } from '../toolpath/tilt'
 import type { Machine } from '../library/machine'
 import { Quantity } from '../quantity/quantity'
 import type { Option } from '../../shared/result'
@@ -157,6 +159,10 @@ export function cachedSetupLinks(
   // the toolpaths are in the WCS: a moved work zero (alignment DF78) moves the stock and items
   const zero = inputs[0]?.setup.zero
   if (zero !== undefined) settings = { ...settings, zero: [zero[0], zero[1]] }
+  // SM-10c: a tilted setup links at its clearance (above the stock's highest point) over the
+  // tilted stock box, in its footprint
+  const tilt = inputs[0]?.setup.tilt
+  if (tilt !== undefined) settings = tiltedLinkSettings(settings, inputs[0]!.setup, tilt)
   // an already-cut operation (DF135) changes the links but not its hash
   const key = JSON.stringify([
     inputs.map((i) => (i.cut === true ? `${i.inputHash}:cut` : i.inputHash)),
@@ -182,6 +188,27 @@ export function cachedSetupLinks(
   cache.set(key, { toolpaths: objects, links })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
   return links
+}
+
+/**
+ * SM-10c: a tilted setup's link settings: full retraction (the lowered links' cleared footprint
+ * stands on a flat stock top), the program's clearance, the footprint turned as the WCS, the
+ * deepest material as the through depth and the stock box as the travel pass's field top.
+ */
+function tiltedLinkSettings(
+  settings: LinkSettings,
+  setup: PlanOperationInput['setup'],
+  tilt: TiltGeometry,
+): LinkSettings {
+  const { length: L, width: W, thickness } = tilt.stock
+  const turned = setup.rotation % 180 !== 0
+  return {
+    ...settings,
+    retraction: 'full',
+    clearance: setup.clearanceHeight,
+    stock: [turned ? W : L, turned ? L : W, thickness],
+    ground: tiltGround(tilt, setup.rotation, setup.zero),
+  }
 }
 
 /**

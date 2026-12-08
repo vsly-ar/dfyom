@@ -165,3 +165,173 @@ export function planeLocal<O extends OperationGeometry>(
         : op
   return { op: moved as O, stock: local, shift: [u0, v0] }
 }
+
+/**
+ * The stock box's material along the line through `(u, v)` of `frame` along its `n`: the w range
+ * [lo, hi] where the line is inside the box (part frame [0, L] × [0, W] × [−T, 0]); undefined
+ * when the line misses it. Float64.
+ */
+export function columnIn(
+  frame: Placement,
+  stock: StockSize,
+  u: number,
+  v: number,
+): readonly [number, number] | undefined {
+  const p = applyPlacement(frame, [u, v, 0])
+  const box: readonly (readonly [number, number])[] = [
+    [0, stock.length],
+    [0, stock.width],
+    [-stock.thickness, 0],
+  ]
+  let lo = -Infinity
+  let hi = Infinity
+  for (let a = 0; a < 3; a++) {
+    const d = frame.n[a]!
+    const [b0, b1] = box[a]!
+    if (Math.abs(d) < 1e-15) {
+      if (p[a]! < b0 - 1e-9 || p[a]! > b1 + 1e-9) return undefined
+      continue
+    }
+    const t0 = (b0 - p[a]!) / d
+    const t1 = (b1 - p[a]!) / d
+    lo = Math.max(lo, Math.min(t0, t1))
+    hi = Math.min(hi, Math.max(t0, t1))
+  }
+  return lo <= hi + 1e-12 ? [lo, Math.max(lo, hi)] : undefined
+}
+
+/**
+ * The highest and lowest w of the stock box inside the prism over the (u, v) box `[lo, hi]` of
+ * `frame` (SM-10c, the stock top over an operation's region): the box clipped by the prism's four
+ * planes is convex, so both lie at a vertex – every vertex is a meeting of three of the ten
+ * planes, tried in turn (exact up to float rounding). Undefined when the prism misses the stock.
+ */
+export function stockWOver(
+  frame: Placement,
+  stock: StockSize,
+  lo: Vec2,
+  hi: Vec2,
+): { readonly top: number; readonly bottom: number } | undefined {
+  // half-spaces a·x ≤ b in the part frame
+  const rows: { a: Vec3; b: number }[] = []
+  const neg = (a: Vec3): Vec3 => [-a[0], -a[1], -a[2]]
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  rows.push({ a: [1, 0, 0], b: stock.length }, { a: [-1, 0, 0], b: 0 })
+  rows.push({ a: [0, 1, 0], b: stock.width }, { a: [0, -1, 0], b: 0 })
+  rows.push({ a: [0, 0, 1], b: 0 }, { a: [0, 0, -1], b: stock.thickness })
+  const o = frame.origin
+  // u(x) = (x − o)·U ≤ hi[0]  ⇔  U·x ≤ hi[0] + o·U
+  rows.push({ a: frame.u, b: hi[0] + dot(o, frame.u) })
+  rows.push({ a: neg(frame.u), b: -lo[0] - dot(o, frame.u) })
+  rows.push({ a: frame.v, b: hi[1] + dot(o, frame.v) })
+  rows.push({ a: neg(frame.v), b: -lo[1] - dot(o, frame.v) })
+  const scale = Math.max(stock.length, stock.width, stock.thickness, 1)
+  const tol = 1e-9 * scale
+  let top = -Infinity
+  let bottom = Infinity
+  const n = rows.length
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++)
+      for (let k = j + 1; k < n; k++) {
+        const x = solve3(rows[i]!, rows[j]!, rows[k]!)
+        if (x === undefined) continue
+        if (!rows.every((r) => dot(r.a, x) <= r.b + tol)) continue
+        const w = dot([x[0] - o[0], x[1] - o[1], x[2] - o[2]], frame.n)
+        if (w > top) top = w
+        if (w < bottom) bottom = w
+      }
+  return top >= bottom ? { top, bottom } : undefined
+}
+
+/** The point on three planes a·x = b (Cramer's rule); undefined when they meet in no point. */
+function solve3(
+  p: { a: Vec3; b: number },
+  q: { a: Vec3; b: number },
+  r: { a: Vec3; b: number },
+): Vec3 | undefined {
+  const [a, b, c] = [p.a, q.a, r.a]
+  const det =
+    a[0] * (b[1] * c[2] - b[2] * c[1]) -
+    a[1] * (b[0] * c[2] - b[2] * c[0]) +
+    a[2] * (b[0] * c[1] - b[1] * c[0])
+  if (Math.abs(det) < 1e-12) return undefined
+  const d = (x: Vec3, y: Vec3, z: Vec3) =>
+    x[0] * (y[1] * z[2] - y[2] * z[1]) -
+    x[1] * (y[0] * z[2] - y[2] * z[0]) +
+    x[2] * (y[0] * z[1] - y[1] * z[0])
+  const col = (k: number): [Vec3, Vec3, Vec3] => {
+    const put = (x: Vec3, rhs: number): Vec3 =>
+      [k === 0 ? rhs : x[0], k === 1 ? rhs : x[1], k === 2 ? rhs : x[2]] as const
+    return [put(a, p.b), put(b, q.b), put(c, r.b)]
+  }
+  return [d(...col(0)) / det, d(...col(1)) / det, d(...col(2)) / det]
+}
+
+/**
+ * The material below the plane under a footprint (SM-10c, `aboveStockBottom`): the least depth
+ * along −n from w = 0 to the stock's far side over the disc of `radius` about `center` (plane
+ * frame). The depth to the far side is concave over the stock's footprint (the box's lower
+ * envelope is convex), so its least lies at a vertex of a polygon about the disc: its 16-gon
+ * around the disc is read at its vertices; vertices off the stock are left out. Undefined when
+ * every vertex is off the stock.
+ */
+export function depthUnder(
+  frame: Placement,
+  stock: StockSize,
+  center: Vec2,
+  radius: number,
+): number | undefined {
+  const N = 16
+  const R = radius / Math.cos(Math.PI / N)
+  let least = Infinity
+  for (let k = 0; k < N; k++) {
+    const a = (2 * Math.PI * k) / N
+    const c = columnIn(frame, stock, center[0] + R * Math.cos(a), center[1] + R * Math.sin(a))
+    if (c === undefined) continue
+    least = Math.min(least, -c[0])
+  }
+  return Number.isFinite(least) ? least : undefined
+}
+
+/**
+ * A tilted setup's frame (stock model SM-10c): the plane's frame moved along `u`, `v` to the
+ * corner of the stock's footprint seen from the plane (the box's lowest u and v), Z0 on the plane.
+ * Generators work in it as in a face frame: the footprint is `[0, length] × [0, width]`, the
+ * material reaches `thickness` below the plane and `top` above it. For a `uMin` or `vMin` hinge the
+ * corner is the plane frame's own origin (the hinge's left or front end).
+ * Doc: docs/architecture/stock-model.md#the-tilted-setup-plan
+ */
+export interface TiltGeometry {
+  readonly plane: PlaneGeometry
+  /** The frame in the part frame (float64): `n` the tool axis. */
+  readonly frame: Placement
+  /** Plane-frame (u, v) of the frame's origin: plane positions less this are frame positions. */
+  readonly shift: Vec2
+  /** The footprint (length along u, width along v) and the deepest material below the plane. */
+  readonly stock: StockSize
+  /** The stock's highest w above the plane (≥ 0). */
+  readonly top: number
+  /** The part's stock box (part frame [0, L] × [0, W] × [−T, 0]). */
+  readonly part: StockSize
+}
+
+/** Snaps float noise of a corner to zero (a hinge corner computes as ±1e-15). */
+const snap = (x: number): number => (Math.abs(x) < 1e-9 ? 0 : x)
+
+export function tiltGeometry(plane: PlaneGeometry, stock: StockSize): TiltGeometry {
+  const f = planeFrame(plane, stock)
+  const box = stockBoxIn(f, stock)
+  const shift: Vec2 = [snap(box.lo[0]), snap(box.lo[1])]
+  return {
+    plane,
+    frame: { origin: applyPlacement(f, [shift[0], shift[1], 0]), u: f.u, v: f.v, n: f.n },
+    shift,
+    stock: {
+      length: box.hi[0] - shift[0],
+      width: box.hi[1] - shift[1],
+      thickness: -snap(box.lo[2]),
+    },
+    top: Math.max(0, snap(box.hi[2])),
+    part: stock,
+  }
+}

@@ -15,6 +15,7 @@ import type { OperationKind } from '../design/part.dto'
 import { placeShape } from '../design/placement'
 import { DIRECTIONS, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
+import { PLANE_ID_PATTERN } from '../geometry/plane'
 import type { Vec2 } from '../geometry/model'
 import type { PlanWarning } from './checks'
 import type { PlanOperationDTO } from './plan.dto'
@@ -38,20 +39,47 @@ export function ownerOf(surfaceId: string): string | undefined {
 
 const STOCK_DIRECTION = new Map(DIRECTIONS.map((d) => [STOCK_FACE[d], d]))
 
-/** Approach direction of a surface: the stock face its `on` chain starts from (`+z` if dangling). */
+/**
+ * Approach direction of a surface: the stock face its `on` chain starts from (`+z` if dangling);
+ * on a user plane (SM-10c) the plane's base face, when `planes` holds it.
+ */
 export function surfaceDirection(
   surfaceId: string,
   byId: ReadonlyMap<string, Operation>,
+  planes?: Part['planes'],
 ): Direction {
+  const root = surfaceRoot(surfaceId, byId)
+  const stock = STOCK_DIRECTION.get(root)
+  if (stock !== undefined) return stock
+  return planes?.find((p) => p.id === root)?.face ?? '+z'
+}
+
+/** The face target an `on` chain starts from: a stock face or a user plane id (else the last id). */
+function surfaceRoot(surfaceId: string, byId: ReadonlyMap<string, Operation>): string {
   let id = surfaceId
   for (let i = 0; i <= byId.size; i++) {
-    const stock = STOCK_DIRECTION.get(id)
-    if (stock !== undefined) return stock
+    if (STOCK_DIRECTION.has(id)) return id
     const owner = byId.get(ownerOf(id) ?? '')
     if (owner === undefined) break
     id = owner.on
   }
-  return '+z'
+  return id
+}
+
+/**
+ * The user plane a surface lies on (SM-10c): the plane its `on` chain starts from (one of
+ * `planes`; without them any plane id); undefined on an axis face.
+ * Doc: docs/architecture/stock-model.md#the-tilted-setup-plan
+ */
+export function surfacePlane(
+  surfaceId: string,
+  byId: ReadonlyMap<string, Operation>,
+  planes?: Part['planes'],
+): string | undefined {
+  const root = surfaceRoot(surfaceId, byId)
+  const known =
+    planes === undefined ? PLANE_ID_PATTERN.test(root) : planes.some((p) => p.id === root)
+  return known ? root : undefined
 }
 
 /** Approach direction of each plan operation: its first design operation's `on` face. */
@@ -63,7 +91,26 @@ export function operationDirections(
   return new Map(
     planOps.map((p) => {
       const op = byId.get(p.designOperationIds[0]!)
-      return [p.id, op === undefined ? '+z' : surfaceDirection(op.on, byId)]
+      return [p.id, op === undefined ? '+z' : surfaceDirection(op.on, byId, part.planes)]
+    }),
+  )
+}
+
+/**
+ * The approach of each plan operation (SM-10c): its user plane's id, else its direction; setups
+ * group by it (`setupApproach`), so a plane's operations get a tilted setup of their own.
+ */
+export function operationApproaches(
+  planOps: readonly PlanOperationDTO[],
+  part: Part,
+): Map<string, string> {
+  const byId = new Map(part.operations.map((o) => [o.id, o]))
+  const dir = operationDirections(planOps, part)
+  return new Map(
+    planOps.map((p) => {
+      const op = byId.get(p.designOperationIds[0]!)
+      const plane = op === undefined ? undefined : surfacePlane(op.on, byId, part.planes)
+      return [p.id, plane ?? dir.get(p.id)!]
     }),
   )
 }

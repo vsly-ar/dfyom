@@ -22,6 +22,7 @@ import {
   type RoughingMargins,
   type Shape,
 } from './operation'
+import { anchorOffset } from './anchor'
 import { planeRefusal } from './plane'
 import { roundRadiusHolds } from './round'
 import { circleThrough, INLINE_MIN_LENGTH } from './line-inline'
@@ -166,6 +167,31 @@ function checkAboveBottom(
       ? 'must end above the stock bottom'
       : 'must end before the opposite stock face',
     { max: maxDepth.toNumber(), actual: depth.canonical },
+  )
+}
+
+/**
+ * SM-10c: the stock below a pocket on a user plane under its own footprint (a disc about its
+ * anchor point that holds the shape at any rotation, `SurfaceTable.extentUnder`); a named shape's
+ * extent is not known here, so it keeps the deepest material below the plane (`extent`).
+ */
+function footprintExtent(
+  table: SurfaceTable,
+  on: SurfaceEntry,
+  shape: Shape,
+  extent: Rational,
+): Rational {
+  if (on.plane === undefined || shape.kind === 'named') return extent
+  const [du, dv] = anchorOffset(shape)
+  const half =
+    shape.kind === 'circle'
+      ? shape.diameter.canonical / 2
+      : Math.hypot(shape.length.canonical, shape.width.canonical) / 2
+  const radius = Math.hypot(du.toNumber(), dv.toNumber()) + half
+  return table.extentUnder(
+    on,
+    [shape.center[0].exact.toNumber(), shape.center[1].exact.toNumber()],
+    radius,
   )
 }
 
@@ -328,8 +354,9 @@ export function operationIssues(
       )
       const depthOk = c.positive(op.depth, 'depth')
       // a through pocket (patterns P4) goes through the opposite face by definition
+      // SM-10c: on a plane, the material below the pocket's own footprint
       if (depthOk && on !== undefined && op.through !== true)
-        checkAboveBottom(c, 'depth', on, op.depth, T.exact)
+        checkAboveBottom(c, 'depth', on, op.depth, footprintExtent(table, on, op.shape, T.exact))
       // DF122: a roughing pass's stock to leave: ≥ 0, the floor's under the depth (roughing.md)
       checkRoughingPass(c, op.roughingPass, op.through === true ? undefined : op.depth)
       const f = op.floorRadius.exact
@@ -377,7 +404,19 @@ export function operationIssues(
       if (usesDepth && op.depth.isSome()) {
         const depth = op.depth.unwrap()
         if (c.positive(depth, 'depth') && on !== undefined)
-          checkAboveBottom(c, 'depth', on, depth, T.exact)
+          checkAboveBottom(
+            c,
+            'depth',
+            on,
+            depth,
+            on.plane === undefined
+              ? T.exact
+              : table.extentUnder(
+                  on,
+                  [op.center[0].exact.toNumber(), op.center[1].exact.toNumber()],
+                  op.diameter.canonical / 2,
+                ),
+          )
       }
       const point = op.bottom === 'drillPoint'
       c.check(

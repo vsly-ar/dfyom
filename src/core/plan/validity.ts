@@ -5,14 +5,14 @@
  * A plan's part was valid for the design's stock snapshot; the plan's stock copy may differ
  * (re-imported from the library), so re-imports and rebuilds re-check the part against it.
  */
-import { Err, fail, Ok, type AppResult } from '../../shared/result'
+import { Err, fail, type AppResult } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
 import { enabledPart } from '../design/disabled'
 import { partFromDTO, type Part } from '../design/operation'
 import { shapeFacts } from '../design/placement'
 import type { PartDTO } from '../design/part.dto'
 import { partIssueText } from '../design/issue-text'
-import { checkReferences, SurfaceTable } from '../design/surfaces'
+import { checkReferences } from '../design/surfaces'
 import { checkOperations } from '../design/validate'
 import type { LibraryItem } from '../library/library-item'
 import { copiedValues, Snapshot, type SnapshotDTO } from '../library/snapshot'
@@ -28,38 +28,11 @@ import { reresolveCopy } from './workholding/devices'
  */
 export function checkPart(part: Part, stock: Stock, port?: Region2dPort): AppResult<void> {
   const ops = part.operations
-  return tiltedNotYet(part, stock).andThen(() =>
-    checkReferences(ops, stock, part.planes).andThen(() =>
-      shapeFacts(ops, part.shapes, port).andThen((facts) =>
-        checkOperations(ops, stock, undefined, facts, part.shapes, part.planes),
-      ),
+  // SM-10c: operations on a user plane are planned in a tilted setup of their own
+  return checkReferences(ops, stock, part.planes).andThen(() =>
+    shapeFacts(ops, part.shapes, port).andThen((facts) =>
+      checkOperations(ops, stock, undefined, facts, part.shapes, part.planes),
     ),
-  )
-}
-
-/**
- * Operations on a user plane need a tilted setup, which plans do not derive before stock model
- * SM-10c: `plan.setup`, rule `tiltedSetup`, rather than toolpaths in the wrong frame.
- * Doc: docs/architecture/stock-model.md#the-tilted-setup-plan
- */
-function tiltedNotYet(part: Part, stock: Stock): AppResult<void> {
-  if (part.planes === undefined) return Ok(undefined)
-  const table = SurfaceTable.build(part.operations, stock, part.shapes, part.planes)
-  const on = part.operations.filter((o) =>
-    table.get(o.on).mapOr(false, (e) => e.plane !== undefined),
-  )
-  if (on.length === 0) return Ok(undefined)
-  return fail(
-    'plan.setup',
-    `operations on a plane need a tilted setup: ${on.map((o) => o.id).join(', ')}`,
-    {
-      issues: on.map((o) => ({
-        path: ['operations', o.id, 'on'],
-        rule: 'tiltedSetup',
-        message: `${o.on} lies on a plane: it needs a tilted setup (not in plans yet)`,
-      })),
-      where: 'checkPart',
-    },
   )
 }
 

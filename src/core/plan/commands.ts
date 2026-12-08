@@ -91,7 +91,7 @@ import {
   checkNoNewOrderViolation,
   directionMismatch,
   mergeSetups,
-  setupDirection,
+  setupApproach,
   setupStockSize,
   splitSetup,
   unknownSetup,
@@ -106,6 +106,7 @@ import {
   PlanRecordIdSchema,
   PlanStatusSchema,
   SETUP_ROTATIONS,
+  TILT_FIXTURES,
   type FeedField,
   type OverridesDTO,
   type PassDTO,
@@ -1008,6 +1009,10 @@ const setupUpdate = defineCommand({
     placement: PlacementArgSchema.optional().describe(
       'Stock corner from the travel left/front ends; null = anywhere',
     ),
+    fixture: z
+      .enum(TILT_FIXTURES)
+      .optional()
+      .describe('Tilted setup only: what holds the angle (default wedge)'),
     passOrder: z
       .union([
         z.array(z.string().min(1).max(200)).min(1),
@@ -1066,6 +1071,21 @@ const setupUpdate = defineCommand({
       target.clearanceHeight = lengthDTO(clearance)
       if (auto) delete target.clearanceHeightSet
       else target.clearanceHeightSet = true
+    }
+    // SM-10c: the fixture of a tilted setup (docs/architecture/stock-model.md#sm-10c-implemented)
+    if (args.fixture !== undefined) {
+      if (target.plane === undefined)
+        return invalid(
+          [
+            {
+              path: ['fixture'],
+              rule: 'fixtureNeedsPlane',
+              message: 'only a tilted setup has a fixture',
+            },
+          ],
+          where,
+        )
+      target.fixture = args.fixture
     }
     if (args.retractHeight !== undefined) target.retractHeight = lengthDTO(retract)
     // DF64: `minimum` and an unknown clamp height are stored as absent
@@ -1767,8 +1787,8 @@ const operationMove = defineCommand({
       args.toSetupId === undefined ? si : plan.setups.findIndex((x) => x.id === args.toSetupId)
     const target = plan.setups[ti]
     if (target === undefined) return unknownSetup(args.toSetupId ?? '', 'toSetupId', where)
-    if (setupDirection(target) !== setupDirection(source))
-      return directionMismatch(setupDirection(source), setupDirection(target), 'toSetupId', where)
+    if (setupApproach(target) !== setupApproach(source))
+      return directionMismatch(setupApproach(source), setupApproach(target), 'toSetupId', where)
     // a block of `count` (DF66: a tool run); `toIndex` is its first position after the move
     const count = args.count ?? 1
     if (index + count > source.operations.length) return pastSetupEnd(source, index, where)

@@ -4,12 +4,14 @@
  * on. Also the corner name the setup panel shows. Pure, headless; words, not numbers in units.
  * Doc: docs/architecture/grbl.md#setup-header-hardening-df58
  */
-import { DIRECTION_LABEL, type StockSize } from '../geometry/face'
+import { DIRECTION_LABEL, oppositeDirection, type StockSize } from '../geometry/face'
+import type { TiltGeometry } from '../geometry/plane'
+import type { UserPlane } from '../design/plane'
 import type { Vec3 } from '../geometry/model'
 import type { SetupHeader } from '../post/program'
 import type { Overreach } from '../toolpath/overreach'
 import { setupFrame, setupOrientation, setupZeroCorner } from '../toolpath/wcs'
-import type { SetupDTO } from './plan.dto'
+import type { SetupDTO, TiltFixture } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 
 type Mat = readonly [Vec3, Vec3, Vec3]
@@ -37,6 +39,41 @@ export function setupCorner(
   stock: StockSize,
 ): string {
   return setupZeroCorner(setupDirection(setup), setupRotation(setup), stock)
+}
+
+const FIXTURE_WORD: Readonly<Record<TiltFixture, string>> = {
+  sineVise: 'sine vise',
+  anglePlate: 'angle plate',
+  wedge: 'wedge',
+}
+
+/**
+ * SM-10c: the header's tilt of a tilted setup (`SetupHeader.tilt`): the plane's name and angle,
+ * the base face's edge it turns about (named as the face sits unturned: "front edge of the top
+ * face"), the fixture (STQ8: a wedge unless the setup names one) and how far Z0 lies below the
+ * stock's highest point. Undefined for an axis setup.
+ */
+export function setupTiltHeader(
+  setup: Pick<SetupDTO, 'plane' | 'fixture'>,
+  plane: Pick<UserPlane, 'name' | 'face' | 'hinge'> & { readonly angle: number },
+  tilt: Pick<TiltGeometry, 'top'>,
+  stock: StockSize,
+): SetupHeader['tilt'] {
+  if (setup.plane === undefined) return undefined
+  const o = setupOrientation(plane.face, 0, stock)
+  const edge: Readonly<Record<UserPlane['hinge'], string>> = {
+    uMin: DIRECTION_LABEL[oppositeDirection(o.right)],
+    uMax: DIRECTION_LABEL[o.right],
+    vMin: DIRECTION_LABEL[o.front],
+    vMax: DIRECTION_LABEL[oppositeDirection(o.front)],
+  }
+  return {
+    plane: plane.name,
+    angle: plane.angle,
+    hinge: `${edge[plane.hinge]} edge of the ${DIRECTION_LABEL[plane.face]} face`,
+    fixture: FIXTURE_WORD[setup.fixture ?? 'wedge'],
+    top: tilt.top,
+  }
 }
 
 /** Tips that bring a setup-1 machine side up (old machine direction → T, a rotation). */
@@ -141,6 +178,7 @@ export function setupHeader(
   overreach?: Overreach,
   alignment?: Pick<SetupHeader, 'zero' | 'zeroOn' | 'alignment'>,
   workholding?: SetupHeader['workholding'],
+  tilt?: SetupHeader['tilt'],
 ): SetupHeader {
   const setup = setups[index]!
   const o = setupOrientation(setupDirection(setup), setupRotation(setup), stock)
@@ -162,6 +200,7 @@ export function setupHeader(
       ? {}
       : { alignment: alignment.alignment }),
     ...(workholding === undefined ? {} : { workholding }),
+    ...(tilt === undefined ? {} : { tilt }),
     ...(setup.tile === undefined
       ? {}
       : {

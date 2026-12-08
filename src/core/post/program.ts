@@ -243,6 +243,20 @@ export interface SetupHeader {
      */
     readonly holder?: string
   }
+  /**
+   * Stock model SM-10c: a tilted setup (3+2): the plane's name, its angle (degrees), the edge of
+   * the base face it turns about ("front edge of the top face") and the fixture word; the work
+   * zero is then the front-left corner of the stock's footprint seen along the tilted tool axis,
+   * Z0 on the plane, `top` (mm) below the stock's highest point. Absent = an axis setup.
+   * Doc: docs/architecture/grbl.md#setup-header-hardening-df58
+   */
+  readonly tilt?: {
+    readonly plane: string
+    readonly angle: number
+    readonly hinge: string
+    readonly fixture: string
+    readonly top: number
+  }
 }
 
 export interface MachiningProgram {

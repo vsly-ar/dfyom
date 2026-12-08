@@ -18,9 +18,10 @@ import { setupAlignment, setupAlignmentErrors } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { SetupHeader } from './program'
 import { aidName, planOpLabel, positionComment } from '../plan/labels'
-import { setupHeader } from '../plan/setup-header'
+import { setupHeader, setupTiltHeader } from '../plan/setup-header'
+import type { TiltGeometry } from '../geometry/plane'
 import { runStickoutNeeded, toolRuns } from '../plan/tool-runs'
-import { chooseSetup, setupStockSize } from '../plan/setups'
+import { chooseSetup, setupRotation, setupStockSize } from '../plan/setups'
 import { checkAllowed } from '../plan/status'
 import { setupZReferences, zRefText } from '../plan/z-reference'
 import type { ProjectDoc } from '../project/document'
@@ -588,7 +589,9 @@ export async function exportPlan(
         name: setup.name,
         id: setup.id,
         clearanceHeight: all[0]!.setup.clearanceHeight,
-        stockThickness: setupStockSize(plan.stock, setup).z[1],
+        // SM-10c: a tilted setup's material below Z0 (the plane)
+        stockThickness:
+          all[0]?.setup.tilt?.stock.thickness ?? setupStockSize(plan.stock, setup).z[1],
         // DF198 SP3: the toolpaths against the placed stock's reach
         ...(setup.placement === undefined ? {} : { placement: { at: setup.placement, zero } }),
         header: {
@@ -634,6 +637,7 @@ export async function exportPlan(
                 },
           ),
           ...clampLine(settings),
+          ...tiltLines(plan, setup, all[0]?.setup.tilt),
         },
       },
       operations,
@@ -795,6 +799,32 @@ function pieceLine(doc: ProjectDoc, part: PartDTO): { piece?: string } {
   const renamed = part.name !== `${sourceName} · ${from.index}`
   return {
     piece: `Piece ${from.index} of ${Math.max(count, from.index)} of ${sourceName}${renamed ? `: ${part.name}` : ''}`,
+  }
+}
+
+/**
+ * SM-10c: a tilted setup's header: the tilt line (plane, angle, hinge edge, fixture) and the
+ * stock as it sits on the machine (its footprint turned as the WCS, the plane's material below
+ * Z0 and the stock above it).
+ */
+function tiltLines(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  tilt: TiltGeometry | undefined,
+): Partial<Pick<SetupHeader, 'tilt' | 'stock'>> {
+  const plane = plan.part.planes?.find((p) => p.id === setup.plane)
+  if (tilt === undefined || plane === undefined) return {}
+  const size = {
+    length: plan.stock.length.canonical,
+    width: plan.stock.width.canonical,
+    thickness: plan.stock.thickness.canonical,
+  }
+  const header = setupTiltHeader(setup, { ...plane, angle: plane.angle.canonical }, tilt, size)
+  const { length: L, width: W, thickness: T } = tilt.stock
+  const turned = setupRotation(setup) % 180 !== 0
+  return {
+    ...(header === undefined ? {} : { tilt: header }),
+    stock: [turned ? W : L, turned ? L : W, T + tilt.top],
   }
 }
 
