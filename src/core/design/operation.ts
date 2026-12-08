@@ -138,6 +138,11 @@ export interface Facing extends Common {
    * Doc: docs/modes/design.md#facing-region-hardening-df145
    */
   readonly region?: FacingRegion | undefined
+  /**
+   * DF280: a sloped floor parallel to this user plane (its id); `depth` is read at the floor's
+   * shallowest point. Absent = flat. Doc: docs/modes/sloped-floor.md#model
+   */
+  readonly slope?: string | undefined
 }
 
 /** The stock edges of a face a band runs along (face frame: front = lowest v, left = lowest u). */
@@ -182,6 +187,8 @@ export interface Pocket extends Common {
   readonly roughingOf?: string | undefined
   /** DF122: a roughing pocket's stock to leave (its owner's margins); absent fields = defaults. */
   readonly leave?: RoughingMargins | undefined
+  /** DF280: a sloped floor (as a facing's `slope`). Doc: docs/modes/sloped-floor.md#model */
+  readonly slope?: string | undefined
 }
 
 /**
@@ -947,6 +954,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         on: dto.on ?? DEFAULT_STOCK_FACE,
         depth: q(dto.depth).unwrap(),
         ...(region.unwrap() === undefined ? {} : { region: region.unwrap() }),
+        ...(dto.slope === undefined ? {} : { slope: dto.slope }),
       }))
     }
     case 'pocket': {
@@ -973,6 +981,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         ...(dto.roughingOf === undefined ? {} : { roughingOf: dto.roughingOf }),
         ...(pass === undefined ? {} : { roughingPass: pass.unwrap() }),
         ...(leave === undefined ? {} : { leave: leave.unwrap() }),
+        ...(dto.slope === undefined ? {} : { slope: dto.slope }),
       }))
     }
     case 'drilling': {
@@ -1221,6 +1230,8 @@ export function operationToDTO(op: Operation): OperationDTO {
         depth: op.depth.toDTO(),
         // DF145: left out for the whole face, so earlier records stay byte-identical
         ...(op.region === undefined ? {} : { region: facingRegionToDTO(op.region) }),
+        // DF280: left out when flat
+        ...(op.slope === undefined ? {} : { slope: op.slope }),
       } as OperationDTO
     case 'pocket':
       return {
@@ -1235,6 +1246,7 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.roughingPass === undefined ? {} : { roughingPass: marginsToDTO(op.roughingPass) }),
         ...(op.roughingOf === undefined ? {} : { roughingOf: op.roughingOf }),
         ...(op.leave === undefined ? {} : { leave: marginsToDTO(op.leave) }),
+        ...(op.slope === undefined ? {} : { slope: op.slope }),
       } as OperationDTO
     case 'drilling':
       return {

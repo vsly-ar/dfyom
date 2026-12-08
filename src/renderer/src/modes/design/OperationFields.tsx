@@ -53,6 +53,7 @@ import { LineInspector } from './LineInspector'
 import { isOpenNamed } from './operation-shape'
 import { isRotated, ShapePicker, type LineShapeActions, type ShapeActions } from './ShapePicker'
 import { RoundField } from './RoundField'
+import { SlopeField } from './SlopeField'
 import { TabPositions } from './TabsFields'
 import { profileTabs } from './tabs-model'
 import styles from './Design.module.css'
@@ -307,6 +308,7 @@ export function OperationFields({
                 kind="length"
                 icon="depth"
               />
+              <SlopeField ctx={ctx} />
             </>,
           )}
           {toolGroup}
@@ -331,6 +333,7 @@ export function OperationFields({
                   icon="depth"
                 />
               )}
+              <SlopeField ctx={ctx} />
             </>,
           )}
           {toolGroup}

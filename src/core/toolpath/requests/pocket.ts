@@ -24,6 +24,7 @@ import { keepOutRegion } from '../keep-out'
 import type { GeneratorRequest } from '../request'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { floorOf, paramsOf, wallsOf } from './params'
+import { slopedOf, slopeRoughRequest } from './slope'
 
 /** The least share of the work a split must save. */
 const SPLIT_GAIN = 0.05
@@ -66,6 +67,9 @@ export function pocketRequest(
   if (params.isErr()) return Err(params.unwrapErr())
   const { s, w } = params.unwrap()
   return single(ctx, 'pocket').andThen((op) => {
+    // DF280: a sloped floor is cleared in stepped levels down the slope
+    const sloped = slopedOf(op)
+    if (sloped !== undefined) return slopeRoughRequest(ctx, pass, passes, sloped)
     // PW6: a floor pass (a blind pocket's own, not a roughing pocket's): the cut stops its
     // allowance above the floor, the floor pass clears the floor after it (`withFloor`)
     const floor = floorOf(passes)

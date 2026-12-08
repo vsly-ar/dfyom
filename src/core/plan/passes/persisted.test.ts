@@ -399,6 +399,7 @@ describe('plan.pass.types', () => {
       'radial',
       'raster',
       'rough',
+      'slope',
       'spiral',
       'texture',
       'walls',

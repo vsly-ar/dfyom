@@ -16,6 +16,10 @@ How much the facing takes off: enough to clean up saw marks, warp and the skin o
 
 Typical: 0.3–1 mm on sheet goods and plastic, 1–3 mm on a rough sawn board.
 
+## Sloped floor
+
+**Floor** Sloped faces the stock to an inclined plane, parallel to a plane of the part: at depth 0 the facing cuts the plane itself (its bevel), on the ordinary top setup, stepping down the slope; a **Slope finish** pass smooths it. See [[pocket#sloped-floor|Pocket › Sloped floor]].
+
 ## Region
 
 **Whole face** faces the whole stock face. **Band** faces a strip from one stock edge (**From edge**), as wide as **Width**: "22 mm from the front edge". **Shape** faces inside a rectangle, circle or shape, placed like a pocket's shape.

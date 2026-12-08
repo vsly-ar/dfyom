@@ -61,6 +61,7 @@ import { PROVENANCES } from '../library/cutting-preset.dto'
 import { fieldsOf, isCutType, ownsTool } from './passes/fields'
 import { DECOR_TOOLS, decorStrategyView, decorTool } from './passes/decor'
 import { isDecorType } from './passes/model'
+import { slopeTool } from './passes/slope'
 import { passName } from './passes/sections'
 import { passTypes } from './passes/types-query'
 import {
@@ -1772,9 +1773,15 @@ const operationUpdate = defineCommand({
         p.tool = id.unwrap()
         continue
       }
-      // PW14: a decorative pass's automatic tool (passes/decor.ts `decorTool`)
+      // PW14: a decorative pass's automatic tool (passes/decor.ts `decorTool`); DF280: the
+      // slope finish's by the slope's angle (passes/slope.ts `slopeTool`)
       if (isDecorType(p.type)) {
-        const item = decorTool(p.type, c.tools)
+        const target = plan.part.operations.find((o) => o.id === op.designOperationIds[0])
+        const tilt = slopeOf(plan, target)
+        const item =
+          p.type === 'slope' && tilt !== undefined
+            ? slopeTool(tilt.angle, tilt.widest, c.tools)
+            : decorTool(p.type, c.tools)
         if (item === undefined) delete p.tool
         else {
           const id = toolCopyOf(draftPlan as PlanDTO, item, c)
@@ -3193,3 +3200,24 @@ export const PLAN_QUERIES: readonly QueryDef[] = [
   toolSuggest,
   warningList,
 ]
+
+/**
+ * DF280: a sloped floor's angle (degrees) and the widest Ø its automatic slope tool may have (a
+ * third of a rectangle's or circle's narrowest side; unbounded otherwise).
+ */
+function slopeOf(
+  plan: LoadedPlan,
+  op: LoadedPlan['part']['operations'][number] | undefined,
+): { readonly angle: number; readonly widest: number } | undefined {
+  if ((op?.kind !== 'pocket' && op?.kind !== 'facing') || op.slope === undefined) return undefined
+  const plane = plan.part.planes?.find((p) => p.id === op.slope)
+  if (plane === undefined) return undefined
+  const shape = op.kind === 'pocket' ? op.shape : undefined
+  const narrow =
+    shape?.kind === 'rectangle'
+      ? Math.min(shape.length.canonical, shape.width.canonical)
+      : shape?.kind === 'circle'
+        ? shape.diameter.canonical
+        : Infinity
+  return { angle: plane.angle.canonical, widest: narrow / 3 }
+}

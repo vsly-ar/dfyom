@@ -139,6 +139,8 @@ export interface Shape {
   readonly contour: Contour
 }
 
+import type { SlopeFloor } from './slope'
+
 export interface StockGeometry {
   readonly length: number
   readonly width: number
@@ -191,6 +193,12 @@ export type OperationGeometry = FacePlacement &
          * Doc: docs/modes/design.md#facing-region-hardening-df145
          */
         readonly region?: Shape
+        /**
+         * DF280: a sloped floor (face frame); `depth` is the depth at its shallowest point, which
+         * every reader that ignores the slope sees (the safe side). Absent = flat (inputs unchanged).
+         * Doc: docs/modes/sloped-floor.md#model
+         */
+        readonly slope?: SlopeFloor
       }
     | {
         readonly kind: 'pocket'
@@ -219,6 +227,8 @@ export type OperationGeometry = FacePlacement &
          * `throughDepth + onZ` below `on`; the removal solid still runs through.
          */
         readonly throughDepth?: number
+        /** DF280: a sloped floor (as a facing's). Doc: docs/modes/sloped-floor.md#model */
+        readonly slope?: SlopeFloor
       }
     | {
         readonly kind: 'drilling'

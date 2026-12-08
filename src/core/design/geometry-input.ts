@@ -59,6 +59,7 @@ import { operationReferences, surfaceDependants, SurfaceTable } from './surfaces
 import { shapeCentre } from './anchor'
 import { instanceOf, stepOf } from './feature'
 import { userPlaneFrame } from './plane'
+import { contourRange, hingeDistance, slopeFloor, type SlopeFloor } from '../geometry/slope'
 
 const vec2 = (p: Point) => [p[0].canonical, p[1].canonical] as const
 
@@ -123,11 +124,14 @@ export function toGeometryInput(
   const planes = new Map(
     (part.planes ?? []).map((p) => [p.id, { id: p.id, frame: userPlaneFrame(p, stock) }]),
   )
+  // DF280: the planes sloped floors are parallel to (hinge and angle)
+  const slopes = new Map((part.planes ?? []).map((p) => [p.id, p]))
   for (const [i, op] of part.operations.entries()) {
     const g = operationGeometry(op, i, table, part.shapes, port, part.operations, {
       built: operations,
       stock,
       planes,
+      slopes,
       ...(snapshots === undefined ? {} : { snapshots }),
     })
     if (g.isErr()) return Err(g.unwrapErr())
@@ -187,6 +191,39 @@ function cloneGroups(ops: readonly Operation[]): { cloneGroups?: string[][] } {
 }
 
 /**
+ * DF280: an operation's sloped floor in its face frame (`{}` when flat or its plane is unknown,
+ * which validation reports): the region's (absent: the whole face's) hinge distances give the
+ * shallowest point the depth is read at. Doc: docs/modes/sloped-floor.md#model
+ */
+function withSlope(
+  op: { readonly slope?: string | undefined; readonly depth: Quantity },
+  region: ShapeGeometry | undefined,
+  face: { readonly length: number; readonly width: number },
+  onZ: number,
+  slopes: ReadonlyMap<string, NonNullable<Part['planes']>[number]> | undefined,
+): { slope?: SlopeFloor } {
+  const plane = op.slope === undefined ? undefined : slopes?.get(op.slope)
+  if (plane === undefined) return {}
+  const { dir } = hingeDistance(plane.hinge, face)
+  const range: [number, number] =
+    region === undefined
+      ? [
+          Math.min(0, dir[0] * face.length + dir[1] * face.width),
+          Math.max(0, dir[0] * face.length + dir[1] * face.width),
+        ]
+      : contourRange(region.center, region.contour, dir)
+  const { gradient, z0 } = slopeFloor(
+    plane.hinge,
+    plane.angle.canonical,
+    face,
+    onZ,
+    op.depth.canonical,
+    range,
+  )
+  return { slope: { gradient, z0 } }
+}
+
+/**
  * DF145: a band as a rectangle in the face frame: `width` deep from `edge` across the face,
  * reaching `OVERSHOOT` past the stock on its three stock-edge sides (open sides).
  */
@@ -221,6 +258,7 @@ function operationGeometry(
     readonly built: readonly OperationGeometry[]
     readonly stock: Stock
     readonly planes: ReadonlyMap<string, OperationPlane>
+    readonly slopes?: ReadonlyMap<string, NonNullable<Part['planes']>[number]>
     readonly snapshots?: ProjectDoc['snapshots']
   },
 ): AppResult<OperationGeometry> {
@@ -238,16 +276,24 @@ function operationGeometry(
   switch (op.kind) {
     case 'facing': {
       const base = { kind: 'facing', id: op.id, ...direction, depth: op.depth.canonical } as const
-      // DF145: a region only when set, so whole-face inputs stay byte-identical
-      if (op.region === undefined) return Ok(base)
-      if (op.region.kind === 'shape')
-        return shapeGeometry(op.region.shape, shapes, port).map((region) => ({ ...base, region }))
       const face = localStock(on.direction, {
         length: ctx.stock.length.canonical,
         width: ctx.stock.width.canonical,
         thickness: ctx.stock.thickness.canonical,
       })
-      return Ok({ ...base, region: bandShape(op.region.edge, op.region.width.canonical, face) })
+      // DF280: a sloped floor over the region (the whole face: from the hinge edge)
+      const sloped = (region: ShapeGeometry | undefined) =>
+        withSlope(op, region, face, 0, ctx.slopes)
+      // DF145: a region only when set, so whole-face inputs stay byte-identical
+      if (op.region === undefined) return Ok({ ...base, ...sloped(undefined) })
+      if (op.region.kind === 'shape')
+        return shapeGeometry(op.region.shape, shapes, port).map((region) => ({
+          ...base,
+          region,
+          ...sloped(region),
+        }))
+      const band = bandShape(op.region.edge, op.region.width.canonical, face)
+      return Ok({ ...base, region: band, ...sloped(band) })
     }
     case 'pocket':
       return shapeGeometry(op.shape, shapes, port).map((shape) => ({
@@ -261,6 +307,18 @@ function operationGeometry(
           ? { depth: on.faceZ.add(table.extent(on.direction)).toNumber(), through: true as const }
           : { depth: op.depth.canonical }),
         floorRadius: op.floorRadius.canonical,
+        // DF280: a sloped floor over the outline
+        ...withSlope(
+          op,
+          shape,
+          localStock(on.direction, {
+            length: ctx.stock.length.canonical,
+            width: ctx.stock.width.canonical,
+            thickness: ctx.stock.thickness.canonical,
+          }),
+          on.faceZ.toNumber(),
+          ctx.slopes,
+        ),
         ...(op.roughing === true ? { roughing: true as const } : {}),
         ...(roughingOwnerId(op) === undefined ? {} : { roughingOf: roughingOwnerId(op)! }),
         // DF180: a hex recess's main tool (any Clones instance of it too)

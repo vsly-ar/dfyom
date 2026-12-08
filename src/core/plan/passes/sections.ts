@@ -35,6 +35,7 @@ export const PASS_NAMES: Readonly<Record<PassType, string>> = {
   radial: 'Radial',
   perlee: 'Perlée',
   flute: 'Fluting',
+  slope: 'Slope finish',
 }
 
 /** `type`'s name for an operation of `kind` (a facing's clearing pass reads "Facing"). */

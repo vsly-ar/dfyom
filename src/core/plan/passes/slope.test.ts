@@ -1,0 +1,372 @@
+// DF280: a sloped pocket through the plan's public commands: stepped roughing and the slope
+// finish (`<op>_slope`, own tool), swept onto a fine height field: no point below the sloped
+// plane (no gouge), the cusp after the finish within the scallop, no rapid into material; a
+// ball against a matching V-bit's flank passes (times); the tool rules and findings; two
+// overlapping slopes (10° and 20°) and a flat pocket over a slope.
+// Spec: docs/modes/sloped-floor.md#verification
+import { describe, expect, it } from 'vitest'
+import { Ok } from '../../../shared/result'
+import { expectOk } from '../../../shared/testing/result'
+import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
+import { uiSource } from '../../commands/testing'
+import { len, libraryInput } from '../../library/library.fixture'
+import { toGeneratorInputs } from '../../toolpath/inputs'
+import type { Toolpath, ToolpathTool } from '../../toolpath/model'
+import { generateRequest, type GeneratorRequest } from '../../toolpath/request'
+import { toolProfile } from '../../toolpath/tool-profile'
+import { slopePlan } from '../../toolpath/slope-finish'
+import type { PlanWarning } from '../checks'
+import { planOperationInputs } from '../inputs'
+import { flat6, opsOf, planSetup } from '../plan.fixture'
+import { decorPlanOperationId } from './roughing'
+
+const port = nodeRegion2d()
+
+const STOCK = {
+  name: 'Block',
+  shape: 'block' as const,
+  length: '80',
+  width: '50',
+  thickness: '20',
+  material: { name: 'Walnut', class: 'hardwood' as const },
+}
+
+const ball = (d: string) => ({
+  ...flat6(),
+  name: `Ball ${d}`,
+  type: 'ballEndMill' as const,
+  diameter: len(d),
+  presets: [],
+})
+const vbit = (d: string, angle: string) => ({
+  ...flat6(),
+  name: `V ${angle}`,
+  type: 'chamferMill' as const,
+  diameter: len(d),
+  angle,
+  presets: [],
+})
+
+/** Pockets on the top face (each with its plane, `hinge` and `angle`) and the plan. */
+async function sloped(
+  pockets: readonly {
+    readonly center: [string, string]
+    readonly length: string
+    readonly width: string
+    readonly depth: string
+    readonly angle?: string
+  }[],
+  tools: readonly object[] = [ball('6')],
+) {
+  const s = await planSetup({ part: false, stock: STOCK })
+  const ids: string[] = []
+  for (const t of [flat6(), ...tools]) {
+    const r = (await s.run('library.tool.add', { values: libraryInput(t as never) })) as {
+      id: string
+    }
+    ids.push(r.id)
+  }
+  let planes = 0
+  for (const p of pockets) {
+    let slope: string | undefined
+    if (p.angle !== undefined) {
+      await s.run('design.plane.set', { partId: s.partId, hinge: 'vMin', angle: p.angle })
+      slope = `plane${++planes}`
+    }
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: {
+        kind: 'rectangle',
+        center: p.center,
+        length: p.length,
+        width: p.width,
+        cornerRadius: '4',
+      },
+      depth: p.depth,
+      ...(slope === undefined ? {} : { slope }),
+    })
+  }
+  await s.run('project.apply', {})
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  const feeds = { overrides: { spindleSpeed: '18000', feedRate: '1200', plungeRate: '300' } }
+  const update = (planOperationId: string, args: object) =>
+    s.run('plan.operation.update', { planId, planOperationId, ...args })
+  const request = (id: string): GeneratorRequest => {
+    const input = expectOk(planOperationInputs(s.d.doc, planId, undefined, port)).find(
+      (i) => i.planOperationId === id,
+    )!
+    return expectOk(toGeneratorInputs(input, port)) as GeneratorRequest
+  }
+  const toolpath = (id: string): Toolpath & { readonly cutter: ToolpathTool } => {
+    const r = request(id) as GeneratorRequest & {
+      readonly inputs: readonly { tool: ToolpathTool }[]
+    }
+    const tp = expectOk(generateRequest(r as never, undefined, () => Ok(port)))
+    return { ...tp, cutter: r.inputs[0]!.tool }
+  }
+  const warnings = () =>
+    (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
+  return {
+    s,
+    planId,
+    ops: () => opsOf(s.plan(planId)),
+    update,
+    feeds,
+    toolpath,
+    request,
+    warnings,
+    ids,
+  }
+}
+
+/** A height field over the stock's top face (face frame = part XY here), swept by toolpaths. */
+class Field {
+  readonly z: Float64Array
+  readonly n: [number, number]
+  constructor(
+    readonly cell: number,
+    readonly size: [number, number],
+  ) {
+    this.n = [Math.round(size[0] / cell), Math.round(size[1] / cell)]
+    this.z = new Float64Array(this.n[0] * this.n[1]).fill(0)
+  }
+  at(u: number, v: number): number {
+    const i = Math.floor(u / this.cell)
+    const j = Math.floor(v / this.cell)
+    return this.z[j * this.n[0] + i]!
+  }
+  /** The fed length (mm) that removed nothing (more than 1 µm): air, as SM-11 counts it. */
+  air = 0
+  /** Sweeps the fed moves; returns the rapids' worst depth into the material (mm, ≤ 0 = none). */
+  sweep(tp: Toolpath, tool: ToolpathTool): number {
+    const prof = toolProfile(tool)
+    const R = prof.radius
+    const k = Math.ceil(R / this.cell)
+    let worst = -Infinity
+    let from: readonly number[] = [0, 0, 50]
+    for (const pass of tp.passes)
+      for (const m of pass.moves) {
+        if (m.kind === 'drill') continue
+        const to = m.to
+        const f0 = from[0]!
+        const f1 = from[1]!
+        const f2 = from[2]!
+        // an arc: the angle swept about its centre (≤ 180°), else a line
+        const arc = m.kind === 'arc' ? m : undefined
+        const a0 = arc === undefined ? 0 : Math.atan2(f1 - arc.center[1], f0 - arc.center[0])
+        let sweep = 0
+        if (arc !== undefined) {
+          sweep = Math.atan2(to[1] - arc.center[1], to[0] - arc.center[0]) - a0
+          if (arc.cw && sweep > 0) sweep -= 2 * Math.PI
+          if (!arc.cw && sweep < 0) sweep += 2 * Math.PI
+        }
+        const rad = arc === undefined ? 0 : Math.hypot(f0 - arc.center[0], f1 - arc.center[1])
+        const len = Math.hypot(to[0] - f0, to[1] - f1, to[2] - f2) + Math.abs(sweep) * rad
+        const steps = Math.max(1, Math.ceil(len / (this.cell / 2)))
+        for (let q = 0; q <= steps; q++) {
+          const t = q / steps
+          const x =
+            arc === undefined
+              ? f0 + (to[0] - f0) * t
+              : arc.center[0] + rad * Math.cos(a0 + sweep * t)
+          const y =
+            arc === undefined
+              ? f1 + (to[1] - f1) * t
+              : arc.center[1] + rad * Math.sin(a0 + sweep * t)
+          const zt = f2 + (to[2] - f2) * t
+          let removed = false
+          const ci = Math.floor(x / this.cell)
+          const cj = Math.floor(y / this.cell)
+          for (let j = cj - k; j <= cj + k; j++) {
+            if (j < 0 || j >= this.n[1]) continue
+            for (let i = ci - k; i <= ci + k; i++) {
+              if (i < 0 || i >= this.n[0]) continue
+              const r = Math.hypot((i + 0.5) * this.cell - x, (j + 0.5) * this.cell - y)
+              if (r > R) continue
+              const h = zt + prof.surface(r)
+              const c = j * this.n[0] + i
+              if (m.kind === 'rapid') worst = Math.max(worst, this.z[c]! - h)
+              else if (h < this.z[c]!) {
+                if (h < this.z[c]! - 1e-3) removed = true
+                this.z[c] = h
+              }
+            }
+          }
+          if (m.kind !== 'rapid' && !removed && q > 0) this.air += len / steps
+        }
+        from = to
+      }
+    return worst
+  }
+}
+
+const toolOf = (tp: { readonly cutter: ToolpathTool }): ToolpathTool => tp.cutter
+
+describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
+  it('roughs in steps, finishes with a ball: no gouge, cusp within the scallop, no rapid in material', async () => {
+    const { ops, update, feeds, toolpath, warnings } = await sloped([
+      { center: ['40', '25'], length: '50', width: '30', depth: '2', angle: '15°' },
+    ])
+    const pocket = ops()[0]!
+    // without a slope pass the steps stay: a warning
+    expect(warnings().some((w) => w.planOperationId === pocket.id && w.rule === 'slopeSteps')).toBe(
+      true,
+    )
+    await update(pocket.id, { passes: [{ type: 'slope', feeds }] })
+    const rough = toolpath(pocket.id)
+    const finish = toolpath(decorPlanOperationId(pocket.id, 'slope'))
+    expect(toolOf(finish).type).toBe('ballEndMill')
+    const g = Math.tan((15 * Math.PI) / 180)
+    // the floor: z = −2 − g (v − 10) over u 15…65, v 10…40
+    const plane = (v: number) => -2 - g * (v - 10)
+    const f = new Field(0.1, [80, 50])
+    expect(f.sweep(rough, toolOf(rough))).toBeLessThanOrEqual(1e-6)
+    // after the roughing: above the plane + the leave (0.2 normal) everywhere, steps of at most
+    // one stepdown above it
+    let lowest = Infinity
+    for (let u = 15.05; u < 65; u += 0.1)
+      for (let v = 10.05; v < 40; v += 0.1) lowest = Math.min(lowest, f.at(u, v) - plane(v))
+    expect(lowest).toBeGreaterThanOrEqual(0.2 * Math.sqrt(1 + g * g) - 0.02)
+    expect(f.sweep(finish, toolOf(finish))).toBeLessThanOrEqual(1e-6)
+    // after the finish: never below the plane; within 3 mm of the walls the ball's own shape
+    let below = Infinity
+    let cusp = 0
+    for (let u = 15.05; u < 65; u += 0.1)
+      for (let v = 10.05; v < 40; v += 0.1) {
+        const d = f.at(u, v) - plane(v)
+        below = Math.min(below, d)
+        if (u > 19.5 && u < 60.5 && v > 14.5 && v < 35.5) cusp = Math.max(cusp, d)
+      }
+    expect(below).toBeGreaterThanOrEqual(-0.005)
+    // the scallop 0.02 normal; the field's cell adds up to g × cell / 2 vertically
+    expect(cusp * Math.cos(Math.atan(g))).toBeLessThanOrEqual(0.02 + g * 0.05 + 0.005)
+    expect(
+      warnings().filter((w) => w.planOperationId?.startsWith(pocket.id) && w.severity === 'error'),
+    ).toEqual([])
+  })
+
+  it('a V-bit whose flank lies on the slope: few passes, the same surface', async () => {
+    // 45° slope ⇔ a 90° V-bit's flank
+    const { ops, update, feeds, toolpath, ids, warnings } = await sloped(
+      [{ center: ['40', '25'], length: '40', width: '16', depth: '1', angle: '45°' }],
+      [ball('6'), vbit('12', '90°')],
+    )
+    const pocket = ops()[0]!
+    // the automatic tool: the matching V-bit
+    await update(pocket.id, { passes: [{ type: 'slope', feeds }] })
+    const id = decorPlanOperationId(pocket.id, 'slope')
+    const flank = toolpath(id)
+    expect(toolOf(flank).type).toBe('chamferMill')
+    await update(pocket.id, { passes: [{ type: 'slope', tool: ids[1], feeds }] })
+    const raster = toolpath(id)
+    expect(toolOf(raster).type).toBe('ballEndMill')
+    const cuts = (tp: Toolpath) =>
+      tp.passes.flatMap((p) => p.moves).filter((m) => m.kind !== 'drill' && m.role === 'cut').length
+    expect(cuts(flank)).toBeLessThan(cuts(raster) / 5)
+    const rough = toolpath(pocket.id)
+    const time = (tp: Toolpath) => tp.stats.estimatedSeconds
+    console.log(
+      `DF280 40×16 pocket, 45° slope: rough ${time(rough).toFixed(1)} s; finish ball Ø6 ${time(raster).toFixed(1)} s (${cuts(raster)} passes), V-bit 90° Ø12 flank ${time(flank).toFixed(1)} s (${cuts(flank)} passes)`,
+    )
+    // both on the plane: never below it
+    for (const tp of [flank, raster]) {
+      const f = new Field(0.1, [80, 50])
+      f.sweep(rough, toolOf(rough))
+      f.sweep(tp, toolOf(tp))
+      let below = Infinity
+      for (let u = 20.05; u < 60; u += 0.1)
+        for (let v = 17.05; v < 33; v += 0.1) below = Math.min(below, f.at(u, v) - (-1 - (v - 17)))
+      expect(below).toBeGreaterThanOrEqual(-0.01)
+    }
+    expect(
+      warnings().filter((w) => w.planOperationId?.startsWith(pocket.id) && w.severity === 'error'),
+    ).toEqual([])
+  }, 180_000)
+
+  it('the tool rules: a flat end mill refused, a V-bit off the slope a warning', async () => {
+    const { s, planId, ops, update, feeds, ids, warnings } = await sloped(
+      [{ center: ['40', '25'], length: '40', width: '16', depth: '1', angle: '20°' }],
+      [vbit('12', '90°')],
+    )
+    const pocket = ops()[0]!
+    const r = await s.d.dispatch(
+      'plan.operation.update',
+      { planId, planOperationId: pocket.id, passes: [{ type: 'slope', tool: ids[0], feeds }] },
+      uiSource(),
+    )
+    expect(r.isErr()).toBe(true)
+    await update(pocket.id, { passes: [{ type: 'slope', tool: ids[1], feeds }] })
+    const w = warnings().find((x) => x.rule === 'slopeFlank')
+    expect(w?.severity).toBe('warning')
+    expect(w?.params).toMatchObject({ match: 140 })
+  })
+
+  it('two overlapping slopes (10° and 20°) and a flat pocket over them: no gouge below either', async () => {
+    const { ops, update, feeds, toolpath } = await sloped([
+      { center: ['30', '25'], length: '40', width: '30', depth: '1', angle: '10°' },
+      { center: ['50', '25'], length: '40', width: '30', depth: '1', angle: '20°' },
+      { center: ['40', '25'], length: '20', width: '10', depth: '3' },
+    ])
+    const [a, b, flat] = ops()
+    await update(a!.id, { passes: [{ type: 'slope', feeds }] })
+    await update(b!.id, { passes: [{ type: 'slope', feeds }] })
+    const f = new Field(0.1, [80, 50])
+    const air: string[] = []
+    for (const id of [
+      a!.id,
+      decorPlanOperationId(a!.id, 'slope'),
+      b!.id,
+      decorPlanOperationId(b!.id, 'slope'),
+      flat!.id,
+    ]) {
+      const tp = toolpath(id)
+      const before = f.air
+      expect(f.sweep(tp, toolOf(tp))).toBeLessThanOrEqual(1e-6)
+      air.push(`${id} ${(f.air - before).toFixed(0)} of ${tp.stats.cutLength.toFixed(0)} mm`)
+    }
+    console.log(`DF280 overlap: fed in air ${air.join(', ')}`)
+    // the floor: the lowest of what each pocket asks for where it lies
+    const t10 = Math.tan((10 * Math.PI) / 180)
+    const t20 = Math.tan((20 * Math.PI) / 180)
+    const floor = (u: number, v: number) => {
+      let z = 0
+      if (u > 10 && u < 50 && v > 10 && v < 40) z = Math.min(z, -1 - t10 * (v - 10))
+      if (u > 30 && u < 70 && v > 10 && v < 40) z = Math.min(z, -1 - t20 * (v - 10))
+      if (u > 30 && u < 50 && v > 20 && v < 30) z = Math.min(z, -3)
+      return z
+    }
+    let below = Infinity
+    for (let u = 0.05; u < 80; u += 0.1)
+      for (let v = 0.05; v < 50; v += 0.1) below = Math.min(below, f.at(u, v) - floor(u, v))
+    expect(below).toBeGreaterThanOrEqual(-0.01)
+  }, 180_000)
+})
+
+describe('the slope finish’s spacing (DF280)', () => {
+  it('a ball: the closed form; a matching V-bit: its flank’s width', () => {
+    const g = Math.tan((15 * Math.PI) / 180)
+    const b = slopePlan(
+      { type: 'ballEndMill', diameter: 6, cornerRadius: 3 } as ToolpathTool,
+      g,
+      0.02,
+      false,
+    )
+    // a ball on a plane: the cusp normal to it is R − √(R² − (w / 2)²), w = p / cosθ along it
+    const p = 2 * Math.sqrt(2 * 3 * 0.02 - 0.02 * 0.02) * Math.cos(Math.atan(g))
+    expect(b.spacing).toBeCloseTo(p, 2)
+    expect(b.offset).toBeCloseTo(3 * (1 / Math.cos(Math.atan(g)) - 1), 6)
+    const v = slopePlan(
+      {
+        type: 'chamferMill',
+        diameter: 12,
+        angle: 90,
+        tipDiameter: 0,
+        cornerRadius: 0,
+      } as ToolpathTool,
+      1,
+      0.02,
+      false,
+    )
+    expect(v.spacing).toBeGreaterThan(5.9)
+  })
+})

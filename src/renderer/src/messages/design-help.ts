@@ -15,6 +15,7 @@ const OPERATIONS = {
   tolerance: { article: 'tolerance' },
   facing: { article: 'facing' },
   pocket: { article: 'pocket' },
+  slope: { article: 'pocket', anchor: 'sloped-floor' },
   profile: { article: 'profile' },
   drilling: { article: 'drilling' },
   chamfer: { article: 'chamfer' },

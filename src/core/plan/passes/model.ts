@@ -32,12 +32,16 @@ export const PASS_TYPES = [
   'radial',
   'perlee',
   'flute',
+  // DF280: the finish of a sloped floor (docs/modes/sloped-floor.md#finishing-the-slope-pass)
+  'slope',
 ] as const
 export type PassType = (typeof PASS_TYPES)[number]
 
 /**
- * PW14: the decorative pass types (docs/plans/proposal-plan-workbench.md#decorative-finishes);
- * PW15 adds spiral, radial, perlée and fluting.
+ * PW14: the own-tool surface passes, machined as their own operation `<op>_<type>`: the
+ * decorative pass types (docs/plans/proposal-plan-workbench.md#decorative-finishes; PW15 adds
+ * spiral, radial, perlée and fluting) and, DF280, the slope finish of a sloped floor
+ * (docs/modes/sloped-floor.md#finishing-the-slope-pass), which shares their machinery.
  */
 export const DECOR_TYPES = [
   'texture',
@@ -47,6 +51,7 @@ export const DECOR_TYPES = [
   'radial',
   'perlee',
   'flute',
+  'slope',
 ] as const
 export type DecorType = (typeof DECOR_TYPES)[number]
 export const isDecorType = (t: string): t is DecorType =>
@@ -140,6 +145,7 @@ export type DerivedPass =
   | PassOf<'radial', DecorParams>
   | PassOf<'perlee', DecorParams>
   | PassOf<'flute', DecorParams>
+  | PassOf<'slope', DecorParams>
 
 export type PassOfType<T extends PassType> = Extract<DerivedPass, { type: T }>
 

@@ -30,6 +30,8 @@ import { decorPatternStrokes } from './decor-patterns'
 import type { CuttingParams, GeneratorInput, Toolpath, ToolpathTool, Vec2, Vec3 } from './model'
 import { MoveBuilder } from './path'
 import { toolProfile } from './tool-profile'
+import type { SlopeFloor } from '../geometry/slope'
+import { generateSlopeFinish } from './slope-finish'
 
 export const DECOR_PATTERNS = [
   'texture',
@@ -40,6 +42,8 @@ export const DECOR_PATTERNS = [
   'radial',
   'perlee',
   'flute',
+  // DF280: the slope finish (slope-finish.ts)
+  'slope',
 ] as const
 export type DecorPattern = (typeof DECOR_PATTERNS)[number]
 
@@ -50,6 +54,8 @@ export interface DecorOperation {
   readonly surface: number
   /** The tool-centre region: the surface inset by the tool radius and the boundary offset. */
   readonly area: Region
+  /** DF280: the slope finish's sloped floor (face frame); `surface` its shallowest z. */
+  readonly slope?: SlopeFloor
 }
 
 /** A decorative pass's resolved params (mm, degrees, fractions 0–1). */
@@ -87,6 +93,10 @@ export interface DecorStrategy {
   readonly spot?: number
   /** PW15 flute: how long a flute ramps in and out at its ends (mm). */
   readonly ramp?: number
+  /** DF280 slope: the target cusp normal to the slope (mm). */
+  readonly scallop?: number
+  /** DF280 slope: the stock the clearing left on the slope (normal, mm). */
+  readonly stockAxial?: number
 }
 
 export type DecorCutting = Pick<CuttingParams, 'spindleSpeed' | 'feedRate' | 'plungeRate'>
@@ -306,6 +316,7 @@ function textureStrokes(
  * else up to the retract height. One `finish` pass.
  */
 export function generateDecor(input: DecorInput, steps: Steps = noSteps): AppResult<Toolpath> {
+  if (input.strategy.pattern === 'slope') return generateSlopeFinish(input, steps)
   const issues = commonIssues(input)
   const s = input.strategy
   issues.positive('strategy.depthMax', s.depthMax)

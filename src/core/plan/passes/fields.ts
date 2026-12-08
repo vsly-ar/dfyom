@@ -103,6 +103,8 @@ const RADIAL: readonly StrategyKey[] = [
 ]
 const PERLEE: readonly StrategyKey[] = ['depthMax', 'spot', 'pitch', 'angle', 'boundaryOffset']
 const FLUTE: readonly StrategyKey[] = ['depthMax', 'pitch', 'angle', 'ramp', 'boundaryOffset']
+/** DF280: the slope finish's keys (docs/modes/sloped-floor.md#finishing-the-slope-pass). */
+const SLOPE: readonly StrategyKey[] = ['scallop', 'angle', 'stockAxial']
 
 /** The strategy keys a pass type owns, per operation kind it may appear in. */
 export const PASS_FIELDS: {
@@ -145,6 +147,7 @@ export const PASS_FIELDS: {
   radial: { pocket: RADIAL, facing: RADIAL },
   perlee: { pocket: PERLEE, facing: PERLEE },
   flute: { pocket: FLUTE, facing: FLUTE },
+  slope: { pocket: SLOPE, facing: SLOPE },
 }
 
 /** The strategy keys a pass type owns in an operation of `kind`. */
@@ -185,6 +188,7 @@ export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } =
   radial: [],
   perlee: [],
   flute: [],
+  slope: [],
 }
 
 /**
@@ -209,6 +213,7 @@ export const SHAREABLE: { readonly [T in PassType]: boolean } = {
   radial: false,
   perlee: false,
   flute: false,
+  slope: false,
 }
 
 /**

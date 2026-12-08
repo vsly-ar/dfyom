@@ -441,7 +441,12 @@ export const LineInputSchema: z.ZodType<LineInput> = z.object({
 export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
   ...base,
   cutting: CuttingSchema.pick({ spindleSpeed: true, feedRate: true, plungeRate: true }),
-  operation: z.object({ id: z.string(), surface: z.number(), area: RegionSchema }),
+  operation: z.object({
+    id: z.string(),
+    surface: z.number(),
+    area: RegionSchema,
+    slope: z.object({ gradient: Vec2Schema, z0: z.number() }).exactOptional(),
+  }),
   strategy: z.object({
     pattern: z.enum(DECOR_PATTERNS),
     depthMax: z.number(),
@@ -460,6 +465,8 @@ export const DecorInputSchema: z.ZodType<DecorInput> = z.object({
     hub: z.number().exactOptional(),
     spot: z.number().exactOptional(),
     ramp: z.number().exactOptional(),
+    scallop: z.number().exactOptional(),
+    stockAxial: z.number().exactOptional(),
   }),
 })
 
