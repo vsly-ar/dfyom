@@ -58,7 +58,7 @@ import {
 import { toolProfile } from '../toolpath/tool-profile'
 import { faceSetupFrame } from '../stock/query'
 import { simulateStock } from '../stock/simulate-stock'
-import { airFeed, type AirFeed } from '../stock/air-feed'
+import { airFeed, cuttingAir, type AirFeed } from '../stock/air-feed'
 import type { TruthBefore } from '../stock/region-stack'
 import { STOCK_CELL, StockHeights } from '../toolpath/stock-heights'
 import {
@@ -571,7 +571,7 @@ function fieldsAgree(
 interface Report {
   readonly claims: readonly ClaimResult[]
   readonly skipped: readonly string[]
-  readonly air: readonly { op: string; air: AirFeed }[]
+  readonly air: readonly { op: string; air: AirFeed; seconds: number }[]
   /** (e), absent for programs without a plan. */
   readonly stack?: StackResult
   readonly fields: readonly FieldResult[]
@@ -656,7 +656,7 @@ function check(job: Job): Report {
   const cell = cellOf(stock)
   const results: ClaimResult[] = []
   const kernel: KernelResult[] = []
-  const air: { op: string; air: AirFeed }[] = []
+  const air: { op: string; air: AirFeed; seconds: number }[] = []
   // (e) the truth before each design operation: the runs (less the rework margin) and the plan's
   // earlier operations (exact), each swept on the uncut stock
   const runs = expectOk(simulateStock({ stock, cell, setups: simulateSetups(ran) })).model
@@ -703,7 +703,11 @@ function check(job: Job): Report {
       units.has(unitOfOperation(plan.dto.design.part, d)),
     )
     if (entry !== undefined && recut && (entry.direction === '+z' || entry.direction === '-z'))
-      air.push({ op: op.designOperationIds.join('+'), air: airOf(earlier, entry, stock) })
+      air.push({
+        op: op.designOperationIds.join('+'),
+        air: airOf(earlier, entry, stock),
+        seconds: entry.toolpath.stats.estimatedSeconds,
+      })
   }
   const done = [...ran, ...program]
   const fields = fieldsAgree(
@@ -747,7 +751,8 @@ function print(name: string, r: Report): void {
   for (const a of r.air)
     lines.push(
       `  air feed of recut ${a.op}: ${a.air.air.toFixed(1)} of ${a.air.feed.toFixed(1)} mm ` +
-        `(${((a.air.air / Math.max(a.air.feed, 1e-9)) * 100).toFixed(1)} %)`,
+        `(${((a.air.air / Math.max(a.air.feed, 1e-9)) * 100).toFixed(1)} %), ` +
+        `at cutting feed ${cuttingAir(a.air).toFixed(1)} mm`,
     )
   console.log(lines.join('\n'))
 }
@@ -981,13 +986,22 @@ describe('planner claims against the simulated cut', { timeout: 60_000 }, () => 
     const after = await run(true)
     expectConsistent(`${name}, adaptive`, after)
     const before = await run(false)
-    const ratio = (a: AirFeed) => `${a.air.toFixed(1)} of ${a.feed.toFixed(1)} mm`
+    const roles = (a: AirFeed) =>
+      Object.entries(a.byRole)
+        .map(([r, v]) => `${r} ${v.toFixed(1)}`)
+        .join(', ')
+    const ratio = (a: AirFeed) =>
+      `${a.air.toFixed(1)} of ${a.feed.toFixed(1)} mm, at cutting feed ${cuttingAir(a).toFixed(1)} (${roles(a)})`
     console.log(
       [`SM-8 air feed, ${name}:`]
         .concat(
           after.air.map((a, k) => {
             const b = before.air[k]
-            return `  ${a.op}: seeded ${ratio(a.air)}; P3 ${b === undefined ? '–' : ratio(b.air)}`
+            const t = (x: { seconds: number }) => `${x.seconds.toFixed(1)} s`
+            return (
+              `  ${a.op}: seeded ${ratio(a.air)}, ${t(a)}; ` +
+              `P3 ${b === undefined ? '–' : `${ratio(b.air)}, ${t(b)}`}`
+            )
           }),
         )
         .join('\n'),

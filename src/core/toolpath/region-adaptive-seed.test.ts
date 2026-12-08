@@ -9,6 +9,8 @@ import type { Region } from '../geometry/2d/model'
 import { rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { noSteps } from '../workers/steps'
+import type { Vec3 } from '../geometry/model'
+import { addAirFeed, airFeed, cuttingAir, NO_AIR_FEED, type AirFeed } from '../stock/air-feed'
 import type { Toolpath } from './model'
 import {
   generateRegionPocket,
@@ -20,6 +22,8 @@ import { levelStalled, STALL_AREA } from './region-adaptive'
 import { proveAdaptive } from './testing/adaptive-proof'
 import { cutting, endMill, HEIGHTS, RATES } from './testing/fixtures'
 import { regionCoverage } from './testing/region-coverage'
+import { CutGrid } from './simulate'
+import { toolProfile } from './tool-profile'
 
 const port = nodeRegion2d()
 const tool = endMill(6)
@@ -181,4 +185,72 @@ describe('AC5: corner peeling', () => {
     },
     120_000,
   )
+})
+
+// DF261 (docs/plans/proposal-adaptive-clearing.md#air-cut-trimming-df261): the generator runs at
+// cutting feed only where its field says a move clears something; the rest is linked over
+describe('DF261: air-cut trimming', () => {
+  /** The rough passes' air on a grid holding the seed cut to the floor (`airFeed`, 0.05 mm). */
+  function airOf(tp: Toolpath, seed: Region): { all: AirFeed; longest: number } {
+    const cell = 0.05
+    const grid = new CutGrid(SIZE.length, SIZE.width, cell, { h: seedHeights(seed, cell) })
+    const profile = toolProfile(tool)
+    let all = NO_AIR_FEED
+    let longest = 0
+    let at: Vec3 | undefined
+    for (const p of tp.passes.filter((x) => x.kind === 'rough'))
+      for (const m of p.moves) {
+        if (m.kind === 'drill') continue
+        const a = airFeed(grid, profile, at, [m])
+        at = m.to
+        all = addAirFeed(all, a)
+        if (m.kind !== 'rapid' && m.role === 'cut') longest = Math.max(longest, a.air)
+      }
+    return { all, longest }
+  }
+
+  it('the roughing band: the peels run only where they cut', () => {
+    const base = input(OLD, 1.5)
+    const tp = generate({ ...base, operation: { ...base.operation, roughing: true } })
+    expect(tp.adaptiveFallbacks).toBeUndefined()
+    const a = airOf(tp, OLD)
+    // measured: 19.6 mm of air at cutting feed, no cut move over 0.26 mm of it (before DF261:
+    // 79.7 mm, the peels' 1.5 mm ends along T's edges); 2,438 mm fed (2,578 before)
+    expect(cuttingAir(a.all)).toBeLessThan(30)
+    expect(a.longest).toBeLessThan(0.5)
+  }, 120_000)
+
+  it('a seed that cleared one wall: the loop links over it', () => {
+    // the band's left side cleared to the wall (the earlier pocket reached it there)
+    const seed = port.union(OLD, port.normalise([rect(15, 5, 12, 40)]).unwrap()).unwrap()
+    const tp = generate(input(seed, 1.5))
+    expect(tp.adaptiveFallbacks).toBeUndefined()
+    const a = airOf(tp, seed)
+    // measured: 20.9 mm of air at cutting feed, no cut move over 0.23 mm of it (before DF261:
+    // 134.8 mm, the loop's 32.6 mm along the cleared wall); 1,908 mm fed (2,020 before)
+    expect(cuttingAir(a.all)).toBeLessThan(30)
+    expect(a.longest).toBeLessThan(0.5)
+    // the links over the air cut nothing, nothing is left, nothing gouged (the oracle)
+    const cell = 0.02
+    const p = proveAdaptive(tp, {
+      radius: 3,
+      optimalLoad: 1.5,
+      centre: port.offset(REGION, 3 + ALLOWANCE).unwrap(),
+      bounds: { min: [0, 0], max: [SIZE.length, SIZE.width] },
+      cell,
+      initial: seedHeights(seed, cell),
+      sampling: { step: 0.1, angleStep: 2 },
+    })
+    // measured: links read 0° (the loop's stretches start and end where the disc is clear)
+    expect(p.links.max).toBeLessThanOrEqual(2)
+    expect(p.rapidsInMaterial).toBe(0)
+    expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
+    const centre = port.offset(REGION, 3).unwrap()
+    const cov = regionCoverage(REGION, centre, tp, tool, SIZE, -6, 0.1, 0.01)
+    expect(cov.gouge).toBe(0)
+    expect(cov.belowFloor).toBe(0)
+    // outside the seed nothing is left
+    const band = port.difference(REGION, seed).unwrap()
+    expect(regionCoverage(band, centre, tp, tool, SIZE, -6, 0.1, 0.01).leftover).toBeLessThan(0.05)
+  }, 120_000)
 })

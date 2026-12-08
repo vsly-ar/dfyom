@@ -400,8 +400,7 @@ pass rough
   line link
   line link
   line link
-  arc cut
-  arc cut
+  line link
   arc cut
   arc cut
   line cut
@@ -409,11 +408,7 @@ pass rough
   line link
   line link
   line link
-  arc cut
-  arc cut
-  arc cut
-  arc cut
-  line cut
+  line link
   line cut
   line cut
   line cut
@@ -844,11 +839,7 @@ pass rough
   line link
   line link
   line link
-  arc cut
-  arc cut
-  line cut
-  line cut
-  line cut
+  line link
   line cut
   line cut
   line cut
@@ -1260,7 +1251,7 @@ pass rough
   line link
   line link
   line link
-  line cut
+  line link
   line cut
   line link
   line link
@@ -1272,10 +1263,7 @@ pass rough
   arc cut
   line link
   line link
-  line cut
-  line cut
-  line cut
-  line cut
+  line link
   line cut
   line cut
   line cut
