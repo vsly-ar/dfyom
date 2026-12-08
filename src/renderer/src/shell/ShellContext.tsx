@@ -147,8 +147,13 @@ function SettingsInfoChoices({
 }): React.JSX.Element {
   const choices = useStore(settings, (s) => s.settings.infoChoices)
   const update = useStore(settings, (s) => s.update)
+  const showWhy = useStore(settings, (s) => s.settings.showWhy)
   return (
-    <InfoChoicesProvider choices={choices} choose={(next) => update({ infoChoices: next })}>
+    <InfoChoicesProvider
+      choices={choices}
+      choose={(next) => update({ infoChoices: next })}
+      showWhy={showWhy}
+    >
       {children}
     </InfoChoicesProvider>
   )

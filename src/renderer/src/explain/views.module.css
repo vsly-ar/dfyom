@@ -101,3 +101,30 @@
   /* the chart's accent line (ui/explain: --info) */
   background: var(--info);
 }
+
+/* v0.7 PW16: the pass motion's runs by kind (the drawing's role colours: cut neutral, entry and
+   links the accent, rapids faint dashed) and everything not yet reached, faint */
+.faint {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text-faint) 55%, transparent);
+}
+
+.run-cut {
+  fill: none;
+  stroke: var(--text);
+}
+
+.run-entry {
+  fill: none;
+  stroke: var(--accent-icon);
+}
+
+.run-link {
+  fill: none;
+  stroke: var(--info);
+}
+
+.run-rapid {
+  fill: none;
+  stroke: var(--text-muted);
+}

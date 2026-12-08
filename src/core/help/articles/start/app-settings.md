@@ -19,6 +19,10 @@ Off by default. On, a real run to the end marks the operations it cut [[already-
 - **Theme**: Light, Dark or System; System follows the operating system and switches with it.
 - **Reduce motion**: panels, tips and the [[3d-view|3D view]] change at once instead of sliding or fading. It is also on whenever the operating system asks for reduced motion.
 
+### Show why
+
+Off by default. On, Plan opens explanations by itself: the Feeds tab's **Why** under the values, and the drawing's **Explain** overlay (where each kind of entry starts, the feed direction, every stepover; see [[plan-drawing#explain-overlay]]). Either can still be closed; off, both wait behind their buttons. The (i) views of the pass fields always open on a click only.
+
 ## Editing
 
 ### Auto-apply after

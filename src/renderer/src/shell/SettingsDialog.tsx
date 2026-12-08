@@ -207,6 +207,17 @@ export function SettingsDialog(): React.JSX.Element {
               <SettingInfo id={hint('motion')} label={m.reduceMotion} tip={tips.reduceMotion} />
             </div>
           </div>
+          <div className={styles['settingRow']} data-help-article={tipArticle(tips.showWhy)}>
+            <div className={styles['settingHead']}>
+              <Switch
+                label={m.showWhy}
+                checked={settings.showWhy}
+                onCheckedChange={(showWhy) => update({ showWhy })}
+                aria-describedby={hint('showWhy')}
+              />
+              <SettingInfo id={hint('showWhy')} label={m.showWhy} tip={tips.showWhy} />
+            </div>
+          </div>
         </InspectorGroup>
         <InspectorGroup title={m.groups.editing} className={styles['settingsGroup']}>
           <div className={styles['settingRow']} data-help-article={tipArticle(tips.autoApply)}>

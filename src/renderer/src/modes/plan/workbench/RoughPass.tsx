@@ -6,6 +6,7 @@
 // the roughing tool: the machining view's `<op>_rough` row of `plan.operation.list`; its own feeds
 // level (PW11).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
+import type { ComponentProps } from 'react'
 import { FEEDS_LEVELS, type FeedsLevel } from '../../../../../core/library/machine.dto'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
@@ -54,6 +55,8 @@ export function RoughPass({
   title,
   onPasses,
   onCancelGesture,
+  passInfo,
+  paramViews,
 }: {
   plan: PlanDTO
   /** The roughed operation (the selected one). */
@@ -67,6 +70,9 @@ export function RoughPass({
   title: string
   onPasses: (passes: readonly PassArg[]) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
+  /** PW16: the pass's (i) and its fields' sketches (learning.tsx), for its field group. */
+  passInfo?: ComponentProps<typeof StrategyGroup>['passInfo']
+  paramViews?: ComponentProps<typeof StrategyGroup>['paramViews']
 }): React.JSX.Element {
   const target = op.tileOf ?? op.id
   // the roughing operation's row (machining view): defaults resolved for the roughing tool; none
@@ -164,6 +170,8 @@ export function RoughPass({
           if (edits.length > 0) onPasses(edits)
         }}
         onCancelGesture={onCancelGesture}
+        passInfo={passInfo}
+        paramViews={paramViews}
       />
     </div>
   )

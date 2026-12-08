@@ -76,6 +76,7 @@ import { clipRing, restArea, restLinkClear, type RestArea, type Run } from './re
 import { segsBounds } from './span'
 import type { SlotFinish, SlotPass } from '../geometry/slots'
 import { engagedPieces, pieceFeed } from './wall-engagement'
+import { helixTurns } from './entry-geometry'
 import {
   adaptivePlans,
   engagementFeedFactor,
@@ -739,7 +740,7 @@ export function generateRegionPocket(
         start: angle,
         sweep: cw ? -2 * Math.PI : 2 * Math.PI,
       }
-      const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * radius * helixTan) - 1e-9))
+      const turns = helixTurns(top - z, radius, helixTan)
       const f = helixFeed(radius)
       approach(start)
       b.line(at(start, top), cutting.plungeRate, 'approach')
@@ -899,7 +900,7 @@ export function generateRegionPocket(
       start: angle,
       sweep: cw ? -2 * Math.PI : 2 * Math.PI,
     }
-    const turns = Math.max(1, Math.ceil((top - z) / (2 * Math.PI * radius * helixTan) - 1e-9))
+    const turns = helixTurns(top - z, radius, helixTan)
     // AC3: the helix bore is a slot: at the slot feed when the pass is rated as adaptive
     const f =
       ad === undefined

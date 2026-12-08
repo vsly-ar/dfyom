@@ -5,6 +5,8 @@
 // that holds one to three rarely used fields of an open group. Closed content stays mounted but
 // hidden, so a message's target inside can be revealed (`revealInInspector`) and focused.
 // Doc: docs/conventions/inspector-layout.md#inspector-structure-df110
+// v0.7 PW16: with `views` the header's (i) is an active (i) (a pass's sketch, motion, article);
+// its inline views open under the title (info-tips.md#active-i).
 import {
   useEffect,
   useId,
@@ -16,12 +18,15 @@ import {
   type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
+import { infoMessages } from '../../messages/info'
 import { inspectorMessages as m } from '../../messages/inspector'
 import { Icon } from '../icons/Icon'
 import { motionMs } from '../motion'
 import type { TipContent } from '../info/help-tip'
 import { tipParts } from '../info/HelpTipView'
 import { Info } from '../info/Info'
+import type { ActiveView } from '../info/ActiveInfo'
+import { InfoSlot, useInfoSlotHost } from '../info/infoSlot'
 import { Tooltip } from '../Tooltip/Tooltip'
 import styles from './InspectorGroup.module.css'
 import { REVEAL_EVENT, useInspectorMemory, useRememberedGroup } from './memory'
@@ -77,6 +82,12 @@ export interface InspectorGroupProps extends DisclosureProps, SectionAttributes 
    * Overrides"), instead of DF105's group tip (docs/conventions/info-tips.md#plain-i); Run only.
    */
   infoLabel?: string
+  /**
+   * v0.7 PW16: the (i)'s active views and their stable id (`plan.pass.rough`): the (i) becomes
+   * an active (i) named `infoLabel` (default "About <title>"), its views under the title.
+   */
+  views?: readonly ActiveView[] | undefined
+  viewsId?: string | undefined
   /** Layout only; appended to the section's class. */
   className?: string | undefined
   /** The section element (the plan inspector focuses its Checks group). */
@@ -177,6 +188,8 @@ function InspectorGroupRoot({
   actions,
   info,
   infoLabel,
+  views,
+  viewsId,
   className,
   rememberKey,
   defaultOpen,
@@ -195,6 +208,9 @@ function InspectorGroupRoot({
     ref,
   )
   const shown = !collapsible || open
+  const host = useInfoSlotHost()
+  const active =
+    info !== undefined && views !== undefined && views.length > 0 && viewsId !== undefined
   const describedBy =
     [rest['aria-describedby'], info !== undefined ? infoId : undefined].filter(Boolean).join(' ') ||
     undefined
@@ -248,7 +264,20 @@ function InspectorGroupRoot({
           )}
         </Heading>
         {meta !== undefined ? <span className={styles['meta']}>{meta}</span> : null}
-        {info === undefined ? null : infoLabel === undefined ? (
+        {active ? (
+          <InfoSlot value={host.el}>
+            <Info
+              id={infoId}
+              label={infoLabel ?? infoMessages.about(title)}
+              align="end"
+              testId="group-info"
+              active={views}
+              infoId={viewsId}
+            >
+              {info}
+            </Info>
+          </InfoSlot>
+        ) : info === undefined ? null : infoLabel === undefined ? (
           <InfoTip id={infoId}>{info}</InfoTip>
         ) : (
           <Info id={infoId} label={infoLabel} align="end" testId="group-info">
@@ -257,6 +286,7 @@ function InspectorGroupRoot({
         )}
         {actions !== undefined ? <span className={styles['actions']}>{actions}</span> : null}
       </div>
+      {active ? host.slot : null}
       {collapsible ? (
         <div
           id={bodyId}

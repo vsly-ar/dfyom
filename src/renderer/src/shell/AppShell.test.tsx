@@ -196,6 +196,10 @@ describe('AppShell', () => {
     expect(document.documentElement.dataset['theme']).toBe('dark')
     await user.click(within(dialog).getByRole('switch', { name: 'Reduce motion' }))
     expect(document.documentElement.dataset['motion']).toBe('reduce')
+    // PW16: Show why, off by default
+    const why = within(dialog).getByRole('switch', { name: 'Show why' })
+    expect(why).not.toBeChecked()
+    await user.click(why)
     const agents = within(dialog).getByRole('switch', { name: 'Allow local agents to connect' })
     expect(agents).toBeChecked()
     expect(agents).toHaveAccessibleDescription(/port 41234/)
@@ -203,6 +207,7 @@ describe('AppShell', () => {
     expect(bridge.settingsPatches).toEqual([
       { theme: 'dark' },
       { reduceMotion: true },
+      { showWhy: true },
       { allowLocalAgents: false },
     ])
     await user.click(within(dialog).getByRole('radio', { name: 'System' }))
@@ -246,6 +251,7 @@ describe('AppShell', () => {
       bridge.emitSettings({
         theme: 'light',
         reduceMotion: false,
+        showWhy: false,
         allowLocalAgents: true,
         layouts: {},
         defaultAnchor: { u: 'centre', v: 'centre' },

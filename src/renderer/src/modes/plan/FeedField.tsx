@@ -10,6 +10,7 @@ import { PLAN_ARTICLES } from '../../messages/plan-help'
 import {
   FieldIcon,
   QuantityInput,
+  type ActiveView,
   type FieldIconName,
   type FieldMessage,
   type StepKind,
@@ -52,6 +53,7 @@ export function FeedField({
   onLock,
   onCancelGesture,
   toolDiameter,
+  views,
 }: {
   field: FeedFieldName
   op: FlatOperation
@@ -64,6 +66,8 @@ export function FeedField({
   onCancelGesture: (gesture: string) => Promise<boolean>
   /** DF258: the tool's diameter (mm): a stepover entered as "40%" is that share of it. */
   toolDiameter?: number | undefined
+  /** PW16: the field's sketch views (the stepover's scallop). */
+  views?: readonly ActiveView[] | undefined
 }): React.JSX.Element {
   const override = op.overrides[field]
   const resolved = view.feeds[field]
@@ -138,6 +142,8 @@ export function FeedField({
       percentOf={field === 'stepover' ? toolDiameter : undefined}
       value={value}
       illustration={<FieldIcon name={FEED_ICON[field]} />}
+      views={views}
+      viewsId={`plan.param.${field}`}
       readOnly={readOnly}
       messages={messages}
       // HL5: the field's help tip; why there is no value, or what the lock does, joins it (RL10)

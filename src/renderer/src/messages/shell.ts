@@ -191,6 +191,8 @@ export const shellMessages = {
       string
     >,
     reduceMotion: 'Reduce motion',
+    /** v0.7 PW16 (PQ8). */
+    showWhy: 'Show why',
     allowAgents: 'Allow local agents to connect',
     defaultAnchor: 'Default anchor',
     snapGrid: 'Snap grid',
@@ -238,6 +240,11 @@ export const shellMessages = {
         what: 'Panels, tips and the 3D view change at once instead of sliding or fading.',
         why: 'Also on whenever the operating system asks for reduced motion.',
         more: settingsAt('appearance'),
+      },
+      showWhy: {
+        what: 'Plan opens the feeds’ Why and the drawing’s explain overlay by itself.',
+        why: 'For learning; off, both wait behind their buttons.',
+        more: settingsAt('show-why'),
       },
       autoApply: {
         what: 'Pending edits [[apply]] by themselves after this long without another edit.',

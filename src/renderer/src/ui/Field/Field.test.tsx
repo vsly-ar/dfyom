@@ -444,4 +444,29 @@ describe('Field: a clipped label (DF235)', () => {
       restore()
     }
   })
+
+  it('PW16: an active (i) opens its sketch above the row, the control named by its label', async () => {
+    const { user } = renderUi(
+      <section aria-label="Pass">
+        <Field
+          label="Stepover"
+          info="Distance between neighbouring cuts."
+          views={[{ kind: 'sketch', label: 'Scallop', render: () => <p>scallop body</p> }]}
+          viewsId="test.stepover"
+        >
+          <input defaultValue="2.4" />
+        </Field>
+      </section>,
+    )
+    const input = screen.getByRole('textbox', { name: 'Stepover' })
+    expect(input).toHaveAccessibleDescription(/Distance between neighbouring cuts/)
+    const info = screen.getByRole('button', { name: 'About Stepover' })
+    await user.click(info)
+    const view = screen.getByRole('group', { name: 'Scallop' })
+    // the slot sits before the field's row
+    const field = input.closest('[data-kind]')!
+    expect(view.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(input).not.toHaveFocus()
+    await expectNoAxeViolations()
+  })
 })

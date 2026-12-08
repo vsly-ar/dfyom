@@ -31,3 +31,13 @@ For an [[pass-strategy#clearing-strategy|adaptive]] pass, the **Engagement** but
 - **Over**: more than a degree over the limit, mostly in tight corners of the loop round the walls. The feed is lowered there.
 
 Each band's share of the cut length is beside it. Offset clearing has no measured engagement, so the button shows only for adaptive passes.
+
+## Explain overlay
+
+The **Explain** button in the drawing's toolbar marks how the shown pass runs:
+
+- where each kind of entry first goes into the material, named (**Helix**, **Ramp**, **Plunge**, **Lead-in**, **Lead-out**); the legend counts them;
+- arrows along the cuts for the feed direction;
+- ticks at every stepover across the rows at the deepest level, each gap's value where there is room.
+
+With **Show why** on in the [[app-settings#show-why|settings]] the drawing opens with it on. The engagement angle of an adaptive pass is the [[plan-drawing#engagement-overlay|Engagement overlay]].

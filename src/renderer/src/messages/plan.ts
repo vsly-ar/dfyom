@@ -8,6 +8,7 @@ import { FEED_FIELD_LABEL } from '../../../core/plan/feeds'
 import { withoutOperationName } from '../../../core/plan/labels'
 import type { FeedField, PlanStatus } from '../../../core/plan/plan.dto'
 import type { StrategyKey } from '../../../core/plan/strategy'
+import type { PassType } from '../../../core/plan/passes/model'
 import type { UnitSystem } from '../../../core/project/document'
 import type { WarningTier } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
@@ -1811,6 +1812,32 @@ export const planMessages = {
       flute: 'Fluting',
       slope: 'Slope finish',
     },
+    /**
+     * PW16: what each pass type cuts: its (i)'s hover text on the pass's field group; the (i)
+     * opens the pass motion, its levels and its article.
+     */
+    passTips: {
+      rough:
+        'Clears most of the material with a larger tool, leaving stock for the operation’s own tool.',
+      clear: 'Clears the area level by level, ring by ring or row by row.',
+      walls: 'Finishes the walls in one ring at full depth, removing the finishing allowance.',
+      floor: 'Finishes the floor in a last pass, removing the floor allowance.',
+      profile: 'Cuts along the outline, level by level, on the side the operation keeps.',
+      drill: 'Drills each hole: a feed to the bottom, or pecks that clear the chips.',
+      chamfer: 'Bevels the edge with the V tool’s side at the chamfer’s depth.',
+      engrave: 'Cuts a groove along the line at its depth.',
+      mark: 'Cuts a small V mark the setups align to.',
+      texture: 'Cuts short strokes of varying depth into the surface.',
+      raster: 'Cuts parallel rows into the surface with a ball or tapered tool.',
+      crosshatch: 'Cuts rows at two angles into the surface.',
+      spiral: 'Cuts one spiral from the centre outwards into the surface.',
+      radial: 'Cuts rays out from the centre into the surface.',
+      perlee: 'Spots overlapping circles in rows: engine turning.',
+      flute: 'Cuts parallel grooves with ramped ends.',
+      slope: 'Finishes a sloped floor in rows across or along the slope.',
+    } satisfies Record<PassType, string>,
+    /** PW16: the pass (i)'s accessible name. */
+    aboutPass: (pass: string) => `About the ${pass} pass`,
     /** A facing operation's clearing pass. */
     facing: 'Facing',
     /** The enable box's accessible name. */

@@ -4,6 +4,7 @@
 // pass's tool: the machining view's `<op>_<type>` row of `plan.operation.list`. Its findings are
 // the operation's `passes.<type>.<field>` ones.
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14
+import type { ComponentProps } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import { DECOR_TOOLS } from '../../../../../core/plan/passes/decor'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
@@ -37,6 +38,8 @@ export function DecorPass({
   findings,
   onPasses,
   onCancelGesture,
+  passInfo,
+  paramViews,
 }: {
   plan: PlanDTO
   /** The decorated operation (the selected one). */
@@ -51,6 +54,9 @@ export function DecorPass({
   findings: readonly PlanWarning[]
   onPasses: (passes: readonly PassArg[]) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
+  /** PW16: the pass's (i) and its fields' sketches (learning.tsx), for its field group. */
+  passInfo?: ComponentProps<typeof StrategyGroup>['passInfo']
+  paramViews?: ComponentProps<typeof StrategyGroup>['paramViews']
 }): React.JSX.Element {
   const target = op.tileOf ?? op.id
   // the decorative operation's row: defaults resolved for its tool (none while off or toolless)
@@ -115,6 +121,8 @@ export function DecorPass({
           if (Object.keys(params).length > 0) onPasses([{ id: pass.id, params }])
         }}
         onCancelGesture={onCancelGesture}
+        passInfo={passInfo}
+        paramViews={paramViews}
       />
     </div>
   )

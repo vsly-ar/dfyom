@@ -92,6 +92,7 @@ const OPERATION = {
   zScale: { article: 'plan-drawing', anchor: 'z-scale' },
   drawingOutdated: { article: 'plan-drawing', anchor: 'outdated-toolpaths' },
   drawingEngagement: { article: 'plan-drawing', anchor: 'engagement-overlay' },
+  drawingExplain: { article: 'plan-drawing', anchor: 'explain-overlay' },
   simulation: { article: 'plan-simulation' },
   simulationLimits: { article: 'plan-simulation', anchor: 'limits' },
 } as const satisfies Readonly<Record<string, More>>

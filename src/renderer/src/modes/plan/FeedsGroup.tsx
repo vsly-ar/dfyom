@@ -12,6 +12,7 @@ import { AdaptedFeeds } from './AdaptedFeeds'
 import { FeedField } from './FeedField'
 import { FeedsCalculation } from './FeedsCalculation'
 import { Slot } from './field-slot'
+import { planTool, stepoverViews } from './workbench/learning'
 import { adaptLimits } from './machine-limits'
 import { lengthText, snapshotName, toolDiameter, type PlanOperationView } from './model'
 import styles from './Plan.module.css'
@@ -71,6 +72,16 @@ export function FeedsGroup({
                 onCancelGesture={onCancelGesture}
                 onLock={(locked) => onUpdate({ locks: { [f]: locked } })}
                 toolDiameter={toolDiameter(plan, view?.tool?.snapshotId)}
+                // PW16: the stepover's sketch (neighbouring cuts, their scallop)
+                views={
+                  f === 'stepover'
+                    ? stepoverViews(
+                        planTool(plan, units, view.tool?.snapshotId),
+                        view.feeds.stepover?.value,
+                        units,
+                      )
+                    : undefined
+                }
               />
             </Slot>
           ))}

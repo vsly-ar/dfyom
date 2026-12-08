@@ -20,20 +20,22 @@ Panels show short labels; the explanation sits one hover away behind an (i). Som
 - **Behaviour:** hover and focus show the text, as on a plain (i). A **click**, `Enter` or `Space` opens its default view; again closes it. `Escape` closes it with the focus on the (i) or in the view, and the focus returns to the (i). While a job streams, Escape stays feed hold ([ui.md decision 11](ui.md#decisions)): the view's Escape handler stops the event only when a view is open and no job streams. Otherwise the view closes and feed hold acts.
 - **Inline views** open in the nearest **`InfoSlot`**, a full-width space at the top of the section, group or field row the (i) belongs to, pushing the rows below down. A section's (i) opens under its title; a field's opens above its row; a panel row's (i) that is not a form field (a label line, a slider row) opens under its row, so the (i) stays under the pointer; an (i) outside these (a read-out, a chip) opens a card under the icon. Several views may be open at once. Open views are not saved; they close when the selection or mode changes or the dialog closes (the selection is the `InfoScope` around them: Run's plan and setup). A view in a short scrolling panel (the dock) scales its drawing to the panel's height, down to 80 px; below that the panel scrolls.
 - **Several views:** right-click, `Shift+F10` or the Menu key on the (i) lists them (DFYOM's `ContextMenu`); the one picked opens and becomes that (i)'s default. Defaults are remembered app-wide by the (i)'s `id` in the settings (`infoChoices`, [ui.md § Settings](ui.md#settings)); a remembered view that no longer exists falls back to the first (`resolveView`); choosing the first forgets the entry (`chooseView`). An open view's header has its label, a `…` for the other views, and Close.
+- **Field (i) (v0.7 PW16):** a form field's (i) with views (`Field`'s `views`, Plan's pass fields) is a button and a Tab stop, unlike DF105's plain field (i); the control stays named by its label alone (`aria-labelledby`) and the views open in the field's own slot above its row. A field group's (i) with views (`InspectorGroup`'s `views`) opens under the group's title ([proposal-plan-workbench.md § Implementation (PW16)](../plans/proposal-plan-workbench.md#implementation-pw16)).
 - **Messages never move controls (DF34):** a view opens only on the user's click, and that click is the only thing that pushes rows down.
 
 ### View kinds
 
-| Kind      | Shows                                                                                                            | Opens    |
-| --------- | ---------------------------------------------------------------------------------------------------------------- | -------- |
-| `diagram` | a fixed schematic with the dimension highlighted                                                                 | inline   |
-| `sketch`  | a drawing from the **current value and real project data** (tool, stock, machine), redrawn as the value changes  | inline   |
-| `chart`   | real data with the current value marked and the recommended band                                                 | inline   |
-| `anim`    | a short loop of a motion (homing cycle, probe cycle, ramp)                                                       | inline   |
-| `compare` | one small picture per option, the current one highlighted; a click picks it                                      | inline   |
-| `calc`    | works the value out from other inputs; "Use" writes it back                                                      | dialog   |
-| `presets` | named presets for one value or a group                                                                           | dialog   |
-| `show`    | toggles a highlight in the **3D view** (the homing corner, the touch-off spot, the tool setter, the safe height) | viewport |
+| Kind        | Shows                                                                                                            | Opens       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------- | ----------- |
+| `diagram`   | a fixed schematic with the dimension highlighted                                                                 | inline      |
+| `sketch`    | a drawing from the **current value and real project data** (tool, stock, machine), redrawn as the value changes  | inline      |
+| `chart`     | real data with the current value marked and the recommended band                                                 | inline      |
+| `anim`      | a short loop of a motion (homing cycle, probe cycle, ramp)                                                       | inline      |
+| `compare`   | one small picture per option, the current one highlighted; a click picks it                                      | inline      |
+| `calc`      | works the value out from other inputs; "Use" writes it back                                                      | dialog      |
+| `presets`   | named presets for one value or a group                                                                           | dialog      |
+| `show`      | toggles a highlight in the **3D view** (the homing corner, the touch-off spot, the tool setter, the safe height) | viewport    |
+| `reference` | opens the Help window at an article (a Plan pass type's, PW16)                                                   | Help window |
 
 A new kind goes into this table first, never as a one-off. The `reference` card of the first drafts (a longer text in a popover) is replaced by the [Help window](ui.md#help-window-df229): a help tip's **More ›** and its term links open the article there ([§ Help tips](#help-tips-df229)).
 
@@ -141,6 +143,8 @@ cnc-code is the author's own project; its code is copied into this GPL-3.0-or-la
 | Go to work zero                                                                                                         | `show` the path: up to the safe height, then over the work zero                                                   | the clearance height, the stored work zero (DF167)                                                                    |
 
 **Plan (step c, RL10):** the Tiling (i) opens a `sketch` of the tiles over the stock (window, push and overlap from the core's `tileLayout`). The rest of Plan's audit is in [run-layout.md § Implementation (RL10, Plan)](../modes/run-layout.md#implementation-rl10-plan).
+
+**Plan operation workbench (v0.7 PW16):** the pass fields' sketches (stepover and scallop, ramp, helix, pecks, leads) and the shown pass's `anim`, `sketch` and `reference` ([proposal-plan-workbench.md § Implementation (PW16)](../plans/proposal-plan-workbench.md#implementation-pw16)).
 
 **Library window and status bar (step c, RL10):** plain (i)s only; the audit (the presets' chip-load calculator, the homing corner, the touch plate, …) is in [run-layout.md § Implementation (RL10, Library window and status bar)](../modes/run-layout.md#implementation-rl10-library-window-and-status-bar).
 

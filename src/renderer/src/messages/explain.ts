@@ -29,6 +29,87 @@ export const explainMessages = {
     /** AC6 (Plan): the Optimal load (i)'s views. */
     optimalLoad: 'Optimal load',
     chipThinning: 'Chip thinning',
+    /** v0.7 PW16 (Plan): the pass fields' sketches and the pass (i)'s views. */
+    scallop: 'Stepover and scallop',
+    ramp: 'Ramp',
+    helix: 'Helix',
+    pecks: 'Peck schedule',
+    leads: 'Leads',
+    passMotion: 'Pass motion',
+    passLevels: 'Pass levels',
+    passArticle: 'Article',
+  },
+  /** v0.7 PW16: the pass (i)'s views (explain/PassViews.tsx). */
+  pass: {
+    levelsShort: (k: number, depth: string) => `${k} × · ${depth}`,
+    motionAlt: (p: { levels: number; length: string; unit: string; targets: number }): string =>
+      `Top view of the pass: the tool follows its moves in machining order, ${p.length} ${p.unit} of cut` +
+      (p.levels > 1 ? ` over ${p.levels} levels` : '') +
+      (p.targets > 1
+        ? `; the pass also cuts ${p.targets - 1} other ${p.targets - 1 === 1 ? 'operation' : 'operations'}, drawn faint.`
+        : '.'),
+    levelsAlt: (p: {
+      levels: number
+      steps: readonly string[]
+      depth: string
+      d: string
+      unit: string
+    }): string =>
+      `Section of the pass: ${p.levels} ${p.levels === 1 ? 'level' : 'levels'} down to ${p.depth} ${p.unit}` +
+      (p.levels > 1 ? `, steps of ${p.steps.join(', ')} ${p.unit}` : '') +
+      `, with the Ø${p.d} ${p.unit} tool at the lowest.`,
+  },
+  /** v0.7 PW16: the param sketches (explain/ParamSketches.tsx). */
+  param: {
+    material: 'Material',
+    floor: 'Floor',
+    wall: 'Wall',
+    stockTop: 'Z0',
+    s: (v: string) => `s ${v}`,
+    h: (v: string) => `h ${v}`,
+    overlap: (v: string) => `Overlap ${v}`,
+    angle: (deg: number) => `${n(deg, 1)}°`,
+    run: (v: string) => v,
+    drop: (v: string) => v,
+    perTurn: (v: string) => `${v} / turn`,
+    turns: (k: number) => `${k} ${k === 1 ? 'turn' : 'turns'}`,
+    d: (v: string) => `Ø${v}`,
+    r: (v: string) => `R${v}`,
+    leadIn: 'Lead-in',
+    leadOut: 'Lead-out',
+    noLeads: 'No leads',
+    scallopAlt: (p: {
+      tool: string
+      d: string
+      s: string
+      share: number
+      h: string | undefined
+      overlap: string
+      unit: string
+    }): string =>
+      `Section across four cuts of the Ø${p.d} ${p.unit} ${p.tool}, ${p.s} ${p.unit} apart (${p.share} % of the diameter): neighbouring cuts overlap ${p.overlap} ${p.unit}` +
+      (p.h === undefined
+        ? ', the floor between them is flat.'
+        : ` and leave a ridge (scallop) ${p.h} ${p.unit} high between them.`),
+    rampAlt: (p: { angle: number; drop: string; run: string; unit: string }): string =>
+      `Side view of a ramp at ${n(p.angle, 1)}°: to descend one ${p.drop} ${p.unit} step the tool travels ${p.run} ${p.unit} sideways while it cuts down.`,
+    helixAlt: (p: {
+      angle: number
+      d: string
+      perTurn: string
+      turns: number
+      drop: string
+      unit: string
+    }): string =>
+      `Side view of a helix of Ø${p.d} ${p.unit} (the tool centre's circle) at ${n(p.angle, 1)}°: it descends ${p.perTurn} ${p.unit} per turn and takes ${p.turns} ${p.turns === 1 ? 'turn' : 'turns'} for a ${p.drop} ${p.unit} step.`,
+    pecksAlt: (p: { pecks: readonly string[]; depth: string; unit: string }): string =>
+      `Section of the hole: ${p.pecks.length} ${p.pecks.length === 1 ? 'peck' : 'pecks'} of ${p.pecks.join(', ')} ${p.unit} to ${p.depth} ${p.unit}, the drill retracting to clear chips after each.`,
+    leadsAlt: (p: { kind: 'arc' | 'line' | 'none'; r: string; d: string; unit: string }): string =>
+      p.kind === 'arc'
+        ? `Top view of the finishing pass along the wall: the Ø${p.d} ${p.unit} tool arrives and leaves on quarter arcs of R${p.r} ${p.unit}, tangent to the wall, so it leaves no mark where it starts.`
+        : p.kind === 'line'
+          ? `Top view of the finishing pass along the wall: the Ø${p.d} ${p.unit} tool arrives and leaves on straight lines ${p.r} ${p.unit} long, square to the wall.`
+          : `Top view of the finishing pass along the wall: the Ø${p.d} ${p.unit} tool goes down on the pass and lifts off it, without leads.`,
   },
   homing: {
     /** Drawn labels. */

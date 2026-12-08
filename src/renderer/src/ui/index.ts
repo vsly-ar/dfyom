@@ -65,6 +65,7 @@ export {
   InfoSlot,
   resolveView,
   useInfoChoice,
+  useShowWhy,
   useInfoSlot,
   useInfoSlotHost,
   viewKey,

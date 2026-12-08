@@ -31,6 +31,7 @@ import {
 } from './leads'
 import { ringClosest, ringFrom } from './region-rings'
 import { engagedPieces, pieceFeed } from './wall-engagement'
+import { helixTurns } from './entry-geometry'
 
 /** DF246: how far above an as-cut air column's bottom the entry's rapid stops (region-pocket.ts' `SLOT_CLEARANCE`). */
 const AIR_DOWN_CLEARANCE = 0.5
@@ -252,10 +253,7 @@ export function generatePocket(input: PocketInput, steps: Steps = noSteps): AppR
         start: -Math.PI / 2,
         sweep: cw ? -2 * Math.PI : 2 * Math.PI,
       }
-      const turns = Math.max(
-        1,
-        Math.ceil((previous - z) / (2 * Math.PI * helixRadius * helixTan) - 1e-9),
-      )
+      const turns = helixTurns(previous - z, helixRadius, helixTan)
       b.line(at(helixStart, previous), cutting.plungeRate, 'approach')
       for (const s of slope(Array<Seg>(turns).fill(circle), previous, z))
         b.seg(s, helixFeed, 'ramp')

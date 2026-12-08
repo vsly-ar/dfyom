@@ -91,7 +91,10 @@ const partCache = new WeakMap<PlanDTO, DesignPart>()
 const loadedCache = new WeakMap<PlanDTO, LoadedPlan | null>()
 
 /** The plan loaded (its part, stock, tool copies and machine copy), memoized per plan record. */
-export function loadedPlanOf(doc: ProjectDoc, plan: PlanDTO): LoadedPlan | undefined {
+export function loadedPlanOf(
+  doc: Pick<ProjectDoc, 'unitSystem'>,
+  plan: PlanDTO,
+): LoadedPlan | undefined {
   let hit = loadedCache.get(plan)
   if (hit === undefined) {
     const r = loadPlanDTO(plan, doc.unitSystem, 'plan UI')
