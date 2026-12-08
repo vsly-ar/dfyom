@@ -42,7 +42,7 @@ export const planSimMessages = {
   /** SM-10f: a tilted setup's scope, played on the stock model. */
   tilted: 'Tilted',
   tiltedHint:
-    'A tilted setup plays on the stock model at the display cell: the cut stock as it lies on the plane, without tool or rapid marks.',
+    'A tilted setup plays on the stock model at the display cell: the cut stock as it lies on the plane, with the tool and a ring where a rapid cut material.',
   empty: 'Nothing to cut',
   emptyHint: 'No pass of the scope cuts anything: it is switched off, or the operation has none.',
   error: 'Not simulated',

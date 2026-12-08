@@ -7,6 +7,7 @@
 // written anew for a height texture. Doc: docs/modes/run-simulation.md#implementation-sm4
 import { SIM_TILE } from '../../../core/run/sim/column-map'
 import { tileRange, type SimTiles, type SimTilesHeader } from '../../../core/run/sim/tiles'
+import type { InProcessStockMesh } from '../../../core/stock/mesh'
 
 /** The window's copy of the simulated stock's column map. */
 export interface SimSurfaceData {
@@ -22,6 +23,11 @@ export interface SimSurfaceData {
   whole: boolean
   /** The host's revision the copy reached. */
   revision: number
+  /**
+   * STQ10: a tilted stock's surface (`header.tilted`, the truth's mesh in the part frame); absent
+   * while the column map is drawn.
+   */
+  mesh?: InProcessStockMesh | undefined
 }
 
 const sameGrid = (a: SimTilesHeader, b: SimTilesHeader): boolean =>
@@ -66,6 +72,8 @@ export function applySimTiles(data: SimSurfaceData | undefined, m: SimTiles): Si
     d.whole = true
     d.pending.clear()
   }
+  // STQ10: a tilted stock arrives as its surface; a flat one drops it
+  d.mesh = h.tilted === true ? (m.mesh ?? d.mesh) : undefined
   d.revision = Math.max(d.revision, m.revision)
   return d
 }

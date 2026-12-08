@@ -73,9 +73,9 @@ export const simulationMessages = {
       'The simulated stock was turned and laid as this setup says, with the cuts so far. Set the work zero on it, or zero at the stock corner.',
     zeroed: 'The work zero is on the stock corner.',
     side: 'Side setups are not simulated yet: the stock stays as it lies and this setup cuts it there.',
-    /** SM-10e: a tilted setup is not laid on the live machine (STQ10). */
+    /** STQ10: a tilted setup is laid on its fixture. */
     tilted:
-      'Tilted setups are not simulated live yet: the stock stays as it lies. The tilted cut is verified when the plan is exported.',
+      'The simulated stock was laid on the fixture as this setup says, with the cuts so far. Set the work zero on it, or zero at the stock corner.',
     howTurned: 'How did you turn the stock?',
     choices: {
       keep: 'Keep as it is',

@@ -7,6 +7,9 @@
  * docs/modes/run-simulation.md#implementation-sm6
  * SM8: practice errors (a seeded misplacement and twist per lay, a length per tool), "Lay stock at
  * work zero" and the start state (`setStart`), docs/modes/run-simulation.md#implementation-sm8
+ * STQ10: a tilted setup is laid live (`layTilted`): the cut stock goes into the stock model's
+ * truth on its fixture (`PosedStockRun`) until the next setup change carries it back into the
+ * column map, docs/architecture/stock-model.md#tilted-playback-and-run-live-stq10
  *
  * Pure and headless: the host hands it segments and the executing line; it never stops the run.
  */
@@ -25,7 +28,12 @@ import { cutGridSize, SIMULATE_CELL_MIN, SIMULATE_CELLS_MAX } from '../../toolpa
 import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
 import { resolveSetupFrame } from '../../toolpath/setup-frame'
-import type { StockPose } from './stock-pose'
+import { dexelMesh } from '../../stock/dexel-mesh'
+import type { InProcessStockMesh } from '../../stock/mesh'
+import type { TriDexel } from '../../stock/tri-dexel'
+import { PosedStockRun } from './posed-run'
+import { columnsToTruth, truthToColumns } from './posed-columns'
+import { poseFromStock, poseMatrix, poseToStock, posedBox, type StockPose } from './stock-pose'
 import { MOTION_KINDS, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'
 import { seededRandom, type ProbeSurface } from '../grbl/emulator/probe-scene'
 import {
@@ -138,6 +146,41 @@ export const SimulationLayoutSchema = z.object({
 })
 export type SimulationLayout = z.output<typeof SimulationLayoutSchema>
 
+const UnitSchema = z
+  .tuple([Num, Num, Num])
+  .readonly()
+  .refine((v) => Math.abs(Math.hypot(...v) - 1) < 1e-6, 'a unit vector')
+const FrameSchema = z.object({
+  origin: Vec3Schema,
+  u: UnitSchema,
+  v: UnitSchema,
+  n: UnitSchema,
+})
+
+/**
+ * STQ10: how the virtual operator lays a tilted setup's stock on its fixture (main builds it from
+ * the plan, `tiltedLayoutOf` over `tiltedRunOf`): the pose as its two factors (the flat lay and the
+ * fixture's turn about the hinge edge), the work zero (G54 MPos) where the setup frame's origin
+ * lies, the setup's tools, the fixture's height under the stock and the truth's cell (the display
+ * cell: the view draws the truth's surface). The cut stock is carried onto it as it is.
+ */
+export const TiltedLayoutSchema = z.object({
+  setupId: z.string().max(200).exactOptional(),
+  pose: z.object({
+    lay: FrameSchema,
+    fixture: z
+      .object({ axis: UnitSchema, angle: z.number().min(-Math.PI).max(Math.PI), pivot: Vec3Schema })
+      .exactOptional(),
+  }),
+  workZero: Vec3Schema,
+  tools: SimulationLayoutSchema.shape.tools,
+  spindle: z.number().int().min(1).max(255).exactOptional(),
+  fixtureHeight: z.number().min(0).max(10_000).exactOptional(),
+  /** mm: the truth's cell (`inProcessCell`). */
+  cell: z.number().min(SIMULATE_CELL_MIN).max(100),
+})
+export type TiltedLayout = z.output<typeof TiltedLayoutSchema>
+
 /**
  * What the host needs to simulate the stock (main builds it from the plan,
  * `simulationSetupOf`): the stock, the first setup's layout, the cell and its preset.
@@ -188,6 +231,8 @@ export const SimulationSummarySchema = z.object({
   findings: z.array(SimulationFindingSchema).max(FINDINGS_LISTED),
   /** Findings past the listed ones. */
   more: z.number().int().exactOptional(),
+  /** STQ10: a tilted setup is laid: the stock stands on its fixture, `cell` is the truth's. */
+  tilted: z.literal(true).exactOptional(),
   /** Counts the stock's changes. */
   revision: z.number().int(),
 })
@@ -281,6 +326,16 @@ export class StockSimulation implements ProbeSurface {
    */
   private dent: { readonly contact: Vec3; end: Vec3 } | undefined
 
+  /**
+   * STQ10: a tilted setup laid live: the cut stock is the truth on its fixture, cut by the motion
+   * (the column map waits under it until the next setup change carries the truth back).
+   */
+  private posed: { readonly run: PosedStockRun; readonly layout: TiltedLayout } | undefined
+  /** STQ10: the posed run's findings already listed. */
+  private posedSeen = 0
+  /** STQ10: mm³ the posed runs before this one removed (since the last reset). */
+  private posedBefore = 0
+
   /** DF227 SM7: the plan simulated (absent: none known). */
   readonly planId: string | undefined
 
@@ -304,7 +359,28 @@ export class StockSimulation implements ProbeSurface {
 
   /** The tool sweeps from below in the stock frame (the bottom up: physical +Z is stock −Z). */
   get fromBelow(): boolean {
-    return this.m[2]![2]! < 0
+    return this.posed === undefined && this.m[2]![2]! < 0
+  }
+
+  /** STQ10: a tilted setup is laid (the stock lies on its fixture; `mesh` draws it). */
+  get tilted(): boolean {
+    return this.posed !== undefined
+  }
+
+  /** STQ10: the posed truth's surface (part frame: the stock top at z = 0); undefined: not tilted. */
+  mesh(): InProcessStockMesh | undefined {
+    const p = this.posed
+    return p === undefined ? undefined : dexelMesh(p.run.truth())
+  }
+
+  /** STQ10: the fixture's height under the tilted stock (mm); undefined: not tilted or unknown. */
+  get fixtureHeight(): number | undefined {
+    return this.posed?.layout.fixtureHeight
+  }
+
+  /** STQ10: mm³ removed by tilted setups since the last reset (seen along machine Z). */
+  private get posedRemoved(): number {
+    return this.posedBefore + (this.posed?.run.removedVolume ?? 0)
   }
 
   /**
@@ -422,6 +498,80 @@ export class StockSimulation implements ProbeSurface {
     // SM8: the start state belongs to the old grid
     this.start = undefined
     this.clearFindings()
+    // STQ10: a tilted stock is raw again on its fixture
+    this.relayPosed()
+  }
+
+  /**
+   * STQ10: the virtual operator lays a tilted setup's stock on its fixture
+   * (docs/architecture/stock-model.md#tilted-playback-and-run-live-stq10): the cut stock so far
+   * (the column map, or the truth of a tilted setup before) becomes the truth the motion cuts in
+   * the fixture's pose; the work zero and the tools are the setup's; the physical tool stays in the
+   * spindle. Practice errors do not move a tilted stock. False when `layout.setupId` is laid already.
+   */
+  layTilted(layout: TiltedLayout): boolean {
+    if (layout.setupId !== undefined && layout.setupId === this.laid.setupId) return false
+    const start = this.posed?.run.truth() ?? columnsToTruth(this.grid, layout.cell)
+    const { setupId: _id, workZero: _zero, spindle: _spindle, ...rest } = this.laid
+    this.laid = {
+      ...rest,
+      ...(layout.setupId === undefined ? {} : { setupId: layout.setupId }),
+      workZero: layout.workZero,
+      tools: layout.tools,
+      ...(layout.spindle === undefined ? {} : { spindle: layout.spindle }),
+    }
+    this.useTools(layout.tools)
+    const kept = this.installed
+    if (kept === undefined)
+      this.installed = layout.spindle === undefined ? undefined : this.fromTable(layout.spindle)
+    else {
+      const n = [...this.table].find(([, t]) => t.key === kept.key)?.[0]
+      this.installed = { ...kept, n }
+    }
+    this.err = undefined
+    this.place()
+    this.posePosed(layout, start)
+    this.open.clear()
+    this.dent = undefined
+    this.grid.revision++
+    return true
+  }
+
+  /** STQ10: a posed run of `layout` from `start` (the spindle's tool installed). */
+  private posePosed(layout: TiltedLayout, start: TriDexel): void {
+    this.posedBefore += this.posed?.run.removedVolume ?? 0
+    const made = PosedStockRun.create({
+      stock: this.laid.stock,
+      cell: layout.cell,
+      pose: layout.pose,
+      ref: layout.workZero,
+      tools: layout.tools,
+      spindle: this.installed?.n,
+      start,
+      ...(layout.fixtureHeight === undefined ? {} : { fixtureHeight: layout.fixtureHeight }),
+    })
+    // the plan's pose is rigid (`tiltedPose`); a frame that is not stays on the column map
+    this.posed = made.isOk() ? { run: made.unwrap(), layout } : undefined
+    this.posedSeen = 0
+  }
+
+  /** STQ10: the tilted stock laid again from the column map (reset, re-gridded): raw or as cut. */
+  private relayPosed(): void {
+    const p = this.posed
+    if (p === undefined) return
+    this.posed = undefined
+    this.posedBefore = 0
+    this.posePosed(p.layout, columnsToTruth(this.grid, p.layout.cell))
+  }
+
+  /** STQ10: a tilted stock taken off its fixture: its cut carried back into the column map. */
+  private unposeTilted(): void {
+    const p = this.posed
+    if (p === undefined) return
+    truthToColumns(p.run.truth(), this.grid)
+    this.posedBefore += p.run.removedVolume
+    this.posed = undefined
+    this.posedSeen = 0
   }
 
   /**
@@ -435,7 +585,10 @@ export class StockSimulation implements ProbeSurface {
   lay(layout: SimulationLayout): boolean {
     const prev = this.laid
     if (layout.setupId !== undefined && layout.setupId === prev.setupId) return false
+    // STQ10: off the fixture, the tilted cut carried into the columns; turned in place from where
+    // the posed stock stood
     const before = this.box()
+    this.unposeTilted()
     const pushed =
       layout.placed !== true &&
       layout.tile !== undefined &&
@@ -500,6 +653,7 @@ export class StockSimulation implements ProbeSurface {
    * applies whatever setup was laid.
    */
   turnOver(turn: SimTurn): void {
+    this.unposeTilted()
     const r: Vec3 = turn === 'leftRight' ? [-1, 1, -1] : [1, -1, -1]
     const { length: L, width: W, thickness: T } = this.laid.stock
     const centre = this.nominal([L / 2, W / 2, T / 2])
@@ -522,6 +676,7 @@ export class StockSimulation implements ProbeSurface {
    * error) as a frame from the machine into the stock frame, no fixture turn.
    */
   stockPose(): StockPose {
+    if (this.posed !== undefined) return this.posed.layout.pose
     const { o, em: m, ec: c } = this
     const col = (j: number): Vec3 => [m[0]![j]!, m[1]![j]!, m[2]![j]!]
     const at = (i: number) => o[i]! - (m[i]![0] * c[0] + m[i]![1] * c[1] + m[i]![2] * c[2])
@@ -533,6 +688,7 @@ export class StockSimulation implements ProbeSurface {
    * (`p = R · s + t`; the inverse of `toStock`), for the view.
    */
   pose(): number[] {
+    if (this.posed !== undefined) return poseMatrix(this.posed.layout.pose)
     const { o, em: m, ec: c } = this
     // toStock: s = o + M (p − c), M orthonormal → p = Mᵀ s + (c − Mᵀ o)
     const out: number[] = []
@@ -567,6 +723,7 @@ export class StockSimulation implements ProbeSurface {
 
   /** A physical machine position (MPos + tip offset) in the stock frame. */
   toStock(p: Vec3): Vec3 {
+    if (this.posed !== undefined) return poseToStock(this.posed.layout.pose, p)
     const { o, em: m, ec: c } = this
     const x = p[0] - c[0]
     const y = p[1] - c[1]
@@ -577,6 +734,7 @@ export class StockSimulation implements ProbeSurface {
 
   /** A stock-frame point in the physical machine frame (`toStock`'s inverse). */
   fromStock(s: Vec3): Vec3 {
+    if (this.posed !== undefined) return poseFromStock(this.posed.layout.pose, s)
     const p = this.pose()
     const at = (i: number) =>
       p[4 * i]! * s[0] + p[4 * i + 1]! * s[1] + p[4 * i + 2]! * s[2] + p[4 * i + 3]!
@@ -593,6 +751,7 @@ export class StockSimulation implements ProbeSurface {
    * touches the stock as cut (docs/modes/run-simulation.md#implementation-sm5).
    */
   touches(profile: ToolProfile, p: Vec3): boolean {
+    if (this.posed !== undefined) return this.posed.run.touches(profile, p)
     return this.map.touches(this.toStock(p), profile, this.fromBelow)
   }
 
@@ -602,6 +761,7 @@ export class StockSimulation implements ProbeSurface {
    * under it (beside the stock, over a through hole).
    */
   surfaceUnder(p: Vec3, r: number): number | undefined {
+    if (this.posed !== undefined) return this.posed.run.surfaceUnder(p, r)
     const s = this.toStock(p)
     const h = this.map.highestUnder(s[0], s[1], r, this.fromBelow)
     if (h === undefined) return undefined
@@ -614,6 +774,8 @@ export class StockSimulation implements ProbeSurface {
    * ignored (docs/modes/run-simulation.md#implementation-sm5b).
    */
   get bed(): number {
+    // STQ10: a tilted stock stands on its fixture
+    if (this.posed !== undefined) return this.posed.run.bed
     return this.box().min[2]
   }
 
@@ -628,6 +790,7 @@ export class StockSimulation implements ProbeSurface {
 
   /** DF227 SM5: the raw stock's box in the physical machine frame (quarter turns: exact), MPos. */
   box(): { readonly min: Vec3; readonly max: Vec3 } {
+    if (this.posed !== undefined) return posedBox(this.posed.layout.pose, this.setup.stock)
     const { length: L, width: W, thickness: T } = this.setup.stock
     const min: [number, number, number] = [Infinity, Infinity, Infinity]
     const max: [number, number, number] = [-Infinity, -Infinity, -Infinity]
@@ -650,6 +813,7 @@ export class StockSimulation implements ProbeSurface {
    * a finding of a program's motion).
    */
   segment(seg: MotionSegment, wco: Vec3, lineOf?: () => number | undefined): void {
+    if (this.posed !== undefined) return this.posedSegment(this.posed.run, seg, wco, lineOf)
     const tool = this.installed
     // findings name the laid setup's T (0: a tool it does not list, kept from the setup before)
     const n = tool === undefined ? undefined : (tool.n ?? 0)
@@ -718,6 +882,38 @@ export class StockSimulation implements ProbeSurface {
       this.total++
       if (this.listed.length < FINDINGS_LISTED) this.listed.push(finding)
       this.open.set(kind, { finding, motion: seg.kind, line, entry })
+    }
+  }
+
+  /**
+   * STQ10: one executed segment into the tilted truth; its new findings (`rapidInMaterial`,
+   * `spindleOff`) listed as the column map's, in work coordinates. A probe's overtravel is not cut.
+   */
+  private posedSegment(
+    run: PosedStockRun,
+    seg: MotionSegment,
+    wco: Vec3,
+    lineOf: (() => number | undefined) | undefined,
+  ): void {
+    const before = run.removedVolume
+    run.segment(seg)
+    if (run.removedVolume > before) this.grid.revision++
+    const all = run.findings
+    const program = seg.kind === 'feed' || seg.kind === 'rapid'
+    for (; this.posedSeen < all.length; this.posedSeen++) {
+      const f = all[this.posedSeen]!
+      const line = program ? lineOf?.() : undefined
+      const at: Vec3 = [r3(f.at[0] - wco[0]), r3(f.at[1] - wco[1]), r3(f.at[2] - wco[2])]
+      const finding = {
+        kind: f.kind,
+        motion: f.motion,
+        ...(line === undefined ? {} : { line }),
+        at,
+        tool: f.tool,
+        depth: r3(f.depth),
+      }
+      this.total++
+      if (this.listed.length < FINDINGS_LISTED) this.listed.push(finding)
     }
   }
 
@@ -797,6 +993,28 @@ export class StockSimulation implements ProbeSurface {
   layAtZero(zero: Vec3): boolean {
     const w = this.laid.workZero
     if (w === undefined) return false
+    const p = this.posed
+    if (p !== undefined) {
+      // STQ10: the fixture with the stock moved in X and Y, the cut kept
+      const add = (a: Vec3): Vec3 => [a[0] + zero[0] - w[0], a[1] + zero[1] - w[1], a[2]]
+      const { lay, fixture } = p.layout.pose
+      // the lay maps the machine into the stock frame: the stock moved, its origin moves with it
+      const pose: StockPose = {
+        lay: { ...lay, origin: add(lay.origin) },
+        ...(fixture === undefined ? {} : { fixture: { ...fixture, pivot: add(fixture.pivot) } }),
+      }
+      const layout: TiltedLayout = {
+        ...p.layout,
+        pose: { lay: pose.lay, ...(pose.fixture === undefined ? {} : { fixture: pose.fixture }) },
+        workZero: add(p.layout.workZero),
+      }
+      this.laid = { ...this.laid, workZero: layout.workZero }
+      this.posePosed(layout, p.run.truth())
+      this.open.clear()
+      this.dent = undefined
+      this.grid.revision++
+      return true
+    }
     const dx = zero[0] - w[0]
     const dy = zero[1] - w[1]
     const c = this.laid.corner
@@ -866,6 +1084,7 @@ export class StockSimulation implements ProbeSurface {
     this.grid.reset(this.start)
     this.dent = undefined
     this.clearFindings()
+    this.relayPosed()
   }
 
   private clearFindings(): void {
@@ -877,9 +1096,11 @@ export class StockSimulation implements ProbeSurface {
   summary(): SimulationSummary {
     const more = this.total - this.listed.length
     return {
-      cell: this.grid.cell,
-      removedVolume: r3(this.map.removedVolume),
+      cell: this.posed?.layout.cell ?? this.grid.cell,
+      removedVolume: r3(this.map.removedVolume + this.posedRemoved),
       ...(this.installed?.n === undefined ? {} : { tool: this.installed.n }),
+      // STQ10: a tilted setup laid on its fixture
+      ...(this.posed === undefined ? {} : { tilted: true as const }),
       findings: this.listed.map((f) => ({ ...f, at: [f.at[0], f.at[1], f.at[2]] })),
       ...(more > 0 ? { more } : {}),
       revision: this.map.revision,

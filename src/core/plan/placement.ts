@@ -21,7 +21,7 @@ import type { PlanWarning } from './checks'
 import type { LoadedPlan } from './plan'
 import { PLACEMENT_LIMIT_MM, type PlacementDTO, type SetupDTO } from './plan.dto'
 import { setupPosedSize } from './posed-size'
-import { cutExtent, tileWindow } from './tiling'
+import { cutExtent, placementZero, tileWindow } from './tiling'
 import { bedPatternMm, bedPitch } from '../library/bed'
 import { wholePitchPlacement } from './placement-pick'
 import { overshootHint, type FacingRows } from '../toolpath/facing'
@@ -241,7 +241,8 @@ export function placementFindings(
     if (s.placement === undefined) continue
     // SM-10d: the posed stock (a tilted setup's box on its fixture)
     const size = setupPosedSize(plan, s)
-    const zero = setupZero(plan, s, port)
+    // a tilted setup's from its posed stock's low side, as the size and the cut extent
+    const zero = placementZero(plan, s, setupZero(plan, s, port))
     for (const [i, axis] of PLACEMENT_AXES.entries()) {
       const placement = s.placement[axis]
       if (placement === undefined) continue

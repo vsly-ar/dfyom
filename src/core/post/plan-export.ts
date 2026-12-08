@@ -20,6 +20,7 @@ import type { SetupHeader } from './program'
 import { aidName, planOpLabel, positionComment } from '../plan/labels'
 import { setupHeader, setupTiltHeader } from '../plan/setup-header'
 import { setupFixtureHeight } from '../plan/posed-size'
+import { placementZero } from '../plan/tiling'
 import type { TiltGeometry } from '../geometry/plane'
 import { runStickoutNeeded, toolRuns } from '../plan/tool-runs'
 import { chooseSetup, setupRotation, setupStockSize } from '../plan/setups'
@@ -596,7 +597,9 @@ export async function exportPlan(
             ? setupStockSize(plan.stock, setup).z[1]
             : all[0].setup.tilt.stock.thickness + (setupFixtureHeight(setup) ?? 0),
         // DF198 SP3: the toolpaths against the placed stock's reach
-        ...(setup.placement === undefined ? {} : { placement: { at: setup.placement, zero } }),
+        ...(setup.placement === undefined
+          ? {}
+          : { placement: { at: setup.placement, zero: placementZero(plan, setup, zero) } }),
         header: {
           ...setupHeader(
             plan.setups,
