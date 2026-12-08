@@ -13,10 +13,11 @@ import type { Move, ToolpathTool, Vec3 } from '../toolpath/model'
 import { bullNose, endMill } from '../toolpath/testing/fixtures'
 import { toolProfile } from '../toolpath/tool-profile'
 import { CROSS_AXES } from './cross-sweep'
+import { FrameGrid, type FrameTarget, type FrameWalk } from './frame-sweep'
 import { fromFrame, toFrame, turnFrame } from './frames'
 import { faceSetupFrame, type RayAxis, type SetupFrame } from './query'
 import { lcg, oracleFill, oracleSolid, type OracleOp } from './testing/manifold-oracle'
-import { TriDexel } from './tri-dexel'
+import { TriDexel, type TriDexelSnapshot } from './tri-dexel'
 
 let wasm: ManifoldToplevel
 
@@ -142,6 +143,41 @@ function truthOf(ops: readonly Op[]): TriDexel {
   const m = new TriDexel(STOCK, CELL, { families: 'xyz' })
   for (const o of ops) expectOk(m.sweep(o.frame, toolProfile(o.tool), undefined, o.moves))
   return m
+}
+
+/**
+ * The truth of the ops with the tilted ones carried by a frame grid walking `walk`, each op's moves
+ * in `chunks` transfers (a later one walks over the earlier cuts): the model's snapshot.
+ */
+function walkedTruth(ops: readonly Op[], walk: FrameWalk, chunks: number): TriDexelSnapshot {
+  const m = new TriDexel(STOCK, CELL, { families: 'xyz' })
+  const z = m.z
+  const targets: FrameTarget[] = [
+    {
+      axis: 'z',
+      nu: z.nu,
+      nv: z.nv,
+      size: STOCK.thickness,
+      removeAt: (k, lo, hi) => z.removeAt(k, lo, hi),
+    },
+    m.x!,
+    m.y!,
+  ]
+  for (const o of ops) {
+    const profile = toolProfile(o.tool)
+    if (m.directionOf(o.frame) !== undefined) {
+      expectOk(m.sweep(o.frame, profile, undefined, o.moves))
+      continue
+    }
+    const g = new FrameGrid(o.frame, STOCK, CELL, { walk })
+    const size = Math.ceil(o.moves.length / chunks)
+    let at: Vec3 | undefined
+    for (let k = 0; k < o.moves.length; k += size) {
+      at = g.cut(profile, at, o.moves.slice(k, k + size))
+      g.flush(targets)
+    }
+  }
+  return m.snapshot()
 }
 
 /**
@@ -348,6 +384,22 @@ describe('the tri-dexel swept from tilted setup frames (SM-10a) against the Mani
     const all = truthOf(fx.ops)
     for (const o of fx.ops) expectOk(z.sweep(o.frame, toolProfile(o.tool), undefined, o.moves))
     expect(z.z.volume()).toBe(all.z.volume())
+  })
+
+  it('carves byte-identical truth walking runs, strips or blocks (the reference)', () => {
+    // a sculpted floor too: a ball end's scallops leave lines of many heights (the strips walk them)
+    const sculpted: Op = {
+      frame: tilted('+y', 'uMin', 25),
+      tool: ball(4),
+      moves: [...zigzag(8, 30, 4, 12, 1.5, [-1.2]), line([30, 4, -2.5]), line([8, 12, -0.8])],
+    }
+    for (const ops of [...FIXTURES.map((f) => f.ops), [sculpted]]) {
+      const blocks = walkedTruth(ops, 'blocks', 2)
+      expect(walkedTruth(ops, 'strips', 2)).toEqual(blocks)
+      expect(walkedTruth(ops, 'auto', 2)).toEqual(blocks)
+      // the model's own sweep walks as `auto`
+      expect(truthOf(ops).snapshot()).toEqual(walkedTruth(ops, 'blocks', 1))
+    }
   })
 
   it('carves the same truth swept move by move, deferred, as at once', () => {
