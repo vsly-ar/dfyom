@@ -51,6 +51,8 @@ The sibling project `cnc-code` (a hobby G-code generator for a GRBL router, Elec
 - **Pose:** where the virtual operator laid the stock on the bed, as a rigid transform from the stock frame to the **physical** machine frame. It has the setup's orientation (`setupOrientation`, top or bottom up, quarter turns), a translation, and with practice errors a small misplacement and twist ([SMQ5](#questions-for-the-user)). G54 is not the pose. G54 is what the user set; the stock does not care. That is how a wrong zero shows.
 - **Physical tool tip** = the emulator's MPos + its slip (homing scatter and lost steps, RV8) − the installed tool's **length offset** (the virtual spindle's `setToolLength`, already in the emulator). Each segment is turned into the stock frame through the inverse pose.
 
+**Tilted setups (stock model SM-10d):** the pose is two rigid factors, the lay above and the fixture's turn about the hinge edge, kept apart so a wrong angle (or a later rotary axis) is one factor ([stock-model.md § SM-10d implemented](../architecture/stock-model.md#sm-10d-implemented)). The live column map lays no tilted setup: a setup change to one asks how the stock was turned, as for a side setup (STQ10); the virtual machine's run of a tilted program is verified headlessly against Plan's truth.
+
 ### The column map
 
 The stock is a grid over its footprint (the stock frame's X/Y). Each cell holds:
