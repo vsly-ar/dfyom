@@ -7,7 +7,7 @@ DFYOM checks the tool as a cylinder of max(cutting Ø, shank Ø) from the tip up
 ## Goals and not goals
 
 - **Goals:** a holder per machine, chosen from presets or measured; an optional per-tool override; the envelope in the workholding collision check and the low links; a clamp term in the minimum stickout; the reason shown at the tool change; a holder ghost in the plan viewport.
-- **Not goals:** gantry, Z carriage or dust shoe collisions; tool holders as library items; automatic tool-length measurement; the nut dipping into wide pockets (later, [Q177](#open-questions-for-the-user)); 3D simulation.
+- **Not goals:** gantry, Z carriage or dust shoe collisions; tool holders as library items; automatic tool-length measurement; 3D simulation. (The nut dipping into wide pockets came later, with stock model SM-9: [§ Implementation (SM-9)](#implementation-sm-9).)
 
 ## Model
 
@@ -60,8 +60,8 @@ Presets are built-in constants that fill the fields. They are not library items 
 
 ### Holder against the stock
 
-- **Material under the nut ([Q177](#open-questions-for-the-user)):** the stock top plane (Z0 over the stock rectangle). The nut never enters a cut. This is DF130's "deepest cut" term, and the `reach` error (depth > stickout) already reports the nut below the stock top.
-- **Walls:** with the plane rule the nut stays above every wall, so no wall check is needed. Letting the nut dip into a pocket wider than the nut (a shorter stickout in a large cavity) needs the in-process stock field ([safe-links.md § In-process stock height field](safe-links.md#in-process-stock-height-field)) and is [later](#not-yet).
+- **Material under the nut ([Q177](#open-questions-for-the-user), option 3 since stock model SM-9):** the check reads the stock **as cut**: the nut, the body and a shank wider than the cut, each at the move's lowest point, against the material within its radius + 1 mm. The nut may dip into a cavity wide enough for it; a wall within the margin is a hit (`holderStock`). The truth is the face's earlier operations swept in machining order, the operation's own moves before the one checked, and what runs cut ([stock-model.md § Holder and shank vs stock](../architecture/stock-model.md#holder-and-shank-vs-stock-sm-9)).
+- **The plane rule is the fallback:** without a holder the `reach` error (depth > stickout) stays and blocks generation. With a holder, `reach` is a warning ("checked against the stock as cut once the toolpath is generated") until the toolpaths are current; then the check decides. The read-out's minimum stickout keeps DF130's plane rule (the deepest cut + 5).
 
 ### Holder against the workholding
 
@@ -95,14 +95,15 @@ clamp term      = max over the moves below the clearance height whose nut disc
 
 ## Findings
 
-| Code                                  | Severity | When                                                                                                                                                            |
-| ------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reach` (existing)                    | error    | Depth > stickout: the nut would be in the stock                                                                                                                 |
-| `plan.workholding.collision` `holder` | error    | With the stickout as set, the nut or body enters a prism + margin on any move; blocks `plan.export` and `run.job.start`                                         |
-| `plan.links.collision` (existing)     | error    | Export guard: a link misses the holder floor (a bug)                                                                                                            |
-| `shortStickout` (existing)            | warning  | Stickout under the needed stickout above (deepest cut or clamp term + 5 mm), no collision                                                                       |
-| `plan.holder.shankTooLarge`           | warning  | The tool's shank is over the holder's `maxShank` ([Q183](#open-questions-for-the-user))                                                                         |
-| `plan.holder.unknown`                 | info     | A setup with workholding items on a machine without a holder: "Enter the collet nut size to check it against the clamps" ([Q181](#open-questions-for-the-user)) |
+| Code                                  | Severity | When                                                                                                                                                             |
+| ------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reach` (existing)                    | error    | Depth > stickout: the nut would be in the stock. With a holder a warning (`params.stock: "pending"`) until the toolpaths are current, then `holderStock` decides |
+| `plan.check` `holderStock` (SM-9)     | error    | The nut, body or a wider shank meets the stock as cut (within 1 mm); blocks `plan.export`; names the stickout that clears it                                     |
+| `plan.workholding.collision` `holder` | error    | With the stickout as set, the nut or body enters a prism + margin on any move; blocks `plan.export` and `run.job.start`                                          |
+| `plan.links.collision` (existing)     | error    | Export guard: a link misses the holder floor (a bug)                                                                                                             |
+| `shortStickout` (existing)            | warning  | Stickout under the needed stickout above (deepest cut or clamp term + 5 mm), no collision                                                                        |
+| `plan.holder.shankTooLarge`           | warning  | The tool's shank is over the holder's `maxShank` ([Q183](#open-questions-for-the-user))                                                                          |
+| `plan.holder.unknown`                 | info     | A setup with workholding items on a machine without a holder: "Enter the collet nut size to check it against the clamps" ([Q181](#open-questions-for-the-user))  |
 
 Errors are only real hits. Everything the operator can fix by chucking differently stays a warning, as [workholding.md](workholding.md#collision-check) does with `close`.
 
@@ -130,7 +131,7 @@ Budget: `tools/list` ≤ 120,000 characters, now ≈ 117.5 K ([llm-api.md](../ar
 
 - **No 3D simulation.** The check is a sweep of up to three radii over the moves already walked by `checkWorkholding`, using the 2D port's distance and offset ([geometry.md](../architecture/geometry.md#modules-srccoregeometry)). The cost is O(moves × prisms), as today, times at most three.
 - **Holder floor in links:** the same corridor test with a larger radius, run only near prisms.
-- **Later:** the nut against the in-process stock (dipping into pockets, walls) and holder collisions in a full simulation ([plan.md § Simulation](plan.md#simulation--prediction)).
+- **Built (SM-9):** the nut against the stock as cut (dipping into pockets, walls), in Plan, the export and Run's simulation (the `holder` finding, [run-simulation.md § Findings](run-simulation.md#findings)).
 
 ## Testing
 
@@ -239,14 +240,17 @@ Decisions where the doc left room:
 - **Form.** At the end of the tool editor's collapsed **Details** (before Notes): a `Select` "Holder" with "Machine's holder" (the default, no override), the eight presets and "Measured", then H1's sizes beside the holder drawing; the (i) tip says it is for a tool in its own holder (an extension or a reducing collet) and replaces the machine's on every machine. The closed Details heading names it ("Details · Carbide · ER16 nut holder"), and an issue under `holder.` opens the group. Library window only; the quick "New tool…" dialog stays short.
 - **Agent API:** no new tool; `library.tool.add` / `.update` values gain the same optional `holder` object, described "Overrides the machine's holder for this tool"; an update without it removes it (updates replace all values). `tools/list` 117,954 → **118,418** chars (+464; budget 120,000), logged in [llm-api.md](../architecture/llm-api.md).
 
+## Implementation (SM-9)
+
+Done 2026-12-07 with stock model SM-9: the nut dipping into wide pockets and the nut against walls, read from the stock as cut ([stock-model.md § Holder and shank vs stock](../architecture/stock-model.md#holder-and-shank-vs-stock-sm-9): parts, margin, truth, Plan, export, Run, budget, proof). Q177 is now option 3: the plane for the read-out, the field for the check. The minimum stickout read-out still asks for the plane rule's number; the check may accept less.
+
 ## Not yet
 
-| Item                                             | Why / where                                                                          |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Nut dipping into wide pockets; nut against walls | Needs the in-process stock under the nut disc ([Q177](#open-questions-for-the-user)) |
-| Gantry, Z carriage, dust shoe                    | Machine geometry; [plan.md § Simulation](plan.md#simulation--prediction)             |
-| Keep-out sized by the nut                        | [Q179](#open-questions-for-the-user) option 2                                        |
-| Holders as library items, tool tables            | One holder per machine covers the hobby router                                       |
+| Item                                  | Why / where                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| Gantry, Z carriage, dust shoe         | Machine geometry; [plan.md § Simulation](plan.md#simulation--prediction) |
+| Keep-out sized by the nut             | [Q179](#open-questions-for-the-user) option 2                            |
+| Holders as library items, tool tables | One holder per machine covers the hobby router                           |
 
 ## Open questions for the user
 
@@ -255,7 +259,7 @@ Numbering continues after [run-recovery.md](run-recovery.md)'s Q173. "Q174 ok" t
 1. **Q174 – Holder shape.** (1) A nut cylinder and a body cylinder (the body to infinity); (2) any stack of N cylinders; (3) one cylinder (nut only). _Recommendation: (1)._ It covers every ER spindle and router with three numbers a caliper can measure. A stack adds UI for extensions nobody here uses, and the nut alone misses the Ø52–80 body over tall clamps.
 2. **Q175 – Where the holder lives.** (1) On the machine only; (2) on the machine, with an optional override on the library tool; (3) on the machine, with an override per plan operation. _Recommendation: (2), the override in the last slice (H6)._ The nut belongs to the spindle. A tool in an extension carries its holder wherever it goes, as its default stickout does.
 3. **Q176 – Presets.** (1) Built-in constants that fill the fields (ER11/16/20, their mini nuts, trim and full-size router); (2) library items, like workholding devices; (3) no presets, measure only. _Recommendation: (1)._ Few sizes, no sharing, no snapshot work; the fields stay editable.
-4. **Q177 – Material under the nut.** (1) The stock top plane: the nut never enters a cut; (2) the in-process stock field: the nut may dip into wide pockets, and walls are checked; (3) the plane for the read-out and the field for the check. _Recommendation: (1) now, (2) later._ It is what operators do, it needs no current toolpaths for the stock term, and the `reach` error already covers it.
+4. **Q177 – Material under the nut.** (1) The stock top plane: the nut never enters a cut; (2) the in-process stock field: the nut may dip into wide pockets, and walls are checked; (3) the plane for the read-out and the field for the check. _Recommendation: (1) now, (2) later._ It is what operators do, it needs no current toolpaths for the stock term, and the `reach` error already covers it. **Now (3)** (stock model SM-9, accepted with the stock model 2026-12-07): the read-out keeps the plane, the check reads the stock as cut.
 5. **Q178 – Margins.** (1) The read-out adds DF130's 5 mm to both terms, and the check errors inside the setup's 2 mm workholding margin (a warning in between); (2) 2 mm everywhere; (3) a new machine field. _Recommendation: (1)._ It keeps DF130's number and the existing check, and the operator sees a warning before an error.
 6. **Q179 – Keep-out.** (1) Unchanged (tool radius): the clamp term and the check make the operator chuck longer; (2) regions go around the nut where the operation's stickout is too short. _Recommendation: (1)._ Option 2 makes toolpaths depend on the stickout and leaves material uncut for a problem a longer stickout solves.
 7. **Q180 – Low links.** (1) A holder floor in the link planner, which raises a link where the nut passes over a clamp; (2) the check only, which errors; (3) every link near a clamp at the clearance height. _Recommendation: (1)._ Correct and cheap, and it keeps the low links' time savings away from the clamps.

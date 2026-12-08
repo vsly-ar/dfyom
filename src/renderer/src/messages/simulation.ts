@@ -16,7 +16,7 @@ export const simulationMessages = {
   /** The (i) after the Stock title: what the simulated stock is and what it does not simulate. */
   stockInfoLabel: 'About the simulated stock',
   stockInfo:
-    'The simulated machine cuts a simulated stock with the tool in its spindle, along every move it makes: program lines, jogs, probes and Go to. Not simulated: cutting forces, deflection, chatter, workholding strength, the holder and shank, chips and the spindle’s real speed. A clean simulation does not prove a real cut.',
+    'The simulated machine cuts a simulated stock with the tool in its spindle, along every move it makes: program lines, jogs, probes and Go to. Not simulated: cutting forces, deflection, chatter, workholding strength, chips and the spindle’s real speed; the collet nut and a shank wider than the cut are checked against the stock, not drawn. A clean simulation does not prove a real cut.',
   removed: 'Removed',
   cell: 'Cell',
   tool: 'Tool',
@@ -43,7 +43,7 @@ export const simulationMessages = {
   qualityConfirm: 'Change quality',
   findings: 'Findings',
   findingsInfo:
-    'What a real cut would have shown: a rapid or a spindle that was off in material, a feed beside the stock (usually a wrong X/Y zero), the tool through the stock’s bottom. The run is not stopped. Choose one to see where it is and its line.',
+    'What a real cut would have shown: a rapid or a spindle that was off in material, a feed beside the stock (usually a wrong X/Y zero), the tool through the stock’s bottom, the collet nut or a shank wider than the cut in material. The run is not stopped. Choose one to see where it is and its line.',
   noFindings: 'None',
   more: (n: number) => `+${n} more`,
   kind: {
@@ -51,6 +51,7 @@ export const simulationMessages = {
     spindleOff: 'Spindle off in material',
     outsideStock: 'Outside the stock',
     throughBottom: 'Through the bottom',
+    holder: 'Holder in material',
   } satisfies Record<FindingKind, string>,
   motion: {
     feed: 'Feed',

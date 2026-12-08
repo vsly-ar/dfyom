@@ -15,6 +15,11 @@ import { setupDirection, setupRotation, setupStockSize } from '../../plan/setups
 import type { LoadedPlan } from '../../plan/plan'
 import type { SetupDTO } from '../../plan/plan.dto'
 import { setupWorkholding } from '../../plan/workholding/setup'
+import { stockEnvelope } from '../../plan/workholding/envelope'
+import { holderSizes } from '../../plan/workholding/findings'
+import { stickoutOf } from '../../plan/evaluate'
+import { resolveHolder } from '../../library/holder'
+import type { ClearanceSegment } from '../../stock/clearance'
 import { toolpathTool } from '../../toolpath/inputs'
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
 import { simulationCell } from './column-map'
@@ -39,12 +44,17 @@ export function simulatedStockCorner(plan: LoadedPlan, machine: Machine, setup: 
   return [at('x'), at('y'), -STOCK_TOP_MARGIN - setupWorkholding(setup, plan).clearance]
 }
 
-/** A setup's tools by the `T` numbers its program gives them: 1, 2, … in order of first use. */
+/**
+ * A setup's tools by the `T` numbers its program gives them: 1, 2, … in order of first use. SM-9:
+ * each with the parts above its flutes the stock must not touch (`stockEnvelope`: its holder, the
+ * tool's own or the machine's, at the shortest stickout the setup's operations give it: the
+ * virtual operator chucks it as the plan says, and the shortest one checks the most).
+ */
 export function setupTools(
   plan: LoadedPlan,
   setup: SetupDTO,
-): { readonly n: number; readonly tool: ToolpathTool }[] {
-  const out: { n: number; tool: ToolpathTool }[] = []
+): { readonly n: number; readonly tool: ToolpathTool; readonly envelope?: ClearanceSegment[] }[] {
+  const out: { n: number; tool: ToolpathTool; envelope?: ClearanceSegment[] }[] = []
   const seen = new Set<string>()
   for (const op of setup.operations) {
     const id = op.tool
@@ -52,7 +62,25 @@ export function setupTools(
     const tool = plan.tools.get(id)
     if (tool === undefined) continue
     seen.add(id)
-    out.push({ n: out.length + 1, tool: toolpathTool(tool, id) })
+    const stickout = Math.min(
+      ...setup.operations.filter((o) => o.tool === id).map((o) => stickoutOf(o, tool)),
+    )
+    const envelope = stockEnvelope(
+      {
+        diameter: tool.diameter.canonical,
+        ...(tool.shankDiameter.isSome()
+          ? { shankDiameter: tool.shankDiameter.unwrap().canonical }
+          : {}),
+        fluteLength: tool.fluteLength.canonical,
+      },
+      stickout,
+      resolveHolder(tool, plan.machine).mapOr(undefined, holderSizes),
+    )
+    out.push({
+      n: out.length + 1,
+      tool: toolpathTool(tool, id),
+      ...(envelope.length === 0 ? {} : { envelope }),
+    })
   }
   return out
 }

@@ -6,6 +6,7 @@
  *
  * Pure and headless; mm, heights from the tool tip.
  */
+import type { ClearanceSegment } from '../../stock/clearance'
 
 /** A holder's sizes (mm) and the name messages give it ("ER11", or none when measured). */
 export interface HolderSizes {
@@ -45,3 +46,47 @@ export function toolEnvelope(
     { part: 'body', radius: holder.bodyDiameter / 2, zFrom: nutTop, zTo: Infinity },
   ]
 }
+
+/**
+ * Stock model SM-9: the parts of the envelope checked against the stock as cut – what lies above
+ * the flutes and must never touch material: the shank where it is wider than the cut (from the
+ * flute length up to the stickout, or up without a holder), the collet nut and the spindle body
+ * (`toolEnvelope`'s). The flutes cut, so they are never checked. Empty without a holder and
+ * without a wider shank (nothing to check: the plane rule stays).
+ * Doc: docs/modes/tool-holder.md#holder-against-the-stock
+ */
+export function stockEnvelope(
+  tool: {
+    readonly diameter: number
+    readonly shankDiameter?: number
+    readonly fluteLength: number
+  },
+  stickout: number | undefined,
+  holder: HolderSizes | undefined,
+): ClearanceSegment[] {
+  const out: ClearanceSegment[] = []
+  const shank = tool.shankDiameter ?? tool.diameter
+  if (
+    shank > tool.diameter + SHANK_WIDER &&
+    (stickout === undefined || tool.fluteLength < stickout)
+  )
+    out.push({
+      part: 'shank',
+      radius: shank / 2,
+      zFrom: tool.fluteLength,
+      ...(holder === undefined || stickout === undefined ? {} : { zTo: stickout }),
+    })
+  if (holder === undefined || stickout === undefined) return out
+  for (const s of toolEnvelope(tool, stickout, holder))
+    if (s.part !== 'tool')
+      out.push({
+        part: s.part,
+        radius: s.radius,
+        zFrom: s.zFrom,
+        ...(s.zTo === Infinity ? {} : { zTo: s.zTo }),
+      })
+  return out
+}
+
+/** A shank this much (mm) wider than the cutting Ø counts as wider (library values to 0.01 mm). */
+export const SHANK_WIDER = 0.01

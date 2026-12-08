@@ -148,6 +148,14 @@ export class ColumnMap {
     this.reset()
   }
 
+  /**
+   * SM-9: the surface a sweep from above (`top`) or from below (`under`, z′ = −z) lowers, in its
+   * own frame, bounded by the other one (`opposite`): what the holder check reads.
+   */
+  surface(fromBelow: boolean): CutGrid {
+    return fromBelow ? this.below : this.above
+  }
+
   /** The material bottom of cell `k` (mm, stock frame); the column is empty when `top ≤ bot`. */
   bot(k: number): number {
     return -this.under[k]! || 0

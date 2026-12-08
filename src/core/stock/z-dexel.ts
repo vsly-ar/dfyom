@@ -402,45 +402,62 @@ export class ZDexel implements StockModel {
    */
   stamp(st: ZStamp): void {
     if (this.frames !== 'face') return
-    const T = this.stock.thickness
-    const floor = Math.max(-T, st.floor)
-    const g = this.grid(st.direction)
-    const h = g.h
-    const { nu, nv, cell: c } = this
-    const [ou, ov] = st.direction === '+z' ? [0, 0] : this.belowCorner
-    let i0 = 0
-    let i1 = nu - 1
-    let j0 = 0
-    let j1 = nv - 1
-    const region = st.region
-    if (region !== 'face') {
-      const lo: [number, number] = [Infinity, Infinity]
-      const hi: [number, number] = [-Infinity, -Infinity]
-      for (const p of region.pieces) {
-        const b = chainBounds(p.outer.elements)
-        if (b === undefined) continue
-        lo[0] = Math.min(lo[0], b.min[0])
-        lo[1] = Math.min(lo[1], b.min[1])
-        hi[0] = Math.max(hi[0], b.max[0])
-        hi[1] = Math.max(hi[1], b.max[1])
-      }
-      if (!(lo[0] <= hi[0] && lo[1] <= hi[1])) return
-      i0 = Math.max(0, Math.floor((lo[0] - ou) / c - 0.5))
-      i1 = Math.min(nu - 1, Math.ceil((hi[0] - ou) / c - 0.5))
-      j0 = Math.max(0, Math.floor((lo[1] - ov) / c - 0.5))
-      j1 = Math.min(nv - 1, Math.ceil((hi[1] - ov) / c - 0.5))
-    }
-    const f32 = new Float32Array(1)
-    for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) {
-        const k = j * nu + i
-        f32[0] = Math.max(-T, h[k]!)
-        if (f32[0] <= floor) continue
-        if (region !== 'face' && !regionContains(region, [(i + 0.5) * c + ou, (j + 0.5) * c + ov]))
-          continue
-        h[k] = floor
-      }
+    stampSurface(
+      this.grid(st.direction),
+      this.stock.thickness,
+      st.direction === '+z' ? [0, 0] : this.belowCorner,
+      st,
+    )
   }
+}
+
+/**
+ * Lowers a face's surface `grid` (its face frame, corner `origin`, the stock `T` thick along its
+ * axis) to the stamp's floor wherever a cell centre lies in its region: `ZDexel.stamp`'s rule,
+ * also for a face's own surface alone (SM-9's holder check).
+ */
+export function stampSurface(
+  grid: CutGrid,
+  T: number,
+  origin: readonly [number, number],
+  st: Omit<ZStamp, 'direction'>,
+): void {
+  const floor = Math.max(-T, st.floor)
+  const h = grid.h
+  const { nu, nv, cell: c } = grid
+  const [ou, ov] = origin
+  let i0 = 0
+  let i1 = nu - 1
+  let j0 = 0
+  let j1 = nv - 1
+  const region = st.region
+  if (region !== 'face') {
+    const lo: [number, number] = [Infinity, Infinity]
+    const hi: [number, number] = [-Infinity, -Infinity]
+    for (const p of region.pieces) {
+      const b = chainBounds(p.outer.elements)
+      if (b === undefined) continue
+      lo[0] = Math.min(lo[0], b.min[0])
+      lo[1] = Math.min(lo[1], b.min[1])
+      hi[0] = Math.max(hi[0], b.max[0])
+      hi[1] = Math.max(hi[1], b.max[1])
+    }
+    if (!(lo[0] <= hi[0] && lo[1] <= hi[1])) return
+    i0 = Math.max(0, Math.floor((lo[0] - ou) / c - 0.5))
+    i1 = Math.min(nu - 1, Math.ceil((hi[0] - ou) / c - 0.5))
+    j0 = Math.max(0, Math.floor((lo[1] - ov) / c - 0.5))
+    j1 = Math.min(nv - 1, Math.ceil((hi[1] - ov) / c - 0.5))
+  }
+  const f32 = new Float32Array(1)
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const k = j * nu + i
+      f32[0] = Math.max(-T, h[k]!)
+      if (f32[0] <= floor) continue
+      if (region !== 'face' && !regionContains(region, [(i + 0.5) * c + ou, (j + 0.5) * c + ov]))
+        continue
+      h[k] = floor
+    }
 }
 
 /** The options without undefined members (`exactOptionalPropertyTypes`). */

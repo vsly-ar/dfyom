@@ -5,6 +5,7 @@ import { bullNose, chamferMill, drill, endMill } from '../../toolpath/testing/fi
 import { firstChange } from '../grbl/emulator/probe-scene'
 import type { MotionKind, MotionSegment } from '../grbl/emulator/motion-tap'
 import { MARK_RAPID, MARK_SPINDLE_OFF } from './column-map'
+import { stockEnvelope } from '../../plan/workholding/envelope'
 import {
   FINDINGS_LISTED,
   SimulationSetupSchema,
@@ -701,5 +702,51 @@ describe('StockSimulation: practice errors and start state (DF227 SM8, run-simul
     expect(s.asCut).toBe(false)
     expect(s.map.top.every((h) => h === STOCK.thickness)).toBe(true)
     expect(s.setStart(undefined)).toBe(true)
+  })
+})
+
+describe('StockSimulation: holder and shank against the simulated stock (stock model SM-9)', () => {
+  // a Ø6 set 8 mm out in an ER11 (nut Ø19 × 12, body Ø52): the stock is 12 thick
+  const envelope = stockEnvelope({ diameter: 6, fluteLength: 25 }, 8, {
+    nutDiameter: 19,
+    nutLength: 12,
+    bodyDiameter: 52,
+  })
+  const held = (over: Partial<SimulationSetup> = {}) =>
+    setup({ tools: [{ n: 1, tool: endMill(6), envelope }], ...over })
+  /** A 40 × 40 cavity (X30–70, Y10–50 cut by the tool's centre at X33–67, Y13–47) to Z−6. */
+  const cavity = (s: StockSimulation) => {
+    for (let z = -2; z >= -6; z -= 2)
+      for (let y = 13; y <= 47; y += 4) s.segment(seg([33, y, z], [67, y, z]), WCO)
+  }
+
+  it('the nut dips into a wide cavity: no finding; beside its wall: `holder`, the nut', () => {
+    const s = new StockSimulation(held())
+    expect(SimulationSetupSchema.safeParse(held()).success).toBe(true)
+    cavity(s)
+    expect(s.summary().findings).toEqual([])
+    // in the middle, 4 mm deeper: the nut at Z−2 is 15 mm from every wall
+    s.segment(seg([50, 30, -6], [50, 30, -10]), WCO)
+    expect(s.summary().findings).toEqual([])
+    // along the wall at Z−10: the nut (Z−2) meets the stock beside it
+    s.segment(seg([50, 30, -10], [34, 30, -10]), WCO, () => 42)
+    expect(s.summary().findings).toEqual([
+      expect.objectContaining({ kind: 'holder', part: 'nut', line: 42, depth: 2, tool: 1 }),
+    ])
+  })
+
+  it('a bottom setup reads its own side (from below)', () => {
+    const s = new StockSimulation(held({ direction: '-z' }))
+    // a plunge 10 deep into the uncut bottom: the nut is 2 mm in material
+    s.segment(seg([50, 30, 2], [50, 30, -10]), WCO)
+    expect(s.summary().findings).toEqual([
+      expect.objectContaining({ kind: 'holder', part: 'nut', depth: 2 }),
+    ])
+  })
+
+  it('a tool without an envelope is not checked (the plane rule is the plan’s)', () => {
+    const s = new StockSimulation(setup())
+    s.segment(seg([50, 30, 2], [50, 30, -10]), WCO)
+    expect(s.summary().findings).toEqual([])
   })
 })
