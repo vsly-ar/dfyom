@@ -8,6 +8,8 @@ import { ItemIdSchema, NAME_MAX, quantityDto } from '../library/item'
 import { GENERALIZED_TOOL_TYPES } from '../library/tool.dto'
 import { FeatureDtoSchema, FeatureIdSchema, FeatureRoleSchema } from './feature.dto'
 import { ShapeDtoSchema, ShapeIdSchema, StoredShapeIdSchema } from './shape.dto'
+import { DIRECTIONS } from '../geometry/face'
+import { PLANE_HINGES, PLANE_ID_PATTERN } from '../geometry/plane'
 
 const length = () => quantityDto('length')
 
@@ -469,6 +471,20 @@ export const CutMarkDtoSchema = z.object({
 })
 export type CutMarkDTO = z.output<typeof CutMarkDtoSchema>
 
+/**
+ * A user plane (stock model SM-10b, docs/architecture/stock-model.md#the-user-plane-design): the
+ * base stock face tilted about one of its edges by `angle` (0° < angle < 90°), the face beyond
+ * the hinge going into the stock; its id is a face target (`on: 'plane1'`).
+ */
+export const UserPlaneDtoSchema = z.object({
+  id: z.string().regex(PLANE_ID_PATTERN),
+  name: z.string().min(1).max(NAME_MAX),
+  face: z.enum(DIRECTIONS),
+  hinge: z.enum(PLANE_HINGES),
+  angle: quantityDto('angle'),
+})
+export type UserPlaneDTO = z.output<typeof UserPlaneDtoSchema>
+
 export const PartDtoSchema = z.object({
   id: PartIdSchema,
   name: z.string().min(1).max(NAME_MAX),
@@ -476,6 +492,8 @@ export const PartDtoSchema = z.object({
   generalTolerance: GeneralToleranceDtoSchema.optional(),
   /** Named shapes (v0.3, docs/modes/design-v0.3.md#persistence); absent = none. */
   shapes: z.array(ShapeDtoSchema).optional().describe('Named shapes operations place'),
+  /** User planes (SM-10b, docs/architecture/stock-model.md#the-user-plane-design); absent = none. */
+  planes: z.array(UserPlaneDtoSchema).optional().describe('Tilted stock faces'),
   /** Features (v0.4, docs/modes/features.md#persistence-high-level); absent = none. */
   features: z.array(FeatureDtoSchema).optional().describe('Features owning operations'),
   /**

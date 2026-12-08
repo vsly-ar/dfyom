@@ -50,6 +50,7 @@ import {
 import { FeatureDtoSchema, FeatureIdSchema, type FeatureDTO } from './feature.dto'
 import type { LoadedPart } from './load'
 import { operationToDTO, shapesOf, type Operation } from './operation'
+import { planesFromDTO } from './plane'
 import { OperationIdSchema, PartIdSchema, type OperationDTO, type PartDTO } from './part.dto'
 import type { ShapeDTO } from './shape.dto'
 import { shapeFacts } from './placement'
@@ -117,17 +118,20 @@ function settleBlock(
   if (shapes.isErr()) return Err(shapes.unwrapErr().withContext(where))
   const facts = shapeFacts(ops, shapes.unwrap(), env.port)
   if (facts.isErr()) return Err(facts.unwrapErr().withContext(where))
-  const refs = checkReferences(ops, stock)
+  const loadedPlanes = planesFromDTO(env.dto.planes)
+  if (loadedPlanes.isErr()) return Err(loadedPlanes.unwrapErr().withContext(where))
+  const planes = loadedPlanes.unwrap()
+  const refs = checkReferences(ops, stock, planes)
   if (refs.isErr()) return Err(refs.unwrapErr().withContext(where))
   let next: readonly Operation[] = ops
   if (recalc)
     for (const op of owned) {
-      const r = recalculate(next, stock, op.id)
+      const r = recalculate(next, stock, op.id, planes)
       if (r.isErr()) return Err(r.unwrapErr().withContext(where))
       next = r.unwrap()
     }
   const ownedIds = new Set(owned.map((o) => o.id))
-  const checked = checkOperations(next, stock, undefined, facts.unwrap(), shapes.unwrap())
+  const checked = checkOperations(next, stock, undefined, facts.unwrap(), shapes.unwrap(), planes)
   return withoutKnown(checked, () =>
     knownIssues(before, stock, env).filter((is) => !ownedIds.has(String(is.path[1]))),
   )
@@ -658,7 +662,7 @@ const featureRemove = defineCommand({
     // nested operations stay (Clones: removing them keeps the source, C4)
     const { start, end } = featureBlock(ops, args.featureId)
     const next = [...ops.slice(0, start), ...ops.slice(end)]
-    const refs = checkReferences(next, l.stock)
+    const refs = checkReferences(next, l.stock, l.part.planes)
     if (refs.isErr()) return Err(refs.unwrapErr().withContext(where, { featureId: args.featureId }))
     const target = draft.parts[args.partId]!
     target.operations.splice(start, end - start)
@@ -722,7 +726,7 @@ const featureMove = defineCommand({
     ]
     const split = splitFeature(next, args.toIndex, args.toIndex + size, where, l.features)
     if (split.isErr()) return split
-    const refs = checkReferences(next, l.stock)
+    const refs = checkReferences(next, l.stock, l.part.planes)
     if (refs.isErr()) return Err(refs.unwrapErr().withContext(where, { featureId: args.featureId }))
     const list = draft.parts[args.partId]!.operations
     const block = list.splice(start, size)

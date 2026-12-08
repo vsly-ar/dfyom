@@ -72,11 +72,19 @@ const DrillBottomSchema = z.discriminatedUnion('kind', [
 ])
 
 const direction = z.enum(DIRECTIONS).exactOptional()
+/** SM-10b: the user plane a facing, pocket or drilling stands on (docs/architecture/stock-model.md#the-user-plane-design). */
+const plane = z
+  .object({
+    id: z.string(),
+    frame: z.object({ origin: Vec3Schema, u: Vec3Schema, v: Vec3Schema, n: Vec3Schema }),
+  })
+  .exactOptional()
 
 export const FacingGeometrySchema = z.object({
   kind: z.literal('facing'),
   id: z.string(),
   direction,
+  plane,
   depth: z.number(),
   region: ShapeSchema.exactOptional(),
 })
@@ -84,6 +92,7 @@ export const PocketGeometrySchema = z.object({
   kind: z.literal('pocket'),
   id: z.string(),
   direction,
+  plane,
   onZ: z.number(),
   shape: ShapeSchema,
   depth: z.number(),
@@ -95,6 +104,7 @@ export const DrillingGeometrySchema = z.object({
   kind: z.literal('drilling'),
   id: z.string(),
   direction,
+  plane,
   onZ: z.number(),
   center: Vec2Schema,
   diameter: z.number(),

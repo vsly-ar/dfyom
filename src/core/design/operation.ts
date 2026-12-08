@@ -30,6 +30,7 @@ import { shapeFromDTO as namedShapeFromDTO, type NamedShape } from './shape'
 import { designToolFromDTO, designToolToDTO, type DesignTool } from './tool'
 import { deepEqual } from '../library/snapshot'
 import { baseOf, isFrozenRecord } from './frozen-memo'
+import { planesFromDTO, type UserPlane } from './plane'
 import { oppositeDirection, STOCK_FACE, stockFaceDirection } from '../geometry/face'
 
 export type Point = readonly [Quantity, Quantity]
@@ -517,6 +518,11 @@ export interface Part {
    * references, shapes.md#implementation-k2); absent = none referenced.
    */
   readonly shapes?: ReadonlyMap<string, NamedShape>
+  /**
+   * User planes (SM-10b, docs/architecture/stock-model.md#the-user-plane-design): face targets
+   * tilted from a stock face; absent = none.
+   */
+  readonly planes?: readonly UserPlane[]
 }
 
 /** Id prefix of an operation kind: `facing1`, `pocket1`, `drill1`, `profile1`. */
@@ -1323,13 +1329,15 @@ export function partFromDTO(dto: PartDTO): AppResult<Part> {
     ),
   )
   const shapes = referencedShapes(dto)
-  return collect<unknown>([tol, ops, shapes]).map(() => ({
+  const planes = planesFromDTO(dto.planes)
+  return collect<unknown>([tol, ops, shapes, planes]).map(() => ({
     id: dto.id,
     name: dto.name,
     stock: dto.stock,
     generalTolerance: tol.unwrap(),
     operations: ops.unwrap(),
     ...(shapes.unwrap().size === 0 ? {} : { shapes: shapes.unwrap() }),
+    ...(planes.unwrap().length === 0 ? {} : { planes: planes.unwrap() }),
   }))
 }
 

@@ -26,6 +26,7 @@ import type { Stock } from '../library/stock'
 import { Quantity } from '../quantity/quantity'
 import { Rational } from '../quantity/rational'
 import { Tolerance } from '../quantity/tolerance'
+import { depthBelow } from './plane'
 import { roundRadius, roundRadiusHolds } from './round'
 import {
   bottomEdgeFace,
@@ -60,6 +61,12 @@ export interface SurfaceEntry {
   readonly faceZ: Rational
   /** May be an operation's `on` (stock faces, floors, tab tops). */
   readonly onTarget: boolean
+  /**
+   * SM-10b: the user plane the surface lies on (the plane itself or a floor on it); `direction`
+   * is then the plane's base face and `level` / `faceZ` the w of the plane frame (0 on the
+   * plane). Such surfaces have no part-frame formula name. Absent = an axis face.
+   */
+  readonly plane?: string
 }
 
 export const STOCK_TOP = STOCK_FACE['+z']
@@ -90,6 +97,10 @@ function minus(a: SurfaceLevel, b: SurfaceLevel): SurfaceLevel {
     toleranced: a.toleranced || b.toleranced,
   }
 }
+
+/** `x` mm as an exact rational, rounded to the micrometre. */
+const micrometres = (x: number): Rational =>
+  Rational.create(BigInt(Math.round(x * 1e6)), 1_000_000n).unwrap()
 
 const neg = (a: SurfaceLevel): SurfaceLevel => minus(exactLevel(zero), a)
 const plus = (a: SurfaceLevel, b: SurfaceLevel): SurfaceLevel => minus(a, neg(b))
@@ -166,10 +177,20 @@ export class SurfaceTable {
   private constructor(
     private readonly entries: ReadonlyMap<string, SurfaceEntry>,
     private readonly levels: StockLevels,
+    /** Per user plane, the deepest material below it (µm-rounded, SM-10b). */
+    private readonly planeDepths: ReadonlyMap<string, Rational> = new Map(),
   ) {}
 
-  /** `shapes`: the part's loaded named shapes (an open path builds no tabs, `builtTabs`). */
-  static build(ops: readonly Operation[], stock: Stock, shapes?: Part['shapes']): SurfaceTable {
+  /**
+   * `shapes`: the part's loaded named shapes (an open path builds no tabs, `builtTabs`);
+   * `planes`: its user planes (SM-10b), face targets after the six stock faces.
+   */
+  static build(
+    ops: readonly Operation[],
+    stock: Stock,
+    shapes?: Part['shapes'],
+    planes?: Part['planes'],
+  ): SurfaceTable {
     const map = new Map<string, SurfaceEntry>()
     const levels = new StockLevels(stock)
     const put = (
@@ -178,16 +199,24 @@ export class SurfaceTable {
       direction: Direction,
       level: SurfaceLevel,
       onTarget: boolean,
+      plane?: string,
     ) =>
       map.set(id, {
         id,
         owner,
         direction,
         level,
-        faceZ: level.value.sub(levels.face(direction).value),
+        // on a plane the level is already the plane frame's w
+        faceZ: plane === undefined ? level.value.sub(levels.face(direction).value) : level.value,
         onTarget,
+        ...(plane === undefined ? {} : { plane }),
       })
     for (const d of DIRECTIONS) put(STOCK_FACE[d], -1, d, levels.face(d), true)
+    const below = new Map<string, Rational>()
+    for (const p of planes ?? []) {
+      put(p.id, -1, p.face, exactLevel(zero), true, p.id)
+      below.set(p.id, micrometres(depthBelow(p, stock)))
+    }
     ops.forEach((op, i) => {
       // `on` must be earlier; a dangling `on` leaves the surface out (reported by checkReferences
       // and the `onSurface` rule)
@@ -195,19 +224,27 @@ export class SurfaceTable {
         const e = map.get(id)
         return e !== undefined && e.owner < i ? Some(e) : None
       }
-      const below = (id: string, depth: Quantity, role: string, onTarget: boolean) =>
+      const floorBelow = (id: string, depth: Quantity, role: string, onTarget: boolean) =>
         on(id).map((e) =>
-          put(`${op.id}.${role}`, i, e.direction, minus(e.level, ofQuantity(depth)), onTarget),
+          put(
+            `${op.id}.${role}`,
+            i,
+            e.direction,
+            minus(e.level, ofQuantity(depth)),
+            onTarget,
+            e.plane,
+          ),
         )
       switch (op.kind) {
         case 'facing':
-          below(op.on, op.depth, 'floor', true)
+          floorBelow(op.on, op.depth, 'floor', true)
           break
         case 'pocket':
           // a through pocket (patterns P4): its "floor" is the opposite stock face, nothing
           // stands on it (docs/modes/patterns.md#implementation-p4)
           // DF108: a roughing pocket's floor is the pattern pocket's; nothing stands on it
-          if (op.roughing === true && op.through !== true) below(op.on, op.depth, 'floor', false)
+          if (op.roughing === true && op.through !== true)
+            floorBelow(op.on, op.depth, 'floor', false)
           else if (op.through === true)
             on(op.on).map((e) =>
               put(
@@ -218,16 +255,16 @@ export class SurfaceTable {
                 false,
               ),
             )
-          else below(op.on, op.depth, 'floor', true)
+          else floorBelow(op.on, op.depth, 'floor', true)
           break
         case 'drilling':
           if (op.bottom === 'flat' && op.depth.isSome())
-            below(op.on, op.depth.unwrap(), 'bottom', false)
+            floorBelow(op.on, op.depth.unwrap(), 'bottom', false)
           break
         case 'profile':
           // a blind `on` groove has a floor (G1, docs/architecture/shapes.md#implementation-g1);
           // DF122 R4: a roughing profile's floor and tabs are its owner's (no targets of its own)
-          if (op.depth.isSome()) below(op.on, op.depth.unwrap(), 'floor', op.roughing !== true)
+          if (op.depth.isSome()) floorBelow(op.on, op.depth.unwrap(), 'floor', op.roughing !== true)
           if (op.roughing === true) break
           on(op.on).map((e) => {
             // measured up from the opposite stock face along the profile's normal
@@ -240,7 +277,7 @@ export class SurfaceTable {
           break
       }
     })
-    return new SurfaceTable(map, levels)
+    return new SurfaceTable(map, levels, below)
   }
 
   /**
@@ -273,6 +310,14 @@ export class SurfaceTable {
   }
 
   /**
+   * The stock below the face of `e` reaches this far below its face's level 0: the extent along
+   * the normal, or on a user plane the deepest material below the plane (SM-10b, µm-rounded).
+   */
+  extentOf(e: SurfaceEntry): Rational {
+    return e.plane === undefined ? this.extent(e.direction) : this.planeDepths.get(e.plane)!
+  }
+
+  /**
    * Expression resolver for an operation at `index`: `<surface>.<axis>`, `.<axis>.min`,
    * `.<axis>.max`, the part-frame coordinate on the axis of the surface's normal
    * (design-v0.2.md#formula-names). A name on another axis is unknown.
@@ -284,6 +329,8 @@ export class SurfaceTable {
         if (m === null) return None
         const e = this.entries.get(m[1]!)
         if (e === undefined || e.owner >= index) return None
+        // SM-10b: a plane's surfaces lie on no part-frame axis
+        if (e.plane !== undefined) return None
         if (DIRECTION[e.direction].axis !== (m[2] as Axis)) return None
         return surfaceQuantity(name, coordinate(e), m[3] as 'min' | 'max' | undefined)
       },
@@ -401,8 +448,12 @@ export interface Dependant {
  * (docs/modes/design.md#ordering-and-composition); otherwise `design.referenced` listing the
  * dependants.
  */
-export function checkReferences(ops: readonly Operation[], stock: Stock): AppResult<void> {
-  const table = SurfaceTable.build(ops, stock)
+export function checkReferences(
+  ops: readonly Operation[],
+  stock: Stock,
+  planes?: Part['planes'],
+): AppResult<void> {
+  const table = SurfaceTable.build(ops, stock, undefined, planes)
   const dependants: Dependant[] = []
   for (const [i, op] of ops.entries()) {
     // a chamfer's edge is an operation, not a surface (design-v0.4.md § Chamfer operation, Order)
@@ -444,8 +495,12 @@ const paramNode = (opId: string, path: string) => `${opId}#${path}`
  * operation's expression parameters, so a chain through an operation's own formula is complete:
  * `facing1.floor.z` → `pocket1#depth` → `pocket1.floor.z` → `pocket2#depth`).
  */
-export function designGraph(ops: readonly Operation[], stock: Stock): AppResult<DependencyGraph> {
-  const table = SurfaceTable.build(ops, stock)
+export function designGraph(
+  ops: readonly Operation[],
+  stock: Stock,
+  planes?: Part['planes'],
+): AppResult<DependencyGraph> {
+  const table = SurfaceTable.build(ops, stock, undefined, planes)
   const nodes = new Map<string, readonly string[]>()
   for (const [i, op] of ops.entries()) {
     const formulas: string[] = []
@@ -474,8 +529,9 @@ export function recalculate(
   ops: readonly Operation[],
   stock: Stock,
   changedId: string,
+  planes?: Part['planes'],
 ): AppResult<Operation[]> {
-  const graph = designGraph(ops, stock)
+  const graph = designGraph(ops, stock, planes)
   if (graph.isErr()) return Err(graph.unwrapErr())
   const next = [...ops]
   for (const node of graph.unwrap().affectedBy([paramsNode(changedId)])) {
@@ -486,7 +542,7 @@ export function recalculate(
     const index = next.findIndex((o) => o.id === opId)
     const op = next[index]!
     const current = quantityParams(op).find((p) => p.path === path)!.value
-    const table = SurfaceTable.build(next, stock)
+    const table = SurfaceTable.build(next, stock, undefined, planes)
     const r = reevaluate(current, table.resolver(index))
     if (r.isErr()) return Err(dependantError(r.unwrapErr(), opId, path))
     next[index] = withParam(op, path, r.unwrap())

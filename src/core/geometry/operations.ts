@@ -38,10 +38,13 @@ import {
   type Level,
   type OperationGeometry,
   type PartGeometryInput,
+  type OperationPlane,
   type StockGeometry,
+  type Vec2,
   type Vec3,
   placeAt,
 } from './model'
+import { stockBoxIn } from './plane'
 import { tiledBox, type Triangulate } from './prism'
 import { shapePocket, shapeProfile } from './shape-solids'
 import { loopChamferSolids } from './chamfer-solids'
@@ -75,8 +78,13 @@ export interface OperationSolids {
   readonly id: string
   /** Approach direction (the stock: `+z`). */
   readonly direction: Direction
-  /** Face frame of the direction at its stock face: where the meshes were built. */
+  /**
+   * Where the meshes were built: the face frame of the direction at its stock face, or (SM-10b)
+   * a user plane's frame moved to the stock's corner and top seen from the plane.
+   */
   readonly frame: FaceFrame
+  /** SM-10b: the user plane the operation stands on; absent = an axis face. */
+  readonly plane?: string
   readonly surfaces: SurfaceTable
   readonly removal: readonly PlacedMesh[]
   /** Subtracted from the removal (the kept side of a profile slot). */
@@ -159,7 +167,13 @@ export function stockSolids(stock: StockGeometry): AppResult<OperationSolids> {
   const mesh = tiledBox([0, 0, -stock.thickness], [stock.length, stock.width, 0], (f) =>
     table.add(f),
   )
-  return Ok(placed('+z', stock, result('stock', table, { removal: [{ mesh, at: [0, 0, 0] }] })))
+  return Ok(
+    placedBy(
+      faceFrame('+z', stock),
+      '+z',
+      result('stock', table, { removal: [{ mesh, at: [0, 0, 0] }] }),
+    ),
+  )
 }
 
 /**
@@ -172,14 +186,66 @@ export function operationSolids(
   context: BuildContext,
 ): AppResult<OperationSolids> {
   const direction = op.direction ?? '+z'
+  if (op.plane !== undefined)
+    return planeSolids(op, op.plane, stock, context).mapErr(
+      ctx('operationSolids', { operation: op.id, kind: op.kind, plane: op.plane.id }),
+    )
   return build(op, localStock(direction, stock), context)
-    .map((local) => placed(direction, stock, local))
+    .map((local) => placedBy(faceFrame(direction, stock), direction, local))
     .mapErr(ctx('operationSolids', { operation: op.id, kind: op.kind }))
 }
 
-/** Every mesh's vertices placed by the face frame of `direction` into the part frame (float64). */
-function placed(direction: Direction, stock: StockGeometry, local: LocalSolids): OperationSolids {
-  const frame = faceFrame(direction, stock)
+/**
+ * SM-10b: an operation on a user plane, built as on a face: the stock seen from the plane is a
+ * turned box, so the build frame is the plane's frame moved to that box's lowest (u, v) and its
+ * highest w (the box's top as the "stock face", z = 0, its depth along `n` the extent). The
+ * operation's positions and `onZ` (plane frame, 0 on the plane) shift into it; everything above
+ * the floor up to the box's top plus the overshoot is removed, as on a face. Placed in float64.
+ * Doc: docs/architecture/stock-model.md#the-user-plane-design
+ */
+function planeSolids(
+  op: OperationGeometry,
+  plane: OperationPlane,
+  stock: StockGeometry,
+  context: BuildContext,
+): AppResult<OperationSolids> {
+  const box = stockBoxIn(plane.frame, stock)
+  const [u0, v0, top] = [box.lo[0], box.lo[1], box.hi[2]]
+  const local: StockGeometry = {
+    length: box.hi[0] - u0,
+    width: box.hi[1] - v0,
+    thickness: top - box.lo[2],
+  }
+  const shift = (p: Vec2): Vec2 => [p[0] - u0, p[1] - v0]
+  const shifted = ((): OperationGeometry | undefined => {
+    switch (op.kind) {
+      case 'facing':
+        // everything above the floor: a bevel from the hinge edge
+        return op.region === undefined ? { ...op, depth: op.depth + top } : undefined
+      case 'pocket':
+        return op.through === true
+          ? undefined
+          : { ...op, onZ: op.onZ - top, shape: { ...op.shape, center: shift(op.shape.center) } }
+      case 'drilling':
+        return { ...op, onZ: op.onZ - top, center: shift(op.center) }
+      default:
+        return undefined
+    }
+  })()
+  if (shifted === undefined)
+    return fail('internal.unexpected', `${op.id}: this operation cannot stand on a plane`, {
+      where: 'operationSolids',
+      data: { operationId: op.id, kind: op.kind, plane: plane.id },
+    })
+  const direction = op.direction ?? '+z'
+  return build(shifted, local, context).map((l) => ({
+    ...placedBy(placeAt(plane.frame, [u0, v0, top]), direction, l),
+    plane: plane.id,
+  }))
+}
+
+/** Every mesh's vertices placed by `frame` into the part frame (float64). */
+function placedBy(frame: FaceFrame, direction: Direction, local: LocalSolids): OperationSolids {
   const place = ({ mesh, at }: LocalMesh): PlacedMesh => {
     const t = placeAt(frame, at)
     const p = mesh.positions

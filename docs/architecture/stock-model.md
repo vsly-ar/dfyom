@@ -386,7 +386,7 @@ Adaptive clearing AC5's rest part ([proposal-adaptive-clearing.md](../plans/prop
 
 ## Setup frames and 3+2 (SM-10)
 
-Status: design (2026-12-08, agent, for the proposal's SM-10; SM-10a implemented 2026-12-08, measured [below](#sm-10a-measured); STQ4 decided (a) by the user, 2026-12-07: a tilted setup on the 3-axis machine, no new machine axis). Slices SM-10a–e ([below](#slices-sm-10ae)); open questions STQ6–STQ10 with recommendations ([below](#questions-sm-10)). Progress in [proposal § Progress](proposal-stock-model.md#progress).
+Status: design (2026-12-08, agent, for the proposal's SM-10; SM-10a implemented 2026-12-08, measured [below](#sm-10a-measured); SM-10b implemented 2026-12-08 ([below](#sm-10b-implemented)); STQ4 decided (a) by the user, 2026-12-07: a tilted setup on the 3-axis machine, no new machine axis). Slices SM-10a–e ([below](#slices-sm-10ae)); STQ6–STQ10 decided (a) 2026-12-08 ([below](#questions-sm-10)). Progress in [proposal § Progress](proposal-stock-model.md#progress).
 
 **What 3+2 means here.** The machine stays a 3-axis router or mill. The stock is laid **tilted** on a fixture (an angle plate, a sine vise, a wedge) so that a **user plane** of the design faces the spindle. The program is ordinary 3-axis G-code in that setup's work coordinate system; the machine model, the post and GRBL are unchanged. The tilt is a fact of the setup, like a flip: the operator sets it and sets the work zero again on the tilted stock.
 
@@ -406,6 +406,19 @@ The simplest definition that covers the three fixtures: **a stock face tilted ab
 - **Operations on a plane.** Facing (everything above the plane: a bevel from the hinge edge), pocket and drilling, with `depth` along `−n` as on any face; floors of operations on a plane are face targets in the plane's frame (`<op>.floor`). A profile (a through cut) on a plane is later: its tabs and breakthrough need the opposite face's intersection.
 - **Persisted** as an optional `planes: UserPlane[]` on the design (absent: none); `on` stays a surface id. Pre-alpha: no `schemaVersion` change, nothing migrated ([migrations.md](../conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)).
 - **Geometry** builds an operation in its frame and places it by the frame's rigid transform, as [geometry.md § Non-top faces](geometry.md#non-top-faces-v02) does for axis faces, now with a non-axis rotation (float64, before the float32 mesh I/O, G1's rule). **Slivers:** removals on one plane share one float64 placement, so their coincident planes agree; a plane's removal against an axis face's may leave slivers, ignored as pieces ≤ ε_V as today and guarded by a seeded random test (SM-10b).
+
+#### SM-10b implemented
+
+2026-12-08, headless (no command creates a plane yet: the record is written by SM-10e's command and UI; tests write it into the part record).
+
+- **Record and model.** `planes?: UserPlane[]` on the part record (`UserPlaneDtoSchema`: `id` `plane<n>`, `name`, `face` a direction, `hinge`, `angle` an angle quantity); `Part.planes` (`design/plane.ts`). A record with a duplicate id or an angle outside (0°, 90°) does not load (`input.malformed`, rules `duplicateId`, `planeAngle`): nothing writes one before SM-10e, whose command checks the same rules.
+- **Frame** (`geometry/plane.ts`): `planeFrame` turns the base face's face frame about the hinge edge with SM-10a's `turnFrame` (about `v` for a `u` hinge, about `u` for a `v` hinge, the sign that takes the far side into the stock). `planeSection` / `sectionIn`: the stock's section by the plane (from the hinge to where the plane leaves the stock through the opposite side or the far face) and the deepest material below it.
+- **Surface ids.** The plane id is a face target after the six stock faces; floors on it are `<op>.floor` as on any face. A `SurfaceEntry` on a plane carries `plane`; its `direction` is the base face and its `level` / `faceZ` the plane frame's w (0 on the plane). Such surfaces have **no formula names** (`pocket1.floor.z` of a plane floor is unknown): a part-frame coordinate on one axis does not describe a tilted plane; a `.w` name waits for a need. `SurfaceTable.build`, `checkReferences`, `recalculate` and `checkOperations` take the part's planes; the settle paths read them from the part record.
+- **Operations on a plane:** a whole-face facing (depth ≥ 0: depth 0 faces the bevel from the hinge edge, STQ7), a blind pocket (any shape), a drilling. Anything else on a plane is refused (`model.invariant`, rule `planeOperation`): a profile, a band or region facing, a through pocket, a chamfer, a Line; features (holes, patterns, joints) on a plane are not resolved yet. A depth must end above the deepest material below the plane (`aboveStockBottom`).
+- **Geometry input:** such an operation carries `plane: { id, frame }` (its positions and `onZ` in the plane frame) beside `direction` = the base face; the worker schema takes it. `operationSolids` builds it in the plane frame moved to the stock box's lowest (u, v) and highest w seen from the plane, so the builders run unchanged (the box top is their stock face, removals overshoot it), and places every vertex in float64. Axis-direction analyses leave plane operations out (`throughDepths`, `materialBands`); the floor-fillet skip and chamfer meets compare planes; boxes map into a frame by their eight corners.
+- **DFM in the plane frame:** parameter checks read a plane's operation from the corner of the plane's section, the section as the face and the deepest material below the plane as the extent; markers are moved back to the plane frame. `dfm.setups` counts each plane as a setup of its own.
+- **Plans refuse** a part with operations on a plane (`plan.setup`, rule `tiltedSetup`) until SM-10c derives tilted setups: no toolpaths in the base face's frame.
+- **Proof** (`geometry/plane.test.ts`, `design/plane.test.ts`): the frame rigid with the hinge in the plane for all 24 face × hinge pairs; a bevel facing on a 15° plane equals the wedge exactly (up to float rounding); a 30 × 20 pocket 5 mm deep plus a flat hole in it on the faced plane equal box − wedge − 3000 mm³ − the inscribed hole within 1 % of the hole; a pocket on the unfaced plane equals the closed-form column up to the top face; floors at their w; 20 seeded random parts with two planes each (any face, hinge, 5–45°) and axis faces (pockets, drillings through and flat, facings on planes) on a non-dyadic stock: one piece, no `airSurface` error, slivers ≤ ε_V. A design with a plane built through the design commands evaluates with every label on its analytic plane; the planes' operations survive edits of others.
 
 ### The tilted setup (plan)
 
@@ -492,13 +505,13 @@ Without the deferred transfer every 2000-move chunk walked every ray over the cu
 
 ### Questions (SM-10)
 
-For the orchestrator or the user; the slices go on with the recommendations.
+All five **decided (a) on 2026-12-08** (D-stq6-10: the recommendations, assumed after no reply within the timeout; the user may still veto).
 
-1. **STQ6 – How the user defines a plane.** (a) **A stock face tilted about one of its edges by an angle.** (b) Three points, or a picked face of the design or the reference model. (c) Two angles (a compound sine plate). _Recommendation: (a)_: it is what the three fixtures do and needs one number; (c) as a second turn later; (b) when a reference model's face is to be matched.
-2. **STQ7 – Where the plane sits.** (a) **Through the hinge edge** (a facing on it makes a bevel from that edge; a pocket's `depth` places its floor). (b) With an offset along `n`. _Recommendation: (a)_: an offset is a facing's depth.
-3. **STQ8 – The fixture as an obstacle.** (a) **A `tilt` item drawn as a wedge under the stock, no obstacle above it**; no vise on a tilted setup. (b) The sine vise's jaws as obstacles in the tilted frame. _Recommendation: (a)_ in SM-10; (b) with the workholding library's next items.
-4. **STQ9 – The truth of a tilted sweep.** (a) **Resampled through a setup-frame surface (cell-level across, floors exact).** (b) An exact per-move ray sweep. _Recommendation: (a)_; (b) only if a metric or a finding needs walls exact on tilted setups.
-5. **STQ10 – Run's live simulation of a tilted setup.** (a) **Headless verification and "As cut so far" in SM-10; the live view refuses as for side setups.** (b) A live tri-dexel view in Run. _Recommendation: (a)_; (b) together with the side setups' live view, one piece of work.
+1. **STQ6 – How the user defines a plane.** (a) **A stock face tilted about one of its edges by an angle.** (b) Three points, or a picked face of the design or the reference model. (c) Two angles (a compound sine plate). _Recommendation: (a)_: it is what the three fixtures do and needs one number; (c) as a second turn later; (b) when a reference model's face is to be matched. **Decided (a)** 2026-12-08 (assumed, no reply).
+2. **STQ7 – Where the plane sits.** (a) **Through the hinge edge** (a facing on it makes a bevel from that edge; a pocket's `depth` places its floor). (b) With an offset along `n`. _Recommendation: (a)_: an offset is a facing's depth. **Decided (a)** 2026-12-08 (assumed, no reply).
+3. **STQ8 – The fixture as an obstacle.** (a) **A `tilt` item drawn as a wedge under the stock, no obstacle above it**; no vise on a tilted setup. (b) The sine vise's jaws as obstacles in the tilted frame. _Recommendation: (a)_ in SM-10; (b) with the workholding library's next items. **Decided (a)** 2026-12-08 (assumed, no reply).
+4. **STQ9 – The truth of a tilted sweep.** (a) **Resampled through a setup-frame surface (cell-level across, floors exact).** (b) An exact per-move ray sweep. _Recommendation: (a)_; (b) only if a metric or a finding needs walls exact on tilted setups. **Decided (a)** 2026-12-08 (assumed, no reply).
+5. **STQ10 – Run's live simulation of a tilted setup.** (a) **Headless verification and "As cut so far" in SM-10; the live view refuses as for side setups.** (b) A live tri-dexel view in Run. _Recommendation: (a)_; (b) together with the side setups' live view, one piece of work. **Decided (a)** 2026-12-08 (assumed, no reply).
 
 ## Code
 
@@ -513,6 +526,8 @@ For the orchestrator or the user; the slices go on with the recommendations.
 | `src/core/stock/frames.ts`                  | Rigid setup frames: `rigidFrame`, `turnFrame`, to and from (SM-10a)   |
 | `src/core/stock/frame-sweep.ts`             | `FrameGrid`, the walk, reads in any frame (SM-10a)                    |
 | `src/core/stock/testing/manifold-oracle.ts` | The Manifold oracle the tri-dexel tests share                         |
+| `src/core/geometry/plane.ts`                | User planes: `planeFrame`, the section, DFM in the plane (SM-10b)     |
+| `src/core/design/plane.ts`                  | The plane record as a model, its rules, what may stand on it (SM-10b) |
 | `src/core/geometry/region-stack.ts`         | The region stack's layers, the bands' readers, the view (SM-7)        |
 | `src/core/stock/region-stack.ts`            | The region stack's truth: contours, confirmed claims (SM-7)           |
 | `src/core/stock/air-feed.ts`                | The air-feed metric                                                   |

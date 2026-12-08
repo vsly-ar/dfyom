@@ -84,7 +84,10 @@ export interface ChamferMiss {
 
 type Op = Pick<LoopChamferGeometry, 'edge' | 'width'>
 /** A chamfer as the meeting check between chamfers sees it. */
-export type MeetOp = Pick<LoopChamferGeometry, 'id' | 'edge' | 'width' | 'onZ' | 'direction'>
+export type MeetOp = Pick<
+  LoopChamferGeometry,
+  'id' | 'edge' | 'width' | 'onZ' | 'direction' | 'plane'
+>
 
 const caches = new WeakMap<Region2dPort, Map<string, unknown>>()
 
@@ -266,7 +269,9 @@ export function narrowestMeet(
 
 /** Same direction and face height: bevels from both can meet on a wall's top. */
 const sameFace = (a: MeetOp, b: MeetOp): boolean =>
-  (a.direction ?? '+z') === (b.direction ?? '+z') && Math.abs(a.onZ - b.onZ) < SAME_FACE
+  (a.direction ?? '+z') === (b.direction ?? '+z') &&
+  a.plane?.id === b.plane?.id &&
+  Math.abs(a.onZ - b.onZ) < SAME_FACE
 
 /** Two chamfers along the same edge with a chosen loop in common (the same bevel twice). */
 function sharesLoop(a: MeetOp, b: MeetOp): boolean {

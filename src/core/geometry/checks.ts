@@ -92,14 +92,23 @@ export function boxOf(
   return { min: [min[0]!, min[1]!, min[2]!], max: [max[0]!, max[1]!, max[2]!] }
 }
 
-/** A part-frame box seen in the local frame of `t` (axis rotations map boxes to boxes). */
+/**
+ * A part-frame box seen in the local frame of `t`: the box of its eight corners (axis rotations
+ * map boxes to boxes; a user plane's turn, SM-10b, to the box around the turned box).
+ */
 function boxIn(t: Placement, box: Box): Box {
-  const a = unapplyPlacement(t, box.min)
-  const b = unapplyPlacement(t, box.max)
-  return {
-    min: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
-    max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
-  }
+  const min = [Infinity, Infinity, Infinity]
+  const max = [-Infinity, -Infinity, -Infinity]
+  for (const x of [box.min[0], box.max[0]])
+    for (const y of [box.min[1], box.max[1]])
+      for (const z of [box.min[2], box.max[2]]) {
+        const q = unapplyPlacement(t, [x, y, z])
+        for (let k = 0; k < 3; k++) {
+          min[k] = Math.min(min[k]!, q[k]!)
+          max[k] = Math.max(max[k]!, q[k]!)
+        }
+      }
+  return { min: [min[0]!, min[1]!, min[2]!], max: [max[0]!, max[1]!, max[2]!] }
 }
 
 /** The boxes share more than ε along every axis. */
@@ -410,11 +419,12 @@ function heightLeft(
 /**
  * A removal of the same direction whose bounds lie, in the face frame's u, v, inside the
  * region's `clearInside` shape (a pocket contour inset by its fillet radius) cannot reach the
- * region: no booleans needed. Removals of other directions always run the boolean.
+ * region: no booleans needed. Removals of other directions or user planes always run the boolean.
  */
 function clearOf(region: NominalRegion, owner: OperationSolids, other: ComposedOperation): boolean {
   const shape = region.clearInside
   if (shape === undefined || other.op.direction !== owner.direction) return false
+  if (other.op.plane !== owner.plane) return false
   const box = boxIn(owner.frame, other.box)
   const inside = (x: number, y: number): boolean => {
     const dx = Math.abs(x - shape.center[0])

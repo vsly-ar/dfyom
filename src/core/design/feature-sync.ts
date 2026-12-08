@@ -15,6 +15,7 @@ import type { ShapeEnv } from './commands'
 import type { ShapeDTO } from './shape.dto'
 import { featureBlock, materialize, ownedOperationId, type LoadedFeature } from './feature'
 import { shapesOf, type Operation } from './operation'
+import { planesFromDTO } from './plane'
 import { shapeFacts } from './placement'
 import { recalculate, SurfaceTable } from './surfaces'
 import { checkOperations } from './validate'
@@ -145,8 +146,10 @@ export function settleFeatures(
   if (shapes.isErr()) return mapped(shapes.unwrapErr(), next)
   const facts = shapeFacts(next, shapes.unwrap(), env.port)
   if (facts.isErr()) return mapped(facts.unwrapErr(), next)
+  const planes = planesFromDTO(env.dto.planes)
+  if (planes.isErr()) return mapped(planes.unwrapErr(), next)
   const checked = withoutKnown(
-    checkOperations(next, stock, undefined, facts.unwrap(), shapes.unwrap()),
+    checkOperations(next, stock, undefined, facts.unwrap(), shapes.unwrap(), planes.unwrap()),
     () => knownIssues(ops, stock, env),
   )
   if (checked.isErr()) return mapped(checked.unwrapErr(), next)

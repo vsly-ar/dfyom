@@ -277,7 +277,7 @@ export function unitDropRefusal(
   const block = ops.slice(unit.start, unit.end)
   const rest = [...ops.slice(0, unit.start), ...ops.slice(unit.end)]
   const next = [...rest.slice(0, at), ...block, ...rest.slice(at)]
-  const r = checkReferences(next, l.stock)
+  const r = checkReferences(next, l.stock, l.part.planes)
   return r.isOk() ? undefined : r.unwrapErr().toJSON()
 }
 
@@ -493,7 +493,7 @@ export function featureRemoveBlocked(
   const l = part.loaded
   if (l === undefined) return undefined
   const next = l.part.operations.filter((o) => ownerOf(o) !== featureId)
-  const r = checkReferences(next, l.stock)
+  const r = checkReferences(next, l.stock, l.part.planes)
   if (r.isOk()) return undefined
   const issues = r.unwrapErr().issues
   const first = issues[0]

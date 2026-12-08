@@ -54,6 +54,7 @@ import {
   type AnalyticOperation,
 } from './model'
 import { inradius, slotCoversOpening } from './operations'
+import { planeLocal } from './plane'
 import { rectangleCorners, rectangleWallCorner } from './open-sides'
 import { pocketRegion, profileChain, regionPocket } from './outline'
 import { SHAPE_CHORD_BUDGET, shapeChords } from './shape-solids'
@@ -235,6 +236,12 @@ export function parameterChecks(
     return wastes.get(d)
   }
   const perOperation = input.operations.flatMap((op): DfmWarning[] => {
+    // SM-10b: on a user plane, checked in the plane's frame against its section of the stock
+    // (no waste: through profiles stand on axis faces)
+    if (op.plane !== undefined) {
+      const local = planeLocal({ ...op, plane: op.plane }, input.stock)
+      return operationChecks(local.op, local.stock, undefined).map((w) => shifted(w, local.shift))
+    }
     const found = operationChecks(op)
     const waste = wasteOf(directionOf(op))
     if (waste === undefined || !found.some(wasteSilent)) return found
@@ -244,9 +251,11 @@ export function parameterChecks(
   })
   return [...perOperation, ...setups(input)]
 
-  function operationChecks(op: OperationGeometry): DfmWarning[] {
-    const stock = localStock(directionOf(op), input.stock)
-    const waste = wasteOf(directionOf(op))
+  function operationChecks(
+    op: OperationGeometry,
+    stock = localStock(directionOf(op), input.stock),
+    waste = wasteOf(directionOf(op)),
+  ): DfmWarning[] {
     const own = Object.hasOwn(tools, op.id) ? tools[op.id] : undefined
     // general shapes only: v0.1 contours keep their analytic rules
     const measure =
@@ -481,6 +490,21 @@ function ownTool(
 
 const directionOf = (op: OperationGeometry): Direction => op.direction ?? '+z'
 
+/** A warning's markers (`at`, `points`: u, v pairs) moved by `by` (SM-10b: back to the plane frame). */
+function shifted(w: DfmWarning, by: Vec2): DfmWarning {
+  const { at, points } = w.params
+  if (at === undefined && points === undefined) return w
+  const move = (xs: readonly number[]) => xs.map((x, i) => x + by[i % 2]!)
+  return {
+    ...w,
+    params: {
+      ...w.params,
+      ...(Array.isArray(at) && { at: move(at as number[]) }),
+      ...(Array.isArray(points) && { points: move(points as number[]) }),
+    },
+  }
+}
+
 /**
  * DF122 `dfm.roughingNoGain`: a roughing pocket's tool not larger than its owner's skips
  * nothing (the owner still cuts everything). Both tools must be known.
@@ -522,16 +546,17 @@ function roughingNoGain(
  * operation of the second direction (the one that adds a setup), parameter `on`.
  */
 function setups(input: PartGeometryInput): DfmWarning[] {
-  const directions: Direction[] = []
+  const directions: string[] = []
   let first: OperationGeometry | undefined
+  // SM-10b: a user plane is a setup of its own (named by its id)
   for (const op of input.operations) {
-    const d = directionOf(op)
+    const d = op.plane?.id ?? directionOf(op)
     if (directions.includes(d)) continue
     directions.push(d)
     if (directions.length === 2) first = op
   }
   if (first === undefined) return []
-  const names = directions.map((d) => DIRECTION_LABEL[d])
+  const names = directions.map((d) => (d in DIRECTION_LABEL ? DIRECTION_LABEL[d as Direction] : d))
   return [
     warning(
       'dfm.setups',

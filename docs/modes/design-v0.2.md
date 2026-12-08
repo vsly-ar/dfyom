@@ -34,7 +34,7 @@ Settled with the user when this doc was accepted (D18, 2026-11-22: Q12–Q16 as 
 
 A **face** is a planar surface of the stock or of an earlier operation whose outward normal `n` (pointing out of the material, toward where the tool comes from) is one of six **directions**: `+x`, `−x`, `+y`, `−y`, `+z`, `−z` in the [part frame](design.md#part-and-stock-v01). The direction of an operation's face is its **approach direction**: the tool comes in along `−n`.
 
-The model is open for later **user planes** with any orientation (roadmap "Later"): a face frame is a general rigid frame, and v0.2 only restricts `n` to the six axis directions. Nothing below assumes more than "a planar face with a frame".
+The model is open for later **user planes** with any orientation (roadmap "Later"): a face frame is a general rigid frame, and v0.2 only restricts `n` to the six axis directions. Nothing below assumes more than "a planar face with a frame". User planes tilted from a stock face about an edge are built since stock model SM-10b ([stock-model.md § The user plane](../architecture/stock-model.md#the-user-plane-design)).
 
 ### Face targets (generalised `on`)
 
