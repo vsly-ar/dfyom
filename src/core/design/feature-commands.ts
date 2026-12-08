@@ -189,6 +189,7 @@ export function placeFeature<F extends FeatureBase>(
     shapes: env.dto.shapes ?? [],
     region2d: env.port,
     after: ops.slice(end),
+    planes: part.planes,
   })
   if (expanded.isErr()) return Err(expanded.unwrapErr().withContext(where))
   // owned shapes (patterns P1) take the place of the feature's previous ones before the checks
@@ -201,12 +202,14 @@ export function placeFeature<F extends FeatureBase>(
       shapes: env.dto.shapes ?? [],
       region2d: env.port,
       after: ops.slice(end),
+      planes: part.planes,
     }) ?? Ok(undefined)
   if (ownedShapes.isErr()) return Err(ownedShapes.unwrapErr().withContext(where))
   if (ownedShapes.unwrap() !== undefined)
     env = {
       ...env,
       dto: {
+        ...env.dto,
         shapes: [
           ...(env.dto.shapes ?? []).filter((x) => x.owner !== feature.id),
           ...ownedShapes.unwrap()!,

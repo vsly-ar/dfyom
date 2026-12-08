@@ -52,6 +52,7 @@ function isCurrent(
     after: ops.slice(end),
     // a joint's owned placement reads the resolved shapes (DF185)
     region2d,
+    planes: l.part.planes,
   }
   // an expansion that fails now is not current: the placement reports why
   const owned = spec

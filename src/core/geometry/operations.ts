@@ -229,6 +229,18 @@ function planeSolids(
           : { ...op, onZ: op.onZ - top, shape: { ...op.shape, center: shift(op.shape.center) } }
       case 'drilling':
         return { ...op, onZ: op.onZ - top, center: shift(op.center) }
+      case 'line':
+        // DF274: an engraved pattern's Line on a plane (Fold)
+        return op.through === true
+          ? undefined
+          : {
+              ...op,
+              onZ: op.onZ - top,
+              paths: op.paths.map((p) => ({ ...p, center: shift(p.center) })),
+              ...(op.within === undefined
+                ? {}
+                : { within: { min: shift(op.within.min), max: shift(op.within.max) } }),
+            }
       default:
         return undefined
     }

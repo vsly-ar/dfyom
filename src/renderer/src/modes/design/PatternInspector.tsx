@@ -33,6 +33,7 @@ import {
 } from '../../../../core/design/pattern/heatsink'
 import type { PatternFacts } from '../../../../core/design/pattern/layout'
 import { patternFacts } from '../../../../core/design/pattern/pattern'
+import { foldablePlanes } from '../../../../core/design/fold'
 import { chainBounds } from '../../../../core/geometry/2d/model'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
@@ -89,6 +90,8 @@ const CELL_KINDS: readonly CellKind[] = ['circle', 'rectangle', 'obround', 'poly
 const LATTICES: readonly Lattice[] = ['square', 'staggered', 'hex', 'polar', 'radial']
 /** The Boundary select's value for the whole face. */
 const FACE = 'face'
+/** DF274: the Fold select's Off value (plane ids are `plane1`, …). */
+const FOLD_OFF = 'off'
 /** The size fields of each primitive cell, in order. */
 type CellField = 'diameter' | 'length' | 'width' | 'cornerRadius' | 'sides'
 const CELL_FIELDS: Record<CellKind, readonly CellField[]> = {
@@ -553,6 +556,26 @@ export function PatternInspector({
   const currentHeatsink = ff === undefined ? undefined : currentCard(ff, fins, pins, radialFins)
   // H4: a heatsink reads out as key/value rows, the same as the dialog step's Result
   const len = (x: number) => lengthSource(x, units)
+  // DF274 Fold: the planes hinged on an edge of `on`, the one folded over and its cells
+  const folded = (feature['fold'] as { planes?: string[] } | undefined)?.planes?.[0]
+  const foldPlanes =
+    stock === undefined
+      ? []
+      : foldablePlanes(feature.on, part.loaded?.part.planes, stock).map((x) => ({
+          id: x.id,
+          name: part.dto.planes?.find((d) => d.id === x.id)?.name ?? x.id,
+        }))
+  const foldShare =
+    folded === undefined || port === undefined
+      ? undefined
+      : patternFacts(feature.id, part.dto.shapes ?? [], port, folded)?.portion
+  const foldFacts =
+    folded === undefined || foldShare === undefined
+      ? undefined
+      : {
+          cells: foldShare,
+          plane: part.dto.planes?.find((d) => d.id === folded)?.name ?? folded,
+        }
   const heatsinkRows =
     facts === undefined
       ? undefined
@@ -616,6 +639,7 @@ export function PatternInspector({
                     facts.cells,
                     facts.web === undefined ? undefined : lengthSource(facts.web.width, units),
                     facts.dropped,
+                    foldFacts,
                   )}
             </p>
           )}
@@ -925,6 +949,23 @@ export function PatternInspector({
                   }),
                 ),
               ]}
+          {foldPlanes.length === 0 && folded === undefined ? null : (
+            <div data-feature-field="fold">
+              <Field label={p.fold} messages={messagesAt('fold')} info={p.tips.fold}>
+                <Select
+                  options={[
+                    { value: FOLD_OFF, label: p.foldOff },
+                    ...foldPlanes.map((x) => ({ value: x.id, label: x.name })),
+                  ]}
+                  value={folded ?? FOLD_OFF}
+                  onValueChange={(v) => {
+                    if (v === (folded ?? FOLD_OFF)) return
+                    void update({ fold: v === FOLD_OFF ? null : v }, 'fold')
+                  }}
+                />
+              </Field>
+            </div>
+          )}
           {marginPair === undefined && !perSideOn ? (
             quantityField('margin', p.margin, 'length', feature['margin'], (margin) => ({
               margin,

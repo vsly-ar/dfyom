@@ -170,7 +170,16 @@ export function planeLocal<O extends OperationGeometry>(
       ? { ...op, center: move(op.center as Vec2) }
       : 'shape' in op
         ? { ...op, shape: { ...op.shape, center: move(op.shape.center) } }
-        : op
+        : op.kind === 'line'
+          ? // DF274: a Line's paths (and a split piece's cell)
+            {
+              ...op,
+              paths: op.paths.map((p) => ({ ...p, center: move(p.center) })),
+              ...(op.within === undefined
+                ? {}
+                : { within: { min: move(op.within.min), max: move(op.within.max) } }),
+            }
+          : op
   return { op: moved as O, stock: local, shift: [u0, v0] }
 }
 

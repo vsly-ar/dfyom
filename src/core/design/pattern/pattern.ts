@@ -54,6 +54,8 @@ import { SurfaceTable } from '../surfaces'
 import { shapeDefinition } from '../placement'
 import { resolveShape, shapeFromDTO, type NamedShape } from '../shape'
 import { PATTERN_HEAVY_CHORDS, type PatternFacts } from './layout'
+import { foldPlanes, foldRole, foldRolePlane, homeFold, planeFold } from '../fold'
+import { PLANE_ID_PATTERN } from '../../geometry/plane'
 import { PATTERN_WEB_LIMIT, patternWeb, type PatternWeb, type WebInput } from './web'
 
 /** The cell: a primitive centred on its node, or a named closed shape of the part (its box centre). */
@@ -150,9 +152,18 @@ export interface Pattern extends FeatureBase {
   readonly through: boolean
   /** P3: Some = the owned chamfer `<id>_chamfer` on the pocket's edge (off by default). */
   readonly chamfer: Option<PatternChamfer>
+  /**
+   * DF274 Fold: user planes hinged on an edge of `on` the lattice continues over (one for now;
+   * [] = off), each portion cut by an owned pocket on its plane. Doc: docs/modes/patterns.md#model-fold
+   */
+  readonly fold: readonly string[]
 }
 
 export const ownedShapeId = (featureId: string): string => `${featureId}_cells`
+
+/** DF274: the owned shape of a fold plane's portion, `<id>_<plane>Cells`. */
+export const foldShapeId = (featureId: string, planeId: string): string =>
+  `${featureId}_${planeId}Cells`
 
 // ── record ─────────────────────────────────────────────────────────────────────────────────
 
@@ -211,6 +222,7 @@ const PatternDtoSchema = FeatureDtoSchema.extend({
   chamfer: z
     .object({ width: length(), angle: angle(), side: z.enum(['bottom', 'both']).optional() })
     .optional(),
+  fold: z.object({ planes: z.array(z.string()).min(1).max(1) }).optional(),
 })
 
 function patternFromDTO(raw: FeatureDTO): AppResult<Pattern> {
@@ -336,6 +348,7 @@ function patternFromDTO(raw: FeatureDTO): AppResult<Pattern> {
           chq.length === 0
             ? None
             : Some({ width: chq[0]!, angle: chq[1]!, side: d.chamfer?.side ?? 'top' }),
+        fold: d.fold?.planes ?? [],
       }
     })
 }
@@ -418,6 +431,7 @@ function patternToDTO(p: Pattern): FeatureDTO {
           },
         }
       : {}),
+    ...(p.fold.length > 0 ? { fold: { planes: [...p.fold] } } : {}),
   }
 }
 
@@ -437,6 +451,28 @@ function patternInvariants(p: Pattern): Issue[] {
   const positive = (q: Quantity, ...path: (string | number)[]) =>
     check(q.exact.compare(ZERO) > 0, path, 'positive', 'must be greater than 0')
   positive(p.depth, 'depth')
+  // DF274: a fold's plane portion is a blind pocket without a chamfer (SM-10b's plane operations)
+  for (const id of p.fold)
+    check(
+      PLANE_ID_PATTERN.test(id),
+      ['fold'],
+      'unknownPlane',
+      `${id} is not a plane id (plane1, …)`,
+    )
+  if (p.fold.length > 0) {
+    check(
+      !p.through,
+      ['fold'],
+      'foldThrough',
+      'a through pocket on a plane is not built yet: turn off Through or Fold',
+    )
+    check(
+      p.chamfer.isNone(),
+      ['fold'],
+      'foldChamfer',
+      'a chamfer on a plane is not built yet: turn off Chamfer or Fold',
+    )
+  }
   check(
     !(p.through && p.invert),
     ['invert'],
@@ -531,14 +567,14 @@ function expandPattern(p: Pattern, ctx: ExpansionContext): AppResult<readonly Ex
   const depth = p.through ? derivedLength(materialBelow(p.on, ctx), ctx.units) : Ok(p.depth)
   if (depth.isErr()) return depth
   return derivedLength(ZERO, ctx.units).map((zero): ExpandedOperation[] => {
-    const pocket = (): ExpandedOperation['operation'] => ({
+    const pocket = (on: string, shapeId: string): ExpandedOperation['operation'] => ({
       kind: 'pocket' as const,
-      on: p.on,
+      on,
       shape: {
         kind: 'named' as const,
         center: [zero, zero] as const,
         anchor: MIN_ANCHOR,
-        shapeId: ownedShapeId(p.id),
+        shapeId,
         rotation: None,
         mirror: false,
       },
@@ -548,7 +584,12 @@ function expandPattern(p: Pattern, ctx: ExpansionContext): AppResult<readonly Ex
     })
     return [
       // PW8: its roughing is Plan's rough pass (machining view role `roughing`)
-      { role: 'pocket', operation: pocket() },
+      { role: 'pocket', operation: pocket(p.on, ownedShapeId(p.id)) },
+      // DF274: each fold plane's portion, a pocket on the plane placing its own owned shape
+      ...p.fold.map((planeId): ExpandedOperation => ({
+        role: foldRole(planeId, 'Pocket'),
+        operation: pocket(planeId, foldShapeId(p.id, planeId)),
+      })),
       ...chamfers(p, ctx),
     ]
   })
@@ -735,14 +776,26 @@ function patternShapes(p: Pattern, ctx: ExpansionContext): AppResult<readonly Sh
   if (c.kind === 'shape' && !exists(c.shapeId)) return unknown(c.shapeId, 'cell')
   if (p.boundary.isSome() && !exists(p.boundary.unwrap().shapeId))
     return unknown(p.boundary.unwrap().shapeId, 'boundary')
+  const folds = foldPlanes(p.on, p.fold, ctx)
+  if (folds.isErr()) return folds
+  const record = patternRecord(p, ctx.before, ctx.stock)
+  const f = folds.unwrap()
   return Ok([
     {
       id: ownedShapeId(p.id),
       name: `${p.name} · cells`,
       items: [],
       owner: p.id,
-      pattern: patternRecord(p, ctx.before, ctx.stock),
+      pattern: f.length === 0 ? record : { ...record, fold: homeFold(f[0]!.development) },
     },
+    // DF274: each plane's portion in the plane frame (its face rectangle anchors it)
+    ...f.map(({ planeId, development: d }): ShapeDTO => ({
+      id: foldShapeId(p.id, planeId),
+      name: `${p.name} · cells on ${planeId}`,
+      items: [],
+      owner: p.id,
+      pattern: { ...record, boundary: d.planeRect, fold: planeFold(d) },
+    })),
   ])
 }
 
@@ -755,8 +808,11 @@ function patternFieldOf(role: string, path: IssuePath): IssuePath | undefined {
     if (head === 'width' || head === 'angle') return ['chamfer', head]
     return head === 'edgeOf' || head === 'depth' ? ['chamfer', 'width'] : undefined
   }
-  if (role !== 'pocket' && role !== 'roughing') return undefined
+  if (role !== 'pocket' && role !== 'roughing' && foldRolePlane(role) === undefined)
+    return undefined
   const head = String(path[0])
+  // DF274: a fold pocket's surface is the fold's plane
+  if (head === 'on' && foldRolePlane(role) !== undefined) return ['fold']
   if (head === 'depth' || head === 'on') return [head, ...path.slice(1)]
   // the owned shape's resolution (layout.ts) names the pattern's own fields
   if (head === 'shapes') return path.slice(2)
@@ -983,8 +1039,10 @@ export function patternFacts(
   featureId: string,
   shapes: readonly ShapeDTO[],
   port: Region2dPort,
+  /** DF274: a fold plane's portion instead of the `on` face's. */
+  planeId?: string,
 ): PatternFacts | undefined {
-  const id = ownedShapeId(featureId)
+  const id = planeId === undefined ? ownedShapeId(featureId) : foldShapeId(featureId, planeId)
   const own = shapes.find((s) => s.id === id)
   if (own?.pattern === undefined) return undefined
   // the cell, the boundary and (P4) the stack below, with theirs
@@ -1032,10 +1090,16 @@ function patternResult(
 ): Record<string, number> {
   const f = port === undefined ? undefined : patternFacts(p.id, shapes, port)
   if (f === undefined) return {}
+  // DF274: the cells (or fragments) on the fold's planes
+  const folded = p.fold.reduce(
+    (n, planeId) => n + (patternFacts(p.id, shapes, port!, planeId)?.portion ?? 0),
+    0,
+  )
   return {
     cells: f.cells,
     ...(f.dropped > 0 ? { dropped: f.dropped } : {}),
     ...(f.web === undefined ? {} : { narrowestWeb: f.web.width }),
+    ...(p.fold.length > 0 ? { foldCells: folded } : {}),
   }
 }
 

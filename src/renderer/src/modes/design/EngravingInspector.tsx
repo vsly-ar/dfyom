@@ -15,6 +15,7 @@
 // docs/modes/engraved-patterns.md#implementation-e4, docs/conventions/inspector-layout.md
 import { useMemo, useState } from 'react'
 import { engravingResolved } from '../../../../core/design/engraving/engraving'
+import { foldablePlanes } from '../../../../core/design/fold'
 import { legendOf, pathLevelValues } from '../../../../core/design/engraving/legend'
 import { engravingCrossings } from '../../../../core/design/engraving/resolve'
 import { lineCutter } from '../../../../core/design/tool-choice'
@@ -67,6 +68,8 @@ const e = engravingMessages
 
 /** The Boundary select's value for the whole face. */
 const FACE = 'face'
+/** DF274: the Fold select's Off value (plane ids are `plane1`, …). */
+const FOLD_OFF = 'off'
 
 type Motif = { preset: string } | { shapeIds: string[] }
 /** E4: the feature's layout (absent: single). */
@@ -91,6 +94,7 @@ const STEP: Record<string, StepKind> = {
   'boundary.rotation': 'rotation',
   margin: 'xy',
   size: 'xy',
+  connect: 'tolerance',
   'center.0': 'xy',
   'center.1': 'xy',
   rotation: 'rotation',
@@ -140,6 +144,24 @@ export function EngravingInspector({
   const resolved =
     port === undefined ? undefined : engravingResolved(feature.id, part.dto.shapes ?? [], port)
   const facts = resolved?.facts
+  // DF274 Fold: the planes hinged on an edge of `on`, the one folded over and its lines
+  const stock = part.loaded?.stock
+  const folded = (feature['fold'] as { planes?: string[] } | undefined)?.planes?.[0]
+  const foldPlanes =
+    stock === undefined
+      ? []
+      : foldablePlanes(feature.on, part.loaded?.part.planes, stock).map((x) => ({
+          id: x.id,
+          name: part.dto.planes?.find((d) => d.id === x.id)?.name ?? x.id,
+        }))
+  const foldLines =
+    folded === undefined || port === undefined
+      ? undefined
+      : engravingResolved(feature.id, part.dto.shapes ?? [], port, folded)?.facts.lines
+  const foldFacts =
+    folded === undefined || foldLines === undefined
+      ? undefined
+      : { lines: foldLines, plane: part.dto.planes?.find((d) => d.id === folded)?.name ?? folded }
   const shapesKey = JSON.stringify(named)
   const outlines = useMemo(
     () => new Map(named.map((s) => [s.id, shapeLoops(port, s)])),
@@ -355,6 +377,8 @@ export function EngravingInspector({
                     ? undefined
                     : lengthSource(Math.round(widest * 100) / 100, units),
                   crossings,
+                  facts.joined,
+                  foldFacts,
                 )}
           </p>
           <EngravingPresetsDialog
@@ -567,6 +591,24 @@ export function EngravingInspector({
               </InspectorGroup.More>
             </>
           )}
+          {/* DF274 Connect: a switch, then its tolerance (0.5 mm when switched on) */}
+          <div data-feature-field="connectOn">
+            <Field label={e.connect} kind="toggle" info={e.tips.connect}>
+              <Switch
+                label={e.connect}
+                hideLabel
+                checked={feature['connect'] !== undefined}
+                onCheckedChange={(on) =>
+                  void update({ connect: on ? lengthSource(0.5, units) : null }, 'connect')
+                }
+              />
+            </Field>
+          </div>
+          {feature['connect'] === undefined
+            ? null
+            : quantityField('connect', e.connectTolerance, 'length', feature['connect'], (s) => ({
+                connect: s,
+              }))}
         </InspectorGroup>
 
         <InspectorGroup title={e.groups.area}>
@@ -631,6 +673,23 @@ export function EngravingInspector({
                 ),
               ]}
           {quantityField('margin', e.margin, 'length', feature['margin'], (margin) => ({ margin }))}
+          {foldPlanes.length === 0 && folded === undefined ? null : (
+            <div data-feature-field="fold">
+              <Field label={e.fold} messages={messagesAt('fold')} info={e.tips.fold}>
+                <Select
+                  options={[
+                    { value: FOLD_OFF, label: e.foldOff },
+                    ...foldPlanes.map((x) => ({ value: x.id, label: x.name })),
+                  ]}
+                  value={folded ?? FOLD_OFF}
+                  onValueChange={(v) => {
+                    if (v === (folded ?? FOLD_OFF)) return
+                    void update({ fold: v === FOLD_OFF ? null : v }, 'fold')
+                  }}
+                />
+              </Field>
+            </div>
+          )}
         </InspectorGroup>
 
         <InspectorGroup title={e.groups.placement}>
@@ -821,5 +880,6 @@ function engravingTip(path: string): keyof typeof e.tips {
   if (path === 'depth.max') return 'max'
   if (path === 'depth.min') return 'min'
   if (path === 'margin' || path === 'size' || path === 'rotation' || path === 'depth') return path
+  if (path === 'connect') return 'connect'
   return 'depth'
 }

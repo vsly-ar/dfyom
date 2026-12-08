@@ -22,6 +22,7 @@ import { ID_PREFIX, type FeatureOwner, type GeneralTolerance, type Operation } f
 import type { PartDTO } from './part.dto'
 import type { ShapeDTO } from './shape.dto'
 import type { DesignTool } from './tool'
+import type { UserPlane } from './plane'
 import type { ToolType } from '../library/tool.dto'
 import { holeSpec } from './hole'
 import { clonesKindSpec } from './clones/clones'
@@ -85,6 +86,11 @@ export interface ExpansionContext {
    * § Implementation (M1)). Absent: none. A kind that reads them says so (`readsAfter`).
    */
   readonly after?: readonly Operation[] | undefined
+  /**
+   * The part's user planes (SM-10b) where the caller has them: a pattern's or engraving's Fold
+   * develops one over its `on` face (DF274, patterns.md § Fold and Connect). Absent: none.
+   */
+  readonly planes?: readonly UserPlane[] | undefined
 }
 
 /**

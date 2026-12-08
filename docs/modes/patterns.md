@@ -323,6 +323,50 @@ Built 2026-11-25 (provisional, on a branch). User TG #349: a Presets dialog with
 
 The `pattern` icon was a rounded square with two circles above one: it read as a face. It is now a **honeycomb of small cells without a frame**: five pointy-top hexagons sharing their walls (two above, the middle one, two below), the middle row's outer cells cut by the 16 px box (wall stubs at the sides), the middle cell the accent. The design-system page's sheet is regenerated (`design/icons/b22/sync-page.mjs`). The Add menu still names it by its key `pattern`, so nothing else changes. It follows the icon rules ([ui.md § Icons](../conventions/ui.md#icons): 16 px grid, 1.35 px stroke, no fills) and differs from Facing (lines over a slab), Pocket (a rounded square with lines) and Clones (squares and a dotted path).
 
+## Fold and Connect (hardening DF274)
+
+Status: accepted (user, Telegram 2026-12-08: "can a 'wrap' or 'connect' option be added? I want the patterns to continue between planes … linking patterns into one continuous one", then "yes, folding! That's a much better fitting word"; the orchestrator's recommendation below was sent and accepted). Engraved patterns: [engraved-patterns.md § Fold and Connect](engraved-patterns.md#fold-and-connect-hardening-df274). Builds on: [stock-model.md § The user plane](../architecture/stock-model.md#the-user-plane-design) (SM-10b planes, `design.plane.set`) and [§ The tilted setup](../architecture/stock-model.md#the-tilted-setup-plan) (SM-10c). Terms: [glossary.md](../glossary.md) (Fold, Development, Connect).
+
+- **Fold:** one lattice laid out in **developed** (unfolded) coordinates across the `on` face and a user plane hinged on one of its edges. Each portion is cut on its own face: the face's part by the pattern's own pocket, the plane's part by an owned pocket on the plane. A cell that crosses the fold is split exactly at the hinge and continues on the other side with no phase jump.
+- **Connect:** chains touching or nearly touching open lines into one continuous groove (fewer lifts). It applies to the engraved pattern's lines only. A pattern's cells are closed loops cleared as pockets (and its chamfer rings are closed loops), so there is nothing to chain: their order and links are the pocket's ([Plan](#plan)).
+
+### Model (Fold)
+
+`fold: { planes: [planeId] }` on the stored pattern (absent = off). The agent passes the plane id (`fold: 'plane1'`; `null` in an update turns it off).
+
+- **One plane in the first version.** The plane must be hinged on an edge of the `on` face: its hinge edge lies in that face (for `stock.top`, a plane of a side face hinged on its top edge, as a bevel along that edge). A plane of the `on` face itself (hinged on its own edge, going into the stock under the face) is refused: it folds onto the face, not away from it. Two planes, chains of planes and planes sharing a hinge with each other are later.
+- **`on` is a stock face.** Rule `foldOn` refuses a floor (a stacked pattern, P4) or a plane as `on`.
+- **The plane is faced first.** A whole-plane facing on it must come before the pattern (rule `foldUnfaced`); otherwise the plane is inside the stock and its cells would be columns, not recesses.
+- **Not with** `through` (a through pocket on a plane is not built, SM-10b; rule `foldThrough`) or `chamfer` (a chamfer on a plane is not built; rule `foldChamfer`). Both lift when their plane support comes.
+- **Owned records:** `<id>_cells` and `<id>_pocket` keep their meaning (the `on` face's portion). The plane's portion is the owned shape `<id>_<plane>Cells` and the owned pocket `<id>_<plane>Pocket` (`on: <plane>`, the pattern's depth, its own tool field). Both records carry the same developed layout; each keeps only its portion.
+
+### Development
+
+- **Frames.** The `on` face's face frame F_A and the plane's frame F_P (both right-handed, `n` out of the material). The hinge edge's ends h₀, h₁ lie in both faces; read in each frame they are a₀, a₁ (F_A) and b₀, b₁ (F_P).
+- **The development** is the rigid 2D map D(p) = R(θ)(p − b₀) + a₀ with θ = ∠(a₁ − a₀) − ∠(b₁ − b₀): the plane turned about the hinge into the face's plane. It keeps distances, so a point at distance s from the hinge on the plane lies at distance s from the hinge in developed coordinates (the shortest path over the fold). Both frames are right-handed with `n` outward, so D is a rotation, never a mirror. D(the plane's section) must lie beyond the hinge, outside the face rectangle (rule `foldHinge`); the hinge axes are frame axes, so θ is a multiple of 90°.
+- **The developed area** is the face rectangle ∪ D(the plane's section): one rectangle, since the hinge is a whole edge of both. The boundary shape (when given) is placed in the face frame as before and may reach over the hinge; the margin applies to the developed area's outline, never along the hinge.
+- **Layout.** The lattice is laid out over the developed area less the margin exactly as without a fold (fit, invert, flip, polar and radial unchanged). The default origin stays the centre of the `on` face's own area, so turning Fold on keeps the face's cells where they were and the lattice continues over the hinge.
+- **Overlap at the hinge.** The development is exact on the surfaces; under them the two pockets of a split cell share the wedge below the hinge when the edge's angle is under 180° (a bevel), so that material is cut from both sides. Both cuts end at the same depth, so the recess has no step.
+- **Portions.** Each portion is the developed cells cut by its rectangle (the face rectangle, or D(section)), exactly at the hinge (no opening there), and the plane's portion is mapped back by D⁻¹ into the plane frame. In developed coordinates the two parts of a split cell meet edge to edge on the hinge.
+
+### Cutting a portion on a plane
+
+- **Tilted setup (built).** The plane's pocket stands on the plane like any pocket there (SM-10b), and Plan puts it in the plane's tilted setup (SM-10c): the stock is laid on a wedge, sine vise or angle plate, and the pocket is cut 3-axis in the plane's frame.
+- **Sloped floor (later).** A 3-axis cut of the plane's portion without tilting (a pocket whose floor follows the plane) is the sloped floor of pockets, in progress in `docs/modes/sloped-floor.md`. When it lands, a fold may pick it instead of the tilted setup.
+- **At the hinge.** The face's portion ends on the stock edge, where the pocket opens past the edge (DF61 open sides). The plane's portion ends on the hinge with its pocket's own corner radius (a known limit: the tilted footprint is wider than the section, so the hinge is not an open side there).
+
+### Agent API and UI
+
+- **Agent API:** `fold: string | null` (a plane id) on `design.pattern.add` / `.update` (one plane for now; a plain id keeps `tools/list` inside its budget). Results add `foldCells` (cells or fragments on the plane). The plane's pocket shows in `operationIds` and takes `design.operation.tool.*`.
+- **UI:** the Area group gains a **Fold** select: Off, or a plane hinged on an edge of `on` (planes that cannot fold are not listed), with an (i). The read-out adds the plane's share ("312 cells · 48 on Plane 1"). The viewport draws both pockets' outlines, so the pattern continues over the fold.
+
+### Implemented (DF274)
+
+2026-12-08, on a branch. Code: `geometry/fold.ts` (`develop`: the hinge ends in both frames, D as a rotation by a multiple of 90° plus an offset, `foldHinge`), `design/fold.ts` (the rules, the fold records, `foldablePlanes` for the inspector), `pattern/layout.ts` (`resolveFolded`: the developed layout, clipped exactly at the portion, mapped back), the owned records in `pattern/pattern.ts`; the stored record carries `fold: { area, home, portion, back? }` (`FoldRecord`, shape.dto.ts). `ExpansionContext.planes` gives expansions the part's planes.
+
+- **Proof:** `geometry/fold.test.ts` (every face with each neighbour's plane on the shared edge at 15°, 40° and 70°: 72 developments, rigid, the flap beyond the hinge; a plane of the face itself refused), `pattern/fold.test.ts` (the plane's cells on the top's 10 mm pitch with no phase jump; each cell split at the hinge meets its other half there, 6 mm tall together; the plane pocket removes its area × depth less the shared wedge; the refusals), `plan/fold-plan.test.ts` (the plane pocket planned in the tilted setup, toolpaths generated).
+- **UI:** the Fold select in the Area group lists only the planes that fold over `on` and is hidden when there are none; the read-out adds "48 on Plane 1".
+
 ## Decided here (not questions)
 
 - **Feature, not a Clones row:** PT-A. Clones stay for functional repeats.

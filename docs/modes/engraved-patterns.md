@@ -289,6 +289,38 @@ Built 2026-11-26 (provisional, on a branch): the last deferred item of the engra
 - **Agent tools:** `dryRun` ("true: result only, part unchanged") on both tools; `maxWidth` is in the output schema only. Measured: `design_engraving_add` 1,555 → 1,633, `design_engraving_update` 1,130 → 1,208 chars; tools/list 115,800 → **115,956** (+156, 150 tools), 4.0 K headroom under 120 K.
 - **Tests:** `src/core/design/engraving/tiling.test.ts` § dryRun and maxWidth: a dry add and a dry update return results equal to the real calls that follow, with the document object, revision and undo depth unchanged; dry refusals (layout, radial, unknown feature, too many elements on add) equal the real ones; `maxWidth` 1.15 mm at 1 mm and 2.31 mm at 2 mm with the default V-bit.
 
+## Fold and Connect (hardening DF274)
+
+Status: accepted (user, Telegram 2026-12-08, with Pattern's: [patterns.md § Fold and Connect](patterns.md#fold-and-connect-hardening-df274), which holds the model of Fold, the development math and how a plane's portion is cut).
+
+### Fold
+
+- **Model:** `fold: { planes: [planeId] }` on the stored engraved pattern (the agent passes the plane id, as for Pattern), with Pattern's rules (`foldOn`, `foldHinge`, `foldUnfaced`; one plane hinged on an edge of the `on` stock face). The motif is placed (single, fitted or tiled) in developed coordinates; the default centre and origin stay the `on` face's area centre.
+- **Lines across the fold.** After placing, coincident removal and chaining (as without a fold), each developed line is cut exactly at the hinge. The two runs of a line that crosses the fold continue it: in developed coordinates the end of one is the start of the other.
+- **Depth at the fold.** A level step near the hinge is blended over ±1 mm (the Line's default `blend`) along the developed line **before** it is cut, so both runs reach the hinge at the same depth (no step at the edge). Each run is then chained on its own plane.
+- **Owned records:** `<id>_lines` and `<id>_line` are the `on` face's portion; the plane's portion is `<id>_<plane>Lines` and the owned Line `<id>_<plane>Line` on the plane, with the engraving's depth and its own tool field.
+- **A Line on a plane** (new with Fold, SM-10b's refusal lifted for Lines): any Line that is not through and has no one-sided chamfer may stand on a plane. It is built in the plane's frame as a pocket there, and Plan cuts it in the plane's tilted setup, its depth measured from the plane.
+
+### Connect
+
+- **Model:** `connect: <length>` (the tolerance, > 0 and ≤ 5 mm; absent = off, `null` in an update turns it off). Default when switched on in the inspector: 0.5 mm.
+- **What joins:** after coincident removal and the exact chaining (0.01 mm), open lines whose ends are within the tolerance are joined. A gap over 0.01 mm is bridged by a straight segment, its level linear between the two ends. Loops are never joined (a closed groove stays closed). With Fold, each portion is connected on its own plane.
+- **Order:** greedy, in the resolved order (tiles in lattice order, lines in motif order). Each line not yet used grows at its end, then at its start, by the **nearest** free end within the tolerance (ties: the earlier line); it stops when no end is near. The same scan as the exact chaining, with the nearest end instead of the first.
+- **Lifts:** every resolved line is one entry (ramp or plunge) and one lift; Connect removes one of each per join. The read-out says how many were joined ("12 joined").
+- **Not for Pattern** ([patterns.md § Fold and Connect](patterns.md#fold-and-connect-hardening-df274)): its cells are closed loops.
+
+### Agent API and UI
+
+- **Agent API:** `fold` ("As design.pattern.add fold") and `connect: string | null` (a length) on `design.engraving.add` / `.update`. Results add `joined` (lines joined by Connect).
+- **UI:** the Area group gains **Fold** (as Pattern's), the Layout group a **Connect** switch with its tolerance, each with an (i). The viewport draws both Lines, so the motif continues over the fold.
+
+### Implemented (DF274)
+
+2026-12-08, on a branch. **Connect:** `geometry/line-connect.ts` (`connectLines`), applied after resolving (`resolve.ts`, `connected`); Waves at a 0.4 mm gap on a 150 × 100 lid: 81 → 9 lines (72 entries and lifts saved). **Fold:** `resolve.ts` (`resolveFolded`: placed over the developed area, lines crossing the hinge level-blended with `blendSteps`, then clipped to the portion, connected and mapped back); a Line on a plane in `design/plane.ts` (`planeRefusal`), `geometry/operations.ts` (`planeSolids`), `geometry/plane.ts` (`planeLocal`) and `toolpath/tilt.ts` (`tiltedTargets`: the Line's surface stays the plane). Results add `foldLines`.
+
+- **Proof:** `engraving/connect.test.ts`; `engraving/fold.test.ts` (diagonal tiles stepping from level 1 to 0.2 at a joint on the hinge: every run on the top ends where one on the plane starts, both at level 0.6; the plane Line evaluates); `plan/fold-plan.test.ts` (the plane Line in the tilted setup, generated).
+- **UI:** Connect is a switch in the Layout group with its tolerance below it (0.5 mm when switched on); Fold is in the Area group as Pattern's. The read-out adds "12 joined" and "40 on Plane 1".
+
 ## Decided here (not questions)
 
 - **Profile `on` is not extended** (EP-A). It would grow `design.profile.*`, the largest design tools (3.6 K + 3.0 K), and give one loop per operation. The Line keeps grooves of many paths in one operation.

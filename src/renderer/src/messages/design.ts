@@ -340,6 +340,9 @@ export const designMessages = {
       on: 'On',
       boundary: 'Boundary',
       boundaryFace: 'Whole face',
+      /** DF274: the Fold select (a plane the lattice continues on) and its Off option. */
+      fold: 'Fold',
+      foldOff: 'Off',
       /** P4: the face option on another pattern's floor (stacked). */
       boundaryFloor: (pattern: string) => `${pattern}'s cells`,
       stackedNote: (pattern: string) =>
@@ -552,6 +555,11 @@ export const designMessages = {
           what: 'Clears everything but the cells, so they stand as [[island|islands]]: pins and bosses.',
           more: { article: 'pattern', anchor: 'clip-and-invert' },
         },
+        fold: {
+          what: 'Continues the lattice over the edge onto a plane hinged there, as if the plane were unfolded flat; the plane’s cells are cut in its tilted setup.',
+          unset: 'off',
+          more: { article: 'pattern', anchor: 'area-and-boundary' },
+        },
         through: {
           what: 'Cuts every cell through the stock and clears it, so nothing comes loose; Plan sets the breakthrough.',
           more: { article: 'pattern', anchor: 'through-cells' },
@@ -582,9 +590,16 @@ export const designMessages = {
       },
       readout: (cells: number) => (cells === 1 ? '1 cell' : `${cells} cells`),
       /** "84 cells · web 1.2 mm · 6 slivers dropped" (the inspector's read-out, P2). */
-      readoutFull: (cells: number, web: string | undefined, dropped: number) =>
+      readoutFull: (
+        cells: number,
+        web: string | undefined,
+        dropped: number,
+        /** DF274: the cells on the fold's plane. */
+        folded?: { readonly cells: number; readonly plane: string },
+      ) =>
         [
           cells === 1 ? '1 cell' : `${cells} cells`,
+          ...(folded === undefined ? [] : [`${folded.cells} on ${folded.plane}`]),
           ...(web === undefined ? [] : [`web ${web}`]),
           ...(dropped === 0
             ? []

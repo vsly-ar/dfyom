@@ -44,6 +44,7 @@ function regionBox(op: OperationGeometry): readonly [Vec2, Vec2] | undefined {
       [op.center[0] + r, op.center[1] + r],
     ]
   }
+  if (op.kind === 'line') return lineBox(op)
   if (op.kind !== 'pocket') return undefined
   const { center: c, contour } = op.shape
   switch (contour.kind) {
@@ -71,11 +72,35 @@ function regionBox(op: OperationGeometry): readonly [Vec2, Vec2] | undefined {
   }
 }
 
+/** DF274: a Line's paths' box (plane frame). */
+function lineBox(
+  op: Extract<OperationGeometry, { kind: 'line' }>,
+): readonly [Vec2, Vec2] | undefined {
+  const lo: [number, number] = [Infinity, Infinity]
+  const hi: [number, number] = [-Infinity, -Infinity]
+  for (const p of op.paths) {
+    const c = p.contour
+    const els =
+      c.kind === 'path'
+        ? c.path.elements
+        : c.kind === 'region'
+          ? c.region.pieces.flatMap((x) => x.outer.elements)
+          : []
+    const b = chainBounds(els)
+    if (b === undefined) continue
+    for (const k of [0, 1] as const) {
+      lo[k] = Math.min(lo[k], p.center[k] + b.min[k])
+      hi[k] = Math.max(hi[k], p.center[k] + b.max[k])
+    }
+  }
+  return lo[0] <= hi[0] ? [lo, hi] : undefined
+}
+
 /**
  * The plane's operations of one request in the setup's frame: positions moved by the frame's
  * shift, each starting at its stock top (below `-faced` after a whole-plane facing) and keeping its
- * floor, all relative to the highest start (`lift`). A facing, pocket and drilling only (what
- * stands on a plane, SM-10b); anything else is `internal.unexpected`.
+ * floor, all relative to the highest start (`lift`). A facing, pocket, drilling and (DF274) Line
+ * only (what stands on a plane, SM-10b); anything else is `internal.unexpected`.
  */
 export function tiltedTargets(
   ops: readonly OperationGeometry[],
@@ -142,6 +167,25 @@ export function tiltedTargets(
         })
         break
       }
+      case 'line':
+        // DF274: engraved on the plane (faced first), its depths below it unchanged
+        out.push({
+          ...rest,
+          paths: rest.paths.map((p) => ({
+            ...p,
+            center: [p.center[0] - shift[0], p.center[1] - shift[1]],
+          })),
+          ...(rest.within === undefined
+            ? {}
+            : {
+                within: {
+                  min: [rest.within.min[0] - shift[0], rest.within.min[1] - shift[1]],
+                  max: [rest.within.max[0] - shift[0], rest.within.max[1] - shift[1]],
+                },
+              }),
+          onZ: rest.onZ - lift,
+        })
+        break
       default:
         return fail('internal.unexpected', `a ${rest.kind} cannot stand on a plane`, {
           where: WHERE,
