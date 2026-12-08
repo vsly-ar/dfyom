@@ -9,6 +9,9 @@ import {
   marksEmpty,
   seekAxisResult,
   seekBackOffMm,
+  seekRapidFeed,
+  seekRapidMargin,
+  seekTravels,
   seekFeeds,
   seekMarks,
   seekOrder,
@@ -207,5 +210,37 @@ describe('work area calibration (DF221)', () => {
     ])
     // within 0.5 mm of $130: no line
     expect(seekSuggestions(env, [seekAxisResult('x', 0, -802.2, 0)], 2)).toEqual([])
+  })
+})
+
+describe('the seek rapids (DF267)', () => {
+  it('margin max(10 mm, 10 % of the travel)', () => {
+    expect(seekRapidMargin(50)).toBe(10)
+    expect(seekRapidMargin(100)).toBe(10)
+    expect(seekRapidMargin(400)).toBe(40)
+  })
+
+  it('expects the smaller travel, searches up to the larger', () => {
+    expect(seekTravels(400, undefined)).toEqual({ expected: 400, search: 400 })
+    expect(seekTravels(400, 300)).toEqual({ expected: 300, search: 400 })
+    expect(seekTravels(303.3, 304.3)).toEqual({ expected: 303.3, search: 304.3 })
+    expect(seekTravels(400, 0)).toEqual({ expected: 400, search: 400 })
+  })
+
+  it('a rapid whose stop (v²/2a + 0.1 s) takes at most half the margin, within $11n, at least the fast feed', () => {
+    const stop = (feed: number, a: number) => {
+      const v = feed / 60
+      return (v * v) / (2 * a) + v * 0.1
+    }
+    // $110=6000, $120=200, margin 40: ≈ 4299 mm/min
+    const f = seekRapidFeed({ '110': 6000, '120': 200, '25': 500 }, 0, 40)
+    expect(stop(f, 200)).toBeCloseTo(20, 6)
+    expect(f).toBeLessThan(6000)
+    // a high acceleration: the max rate caps it
+    expect(seekRapidFeed({ '110': 3000, '120': 2000, '25': 500 }, 0, 40)).toBe(3000)
+    // stock GRBL acceleration ($120=10, ≈ 543 mm/min for 10 mm): never below the fast feed
+    expect(seekRapidFeed({ '110': 6000, '120': 10, '25': 1000 }, 0, 10)).toBe(1000)
+    // no $11n: no rapid, the fast feed
+    expect(seekRapidFeed({ '25': 500 }, 0, 40)).toBe(500)
   })
 })

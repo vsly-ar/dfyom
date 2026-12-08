@@ -1,7 +1,8 @@
 // Work area calibration (hardening DF221) in the Work area dialog against the fake bridge,
 // `run.workArea.set` on the real dispatcher (the library machine): the axes (Z unticked), the
-// pre-flight confirm, the progress from the run status, the result (travel, far switch, lost steps),
-// Save to the library machine, the `$130` line to copy, the restored-settings notice; axe.
+// pre-flight confirm, the progress from the run status, the result (travel, lost steps), Save to
+// the library machine, the `$130` line with Apply… (DF266: controller and library), the Z
+// preconditions and the closed Details (DF268), the restored-settings notice; axe.
 // Spec: docs/modes/run.md#work-area-calibration-df221
 import { act, screen, waitFor, within, fireEvent } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -82,6 +83,11 @@ async function renderRun(outcome: () => unknown) {
     const v = found.state === 'found' ? found.item.values : undefined
     return v instanceof Machine ? machineWorkArea(v) : undefined
   }
+  const travelX = () => {
+    const found = s.library.lookup('machine', s.machineId)
+    const v = found.state === 'found' ? found.item.values : undefined
+    return v instanceof Machine ? v.travel.x.canonical : undefined
+  }
   const replace = (next: RunStatus) => {
     status = next
     act(() => bridge.emitRunStatus(status))
@@ -95,6 +101,7 @@ async function renderRun(outcome: () => unknown) {
     status: () => status,
     bridge,
     library,
+    travelX,
     calls,
     finish: () => finish?.(),
   }
@@ -123,22 +130,34 @@ describe('Work area calibration (DF221)', () => {
     const axes = within(dialog()).getByRole('group', { name: 'Axes to calibrate' })
     expect(within(axes).getByRole('checkbox', { name: 'X' })).toBeChecked()
     expect(within(axes).getByRole('checkbox', { name: 'Y' })).toBeChecked()
-    expect(
-      within(axes).getByRole('checkbox', { name: /Z \(Z has a bottom switch\)/ }),
-    ).not.toBeChecked()
+    const z = within(axes).getByRole('checkbox', { name: 'Z' })
+    expect(z).not.toBeChecked()
+    // DF268: Z only with the tool out and nothing below the spindle
+    expect(within(dialog()).queryByRole('checkbox', { name: 'Tool removed' })).toBeNull()
+    await t.user.click(z)
+    expect(start()).toBeDisabled()
+    await t.user.click(within(dialog()).getByRole('checkbox', { name: 'Tool removed' }))
+    expect(start()).toBeDisabled()
+    await t.user.click(within(dialog()).getByRole('checkbox', { name: 'Clear below the spindle' }))
+    expect(start()).toBeEnabled()
     await expectNoAxeViolations()
+    await t.user.click(z)
+    expect(within(dialog()).queryByRole('checkbox', { name: 'Tool removed' })).toBeNull()
+    // DF268: no hand marking
+    expect(within(dialog()).queryByRole('button', { name: /^Mark / })).toBeNull()
     // the pre-flight, every time
     await t.user.click(start())
     const confirm = await screen.findByRole('alertdialog', { name: 'Calibrate the work area?' })
     expect(within(confirm).getByText(/\$20=0, \$21=0/)).toBeVisible()
-    expect(within(confirm).getByText(/moves X and Y from end to end/)).toBeVisible()
+    expect(within(confirm).getByText(/moves X and Y from end to end, at rapid speed/)).toBeVisible()
     await t.user.click(within(confirm).getByRole('button', { name: 'Calibrate' }))
     await waitFor(() => expect(t.calls.axes).toEqual(['x', 'y']))
     expect(await within(dialog()).findByText('X: seeking the far switch…')).toBeVisible()
     await t.user.click(within(dialog()).getByRole('button', { name: 'Stop calibration' }))
     // the result
-    const table = await within(dialog()).findByRole('table', { name: 'Calibration result' })
-    expect(within(table).getByText('783.300 mm')).toBeVisible()
+    const lines = await within(dialog()).findByRole('list', { name: 'Calibration result' })
+    expect(within(lines).getByText('X 783.300 mm')).toBeVisible()
+    expect(within(lines).getByText('Y 593.000 mm')).toBeVisible()
     expect(within(dialog()).getByText(/Y came back 0.900 mm off its home switch/)).toBeVisible()
     expect(within(dialog()).getByText(/position is unverified/)).toBeVisible()
     // the bound −778.3 is 778.3 from the switch at 0 against $130 = 800
@@ -149,6 +168,83 @@ describe('Work area calibration (DF221)', () => {
       within(dialog()).getByRole('button', { name: 'Save to the machine in the library' }),
     )
     await waitFor(() => expect(t.library()).toEqual({ marks: { x: { min: -780.3 } }, margin: 2 }))
+    // DF268: the per-axis table is closed under Details
+    expect(within(dialog()).queryByRole('table', { name: 'Work area per axis' })).toBeNull()
+    await t.user.click(within(dialog()).getByRole('button', { name: 'Details' }))
+    const details = within(dialog()).getByRole('table', { name: 'Work area per axis' })
+    expect(
+      within(details).getByRole('columnheader', { name: 'Between the switches' }),
+    ).toBeVisible()
+    expect(within(details).getByText('$130 800.000 mm')).toBeVisible()
+    await expectNoAxeViolations()
+  })
+
+  it('Apply… writes $130 to the controller, then the read-back to the library machine (DF266)', async () => {
+    const t = await renderRun(() => ({
+      ok: true,
+      value: { axes: [seekAxisResult('x', 3, -780.3, 3.02)], positionUnverified: false },
+    }))
+    const writes: unknown[] = []
+    t.bridge.handle('run.settings.write', (a) => {
+      writes.push(a)
+      return ok({ results: [{ n: 130, from: 800, to: 778.3, status: 'written', readBack: 778.3 }] })
+    })
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Work area…' }))
+    t.push({ state: 'Idle', homed: true, envelope, mpos: [-1, -1, -1] })
+    const start = () => within(dialog()).getByRole('button', { name: 'Calibrate…' })
+    await waitFor(() => expect(start()).toBeEnabled())
+    await t.user.click(within(dialog()).getByRole('checkbox', { name: 'Y' }))
+    await t.user.click(start())
+    const confirm = await screen.findByRole('alertdialog', { name: 'Calibrate the work area?' })
+    await t.user.click(within(confirm).getByRole('button', { name: 'Calibrate' }))
+    await t.user.click(await within(dialog()).findByRole('button', { name: 'Stop calibration' }))
+    await t.user.click(await within(dialog()).findByRole('button', { name: 'Apply…' }))
+    const apply = await screen.findByRole('alertdialog', { name: 'Apply the travel?' })
+    expect(within(apply).getByText('$130 X 800.000 → 778.300 mm')).toBeVisible()
+    expect(within(apply).getByRole('checkbox', { name: 'Library machine' })).toBeChecked()
+    expect(within(apply).getByRole('checkbox', { name: 'Controller' })).toBeChecked()
+    await expectNoAxeViolations()
+    await t.user.click(within(apply).getByRole('button', { name: 'Apply' }))
+    await waitFor(() =>
+      expect(writes).toEqual([{ changes: [{ n: 130, value: 778.3 }], reason: 'edit' }]),
+    )
+    await waitFor(() => expect(t.travelX()).toBeCloseTo(778.3, 3))
+    expect(
+      await within(dialog()).findByText('Controller: 1 written · Library machine updated'),
+    ).toBeVisible()
+  })
+
+  it('Apply… with the machine busy: the library machine only (DF266)', async () => {
+    const t = await renderRun(() => ({
+      ok: true,
+      value: { axes: [seekAxisResult('x', 3, -780.3, 3.02)], positionUnverified: false },
+    }))
+    const writes: unknown[] = []
+    t.bridge.handle('run.settings.write', (a) => {
+      writes.push(a)
+      return ok({ results: [] })
+    })
+    fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Work area…' }))
+    t.push({ state: 'Idle', homed: true, envelope, mpos: [-1, -1, -1] })
+    const start = () => within(dialog()).getByRole('button', { name: 'Calibrate…' })
+    await waitFor(() => expect(start()).toBeEnabled())
+    await t.user.click(within(dialog()).getByRole('checkbox', { name: 'Y' }))
+    await t.user.click(start())
+    const confirm = await screen.findByRole('alertdialog', { name: 'Calibrate the work area?' })
+    await t.user.click(within(confirm).getByRole('button', { name: 'Calibrate' }))
+    await t.user.click(await within(dialog()).findByRole('button', { name: 'Stop calibration' }))
+    await within(dialog()).findByRole('button', { name: 'Apply…' })
+    t.push({ state: 'Jog' })
+    await t.user.click(within(dialog()).getByRole('button', { name: 'Apply…' }))
+    const apply = await screen.findByRole('alertdialog', { name: 'Apply the travel?' })
+    const controller = within(apply).getByRole('checkbox', { name: /Controller \(Machine busy\)/ })
+    expect(controller).toBeDisabled()
+    expect(controller).not.toBeChecked()
+    await t.user.click(within(apply).getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(t.travelX()).toBeCloseTo(778.3, 3))
+    expect(writes).toEqual([])
   })
 
   it('a stop: settings back; a lost connection: written back at the next connect', async () => {

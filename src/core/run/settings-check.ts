@@ -42,8 +42,13 @@ export function settingsCheck(
   const diff = machineSettingsDiff(machine, map)
   const differences: SettingsCheck['differences'] = []
   const notInMachine: string[] = []
+  // hardening DF263: the import maps travel whatever `$20` says, but only with soft limits on does
+  // GRBL stop at it, so only then does a travel difference refuse runs (the library prompt still
+  // offers it, docs/modes/run-machine.md#settings-check)
+  const softLimits = (settings['20'] ?? 0) !== 0
   for (const c of diff.changes)
-    if (c.from === null) notInMachine.push(c.setting)
+    if (!softLimits && c.field.startsWith('travel.')) continue
+    else if (c.from === null) notInMachine.push(c.setting)
     else differences.push({ setting: c.setting, field: c.field, controller: c.to, machine: c.from })
   const homingEnabled = (settings['22'] ?? 0) !== 0
   return {

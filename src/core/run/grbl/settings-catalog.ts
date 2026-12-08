@@ -235,7 +235,7 @@ const homingMask = (controller: number, corner: number): number =>
 /**
  * Every setting of `settings` (by number, ascending) with GRBL's name and unit; with a machine,
  * the mapped field, its value and the differences of the settings check (`machineSettingsDiff`:
- * travel only with soft limits on, `$30`/`$31` only for a gCode spindle).
+ * travel whatever `$20` says since DF263, `$30`/`$31` only for a gCode spindle).
  */
 export function controllerSettingsTable(
   settings: Readonly<Record<string, number>>,

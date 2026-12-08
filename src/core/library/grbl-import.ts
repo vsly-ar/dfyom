@@ -4,8 +4,8 @@
  * parsed settings map, so the sender's connect path can call it with `ControllerInfo.settings`.
  * Doc: docs/architecture/library.md#grbl--import
  *
- * Origin: the mapping rules (travel only with soft limits, `$30` only for a gCode spindle, positive
- * values only) are ported from cnc-code `src/core/model/grblSettings.ts` `applyGrblSettings` (same
+ * Origin: the mapping rules (`$30` only for a gCode spindle, positive values only; travel only with
+ * soft limits there, mapped always since hardening DF263) are ported from cnc-code `src/core/model/grblSettings.ts` `applyGrblSettings` (same
  * author, relicensed under GPL-3.0-or-later for DFYOM).
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
@@ -29,7 +29,7 @@ interface SettingDef {
   readonly scalarUnit?: string
   /** All three axes or none: a group the machine does not have yet is set whole. */
   readonly group?: Group
-  readonly needs?: 'softLimits' | 'gcodeSpindle'
+  readonly needs?: 'gcodeSpindle'
 }
 
 const AXES = ['x', 'y', 'z'] as const
@@ -43,7 +43,9 @@ const DEFS: readonly SettingDef[] = [
   { n: 11, path: ['junctionDeviation'], kind: 'length' },
   { n: 12, path: ['arcTolerance'], kind: 'length' },
   { n: 27, path: ['pullOff'], kind: 'length' },
-  ...axes(130, 'travel', 'length', { needs: 'softLimits' }),
+  // hardening DF263: travel is mapped whatever `$20` says (GRBL's homing seek and DFYOM's own
+  // jog edges, work area and run checks use it with soft limits off too)
+  ...axes(130, 'travel', 'length'),
   { n: 30, path: ['spindle', 'maxSpeed'], kind: 'spindleSpeed', needs: 'gcodeSpindle' },
   { n: 31, path: ['spindle', 'minSpeed'], kind: 'spindleSpeed', needs: 'gcodeSpindle' },
   ...axes(100, 'stepsPerMm', 'scalar', { scalarUnit: 'steps/mm', group: 'stepsPerMm' }),
@@ -92,7 +94,7 @@ export interface SettingsChange {
   readonly stored: QuantityDTO | boolean | HomingCorner
 }
 
-export type SkipRule = 'softLimitsOff' | 'manualSpindle' | 'notPositive' | 'allAxes' | 'zHomesDown'
+export type SkipRule = 'manualSpindle' | 'notPositive' | 'allAxes' | 'zHomesDown'
 
 export interface SettingsSkip {
   readonly setting: string
@@ -167,10 +169,6 @@ export function machineSettingsDiff(
     const v = settings.get(def.n)
     if (v === undefined) continue
     const base = { setting: name(def.n), field: def.path.join('.'), value: v }
-    if (def.needs === 'softLimits' && settings.get(20) !== 1) {
-      skipped.push({ ...base, rule: 'softLimitsOff' })
-      continue
-    }
     if (def.needs === 'gcodeSpindle' && machine.spindle.control !== 'gcode') {
       skipped.push({ ...base, rule: 'manualSpindle' })
       continue

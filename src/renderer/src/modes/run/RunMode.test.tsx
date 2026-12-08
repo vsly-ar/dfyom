@@ -3051,6 +3051,35 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     })
   }
 
+  it('DF264: offers to update the library machine when the controller’s $$ differs from it', async () => {
+    const t = await renderRun({ plate: '10' })
+    scriptSerial(t, true)
+    // the user's controller after a work area calibration (soft and hard limits off)
+    t.bridge.handle('run.settings.check', () =>
+      ok({ settings: { '20': 0, '21': 0, '22': 1, '130': 304.3, '131': 201.741, '132': 100 } }),
+    )
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
+    await t.user.click(nav.getByRole('button', { name: 'Connect' }))
+    const notice = await waitFor(() => {
+      const n = t.nav().querySelector('[data-library-differs]')
+      expect(n).not.toBeNull()
+      return within(n as HTMLElement)
+    })
+    expect(notice.getByText('Travel X ($130): 800 mm → 304.3 mm')).toBeInTheDocument()
+    expect(notice.getByText('Travel Y ($131): 800 mm → 201.741 mm')).toBeInTheDocument()
+    expect(notice.getByText('Soft limits ($20): not set (on) → off')).toBeInTheDocument()
+    await expectNoAxeViolations(t.container)
+    await t.user.click(notice.getByRole('button', { name: 'Update library machine' }))
+    await waitFor(() => expect(t.callsOf('library.machine.settings.import')).toHaveLength(1))
+    expect(t.callsOf('library.machine.settings.import')[0]).toMatchObject({
+      accept: ['$130', '$131', '$20'],
+    })
+    // the machine now matches: the notice goes
+    await waitFor(() => expect(t.nav().querySelector('[data-library-differs]')).toBeNull())
+  })
+
   it('picks a USB port, connects, warns about differing settings and confirms the first Home', async () => {
     const t = await renderRun()
     scriptSerial(t, false)

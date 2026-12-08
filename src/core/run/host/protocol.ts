@@ -712,6 +712,8 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('workAreaCalibrate'),
     axes: z.array(z.enum(AXES)).min(1).max(3).readonly(),
+    /** DF267: the library machine's travel (mm, X Y Z), the seek's second estimate. */
+    libraryTravel: z.tuple([z.number(), z.number(), z.number()]).readonly().optional(),
   }),
   /** DF221: the dialog's "Stop calibration": a jog cancel; the calibration ends, settings back. */
   z.object({ kind: z.literal('workAreaCalibrateStop') }),

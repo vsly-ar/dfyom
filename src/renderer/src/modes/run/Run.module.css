@@ -185,6 +185,19 @@
   color: var(--danger);
 }
 
+/* DF264: the library machine's fields that differ from the controller, one per line */
+.libraryDiffs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* DF259: one compact line per axis that leaves the travel */
 .refusalAxes {
   margin: 0;
@@ -3725,4 +3738,44 @@ p.endNote {
   .settingsTableFlow tr {
     break-inside: avoid;
   }
+}
+
+/* Hardening DF268: Work area calibration's Z preconditions, result lines and the Details table */
+.zPreconditions {
+  display: grid;
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border);
+}
+
+.calibrationResult {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.resultLines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+
+.resultLines [data-lost-steps] {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.workAreaDetails {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.workAreaDetails [aria-expanded] svg {
+  transition: transform var(--motion-fast);
+  transform: rotate(-90deg);
+}
+
+.workAreaDetails [aria-expanded='true'] svg {
+  transform: rotate(0deg);
 }

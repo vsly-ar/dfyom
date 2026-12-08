@@ -1,7 +1,7 @@
-// Work area (v0.5 RV7) in the app against the fake bridge, `run.workArea.set` on the real
-// dispatcher (the library machine): the Homing section opens it, Mark takes the position, the
-// homing switch's ends have no Mark (DF171), the `$13n=` line to copy, Clear; axe. The library
-// list answers late.
+// Work area (v0.5 RV7, hardening DF268) in the app against the fake bridge, `run.workArea.set` on
+// the real dispatcher (the library machine): the Calibration tab opens it, no hand marking, the
+// stored far mark's `$13n=` line with Apply…, the closed Details, the margin, Clear; axe. The
+// library list answers late.
 // Spec: docs/modes/run.md#work-area-rv7
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -81,37 +81,46 @@ async function renderRun() {
     const v = found.state === 'found' ? found.item.values : undefined
     return v instanceof Machine ? machineWorkArea(v) : undefined
   }
-  return { ...r, nav, dock, push, library }
+  /** Stores far marks on the library machine (as a saved calibration would). */
+  const setMarks = async (marks: Record<string, { min?: number; max?: number }>) => {
+    const found = s.library.lookup('machine', s.machineId)
+    const revision = found.state === 'found' ? found.item.revision : 0
+    const w = await real.call('run.workArea.set', { machineId: s.machineId, revision, marks })
+    expect(w.ok).toBe(true)
+  }
+  return { ...r, nav, dock, push, library, setMarks }
 }
 
 const dialog = () => screen.getByRole('dialog', { name: 'Work area' })
 
-describe('Work area (v0.5 RV7)', () => {
-  it('marks after homing, refuses a crossed mark, offers the $13n line, clears', async () => {
+describe('Work area (v0.5 RV7, DF268)', () => {
+  it('keeps the stored marks: the $13n line, the margin, Details, Clear; no hand marking', async () => {
     const t = await renderRun()
+    // a far mark stored before (a calibration saved it): 780 mm from the switch at 0
+    await t.setMarks({ x: { min: -780 } })
     // DF215: in the navigator's Calibration tab (Radix selects on mousedown; jsdom's panel
     // group prevents the pointerdown, so no user-event click)
     fireEvent.mouseDown(within(t.dock()).getByRole('tab', { name: 'Calibration' }), { button: 0 })
     await t.user.click(within(t.dock()).getByRole('button', { name: 'Work area…' }))
-    // not homed yet: Mark waits, with the reason
-    const markXmin = () => within(dialog()).getByRole('button', { name: 'Mark X min' })
-    expect(markXmin()).toBeDisabled()
+    // not homed yet: Calibrate waits, with the reason
+    const start = () => within(dialog()).getByRole('button', { name: 'Calibrate…' })
+    expect(start()).toBeDisabled()
     expect(await within(dialog()).findByText(/marks are machine coordinates/)).toBeInTheDocument()
-    // homed (the dialog is modal: as if homed from the controller's own panel)
+    // DF268: no jog pad, no Mark buttons
+    expect(within(dialog()).queryByRole('button', { name: /^Mark / })).toBeNull()
+    expect(within(dialog()).queryByText(/mark the ends by hand/i)).toBeNull()
     t.push({ state: 'Idle', homed: true, envelope, mpos: [-1, -1, -1] })
-    await waitFor(() => expect(markXmin()).toBeEnabled())
-    // DF171: homing to + ($23 = 0), the max ends are the switches': no Mark button, the travel
-    expect(within(dialog()).queryByRole('button', { name: 'Mark X max' })).toBeNull()
-    expect(within(dialog()).getByText('Homing switch', { selector: '[data-mark="x-max"]' }))
-    expect(within(dialog()).getByText(/X max is the homing switch’s end/)).toBeVisible()
-    // X min after a jog to −780
-    t.push({ mpos: [-780, -1, -1] })
-    await t.user.click(markXmin())
-    await waitFor(() => expect(t.library()).toEqual({ marks: { x: { min: -780 } }, margin: 2 }))
-    // 780 mm from the switch at 0 against $130 = 800: the line to copy (Q219: never written)
+    await waitFor(() => expect(start()).toBeEnabled())
+    // 780 mm against $130 = 800: the line to copy, Apply… (DF266)
     const line = await within(dialog()).findByRole('button', { name: 'Copy $130=780.000' })
     expect(line).toBeInTheDocument()
-    expect(within(dialog()).getByText(/the controller allows 800.000 mm \(\$130\)/)).toBeVisible()
+    expect(within(dialog()).getByRole('button', { name: 'Apply…' })).toBeEnabled()
+    // Details: closed, then the table with the far mark and the area (marks less the 2 mm margin)
+    expect(within(dialog()).queryByRole('table', { name: 'Work area per axis' })).toBeNull()
+    await t.user.click(within(dialog()).getByRole('button', { name: 'Details' }))
+    const table = within(dialog()).getByRole('table', { name: 'Work area per axis' })
+    expect(within(table).getByText('-780.000 mm', { selector: '[data-mark="x-min"]' }))
+    expect(within(table).getByText(/-778.000 … 0.000 mm/, { selector: '[data-area="x"]' }))
     await expectNoAxeViolations()
     // the margin is saved with the machine
     const margin = within(dialog()).getByRole('textbox', { name: /Margin/ })
@@ -126,12 +135,10 @@ describe('Work area (v0.5 RV7)', () => {
     await waitFor(() =>
       expect(within(dialog()).queryByRole('button', { name: /Copy \$13/ })).toBeNull(),
     )
-    // X homing to − ($23 bit 0): X min is the switch's end, X max is marked
+    // X homing to − ($23 bit 0): the far side is X max
     t.push({ envelope: { ...envelope, homingMask: 1 } })
     await waitFor(() =>
-      expect(within(dialog()).getByRole('button', { name: 'Mark X max' })).toBeEnabled(),
+      expect(within(dialog()).getByText('—', { selector: '[data-mark="x-max"]' })).toBeVisible(),
     )
-    expect(within(dialog()).queryByRole('button', { name: 'Mark X min' })).toBeNull()
-    expect(within(dialog()).getByText('Homing switch', { selector: '[data-mark="x-min"]' }))
   })
 })

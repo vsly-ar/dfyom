@@ -1167,7 +1167,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         c.floor = action.floor
         return Ok(undefined)
       case 'workAreaCalibrate':
-        return workAreaCalibrate(c, action.axes)
+        return workAreaCalibrate(c, action.axes, action.libraryTravel)
       case 'workAreaCalibrateStop':
         if (c.calibrating === undefined) return Ok(undefined)
         c.calibrating.stop = true
@@ -2022,6 +2022,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   async function workAreaCalibrate(
     c: Connection,
     axes: readonly ('x' | 'y' | 'z')[],
+    libraryTravel?: readonly [number, number, number],
   ): Promise<AppResult<unknown>> {
     const where = 'machineHost.workAreaCalibrate'
     const state = machineState(c)
@@ -2060,6 +2061,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const r = await runWorkAreaSeek(seekPort(c), {
       axes,
       envelope: env,
+      libraryTravel: libraryTravel === undefined ? undefined : [...libraryTravel],
       settings: c.settings,
       cancelled: () => c.calibrating?.stop === true || conn !== c,
       progress: (p) => {

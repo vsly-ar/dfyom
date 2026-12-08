@@ -1,15 +1,16 @@
 // Work area in the real app (v0.5 RV7) on the virtual machine (the GRBL emulator, no hardware):
-// after homing, the Work area dialog shows X max and Y max as the homing switches' ends (DF171, no
-// mark) and marks X min and Y min after jogs there; the marks are saved with the library machine and the `$130=` line to copy is
-// shown (Q219: never written). A Go to beyond the marks (less the 2 mm margin) is refused with
-// the reason and Go stays disabled; a jog past them is refused. Windows stay hidden (fixture).
-// With DFYOM_RV78_SHOTS=<dir>: light screenshots there.
+// after homing, far marks stored with the library machine (as a calibration saves them; hand
+// marking was removed in hardening DF268) show in the Work area dialog's Details with the `$130=`
+// line (Copy, Apply…). A Go to beyond the marks (less the 2 mm margin) is refused with the reason
+// and Go stays disabled; a jog past them is refused. Then the calibration itself (DF221, DF237,
+// DF267) and Apply… (DF266). Windows stay hidden (fixture).
+// With DFYOM_WORK_AREA_SHOTS=<dir> (or DFYOM_RV78_SHOTS): light screenshots there.
 // Docs: docs/modes/run.md#work-area-rv7
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
-const SHOTS = process.env['DFYOM_RV78_SHOTS']
+const SHOTS = process.env['DFYOM_WORK_AREA_SHOTS'] ?? process.env['DFYOM_RV78_SHOTS']
 
 async function call(page: Page, name: string, args: object = {}): Promise<CallReply> {
   return page.evaluate(
@@ -31,7 +32,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
-test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is refused', async ({
+test('work area (v0.5 RV7): stored far marks, a Go to beyond them is refused', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -73,26 +74,39 @@ test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is r
   await expect(machine.getByText('Idle')).toBeVisible()
   await expect(cell('Machine position X')).toHaveText('-1.000')
 
+  // the far corner, short of the travel: X −780, Y −590 (as if a cable chain stopped it there),
+  // stored as a calibration's Save would
+  expect((await call(page, 'run.machine.jog', { to: [-780, -590, -1], feed: 5000 })).ok).toBe(true)
+  await expect.poll(() => at('Machine position X')).toBeCloseTo(-780, 3)
+  await expect(machine.getByText('Idle')).toBeVisible()
+  // the revision now (the connection captured the controller's $$ on the machine, DF231)
+  const id = (added as { value: { id: string } }).value.id
+  const items = (await call(page, 'library.machine.list', {})) as unknown as {
+    value: { items: { id: string; revision: number }[] }
+  }
+  const revision = items.value.items.find((x) => x.id === id)!.revision
+  const set = await call(page, 'run.workArea.set', {
+    machineId: id,
+    revision,
+    marks: { x: { min: -780 }, y: { min: -590 } },
+  })
+  expect(set.ok, JSON.stringify(set)).toBe(true)
+
   // DF215: in the navigator's Calibration tab
   await dock.getByRole('tab', { name: 'Calibration' }).click()
   await dock.getByRole('button', { name: 'Work area…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Work area' })
   await expect(dialog).toBeVisible()
-  // the homed corner's ends are the switches' (DF171): bounded by the travel, nothing to mark
-  await expect(dialog.locator('[data-mark="x-max"]')).toHaveText('Homing switch')
-  await expect(dialog.locator('[data-mark="y-max"]')).toHaveText('Homing switch')
-  await expect(dialog.getByRole('button', { name: 'Mark X max' })).toHaveCount(0)
-  // the far corner, short of the travel: X −780, Y −590 (as if a cable chain stopped it there)
-  expect((await call(page, 'run.machine.jog', { to: [-780, -590, -1], feed: 5000 })).ok).toBe(true)
-  await expect.poll(() => at('Machine position X')).toBeCloseTo(-780, 3)
-  await expect(machine.getByText('Idle')).toBeVisible()
-  await dialog.getByRole('button', { name: 'Mark X min' }).click()
-  await expect(dialog.locator('[data-mark="x-min"]')).toHaveText('-780.000 mm')
-  await dialog.getByRole('button', { name: 'Mark Y min' }).click()
-  await expect(dialog.locator('[data-mark="y-min"]')).toHaveText('-590.000 mm')
-  // 780 mm from the X switch against $130 = 800: the line to copy
+  // DF268: no hand marking
+  await expect(dialog.getByRole('button', { name: /^Mark / })).toHaveCount(0)
+  // 780 mm from the X switch against $130 = 800: the line to copy, Apply… (DF266)
   await expect(dialog.getByRole('button', { name: 'Copy $130=780.000' })).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Copy $131=590.000' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Apply…' })).toBeEnabled()
+  // the per-axis table under Details
+  await dialog.getByRole('button', { name: 'Details', exact: true }).click()
+  await expect(dialog.locator('[data-mark="x-min"]')).toHaveText('-780.000 mm')
+  await expect(dialog.locator('[data-mark="y-min"]')).toHaveText('-590.000 mm')
   await shot(page, 'rv7-work-area')
   await dialog.getByRole('button', { name: 'Close' }).first().click()
   await expect(dialog).toHaveCount(0)
@@ -136,12 +150,13 @@ test('work area (v0.5 RV7): mark the ends after homing, a Go to beyond them is r
 // Hardening DF237 (user 2026-12-06: "workarea calibration ended up with connection lost"): the
 // calibration through the real app on the virtual machine ends with its result, still connected,
 // limits back on and nothing left to write back. Docs: docs/modes/run.md#work-area-calibration-df221
-test('work area calibration (DF221, DF237): ends connected, settings back, nothing pending', async ({
+test('work area calibration (DF221, DF237, DF266-DF268): ends connected, settings back, Apply…', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
+  if (SHOTS !== undefined) await page.setViewportSize({ width: 1280, height: 900 })
   const added = await call(page, 'library.machine.add', {
     values: {
       name: 'Router',
@@ -179,14 +194,23 @@ test('work area calibration (DF221, DF237): ends connected, settings back, nothi
   await dock.getByRole('button', { name: 'Work area…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Work area' })
   await expect(dialog).toBeVisible()
-  await dialog.getByRole('checkbox', { name: 'Y' }).click()
+  // DF268: Z asks for its preconditions first
+  await dialog.getByRole('checkbox', { name: 'Z' }).click()
+  await expect(dialog.getByRole('checkbox', { name: 'Tool removed' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Calibrate…' })).toBeDisabled()
+  await shot(page, 'df268-work-area-z')
+  await dialog.getByRole('checkbox', { name: 'Z' }).click()
   await dialog.getByRole('button', { name: 'Calibrate…' }).click()
   const confirm = page.getByRole('alertdialog', { name: 'Calibrate the work area?' })
+  await expect(confirm.getByText(/at rapid speed until it nears a stop switch/)).toBeVisible()
   await confirm.getByRole('button', { name: 'Calibrate' }).click()
   await expect(dialog.getByText('This is not possible', { exact: false })).toHaveCount(0)
-  await expect(dialog.getByRole('table', { name: 'Calibration result' })).toBeVisible({
-    timeout: 180_000,
-  })
+  const result = dialog.getByRole('list', { name: 'Calibration result' })
+  await expect(result).toBeVisible({ timeout: 180_000 })
+  await expect(result.getByRole('listitem')).toHaveCount(2)
+  await dialog.getByRole('button', { name: 'Details', exact: true }).click()
+  await expect(dialog.getByRole('table', { name: 'Work area per axis' })).toBeVisible()
+  await shot(page, 'df268-work-area')
   // still connected, no pending restore offered, soft limits on as before
   await expect(machine.getByText('Idle')).toBeVisible()
   await expect(dialog.locator('[data-pending-restore]')).toHaveCount(0)
@@ -200,6 +224,26 @@ test('work area calibration (DF221, DF237): ends connected, settings back, nothi
   expect(status.value.connection.state).toBe('open')
   expect(status.value.pendingRestore).toBeUndefined()
   expect(status.value.envelope?.softLimits).toBe(true)
+  // DF266: Apply… writes the $13n lines to the virtual controller and the library machine
+  await dialog.getByRole('button', { name: 'Save to the machine in the library' }).click()
+  await expect(dialog.getByRole('button', { name: 'Saved' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Apply…' }).click()
+  const apply = page.getByRole('alertdialog', { name: 'Apply the travel?' })
+  await expect(apply.getByRole('checkbox', { name: 'Controller' })).toBeChecked()
+  await expect(apply.getByRole('checkbox', { name: 'Library machine' })).toBeChecked()
+  await shot(page, 'df266-apply')
+  await apply.getByRole('button', { name: 'Apply' }).click()
+  await expect(dialog.locator('[data-apply-summary]')).toContainText('Library machine updated')
+  await expect(dialog.locator('[data-apply-summary]')).toContainText('Controller: 2 written')
+  const check = (await call(page, 'run.settings.check', {})) as unknown as {
+    value: { settings?: Record<string, number> }
+  }
+  const listed = JSON.stringify(await call(page, 'library.machine.list', {}))
+  for (const n of ['130', '131']) {
+    const v = check.value.settings?.[n]
+    expect(v, n).toBeDefined()
+    expect(listed).toContain(String(v))
+  }
   await dialog.getByRole('button', { name: 'Close' }).first().click()
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   await expect(machine).toHaveCount(0)

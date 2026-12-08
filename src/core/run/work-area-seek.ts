@@ -25,6 +25,9 @@ import {
   seekBackOffMm,
   seekFeeds,
   seekOrder,
+  seekRapidFeed,
+  seekRapidMargin,
+  seekTravels,
   WORK_AREA_AXES,
   type SeekAxisResult,
   type WorkAreaAxis,
@@ -72,6 +75,11 @@ export interface SeekSpec {
   /** The axes to calibrate (any order; the seek takes Z, X, Y). */
   readonly axes: readonly WorkAreaAxis[]
   readonly envelope: Pick<Envelope, 'travel' | 'homingMask' | 'pullOff' | 'forcedOrigin'>
+  /**
+   * Hardening DF267: the library machine's travel (mm, X Y Z) when the connection has one: the
+   * rapids aim at the smaller of it and `$13n`, the search bound at the larger.
+   */
+  readonly libraryTravel?: Vec3 | undefined
   /** The controller's `$$` by number (`$20`, `$21`, `$110–$112`, `$25`). */
   readonly settings: Readonly<Record<string, number>>
   /** Checked at every poll: true ends the seek with `op.aborted` after a jog cancel. */
@@ -89,6 +97,13 @@ export interface SeekOutcome {
 interface Moved {
   readonly hit?: number
   readonly at: number
+}
+
+/** DF267: a jog of one or two axes; `hitAxis` the axis whose watched pin ended it. */
+interface MovedAxes {
+  readonly hitAxis?: number
+  readonly hit?: number
+  readonly at: Vec3
 }
 
 const fmt = (v: number) => {
@@ -151,23 +166,24 @@ export async function runWorkAreaSeek(
   }
 
   /**
-   * One jog of axis `i` to machine `target` at `feed`, watching the axis's pin in a fresh report
-   * every `SEEK_POLL_MS` (`watch`); the first report with it cancels the jog.
+   * One jog of the axes of `targets` (`[axis, machine target]`, one or two) at `feed`, watching
+   * the pins of `watch` in a fresh report every `SEEK_POLL_MS`; the first report with one cancels
+   * the jog (DF267: the next axis rides along on a rapid, both pins watched).
    */
-  async function move(
-    i: number,
-    target: number,
+  async function moveAxes(
+    targets: readonly (readonly [number, number])[],
     feed: number,
-    watch = true,
-  ): Promise<AppResult<Moved>> {
-    const letter = 'XYZ'[i]!
+    watch: readonly number[],
+  ): Promise<AppResult<MovedAxes>> {
     const before = await port.status()
     if (before.isErr()) return Err(before.unwrapErr())
-    const from = before.unwrap().mpos[i]!
-    const jog = await port.command(`$J=G21 G53 ${letter}${fmt(target)} F${fmt(feed)}`)
+    const from = before.unwrap().mpos
+    const words = targets.map(([i, t]) => `${'XYZ'[i]!}${fmt(t)}`).join(' ')
+    const jog = await port.command(`$J=G21 G53 ${words} F${fmt(feed)}`)
     // a jog refused in Alarm (error:8): the alarm is the reason
     if (jog.isErr()) return alarm === undefined ? Err(jog.unwrapErr()) : alarmFail()
-    const deadline = port.now() + (Math.abs(target - from) / feed) * 60_000 * 2 + 10_000
+    const length = Math.hypot(...targets.map(([i, t]) => t - from[i]!))
+    const deadline = port.now() + (length / feed) * 60_000 * 2 + 10_000
     let moving = false
     let polls = 0
     for (;;) {
@@ -187,25 +203,41 @@ export async function runWorkAreaSeek(
         await stopped()
         return stateFail('the safety door opened: the calibration stopped', 'door')
       }
-      if (watch && limitSwitches(s.pins).includes(letter as 'X' | 'Y' | 'Z')) {
-        const hit = s.mpos[i]!
+      const pins = limitSwitches(s.pins)
+      const hitAxis = watch.find((i) => pins.includes('XYZ'[i] as 'X' | 'Y' | 'Z'))
+      if (hitAxis !== undefined) {
+        const hit = s.mpos[hitAxis]!
         const c = port.jogCancel()
         if (c.isErr()) return Err(c.unwrapErr())
         const st = await stopped()
         if (st.isErr()) return alarm === undefined ? Err(st.unwrapErr()) : alarmFail()
         // DF239: the switch raised a hard limit as the jog was cancelled
         if (alarm !== undefined || st.unwrap().state.startsWith('Alarm')) return alarmFail()
-        return Ok({ hit, at: st.unwrap().mpos[i]! })
+        return Ok({ hitAxis, hit, at: st.unwrap().mpos })
       }
       if (s.state.startsWith('Jog')) moving = true
-      else if (s.state === 'Idle' && (moving || polls >= 2)) return Ok({ at: s.mpos[i]! })
+      else if (s.state === 'Idle' && (moving || polls >= 2)) return Ok({ at: s.mpos })
       if (port.now() >= deadline) {
         port.jogCancel()
         await stopped()
-        return stateFail(`the ${letter} jog did not end in time`, 'seekTimeout')
+        const letters = targets.map(([i]) => 'XYZ'[i]!).join('')
+        return stateFail(`the ${letters} jog did not end in time`, 'seekTimeout')
       }
       await port.pause(SEEK_POLL_MS)
     }
+  }
+
+  /** One jog of axis `i` to machine `target` at `feed`, its pin watched (`watch`). */
+  async function move(
+    i: number,
+    target: number,
+    feed: number,
+    watch = true,
+  ): Promise<AppResult<Moved>> {
+    const m = await moveAxes([[i, target]], feed, watch ? [i] : [])
+    if (m.isErr()) return Err(m.unwrapErr())
+    const { hit, at } = m.unwrap()
+    return Ok(hit === undefined ? { at: at[i]! } : { hit, at: at[i]! })
   }
 
   /**
@@ -240,99 +272,232 @@ export async function runWorkAreaSeek(
 
   // ── one axis ──────────────────────────────────────────────────────────────────────────────
 
-  async function seekAxis(a: WorkAreaAxis): Promise<AppResult<SeekAxisResult>> {
+  /** What one axis's seek reads from the settings and the envelope (DF267: rapid and margin). */
+  function axisPlan(a: WorkAreaAxis) {
     const i = WORK_AREA_AXES.indexOf(a)
-    const letter = a.toUpperCase()
     const env = spec.envelope
     // toward the homing switch
     const dir: 1 | -1 = homesNegative(env.homingMask, i) ? -1 : 1
     const { fast, slow } = seekFeeds(spec.settings, i)
-    const backFeed = Math.min(BACK_OFF_FEED, fast)
-    const pull = Math.max(env.pullOff, 1)
-    // every switch is met at the fast feed at most: back off its stopping distance too
-    const backOff = seekBackOffMm(spec.settings, i, fast, pull)
-    const travel = env.travel[i]!
-    const homed = homedPosition({ ...env, forcedOrigin: env.forcedOrigin === true })[i]!
+    const travels = seekTravels(env.travel[i]!, spec.libraryTravel?.[i])
+    const margin = seekRapidMargin(travels.expected)
+    return {
+      i,
+      letter: a.toUpperCase(),
+      dir,
+      fast,
+      slow,
+      rapid: seekRapidFeed(spec.settings, i, margin),
+      margin,
+      expected: travels.expected,
+      reach: SEEK_BOUND_FACTOR * travels.search + SEEK_BOUND_EXTRA_MM,
+      backFeed: Math.min(BACK_OFF_FEED, fast),
+      pull: Math.max(env.pullOff, 1),
+      homed: homedPosition({ ...env, forcedOrigin: env.forcedOrigin === true })[i]!,
+    }
+  }
 
-    // 1. the home switch: does the controller report it?
+  /** The home touch of each axis (step 1), MPos. */
+  const homeTouch: Partial<Record<WorkAreaAxis, number>> = {}
+  /** DF267: axes whose rapid toward the far switch is done (they rode along, or met it). */
+  const rapidDone = new Set<WorkAreaAxis>()
+
+  /** DF267: where axis `a` rapids to toward its far switch: the expected switch less the margin. */
+  const farRapidTarget = (a: WorkAreaAxis, home: number) => {
+    const p = axisPlan(a)
+    return home - p.dir * (p.expected - p.margin)
+  }
+
+  /** More than 0.5 mm to go from `from` to `target` in direction `toward`. */
+  const ahead = (from: number, target: number, toward: number) => (target - from) * toward > 0.5
+
+  /** The axis's machine position now. */
+  async function pos(i: number): Promise<AppResult<number>> {
+    const s = await port.status()
+    return s.map((x) => x.mpos[i]!)
+  }
+
+  /** Off a switch met at `feed` on axis plan `p`, moving `sign` (its stopping distance covered). */
+  const releaseFrom = (p: ReturnType<typeof axisPlan>, sign: 1 | -1, feed: number) =>
+    release(p.i, sign, p.pull, seekBackOffMm(spec.settings, p.i, feed, p.pull), p.backFeed)
+
+  /** 1. The home switch: does the controller report it? (the home touch, then off it) */
+  async function touchHome(a: WorkAreaAxis): Promise<AppResult<void>> {
+    const p = axisPlan(a)
     progress('home', a)
-    const toHomed = await move(i, homed, fast)
+    const toHomed = await move(p.i, p.homed, p.fast)
     if (toHomed.isErr()) return Err(toHomed.unwrapErr())
     let home = toHomed.unwrap().hit
     if (home === undefined) {
-      const near = await move(i, toHomed.unwrap().at + dir * (pull + SEEK_HOME_EXTRA_MM), slow)
+      const near = await move(
+        p.i,
+        toHomed.unwrap().at + p.dir * (p.pull + SEEK_HOME_EXTRA_MM),
+        p.slow,
+      )
       if (near.isErr()) return Err(near.unwrapErr())
       home = near.unwrap().hit
     }
     if (home === undefined)
       return stateFail(
-        `The controller did not report the ${letter} limit switch (Pn:) at its home switch: DFYOM cannot see the switches. Mark the ends by hand.`,
+        `The controller did not report the ${p.letter} limit switch (Pn:) at its home switch: DFYOM cannot see the switches.`,
         'noLimitPins',
         { axis: a },
       )
-    const off1 = await release(i, -dir as 1 | -1, pull, backOff, backFeed)
-    if (off1.isErr()) return Err(off1.unwrapErr())
+    const off = await releaseFrom(p, -p.dir as 1 | -1, p.fast)
+    if (off.isErr()) return Err(off.unwrapErr())
+    homeTouch[a] = home
+    return Ok(undefined)
+  }
 
-    // 2. the far switch: fast, back off, slow
+  /**
+   * 2. The far switch (DF267: a rapid to the margin short of where it is expected, fast on to it,
+   * back off, slow) and 3. back to the home switch (rapid, fast, slow). `next`, an X/Y axis after
+   * an X/Y one, rapids toward its own far switch in the same jog as this axis's rapid home.
+   */
+  async function measure(
+    a: WorkAreaAxis,
+    next: WorkAreaAxis | undefined,
+  ): Promise<AppResult<SeekAxisResult>> {
+    const p = axisPlan(a)
+    const { i, dir } = p
+    const home = homeTouch[a]!
+
+    // 2. the far switch
     progress('far', a)
-    const reach = SEEK_BOUND_FACTOR * travel + SEEK_BOUND_EXTRA_MM
-    const bound = home - dir * reach
-    const seek = await move(i, bound, fast)
-    if (seek.isErr()) return Err(seek.unwrapErr())
-    if (seek.unwrap().hit === undefined) {
-      unverified = true
-      return stateFail(
-        `No ${letter} switch within ${fmt(reach)} mm of the home switch: the axis may have stalled against its end. Home again.`,
-        'noFarSwitch',
-        { axis: a },
-      )
+    let metAt: number | undefined
+    let metFeed = p.fast
+    if (!rapidDone.has(a)) {
+      const here = await pos(i)
+      if (here.isErr()) return Err(here.unwrapErr())
+      const target = farRapidTarget(a, home)
+      if (ahead(here.unwrap(), target, -dir)) {
+        const r = await move(i, target, p.rapid)
+        if (r.isErr()) return Err(r.unwrapErr())
+        // the switch nearer than expected: met at the rapid feed (its stop within half the margin)
+        if (r.unwrap().hit !== undefined) {
+          metAt = r.unwrap().hit
+          metFeed = p.rapid
+        }
+      }
     }
-    const backed = await release(i, dir, pull, backOff, backFeed)
+    if (metAt === undefined) {
+      const seek = await move(i, home - dir * p.reach, p.fast)
+      if (seek.isErr()) return Err(seek.unwrapErr())
+      metAt = seek.unwrap().hit
+      if (metAt === undefined) {
+        unverified = true
+        return stateFail(
+          `No ${p.letter} switch within ${fmt(p.reach)} mm of the home switch: the axis may have stalled against its end. Home again.`,
+          'noFarSwitch',
+          { axis: a },
+        )
+      }
+    }
+    const backed = await releaseFrom(p, dir, metFeed)
     if (backed.isErr()) return Err(backed.unwrapErr())
-    const here = await port.status()
+    const here = await pos(i)
     if (here.isErr()) return Err(here.unwrapErr())
     const slowFar = await move(
       i,
-      here.unwrap().mpos[i]! - dir * (backed.unwrap() + SEEK_APPROACH_EXTRA_MM),
-      slow,
+      here.unwrap() - dir * (backed.unwrap() + SEEK_APPROACH_EXTRA_MM),
+      p.slow,
     )
     if (slowFar.isErr()) return Err(slowFar.unwrapErr())
     const far = slowFar.unwrap().hit
     if (far === undefined) {
       unverified = true
       return stateFail(
-        `The ${letter} far switch was not found again on the slow approach: the axis may have lost steps. Home again.`,
+        `The ${p.letter} far switch was not found again on the slow approach: the axis may have lost steps. Home again.`,
         'farSwitchLost',
         { axis: a },
       )
     }
-    const off2 = await release(i, dir, pull, backOff, backFeed)
+    const off2 = await releaseFrom(p, dir, p.slow)
     if (off2.isErr()) return Err(off2.unwrapErr())
 
-    // 3. back to the home switch: fast to short of it, slow onto it
+    // 3. back to the home switch: a rapid to the margin short of it (the next axis along), fast
+    // to short of it, slow onto it
     progress('back', a)
-    const short = home - dir * (pull + SEEK_APPROACH_EXTRA_MM)
-    const back = await move(i, short, fast)
-    if (back.isErr()) return Err(back.unwrapErr())
-    let homeAgain = back.unwrap().hit
-    const searched = pull + SEEK_APPROACH_EXTRA_MM + SEEK_HOME_EXTRA_MM
+    let homeAgain: number | undefined
+    let homeFeed = p.fast
+    const rapidHome = home - dir * p.margin
+    const start = await pos(i)
+    if (start.isErr()) return Err(start.unwrapErr())
+    if (ahead(start.unwrap(), rapidHome, dir)) {
+      const rode = await rideAlong(p, rapidHome, next)
+      if (rode.isErr()) return Err(rode.unwrapErr())
+      homeAgain = rode.unwrap().hit
+      homeFeed = rode.unwrap().feed
+    }
     if (homeAgain === undefined) {
-      const onto = await move(i, back.unwrap().at + dir * searched, slow)
+      const fastBack = await move(i, home - dir * (p.pull + SEEK_APPROACH_EXTRA_MM), p.fast)
+      if (fastBack.isErr()) return Err(fastBack.unwrapErr())
+      homeAgain = fastBack.unwrap().hit
+      homeFeed = p.fast
+    }
+    const searched = p.pull + SEEK_APPROACH_EXTRA_MM + SEEK_HOME_EXTRA_MM
+    if (homeAgain === undefined) {
+      const at = await pos(i)
+      if (at.isErr()) return Err(at.unwrapErr())
+      const onto = await move(i, at.unwrap() + dir * searched, p.slow)
       if (onto.isErr()) return Err(onto.unwrapErr())
       homeAgain = onto.unwrap().hit
+      homeFeed = p.slow
     }
     if (homeAgain !== undefined) {
-      const off3 = await release(i, -dir as 1 | -1, pull, backOff, backFeed)
+      const off3 = await releaseFrom(p, -dir as 1 | -1, homeFeed)
       if (off3.isErr()) return Err(off3.unwrapErr())
     }
     const result = seekAxisResult(a, home, far, homeAgain, searched)
     if (result.lostSteps) unverified = true
     else {
       // the switch may lie beyond the travel's end: end where homing leaves the axis, inside it
-      const rest = await move(i, homed, backFeed, false)
+      const rest = await move(i, p.homed, p.backFeed, false)
       if (rest.isErr()) return Err(rest.unwrapErr())
     }
     return Ok(result)
+  }
+
+  /**
+   * DF267: the rapid of axis plan `p` home to `target`, with `next` rapiding toward its far switch
+   * in the same jog when it may (its home touched, its rapid not done, more than 0.5 mm to go).
+   * Answers the home switch's reading when it closed on the way (lost steps) and the feed.
+   */
+  async function rideAlong(
+    p: ReturnType<typeof axisPlan>,
+    target: number,
+    next: WorkAreaAxis | undefined,
+  ): Promise<AppResult<{ hit?: number | undefined; feed: number }>> {
+    const n = next === undefined ? undefined : axisPlan(next)
+    const nHome = next === undefined ? undefined : homeTouch[next]
+    if (next !== undefined && n !== undefined && nHome !== undefined && !rapidDone.has(next)) {
+      const from = await pos(n.i)
+      if (from.isErr()) return Err(from.unwrapErr())
+      const nTarget = farRapidTarget(next, nHome)
+      if (ahead(from.unwrap(), nTarget, -n.dir)) {
+        const feed = Math.min(p.rapid, n.rapid)
+        const both = await moveAxes(
+          [
+            [p.i, target],
+            [n.i, nTarget],
+          ],
+          feed,
+          [p.i, n.i],
+        )
+        if (both.isErr()) return Err(both.unwrapErr())
+        const b = both.unwrap()
+        if (b.hitAxis === p.i) return Ok({ hit: b.hit, feed })
+        rapidDone.add(next)
+        if (b.hitAxis === undefined) return Ok({ feed })
+        // the next axis met its far switch early (its estimate too large): off it (its far seek
+        // goes on from there), and this axis finishes its rapid alone
+        const off = await releaseFrom(n, n.dir, feed)
+        if (off.isErr()) return Err(off.unwrapErr())
+      }
+    }
+    const r = await move(p.i, target, p.rapid)
+    if (r.isErr()) return Err(r.unwrapErr())
+    return Ok({ hit: r.unwrap().hit, feed: p.rapid })
   }
 
   // ── the whole calibration ──────────────────────────────────────────────────────────────────
@@ -360,10 +525,21 @@ export async function runWorkAreaSeek(
           return stateFail('the Z switch closed below the machine top: home again', 'zSwitch')
       }
     }
+    // DF267: every home switch before the first long move (a controller blind to a pin is found
+    // with every axis still at home)
     for (const a of order) {
-      const r = await seekAxis(a)
+      const r = await touchHome(a)
+      if (r.isErr()) return Err(r.unwrapErr())
+    }
+    for (const [k, a] of order.entries()) {
+      const following = order[k + 1]
+      // only X and Y ride along together: never while Z is down or moving
+      const next = a !== 'z' && following !== undefined && following !== 'z' ? following : undefined
+      const r = await measure(a, next)
       if (r.isErr()) return Err(r.unwrapErr())
       results.push(r.unwrap())
+      // Z lost steps: it may not be back at the top, so X and Y do not move
+      if (a === 'z' && r.unwrap().lostSteps) break
     }
     return Ok(undefined)
   }

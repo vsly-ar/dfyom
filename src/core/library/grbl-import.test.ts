@@ -24,6 +24,44 @@ const inch = <K extends 'length' | 'feedRate'>(kind: K, s: string) =>
     kind: K
   }
 
+/** The user's `$$` of 2026-12-07 as pasted (hardening DF263). */
+const USER_DUMP = `$0=10 (Step pulse time, microseconds)
+$1=25 (Step idle delay, milliseconds)
+$2=0 (Step pulse invert, mask)
+$3=0 (Step direction invert, mask)
+$4=0 (Invert step enable pin, boolean)
+$5=0 (Invert limit pins, boolean)
+$6=0 (Invert probe pin, boolean)
+$10=1 (Status report options, mask)
+$11=0.010 (Junction deviation, millimeters)
+$12=0.002 (Arc tolerance, millimeters)
+$13=0 (Report in inches, boolean)
+$20=0 (Soft limits enable, boolean)
+$21=0 (Hard limits enable, boolean)
+$22=1 (Homing cycle enable, boolean)
+$23=0 (Homing direction invert, mask)
+$24=25.000 (Homing locate feed rate, mm/min)
+$25=500.000 (Homing search seek rate, mm/min)
+$26=250 (Homing switch debounce delay, milliseconds)
+$27=3.000 (Homing switch pull-off distance, millimeters)
+$30=1000 (Maximum spindle speed, RPM)
+$31=0 (Minimum spindle speed, RPM)
+$32=0 (Laser-mode enable, boolean)
+$33=0
+$100=788.640 (X-axis travel resolution, step/mm)
+$101=800.000 (Y-axis travel resolution, step/mm)
+$102=800.000 (Z-axis travel resolution, step/mm)
+$110=3000.000 (X-axis maximum rate, mm/min)
+$111=3000.000 (Y-axis maximum rate, mm/min)
+$112=1000.000 (Z-axis maximum rate, mm/min)
+$120=150.000 (X-axis acceleration, mm/sec^2)
+$121=150.000 (Y-axis acceleration, mm/sec^2)
+$122=100.000 (Z-axis acceleration, mm/sec^2)
+$130=304.300 (X-axis maximum travel, millimeters)
+$131=201.741 (Y-axis maximum travel, millimeters)
+$132=80.000 (Z-axis maximum travel, millimeters)
+ok`
+
 describe('machineSettingsDiff', () => {
   it('maps rates, travel with soft limits, $11/$12, spindle and steps/mm of a real dump', () => {
     const dump = parseSettingsText(
@@ -58,18 +96,51 @@ describe('machineSettingsDiff', () => {
     expect(d.ignored).toEqual([0, 1, 2, 3, 4, 5, 6, 10, 13, 21, 22, 24, 25, 26, 32])
   })
 
-  it('skips travel without soft limits and the spindle range of a manual spindle', () => {
+  it('maps travel without soft limits too, skips the spindle range of a manual spindle', () => {
+    // hardening DF263: travel used to be skipped (`softLimitsOff`) with `$20=0`
     const d = machineSettingsDiff(
       machineValues(),
       settings({ 130: 300, 131: 300, 30: 10000, 31: 100 }),
     )
-    expect(d.changes).toEqual([])
+    expect(d.changes.map((c) => [c.setting, c.from, c.to])).toEqual([
+      ['$130', '800 mm', '300 mm'],
+      ['$131', '800 mm', '300 mm'],
+    ])
     expect(d.skipped.map((s) => [s.setting, s.rule])).toEqual([
-      ['$130', 'softLimitsOff'],
-      ['$131', 'softLimitsOff'],
       ['$30', 'manualSpindle'],
       ['$31', 'manualSpindle'],
     ])
+  })
+
+  it('DF263: the user’s pasted $$ after a work area calibration lands $130/$131 and $20 off', () => {
+    // the dump of 2026-12-07 (GRBL 1.1 with "(description)" suffixes, some lines without)
+    const dump = parseSettingsText(USER_DUMP).settings
+    const m: MachineValuesDTO = {
+      ...machineValues(),
+      travel: { x: len('300'), y: len('200'), z: len('80') },
+    }
+    const d = machineSettingsDiff(m, dump)
+    // only the manual spindle's speeds; travel is no longer skipped
+    expect(d.skipped.map((s) => s.setting)).toEqual(['$30', '$31'])
+    expect(d.changes.map((c) => [c.setting, c.from, c.to])).toEqual(
+      expect.arrayContaining([
+        ['$130', '300 mm', '304.3 mm'],
+        ['$131', '200 mm', '201.741 mm'],
+        // the machine leaves soft limits unset: DFYOM's default is on (shown as "not set (on)")
+        ['$20', null, 'off'],
+      ]),
+    )
+    expect(d.unchanged).toContain('$132')
+    const next = expectOk(
+      applySettingsChanges(
+        m,
+        d,
+        d.changes.filter((c) => c.together === undefined).map((c) => c.setting),
+      ),
+    )
+    expect(next.travel.x.source).toBe('304.3')
+    expect(next.travel.y.source).toBe('201.741')
+    expect(next.softLimits).toBe(false)
   })
 
   it('skips non-positive values and a partial new group, keeps one axis of an existing group', () => {

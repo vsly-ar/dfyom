@@ -165,7 +165,7 @@ test('DF233: edit $110, write and read back over serial, the backup, Restore…'
 
     // the library machine's max feed rate differs now: Update copies it (a prompt, not automatic)
     const differs = panel.locator('[data-library-differs]')
-    await expect(differs).toContainText('$110 maxFeedRate.x')
+    await expect(differs).toContainText('Max rate X ($110): 5000 mm/min → 4321 mm/min')
     await differs.getByRole('button', { name: 'Update library machine' }).click()
     await expect(differs).toHaveCount(0)
     const m2 = await bridgeCall<Machine>(page, 'library.machine.get', { id })

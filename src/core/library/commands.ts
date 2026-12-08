@@ -450,9 +450,9 @@ const DiffSchema = z.object({
       field: z.string(),
       value: z.number(),
       rule: z
-        .enum(['softLimitsOff', 'manualSpindle', 'notPositive', 'allAxes', 'zHomesDown'])
+        .enum(['manualSpindle', 'notPositive', 'allAxes', 'zHomesDown'])
         .describe(
-          'softLimitsOff: travel needs $20=1; manualSpindle: $30/$31 need a gcode spindle; allAxes: all three axes or none; zHomesDown: $23 homes Z down, not supported',
+          'manualSpindle: $30/$31 need a gcode spindle; allAxes: all three axes or none; zHomesDown: $23 homes Z down, not supported',
         ),
     }),
   ),

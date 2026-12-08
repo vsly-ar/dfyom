@@ -2,9 +2,11 @@
 // the saved machine (`library.machine.settings.preview`), tick the changes to keep (rows of a new
 // all-axes group tick together) and apply them (`library.machine.settings.import`); the pasted
 // `$$` is kept as the machine's controller settings, also with nothing ticked (DF231). Nothing is
-// ever sent to GRBL. Doc: docs/conventions/ui-library-window.md#implementation-task-l1,
+// ever sent to GRBL. Hardening DF265: with a real machine connected, "Read from machine" takes
+// its `$$` (`run.settings.check {}`) instead of a paste and compares it at once. Doc: docs/conventions/ui-library-window.md#implementation-task-l1,
 // docs/architecture/library.md#grbl--import
 import { useId, useState } from 'react'
+import { settingsFileText } from '../../../core/run/grbl/settings-write'
 import type { AppErrorData } from '../../../shared/errors/app-error'
 import { libraryMessages } from '../messages/library'
 import { useCall } from '../shell/hooks'
@@ -79,6 +81,19 @@ export function settingValueText<T extends string | null>(field: string, v: T): 
   return v
 }
 
+/**
+ * The "from" text of a change: the stored value, or for a flag the machine leaves unset the
+ * default DFYOM applies ("not set (on)": soft limits default to on, the corner to back right;
+ * hardening DF263, the user read "not set → off" as a glitch).
+ */
+export function settingFromText(field: string, from: string | null): string {
+  if (from !== null) return settingValueText(field, from)
+  if (field === 'softLimits') return t.notSetDefault(t.onOff['on']!)
+  if (field === 'homingCorner')
+    return t.notSetDefault(m.homingCorners.backRight.replace(/ \(.*\)$/, ''))
+  return t.notSet
+}
+
 export function GrblImportDialog({
   id,
   revision,
@@ -98,6 +113,9 @@ export function GrblImportDialog({
   const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ data: AppErrorData; message: string } | null>(null)
+  // DF265: the serial port of a connected real machine (Read from machine), else null
+  const [port, setPort] = useState<string | null>(null)
+  const [readFailed, setReadFailed] = useState(false)
 
   const onOpenChange = (o: boolean) => {
     if (o && disabled) return
@@ -105,14 +123,23 @@ export function GrblImportDialog({
       setText('')
       setDiff(null)
       setError(null)
+      setPort(null)
+      setReadFailed(false)
+      void call('run.status.get', {}).then((r) => {
+        if (!r.ok) return
+        const c = (
+          r.value as { connection?: { state: string; target?: string; port?: { path: string } } }
+        ).connection
+        if (c?.state === 'open' && c.target === 'serial') setPort(c.port?.path ?? '')
+      })
     }
     setOpen(o)
   }
 
-  const compare = async () => {
+  const compare = async (from = text) => {
     if (id === null) return
     setBusy(true)
-    const r = await call('library.machine.settings.preview', { id, text })
+    const r = await call('library.machine.settings.preview', { id, text: from })
     setBusy(false)
     if (!r.ok) {
       const none = r.error.issues.some((i) => i.rule === 'noSettings')
@@ -123,6 +150,24 @@ export function GrblImportDialog({
     setError(null)
     setDiff(d)
     setAccepted(new Set(d.changes.map((c) => c.setting)))
+  }
+
+  /** DF265: the connected machine's `$$` as the text, compared at once. */
+  const readMachine = async () => {
+    setBusy(true)
+    const r = await call('run.settings.check', {})
+    setBusy(false)
+    const settings = r.ok ? (r.value as { settings?: Record<string, number> }).settings : undefined
+    if (!r.ok) return setError({ data: r.error, message: t.readFailed })
+    if (settings === undefined || Object.keys(settings).length === 0) {
+      setPort(null)
+      setReadFailed(true)
+      return
+    }
+    setReadFailed(false)
+    const read = settingsFileText(settings, t.readHeader(port ?? ''))
+    setText(read)
+    await compare(read)
   }
 
   const toggle = (setting: string, together: readonly string[] | undefined, on: boolean) => {
@@ -176,6 +221,17 @@ export function GrblImportDialog({
         <Button variant="ghost" onClick={() => setOpen(false)}>
           {libraryMessages.cancel}
         </Button>
+        {port === null ? null : (
+          <TooltipSlot tip={t.readMachine} line={t.readMachineTip(port)}>
+            <Button
+              icon={<Icon name="machine" />}
+              disabled={busy}
+              onClick={() => void readMachine()}
+            >
+              {t.readMachine}
+            </Button>
+          </TooltipSlot>
+        )}
         <Button
           variant="primary"
           icon={<Icon name="paste" />}
@@ -216,7 +272,12 @@ export function GrblImportDialog({
         {diff === null ? (
           <Field
             label={t.text}
-            messages={[{ id: 'grbl-text-note', severity: 'note', text: t.textNote }]}
+            messages={[
+              { id: 'grbl-text-note', severity: 'note', text: t.textNote },
+              ...(readFailed
+                ? [{ id: 'grbl-read-failed', severity: 'error' as const, text: t.readFailed }]
+                : []),
+            ]}
           >
             <textarea
               className={styles['text']}
@@ -259,7 +320,7 @@ function DiffView({
             {diff.changes.map((c) => (
               <li key={c.setting}>
                 <Checkbox
-                  label={`${settingFieldLabel(c.field)} (${c.setting}): ${settingValueText(c.field, c.from) ?? t.notSet} → ${settingValueText(c.field, c.to)}`}
+                  label={`${settingFieldLabel(c.field)} (${c.setting}): ${settingFromText(c.field, c.from)} → ${settingValueText(c.field, c.to)}`}
                   checked={accepted.has(c.setting)}
                   onCheckedChange={(on) => onToggle(c.setting, c.together, on === true)}
                 />
