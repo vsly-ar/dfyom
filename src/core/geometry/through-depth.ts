@@ -22,7 +22,14 @@ import {
   type Loop,
   type Region,
 } from './2d/model'
-import { EPSILON, type OperationGeometry, type StockGeometry, type Vec2, type Vec3 } from './model'
+import {
+  EPSILON,
+  onAxisFace,
+  type OperationGeometry,
+  type StockGeometry,
+  type Vec2,
+  type Vec3,
+} from './model'
 import { pocketRegion, profileChain, regionPocket } from './outline'
 import {
   isAsCutLayer,
@@ -313,6 +320,8 @@ export function throughDepths(
   asCut?: ReadonlySet<string>,
 ): Map<string, number> {
   const out = new Map<string, number>()
+  // SM-10b: cuts on a user plane are not cuts of an axis direction (their own setup, SM-10c)
+  ops = ops.filter(onAxisFace)
   for (const op of ops) {
     if (!isThroughCut(op)) continue
     const direction = op.direction ?? '+z'
@@ -429,6 +438,8 @@ export function materialBands(
   stack?: RegionStackSource,
 ): Map<string, MaterialCover> {
   const out = new Map<string, MaterialCover>()
+  // SM-10b: cuts on a user plane are left out, as in `throughDepths`
+  ops = ops.filter(onAxisFace)
   for (const op of ops) {
     // a chamfer or a Line (engraved-patterns.md E1) starts on material it does not clear first
     if (op.kind === 'chamfer' || op.kind === 'line') continue

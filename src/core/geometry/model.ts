@@ -30,8 +30,9 @@ export type Vec3 = readonly [number, number, number]
 
 /**
  * A rigid placement `p ↦ origin + u·p₀ + v·p₁ + n·p₂`: a rotation whose columns `u`, `v`, `n` are
- * axis unit vectors (entries 0 or ±1, `u × v = n`) plus a translation, so placing is exact in
- * float64. A face frame is one (docs/architecture/geometry.md#non-top-faces-v02).
+ * unit vectors (`u × v = n`) plus a translation. A face frame is one with axis columns (entries
+ * 0 or ±1), so placing is exact in float64 (docs/architecture/geometry.md#non-top-faces-v02); a
+ * user plane's frame (SM-10b, `plane.ts`) turns them by a non-axis rotation, placed in float64.
  */
 export interface Placement {
   readonly origin: Vec3
@@ -157,7 +158,24 @@ export type DrillBottom =
  */
 interface FacePlacement {
   readonly direction?: Direction
+  /**
+   * SM-10b: on a user plane (docs/architecture/stock-model.md#the-user-plane-design): positions
+   * and `onZ` are read in the plane's frame (w = 0 on the plane) instead of the face frame of
+   * `direction`, which stays the plane's base face. Absent = an axis face (inputs unchanged).
+   * Axis-direction analyses (through depths, waste, flat patches) leave such operations out.
+   */
+  readonly plane?: OperationPlane
 }
+
+/** The user plane an operation stands on: its id and frame (part frame, float64, `planeFrame`). */
+export interface OperationPlane {
+  readonly id: string
+  readonly frame: Placement
+}
+
+/** True if the operation stands on an axis face (no user plane). */
+export const onAxisFace = (op: { readonly plane?: OperationPlane }): boolean =>
+  op.plane === undefined
 
 /** v0.1 operations resolved to float64 mm (docs/modes/design.md#operations-v01). */
 export type OperationGeometry = FacePlacement &
