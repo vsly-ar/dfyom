@@ -295,7 +295,7 @@ Status: accepted (user, Telegram 2026-12-08, with Pattern's: [patterns.md § Fol
 
 ### Fold
 
-- **Model:** `fold: { planes: [planeId] }` on the engraved pattern, with Pattern's rules (`foldOn`, `foldHinge`, `foldUnfaced`; one plane hinged on an edge of the `on` stock face). The motif is placed (single, fitted or tiled) in developed coordinates; the default centre and origin stay the `on` face's area centre.
+- **Model:** `fold: { planes: [planeId] }` on the stored engraved pattern (the agent passes the plane id, as for Pattern), with Pattern's rules (`foldOn`, `foldHinge`, `foldUnfaced`; one plane hinged on an edge of the `on` stock face). The motif is placed (single, fitted or tiled) in developed coordinates; the default centre and origin stay the `on` face's area centre.
 - **Lines across the fold.** After placing, coincident removal and chaining (as without a fold), each developed line is cut exactly at the hinge. The two runs of a line that crosses the fold continue it: in developed coordinates the end of one is the start of the other.
 - **Depth at the fold.** A level step near the hinge is blended over ±1 mm (the Line's default `blend`) along the developed line **before** it is cut, so both runs reach the hinge at the same depth (no step at the edge). Each run is then chained on its own plane.
 - **Owned records:** `<id>_lines` and `<id>_line` are the `on` face's portion; the plane's portion is `<id>_<plane>Lines` and the owned Line `<id>_<plane>Line` on the plane, with the engraving's depth and its own tool field.

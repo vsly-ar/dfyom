@@ -96,6 +96,10 @@ const params = {
     .describe(
       'Edge chamfer round every cell; default 0.5 mm, 90°, top (bottom: through); null = none',
     ),
+  fold: z
+    .string()
+    .nullable()
+    .describe('Plane hinged on an edge of on (faced): lattice continues on it; null off'),
 }
 
 type Args = Partial<z.output<z.ZodObject<typeof params>>>
@@ -261,6 +265,8 @@ const spec: FeatureCommandSpec<typeof params, Pattern> = {
       depth: f.pick('depth', 'length', a.depth, prev?.depth, 'patternDepth'),
       through: a.through ?? prev?.through ?? false,
       chamfer: chamfer(),
+      // DF274: one plane for now (stored as a list)
+      fold: a.fold === undefined ? (prev?.fold ?? []) : a.fold === null ? [] : [a.fold],
     }
   },
 }

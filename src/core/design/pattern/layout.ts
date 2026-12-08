@@ -34,7 +34,7 @@ import {
 } from '../../geometry/2d/model'
 import { orientRegion, translateRegion } from '../../geometry/2d/place'
 import type { Region2dPort } from '../../geometry/2d/port'
-import type { PatternRecord, ShapeItem } from '../shape.dto'
+import type { FoldRecord, PatternRecord, ShapeItem } from '../shape.dto'
 import { latticePairs, patternWeb, type LatticePair, type PatternWeb, type WebInput } from './web'
 
 /** Most cells of one pattern (`patternTooMany`; S8: 2 000 with the P1 changes). */
@@ -92,6 +92,11 @@ export interface PatternFacts {
    * with `clip`), whole, face frame: the viewport's ghosts. At most `PATTERN_GHOSTS_MAX` pieces.
    */
   readonly ghosts?: Region | undefined
+  /**
+   * DF274 Fold: the pieces (cells or fragments) in this record's portion; `cells` counts the
+   * whole developed layout. Absent without a fold.
+   */
+  readonly portion?: number | undefined
 }
 
 /** Ghost pieces kept at most (the viewport draws them dashed). */
@@ -178,6 +183,7 @@ export function resolvePattern(
   p: PatternDefinition,
   resolveCell: (def: Def) => CellResult,
 ): AppResult<PatternCells> {
+  if (p.fold !== undefined) return resolveFolded(port, p, p.fold, resolveCell)
   const resolved = resolveCell(p.cell)
   if (resolved.isErr()) return Err(resolved.unwrapErr().prefixIssues('cell'))
   const r = resolved.unwrap()
@@ -463,6 +469,59 @@ export function resolvePattern(
 }
 
 const round = (x: number) => Math.round(x * 1000) / 1000
+
+/** A region (or none) moved by a fold's rigid map (developed → the plane frame). */
+function mapBack(r: Region, back: NonNullable<FoldRecord['back']>): Region {
+  return translateRegion(orientRegion(r, { rotation: back.rotation, mirror: false }), back.offset)
+}
+
+/**
+ * DF274 Fold (docs/modes/patterns.md#development): the lattice laid out over the developed area
+ * (the `on` face ∪ the developed plane) with the origin defaulting to the `on` face's own area
+ * centre, then cut exactly by this record's portion (no opening at the hinge) and, for a plane's
+ * portion, mapped back into the plane frame. `cells` and the web stay the developed layout's.
+ */
+function resolveFolded(
+  port: Region2dPort,
+  p: PatternDefinition,
+  fold: FoldRecord,
+  resolveCell: (def: Def) => CellResult,
+): AppResult<PatternCells> {
+  let origin = p.origin
+  if (origin === undefined) {
+    const home = areaOf(port, { ...p, fold: undefined, boundary: fold.home }, resolveCell)
+    if (home.isErr()) return home
+    const hb = boundsOf(home.unwrap().region)
+    const b = hb ?? fold.home
+    origin = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2]
+  }
+  const dev = resolvePattern(
+    port,
+    { ...p, fold: undefined, clip: undefined, boundary: fold.area, origin },
+    resolveCell,
+  )
+  if (dev.isErr()) return dev
+  const d = dev.unwrap()
+  const { min, max } = fold.portion
+  const region = clipToRect(port, d.region, min, max)
+  if (region.isErr()) return region
+  const area = port.intersect(d.area, rectRegion(min, max))
+  if (area.isErr()) return area
+  const ghosts: AppResult<Region | undefined> =
+    d.ghosts === undefined ? Ok(undefined) : clipToRect(port, d.ghosts, min, max)
+  if (ghosts.isErr()) return ghosts
+  const back = fold.back
+  const out = (r: Region) => (back === undefined ? r : mapBack(r, back))
+  const g = ghosts.unwrap()
+  return Ok({
+    ...d,
+    region: out(region.unwrap()),
+    area: out(area.unwrap()),
+    frame: { min: [...p.boundary.min], max: [...p.boundary.max] },
+    ...(g === undefined || g.pieces.length === 0 ? { ghosts: undefined } : { ghosts: out(g) }),
+    portion: region.unwrap().pieces.length,
+  })
+}
 
 /** The margin as `[u, v]` (one value: the same on both axes). H1: docs/modes/pattern-presets.md#model-changes */
 export const marginUV = (m: PatternRecord['margin']): Vec2 => (typeof m === 'number' ? [m, m] : m)

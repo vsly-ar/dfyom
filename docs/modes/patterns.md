@@ -332,7 +332,7 @@ Status: accepted (user, Telegram 2026-12-08: "can a 'wrap' or 'connect' option b
 
 ### Model (Fold)
 
-`fold: { planes: [planeId] }` on the pattern (absent = off; `null` in an update turns it off).
+`fold: { planes: [planeId] }` on the stored pattern (absent = off). The agent passes the plane id (`fold: 'plane1'`; `null` in an update turns it off).
 
 - **One plane in the first version.** The plane must be hinged on an edge of the `on` face: its hinge edge lies in that face (for `stock.top`, a plane of a side face hinged on its top edge, as a bevel along that edge). A plane of the `on` face itself (hinged on its own edge, going into the stock under the face) is refused: it folds onto the face, not away from it. Two planes, chains of planes and planes sharing a hinge with each other are later.
 - **`on` is a stock face.** Rule `foldOn` refuses a floor (a stacked pattern, P4) or a plane as `on`.
@@ -346,6 +346,7 @@ Status: accepted (user, Telegram 2026-12-08: "can a 'wrap' or 'connect' option b
 - **The development** is the rigid 2D map D(p) = R(θ)(p − b₀) + a₀ with θ = ∠(a₁ − a₀) − ∠(b₁ − b₀): the plane turned about the hinge into the face's plane. It keeps distances, so a point at distance s from the hinge on the plane lies at distance s from the hinge in developed coordinates (the shortest path over the fold). Both frames are right-handed with `n` outward, so D is a rotation, never a mirror. D(the plane's section) must lie beyond the hinge, outside the face rectangle (rule `foldHinge`); the hinge axes are frame axes, so θ is a multiple of 90°.
 - **The developed area** is the face rectangle ∪ D(the plane's section): one rectangle, since the hinge is a whole edge of both. The boundary shape (when given) is placed in the face frame as before and may reach over the hinge; the margin applies to the developed area's outline, never along the hinge.
 - **Layout.** The lattice is laid out over the developed area less the margin exactly as without a fold (fit, invert, flip, polar and radial unchanged). The default origin stays the centre of the `on` face's own area, so turning Fold on keeps the face's cells where they were and the lattice continues over the hinge.
+- **Overlap at the hinge.** The development is exact on the surfaces; under them the two pockets of a split cell share the wedge below the hinge when the edge's angle is under 180° (a bevel), so that material is cut from both sides. Both cuts end at the same depth, so the recess has no step.
 - **Portions.** Each portion is the developed cells cut by its rectangle (the face rectangle, or D(section)), exactly at the hinge (no opening there), and the plane's portion is mapped back by D⁻¹ into the plane frame. In developed coordinates the two parts of a split cell meet edge to edge on the hinge.
 
 ### Cutting a portion on a plane
@@ -356,7 +357,7 @@ Status: accepted (user, Telegram 2026-12-08: "can a 'wrap' or 'connect' option b
 
 ### Agent API and UI
 
-- **Agent API:** `fold: { planes: string[] } | null` on `design.pattern.add` / `.update` (one plane for now). Results add `foldCells` (cells on the plane). The plane's pocket shows in `operationIds` and takes `design.operation.tool.*`.
+- **Agent API:** `fold: string | null` (a plane id) on `design.pattern.add` / `.update` (one plane for now; a plain id keeps `tools/list` inside its budget). Results add `foldCells` (cells or fragments on the plane). The plane's pocket shows in `operationIds` and takes `design.operation.tool.*`.
 - **UI:** the Area group gains a **Fold** select: Off, or a plane hinged on an edge of `on` (planes that cannot fold are not listed), with an (i). The read-out adds the plane's share ("312 cells · 48 on Plane 1"). The viewport draws both pockets' outlines, so the pattern continues over the fold.
 
 ## Decided here (not questions)

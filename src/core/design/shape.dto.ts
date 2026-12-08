@@ -25,7 +25,7 @@ export const ShapeIdSchema = z.string().regex(SHAPE_ID_PATTERN)
  * `ShapeIdSchema`).
  */
 export const OWNED_SHAPE_ID_PATTERN =
-  /^[a-z][a-zA-Z]*[1-9]\d*_(cells|lines|hex|outerStep|innerStep|groove)$/
+  /^[a-z][a-zA-Z]*[1-9]\d*_(cells|lines|hex|outerStep|innerStep|groove|plane[1-9]\d*(Cells|Lines))$/
 /** Any stored shape id: a named shape's or a feature's owned shape's. */
 export const StoredShapeIdSchema = z
   .string()
@@ -318,10 +318,32 @@ export interface PatternRecord {
    * that pattern's region (face frame, same direction) less the margin, within `area` if given.
    */
   floor?: string | undefined
+  /** DF274 Fold: laid out in developed coordinates, this record keeping one portion. */
+  fold?: FoldRecord | undefined
+}
+
+/**
+ * DF274 Fold (docs/modes/patterns.md#development): the layout runs over `area` (the `on` face's
+ * rectangle `home` ∪ the developed plane, in the `on` face frame; the default origin is `home`'s
+ * area centre); the record keeps the part inside `portion` (developed), mapped by `back`
+ * (developed → the plane frame) for a plane's portion (absent: the `on` face's own).
+ */
+export interface FoldRecord {
+  area: { min: [number, number]; max: [number, number] }
+  home: { min: [number, number]; max: [number, number] }
+  portion: { min: [number, number]; max: [number, number] }
+  back?: { rotation: number; offset: [number, number] } | undefined
 }
 
 const num = z.number().refine(Number.isFinite)
 const pair = z.tuple([num, num])
+const rect = z.object({ min: pair, max: pair })
+export const FoldRecordSchema: z.ZodType<FoldRecord> = z.object({
+  area: rect,
+  home: rect,
+  portion: rect,
+  back: z.object({ rotation: num, offset: pair }).optional(),
+}) as unknown as z.ZodType<FoldRecord>
 export const ShapeItemNumberSchema = itemSchema(() => num, 'dto') as unknown as z.ZodType<
   ShapeItem<number>
 >
@@ -346,6 +368,7 @@ export const PatternRecordSchema: z.ZodType<PatternRecord> = z.object({
     .string()
     .regex(/^[a-z][a-zA-Z0-9]*_cells$/)
     .optional(),
+  fold: FoldRecordSchema.optional(),
 }) as unknown as z.ZodType<PatternRecord>
 
 // ── engraving (owned shape of an engraved pattern, engraved-patterns.md E3) ──────────────────
@@ -379,6 +402,8 @@ export interface EngravingRecord {
   radial?: true | undefined
   /** DF274 Connect: open lines whose ends lie within this tolerance (mm) are joined. */
   connect?: number | undefined
+  /** DF274 Fold: placed in developed coordinates, this record keeping one portion. */
+  fold?: FoldRecord | undefined
 }
 
 /** An engraved pattern's lattice (E4): Pattern's fields; a gap may be 0 (tiles touch). */
@@ -415,6 +440,7 @@ export const EngravingRecordSchema: z.ZodType<EngravingRecord> = z.object({
     .optional(),
   radial: z.literal(true).optional(),
   connect: num.optional(),
+  fold: FoldRecordSchema.optional(),
 }) as unknown as z.ZodType<EngravingRecord>
 
 /**
@@ -444,10 +470,17 @@ export const ShapeDtoSchema = z
           ? s.items.length > 0 && s.pattern === undefined && s.engraving === undefined
           : s.items.length === 0 &&
             (s.pattern !== undefined
-              ? s.engraving === undefined && s.id === `${s.owner}_cells`
-              : s.engraving !== undefined && s.id === `${s.owner}_lines`),
+              ? s.engraving === undefined && foldedId(s.id, s.owner, 'cells')
+              : s.engraving !== undefined && foldedId(s.id, s.owner, 'lines')),
     'a named shape has items; an owned shape has no items and a pattern (<owner>_cells) or an engraving (<owner>_lines), or items (a hex recess, <owner>_hex; a layer joint, <owner>_outerStep, _innerStep, _groove)',
   )
+
+/** `<owner>_cells` (`_lines`), or (DF274 Fold) a plane's portion `<owner>_<plane>Cells` (`Lines`). */
+function foldedId(id: string, owner: string, kind: 'cells' | 'lines'): boolean {
+  if (id === `${owner}_${kind}`) return true
+  const m = new RegExp(`^${owner}_plane[1-9]\\d*${kind === 'cells' ? 'Cells' : 'Lines'}$`)
+  return m.test(id)
+}
 
 /** Owned shapes made of items (the rest hold a pattern or an engraving). */
 const OWNED_WITH_ITEMS = ['_hex', '_outerStep', '_innerStep', '_groove'] as const
