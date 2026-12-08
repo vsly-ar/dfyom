@@ -244,7 +244,7 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
     const pocket = ops()[0]!
     const steps = () =>
       warnings().some((w) => w.planOperationId === pocket.id && w.rule === 'slopeSteps')
-    // DF292: the plan gives a sloped floor its slope finish (the ball) by default
+    // DF299: the plan gives a sloped floor its slope finish (the ball) by default
     expect(steps()).toBe(false)
     // without a slope pass the steps stay: a warning
     await update(pocket.id, { passes: [{ type: 'slope', remove: true }] })
@@ -338,7 +338,7 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
     expect(w?.params).toMatchObject({ match: 140 })
   })
 
-  it('DF292: a slope finish by default when a tool fits; removed, a rebuild leaves it out', async () => {
+  it('DF299: a slope finish by default when a tool fits; removed, a rebuild leaves it out', async () => {
     const pocket = {
       center: ['40', '25'] as [string, string],
       length: '50',

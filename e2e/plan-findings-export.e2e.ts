@@ -1,4 +1,4 @@
-// UX audit 2026-12-08 fixes in the built app, hidden like every window (hardening DF293–DF297):
+// UX audit 2026-12-08 fixes in the built app, hidden like every window (hardening DF300–DF304):
 // a part machined from the top and the bottom, its plan's spindle speed past the machine on two
 // operations: one card naming both with one fix (one undo step); the Drawing without a toolpath
 // offers Generate; the navigator's plan time; the Add pass menu's groups; Export all setups from
@@ -6,7 +6,7 @@
 // captures at 1280 × 800.
 // Docs: docs/conventions/ui.md#warnings-and-dfm, docs/conventions/ui.md#plan-mode-task-37,
 // docs/plans/proposal-plan-workbench.md#implementation-pw9
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
@@ -149,7 +149,7 @@ test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empt
     ).warnings.filter((w) => w.rule === 'spindleRange').length
   expect(await spindleFindings()).toBe(2)
 
-  // ── DF293: one card for both operations, one fix for both, one undo step ────────────────────
+  // ── DF300: one card for both operations, one fix for both, one undo step ────────────────────
   await page.getByRole('radio', { name: 'Plan' }).click()
   const navigator = page.getByRole('navigation', { name: 'Navigator' })
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
@@ -165,7 +165,7 @@ test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empt
       .getByRole('list', { name: 'Operations with Spindle speed out of range' })
       .getByRole('button'),
   ).toHaveCount(2)
-  await shoot(page, 'df293-grouped-card')
+  await shoot(page, 'df300-grouped-card')
   await card.getByRole('button', { name: 'Use 12000 rpm' }).click()
   await expect.poll(spindleFindings).toBe(0)
   await expect(card).toHaveCount(0)
@@ -175,7 +175,7 @@ test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empt
   await page.keyboard.press('ControlOrMeta+Shift+z')
   await expect.poll(spindleFindings).toBe(0)
 
-  // ── DF295: the Drawing without a toolpath offers Generate ─────────────────────────────────────
+  // ── DF302: the Drawing without a toolpath offers Generate ─────────────────────────────────────
   const list = navigator.getByRole('list', { name: 'Plan operations of Top in machining order' })
   await list.getByRole('button', { name: /^Pocket 1/ }).click()
   const canvas = page.getByRole('radiogroup', { name: 'Canvas view' })
@@ -183,21 +183,21 @@ test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empt
   const sheet = page.getByRole('region', { name: 'Drawing sheet' })
   const empty = sheet.getByTestId('drawing-empty')
   await expect(empty).toContainText('No toolpath')
-  await shoot(page, 'df295-drawing-empty')
+  await shoot(page, 'df302-drawing-empty')
   await empty.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
   await expect(sheet.getByTestId('drawing-empty')).toHaveCount(0)
   await expect(sheet.locator('[data-dim]').first()).toBeAttached()
 
-  // ── DF294: the whole plan's time in the navigator ─────────────────────────────────────────────
+  // ── DF301: the whole plan's time in the navigator ─────────────────────────────────────────────
   const total = navigator.locator('[data-plan-total]')
   await expect(total).toContainText(/≈ .+ · 2 setups · 1 tool/)
   await expect(total.getByRole('button', { name: 'About Plan time' })).toHaveAccessibleDescription(
     /Bottom .+, Top /,
   )
-  await shoot(page, 'df294-plan-time')
+  await shoot(page, 'df301-plan-time')
 
-  // ── DF297: the Add pass menu's groups ──────────────────────────────────────────────────────────
+  // ── DF304: the Add pass menu's groups ──────────────────────────────────────────────────────────
   const dock = page.getByRole('region', { name: 'Dock' })
   await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
   await dock.getByRole('button', { name: 'Add pass' }).click()
@@ -207,14 +207,20 @@ test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empt
   await expect(
     menu.getByRole('group', { name: 'Finishing' }).getByRole('menuitem', { name: 'Floor' }),
   ).toBeVisible()
-  await shoot(page, 'df297-add-pass')
+  await shoot(page, 'df304-add-pass')
   await page.keyboard.press('Escape')
 
-  // ── DF296: one setup exported, then every setup from the outcome ──────────────────────────────
+  // ── DF303: one setup exported, then every setup from the outcome ──────────────────────────────
   await navigator.getByRole('button', { name: /^Export .*gCode…$/ }).click()
   const done = page.getByRole('dialog', { name: 'gCode exported' })
   await expect(done).toBeVisible()
   await done.getByRole('button', { name: 'Export all 2 setups…' }).click()
+  // the setup just exported (Top, two-sides-s2.nc) is one of the files: asked before replacing it
+  const replaceOne = page.getByRole('alertdialog', { name: 'Replace 1 file?' })
+  await expect(replaceOne.getByRole('list', { name: 'Files to replace' })).toHaveText(
+    'two-sides-s2.nc',
+  )
+  await replaceOne.getByRole('button', { name: 'Replace' }).click()
   const all = page.getByRole('dialog', { name: 'gCode exported for every setup' })
   await expect(all).toBeVisible({ timeout: 60_000 })
   const files = all.getByRole('list', { name: 'Exported files' })
@@ -222,7 +228,24 @@ test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empt
   await expect(files).toContainText('Setup Top (2 of 2) · two-sides-s2.nc')
   expect(existsSync(`${dfyom.dataDir}/two-sides-s1.nc`)).toBe(true)
   expect(existsSync(`${dfyom.dataDir}/two-sides-s2.nc`)).toBe(true)
-  await shoot(page, 'df296-export-all')
+  await shoot(page, 'df303-export-all')
   await all.getByRole('button', { name: 'Close' }).click()
   await expect(all).toHaveCount(0)
+
+  // ── DF303: again, both files are there: asked once, Cancel writes nothing, Replace writes ────
+  const written = statSync(`${dfyom.dataDir}/two-sides-s1.nc`).mtimeMs
+  await navigator.getByRole('button', { name: /^Export .*gCode…$/ }).click()
+  await done.getByRole('button', { name: 'Export all 2 setups…' }).click()
+  const ask = page.getByRole('alertdialog', { name: 'Replace 2 files?' })
+  await expect(ask.getByRole('list', { name: 'Files to replace' })).toContainText('two-sides-s1.nc')
+  await expect(ask.getByRole('list', { name: 'Files to replace' })).toContainText('two-sides-s2.nc')
+  await shoot(page, 'df303-replace')
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(statSync(`${dfyom.dataDir}/two-sides-s1.nc`).mtimeMs).toBe(written)
+  await done.getByRole('button', { name: 'Export all 2 setups…' }).click()
+  await ask.getByRole('button', { name: 'Replace' }).click()
+  await expect(all).toBeVisible({ timeout: 60_000 })
+  expect(statSync(`${dfyom.dataDir}/two-sides-s1.nc`).mtimeMs).toBeGreaterThan(written)
+  await all.getByRole('button', { name: 'Close' }).click()
 })

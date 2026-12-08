@@ -507,7 +507,7 @@ export const ICON_SET = {
     src: 'b22',
     parts: [{ rect: [4.5, 6, 7, 4, 0.5], dash: '1.4 1.1' }, { rect: [2, 3.5, 12, 9, 3] }],
   },
-  // ── pass types (DF297, UX audit 2026-12-08 #13: the Add pass menu and the pass list; a
+  // ── pass types (DF304, UX audit 2026-12-08 #13: the Add pass menu and the pass list; a
   // section or top view, the pass's own cut the accent) ─────────────────────────────────────
   // steps of the roughing levels down a wall
   'pass-rough': {

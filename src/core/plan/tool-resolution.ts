@@ -196,7 +196,7 @@ function noFittingTool(
 }
 
 /**
- * UX audit 2026-12-08 #2 (hardening DF291): one cause, one finding. An operation left without a
+ * UX audit 2026-12-08 #2 (hardening DF298): one cause, one finding. An operation left without a
  * tool because no library tool fits (or none matches its locked design tool) has
  * `plan.toolUnresolved`, which names the limit; its `plan.check` `noTool` ("no tool assigned")
  * says the same less well and is dropped. In place.

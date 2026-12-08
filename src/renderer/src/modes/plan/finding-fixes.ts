@@ -1,4 +1,4 @@
-// Hardening DF293 (UX audit 2026-12-08 #3, #5): one-click fixes of plan findings where the fix is
+// Hardening DF300 (UX audit 2026-12-08 #3, #5): one-click fixes of plan findings where the fix is
 // unambiguous, as edits of the operations they are about (pure, so the warning lists and their
 // tests share them):
 // - `plan.machine` `spindleRange`: the spindle speed clamped to the machine's range ("Use 12000 rpm");

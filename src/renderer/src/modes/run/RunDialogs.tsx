@@ -72,6 +72,7 @@ import { surfaceRange } from './SurfaceHeatMap'
 import { bedFollowArg, useBedMap } from './useBedMap'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { FilePreflightDialog } from './RunFile'
+import { PlanChecksList, PlanChecksRow, setupFindings, usePlanFindings } from './PlanChecks'
 import { useFinalizeAndStart } from './finalize-start'
 import { AllCutOffer, useRunCutMarks } from './CutMarks'
 import { withToolName } from './ToolName'
@@ -189,6 +190,13 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const zero = useZeroAtStockCorner()
   const plan = planId === undefined ? undefined : doc.plans[planId]
   const info = plan ? planRunInfo(plan, setupId) : undefined
+  // DF292: the setup's open Plan findings, read while the dialog is open
+  const allFindings = usePlanFindings(plan?.id, open)
+  const findings =
+    allFindings === undefined || plan === undefined || info === undefined
+      ? undefined
+      : setupFindings(allFindings, plan, info.setup.id)
+  const hardFindings = findings?.some((w) => w.severity === 'error') === true
   // resume mode (M5): the setup's operation starts, the stopped one preselected
   const points = plan !== undefined && resumeFrom !== undefined ? resumePoints(plan, setupId) : []
   const resume = points.length > 0
@@ -484,6 +492,10 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           </div>
         </div>
       ) : null}
+      {/* DF292: errors first, above the facts */}
+      {hardFindings && plan !== undefined ? (
+        <PlanChecksList plan={plan} findings={findings!} units={units} />
+      ) : null}
       <dl className={styles['facts']}>
         <dt>{m.plan}</dt>
         <dd>{info?.name ?? '–'}</dd>
@@ -530,6 +542,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
             </ol>
           )}
         </dd>
+        {plan === undefined || info === undefined ? null : (
+          <PlanChecksRow plan={plan} setupId={info.setup.id} findings={findings} />
+        )}
         <dt>{m.softLimits}</dt>
         <dd aria-live="polite">
           {allCut ? '–' : <SoftLimitResult check={current} units={units} />}
@@ -544,6 +559,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           />
         )}
       </dl>
+      {!hardFindings && plan !== undefined && findings !== undefined ? (
+        <PlanChecksList plan={plan} findings={findings} units={units} />
+      ) : null}
       {shownGate === null ? null : shownGate === m.softLimitsFix ? (
         <SoftLimitRefusal id={whyId} check={current} units={units} />
       ) : (

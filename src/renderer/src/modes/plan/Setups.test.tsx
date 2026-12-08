@@ -749,7 +749,7 @@ describe('Setup panel', () => {
     ])
     expect(bottom).toBeDefined()
 
-    // DF296: every setup from the dialog, one file each beside the chosen name
+    // DF303: every setup from the dialog, one file each beside the chosen name
     t.bridge.setFileChoice({ export: '/out/bracket.nc' })
     t.bridge.handle('plan.export', (args) => {
       const a = args as { setupId: string; target: string }
@@ -763,7 +763,25 @@ describe('Setup panel', () => {
         regenerated: [],
       })
     })
+    // the Top file is already there: asked once, naming it; Cancel writes nothing
+    t.bridge.setFileChoice({ existing: ['/out/bracket-s2.nc'] })
     await t.user.click(within(dialog).getByRole('button', { name: 'Export all 2 setups…' }))
+    const ask = await screen.findByRole('alertdialog', { name: 'Replace 1 file?' })
+    expect(within(ask).getByRole('list', { name: 'Files to replace' })).toHaveTextContent(
+      'bracket-s2.nc',
+    )
+    await expectNoAxeViolations()
+    await t.user.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(t.callsOf('plan.export')).toHaveLength(1)
+    // again, Replace: every setup
+    await t.user.click(within(dialog).getByRole('button', { name: 'Export all 2 setups…' }))
+    await t.user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Replace 1 file?' })).getByRole(
+        'button',
+        { name: 'Replace' },
+      ),
+    )
     const all = await screen.findByRole('dialog', { name: 'gCode exported for every setup' })
     expect(t.bridge.exportDialogNames.at(-1)).toBe('bracket')
     expect(t.callsOf('plan.export').slice(1)).toEqual([

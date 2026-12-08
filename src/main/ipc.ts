@@ -5,9 +5,10 @@
 // Doc: docs/architecture/llm-api.md#processes-and-hosting, docs/conventions/ui.md#app-shell,
 // docs/conventions/ui.md#project-files
 // Contract: src/shared/preload-api.ts
-import { dirname } from 'node:path'
+import { existsSync } from 'node:fs'
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { agentError } from '../core/agent/results'
+import { setupExportPaths } from '../shared/export-paths'
 import type { AgentSession, SessionInfo } from '../core/agent/session'
 import { sourceKey } from '../core/commands/context'
 import type { AppErrorData } from '../shared/errors/app-error'
@@ -316,15 +317,22 @@ export function registerProjectIpc(
     }
     return path
   })
+  // DF303: "Export all setups": one dialog, the setups' files beside the chosen name registered
+  // as this window's exports (so only they are revealed), and which of them exist already
+  ipcMain.handle(IPC.fileChooseExportAll, async (event, name: unknown, count: unknown) => {
+    const ws = sessionOf(event)
+    if (ws === undefined || typeof count !== 'number' || !Number.isInteger(count) || count < 1)
+      return null
+    const path = await chooseExportFile(ws.win, folders, typeof name === 'string' ? name : '')
+    if (path === null) return null
+    const targets = setupExportPaths(path, Math.min(count, 100))
+    const paths = exportedPaths.get(event.sender) ?? new Set<string>()
+    for (const t of targets) paths.add(t)
+    exportedPaths.set(event.sender, paths)
+    return { targets, existing: targets.filter((t) => existsSync(t)) }
+  })
   ipcMain.handle(IPC.fileShowInFolder, (event, path: unknown): boolean => {
-    if (typeof path !== 'string') return false
-    // DF296: "Export all setups" writes each setup's file beside the chosen one: a file in a
-    // folder the window chose an export in may be revealed too
-    const chosen = exportedPaths.get(event.sender)
-    if (
-      chosen === undefined ||
-      ![...chosen].some((p) => p === path || dirname(p) === dirname(path))
-    )
+    if (typeof path !== 'string' || exportedPaths.get(event.sender)?.has(path) !== true)
       return false
     shell.showItemInFolder(path)
     return true

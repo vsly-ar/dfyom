@@ -23,7 +23,7 @@ export const drawingMessages = {
   unitsOf: (units: UnitSystem): string => (units === 'mm' ? 'mm' : 'in'),
   fit: 'Fit',
   noToolpath: 'No toolpath',
-  /** DF295: the empty sheet's action. */
+  /** DF302: the empty sheet's action. */
   generate: 'Generate toolpaths',
   generating: 'Generating toolpaths…',
   noToolpathHint:

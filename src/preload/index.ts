@@ -166,6 +166,11 @@ const api: PreloadApi = {
       ipcRenderer.invoke(IPC.fileChooseSave, defaultName) as Promise<string | null>,
     chooseExport: (defaultName) =>
       ipcRenderer.invoke(IPC.fileChooseExport, defaultName) as Promise<string | null>,
+    chooseExportAll: (defaultName, count) =>
+      ipcRenderer.invoke(IPC.fileChooseExportAll, defaultName, count) as Promise<{
+        readonly targets: readonly string[]
+        readonly existing: readonly string[]
+      } | null>,
     chooseReference: () => ipcRenderer.invoke(IPC.fileChooseReference) as Promise<string | null>,
     chooseSvg: () => ipcRenderer.invoke(IPC.fileChooseSvg) as Promise<string | null>,
     chooseImport: () => ipcRenderer.invoke(IPC.fileChooseImport) as Promise<string | null>,

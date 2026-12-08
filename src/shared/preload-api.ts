@@ -145,6 +145,12 @@ export const IPC = {
   /** Renderer → main (invoke): the native "Export gCode" dialog; the chosen path or null (3.7). */
   fileChooseExport: 'dfyom:file.chooseExport',
   /**
+   * Renderer → main (invoke): DF303 "Export all setups": the "Export gCode" dialog, then the
+   * setups' files beside the chosen name (`setupExportPaths`), registered as this window's exports,
+   * and which of them exist; null when cancelled.
+   */
+  fileChooseExportAll: 'dfyom:file.chooseExportAll',
+  /**
    * Renderer → main (invoke): reveal an exported file in Finder / the file manager (DF48); only a
    * path this window chose in its "Export gCode" dialog. Whether it was shown.
    */
@@ -690,6 +696,14 @@ export interface PreloadApi {
     chooseSave(defaultName: string): Promise<string | null>
     /** `defaultName` without extension; the path ends in `.nc`, `.gcode` or `.ngc`. */
     chooseExport(defaultName: string): Promise<string | null>
+    /**
+     * DF303: one dialog for `count` setups' files: `<chosen stem>-s<n>.<ext>` in machining order,
+     * and the ones that exist already (the window asks before replacing them).
+     */
+    chooseExportAll(
+      defaultName: string,
+      count: number,
+    ): Promise<{ readonly targets: readonly string[]; readonly existing: readonly string[] } | null>
     /** An STL to import as a reference (R3); the window then calls `design.reference.import`. */
     chooseReference(): Promise<string | null>
     /** An SVG to import as shapes (I1); the window then calls `design.shape.import`. */

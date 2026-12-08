@@ -51,7 +51,7 @@ const w = planMessages.workbench
 
 /**
  * A pass type's icon: the operation icons for the cutting passes (a facing operation's clearing
- * is the facing icon), DF297 an own icon for every other pass type (the Add pass menu tells them
+ * is the facing icon), DF304 an own icon for every other pass type (the Add pass menu tells them
  * apart).
  */
 function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): IconName {
@@ -72,7 +72,7 @@ function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): 
 }
 
 /**
- * DF297 (UX audit 2026-12-08 #13): the Add pass menu's groups, in this order: what cuts the
+ * DF304 (UX audit 2026-12-08 #13): the Add pass menu's groups, in this order: what cuts the
  * shape, what finishes it, the decorative finishes, the holes. A group without an addable type
  * is left out.
  */

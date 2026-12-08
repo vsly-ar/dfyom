@@ -113,3 +113,44 @@ test('Run without a project: start panel → Run → connect the emulator → ho
   expect(projects).toMatchObject({ ok: true, value: { projects: [] } })
   expect(dfyom.rendererErrors).toEqual([])
 })
+
+// Hardening DF293 (docs/modes/run.md#no-machine-yet-df293): an empty library is no dead end in
+// Run: New machine… adds one and Run chooses it. With DFYOM_UX_SHOTS=<dir>: run-no-machine and
+// run-new-machine (light and dark).
+test('Run with no machine: New machine… adds one and Run chooses it (DF293)', async ({ dfyom }) => {
+  test.setTimeout(90_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const shots = process.env['DFYOM_UX_SHOTS']
+  const shoot = async (name: string) => {
+    if (shots === undefined) return
+    await page.mouse.move(1, 1)
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => {
+        ;(
+          globalThis as unknown as {
+            document: { documentElement: { dataset: Record<string, string> } }
+          }
+        ).document.documentElement.dataset['theme'] = t
+      }, theme)
+      await page.waitForTimeout(500)
+      await page.screenshot({ path: `${shots}/${name}-${theme}.png` })
+    }
+  }
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await navigator.getByRole('button', { name: 'Go to Run' }).click()
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  await expect(navigator.getByText('No machines')).toBeVisible()
+  await shoot('run-no-machine')
+  await navigator.getByRole('button', { name: 'New machine…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New machine' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Router')
+  await shoot('run-new-machine')
+  await dialog.getByRole('button', { name: 'Add machine' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(navigator.getByRole('combobox', { name: 'Machine' })).toHaveText('Router')
+  await expect(navigator.getByText('No machines')).toHaveCount(0)
+  expect(dfyom.rendererErrors).toEqual([])
+})

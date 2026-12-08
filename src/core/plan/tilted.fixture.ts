@@ -6,7 +6,8 @@
 // operation of the same tool: a link between them); `small`, the inner pocket 12 × 8 r2 (a Ø4
 // tool, the auto choice takes a library tool snapshot), `innerOn: 'top'` puts it on the top face,
 // `innerRadius` another corner radius; `holder`, a machine with that holder; `profile`, a through
-// outside profile (the part's outline, the tilted cut extent). Not app code.
+// outside profile (the part's outline, the tilted cut extent); `side` (DF291), a pocket on the front
+// face (a side setup). Not app code.
 // Doc: docs/architecture/stock-model.md#sm-10c-implemented, #sm-10d-implemented, #sm-10h-implemented
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
@@ -43,6 +44,8 @@ export async function tiltedPlan(
     readonly holder?: object
     /** A through outside profile 84 × 44 about the top's centre (the part's outline). */
     readonly profile?: boolean
+    /** Hardening DF291: a Ø8 pocket 3 mm deep on the front face (a side setup before the tilt). */
+    readonly side?: boolean
   } = {},
 ) {
   const ui = uiSource()
@@ -117,6 +120,13 @@ export async function tiltedPlan(
         cornerRadius: opts.small === true ? (opts.innerRadius ?? '2') : '4',
       },
       depth: '10',
+    })
+  if (opts.side === true)
+    await run('design.pocket.add', {
+      partId,
+      on: 'stock.side[0]',
+      shape: { kind: 'circle', center: ['25', '15'], diameter: '8' },
+      depth: '3',
     })
   if (opts.profile === true)
     await run('design.profile.add', {

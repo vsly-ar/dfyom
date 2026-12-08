@@ -1009,7 +1009,7 @@ export const planMessages = {
     } satisfies Record<ToolpathState, string>,
     summary: (ready: number, total: number) =>
       ready === total ? 'All toolpaths up to date' : `${ready} of ${total} toolpaths up to date`,
-    /** DF294 (UX audit 2026-12-08 #8): the whole plan's time, its setups and tools. */
+    /** DF301 (UX audit 2026-12-08 #8): the whole plan's time, its setups and tools. */
     total: (seconds: number, setups: number, tools: number) =>
       `≈ ${formatDuration(seconds)} · ${plural(setups, 'setup', 'setups')} · ${plural(tools, 'tool', 'tools')}`,
     totalLabel: 'Plan time',
@@ -1044,11 +1044,19 @@ export const planMessages = {
     /** DF48: the file name here; its folder on its own line, the full path as its tooltip. */
     doneDescription: (file: string) => `The GRBL program was written to ${file}.`,
     folder: (folder: string) => `In ${folder}`,
-    /** DF296 (UX audit 2026-12-08 #11): every setup, one file each. */
+    /** DF303 (UX audit 2026-12-08 #11): every setup, one file each. */
     all: (n: number) => `Export all ${n} setups…`,
     allDoneTitle: 'gCode exported for every setup',
     allDoneDescription: (n: number) => `${n} GRBL programs were written, one per setup.`,
     allFiles: 'Exported files',
+    /** DF303: setups' files already there, asked once before replacing them. */
+    replaceTitle: (n: number) => (n === 1 ? 'Replace 1 file?' : `Replace ${n} files?`),
+    replaceDescription: (n: number) =>
+      n === 1
+        ? 'A setup’s gCode file is already in this folder. Replacing it cannot be undone.'
+        : 'These setups’ gCode files are already in this folder. Replacing them cannot be undone.',
+    replaceFiles: 'Files to replace',
+    replace: 'Replace',
     /** DF48: reveals the file; "Show in folder" off macOS. */
     showInFolder: (mac: boolean) => (mac ? 'Show in Finder' : 'Show in folder'),
     failedTitle: 'The gCode could not be exported',
@@ -1885,7 +1893,7 @@ export const planMessages = {
     ownValues: (n: number) => `${n} own ↺`,
     shareWith: 'Share with',
     addPass: 'Add pass',
-    /** DF297: the Add pass menu's groups. */
+    /** DF304: the Add pass menu's groups. */
     passGroups: {
       machining: 'Machining',
       finishing: 'Finishing',
@@ -2039,7 +2047,7 @@ export const planMessages = {
       string
     >,
     /**
-     * UX audit 2026-12-08 #5 (DF293): one card for a finding of one cause on several operations:
+     * UX audit 2026-12-08 #5 (DF300): one card for a finding of one cause on several operations:
      * its operations, the disclosure listing them.
      */
     operations: {
@@ -2049,7 +2057,7 @@ export const planMessages = {
       hide: 'Hide the operations',
       list: (title: string) => `Operations with ${title}`,
     },
-    /** DF293: one-click fixes (one command per operation, one undo step). */
+    /** DF300: one-click fixes (one command per operation, one undo step). */
     fixes: {
       spindle: (rpm: string) => `Use ${rpm}`,
       feed: 'Use recommended feed',
@@ -2344,7 +2352,7 @@ export const FINDING_TITLES: Readonly<
       workArea: 'Past the work area',
       maxFeedRate: 'Feed above the machine max',
       spindleRange: 'Spindle speed out of range',
-      // UX audit 2026-12-08 #2 (DF291): every rule a check emits has its own title
+      // UX audit 2026-12-08 #2 (DF298): every rule a check emits has its own title
       // (finding-rules.test.ts), so none reads "Tool check failed"
       noTool: 'No tool',
       untargeted: 'No pass cuts it',

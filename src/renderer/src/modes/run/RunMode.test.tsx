@@ -17,6 +17,8 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { runStoreOf } from './run-store'
 import { resumePoints as planResumePoints } from './plan-info'
+import { setupFindings } from './PlanChecks'
+import type { PlanWarning } from '../../../../core/plan/checks'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
 import { Library } from '../../../../core/library/library'
 import { createMemoryLibraryStorage } from '../../../../core/library/memory-storage'
@@ -343,7 +345,8 @@ async function typeIn(t: Awaited<ReturnType<typeof renderRun>>, el: HTMLElement,
 /** Presses Tab until `target` has the focus (the dialog traps it, so Tab wraps); fails if never. */
 async function tabTo(t: Awaited<ReturnType<typeof renderRun>>, target: HTMLElement) {
   // DF228 RL3: the navigator now starts with the plan's operations (more Tab stops before the dialog)
-  for (let i = 0; i < 90 && document.activeElement !== target; i++) await t.user.tab()
+  // DF292: and Start run? lists the plan checks of the setup
+  for (let i = 0; i < 160 && document.activeElement !== target; i++) await t.user.tab()
   expect(target).toHaveFocus()
 }
 
@@ -1706,6 +1709,39 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
   })
 
+  // DF292: docs/modes/run.md#plan-checks-before-a-run-df292
+  it('Start run? lists the setup’s open Plan checks; a subject opens Plan on it', async () => {
+    const t = await renderRun()
+    const [bottom] = t.plan().setups
+    // the plan's own findings, as Plan lists them: the setup's errors and warnings
+    const all = (
+      (await t.bridge.call('plan.warning.list', { planId: t.plan().id })) as {
+        ok: true
+        value: { warnings: PlanWarning[] }
+      }
+    ).value.warnings
+    const own = setupFindings(all, t.plan(), bottom!.id)
+    expect(own.every((w) => w.severity !== 'info')).toBe(true)
+    expect(own.length, 'the setup has open checks').toBeGreaterThan(0)
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    const row = preflight.querySelector('[data-plan-checks]')!
+    await waitFor(() => expect(row).toHaveAttribute('data-plan-checks', String(own.length)))
+    expect(within(preflight).getByText('Plan checks')).toBeInTheDocument()
+    expect(row).not.toHaveTextContent('None open')
+    const list = within(preflight).getByRole('region', { name: 'Plan checks of this setup' })
+    expect(within(list).getAllByRole('listitem').length).toBeGreaterThan(0)
+    await expectNoAxeViolations()
+    // Show in Plan: Plan mode, the setup selected, the dialog closed
+    await t.user.click(within(preflight).getByRole('button', { name: 'Show in Plan' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Start run?' })).toBeNull())
+    expect(t.shell.ui.getState().mode).toBe('plan')
+    expect(t.shell.ui.getState().selection.plan).toBe(bottom!.id)
+  })
+
   it('several setups: one run per setup, the setup-change prompt between them (E2)', async () => {
     const t = await renderRun({ bottom: true })
     const [bottom, top] = t.plan().setups
@@ -1746,7 +1782,10 @@ describe('Run mode', () => {
       'listitem',
     )
     expect(cards[0]).toHaveTextContent(/^1Setup 2 cuts the top face: the stock sits top face up/)
-    expect(cards[1]).toHaveTextContent(/front-left corner, Z on its surface/)
+    // DF291: the corner and the face as the export's header names them
+    expect(cards[1]).toHaveTextContent(
+      /^2Set the work zero on the top face: X0 Y0 at its front-left corner \(front left on the machine\), Z0 on its surface\.$/,
+    )
     // DF208: the same tool stays in: Start says it cuts at once
     expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6')
     // DF216: the tool names in bold
@@ -1760,9 +1799,9 @@ describe('Run mode', () => {
     )
     // the zero to set and the part corner it is (M7)
     expect(within(prompt).getByText('Zero to set')).toBeInTheDocument()
-    expect(
-      within(prompt).getByText(/X0 Y0 at the front-left corner of the top.*front left corner/),
-    ).toBeInTheDocument()
+    expect(prompt.querySelector('[data-zero-to-set]')).toHaveTextContent(
+      'X0 Y0 at the front-left corner of the top face (front left on the machine) · Z0 on the top face',
+    )
     expect(within(prompt).getByText('Stock on the machine')).toBeInTheDocument()
     // DF88: "Zero X Y Z" is gone; the per-axis buttons stay in the prompt
     expect(within(prompt).getByRole('button', { name: 'Zero X' })).toBeEnabled()
@@ -3528,6 +3567,38 @@ const FUSION = [
   'M30',
   '%',
 ].join('\n')
+
+// Hardening DF293: docs/modes/run.md#no-machine-yet-df293
+describe('Run with no machine in the library (DF293)', () => {
+  it('New machine… adds one and Run chooses it: no dead end', async () => {
+    const library = (await Library.open(createMemoryLibraryStorage())).unwrap()
+    const d = await designDispatcher('App', 'mm', { library })
+    const bridge = createFakeBridge()
+    bridge.appScope(d, library)
+    scriptMachine(bridge)
+    const shell = createShell(bridge)
+    shell.ui.getState().setMode('run')
+    const r = renderUi(
+      <ShellProvider shell={shell}>
+        <App />
+      </ShellProvider>,
+    )
+    const nav = within(screen.getByRole('navigation', { name: 'Navigator' }))
+    expect(await nav.findByText('No machines')).toBeInTheDocument()
+    await r.user.click(nav.getByRole('button', { name: 'New machine…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New machine' })
+    await expectNoAxeViolations()
+    const name = within(dialog).getByRole('textbox', { name: 'Name' })
+    await r.user.clear(name)
+    await r.user.type(name, 'Router')
+    await r.user.click(within(dialog).getByRole('button', { name: 'Add machine' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New machine' })).toBeNull())
+    await waitFor(() =>
+      expect(nav.getByRole('combobox', { name: 'Machine' })).toHaveTextContent('Router'),
+    )
+    expect(nav.queryByText('No machines')).toBeNull()
+  })
+})
 
 describe('an external gCode file without a project (DF93)', () => {
   it('main hands the window a file: Run mode, its card and lines, pre-flight, run, status', async () => {

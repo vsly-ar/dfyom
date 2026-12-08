@@ -60,7 +60,7 @@ export function OperationInspector({
   const name = planOperationName(plan, op)
   const kind = view?.kind
   const { failed, send, update } = useOperationUpdate(plan, op, kind)
-  // DF293: the findings' one-click fixes (spindle range, recommended feed, slope finish)
+  // DF300: the findings' one-click fixes (spindle range, recommended feed, slope finish)
   const apply = useFindingFixes(plan)
 
   // a navigator row's error or warning count was clicked (DF67): focus the Checks block, once

@@ -8,7 +8,7 @@
 // "Bolt hole 1 · hex recess — 37 instances", whose instances show on request. Hardening DF228
 // RL10: an item with a `title` shows the title, and its sentence behind an (i) that is also the
 // card's description; in a dialog (`sentence="visible"`) the sentence stays under the title.
-// Plan's findings, Design's DFM warnings and reference warnings all have titles. Hardening DF293
+// Plan's findings, Design's DFM warnings and reference warnings all have titles. Hardening DF300
 // (UX audit 2026-12-08 #5): a group of one cause on several operations (`group.operations`) names
 // its operations, lists them on request, and carries one fix for all of them (`group.fix`).
 // Doc: docs/conventions/ui.md#warnings-and-dfm, #inventory-v01, #labels-not-sentences-df228
@@ -59,13 +59,13 @@ export interface WarningView {
     /** The item's name in the instance list ("Bolt hole 1 · hex recess · 3"; default `subject`). */
     instance?: string
     /**
-     * DF293: a group of one cause on several operations: the row's subject names the members'
+     * DF300: a group of one cause on several operations: the row's subject names the members'
      * distinct subjects (`labels.operations`), the list shows each once.
      */
     operations?: boolean
-    /** DF293: the collapsed row's sentence (each operation's own when they differ). */
+    /** DF300: the collapsed row's sentence (each operation's own when they differ). */
     text?: ReactNode
-    /** DF293: the collapsed row's fix, for every member at once (one undo step). */
+    /** DF300: the collapsed row's fix, for every member at once (one undo step). */
     fix?: { label: string; onApply: () => void }
   }
 }
@@ -79,7 +79,7 @@ export interface WarningGroupLabels {
   hide: string
   /** Accessible name of the instance list. */
   list: (of: string) => string
-  /** DF293: the words of a group over operations (`WarningView.group.operations`). */
+  /** DF300: the words of a group over operations (`WarningView.group.operations`). */
   operations?: {
     subject: (names: readonly string[]) => string
     show: (n: number) => string
@@ -165,7 +165,7 @@ export function WarningItem({
   const title = item.title
   const hideText = title !== undefined && sentence === 'info'
   const grouped = members.length > 1 && item.group !== undefined && labels.group !== undefined
-  // DF293: a group over operations lists each operation once
+  // DF300: a group over operations lists each operation once
   const ops = grouped && item.group!.operations === true ? labels.group!.operations : undefined
   const shownMembers =
     ops === undefined

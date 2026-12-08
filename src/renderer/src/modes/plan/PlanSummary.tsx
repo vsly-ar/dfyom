@@ -57,7 +57,7 @@ export function PlanSummary({
   const [, select] = usePlanSelection()
   const store = usePlanStore()
   const data = usePlanData(plan.id)
-  // DF293: one-click fixes of the findings (spindle range, recommended feed, slope finish)
+  // DF300: one-click fixes of the findings (spindle range, recommended feed, slope finish)
   const apply = useFindingFixes(editable(plan) ? plan : undefined)
   const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
   const ops = allPlanOperations(plan)
@@ -113,7 +113,7 @@ export function PlanSummary({
         <InspectorGroup title={m.warnings.title}>
           <WarningList
             labels={planWarningLabels}
-            // DF293: one cause on several operations is one card, with one fix for all
+            // DF300: one cause on several operations is one card, with one fix for all
             items={planWarningViews(warnings, plan, {
               onSelect: (id, w) => {
                 select(id)

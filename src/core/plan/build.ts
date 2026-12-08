@@ -440,7 +440,7 @@ export function createPlan(
   syncPasses(plan)
   const rough = chooseRoughTools(plan, c)
   if (rough.isErr()) return Err(rough.unwrapErr().withContext(where))
-  // DF292: a sloped floor's slope finish by default
+  // DF299: a sloped floor's slope finish by default
   const slope = addSlopeFinishes(plan, part.unwrap(), new Set(operations.map((o) => o.id)), c)
   if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
   return Ok(plan)
@@ -477,7 +477,7 @@ export function chooseRoughTools(
 }
 
 /**
- * UX audit 2026-12-08 #3 (hardening DF292): a sloped floor gets its slope finish by default. Each
+ * UX audit 2026-12-08 #3 (hardening DF299): a sloped floor gets its slope finish by default. Each
  * listed plan operation (new to the plan, or its floor sloped since the last rebuild) whose design
  * operation is sloped and takes a `slope` pass gets one with `slopeTool`'s automatic tool, when a
  * library tool fits and the operation has none yet; no tool fits: no pass (the `slopeSteps`
@@ -797,7 +797,7 @@ export function rebuildPlan(
   syncPasses(synced, current)
   const rough = chooseRoughTools(synced, c)
   if (rough.isErr()) return Err(rough.unwrapErr().withContext(where))
-  // DF292: a new sloped floor, or one sloped since, gets its slope finish by default
+  // DF299: a new sloped floor, or one sloped since, gets its slope finish by default
   const flatBefore = (id: string | undefined) => {
     const o = before.operations.find((x) => x.id === id)
     return o !== undefined && (o.kind === 'pocket' || o.kind === 'facing') && o.slope === undefined

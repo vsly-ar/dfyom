@@ -111,7 +111,7 @@ async function renderDrawing(o: { adaptive?: boolean; generate?: boolean } = {})
 }
 
 describe('Plan operation drawing (v0.7 PW9)', () => {
-  it('DF295: without a toolpath the sheet offers Generate, and draws once it ran; axe', async () => {
+  it('DF302: without a toolpath the sheet offers Generate, and draws once it ran; axe', async () => {
     const t = await renderDrawing({ generate: false })
     const empty = within(t.sheet).getByTestId('drawing-empty')
     expect(within(empty).getByText('No toolpath')).toBeInTheDocument()

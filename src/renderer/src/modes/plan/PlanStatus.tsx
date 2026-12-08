@@ -55,7 +55,7 @@ export function PlanStatus({ doc }: { doc: ProjectDoc }): React.JSX.Element | nu
           <div className={styles['statusWarnings']}>
             <WarningList
               labels={planWarningLabels}
-              // DF293: one cause on several operations is one card
+              // DF300: one cause on several operations is one card
               items={planWarningViews(warnings, plan, {
                 onSelect: (id) => {
                   select(id)

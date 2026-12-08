@@ -115,7 +115,7 @@ describe('plan.create', () => {
     expect(p.snapshots.filter((x) => x.kind === 'tool')).toHaveLength(4)
   })
 
-  it('without fitting tools, operations have no tool (plan.toolUnresolved, DF291: no noTool beside it)', async () => {
+  it('without fitting tools, operations have no tool (plan.toolUnresolved, DF298: no noTool beside it)', async () => {
     const s = await planSetup()
     // flat6 is the only profile tool: a 2 mm slot fits none
     await s.run('design.profile.update', {

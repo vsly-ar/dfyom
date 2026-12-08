@@ -50,6 +50,7 @@ import type {
 import type { LibraryChange } from '../../../core/library/library'
 import type { AsyncAppResult } from '../../../shared/result'
 import { DEFAULT_SETTINGS, type AppSettings } from '../../../shared/settings'
+import { setupExportPaths } from '../../../shared/export-paths'
 
 /**
  * A project runtime on the core fixture commands (`project.name.update`,
@@ -146,6 +147,8 @@ export interface FakeBridge extends PreloadApi {
     svg?: string | null
     /** File › Import… (IM9). */
     import?: string | null
+    /** DF303: the files "Export all setups" finds already there. */
+    existing?: readonly string[]
   }): void
   /** DF114: the recent projects `files.recent` answers. */
   setRecentProjects(projects: readonly RecentProjectView[]): void
@@ -309,7 +312,16 @@ export function createFakeBridge(
     reference: string | null
     svg: string | null
     import: string | null
-  } = { open: null, save: null, export: null, reference: null, svg: null, import: null }
+    existing: readonly string[]
+  } = {
+    open: null,
+    save: null,
+    export: null,
+    reference: null,
+    svg: null,
+    import: null,
+    existing: [],
+  }
   let planMetrics = (_planId: string): PlanMetricsReply | Promise<PlanMetricsReply> => ({
     ok: true,
     metrics: null,
@@ -507,6 +519,16 @@ export function createFakeBridge(
       chooseExport: (name) => {
         exportDialogNames.push(name)
         return Promise.resolve(fileChoice.export)
+      },
+      chooseExportAll: (name, count) => {
+        exportDialogNames.push(name)
+        const chosen = fileChoice.export
+        if (chosen === null) return Promise.resolve(null)
+        const targets = setupExportPaths(chosen, count)
+        return Promise.resolve({
+          targets,
+          existing: targets.filter((t) => fileChoice.existing.includes(t)),
+        })
       },
       chooseReference: () => Promise.resolve(fileChoice.reference),
       chooseSvg: () => Promise.resolve(fileChoice.svg),

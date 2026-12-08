@@ -111,7 +111,7 @@ export interface PlanWarningViewOptions {
 }
 
 /**
- * Hardening DF293 (UX audit 2026-12-08 #5): the views of a list of plan findings: each as
+ * Hardening DF300 (UX audit 2026-12-08 #5): the views of a list of plan findings: each as
  * `planWarningView`, with its one-click fix (`findingFix`) where it has one, and the findings of
  * one cause on several operations (the same code and title, not already a clone group) in one
  * repeat group over operations, so the list shows one card naming them, with one fix for all

@@ -1,4 +1,4 @@
-// UX audit 2026-12-08 #2 (hardening DF291): every rule the plan checks emit has its own finding
+// UX audit 2026-12-08 #2 (hardening DF298): every rule the plan checks emit has its own finding
 // title, so no check falls back to a code's generic title ("Tool check failed" for a missing slope
 // pass). Read off the core's source: the files whose checks become `plan.check` and
 // `plan.machine` findings. A rule a check emits under a code of its own (one title per code) is

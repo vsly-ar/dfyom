@@ -170,11 +170,18 @@ export interface PlanExportResult {
   readonly linksNote?: string
 }
 
-/** DF296: what "Export all setups" exports: the plan, the dialog's name, its setups. */
+/** DF303: what "Export all setups" exports: the plan, the dialog's name, its setups. */
 export interface ExportAllRequest {
   readonly planId: string
   readonly name: string
   readonly setups: readonly { readonly id: string; readonly label: string }[]
+}
+
+/** DF303: the export-all files to write, one per setup in machining order. */
+interface ExportAllWrite {
+  readonly planId: string
+  readonly setups: readonly { readonly id: string; readonly label: string }[]
+  readonly targets: readonly string[]
 }
 
 /** A region of the plan's simulated cut (`design.reference.compare`, source plan; V3). */
@@ -356,14 +363,16 @@ export interface PlanState {
   /** The deviation panel's last run (U4), of the plan it names. */
   readonly deviation: DeviationRun | undefined
   /** The export dialog shows this result, or the error. */
+  /** DF303: "Export all setups" found these setups' files already there: Replace or Cancel. */
+  readonly exportReplace: (ExportAllWrite & { readonly existing: readonly string[] }) | undefined
   readonly exported:
     | {
         readonly ok: true
         readonly result: PlanExportResult
         readonly setup?: string
-        /** DF296: every setup's file ("Export all setups"), in machining order. */
+        /** DF303: every setup's file ("Export all setups"), in machining order. */
         readonly files?: readonly { readonly setup: string; readonly result: PlanExportResult }[]
-        /** DF296: one setup of several was exported: the dialog offers them all. */
+        /** DF303: one setup of several was exported: the dialog offers them all. */
         readonly all?: ExportAllRequest
       }
     | { readonly ok: false; readonly error: AppErrorData }
@@ -418,7 +427,7 @@ export interface PlanState {
     all?: ExportAllRequest,
   ): Promise<void>
   /**
-   * DF296 (UX audit 2026-12-08 #11): exports every setup, one program each, beside the file the
+   * DF303 (UX audit 2026-12-08 #11): exports every setup, one program each, beside the file the
    * dialog chose: `<chosen stem>-s<n>.<ext>` (n: machining order, as `gcodeFileStem` names a
    * setup's file). Stops at the first failure, which the outcome dialog shows.
    */
@@ -427,6 +436,10 @@ export interface PlanState {
     name: string,
     setups: readonly { readonly id: string; readonly label: string }[],
   ): Promise<void>
+  /** DF303: replaces the existing files `exportReplace` lists and exports every setup. */
+  confirmExportReplace(): Promise<void>
+  /** DF303: keeps the existing files; nothing is exported. */
+  cancelExportReplace(): void
   closeExport(): void
   /**
    * Compares the plan's simulated cut with the part's reference (U4): a job, followed with
@@ -518,6 +531,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     bedHolePick: undefined,
     workholdingItem: undefined,
     exported: undefined,
+    exportReplace: undefined,
     deviation: undefined,
     choose: (planId) =>
       set({
@@ -652,41 +666,23 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     },
     async exportAll(planId, name, setups) {
       if (get().exporting || setups.length === 0) return
-      const target = await bridge.files.chooseExport(name)
-      if (target === null) return
-      set({ exporting: true, exported: undefined })
-      const cut = Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')) + 1
-      const file = target.slice(cut)
-      const dot = file.lastIndexOf('.')
-      const stem = dot > 0 ? file.slice(0, dot) : file
-      const ext = dot > 0 ? file.slice(dot) : '.nc'
-      const files: { setup: string; result: PlanExportResult }[] = []
-      let failed: AppErrorData | undefined
-      for (const [i, setup] of setups.entries()) {
-        // the OS dialog asked before replacing the chosen name; the setups' files beside it
-        // are the same program's, replaced as one export (as a re-export replaces each)
-        const r = await bridge.call('plan.export', {
-          planId,
-          setupId: setup.id,
-          target: `${target.slice(0, cut)}${stem}-s${i + 1}${ext}`,
-          confirm: true,
-        })
-        if (!r.ok) {
-          failed = r.error
-          break
-        }
-        files.push({ setup: setup.label, result: r.value as PlanExportResult })
+      const chosen = await bridge.files.chooseExportAll(name, setups.length)
+      if (chosen === null) return
+      const request = { planId, setups, targets: chosen.targets }
+      // the OS dialog asked only about the chosen name: existing setups' files are asked once
+      if (chosen.existing.length > 0) {
+        set({ exportReplace: { ...request, existing: chosen.existing } })
+        return
       }
-      round++
-      set({
-        exporting: false,
-        exported:
-          failed !== undefined
-            ? { ok: false, error: failed }
-            : { ok: true, result: files[0]!.result, files },
-      })
-      refresh()
+      await writeAll(request)
     },
+    async confirmExportReplace() {
+      const pending = get().exportReplace
+      if (pending === undefined) return
+      set({ exportReplace: undefined })
+      await writeAll(pending)
+    },
+    cancelExportReplace: () => set({ exportReplace: undefined }),
     closeExport: () => set({ exported: undefined }),
     async compareDeviation({ planId, partId, referenceId, threshold, basis }) {
       const was = get().deviation
@@ -792,6 +788,41 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
     if (data === undefined || tag === undefined) return
     const base = tag.slice(0, tag.lastIndexOf(':'))
     store.getState().want(base, data.planId)
+  }
+
+  /**
+   * DF303: exports every setup to its file (`confirm`: the OS dialog asked about the chosen name,
+   * the window about any setup's file already there); stops at the first failure.
+   */
+  async function writeAll(w: ExportAllWrite): Promise<void> {
+    store.setState({ exporting: true, exported: undefined })
+    const files: { setup: string; result: PlanExportResult }[] = []
+    let failed: AppErrorData | undefined
+    for (const [i, setup] of w.setups.entries()) {
+      const target = w.targets[i]
+      if (target === undefined) break
+      const r = await bridge.call('plan.export', {
+        planId: w.planId,
+        setupId: setup.id,
+        target,
+        confirm: true,
+      })
+      if (!r.ok) {
+        failed = r.error
+        break
+      }
+      files.push({ setup: setup.label, result: r.value as PlanExportResult })
+    }
+    round++
+    store.setState({
+      exporting: false,
+      exported:
+        // exportAll never starts without a setup: the first file is there unless one failed
+        failed !== undefined
+          ? { ok: false, error: failed }
+          : { ok: true, result: files[0]!.result, files },
+    })
+    refresh()
   }
 
   const value = <T>(r: CallReply): T | undefined => (r.ok ? (r.value as T) : undefined)

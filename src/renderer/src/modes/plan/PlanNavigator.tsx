@@ -570,7 +570,7 @@ function ToolpathSection({
           {busy ? m.toolpaths.generating : m.toolpaths.summary(ready, ops.length)}
         </p>
       ) : null}
-      {/* DF294: the whole plan's time once every toolpath is current, the split under (i) */}
+      {/* DF301: the whole plan's time once every toolpath is current, the split under (i) */}
       {totals !== undefined && !busy ? (
         <p className={`${styles['why']} ${styles['planTotal']}`} data-plan-total="">
           <span>{m.toolpaths.total(totals.seconds, totals.setups.length, totals.tools)}</span>
@@ -642,7 +642,7 @@ function ToolpathSection({
                     label: m.export.setup(setup.name, index + 1, plan.setups.length),
                   }
                 : undefined,
-              // DF296: the outcome offers every setup, one file each
+              // DF303: the outcome offers every setup, one file each
               several && plan.setups.every((s) => !setupExportBlocked(data?.warnings ?? [], s))
                 ? {
                     planId: plan.id,

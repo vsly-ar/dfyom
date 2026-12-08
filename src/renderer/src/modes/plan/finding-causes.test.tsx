@@ -1,4 +1,4 @@
-// Hardening DF293 (UX audit 2026-12-08 #5): plan findings of one cause on several operations are
+// Hardening DF300 (UX audit 2026-12-08 #5): plan findings of one cause on several operations are
 // one card naming the operations (listed on request), with one fix for all where the fix is
 // unambiguous (the spindle clamped to the machine, the recommended feed, a slope finish).
 // Doc: docs/conventions/ui.md#warnings-and-dfm
@@ -70,7 +70,7 @@ const feedView = (id: string, value: number, recommended: number | null) =>
     },
   }) as unknown as PlanOperationView
 
-describe('plan findings of one cause (DF293)', () => {
+describe('plan findings of one cause (DF300)', () => {
   it('one card per cause, naming its operations; one fix sends every operation’s edit', async () => {
     const apply = vi.fn()
     const select = vi.fn()

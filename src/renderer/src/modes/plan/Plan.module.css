@@ -1364,7 +1364,7 @@ button.deviationRow[aria-pressed='true'] {
   min-width: 0;
 }
 
-/* DF296: "Export all setups": one entry per file, its figures under it */
+/* DF303: "Export all setups": one entry per file, its figures under it */
 .exportFiles {
   display: flex;
   flex-direction: column;
@@ -1380,13 +1380,13 @@ button.deviationRow[aria-pressed='true'] {
   font-weight: 500;
 }
 
-/* DF293: a group's sentences, one per operation */
+/* DF300: a group's sentences, one per operation */
 .findingTexts {
   margin: 0;
   padding-left: var(--space-4);
 }
 
-/* DF294: the plan time with its (i) on one line */
+/* DF301: the plan time with its (i) on one line */
 .planTotal {
   display: flex;
   gap: var(--space-1);

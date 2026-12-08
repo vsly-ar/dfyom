@@ -147,7 +147,7 @@ describe('Plan workbench (v0.7 PW5)', () => {
     // Add pass offers the optional floor pass
     within(passesTab).getByRole('button', { name: 'Add pass' }).focus()
     await t.user.keyboard('{Enter}')
-    // DF297: the pass types in groups (a group with nothing to add is left out)
+    // DF304: the pass types in groups (a group with nothing to add is left out)
     const menu = await screen.findByRole('menu', { name: 'Add pass' })
     for (const name of ['Machining', 'Finishing', 'Decorative'])
       expect(within(menu).getByRole('group', { name })).toBeInTheDocument()

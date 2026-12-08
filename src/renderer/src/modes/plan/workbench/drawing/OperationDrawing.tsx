@@ -685,7 +685,7 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
             </LabelInfo>
           ) : null}
         </div>
-        {/* DF295 (UX audit 2026-12-08 #9): the sheet without a toolpath offers Generate */}
+        {/* DF302 (UX audit 2026-12-08 #9): the sheet without a toolpath offers Generate */}
         {nothing ? (
           <div className={styles['empty']} data-testid="drawing-empty">
             <LabelInfo label={m.noToolpath} info={planTip('drawing', m.noToolpathHint)}>

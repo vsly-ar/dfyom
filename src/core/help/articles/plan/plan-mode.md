@@ -53,7 +53,7 @@ With nothing selected, the plan's Metrics sum its program (operations already cu
 
 ## Export
 
-Export writes one gCode program per setup, with the tool changes the operator needs. An error in a setup's checks blocks its export; warnings do not. After exporting one setup of several, **Export all setups…** writes every setup's program beside the file you choose, named `<name>-s1.nc`, `<name>-s2.nc`, … in machining order.
+Export writes one gCode program per setup, with the tool changes the operator needs. An error in a setup's checks blocks its export; warnings do not. After exporting one setup of several, **Export all setups…** writes every setup's program beside the file you choose, named `<name>-s1.nc`, `<name>-s2.nc`, … in machining order. If some of those files are already there, it asks once before replacing them.
 
 ## Checks
 

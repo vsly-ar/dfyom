@@ -1,4 +1,4 @@
-// Hardening DF293: sends a plan finding's fix (finding-fixes.ts): one `plan.operation.update` per
+// Hardening DF300: sends a plan finding's fix (finding-fixes.ts): one `plan.operation.update` per
 // operation, a feeds override turned into the cutting pass's edit (`passArgsFor`), all as one
 // gesture so the fix is one undo step.
 // Doc: docs/conventions/ui.md#warnings-and-dfm

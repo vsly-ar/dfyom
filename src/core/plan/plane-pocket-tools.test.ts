@@ -63,7 +63,7 @@ describe('snapshot ids are never reused over an existing record', () => {
       const { warnings } = expectOk(t.d.query('plan.warning.list', { planId: t.planId }, t.ui))
         .value as { warnings: PlanWarning[] }
       const mine = warnings.filter((w) => w.planOperationId === op.id && w.severity === 'error')
-      // DF291: one cause, one finding (no `noTool` beside it)
+      // DF298: one cause, one finding (no `noTool` beside it)
       expect(mine.map((w) => [w.code, w.rule])).toEqual([['plan.toolUnresolved', 'noFittingTool']])
       expect(mine[0]).toMatchObject({
         field: 'tool',

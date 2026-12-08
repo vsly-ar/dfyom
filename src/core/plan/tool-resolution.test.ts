@@ -135,7 +135,7 @@ describe('plan.create resolves tools from the design tool field', () => {
         }),
       }),
     )
-    // DF291: one cause, one finding: no `noTool` beside it
+    // DF298: one cause, one finding: no `noTool` beside it
     expect(
       warnings(s, planId).filter(
         (w) => w.rule === 'noTool' && w.planOperationId === planOp(p, 'profile1').id,

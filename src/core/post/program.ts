@@ -256,6 +256,10 @@ export interface SetupHeader {
     readonly hinge: string
     readonly fixture: string
     readonly top: number
+    /** Hardening DF291: the footprint's side the hinge edge lies on (the fixture's low side). */
+    readonly side: 'front' | 'back' | 'left' | 'right'
+    /** DF291: the zero corner is this end of the hinge edge (absent: not on it). */
+    readonly zeroEnd?: 'left' | 'front'
   }
 }
 

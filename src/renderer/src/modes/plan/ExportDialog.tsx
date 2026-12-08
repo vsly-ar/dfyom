@@ -9,6 +9,7 @@ import { useShell } from '../../shell/ShellContext'
 import { IS_MAC } from '../../shell/shortcuts'
 import {
   Button,
+  ConfirmDialog,
   Dialog,
   DialogClose,
   ErrorMessage,
@@ -22,7 +23,49 @@ import styles from './Plan.module.css'
 
 const m = planMessages.export
 
-export function ExportDialog(): React.JSX.Element | null {
+export function ExportDialog(): React.JSX.Element {
+  return (
+    <>
+      <ExportOutcome />
+      <ReplaceExports />
+    </>
+  )
+}
+
+/**
+ * DF303: "Export all setups" found setups' files already there (the OS dialog asked only about
+ * the chosen name): asked once, naming them; Replace writes every setup, Cancel writes nothing.
+ */
+function ReplaceExports(): React.JSX.Element | null {
+  const store = usePlanStore()
+  const pending = usePlanState((s) => s.exportReplace)
+  if (pending === undefined) return null
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) store.getState().cancelExportReplace()
+      }}
+      title={m.replaceTitle(pending.existing.length)}
+      description={m.replaceDescription(pending.existing.length)}
+      extra={
+        <ul className={styles['exportFiles']} aria-label={m.replaceFiles}>
+          {pending.existing.map((p) => (
+            <li key={p}>
+              <TruncatedText as="p" className={styles['exportFile']} full={p}>
+                {fileName(p)}
+              </TruncatedText>
+            </li>
+          ))}
+        </ul>
+      }
+      confirmLabel={m.replace}
+      onConfirm={() => void store.getState().confirmExportReplace()}
+    />
+  )
+}
+
+function ExportOutcome(): React.JSX.Element | null {
   const store = usePlanStore()
   const { bridge } = useShell()
   const exported = usePlanState((s) => s.exported)
@@ -43,7 +86,7 @@ export function ExportDialog(): React.JSX.Element | null {
     )
   const r = exported.result
   const files = exported.files
-  // DF296: every setup's file, each with its own figures; "Show in Finder" reveals the first
+  // DF303: every setup's file, each with its own figures; "Show in Finder" reveals the first
   if (files !== undefined)
     return (
       <Dialog
@@ -113,7 +156,7 @@ export function ExportDialog(): React.JSX.Element | null {
           >
             {m.showInFolder(IS_MAC)}
           </Button>
-          {/* DF296: one setup of several exported: the others with it, one file each */}
+          {/* DF303: one setup of several exported: the others with it, one file each */}
           {all !== undefined ? (
             <Button
               icon={<Icon name="export-gcode" />}

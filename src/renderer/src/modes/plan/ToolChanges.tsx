@@ -158,7 +158,7 @@ export function setupTotals(
 }
 
 /**
- * Hardening DF294 (UX audit 2026-12-08 #8): the whole plan's time, the sum of its setups'
+ * Hardening DF301 (UX audit 2026-12-08 #8): the whole plan's time, the sum of its setups'
  * (`setupTotals`), each setup's, and how many tools it uses; undefined while a setup's is unknown.
  */
 export function planTotals(
