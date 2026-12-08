@@ -43,6 +43,8 @@ const BOTH_ENDS: LimitSwitches = {
   y: { min: -301, max: 0 },
   z: { max: 0 },
 }
+/** A number as the seek writes it in a jog. */
+const fmt = (n: number) => n.toFixed(3).replace(/\.?0+$/, '')
 function expectErr<T>(r: AppResult<T>) {
   expect(r.isErr()).toBe(true)
   return r.unwrapErr()
@@ -195,9 +197,9 @@ describe('runWorkAreaSeek (DF221)', () => {
       'settings',
       'raise',
       'homex',
+      'homey',
       'farx',
       'backx',
-      'homey',
       'fary',
       'backy',
       'restore',
@@ -240,6 +242,132 @@ describe('runWorkAreaSeek (DF221)', () => {
       expect(t.settings()).toEqual({ 20: 1, 21: 1 })
     })
   }
+
+  // ── DF267: rapids, the margin, the estimate too large or too small, the next axis along ──
+
+  const jogs = (sent: readonly string[]) => sent.filter((l) => l.startsWith('$J='))
+  /** The feed of a jog line. */
+  const feedOf = (l: string) => Number(/F([\d.]+)$/.exec(l)?.[1])
+
+  it('rapids to the margin short of the expected far switch, then seeks at the homing feed (DF267)', async () => {
+    const emu = homed(BOTH_ENDS)
+    const t = port(emu)
+    const r = expectOk(await runWorkAreaSeek(t.port, spec(['x'])))
+    expect(r.axes[0]!.travel).toBeCloseTo(402, 1)
+    const home = r.axes[0]!.home
+    // margin max(10, 10 % of 400) = 40: the rapid ends 360 mm from the home touch
+    const rapid = jogs(t.sent).find((l) => l.includes(`X${fmt(home - 360)} `))
+    expect(rapid).toBeDefined()
+    // its stop takes at most half the margin: v²/2a + v·0.1 s ≤ 20 mm at $120=200 (≈ 4299 mm/min)
+    const v = feedOf(rapid!) / 60
+    expect((v * v) / (2 * 200) + v * 0.1).toBeLessThanOrEqual(20.001)
+    expect(feedOf(rapid!)).toBeGreaterThan(500)
+    expect(feedOf(rapid!)).toBeLessThanOrEqual(6000)
+    // then the bounded seek at $25
+    expect(t.sent).toContain(`$J=G21 G53 X${fmt(home - 450)} F500`)
+    // back: a rapid to the margin short of the home switch
+    expect(jogs(t.sent).some((l) => l.includes(`X${fmt(home - 40)} `) && feedOf(l) > 500)).toBe(
+      true,
+    )
+    expect(t.settings()).toEqual({ 20: 1, 21: 1 })
+  })
+
+  it('the estimate too large: the switch met on the rapid, measured slowly (DF267)', async () => {
+    // $130=400, the far switch at 250 mm: the rapid to 360 mm meets it
+    const emu = homed({ x: { min: -250, max: 0 }, y: { min: -301, max: 0 }, z: { max: 0 } })
+    const t = port(emu)
+    const r = expectOk(await runWorkAreaSeek(t.port, spec(['x'])))
+    expect(r.positionUnverified).toBe(false)
+    expect(r.axes[0]!.travel).toBeCloseTo(250, 1)
+    expect(r.axes[0]!.lostSteps).toBe(false)
+    // no seek at the homing feed toward the bound: the rapid found it
+    expect(
+      t.sent.some((l) => l.endsWith(' F500') && l.includes(`X${fmt(r.axes[0]!.home - 450)}`)),
+    ).toBe(false)
+    expect(t.settings()).toEqual({ 20: 1, 21: 1 })
+  })
+
+  it('the estimate too small: the library travel aims short, the bound reaches past $130 (DF267)', async () => {
+    const emu = homed(BOTH_ENDS)
+    const t = port(emu)
+    // the library says 300 mm: the rapid aims at the smaller (300 − 30), the bound at the larger
+    const r = expectOk(
+      await runWorkAreaSeek(t.port, spec(['x'], { libraryTravel: [300, 300, 80] })),
+    )
+    const home = r.axes[0]!.home
+    expect(r.axes[0]!.travel).toBeCloseTo(402, 1)
+    expect(jogs(t.sent).some((l) => l.includes(`X${fmt(home - 270)} `))).toBe(true)
+    expect(t.sent).toContain(`$J=G21 G53 X${fmt(home - 450)} F500`)
+    // a library travel larger than $130 widens the bound
+    const emu2 = homed({ x: { min: -480, max: 0 }, y: { min: -301, max: 0 }, z: { max: 0 } })
+    const t2 = port(emu2)
+    const r2 = expectOk(
+      await runWorkAreaSeek(t2.port, spec(['x'], { libraryTravel: [450, 300, 80] })),
+    )
+    expect(r2.axes[0]!.travel).toBeCloseTo(480, 1)
+    expect(t2.sent).toContain(`$J=G21 G53 X${fmt(r2.axes[0]!.home - 505)} F500`)
+  })
+
+  it('every home switch first, then Y rides along on X’s rapid home (DF267)', async () => {
+    const emu = homed(BOTH_ENDS)
+    const t = port(emu)
+    const steps: SeekProgress[] = []
+    const r = expectOk(
+      await runWorkAreaSeek(t.port, spec(['x', 'y'], { progress: (p) => steps.push(p) })),
+    )
+    expect(steps.map((s) => `${s.step}${s.axis ?? ''}`)).toEqual([
+      'settings',
+      'raise',
+      'homex',
+      'homey',
+      'farx',
+      'backx',
+      'fary',
+      'backy',
+      'restore',
+    ])
+    const [x, y] = r.axes
+    expect(x!.travel).toBeCloseTo(402, 1)
+    expect(y!.travel).toBeCloseTo(301, 1)
+    expect(x!.lostSteps || y!.lostSteps).toBe(false)
+    // one jog moves X home and Y toward its far switch (300 − 30 mm out); Y's own rapid is not sent
+    const both = jogs(t.sent).filter((l) => /X-?[\d.]+ Y-?[\d.]+/.test(l))
+    expect(both).toHaveLength(1)
+    expect(both[0]).toContain(`X${fmt(x!.home - 40)} Y${fmt(y!.home - 270)}`)
+    expect(jogs(t.sent).filter((l) => l.includes(`Y${fmt(y!.home - 270)}`))).toHaveLength(1)
+    // Z never moves with them
+    expect(jogs(t.sent).some((l) => /Z/.test(l) && /[XY]/.test(l))).toBe(false)
+    expect(t.settings()).toEqual({ 20: 1, 21: 1 })
+  })
+
+  it('the next axis meets its far switch on the shared rapid: off it, both measured (DF267)', async () => {
+    // Y's switch at 120 mm, well short of the 270 mm rapid
+    const emu = homed({ x: { min: -402, max: 0 }, y: { min: -120, max: 0 }, z: { max: 0 } })
+    const t = port(emu)
+    const r = expectOk(await runWorkAreaSeek(t.port, spec(['x', 'y'])))
+    const [x, y] = r.axes
+    expect(r.positionUnverified).toBe(false)
+    expect(x!.travel).toBeCloseTo(402, 1)
+    expect(x!.lostSteps).toBe(false)
+    expect(y!.travel).toBeCloseTo(120, 1)
+    expect(y!.lostSteps).toBe(false)
+    expect(t.settings()).toEqual({ 20: 1, 21: 1 })
+  })
+
+  it('with Z: Z alone first, X and Y after it is back at the top (DF267)', async () => {
+    const emu = homed({
+      x: { min: -402, max: 0 },
+      y: { min: -301, max: 0 },
+      z: { min: -81, max: 0 },
+    })
+    const t = port(emu)
+    const r = expectOk(await runWorkAreaSeek(t.port, spec(['x', 'y', 'z'])))
+    expect(r.axes.map((a) => a.axis)).toEqual(['z', 'x', 'y'])
+    expect(r.axes[0]!.travel).toBeCloseTo(81, 1)
+    // no jog moves Z with another axis
+    expect(jogs(t.sent).some((l) => /Z/.test(l) && /[XY]-?\d/.test(l))).toBe(false)
+    expect(t.settings()).toEqual({ 20: 1, 21: 1 })
+  })
 
   it('refuses when the controller never reports Pn:, before any long move', async () => {
     const emu = homed()

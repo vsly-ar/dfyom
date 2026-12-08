@@ -353,6 +353,52 @@ export function seekBackOffMm(
   return Math.max(3 * pullOff, overshoot + pullOff)
 }
 
+/**
+ * Hardening DF267: the seek rapids to this far short of a switch it expects (mm): at least
+ * `SEEK_RAPID_MARGIN_MM`, or `SEEK_RAPID_MARGIN_SHARE` of the expected travel when that is more.
+ */
+export const SEEK_RAPID_MARGIN_MM = 10
+export const SEEK_RAPID_MARGIN_SHARE = 0.1
+
+/** DF267: the rapid margin of an axis with `travel` (mm) expected between its switches. */
+export function seekRapidMargin(travel: number): number {
+  return Math.max(SEEK_RAPID_MARGIN_MM, SEEK_RAPID_MARGIN_SHARE * travel)
+}
+
+/**
+ * DF267: the travel the seek expects between the switches of axis `i` (the smaller of the
+ * controller's `$13n` and the library machine's travel, so a rapid never aims further than either
+ * says) and the search bound's travel (the larger, so a switch further out is still found).
+ */
+export function seekTravels(
+  controller: number,
+  library: number | undefined,
+): { readonly expected: number; readonly search: number } {
+  const known = library !== undefined && library > 0 ? [controller, library] : [controller]
+  return { expected: Math.min(...known), search: Math.max(...known) }
+}
+
+/**
+ * DF267: the rapid feed of axis `i` (mm/min): its maximum rate (`$110–$112`), lowered so that a
+ * stop from it (v²/2a at `$120–$122`, plus `SEEK_LATENCY_MS` of reporting) takes at most half of
+ * `margin`; never below the fast feed; without `$11n` the fast feed (no rapid).
+ */
+export function seekRapidFeed(
+  settings: Readonly<Record<string, number>>,
+  i: number,
+  margin: number,
+): number {
+  const { fast } = seekFeeds(settings, i)
+  const rate = settings[`11${i}`]
+  if (rate === undefined || !(rate > 0)) return fast
+  const a = settings[`12${i}`]
+  const accel = a !== undefined && a > 0 ? a : SEEK_DEFAULT_ACCEL
+  const latency = SEEK_LATENCY_MS / 1000
+  // v²/2a + v·latency = margin/2  →  v = −a·latency + √((a·latency)² + a·margin)
+  const v = -accel * latency + Math.sqrt((accel * latency) ** 2 + accel * margin)
+  return Math.max(fast, Math.min(rate, v * 60))
+}
+
 /** One calibrated axis (MPos, mm): where the switches closed. */
 export interface SeekAxisResult {
   readonly axis: WorkAreaAxis

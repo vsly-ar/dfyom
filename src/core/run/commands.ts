@@ -622,13 +622,36 @@ export const runWorkAreaCalibrate = defineCommand({
   }),
   async run(_doc, args, ctx) {
     const axes = [...new Set(args.axes)]
-    const r = await actStoppable(ctx, { kind: 'workAreaCalibrate', axes }, 'run.workArea.calibrate')
+    const libraryTravel = libraryTravelOf(ctx.services)
+    const r = await actStoppable(
+      ctx,
+      {
+        kind: 'workAreaCalibrate',
+        axes,
+        ...(libraryTravel === undefined ? {} : { libraryTravel }),
+      },
+      'run.workArea.calibrate',
+    )
     return r.map((v) => {
       const o = v as { axes: z.output<typeof SeekAxisResultSchema>[]; positionUnverified: boolean }
       return { axes: o.axes, positionUnverified: o.positionUnverified }
     })
   },
 })
+
+/**
+ * Hardening DF267: the connection's library machine travel (mm, X Y Z), the calibration's second
+ * estimate beside `$13n` (the rapids aim at the smaller, the search bound at the larger).
+ */
+function libraryTravelOf(services: Services): Vec3 | undefined {
+  const m = machineOf(services, 'run.workArea.calibrate')
+  if (m.isErr()) return undefined
+  const id = m.unwrap().libraryMachineId
+  const found = id === undefined ? undefined : services.library?.lookup('machine', id)
+  if (found?.state !== 'found' || !(found.item.values instanceof Machine)) return undefined
+  const t = found.item.values.travel
+  return [t.x.canonical, t.y.canonical, t.z.canonical]
+}
 
 /** DF221: the dialog's Stop calibration: a jog cancel; the calibration ends, settings back. */
 export const runWorkAreaCalibrateStop = defineCommand({
