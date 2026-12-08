@@ -14,7 +14,7 @@ The flat view shows the shape in its [[shapes#shape-frame|shape frame]], or flat
 
 ## Segments
 
-A path item is a start point and a list of segments, one row each. A new path is its **Start** row only: **Add segment** adds one after the selected row, and the path draws once it has segments (a closed path needs at least two). The Start row stays; any segment can be removed. Each row has:
+A path item is a start point and a list of segments, one row each. A new path is its **Start** row only: **Add segment** adds a short line after the selected row, placed where it crosses nothing, and the path draws once it has segments (a closed path needs at least two). The Start row stays; any segment can be removed. Each row has:
 
 - **Type**: a **Line** goes straight to its end point; an **Arc** curves to it with a radius; a **Tangent arc** curves on in the direction of the segment before, so the joint has no kink ([[tangent-arc]]).
 - **End X**, **End Y**: where the segment ends, in the shape frame. The next segment starts there.

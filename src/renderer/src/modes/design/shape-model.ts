@@ -210,32 +210,104 @@ export function newItemArgs(kind: DrawnItemKind, units: UnitSystem): Record<stri
   }
 }
 
-/** A new segment after `after` (index; −1 = first): a line continuing from its end. */
+type P2 = readonly [number, number]
+
+/** Whether segments ab and cd cross or touch (collinear overlap included). */
+function segmentsMeet(a: P2, b: P2, c: P2, d: P2): boolean {
+  const eps = 1e-9
+  const orient = (p: P2, q: P2, r: P2) =>
+    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+  const on = (p: P2, q: P2, r: P2) =>
+    Math.min(p[0], q[0]) - eps <= r[0] &&
+    r[0] <= Math.max(p[0], q[0]) + eps &&
+    Math.min(p[1], q[1]) - eps <= r[1] &&
+    r[1] <= Math.max(p[1], q[1]) + eps
+  const o1 = orient(a, b, c)
+  const o2 = orient(a, b, d)
+  const o3 = orient(c, d, a)
+  const o4 = orient(c, d, b)
+  if (
+    ((o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps)) &&
+    ((o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps))
+  )
+    return true
+  return (
+    (Math.abs(o1) <= eps && on(a, b, c)) ||
+    (Math.abs(o2) <= eps && on(a, b, d)) ||
+    (Math.abs(o3) <= eps && on(c, d, a)) ||
+    (Math.abs(o4) <= eps && on(c, d, b))
+  )
+}
+
+/**
+ * A new segment after `after` (index; −1 = first): a line of one grid step from its end, turning
+ * left of the previous segment, else straight on, else right (then two and three steps), the first
+ * whose end is on no other point and whose new edges (to it, and on from it to the next point or,
+ * closed, the start) cross no other segment (arcs read as their chords). Hardening DF353 (UX audit
+ * 2026-12-08 2 #7): the fourth Add on a closed 10 mm square no longer ends on the start (a
+ * zero-length closing edge, refused); never a degenerate segment. Doc: docs/conventions/ui.md#shape-editor
+ */
 export function newSegment(
   path: Extract<ItemNumbers, { kind: 'path' }>,
   dto: Extract<ShapeItemDTO, { kind: 'path' }>,
   after: number,
   units: UnitSystem,
 ): ShapeSegment<string> {
-  const end = (k: number): readonly [number, number] =>
-    k < 0 ? path.start : (path.segments[k]?.to ?? path.start)
-  const p = end(after)
-  const prev = end(after - 1)
+  const n = path.segments.length
+  const at = Math.max(-1, Math.min(after, n - 1))
+  const end = (k: number): P2 => (k < 0 ? path.start : (path.segments[k]?.to ?? path.start))
+  const p = end(at)
+  const prev = end(at - 1)
   const dx = p[0] - prev[0]
   const dy = p[1] - prev[1]
   const d = Math.hypot(dx, dy)
   const step = units === 'mm' ? 10 : 12.7
-  const [ux, uy] = d > 1e-9 ? [-dy / d, dx / d] : [1, 0]
+  const [ax, ay] = d > 1e-9 ? [dx / d, dy / d] : [0, -1]
+  // the point after the new one: the next segment's end, or the start of a closed path
+  const next: P2 | undefined =
+    at + 1 < n ? end(at + 1) : path.closed && n > 0 ? path.start : undefined
+  const points: P2[] = [path.start, ...path.segments.map((x) => x.to)]
+  // the edges that stay: every segment's chord but the one replaced (p → next), and the closing one
+  const edges: [P2, P2][] = []
+  for (let k = 0; k < n; k++) if (k !== at + 1) edges.push([end(k - 1), end(k)])
+  if (path.closed && n > 0 && at + 1 < n) edges.push([end(n - 1), path.start])
+  const far = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]) > step / 4
+  const crosses = (a: P2, b: P2) =>
+    edges.some(([c, e]) => {
+      // a shared end point is a joint, not a crossing
+      const shares = !far(a, c) || !far(a, e) || !far(b, c) || !far(b, e)
+      return shares ? false : segmentsMeet(a, b, c, e)
+    })
+  const fits = (c: P2) =>
+    points.every((q) => far(c, q)) && !crosses(p, c) && (next === undefined || !crosses(c, next))
+  const turns: P2[] = [
+    [-ay, ax],
+    [ax, ay],
+    [ay, -ax],
+  ]
+  let pick: P2 | undefined
+  for (const scale of [1, 2, 3]) {
+    for (const [ux, uy] of turns) {
+      const c: P2 = [p[0] + ux * step * scale, p[1] + uy * step * scale]
+      if (fits(c)) {
+        pick = c
+        break
+      }
+    }
+    if (pick !== undefined) break
+  }
+  // nothing clear: the middle of the edge it replaces (or one step left)
+  pick ??=
+    next !== undefined && far(p, next)
+      ? [(p[0] + next[0]) / 2, (p[1] + next[1]) / 2]
+      : [p[0] - ay * step, p[1] + ax * step]
   const source = (k: number, axis: 0 | 1, mm: number) =>
     dragSource(
       k < 0 ? dto.start[axis] : (dto.segments[k]?.to[axis] ?? dto.start[axis]),
       mm,
       units === 'mm' ? 0.01 : 0.0254,
     )
-  return {
-    kind: 'line',
-    to: [source(after, 0, p[0] + ux * step), source(after, 1, p[1] + uy * step)],
-  }
+  return { kind: 'line', to: [source(at, 0, pick[0]), source(at, 1, pick[1])] }
 }
 
 /** A segment of another type with the same end point (an arc's radius: the chord, so it is valid). */

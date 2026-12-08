@@ -142,15 +142,14 @@ export function SegmentList({
     const focus = Math.min(k, n - 2)
     if (focus >= 0) requestAnimationFrame(() => numbers.current.get(focus)?.focus())
   }
-  const addRow = () => {
-    const after = selected ?? n - 1
+  // DF353: after the selected row (kept in range); the new row is selected only once taken, so a
+  // refused add never leaves a selection past the list
+  const addRow = async () => {
+    const after = Math.min(selected ?? n - 1, n - 1)
     const next = [...segments]
     next.splice(after + 1, 0, newSegment(path, dto, after, ctx.part.units))
-    sendSegments(
-      next,
-      remapFillets((v) => (v > after + 1 ? v + 1 : v)),
-    )
-    onSelect(after + 1)
+    const fl = remapFillets((v) => (v > after + 1 ? v + 1 : v))
+    if (await ctx.trySend({ segments: next, fillets: fl })) onSelect(after + 1)
   }
   const setFillet = (vertex: number, radius: string | undefined) => {
     const rest = fillets.filter((f) => f.vertex !== vertex)
@@ -274,7 +273,7 @@ export function SegmentList({
       heading={label}
       info={t.tips.type}
       actions={
-        <Button size="sm" variant="ghost" icon={<Icon name="add" />} onClick={addRow}>
+        <Button size="sm" variant="ghost" icon={<Icon name="add" />} onClick={() => void addRow()}>
           {t.add}
         </Button>
       }

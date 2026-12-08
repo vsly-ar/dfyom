@@ -16,6 +16,7 @@ import {
   itemNumbers,
   liveSource,
   newItemArgs,
+  newSegment,
   niceStep,
   numberAtPath,
 } from './shape-model'
@@ -137,5 +138,29 @@ describe('offset items (design-llm-first.md § Offset item)', () => {
       source: 'shapeCycle',
     })
     expect(definitionNumbers([offset])![0]).not.toHaveProperty('source')
+  })
+})
+
+describe('newSegment (DF353)', () => {
+  it('a closed square gets a fourth point clear of the start, then more, never on a point', () => {
+    type PathDTO = Extract<ShapeItemDTO, { kind: 'path' }>
+    let dto: PathDTO = {
+      kind: 'path',
+      op: 'add',
+      start: [len('0'), len('0')],
+      segments: [],
+      closed: true,
+    }
+    for (let k = 0; k < 8; k++) {
+      const nums = itemNumbers(dto) as Extract<ReturnType<typeof itemNumbers>, { kind: 'path' }>
+      const seg = newSegment(nums, dto, k - 1, 'mm')
+      const to = seg.to.map(Number)
+      const pts = [nums.start, ...nums.segments.map((x) => x.to)]
+      for (const q of pts) expect(Math.hypot(to[0]! - q[0], to[1]! - q[1])).toBeGreaterThan(1)
+      dto = {
+        ...dto,
+        segments: [...dto.segments, { kind: 'line', to: [len(seg.to[0]), len(seg.to[1])] }],
+      }
+    }
   })
 })
