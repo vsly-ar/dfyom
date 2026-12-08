@@ -2,7 +2,8 @@
 // foot while the Simulation view shows. Play/pause, the time scrubber (ticks where the scope's
 // passes start; arrow keys step it), the time, the speed, the scope (Operation · Pass) and the
 // (i); a state chip with its own (i) while the stock is laid, a toolpath is missing, the setup is
-// a side one or the toolpaths are outdated. Labels only; sentences under (i).
+// a side one or the toolpaths are outdated; SM-10f: "Tilted" while a tilted setup plays on the
+// stock model. Labels only; sentences under (i).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
 import { planSimMessages as m } from '../../../../messages/plan-sim'
 import { planTip } from '../../../../messages/plan-help'
@@ -38,8 +39,6 @@ function chipOf(
       return { label: m.waiting, tone: 'warning', hint: m.waitingHint }
     case 'side':
       return { label: m.side, tone: 'neutral', hint: m.sideHint }
-    case 'tilted':
-      return { label: m.tilted, tone: 'neutral', hint: m.tiltedHint }
     case 'empty':
       return { label: m.empty, tone: 'neutral', hint: m.emptyHint }
     case 'error':
@@ -71,6 +70,7 @@ export function SimulationBar({
   const marks = usePlanSim((s) => s.marks)
   const outdated = usePlanSim((s) => s.outdated)
   const sides = usePlanSim((s) => s.sides)
+  const tilted = usePlanSim((s) => s.tilted)
   const ready = status === 'ready'
   const chip = chipOf(status)
   const step = duration > 0 ? Math.max(duration / 1000, 0.01) : 1
@@ -145,6 +145,14 @@ export function SimulationBar({
           <StatusChip tone="warning">{m.outdated}</StatusChip>
           <Info label={m.outdated} align="end">
             {planTip('simulation', m.outdatedHint)}
+          </Info>
+        </span>
+      ) : null}
+      {ready && tilted ? (
+        <span className={styles['state']} data-testid="plan-sim-tilted">
+          <StatusChip tone="neutral">{m.tilted}</StatusChip>
+          <Info label={m.tilted} align="end">
+            {planTip('tilted', m.tiltedHint)}
           </Info>
         </span>
       ) : null}

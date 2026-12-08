@@ -4,11 +4,18 @@
  * main thread and posts its changed tiles (`plan-sim-host.ts`).
  * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw10
  */
-import { createPlanSimHost, tileBuffers, type PlanSimRequest } from './plan-sim-host'
+import { createPlanSimHost, meshBuffers, tileBuffers, type PlanSimRequest } from './plan-sim-host'
 
 const host = createPlanSimHost(
   (reply) =>
-    self.postMessage(reply, { transfer: reply.type === 'tiles' ? tileBuffers(reply.tiles) : [] }),
+    self.postMessage(reply, {
+      transfer:
+        reply.type === 'tiles'
+          ? tileBuffers(reply.tiles)
+          : reply.type === 'mesh'
+            ? meshBuffers(reply.mesh)
+            : [],
+    }),
   (fn) => setTimeout(fn, 0),
 )
 

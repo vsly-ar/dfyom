@@ -1,0 +1,61 @@
+// SM-10f: the window's Plan simulation of a tilted setup (the store with its host on this thread):
+// the job laid on the truth, its surface as `tiltedMesh`, ready to play; a seek sends the surface
+// at the new time (less material forward, the start again back); no column tiles.
+// Doc: docs/architecture/stock-model.md#sm-10f-implemented
+import { describe, expect, it } from 'vitest'
+import { expectOk } from '../../../../../../shared/testing/result'
+import type { CutToolpathEntry } from '../../../../../../core/plan/in-process-stock'
+import { loadPlan } from '../../../../../../core/plan/plan'
+import { planSimInput } from '../../../../../../core/plan/sim/job'
+import { tiltedPlan } from '../../../../../../core/plan/tilted.fixture'
+import { meshVolume } from '../../../../../../core/stock/mesh'
+import { createPlanSimStore } from './plan-sim-store'
+
+const until = async (ok: () => boolean, ms = 20_000) => {
+  const end = Date.now() + ms
+  while (!ok()) {
+    if (Date.now() > end) throw new Error('timed out')
+    await new Promise((r) => setTimeout(r, 5))
+  }
+}
+
+describe('the Plan simulation of a tilted setup (SM-10f)', () => {
+  it('plays on the truth: its surface laid, forward and back', async () => {
+    const t = await tiltedPlan()
+    const { jobId } = (await t.run('plan.toolpath.generate', { planId: t.planId })) as {
+      jobId: string
+    }
+    expectOk(await t.d.job(jobId).unwrap().result)
+    const plan = expectOk(loadPlan(t.d.doc, t.planId, 'test'))
+    const dto = t.d.doc.plans[t.planId]!
+    const toolpathOf = (planOperationId: string) =>
+      expectOk(t.d.query('plan.toolpath.get', { planId: t.planId, planOperationId }, t.ui))
+        .value as CutToolpathEntry
+    const op = dto.setups.find((s) => s.plane !== undefined)!.operations[0]!.id
+    const input = planSimInput(plan, dto, { kind: 'operation', planOperationId: op }, toolpathOf)
+    expect(input.kind).toBe('ready')
+    if (input.kind !== 'ready') return
+
+    const store = createPlanSimStore()
+    store.getState().setActive(true)
+    store.getState().load(input)
+    expect(store.getState().tilted).toBe(true)
+    await until(() => store.getState().status === 'ready')
+    const start = store.getState().tiltedMesh!
+    expect(start).toBeDefined()
+    expect(store.getState().stockId).toBeUndefined()
+    expect(store.source.get()).toBeUndefined()
+    expect(store.getState().tip).toBeDefined()
+
+    store.getState().seek(input.job.duration)
+    await until(() => store.getState().tiltedMesh !== start)
+    const end = store.getState().tiltedMesh!
+    expect(meshVolume(end)).toBeLessThan(meshVolume(start) - 1000)
+
+    store.getState().seek(0)
+    await until(() => store.getState().tiltedMesh !== end)
+    expect(meshVolume(store.getState().tiltedMesh!)).toBeCloseTo(meshVolume(start), 3)
+    store.getState().setActive(false)
+    expect(store.getState().tiltedMesh).toBeUndefined()
+  }, 120_000)
+})

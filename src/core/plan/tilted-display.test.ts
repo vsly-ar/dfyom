@@ -1,14 +1,19 @@
-// Stock model SM-10e: what the window draws of a tilted setup. Plan's simulation of a tilted
-// operation is `tilted` (not played); the in-process stock `through` it counts it and every
-// operation before it as cut; the window's frame from a plane's geometry is the plan's.
-// Doc: docs/architecture/stock-model.md#sm-10e-implemented
+// Stock model SM-10e/SM-10f: what the window draws of a tilted setup. Plan's simulation of a
+// tilted operation plays on the truth (`TiltedPlanSimulation`): at its end the truth `through` the
+// operation, back and forth by its keyframes; the window's frame from a plane's geometry is the
+// plan's.
+// Doc: docs/architecture/stock-model.md#sm-10e-implemented, #sm-10f-implemented
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { planeGeometry } from '../design/plane'
-import { inProcessStockInput, type CutToolpathEntry } from './in-process-stock'
+import { inProcessCell, inProcessStockInput, type CutToolpathEntry } from './in-process-stock'
 import { loadPlan } from './plan'
 import { setupFrameIn, setupFrameOf } from './setup-frame'
 import { planSimInput } from './sim/job'
+import { TiltedPlanSimulation } from './sim/tilted-engine'
+import { dexelMesh } from '../stock/dexel-mesh'
+import { meshVolume, type InProcessStockMesh } from '../stock/mesh'
+import { simulateStock } from '../stock/simulate-stock'
 import { TILTED_STOCK, tiltedPlan } from './tilted.fixture'
 
 describe('a tilted setup in the window (SM-10e)', () => {
@@ -26,10 +31,18 @@ describe('a tilted setup in the window (SM-10e)', () => {
     const [axis, tilted] = plan.setups
     const tiltedOp = dto.setups.find((s) => s.plane !== undefined)!.operations[0]!.id
 
-    // Plan's simulation: a tilted scope is not played
-    expect(
-      planSimInput(plan, dto, { kind: 'operation', planOperationId: tiltedOp }, toolpathOf).kind,
-    ).toBe('tilted')
+    // SM-10f: Plan's simulation of a tilted scope plays on the truth in the setup's WCS
+    const sim = planSimInput(
+      plan,
+      dto,
+      { kind: 'operation', planOperationId: tiltedOp },
+      toolpathOf,
+    )
+    expect(sim.kind).toBe('ready')
+    if (sim.kind !== 'ready') return
+    expect(sim.job.tilted).toBeDefined()
+    expect(sim.job.cell).toBe(inProcessCell(TILTED_STOCK))
+    expect(sim.job.fromBelow).toBe(false)
 
     // the in-process stock: nothing cut, nothing drawn; through the tilted operation, all of it
     expect(inProcessStockInput(plan, toolpathOf).kind).toBe('none')
@@ -43,6 +56,38 @@ describe('a tilted setup in the window (SM-10e)', () => {
     const first = axis!.operations.at(-1)!.id
     const before = inProcessStockInput(plan, toolpathOf, undefined, [], first)
     expect(before.kind === 'ready' && before.operations).toEqual(axis!.operations.map((o) => o.id))
+
+    // the played truth: start (the axis pocket cut), the end equal to the stock through the
+    // tilted operation, a seek back to the start and forward again the same
+    const played = expectOk(TiltedPlanSimulation.create(sim.job, 1))
+    const volume = (m: InProcessStockMesh | undefined) => (m === undefined ? NaN : meshVolume(m))
+    const v0 = volume(played.mesh())
+    const box = 100 * 60 * 30
+    expect(v0).toBeLessThan(box - 300) // the Ø14 × 3 top pocket is in the start stock
+    let t0 = performance.now()
+    expect(played.advance(sim.job.duration / 2)).toBe(true)
+    const half = volume(played.mesh())
+    expect(played.advance(sim.job.duration)).toBe(true)
+    const vEnd = volume(played.mesh())
+    const playMs = performance.now() - t0
+    expect(half).toBeLessThan(v0)
+    expect(vEnd).toBeLessThan(half)
+    const truth = expectOk(
+      simulateStock({ ...through.simulate, cell: sim.job.cell }, { families: 'xyz' }),
+    ).model
+    const ref = meshVolume(dexelMesh(truth))
+    // the pocket's ≈ 2.8 cm³ removed as the stock through it removes it
+    expect(Math.abs(vEnd - ref) / (box - ref)).toBeLessThan(0.01)
+    t0 = performance.now()
+    expect(played.advance(0)).toBe(true)
+    expect(volume(played.mesh())).toBeCloseTo(v0, 3)
+    expect(played.advance(sim.job.duration)).toBe(true)
+    expect(volume(played.mesh())).toBeCloseTo(vEnd, 3)
+    const seekMs = performance.now() - t0
+    console.log(
+      `SM-10f tilted play: ${sim.job.ends.length} segments, ${sim.job.duration.toFixed(0)} s at ` +
+        `${sim.job.cell} mm; start to end ${playMs.toFixed(0)} ms, back and forth ${seekMs.toFixed(0)} ms`,
+    )
 
     // the window's frame from the plane's geometry and the stock size is the plan's
     const plane = plan.part.planes!.find((p) => p.id === tilted!.plane)!

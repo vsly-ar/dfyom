@@ -17,7 +17,7 @@ A [[face-target#planes|plane]]'s operations get a setup of their own, named afte
 - **Fixture**: what holds the stock at the angle: a sine vise, an angle plate or a wedge (the default). No clamps or vise items in this setup; the fixture is its workholding.
 - **Fixture height**: how far the fixture lifts the stock's lowest corner above the table. The Z headroom and travel checks need it; while it is unknown they warn.
 
-Simulation does not play a tilted setup yet: the Simulation view shows the stock after the operation, the tilted cut included. Run shows the setup with its fixture; the live machine view and the alignment probing are for flat setups only.
+Simulation plays a tilted setup on the stock model: the stock as it lies on the plane, cut along the toolpath as you play or drag the time, at the display's grid and without tool or rapid marks (**Tilted**). Run shows the setup with its fixture; the live machine view and the alignment probing are for flat setups only.
 
 ## Work zero
 
