@@ -2,6 +2,7 @@
 // title. Doc: docs/conventions/ui.md#undo-and-redo, #jobs-and-progress, #app-shell
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { AgentSessionInfo, CallOpts, CallReply, PreloadApi } from '../../../shared/preload-api'
+import type { AppMode } from '../../../core/modes'
 import { shellMessages as m } from '../messages/shell'
 import { isDirty, type Replica } from '../state/replica'
 import type { JobView } from '../ui'
@@ -9,7 +10,20 @@ import { useReplica, useShell } from './ShellContext'
 
 interface HistoryItem {
   readonly title: string
+  readonly command?: string
   readonly source: { readonly kind: string }
+}
+
+/** The mode a history step's command edits (`design.…`, `plan.…`, `run.…`); others: none. */
+export function stepMode(command: string | undefined): AppMode | undefined {
+  const head = command?.split('.')[0]
+  return head === 'design' || head === 'plan' || head === 'run' ? head : undefined
+}
+
+/** DF356: an undo or redo that changed another mode than the one shown. */
+export interface ElsewhereStep {
+  readonly text: string
+  readonly mode: AppMode
 }
 
 function stepName(items: unknown): string | null {
@@ -22,6 +36,12 @@ export interface HistorySteps {
   readonly undo: string | null
   readonly redo: string | null
   step(which: 'undo' | 'redo'): void
+  /**
+   * DF356 (UX audit 2026-12-08 2 #10): the last step changed another mode than `mode` ("Undid
+   * Add pocket · Design"): a toast names it with Show; null otherwise.
+   */
+  readonly elsewhere: ElsewhereStep | null
+  dismissElsewhere(): void
 }
 
 /**
@@ -37,7 +57,7 @@ export async function undoEdit(bridge: Pick<PreloadApi, 'call'>): Promise<void> 
 }
 
 /** The top undo/redo steps of the bound project (`history.list`), re-read after every change. */
-export function useHistorySteps(): HistorySteps {
+export function useHistorySteps(mode?: AppMode): HistorySteps {
   const { bridge } = useShell()
   const replica = useReplica()
   const key = replica.status === 'open' ? replica.key : undefined
@@ -59,13 +79,33 @@ export function useHistorySteps(): HistorySteps {
       live = false
     }
   }, [bridge, key, revision])
+  const [elsewhere, setElsewhere] = useState<ElsewhereStep | null>(null)
+  const dismissElsewhere = useCallback(() => setElsewhere(null), [])
   const step = useCallback(
     (which: 'undo' | 'redo') => {
-      if (key !== undefined) void bridge.call(`history.${which}`, {})
+      if (key === undefined) return
+      void (async () => {
+        // the history is shared by every mode (ui.md § Undo and redo): read the step first, so an
+        // undo that changes another mode than the one shown can say so
+        const list =
+          mode === undefined ? undefined : await bridge.call('history.list', { limit: 1 })
+        const top = list?.ok
+          ? (list.value as Partial<Record<'undo' | 'redo', HistoryItem[]>>)[which]?.[0]
+          : undefined
+        const r = await bridge.call(`history.${which}`, {})
+        const at = stepMode(top?.command)
+        if (!r.ok || top === undefined || at === undefined) return setElsewhere(null)
+        setElsewhere(
+          at === mode ? null : { text: m.historyElsewhere(which, top.title, at), mode: at },
+        )
+      })()
     },
-    [bridge, key],
+    [bridge, key, mode],
   )
-  return key === undefined ? { undo: null, redo: null, step } : { ...steps, step }
+  const base = { step, elsewhere, dismissElsewhere }
+  return key === undefined
+    ? { undo: null, redo: null, ...base, elsewhere: null }
+    : { ...steps, ...base }
 }
 
 /**

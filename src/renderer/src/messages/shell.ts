@@ -110,6 +110,13 @@ export const shellMessages = {
     return who === undefined ? title : `${title} – ${who}`
   },
 
+  /** DF356: an undo/redo that changed another mode than the one shown: "Undid Add pocket · Design". */
+  historyElsewhere: (which: 'undo' | 'redo', title: string, mode: AppMode): string =>
+    `${which === 'undo' ? 'Undid' : 'Redid'} ${title} · ${shellMessages.modes[mode]}`,
+  /** The toast's action: switch to that mode. */
+  historyShow: 'Show',
+  historyShowAlt: (mode: AppMode): string => `Show in ${shellMessages.modes[mode]}`,
+
   status: {
     noProject: 'No project',
     saved: 'Saved',
