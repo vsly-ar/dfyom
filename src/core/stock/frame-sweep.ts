@@ -7,7 +7,9 @@
  * whose track crosses that footprint is walked through the grid's columns (cell by cell) and loses,
  * per column, the span where it lies above the column's surface (w ≥ h, linear along the ray).
  * Floors parallel to the frame stay exact along a ray; walls of the frame stand within half a
- * cell across. No booleans: a removal is an interval subtraction.
+ * cell across. No booleans: a removal is an interval subtraction. A ray whose track runs along a
+ * row or column of the grid (a frame turned about one of its axes) walks that line's runs of equal
+ * height or its strips instead of the 2D blocks: the same spans, far fewer steps.
  *
  * The reads walk a line through one family's columns (a ray stands for its cell's square column):
  * `walkMaterial` collects the material spans, `firstMaterial` stops at the first.
@@ -20,7 +22,7 @@ import type { Move } from '../toolpath/model'
 import { CutGrid, cutGridSize } from '../toolpath/simulate'
 import type { ToolProfile } from '../toolpath/tool-profile'
 import { CROSS_AXES } from './cross-sweep'
-import { fromFrame, stockInFrame, toFrame } from './frames'
+import { fromFrame, stockInFrame } from './frames'
 import type { HeightField, Interval, RayAxis, SetupFrame, StockBox } from './query'
 
 const AXIS_INDEX: Readonly<Record<RayAxis, number>> = { x: 0, y: 1, z: 2 }
@@ -54,6 +56,14 @@ export interface FrameSweepStats {
   spans: number
 }
 
+/**
+ * How a transfer walks the rays whose track runs along a row or column of the frame grid (a frame
+ * turned about one of its axes): `auto` a line's runs of equal height where it has few, else its
+ * strips; `strips` always the strips; `blocks` the blocks, as every other ray (the reference the
+ * others are tested against: the same spans).
+ */
+export type FrameWalk = 'auto' | 'strips' | 'blocks'
+
 /** Cells per side of a block of the frame grid (its lowest and highest surface skip the walk). */
 const BLOCK = 8
 /** Levels of blocks above the cells (8 and 64 cells a side). */
@@ -73,13 +83,24 @@ export class FrameGrid {
   readonly wMax: number
   /** The pyramid: the cells, blocks of 8, blocks of 64. */
   readonly levels: Level[]
+  /** The strips along u (per row) and along v (per column): runs of 8 and 64 cells of one line. */
+  readonly rows: StripLevel[]
+  readonly cols: StripLevel[]
+  /** Per row and column its runs of equal height (undefined: too many, or not carried yet). */
+  readonly rowRuns: (Runs | undefined)[]
+  readonly colRuns: (Runs | undefined)[]
+  private readonly walk: FrameWalk
+  private readonly strips: boolean
   private dirty = false
 
   constructor(
     readonly frame: SetupFrame,
     readonly stock: StockBox,
     readonly cell: number,
+    opts: { readonly walk?: FrameWalk } = {},
   ) {
+    this.walk = opts.walk ?? 'auto'
+    this.strips = this.walk !== 'blocks'
     const fs = stockInFrame(frame, stock)
     this.wMax = fs.hi[2]
     this.wTop = fs.hi[2] + cell
@@ -103,6 +124,26 @@ export class FrameGrid {
         max: new Float64Array(n * m).fill(this.wTop),
       })
     }
+    const h = this.grid.h
+    this.rowRuns = new Array<Runs | undefined>(nv).fill(undefined)
+    this.colRuns = new Array<Runs | undefined>(nu).fill(undefined)
+    this.rows = [{ n: nu, size: cell, min: h, max: h, line: nu, unit: 1 }]
+    this.cols = [{ n: nv, size: cell, min: h, max: h, line: 1, unit: nu }]
+    for (const [strip, lines] of [
+      [this.rows, nv],
+      [this.cols, nu],
+    ] as const)
+      for (let k = 1; k <= LEVELS; k++) {
+        const n = Math.ceil(strip[k - 1]!.n / BLOCK)
+        strip.push({
+          n,
+          size: strip[k - 1]!.size * BLOCK,
+          min: new Float64Array(lines * n).fill(this.wTop),
+          max: new Float64Array(lines * n).fill(this.wTop),
+          line: n,
+          unit: 1,
+        })
+      }
     this.grid.resetStats()
   }
 
@@ -149,6 +190,14 @@ export class FrameGrid {
           L.max[bj * L.n + bi] = hi
         }
     }
+    if (this.strips) {
+      updateStrip(this.rows, j0, j1, i0, i1)
+      updateStrip(this.cols, i0, i1, j0, j1)
+    }
+    if (this.walk === 'auto') {
+      for (let j = j0; j <= j1; j++) this.rowRuns[j] = runsOf(h, j, nu, 1, nu)
+      for (let i = i0; i <= i1; i++) this.colRuns[i] = runsOf(h, i, 1, nu, nv)
+    }
     const L1 = this.levels[1]!
     const bi0 = Math.floor(i0 / BLOCK)
     const bi1 = Math.floor(i1 / BLOCK)
@@ -183,6 +232,10 @@ export class FrameGrid {
       hMin,
       wTop: this.wTop,
       levels: this.levels,
+      rows: this.rows,
+      cols: this.cols,
+      rowRuns: this.rowRuns,
+      colRuns: this.colRuns,
     }
     for (const t of targets) {
       const a = AXIS_INDEX[t.axis]
@@ -205,13 +258,30 @@ export class FrameGrid {
       const du = frame.u[a]!
       const dv = frame.v[a]!
       const dw = frame.n[a]!
+      // a track along a row (v fixed) or a column (u fixed) walks that line's strips
+      const strip = !this.strips ? 0 : dv === 0 && du !== 0 ? 1 : du === 0 && dv !== 0 ? 2 : 0
+      const { origin: o, u: fu, v: fv, n: fn } = frame
       const P: [number, number, number] = [0, 0, 0]
       for (let j = rj0; j <= rj1; j++)
         for (let i = ri0; i <= ri1; i++) {
           P[a] = 0
           P[p] = (i + 0.5) * c
           P[q] = (j + 0.5) * c
-          const spans = walkRay(walk, toFrame(frame, P), du, dv, dw, t.size)
+          // toFrame inline (the same arithmetic, no allocation)
+          const d0 = P[0] - o[0]
+          const d1 = P[1] - o[1]
+          const d2 = P[2] - o[2]
+          const spans = walkRay(
+            walk,
+            strip,
+            d0 * fu[0] + d1 * fu[1] + d2 * fu[2],
+            d0 * fv[0] + d1 * fv[1] + d2 * fv[2],
+            d0 * fn[0] + d1 * fn[1] + d2 * fn[2],
+            du,
+            dv,
+            dw,
+            t.size,
+          )
           if (spans === 0) continue
           if (stats !== undefined) stats.rays++
           const k = j * t.nu + i
@@ -279,6 +349,10 @@ interface Walk {
   readonly wTop: number
   /** Level 0 the cells, then blocks of `BLOCK` units of the level below. */
   readonly levels: readonly Level[]
+  readonly rows: readonly StripLevel[]
+  readonly cols: readonly StripLevel[]
+  readonly rowRuns: readonly (Runs | undefined)[]
+  readonly colRuns: readonly (Runs | undefined)[]
 }
 
 /** One level of the frame grid's pyramid: per unit its lowest and highest surface. */
@@ -293,17 +367,76 @@ interface Level {
 }
 
 /**
- * The spans of one ray (t ∈ [0, size], frame point f + t·(du, dv, dw)) above the grid's surface
- * inside the walk's box, joined, in `SPANS`; returns their count. Blocks (of 8 and 64 cells a
- * side) wholly above the ray are skipped, those wholly below it removed at once; the others are
- * walked a level down.
+ * One level of a strip pyramid: per line (a row along u or a column along v) runs of `BLOCK`
+ * units of the level below, each with its lowest and highest surface. Unit i of line l is at
+ * l · line + i · unit (level 0: the cells themselves).
  */
-function walkRay(W: Walk, f: Vec3, du: number, dv: number, dw: number, size: number): number {
+interface StripLevel {
+  /** Units along a line. */
+  readonly n: number
+  /** A unit's length (mm). */
+  readonly size: number
+  readonly min: Float64Array | Float32Array
+  readonly max: Float64Array | Float32Array
+  readonly line: number
+  readonly unit: number
+}
+
+/**
+ * The runs over lines l0…l1 that hold units a0…a1 of level 0, level by level: their lowest and
+ * highest surface again.
+ */
+function updateStrip(strip: readonly StripLevel[], l0: number, l1: number, a0: number, a1: number) {
+  let r0 = a0
+  let r1 = a1
+  for (let k = 1; k < strip.length; k++) {
+    const below = strip[k - 1]!
+    const L = strip[k]!
+    r0 = Math.floor(r0 / BLOCK)
+    r1 = Math.floor(r1 / BLOCK)
+    const { min: bmin, max: bmax, line: bl, unit: bu } = below
+    for (let l = l0; l <= l1; l++)
+      for (let b = r0; b <= r1; b++) {
+        let lo = Infinity
+        let hi = -Infinity
+        const end = Math.min(below.n, (b + 1) * BLOCK)
+        for (let x = b * BLOCK; x < end; x++) {
+          const q = l * bl + x * bu
+          const mn = bmin[q]!
+          const mx = bmax[q]!
+          if (mn < lo) lo = mn
+          if (mx > hi) hi = mx
+        }
+        L.min[l * L.line + b] = lo
+        L.max[l * L.line + b] = hi
+      }
+  }
+}
+
+/**
+ * The spans of one ray (t ∈ [0, size], frame point (fu, fv, fw) + t·(du, dv, dw)) above the
+ * grid's surface inside the walk's box, joined, in `SPANS`; returns their count. Blocks (of 8 and
+ * 64 cells a side) wholly above the ray are skipped, those wholly below it removed at once; the
+ * others are walked a level down. `strip` 1 (dv = 0) or 2 (du = 0): the track runs along one row
+ * or column, whose strips (runs of that line alone) bound it tighter than the blocks, with the
+ * blocks' arithmetic of t.
+ */
+function walkRay(
+  W: Walk,
+  strip: number,
+  fu: number,
+  fv: number,
+  fw: number,
+  du: number,
+  dv: number,
+  dw: number,
+  size: number,
+): number {
   let t0 = 0
   let t1 = size
   // clip to the box in u and v
   for (let a = 0; a < 2; a++) {
-    const o = f[a]!
+    const o = a === 0 ? fu : fv
     const d = a === 0 ? du : dv
     const lo = a === 0 ? W.u0 : W.v0
     const hi = a === 0 ? W.u1 : W.v1
@@ -319,7 +452,6 @@ function walkRay(W: Walk, f: Vec3, du: number, dv: number, dw: number, size: num
     if (!(t0 < t1)) return 0
   }
   // where w reaches the lowest surface
-  const fw = f[2]
   if (dw === 0) {
     if (fw < W.hMin) return 0
   } else {
@@ -330,7 +462,221 @@ function walkRay(W: Walk, f: Vec3, du: number, dv: number, dw: number, size: num
   }
   const top = W.levels.length - 1
   const L = W.levels[top]!
-  return walkLevel(W, top, f[0], f[1], fw, du, dv, dw, 0, 0, L.n, L.m, t0, t1, 0)
+  if (strip === 0) return walkLevel(W, top, fu, fv, fw, du, dv, dw, 0, 0, L.n, L.m, t0, t1, 0)
+  // the line across the track: its index as the blocks' walk finds it, level by level
+  const alongU = strip === 1
+  const f = alongU ? fv : fu
+  const d = alongU ? dv : du
+  const o = alongU ? W.ov : W.ou
+  let line = 0
+  for (let lvl = top; lvl >= 0; lvl--) {
+    const B = W.levels[lvl]!
+    const units = alongU ? B.m : B.n
+    const n = lvl === top ? units : Math.min(BLOCK, units - line)
+    const x = Math.min(n - 1, Math.max(0, Math.floor((f + t0 * d - (o + line * B.size)) / B.size)))
+    line = lvl === 0 ? line + x : (line + x) * BLOCK
+  }
+  const runs = (alongU ? W.rowRuns : W.colRuns)[line]
+  if (runs !== undefined)
+    return alongU
+      ? walkRuns(W, runs, fu, W.ou, du, fw, dw, t0, t1)
+      : walkRuns(W, runs, fv, W.ov, dv, fw, dw, t0, t1)
+  const strips = alongU ? W.rows : W.cols
+  const n = strips[top]!.n
+  return alongU
+    ? walkStrip(W, strips, top, line, fu, W.ou, du, fw, dw, 0, n, t0, t1, 0)
+    : walkStrip(W, strips, top, line, fv, W.ov, dv, fw, dw, 0, n, t0, t1, 0)
+}
+
+/**
+ * A line's runs of equal height: [start₀, H₀, start₁, H₁, …, end] (cell indices along the line;
+ * run r holds cells start_r … start_{r+1} − 1 at height H_r).
+ */
+type Runs = Float64Array
+
+/**
+ * The line's runs (`h` at l · line + x · unit for its `n` cells), or undefined when it has more
+ * than n / RUNS_MAX (a sculpted surface: the strips walk it).
+ */
+function runsOf(h: Float64Array | Float32Array, l: number, line: number, unit: number, n: number) {
+  const base = l * line
+  let count = 1
+  let prev = h[base]!
+  for (let x = 1; x < n; x++) {
+    const H = h[base + x * unit]!
+    if (H !== prev) {
+      count++
+      prev = H
+    }
+  }
+  if (count > n / RUNS_MAX) return undefined
+  const out = new Float64Array(2 * count + 1)
+  let r = 0
+  prev = NaN
+  for (let x = 0; x < n; x++) {
+    const H = h[base + x * unit]!
+    if (H !== prev) {
+      out[r++] = x
+      out[r++] = H
+      prev = H
+    }
+  }
+  out[r] = n
+  return out
+}
+
+/** A line walks its runs when it has at most one per RUNS_MAX cells (else its strips). */
+const RUNS_MAX = 8
+
+/**
+ * The spans of a ray whose track runs along a line of runs (f + t·d, d ≠ 0; `o` the grid's
+ * origin on that axis), for t in [t0, t1], in `SPANS`: per run what a walk of its cells would
+ * give, joined (a run's cells lose the same stretch of w ≥ H). Returns their count.
+ */
+function walkRuns(
+  W: Walk,
+  R: Runs,
+  f: number,
+  o: number,
+  d: number,
+  fw: number,
+  dw: number,
+  t0: number,
+  t1: number,
+): number {
+  const c = W.c
+  const wTop = W.wTop
+  const count = (R.length - 1) / 2
+  const n = R[R.length - 1]!
+  const x = Math.min(n - 1, Math.max(0, Math.floor((f + t0 * d - o) / c)))
+  // the run holding cell x
+  let lo = 0
+  let hi = count - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (R[2 * mid]! <= x) lo = mid
+    else hi = mid - 1
+  }
+  let r = lo
+  const up = d > 0
+  let out = 0
+  let t = t0
+  for (;;) {
+    const edge = up ? R[2 * r + 2]! : R[2 * r]!
+    const tEdge = (o + edge * c - f) / d
+    const te = tEdge < t1 ? tEdge : t1
+    if (te > t) {
+      const H = R[2 * r + 1]!
+      if (H < wTop) {
+        let s = t
+        let e = te
+        if (dw > 0) {
+          const y = (H - fw) / dw
+          if (y > s) s = y
+        } else if (dw < 0) {
+          const y = (H - fw) / dw
+          if (y < e) e = y
+        } else if (fw < H) e = s
+        if (e > s) out = pushSpan(out, s, e)
+      }
+    }
+    if (te >= t1) return out
+    r += up ? 1 : -1
+    if (r < 0 || r >= count) return out
+    t = te
+  }
+}
+
+/**
+ * The units of strip level `lvl` on `line` from unit i0, `n` of them, along a ray whose track runs
+ * along the line (f + t·d, d ≠ 0; `o` the grid's origin on that axis), for t in [ta, tb]: their
+ * spans, appended to `count`. `walkLevel` with the other axis fixed: the same t at every boundary.
+ */
+function walkStrip(
+  W: Walk,
+  strips: readonly StripLevel[],
+  lvl: number,
+  line: number,
+  f: number,
+  o: number,
+  d: number,
+  fw: number,
+  dw: number,
+  i0: number,
+  n: number,
+  ta: number,
+  tb: number,
+  count: number,
+): number {
+  const L = strips[lvl]!
+  const S = L.size
+  const oo = o + i0 * S
+  const wTop = W.wTop
+  const min = L.min
+  const max = L.max
+  const base = line * L.line
+  const unit = L.unit
+  let i = Math.min(n - 1, Math.max(0, Math.floor((f + ta * d - oo) / S)))
+  const si = d > 0 ? 1 : -1
+  let next = si > 0 ? (oo + (i + 1) * S - f) / d : (oo + i * S - f) / d
+  const step = S / Math.abs(d)
+  let out = count
+  let t = ta
+  for (;;) {
+    const te = next < tb ? next : tb
+    if (te > t) {
+      const k = base + (i0 + i) * unit
+      if (lvl === 0) {
+        const H = min[k]!
+        if (H < wTop) {
+          // where w = fw + t·dw ≥ H
+          let s = t
+          let e = te
+          if (dw > 0) {
+            const x = (H - fw) / dw
+            if (x > s) s = x
+          } else if (dw < 0) {
+            const x = (H - fw) / dw
+            if (x < e) e = x
+          } else if (fw < H) e = s
+          if (e > s) out = pushSpan(out, s, e)
+        }
+      } else {
+        const wa = fw + t * dw
+        const wb = fw + te * dw
+        const lo = min[k]!
+        const hi = max[k]!
+        if ((wa > wb ? wa : wb) < lo) {
+          // the run lies wholly above the ray
+        } else if ((wa < wb ? wa : wb) >= hi && hi < wTop) out = pushSpan(out, t, te)
+        else {
+          const ci = (i0 + i) * BLOCK
+          const below = strips[lvl - 1]!
+          out = walkStrip(
+            W,
+            strips,
+            lvl - 1,
+            line,
+            f,
+            o,
+            d,
+            fw,
+            dw,
+            ci,
+            Math.min(BLOCK, below.n - ci),
+            t,
+            te,
+            out,
+          )
+        }
+      }
+    }
+    if (te >= tb) return out
+    i += si
+    next += step
+    if (i < 0 || i >= n) return out
+    t = te
+  }
 }
 
 /**

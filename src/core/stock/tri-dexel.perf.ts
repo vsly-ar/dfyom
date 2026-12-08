@@ -22,7 +22,7 @@ import {
   readGcode,
 } from '../toolpath/testing/gcode'
 import { toolProfile } from '../toolpath/tool-profile'
-import type { FrameSweepStats } from './frame-sweep'
+import { FrameGrid, type FrameSweepStats } from './frame-sweep'
 import { turnFrame } from './frames'
 import { faceSetupFrame } from './query'
 import { simulateStock } from './simulate-stock'
@@ -31,8 +31,29 @@ import { TriDexel } from './tri-dexel'
 const MB = 1024 * 1024
 /** The measured cost's ceiling (× the Z family; measured 4.1× and 4.8×): 3× is open (the header). */
 const CEILING = 8
-/** SM-10a: the tilted sweep resamples through a frame grid (measured 6–9× on a loaded machine). */
-const TILTED_CEILING = 12
+/**
+ * SM-10a: the tilted sweep resamples through a frame grid; the rays along a row or column walk its
+ * runs (measured 2.4–2.9× on a loaded machine, 5.7–9× before the runs).
+ */
+const TILTED_CEILING = 5
+
+/** Whether two snapshots hold the same values, typed arrays compared byte for byte. */
+function sameBytes(a: unknown, b: unknown): boolean {
+  if (ArrayBuffer.isView(a) && ArrayBuffer.isView(b)) {
+    if (a.byteLength !== b.byteLength) return false
+    const x = new Uint8Array(a.buffer, a.byteOffset, a.byteLength)
+    const y = new Uint8Array(b.buffer, b.byteOffset, b.byteLength)
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false
+    return true
+  }
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null)
+    return Object.is(a, b)
+  const ka = Object.keys(a)
+  if (ka.length !== Object.keys(b).length) return false
+  return ka.every((k) =>
+    sameBytes((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
+  )
+}
 
 /** The lowest of three medians of `n` runs each, after a warm-up (as z-dexel.perf.ts). */
 function median(n: number, fn: () => unknown): number {
@@ -159,6 +180,28 @@ describe('the tri-dexel (SM-6 budgets)', () => {
     const tri = median(3, () => tilted())
     const stats: FrameSweepStats = { cells: 0, rays: 0, spans: 0 }
     const m = tilted(stats)
+    // the runs and strips carve what the blocks' walk (SM-10a's first transfer) carved, byte for byte
+    const ref = new TriDexel(S, 0.25, { families: 'xyz' })
+    const grid = new FrameGrid(frame, S, 0.25, { walk: 'blocks' })
+    for (const { tool, toolpath } of program) {
+      const profile = toolProfile(tool)
+      let at: Vec3 | undefined
+      for (const pass of toolpath.passes)
+        for (let k = 0; k < pass.moves.length; k += STEP)
+          at = grid.cut(profile, at, pass.moves.slice(k, k + STEP))
+    }
+    grid.flush([
+      {
+        axis: 'z',
+        nu: ref.z.nu,
+        nv: ref.z.nv,
+        size: S.thickness,
+        removeAt: (k, lo, hi) => ref.z.removeAt(k, lo, hi),
+      },
+      ref.x!,
+      ref.y!,
+    ])
+    expect(sameBytes(m.snapshot(), ref.snapshot())).toBe(true)
     const t = performance.now()
     const field = m.heightField(frame, { mode: 'sample' })!
     const fieldMs = performance.now() - t
