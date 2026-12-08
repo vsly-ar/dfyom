@@ -5,7 +5,7 @@
  * the clamps, and checks every link it writes against the field (the export guard). Pure,
  * deterministic, headless. Doc: docs/modes/safe-links.md
  */
-import type { TiltGround } from './tilt'
+import { groundField, type TiltGround } from './tilt'
 import type { PlannerSettings } from './motion-time'
 import {
   claimField,
@@ -184,8 +184,8 @@ export interface LinkSettings {
   /** The field's cell size (mm); default `STOCK_CELL` (tests: coarser never lowers a link). */
   readonly cell?: number
   /**
-   * SM-10c: a tilted setup's stock box, the travel pass's field top (`groundField`); its links
-   * stay at the clearance height (`retraction: 'full'`). Absent = the stock top at Z0.
+   * SM-10c: a tilted setup's stock box, the links' and the travel pass's field top (`groundField`;
+   * SM-10h: under the truth after the earlier setups). Absent = the stock top at Z0.
    */
   readonly ground?: TiltGround
 }
@@ -455,6 +455,8 @@ export function planLinks(
       s.cell ?? STOCK_CELL,
       [-(s.zero?.[0] ?? 0), -(s.zero?.[1] ?? 0)],
     )
+    // SM-10h: a tilted setup's material starts at its stock box under the earlier setups' truth
+    if (s.ground !== undefined) groundField(field, s.ground)
     for (const op of ops) field.clear(op.tool, undefined, flat(op.toolpath), clearance, op.stickout)
   }
   const through = -s.stock[2]

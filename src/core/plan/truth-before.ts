@@ -36,7 +36,7 @@ export interface UpstreamEntry {
 }
 
 /** The setups of `entries`, one per run of consecutive operations of one setup. */
-function setupsOf(entries: readonly UpstreamEntry[]): SimulateSetup[] {
+export function setupsOf(entries: readonly UpstreamEntry[]): SimulateSetup[] {
   const out: {
     id: string
     setup: SimulateSetup & { toolpaths: SimulateSetup['toolpaths'][number][] }

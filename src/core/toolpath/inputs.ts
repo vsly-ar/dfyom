@@ -283,7 +283,7 @@ function requestOf(
   const tilted =
     tilt === undefined
       ? undefined
-      : tiltedTargets(resolved.unwrap(), tilt, partStock, input.planeFaced)
+      : tiltedTargets(resolved.unwrap(), tilt, partStock, input.planeFaced, input.tiltTruth)
   if (tilted?.isErr() === true) return Err(tilted.unwrapErr())
   const lifted = tilted?.unwrap()
   const ops = lifted?.ops ?? resolved.unwrap()

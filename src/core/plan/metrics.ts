@@ -250,7 +250,7 @@ const PathShape = {
 export const OperationMetricsSchema = z.object({
   planOperationId: z.string(),
   alreadyCut: z.boolean().exactOptional(),
-  air: AirSchema.describe('null: no truth yet, or a tilted setup'),
+  air: AirSchema.describe('null: no truth yet'),
   removed: z.number().nullable().describe('mm³'),
   load: z
     .object({ mean: z.number().describe('mm³/min'), cv: z.number().describe('std ÷ mean') })

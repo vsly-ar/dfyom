@@ -58,4 +58,4 @@ Under the toolpath numbers, how well the operation cuts, measured on its whole t
 - **Arcs**: the arcs' share of the feed (G2/G3 instead of short lines).
 - **Stay-down**: the share of the travel between cuts done staying down instead of over a retract.
 
-A roughing pass's operation shows its own line. **Measuring** means the stock is still being simulated; a tilted setup has no air or load yet.
+A roughing pass's operation shows its own line. **Measuring** means the stock is still being simulated. A tilted setup's operations are measured on the stock as the setups before them left it.

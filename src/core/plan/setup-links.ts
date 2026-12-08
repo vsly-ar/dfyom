@@ -7,7 +7,7 @@
  */
 import type { Holder } from '../library/holder'
 import type { TiltGeometry } from '../geometry/plane'
-import { tiltGround } from '../toolpath/tilt'
+import { tiltGround, type TiltTruth } from '../toolpath/tilt'
 import type { Machine } from '../library/machine'
 import { Quantity } from '../quantity/quantity'
 import type { Option } from '../../shared/result'
@@ -160,9 +160,10 @@ export function cachedSetupLinks(
   const zero = inputs[0]?.setup.zero
   if (zero !== undefined) settings = { ...settings, zero: [zero[0], zero[1]] }
   // SM-10c: a tilted setup links at its clearance (above the stock's highest point) over the
-  // tilted stock box, in its footprint
+  // tilted stock box, in its footprint; SM-10h: under the truth after the earlier setups
   const tilt = inputs[0]?.setup.tilt
-  if (tilt !== undefined) settings = tiltedLinkSettings(settings, inputs[0]!.setup, tilt)
+  if (tilt !== undefined)
+    settings = tiltedLinkSettings(settings, inputs[0]!.setup, tilt, travel?.truth)
   // an already-cut operation (DF135) changes the links but not its hash
   const key = JSON.stringify([
     inputs.map((i) => (i.cut === true ? `${i.inputHash}:cut` : i.inputHash)),
@@ -191,23 +192,28 @@ export function cachedSetupLinks(
 }
 
 /**
- * SM-10c: a tilted setup's link settings: full retraction (the lowered links' cleared footprint
- * stands on a flat stock top), the program's clearance, the footprint turned as the WCS, the
- * deepest material as the through depth and the stock box as the travel pass's field top.
+ * SM-10c: a tilted setup's link settings: the program's clearance, the footprint turned as the
+ * WCS, the deepest material as the through depth and the stock box as the links' and the travel
+ * pass's field top. SM-10h: the field under the truth after the earlier setups (`truth`) and the
+ * setup's own retraction, so links are lowered as on an axis setup: over the cleared footprint,
+ * and outside it over the clamps when the clamp height is known, counted (as the clearance) from
+ * the stock's highest point.
  */
 function tiltedLinkSettings(
   settings: LinkSettings,
   setup: PlanOperationInput['setup'],
   tilt: TiltGeometry,
+  truth: TiltTruth | undefined,
 ): LinkSettings {
   const { length: L, width: W, thickness } = tilt.stock
   const turned = setup.rotation % 180 !== 0
+  const { clampHeight, ...rest } = settings
   return {
-    ...settings,
-    retraction: 'full',
+    ...rest,
+    ...(clampHeight === undefined ? {} : { clampHeight: clampHeight + tilt.top }),
     clearance: setup.clearanceHeight,
     stock: [turned ? W : L, turned ? L : W, thickness],
-    ground: tiltGround(tilt, setup.rotation, setup.zero),
+    ground: tiltGround(tilt, setup.rotation, setup.zero, truth),
   }
 }
 

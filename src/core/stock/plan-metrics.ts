@@ -2,7 +2,8 @@
  * The truth metrics of a plan (stock model SM-11, proposal-stock-model.md § 5 "Metrics to show the
  * user"): per operation its air feed (`airFeed`), the air's time, the material it removes and its
  * load constancy, measured move by move on each face's own height field (a `CutGrid` in the face
- * frame at the metric cell) holding the earlier operations of that face; and the truth's volume
+ * frame at the metric cell) holding the earlier operations of that face, a tilted setup's on a
+ * grid in its WCS from the truth before it (SM-10h, `frameCutGrid`); and the truth's volume
  * after the whole plan (`simulateStock`, the leftover's). The path metrics are
  * `toolpath/metrics.ts`'s. Runs in the compute worker (`plan.metrics`).
  * Doc: docs/architecture/stock-model.md#optimisation-metrics-sm-11
@@ -12,13 +13,20 @@
 import { Ok, type AppResult } from '../../shared/result'
 import { localStock, type Direction } from '../geometry/face'
 import type { ArcMove, LineMove, Toolpath, ToolpathTool, Vec3 } from '../toolpath/model'
-import { CutGrid, SIMULATE_CELL_MIN, toFace, type SimulateInput } from '../toolpath/simulate'
+import {
+  CutGrid,
+  cutGridSize,
+  SIMULATE_CELL_MIN,
+  toFace,
+  type SimulateInput,
+} from '../toolpath/simulate'
 import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { toolProfile } from '../toolpath/tool-profile'
 import { fromWcs } from '../toolpath/wcs'
 import { noSteps, type Steps } from '../workers/steps'
 import { addAirFeed, AIR_REMOVAL, airFeed, cuttingAir, NO_AIR_FEED, type AirFeed } from './air-feed'
 import { ContentHash, toolpathContent } from './keys'
+import type { SetupFrame, StockQuery } from './query'
 import { simulateStock, type SnapshotCache } from './simulate-stock'
 import type { ZStamp } from './z-dexel'
 
@@ -82,7 +90,7 @@ export interface OperationTruth {
 
 export interface StockMetrics {
   readonly cell: number
-  /** Measured operations in machining order (a tilted setup's are absent). */
+  /** Measured operations in machining order. */
   readonly operations: readonly OperationTruth[]
   /** The truth's volume after every toolpath and the stamps (mm³). */
   readonly volume: number
@@ -122,19 +130,35 @@ export function stockMetrics(
   const order: string[] = []
   let index = 0
   const total = input.simulate.setups.reduce((n, s) => n + s.toolpaths.length, 0)
-  for (const setup of input.simulate.setups) {
+  for (const [k, setup] of input.simulate.setups.entries()) {
     const frame = resolveSetupFrame(setup, stock)
+    // SM-10h: a tilted setup's moves on a grid in its WCS, from the truth after the setups
+    // before it (every face: a tilted frame has no face of its own to keep apart)
+    let tilted: CutGrid | undefined
+    if (frame.tilted && setup.toolpaths.length > 0) {
+      const before = simulateStock(
+        { ...input.simulate, cell, setups: input.simulate.setups.slice(0, k) },
+        {
+          stamps: input.stamps,
+          families: 'xyz',
+          ...(opts.cache === undefined ? {} : { cache: opts.cache }),
+        },
+      )
+      if (before.isErr()) return before
+      tilted = frameCutGrid(before.unwrap().model, frame.wcs)
+    }
     for (const { tool, toolpath } of setup.toolpaths) {
       const id = input.measure[index++] ?? null
-      // a tilted setup's moves are not in a face frame: no truth metrics (§ Rules)
-      if (frame.tilted) continue
       const step = steps.step({ done: index - 1, total, label: 'Measuring' })
       if (step.isErr()) return step
-      const grid = gridOf(frame.direction)
+      // no height field in the tilted frame: not measured (as before SM-10h)
+      const grid = frame.tilted ? tilted : gridOf(frame.direction)
+      if (grid === undefined) continue
       const profile = toolProfile(tool)
       const wcs = frame.turn
+      // a tilted setup's moves are in its WCS, the grid's frame
       const faced = toolpath.passes.map((p) =>
-        wcs === undefined ? p.moves : toFace(p.moves, (q) => fromWcs(q, wcs)),
+        wcs === undefined || frame.tilted ? p.moves : toFace(p.moves, (q) => fromWcs(q, wcs)),
       )
       if (id === null) {
         for (const moves of faced) grid.cut(profile, undefined, moves)
@@ -186,6 +210,24 @@ export function stockMetrics(
     }
   })
   return Ok({ cell, operations, volume: sim.unwrap().model.volume() })
+}
+
+/**
+ * SM-10h: a `CutGrid` in a rigid frame (`frame`: a tilted setup's WCS in the stock frame) whose
+ * heights start at the truth's surface along its `n` (`heightField` `sample`: the first material
+ * met from above; a cell over none at the stock's lowest w), so a move cut into it removes what
+ * the truth holds there (an undercut reads as material: the height field's view). Undefined when
+ * the model reads no height field in that frame.
+ */
+export function frameCutGrid(model: StockQuery, frame: SetupFrame): CutGrid | undefined {
+  const f = model.heightField(frame, { mode: 'sample' })
+  if (f === undefined) return undefined
+  const [nu, nv] = cutGridSize(f.nu * f.cell, f.nv * f.cell, f.cell)
+  if (nu !== f.nu || nv !== f.nv) return undefined
+  return new CutGrid(f.nu * f.cell, f.nv * f.cell, f.cell, {
+    h: Float64Array.from(f.h),
+    origin: [f.origin[0], f.origin[1]],
+  })
 }
 
 const keyMemo = new WeakMap<Toolpath, string>()
