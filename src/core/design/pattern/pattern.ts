@@ -55,7 +55,7 @@ import { SurfaceTable } from '../surfaces'
 import { shapeDefinition } from '../placement'
 import { resolveShape, shapeFromDTO, type NamedShape } from '../shape'
 import { PATTERN_HEAVY_CHORDS, type PatternFacts } from './layout'
-import { foldPlanes, foldRole, foldRolePlane, homeFold, planeFold } from '../fold'
+import { foldPlanes, foldRole, foldRolePlane, foldWords, homeFold, planeFold } from '../fold'
 import { PLANE_ID_PATTERN } from '../../geometry/plane'
 import { PATTERN_WEB_LIMIT, patternWeb, type PatternWeb, type WebInput } from './web'
 
@@ -590,6 +590,7 @@ function expandPattern(p: Pattern, ctx: ExpansionContext): AppResult<readonly Ex
       ...p.fold.map((planeId): ExpandedOperation => ({
         role: foldRole(planeId, 'Pocket'),
         operation: pocket(planeId, foldShapeId(p.id, planeId)),
+        ...foldWords(planeId, 'pocket', ctx),
       })),
       ...chamfers(p, ctx),
     ]

@@ -367,6 +367,7 @@ Status: accepted (user, Telegram 2026-12-08: "can a 'wrap' or 'connect' option b
 
 - **Proof:** `geometry/fold.test.ts` (every face with each neighbour's plane on the shared edge at 15°, 40° and 70°: 72 developments, rigid, the flap beyond the hinge; a plane of the face itself refused), `pattern/fold.test.ts` (the plane's cells on the top's 10 mm pitch with no phase jump; each cell split at the hinge meets its other half there, 6 mm tall together; the plane pocket removes its area × depth less the shared wedge; the refusals), `plan/fold-plan.test.ts` (the plane pocket planned in the tilted setup, toolpaths generated).
 - **UI:** the Fold select in the Area group lists only the planes that fold over `on` and is hidden when there are none; the read-out adds "48 on Plane 1".
+- **Names** (DF352): the plane portion's operation is named with the plane's name, "Pattern 1 · Plane 1 pocket", never the id ("plane1 pocket" before), and follows a renamed plane ([features.md § Persistence](features.md#persistence-high-level)).
 
 ## Add defaults (DF309)
 

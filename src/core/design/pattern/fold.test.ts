@@ -127,6 +127,15 @@ describe('pattern Fold', () => {
     expect(removed).toBeGreaterThan(planeArea - 2 * 60 * (1 / Math.sin(Math.PI / 3)))
   })
 
+  it('names the plane portion by the plane, never its id; a renamed plane follows (DF352)', async () => {
+    const s = await folded()
+    await s.run('design.pattern.add', { partId: s.partId, ...GRID, fold: 'plane1' })
+    expect(s.op('pattern1_plane1Pocket').name).toBe('Pattern 1 · Plane 1 pocket')
+    await s.run('design.plane.set', { partId: s.partId, planeId: 'plane1', name: 'Front bevel' })
+    expect(s.op('pattern1_plane1Pocket').name).toBe('Pattern 1 · Front bevel pocket')
+    for (const o of s.part().operations) expect(o.name).not.toMatch(/plane\d/)
+  })
+
   it('refuses an unfaced plane, a plane not on an edge of on, through and a chamfer; null turns it off', async () => {
     const s = await designSetup({ thickness: '30', services: { region2d } })
     const { partId } = s

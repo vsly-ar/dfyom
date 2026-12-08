@@ -62,6 +62,11 @@ export interface ExpandedOperation {
    * follow another operation (Clones: the source operation's name, tolerance and tool, C3).
    */
   readonly kept?: Pick<Operation, 'name' | 'generalTolerance' | 'tool' | 'toolLocked'>
+  /**
+   * DF352: the words the role adds to the feature's name when `roleName` would show an id (a fold
+   * portion's "Front bevel pocket": the plane's name); absent = `roleName(role)`.
+   */
+  readonly words?: string
 }
 
 /** What an expansion may read besides the feature: the part's earlier state. */
@@ -422,21 +427,42 @@ const ROLE_NAMES: Readonly<Record<string, string>> = {
 /** The words a role adds to its feature's name ("counterbore", "hex recess roughing", "outer step"). */
 export const roleName = (role: string): string =>
   ROLE_NAMES[role] ??
+  foldRoleWords(role) ??
   role
     .replaceAll('_', ' ')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .toLowerCase()
 
+/**
+ * DF352 (UX audit 2026-12-08 2 #6): a fold portion's role (`plane1Pocket`) never shows the plane
+ * id: "Plane 1 pocket" (the default plane name) when the plane's own name is not at hand.
+ */
+function foldRoleWords(role: string): string | undefined {
+  const m = /^plane([1-9]\d*)(Pocket|Line)$/.exec(role)
+  return m === null ? undefined : `Plane ${m[1]} ${m[2]!.toLowerCase()}`
+}
+
 /** Default name of an owned operation: "Hole 1 · counterbore", "Bolt hole 1 · hex recess". */
-export const ownedName = (featureName: string, role: string): string =>
-  `${featureName} · ${roleName(role)}`
+export const ownedName = (featureName: string, role: string, words?: string): string =>
+  `${featureName} · ${words ?? roleName(role)}`
 
 /**
  * Whether `name` is the default name of the role under `featureName`: today's, or the raw role key
- * names gave before DF182 ("Bolt hole 1 · hex_roughing"), so those follow too.
+ * names gave before DF182 ("Bolt hole 1 · hex_roughing"), so those follow too. DF352: a fold
+ * portion's name under any plane name ("… · Front bevel pocket", "… · plane1 pocket") follows a
+ * renamed plane.
  */
-export const isDefaultOwnedName = (name: string, featureName: string, role: string): boolean =>
-  name === ownedName(featureName, role) || name === `${featureName} · ${role}`
+export const isDefaultOwnedName = (name: string, featureName: string, role: string): boolean => {
+  if (name === ownedName(featureName, role) || name === `${featureName} · ${role}`) return true
+  const what = /^plane[1-9]\d*(Pocket|Line)$/.exec(role)?.[1]?.toLowerCase()
+  const head = `${featureName} · `
+  return (
+    what !== undefined &&
+    name.startsWith(head) &&
+    name.endsWith(` ${what}`) &&
+    name.length > head.length + what.length + 1
+  )
+}
 
 /**
  * The owned operations of an expansion: ids by role (A3), and per surviving role the kept fields
@@ -465,7 +491,7 @@ export function materialize(
   const closedSteps = new Set<string>()
   let step: string | undefined
   const out: Operation[] = []
-  for (const { role, operation, kept } of expanded) {
+  for (const { role, operation, kept, words } of expanded) {
     if (!FEATURE_ROLE_PATTERN.test(role)) return bad('invalid role', role)
     if (seen.has(role)) return bad('duplicate role', role)
     seen.add(role)
@@ -488,7 +514,7 @@ export function materialize(
     const old = byId.get(id)
     const name =
       old === undefined || isDefaultOwnedName(old.name, prevFeatureName, role)
-        ? ownedName(feature.name, role)
+        ? ownedName(feature.name, role, words)
         : old.name
     // a role whose kind changed (a hole switched round ↔ slotted, H2) keeps its tool only when
     // the tool's type can cut the new kind (a drill bit never cuts a pocket)

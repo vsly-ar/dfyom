@@ -38,7 +38,7 @@ import { lineDeepest, type Anchor, type LineDepth, type Operation, type Point } 
 import { grooveWidth } from '../../geometry/line'
 import { CONNECT_TOLERANCE_MAX } from '../../geometry/line-connect'
 import { PLANE_ID_PATTERN } from '../../geometry/plane'
-import { foldPlanes, foldRole, foldRolePlane, homeFold, planeFold } from '../fold'
+import { foldPlanes, foldRole, foldRolePlane, foldWords, homeFold, planeFold } from '../fold'
 import type { ProjectDoc } from '../../project/document'
 import { lineCutter } from '../tool-choice'
 import {
@@ -490,6 +490,7 @@ function expandEngraving(
     ...e.fold.map((planeId): ExpandedOperation => ({
       role: foldRole(planeId, 'Line'),
       operation: line(planeId, foldLinesId(e.id, planeId), zero),
+      ...foldWords(planeId, 'line', ctx),
     })),
   ])
 }
