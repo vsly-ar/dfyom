@@ -608,6 +608,7 @@ export function createFakeBridge(
       referenceCompareView = handler
     },
     menu: { onAction: menu.on },
+    canvas: { setZoomTarget: () => {}, onZoom: () => () => {} },
     library: {
       open(target) {
         libraryOpens.push(target ?? {})

@@ -27,7 +27,7 @@ import { quantityFromDTO } from '../library/item'
 import type { Quantity } from '../quantity/quantity'
 import type { QuantityDTO } from '../quantity/quantity.dto'
 import { memoByRecord } from './frozen-memo'
-import { AREA_EPSILON, itemChain } from './shape-items'
+import { AREA_EPSILON, isIncompletePath, itemChain, PATH_INCOMPLETE } from './shape-items'
 import { resolvePattern, type PatternDefinition, type PatternFacts } from './pattern/layout'
 import type {
   EngravingRecord,
@@ -295,6 +295,14 @@ const isPattern = (def: AnyShapeDefinition): def is readonly [PatternDefinition]
 
 const WHERE = 'resolveShape'
 
+/**
+ * Whether a shape's issues only say that it has nothing drawn yet (DF320: its paths have no or too
+ * few segments): the shape is empty, not invalid. Commands accept it; views draw nothing.
+ */
+export function onlyIncomplete(issues: readonly Pick<Issue, 'rule'>[]): boolean {
+  return issues.length > 0 && issues.every((i) => i.rule === PATH_INCOMPLETE)
+}
+
 function invalid(issues: Issue[]): AppResult<never> {
   return fail('model.invariant', `${issues.length} invalid shape value(s)`, {
     issues,
@@ -302,15 +310,26 @@ function invalid(issues: Issue[]): AppResult<never> {
   })
 }
 
-/** Item structure: the first item adds, an open path is the only item. */
-function structureIssues(def: readonly ShapeItem<number>[]): Issue[] {
+/**
+ * Item structure: the first item adds, an open path is the only item. `live` are the items that
+ * draw something (an incomplete path, DF320, is left out as if it were not there).
+ */
+function structureIssues(
+  def: readonly ShapeItem<number>[],
+  live: readonly (readonly [number, ShapeItem<number>])[],
+): Issue[] {
   const out: Issue[] = []
   if (def.length === 0)
     out.push({ path: ['items'], rule: 'empty', message: 'needs at least one item' })
-  if (def[0] !== undefined && def[0].op !== 'add')
-    out.push({ path: ['items', 0, 'op'], rule: 'firstItemAdd', message: 'the first item must add' })
-  if (def.length > 1)
-    def.forEach((item, n) => {
+  const [n0, first] = live[0] ?? [0, def[0]]
+  if (first !== undefined && first.op !== 'add')
+    out.push({
+      path: ['items', n0, 'op'],
+      rule: 'firstItemAdd',
+      message: 'the first item must add',
+    })
+  if (live.length > 1)
+    live.forEach(([n, item]) => {
       if (item.kind === 'path' && !item.closed)
         out.push({
           path: ['items', n, 'closed'],
@@ -344,18 +363,28 @@ export function resolveDefinition(
     return invalid([
       { path: ['items'], rule: 'patternAlone', message: 'a pattern is the only item of its shape' },
     ])
-  const structure = structureIssues(def)
+  // DF320: a path that draws nothing yet is skipped; a shape of such paths only draws nothing
+  const live = [...def.entries()].filter(([, item]) => !isIncompletePath(item))
+  if (def.length > 0 && live.length === 0)
+    return invalid(
+      def.map((_, n) => ({
+        path: ['items', n, 'segments'],
+        rule: PATH_INCOMPLETE,
+        message: 'the path draws nothing yet',
+      })),
+    )
+  const structure = structureIssues(def, live)
   if (structure.length > 0) return invalid(structure)
   const issues: Issue[] = []
   // an offset item is a region already (its source resolved and offset), not a chain
   const chains = def.map((item, n) =>
-    item.kind === 'offset' ? undefined : itemChain(item, n, issues),
+    item.kind === 'offset' || isIncompletePath(item) ? undefined : itemChain(item, n, issues),
   )
   if (issues.length > 0) return invalid(issues)
-  const first = chains[0]
+  const first = chains[live[0]![0]]
   if (first !== undefined && !first.closed) return Ok({ kind: 'path', path: first.loop })
   let acc: Region | undefined
-  for (const [n, item] of def.entries()) {
+  for (const [n, item] of live) {
     const region =
       item.kind === 'offset'
         ? offsetRegion(port, item, n)
@@ -378,7 +407,7 @@ export function resolveDefinition(
   }
   // the port's booleans return normalised regions; one more pass only after a fold
   let region = acc!
-  if (def.length > 1) {
+  if (live.length > 1) {
     const r = port.normalise(regionLoops(region))
     if (r.isErr()) return Err(r.unwrapErr().withContext(WHERE))
     region = r.unwrap()

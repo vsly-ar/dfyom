@@ -22,6 +22,8 @@ import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { untipped } from '../../test/help-coverage'
 import { dragTo, gripOf, layOutRows } from '../../test/reorder'
+import { boundsInView } from '../../viewport/FlatCanvas'
+import { movedOrder } from './SegmentList'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -137,6 +139,18 @@ async function shapesGroup(): Promise<HTMLElement> {
   act(() => within(tools).getByRole('button', { name: 'Shapes' }).click())
   return screen.findByRole('dialog', { name: 'Shapes' })
 }
+/**
+ * A press by keyboard: the panels' document-level pointerdown (react-resizable-panels) sees every
+ * jsdom pointer on a zero-size separator and prevents it, so menu triggers open by Enter here.
+ */
+async function pressKey(
+  user: { keyboard(text: string): Promise<void> },
+  el: HTMLElement,
+): Promise<void> {
+  el.focus()
+  await user.keyboard('{Enter}')
+}
+
 const inspector = () => within(editorWindow).getByRole('complementary', { name: 'Inspector' })
 /** The Shape Editor window's shape list. */
 const shapesList = () => within(editorWindow).getByRole('navigation', { name: 'Shapes' })
@@ -201,7 +215,7 @@ describe('shape editor', () => {
   it('reorders items by their grip (D45): the item moved to the top adds', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Rectangle')
-    await user.click(within(inspector()).getByRole('button', { name: 'Add item' }))
+    await pressKey(user, within(inspector()).getByRole('button', { name: 'Add item' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Circle' }))
     await waitFor(() => expect(shape().items.map((i) => i.kind)).toEqual(['rectangle', 'circle']))
     const items = within(inspector()).getByRole('list', { name: 'Items in order' })
@@ -266,7 +280,7 @@ describe('shape editor', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     // item list: Delete on an item row removes it, focus stays in the list
-    await user.click(within(inspector()).getByRole('button', { name: 'Add item' }))
+    await pressKey(user, within(inspector()).getByRole('button', { name: 'Add item' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Rectangle' }))
     await waitFor(() => expect(shape().items).toHaveLength(2))
     const items = within(inspector()).getByRole('list', { name: 'Items in order' })
@@ -406,43 +420,78 @@ describe('shape editor', () => {
     expect(itemUpdates(bridge)).toHaveLength(n)
   })
 
-  it('moves through the segment table with the keyboard and removes a row with Delete', async () => {
-    const { user, bridge, shape, addShape } = await renderShapes()
+  /** A new path (empty, DF320) with three segments added by "Add segment". */
+  async function pathOfThree(user: { click(el: Element): Promise<void> }) {
+    const add = within(inspector()).getByRole('button', { name: 'Add segment' })
+    for (let k = 0; k < 3; k++) await user.click(add)
+    return within(inspector()).getByRole('list', { name: /Segments of Path 1/ })
+  }
+
+  it('starts a path empty: its Start row only; Add segment appends (DF320)', async () => {
+    const { user, shape, addShape } = await renderShapes()
     await addShape('Path')
-    const grid = await within(inspector()).findByRole('grid', { name: /Segments of Path 1/ })
-    const count = (shape().items[0] as { segments: unknown[] }).segments.length
-    const first = within(grid).getAllByRole('gridcell')[0]!
-    first.focus()
-    await user.keyboard('{ArrowRight}')
-    expect(document.activeElement).toBe(within(grid).getAllByRole('gridcell')[1])
-    await user.keyboard('{ArrowLeft}{ArrowDown}')
-    const rowCells = within(grid).getAllByRole('row').slice(1)
-    expect(document.activeElement).toBe(within(rowCells[1]!).getAllByRole('gridcell')[0])
-    await user.keyboard('{Delete}')
+    await waitFor(() => expect(shape().items[0]).toMatchObject({ kind: 'path', segments: [] }))
+    const start = within(inspector()).getByRole('group', { name: 'Start point' })
+    expect(within(start).getByRole('switch', { name: 'Closed' })).toBeChecked()
+    expect(within(start).queryByRole('button', { name: /^Remove/ })).toBeNull()
+    const list = within(inspector()).getByRole('list', { name: /Segments of Path 1/ })
+    expect(within(list).queryAllByRole('listitem')).toHaveLength(0)
+    // an empty shape is not an error
+    expect(within(inspector()).queryByText('Does not resolve')).toBeNull()
+    await pathOfThree(user)
     await waitFor(() =>
-      expect((shape().items[0] as { segments: unknown[] }).segments).toHaveLength(count - 1),
+      expect((shape().items[0] as { segments: unknown[] }).segments).toHaveLength(3),
     )
-    expect(itemUpdates(bridge).at(-1)!.args).toMatchObject({ index: 0 })
-    expect(await screen.findByText('Removed segment 2')).toBeInTheDocument()
+    // only an arc has radius, direction and Large arc
+    expect(
+      within(inspector()).queryByLabelText('Segment 2 Radius', { selector: 'input' }),
+    ).toBeNull()
+    expect(
+      within(inspector()).getByLabelText('Segment 2 End X', { selector: 'input' }),
+    ).toBeVisible()
   })
 
-  it("opens a segment row's actions by right-click and Shift+F10, with no button in the row (DF70)", async () => {
+  it('moves a segment with Alt+arrows and removes it with Delete on its number', async () => {
+    const { user, bridge, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    const list = await pathOfThree(user)
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3))
+    const segs = () => (shape().items[0] as { segments: { to: unknown }[] }).segments
+    // open: a swapped closed square would cross itself (refused)
+    await user.click(within(inspector()).getByRole('switch', { name: 'Closed' }))
+    await waitFor(() => expect(shape().items[0]).toMatchObject({ closed: false }))
+    const before = segs().map((x) => x.to)
+    within(list)
+      .getByRole('button', { name: /^Segment 2:/ })
+      .focus()
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}')
+    await waitFor(() => expect(segs().map((x) => x.to)).toEqual([before[1], before[0], before[2]]))
+    within(list)
+      .getByRole('button', { name: /^Segment 2:/ })
+      .focus()
+    await user.keyboard('{Delete}')
+    await waitFor(() => expect(segs()).toHaveLength(2))
+    expect(itemUpdates(bridge).at(-1)!.args).toMatchObject({ index: 0 })
+    expect(await screen.findByText('Removed segment 2')).toBeInTheDocument()
+    // every row has its own remove button; the last segment can go too (an empty path)
+    await user.click(within(list).getByRole('button', { name: 'Remove segment 2' }))
+    await user.click(within(list).getByRole('button', { name: 'Remove segment 1' }))
+    await waitFor(() => expect(segs()).toHaveLength(0))
+  })
+
+  it("opens a segment row's actions by right-click and Shift+F10 (DF70)", async () => {
     const { user, shape, addShape, unmount } = await renderShapes()
     await addShape('Path')
     // one window in the document for axe (two would repeat its landmarks)
     unmount()
-    const grid = await within(inspector()).findByRole('grid', { name: /Segments of Path 1/ })
-    expect(within(grid).queryByRole('button', { name: /^Actions for segment/ })).toBeNull()
-    expect(grid).toHaveAccessibleDescription(/Right-click a row, or press Shift\+F10 on a cell/)
+    const list = await pathOfThree(user)
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3))
+    expect(list).toHaveAccessibleDescription(/Shift\+F10 opens its actions/)
     const segs = () => (shape().items[0] as { segments: { to: unknown }[] }).segments
     const before = segs().map((x) => x.to)
     // the open menu hides the rest from the accessibility tree (modal), hence `hidden`
-    const rows = () => within(grid).getAllByRole('row', { hidden: true }).slice(1)
-    // right-click on row 3: its menu, the row selected
-    await user.pointer({
-      keys: '[MouseRight]',
-      target: within(rows()[2]!).getAllByRole('gridcell')[2]!,
-    })
+    const rows = () => within(list).getAllByRole('listitem', { hidden: true })
+    await user.pointer({ keys: '[MouseRight]', target: rows()[2]! })
     const menu = await screen.findByRole('menu', { name: 'Actions for segment 3' })
     expect(
       within(menu)
@@ -453,19 +502,19 @@ describe('shape editor', () => {
       'aria-disabled',
       'true',
     )
-    expect(rows()[2]).toHaveAttribute('aria-selected', 'true')
+    expect(rows()[2]).toHaveAttribute('data-selected')
     await expectNoAxeViolations()
     await user.click(within(menu).getByRole('menuitem', { name: /^Remove segment 3/ }))
     await waitFor(() => expect(segs().map((x) => x.to)).toEqual(before.slice(0, 2)))
     expect(await screen.findByText('Removed segment 3')).toBeInTheDocument()
-    // Shift+F10 on a cell of row 2: the same menu for that row; focus comes back to the cell
-    const cell = within(rows()[1]!).getAllByRole('gridcell', { hidden: true })[0]!
-    cell.focus()
+    // Shift+F10 on row 2's number: the same menu; focus comes back to it
+    const num = within(list).getByRole('button', { name: /^Segment 2:/ })
+    num.focus()
     await user.keyboard('{Shift>}{F10}{/Shift}')
     const menu2 = await screen.findByRole('menu', { name: 'Actions for segment 2' })
     await user.keyboard('{Escape}')
     await waitFor(() => expect(menu2).not.toBeInTheDocument())
-    await waitFor(() => expect(cell).toHaveFocus())
+    await waitFor(() => expect(num).toHaveFocus())
   })
 
   it('shares the undo history with the project window, both ways (DF94)', async () => {
@@ -582,6 +631,19 @@ describe('shape editor', () => {
     // an open path: the entry is there but says why it cannot be chosen
     await user.click(within(shapesList()).getByRole('button', { name: /^Shape 2/ }))
     await within(inspector()).findByRole('region', { name: 'Items' })
+    // a new path is empty (DF320): an empty one cannot be offset either
+    fireEvent.contextMenu(within(shapesList()).getByRole('button', { name: /^Shape 2/ }))
+    menu = await screen.findByRole('menu', { name: 'Actions for Shape 2' })
+    expect(within(menu).getByRole('menuitem', { name: /^Offset…/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await user.keyboard('{Escape}')
+    for (let k = 0; k < 2; k++)
+      await user.click(within(inspector()).getByRole('button', { name: 'Add segment' }))
+    await waitFor(() =>
+      expect((shape(1).items[0] as { segments: unknown[] }).segments).toHaveLength(2),
+    )
     await user.click(within(inspector()).getByRole('switch', { name: 'Closed' }))
     await waitFor(() => expect(shape(1).items[0]).toMatchObject({ closed: false }))
     fireEvent.contextMenu(within(shapesList()).getByRole('button', { name: /^Shape 2/ }))
@@ -596,7 +658,7 @@ describe('shape editor', () => {
     await addShape('Circle')
     await addShape('Rectangle')
     await waitFor(() => expect(part().shapes).toHaveLength(2))
-    await user.click(within(inspector()).getByRole('button', { name: 'Add item' }))
+    await pressKey(user, within(inspector()).getByRole('button', { name: 'Add item' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Offset…' }))
     const offset = await screen.findByRole('dialog', { name: 'Add offset item to Shape 2' })
     // the source: closed shapes other than this one (Shape 1, preselected)
@@ -608,12 +670,12 @@ describe('shape editor', () => {
       '15{Enter}',
     )
     await user.click(within(offset).getByRole('radio', { name: 'Inward' }))
-    await user.click(within(offset).getByRole('button', { name: 'Add item' }))
+    await pressKey(user, within(offset).getByRole('button', { name: 'Add item' }))
     expect(await within(offset).findByText('The offset was not made')).toBeInTheDocument()
     expect(shape(1).items).toHaveLength(1)
     // outward works: the item is added and selected
     await user.click(within(offset).getByRole('radio', { name: 'Outward' }))
-    await user.click(within(offset).getByRole('button', { name: 'Add item' }))
+    await pressKey(user, within(offset).getByRole('button', { name: 'Add item' }))
     await waitFor(() => expect(shape(1).items.map((i) => i.kind)).toEqual(['rectangle', 'offset']))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(within(inspector()).getByLabelText('Source', { selector: 'input' })).toHaveValue(
@@ -623,10 +685,11 @@ describe('shape editor', () => {
 
   it('HL6: every item field of each kind has its help tip; More › opens its article', async () => {
     const { user, bridge, addShape, unmount } = await renderShapes()
-    // a segment cell's tip is its column header's: the cell (or its control) is described by it
+    // a segment field's tip is its short label's (aria-describedby, checked below; DF320)
     // (the shared Round control, RoundField, is the operations area's and tested there)
     const inCell = (el: HTMLElement) =>
-      el.closest('[role="gridcell"][aria-describedby]') !== null ||
+      (el.closest('[data-help-article="shape-editor#segments"]') !== null &&
+        el.closest('[aria-describedby]') !== null) ||
       el.getAttribute('aria-label') === 'Round' ||
       (el as HTMLInputElement).labels?.[0]?.textContent === 'Round'
     const missing: string[] = []
@@ -634,28 +697,37 @@ describe('shape editor', () => {
     for (const kind of ['Rectangle', 'Circle', 'Obround', 'Polygon', 'Path']) {
       await addShape(kind)
       await within(inspector()).findByRole('region', { name: 'Items' })
+      // a new path is empty (DF320): a line and an arc show every segment field
+      if (kind === 'Path') {
+        await pathOfThree(user)
+        await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
+        await user.click(await screen.findByRole('option', { name: 'Arc' }))
+        await within(inspector()).findByLabelText('Segment 2 Radius', { selector: 'input' })
+      }
       const r = untipped(inspector(), inCell)
       missing.push(...r.missing.map((x) => `${kind}: ${x}`))
       checked += r.checked
     }
-    // the segment columns' (i): a cell is described by its header's tip
-    const table = within(inspector()).getByRole('grid')
-    expect(within(table).getAllByTestId('column-info')).toHaveLength(7)
-    expect(within(table).getAllByRole('gridcell')[1]).toHaveAccessibleDescription(/^Line runs/)
+    // the segment fields: each described by its short label's tip
+    const segField = (label: string) =>
+      within(inspector()).getByLabelText(label, { selector: 'input' }).closest('[aria-describedby]')
+    expect(segField('Segment 1 End X')).toHaveAccessibleDescription(/^Where the segment ends/)
+    expect(segField('Segment 2 Radius')).toHaveAccessibleDescription(/^How tightly the arc curves/)
     // an offset item (of Shape 1, from "Add item" → "Offset…"), and the dialog's own fields
-    await user.click(within(inspector()).getByRole('button', { name: 'Add item' }))
+    await pressKey(user, within(inspector()).getByRole('button', { name: 'Add item' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Offset…' }))
     const dialog = await screen.findByRole('dialog', { name: /^Add offset item to/ })
     const d = untipped(dialog)
     missing.push(...d.missing.map((x) => `Offset dialog: ${x}`))
     checked += d.checked
-    await user.click(within(dialog).getByRole('button', { name: 'Add item' }))
+    await pressKey(user, within(dialog).getByRole('button', { name: 'Add item' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const o = untipped(inspector(), inCell)
     missing.push(...o.missing.map((x) => `Offset: ${x}`))
     checked += o.checked
     expect(missing).toEqual([])
-    expect(checked).toBeGreaterThanOrEqual(25)
+    // (the segment fields are checked by their descriptions above, not counted here)
+    expect(checked).toBeGreaterThanOrEqual(20)
     // Corner radius's tip on a rectangle: Typical and More ›, which opens its article; axe open
     unmount()
     await user.click(within(shapesList()).getByRole('button', { name: /^Shape 1/ }))
@@ -675,11 +747,26 @@ describe('shape editor', () => {
     const { user, addShape, unmount } = await renderShapes()
     await addShape('Rectangle')
     unmount()
-    await user.click(within(inspector()).getByRole('button', { name: 'Add item' }))
+    await pressKey(user, within(inspector()).getByRole('button', { name: 'Add item' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Offset…' }))
     const offset = await screen.findByRole('dialog', { name: 'Add offset item to Shape 1' })
     expect(within(offset).getByText('No other closed shape to offset.')).toBeInTheDocument()
     expect(within(offset).getByRole('button', { name: 'Add item' })).toBeDisabled()
     await expectNoAxeViolations(offset)
+  })
+})
+
+describe('segment list helpers (DF320)', () => {
+  it('maps each old segment index to its index after a move', () => {
+    expect(movedOrder(4, 2, 0)).toEqual([1, 2, 0, 3])
+    expect(movedOrder(4, 0, 3)).toEqual([3, 0, 1, 2])
+    expect(movedOrder(3, 1, 1)).toEqual([0, 1, 2])
+  })
+
+  it('says whether bounds are inside the view (a refit when they leave it)', () => {
+    const v = { scale: 10, ox: 50, oy: 150 }
+    expect(boundsInView({ min: [0, 0], max: [10, 10] }, v, 200, 200)).toBe(true)
+    expect(boundsInView({ min: [0, 0], max: [20, 10] }, v, 200, 200)).toBe(false)
+    expect(boundsInView({ min: [-6, 0], max: [10, 10] }, v, 200, 200)).toBe(false)
   })
 })

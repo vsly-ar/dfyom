@@ -54,6 +54,9 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
       ['D', m.what.measure],
       ['← → ↑ ↓', m.what.orbit],
       ['+ −', m.what.zoom],
+      // DF335: over any canvas (3D view, Shape Editor, Plan drawing), not the interface
+      [`${shortcutLabel('+')} ${shortcutLabel('−')}`, m.what.canvasZoom],
+      [shortcutLabel('0'), m.what.canvasFit],
     ],
   },
   {

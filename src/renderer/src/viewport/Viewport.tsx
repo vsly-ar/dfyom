@@ -100,7 +100,8 @@ import {
   type RoleGroup,
 } from './toolpath-lines'
 import { ToolpathLegend } from './ToolpathLegend'
-import { classifyWheel, type WheelHistory } from './wheel'
+import { cameraDeltaY, classifyWheel, IS_MAC_WHEEL, wheelAction, type WheelHistory } from './wheel'
+import { useCanvasZoom, ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from './canvas-zoom'
 import { useTokens } from './useTokens'
 import type { ConstructionOverlay } from './ConstructionLayer'
 import type { PlaneView } from './PlaneLayer'
@@ -552,6 +553,16 @@ export function Viewport({
     posed.current = poseKey
     fit()
   }, [poseKey, bounds, fit])
+  // the zoom buttons, + / − and Cmd/Ctrl + plus / minus (DF335): a dolly step to the target
+  const zoomStep = useCallback(
+    (direction: 1 | -1) => {
+      const c = controls.current
+      if (!c) return
+      void c.dolly(direction * c.distance * ZOOM_STEP, animate)
+    },
+    [animate],
+  )
+  useCanvasZoom(regionRef, { zoom: zoomStep, fit })
   // DF227 SM4b: the simulated stock framed when it is laid (from Iso) and when the work zero
   // moves onto its corner or off it (the stock moves in the work frame; from the current view)
   const simFrame = run?.simFrame
@@ -611,6 +622,14 @@ export function Viewport({
     (axes: CameraAxes) => {
       axesRef.current = axes
       checkFacing()
+      // the camera's distance and target for e2e checks (DF335), written without a render
+      const c = controls.current
+      const el = regionRef.current
+      if (c && el) {
+        const t = c.getTarget(new Vector3())
+        el.dataset['cameraDistance'] = c.distance.toFixed(3)
+        el.dataset['cameraTarget'] = `${t.x.toFixed(3)},${t.y.toFixed(3)},${t.z.toFixed(3)}`
+      }
       const next = shownView(axes, setup)
       setShown((prev) => (sameShownView(prev, next) ? prev : next))
       const region = regionAlong(axes) ?? null
@@ -778,10 +797,13 @@ export function Viewport({
   }
   useEffect(() => applyButtons(false))
 
-  // Wheel: a trackpad scroll pans, a pinch or a mouse wheel dollies to the cursor (wheel.ts).
-  // Classified in the capture phase, before camera-controls' own listener on the canvas reads
-  // `mouseButtons.wheel`. camera-controls turns any `ctrlKey` wheel (a pinch) into a field-of-view
-  // zoom, which Fit does not undo, so a pinch is re-sent without `ctrlKey` and dollies instead.
+  // Wheel (wheel.ts, DF335): a trackpad scroll pans (camera-controls' TRUCK by its deltas), a mouse
+  // wheel notch or a pinch dollies to the cursor, Shift + mouse wheel pans sideways. Classified in
+  // the capture phase, before camera-controls' own listener on the canvas reads `mouseButtons.wheel`.
+  // Mouse and pinch events are re-sent without `ctrlKey` (camera-controls turns a `ctrlKey` wheel
+  // into a field-of-view zoom, which Fit does not undo); a mouse event with the pixel `deltaY` that
+  // dollies one notch's step (camera-controls would dolly a macOS notch of 4 px by 2 % only), or
+  // with Shift the sideways pan's `deltaX`.
   const wheelHistory = useRef<WheelHistory | null>(null)
   useEffect(() => {
     const region = regionRef.current
@@ -790,13 +812,15 @@ export function Viewport({
     const onWheel = (e: WheelEvent): void => {
       const c = controls.current
       if (!c || resent.has(e)) return
-      const gesture = classifyWheel(e, wheelHistory.current, e.timeStamp)
-      wheelHistory.current = { gesture, time: e.timeStamp }
+      const source = classifyWheel(e, wheelHistory.current, e.timeStamp, IS_MAC_WHEEL)
+      wheelHistory.current = { source, time: e.timeStamp }
+      const action = wheelAction(e, source, IS_MAC_WHEEL)
       c.mouseButtons.wheel =
-        gesture === 'pan' ? CameraControlsImpl.ACTION.TRUCK : CameraControlsImpl.ACTION.DOLLY
-      if (!e.ctrlKey || !e.target) return
+        action.kind === 'pan' ? CameraControlsImpl.ACTION.TRUCK : CameraControlsImpl.ACTION.DOLLY
+      if (source === 'trackpad' || !e.target) return
       e.preventDefault()
       e.stopPropagation()
+      const mouse = source === 'mouse'
       const copy = new WheelEvent('wheel', {
         bubbles: true,
         cancelable: true,
@@ -804,9 +828,13 @@ export function Viewport({
         clientY: e.clientY,
         screenX: e.screenX,
         screenY: e.screenY,
-        deltaX: e.deltaX,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
+        deltaX: !mouse ? e.deltaX : action.kind === 'pan' ? action.dx : 0,
+        deltaY: !mouse
+          ? e.deltaY
+          : action.kind === 'pan'
+            ? action.dy
+            : cameraDeltaY(action.log, IS_MAC_WHEEL),
+        deltaMode: mouse ? 0 : e.deltaMode,
       })
       resent.add(copy)
       e.target.dispatchEvent(copy)
@@ -869,7 +897,7 @@ export function Viewport({
         void c.truck(key.x * distance * PAN_STEP, -key.y * distance * PAN_STEP, animate)
         break
       case 'zoom':
-        void c.dolly(key.direction * distance * ZOOM_STEP, animate)
+        zoomStep(key.direction)
         break
     }
   }
@@ -1065,6 +1093,22 @@ export function Viewport({
             icon={<Icon name="fit" />}
             tooltipSide="left"
             onClick={fit}
+          />
+          <ToolbarButton
+            label={msg.zoomIn}
+            shortcut={ZOOM_IN_SHORTCUT}
+            line={msg.controlTips.zoomIn}
+            icon={<Icon name="zoom-in" />}
+            tooltipSide="left"
+            onClick={() => zoomStep(1)}
+          />
+          <ToolbarButton
+            label={msg.zoomOut}
+            shortcut={ZOOM_OUT_SHORTCUT}
+            line={msg.controlTips.zoomOut}
+            icon={<Icon name="zoom-out" />}
+            tooltipSide="left"
+            onClick={() => zoomStep(-1)}
           />
           <Menu label={msg.views} align="end" items={viewItems}>
             <ToolbarButton

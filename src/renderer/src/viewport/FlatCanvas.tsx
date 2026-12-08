@@ -1,7 +1,7 @@
 // The flat (2D, orthographic) canvas shared by the Shape Editor's view (ShapeView.tsx, task U1)
 // and the Plan operation drawing (v0.7 PW9, OperationDrawing.tsx): the element's size, the view
 // (`flat-view.ts`) fitted to the drawing's bounds until the user pans or zooms, wheel zoom to the
-// cursor and trackpad pan (`wheel.ts`), drag pan from empty space, and the grid. The callers keep
+// cursor and trackpad pan (`wheel.ts`), the zoom keys (`canvas-zoom.ts`), drag pan from empty space, and the grid. The callers keep
 // their own content, gestures on it and keys; this is only the paper under them.
 // Doc: docs/conventions/ui.md#shape-editor, docs/plans/proposal-plan-workbench.md#implementation-pw9
 import {
@@ -17,7 +17,8 @@ import type { Bounds2 } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
 import type { UnitSystem } from '../../../core/project/document'
 import { fitView, gridLines, panBy, zoomAt, type FlatView } from './flat-view'
-import { classifyWheel, type WheelHistory } from './wheel'
+import { classifyWheel, IS_MAC_WHEEL, wheelAction, type WheelHistory } from './wheel'
+import { useCanvasZoom } from './canvas-zoom'
 
 export interface Size {
   readonly width: number
@@ -25,6 +26,9 @@ export interface Size {
 }
 
 export const DEFAULT_FLAT_SIZE: Size = { width: 800, height: 600 }
+
+/** A zoom button press or Cmd/Ctrl + plus / minus scales the flat view by this (DF335). */
+export const FLAT_ZOOM_STEP = 1.25
 
 /** The element's size in px, followed with a ResizeObserver (the default until it lays out). */
 export function useElementSize(ref: RefObject<HTMLElement | null>): Size {
@@ -52,6 +56,8 @@ export interface FlatViewport {
   readonly view: FlatView
   /** Fits the bounds again and forgets the user's pan and zoom. */
   fit(): void
+  /** One zoom step in (1) or out (−1) about the drawing area's centre (DF335). */
+  zoomStep(direction: 1 | -1): void
   /** Sets a view the user made (pan, zoom): kept on resize until the next fit. */
   setUserView(next: FlatView): void
   /** A drag pan starting at local point `at` (px). */
@@ -76,6 +82,11 @@ export function useFlatViewport(opts: {
   refitKey?: string
   fitWhen?: boolean
   margin?: number
+  /**
+   * DF320: until the user pans or zooms, fit again when the bounds grow out of the view (a path
+   * drawn segment by segment); false while a handle is dragged, so the view holds still.
+   */
+  fitOnOverflow?: boolean
 }): FlatViewport {
   const { rootRef, size, bounds } = opts
   const inset = opts.insetRight ?? 0
@@ -104,32 +115,58 @@ export function useFlatViewport(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size.width, size.height, fitWhen, inset, opts.refitKey])
   const current = view ?? fitted(size.width, size.height)
+  // DF320: bounds that left the (untouched) view fit again
+  const overflowFit = opts.fitOnOverflow ?? false
+  useEffect(() => {
+    if (!overflowFit || touched.current || !fitWhen || view === null || bounds === undefined) return
+    // the view is fitted to the new bounds once, like the size effect above (a guarded refit,
+    // not a render cascade: the next run finds the bounds in view)
+    if (!boundsInView(bounds, view, Math.max(size.width - inset, size.width / 3), size.height))
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      fit()
+    // the bounds and the flag only: the view's own changes never refit
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bounds, overflowFit])
 
-  // wheel: zoom to the cursor, a trackpad scroll pans; not passive, so it can prevent scrolling
+  // wheel (wheel.ts, DF335): a mouse wheel or a pinch zooms to the cursor, a trackpad scroll pans,
+  // Shift + mouse wheel pans sideways; not passive, so it can prevent scrolling
   useEffect(() => {
     const el = rootRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
-      const gesture = classifyWheel(e, wheelHistory.current, e.timeStamp)
-      wheelHistory.current = { gesture, time: e.timeStamp }
+      const source = classifyWheel(e, wheelHistory.current, e.timeStamp, IS_MAC_WHEEL)
+      wheelHistory.current = { source, time: e.timeStamp }
+      const action = wheelAction(e, source, IS_MAC_WHEEL)
       touched.current = true
       const r = el.getBoundingClientRect()
       setView((prev) => {
         const cur =
           prev ??
           fitView(bounds, r.width || DEFAULT_FLAT_SIZE.width, r.height || DEFAULT_FLAT_SIZE.height)
-        if (gesture === 'pan') return panBy(cur, -e.deltaX, -e.deltaY)
-        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
-        return zoomAt(cur, Math.exp((-e.deltaY * unit) / 300), [
-          e.clientX - r.left,
-          e.clientY - r.top,
-        ])
+        if (action.kind === 'pan') return panBy(cur, -action.dx, -action.dy)
+        return zoomAt(cur, Math.exp(action.log), [e.clientX - r.left, e.clientY - r.top])
       })
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   }, [rootRef, bounds])
+
+  // the zoom buttons and Cmd/Ctrl + plus, minus, 0 (DF335): a step about the drawing area's centre
+  const zoomStep = useCallback(
+    (direction: 1 | -1) => {
+      touched.current = true
+      const w = size.width
+      setView((prev) =>
+        zoomAt(prev ?? fitted(w, size.height), FLAT_ZOOM_STEP ** direction, [
+          Math.max(w - inset, w / 3) / 2,
+          size.height / 2,
+        ]),
+      )
+    },
+    [size.width, size.height, fitted, inset],
+  )
+  useCanvasZoom(rootRef, { zoom: zoomStep, fit })
 
   const setUserView = (next: FlatView) => {
     touched.current = true
@@ -138,6 +175,7 @@ export function useFlatViewport(opts: {
   return {
     view: current,
     fit,
+    zoomStep,
     setUserView,
     startPan: (at) => {
       pan.current = at
@@ -175,4 +213,13 @@ export function FlatGrid({
       ))}
     </g>
   )
+}
+
+/** Whether `b` lies within the `w` × `h` px drawn by `v` (screen y down). */
+export function boundsInView(b: Bounds2, v: FlatView, w: number, h: number): boolean {
+  const x0 = v.ox + b.min[0] * v.scale
+  const x1 = v.ox + b.max[0] * v.scale
+  const y0 = v.oy - b.max[1] * v.scale
+  const y1 = v.oy - b.min[1] * v.scale
+  return x0 >= 0 && y0 >= 0 && x1 <= w && y1 <= h
 }

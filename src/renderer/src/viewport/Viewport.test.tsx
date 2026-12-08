@@ -96,7 +96,7 @@ describe('Viewport', () => {
     renderUi(<Viewport mesh={mesh} />)
     const toolbar = screen.getByRole('toolbar', { name: 'View' })
     const names = [...toolbar.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))
-    expect(names).toEqual(['Fit', 'Views', 'Measure'])
+    expect(names).toEqual(['Fit', 'Zoom in', 'Zoom out', 'Views', 'Measure'])
     // the summary ends with the current view
     expect(screen.getByRole('region')).toHaveAccessibleDescription(/View: custom\./)
   })

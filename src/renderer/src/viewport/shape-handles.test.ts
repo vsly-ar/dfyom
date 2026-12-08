@@ -9,6 +9,7 @@ import {
   badMark,
   constrain15,
   dragHandle,
+  handleReadout,
   itemHandles,
   segmentElements,
   shownHandles,
@@ -35,6 +36,14 @@ const path: Item = {
 }
 
 describe('shape handles', () => {
+  it('reads out where the dragged point is now, even where the shape cannot take it (DF321)', () => {
+    const h = itemHandles(path).find((x) => x.id === 'seg.0.to')!
+    // a crossing position (the line ends past the arc) is still what the readout says
+    const moved = dragHandle(path, 'seg.0.to', [55.5, 30.25])
+    expect(handleReadout(moved, h)).toEqual({ kind: 'point', x: 55.5, y: 30.25 })
+    expect(handleReadout(path, h)).toEqual({ kind: 'point', x: 40, y: 0 })
+  })
+
   it('gives each item kind its handles', () => {
     expect(itemHandles(rect).map((h) => h.id)).toEqual([
       'center',

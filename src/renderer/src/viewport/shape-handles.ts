@@ -323,7 +323,10 @@ export function handleReadout(item: Item, handle: ShapeHandle): HandleReadout {
     const s = item.segments[role.segment]
     return { kind: 'length', field: 'radius', mm: s?.kind === 'arc' ? s.radius : 0 }
   }
-  return { kind: 'point', x: handle.at[0], y: handle.at[1] }
+  // DF321: the point where `item` has it now (the dragged position, valid or not), not where the
+  // handle was when the drag started
+  const at = itemHandles(item).find((h) => h.id === handle.id)?.at ?? handle.at
+  return { kind: 'point', x: at[0], y: at[1] }
 }
 
 /**
