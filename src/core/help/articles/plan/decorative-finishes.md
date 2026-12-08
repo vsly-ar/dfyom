@@ -1,10 +1,10 @@
 ---
 title: Decorative finishes
 section: Plan
-aliases: texture, decorative raster, crosshatch, scallop, seed, tooled finish
+aliases: texture, decorative raster, crosshatch, scallop, seed, tooled finish, spiral, radial, sunburst, perlée, perlage, engine turning, fluting
 ---
 
-A decorative finish cuts a pattern into a pocket's floor or a faced surface: a hand-tooled texture, even rows (a raster) or two crossing sets of rows (a crosshatch). It is a [[plan-passes|pass]] of its own with its own tool, cut after the operation.
+A decorative finish cuts a pattern into a pocket's floor or a faced surface: a hand-tooled texture, even rows (a raster), two crossing sets of rows (a crosshatch), a spiral, rays from a centre (a radial), overlapping turned spots (perlée) or parallel flutes. It is a [[plan-passes|pass]] of its own with its own tool, cut after the operation.
 
 Add one with **Add pass** on a pocket that does not go through, or on a facing.
 
@@ -14,9 +14,11 @@ A decorative pass needs a rounded or pointed tool, so the rows blend into each o
 
 - **Texture**: a ball end mill or a [[tapered-ball-end-mill|tapered ball end mill]].
 - **Decorative raster**: those, or a bull-nose end mill.
-- **Crosshatch**: those, or a V-bit.
+- **Crosshatch**, **Spiral**, **Radial**: those, or a V-bit.
+- **Fluting**: a ball end mill (a core box bit is one), a V-bit or a tapered ball end mill.
+- **Perlée**: a flat end mill first (spot facing), or a bull nose, a ball or a V-bit.
 
-A flat end mill is refused: it leaves square steps. **Auto** picks the library tool of the first allowed type, the Ø nearest 6 mm.
+Elsewhere a flat end mill is refused: it leaves square steps. **Auto** picks the library tool of the first allowed type, the Ø nearest 6 mm.
 
 ## Depth
 
@@ -24,7 +26,7 @@ A flat end mill is refused: it leaves square steps. **Auto** picks the library t
 
 The pattern never cuts closer than 0.5 mm to the part's bottom: a deeper max depth is an error. Deeper than a ball's radius is a warning, as the cut then gets vertical sides.
 
-Typical: texture 0.5 mm, min 60 %; crosshatch 0.4 mm and raster 0.3 mm, min 100 %.
+Typical: texture 0.5 mm, min 60 %; crosshatch and radial 0.4 mm, raster and spiral 0.3 mm, min 100 %; perlée 0.1 mm; fluting 1 mm.
 
 ## Pitch and scallop
 
@@ -44,14 +46,38 @@ Left empty, the texture follows the tool: rows 1.3 × the half width of the deep
 
 A raster is parallel rows at the **Angle** from the X axis, cut back and forth. A crosshatch adds a second set of rows at the **Second angle** (default: the angle + 90°).
 
+## Spiral
+
+A spiral is one continuous groove from the centre out, its turns the **Pitch** apart (from the scallop when empty), like a record or a spun finish. **Angle** turns its start. With **Waves per turn**, the depth swells and falls between the min and max depth that many times a turn, and the swells line up turn after turn: a rosette. Waves leave the min depth at 50 % unless you set it. Without waves, a min depth under 100 % wanders with the seed.
+
+## Radial
+
+A radial is a sunburst: straight rays from the centre out past the edge, the first at the **Angle**. The rays are spaced by angle so they are at most the **Pitch** apart at the farthest point of the area; inward every other ray stops, at half the reach, a quarter, and so on, so rays are never closer than half that, and 6 to 11 of them reach the centre. **Hub radius** leaves a plain disc there. Each ray tapers in from the surface over three times its half width, so its start is clean; with a min depth under 100 % each ray gets its own depth from the seed. Left empty, the pitch leaves a scallop of 80 % of the max depth: distinct rays at the rim.
+
+## Centre
+
+A spiral's and a radial's centre is the middle of the area (the middle of its bounds). **Centre X** and **Centre Y** move it from there along the face's X and Y.
+
+## Perlée
+
+Perlée (perlage, engine turning) is the watchmaker's finish of overlapping round spots. Each spot is one swirl at the max depth: down at its centre, out in a spiral where the spot is wider than the tool can clear in one turn, then a full circle round its rim, so its last marks run round its centre. The spots sit **Pitch** apart in rows at the **Angle**, the rows as far apart and every other one shifted half a pitch; they are cut row after row, each row the same way, so every spot's marks lie over the one before alike and the light makes the fish-scale pattern. The depth is the same everywhere: the pattern is in the tool marks.
+
+**Spot Ø** is each spot's diameter (2 × the tool Ø when empty); the pitch is half of it. A pitch wider than the spot leaves the floor between spots, and the plan warns. Keep perlée shallow: 0.05 to 0.1 mm is enough for the marks.
+
+## Fluting
+
+Fluting is parallel grooves the **Pitch** apart at the **Angle**, each at the max depth and tapering in and out over the **Ramp length** at its ends, like the flutes of a column. Left empty, the pitch is 1.5 × the flute's width (a land of half a flute between them) and the ramp 3 × the width.
+
+The **Presets** tab offers fluting at standard sizes for each material: a 1/8", 1/4" and 1/2" ball (pitch × depth 4 × 1, 8 × 2 and 16 × 4 mm) and a 90° and 60° V-bit (5 × 1.5 and 4 × 2 mm). Applying one sets the pitch, depth and ramp and the feeds for the tool.
+
 ## Feeds
 
-With a decorative pass shown, the **Feeds** tab is its own: its tool's preset or the calculator, its level, spindle speed, feed and plunge rate. A value entered there is the pass's.
+With a decorative pass shown, the **Feeds** tab is its own: its tool's preset or the calculator, its level, spindle speed, feed and plunge rate. A value entered there is the pass's. The **Presets** tab ranks presets for the pass's type and tool; Save as preset keeps a pattern you like with its params.
 
 ## Seed
 
-A texture's or a wandering depth's randomness grows from the **Seed**: the same seed cuts the same pattern again, on any computer. Left empty, each pass gets its own seed; enter another to try a different pattern.
+A texture's, a wandering depth's or a radial's ray depths' randomness grows from the **Seed**: the same seed cuts the same pattern again, on any computer. Left empty, each pass gets its own seed; enter another to try a different pattern.
 
 ## Limits
 
-The operation drawing shades the pattern under the toolpath (its relief, on a grid of about 0.1 mm), so the look shows before you simulate. The simulation and the 3D view lay the same relief over the floor once the pass is cut; the material itself is simulated at the simulation's cell (about 0.25 mm), so very fine strokes read as a rough surface there. Decorative passes cannot be shared or take a cutting preset yet.
+The operation drawing shades the pattern under the toolpath (its relief, on a grid of about 0.1 mm, with the sheen of the last tool marks at each spot), so the look shows before you simulate. The simulation and the 3D view lay the same relief over the floor once the pass is cut; the material itself is simulated at the simulation's cell (about 0.25 mm), so very fine strokes read as a rough surface there. Decorative passes cannot be shared yet.

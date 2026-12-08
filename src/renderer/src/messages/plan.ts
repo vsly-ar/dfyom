@@ -1698,7 +1698,7 @@ export const planMessages = {
         },
         waves: {
           what: 'Depth swells per turn of the spiral, between the min and max depth: a rosette.',
-          typical: '0 (none) · 6–24',
+          unset: 'None: an even depth, or the seed’s jitter',
           more: PLAN_ARTICLES.decorSpiral,
         },
         hub: {
@@ -1924,7 +1924,7 @@ export const planMessages = {
         more: PLAN_ARTICLES.roughingTool,
       },
       decorTool: {
-        what: 'The pass’s own tool: a ball end mill; a raster also takes a bull nose; a crosshatch, spiral, radial or fluting a V-bit. Perlée takes a flat end mill first. A flat end mill is refused elsewhere.',
+        what: 'The pass’s own tool: a ball; also a bull nose (raster) or a V-bit (crosshatch, spiral, radial, fluting). Perlée takes a flat end mill; elsewhere it is refused.',
         unset: 'Auto: the library ball nearest Ø 6 (perlée: a flat end mill)',
         more: PLAN_ARTICLES.decorTool,
       },
