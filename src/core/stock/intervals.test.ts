@@ -92,4 +92,30 @@ describe('IntervalPool', () => {
     }
     expect(Buffer.from(q.state().data.buffer).equals(Buffer.from(p.state().data.buffer))).toBe(true)
   })
+
+  it('answers byte for byte however its slots lie: reused, compacted or laid from a state', () => {
+    // rays split until their slots move (rooms left behind and taken again), a pool laid from a
+    // state halfway and carved on, against one carved straight through
+    const n = 300
+    const cuts: [number, number, number][] = []
+    const rnd = lcg(7)
+    for (let step = 0; step < 20000; step++) {
+      const k = Math.floor(rnd() * n)
+      const lo = rnd() * 40
+      cuts.push([k, lo, lo + 0.05 + rnd() * (step % 7 === 0 ? 6 : 0.3)])
+    }
+    const straight = new IntervalPool(n, 0, 40)
+    for (const [k, lo, hi] of cuts) straight.subtract(k, lo, hi)
+    let resumed = new IntervalPool(n, 0, 40)
+    cuts.forEach(([k, lo, hi], i) => {
+      if (i === 10000) resumed = IntervalPool.from(resumed.state())
+      resumed.subtract(k, lo, hi)
+    })
+    const a = straight.state()
+    const b = resumed.state()
+    expect(Buffer.from(b.data.buffer).equals(Buffer.from(a.data.buffer))).toBe(true)
+    expect(Buffer.from(b.count!.buffer).equals(Buffer.from(a.count!.buffer))).toBe(true)
+    expect(Buffer.from(b.start!.buffer).equals(Buffer.from(a.start!.buffer))).toBe(true)
+    expect(Math.max(...a.count!)).toBeGreaterThan(8) // slots grew several times
+  })
 })
