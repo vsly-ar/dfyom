@@ -1,17 +1,20 @@
 // Stock model SM-10e in the built app, hidden like every window: a plane made in Design (Add ›
 // Plane, its angle set in the inspector, drawn in the viewport, listed under Planes), a pocket on
 // it and one on the top; Plan's tilted setup (its row's tilt and fixture, the inspector's fixture
-// and fixture height), its toolpaths generated, the Simulation view of the plane's pocket drawing
-// the stock model after it (not played: `tilted`); the export's header names the plane. With
-// DFYOM_SM10E_SHOTS=<dir> it writes the review captures (1280 × 800, light and dark).
-// Doc: docs/architecture/stock-model.md#sm-10e-implemented
+// and fixture height), its toolpaths generated, the Simulation view of the plane's pocket; the
+// export's header names the plane. SM-10f: the plane picked in the viewport by its border (the
+// stock top still picked inside it); the Simulation plays the tilted setup (ready, the Tilted chip,
+// scrubbed to the end and back, played); Run's setup-change dialog to the tilted setup names its
+// fixture and refuses to lay it live. With DFYOM_SM10E_SHOTS=<dir> (or DFYOM_SM10F_SHOTS) it writes
+// the review captures (1280 × 800, light and dark).
+// Doc: docs/architecture/stock-model.md#sm-10e-implemented, #sm-10f-implemented
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
-const SHOTS = process.env['DFYOM_SM10E_SHOTS']
+const SHOTS = process.env['DFYOM_SM10F_SHOTS'] ?? process.env['DFYOM_SM10E_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -45,7 +48,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   for (const t of ['light', 'dark'] as const) {
     await theme(t)
     await page.waitForTimeout(600)
-    await page.screenshot({ path: `${SHOTS}/sm10e-${name}-${t}.png` })
+    await page.screenshot({ path: `${SHOTS}/sm10f-${name}-${t}.png` })
   }
   await theme(null)
 }
@@ -163,6 +166,31 @@ test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after i
   await expect(planeInspector).toBeVisible()
   await shoot(page, 'design-plane')
 
+  // SM-10f: the plane picked in the viewport by its border (drawn over the part, hit before any
+  // face): from the top, nothing selected, swept in from the left
+  await viewport.focus()
+  await page.keyboard.press('1')
+  await expect(viewport).toHaveAccessibleDescription(/View: Top\./)
+  await page.waitForTimeout(800)
+  const box = (await viewport.boundingBox())!
+  const row = box.y + box.height / 2
+  await page.mouse.click(box.x + 8, row)
+  await expect(planeInspector).toHaveCount(0)
+  // sweep in from the left: the first thing under the pointer is the plane's border
+  let edge: number | undefined
+  for (let x = box.x + 8; x < box.x + box.width / 2; x += 3) {
+    await page.mouse.move(x, row)
+    if ((await viewport.getAttribute('data-hover')) !== null) {
+      edge = x
+      break
+    }
+  }
+  expect(edge, 'the plane border under the pointer').toBeDefined()
+  await page.mouse.click(edge!, row)
+  await expect(planeInspector).toBeVisible()
+  await expect(viewport).toHaveAccessibleDescription(/Plane 1/)
+  await page.keyboard.press('4')
+
   // ── Plan: the tilted setup, its fixture ────────────────────────────────────────────────────
   await bridgeCall(page, 'project.apply', {})
   const { planId } = await bridgeCall<{ planId: string }>(page, 'plan.create', {
@@ -201,10 +229,30 @@ test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after i
   const canvas = page.getByRole('radiogroup', { name: 'Canvas view' })
   await canvas.getByRole('radio', { name: 'Simulation' }).click()
   const bar = page.getByRole('group', { name: 'Simulation' })
-  await expect(bar).toHaveAttribute('data-status', 'tilted', { timeout: 30_000 })
+  // SM-10f: played like an axis setup, in the setup's frame
+  await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 60_000 })
+  await expect(bar.getByTestId('plan-sim-tilted')).toBeVisible()
   await expect(viewport).toHaveAttribute('data-in-process-stock', /^\d+$/, { timeout: 60_000 })
-  await page.waitForTimeout(800)
+  const time = bar.getByTestId('plan-sim-time')
+  await expect(time).toHaveText(/^0:00 \/ \d+:\d\d$/)
+  const total = ((await time.textContent()) ?? '').split(' / ')[1]!
+  await page.waitForTimeout(600)
+  await shoot(page, 'simulation-start')
+  const slider = bar.getByRole('slider', { name: 'Time' })
+  await slider.focus()
+  await page.keyboard.press('End')
+  await expect(time).toHaveText(`${total} / ${total}`)
+  await page.waitForTimeout(1000)
   await shoot(page, 'simulation')
+  await slider.focus()
+  await page.keyboard.press('Home')
+  await expect(time).toHaveText(new RegExp(`^0:00 / ${total}$`))
+  await bar.getByRole('button', { name: 'Play' }).click()
+  await expect(time).not.toHaveText(/^0:00 \//, { timeout: 10_000 })
+  await page.waitForTimeout(1000)
+  await bar.getByRole('button', { name: 'Pause' }).click()
+  await page.waitForTimeout(600)
+  await shoot(page, 'simulation-paused')
 
   // ── the export's header names the plane and the fixture ────────────────────────────────────
   const tiltedId = (await tiltedSetup()).id
@@ -213,5 +261,97 @@ test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after i
   const program = readFileSync(target, 'utf8')
   expect(program).toMatch(/Plane 1/)
   expect(program).toMatch(/12/)
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('SM-10f: Run’s setup change to a tilted setup names the fixture and refuses to lay it live', async ({
+  dfyom,
+}) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const { partId, machineId } = await library(page)
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  await call('design.plane.set', { partId, angle: '12°' })
+  const pocket = { kind: 'rectangle', length: '14', width: '10', cornerRadius: '3' }
+  await call('design.pocket.add', {
+    partId,
+    shape: { ...pocket, center: ['15', '10'] },
+    depth: '2',
+  })
+  await call('design.pocket.add', {
+    partId,
+    on: 'plane1',
+    shape: { ...pocket, center: ['50', '30'] },
+    depth: '2',
+  })
+  await call('project.apply', {})
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machineId,
+  })
+  type PlanView = { plan: { setups: { id: string; plane?: string }[] } }
+  const setups = (await call<PlanView>('plan.get', { planId })).plan.setups
+  const tilted = setups.find((s) => s.plane === 'plane1')!
+  expect(setups[0]!.plane, 'the top first, then the tilted setup').toBeUndefined()
+  await call('plan.setup.update', {
+    planId,
+    setupId: tilted.id,
+    fixture: 'sineVise',
+    fixtureHeight: '30',
+  })
+  await page.keyboard.press('ControlOrMeta+2')
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+
+  // Run: simulate at 100×, home, the top setup zeroed at the stock corner and run
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '100×' }).click()
+  await navigator.getByRole('button', { name: 'Simulate' }).click()
+  await expect(machine.getByText('Simulation · 100×')).toBeVisible()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
+  await expect(offer).toBeVisible({ timeout: 30_000 })
+  await offer.getByRole('button', { name: 'Zero at stock corner' }).click()
+  const start = preflight.getByRole('button', { name: 'Start simulation' })
+  await expect(start).toBeEnabled({ timeout: 30_000 })
+  await start.click()
+  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  const change = page.getByRole('dialog', { name: /^Setup change: setup 2\b/ })
+  await expect
+    .poll(
+      async () => {
+        if (await waits().isVisible())
+          await waits().getByRole('button', { name: 'Continue' }).click()
+        return change.isVisible()
+      },
+      { timeout: 240_000 },
+    )
+    .toBe(true)
+
+  // the setup change: the fixture line, the live refusal and the turn choices
+  await expect(change.locator('[data-tilted-fixture]')).toHaveText(
+    'Sine vise · 12° · Front edge · 30 mm',
+  )
+  const note = change.getByRole('region', { name: 'Simulation' })
+  await expect(note.locator('[data-sim-refused="tilted"]')).toHaveText(
+    /Tilted setups are not simulated live yet/,
+  )
+  await expect(note.getByRole('button', { name: 'Keep as it is' })).toBeVisible()
+  await note.getByRole('button', { name: 'Keep as it is' }).click()
+  await expect(note.getByRole('status')).toHaveText('The stock stays as it lies.')
+  await page.mouse.move(1, 1)
+  await shoot(page, 'run-setup-change')
   expect(dfyom.rendererErrors).toEqual([])
 })
