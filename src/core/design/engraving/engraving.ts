@@ -30,6 +30,8 @@ import { FeatureDtoSchema, type FeatureDTO } from '../feature.dto'
 import { lineDeepest, type Anchor, type LineDepth, type Operation, type Point } from '../operation'
 import { grooveWidth } from '../../geometry/line'
 import { CONNECT_TOLERANCE_MAX } from '../../geometry/line-connect'
+import { PLANE_ID_PATTERN } from '../../geometry/plane'
+import { foldPlanes, foldRole, foldRolePlane, homeFold, planeFold } from '../fold'
 import type { ProjectDoc } from '../../project/document'
 import { lineCutter } from '../tool-choice'
 import {
@@ -105,9 +107,18 @@ export interface Engraving extends FeatureBase {
    * (None = off). Doc: docs/modes/engraved-patterns.md#connect
    */
   readonly connect: Option<Quantity>
+  /**
+   * DF274 Fold: user planes hinged on an edge of `on` the motif continues over (one for now; [] =
+   * off), each portion engraved by an owned Line on its plane. Doc: docs/modes/engraved-patterns.md#fold
+   */
+  readonly fold: readonly string[]
 }
 
 export const ownedLinesId = (featureId: string): string => `${featureId}_lines`
+
+/** DF274: the owned shape of a fold plane's portion, `<id>_<plane>Lines`. */
+export const foldLinesId = (featureId: string, planeId: string): string =>
+  `${featureId}_${planeId}Lines`
 
 /**
  * The fit a motif takes by default: tiles on a lattice are clipped (E4), a single round preset
@@ -181,6 +192,7 @@ const EngravingDtoSchema = FeatureDtoSchema.extend({
   fit: z.enum(['whole', 'boundary', 'clip']).optional(),
   depth: DepthDtoSchema,
   connect: length().optional(),
+  fold: z.object({ planes: z.array(z.string()).min(1).max(1) }).optional(),
 })
 
 function engravingFromDTO(raw: FeatureDTO): AppResult<Engraving> {
@@ -280,6 +292,7 @@ function engravingFromDTO(raw: FeatureDTO): AppResult<Engraving> {
         fit: d.fit ?? 'whole',
         depth: depth.unwrap(),
         connect: connect.unwrap() === undefined ? None : Some(connect.unwrap()!),
+        fold: d.fold?.planes ?? [],
       }
     },
   )
@@ -340,6 +353,7 @@ function engravingToDTO(e: Engraving): FeatureDTO {
     ...(e.fit === 'whole' ? {} : { fit: e.fit }),
     depth: depthToDTO(e.depth),
     ...(e.connect.isSome() ? { connect: e.connect.unwrap().toDTO() } : {}),
+    ...(e.fold.length > 0 ? { fold: { planes: [...e.fold] } } : {}),
   }
 }
 
@@ -370,6 +384,14 @@ function engravingInvariants(e: Engraving): Issue[] {
   }
   if (e.size.isSome())
     check(e.size.unwrap().exact.compare(ZERO) > 0, ['size'], 'positive', 'must be greater than 0')
+  // DF274: a fold's plane portion is a Line on the plane (not through)
+  for (const id of e.fold)
+    check(
+      PLANE_ID_PATTERN.test(id),
+      ['fold'],
+      'unknownPlane',
+      `${id} is not a plane id (plane1, …)`,
+    )
   const l = e.layout
   if (l.kind === 'lattice') {
     if (l.spacing.kind === 'gap')
@@ -438,27 +460,30 @@ function expandEngraving(
   e: Engraving,
   ctx: ExpansionContext,
 ): AppResult<readonly ExpandedOperation[]> {
-  return derivedLength(ZERO, ctx.units).map((zero): ExpandedOperation[] => [
-    {
-      role: 'line',
-      operation: {
-        kind: 'line' as const,
-        on: e.on,
-        paths: [
-          {
-            kind: 'named' as const,
-            center: [zero, zero] as const,
-            anchor: MIN_ANCHOR,
-            shapeId: ownedLinesId(e.id),
-            rotation: None,
-            mirror: false,
-          },
-        ],
-        depth: e.depth,
-        blend: None,
-        within: None,
+  const line = (on: string, shapeId: string, zero: Quantity): ExpandedOperation['operation'] => ({
+    kind: 'line' as const,
+    on,
+    paths: [
+      {
+        kind: 'named' as const,
+        center: [zero, zero] as const,
+        anchor: MIN_ANCHOR,
+        shapeId,
+        rotation: None,
+        mirror: false,
       },
-    },
+    ],
+    depth: e.depth,
+    blend: None,
+    within: None,
+  })
+  return derivedLength(ZERO, ctx.units).map((zero): ExpandedOperation[] => [
+    { role: 'line', operation: line(e.on, ownedLinesId(e.id), zero) },
+    // DF274: each fold plane's portion, a Line on the plane placing its own owned shape
+    ...e.fold.map((planeId): ExpandedOperation => ({
+      role: foldRole(planeId, 'Line'),
+      operation: line(planeId, foldLinesId(e.id, planeId), zero),
+    })),
   ])
 }
 
@@ -538,14 +563,26 @@ function engravingShapes(e: Engraving, ctx: ExpansionContext): AppResult<readonl
         id,
       )
   }
+  const folds = foldPlanes(e.on, e.fold, ctx)
+  if (folds.isErr()) return folds
+  const record = engravingRecord(e, ctx.before, ctx.stock)
+  const f = folds.unwrap()
   return Ok([
     {
       id: ownedLinesId(e.id),
       name: `${e.name} · lines`,
       items: [],
       owner: e.id,
-      engraving: engravingRecord(e, ctx.before, ctx.stock),
+      engraving: f.length === 0 ? record : { ...record, fold: homeFold(f[0]!.development) },
     },
+    // DF274: each plane's portion in the plane frame
+    ...f.map(({ planeId, development: d }): ShapeDTO => ({
+      id: foldLinesId(e.id, planeId),
+      name: `${e.name} · lines on ${planeId}`,
+      items: [],
+      owner: e.id,
+      engraving: { ...record, boundary: d.planeRect, fold: planeFold(d) },
+    })),
   ])
 }
 
@@ -553,8 +590,11 @@ function engravingShapes(e: Engraving, ctx: ExpansionContext): AppResult<readonl
 
 /** Owned Line parameter → engraving field. */
 function engravingFieldOf(role: string, path: IssuePath): IssuePath | undefined {
-  if (role !== 'line') return undefined
+  const onPlane = foldRolePlane(role) !== undefined
+  if (role !== 'line' && !onPlane) return undefined
   const head = String(path[0])
+  // DF274: a fold Line's surface is the fold's plane
+  if (head === 'on' && onPlane) return ['fold']
   if (head === 'depth' || head === 'on') return [head, ...path.slice(1)]
   // the owned shape's resolution names the engraving's own fields (resolve.ts)
   if (head === 'shapes') return path.slice(2)
@@ -571,8 +611,11 @@ export function engravingResolved(
   featureId: string,
   shapes: readonly ShapeDTO[],
   port: Region2dPort | undefined,
+  /** DF274: a fold plane's portion instead of the `on` face's. */
+  planeId?: string,
 ): ResolvedEngraving | undefined {
-  const own = shapes.find((s) => s.id === ownedLinesId(featureId))
+  const id = planeId === undefined ? ownedLinesId(featureId) : foldLinesId(featureId, planeId)
+  const own = shapes.find((s) => s.id === id)
   const rec = own?.engraving
   if (rec === undefined) return undefined
   const ids = new Set([
@@ -666,6 +709,15 @@ function engravingResult(
     ...(e.layout.kind === 'lattice' ? { tiles: r.facts.tiles } : {}),
     crossings: engravingCrossings(r.lines),
     ...(r.facts.joined === undefined ? {} : { joined: r.facts.joined }),
+    // DF274: the lines on the fold's planes
+    ...(e.fold.length > 0
+      ? {
+          foldLines: e.fold.reduce(
+            (n, planeId) => n + (engravingResolved(e.id, shapes, port, planeId)?.facts.lines ?? 0),
+            0,
+          ),
+        }
+      : {}),
   }
 }
 

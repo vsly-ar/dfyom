@@ -27,13 +27,21 @@ import { ClipBoundary, clipLine } from '../../geometry/2d/clip-lines'
 import { orientRegion, translateRegion } from '../../geometry/2d/place'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { Region } from '../../geometry/2d/model'
-import { chainOpen, dropCoincident, sliceProfile, type RawLine } from '../../geometry/line'
+import {
+  blendSteps,
+  chainOpen,
+  DEFAULT_LINE_BLEND,
+  dropCoincident,
+  sliceProfile,
+  type RawLine,
+} from '../../geometry/line'
+import { applyRigid } from '../../geometry/fold'
 import { connectLines } from '../../geometry/line-connect'
 import { lineCrossings } from '../../geometry/line-crossings'
 import type { LinePathLevels, Shape as ShapeGeometry, Vec2 } from '../../geometry/model'
 import { polarNodes, radialTurn, rowNodes, type LatticeNode } from '../pattern/layout'
 import type { Part } from '../operation'
-import type { EngravingRecord, ShapeItem } from '../shape.dto'
+import type { EngravingRecord, FoldRecord, ShapeItem } from '../shape.dto'
 import { definitionOf, requirePort, resolveShape } from '../shape'
 import { pathLevelProfile } from '../shape-items'
 import { engravingPreset, presetLines, type MotifLine } from './presets'
@@ -262,7 +270,10 @@ export function resolveEngraving(
   const key = readsKey(rec, shapes)
   const hit = cache.get(key)
   if (hit !== undefined) return hit
-  const r = resolveUncached(rec, shapes, port).map((x) => connected(rec, x))
+  const r =
+    rec.fold === undefined
+      ? resolveUncached(rec, shapes, port).map((x) => connected(rec, x))
+      : resolveFolded(rec, rec.fold, shapes, port)
   // a missing port is the caller's, not the record's: not cached
   if (r.isOk() || port !== undefined) {
     if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!)
@@ -402,6 +413,127 @@ function connected(rec: EngravingRecord, r: ResolvedEngraving): ResolvedEngravin
   const lines = raw.map(engravingLine)
   const f = r.facts
   return { lines, facts: { ...factsOf(lines, f.size, f.area, f.tiles, f.coincident), joined } }
+}
+
+/**
+ * DF274 Fold (docs/modes/engraved-patterns.md#fold): the motif placed over the developed area
+ * (the `on` face ∪ the developed plane; the default centre and origin the `on` face's area
+ * centre), each line crossing the hinge level-blended (±`DEFAULT_LINE_BLEND`) before it is cut
+ * exactly at this record's portion, so both runs reach the hinge at the same level; then
+ * connected on its own and, for a plane's portion, mapped back into the plane frame.
+ */
+function resolveFolded(
+  rec: EngravingRecord,
+  fold: FoldRecord,
+  shapes: Shapes,
+  port: Region2dPort | undefined,
+): AppResult<ResolvedEngraving> {
+  const home = areaOf({ ...rec, fold: undefined, boundary: fold.home }, shapes, port)
+  if (home.isErr()) return home
+  const hb = home.unwrap().box ?? fold.home
+  const mid: [number, number] = [(hb.min[0] + hb.max[0]) / 2, (hb.min[1] + hb.max[1]) / 2]
+  const dev: EngravingRecord = {
+    ...rec,
+    fold: undefined,
+    connect: undefined,
+    boundary: fold.area,
+    ...(rec.layout === undefined
+      ? rec.fit === 'boundary'
+        ? {}
+        : { center: rec.center ?? mid }
+      : { layout: { ...rec.layout, origin: rec.layout.origin ?? mid } }),
+  }
+  const r = resolveUncached(dev, shapes, port)
+  if (r.isErr()) return r
+  const d = r.unwrap()
+  const { min, max } = fold.portion
+  const boundary = new ClipBoundary(rectRegion({ min, max }))
+  const runs: RawLine[] = []
+  for (const l of d.lines.map(rawOf)) {
+    const c = clipLine(l.elements, l.closed, boundary)
+    if (c === 'inside') runs.push(l)
+    if (c === 'inside' || c === 'outside') continue
+    // a line crossing the hinge: its level steps blended before the cut (the Line would blend
+    // them, but not across two Lines)
+    const L = l.profile.s.at(-1) ?? 0
+    const blended = blendSteps(l.profile, L, DEFAULT_LINE_BLEND)
+    for (const run of c)
+      runs.push({
+        elements: run.elements,
+        closed: false,
+        profile: sliceProfile(blended, run.from, run.to),
+      })
+  }
+  const lines = runs.map(engravingLine)
+  const area =
+    d.facts.area === undefined
+      ? undefined
+      : {
+          min: [Math.max(d.facts.area.min[0], min[0]), Math.max(d.facts.area.min[1], min[1])],
+          max: [Math.min(d.facts.area.max[0], max[0]), Math.min(d.facts.area.max[1], max[1])],
+        }
+  const portion = connected(rec, {
+    lines,
+    facts: factsOf(
+      lines,
+      d.facts.size,
+      area as Bounds2 | undefined,
+      d.facts.tiles,
+      d.facts.coincident,
+    ),
+  })
+  const back = fold.back
+  if (back === undefined) return Ok(portion)
+  const to = (p: Vec2): Vec2 => applyRigid(back, p)
+  const moved = portion.lines.map((l): EngravingLine => ({ ...l, shape: mapShape(l.shape, to) }))
+  const a = portion.facts.area
+  const corners = a === undefined ? undefined : [to(a.min), to(a.max)]
+  return Ok({
+    lines: moved,
+    facts: {
+      ...factsOf(
+        moved,
+        portion.facts.size,
+        corners === undefined
+          ? undefined
+          : {
+              min: [
+                Math.min(corners[0]![0], corners[1]![0]),
+                Math.min(corners[0]![1], corners[1]![1]),
+              ],
+              max: [
+                Math.max(corners[0]![0], corners[1]![0]),
+                Math.max(corners[0]![1], corners[1]![1]),
+              ],
+            },
+        portion.facts.tiles,
+        portion.facts.coincident,
+      ),
+      ...(portion.facts.joined === undefined ? {} : { joined: portion.facts.joined }),
+    },
+  })
+}
+
+/** A line's geometry (centre [0, 0], resolve.ts's lines) with its points mapped. */
+function mapShape(shape: ShapeGeometry, f: (p: Vec2) => Vec2): ShapeGeometry {
+  const c = shape.contour
+  const m = (e: Element) => mapElement(e, f)
+  if (c.kind === 'path')
+    return { ...shape, contour: { kind: 'path', path: { elements: c.path.elements.map(m) } } }
+  if (c.kind === 'region')
+    return {
+      ...shape,
+      contour: {
+        kind: 'region',
+        region: {
+          pieces: c.region.pieces.map((p) => ({
+            outer: { elements: p.outer.elements.map(m) },
+            holes: p.holes.map((h) => ({ elements: h.elements.map(m) })),
+          })),
+        },
+      },
+    }
+  return shape
 }
 
 const crossingsMemo = new WeakMap<readonly EngravingLine[], number>()

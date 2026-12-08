@@ -120,7 +120,14 @@ export function planeRefusal(op: Operation): string | undefined {
       return op.through === true ? 'a pocket on a plane cannot be through yet' : undefined
     case 'drilling':
       return undefined
+    // DF274 (engraved patterns' Fold): a Line, not through and not a joint's groove
+    case 'line':
+      return op.depth.kind === 'through'
+        ? 'a Line on a plane cannot be through yet'
+        : op.angle !== undefined
+          ? "a layer joint's groove cannot stand on a plane"
+          : undefined
     default:
-      return `a ${op.kind} cannot stand on a plane yet (facing, pocket and drilling can)`
+      return `a ${op.kind} cannot stand on a plane yet (facing, pocket, drilling and Line can)`
   }
 }
