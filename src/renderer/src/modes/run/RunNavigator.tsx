@@ -69,6 +69,7 @@ import { useGoToOptions } from './useJogHotkeys'
 import { firstRunSetup, runnablePlans } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis } from './run-store'
 import { SerialPicker, SettingsWarning } from './SerialPicker'
+import { ConnectionLibraryDiffers } from './ConnectionLibraryDiffers'
 import { RunOperations } from './RunOperations'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { isSimulating } from './Simulation'
@@ -576,6 +577,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             {serial && settingsCheck !== undefined ? (
               <SettingsWarning check={settingsCheck} machineId={manual ? machineId : undefined} />
             ) : null}
+            {/* DF264: the library machine differs from the controller: offer to update it */}
+            {serial ? <ConnectionLibraryDiffers doc={doc} /> : null}
             {/* DF227 SM1: one connection per app instance; a simulation never follows a real one.
                 DF228 RL4: why in its description, no visible line */}
             <Button icon={<Icon name="simulate" />} disabled aria-describedby={ids.simulate}>

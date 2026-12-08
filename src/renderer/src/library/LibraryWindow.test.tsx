@@ -10,7 +10,7 @@ import { Library } from '../../../core/library/library'
 import type { LibraryItemDTO } from '../../../core/library/library-item'
 import { createMemoryLibraryStorage } from '../../../core/library/memory-storage'
 import { DEFAULT_SETTINGS } from '../../../shared/settings'
-import type { LibraryContext } from '../../../shared/preload-api'
+import type { CallReply, LibraryContext } from '../../../shared/preload-api'
 import { App } from '../App'
 import { createShell, ShellProvider } from '../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../test/bridge'
@@ -27,6 +27,8 @@ const TOOL = {
   overallLength: '50',
   fluteCount: '2',
 }
+
+const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
 
 async function renderLibrary(context: Partial<LibraryContext> = {}) {
   const library = (await Library.open(createMemoryLibraryStorage())).unwrap()
@@ -718,12 +720,18 @@ describe('Library window', () => {
       name: 'Max rate X ($110): 5000 mm/min → 6000 mm/min',
     })
     expect(jd).toBeChecked()
-    expect(within(dialog).getByText(/Soft limits are off/)).toBeInTheDocument()
+    // DF263: travel is imported without soft limits too
+    expect(
+      within(dialog).getByRole('checkbox', { name: 'Travel X ($130): 800 mm → 700 mm' }),
+    ).toBeChecked()
     expect(within(dialog).getByText(/a dial router ignores/)).toBeInTheDocument()
     expect(within(dialog).getByText('Not used by DFYOM: $0.')).toBeInTheDocument()
     await expectNoAxeViolations()
     await user.click(rate)
     expect(rate).not.toBeChecked()
+    await user.click(
+      within(dialog).getByRole('checkbox', { name: 'Travel X ($130): 800 mm → 700 mm' }),
+    )
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const stored = get('machine', id) as unknown as {
@@ -773,10 +781,11 @@ describe('Library window', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     dialog = await compare('$20=0\n$23=3')
     const soft = await within(dialog).findByRole('checkbox', {
-      name: 'Soft limits ($20): not set → off',
+      // DF263: an unset flag names the default DFYOM applies
+      name: 'Soft limits ($20): not set (on) → off',
     })
     const corner = within(dialog).getByRole('checkbox', {
-      name: 'Homing corner ($23): not set → Front left',
+      name: 'Homing corner ($23): not set (Back right) → Front left',
     })
     expect(soft).toBeChecked()
     expect(corner).toBeChecked()
@@ -785,6 +794,56 @@ describe('Library window', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const stored = get('machine', id) as unknown as { softLimits?: boolean; homingCorner?: string }
     expect([stored.softLimits, stored.homingCorner]).toEqual([false, 'frontLeft'])
+  })
+
+  it('DF265: reads $$ from the connected machine instead of a paste', async () => {
+    const { user, editor, bridge, add, get } = await renderLibrary()
+    const id = await add('machine', {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '300', y: '200', z: '80' },
+      maxFeedRate: { x: '3000', y: '3000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '30000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    })
+    await user.click(screen.getByRole('tab', { name: 'Machines' }))
+    const grid = await screen.findByRole('grid', { name: 'Machines' })
+    await user.click(await within(grid).findByRole('row', { name: /Router/ }))
+    // no machine connected: no Read button
+    await user.click(within(editor()).getByRole('button', { name: 'Import $$…' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Import GRBL settings' })
+    expect(within(dialog).queryByRole('button', { name: 'Read from machine' })).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // a real machine on a serial port: its $$ is read and compared at once
+    bridge.handle('run.status.get', () =>
+      ok({
+        connection: {
+          state: 'open',
+          target: 'serial',
+          timeScale: 1,
+          port: { path: '/dev/cu.usbmodem1101', baud: 115200 },
+        },
+      }),
+    )
+    bridge.handle('run.settings.check', () =>
+      ok({ settings: { '20': 0, '21': 0, '22': 1, '130': 304.3, '131': 201.741, '132': 80 } }),
+    )
+    await user.click(within(editor()).getByRole('button', { name: 'Import $$…' }))
+    dialog = await screen.findByRole('dialog', { name: 'Import GRBL settings' })
+    await user.click(await within(dialog).findByRole('button', { name: 'Read from machine' }))
+    expect(
+      await within(dialog).findByRole('checkbox', { name: 'Travel X ($130): 300 mm → 304.3 mm' }),
+    ).toBeChecked()
+    expect(
+      within(dialog).getByRole('checkbox', { name: 'Travel Y ($131): 200 mm → 201.741 mm' }),
+    ).toBeChecked()
+    await expectNoAxeViolations()
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 3 changes' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const stored = get('machine', id) as unknown as { travel: { x: { source: string } } }
+    expect(stored.travel.x.source).toBe('304.3')
   })
 
   it('shows the controller PWM range ($31 / $30) for a gCode spindle only', async () => {

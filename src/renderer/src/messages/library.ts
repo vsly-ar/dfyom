@@ -1115,25 +1115,27 @@ export const libraryMessages = {
       text: 'GRBL $$ output',
       textNote: 'From any sender or terminal; other lines are ignored.',
       compare: 'Compare',
+      /** DF265: the connected real machine's $$ instead of a paste. */
+      readMachine: 'Read from machine',
+      readMachineTip: (port: string) =>
+        port === '' ? 'Read $$ from the connected machine' : `Read $$ from the machine on ${port}`,
+      readHeader: (port: string) => `$$ read from ${port === '' ? 'the connected machine' : port}`,
+      readFailed: 'No machine is connected; connect in Run mode, or paste $$.',
       back: 'Back',
       apply: (n: number) => (n === 1 ? 'Apply 1 change' : `Apply ${n} changes`),
       /** DF231: nothing accepted: the pasted $$ is kept as the machine's controller settings. */
       keepOnly: 'Save $$ only',
       changes: 'Changes',
       notSet: 'not set',
+      notSetDefault: (v: string) => `not set (${v})`,
       noChanges: 'This machine already matches these settings.',
       skipped: 'Not imported',
       skipReasons: {
-        softLimitsOff:
-          'Soft limits are off ($20=0 or missing), so GRBL never uses these values and they may be its defaults. Measure the travel instead.',
         manualSpindle: 'The spindle is set by hand; a dial router ignores spindle speeds.',
         notPositive: 'Zero or less is not a usable value.',
         allAxes: 'All three axes are needed, and the paste does not give all of them.',
         zHomesDown: 'Z homes down on this controller ($23); DFYOM machines home Z up.',
-      } satisfies Record<
-        'softLimitsOff' | 'manualSpindle' | 'notPositive' | 'allAxes' | 'zHomesDown',
-        string
-      >,
+      } satisfies Record<'manualSpindle' | 'notPositive' | 'allAxes' | 'zHomesDown', string>,
       onOff: { on: 'on', off: 'off' } as Record<string, string>,
       summary: (read: number, unchanged: number) =>
         `${read} ${read === 1 ? 'setting' : 'settings'} read, ${unchanged} unchanged.`,

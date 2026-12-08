@@ -1803,7 +1803,7 @@ export const runMessages = {
       /** After a write: the library machine's mapped fields differ. */
       libraryDiffers: 'Library machine differs',
       libraryDiffersHint:
-        'The written settings map to fields of the library machine. Update copies the controller’s values into the machine (plans keep their own copy).',
+        'The controller’s settings map to fields of the library machine that hold other values (read at connect, after a settings write or a library change). Update copies the controller’s values into the machine; plans keep their own copy until you update it. Nothing is sent to the controller.',
       updateLibrary: 'Update library machine',
       libraryUpdated: 'Library machine updated',
       restoreTitle: 'Restore settings',

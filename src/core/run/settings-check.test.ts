@@ -3,7 +3,7 @@
  * controller PWM range when the machine sets one. Spec: docs/modes/run-machine.md#settings-check
  */
 import { describe, expect, it } from 'vitest'
-import { machineValues, rpm } from '../library/library.fixture'
+import { len, machineValues, rpm } from '../library/library.fixture'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import { settingsCheck } from './settings-check'
 
@@ -35,5 +35,25 @@ describe('settingsCheck: spindle range', () => {
       ['$30', 'spindle.controllerMaxSpeed'],
       ['$31', 'spindle.controllerMinSpeed'],
     ])
+  })
+})
+
+describe('settingsCheck: travel (hardening DF263)', () => {
+  const m = (): MachineValuesDTO => ({
+    ...machineValues(),
+    travel: { x: len('300'), y: len('200'), z: len('80') },
+  })
+  const dump = { '22': 1, '130': 304.3, '131': 201.741, '132': 80 }
+
+  it('does not refuse runs for a travel difference with soft limits off', () => {
+    const c = settingsCheck(m(), { ...dump, '20': 0 }, 'machine')
+    expect(c.differences).toEqual([])
+    expect(c.matches).toBe(true)
+  })
+
+  it('refuses runs for a travel difference with soft limits on', () => {
+    const c = settingsCheck(m(), { ...dump, '20': 1 }, 'machine')
+    expect(c.differences.map((d) => d.setting)).toEqual(['$130', '$131'])
+    expect(c.matches).toBe(false)
   })
 })

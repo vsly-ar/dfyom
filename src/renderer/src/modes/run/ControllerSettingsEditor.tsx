@@ -34,6 +34,12 @@ import {
   StatusChip,
 } from '../../ui'
 import { ControllerSettingsTable } from './ControllerSettingsTable'
+import {
+  libraryDiffOf,
+  LibraryDiffersNotice,
+  type LibraryDiff,
+  type PreviewChange,
+} from './LibraryDiffers'
 import styles from './Run.module.css'
 
 const m = runMessages.machineSettings
@@ -127,9 +133,7 @@ export function ControllerSettingsEditor({
   const [writing, setWriting] = useState(false)
   const [error, setError] = useState<AppErrorData | undefined>()
   const [note, setNote] = useState('')
-  const [libraryDiff, setLibraryDiff] = useState<
-    { accept: string[]; lines: string[]; text: string } | undefined
-  >()
+  const [libraryDiff, setLibraryDiff] = useState<LibraryDiff | undefined>()
   const file = useRef<HTMLInputElement>(null)
 
   const { changes, issues } = useMemo(() => pendingChanges(texts, settings), [texts, settings])
@@ -208,25 +212,8 @@ export function ControllerSettingsEditor({
           .map((x) => `$${x.n}`),
       )
       const p = await bridge.call('library.machine.settings.preview', { id: item.id, text })
-      if (p.ok) {
-        const diff = (
-          p.value as {
-            changes: {
-              setting: string
-              field: string
-              from: string | null
-              to: string
-              together?: string[]
-            }[]
-          }
-        ).changes.filter((c) => sent.has(c.setting))
-        if (diff.length > 0)
-          setLibraryDiff({
-            accept: [...new Set(diff.flatMap((c) => [c.setting, ...(c.together ?? [])]))],
-            lines: diff.map((c) => `${c.setting} ${c.field}`),
-            text,
-          })
-      }
+      if (p.ok)
+        setLibraryDiff(libraryDiffOf((p.value as { changes: PreviewChange[] }).changes, text, sent))
     }
   }
 
@@ -351,20 +338,7 @@ export function ControllerSettingsEditor({
         </p>
       )}
       {libraryDiff === undefined ? null : (
-        <div className={styles['notice']} data-tone="warning" data-library-differs="">
-          <div>
-            <LabelInfo
-              label={runMessages.about(w.libraryDiffers)}
-              info={runTip('writeSettings', w.libraryDiffersHint)}
-            >
-              {w.libraryDiffers}
-            </LabelInfo>
-            <p className={styles['hint']}>{libraryDiff.lines.join(' · ')}</p>
-          </div>
-          <Button size="sm" onClick={() => void updateLibrary()}>
-            {w.updateLibrary}
-          </Button>
-        </div>
+        <LibraryDiffersNotice diff={libraryDiff} onUpdate={() => void updateLibrary()} />
       )}
       {error === undefined ? null : <ErrorMessage error={error} />}
       <p role="status" className={styles['srOnly']}>

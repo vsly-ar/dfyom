@@ -63,7 +63,7 @@ The result: `{ results: { n, from, to, status, readBack?, error? }[], settings?,
 
 ### The library machine's fields
 
-After a write on a connection with a library machine, the tab compares the read-back with the machine (the [`$$` import](../architecture/library.md#grbl--import)'s preview). When mapped fields differ it shows a notice "Library machine differs: $110 maxFeedRate.x" with **Update library machine**, which applies those changes through `library.machine.settings.import` (the import's own rules, e.g. travel only with soft limits on). **A prompt, not automatic:** DFYOM never changes a machine to match the controller silently ([run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine)); plan copies change only with `plan.libraryItem.update`.
+After a write on a connection with a library machine (and, since DF264, at every connect and library change: [run-machine.md § Library machine differs](run-machine.md#library-machine-differs-df264)), the tab compares the read-back with the machine (the [`$$` import](../architecture/library.md#grbl--import)'s preview). When mapped fields differ it shows a notice "Library machine differs: $110 maxFeedRate.x" with **Update library machine**, which applies those changes through `library.machine.settings.import` (the import's own rules, e.g. `$30`/`$31` only for a gCode spindle). **A prompt, not automatic:** DFYOM never changes a machine to match the controller silently ([run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine)); plan copies change only with `plan.libraryItem.update`.
 
 ## Backups and restore
 
