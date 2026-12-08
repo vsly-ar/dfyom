@@ -3,9 +3,12 @@
 // depth test, as the section lies inside the stock), its hinge edge drawn heavier, and, on the
 // selected plane, the angle's dimension (the base face's line, the arc to the plane, the angle
 // chip in the measure tool's style). A click on a plane selects it (or picks it as On); the
-// navigator's Planes rows select it too. Fades in with the construction surfaces' fade (at once
-// under reduced motion).
-// Doc: docs/architecture/stock-model.md#sm-10e-implemented
+// navigator's Planes rows select it too. SM-10f: the plane's border (its outline and hinge edge,
+// a few pixels wide) is picked through the part, as it is drawn over it: a hit on it comes before
+// any face (the CAD datum-plane habit), and hovering it lights the plane; the fill is picked
+// where nothing lies in front of it. Fades in with the construction surfaces' fade (at once under
+// reduced motion).
+// Doc: docs/architecture/stock-model.md#sm-10e-implemented, #sm-10f-implemented
 import { Html, Line } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
@@ -16,7 +19,10 @@ import {
   DoubleSide,
   SRGBColorSpace,
   type Group,
+  type Intersection,
   type Material,
+  type Object3D,
+  type Raycaster,
 } from 'three'
 import type { Palette } from './colours'
 import { MIX } from './colours'
@@ -40,17 +46,36 @@ export interface PlaneView {
 }
 
 const noRaycast = (): void => {}
+
+/** The border's pick width (px): wide enough to hit, the drawn line stays thin. */
+export const PLANE_BORDER_PICK_PX = 10
+
+/**
+ * SM-10f: the border is drawn over the part, so a hit on it comes first (distance 0): it wins over
+ * the faces in front of the plane's section.
+ */
+function raycastFirst(this: Object3D, raycaster: Raycaster, hits: Intersection[]): void {
+  const from = hits.length
+  ;(Object.getPrototypeOf(this) as Object3D).raycast.call(this, raycaster, hits)
+  for (let k = from; k < hits.length; k++) hits[k]!.distance = 0
+}
+
 const xyz = (p: Vec3): [number, number, number] => [p[0], p[1], p[2]]
 
 export function PlaneLayer({
   planes,
   palette,
   reducedMotion,
+  hovered,
+  onHover,
   onClick,
 }: {
   planes: readonly PlaneView[]
   palette: Palette
   reducedMotion: boolean
+  /** The hovered surface (a plane's id lights that plane). */
+  hovered: string | null
+  onHover: (target: SurfaceTarget | undefined) => void
   /** A click on a plane: the plane's id as the surface and the item (select it, or pick it as On). */
   onClick: (target: SurfaceTarget, event: ThreeEvent<MouseEvent>) => void
 }): React.JSX.Element {
@@ -68,7 +93,14 @@ export function PlaneLayer({
   return (
     <group ref={group} userData={{ planes: true }}>
       {planes.map((p) => (
-        <Plane key={p.id} plane={p} palette={palette} onClick={onClick} />
+        <Plane
+          key={p.id}
+          plane={p}
+          palette={palette}
+          hot={p.id === hovered}
+          onHover={onHover}
+          onClick={onClick}
+        />
       ))}
     </group>
   )
@@ -77,10 +109,14 @@ export function PlaneLayer({
 function Plane({
   plane,
   palette,
+  hot,
+  onHover,
   onClick,
 }: {
   plane: PlaneView
   palette: Palette
+  hot: boolean
+  onHover: (target: SurfaceTarget | undefined) => void
   onClick: (target: SurfaceTarget, event: ThreeEvent<MouseEvent>) => void
 }): React.JSX.Element {
   const invalidate = useThree((s) => s.invalidate)
@@ -91,7 +127,20 @@ function Plane({
     return g
   }, [plane.fill])
   useEffect(() => () => geometry.dispose(), [geometry])
-  useEffect(() => invalidate(), [plane, invalidate])
+  useEffect(() => invalidate(), [plane, hot, invalidate])
+  const target: SurfaceTarget = { surface: plane.id, operation: plane.id }
+  const pick = {
+    onPointerMove: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation()
+      onHover(target)
+    },
+    onPointerOut: () => onHover(undefined),
+    onClick: (e: ThreeEvent<MouseEvent>) => {
+      e.stopPropagation()
+      onClick(target, e)
+    },
+  }
+  const border = [...plane.outline, plane.outline[0]!].map(xyz)
   const accent = useMemo(
     () => new Color().setRGB(...palette.selected, SRGBColorSpace),
     [palette.selected],
@@ -101,28 +150,35 @@ function Plane({
   const lift = xyz(plane.normal.map((x) => x * 0.02) as unknown as Vec3)
   return (
     <group position={lift} userData={{ planeId: plane.id }}>
-      <mesh
-        geometry={geometry}
-        renderOrder={3}
-        onClick={(e: ThreeEvent<MouseEvent>) => {
-          e.stopPropagation()
-          onClick({ surface: plane.id, operation: plane.id }, e)
-        }}
-      >
+      <mesh geometry={geometry} renderOrder={3} {...pick}>
         <meshBasicMaterial
           color={accent}
           transparent
-          opacity={plane.selected ? MIX.pickHover : MIX.pickEligible}
+          opacity={plane.selected || hot ? MIX.pickHover : MIX.pickEligible}
           depthWrite={false}
           depthTest={false}
           side={DoubleSide}
-          key={plane.selected ? 'on' : 'off'}
+          key={plane.selected || hot ? 'on' : 'off'}
         />
       </mesh>
+      {/* the border's pick band: not drawn (no colour, no depth), hit before any face; the
+          handlers on a group (the Line's props reach its material too) */}
+      <group {...pick} userData={{ planeBorder: plane.id }}>
+        <Line
+          points={border}
+          lineWidth={PLANE_BORDER_PICK_PX}
+          transparent
+          opacity={0}
+          colorWrite={false}
+          depthTest={false}
+          depthWrite={false}
+          raycast={raycastFirst}
+        />
+      </group>
       <Line
-        points={[...plane.outline, plane.outline[0]!].map(xyz)}
+        points={border}
         color={accent}
-        lineWidth={plane.selected ? 1.5 : 1}
+        lineWidth={plane.selected || hot ? 1.5 : 1}
         transparent
         opacity={1}
         depthTest={false}
