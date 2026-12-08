@@ -152,3 +152,56 @@ describe('material check by role (DF225 T1)', () => {
     expect(check(moves).engagements).toEqual([])
   })
 })
+
+describe('the air an opposite-face setup left below (DF227 SM6)', () => {
+  /** A 20 × 20 square cut `depth` deep from the opposite face, under X 40–60, Y 20–40. */
+  const below = (depth: number) => ({
+    thickness: 20,
+    cuts: [
+      {
+        tool: D6,
+        toolpath: toolpath([
+          rapid([43, 23, 5]),
+          line([43, 23, -depth], 'plunge'),
+          ...[23, 26, 29, 32, 35, 37].flatMap((y): Move[] => [
+            line([43, y, -depth]),
+            line([57, y, -depth]),
+          ]),
+        ]),
+      },
+    ],
+  })
+  /** Down to Z −9 over the square, then a rapid down to `z` in its middle. */
+  const program = (z: number) =>
+    toolpath([
+      ...from(50, 30, 1),
+      line([50, 30, -9], 'plunge'),
+      line([46, 30, -9]),
+      line([54, 30, -9]),
+      line([50, 30, -9]),
+      rapid([50, 30, z], 'approach'),
+    ])
+  const checkOver = (depth: number, z: number) => {
+    const tp = program(z)
+    const field = materialField([100, 60], [0, 0], [tp], 3, undefined, below(depth))
+    return expectOk(materialCheck(field, [{ tool: D6, toolpath: tp }]))
+  }
+
+  it('a column cut down to the air below holds no material: a rapid into it passes', () => {
+    // 11 deep from below: air from Z −20 up to −9, where this setup's cut reached
+    expect(checkOver(11, -10.5).hits).toEqual([])
+  })
+
+  it('short of the air, the material between stays: the rapid is a hit', () => {
+    // 9 deep from below: material from −11 up to −9 is still there
+    const hits = checkOver(9, -10.5).hits
+    expect(hits.map((h) => [h.kind, h.role])).toEqual([['travel', 'approach']])
+    expect(hits[0]!.material).toBeCloseTo(-9, 6)
+  })
+
+  it('a cut from below through the stock leaves no material in its columns', () => {
+    const tp = toolpath(from(50, 30, -15))
+    const field = materialField([100, 60], [0, 0], [tp], 3, undefined, below(20.5))
+    expect(expectOk(materialCheck(field, [{ tool: D6, toolpath: tp }])).hits).toEqual([])
+  })
+})

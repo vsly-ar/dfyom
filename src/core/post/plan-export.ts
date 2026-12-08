@@ -68,6 +68,7 @@ import { itemSummary, lengthText } from '../plan/workholding/items'
 import { setupWorkholding } from '../plan/workholding/setup'
 import {
   earlierSetups,
+  holderBefore,
   engagementFinding,
   exportTravel,
   materialMessage,
@@ -422,7 +423,7 @@ export async function exportPlan(
   const holder = holderStockCheck(
     plan,
     [
-      ...(before ?? []).map((b) => ({ ...b, check: false })),
+      ...holderBefore(all[0]?.setup, before).map((b) => ({ ...b, check: false })),
       ...all.map((input, i) => ({
         input,
         toolpath: inProgramSet.has(i) ? linkedPath(i) : generated[i]!.toolpath,

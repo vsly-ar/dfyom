@@ -145,8 +145,8 @@ const cache = new Map<string, { toolpaths: readonly Toolpath[]; links: SetupLink
 
 /**
  * `planLinks` for a setup, cached by the chain of input hashes (they cover the toolpaths), the
- * link settings and the travel pass's seed (`travel`, DF225 T2: the earlier setups of the face;
- * absent = none, the field starts at the stock top): an edit elsewhere recomputes only its own
+ * link settings and the travel pass's seed (`travel`, DF225 T2: the earlier setups of the face
+ * and the opposite face's air below; absent = none, the field starts at the stock top): an edit elsewhere recomputes only its own
  * setup's links and those of the later setups of its face.
  */
 export function cachedSetupLinks(
@@ -186,7 +186,7 @@ export function cachedSetupLinks(
     machine === undefined
       ? []
       : linkOperations(inputs, toolpaths, machine, margin, travel?.unchecked)
-  const links = planLinks(ops, settings, travel?.seed, travel?.claims?.claims)
+  const links = planLinks(ops, settings, travel?.seed, travel?.claims?.claims, travel?.below)
   cache.delete(key)
   cache.set(key, { toolpaths: objects, links })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)

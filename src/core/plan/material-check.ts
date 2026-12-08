@@ -2,8 +2,10 @@
  * The material check of one setup (hardening DF224, by move role since DF225 T1): its program's
  * moves over the in-process stock, which starts from the earlier setups of the same face (tiles
  * of the same group included: what tile 1 cut is not material for tile 2), each put back from its
- * WCS into this setup's. Setups of other faces do not lower it (no in-process stock across
- * directions, as the simulated cut). The export runs it (`setupMaterialCheck`, errors
+ * WCS into this setup's. The earlier setups of the opposite face (an axis setup's flip) leave air
+ * below its columns (`FieldBelow`): a column cut down to it holds no material, as a top pocket
+ * that meets the bottom one (the generator's DF61 band plans the same). Setups of the side faces
+ * do not lower it. The export runs it (`setupMaterialCheck`, errors
  * `plan.travel.collision` and `plan.check`, warning `plan.travel.engagement`); Plan shows the same
  * result as setup findings once every toolpath it needs is current (`currentSetupMaterial`,
  * `materialFindings`). Doc: docs/modes/safe-links.md#material-check-df224
@@ -12,11 +14,11 @@ import { ctx, Ok, type AppResult } from '../../shared/result'
 import type { Services } from '../commands/context'
 import { recutUnits } from '../design/already-cut'
 import { unitOfOperation } from '../design/disabled'
-import { localStock } from '../geometry/face'
+import { localStock, oppositeDirection } from '../geometry/face'
 import { chainBounds, type Region } from '../geometry/2d/model'
 import { regionContains } from '../geometry/2d/measure'
 import type { Region2dPort } from '../geometry/2d/port'
-import { REWORK_MARGIN } from '../geometry/through-depth'
+import { frameMap, REWORK_MARGIN } from '../geometry/through-depth'
 import type { ProjectDoc } from '../project/document'
 import { ensureToolpath, planUpstream } from '../toolpath/generate'
 import { toolpathTool } from '../toolpath/inputs'
@@ -24,6 +26,7 @@ import {
   claimField,
   cutField,
   ENGAGEMENT_VOLUME,
+  type FieldBelow,
   type FieldClaim,
   materialCheck,
   materialField,
@@ -38,7 +41,7 @@ import type { ToolpathCache } from '../toolpath/cache'
 import type { SetupLinks } from '../toolpath/links'
 import type { TravelSeed } from '../toolpath/travel'
 import { STOCK_CELL } from '../toolpath/stock-heights'
-import { fromWcs, toWcs, type SetupWcs } from '../toolpath/wcs'
+import { fromWcs, toWcs, zeroZ, type SetupWcs } from '../toolpath/wcs'
 import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { simulateTilt } from '../toolpath/simulate'
 import { tiltGround, type TiltTruth } from '../toolpath/tilt'
@@ -64,12 +67,29 @@ export interface Before {
  */
 const approachOf = (s: Frame): string => s.tilt?.plane.id ?? s.direction
 
+/** An earlier setup of the opposite face of an axis setup (its flip): it cut up from below. */
+const opposes = (first: Frame, earlier: Frame): boolean =>
+  first.tilt === undefined &&
+  earlier.tilt === undefined &&
+  earlier.direction === oppositeDirection(first.direction)
+
 /**
- * An earlier setup's operation the setup `first` reads: one of its approach, or (SM-10h) any
- * when `first` is tilted (the truth after every earlier setup is its field's top).
+ * An earlier setup's operation the setup `first` reads: one of its approach or the opposite face
+ * (the air it left below), or (SM-10h) any when `first` is tilted (the truth after every earlier
+ * setup is its field's top).
  */
 const readsEarlier = (first: Frame, earlier: Frame): boolean =>
-  first.tilt !== undefined || approachOf(earlier) === approachOf(first)
+  first.tilt !== undefined || approachOf(earlier) === approachOf(first) || opposes(first, earlier)
+
+/**
+ * The earlier setups the holder check reads (`holderStockCheck`): of `first`'s approach, or every
+ * one for a tilted setup (SM-10h), not the opposite face's (its grid is the face's own).
+ */
+export const holderBefore = (
+  first: Frame | undefined,
+  before: readonly Before[] | undefined,
+): readonly Before[] =>
+  first === undefined ? [] : (before ?? []).filter((b) => !opposes(first, b.input.setup))
 
 /**
  * SM-10h: the truth after the earlier setups (`before`, every approach) in a tilted setup's frame;
@@ -116,6 +136,67 @@ function reframe(tp: Toolpath, from: SetupWcs, to: SetupWcs): Toolpath {
 }
 
 const EMPTY: MaterialCheck = { hits: [], engagements: [] }
+
+/**
+ * The earlier setups of the face opposite `first`'s (an axis setup), as its field's air from below
+ * (`FieldBelow`): their X, Y mirrored into its WCS, their Z in their own face frame; undefined
+ * without any.
+ */
+function belowOf(
+  plan: LoadedPlan,
+  first: Frame,
+  before: readonly Before[],
+): FieldBelow | undefined {
+  const opposite = before.filter((b) => opposes(first, b.input.setup))
+  if (opposite.length === 0) return undefined
+  const size = stockSizeOf(plan)
+  const here = wcsOf(plan, first)
+  const mirror = frameMap(oppositeDirection(first.direction), first.direction, size)
+  return {
+    thickness: localStock(first.direction, size).thickness,
+    cuts: opposite.map((b) => ({
+      tool: toolpathTool(b.input.tool, b.input.toolSnapshotId),
+      toolpath: flipped(b.toolpath, wcsOf(plan, b.input.setup), here, mirror),
+    })),
+  }
+}
+
+/**
+ * A toolpath of the opposite face's setup (WCS `from`) with X, Y in this setup's WCS (`to`, over
+ * the face map `mirror`) and Z in its own face frame (its work zero's Z added back).
+ */
+function flipped(
+  tp: Toolpath,
+  from: SetupWcs,
+  to: SetupWcs,
+  mirror: ReturnType<typeof frameMap>,
+): Toolpath {
+  const p = (q: Vec2): Vec2 => toWcs(mirror.at(fromWcs(q, from)), to)
+  const z0 = zeroZ(from.zero)
+  const move = (m: Move): Move => {
+    switch (m.kind) {
+      case 'drill':
+        return {
+          ...m,
+          at: p(m.at),
+          top: m.top + z0,
+          bottom: m.bottom + z0,
+          retract: m.retract + z0,
+        }
+      case 'arc': {
+        const [x, y] = p([m.to[0], m.to[1]])
+        // the faces are mirrors: the arc's sense turns
+        const cw = mirror.keepsSense ? m.cw : !m.cw
+        return { ...m, to: [x, y, m.to[2] + z0], center: p(m.center), cw }
+      }
+      default: {
+        const [x, y] = p([m.to[0], m.to[1]])
+        return { ...m, to: [x, y, m.to[2] + z0] }
+      }
+    }
+  }
+  return { ...tp, passes: tp.passes.map((x) => ({ ...x, moves: x.moves.map(move) })) }
+}
 
 /** The earlier setups' toolpaths of `first`'s face, put into its WCS. */
 function earlierOf(plan: LoadedPlan, first: Frame, before: readonly Before[]): TravelSeed[] {
@@ -282,7 +363,12 @@ function regionBounds(r: Region): [Vec2, Vec2] | undefined {
 export interface SetupTravel {
   /** The earlier setups' toolpaths of the face, in this setup's WCS. */
   readonly seed: readonly TravelSeed[]
-  /** Their input hashes (the links cache key) and toolpath objects (as the cache hands them out). */
+  /** The opposite face's earlier setups: the air they left below (`belowOf`), as the check. */
+  readonly below?: FieldBelow
+  /**
+   * The input hashes of the seed's and `below`'s (the links cache key) and their toolpath objects
+   * (as the cache hands them out).
+   */
   readonly key: readonly string[]
   readonly sources: readonly Toolpath[]
   /**
@@ -313,13 +399,20 @@ function setupTravel(
     first === undefined || before === undefined
       ? []
       : before.filter((b) => approachOf(b.input.setup) === approachOf(first.setup))
+  const opposite =
+    first === undefined || before === undefined
+      ? []
+      : before.filter((b) => opposes(first.setup, b.input.setup))
+  const below = first === undefined ? undefined : belowOf(plan, first.setup, opposite)
   const claims = first === undefined ? undefined : setupClaims(plan, first.setup, port)
   const truth =
     first === undefined || before === undefined ? undefined : truthOf(plan, first.setup, before)
+  const read = [...same, ...opposite]
   return {
     seed: first === undefined ? [] : earlierOf(plan, first.setup, same),
-    key: same.map((b) => b.input.inputHash),
-    sources: same.map((b) => b.toolpath),
+    ...(below === undefined ? {} : { below }),
+    key: read.map((b) => b.input.inputHash),
+    sources: read.map((b) => b.toolpath),
     ...(claims === undefined ? {} : { claims }),
     unchecked: recutOps(plan, all, claims),
     ...(truth === undefined ? {} : { truth }),
@@ -378,6 +471,7 @@ function checkSetup(
           first.setup.zero,
           truthOf(plan, first.setup, before),
         ),
+    belowOf(plan, first.setup, before),
   )
   for (const b of earlier) cutField(field, b.tool, b.toolpath)
   // what the claims stand on: the setup's already-cut operations (and each other)
@@ -393,9 +487,9 @@ function checkSetup(
 }
 
 /**
- * The earlier setups' toolpaths of `all`'s face (every earlier setup for a tilted setup, SM-10h:
- * its truth), generated where stale, for the export's travel pass, check and holder check;
- * undefined when one cannot be generated (its cut is unknown).
+ * The earlier setups' toolpaths of `all`'s face and the opposite one (every earlier setup for a
+ * tilted setup, SM-10h: its truth), generated where stale, for the export's travel pass, check
+ * and holder check (`holderBefore`); undefined when one cannot be generated (its cut is unknown).
  */
 export async function earlierSetups(
   doc: ProjectDoc,
@@ -470,8 +564,8 @@ const CACHE_SIZE = 16
 const cache = new Map<string, { paths: readonly Toolpath[]; check: AppResult<MaterialCheck> }>()
 
 /**
- * The earlier setups' toolpaths of `setup`'s face from the toolpath cache; undefined until every
- * one is current.
+ * The earlier setups' toolpaths of `setup`'s face and the opposite one from the toolpath cache;
+ * undefined until every one is current.
  */
 function currentBefore(
   plan: LoadedPlan,

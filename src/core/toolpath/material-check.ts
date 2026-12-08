@@ -184,7 +184,21 @@ function highest(
   return top
 }
 
-/** The field of a setup: the stock's top at Z0 over `size` from `origin` (−zero), in the WCS. */
+/**
+ * The earlier setups of the opposite face (an axis setup's flip), what they cut up into the
+ * stock from below: their toolpaths with X, Y mirrored into this setup's WCS and Z left in their
+ * own face frame (Z0 on the opposite face), and the stock's thickness between the two faces.
+ */
+export interface FieldBelow {
+  readonly thickness: number
+  readonly cuts: readonly { readonly tool: ToolpathTool; readonly toolpath: Toolpath }[]
+}
+
+/**
+ * The field of a setup: the stock's top at Z0 over `size` from `origin` (−zero), in the WCS.
+ * With `below`, each column's air from below (`StockHeights.under`): a cell lowered to it holds
+ * no material, as a top pocket that meets a bottom one leaves none there.
+ */
 export function materialField(
   size: readonly [number, number],
   origin: readonly [number, number],
@@ -192,11 +206,29 @@ export function materialField(
   radius: number,
   /** SM-10c: a tilted setup's stock box as the field's top (`groundField`). */
   ground?: TiltGround,
+  below?: FieldBelow,
 ): StockHeights {
   const extent: FieldExtent = extentOf(tps, radius + 2 * STOCK_CELL, size)
   const f = new StockHeights([size[0], size[1]], extent, STOCK_CELL, [origin[0], origin[1]])
   if (ground !== undefined) groundField(f, ground)
+  if (below !== undefined && below.cuts.length > 0) underField(f, below)
   return f
+}
+
+/**
+ * Sets the field's air from below (`below`): the opposite face's cuts lower a copy of the fresh
+ * field as they would from their face (conservatively, as any cut), and a column the copy holds
+ * at depth d below that face is air up to −thickness + d here.
+ */
+function underField(f: StockHeights, below: FieldBelow): void {
+  const g = f.copy()
+  for (const c of below.cuts) cutField(g, c.tool, c.toolpath)
+  const under = new Float64Array(g.top.length)
+  for (let k = 0; k < under.length; k++) {
+    const d = g.top[k]!
+    under[k] = d === -Infinity ? -Infinity : -below.thickness - d
+  }
+  f.setUnder(under)
 }
 
 /** Lowers the field by a toolpath (an earlier setup's, or a skipped operation's). */
@@ -263,7 +295,8 @@ export function claimField(
         seen[q] = 1
         changed = true
         s.top[k] = Math.min(s.top[k]!, c.floor)
-        f.top[k] = Math.min(f.top[k]!, c.floor + c.margin)
+        const top = Math.min(f.top[k]!, c.floor + c.margin)
+        f.top[k] = top <= f.bottom(k) ? -Infinity : top
       }
     })
   }
@@ -521,7 +554,8 @@ function outsideVolume(
     for (let i = i0; i <= i1; i++) {
       const k = j * f.nx + i
       const was = before[(j - j0) * w + i - i0]!
-      const now = f.top[k]!
+      // an emptied column (air from below, `StockHeights.under`) lost its material down to there
+      const now = Math.max(f.top[k]!, f.bottom(k))
       if (was === -Infinity || !(now < was)) continue
       volume += Math.max(0, Math.min(was, floorAt(f, region, i, j)) - now)
     }

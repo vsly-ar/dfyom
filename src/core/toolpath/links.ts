@@ -13,6 +13,7 @@ import {
   cutField,
   materialField,
   TRAVEL_MARGIN,
+  type FieldBelow,
   type FieldClaim,
 } from './material-check'
 import type { Move, MoveRole, Pass, Toolpath, ToolpathTool, Vec3 } from './model'
@@ -520,14 +521,15 @@ function extentOf(ops: readonly LinkOperation[], grow: number): FieldExtent {
  * rapids it wrote (the guard) and stamps the toolpath into the field. `retraction: 'full'` keeps
  * every link at the clearance height. Then the travel pass (DF225 T2, `raiseTravel`) walks every
  * move of the linked program over the material check's field, seeded by `seed` (the earlier
- * setups of the face, in this WCS), and raises the runs of rapids that break TV-1; a move it
- * cannot raise is a collision with `travel`.
+ * setups of the face, in this WCS; `below`: the opposite face's, as the check), and raises the
+ * runs of rapids that break TV-1; a move it cannot raise is a collision with `travel`.
  */
 export function planLinks(
   ops: readonly LinkOperation[],
   s: LinkSettings,
   seed: readonly TravelSeed[] = [],
   claims: readonly FieldClaim[] = [],
+  below?: FieldBelow,
 ): SetupLinks {
   const clearance = s.clearance
   const out: Toolpath[] = ops.map((o) => o.toolpath)
@@ -660,7 +662,7 @@ export function planLinks(
     out,
     links.flatMap((l) => (l.edit === undefined ? [] : [{ index: l.index, ...l.edit }])),
   )
-  const travel = travelPass(ops, linked, s, seed, claims)
+  const travel = travelPass(ops, linked, s, seed, claims, below)
   for (const b of travel.blocked)
     collisions.push({
       index: b.index,
@@ -693,8 +695,9 @@ export function planLinks(
 
 /**
  * The travel pass over the linked program (DF225 T2): the material check's field (the stock at Z0
- * in the WCS, no through pinning), lowered by `seed`, then by the recut units' as-cut `claims`
- * (DF252, as the check), then by the program as it runs.
+ * in the WCS, no through pinning, with the air the opposite face's earlier setups left below,
+ * `below`), lowered by `seed`, then by the recut units' as-cut `claims` (DF252, as the check),
+ * then by the program as it runs.
  */
 function travelPass(
   ops: readonly LinkOperation[],
@@ -702,6 +705,7 @@ function travelPass(
   s: LinkSettings,
   seed: readonly TravelSeed[],
   claims: readonly FieldClaim[],
+  below: FieldBelow | undefined,
 ): TravelPass {
   const radius = Math.max(
     0,
@@ -714,6 +718,7 @@ function travelPass(
     [...linked, ...seed.map((x) => x.toolpath)],
     radius,
     s.ground,
+    below,
   )
   for (const x of seed) cutField(field, x.tool, x.toolpath)
   claimField(

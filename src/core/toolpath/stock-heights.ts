@@ -19,6 +19,8 @@ const Z_STEP = 0.1
 const CHORD_TOL = 0.01
 /** A move at or below the stock top counts for the cleared footprint (mm). */
 const AT_TOP = 1e-9
+/** A cell lowered within this of its air from below holds no material (mm; float slack). */
+const UNDER_SLACK = 1e-6
 
 /** A tool as `StockHeights.stamp` reads it: its radius and lower surface (`tool-profile.ts`). */
 interface Stamper {
@@ -151,6 +153,12 @@ export class StockHeights {
   readonly pinned: Uint8Array
   /** Lowest tool envelope over the whole cell at or below the stock top; +∞ = not cleared. */
   readonly floor: Float64Array
+  /**
+   * Per cell the Z up to which the column is known air from below (an earlier setup of the
+   * opposite face cut up into it, `setUnder`): material lies only between it and `top`, so a
+   * cell lowered to it or below holds none (−∞). Absent: nothing cut from below.
+   */
+  under: Float64Array | undefined
   private corners = new Float64Array(0)
 
   constructor(
@@ -169,6 +177,7 @@ export class StockHeights {
     this.top = new Float64Array(n).fill(-Infinity)
     this.pinned = new Uint8Array(n)
     this.floor = new Float64Array(n).fill(Infinity)
+    this.under = undefined
     for (let j = 0; j < this.ny; j++) {
       const y0 = (this.j0 + j) * c
       if (y0 + c < oy || y0 > oy + size[1]) continue
@@ -192,8 +201,24 @@ export class StockHeights {
       top: Float64Array.from(this.top),
       pinned: Uint8Array.from(this.pinned),
       floor: Float64Array.from(this.floor),
+      under: this.under === undefined ? undefined : Float64Array.from(this.under),
       corners: new Float64Array(0),
     })
+  }
+
+  /**
+   * Sets the air from below (`under`, per cell; −∞ = none) and empties every cell whose top is
+   * already at or below it (a cut from the opposite face went through there).
+   */
+  setUnder(under: Float64Array): void {
+    this.under = under
+    for (let k = 0; k < this.top.length; k++)
+      if (this.top[k]! <= under[k]! + UNDER_SLACK) this.top[k] = -Infinity
+  }
+
+  /** The lowest the material of cell k reaches: its air from below, else −∞. */
+  bottom(k: number): number {
+    return this.under?.[k] ?? -Infinity
   }
 
   /** The material bound of cell k (a pinned cell counts at least at Z0). */
@@ -298,6 +323,8 @@ export class StockHeights {
     const { flat, surface } = t
     const r2 = reach * reach
     const arr = into === 'top' ? this.top : this.floor
+    // a column lowered to the air an opposite-face cut left below it holds no material
+    const under = into === 'top' ? this.under : undefined
     for (let j = 0; j < h - 1; j++) {
       const row = (cj0 + j) * this.nx
       const k0 = j * w
@@ -306,7 +333,8 @@ export class StockHeights {
         if (far > r2) continue
         const v = flat ? p.z : p.z + surface(Math.sqrt(far) + p.extra)
         const k = row + ci0 + i
-        if (v < arr[k]!) arr[k] = v
+        if (v < arr[k]!)
+          arr[k] = under !== undefined && v <= under[k]! + UNDER_SLACK ? -Infinity : v
       }
     }
   }
