@@ -130,6 +130,22 @@
   opacity: 0.3;
 }
 
+/* PW14b: a decorative pass's relief (its pattern shaded) under its toolpath; dimmer on the dark
+   paper, so it does not glare */
+.relief {
+  opacity: 0.85;
+}
+
+:global(:root[data-theme='dark']) .relief {
+  opacity: 0.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme='light'])) .relief {
+    opacity: 0.5;
+  }
+}
+
 .eng-light,
 .swatch[data-band='light'] {
   --eng: var(--vp-cut-tool-1);

@@ -29,8 +29,17 @@ export const DECOR_TOOLS: Readonly<Record<DecorType, readonly ToolpathToolType[]
   crosshatch: ['ballEndMill', 'taperedBallEndMill', 'chamferMill'],
 }
 
-/** The default max depth (mm): a texture 0.5, a raster or crosshatch 0.3. */
-export const decorDepthDefault = (type: DecorType): number => (type === 'texture' ? 0.5 : 0.3)
+/** The default max depth (mm): a texture 0.5, a crosshatch 0.4, a raster 0.3. */
+export const decorDepthDefault = (type: DecorType): number =>
+  type === 'texture' ? 0.5 : type === 'crosshatch' ? 0.4 : 0.3
+
+/**
+ * PW14b: a texture's default shape from the tool's contact radius ρ at the max depth (the half
+ * width of the deepest scoop): rows 1.3 ρ apart, scoops 5 ρ long (2.5 × their width) overlapping
+ * 40 %, laid like bricks: the scoops cover the floor (no flat spot left at the default min depth).
+ */
+export const TEXTURE_PITCH = 1.3
+export const TEXTURE_LENGTH = 5
 
 const mm = (dto: StrategyDTO['depthMax'] | StrategyDTO['angle']): number | undefined =>
   dto === undefined
@@ -42,8 +51,8 @@ const mm = (dto: StrategyDTO['depthMax'] | StrategyDTO['angle']): number | undef
 /**
  * A decorative pass's resolved params from its stored ones: `passId` (the stored pass's id)
  * seeds it unless a seed is set. The pitch: the one entered, else (raster, crosshatch) the stepover
- * of the scallop entered or of half the max depth, (texture) 1.5 × the contact radius at the max
- * depth; never under 0.05 mm.
+ * of the scallop entered or of half (a crosshatch: 80 % of) the max depth, (texture)
+ * `TEXTURE_PITCH` × the contact radius at the max depth; never under 0.05 mm.
  */
 export function resolveDecor(
   type: DecorType,
@@ -52,14 +61,16 @@ export function resolveDecor(
   passId: string,
 ): DecorStrategy & { readonly boundaryOffset: number } {
   const depthMax = mm(s.depthMax) ?? decorDepthDefault(type)
-  const depthMin = (s.depthMin ?? (type === 'texture' ? 50 : 100)) / 100
-  const scallop = mm(s.scallop) ?? depthMax / 2
+  const depthMin = (s.depthMin ?? (type === 'texture' ? 60 : 100)) / 100
+  // a crosshatch's rows nearly apart (tall cusps: crisp diamonds), a raster's half-way
+  const scallop = mm(s.scallop) ?? depthMax * (type === 'crosshatch' ? 0.8 : 0.5)
+  const rho = contactRadius(tool, depthMax)
   const pitch =
     mm(s.pitch) ??
     Math.max(
       0.05,
       type === 'texture'
-        ? 1.5 * contactRadius(tool, depthMax)
+        ? TEXTURE_PITCH * rho
         : 2 * contactRadius(tool, Math.min(scallop, depthMax)),
     )
   const angle = mm(s.angle) ?? (type === 'crosshatch' ? 45 : 0)
@@ -73,9 +84,9 @@ export function resolveDecor(
     ...(type === 'crosshatch' ? { angle2: mm(s.angle2) ?? angle + 90 } : {}),
     ...(type === 'texture'
       ? {
-          strokeLength: mm(s.strokeLength) ?? 3 * tool.diameter,
-          strokeMin: (s.strokeMin ?? 60) / 100,
-          overlap: (s.overlap ?? 20) / 100,
+          strokeLength: mm(s.strokeLength) ?? Math.max(0.1, TEXTURE_LENGTH * rho),
+          strokeMin: (s.strokeMin ?? 70) / 100,
+          overlap: (s.overlap ?? 40) / 100,
           variation: (s.variation ?? 30) / 100,
         }
       : {}),

@@ -1619,22 +1619,22 @@ export const planMessages = {
         },
         depthMax: {
           what: 'Deepest the pattern cuts below the surface; never closer than 0.5 mm to the part’s bottom.',
-          typical: 'Texture 0.5 mm · raster 0.3 mm',
+          typical: 'Texture 0.5 mm · crosshatch 0.4 mm · raster 0.3 mm',
           more: PLAN_ARTICLES.decorDepth,
         },
         depthMin: {
           what: 'Shallowest cut as a share of the max depth: the depth wanders between the two.',
-          typical: 'Texture 50 % · raster 100 % (even)',
+          typical: 'Texture 60 % · raster 100 % (even)',
           more: PLAN_ARTICLES.decorDepth,
         },
         pitch: {
           what: 'Distance between rows or strokes.',
-          unset: 'From the scallop and the tool’s profile',
+          unset: 'From the scallop and the tool’s profile; texture 1.3 × the scoop’s half width',
           more: PLAN_ARTICLES.decorPitch,
         },
         scallop: {
           what: 'Ridge height left between two rows; sets the pitch when no pitch is entered.',
-          unset: 'Half the max depth',
+          unset: 'Half the max depth; crosshatch 80 %',
           more: PLAN_ARTICLES.decorPitch,
         },
         angle: {
@@ -1649,17 +1649,17 @@ export const planMessages = {
         },
         strokeLength: {
           what: 'Longest stroke of the texture.',
-          unset: '3 × the tool Ø',
+          unset: '2.5 × the deepest scoop’s width',
           more: PLAN_ARTICLES.decorTexture,
         },
         strokeMin: {
           what: 'Shortest stroke as a share of the stroke length.',
-          typical: '60 %',
+          typical: '70 %',
           more: PLAN_ARTICLES.decorTexture,
         },
         overlap: {
-          what: 'How far strokes of one row run into the next one.',
-          typical: '20 %',
+          what: 'How far each stroke of a row runs into the next one.',
+          typical: '40 %',
           more: PLAN_ARTICLES.decorTexture,
         },
         variation: {

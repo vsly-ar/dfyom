@@ -8,7 +8,7 @@
 // reference and touch-off spot (DF69, ZRefLayer.tsx) and the setup's workholding
 // (WorkholdingLayer.tsx, workholding.md; in the run scene too, outlined until the place is
 // known, DF133 RW1); an operation's rest after its roughing (DF122,
-// RestLayer.tsx); the shown operation's holder ghost (DF132 H5, HolderGhost.tsx); the open Go to dialog's path and target (DF128 GT2, GoToPath.tsx); a hovered quick slot's or
+// RestLayer.tsx); the decorative passes' reliefs (PW14b, DecorLayer.tsx); the shown operation's holder ghost (DF132 H5, HolderGhost.tsx); the open Go to dialog's path and target (DF128 GT2, GoToPath.tsx); a hovered quick slot's or
 // "→0"'s target (DF218, HoverTarget.tsx); an active (i)'s `show` highlight (DF228 RL5,
 // InfoHighlight.tsx); the program's outline at the trace height and its
 // projection on the stock top while the pre-flight or the trace dialog is open (DF172 OT2,
@@ -42,6 +42,7 @@ import { AidHandles, type AidOverlay } from './AidHandles'
 import { WorkholdingLayer, type WorkholdingOverlay } from './WorkholdingLayer'
 import { ZRefLayer, type ZRefOverlay } from './ZRefLayer'
 import { ToolSetterDisc, type ToolSetterOverlay } from './ToolSetterDisc'
+import { DecorLayer, type DecorOverlay } from './DecorLayer'
 import { RestLayer, type RestOverlay } from './RestLayer'
 import { TileLayer, type TileWindowOverlay } from './TileLayer'
 import { ReachLayer, type ReachOverlay } from './ReachLayer'
@@ -137,6 +138,11 @@ export interface RunScene {
    * coordinates; absent: none (docs/modes/roughing.md#plan-viewport-rest-shading).
    */
   readonly rest?: RestOverlay | undefined
+  /**
+   * PW14b: the decorative passes' reliefs over their floors (plan scene: the simulated ones in the
+   * Simulation view, the generated ones in the 3D view), in work coordinates; absent: none.
+   */
+  readonly decor?: readonly DecorOverlay[] | undefined
   /**
    * The shown operation's tool, collet nut and spindle body at the move that decides its minimum
    * stickout (plan scene, DF132 H5), or the spindle's tool at the tool marker (run scene, DF133
@@ -505,6 +511,7 @@ export function RunLayer({
           />
         ) : null}
         {run.rest ? <RestLayer rest={run.rest} palette={palette} /> : null}
+        {run.decor && run.decor.length > 0 ? <DecorLayer decor={run.decor} /> : null}
         {run.holder ? <HolderGhost ghost={run.holder} palette={palette} /> : null}
         {run.zRef ? (
           <ZRefLayer zRef={run.zRef} palette={palette} reducedMotion={reducedMotion} />

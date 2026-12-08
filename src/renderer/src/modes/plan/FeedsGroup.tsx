@@ -32,6 +32,7 @@ export function FeedsGroup({
   onUpdate,
   onCancelGesture,
   level,
+  title,
 }: {
   plan: PlanDTO
   op: FlatOperation
@@ -49,9 +50,11 @@ export function FeedsGroup({
   onCancelGesture: (gesture: string) => Promise<boolean>
   /** PW11: the cutting pass's feeds level (FeedsLevel.tsx), first in the group. */
   level?: React.ReactNode
+  /** PW14b: the group's title (a decorative pass's feeds); absent: Feeds. */
+  title?: string
 }): React.JSX.Element {
   return (
-    <InspectorGroup title={t.groups.feeds} info={t.tips.feedsGroup}>
+    <InspectorGroup title={title ?? t.groups.feeds} info={t.tips.feedsGroup}>
       {hasTool && view !== undefined ? (
         <>
           {level}

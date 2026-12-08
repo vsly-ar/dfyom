@@ -478,6 +478,27 @@ test('PW14: a texture pass on the pocket floor with its own ball, drawn and simu
     await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
     await passes.getByRole('button', { name: /^Texture/ }).click()
   })
+  // PW14b: the drawing shades the pattern (its relief) under the toolpath
+  await expect(sheet.getByTestId('drawing-relief')).toHaveCount(1)
+  // PW14b: with the texture shown, the Feeds tab is the texture's own (its ball's preset)
+  await dock.getByRole('tab', { name: 'Feeds', exact: true }).click()
+  const own = dock.locator('[data-decor-feeds="texture"]')
+  await expect(own).toBeVisible()
+  const feed = own.getByLabel('Feed rate', { exact: true })
+  await expect(feed).toHaveValue(/^800 mm\/min/)
+  await feed.fill('900')
+  await feed.press('Enter')
+  await page.mouse.click(1, 400)
+  const decorFeeds = async () =>
+    (
+      await bridgeCall<{
+        operations: { id: string; feeds: Record<string, { value: number } | null> }[]
+      }>(page, 'plan.operation.list', { planId })
+    ).operations.find((o) => o.id.endsWith('_texture'))?.feeds['feedRate']?.value
+  await expect.poll(decorFeeds).toBe(900)
+  await shootTo(SHOTS14, 'pw14', page, 'texture-feeds')
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
   // the simulation plays the texture pass to its end
   await canvas.getByRole('radio', { name: 'Simulation' }).click()
   const bar = page.getByRole('group', { name: 'Simulation' })
@@ -488,6 +509,22 @@ test('PW14: a texture pass on the pocket floor with its own ball, drawn and simu
   await page.keyboard.press('End')
   await expect(time).toHaveText(`${total} / ${total}`)
   await shootTo(SHOTS14, 'pw14', page, 'texture-simulation')
+  // PW14b: close up on the pocket's floor
+  if (SHOTS14 !== undefined) {
+    await bar.getByRole('slider', { name: 'Time' }).focus()
+    await page.keyboard.press('End')
+    await expect(time).toHaveText(`${total} / ${total}`)
+    await page.mouse.move(565, 330)
+    for (let k = 0; k < 1; k++) {
+      await page.mouse.wheel(0, -60)
+      await page.waitForTimeout(150)
+    }
+    await page.waitForTimeout(800)
+    await shootTo(SHOTS14, 'pw14', page, 'texture-simulation-close')
+  }
+  // PW14b: the 3D view lays the relief on the pocket's floor too
+  await canvas.getByRole('radio', { name: '3D' }).click()
+  await shootTo(SHOTS14, 'pw14', page, 'texture-3d')
 })
 
 test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D focus', async ({
