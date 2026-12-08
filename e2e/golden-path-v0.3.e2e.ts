@@ -782,7 +782,10 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
     await expect(change.getByRole('img', { name: /^The stock on the machine:/ })).toBeVisible()
     // M7: the zero to set and the part corner it is
     await expect(
-      change.getByText(/^X0 Y0 at the front-left corner of the top.* corner\.$/),
+      // DF291: the zero fact says what the export's header says (the up face's corner, front left on the machine)
+      change.getByText(
+        /^X0 Y0 at the [a-z]+-[a-z]+ corner of the [a-z]+ face \(front left on the machine\) · Z0 on the [a-z]+ face$/,
+      ),
     ).toBeVisible()
     await render(page, 'm7-setup-change')
     // DF208: "Start cutting setup n", or "… at tool change 1" when its first tool differs
