@@ -16,6 +16,11 @@ export interface InProcessStockView {
   readonly mesh: InProcessStockMesh
   /** How many already-cut operations it removes (the view summary). */
   readonly operations: number
+  /**
+   * SM-10e: drawn opaque in the stock's look instead of the part (Plan's Simulation view of a
+   * tilted setup: the stock model after the shown operation).
+   */
+  readonly solid?: boolean
 }
 
 /** The solid's opacity: a haze over the part, not a wall in front of it. */
@@ -53,9 +58,10 @@ export function InProcessStockLayer({
         color={colour}
         roughness={0.9}
         metalness={0}
-        transparent
-        opacity={IN_PROCESS_OPACITY}
-        depthWrite={false}
+        transparent={stock.solid !== true}
+        opacity={stock.solid === true ? 1 : IN_PROCESS_OPACITY}
+        depthWrite={stock.solid === true}
+        key={stock.solid === true ? 'solid' : 'haze'}
         polygonOffset
         polygonOffsetFactor={-1}
         polygonOffsetUnits={-2}

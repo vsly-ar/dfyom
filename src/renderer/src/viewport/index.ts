@@ -18,6 +18,7 @@ export {
 export { useToken, useTokens } from './useTokens'
 export type { AnchorOverlay, FrameOverlay } from './Overlays'
 export type { ConstructionOverlay } from './ConstructionLayer'
+export type { PlaneView } from './PlaneLayer'
 export type { TabDragPhase, TabMarkerView, TabOverlay } from './TabMarkers'
 export type { ReferenceGhostView } from './ReferenceGhost'
 export type { ZRefDragPhase, ZRefOverlay, ZRefPolygon } from './ZRefLayer'
@@ -47,3 +48,4 @@ export {
   type ToolpathLines,
 } from './toolpath-lines'
 export { IN_PROCESS_OPACITY, type InProcessStockView } from './InProcessStockLayer'
+export type { FixtureView } from './FixtureLayer'

@@ -49,6 +49,7 @@ import {
 } from '../../ui'
 import { partOperationIconProps } from '../design/operation-icon'
 import { DirectionIcon } from './DirectionIcon'
+import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
 import {
   allows,
   directionOfSetup,
@@ -103,6 +104,17 @@ export function setupMeta(
   setup: SetupDTO,
   info?: SetupAlignmentInfo,
 ): string {
+  // SM-10e: a tilted setup reads its tilt and fixture ("15° · Front edge · Wedge")
+  const plane =
+    setup.plane === undefined
+      ? undefined
+      : plan.design.part.planes?.find((p) => p.id === setup.plane)
+  if (plane !== undefined)
+    return m.setup.tiltMeta(
+      angleText(planeAngle(plane)),
+      hingeLabel(plane.face, plane.hinge),
+      m.setup.fixtures[setup.fixture ?? 'wedge'],
+    )
   const stock = planStockSize(doc, plan)
   return m.setup.rowMeta(
     DIRECTION_LABEL[directionOfSetup(setup)],
@@ -283,6 +295,7 @@ export function SetupList({
               {...setupReorder.itemProps(si)}
               className={styles['setupItem']}
               data-tile={setup.tile === undefined ? undefined : ''}
+              data-tilted={setup.plane === undefined ? undefined : ''}
             >
               <RowMenu
                 enabled={canMove}

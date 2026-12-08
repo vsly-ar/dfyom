@@ -39,6 +39,10 @@ export const planSimMessages = {
   side: 'Side setup',
   sideHint:
     'The simulated stock is cut from the top or the bottom only: a side setup cannot be simulated yet.',
+  /** SM-10e: a tilted setup's scope: its cut stock drawn, not played. */
+  tilted: 'Tilted · result',
+  tiltedHint:
+    'A tilted setup is not played yet: the view shows the stock model after this operation, earlier setups included, with the tilted cut.',
   empty: 'Nothing to cut',
   emptyHint: 'No pass of the scope cuts anything: it is switched off, or the operation has none.',
   error: 'Not simulated',

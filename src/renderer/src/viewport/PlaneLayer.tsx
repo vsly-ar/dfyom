@@ -1,0 +1,180 @@
+// User planes in Design's view (stock model SM-10e): each plane's section of the stock as the CAD
+// datum-plane look (a light `--vp-selected` fill and a thin outline, seen through the part: no
+// depth test, as the section lies inside the stock), its hinge edge drawn heavier, and, on the
+// selected plane, the angle's dimension (the base face's line, the arc to the plane, the angle
+// chip in the measure tool's style). A click on a plane selects it (or picks it as On); the
+// navigator's Planes rows select it too. Fades in with the construction surfaces' fade (at once
+// under reduced motion).
+// Doc: docs/architecture/stock-model.md#sm-10e-implemented
+import { Html, Line } from '@react-three/drei'
+import { useThree, type ThreeEvent } from '@react-three/fiber'
+import { useEffect, useMemo, useRef } from 'react'
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  SRGBColorSpace,
+  type Group,
+  type Material,
+} from 'three'
+import type { Palette } from './colours'
+import { MIX } from './colours'
+import { useFadeIn } from './DeviationLayer'
+import type { SurfaceTarget, Vec3 } from './mesh'
+import chip from './SnapGlyph.module.css'
+import styles from './Viewport.module.css'
+
+/** One plane as the viewport draws it (part frame, mm): `plane-view.ts` builds it. */
+export interface PlaneView {
+  readonly id: string
+  readonly outline: readonly Vec3[]
+  readonly fill: Float32Array
+  readonly hinge: readonly [Vec3, Vec3]
+  readonly arc: readonly Vec3[]
+  readonly leg: readonly [Vec3, Vec3]
+  readonly labelAt: Vec3
+  readonly label: string
+  readonly normal: Vec3
+  readonly selected: boolean
+}
+
+const noRaycast = (): void => {}
+const xyz = (p: Vec3): [number, number, number] => [p[0], p[1], p[2]]
+
+export function PlaneLayer({
+  planes,
+  palette,
+  reducedMotion,
+  onClick,
+}: {
+  planes: readonly PlaneView[]
+  palette: Palette
+  reducedMotion: boolean
+  /** A click on a plane: the plane's id as the surface and the item (select it, or pick it as On). */
+  onClick: (target: SurfaceTarget, event: ThreeEvent<MouseEvent>) => void
+}): React.JSX.Element {
+  const group = useRef<Group>(null)
+  const key = planes.map((p) => p.id).join('\n')
+  useFadeIn(key, reducedMotion, (t) => {
+    group.current?.traverse((o) => {
+      const m = (o as { material?: Material }).material
+      if (m === undefined) return
+      const full = (m.userData['full'] as number | undefined) ?? m.opacity
+      m.userData['full'] = full
+      m.opacity = full * t
+    })
+  })
+  return (
+    <group ref={group} userData={{ planes: true }}>
+      {planes.map((p) => (
+        <Plane key={p.id} plane={p} palette={palette} onClick={onClick} />
+      ))}
+    </group>
+  )
+}
+
+function Plane({
+  plane,
+  palette,
+  onClick,
+}: {
+  plane: PlaneView
+  palette: Palette
+  onClick: (target: SurfaceTarget, event: ThreeEvent<MouseEvent>) => void
+}): React.JSX.Element {
+  const invalidate = useThree((s) => s.invalidate)
+  const geometry = useMemo(() => {
+    const g = new BufferGeometry()
+    g.setAttribute('position', new BufferAttribute(plane.fill, 3))
+    g.computeBoundingSphere()
+    return g
+  }, [plane.fill])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  useEffect(() => invalidate(), [plane, invalidate])
+  const accent = useMemo(
+    () => new Color().setRGB(...palette.selected, SRGBColorSpace),
+    [palette.selected],
+  )
+  const edge = useMemo(() => new Color().setRGB(...palette.edge, SRGBColorSpace), [palette.edge])
+  // lifted a hair off the plane towards the outside, so a faced bevel never z-fights it
+  const lift = xyz(plane.normal.map((x) => x * 0.02) as unknown as Vec3)
+  return (
+    <group position={lift} userData={{ planeId: plane.id }}>
+      <mesh
+        geometry={geometry}
+        renderOrder={3}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          e.stopPropagation()
+          onClick({ surface: plane.id, operation: plane.id }, e)
+        }}
+      >
+        <meshBasicMaterial
+          color={accent}
+          transparent
+          opacity={plane.selected ? MIX.pickHover : MIX.pickEligible}
+          depthWrite={false}
+          depthTest={false}
+          side={DoubleSide}
+          key={plane.selected ? 'on' : 'off'}
+        />
+      </mesh>
+      <Line
+        points={[...plane.outline, plane.outline[0]!].map(xyz)}
+        color={accent}
+        lineWidth={plane.selected ? 1.5 : 1}
+        transparent
+        opacity={1}
+        depthTest={false}
+        renderOrder={4}
+        raycast={noRaycast}
+      />
+      {/* the hinge edge: what the plane turns about */}
+      <Line
+        points={plane.hinge.map(xyz)}
+        color={accent}
+        lineWidth={plane.selected ? 3.5 : 2.5}
+        transparent
+        opacity={1}
+        depthTest={false}
+        renderOrder={5}
+        raycast={noRaycast}
+      />
+      {plane.selected ? (
+        <group userData={{ planeAngle: true }}>
+          <Line
+            points={plane.leg.map(xyz)}
+            color={edge}
+            lineWidth={1}
+            dashed
+            dashSize={1}
+            gapSize={0.6}
+            depthTest={false}
+            renderOrder={7}
+            raycast={noRaycast}
+          />
+          <Line
+            points={plane.arc.map(xyz)}
+            color={edge}
+            lineWidth={1.5}
+            depthTest={false}
+            renderOrder={7}
+            raycast={noRaycast}
+          />
+          <Html position={xyz(plane.labelAt)} zIndexRange={[30, 20]}>
+            <div className={styles['snapAnchor']}>
+              <span
+                className={chip['dimensionChip']}
+                style={{ transform: 'translate(-50%, -50%)' }}
+                data-testid="plane-angle-chip"
+                aria-hidden="true"
+              >
+                {plane.label}
+              </span>
+            </div>
+          </Html>
+        </group>
+      ) : null}
+    </group>
+  )
+}

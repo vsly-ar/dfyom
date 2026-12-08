@@ -7,7 +7,8 @@
  * Pure, headless.
  */
 import { planeGeometry } from '../design/plane'
-import { tiltGeometry, type TiltGeometry } from '../geometry/plane'
+import type { StockSize } from '../geometry/face'
+import { tiltGeometry, type PlaneGeometry, type TiltGeometry } from '../geometry/plane'
 import type { Stock } from '../library/stock'
 import { resolveSetupFrame, type ResolvedSetupFrame } from '../toolpath/setup-frame'
 import { simulateTilt } from '../toolpath/simulate'
@@ -47,7 +48,31 @@ export function setupFrameOf(
   plan: PlanFrames,
   zero?: WorkZero,
 ): ResolvedSetupFrame {
-  const tilt = setupTilt(setup, plan)
+  const plane = plan.part.planes?.find((p) => p.id === setup.plane)
+  return setupFrameIn(
+    setup,
+    plane === undefined ? undefined : planeGeometry(plane),
+    {
+      length: plan.stock.length.canonical,
+      width: plan.stock.width.canonical,
+      thickness: plan.stock.thickness.canonical,
+    },
+    zero,
+  )
+}
+
+/**
+ * SM-10e: `setupFrameOf` from the plane's geometry (undefined: an axis setup) over a stock size,
+ * as the window's scenes hold them (the plan's design copy, its stock size).
+ */
+export function setupFrameIn(
+  setup: Pick<SetupDTO, 'plane' | 'direction' | 'rotation'>,
+  plane: PlaneGeometry | undefined,
+  stock: StockSize,
+  zero?: WorkZero,
+): ResolvedSetupFrame {
+  const tilt =
+    setup.plane === undefined || plane === undefined ? undefined : tiltGeometry(plane, stock)
   return resolveSetupFrame(
     {
       direction: setupDirection(setup),
@@ -55,10 +80,6 @@ export function setupFrameOf(
       zero,
       ...(tilt === undefined ? {} : { tilt: simulateTilt(tilt) }),
     },
-    {
-      length: plan.stock.length.canonical,
-      width: plan.stock.width.canonical,
-      thickness: plan.stock.thickness.canonical,
-    },
+    stock,
   )
 }

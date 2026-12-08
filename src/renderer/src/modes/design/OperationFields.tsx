@@ -1247,7 +1247,7 @@ export function OnField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Ele
   useEffect(() => () => highlight(null), [highlight])
   const { part, op } = ctx
   if (part.table === undefined) return null
-  const choices = onChoices(part.dto, part.table, indexOf(ctx), op.kind)
+  const choices = onChoices(part.dto, part.table, indexOf(ctx), op.kind, true)
   const owner = `${op.id}:on`
   const picking = pick?.owner === owner
   const onWarnings = ctx.warnings.filter((w) => w.parameter === 'on')

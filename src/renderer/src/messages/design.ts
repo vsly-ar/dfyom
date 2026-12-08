@@ -216,7 +216,7 @@ export const designMessages = {
 
   /** Features in the navigator and inspector (v0.4 task U1, ui.md § Features (v0.4)). */
   features: {
-    groups: { operations: 'Operations', features: 'Features' },
+    groups: { operations: 'Operations', features: 'Features', planes: 'Planes' },
     /** The Add menu's feature item (DF17: the hole feature is a "Bolt hole"; kind stays `hole`). */
     addHole: 'Bolt hole',
     /** Patterns P1 (patterns.md § UI). */
@@ -2238,6 +2238,65 @@ export const designMessages = {
     `Selected: ${p.name} on ${p.on}, face axes u and v shown${
       p.anchor === undefined ? '' : `, anchor ${p.anchor}`
     }.`,
+
+  /**
+   * User planes (stock model SM-10e, docs/architecture/stock-model.md#ui-minimum-sm-10e): a stock
+   * face tilted about one of its edges; facing, pocket and drilling stand on it (3+2).
+   */
+  planes: {
+    /** The navigator's section and the `On` list's group. */
+    group: 'Planes',
+    /** The Add menu's item, the empty list's and the face's button. */
+    add: 'Plane',
+    addEmpty: 'Add plane',
+    addHere: 'Add plane here',
+    describe:
+      'A stock face tilted about one of its edges, cut in a tilted setup on a fixture (3+2).',
+    face: 'Face',
+    hinge: 'Hinge edge',
+    angle: 'Angle',
+    /** An edge named by the side of the part it lies on. */
+    edge: (side: Direction) =>
+      ({
+        '+z': 'Top edge',
+        '-z': 'Bottom edge',
+        '-y': 'Front edge',
+        '+x': 'Right edge',
+        '+y': 'Back edge',
+        '-x': 'Left edge',
+      })[side],
+    /** The row's and the header's read-out: "15° · Front edge". */
+    readout: (angle: string, edge: string) => `${angle} · ${edge}`,
+    remove: 'Remove plane',
+    removed: (name: string) => `${name} removed`,
+    /** Add's reason for kinds a plane does not take (a label: why it is disabled). */
+    onlyOn: 'A plane takes facing, pocket and drilling',
+    /** The operations on the plane (a label: value). */
+    used: (n: number) => (n === 1 ? '1 operation on it' : `${n} operations on it`),
+    rowMenu: (name: string) => `${name} actions`,
+    tips: {
+      plane: {
+        what: 'A stock face tilted about one of its edges. Operations on it are cut in a tilted setup: the stock laid on a sine vise, angle plate or wedge so the plane faces the spindle.',
+        more: at('face', 'planes'),
+      },
+      face: {
+        what: 'The stock face the plane tilts from.',
+        more: at('face', 'planes'),
+      },
+      hinge: {
+        what: 'The edge of that face the plane turns about; it stays on the plane, the far side goes into the stock.',
+        more: at('face', 'planes'),
+      },
+      angle: {
+        what: 'How far the plane turns from the face, into the stock: more than 0°, less than 90°. Formulas allowed.',
+        typical: '5–45°',
+        more: at('face', 'planes'),
+      },
+    } satisfies Record<string, HelpTip>,
+    /** The viewport's text summary. */
+    summary: (name: string, angle: string, edge: string) =>
+      `${name}: tilted ${angle} about the ${edge.toLowerCase()}, shown translucent.`,
+  },
 
   /**
    * Construction surfaces (DF118 V3, docs/modes/construction-surfaces.md#ui): a referenced surface

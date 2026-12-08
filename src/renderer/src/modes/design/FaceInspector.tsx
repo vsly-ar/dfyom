@@ -6,9 +6,10 @@ import { STOCK_FACE } from '../../../../core/geometry/face'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
 import { Button, Icon, LabelInfo, PanelHeader } from '../../ui'
-import { addItemLabel, addItemsFor, runAddItem } from './add-items'
+import { addItemLabel, addItemsFor, planeRefusal, runAddItem } from './add-items'
 import styles from './Design.module.css'
-import { faceAxesText, type SelectedFace } from './face-selection'
+import { faceAxesText, isPlaneFace, type SelectedFace } from './face-selection'
+import { PlaneInspector } from './PlaneInspector'
 import { surfaceLabel, type DesignPart } from './model'
 import { useAddOperation } from './useAddOperation'
 
@@ -22,6 +23,9 @@ export function FaceInspector({
   face: SelectedFace
 }): React.JSX.Element {
   const adder = useAddOperation(part)
+  // SM-10e: a selected plane has its own inspector
+  const plane = isPlaneFace(face) ? part.dto.planes?.find((p) => p.id === face.id) : undefined
+  if (plane !== undefined) return <PlaneInspector part={part} plane={plane} adder={adder} />
   const axes = faceAxesText(face.direction)
   return (
     <div className={styles['inspector']}>
@@ -32,16 +36,19 @@ export function FaceInspector({
           {f.direction(face.direction)} · {f.axes(axes.u, axes.v)}
         </LabelInfo>
         <div className={styles['addRow']}>
-          {addItemsFor('face').map((item) => (
-            <Button
-              key={item.id}
-              size="sm"
-              icon={<Icon name={item.icon} />}
-              onClick={() => void runAddItem(adder, item.id)}
-            >
-              {addItemLabel(item.id, 'face')}
-            </Button>
-          ))}
+          {/* SM-10e: on a floor on a plane, what a plane takes */}
+          {addItemsFor('face')
+            .filter((item) => planeRefusal(item.id, face) === undefined)
+            .map((item) => (
+              <Button
+                key={item.id}
+                size="sm"
+                icon={<Icon name={item.icon} />}
+                onClick={() => void runAddItem(adder, item.id)}
+              >
+                {addItemLabel(item.id, 'face')}
+              </Button>
+            ))}
         </div>
         {face.stockFace ? null : (
           <p className={styles['muted']}>

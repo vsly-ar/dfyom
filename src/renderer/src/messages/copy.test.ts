@@ -304,6 +304,9 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.pickEdges': SR_SUMMARY,
   'designMessages.selectionSummary': SR_SUMMARY,
   'designMessages.construction.summary': SR_SUMMARY,
+  'designMessages.planes.summary': SR_SUMMARY,
+  'designMessages.planes.describe':
+    'the Add menu item’s tooltip and description (as designMessages.describe): hidden text',
   'shapeMessages.navigator.empty': 'the Shapes dialog and the Shape Editor window’s list',
   'shapeMessages.navigator.offsetOpen': 'a menu entry’s disabled reason',
   'shapeMessages.navigator.offsetFailed': 'a menu entry’s disabled reason',

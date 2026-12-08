@@ -1,7 +1,7 @@
 ---
 title: Faces
 section: Design
-aliases: face target, pick on, u v axes, face frame, face, face axes
+aliases: face target, pick on, u v axes, face frame, face, face axes, plane, user plane, 3+2, tilted plane
 ---
 
 Every operation and feature sits on a face of the part: the stock top, a floor or a side.
@@ -21,6 +21,12 @@ Each face has its own axes: u to the right and v away from you, seen from outsid
 ## Anchor
 
 The anchor is the point of the shape's bounding box the position fields give: a corner, an edge's middle or the centre. Changing it re-anchors without moving the shape. It is fixed while a position is a formula.
+
+## Planes
+
+A **plane** is a stock face tilted about one of its edges by an angle (more than 0°, less than 90°), the far side going into the stock: a bevel or a sloped face. Add it from Add › Plane (or on a selected face), then choose its face, the hinge edge and the angle. A facing (the whole plane, a bevel from the hinge), a pocket or a drilling can stand on it; positions are on the plane, u and v as on its face.
+
+Plan cuts a plane's operations in a **tilted setup** of their own: the stock laid on a sine vise, an angle plate or a wedge so the plane faces the spindle, the work zero set again on the tilted stock (3+2 machining on a 3-axis machine).
 
 ## Construction surfaces
 

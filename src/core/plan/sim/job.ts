@@ -111,6 +111,11 @@ export type PlanSimInput =
   | { readonly kind: 'waiting'; readonly missing: readonly string[] }
   /** The scope's setup is a side setup: the column map cannot cut a side face (tri-dexel later). */
   | { readonly kind: 'side' }
+  /**
+   * SM-10e: the scope's setup is tilted (a plane's): not played (the column map holds no tilted
+   * cut, STQ10); the window draws the truth after the scope instead (the in-process stock).
+   */
+  | { readonly kind: 'tilted' }
   /** Nothing of the scope is machined (no pass, the passes switched off). */
   | { readonly kind: 'empty' }
 
@@ -272,11 +277,9 @@ export function planSimInput(
   if (needed.length > 0) return { kind: 'waiting', missing: needed }
   const home = units[first]!.setup
   const zeroOf = (s: SetupDTO): Vec2 => opts.zeroOf?.(s) ?? setupAlignment(plan, s).zero
-  // SM-10c: a tilted setup is not simulated in Run yet (SM-10d), as a side setup
-  const frames =
-    home.plane === undefined
-      ? setupFrames(setupDirection(home), setupRotation(home), stock, zeroOf(home))
-      : undefined
+  // SM-10e: a tilted setup is not played (STQ10); the window draws the truth after the scope
+  if (home.plane !== undefined) return { kind: 'tilted' }
+  const frames = setupFrames(setupDirection(home), setupRotation(home), stock, zeroOf(home))
   if (frames === undefined) return { kind: 'side' }
   const preset = opts.preset ?? 'balanced'
   const cell = simulationCell(stock, preset)

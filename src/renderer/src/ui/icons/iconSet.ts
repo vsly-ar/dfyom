@@ -305,6 +305,14 @@ export const ICON_SET = {
       { d: 'M6 9.5l2-2 2 2', a: true },
     ],
   },
+  // User planes SM-10e (stock-model.md § UI minimum): the stock in section, its top face tilted
+  // down about the front edge into the material (the plane, the accent) with the hinge's dot.
+  plane: {
+    label: 'Plane',
+    group: 'feature',
+    src: 'b22',
+    parts: [{ d: 'M1.5 4.5h13v9h-13z' }, { d: 'M2.5 4.5l12 4', a: true }, dot(2.5, 4.5)],
+  },
   // Clones path-row kinds (the Add row menu): dots in the row's layout; may fall back to the label
   // alone if they don't read at 16 px (L2).
   'row-grid': {

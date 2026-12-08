@@ -30,6 +30,8 @@ export type PlanSimStatus =
   | 'ready'
   | 'waiting'
   | 'side'
+  /** SM-10e: a tilted setup: not played; the scene draws the truth after the scope. */
+  | 'tilted'
   | 'empty'
   | 'error'
 

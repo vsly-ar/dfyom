@@ -336,6 +336,11 @@ export class SurfaceTable {
     return e.plane === undefined ? this.extent(e.direction) : this.planeDepths.get(e.plane)!
   }
 
+  /** SM-10e: a user plane's frame (part frame, float64), to draw on it; undefined: no such plane. */
+  planeFrame(id: string): Placement | undefined {
+    return this.planeFrames.get(id)?.frame
+  }
+
   /**
    * The stock below `e` under a footprint (the disc of `radius` about `center`, `e`'s frame): on
    * a user plane the least material below the plane over it (SM-10c, µm-rounded, `depthUnder`),

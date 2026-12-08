@@ -38,6 +38,8 @@ function chipOf(
       return { label: m.waiting, tone: 'warning', hint: m.waitingHint }
     case 'side':
       return { label: m.side, tone: 'neutral', hint: m.sideHint }
+    case 'tilted':
+      return { label: m.tilted, tone: 'neutral', hint: m.tiltedHint }
     case 'empty':
       return { label: m.empty, tone: 'neutral', hint: m.emptyHint }
     case 'error':

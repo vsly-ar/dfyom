@@ -51,6 +51,7 @@ import { isSelectedOwner } from '../../viewport/colours'
 import { useSplitScene } from './useSplitScene'
 import { slotDimension } from './slot-dimension'
 import { constructionOverlays } from './construction-view'
+import { angleText, hingeLabel, planeAngle, planeOverlay } from './plane-view'
 import { instanceId, instanceOfOperation } from './clones-view'
 import {
   useDesignEvaluation,
@@ -316,6 +317,16 @@ export function useDesignScene(): SceneProps {
       labels: designMessages.inspector.frameAxes,
     }
   }, [faceId, part])
+  // SM-10e: the part's planes, translucent; the selected one with its angle
+  const planes = useMemo(() => {
+    const size = part === undefined ? undefined : stockSizeOf(part)
+    if (size === undefined || (part?.dto.planes ?? []).length === 0) return null
+    return (part?.dto.planes ?? []).flatMap((p) => {
+      const o = planeOverlay(p, size, faceId === p.id)
+      return o === undefined ? [] : [o]
+    })
+  }, [part, faceId])
+  const selectedPlane = part?.dto.planes?.find((p) => p.id === faceId)
   const selectedDto = part?.dto.operations.find((o) => o.id === shown)
   const tabs = useTabMarkers(part, selectedDto)
   // DF147 SL4 follow-up: a selected one-sided chamfer's side arrow, a click keeps a side
@@ -438,6 +449,7 @@ export function useDesignScene(): SceneProps {
     guide: overlays?.guide ?? clones.guide,
     findings,
     construction,
+    planes,
     highlight,
     clonePath: clones.clonePath,
     selectedAlso: multiAlso ?? clones.selectedAlso,
@@ -479,6 +491,13 @@ export function useDesignScene(): SceneProps {
               : designMessages.pickEdges(pickEdges.map((e) => itemName(part.dto, e.operation))),
             constructionSummary,
             face === undefined ? undefined : designMessages.face.summary(face.label),
+            selectedPlane === undefined
+              ? undefined
+              : designMessages.planes.summary(
+                  selectedPlane.name,
+                  angleText(planeAngle(selectedPlane)),
+                  hingeLabel(selectedPlane.face, selectedPlane.hinge),
+                ),
             clones.summary,
             splitScene.summary,
             ...referenceSummary,

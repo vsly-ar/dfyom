@@ -413,18 +413,21 @@ export function registerProjectIpc(
     async (event, request: unknown): Promise<InProcessStockReply> => {
       const ws = sessionOf(event)
       const key = ws?.session.boundKey
-      const req = request as { planId?: unknown; zeros?: unknown } | null
+      const req = request as { planId?: unknown; zeros?: unknown; through?: unknown } | null
       const zeros = req?.zeros
+      const through = req?.through
       if (
         key === undefined ||
         typeof req?.planId !== 'string' ||
-        (zeros !== undefined && (typeof zeros !== 'object' || zeros === null))
+        (zeros !== undefined && (typeof zeros !== 'object' || zeros === null)) ||
+        (through !== undefined && typeof through !== 'string')
       )
         return { ok: false, error: NOT_A_WINDOW_ERROR }
       const r = await host.inProcessStock(
         key,
         req.planId,
         zeros as Record<string, [number, number]> | undefined,
+        through,
       )
       if (r.isErr()) return { ok: false, error: agentError(r.unwrapErr()).error }
       const v = r.unwrap()

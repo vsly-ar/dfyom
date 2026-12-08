@@ -21,6 +21,7 @@ import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import {
   SETUP_ROTATIONS,
+  TILT_FIXTURES,
   type PlacementDTO,
   type PlanDTO,
   type SetupDTO,
@@ -55,6 +56,7 @@ import {
   PanelHeader,
   QuantityInput,
   SegmentedControl,
+  Select,
   WarningList,
   type FieldMessage,
   InspectorGroup,
@@ -78,6 +80,7 @@ import { placementBed } from './bed-pick'
 import { usePlanCommand, usePlanState, usePlanStore, type BedPickMemory } from './plan-store'
 import styles from './Plan.module.css'
 import { NameField } from '../design/NameField'
+import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
 import { planWarningLabels, planWarningView } from './plan-warnings'
 import { Tiling } from './Tiling'
 import { ClassBreakdown } from './ClassBreakdown'
@@ -120,6 +123,11 @@ export function SetupInspector({
   const direction = directionOfSetup(setup)
   const face = DIRECTION_LABEL[direction]
   const stock = planStockSize(doc, plan)
+  // SM-10e: a tilted setup's plane (the plan's design copy)
+  const tiltPlane =
+    setup.plane === undefined
+      ? undefined
+      : plan.design.part.planes?.find((p) => p.id === setup.plane)
   // per-setup machine checks carry the setup (plan-v0.2.md#implementation-task-e1)
   const mine = warnings.filter((w) => w.params['setupId'] === setup.id)
   const headroom = zHeadroomText(plan, mine, warnings)
@@ -264,6 +272,20 @@ export function SetupInspector({
                   })()}
                 />
               ) : null}
+              {tiltPlane !== undefined ? (
+                <FactRow
+                  label={m.tilt}
+                  fact={{
+                    value: m.tiltValue(
+                      angleText(planeAngle(tiltPlane)),
+                      hingeLabel(tiltPlane.face, tiltPlane.hinge),
+                      tiltPlane.name,
+                    ),
+                    hint: m.tiltHint(tiltPlane.name),
+                    topic: 'tilted',
+                  }}
+                />
+              ) : null}
               <FactRow label={m.reach} fact={reach} />
               <FactRow label={m.links} fact={linksText} />
               {headroom !== undefined ? <FactRow label={m.zHeadroom} fact={headroom} /> : null}
@@ -283,6 +305,47 @@ export function SetupInspector({
               </dd>
             </dl>
           </div>
+          {setup.plane !== undefined ? (
+            <>
+              <div data-setup-field="fixture">
+                <Field
+                  label={m.fixture}
+                  messages={messages('fixture')}
+                  info={planTip('tilted', m.fixtureHint)}
+                >
+                  <Select
+                    options={TILT_FIXTURES.map((f) => ({ value: f, label: m.fixtures[f] }))}
+                    value={setup.fixture ?? 'wedge'}
+                    disabled={readOnly}
+                    onValueChange={(v) => {
+                      if (v !== (setup.fixture ?? 'wedge')) void update({ fixture: v })
+                    }}
+                  />
+                </Field>
+              </div>
+              <div data-setup-field="fixtureHeight">
+                <QuantityInput
+                  label={m.fixtureHeight}
+                  stepKind="depth"
+                  stepUncapped
+                  kind="length"
+                  defaultUnit={defaultUnit('length', units)}
+                  value={
+                    setup.fixtureHeight === undefined ? undefined : quantityOf(setup.fixtureHeight)
+                  }
+                  optional
+                  placeholder={m.fixtureHeightPlaceholder}
+                  readOnly={readOnly}
+                  messages={messages('fixtureHeight')}
+                  info={planTip('tilted', m.fixtureHeightHint)}
+                  onCommit={(q, gesture) =>
+                    void update({ fixtureHeight: q?.source ?? null }, gesture)
+                  }
+                  onCancelGesture={cancelGesture}
+                />
+              </div>
+            </>
+          ) : null}
           <QuantityInput
             label={m.clearanceHeight}
             stepKind="depth"
@@ -441,7 +504,10 @@ export function SetupInspector({
           }))}
           onUpdate={(args) => void update(args)}
         />
-        <Workholding doc={doc} plan={plan} setup={setup} warnings={mine} />
+        {/* SM-10e: a tilted setup's fixture is its workholding (no items) */}
+        {setup.plane === undefined ? (
+          <Workholding doc={doc} plan={plan} setup={setup} warnings={mine} />
+        ) : null}
         {mine.length > 0 ? (
           <InspectorGroup title={m.findings}>
             <WarningList

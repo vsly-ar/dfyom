@@ -1,7 +1,7 @@
 ---
 title: Setups
 section: Plan
-aliases: setup, up face, links
+aliases: setup, up face, links, tilted setup, fixture height, sine vise, angle plate, wedge
 ---
 
 A setup is one way the stock sits on the machine: one face up, clamped once, zeroed once, with its own gCode program.
@@ -9,6 +9,15 @@ A setup is one way the stock sits on the machine: one face up, clamped once, zer
 ## Up face
 
 The up face is the stock face that looks at the spindle. A plan makes one setup per direction the design cuts from (top, bottom, a side); the operations of that direction go into it. Z0 is on the up face.
+
+## Tilted setups
+
+A [[face-target#planes|plane]]'s operations get a setup of their own, named after the plane: the stock sits tilted so the plane looks at the spindle, Z0 on the plane. The scene draws the stock with the **fixture** under it.
+
+- **Fixture**: what holds the stock at the angle: a sine vise, an angle plate or a wedge (the default). No clamps or vise items in this setup; the fixture is its workholding.
+- **Fixture height**: how far the fixture lifts the stock's lowest corner above the table. The Z headroom and travel checks need it; while it is unknown they warn.
+
+Simulation does not play a tilted setup yet: the Simulation view shows the stock after the operation, the tilted cut included. Run shows the setup with its fixture; the live machine view and the alignment probing are for flat setups only.
 
 ## Work zero
 
