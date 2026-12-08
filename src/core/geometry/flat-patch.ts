@@ -169,6 +169,8 @@ function floorOf(
   const direction = op.direction ?? '+z'
   const face = localStock(direction, stock)
   const rect = rectangle(face.length, face.width)
+  // DF280: a sloped floor is no flat patch (docs/modes/sloped-floor.md#model)
+  if ((op.kind === 'facing' || op.kind === 'pocket') && op.slope !== undefined) return undefined
   if (op.kind === 'facing')
     return {
       level: -op.depth,

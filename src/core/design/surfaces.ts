@@ -27,7 +27,7 @@ import { Quantity } from '../quantity/quantity'
 import { Rational } from '../quantity/rational'
 import { Tolerance } from '../quantity/tolerance'
 import type { Placement } from '../geometry/model'
-import { depthUnder } from '../geometry/plane'
+import { depthUnder, type PlaneHinge } from '../geometry/plane'
 import { depthBelow, userPlaneFrame } from './plane'
 import { roundRadius, roundRadiusHolds } from './round'
 import {
@@ -172,6 +172,12 @@ class StockLevels {
 }
 
 /** A user plane's frame and the stock size (float64 mm). */
+/** DF280: a user plane's tilt, read by sloped floors. */
+export interface PlaneTilt {
+  readonly hinge: PlaneHinge
+  readonly angle: number
+}
+
 interface PlaneFrameOf {
   readonly frame: Placement
   readonly stock: { readonly length: number; readonly width: number; readonly thickness: number }
@@ -189,7 +195,14 @@ export class SurfaceTable {
     private readonly planeDepths: ReadonlyMap<string, Rational> = new Map(),
     /** Per user plane, its frame and the stock (float64), for the depth under a footprint (SM-10c). */
     private readonly planeFrames: ReadonlyMap<string, PlaneFrameOf> = new Map(),
+    /** DF280: per user plane, its hinge and angle (degrees), for sloped floors. */
+    private readonly planeTilts: ReadonlyMap<string, PlaneTilt> = new Map(),
   ) {}
+
+  /** DF280: a user plane's hinge and angle (degrees); undefined for any other id. */
+  planeTilt(id: string): PlaneTilt | undefined {
+    return this.planeTilts.get(id)
+  }
 
   /**
    * `shapes`: the part's loaded named shapes (an open path builds no tabs, `builtTabs`);
@@ -224,7 +237,9 @@ export class SurfaceTable {
     for (const d of DIRECTIONS) put(STOCK_FACE[d], -1, d, levels.face(d), true)
     const below = new Map<string, Rational>()
     const frames = new Map<string, PlaneFrameOf>()
+    const tilts = new Map<string, PlaneTilt>()
     for (const p of planes ?? []) {
+      tilts.set(p.id, { hinge: p.hinge, angle: p.angle.canonical })
       put(p.id, -1, p.face, exactLevel(zero), true, p.id)
       below.set(p.id, micrometres(depthBelow(p, stock)))
       frames.set(p.id, {
@@ -256,7 +271,8 @@ export class SurfaceTable {
         )
       switch (op.kind) {
         case 'facing':
-          floorBelow(op.on, op.depth, 'floor', true)
+          // DF280: a sloped floor is no face target (docs/modes/sloped-floor.md#model)
+          floorBelow(op.on, op.depth, 'floor', op.slope === undefined)
           break
         case 'pocket':
           // a through pocket (patterns P4): its "floor" is the opposite stock face, nothing
@@ -274,7 +290,7 @@ export class SurfaceTable {
                 false,
               ),
             )
-          else floorBelow(op.on, op.depth, 'floor', true)
+          else floorBelow(op.on, op.depth, 'floor', op.slope === undefined)
           break
         case 'drilling':
           if (op.bottom === 'flat' && op.depth.isSome())
@@ -296,7 +312,7 @@ export class SurfaceTable {
           break
       }
     })
-    return new SurfaceTable(map, levels, below, frames)
+    return new SurfaceTable(map, levels, below, frames, tilts)
   }
 
   /**

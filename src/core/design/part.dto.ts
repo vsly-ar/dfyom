@@ -154,6 +154,8 @@ export const FacingDtoSchema = z.object({
   on: stockFaceOn,
   depth: length(),
   region: FacingRegionDtoSchema.optional(),
+  /** DF280: a sloped floor parallel to this user plane (absent: flat). Doc: docs/modes/sloped-floor.md#model */
+  slope: z.string().optional(),
 })
 export type FacingDTO = z.output<typeof FacingDtoSchema>
 /** DF122: a roughing pass's stock to leave on walls and floor (docs/modes/roughing.md#stock-to-leave-wall-and-floor). */
@@ -182,6 +184,8 @@ export const PocketDtoSchema = z.object({
   roughingOf: OperationIdSchema.optional(),
   /** DF122: the roughing pocket's stock to leave, copied from its owner (absent = defaults). */
   leave: RoughingMarginsDtoSchema.optional(),
+  /** DF280: a sloped floor parallel to this user plane (absent: flat). Doc: docs/modes/sloped-floor.md#model */
+  slope: z.string().optional(),
 })
 export const DrillingDtoSchema = z.object({
   kind: z.literal('drilling'),

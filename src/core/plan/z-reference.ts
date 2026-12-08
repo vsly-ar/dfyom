@@ -476,7 +476,14 @@ function runReference(r: RunInput): ToolRunZRef {
       const g = owner === undefined ? undefined : r.byId.get(owner)
       const at = owner === undefined ? undefined : r.cutBy.get(owner)
       // DF145: a region facing's floor is no default (only a whole-face facing's)
-      if (g?.kind === 'facing' && g.region === undefined && at !== undefined && at.index > latest) {
+      // DF280: nor a sloped facing's
+      if (
+        g?.kind === 'facing' &&
+        g.region === undefined &&
+        g.slope === undefined &&
+        at !== undefined &&
+        at.index > latest
+      ) {
         latest = at.index
         facing = c
       }
@@ -597,8 +604,10 @@ function unavailable(r: RunInput, surface: string): { rule: string; message: str
   if (owner === undefined || g === undefined)
     return { rule: 'missing', message: `the Z reference surface ${surface} no longer exists` }
   const label = `${planOperationLabel(r.plan.dto.design.part, [owner])} floor`
+  // DF280: a sloped floor is not flat
   const kindOk =
-    g.kind === 'facing' || g.kind === 'pocket' || (g.kind === 'profile' && g.depth !== undefined)
+    ((g.kind === 'facing' || g.kind === 'pocket') && g.slope === undefined) ||
+    (g.kind === 'profile' && g.depth !== undefined)
   if (!kindOk || (g.direction ?? '+z') !== r.direction)
     return { rule: 'notFlat', message: `${label} is not a flat surface facing up in this setup` }
   const cut = r.cutBy.get(owner)

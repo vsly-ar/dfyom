@@ -191,6 +191,7 @@ export function operationSolids(
       ctx('operationSolids', { operation: op.id, kind: op.kind, plane: op.plane.id }),
     )
   return build(op, localStock(direction, stock), context)
+    .map((local) => sloped(op, local))
     .map((local) => placedBy(faceFrame(direction, stock), direction, local))
     .mapErr(ctx('operationSolids', { operation: op.id, kind: op.kind }))
 }
@@ -242,6 +243,37 @@ function planeSolids(
     ...placedBy(placeAt(plane.frame, [u0, v0, top]), direction, l),
     plane: plane.id,
   }))
+}
+
+/**
+ * DF280: a sloped floor's removal: built flat at the shallowest floor (`zf = onZ − depth`), then
+ * every vertex moved along the face normal so `zf` goes onto the sloped plane and the top
+ * (`OVERSHOOT`) stays, raised only where the plane rises past it beyond the stock (outside the
+ * hinge edge). (u, v) never move: the walls stay vertical, the floor stays planar.
+ * Doc: docs/modes/sloped-floor.md#model
+ */
+function sloped(op: OperationGeometry, local: LocalSolids): LocalSolids {
+  if ((op.kind !== 'pocket' && op.kind !== 'facing') || op.slope === undefined) return local
+  const slope = op.slope
+  const zf = (op.kind === 'pocket' ? op.onZ : 0) - op.depth
+  const top = OVERSHOOT
+  const move = ({ mesh, at }: LocalMesh): LocalMesh => {
+    const p = mesh.positions
+    const out = new Float64Array(p.length)
+    for (let i = 0; i < p.length; i += 3) {
+      const u = p[i]! + at[0]
+      const v = p[i + 1]! + at[1]
+      const z = p[i + 2]! + at[2]
+      const floor = slope.z0 + slope.gradient[0] * u + slope.gradient[1] * v
+      const roof = Math.max(top, floor + OVERSHOOT)
+      const t = (z - zf) / (top - zf)
+      out[i] = p[i]!
+      out[i + 1] = p[i + 1]!
+      out[i + 2] = floor + t * (roof - floor) - at[2]
+    }
+    return { mesh: { ...mesh, positions: out }, at }
+  }
+  return { ...local, removal: local.removal.map(move) }
 }
 
 /** Every mesh's vertices placed by `frame` into the part frame (float64). */

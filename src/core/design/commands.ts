@@ -188,12 +188,20 @@ const FacingRegionArg = z.union([
   z.object({ band: z.object({ edge: z.enum(BAND_EDGES), width: Src }) }),
   z.object({ shape: ShapeArg, anchor: AnchorArg.optional() }),
 ])
+// DF280: a sloped floor (docs/modes/sloped-floor.md#model)
+const SlopeArg = z.string().nullable().optional().describe('Sloped floor: plane id')
+/** A sloped floor's plane from its arg (null: flat; absent: `prev`). */
+const slopeOf = (a: string | null | undefined, prev: string | undefined) => {
+  const v = a === null ? undefined : (a ?? prev)
+  return v === undefined ? {} : { slope: v }
+}
 const facingParams = {
   on: StockFaceArg.optional(),
   depth: Src.optional().describe('Default 0.5 mm / 1/64"'),
   region: FacingRegionArg.nullable()
     .optional()
     .describe('band: width from that stock edge; shape: as a pocket; absent/null = whole face'),
+  slope: SlopeArg,
 }
 const pocketParams = {
   on: OnArg.optional(),
@@ -203,6 +211,7 @@ const pocketParams = {
   floorRadius: Src.optional().describe('Floor fillet radius; default 0'),
   // DF116: user-settable through (docs/modes/design.md#pocket)
   through: z.boolean().optional().describe('Cut through; depth kept, unused'),
+  slope: SlopeArg,
 }
 const drillingParams = {
   on: OnArg.optional(),
@@ -1015,6 +1024,7 @@ const facingSpec: KindSpec<typeof facingParams, Extract<Operation, { kind: 'faci
       on: a.on ?? prev?.on ?? STOCK_TOP,
       depth: f.pick('depth', 'length', a.depth, prev?.depth, 'facingDepth'),
       ...(region === undefined ? {} : { region }),
+      ...slopeOf(a.slope, prev?.slope),
     }
   },
 }
@@ -1063,6 +1073,7 @@ const pocketSpec: KindSpec<typeof pocketParams, Extract<Operation, { kind: 'pock
       floorRadius: f.pick('floorRadius', 'length', a.floorRadius, prev?.floorRadius, 'floorRadius'),
       // DF116: through (P4's through pocket, settable on any pocket)
       ...((a.through ?? prev?.through) === true ? { through: true } : {}),
+      ...slopeOf(a.slope, prev?.slope),
     }
   },
 }

@@ -1,0 +1,126 @@
+/**
+ * DF280 sloped floors in design: the `slope` arg on pocket and facing, its checks, the floor no
+ * face target, the removal's floor on the inclined plane (volumes against closed forms).
+ * Doc: docs/modes/sloped-floor.md#model
+ */
+import { beforeAll, describe, expect, it } from 'vitest'
+import { expectOk } from '../../shared/testing/result'
+import { evaluatePart } from '../geometry/evaluate'
+import { loadManifold } from '../geometry/manifold'
+import type { SolidKernel } from '../geometry/solid-port'
+import { designSetup, type DesignSetup } from './design.fixture'
+import { toGeometryInput } from './geometry-input'
+import { loadPart } from './load'
+import { SurfaceTable } from './surfaces'
+
+let kernel: SolidKernel
+beforeAll(async () => {
+  kernel = expectOk(await loadManifold())
+})
+
+const T15 = Math.tan((15 * Math.PI) / 180)
+const BOX = 100 * 60 * 30
+
+async function setup(angle = '15°', hinge = 'vMin'): Promise<DesignSetup> {
+  const s = await designSetup({ thickness: '30' })
+  await s.run('design.plane.set', { partId: s.partId, hinge, angle })
+  return s
+}
+
+const pocket = (s: DesignSetup, extra: object = {}) =>
+  s.run('design.pocket.add', {
+    partId: s.partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '30'],
+      length: '30',
+      width: '16',
+      cornerRadius: '0',
+    },
+    depth: '2',
+    slope: 'plane1',
+    ...extra,
+  })
+
+function evaluate(s: DesignSetup) {
+  const loaded = expectOk(loadPart(s.d.doc, s.partId, 'test'))
+  const input = expectOk(toGeometryInput(loaded.part, loaded.stock))
+  const e = expectOk(kernel.withSolids((solids) => evaluatePart(input, solids)))
+  return { loaded, input, e }
+}
+
+describe('sloped floors (DF280)', () => {
+  it('a pocket: depth at its shallowest point, the floor falls at the plane angle away from the hinge', async () => {
+    const s = await setup()
+    await pocket(s)
+    const { input, e, loaded } = evaluate(s)
+    const op = input.operations[0]!
+    expect(op.kind === 'pocket' && op.depth).toBe(2)
+    const slope = op.kind === 'pocket' ? op.slope! : undefined
+    // floor(u, v) = −2 − tan15 (v − 22)
+    expect(slope!.gradient[0]).toBeCloseTo(0, 12)
+    expect(slope!.gradient[1]).toBeCloseTo(-T15, 12)
+    expect(slope!.z0 + slope!.gradient[1] * 22).toBeCloseTo(-2, 9)
+    const removed = 30 * (2 * 16 + (T15 * 16 * 16) / 2)
+    expect(e.volume).toBeCloseTo(BOX - removed, 2)
+    expect(e.pieces).toBe(1)
+    expect(e.surfaces).toContain('pocket1.floor')
+    // the sloped floor is no face target
+    const table = SurfaceTable.build(
+      loaded.part.operations,
+      loaded.stock,
+      undefined,
+      loaded.part.planes,
+    )
+    expect(table.get('pocket1.floor').unwrap().onTarget).toBe(false)
+  })
+
+  it('a whole-face facing at depth 0 is the plane (the bevel); flat records stay unchanged', async () => {
+    const s = await setup('10°', 'uMax')
+    await s.run('design.facing.add', { partId: s.partId, depth: '0', slope: 'plane1' })
+    const { e } = evaluate(s)
+    const wedge = (60 * 100 * 100 * Math.tan((10 * Math.PI) / 180)) / 2
+    expect(e.volume).toBeCloseTo(BOX - wedge, 1)
+    // flat: no slope field in the record
+    const f = await designSetup({ thickness: '30' })
+    await f.run('design.facing.add', { partId: f.partId, depth: '1' })
+    expect(JSON.stringify(f.part().operations[0])).not.toContain('slope')
+  })
+
+  it('null clears the slope; checks: the plane of the face, a plain pocket, above the bottom', async () => {
+    const s = await setup()
+    await pocket(s)
+    await s.run('design.pocket.update', { partId: s.partId, operationId: 'pocket1', slope: null })
+    expect(s.op('pocket1')).not.toHaveProperty('slope')
+    await s.fail(
+      'design.pocket.add',
+      { partId: s.partId, shape: rect(), depth: '2', slope: 'plane7' },
+      'model.invariant',
+    )
+    await s.fail(
+      'design.pocket.add',
+      { partId: s.partId, shape: rect(), depth: '2', floorRadius: '1', slope: 'plane1' },
+      'model.invariant',
+    )
+    // 16 tan 15 = 4.29 deeper at the far side: 26 + 4.29 is past a 30 mm block, 25 is not
+    await s.fail(
+      'design.pocket.add',
+      { partId: s.partId, shape: rect(), depth: '26', slope: 'plane1' },
+      'model.invariant',
+    )
+    await s.run('design.plane.set', { partId: s.partId, face: '-z', hinge: 'vMin' })
+    await s.fail(
+      'design.pocket.add',
+      { partId: s.partId, shape: rect(), depth: '2', slope: 'plane2' },
+      'model.invariant',
+    )
+  })
+})
+
+const rect = () => ({
+  kind: 'rectangle',
+  center: ['50', '30'],
+  length: '30',
+  width: '16',
+  cornerRadius: '0',
+})
