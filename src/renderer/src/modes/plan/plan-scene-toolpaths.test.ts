@@ -12,7 +12,13 @@ import { NO_CLASS_STATS } from '../../../../core/toolpath/stats'
 import { endMill } from '../../../../core/toolpath/testing/fixtures'
 import { segmentGroup, toolpathLines } from '../../viewport/toolpath-lines'
 import type { ToolpathEntry } from './model'
-import { decoratedFloors, sceneToolpaths, withoutFloorLines } from './plan-scene-toolpaths'
+import {
+  decoratedFloors,
+  sceneToolpaths,
+  simCut,
+  slopedFloors,
+  withoutFloorLines,
+} from './plan-scene-toolpaths'
 import type { SetupLinksView } from './plan-store'
 
 const path = (x: number): Toolpath =>
@@ -163,13 +169,39 @@ describe('decorated floors (PW15b)', () => {
   const none = () => false
 
   it('the targets of the decorative pass shown in the dock, or cut by the playhead', () => {
-    expect([...decoratedFloors(passes, 'a', { a: 'sp' }, none)]).toEqual(['a'])
+    // DF280 slice 3: with its roughing operation (a `rough` pass of its own tool)
+    expect([...decoratedFloors(passes, 'a', { a: 'sp' }, none)]).toEqual(['a', 'a_rough'])
     // another pass shown, or nothing selected: none
     expect([...decoratedFloors(passes, 'a', { a: 'clear' }, none)]).toEqual([])
     expect([...decoratedFloors(passes, null, { a: 'sp' }, none)]).toEqual([])
     // the playhead past `a_spiral`; a pass that is off never counts
     const cut = (id: string) => id === 'a_spiral' || id === 'b_perlee'
-    expect([...decoratedFloors(passes, null, {}, cut)]).toEqual(['a'])
+    expect([...decoratedFloors(passes, null, {}, cut)]).toEqual(['a', 'a_rough'])
+  })
+
+  it('DF280 slice 3: a finished sloped floor: its walls too, a decorated one keeps them', () => {
+    const sloped = {
+      passes: [
+        ...passes.passes,
+        { id: 'sl', type: 'slope', enabled: true, targets: [{ op: 'c' }] },
+      ],
+    } as unknown as Pick<SetupDTO, 'passes'>
+    const cut = (id: string) => id === 'a_spiral' || id === 'c_slope'
+    expect([...slopedFloors(sloped, null, {}, cut)]).toEqual(['c', 'c_rough'])
+    expect([...slopedFloors(sloped, 'c', { c: 'sl' }, none)]).toEqual(['c', 'c_rough'])
+    const tp = {
+      passes: [
+        { kind: 'rough', moves: [] },
+        { kind: 'finish', moves: [] },
+      ],
+    } as unknown as Toolpath
+    const st = { toolpaths: [tp, tp], outdated: [false, false], ids: ['a', 'c'] }
+    const out = withoutFloorLines(
+      st,
+      decoratedFloors(sloped, null, {}, cut),
+      slopedFloors(sloped, null, {}, cut),
+    )
+    expect(out.toolpaths.map((t) => t.passes.map((p) => p.kind))).toEqual([['finish'], []])
   })
 
   it('leaves out the floor’s clearing and floor passes of those operations, keeps the walls', () => {
@@ -186,5 +218,26 @@ describe('decorated floors (PW15b)', () => {
     expect(out.toolpaths[1]).toBe(tp)
     expect(out.ids).toEqual(['a', 'b'])
     expect(withoutFloorLines(st, new Set())).toBe(st)
+  })
+})
+
+describe('simCut (DF280 slice 3)', () => {
+  const setup = { operations: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] } as unknown as Pick<
+    SetupDTO,
+    'operations'
+  >
+  it('an operation the job plays: all its units ended; one before the scope: cut', () => {
+    const units = [
+      { planOperationId: 'b', end: 10 },
+      { planOperationId: 'b_slope', end: 20 },
+      { planOperationId: 'b_slope', end: 30 },
+    ]
+    expect(simCut(units, setup, 10)('b')).toBe(true)
+    expect(simCut(units, setup, 25)('b_slope')).toBe(false)
+    expect(simCut(units, setup, 30)('b_slope')).toBe(true)
+    // `a` comes before the scope's first operation: its stock is the start
+    expect(simCut(units, setup, 0)('a_slope')).toBe(true)
+    expect(simCut(units, setup, 30)('c')).toBe(false)
+    expect(simCut([], setup, 30)('a')).toBe(false)
   })
 })

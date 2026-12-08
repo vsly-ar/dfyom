@@ -316,6 +316,8 @@ export const RegionPocketInputSchema: z.ZodType<RegionPocketInput> = z.object({
     air: z.literal(true).optional(),
     // DF280 slice 2: the finishing ring only where its tool reaches material
     finishKeep: RegionSchema.optional(),
+    // DF280 slice 3: the highest material over the walls' region (the partial runs' entries)
+    finishKeepTop: z.number().optional(),
   }),
   strategy: PocketStrategySchema,
 })

@@ -5,13 +5,15 @@
 // travel pass's raised runs, docs/modes/safe-links.md#travel-pass-df225-t2); DF135: an already-cut
 // operation's toolpath is left out unless "Show cut toolpaths" is on (docs/modes/cut-state.md).
 // PW15b: a decorated floor's clearing lines left out while its decorative pass is shown or cut
-// (`decoratedFloors`, `withoutFloorLines`).
-import { isDecorType } from '../../../../core/plan/passes/model'
-import { decorPlanOperationId } from '../../../../core/plan/passes/roughing'
+// (`decoratedFloors`, `withoutFloorLines`); DF280 slice 3: a finished sloped floor's too, its
+// walls' level rings (they cross the slope at each step) and its roughing operation's with them.
+import { isDecorType, type PassType } from '../../../../core/plan/passes/model'
+import { decorPlanOperationId, roughPlanOperationId } from '../../../../core/plan/passes/roughing'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { cutIds } from '../../../../core/plan/cut'
 import { programToolpaths } from '../../../../core/toolpath/links'
 import type { Toolpath } from '../../../../core/toolpath/model'
+import { simOwner } from '../../../../core/plan/sim/job'
 import type { PlanData } from './plan-store'
 
 export interface SceneToolpaths {
@@ -65,7 +67,9 @@ export function sceneToolpaths(
  * PW15b: the plan operations whose decorated floor the scene shows without its clearing lines
  * (they would hide the pattern): the targets of an enabled decorative pass of `setup` that is
  * the dock's shown pass of the selected operation (`passChoice`), or whose decorative operation
- * (`<op>_<type>`) `cut` says the playhead has passed.
+ * (`<op>_<type>`) `cut` says the playhead has passed; DF280 slice 3: with their roughing
+ * operations (`<op>_rough`, a `rough` pass of its own tool). `only`: the pass types counted (all
+ * the decorative ones by default; `slopedFloors` the slope finish).
  * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw15b
  */
 export function decoratedFloors(
@@ -73,30 +77,74 @@ export function decoratedFloors(
   selected: string | null,
   passChoice: Readonly<Record<string, string>>,
   cut: (decorOperationId: string) => boolean,
+  only: (type: PassType) => boolean = isDecorType,
 ): ReadonlySet<string> {
   const out = new Set<string>()
   for (const p of setup.passes) {
-    if (!isDecorType(p.type) || !p.enabled) continue
+    if (!isDecorType(p.type) || !only(p.type) || !p.enabled) continue
     const type = p.type
     const shown = selected !== null && passChoice[selected] === p.id
     for (const t of p.targets)
-      if ((shown && t.op === selected) || cut(decorPlanOperationId(t.op, type))) out.add(t.op)
+      if ((shown && t.op === selected) || cut(decorPlanOperationId(t.op, type))) {
+        out.add(t.op)
+        out.add(roughPlanOperationId(t.op))
+      }
   }
   return out
 }
 
 /**
- * The scene's toolpaths with the floor's clearing (`rough`) and floor finishing (`floor`) passes
- * of the `floors` operations left out (their walls stay); the others as they are.
+ * Simulation: whether the playhead has cut machining operation `id` of `setup`: its units all
+ * ended by `time`; DF280 slice 3: an operation the job plays none of (an Operation or Pass scope
+ * starts from the stock the operations before it left) counts as cut when it comes before the
+ * job's first operation in the setup's order.
  */
-export function withoutFloorLines(st: SceneToolpaths, floors: ReadonlySet<string>): SceneToolpaths {
-  if (floors.size === 0) return st
+export function simCut(
+  units: readonly { readonly planOperationId: string; readonly end: number }[],
+  setup: Pick<SetupDTO, 'operations'>,
+  time: number,
+): (id: string) => boolean {
+  const order = new Map(setup.operations.map((o, i) => [o.id, i]))
+  const first = units[0] === undefined ? undefined : order.get(simOwner(units[0].planOperationId))
+  return (id) => {
+    const own = units.filter((u) => u.planOperationId === id)
+    if (own.length > 0) return own.every((u) => u.end <= time + 1e-6)
+    const at = order.get(simOwner(id))
+    return first !== undefined && at !== undefined && at < first
+  }
+}
+
+/**
+ * DF280 slice 3: the sloped floors finished (or their slope finish shown), as `decoratedFloors`
+ * for the slope pass: the scene leaves out their walls' lines too (`withoutFloorLines`).
+ * Doc: docs/modes/sloped-floor.md#implementation-notes-df280-slice-3
+ */
+export const slopedFloors = (
+  setup: Pick<SetupDTO, 'passes'>,
+  selected: string | null,
+  passChoice: Readonly<Record<string, string>>,
+  cut: (decorOperationId: string) => boolean,
+): ReadonlySet<string> => decoratedFloors(setup, selected, passChoice, cut, (t) => t === 'slope')
+
+/**
+ * The scene's toolpaths with the floor's clearing (`rough`) and floor finishing (`floor`) passes
+ * of the `floors` operations left out (their walls stay; DF280 slice 3: not those of `walls`, a
+ * sloped floor's level rings); the others as they are.
+ */
+export function withoutFloorLines(
+  st: SceneToolpaths,
+  floors: ReadonlySet<string>,
+  walls: ReadonlySet<string> = new Set(),
+): SceneToolpaths {
+  if (floors.size === 0 && walls.size === 0) return st
   return {
     ...st,
-    toolpaths: st.toolpaths.map((tp, i) =>
-      floors.has(st.ids[i]!)
+    toolpaths: st.toolpaths.map((tp, i) => {
+      const id = st.ids[i]!
+      if (walls.has(id)) return { ...tp, passes: [] }
+      return floors.has(id)
         ? { ...tp, passes: tp.passes.filter((p) => p.kind !== 'rough' && p.kind !== 'floor') }
-        : tp,
-    ),
+        : tp
+    }),
   }
 }

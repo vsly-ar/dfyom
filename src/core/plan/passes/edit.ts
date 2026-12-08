@@ -18,11 +18,12 @@ import {
   fieldsOf,
   FINISH_FEED_FIELDS,
   isCutType,
+  ownsTool,
   OVERRIDABLE,
   SHAREABLE,
   type StrategyKey,
 } from './fields'
-import { isDecorType, PASS_TYPES, type PassType } from './model'
+import { PASS_TYPES, type PassType } from './model'
 import {
   defaultPass,
   insertPass,
@@ -334,8 +335,9 @@ export function editPasses(
     if (a.feeds !== undefined) {
       // PW6: a finishing pass takes entered values for its own fields; its preset, auto mode
       // and locks are its cutting pass's
-      // PW14: a decorative pass's feeds are its own tool's, as a cutting pass's
-      if (!cut && !isDecorType(at.type)) {
+      // PW14: a decorative pass's feeds are its own tool's, as a cutting pass's; DF280 slice 3:
+      // a roughing pass's too (it threw: no finishing feed fields of its own)
+      if (!cut && !ownsTool(at.type)) {
         // PW12: a cutting preset applies to it too (its own values)
         const { overrides, preset: _preset, ...rest } = a.feeds
         const own = FINISH_FEED_FIELDS[at.type as 'walls' | 'floor']

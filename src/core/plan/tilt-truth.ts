@@ -89,8 +89,8 @@ export const mayReadSlopeTruth = (input: PlanOperationInput): boolean =>
 /**
  * DF280 slice 2: whether an axis operation plans against the truth before it: a pocket or
  * facing (any of its passes: the clearing, the slope finish) on an axis setup that is sloped
- * itself or follows a sloped operation on the same face. Every other operation (and so every
- * golden without a slope) reads the claims as before.
+ * itself and follows any operation (slice 3), or follows a sloped operation on the same face.
+ * Every other operation (and so every golden without a slope) reads the claims as before.
  * Doc: docs/modes/sloped-floor.md#implementation-notes-df280-slice-2
  */
 export function readsSlopeTruth(
@@ -99,11 +99,14 @@ export function readsSlopeTruth(
 ): boolean {
   if (input.setup.tilt !== undefined) return false
   if (input.kind !== 'pocket' && input.kind !== 'facing') return false
+  // slice 3: a sloped one after any earlier operation (another face's too: what it cut through
+  // is the partial cover a flat pocket splits on, here read from the truth)
+  if (isSloped(input)) return earlier.length > 0
   const face = earlier.filter(
     (e) => e.setup.tilt === undefined && e.setup.direction === input.setup.direction,
   )
   if (face.length === 0) return false
-  return isSloped(input) || face.some(isSloped)
+  return face.some(isSloped)
 }
 
 const slopeCache = new Map<string, SlopeTruth | null>()
