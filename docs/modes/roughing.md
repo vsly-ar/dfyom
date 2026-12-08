@@ -257,6 +257,8 @@ Decisions (made under D76, the user can overturn any):
 
 **Agent API:** `tools/list` 116,417 → **116,699** chars (+282, 150 tools; `design_profile_add` 3,189, `design_profile_update` 1,706, the strict union `boolean | null | { wall, floor }` costs about 0.13 K as in R1). Over the ≈ 0.15 K estimate for the same reason; 3.3 K headroom under 120 K.
 
+**Adaptive (AC7):** the roughing pass (and the owner's cutting pass) take `clearing: adaptive`: the slot is cleared adaptively where it is wider than about 2 D of the roughing tool; the default roughing slot (D + wall) is narrower, so it keeps its offset passes ([AC7 notes](../plans/proposal-adaptive-clearing.md#ac7-implementation-notes), ACQ13 asks whether to widen it).
+
 **Known limits:** the roughing profile copies the owner's tabs and the stickout check sees full thickness; the plan viewport rest shading came later ([built](#plan-viewport-rest-shading)); Clones and split pieces repeat no roughing until R5 ([built](#implementation-r5)).
 
 ## Implementation (R5)
