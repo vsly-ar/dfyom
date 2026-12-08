@@ -137,6 +137,24 @@ describe('Library window', () => {
     expect(bridge.libraryReports.at(-1)).toEqual({ draft: null, tab: 'tool' })
   })
 
+  it('an invalid typed value is unsaved: Revert enabled, Save refused, Revert restores (DF354)', async () => {
+    const { user, row, editor, get, flat6 } = await renderLibrary()
+    await user.click(row(/Flat 6/))
+    const dc = within(editor()).getByLabelText('Diameter', { selector: 'input' })
+    await user.clear(dc)
+    await user.tab()
+    await waitFor(() => expect(row(/Flat 6/)).toHaveTextContent('Unsaved'))
+    expect(within(editor()).getByRole('button', { name: 'Revert' })).toBeEnabled()
+    expect(dc).toHaveAttribute('aria-invalid', 'true')
+    // Save refuses: the stored item is untouched
+    await user.click(within(editor()).getByRole('button', { name: 'Save' }))
+    expect(get('tool', flat6).revision).toBe(1)
+    await user.click(within(editor()).getByRole('button', { name: 'Revert' }))
+    await waitFor(() => expect(row(/Flat 6/)).not.toHaveTextContent('Unsaved'))
+    expect(within(editor()).getByLabelText('Diameter', { selector: 'input' })).toHaveValue('6')
+    expect(within(editor()).getByRole('button', { name: 'Revert' })).toBeDisabled()
+  })
+
   it('keeps material, coating and notes in a collapsed Details group, open across items and tabs (DF1)', async () => {
     const { user, row, editor, add } = await renderLibrary()
     await add('tool', {

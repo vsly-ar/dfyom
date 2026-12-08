@@ -1,7 +1,7 @@
 // Building blocks of the library forms (ToolFields, MachineFields, StockFields): fields beside
 // an aside, a quantity field over a stored quantity DTO (shown in the window's unit system, L5), the name
 // and notes fields. Doc: docs/conventions/ui-library-window.md#layout
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import type { UnitSystem } from '../../../core/project/document'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import type { QuantityKind } from '../../../core/quantity/units'
@@ -79,6 +79,14 @@ export function Focusable({
   )
 }
 
+/**
+ * DF354: where a library form's quantity fields report a typed value that does not read (the
+ * Library window's store; none in the add dialogs).
+ */
+export const InvalidFieldContext = createContext<
+  ((field: string, invalid: boolean) => void) | undefined
+>(undefined)
+
 export function QuantityField<K extends QuantityKind>({
   field,
   label,
@@ -121,6 +129,7 @@ export function QuantityField<K extends QuantityKind>({
   onChange: (value: QDto<K> | undefined) => void
   onFocusField?: ((field: string | undefined) => void) | undefined
 }): React.JSX.Element {
+  const reportInvalid = useContext(InvalidFieldContext)
   const common = {
     readOnly,
     label,
@@ -135,6 +144,9 @@ export function QuantityField<K extends QuantityKind>({
     ...(info !== undefined ? { info } : {}),
     ...(code !== undefined ? { code } : {}),
     ...(placeholder !== undefined ? { placeholder } : {}),
+    ...(reportInvalid === undefined
+      ? {}
+      : { onInvalidChange: (bad: boolean) => reportInvalid(field, bad) }),
   }
   return (
     <Focusable field={field} onFocusField={onFocusField}>

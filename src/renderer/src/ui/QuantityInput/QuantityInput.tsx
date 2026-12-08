@@ -190,6 +190,11 @@ export interface QuantityInputBaseProps {
   pending?: string | undefined
   /** Revert of a `pending` value (the note's button, Escape): the owner drops it. */
   onRevert?: () => void
+  /**
+   * DF354: the field holds a typed value that does not read (shown with its error, never
+   * committed) — true — or no longer does — false. A form with Save/Revert counts it as unsaved.
+   */
+  onInvalidChange?: (invalid: boolean) => void
   illustration?: ReactNode
   lock?: FieldProps['lock']
   /** Warnings, notes and recommendations from checks; parse errors are added by the field. */
@@ -291,6 +296,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     onPickCancel,
     pending,
     onRevert,
+    onInvalidChange,
     illustration,
     lock,
     messages = [],
@@ -824,6 +830,17 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
       }
     }
   }
+
+  // DF354: an invalid typed value the form must count (reported on change, withdrawn on unmount)
+  const invalidDraft =
+    draft !== null && draft !== stored && errorsShown && reading.isErr() && !isUnset(draft)
+  const invalidReport = useRef(onInvalidChange)
+  invalidReport.current = onInvalidChange
+  useEffect(() => {
+    if (!invalidDraft) return
+    invalidReport.current?.(true)
+    return () => invalidReport.current?.(false)
+  }, [invalidDraft])
 
   // error in place: after blur/Enter/600 ms; a stored source that no longer reads (a reference
   // that became unknown) is marked too

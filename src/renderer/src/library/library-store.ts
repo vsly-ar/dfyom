@@ -83,6 +83,13 @@ export interface LibraryState {
   readonly removing: boolean
   /** The tool form's Details group is open (DF1): kept across items and tabs in this window. */
   readonly toolDetailsOpen: boolean
+  /**
+   * DF354: the fields holding a typed value that does not read (never committed to the draft):
+   * the draft counts as unsaved, Save refuses, Revert clears them.
+   */
+  readonly invalidFields: ReadonlySet<string>
+  /** Bumped when an item is shown again (Revert, select): the form remounts, typed text dropped. */
+  readonly formKey: number
 }
 
 export interface LibraryActions {
@@ -117,6 +124,8 @@ export interface LibraryActions {
   closeDiscard(): void
   closeCancel(): void
   isDirty(): boolean
+  /** DF354: a field's typed value stopped or started reading. */
+  setFieldInvalid(field: string, invalid: boolean): void
   draftName(): string
   /** The names of the draft kind's other items (all of them for a new item; DF47). */
   otherNames(): readonly string[]
@@ -210,6 +219,8 @@ export function createLibraryStore(deps: {
         draft: item === undefined ? null : draftOf(item),
         error: undefined,
         conflict: null,
+        invalidFields: new Set(),
+        formKey: get().formKey + 1,
       })
     }
 
@@ -293,6 +304,11 @@ export function createLibraryStore(deps: {
       const d = get().draft
       if (d === null) return true
       const issues = draftIssues(d.values, d.autoName)
+      // DF354: a field still holding text that does not read: its error is in place already
+      if (get().invalidFields.size > 0) {
+        set((s) => ({ failures: s.failures + 1 }))
+        return false
+      }
       if (issues.length > 0) {
         set((s) => ({
           error: {
@@ -365,6 +381,8 @@ export function createLibraryStore(deps: {
       closeRequest: null,
       removing: false,
       toolDetailsOpen: false,
+      invalidFields: new Set(),
+      formKey: 0,
       setToolDetailsOpen: (toolDetailsOpen) => set({ toolDetailsOpen }),
 
       async makeBuiltinDefault() {
@@ -626,7 +644,19 @@ export function createLibraryStore(deps: {
 
       isDirty() {
         const d = get().draft
-        return d !== null && (d.id === null || !sameValues(d.values, d.base))
+        return (
+          d !== null &&
+          (d.id === null || get().invalidFields.size > 0 || !sameValues(d.values, d.base))
+        )
+      },
+
+      setFieldInvalid(field, invalid) {
+        const now = get().invalidFields
+        if (now.has(field) === invalid) return
+        const next = new Set(now)
+        if (invalid) next.add(field)
+        else next.delete(field)
+        patch({ invalidFields: next })
       },
 
       draftName() {

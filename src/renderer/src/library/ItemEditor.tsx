@@ -35,6 +35,7 @@ import {
   type ToolDraft,
   type WorkholdingDraft,
 } from './form'
+import { InvalidFieldContext } from './fields'
 import { GrblImportDialog } from './GrblImportDialog'
 import { KeptControllerSettings } from './KeptControllerSettings'
 import { issueMessages } from './LibraryForm'
@@ -225,58 +226,61 @@ export function ItemEditor({
         data-scrolled={scrolled || undefined}
         onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
       >
-        <div className={styles['formBody']}>
-          {d.values.kind === 'tool' ? (
-            <ToolFields
-              {...form}
-              values={d.values}
-              onChange={(v: ToolDraft) => s.edit(v)}
-              autoName={d.autoName}
-              takenNames={taken}
-              onNameTyped={() => s.edit(d.values, { nameTyped: true })}
-              detailsOpen={s.toolDetailsOpen}
-              onDetailsOpenChange={(open) => s.setToolDetailsOpen(open)}
-            />
-          ) : d.values.kind === 'workholding' ? (
-            <WorkholdingFields
-              // a fresh form per item: Range opens when the item has one (WL3)
-              key={d.id ?? 'new'}
-              {...form}
-              values={d.values}
-              readOnly={builtIn}
-              onChange={(v: WorkholdingDraft) => s.edit(v)}
-              defaultSwitch={
-                builtIn
-                  ? {
-                      checked: listed !== undefined && isDefaultRow(listed),
-                      // a built-in default cannot be switched off: nothing else would be it
-                      disabled: listed === undefined || isDefaultRow(listed),
-                      onChange: (on) => {
-                        if (on) void s.makeBuiltinDefault()
-                      },
-                    }
-                  : {
-                      checked: d.values.default === true,
-                      disabled: false,
-                      onChange: (on) => {
-                        const { default: _default, ...rest } = d.values as WorkholdingDraft
-                        s.edit(on ? { ...rest, default: true } : rest)
-                      },
-                    }
-              }
-            />
-          ) : d.values.kind === 'machine' ? (
-            <MachineFields
-              {...form}
-              values={d.values}
-              onChange={(v: MachineDraft) => s.edit(v)}
-              // DF231: the controller's $$ the saved machine keeps, read-only
-              controllerTab={d.id === null ? undefined : <KeptControllerSettings item={listed} />}
-            />
-          ) : (
-            <StockFields {...form} values={d.values} onChange={(v: StockDraft) => s.edit(v)} />
-          )}
-        </div>
+        {/* DF354: remounted when the item is shown again (Revert drops typed text) */}
+        <InvalidFieldContext.Provider value={s.setFieldInvalid}>
+          <div className={styles['formBody']} key={s.formKey}>
+            {d.values.kind === 'tool' ? (
+              <ToolFields
+                {...form}
+                values={d.values}
+                onChange={(v: ToolDraft) => s.edit(v)}
+                autoName={d.autoName}
+                takenNames={taken}
+                onNameTyped={() => s.edit(d.values, { nameTyped: true })}
+                detailsOpen={s.toolDetailsOpen}
+                onDetailsOpenChange={(open) => s.setToolDetailsOpen(open)}
+              />
+            ) : d.values.kind === 'workholding' ? (
+              <WorkholdingFields
+                // a fresh form per item: Range opens when the item has one (WL3)
+                key={d.id ?? 'new'}
+                {...form}
+                values={d.values}
+                readOnly={builtIn}
+                onChange={(v: WorkholdingDraft) => s.edit(v)}
+                defaultSwitch={
+                  builtIn
+                    ? {
+                        checked: listed !== undefined && isDefaultRow(listed),
+                        // a built-in default cannot be switched off: nothing else would be it
+                        disabled: listed === undefined || isDefaultRow(listed),
+                        onChange: (on) => {
+                          if (on) void s.makeBuiltinDefault()
+                        },
+                      }
+                    : {
+                        checked: d.values.default === true,
+                        disabled: false,
+                        onChange: (on) => {
+                          const { default: _default, ...rest } = d.values as WorkholdingDraft
+                          s.edit(on ? { ...rest, default: true } : rest)
+                        },
+                      }
+                }
+              />
+            ) : d.values.kind === 'machine' ? (
+              <MachineFields
+                {...form}
+                values={d.values}
+                onChange={(v: MachineDraft) => s.edit(v)}
+                // DF231: the controller's $$ the saved machine keeps, read-only
+                controllerTab={d.id === null ? undefined : <KeptControllerSettings item={listed} />}
+              />
+            ) : (
+              <StockFields {...form} values={d.values} onChange={(v: StockDraft) => s.edit(v)} />
+            )}
+          </div>
+        </InvalidFieldContext.Provider>
       </div>
       <div role="group" className={styles['editorActions']} aria-label={w.actions}>
         <Button
