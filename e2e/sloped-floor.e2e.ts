@@ -28,14 +28,25 @@ async function shoot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/df280-${name}.png` })
 }
 
-test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit flank and a ball', async ({
-  dfyom,
-}) => {
-  test.setTimeout(600_000)
-  const page = await dfyom.app.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
-  await page.setViewportSize({ width: 1280, height: 800 })
-  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+/**
+ * The view from the right, a little from the front, and closer: the pocket's left end wall shows
+ * the floor's profile (shallow at the front, deep at the back); from the front the floor, falling
+ * away, hides behind the near rim.
+ */
+async function fromSide(page: Page, zoom = 2, up = 2): Promise<void> {
+  await page.getByRole('region', { name: '3D viewport' }).focus()
+  await page.keyboard.press('3')
+  await page.waitForTimeout(600)
+  for (let k = 0; k < up; k++) await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowLeft')
+  for (let k = 0; k < zoom; k++) await page.keyboard.press('+')
+  await page.waitForTimeout(400)
+}
+
+/** The library: a walnut block, flat, ball and 90° V-bit with a wood preset, a machine. */
+async function library(
+  call: <T>(name: string, args?: object) => Promise<T>,
+): Promise<{ machine: { id: string }; stock: { id: string } }> {
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
       name: 'Block',
@@ -80,6 +91,18 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
       toolChanger: 'none',
     },
   })
+  return { machine, stock }
+}
+
+test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit flank and a ball', async ({
+  dfyom,
+}) => {
+  test.setTimeout(600_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const { machine, stock } = await library(call)
   await call('project.create', { name: 'Slope', unitSystem: 'mm' })
   const { partId } = await call<{ partId: string }>('design.part.add', {
     name: 'Seat',
@@ -121,8 +144,18 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
   await call('design.plane.set', { partId, planeId: 'plane1', angle: '45°' })
   await expect(inspector.locator('[data-slope-plane]')).toContainText('45°')
   await call('project.apply', {})
+  // slice 2: the view shows the inclined floor once the part is evaluated
+  const { jobId } = await call<{ jobId: string }>('design.part.evaluate', { partId })
+  const evaluated = await call<{ outcome?: { ok: boolean; value?: { evaluation: string } } }>(
+    'job.wait',
+    { jobId, timeoutSeconds: 120 },
+  )
+  expect(evaluated.outcome?.value?.evaluation, JSON.stringify(evaluated)).toBe('done')
   await inspector.locator('[data-slope-plane]').scrollIntoViewIfNeeded()
+  if (SHOTS !== undefined) await fromSide(page)
   await shoot(page, 'design')
+  // back to the default view for the Plan's captures
+  if (SHOTS !== undefined) await page.keyboard.press('4')
   const { planId } = await call<{ planId: string }>('plan.create', {
     partId,
     machineLibraryItemId: machine.id,
@@ -141,6 +174,14 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
   const row = passes.getByRole('button', { name: /^Slope finish/ })
   await expect(row).toContainText('V 90')
   await row.click()
+  // slice 2: the pass direction is Across | Along (the angle), Across by default
+  const direction = dock.getByRole('radiogroup', { name: 'Direction' })
+  await expect(direction.getByRole('radio', { name: 'Across' })).toBeChecked()
+  await direction.getByRole('radio', { name: 'Along' }).click()
+  await expect(direction.getByRole('radio', { name: 'Along' })).toBeChecked()
+  await shoot(page, 'pass-editor')
+  await direction.getByRole('radio', { name: 'Across' }).click()
+  await expect(direction.getByRole('radio', { name: 'Across' })).toBeChecked()
   // nothing blocks the generation
   const errors = async () =>
     (
@@ -196,4 +237,108 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
   await page.getByRole('option', { name: 'Ball 6', exact: true }).click()
   await expect(passes.getByRole('button', { name: /^Slope finish/ })).toContainText('Ball 6')
   await generateAndSimulate('ball-raster')
+})
+
+// slice 2: two overlapping slopes at different angles and a flat pocket over them, from the top
+// setup; each is planned against the stock the earlier ones left (no recut, the flat one in air)
+test('DF280 slice 2: overlapping slopes at 10° and 20°, a flat pocket over them', async ({
+  dfyom,
+}) => {
+  test.setTimeout(600_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const { machine, stock } = await library(call)
+  await call('project.create', { name: 'Slopes', unitSystem: 'mm' })
+  const { partId } = await call<{ partId: string }>('design.part.add', {
+    name: 'Seat',
+    stockLibraryItemId: stock.id,
+  })
+  const pocket = (center: [string, string], depth: string, slope?: string) =>
+    call('design.pocket.add', {
+      partId,
+      shape: { kind: 'rectangle', center, length: '40', width: '30', cornerRadius: '4' },
+      depth,
+      ...(slope === undefined ? {} : { slope }),
+    })
+  await call('design.plane.set', { partId, hinge: 'vMin', angle: '10°' })
+  await pocket(['40', '30'], '1', 'plane1')
+  await call('design.plane.set', { partId, hinge: 'vMin', angle: '20°' })
+  await pocket(['60', '30'], '1', 'plane2')
+  await call('design.pocket.add', {
+    partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '30'],
+      length: '20',
+      width: '10',
+      cornerRadius: '4',
+    },
+    depth: '3',
+  })
+  await call('project.apply', {})
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machine.id,
+  })
+  const listed = async () =>
+    (
+      await call<{ operations: { id: string; designOperationIds: string[] }[] }>(
+        'plan.operation.list',
+        { planId },
+      )
+    ).operations
+  const sloped = (await listed()).filter((o) =>
+    ['pocket1', 'pocket2'].includes(o.designOperationIds[0] ?? ''),
+  )
+  expect(sloped).toHaveLength(2)
+  for (const o of sloped)
+    await call('plan.operation.update', {
+      planId,
+      planOperationId: o.id,
+      passes: [{ type: 'slope' }],
+    })
+  const errors = (
+    await call<{ warnings: { severity: string }[] }>('plan.warning.list', { planId })
+  ).warnings.filter((w) => w.severity === 'error')
+  expect(errors).toEqual([])
+
+  await page.keyboard.press('ControlOrMeta+2')
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 300_000 })
+  // the toolpaths: each slope reaches its own depth; the flat pocket, in air over them, cuts nothing
+  const deepest: Record<string, number> = {}
+  for (const o of await listed()) {
+    const got = await call<{ toolpath: { passes: { moves: { to: number[] }[] }[] } | null }>(
+      'plan.toolpath.get',
+      { planId, planOperationId: o.id },
+    )
+    const zs = (got.toolpath?.passes ?? []).flatMap((p) => p.moves.map((m) => m.to[2]!))
+    deepest[`${o.designOperationIds[0]}${o.id.endsWith('_slope') ? '_slope' : ''}`] = Math.min(
+      ...zs,
+    )
+  }
+  expect(deepest['pocket3']).toBe(Infinity)
+  expect(deepest['pocket1_slope']).toBeLessThan(-5)
+  expect(deepest['pocket2_slope']).toBeLessThan(deepest['pocket1_slope']! - 4)
+  await navigator
+    .getByRole('list', { name: 'Plan operations in machining order' })
+    .getByRole('button', { name: /^Pocket 2/ })
+    .click()
+  const canvas = page.getByRole('radiogroup', { name: 'Canvas view' })
+  const bar = page.getByRole('group', { name: 'Simulation' })
+  await canvas.getByRole('radio', { name: 'Simulation' }).click()
+  await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 180_000 })
+  const time = bar.getByTestId('plan-sim-time')
+  const total = ((await time.textContent()) ?? '').split(' / ')[1]!
+  await bar.getByRole('slider', { name: 'Time' }).focus()
+  await page.keyboard.press('End')
+  await expect(time).toHaveText(`${total} / ${total}`)
+  if (SHOTS !== undefined) {
+    await fromSide(page, 3)
+    await shoot(page, 'overlap-simulation')
+  }
 })

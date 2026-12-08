@@ -119,6 +119,33 @@ Built 2026-12-08 on a branch (hardening DF280).
 | Spacing, ball Ø6 on 15°, scallop 0.02           | 0.670 mm horizontal (closed form 2√(2Rh − h²) cos θ)                                                                                                                                                                        |
 | 10° and 20° overlapping + flat pocket over both | never below the lowest plane; fed in air (slice 1, no truth): first pocket 141 of 1331 mm, its finish 3 of 1282, second pocket 983 of 2780 mm, its finish 3 of 1318, the flat pocket 308 mm (all in air) — slice 2's target |
 
+## Implementation notes (DF280 slice 2)
+
+Built 2026-12-08 on a branch (hardening DF280): the overlap made optimal, the Design view, the pass direction.
+
+- **The truth** (`plan/tilt-truth.ts` `slopeTruth`, `toolpath/slope-truth.ts`): on an axis setup, a pocket or facing that is sloped, or follows a sloped operation on the same face, gets `slopeTruth` (the earlier operations swept with `simulateStock`, read as a height field: `upper` conservative, `sample` at cell centres), attached by `withTiltTruth` as SM-10h's `TiltTruth`; not in the hash (the chained input hash covers the earlier operations). Parts without a sloped operation never build it (`mayReadSlopeTruth`), so flat and axis goldens are untouched.
+- **Roughing against it** (`slopeRoughRequest`): each level keeps only the region where the truth stands above the level (`materialIn`, grown by the tool radius + leave + two cells, so the conservative side), starts at the highest truth over it, and is dropped when nothing is there. A clipped level is two inputs: the clearing on the clipped region (`roughing`, no rings) and the walls on the real region with `finishKeep` (only the wall runs that touch material; a whole ring as before, a partial one cut run by run, plunged and retracted). An operation wholly in air is one `air` input: an empty toolpath.
+- **Finish against it** (`slopeRequest`): the finish area is the tool-centre area ∩ the material above the plane by more than `scallop` (so a floor already finished by an earlier slope is not cut again).
+- **Flat operations over a slope** (`flatAgainstTruth`, from the pocket's and the facing's requests): the band top is lowered to the highest truth over the region; with no material in it, an `air` request (no moves).
+- **Worker schemas.** Two slice-1 bugs found by parsing the requests as the workers do: the region pocket's inputs were capped at 3 (a sloped pocket with more levels failed in the app; now 1000), and `PartGeometryInputSchema` had no `slope` (the geometry worker dropped it, so the **Design view drew a flat floor** although `evaluatePart` cut the slope; now `{ gradient, z0 }` on pocket and facing, the design test parses its input).
+- **Design view:** the inclined floor is drawn (the fix above). Seen from the default view (front, above), a floor falling away from the front edge hides behind the near rim: its far wall is what shows; the e2e capture views from the right, where the end wall shows the profile.
+- **Pass direction:** the slope pass's `angle` is shown as **Direction** Across \| Along (`StrategyGroup` `slope`; Along stores 90°, Across clears it), with (i) linking the pocket article's _Sloped floor_.
+- **Sloped facing:** a test on the cut stock (whole face, 10°, depth 0.5, ball Ø6): every level without a wall allowance (a facing has no walls; `finishAllowance` 0), the request parses, after the roughing the stock is at least the leave above the plane in steps of at most 3 mm, after the finish never below the plane and within the scallop away from the edges.
+- **"Tool rubs"** on the sloped e2e: `feeds.rubbing` from the feeds calculator (`chipLoadWarnings`), on the pocket's clearing and the slope pass alike, before any slope pass exists: the e2e's wood preset (1200 mm/min at 18,000 rpm, 2 flutes: fz 0.033 mm) is under hardwood's data minimum (0.0762 mm). Correct, the fixture's preset; not a slope finish issue.
+
+**Numbers** (the overlap fixture of `plan/passes/slope.test.ts`, swept in machining order on a 0.1 mm field; fed in air of fed length, time):
+
+| Operation             | Slice 1 (claims)       | Slice 2 (truth)        |
+| --------------------- | ---------------------- | ---------------------- |
+| First pocket (10°)    | 141 of 1331 mm, 40.2 s | the same (first)       |
+| its slope finish      | 3 of 1282 mm, 66.1 s   | the same               |
+| Second pocket (20°)   | 983 of 2780 mm, 81.9 s | 493 of 2349 mm, 74.8 s |
+| its slope finish      | 3 of 1318 mm, 68.2 s   | the same               |
+| Flat pocket over both | 308 of 262 mm\*, 9.3 s | 0 (no moves), 0 s      |
+| Total in air          | 1438 mm                | 641 mm                 |
+
+\* The air counts every fed move (ramps and plunges too), the fed length is the toolpath's cut length. The stock left is the same (largest difference 0.000 mm); no point below either plane, no rapid in material. What the second pocket still feeds in air is mostly its walls' runs, their leads and plunges, and the clipped levels' clearing margin (radius + leave + two cells); each partial walls run retracts, so its time falls less than its air.
+
 ## Later
 
 - A ball **waterline** finish (constant-Z contours along the walls' foot) and pencil passes for the wall fillets.

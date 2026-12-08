@@ -1457,7 +1457,10 @@ export const planMessages = {
         finishDirection: { climb: 'Climb', conventional: 'Conventional' },
         lead: { arc: 'Arc', line: 'Line', none: 'None' },
         order: { depth: 'By depth', region: 'By region' },
+        slopeDirection: { across: 'Across', along: 'Along' },
       } as Record<string, Record<string, string>>,
+      /** DF280 slice 2: the slope finish's pass direction (its `angle`). */
+      slopeDirection: 'Direction',
       /** DF23: a through profile's depth, linked to its breakthrough. */
       cutDepth: 'Cut depth',
       cutDepthHint: (material: string) =>
@@ -1721,7 +1724,13 @@ export const planMessages = {
           typical: 'The material + 0.5 mm',
           more: { article: 'pass-strategy', anchor: 'breakthrough-and-cut-depth' },
         },
-      } satisfies Record<StrategyKey | 'cutDepth', HelpTip>,
+        // DF280 slice 2: the slope finish's pass direction (its `angle`)
+        slopeDirection: {
+          what: 'Across runs the passes level along the slope’s hinge, stepping down it; along runs them up and down the fall.',
+          typical: 'Across (default): each pass at one height',
+          more: { article: 'pocket', anchor: 'sloped-floor' },
+        },
+      } satisfies Record<StrategyKey | 'cutDepth' | 'slopeDirection', HelpTip>,
     },
     calc: {
       show: 'Show calculation',

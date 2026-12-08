@@ -108,6 +108,7 @@ export function DecorPass({
         readOnly={readOnly}
         findings={own}
         passKeys={passKeys(type, view.kind)}
+        slope={type === 'slope'}
         title={title}
         onUpdate={(args) => {
           const params = (args as { strategy?: Record<string, string | null> }).strategy ?? {}
