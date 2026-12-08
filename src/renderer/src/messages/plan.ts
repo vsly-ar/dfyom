@@ -2045,6 +2045,8 @@ export function findingText(
     case 'plan.designToolFailed':
       return `The design’s locked tool, the ${tool}, ${check}. ${fitting(p['alternatives'])} ${FIXES}`
     case 'plan.toolUnresolved':
+      if (w.rule === 'noFittingTool')
+        return `No library tool passes the plan checks: the smallest, ${String(p['closest'])}, ${check}. Add a tool that fits to the library, or change the design.`
       return `No library tool that matches the design’s locked ${tool} passes the plan checks. ${fitting(p['alternatives'])} Add a matching tool to the library, or assign another tool here.`
     case 'plan.stepoverClamped': {
       // ui.md#info-notes: the effective value in project units; the core's text says which limit
@@ -2262,7 +2264,10 @@ export const FINDING_TITLES: Readonly<
   'plan.stepoverClamped': { default: 'Stepover clamped' },
   'plan.designToolReplaced': { default: 'Design tool replaced' },
   'plan.designToolFailed': { default: 'Design tool fails the checks' },
-  'plan.toolUnresolved': { default: 'No matching library tool' },
+  'plan.toolUnresolved': {
+    default: 'No matching library tool',
+    rules: { noFittingTool: 'No library tool fits' },
+  },
   'plan.libraryBlocked': { default: 'Library update blocked' },
   'plan.rebuildBlocked': { default: 'Rebuild blocked' },
   'plan.broken': { default: 'Plan does not load' },

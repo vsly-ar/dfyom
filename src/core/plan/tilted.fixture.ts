@@ -3,7 +3,9 @@
 // deep on the top), planned on the test machine, with its exports collected. SM-10h's variants:
 // `cover`, a 40 × 30 top pocket 8 mm deep over the plane pocket (cut first, in the axis setup);
 // `inner`, a 16 × 10 r4 pocket 10 mm deep on the plane inside the plane pocket (a second tilted
-// operation of the same tool: a link between them). Not app code.
+// operation of the same tool: a link between them); `small`, the inner pocket 12 × 8 r2 (a Ø4
+// tool, the auto choice takes a library tool snapshot), `innerOn: 'top'` puts it on the top face,
+// `innerRadius` another corner radius; `holder`, a machine with that holder. Not app code.
 // Doc: docs/architecture/stock-model.md#sm-10c-implemented, #sm-10d-implemented, #sm-10h-implemented
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
@@ -13,7 +15,7 @@ import { createAppRegistry } from '../commands/registry'
 import { fakeIds, uiSource } from '../commands/testing'
 import { testStock } from '../design/design.fixture'
 import type { UserPlaneDTO } from '../design/part.dto'
-import { qty } from '../library/library.fixture'
+import { libraryInput, machineValues, qty } from '../library/library.fixture'
 import type { ExportFiles } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
 import { planSetup } from './plan.fixture'
@@ -30,10 +32,27 @@ export const TILTED_PLANE: UserPlaneDTO = {
 
 /** A plan on the 100 × 60 × 30 block: a pocket on the 15° plane and a pocket on the top face. */
 export async function tiltedPlan(
-  opts: { readonly cover?: boolean; readonly inner?: boolean } = {},
+  opts: {
+    readonly cover?: boolean
+    readonly inner?: boolean
+    readonly small?: boolean
+    readonly innerOn?: 'plane' | 'top'
+    readonly innerRadius?: string
+    /** A machine with this holder (`{ preset: 'er11' }`); absent = the test machine, none. */
+    readonly holder?: object
+  } = {},
 ) {
   const ui = uiSource()
   const s = await planSetup({ part: false, stock: testStock('30') })
+  const { kind: _, ...m } = machineValues()
+  const machineId =
+    opts.holder === undefined
+      ? s.machineId
+      : (
+          (await s.run('library.machine.add', {
+            values: { ...libraryInput({ ...m, name: 'ER11 router' }), holder: opts.holder },
+          })) as { id: string }
+        ).id
   const doc = s.d.doc
   const written: string[] = []
   const files: ExportFiles = {
@@ -86,18 +105,18 @@ export async function tiltedPlan(
   if (opts.inner === true)
     await run('design.pocket.add', {
       partId,
-      on: 'plane1',
+      ...(opts.innerOn === 'top' ? {} : { on: 'plane1' }),
       shape: {
         kind: 'rectangle',
         center: ['50', '20'],
-        length: '16',
-        width: '10',
-        cornerRadius: '4',
+        length: opts.small === true ? '12' : '16',
+        width: opts.small === true ? '8' : '10',
+        cornerRadius: opts.small === true ? (opts.innerRadius ?? '2') : '4',
       },
       depth: '10',
     })
   await run('project.apply', {})
-  const { planId } = (await run('plan.create', { partId, machineLibraryItemId: s.machineId })) as {
+  const { planId } = (await run('plan.create', { partId, machineLibraryItemId: machineId })) as {
     planId: string
   }
   return { d, run, planId, written, ui, toolpaths }
