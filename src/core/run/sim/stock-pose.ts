@@ -10,15 +10,11 @@
  * Pure float64 helpers, headless.
  */
 import type { Vec3 } from '../../geometry/model'
-import { fromFrame, stockInFrame, toFrame } from '../../stock/frames'
+import { fromFrame, stockInFrame, toFrame, type RigidTurn } from '../../stock/frames'
 import type { SetupFrame, StockBox } from '../../stock/query'
 
-/** A turn of the machine frame by `angle` (radians, right-handed about the unit `axis`) about the line through `pivot`. */
-export interface MachineTurn {
-  readonly axis: Vec3
-  readonly pivot: Vec3
-  readonly angle: number
-}
+/** A turn of the machine frame by `angle` (radians, right-handed about the unit `axis`) about the line through `pivot` (a `RigidTurn`, SM-10r). */
+export type MachineTurn = RigidTurn
 
 /**
  * Where the stock lies: `lay` maps the machine frame into the stock frame for the stock laid flat
@@ -108,19 +104,21 @@ export function machineFrame(pose: StockPose, ref: Vec3): SetupFrame {
 
 /**
  * The pose of a stock whose setup frame `wcs` (WCS → stock frame, as the plan sweeps it) has its
- * origin at the machine point `zero`, factored into a flat lay and the fixture's turn about the
- * hinge edge (`hinge`, stock frame: a point and the unit direction) by `tilt` radians, the sense
- * that lays the base face (`up`, its outward normal in the stock frame) level. `error`: radians
- * more tilt than planned (the hinge edge stays where it lies, as against the fixture's stop).
+ * origin at the machine point `zero`, factored into a flat lay and the fixture's turn: the setup's
+ * tilt `turn` (SM-10r: a rigid turn of the base face in the stock frame, the hinge edge's or later
+ * a rotary index's) by its angle's size, the sense that lays the base face (`up`, its outward
+ * normal in the stock frame) level. `error`: radians more tilt than planned (the turn's line
+ * stays where it lies, as against the fixture's stop).
  */
 export function tiltedPose(
   wcs: SetupFrame,
   zero: Vec3,
-  hinge: { readonly pivot: Vec3; readonly axis: Vec3 },
+  turn: RigidTurn,
   up: Vec3,
-  tilt: number,
   error = 0,
 ): StockPose {
+  const hinge = turn
+  const tilt = Math.abs(turn.angle)
   // the exact pose: machine p ↦ stock fromFrame(wcs, p − zero)
   const exact: SetupFrame = {
     origin: [

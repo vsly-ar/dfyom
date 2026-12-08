@@ -22,6 +22,7 @@ import { toolpathTool } from '../../toolpath/inputs'
 import type { Move, Pass, Toolpath, ToolpathTool, Vec3 } from '../../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../../toolpath/motion-time'
 import { simulateTilt, type SimulateInput, type SimulateSetup } from '../../toolpath/simulate'
+import { sideFamilies } from '../../toolpath/setup-frame'
 import { setupTilt } from '../inputs'
 import { arcSweep, expandDrill, feedLength } from '../../toolpath/stats'
 import { fromWcs, setupWcs, toWcs } from '../../toolpath/wcs'
@@ -282,7 +283,6 @@ export function planSimInput(
 
   // ── the start stock: the units before the scope's first, by setup, a section's passes together
   const setups: SimulateSetup[] = []
-  let sides = false
   let at = 0
   while (at < first) {
     const setup = units[at]!.setup
@@ -296,7 +296,6 @@ export function planSimInput(
     const direction = setupDirection(setup)
     // SM-10c: an earlier tilted setup sweeps in its frame (into every family, as a side setup)
     const tilt = setupTilt(setup, plan)
-    if (tilt !== undefined || (direction !== '+z' && direction !== '-z')) sides = true
     setups.push({
       direction,
       rotation: setupRotation(setup),
@@ -309,6 +308,8 @@ export function planSimInput(
   for (const st of stamps)
     if (!setups.some((s) => s.direction === st.direction))
       setups.push({ direction: st.direction, rotation: 0, zero: [0, 0], toolpaths: [] })
+  // SM-10r: the families from the setups' resolved frames
+  const sides = sideFamilies(setups, stock)
 
   // ── the scope's segments in the stock frame ─────────────────────────────────────────────────
   const toolIds: string[] = []

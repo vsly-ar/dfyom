@@ -50,7 +50,7 @@ import { toolpathStats } from './stats'
 import { turnToolpath, type SetupWcs } from './wcs'
 import { clipModeOf, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
-import { Vec2Schema } from '../geometry/schemas'
+import { Vec2Schema, Vec3Schema } from '../geometry/schemas'
 
 /**
  * A clone group (hardening DF146) of a kind cut one operation at a time (facing, pocket, profile,
@@ -108,7 +108,8 @@ const wcs = z
   .object({
     rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
     size: Vec2Schema,
-    zero: Vec2Schema.exactOptional(),
+    // SM-10r: X, Y and, off the face or plane, Z
+    zero: z.union([Vec2Schema, Vec3Schema]).exactOptional(),
     lift: z.number().exactOptional(),
   })
   .exactOptional()

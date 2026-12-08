@@ -24,14 +24,10 @@ import { toolpathTool } from '../../toolpath/inputs'
 import type { ToolpathTool, Vec3 } from '../../toolpath/model'
 import { simulationCell } from './column-map'
 import type { SimulationLayout, SimulationSetup } from './stock-simulation'
-import { planeGeometry } from '../../design/plane'
 import { DIRECTION } from '../../geometry/face'
-import { planeHinge } from '../../geometry/plane'
-import { setupTilt } from '../../plan/inputs'
 import { setupFixtureHeight } from '../../plan/posed-size'
-import { tiltedFrame } from '../../stock/simulate-stock'
+import { setupFrameOf } from '../../plan/setup-frame'
 import type { SetupFrame } from '../../stock/query'
-import { simulateTilt } from '../../toolpath/simulate'
 import { posedBox, tiltedPose, type StockPose } from './stock-pose'
 
 /** The up face lies this far (mm) below the travel's top, plus the workholding's clearance. */
@@ -189,27 +185,19 @@ export function tiltedRunOf(
       readonly fixtureHeight: number | undefined
     }
   | undefined {
-  const tilt = setupTilt(setup, plan)
-  const plane = plan.part.planes?.find((p) => p.id === setup.plane)
-  if (tilt === undefined || plane === undefined) return undefined
+  // SM-10r: the setup's resolved frame (its WCS in the stock frame) and its tilt as a rigid turn
+  const resolved = setupFrameOf(setup, plan, setupZero(plan, setup, opts.port))
+  const turn = resolved.tiltTurn
+  if (!resolved.tilted || turn === undefined) return undefined
   const stock = {
     length: plan.stock.length.canonical,
     width: plan.stock.width.canonical,
     thickness: plan.stock.thickness.canonical,
   }
-  const frame = tiltedFrame(
-    simulateTilt(tilt),
-    { rotation: setupRotation(setup), zero: setupZero(plan, setup, opts.port) },
-    stock,
-  )
-  const geometry = planeGeometry(plane)
-  const h = planeHinge(geometry, stock)
-  // the part frame's stock spans z [−T, 0], the stock frame's [0, T]
-  const pivot: Vec3 = [h.pivot[0], h.pivot[1], h.pivot[2] + stock.thickness]
-  const up = DIRECTION[geometry.face].n
+  const frame = resolved.wcs
+  const up = DIRECTION[resolved.direction].n
   const rad = Math.PI / 180
-  const at = (zero: Vec3, error: number) =>
-    tiltedPose(frame, zero, { pivot, axis: h.axis }, up, Math.abs(h.angle), error * rad)
+  const at = (zero: Vec3, error: number) => tiltedPose(frame, zero, turn, up, error * rad)
   // laid with the work zero at the machine origin, then moved
   const b = posedBox(at([0, 0, 0], 0), stock)
   const place = (axis: 0 | 1): number => {

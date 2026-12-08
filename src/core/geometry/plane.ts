@@ -8,7 +8,7 @@
  *
  * Pure float64 helpers, headless.
  */
-import { turnFrame } from '../stock/frames'
+import { turnFrameBy, type RigidTurn } from '../stock/frames'
 import { faceFrame, localStock, type Direction, type StockSize } from './face'
 import {
   applyPlacement,
@@ -45,8 +45,7 @@ export const PLANE_ANGLE_MAX = 90
  * their meaning, `n` points out of the material, the hinge edge lies in the plane (w = 0).
  */
 export function planeFrame(plane: PlaneGeometry, stock: StockSize): Placement {
-  const h = planeHinge(plane, stock)
-  return turnFrame(faceFrame(plane.face, stock), h.axis, h.angle, h.pivot)
+  return turnFrameBy(faceFrame(plane.face, stock), planeHinge(plane, stock))
 }
 
 /**
@@ -54,10 +53,7 @@ export function planeFrame(plane: PlaneGeometry, stock: StockSize): Placement {
  * unit `axis`) about the hinge edge's line through `pivot` gives `planeFrame`. SM-10d: the virtual
  * operator's fixture turns the stock about this edge (Run's pose, a wrong angle about it).
  */
-export function planeHinge(
-  plane: PlaneGeometry,
-  stock: StockSize,
-): { readonly axis: Vec3; readonly angle: number; readonly pivot: Vec3 } {
+export function planeHinge(plane: PlaneGeometry, stock: StockSize): RigidTurn {
   const f = faceFrame(plane.face, stock)
   const face = localStock(plane.face, stock)
   const a = (plane.angle * Math.PI) / 180
@@ -325,13 +321,19 @@ export interface TiltGeometry {
   readonly top: number
   /** The part's stock box (part frame [0, L] × [0, W] × [−T, 0]). */
   readonly part: StockSize
+  /**
+   * SM-10r: the turn that takes the base face's frame to the plane's (part frame; `planeHinge`):
+   * the hinge edge is its source, the setup frame and Run's pose read it as a rigid turn.
+   */
+  readonly turn: RigidTurn
 }
 
 /** Snaps float noise of a corner to zero (a hinge corner computes as ±1e-15). */
 const snap = (x: number): number => (Math.abs(x) < 1e-9 ? 0 : x)
 
 export function tiltGeometry(plane: PlaneGeometry, stock: StockSize): TiltGeometry {
-  const f = planeFrame(plane, stock)
+  const turn = planeHinge(plane, stock)
+  const f = turnFrameBy(faceFrame(plane.face, stock), turn)
   const box = stockBoxIn(f, stock)
   const shift: Vec2 = [snap(box.lo[0]), snap(box.lo[1])]
   return {
@@ -345,5 +347,6 @@ export function tiltGeometry(plane: PlaneGeometry, stock: StockSize): TiltGeomet
     },
     top: Math.max(0, snap(box.hi[2])),
     part: stock,
+    turn,
   }
 }

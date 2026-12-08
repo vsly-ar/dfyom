@@ -12,7 +12,6 @@
  * float64 subtraction. Headless: plain data only.
  */
 import {
-  DIRECTION,
   directionOf,
   faceFrame,
   localStock,
@@ -31,12 +30,14 @@ export type WcsRotation = 0 | 90 | 180 | 270
  * The turn from the face frame into a rotated setup's WCS: `size` is the stock face rectangle
  * of the direction (`[along u, along v]`) before the turn; `zero` the work zero after the turn
  * (the setup frame, alignment phase 1), absent = its front-left corner. Absent on a request = the
- * face frame is the WCS.
+ * face frame is the WCS. SM-10r: the exact arithmetic of a resolved setup frame
+ * (`resolveSetupFrame`: a rigid frame plus this offset); the zero has three coordinates, Z0 on the
+ * face or plane (`zero[2]` = 0) the default.
  */
 export interface SetupWcs {
   readonly rotation: WcsRotation
   readonly size: Vec2
-  readonly zero?: Vec2
+  readonly zero?: WorkZero
   /**
    * SM-10c: a tilted setup's operation is generated with its own stock top as Z0 (`lift` above
    * the plane); turning it into the WCS adds `lift` to every Z. Absent = 0 (axis setups).
@@ -44,9 +45,23 @@ export interface SetupWcs {
   readonly lift?: number
 }
 
-/** A zero that moves nothing (absent or `[0, 0]`) is left out, so goldens stay byte-identical. */
-const movedZero = (zero: Vec2 | undefined): Vec2 | undefined =>
-  zero === undefined || (zero[0] === 0 && zero[1] === 0) ? undefined : zero
+/** A setup's work zero: X, Y in the turned frame, and Z (absent: 0, Z0 on the face or plane). */
+export type WorkZero = Vec2 | Vec3
+
+/** The zero's Z (absent: 0, Z0 on the face or plane). */
+export const zeroZ = (zero: WorkZero | undefined): number =>
+  (zero as readonly number[] | undefined)?.[2] ?? 0
+
+/**
+ * A zero that moves nothing (absent, `[0, 0]` or `[0, 0, 0]`) is left out, and a Z of 0 is
+ * dropped (`[X, Y]`), so requests and goldens stay byte-identical.
+ */
+const movedZero = (zero: WorkZero | undefined): WorkZero | undefined => {
+  if (zero === undefined) return undefined
+  const z = zeroZ(zero)
+  if (z !== 0) return [zero[0], zero[1], z]
+  return zero[0] === 0 && zero[1] === 0 ? undefined : [zero[0], zero[1]]
+}
 
 /**
  * The turn and shift of a setup, or `undefined` when its WCS is the face frame itself (rotation
@@ -56,7 +71,7 @@ export function setupWcs(
   direction: Direction,
   rotation: WcsRotation,
   stock: StockSize,
-  zero?: Vec2,
+  zero?: WorkZero,
 ): SetupWcs | undefined {
   const z = movedZero(zero)
   if (rotation === 0 && z === undefined) return undefined
@@ -103,14 +118,24 @@ export function fromWcs(q: Vec2, wcs: SetupWcs): Vec2 {
   }
 }
 
+/** A Z in the WCS: raised by a tilted operation's `lift`, less the work zero's Z (both default 0). */
+const wcsZ = (z: number, wcs: SetupWcs): number => {
+  const l = wcs.lift === undefined ? z : z + wcs.lift
+  const z0 = zeroZ(wcs.zero)
+  return z0 === 0 ? l : l - z0
+}
+
 const xyz = (p: Vec3, wcs: SetupWcs): Vec3 => {
   const [x, y] = toWcs([p[0], p[1]], wcs)
-  return [x, y, wcs.lift === undefined ? p[2] : p[2] + wcs.lift]
+  return [x, y, wcsZ(p[2], wcs)]
 }
+
+/** The WCS moves Z: a tilted operation's `lift` or a work zero off the face or plane. */
+const movesZ = (wcs: SetupWcs): boolean => wcs.lift !== undefined || zeroZ(wcs.zero) !== 0
 
 /**
  * A move in the WCS: positions and arc centers turn; feeds and arc sense (a rotation) stay; Z
- * stays (but a tilted setup's `lift`).
+ * stays (but a tilted setup's `lift` and a work zero's Z).
  */
 function turnMove(m: Move, wcs: SetupWcs): Move {
   switch (m.kind) {
@@ -122,10 +147,15 @@ function turnMove(m: Move, wcs: SetupWcs): Move {
       return { ...m, to: xyz(m.to, wcs), center: toWcs(m.center, wcs) }
     case 'drill': {
       const at = toWcs(m.at, wcs)
-      const l = wcs.lift
-      return l === undefined
+      return !movesZ(wcs)
         ? { ...m, at }
-        : { ...m, at, top: m.top + l, bottom: m.bottom + l, retract: m.retract + l }
+        : {
+            ...m,
+            at,
+            top: wcsZ(m.top, wcs),
+            bottom: wcsZ(m.bottom, wcs),
+            retract: wcsZ(m.retract, wcs),
+          }
     }
   }
 }
@@ -157,24 +187,9 @@ export function setupFrame(
   direction: Direction,
   rotation: WcsRotation,
   stock: StockSize,
-  zero?: Vec2,
+  zero?: WorkZero,
 ): Placement {
-  const face = faceFrame(direction, stock)
-  const wcs = setupWcs(direction, rotation, stock, zero)
-  if (wcs === undefined) return face
-  const { u, v, n } = DIRECTION[direction]
-  const neg = (a: Vec3): Vec3 => [-a[0] || 0, -a[1] || 0, -a[2] || 0]
-  // the WCS X and Y axes in the face frame, from `fromWcs`
-  const [x, y] =
-    wcs.rotation === 0
-      ? [u, v]
-      : wcs.rotation === 90
-        ? [neg(v), u]
-        : wcs.rotation === 180
-          ? [neg(u), neg(v)]
-          : [v, neg(u)]
-  const [a, b] = fromWcs([0, 0], wcs)
-  return { origin: applyPlacement(face, [a, b, 0]), u: x, v: y, n }
+  return wcsPlacement(faceFrame(direction, stock), setupWcs(direction, rotation, stock, zero))
 }
 
 /**
@@ -182,7 +197,7 @@ export function setupFrame(
  * quarter turn and the work zero as `setupWcs` takes them for a face; undefined when it moves
  * nothing.
  */
-export function frameWcs(size: Vec2, rotation: WcsRotation, zero?: Vec2): SetupWcs | undefined {
+export function frameWcs(size: Vec2, rotation: WcsRotation, zero?: WorkZero): SetupWcs | undefined {
   const z = movedZero(zero)
   if (rotation === 0 && z === undefined) return undefined
   return { rotation, size, ...(z === undefined ? {} : { zero: z }) }
@@ -205,7 +220,7 @@ export function wcsPlacement(base: Placement, wcs: SetupWcs | undefined): Placem
           ? [neg(u), neg(v)]
           : [v, neg(u)]
   const [a, b] = fromWcs([0, 0], wcs)
-  return { origin: applyPlacement(base, [a, b, 0]), u: x, v: y, n }
+  return { origin: applyPlacement(base, [a, b, zeroZ(wcs.zero)]), u: x, v: y, n }
 }
 
 /**

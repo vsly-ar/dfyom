@@ -60,6 +60,28 @@ function rotate(p: Vec3, k: Vec3, angle: number): Vec3 {
 }
 
 /**
+ * A rigid turn by `angle` (radians, right-handed about the unit `axis`) about the line through
+ * `pivot` (SM-10r): a tilted setup's hinge edge is one source, a rotary axis's index about its
+ * centre line another. Not hinge-specific. Doc: docs/architecture/stock-model.md#rotary-fit-4th-axis
+ */
+export interface RigidTurn {
+  readonly axis: Vec3
+  readonly angle: number
+  readonly pivot: Vec3
+}
+
+/** The frame turned by `t` (`turnFrame`). */
+export const turnFrameBy = (frame: SetupFrame, t: RigidTurn): SetupFrame =>
+  turnFrame(frame, t.axis, t.angle, t.pivot)
+
+/** The turn moved by `d` (e.g. from the part frame into the stock frame: `[0, 0, thickness]`). */
+export const shiftTurn = (t: RigidTurn, d: Vec3): RigidTurn => ({
+  axis: t.axis,
+  angle: t.angle,
+  pivot: [t.pivot[0] + d[0], t.pivot[1] + d[1], t.pivot[2] + d[2]],
+})
+
+/**
  * The frame turned rigidly by `angle` (radians, right-handed about `axis`) about the line through
  * `pivot` (stock frame) along the unit `axis`: a tilted setup's frame is its face frame turned
  * about the hinge edge (SM-10's user plane).

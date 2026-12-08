@@ -8,17 +8,14 @@
  *
  * Pure, headless.
  */
-import { planeGeometry } from '../design/plane'
-import { tiltGeometry } from '../geometry/plane'
 import type { Stock } from '../library/stock'
 import { Quantity } from '../quantity/quantity'
 import { stockInFrame } from '../stock/frames'
-import { tiltedFrame } from '../stock/simulate-stock'
-import { simulateTilt } from '../toolpath/simulate'
 import type { AxisSizes } from './checks'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
-import { setupRotation, setupStockSize } from './setups'
+import { setupFrameOf } from './setup-frame'
+import { setupStockSize } from './setups'
 
 export interface PosedSize extends AxisSizes {
   /**
@@ -40,20 +37,15 @@ export function setupPosedSize(
   plan: { readonly stock: Stock; readonly part: Pick<LoadedPlan['part'], 'planes'> },
   setup: SetupDTO,
 ): PosedSize {
-  const plane = plan.part.planes?.find((p) => p.id === setup.plane)
-  if (setup.plane === undefined || plane === undefined) return setupStockSize(plan.stock, setup)
+  // SM-10r: the setup's resolved frame at its default zero (sizes do not depend on the zero)
+  const frame = setupFrameOf(setup, plan, [0, 0])
+  if (!frame.tilted) return setupStockSize(plan.stock, setup)
   const box = {
     length: plan.stock.length.canonical,
     width: plan.stock.width.canonical,
     thickness: plan.stock.thickness.canonical,
   }
-  const tilt = tiltGeometry(planeGeometry(plane), box)
-  const frame = tiltedFrame(
-    simulateTilt(tilt),
-    { rotation: setupRotation(setup), zero: [0, 0] },
-    box,
-  )
-  const b = stockInFrame(frame, box)
+  const b = stockInFrame(frame.wcs, box)
   const fixture = setupFixtureHeight(setup)
   const name = (axis: string) => `${axis} extent on the fixture`
   return {

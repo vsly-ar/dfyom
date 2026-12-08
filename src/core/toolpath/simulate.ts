@@ -14,6 +14,7 @@
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { localStock, type Direction, type StockSize } from '../geometry/face'
 import type { Placement } from '../geometry/model'
+import type { RigidTurn } from '../stock/frames'
 import { noSteps, type Steps } from '../workers/steps'
 import type { Move, Toolpath, ToolpathTool, Vec2, Vec3 } from './model'
 import { arcExtremes } from './span'
@@ -52,17 +53,26 @@ export interface SimulateSetup {
   readonly toolpaths: readonly { readonly tool: ToolpathTool; readonly toolpath: Toolpath }[]
 }
 
-/** A tilted setup's frame and footprint (`SimulateSetup.tilt`). */
+/**
+ * A tilted setup's frame and footprint (`SimulateSetup.tilt`); `turn` (SM-10r, part frame) the
+ * rigid turn that tilts the base face to it (the hinge edge's; later a rotary index's).
+ */
 export interface SetupTilt {
   readonly frame: Placement
   readonly size: Vec2
+  readonly turn?: RigidTurn | undefined
 }
 
 /** `SimulateSetup.tilt` of a tilted setup's geometry (`tiltGeometry`). */
 export const simulateTilt = (t: {
   readonly frame: Placement
   readonly stock: { readonly length: number; readonly width: number }
-}): SetupTilt => ({ frame: t.frame, size: [t.stock.length, t.stock.width] })
+  readonly turn?: RigidTurn | undefined
+}): SetupTilt => ({
+  frame: t.frame,
+  size: [t.stock.length, t.stock.width],
+  ...(t.turn === undefined ? {} : { turn: t.turn }),
+})
 
 export interface SimulateInput {
   readonly stock: StockSize

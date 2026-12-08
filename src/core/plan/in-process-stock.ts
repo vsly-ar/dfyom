@@ -23,6 +23,7 @@ import {
   type SimulateInput,
   type SimulateSetup,
 } from '../toolpath/simulate'
+import { frameNumbers, resolveSetupFrame, sideFamilies } from '../toolpath/setup-frame'
 import { setupTilt } from './inputs'
 import { setupAlignment } from './alignment'
 import { asCutRemovals } from './as-cut'
@@ -122,9 +123,9 @@ export function inProcessStockInput(
       ...(tilt === undefined ? {} : { tilt: simulateTilt(tilt) }),
       toolpaths,
     })
-    keys.push(
-      `${setup.id}:${direction}:${rotation}:${zero[0]},${zero[1]}${tilt === undefined ? '' : `:${setup.plane}`}`,
-    )
+    // SM-10r: the setup's resolved frame by its twelve numbers (a plane's angle moves it too)
+    const frame = resolveSetupFrame(setups.at(-1)!, stock)
+    keys.push(`${setup.id}:${frame.tilted ? 'walk' : 'face'}:${frameNumbers(frame.wcs).join(',')}`)
   }
   if (operations.length === 0 && stamps.length === 0) return { kind: 'none' }
   if (missing.length > 0) return { kind: 'waiting', missing }
@@ -140,9 +141,7 @@ export function inProcessStockInput(
     operations,
     stamps,
     recut: [...new Set(stamps.map((st) => st.unit))],
-    sides: setups.some(
-      (s) => s.tilt !== undefined || (s.direction !== '+z' && s.direction !== '-z'),
-    ),
+    sides: sideFamilies(setups, stock),
     outdated,
     key: [plan.dto.id, stock.length, stock.width, stock.thickness, cell, ...keys].join('|'),
   }

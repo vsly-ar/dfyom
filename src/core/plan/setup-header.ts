@@ -10,15 +10,19 @@ import type { UserPlane } from '../design/plane'
 import type { Vec3 } from '../geometry/model'
 import type { SetupHeader } from '../post/program'
 import type { Overreach } from '../toolpath/overreach'
-import { setupFrame, setupOrientation, setupZeroCorner } from '../toolpath/wcs'
+import { resolveSetupFrame } from '../toolpath/setup-frame'
+import { setupOrientation, setupZeroCorner } from '../toolpath/wcs'
 import type { SetupDTO, TiltFixture } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 
 type Mat = readonly [Vec3, Vec3, Vec3]
 
-/** The setup's machine axes X, Y, Z as part-frame unit vectors (rows). */
+/** The setup's machine axes X, Y, Z as part-frame unit vectors (rows; its resolved frame, SM-10r). */
 function machineAxes(setup: Pick<SetupDTO, 'direction' | 'rotation'>, stock: StockSize): Mat {
-  const f = setupFrame(setupDirection(setup), setupRotation(setup), stock)
+  const f = resolveSetupFrame(
+    { direction: setupDirection(setup), rotation: setupRotation(setup) },
+    stock,
+  ).part
   return [f.u, f.v, f.n]
 }
 
