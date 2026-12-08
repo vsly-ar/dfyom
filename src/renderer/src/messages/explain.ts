@@ -26,6 +26,9 @@ export const explainMessages = {
     workZeroPath: 'Path to work zero',
     /** RL10 (Plan): the Tiling (i)'s sketch. */
     tiles: 'Tiles over the stock',
+    /** AC6 (Plan): the Optimal load (i)'s views. */
+    optimalLoad: 'Optimal load',
+    chipThinning: 'Chip thinning',
   },
   homing: {
     /** Drawn labels. */
@@ -100,6 +103,27 @@ export const explainMessages = {
       p.count < 2
         ? `The stock is ${p.length} ${p.unit} along ${p.axis}; one window of ${p.window} ${p.unit} reaches it.`
         : `The stock is ${p.length} ${p.unit} along ${p.axis}, cut in ${p.count} tiles of ${p.window} ${p.unit}: the stock is pushed ${p.push} ${p.unit} between tiles, and neighbouring tiles share ${p.overlap} ${p.unit}.`,
+  },
+  /** AC6: an adaptive pass's optimal load sketch and chip thinning chart. */
+  adaptive: {
+    material: 'Material',
+    feed: 'Feed',
+    ae: (v: string) => `aₑ ${v}`,
+    d: (v: string) => `Ø${v}`,
+    phi: (deg: number) => `φ ${deg}°`,
+    loadAlt: (p: { ae: string; share: number; phi: number; d: string; unit: string }): string =>
+      `The Ø${p.d} ${p.unit} tool, seen from the top, moves along the wall the pass before it left ${p.ae} ${p.unit} (${p.share} % of the diameter) inside its edge: it cuts only that crescent, so the edge is in the material over ${p.phi}° of its turn.`,
+    angleAxis: 'Angle from the wall',
+    chipAxis: 'Chip',
+    chipLoad: (v: string, unit: string) => `Chip load ${v} ${unit}`,
+    slotLine: (v: string, unit: string) => `Slot at ${v} ${unit} per tooth: thickest at 90°`,
+    adaptiveLine: (v: string, unit: string, k: number) =>
+      `This pass at ${v} ${unit} per tooth (× ${n(k, 2)}): thickest at φ, the slot's chip`,
+    phiMarker: 'φ',
+    slotKey: 'Slot',
+    adaptiveKey: (k: number) => `Adaptive × ${n(k, 2)}`,
+    chipAlt: (k: number): string =>
+      `Chip thickness along the engaged angle. A light cut makes a thin chip at the programmed chip load, so the feed is raised ${n(k, 2)} × until its thickest chip equals the slot's`,
   },
   overrides: {
     feedAxis: 'Override',

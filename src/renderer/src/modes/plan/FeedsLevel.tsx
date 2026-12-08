@@ -3,6 +3,8 @@
 // the line's active (i) (each level's stepdown, stepover and time, from `plan.operation.list`
 // `levels`), and Why: the factors behind the pass's feeds (`why`), closed by default.
 // AC3: the cut load slider (25–120 %, the levels as its stops) under the level.
+// AC6: an adaptive pass's optimal load line (a_e · φ) with its (i)'s views: the optimal load
+// sketch and the chip thinning chart (explain/AdaptiveViews).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw11, #levels,
 // docs/plans/proposal-adaptive-clearing.md#load-slider-acq1
 import { useId, useState } from 'react'
@@ -31,6 +33,13 @@ import {
   type FieldMessage,
 } from '../../ui'
 import { Chart, type ChartMark } from '../../ui/explain/Chart'
+import {
+  ChipThinningChart,
+  OptimalLoadSketch,
+  optimalLoadAngle,
+  thinning,
+  type AdaptiveInput,
+} from '../../explain'
 import { lengthText, type LevelRowView, type PlanOperationView } from './model'
 import styles from './Plan.module.css'
 
@@ -87,6 +96,7 @@ export function FeedsLevel({
   readOnly,
   onLevel,
   onLoad,
+  adaptive,
 }: {
   view: PlanOperationView
   /** The cutting pass's own level (absent: the machine's). */
@@ -104,6 +114,8 @@ export function FeedsLevel({
   onLevel: (level: FeedsLevel | null) => void
   /** AC3: the pass's load (%); null: back to its level's stop. */
   onLoad: (load: number | null) => void
+  /** AC6: an adaptive pass's tool Ø, optimal load (its stepover) and programmed chip load. */
+  adaptive?: AdaptiveInput | undefined
 }): React.JSX.Element | null {
   const host = useInfoSlotHost()
   const whyId = useId()
@@ -203,6 +215,11 @@ export function FeedsLevel({
           </Info>
         </InfoSlot>
       </div>
+      {adaptive !== undefined ? (
+        <InfoSlot value={host.el}>
+          <OptimalLoad input={adaptive} units={units} />
+        </InfoSlot>
+      ) : null}
       {why.length > 0 ? (
         <div className={styles['why']}>
           <button
@@ -227,6 +244,53 @@ export function FeedsLevel({
           ) : null}
         </div>
       ) : null}
+    </div>
+  )
+}
+
+/**
+ * AC6: "Optimal load 0.72 mm · φ 40° · × 1.43": the pass's a_e, its engagement angle and the
+ * chip thinning factor, with the optimal load sketch and the chip thinning chart under its (i).
+ */
+function OptimalLoad({
+  input,
+  units,
+}: {
+  input: AdaptiveInput
+  units: UnitSystem
+}): React.JSX.Element {
+  const phi = Math.round(optimalLoadAngle(input))
+  const k = thinning(input)
+  return (
+    <div className={styles['levelLine']} data-testid="optimal-load">
+      <span className={styles['levelTime']}>
+        <span className={styles['muted']}>{l.optimalLoad}</span>{' '}
+        {l.optimalLoadValue(lengthText(input.ae, units), phi, k)}
+      </span>
+      <Info
+        label={m.about(l.optimalLoadAbout)}
+        align="end"
+        infoId="plan.optimalLoad"
+        testId="optimal-load-info"
+        active={[
+          {
+            kind: 'sketch',
+            label: l.optimalLoadView,
+            render: () => <OptimalLoadSketch input={input} units={units} />,
+          },
+          ...(input.chipLoad !== undefined
+            ? [
+                {
+                  kind: 'chart' as const,
+                  label: l.chipThinningView,
+                  render: () => <ChipThinningChart input={input} units={units} />,
+                },
+              ]
+            : []),
+        ]}
+      >
+        {planTip('optimalLoad', l.optimalLoadHint)}
+      </Info>
     </div>
   )
 }

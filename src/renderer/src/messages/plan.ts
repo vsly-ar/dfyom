@@ -1180,6 +1180,15 @@ export const planMessages = {
       aeHeldHint:
         'A narrower stepover would thin the chip at this feed, so the pass keeps Normal’s stepover; the stepdown follows the level.',
       why: 'Why',
+      /** AC6: an adaptive pass's optimal load line and its (i)'s views. */
+      optimalLoad: 'Optimal load',
+      optimalLoadValue: (ae: string, phi: number, k: number) =>
+        `${ae} · φ ${phi}° · × ${Number(k.toFixed(2))}`,
+      optimalLoadAbout: 'optimal load',
+      optimalLoadView: 'Optimal load',
+      chipThinningView: 'Chip thinning',
+      optimalLoadHint:
+        'The stepover an adaptive pass holds everywhere: the tool’s edge stays in the material over φ of its turn. The light cut thins the chip, so the feed is raised by the factor shown until the thickest chip is the slot’s.',
       chartHint:
         'Stepdown, stepover and time of this pass at each level, relative to Normal; the time is estimated from the removal rate.',
     },
