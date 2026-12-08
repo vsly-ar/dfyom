@@ -117,10 +117,10 @@ export function optionalPassTypes(
   if (op.aid !== undefined) return []
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
   const floors = d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true)
-  // DF280: a sloped floor takes the slope finish, not a floor pass or a decoration
+  // DF280: a sloped floor takes the slope finish, not a floor pass or a decoration; slice 3: a
+  // sloped pocket a roughing pass of its own tool too (stepping down the slope as the clearing)
   if (floors && d.slope !== undefined)
-    // (slice 1: no roughing pass of its own tool: the clearing steps down the slope itself)
-    return ['slope']
+    return roughable(d) && d.featureRole !== 'hex' ? ['rough', 'slope'] : ['slope']
   return [
     // PW8: a roughing pass with its own tool (pockets, inside/outside profiles)
     ...(roughable(d) && d.featureRole !== 'hex' ? (['rough'] as const) : []),
@@ -278,12 +278,14 @@ export function settingsOf(
     }
   }
   // DF280: the slope pass's stock to leave enters its sloped operation's clearing (in the
-  // machining view the pass targets its own operation `<op>_slope`)
+  // machining view the pass targets its own operation `<op>_slope`); slice 3: and its roughing
+  // operation's (`<op>_rough`, which leaves its own floor stock on top)
+  const owner = id.endsWith('_rough') ? id.slice(0, -'_rough'.length) : id
   const slope = (passSetupOf(plan, op)?.passes ?? []).find(
     (p) =>
       p.type === 'slope' &&
       p.enabled &&
-      p.targets.some((t) => t.op === id || t.op === `${id}_slope`) &&
+      p.targets.some((t) => t.op === owner || t.op === `${owner}_slope`) &&
       !(passes.length === 1 && passes[0] === p),
   )
   if (slope !== undefined) {

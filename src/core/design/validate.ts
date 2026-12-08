@@ -226,7 +226,8 @@ function checkSlope(
   const kindOk =
     op.kind === 'facing' ||
     (op.through !== true &&
-      op.roughing !== true &&
+      // DF280 slice 3: a sloped pocket's own roughing (its `rough` pass, machining view) slopes too
+      (op.roughing !== true || op.roughingOf !== undefined) &&
       op.owner.isNone() &&
       op.floorRadius.exact.compare(ZERO) === 0)
   c.check(

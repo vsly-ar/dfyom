@@ -44,6 +44,7 @@ import {
   segLength,
   segPoint,
   segsLength,
+  segSlice,
   slope,
   stayDownRamp,
   walkRing,
@@ -132,6 +133,13 @@ export interface RegionPocketOperation {
    * whole rings, as before.
    */
   readonly finishKeep?: Region | undefined
+  /**
+   * DF280 slice 3: the highest material the truth before the operation holds over the walls'
+   * region (an upper bound): with `finishKeep`, the partial runs enter from just above it and
+   * cross between runs there when the straight link stays in the finishing ring's region.
+   * Absent: from the retract plane, as before.
+   */
+  readonly finishKeepTop?: number | undefined
 }
 
 /**
@@ -1280,6 +1288,8 @@ export function generateRegionPocket(
     const loops = regionLoops(finishRegion)
       .map((l) => loopRing(l, fcw))
       .filter((r) => r.length > 0)
+    // DF280 slice 3: every ring of the walls (the low links between partial runs stay inside)
+    let finishRings: Seg[][] | undefined
     const ringBoxes = new Map<readonly Seg[], Bounds2>()
     const ringBoxOf = (r: readonly Seg[]) => {
       let bx = ringBoxes.get(r)
@@ -1333,25 +1343,53 @@ export function generateRegionPocket(
         materialLeft: finishLeft,
       })
       // DF280 slice 2: only the runs of the ring whose tool reaches material left before the
-      // operation; each run from its start, no leads (a whole ring keeps its own)
+      // operation; each run from its start, no leads (a whole ring keeps its own). Slice 3: the
+      // runs clipped to the material (from the last tool position short of it, in air, to the
+      // first one past it), short gaps between runs cut through when that feeds less air than
+      // the plunge it saves, the entries from just above the material (`finishKeepTop`)
       const keep = op.finishKeep
       if (keep !== undefined) {
-        const runs = keptRuns(port, keep, pieces)
+        const lowZ =
+          op.finishKeepTop === undefined
+            ? retract
+            : // above every finishing level too (the truth's top may lie below the first)
+              Math.min(
+                retract,
+                Math.max(op.finishKeepTop, finishZ[0] ?? -Infinity) +
+                  SLOT_CLEARANCE +
+                  tool.cornerRadius,
+              )
+        const meanZ = finishZ.reduce((t, z) => t + z, 0) / Math.max(1, finishZ.length)
+        const runs = keptRuns(port, keep, pieces, Math.max(0, lowZ - meanZ))
         if (runs.length === 0) continue
-        if (runs.length > 1 || runs[0]!.length < pieces.length) {
-          for (const run of runs) {
+        if (runs.length > 1 || runs[0]!.whole !== true) {
+          finishRings ??= regionLoops(finishRegion).map((l) => loopRing(l))
+          for (const { pieces: run } of runs) {
             const start = segPoint(run[0]!.seg, 0)
             for (const [k, z] of finishZ.entries()) {
               const s = pass(roughZ.length + k)
               if (s.isErr()) return Err(s.unwrapErr())
-              goTo(start)
+              const pos = b.position
+              if (
+                pos !== undefined &&
+                lowZ < retract &&
+                pos[2] <= lowZ + 1e-9 &&
+                linkInside(port, finishRegion, finishRings, [pos[0], pos[1]], start)
+              ) {
+                // over the runs' material, inside the walls' tool-centre region
+                if (pos[2] < lowZ) b.rapid([pos[0], pos[1], lowZ], 'retract')
+                b.rapid(at(start, lowZ), 'traverse')
+              } else {
+                goTo(start)
+                if (lowZ < retract) b.rapid(at(start, lowZ), 'approach')
+              }
               b.line(at(start, z), cutting.plungeRate, 'plunge')
               for (const p of run) {
                 const f = pieceFeed(p, finishFeed, cutting.plungeRate, tool.diameter, finishLeft)
                 for (const sg of flat([p.seg], z)) b.seg(sg, f, 'cut')
               }
-              const pos = b.position!
-              b.rapid([pos[0], pos[1], retract], 'retract')
+              const end = b.position!
+              b.rapid([end[0], end[1], lowZ], 'retract')
             }
           }
           continue
@@ -1782,31 +1820,90 @@ const KEEP_STEP = 0.5
 /**
  * DF280 slice 2 (`RegionPocketOperation.finishKeep`): a finishing ring's pieces in runs of
  * consecutive ones with a tool position (sampled every `KEEP_STEP`) in `keep`; the runs through
- * the ring's start joined (the ring is closed). Empty: the ring only touches air.
+ * the ring's start joined (the ring is closed). Empty: the ring only touches air. Slice 3: a gap
+ * of air pieces between two runs no longer than `bridge` (mm) joins them (cut through, one entry
+ * less), and each run's first and last piece are cut short to the material: from the last sample
+ * before its first one in `keep` to the first sample after its last one (those samples' tool
+ * reaches no material: the entry and the exit are in air). `whole`: every piece is kept and none
+ * cut short (the ring is cut whole, with its leads).
  */
 export function keptRuns<P extends { readonly seg: Seg }>(
   port: Region2dPort,
   keep: Region,
   pieces: readonly P[],
-): P[][] {
-  const on = pieces.map((p) => {
+  bridge = 0,
+): { readonly pieces: P[]; readonly whole?: true }[] {
+  const samples = pieces.map((p) => {
     const n = Math.max(1, Math.ceil(segLength(p.seg) / KEEP_STEP))
-    for (let k = 0; k <= n; k++) if (port.contains(keep, segPoint(p.seg, k / n))) return true
-    return false
+    const f: boolean[] = []
+    for (let k = 0; k <= n; k++) f.push(port.contains(keep, segPoint(p.seg, k / n)))
+    return f
   })
-  const runs: P[][] = []
-  let cur: P[] | undefined
-  for (const [i, p] of pieces.entries()) {
+  const on = samples.map((f) => f.includes(true))
+  const n = pieces.length
+  if (!on.includes(true)) return []
+  if (on.every(Boolean)) return [{ pieces: [...pieces], whole: true }]
+  // the gaps of air pieces between runs (around the ring), bridged when short
+  if (bridge > 0) {
+    const first = on.indexOf(true)
+    const joined = [...on]
+    let i = (first + 1) % n
+    for (let seen = 1; seen < n;) {
+      if (on[i]) {
+        i = (i + 1) % n
+        seen++
+        continue
+      }
+      let j = i
+      let len = 0
+      let count = 0
+      while (!on[j]) {
+        len += segLength(pieces[j]!.seg)
+        j = (j + 1) % n
+        count++
+      }
+      if (len <= bridge) for (let k = 0; k < count; k++) joined[(i + k) % n] = true
+      seen += count
+      i = j
+    }
+    // every gap short: the whole ring
+    if (joined.every(Boolean)) return [{ pieces: [...pieces], whole: true }]
+    for (let k = 0; k < n; k++) on[k] = joined[k]!
+  }
+  const runs: number[][] = []
+  let cur: number[] | undefined
+  for (let i = 0; i < n; i++) {
     if (!on[i]) {
       cur = undefined
       continue
     }
     if (cur === undefined) runs.push((cur = []))
-    cur.push(p)
+    cur.push(i)
   }
-  if (runs.length > 1 && on[0] === true && on.at(-1) === true)
+  if (runs.length > 1 && on[0] === true && on[n - 1] === true)
     runs[0] = [...runs.pop()!, ...runs[0]!]
-  return runs
+  return runs.map((run) => {
+    const out = run.map((i) => pieces[i]!)
+    const cut = (at: number, from: boolean) => {
+      const f = samples[run[at]!]!
+      const m = f.length - 1
+      const u0 = from ? Math.max(0, f.indexOf(true) - 1) / m : 0
+      const u1 = from ? 1 : Math.min(m, f.lastIndexOf(true) + 1) / m
+      return { u0, u1 }
+    }
+    const a = cut(0, true)
+    const z = cut(run.length - 1, false)
+    if (run.length === 1) {
+      const p = out[0]!
+      out[0] = a.u0 > 0 || z.u1 < 1 ? { ...p, seg: segSlice(p.seg, a.u0, z.u1) } : p
+    } else {
+      const p = out[0]!
+      if (a.u0 > 0) out[0] = { ...p, seg: segSlice(p.seg, a.u0, 1) }
+      const q = out.at(-1)!
+      if (z.u1 < 1) out[out.length - 1] = { ...q, seg: segSlice(q.seg, 0, z.u1) }
+    }
+    return { pieces: out }
+  })
 }
 
 /**

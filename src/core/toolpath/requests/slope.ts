@@ -15,7 +15,7 @@ import { pocketRegion } from '../../geometry/outline'
 import { regionRange, slopeUphill, type SlopeFloor } from '../../geometry/slope'
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { levels } from '../common'
-import { facingRegion, regionFacingArea } from '../keep-out'
+import { facingRegion, keepOutRegion, regionFacingArea, type Unmachined } from '../keep-out'
 import { AIR_EPS, materialIn, truthTop } from '../slope-truth'
 import type { GeneratorRequest } from '../request'
 import type { RegionPocketInput } from '../region-pocket'
@@ -113,7 +113,12 @@ export function slopeRoughRequest(
   if (where.isErr()) return Err(where.unwrapErr())
   const { region, onZ } = where.unwrap()
   const { g, up } = slopeUphill(op.slope)
-  const leave = (ctx.input.slopeLeave ?? 0) * Math.sqrt(1 + g * g)
+  // slice 3: a sloped pocket's roughing operation (its `rough` pass) leaves its floor stock on
+  // top of the slope pass's, and no finishing ring (its walls keep their roughing margin)
+  const roughing = op.kind === 'pocket' && op.roughing === true
+  const leave =
+    (ctx.input.slopeLeave ?? 0) * Math.sqrt(1 + g * g) +
+    (roughing ? (ctx.input.roughingFloor ?? 0) : 0)
   // the slope's shallowest and deepest z over the region (its uphill and downhill extremes)
   const [lo, hi] = regionRange(region, up)
   const zAt = (d: number) => op.slope.z0 + g * d
@@ -146,13 +151,31 @@ export function slopeRoughRequest(
           }
     const inputs: RegionPocketInput[] = []
     const truth = ctx.input.slopeTruth
+    // slice 3 (WH-D as a flat pocket's): each level goes around the workholding that reaches
+    // down to it; what it leaves there is reported once per item (its largest area)
+    const keepOut = ctx.input.keepOut
+    const unmachined = new Map<string, Unmachined>()
+    const around = (r: Region, z: number): AppResult<Region> => {
+      if (keepOut === undefined) return Ok(r)
+      return keepOutRegion(port, r, keepOut, z, ctx.wcs).map((k) => {
+        if (k === undefined) return r
+        for (const u of k.unmachined)
+          if ((unmachined.get(u.itemId)?.area ?? -1) < u.area) unmachined.set(u.itemId, u)
+        return k.region
+      })
+    }
     // one level: `r` cut from `from` down to `z`. Slice 2, against the truth before the
     // operation: its roughing keeps only the part of `r` that still holds material above `z`
     // (grown so the tool's edge reaches every bit of it), from the highest material there, and
     // the walls' finishing ring of the whole `r` follows on its runs where the tool reaches
     // material; a level with none is left out
     const level = (r: Region, z: number, from: number, first = false): AppResult<void> => {
-      const operation = { region: r, onZ, depth: onZ - z }
+      const operation = {
+        region: r,
+        onZ,
+        depth: onZ - z,
+        ...(roughing ? { roughing: true as const } : {}),
+      }
       if (truth === undefined) {
         // slice 1: the first input over the band, each level from the level above
         const material = first ? ctx.material : { material: { ...band, top: from } }
@@ -173,14 +196,20 @@ export function slopeRoughRequest(
       }
       const keep = materialIn(port, truth, r, () => z, R + 2 * cell)
       if (keep.isErr()) return Err(keep.unwrapErr())
-      inputs.push({
-        ...base,
-        ...material,
-        cutting: c,
-        operation: { ...operation, region: m, roughing: true as const },
-        strategy,
-      })
-      if (w !== undefined)
+      const wallTop = truthTop(truth, r)
+      // slice 3: material only where the tool does not fit (the corners a larger roughing tool
+      // left): no clearing, the walls' runs take it
+      const fits = port.offset(m, R)
+      if (fits.isErr()) return Err(fits.unwrapErr())
+      if (fits.unwrap().pieces.length > 0)
+        inputs.push({
+          ...base,
+          ...material,
+          cutting: c,
+          operation: { ...operation, region: m, roughing: true as const },
+          strategy,
+        })
+      if (w !== undefined && !roughing)
         inputs.push({
           ...base,
           ...material,
@@ -189,6 +218,8 @@ export function slopeRoughRequest(
             ...operation,
             restAfter: { cleared: r, floorDepth: onZ - z },
             finishKeep: keep.unwrap(),
+            // slice 3: the partial runs enter from just above the material over the region
+            ...(wallTop === undefined ? {} : { finishKeepTop: Math.min(t, wallTop) }),
           },
           // the walls only (everything counts as cleared): offset, never seeded (SM-8 would
           // re-clear from the truth before the operation)
@@ -199,14 +230,21 @@ export function slopeRoughRequest(
     // the whole region down to the shallowest point plus the leave
     const top = Math.min(band.top ?? onZ, onZ)
     if (top > shallow + 1e-9) {
-      const got = level(region, shallow, top, true)
-      if (got.isErr()) return Err(got.unwrapErr())
+      const r = around(region, shallow)
+      if (r.isErr()) return Err(r.unwrapErr())
+      // around workholding, a level left too narrow for the tool clears nothing
+      const inset = r.unwrap() === region ? undefined : port.offset(r.unwrap(), R + allowance)
+      if (inset?.isErr()) return Err(inset.unwrapErr())
+      if (inset === undefined || regionArea(inset.unwrap()) >= LEAST_AREA) {
+        const got = level(r.unwrap(), shallow, top, true)
+        if (got.isErr()) return Err(got.unwrapErr())
+      }
     }
     // then down the slope: equal steps from there to the deepest point plus the leave
     let above = Math.min(top, shallow)
     for (const z of g < 1e-9 ? [] : levels(shallow, deep, c.stepdown)) {
       if (z >= above - 1e-9) continue
-      const part = port.intersect(region, below(op.slope, z - leave))
+      const part = port.intersect(region, below(op.slope, z - leave)).andThen((r) => around(r, z))
       if (part.isErr()) return Err(part.unwrapErr())
       const inset = port.offset(part.unwrap(), R + allowance)
       if (inset.isErr()) return Err(inset.unwrapErr())
@@ -224,7 +262,12 @@ export function slopeRoughRequest(
         operation: { region, onZ, depth: onZ - deep, air: true as const },
         strategy,
       })
-    return Ok({ kind: 'regionPocket', ...turned, inputs } as GeneratorRequest)
+    return Ok({
+      kind: 'regionPocket',
+      ...turned,
+      ...(unmachined.size === 0 ? {} : { unmachined: [...unmachined.values()] }),
+      inputs,
+    } as GeneratorRequest)
   })
 }
 
@@ -249,7 +292,25 @@ export function slopeRequest(
   if (where.isErr()) return Err(where.unwrapErr())
   const { region, onZ } = where.unwrap()
   // a pocket: the tool never touches a wall; a facing's centre covers its face
-  const whole = op.kind === 'pocket' ? port.offset(region, tool.diameter / 2) : Ok(region)
+  const centre = op.kind === 'pocket' ? port.offset(region, tool.diameter / 2) : Ok(region)
+  // slice 3 (WH-D): the tool keeps out of the workholding that reaches down to the slope (its
+  // keep-out zones grown by the tool's radius); the clearing reports what is left there
+  const keepOut = ctx.input.keepOut
+  const deepest =
+    op.slope.z0 + slopeUphill(op.slope).g * regionRange(region, slopeUphill(op.slope).up)[0]
+  const whole =
+    keepOut === undefined
+      ? centre
+      : centre.andThen((c) =>
+          keepOutRegion(port, region, keepOut, deepest, ctx.wcs).andThen((k) =>
+            k === undefined
+              ? Ok(c)
+              : port
+                  .difference(region, k.region)
+                  .andThen((blocked) => port.offset(blocked, -tool.diameter / 2))
+                  .andThen((grown) => port.difference(c, grown)),
+          ),
+        )
   if (whole.isErr()) return Err(whole.unwrapErr())
   // slice 2: only where the truth before the pass holds material above the slope (grown by the
   // tool's radius: a ball touches uphill of its axis); a floor earlier operations finished or cut

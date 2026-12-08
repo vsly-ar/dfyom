@@ -1,9 +1,9 @@
 // DF280 sloped floors in the built app, hidden like every window: a pocket's Floor set to Sloped in
 // the Design inspector makes a plane (front edge, 15°) and slopes the floor; at 45° the Plan's
-// Add pass › Slope finish takes the matching 90° V-bit by itself (flank passes), the drawing and
-// the simulation show it; the ball instead (a raster) too. With DFYOM_SLOPE_SHOTS=<dir> it writes
-// the captures: the Design inspector and view, the Plan drawing, the simulation close-ups of the
-// V-bit flank and the ball raster.
+// Add pass › Slope finish takes the matching 90° V-bit by itself (flank passes; slice 3: Roughing
+// offered beside it), the drawing and the simulation show it; the ball instead (a raster) too.
+// With DFYOM_SLOPE_SHOTS=<dir> it writes the captures: the Design inspector and view, the Plan
+// drawing, the simulation close-ups of the V-bit flank, the ball raster and the overlap.
 // Doc: docs/modes/sloped-floor.md#drawing-simulation-and-design
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -40,6 +40,19 @@ async function fromSide(page: Page, zoom = 2, up = 2): Promise<void> {
   for (let k = 0; k < up; k++) await page.keyboard.press('ArrowUp')
   await page.keyboard.press('ArrowLeft')
   for (let k = 0; k < zoom; k++) await page.keyboard.press('+')
+  await page.waitForTimeout(400)
+}
+
+/**
+ * DF280 slice 3: the view from behind, high and a little from the right, closer: a floor falling
+ * from the front edge to the back faces the view, its angle against the stock's top.
+ */
+async function fromBehind(page: Page): Promise<void> {
+  await page.getByRole('region', { name: '3D viewport' }).focus()
+  await page.keyboard.press('Shift+Digit2')
+  await page.waitForTimeout(600)
+  for (const k of ['ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowRight', 'ArrowRight', '+', '+', '+'])
+    await page.keyboard.press(k)
   await page.waitForTimeout(400)
 }
 
@@ -170,6 +183,8 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
   await dock.getByRole('tab', { name: 'Passes', exact: true }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
   await dock.getByRole('button', { name: 'Add pass' }).click()
+  // slice 3: a roughing pass of its own tool is offered too
+  await expect(page.getByRole('menuitem', { name: 'Roughing', exact: true })).toBeVisible()
   await page.getByRole('menuitem', { name: 'Slope finish', exact: true }).click()
   const row = passes.getByRole('button', { name: /^Slope finish/ })
   await expect(row).toContainText('V 90')
@@ -209,16 +224,11 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
     await page.keyboard.press('End')
     await expect(time).toHaveText(`${total} / ${total}`)
     if (SHOTS !== undefined) {
-      await page.mouse.move(565, 330)
-      for (let k = 0; k < 2; k++) {
-        await page.mouse.wheel(0, -60)
-        await page.waitForTimeout(150)
-      }
+      // slice 3: from behind and above, the slope facing the view (a wheel zoom at a fixed spot
+      // missed the pocket)
+      await fromBehind(page)
       await shoot(page, `${name}-simulation`)
-      for (let k = 0; k < 2; k++) {
-        await page.mouse.wheel(0, 60)
-        await page.waitForTimeout(150)
-      }
+      await page.keyboard.press('4')
     }
   }
   await generateAndSimulate('vbit-flank')
@@ -338,7 +348,9 @@ test('DF280 slice 2: overlapping slopes at 10° and 20°, a flat pocket over the
   await page.keyboard.press('End')
   await expect(time).toHaveText(`${total} / ${total}`)
   if (SHOTS !== undefined) {
-    await fromSide(page, 3)
+    // slice 3: the two floors at their own angles, the step where the 10° floor meets the deeper
+    // 20° one between them; the finished floors without their clearing lines
+    await fromBehind(page)
     await shoot(page, 'overlap-simulation')
   }
 })

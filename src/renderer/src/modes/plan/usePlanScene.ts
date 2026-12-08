@@ -15,7 +15,8 @@
 // - DF122's rest region (`shownRest`), DF132 H5's holder ghost (plan-scene-holder.ts) and DF135
 //   C5's in-process stock (useInProcessStock.ts); PW14b: the decorative passes' reliefs
 //   (useDecorOverlays.ts); PW15b: a decorated floor without its clearing lines while its
-//   decorative pass is shown or cut (plan-scene-toolpaths.ts `decoratedFloors`).
+//   decorative pass is shown or cut (plan-scene-toolpaths.ts `decoratedFloors`); DF280 slice 3:
+//   a finished sloped floor without its walls' level rings either (`slopedFloors`).
 // - v0.7 PW5: with a plan operation selected, its toolpath at full strength and the others faded
 //   (`focused`); a click on a drawn toolpath selects its operation (`onToolpathClick`); the
 //   framing is workbench/usePlanFocus.ts.
@@ -38,7 +39,13 @@ import { usePlanSelection } from './usePlan'
 import { usePlanCommand, usePlanData, usePlanState, usePlanStore } from './plan-store'
 import { holderOverlay } from './plan-scene-holder'
 import { placementOverlays } from './plan-scene-placement'
-import { decoratedFloors, sceneToolpaths, withoutFloorLines } from './plan-scene-toolpaths'
+import {
+  decoratedFloors,
+  sceneToolpaths,
+  simCut,
+  slopedFloors,
+  withoutFloorLines,
+} from './plan-scene-toolpaths'
 import { sceneWorkholding } from './plan-scene-workholding'
 import { useAidOverlay } from './useAidOverlay'
 import { useAlignmentOverlays } from './useAlignmentOverlays'
@@ -147,22 +154,24 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     )
   }, [decorAll, simActive, simTilted, simStockId, simTime, sim])
   // PW15b: a decorated floor's clearing lines hidden while its decorative pass is the one shown,
-  // or (Simulation) once the playhead has cut it
+  // or (Simulation) once the playhead has cut it (DF280 slice 3: or the scope starts after it)
   const passChoice = usePlanState((s) => s.passChoice)
   const floors = useMemo(() => {
-    if (setup === undefined) return new Set<string>()
+    if (setup === undefined) return { floors: new Set<string>(), slopes: new Set<string>() }
     const job = simActive && !simTilted ? sim.job() : undefined
-    const cut = (id: string) =>
-      job !== undefined &&
-      job.units.some((u) => u.planOperationId === id && u.end <= simTime + 1e-6)
-    return decoratedFloors(setup, selected, passChoice, cut)
+    const cut = job === undefined ? () => false : simCut(job.units, setup, simTime)
+    return {
+      floors: decoratedFloors(setup, selected, passChoice, cut),
+      slopes: slopedFloors(setup, selected, passChoice, cut),
+    }
   }, [setup, selected, passChoice, simActive, simTilted, simTime, sim])
   return useMemo(() => {
     if (data === undefined || plan === undefined || setup === undefined || doc === undefined)
       return null
     const { toolpaths, outdated, ids } = withoutFloorLines(
       sceneToolpaths(plan, setup, data, showCut),
-      floors,
+      floors.floors,
+      floors.slopes,
     )
     // PW5: the selected operation's toolpath stands out, the others fade
     const focused = selected === null ? -1 : ids.indexOf(selected)

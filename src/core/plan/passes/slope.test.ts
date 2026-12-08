@@ -374,7 +374,8 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
     // the second slope's clearing under 60 % of its air; the same stock left
     const total = (x: typeof old) => x.rows.reduce((t, r) => t + r.air, 0)
     expect(total(now)).toBeLessThan(total(old) / 2)
-    expect(now.rows[2]!.air).toBeLessThan(old.rows[2]!.air * 0.6)
+    // slice 3: its walls runs clipped to the material, entered from just above it: under 45 %
+    expect(now.rows[2]!.air).toBeLessThan(old.rows[2]!.air * 0.45)
     expect(now.rows[4]!.fed).toBe(0)
     let differ = 0
     for (let k = 0; k < now.f.z.length; k++)
@@ -396,6 +397,90 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
     for (let u = 0.05; u < 80; u += 0.1)
       for (let v = 0.05; v < 50; v += 0.1) below = Math.min(below, f.at(u, v) - floor(u, v))
     expect(below).toBeGreaterThanOrEqual(-0.01)
+  }, 180_000)
+
+  it('a rough pass of its own tool (slice 3): roughs down the slope, the clearing takes what is left', async () => {
+    const flat12 = { ...flat6(), name: 'Flat 12', diameter: len('12'), presets: [] }
+    const { ops, update, feeds, chain, ids, warnings } = await sloped(
+      [{ center: ['40', '25'], length: '50', width: '30', depth: '2', angle: '15°' }],
+      [ball('6'), flat12],
+    )
+    const pocket = ops()[0]!
+    await update(pocket.id, { passes: [{ type: 'slope', feeds }] })
+    const run = () => {
+      const f = new Field(0.1, [80, 50])
+      const rows: { id: string; air: number; s: number }[] = []
+      for (const { id, tp, cutter, request } of chain(true)) {
+        const parsed = GeneratorRequestSchema.safeParse(request)
+        expect(parsed.success, `${id} ${parsed.error?.message.slice(0, 400)}`).toBe(true)
+        const before = f.air
+        expect(f.sweep(tp, cutter), id).toBeLessThanOrEqual(1e-6)
+        rows.push({ id, air: f.air - before, s: tp.stats.estimatedSeconds })
+      }
+      return { f, rows }
+    }
+    const without = run()
+    await update(pocket.id, { passes: [{ type: 'rough', tool: ids[2], feeds }] })
+    expect(ops()[0]!.id).toBe(pocket.id)
+    const withRough = run()
+    const line = (r: { id: string; air: number; s: number }) =>
+      `${r.id} ${r.air.toFixed(0)} mm air, ${r.s.toFixed(1)} s`
+    console.log(
+      `DF280 rough pass: without ${without.rows.map(line).join(', ')}; with a Ø12 rough ${withRough.rows.map(line).join(', ')}`,
+    )
+    // the roughing first, then the clearing, then the slope finish
+    expect(withRough.rows.map((r) => r.id)).toEqual([
+      `${pocket.id}_rough`,
+      pocket.id,
+      decorPlanOperationId(pocket.id, 'slope'),
+    ])
+    // the clearing after the roughing is shorter than without it
+    expect(withRough.rows[1]!.s).toBeLessThan(without.rows[0]!.s)
+    const g = Math.tan((15 * Math.PI) / 180)
+    const plane = (v: number) => -2 - g * (v - 10)
+    let below = Infinity
+    let differ = 0
+    for (let u = 15.05; u < 65; u += 0.1)
+      for (let v = 10.05; v < 40; v += 0.1) {
+        below = Math.min(below, withRough.f.at(u, v) - plane(v))
+        differ = Math.max(differ, Math.abs(withRough.f.at(u, v) - without.f.at(u, v)))
+      }
+    // never below the plane; the same surface as without the roughing (the finish's)
+    expect(below).toBeGreaterThanOrEqual(-0.005)
+    expect(differ).toBeLessThanOrEqual(0.03)
+    expect(
+      warnings().filter((w) => w.planOperationId?.startsWith(pocket.id) && w.severity === 'error'),
+    ).toEqual([])
+    expect(warnings().filter((w) => w.rule === 'slopeSteps')).toEqual([])
+  }, 180_000)
+
+  it('workholding over a slope (slice 3): every level and the finish go around it, the rest reported', async () => {
+    const { s, planId, ops, update, feeds, chain, request, warnings } = await sloped([
+      { center: ['40', '25'], length: '50', width: '30', depth: '2', angle: '15°' },
+    ])
+    const pocket = ops()[0]!
+    await update(pocket.id, { passes: [{ type: 'slope', feeds }] })
+    // a toe clamp on the front edge over the pocket's shallow end (its grip to 17.5 mm)
+    await s.run('plan.workholding.set', {
+      planId,
+      setupId: s.plan(planId).setups[0]!.id,
+      items: [{ kind: 'toeClamp', name: 'Toe clamp 1', edge: 'vMin', at: '40', grip: '17.5' }],
+    })
+    const r = request(pocket.id)
+    expect(r.unmachined?.length).toBe(1)
+    const f = new Field(0.1, [80, 50])
+    for (const { id, tp, cutter, request: q } of chain(true)) {
+      expect(GeneratorRequestSchema.safeParse(q).success, id).toBe(true)
+      expect(f.sweep(tp, cutter), id).toBeLessThanOrEqual(1e-6)
+    }
+    // under the clamp nothing is cut; beside it the slope is
+    expect(f.at(40, 12)).toBe(0)
+    expect(f.at(40, 16)).toBe(0)
+    expect(f.at(62, 12)).toBeLessThan(-1.9)
+    expect(f.at(40, 35)).toBeLessThan(-2)
+    // the clearing's request carries what it leaves (the `plan.workholding.unmachined` finding)
+    expect(r.unmachined![0]!.area).toBeGreaterThan(50)
+    expect(warnings().filter((w) => w.severity === 'error')).toEqual([])
   }, 180_000)
 
   it('a sloped facing (the whole face, 10°, depth 0.5): against the cut stock, levels without a wall allowance', async () => {

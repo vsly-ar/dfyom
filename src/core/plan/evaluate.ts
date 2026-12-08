@@ -358,10 +358,12 @@ export function evaluateOperation(
             op.id,
           ),
         }
-  // DF280: a sloped floor without a slope pass keeps the clearing's steps
+  // DF280: a sloped floor without a slope pass keeps the clearing's steps (said once: on the
+  // clearing, not on its roughing operation, slice 3)
   if (
     decor === undefined &&
     settings.slopeLeave === undefined &&
+    !(ops[0]?.kind === 'pocket' && ops[0].roughing === true) &&
     slopeAngle(plan, ops[0]) !== undefined
   )
     push(
