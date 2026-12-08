@@ -83,9 +83,9 @@ The rows keep DF226's links. A row's click reveals the gCode tab ([§ 3.8](#38-a
 
 ```text
 HOMING                                   [✓ Homed] (i)
-[⌂ Home]  [Unlock]  [⌖ Go to work zero]
+[⌂ Home|▾]  [Unlock]  [⌖ Go to work zero]                            ← ▾ only on an `H` build: Home X, Y, Z (DF262)
 Stored zero  X −401.000  Y −401.000  Z −51.000   [After homing]      ← only before homing, DF167
-[Home X] [Home Y] [Home Z]  Homed: X, Y                              ← only on an `H` build, DF173 G6
+Homed: X, Y                                                          ← only on an `H` build, DF173 G6
 ```
 
 - **Header:** the title, then at its end the state chip (`StatusChip`: "Homed" success, "Not homed" warning, "Unverified" warning; shown only while connected) and the section's (i).

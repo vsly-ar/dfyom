@@ -20,7 +20,7 @@
 // continuous jog and the alarm panel: docs/modes/run-machine.md#machine-readiness-m3; DF227 SM1:
 // Simulate beside Connect, Restart and Stop simulation, a plan change restarting the simulation
 // (docs/modes/run-simulation.md#implementation-sm1)
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type Ref } from 'react'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { RunStatus } from '../../../../core/run/service'
 import type { TimeScale } from '../../../../core/run/clock'
@@ -219,6 +219,91 @@ function JogMenu({
   )
 }
 
+/**
+ * DF262: the caret half of the Home split button: a `Button` look with its own tooltip that takes
+ * the menu trigger's props (a `Menu` child must accept them, as `IconButton` does).
+ */
+function HomeAxesCaret({
+  label,
+  ...rest
+}: { label: string } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className'> & {
+    ref?: Ref<HTMLButtonElement>
+  }) {
+  return (
+    <Tooltip content={label} side="top">
+      <Button
+        {...rest}
+        aria-label={label}
+        className={styles['splitCaret']}
+        icon={<Icon name="chevron-down" />}
+      />
+    </Tooltip>
+  )
+}
+
+/**
+ * DF262: Home's caret and its menu, Home X, Y, Z (DF173 G6) with Home's gate. The chosen axis is
+ * homed once the menu has closed: a confirmation opened then keeps its focus (`onHome` true), as
+ * the jog menu's Go to (DF128 GT2).
+ */
+function HomeAxesMenu({
+  disabled,
+  describedBy,
+  onHome,
+}: {
+  disabled: boolean
+  describedBy: string | undefined
+  /** Homes the axis now, or opens its confirmation (true). */
+  onHome: (axis: 'X' | 'Y' | 'Z') => boolean
+}) {
+  const chosen = useRef<'X' | 'Y' | 'Z' | undefined>(undefined)
+  // the axes' items spelled out: a ref written in a helper reads as a ref used in render
+  const shared = { icon: <Icon name="home" />, disabled }
+  return (
+    <Menu
+      label={m.homeAxes}
+      onCloseAutoFocus={(e) => {
+        const axis = chosen.current
+        if (axis === undefined) return
+        chosen.current = undefined
+        if (onHome(axis)) e.preventDefault()
+      }}
+      items={[
+        {
+          ...shared,
+          label: m.homeAxis('X'),
+          description: runMessages.controlTips.homeAxis('X'),
+          onSelect: () => {
+            chosen.current = 'X'
+          },
+        },
+        {
+          ...shared,
+          label: m.homeAxis('Y'),
+          description: runMessages.controlTips.homeAxis('Y'),
+          onSelect: () => {
+            chosen.current = 'Y'
+          },
+        },
+        {
+          ...shared,
+          label: m.homeAxis('Z'),
+          description: runMessages.controlTips.homeAxis('Z'),
+          onSelect: () => {
+            chosen.current = 'Z'
+          },
+        },
+      ]}
+    >
+      <HomeAxesCaret
+        label={m.homeAxes}
+        disabled={disabled}
+        {...(describedBy === undefined ? {} : { 'aria-describedby': describedBy })}
+      />
+    </Menu>
+  )
+}
+
 function Why({ id, reason }: { id: string; reason: string | null }) {
   return reason === null ? null : (
     <p id={id} className={styles['why']}>
@@ -249,16 +334,21 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const [homeOpen, setHomeOpen] = useState(false)
   /** DF173 G6: the axis the open Home confirmation is for (undefined: all, `$H`). */
   const [homeAxis, setHomeAxis] = useState<'X' | 'Y' | 'Z' | undefined>(undefined)
-  const askHome = (axis?: 'X' | 'Y' | 'Z') => {
+  /** Homes now, or opens the confirmation (true) on a real machine not yet homed. */
+  const askHome = (axis?: 'X' | 'Y' | 'Z'): boolean => {
     const ask =
       !advanced &&
       serial &&
       !status.homed &&
       (machineKey === undefined || !skipHome.includes(machineKey))
-    if (!ask) return void a.home(axis === undefined ? {} : { axis })
+    if (!ask) {
+      void a.home(axis === undefined ? {} : { axis })
+      return false
+    }
     setHomeAxis(axis)
     setDontAsk(false)
     setHomeOpen(true)
+    return true
   }
   const [dontAsk, setDontAsk] = useState(false)
   /** DF227 SM1: a plan chosen while simulating, waiting for "Restart the simulation with …?". */
@@ -337,6 +427,8 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const next = manual ? m.info.readyNoPlan : m.info.ready
   const refused = actionError === undefined ? undefined : actionText(actionError, units)
   const refusedTitle = actionError === undefined ? undefined : actionTitle(actionError)
+  /** DF173 G6: connected to a controller built with `H` ($HX, $HY, $HZ). */
+  const singleAxis = connected && status.singleAxisHoming === true
   const ids = {
     home: reasonId(gates.home),
     jog: reasonId(gates.jog),
@@ -653,21 +745,32 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         data-run-homing=""
       >
         <div className={styles['buttons']}>
-          <Button
-            // the next step while GRBL's start-up lock holds (DF46): one primary in the panel
-            // DF134: also after a reset from a hard or soft limit (Home recommended over Unlock)
-            {...(needsHoming(status) || isResetAlarm(status)
-              ? { variant: 'primary' as const }
-              : {})}
-            icon={<Icon name="home" />}
-            disabled={gates.home !== null || busy('run.machine.home')}
-            {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
-            // a real machine not yet homed moves to its corner: confirmed once (run.md § Safety 3)
-            // DF88: unless "Don't ask again" was checked for this library machine
-            onClick={() => askHome()}
-          >
-            {m.home}
-          </Button>
+          {/* DF262: on an `H` build Home is a split button; its caret's menu homes one axis
+              (DF173 G6: $HX, $HY, $HZ), with Home's gate and confirmation */}
+          <span className={styles['split']}>
+            <Button
+              // the next step while GRBL's start-up lock holds (DF46): one primary in the panel
+              // DF134: also after a reset from a hard or soft limit (Home recommended over Unlock)
+              {...(needsHoming(status) || isResetAlarm(status)
+                ? { variant: 'primary' as const }
+                : {})}
+              icon={<Icon name="home" />}
+              disabled={gates.home !== null || busy('run.machine.home')}
+              {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
+              // a real machine not yet homed moves to its corner: confirmed once (run.md § Safety 3)
+              // DF88: unless "Don't ask again" was checked for this library machine
+              onClick={() => void askHome()}
+            >
+              {m.home}
+            </Button>
+            {singleAxis ? (
+              <HomeAxesMenu
+                disabled={gates.home !== null || busy('run.machine.home')}
+                describedBy={gates.home === null ? undefined : ids.home}
+                onHome={askHome}
+              />
+            ) : null}
+          </span>
           {/* DF173 G4: an advanced user may home from a pressed switch whose end is not known */}
           {advanced &&
           homeBlockedBySwitch(status) &&
@@ -719,35 +822,9 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             onGoTo={() => a.openGoTo({ frame: 'work', axis: 'x', zero: 'xy' })}
           />
         </div>
-        {/* DF173 G6: one axis at a time on a controller built with `H` ($HX, $HY, $HZ) */}
-        {connected && status.singleAxisHoming === true ? (
-          <div className={styles['buttons']} role="group" aria-label={m.homeAxes}>
-            {(['X', 'Y', 'Z'] as const).map((axis) => {
-              const done = status.homedAxes?.includes(axis) === true
-              return (
-                <Tooltip
-                  key={axis}
-                  content={m.homeAxis(axis)}
-                  line={runMessages.controlTips.homeAxis(axis)}
-                  side="top"
-                >
-                  <Button
-                    size="sm"
-                    icon={<Icon name="home" />}
-                    disabled={gates.home !== null || busy('run.machine.home')}
-                    {...(gates.home === null ? {} : { 'aria-describedby': ids.home })}
-                    data-homed={done ? '' : undefined}
-                    onClick={() => askHome(axis)}
-                  >
-                    {m.homeAxis(axis)}
-                  </Button>
-                </Tooltip>
-              )
-            })}
-            {status.homedAxes === undefined ? null : (
-              <span className={styles['hint']}>{m.homedAxes(status.homedAxes)}</span>
-            )}
-          </div>
+        {/* DF173 G6: the axes homed one at a time so far ($HX, $HY, $HZ) */}
+        {singleAxis && status.homedAxes !== undefined ? (
+          <p className={styles['hint']}>{m.homedAxes(status.homedAxes)}</p>
         ) : null}
         {/* DF167: the controller's stored work zero before homing, as a label row */}
         {connected && !status.homed ? <StoredWorkZero status={status} units={units} /> : null}
