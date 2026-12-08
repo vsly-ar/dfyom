@@ -37,12 +37,12 @@ import { joinTarget, orderIssue } from './share'
 const Src = z.string().min(1).max(256)
 const Values = z
   .record(z.string(), Src.nullable())
-  .describe('Per pass type keys (plan_pass_types); null resets to the default')
+  .describe('Per pass type keys (plan_pass_types); null resets to default')
 
 /** The feeds inputs of a cutting pass, as `plan.operation.update` took them before PW4. */
 export const PassFeedsArgSchema = z
   .object({
-    level: z.enum(FEEDS_LEVELS).nullable().optional().describe("null = the machine's"),
+    level: z.enum(FEEDS_LEVELS).nullable().optional().describe("null = machine's"),
     load: z.number().min(25).max(120).nullable().optional().describe('% (levels at 60/80/100/120)'),
     presetName: z
       .string()
@@ -80,7 +80,7 @@ export const PassFeedsArgSchema = z
       )
       .optional()
       .describe(
-        'Auto mode only: true locks (others recommended around it; pins the shown value if none entered), false unlocks',
+        'Auto mode only: true locks (others recommended around it; pins shown value if none entered), false unlocks',
       ),
   })
   .describe('Pass feeds (walls/floor: overrides only)')
@@ -92,7 +92,7 @@ export const PassArgSchema = z.object({
     .enum(PASS_TYPES)
     .optional()
     .describe(
-      'Without id: its pass of this type (a removed walls comes back); neither: its cutting pass',
+      'Without id: its pass of this type (a removed walls returns); neither: its cutting pass',
     ),
   enabled: z.boolean().optional(),
   params: Values.optional(),

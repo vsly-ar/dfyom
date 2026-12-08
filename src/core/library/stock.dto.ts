@@ -11,7 +11,7 @@ export const StockValuesDtoSchema = z.object({
   shape: z.literal('block').describe('Rectangular block only'),
   length: quantityDto('length').describe('Size along X'),
   width: quantityDto('length').describe('Size along Y'),
-  thickness: quantityDto('length').describe('Size along Z; its tolerance is the real variation'),
+  thickness: quantityDto('length').describe('Size along Z; its tolerance is real variation'),
   material: z.object({
     name: z.string().min(1).max(NAME_MAX).describe('e.g. "6061-T6", "birch plywood"'),
     class: MaterialClassSchema.describe('Key for feeds-and-speeds presets and DFM hints'),

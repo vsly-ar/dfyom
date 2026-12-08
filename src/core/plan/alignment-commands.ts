@@ -221,7 +221,7 @@ export const planAlignmentSet = defineCommand({
   kind: 'document',
   name: 'plan.alignment.set',
   summary:
-    "Set a setup's alignment points (whole list, cycle order): stock corner, stock edge, or a hole or vertex of an earlier plan operation. Returns WCS X/Y and findings.",
+    "Set a setup's alignment points (whole list, cycle order): stock corner or edge, or a hole or vertex of an earlier plan operation. Returns WCS X/Y and findings.",
   title: () => 'Set alignment points',
   machine: false,
   args: z.object({

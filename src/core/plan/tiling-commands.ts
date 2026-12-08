@@ -31,12 +31,12 @@ const Src = z.string().min(1).max(256)
 /** The `tiling` arg (≈ 0.4 K of tools/list, docs/modes/tiling.md#agent-api). */
 export const TilingArgSchema = z
   .object({
-    axis: z.enum(TILE_AXES).optional().describe('Push along; default the axis over the travel'),
+    axis: z.enum(TILE_AXES).optional().describe('Push along; default axis over travel'),
     overlap: Src.optional().describe('Default 50 mm'),
-    margin: Src.optional().describe('Per side of the window; default 5 mm'),
+    margin: Src.optional().describe('Per side of window; default 5 mm'),
     seam: Src.optional().describe('Clearing past a boundary; default 0.5 mm'),
     aids: z.enum(TILE_AIDS).optional().describe('Overlap aids; default marks'),
-    islands: z.boolean().optional().describe('false: marks only in the waste'),
+    islands: z.boolean().optional().describe('false: marks only in waste'),
   })
   .strict()
 export type TilingArg = z.output<typeof TilingArgSchema>

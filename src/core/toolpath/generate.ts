@@ -305,7 +305,7 @@ export const toolpathGenerateJob = defineCommand({
   kind: 'job',
   name: 'plan.toolpath.generate',
   summary:
-    'Generate the toolpaths of a plan (or some plan operations) in machining order; reports each as generated, cached or failed.',
+    "Generate a plan's toolpaths (or some plan operations') in machining order; reports each as generated, cached or failed.",
   title: () => 'Generate toolpaths',
   machine: false,
   args: z.object({
@@ -386,7 +386,7 @@ export const toolpathGenerateJob = defineCommand({
 export const toolpathGet = defineQuery({
   name: 'plan.toolpath.get',
   summary:
-    "Get a plan operation's toolpath for preview: the current one (stale: false), else the last generated one (stale: true), else null.",
+    "Get a plan operation's toolpath for preview: the current one (stale: false), else the last generated (stale: true), else null.",
   args: z.object({ planId: PlanIdSchema, planOperationId: PlanRecordIdSchema }),
   result: z.object({
     toolpath: ToolpathSchema.nullable(),

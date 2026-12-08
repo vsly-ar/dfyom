@@ -114,8 +114,7 @@ function describe(def: AnyCommand | AnyQueryDef, kind: AgentTool['kind']): strin
   else if (kind === 'effect' && 'machine' in def && def.machine) lines.push('Not undoable.')
   else if (kind === 'document' || kind === 'effect' || kind === 'job') lines.push(KIND_LINES[kind])
   if ('machine' in def && def.machine) lines.push('Affects a machine.')
-  if ('urgent' in def && def.urgent === true)
-    lines.push('Runs immediately, even while other commands wait.')
+  if ('urgent' in def && def.urgent === true) lines.push('Runs immediately, past the queue.')
   return lines.join(' ')
 }
 

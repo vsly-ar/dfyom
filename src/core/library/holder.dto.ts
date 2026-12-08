@@ -26,10 +26,10 @@ export const HolderDtoSchema = z
   .object({
     preset: HolderPresetIdSchema.optional().describe('Fills the sizes not given'),
     nutDiameter: quantityDto('length').optional(),
-    nutLength: quantityDto('length').optional().describe('Nut face (nose) up to the body'),
+    nutLength: quantityDto('length').optional().describe('Nut face (nose) up to body'),
     bodyDiameter: quantityDto('length').optional().describe('≥ nutDiameter'),
     maxShank: quantityDto('length').optional(),
   })
-  .describe('Collet nut and spindle body, for the clamp checks')
+  .describe('Collet nut and spindle body, for clamp checks')
 
 export type HolderDTO = z.output<typeof HolderDtoSchema>

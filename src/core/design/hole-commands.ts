@@ -33,23 +33,21 @@ const params = {
   fastener: z
     .enum(FASTENER_SIZES)
     .nullable()
-    .describe(
-      'Table size (design.fastener.list); with purpose/fit it refills sizes; null = custom',
-    ),
+    .describe('Table size (design.fastener.list); with purpose/fit refills sizes; null = custom'),
   purpose: z.enum(HOLE_PURPOSES).describe('Default clearance; tapDrill: simple only'),
   fit: z.enum(FASTENER_FITS).describe('ISO 273; default normal'),
   diameter: Src.describe('Default from fastener, else 6 mm / 1/4"'),
   bottom: z.enum(DRILL_BOTTOMS).describe('Default through'),
-  depth: Src.describe('From the face; not for through'),
+  depth: Src.describe('From face; not for through'),
   cbDiameter: Src.describe('counterbore, recess; default from fastener'),
   cbDepth: Src.describe('counterbore, recess; default head height + headSink (recess 2 mm)'),
   csDiameter: Src.describe('countersink; default head Ø + 2 × headSink'),
   csAngle: Src.describe('countersink; default 90°'),
   csMethod: z
     .enum(CS_METHODS)
-    .describe("countersink; default chamfer; stepped: cut by the hole's end mill"),
+    .describe("countersink; default chamfer; stepped: the hole's end mill cuts it"),
   csStepdown: Src.describe('stepped; default 1 mm / 1/32"'),
-  headSink: Src.describe('Head below the face, for table defaults; default 0.2 mm'),
+  headSink: Src.describe('Head below face, for table defaults; default 0.2 mm'),
   // H2: a slotted hole (hole-slots-and-round-corners.md § Slotted holes); rotation is an angle
   // string as the shapes' (no description: the primer's operation-args line)
   slotLength: Src.describe('Travel; 0 = round'),

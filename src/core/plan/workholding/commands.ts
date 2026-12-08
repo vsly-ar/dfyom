@@ -119,7 +119,7 @@ const PARAMS: Readonly<Record<WorkholdingKind, readonly string[]>> = {
 const ALL_PARAMS = [...new Set(Object.values(PARAMS).flat())]
 
 const ITEMS_HELP =
-  'The whole list (replaces it), setup frame. toeClamp: edge (uMin left, uMax right, vMin front, vMax back), at (centre along the edge, default middle), width 30, grip 10 (onto the stock), reach 50 (beyond the edge), top 25 (above Z0). vise: axis u|v (jaws close along it), protrusion 5 (stock above the jaws), jawLength 150, jawThickness 20, soft. screw: center [x, y] or hole (bed hole label; size from the bed bolt, top derived), headDiameter 8, top 0. block: center, length, width, rotation 0, bottom (default the table), top. base: type spoilboard|fixturePlate. surface: type tape|vacuum|glue, holds pieces cut free. An item with id keeps it (kind and omitted parameters stay). libraryItemId: place that library device (its sizes; a differing size detaches).'
+  'Whole list (replaces it), setup frame. toeClamp: edge (uMin left, uMax right, vMin front, vMax back), at (centre along edge, default middle), width 30, grip 10 (onto stock), reach 50 (past edge), top 25 (above Z0). vise: axis u|v (jaws close along it), protrusion 5 (stock above jaws), jawLength 150, jawThickness 20, soft. screw: center [x, y] or hole (bed hole label; bed bolt size, top derived), headDiameter 8, top 0. block: center, length, width, rotation 0, bottom (default table), top. base: type spoilboard|fixturePlate. surface: type tape|vacuum|glue, holds pieces cut free. With id: kind and omitted parameters kept. libraryItemId: place that library device (its sizes; a differing size detaches).'
 
 /** The parsed item, or issues at `items.<n>.<param>`. */
 function parseItem(
@@ -438,7 +438,7 @@ export const workholdingSet = defineCommand({
   kind: 'document',
   name: 'plan.workholding.set',
   summary:
-    "Set a setup's workholding (clamps, vise, screws, blocks, base, tape): obstacles toolpaths keep out of and every move is checked against; the clearance height follows.",
+    "Set a setup's workholding (clamps, vise, screws, blocks, base, tape): obstacles toolpaths avoid and every move is checked against; clearance height follows.",
   title: () => 'Set workholding',
   machine: false,
   args: z.object({
@@ -449,9 +449,7 @@ export const workholdingSet = defineCommand({
     auto: z
       .enum(AUTO_KINDS)
       .optional()
-      .describe(
-        'Instead of items: 4 toe clamps in the waste clear of the generated toolpaths (other items stay)',
-      ),
+      .describe('Instead of items: 4 toe clamps in waste clear of toolpaths (other items stay)'),
     autoItemId: ItemIdSchema.optional().describe('The toe clamp auto places; default: the default'),
     margin: Src.optional().describe('Kept around every item; default 2 mm'),
   }),

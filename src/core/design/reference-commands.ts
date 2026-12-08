@@ -139,13 +139,13 @@ export const ABSOLUTE_PATH = /^(\/|[A-Za-z]:[\\/]|\\\\)/
 const FitArg = z.object({
   anchor: AnchorSchema.optional(),
   z: z.enum(FIT_Z).optional(),
-  margin: Src.optional().describe('Kept free on each side in X and Y (length)'),
+  margin: Src.optional().describe('Kept free per side in X and Y (length)'),
   scaleTo: z
     .array(z.enum(FIT_AXES))
     .min(1)
     .max(3)
     .optional()
-    .describe('Scale to the largest size fitting the stock along these axes'),
+    .describe('Scale to largest size fitting stock along these axes'),
 })
 
 const Warnings = z.array(ReferenceWarningSchema)
@@ -505,7 +505,7 @@ const referenceImport = defineCommand({
   kind: 'document',
   name: 'design.reference.import',
   summary:
-    "Import an STL or STEP as a part's reference model, fitted to the stock (default centre + top); a STEP gives one reference per body.",
+    "Import an STL or STEP as a part's reference model, fitted to the stock (default centre + top); a STEP: one reference per body.",
   title: () => 'Import reference',
   machine: false,
   args: z.object({
@@ -523,9 +523,7 @@ const referenceImport = defineCommand({
     orientation: z
       .enum(ORIENTATIONS)
       .optional()
-      .describe(
-        'STEP: file (default), layFlat (largest flat face down) or the body axis turned up',
-      ),
+      .describe('STEP: file (default), layFlat (largest flat face down) or body axis up'),
     turnZ: z
       .union(
         Z_TURNS.map((t) => z.literal(t)) as [
@@ -536,23 +534,21 @@ const referenceImport = defineCommand({
         ],
       )
       .optional()
-      .describe('STEP: deg about Z after the orientation (layFlat default: X the longer side)'),
+      .describe('STEP: deg about Z after orientation (layFlat default: X longer side)'),
     asParts: z
       .boolean()
       .optional()
       .describe(
-        "STEP: a new part per body, own stock = bounds + margin (fit.margin, 5 mm), this part's material",
+        "STEP: a part per body, own stock = bounds + margin (fit.margin, 5 mm), this part's material",
       ),
-    thickness: Src.optional().describe(
-      'STEP asParts: the stock thickness (default the body height)',
-    ),
+    thickness: Src.optional().describe('STEP asParts: stock thickness (default body height)'),
     // IM5 (import.md § Change detection and update)
     update: z
       .object({ referenceId: ReferenceIdSchema })
       .optional()
       .describe('Re-read the file into this reference, placement kept'),
     // IM9: the model dialog's bodies list (import.md § UI)
-    preview: z.boolean().optional().describe('STEP: list the bodies only'),
+    preview: z.boolean().optional().describe('STEP: list bodies only'),
   }),
   result: z.object({
     referenceId: ReferenceIdSchema.optional().describe('Absent with preview'),
@@ -1065,7 +1061,7 @@ const referenceUpdate = defineCommand({
   kind: 'document',
   name: 'design.reference.update',
   summary:
-    'Change a reference (rotation: deg, x then y then z; position: min corner), then turn it by 90° steps, then fit it onto the stock (u = X, v = Y).',
+    'Change a reference (rotation: deg, x then y then z; position: min corner), then turn by 90° steps, then fit onto the stock (u = X, v = Y).',
   title: (a) =>
     a.fit !== undefined
       ? 'Fit reference to stock'
@@ -1576,7 +1572,7 @@ const referenceFind = defineAsyncQuery({
   name: 'design.reference.find',
   async: true,
   summary:
-    'Read the reference from a stock face (face frame, mm): levels (flat floors, both sides), section (fitted loops at a depth, corner radii), holes (grouped, args to send) or operations (suggested; what is not 2.5D).',
+    'Read the reference from a stock face (face frame, mm): levels (flat floors, both sides), section (fitted loops at a depth, corner radii), holes (grouped, args to send) or operations (suggested; not 2.5D).',
   args: z.object({
     partId: PartIdSchema,
     referenceId: ReferenceIdSchema.optional().describe('Default: the only one'),
@@ -1587,7 +1583,7 @@ const referenceFind = defineAsyncQuery({
     minArea: z.number().nonnegative().optional().describe('levels: mm², default 1'),
     limit: z.number().int().min(1).max(256).optional().describe('levels 32, holes 64'),
     maxDiameter: z.number().positive().max(500).optional().describe('holes: mm, default 50'),
-    depth: Src.optional().describe('section (required): below the face, length'),
+    depth: Src.optional().describe('section (required): below face, length'),
     tolerance: z.number().min(0.001).max(1).optional().describe('section: mm, default 0.01'),
     cornerAngle: z.number().min(1).max(90).optional().describe('section: deg, default 15'),
     loops: z.enum(['all', 'outer', 'holes']).optional(),
@@ -1828,7 +1824,7 @@ const referenceCompare = defineCommand({
   kind: 'job',
   name: 'design.reference.compare',
   summary:
-    'Compare the evaluated part (source plan: its simulated cut, |dev| statistics, causes) with its reference (part frame, mm): missing and extra regions over threshold, with the surfaces and operations they touch.',
+    'Compare the evaluated part (source plan: its simulated cut, |dev| statistics, causes) with its reference (part frame, mm): missing and extra regions over threshold, with surfaces and operations touched.',
   title: () => 'Compare with reference',
   machine: false,
   args: z.object({
@@ -1837,7 +1833,7 @@ const referenceCompare = defineCommand({
     source: z
       .object({ kind: z.enum(['part', 'plan', 'simulation']), planId: z.string().optional() })
       .describe(
-        "part: the evaluated design; plan: needs planId; simulation: the running simulation's stock vs its plan's part",
+        "part: evaluated design; plan: needs planId; simulation: running simulation's stock vs its plan's part",
       ),
     threshold: z.number().min(0.001).max(10).optional().describe('mm, default 0.1'),
     limit: z.number().int().min(1).max(COMPARE_PIECES_MAX).optional().describe('default 10'),

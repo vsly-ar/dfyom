@@ -305,7 +305,7 @@ export const runConnectionOpen = defineCommand({
   kind: 'effect',
   name: 'run.connection.open',
   summary:
-    "Connect to the virtual machine, emulating the plan's machine copy (planId) or a library machine (machineId, no plan needed). target 'serial' (a real GRBL controller on path) is for the user in the app only.",
+    "Connect to the virtual machine emulating the plan's machine copy (planId) or a library machine (machineId, no plan needed). target 'serial' (real GRBL on path): user, in the app only.",
   title: (a) =>
     (a as { target?: string }).target === 'serial'
       ? 'Connect to the machine'
@@ -314,7 +314,7 @@ export const runConnectionOpen = defineCommand({
   args: z.object({
     target: z
       .enum(['virtual', 'serial'])
-      .describe('virtual: the GRBL emulator; serial: a real controller (UI only)'),
+      .describe('virtual: GRBL emulator; serial: a real controller (UI only)'),
     path: z
       .string()
       .min(1)
@@ -329,10 +329,10 @@ export const runConnectionOpen = defineCommand({
       .default(DEFAULT_BAUD)
       .describe('Baud rate (target serial)'),
     planId: PlanIdSchema.optional().describe(
-      'The plan whose machine copy the virtual machine emulates; or give machineId',
+      'Plan whose machine copy virtual machine emulates; or machineId',
     ),
     machineId: ItemIdSchema.optional().describe(
-      'A library machine to emulate without a plan (manual control); or give planId',
+      'Library machine to emulate without a plan (manual control); or planId',
     ),
     homing: z
       .boolean()
@@ -342,9 +342,7 @@ export const runConnectionOpen = defineCommand({
     prepare: z
       .boolean()
       .default(false)
-      .describe(
-        'Plans only: home at once and set the work zero so the stock sits centred on the table',
-      ),
+      .describe('Plans only: home at once, set work zero so stock sits centred on table'),
   }),
   result: ControllerInfoSchema.extend({
     settingsCheck: SettingsCheckSchema.optional().describe(
@@ -476,7 +474,7 @@ export const runConnectionClose = defineCommand({
 export const runMachineHome = defineCommand({
   kind: 'job',
   name: 'run.machine.home',
-  summary: 'Home the machine ($H); takes seconds, so it is a job.',
+  summary: 'Home the machine ($H); a job (takes seconds).',
   title: () => 'Home',
   machine: true,
   // GRBL ignores a feed hold during a homing cycle (DF82): only Stop (a reset) stops it
@@ -485,14 +483,12 @@ export const runMachineHome = defineCommand({
     force: z
       .boolean()
       .default(false)
-      .describe(
-        'Home although a limit switch is pressed whose end is not known to be the homing end (advanced)',
-      ),
+      .describe('Home although a pressed limit switch is not known to be at homing end (advanced)'),
     axis: z
       .enum(['X', 'Y', 'Z'])
       .optional()
       .describe(
-        'Home this axis only ($HX/$HY/$HZ, on a controller built with H); the machine counts as homed once all three are',
+        'Home this axis only ($HX/$HY/$HZ, controller built with H); homed once all three are',
       ),
   }),
   result: z.object({ workZero: Vec3Schema.describe('G54 in machine coordinates (mm)') }),
@@ -532,7 +528,7 @@ export const runMachineResetUnlock = defineCommand({
   kind: 'effect',
   name: 'run.machine.resetUnlock',
   summary:
-    'After a hard or soft limit alarm: reset the controller if it still waits for one, then unlock ($X). Moves nothing; after a hard limit a homed machine stays homed but unverified (home before a run).',
+    'After a hard or soft limit alarm: reset the controller if it still waits for one, then unlock ($X). Moves nothing; after a hard limit homed stays but unverified (home before a run).',
   title: () => 'Reset and unlock',
   machine: true,
   args: Empty,
@@ -549,7 +545,7 @@ export const runMachineBackOff = defineCommand({
   kind: 'job',
   name: 'run.machine.backOff',
   summary:
-    'After a hard limit (ALARM:1) raised by a jog: reset if needed, unlock ($X) and jog distance mm off the switch, against the last jog, at a slow feed. Homed stays, but unverified: home again before a run.',
+    "After a jog's hard limit (ALARM:1): reset if needed, unlock ($X), jog distance mm off the switch against the last jog, slowly. Homed stays but unverified: home before a run.",
   title: () => 'Unlock and back off',
   machine: true,
   pause: {
@@ -708,7 +704,7 @@ export const runMachineJog = defineCommand({
   kind: 'effect',
   name: 'run.machine.jog',
   summary:
-    'Jog to a machine position (to) or by a distance (by) in mm at feed mm/min, or continuously to the travel edge (continuous); resolves when GRBL accepted it, motion continues.',
+    'Jog to a machine position (to), by a distance (by) in mm at feed mm/min, or to the travel edge (continuous); resolves once GRBL accepts it, motion continues.',
   title: () => 'Jog',
   machine: true,
   args: z
@@ -720,7 +716,7 @@ export const runMachineJog = defineCommand({
         .boolean()
         .optional()
         .describe(
-          'Hold to jog: with by (one axis, its sign the direction) move to the travel edge until run.machine.jogCancel',
+          'Hold to jog: with by (one axis, sign = direction) to travel edge until run.machine.jogCancel',
         ),
     })
     .refine((a) => (a.to === undefined) !== (a.by === undefined), 'give exactly one of to or by')
@@ -759,12 +755,12 @@ export const runWorkZeroSet = defineCommand({
   kind: 'effect',
   name: 'run.workZero.set',
   summary:
-    'Set the work zero (G54) of the given axes at the current position (or so the current position gets values, mm); allowed when Idle and during a tool change.',
+    'Set the work zero (G54) of the given axes at the current position (or so it gets values, mm); when Idle or at a tool change.',
   title: () => 'Set work zero',
   machine: true,
   args: z.object({
     axes: z.array(z.enum(AXES)).min(1).max(3).describe('Axes to zero'),
-    values: Vec3Schema.optional().describe('Work coordinates of the current position (mm)'),
+    values: Vec3Schema.optional().describe('Work coordinates of current position (mm)'),
   }),
   result: z.object({ workZero: Vec3Schema.describe('New G54 in machine coordinates (mm)') }),
   async run(_doc, args, ctx) {
@@ -786,7 +782,7 @@ export const runMachineReset = defineCommand({
   kind: 'effect',
   name: 'run.machine.reset',
   summary:
-    'Reset the controller at once (0x18): the emergency path; a running job fails, motion in progress raises ALARM:3.',
+    'Reset the controller at once (0x18): emergency path; a running job fails, motion in progress raises ALARM:3.',
   title: () => 'Reset machine',
   machine: true,
   urgent: true,
@@ -810,18 +806,18 @@ export const runJobContinue = defineCommand({
         .number()
         .int()
         .optional()
-        .describe('Tool change number (job.toolChange.n); default: the current wait'),
+        .describe('Tool change number (job.toolChange.n); default current wait'),
       pause: z
         .number()
         .int()
         .optional()
-        .describe('Program pause (M0) number (job.pause); default: the current wait'),
+        .describe('Program pause (M0) number (job.pause); default current wait'),
       line: z
         .number()
         .int()
         .optional()
         .describe(
-          "The wait's program line (job.line): a late retry naming it never ends a later wait at the same tool",
+          "Wait's program line (job.line): a late retry naming it never ends a later wait at same tool",
         ),
     })
     .refine(
@@ -966,7 +962,7 @@ export const runPortsScan = defineCommand({
 export const runStatusGet = defineQuery({
   name: 'run.status.get',
   summary:
-    "Get the machine status: connection, state, homed, positions, work zero, feed, spindle and the running job; a setup's stockCorner once X/Y zero is set.",
+    "Machine status: connection, state, homed, positions, work zero, feed, spindle, running job; a setup's stockCorner once X/Y zero is set.",
   args: z.object({ planId: PlanIdSchema.optional(), setupId: z.string().optional() }),
   result: RunStatusSchema.extend({
     stockCorner: z.object({ x: z.number(), y: z.number() }).exactOptional(),
@@ -1008,7 +1004,7 @@ function setupStockCorner(
 export const runSettingsCheck = defineQuery({
   name: 'run.settings.check',
   summary:
-    "A serial connection's settings check now: the controller's $$ against the plan's machine copy (planId) or a library machine (machineId); none without a serial connection.",
+    "Check a serial connection's settings now: the controller's $$ against the plan's machine copy (planId) or a library machine (machineId); none if not serial.",
   args: z.object({
     planId: PlanIdSchema.optional(),
     machineId: ItemIdSchema.optional(),
@@ -1059,7 +1055,7 @@ export const runSettingsWrite = defineCommand({
   kind: 'effect',
   name: 'run.settings.write',
   summary:
-    'Write GRBL $ settings (Idle or Alarm, nothing running), each to its ok/error, then read $$ back; per-setting results.',
+    'Write GRBL $ settings (Idle or Alarm, nothing running), each to ok/error, then read $$ back; per-setting results.',
   title: (a) => {
     const n = (a as { changes?: unknown[] }).changes?.length ?? 0
     return n === 1 ? 'Write 1 GRBL setting' : `Write ${n} GRBL settings`
@@ -1071,7 +1067,7 @@ export const runSettingsWrite = defineCommand({
       .min(1)
       .max(SETTINGS_WRITE_MAX)
       .describe('Settings to write, e.g. [{ n: 110, value: 4000 }]'),
-    reason: z.enum(SETTINGS_WRITE_REASONS).default('edit').describe("The backup's reason"),
+    reason: z.enum(SETTINGS_WRITE_REASONS).default('edit').describe("Backup's reason"),
   }),
   result: SettingsWriteOutcomeSchema.extend({
     warnings: z.array(z.object({ n: z.number(), kind: z.enum(SETTING_WARNINGS) })),
@@ -1196,7 +1192,7 @@ export const runMachineProbeZ = defineCommand({
   kind: 'job',
   name: 'run.machine.probeZ',
   summary:
-    'Touch plate: probe Z down (G38.2 seek, back off, slow G38.2), set G54 Z so the plate top is Z = plateThickness, retract. Works from any height: homed, the seek may reach the Z travel bottom (or 1 mm above a known bed). Idle or at a tool change. A miss is ALARM:5.',
+    'Touch plate: probe Z down (G38.2 seek, back off, slow G38.2), set G54 Z so plate top = plateThickness, retract. From any height: homed, the seek may reach Z travel bottom (or 1 mm above a known bed). Idle or at a tool change; a miss is ALARM:5.',
   title: () => 'Probe Z',
   machine: true,
   // job.pause is a feed hold, paused once the controller reports Hold:0 (DF82)

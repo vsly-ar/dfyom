@@ -153,9 +153,7 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
   const len = () => q('length')
   const point = (what: string) => z.tuple([len(), len()]).describe(`[x, y] ${what}`)
   const dflt = <T extends z.ZodType>(s: T) => (mode === 'dto' ? s : s.optional())
-  const op = dflt(z.enum(SHAPE_OPS)).describe(
-    'With the items before; default add (the first item adds)',
-  )
+  const op = dflt(z.enum(SHAPE_OPS)).describe('With items before; default add (first item adds)')
   const rotation = q('angle').optional().describe('Counter-clockwise about center, default 0')
   const segment = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('line'), to: point('end') }),
@@ -164,11 +162,11 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       to: point('end'),
       radius: len().describe('≥ half the chord'),
       cw: dflt(z.boolean()).describe('Clockwise; default false'),
-      large: z.boolean().optional().describe('The arc over 180°; default false'),
+      large: z.boolean().optional().describe('Arc over 180°; default false'),
     }),
     z.object({
       kind: z.literal('tangentArc'),
-      to: point('end').describe('[x, y] end; tangent to the previous segment'),
+      to: point('end').describe('[x, y] end; tangent to previous segment'),
     }),
   ])
   return z.discriminatedUnion('kind', [
@@ -190,7 +188,7 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       op,
       center: point('centre'),
       length: len().describe('Overall size along x (≥ width)'),
-      width: len().describe('Size along y: the end diameter'),
+      width: len().describe('Size along y: end diameter'),
       rotation,
     }),
     z.object({
@@ -201,9 +199,7 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       diameter: len(),
       across: z.enum(POLYGON_ACROSS).optional().describe('diameter across corners (default)'),
       cornerRadius: len().optional().describe('Default 0'),
-      rotation: q('angle')
-        .optional()
-        .describe('Counter-clockwise; at 0 a flat side is at the bottom'),
+      rotation: q('angle').optional().describe('Counter-clockwise; at 0 a flat side is at bottom'),
     }),
     z.object({
       kind: z.literal('path'),

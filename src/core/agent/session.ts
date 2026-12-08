@@ -122,7 +122,7 @@ const LogArgs = z.object({
   names: z
     .array(z.string())
     .optional()
-    .describe('Only these command names (history.undo/history.redo for undo/redo)'),
+    .describe('Only these command names (undo/redo: history.undo/history.redo)'),
   limit: z.number().int().min(1).max(1000).default(100),
 })
 
@@ -132,7 +132,7 @@ export const SESSION_TOOLS: readonly SessionToolDef[] = [
   {
     name: 'project.bind',
     summary:
-      'Bind this session to an open project; project tools then act on it. project.open, project.create and project.recovery.resolve bind automatically.',
+      'Bind this session to an open project for the project tools. project.open, project.create and project.recovery.resolve bind automatically.',
     args: z.object({ key: KeyArg }),
     result: z.object({ key: z.string(), revision: z.number().int() }),
     // changes which project the session's tools act on: not read-only
@@ -141,7 +141,7 @@ export const SESSION_TOOLS: readonly SessionToolDef[] = [
   {
     name: 'project.log.list',
     summary:
-      'List action-log events of the bound project (what the user and other agents did); gap = events were dropped, re-query what you need.',
+      'List action-log events of the bound project (what the user and other agents did); gap = events dropped, re-query what you need.',
     args: LogArgs,
     result: z.object({
       events: z.array(z.record(z.string(), z.unknown())),
@@ -153,7 +153,7 @@ export const SESSION_TOOLS: readonly SessionToolDef[] = [
   {
     name: 'job.wait',
     summary:
-      'Wait until a job finishes, a run waits for the operator (waiting) or the timeout passes; returns job.get (timedOut: true if still running). Cancelling the wait never stops the job.',
+      'Wait until a job finishes, a run waits for the operator (waiting) or timeout passes; returns job.get (timedOut: true if running). Cancelling the wait never stops the job.',
     args: z.object({
       // No description: ids come from results (primer; llm-api.md#schemas).
       jobId: z.string(),

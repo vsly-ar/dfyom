@@ -287,7 +287,7 @@ const SplitArg = z
           .array(z.object({ level: z.number().int().min(0), at: z.tuple([Src, Src]) }))
           .max(64)
           .optional()
-          .describe('level: index in levels; at: part X, Y. Levels without holes get placed'),
+          .describe('level: index in levels; at: part X, Y. Levels without holes: placed'),
       })
       .nullable()
       .optional()
@@ -295,7 +295,7 @@ const SplitArg = z
     useStocks: z.boolean().optional().describe('Pieces on library stocks; absent keeps'),
   })
   .nullable()
-  .describe('The whole split; null removes it and its pieces')
+  .describe('Whole split; null removes it and its pieces')
 
 const PieceOut = z.object({
   partId: PartIdSchema,
@@ -308,7 +308,7 @@ const splitSet = defineCommand({
   kind: 'document',
   name: 'design.split.set',
   summary:
-    'Split a part into pieces by lines (straight or an open shape) and levels; pieces are derived parts kept in sync, each with its own blank.',
+    'Split a part into pieces by lines (straight or an open shape) and levels; pieces: derived parts kept in sync, each with own blank.',
   title: () => 'Split part',
   machine: false,
   args: z.object({

@@ -52,7 +52,7 @@ const CellArg = z
         ctx.addIssue({ code: 'custom', path: [k], message: `A ${c.kind} cell needs ${k}` })
   })
   .describe(
-    'circle: diameter; rectangle: length, width, cornerRadius? (or "round"), round?; obround: length, width; polygon: sides, diameter, across?, cornerRadius?; shape: shapeId (a closed shape, centred by its box). Centred on each node, turned by rotation. Default circle 8 mm / 5/16"',
+    'circle: diameter; rectangle: length, width, cornerRadius? (or "round"), round?; obround: length, width; polygon: sides, diameter, across?, cornerRadius?; shape: shapeId (closed, box centred). On each node, turned by rotation. Default circle 8 mm / 5/16"',
   )
 
 const params = {
@@ -60,31 +60,31 @@ const params = {
   lattice: z
     .enum(PATTERN_LATTICES)
     .describe(
-      'staggered: odd rows shifted half a pitch; hex: rows 60° apart; polar: rings; radial: count cells on one circle, facing out. Default staggered',
+      'staggered: odd rows shifted half a pitch; hex: rows 60° apart; polar: rings; radial: count cells on a circle, facing out. Default staggered',
     ),
   count: Src.describe('radial'),
   radius: Src.describe('radial'),
   spacing: z
     .union([z.object({ gap: Src }), z.object({ pitch: PointArg })])
     .describe(
-      'gap: web between cell boxes (polar: between circumcircles; default 2 mm / 1/16"), or pitch [along rows, between rows]',
+      'gap: web between cell boxes (polar: circumcircles; default 2 mm / 1/16"), or pitch [along rows, between rows]',
     ),
   alternate: z.enum(['none', 'flip']).describe('flip: every other cell turned 180°'),
-  angle: Src.describe('Turns the whole lattice about origin; default 0°'),
-  origin: PointArg.nullable().describe('A node; null = centre of the area'),
+  angle: Src.describe('Turns whole lattice about origin; default 0°'),
+  origin: PointArg.nullable().describe('A node; null = centre of area'),
   boundary: z
     .object({ shapeId: z.string(), center: PointArg, rotation: Src.optional() })
     .nullable()
     .describe(
-      'Closed shape (keep-outs: its subtract items), box centre at center; null = face (on a pattern floor: its cells)',
+      'Closed shape (keep-outs: its subtract items), box centre at center; null = face (pattern floor: its cells)',
     ),
   margin: z
     .union([Src, PointArg])
-    .describe('Uncut border inside the boundary, or [u, v]; default 5 mm / 3/16"'),
-  fit: z.enum(['whole', 'clip']).describe('clip: cut cells at the border (slivers dropped)'),
+    .describe('Uncut border inside boundary, or [u, v]; default 5 mm / 3/16"'),
+  fit: z.enum(['whole', 'clip']).describe('clip: cut cells at border (slivers dropped)'),
   invert: z.boolean().describe('Cells stand as islands'),
   depth: Src.describe('Below on; default 1 mm / 1/32"'),
-  through: z.boolean().describe('Cells cut through the stock'),
+  through: z.boolean().describe('Cells cut through stock'),
   chamfer: z
     .object({
       width: Src.optional(),
@@ -94,7 +94,7 @@ const params = {
     .strict()
     .nullable()
     .describe(
-      'Edge chamfer round every cell; default 0.5 mm, 90°, top (bottom: through); null = none',
+      'Edge chamfer round each cell; default 0.5 mm, 90°, top (bottom: through); null = none',
     ),
   fold: z
     .string()
@@ -111,7 +111,7 @@ const spec: FeatureCommandSpec<typeof params, Pattern> = {
   required: [],
   // the heatsink recipe (pattern-presets.md § Agent API, Q210: no preset argument)
   addSummary:
-    'Add a pattern feature and its operations at the end of the part. Heatsink fins: cell rectangle (length = face, width = slot, rotation 90°), square lattice, gap = fin, margin [wall, 0]; pins: cell = pin (square or circle), square or staggered lattice, gap = channel, margin 0, invert; radial fins: slot cell on radial, radius = mid-slot.',
+    'Add a pattern feature and its operations at the end of the part. Heatsink fins: rectangle cell (length = face, width = slot, rotation 90°), square lattice, gap = fin, margin [wall, 0]; pins: pin cell (square/circle), square or staggered lattice, gap = channel, margin 0, invert; radial fins: slot cell, radial, radius = mid-slot.',
   // listed as sketches: the full args are add's (tools/list budget, P2)
   updateParams: {
     cell: listedAs('object', 'design.pattern.add cell'),

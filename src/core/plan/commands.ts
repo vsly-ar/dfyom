@@ -382,7 +382,7 @@ const planCreate = defineCommand({
   kind: 'document',
   name: 'plan.create',
   summary:
-    'Create a draft plan of a part: design snapshot, one setup per face direction, every operation with a suggested tool.',
+    'Create a draft plan of a part: design snapshot, a setup per face direction, every operation with a suggested tool.',
   title: () => 'Create plan',
   machine: false,
   // apply first: docs/architecture/apply.md#implicit-apply
@@ -426,8 +426,7 @@ const planCreate = defineCommand({
 const planDuplicate = defineCommand({
   kind: 'document',
   name: 'plan.duplicate',
-  summary:
-    'Copy a plan with its design snapshot and library copies; the copy starts as settledDesign.',
+  summary: 'Copy a plan with its design snapshot and library copies; the copy is settledDesign.',
   title: () => 'Duplicate plan',
   machine: false,
   args: z.object({ ...PlanArg, name: z.string().min(1).max(NAME_MAX).optional() }),
@@ -516,11 +515,11 @@ const planStatusSet = defineCommand({
   applyFirst: (a) => a.status === 'draft' || a.status === undefined,
   args: z.object({
     ...PlanArg,
-    status: PlanStatusSchema.optional().describe('Omit to un-archive (restores the previous one)'),
+    status: PlanStatusSchema.optional().describe('Omit to un-archive (restores previous one)'),
     discardPlanEdits: z
       .boolean()
       .optional()
-      .describe('Back to draft rebuilds from the design; true discards plan-only edits'),
+      .describe('Back to draft rebuilds from design; true discards plan-only edits'),
   }),
   result: Empty,
   run(draft, args, ctx) {
@@ -555,7 +554,7 @@ const planRebuild = defineCommand({
   kind: 'document',
   name: 'plan.rebuild',
   summary:
-    'Replace the plan’s design snapshot with the current design; plan operations keep their tools and settings.',
+    'Replace the plan’s design snapshot with the current design; plan operations keep tools and settings.',
   title: () => 'Rebuild plan from design',
   machine: false,
   // apply first: docs/architecture/apply.md#implicit-apply
@@ -582,7 +581,7 @@ const libraryItemUpdate = defineCommand({
   kind: 'document',
   name: 'plan.libraryItem.update',
   summary:
-    "Re-import one of the plan's library copies (stock, machine, tool or workholding) from the library.",
+    'Re-import a library copy of the plan (stock, machine, tool or workholding) from the library.',
   title: () => 'Update plan copy from library',
   machine: false,
   args: z.object({
@@ -708,7 +707,7 @@ const designOperationRevert = defineCommand({
   kind: 'document',
   name: 'plan.design.operation.revert',
   summary:
-    "Revert the plan-only edits of a plan operation's design operations to the design snapshot as taken (settledDesign).",
+    "Revert plan-only edits of a plan operation's design operations to the design snapshot as taken (settledDesign).",
   title: () => 'Revert to design',
   machine: false,
   args: z.object({ ...PlanArg, planOperationId: PlanRecordIdSchema }),
@@ -1003,29 +1002,29 @@ const setupUpdate = defineCommand({
   args: z.object({
     ...SetupArg,
     name: z.string().min(1).max(NAME_MAX).optional(),
-    rotation: z.literal(SETUP_ROTATIONS).optional().describe('Degrees about the spindle axis'),
+    rotation: z.literal(SETUP_ROTATIONS).optional().describe('Degrees about spindle axis'),
     clearanceHeight: Src.optional().describe(
-      "Up from the stock top; > retractHeight; 'auto' follows the workholding",
+      "Up from stock top; > retractHeight; 'auto' follows workholding",
     ),
-    retractHeight: Src.optional().describe("Up from the operation's on surface; > 0"),
+    retractHeight: Src.optional().describe("Up from operation's on surface; > 0"),
     retraction: z.enum(RETRACTIONS).optional().describe('full: links at clearance'),
     clampHeight: Src.nullable().optional().describe('Above stock top; null = unknown'),
     zero: SetupZeroArgSchema.optional().describe(
-      '[x, y] from the up face front-left corner, or a point; null = corner',
+      '[x, y] from up face front-left corner, or a point; null = corner',
     ),
     tiling: TilingArgSchema.nullable()
       .optional()
-      .describe('Tile along X or Y (stock past the travel); null = untile'),
+      .describe('Tile along X or Y (stock past travel); null = untile'),
     placement: PlacementArgSchema.optional().describe(
-      'Stock corner from the travel left/front ends; null = anywhere',
+      'Stock corner from travel left/front ends; null = anywhere',
     ),
     fixture: z
       .enum(TILT_FIXTURES)
       .optional()
-      .describe('Tilted setup only: what holds the angle (default wedge)'),
+      .describe('Tilted setup only: what holds angle (default wedge)'),
     fixtureHeight: Src.nullable()
       .optional()
-      .describe('Tilted: fixture under the stock; null = unknown'),
+      .describe('Tilted: fixture under stock; null = unknown'),
     passOrder: z
       .union([
         z.array(z.string().min(1).max(200)).min(1),
@@ -1033,7 +1032,7 @@ const setupUpdate = defineCommand({
       ])
       .optional()
       .describe(
-        "Every pass id of the setup in the new order, or 'byTool' / 'byOperation'; 'share' joins passes where safe",
+        "Every pass id of setup in new order, or 'byTool' / 'byOperation'; 'share' joins passes where safe",
       ),
   }),
   result: z.object({ setupIds: z.array(PlanRecordIdSchema).optional() }),
@@ -1173,7 +1172,7 @@ const setupSplit = defineCommand({
   kind: 'document',
   name: 'plan.setup.split',
   summary:
-    'Move plan operations of a setup into a new setup of the same direction right after it (e.g. rough the top, flip, finish the top later).',
+    'Move plan operations of a setup into a new setup of the same direction right after it (e.g. rough top, flip, finish top later).',
   title: () => 'Split setup',
   machine: false,
   args: z.object({
@@ -1204,7 +1203,7 @@ const setupMerge = defineCommand({
   kind: 'document',
   name: 'plan.setup.merge',
   summary:
-    'Join setups of the same direction into the first of them in machining order; different directions fail with plan.setup.',
+    'Join setups of the same direction into the first in machining order; different directions fail with plan.setup.',
   title: () => 'Merge setups',
   machine: false,
   args: z.object({ ...PlanArg, setupIds: z.array(PlanRecordIdSchema).min(2) }),
@@ -1236,7 +1235,7 @@ const setupMove = defineCommand({
   kind: 'document',
   name: 'plan.setup.move',
   summary:
-    'Move a setup in the setup order; operations must stay after the ones whose surfaces they start from.',
+    'Move a setup in the order; operations must stay after the ones whose surfaces they start from.',
   title: () => 'Move setup',
   machine: false,
   args: z.object({
@@ -1272,7 +1271,7 @@ const operationUpdate = defineCommand({
   kind: 'document',
   name: 'plan.operation.update',
   summary:
-    "Change a plan operation's passes (their parameters, feeds and speeds, preset or auto mode, locks; separate, join or remove), stickout, or its tool run's Z reference.",
+    "Change a plan operation's passes (parameters, feeds and speeds, preset or auto mode, locks; separate, join or remove), stickout, or its tool run's Z reference.",
   title: () => 'Update plan operation',
   machine: false,
   args: z.object({
@@ -1280,10 +1279,10 @@ const operationUpdate = defineCommand({
     passes: z
       .array(PassArgSchema)
       .optional()
-      .describe("Edits of the operation's passes, in order (plan_get setups[].passes)"),
+      .describe('Edits of its passes, in order (plan_get setups[].passes)'),
     stickout: Src.nullable()
       .optional()
-      .describe("For its tool run; null = the tool's stickout, else flute length"),
+      .describe("For its tool run; null = tool's stickout, else flute length"),
     zRef: z
       .object({
         surface: z
@@ -1292,12 +1291,12 @@ const operationUpdate = defineCommand({
           .max(200)
           .optional()
           .describe('stock.top or <operation id>.floor (toolRuns[].zRef.candidates)'),
-        at: z.tuple([Src, Src]).optional().describe('Touch-off spot X, Y in the setup WCS'),
+        at: z.tuple([Src, Src]).optional().describe('Touch-off spot X, Y in setup WCS'),
       })
       .nullable()
       .optional()
       .describe(
-        "Its tool run's Z reference (plan_get toolRuns[].zRef); surface absent = the default surface's spot moved; null = the default",
+        "Its tool run's Z reference (plan_get toolRuns[].zRef); no surface = default surface, spot moved; null = default",
       ),
     // PW9: the drawing's dimension positions (layout only, docs/plans/proposal-plan-workbench.md#implementation-pw9)
     drawing: z
@@ -1836,12 +1835,12 @@ const operationMove = defineCommand({
   kind: 'document',
   name: 'plan.operation.move',
   summary:
-    'Move a plan operation (or a block: count) in the machining order, also into another setup of the same direction; it stays after the operations whose surfaces it starts from.',
+    'Move a plan operation (or a block: count) in the machining order, also into another setup of the same direction; it stays after those whose surfaces it starts from.',
   title: () => 'Move plan operation',
   machine: false,
   args: z.object({
     ...PlanOpArg,
-    toIndex: z.number().int().min(0).describe('New 0-based position in the target setup'),
+    toIndex: z.number().int().min(0).describe('New 0-based position in target setup'),
     toSetupId: PlanRecordIdSchema.optional().describe('Same direction; default its own setup'),
     count: z
       .number()
@@ -1890,7 +1889,7 @@ const toolAssign = defineCommand({
   kind: 'document',
   name: 'plan.tool.assign',
   summary:
-    "Assign a library tool to a plan operation (the plan takes or reuses a copy) and reset its preset; toolSource 'plan': rebuilds keep it.",
+    "Assign a library tool to a plan operation (plan takes or reuses a copy), reset its preset; toolSource 'plan': rebuilds keep it.",
   title: () => 'Assign tool',
   machine: false,
   args: z.object({ ...PlanOpArg, toolLibraryItemId: ItemIdSchema }),
@@ -2214,7 +2213,7 @@ const LevelRowDTO = z.object({
 const operationList = defineQuery({
   name: 'plan.operation.list',
   summary:
-    'List the plan operations in machining order with tool, preset, resolved feeds and speeds (with source per field) and strategy.',
+    'List the plan operations in machining order with tool, preset, resolved feeds and speeds (source per field) and strategy.',
   args: z.object(PlanArg),
   result: z.object({
     operations: z.array(
@@ -2492,7 +2491,7 @@ function rankedPresetsOf(
 const operationFeedsGet = defineQuery({
   name: 'plan.operation.feeds.get',
   summary:
-    "Explain a plan operation's feeds and speeds: calculator inputs, each field's source and formulas, and surface speed, chip thinning, power and spindle load.",
+    "Explain a plan operation's feeds and speeds: calculator inputs, each field's source and formulas, surface speed, chip thinning, power and spindle load.",
   args: z.object(PlanOpArg),
   result: z.object({
     auto: AutoDTO,
@@ -2679,7 +2678,7 @@ const operationFeedsGet = defineQuery({
 const staleList = defineQuery({
   name: 'plan.stale.list',
   summary:
-    'List what is stale in a plan: operations changed or removed in the design or edited in the plan, and library copies whose item changed or was removed.',
+    'List what is stale in a plan: operations changed or removed in the design or edited in the plan, library copies whose item changed or went.',
   args: z.object(PlanArg),
   result: z.object({
     pendingApply: z
@@ -2744,7 +2743,7 @@ const staleList = defineQuery({
 const toolSuggest = defineQuery({
   name: 'plan.tool.suggest',
   summary:
-    "Rank the library tools that pass a plan operation's checks (design tool match, material preset, already used, largest diameter), with reasons.",
+    "Rank library tools passing a plan operation's checks (design tool match, material preset, already used, largest diameter), with reasons.",
   args: z.object(PlanOpArg),
   result: z.object({
     tools: z.array(

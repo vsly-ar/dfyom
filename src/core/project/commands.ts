@@ -31,11 +31,11 @@ export const projectSave = defineCommand({
       .min(1)
       .refine(isProjectFileName, 'must be a .dfyom file')
       .optional()
-      .describe('Absolute path of a new project file (Save As); omit to save to the current file'),
+      .describe('Absolute path of a new project file (Save As); omit: current file'),
     confirm: z
       .boolean()
       .default(false)
-      .describe('Must be true to replace an existing file that is not this project'),
+      .describe('true to replace an existing file that is not this project'),
   }),
   result: SaveOutcomeSchema,
   async run(doc, args, ctx) {

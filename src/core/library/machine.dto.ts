@@ -55,7 +55,7 @@ export type ProbeKind = (typeof PROBE_KINDS)[number]
 /** The probe's settings (v0.5 RV4); thickness and size stay `probePlateThickness`/`Size`. */
 export const ProbeDtoSchema = z.object({
   kind: z.enum(PROBE_KINDS),
-  wallOffsetX: quantityDto('length').optional().describe('xyzPlate X wall out from the edge'),
+  wallOffsetX: quantityDto('length').optional().describe('xyzPlate X wall out from edge'),
   wallOffsetY: quantityDto('length').optional(),
   tipDiameter: quantityDto('length').optional().describe('3d ball Ø'),
   fastFeed: quantityDto('feedRate').optional(),
@@ -106,9 +106,9 @@ export type ToolSetterDTO = z.output<typeof ToolSetterDtoSchema>
 export const MachineValuesDtoSchema = z.object({
   kind: z.literal('machine'),
   ...commonValuesShape,
-  controller: z.literal('grbl').describe('grblHAL and FluidNC use the same value'),
+  controller: z.literal('grbl').describe('grblHAL and FluidNC use same value'),
   travel: axes(quantityDto('length')).describe('Work envelope ($130–$132)'),
-  maxFeedRate: axes(quantityDto('feedRate')).describe('Also the G0 rapid rate ($110–$112)'),
+  maxFeedRate: axes(quantityDto('feedRate')).describe('Also G0 rapid rate ($110–$112)'),
   acceleration: axes(quantityDto('scalar'))
     .optional()
     .describe('Scalar values in mm/s² ($120–$122)'),
@@ -133,7 +133,7 @@ export const MachineValuesDtoSchema = z.object({
       .describe('$31 if not minSpeed (PWM range); settings check only'),
     power: quantityDto('power')
       .optional()
-      .describe('Rated output, for the feeds-and-speeds power check'),
+      .describe('Rated output, for feeds and speeds power check'),
   }),
   rigidity: RigiditySchema.optional().describe('For feeds and speeds; unset = extrusion (lowest)'),
   feedsLevel: FeedsLevelSchema.optional().describe("Passes' default feeds level; unset = normal"),
@@ -147,14 +147,14 @@ export const MachineValuesDtoSchema = z.object({
     .describe('Spindle nose to table top, Z homed (Z headroom check)'),
   spoilboardThickness: quantityDto('length')
     .optional()
-    .describe('Spoilboard on the table, 0 = none (Z headroom check)'),
+    .describe('Spoilboard on table, 0 = none (Z headroom check)'),
   probePlateSize: quantityDto('length')
     .optional()
-    .describe('Largest Z touch plate extent; the touch-off spot leaves room'),
+    .describe('Largest Z touch plate extent; touch-off spot leaves room'),
   // Z touch plate (docs/modes/run-machine.md#probing-and-re-zero-m4)
   probePlateThickness: quantityDto('length')
     .optional()
-    .describe('Z touch plate thickness; unset = no plate, Run offers no Probe Z'),
+    .describe('Z touch plate thickness; unset = no plate (no Probe Z in Run)'),
   // v0.5 RV4: X/Y probing (docs/modes/run-probing.md#probe-settings-rv4); unset = a Z plate
   probe: ProbeDtoSchema.optional(),
   // v0.5 RV7: the work area (docs/modes/run.md#work-area-rv7)
@@ -162,7 +162,7 @@ export const MachineValuesDtoSchema = z.object({
   workAreaMargin: quantityDto('length').optional().describe('Kept inside them; unset = 2 mm'),
   // DF169: the tool-change position (docs/architecture/grbl.md#tool-change-position-hardening-df166)
   toolChange: ToolChangeDtoSchema.optional().describe(
-    'Machine coordinates (G53); unset = top of the Z travel over the touch-off spot',
+    'Machine coordinates (G53); unset = Z travel top over touch-off spot',
   ),
   // DF172 R2: the tool setter (docs/modes/run-tool-setter-outline.md#model)
   toolSetter: ToolSetterDtoSchema.optional().describe('Tool setter spot, machine X/Y'),

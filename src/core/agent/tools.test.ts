@@ -148,7 +148,7 @@ describe('agent tools', () => {
       openWorldHint: true,
     })
     expect(tool(tools, 'run.machine.reset').description).toContain(
-      'Runs immediately, even while other commands wait.',
+      'Runs immediately, past the queue.',
     )
     expect(tool(tools, 'job.abort').description).toContain('Runs immediately')
     expect(tool(tools, 'job.wait').annotations).toEqual({

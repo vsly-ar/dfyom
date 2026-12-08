@@ -166,7 +166,7 @@ export const ToleranceArg = z.object({
 // No description: the primer says once that ids come from results and names are labels (llm-api.md#schemas).
 export const NameArg = z.string().min(1).max(NAME_MAX)
 // The default (the last top facing floor) is on the primer's operation-args line.
-export const OnArg = SurfaceIdSchema.describe('Or an earlier floor / tab top')
+export const OnArg = SurfaceIdSchema.describe('Or earlier floor / tab top')
 const StockFaceArg = SurfaceIdSchema.describe('A stock face')
 export const PartArg = { partId: PartIdSchema }
 const OpArg = { partId: PartIdSchema, operationId: OperationIdSchema }
@@ -174,13 +174,13 @@ const TabsArg = z.object({
   count: Src.optional().describe('Whole number ≥ 0; default 4'),
   width: Src.optional().describe('Default 6 mm / 1/4"'),
   thickness: Src.optional().describe(
-    'Up from the slot bottom (the opposite stock face, or what an earlier setup left there); default 2 mm / 1/16"',
+    'Up from slot bottom (opposite stock face, or what an earlier setup left); default 2 mm / 1/16"',
   ),
   positions: z
     .array(Src)
     .nullable()
     .optional()
-    .describe('Along the loop from its start point; replace count; null clears'),
+    .describe('Along the loop from its start; replace count; null clears'),
 })
 
 // DF145: the part of the face (docs/modes/design.md#facing-region-hardening-df145)
@@ -225,14 +225,14 @@ const profileParams = {
   on: StockFaceArg.optional(),
   shape: ShapeArg,
   anchor: AnchorArg.optional(),
-  side: z.enum(PROFILE_SIDES).optional().describe('Default outside; on: centred on the line'),
+  side: z.enum(PROFILE_SIDES).optional().describe('Default outside; on: centred on line'),
   slotWidth: Src.optional().describe(
-    'Default 6 mm / 1/4", else the narrowest wider library flat end mill that fits',
+    'Default 6 mm / 1/4", else narrowest wider library flat end mill fitting',
   ),
   depth: Src.nullable()
     .optional()
     .describe(
-      'Blind depth below on: a groove (side on) or a step/rebate (outside/inside); null = through',
+      'Blind depth below on: groove (side on) or step/rebate (outside/inside); null = through',
     ),
   tabs: TabsArg.optional(),
 }
@@ -263,7 +263,7 @@ const lineParams = {
     .min(1)
     .max(LINE_PATHS_MAX)
     .describe(
-      'Placed as a named shape; each loop or open path is a line. Or one segment/arc, alone',
+      'Placed as a named shape; each loop or open path is a line. Or one segment/arc alone',
     ),
   depth: LineDepthArg,
   blend: Src.describe('±, at level steps; default 1 mm'),
@@ -272,7 +272,7 @@ const lineParams = {
 const chamferParams = {
   edgeOf: OperationIdSchema.describe('Earlier drilling, pocket or outside/inside profile'),
   on: SurfaceIdSchema.describe(
-    "Default the edge's face; the opposite stock face: a through profile's bottom edge (flip); a one-sided Line chamfer: a top facing's floor (default: the band holding its kept side)",
+    "Default the edge's face; opposite stock face: a through profile's bottom edge (flip); one-sided Line chamfer: a top facing's floor (default: the band holding its kept side)",
   ),
   width: Src.describe('At the face (1.5 × 45°: 1.5); default 0.5 mm'),
   depth: Src.describe('Instead of width'),
@@ -281,13 +281,13 @@ const chamferParams = {
     .array(z.number().int().nonnegative())
     .min(1)
     .nullable()
-    .describe('General edge: loop indices to chamfer (0 = the outline, then islands); null = all'),
-  cornerLift: z.boolean().describe('General edge: lift the V-bit into sharp inside corners'),
+    .describe('General edge: loop indices to chamfer (0 = outline, then islands); null = all'),
+  cornerLift: z.boolean().describe('General edge: lift V-bit into sharp inside corners'),
   edgeSide: z
     .enum(['left', 'right'])
     .nullable()
     .describe(
-      'Line / on-profile edge (required): the side that stays, of the path start→end (loop: left = inside)',
+      'Line / on-profile edge (required): the side kept, of the path start→end (loop: left = inside)',
     ),
 }
 
@@ -1760,15 +1760,12 @@ const partUpdate = defineCommand({
       .optional()
       .describe('Split piece: auto, own block or a library stock'),
     detach: z.literal(true).optional().describe('Split piece: make it a plain part'),
-    disabled: z
-      .array(z.string().min(1))
-      .optional()
-      .describe('Ids switched off (replaces the list)'),
+    disabled: z.array(z.string().min(1)).optional().describe('Ids switched off (replaces list)'),
     alreadyCut: z
       .array(z.string().min(1))
       .optional()
-      .describe('Ids already cut in the stock (replaces the list)'),
-    cutByRun: z.string().min(1).optional().describe('Plan of the real run that cut the ids added'),
+      .describe('Ids already cut in stock (replaces list)'),
+    cutByRun: z.string().min(1).optional().describe('Plan of real run that cut ids added'),
     recut: z
       .array(z.string().min(1))
       .optional()
@@ -2081,7 +2078,7 @@ const operationMove = defineCommand({
   machine: false,
   args: z.object({
     ...OpArg,
-    toIndex: z.number().int().min(0).describe('New 0-based position in the operation list'),
+    toIndex: z.number().int().min(0).describe('New 0-based position in operation list'),
   }),
   result: z.object({ warnings: Warnings }),
   run(draft, args, ctx) {
@@ -2258,7 +2255,7 @@ function choosesAgain(
 const warningList = defineQuery({
   name: 'design.warning.list',
   summary:
-    "List a part's DFM warnings: parameter and tool checks now against the whole tool library, plus the geometry warnings once its evaluation is done.",
+    "List a part's DFM warnings: parameter and tool checks now against the whole tool library, geometry warnings once evaluated.",
   args: z.object(PartArg),
   result: z.object({
     warnings: z

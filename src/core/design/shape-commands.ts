@@ -100,7 +100,7 @@ const ItemsArg = z
   .array(ShapeItemArgSchema)
   .min(1)
   .max(SHAPE_ITEMS_MAX)
-  .describe('Items in order, each combined with those before by its op')
+  .describe('In order, each combined with those before by its op')
 
 // ── parsing ─────────────────────────────────────────────────────────────────────────────────
 
@@ -411,7 +411,7 @@ const ITEM_UPDATE_ARGS = (() => {
 const itemUpdate = defineCommand({
   kind: 'document',
   name: 'design.shape.item.update',
-  summary: 'Change fields of one item of a shape; fields of another item kind are refused.',
+  summary: 'Change fields of one shape item; fields of another item kind are refused.',
   title: () => 'Edit shape item',
   machine: false,
   args: z.object({
@@ -576,7 +576,7 @@ const shapeConvert = defineCommand({
   kind: 'document',
   name: 'design.shape.convert',
   summary:
-    "Move a pocket's, profile's or facing region's inline rectangle or circle, or a Line's segment or arc, into a new named shape the operation then places.",
+    "Move a pocket's, profile's or facing region's inline rectangle or circle, or a Line's segment or arc, into a new named shape it places.",
   title: () => 'Convert to shape',
   machine: false,
   args: z.object({ ...PartArg, operationId: OperationIdSchema }),
@@ -787,14 +787,14 @@ const FromArg = z
   .object({
     referenceId: z.string().optional(),
     face: FaceArg.optional(),
-    depth: ShapeSrcSchema.describe('Below the face (length)'),
+    depth: ShapeSrcSchema.describe('Below face (length)'),
     tolerance: z.number().min(0.001).max(1).optional().describe('mm, default 0.01'),
     loops: z.enum(['all', 'outer', 'holes']).optional().describe('holes: a shape per cavity'),
     roundInside: ShapeSrcSchema.optional().describe('Round sharp inside corners (radius)'),
     match: z
       .tuple([z.tuple([z.number(), z.number()]), z.tuple([z.number(), z.number()])])
       .optional()
-      .describe('Only the loop with these bounds (±0.05 mm), as find gives them'),
+      .describe('Only loop with these bounds (±0.05 mm), as find gives them'),
   })
   .describe('A reference section instead of a file')
 
@@ -846,7 +846,7 @@ const shapeImport = defineCommand({
   kind: 'document',
   name: 'design.shape.import',
   summary:
-    'Import an SVG or DXF (path) or a reference section (from) as named shapes of line/arc paths; returns an import report (DXF: layers with hints).',
+    'Import an SVG or DXF (path) or a reference section (from) as named shapes of line/arc paths; returns an import report (DXF: layers, hints).',
   title: (a) =>
     a.from !== undefined
       ? 'Section to shape'
@@ -879,21 +879,19 @@ const shapeImport = defineCommand({
     fitTolerance: z.number().min(0.001).max(1).optional().describe('DXF: mm, default 0.01'),
     layers: z.array(z.string().max(255)).max(1000).optional().describe('DXF: only these layers'),
     // IM4 (import.md § Placement and faces, § Several parts in one file)
-    face: z.enum(['stock.top', 'stock.bottom']).optional().describe('DXF: for the suggestions'),
+    face: z.enum(['stock.top', 'stock.bottom']).optional().describe('DXF: for suggestions'),
     seenFrom: z
       .enum(['top', 'bottom'])
       .optional()
-      .describe('DXF: drawn as seen from; default top (a bottom face mirrored)'),
+      .describe('DXF: drawn as seen from; default top (bottom: mirrored)'),
     place: z
       .union([z.enum(['center', 'origin', 'corner']), z.tuple([z.number(), z.number()])])
       .optional()
-      .describe(
-        'DXF: outline centred (default), drawing origin at face centre/corner, or an offset',
-      ),
+      .describe('DXF: outline centred (default), drawing origin at face centre/corner, or offset'),
     parts: z
       .enum(['one', 'layer', 'outline', 'auto'])
       .optional()
-      .describe('DXF: new parts with own stock per layer/outline; default one'),
+      .describe('DXF: a part with own stock per layer/outline; default one'),
     // IM5 (import.md § Change detection and update)
     update: z
       .object({
@@ -901,7 +899,7 @@ const shapeImport = defineCommand({
         preview: z.boolean().optional().describe('Diff only'),
       })
       .optional()
-      .describe('Re-read the linked file into these shapes, ids kept; path: a moved file'),
+      .describe('Re-read the linked file into these shapes, ids kept; path: moved file'),
   }),
   result: z.object({
     shapeIds: z.array(ShapeIdSchema),
@@ -1191,7 +1189,7 @@ const shapeList = defineQuery({
 const shapeGet = defineQuery({
   name: 'design.shape.get',
   summary:
-    'Get a shape: its definition and its resolved loops (elements in mm), area, bounds and smallest inside radius.',
+    'Get a shape: definition and resolved loops (elements in mm), area, bounds, smallest inside radius.',
   args: z.object(ShapeArg),
   result: z.object({
     shape: ShapeDtoSchema,

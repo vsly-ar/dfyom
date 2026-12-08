@@ -249,7 +249,7 @@ const suggest = defineQuery({
   args: z.object({
     ...PartArg,
     stockLibraryItemId: ItemIdSchema.optional(),
-    machineLibraryItemId: ItemIdSchema.optional().describe("Default: the plans' or library's"),
+    machineLibraryItemId: ItemIdSchema.optional().describe("Default: plans' or library's"),
   }),
   result: z.object({
     lines: z.array(z.object({ axis: z.enum(['x', 'y']), at: z.string() })),

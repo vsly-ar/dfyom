@@ -101,7 +101,7 @@ const testFit = defineCommand({
       .min(1)
       .max(TEST_FIT_MAX)
       .optional()
-      .describe("One coupon each; default the split's"),
+      .describe("One coupon each; default split's"),
   }),
   result: z.object({
     parts: z.array(

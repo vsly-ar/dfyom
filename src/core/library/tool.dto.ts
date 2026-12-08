@@ -53,12 +53,12 @@ export const CuttingPresetDtoSchema = z.object({
   feedRate: quantityDto('feedRate'),
   plungeRate: quantityDto('feedRate'),
   stepdown: quantityDto('length').optional(),
-  stepover: quantityDto('length').optional().describe('At most the tool diameter'),
+  stepover: quantityDto('length').optional().describe('At most tool diameter'),
   recommended: z
     .boolean()
     .optional()
     .describe(
-      'Speed, feed, plunge and stepdown follow the calculator on every save (needs materialClass; false: your own); plans adapt them to their machine',
+      'Speed, feed, plunge, stepdown follow calculator on each save (needs materialClass; false: your own); plans adapt them to their machine',
     ),
 })
 export type CuttingPresetDTO = z.output<typeof CuttingPresetDtoSchema>
@@ -72,8 +72,8 @@ export const ToolValuesDtoSchema = z.object({
     .optional()
     .describe('RE: bull nose only, 0 < RE < DC/2 (flat = 0 and ball = DC/2 are derived)'),
   fluteLength: quantityDto('length').describe('LCF: length of cut'),
-  overallLength: quantityDto('length').describe('OAL: greater than the flute length'),
-  stickout: quantityDto('length').optional().describe('Default length below the collet'),
+  overallLength: quantityDto('length').describe('OAL: greater than flute length'),
+  stickout: quantityDto('length').optional().describe('Default length below collet'),
   shankDiameter: quantityDto('length').optional(),
   fluteCount: quantityDto('scalar').describe('NOF: whole number ≥ 1'),
   pointAngle: quantityDto('angle').optional().describe('SIG: drill only, 0° < SIG < 180°'),
@@ -89,7 +89,7 @@ export const ToolValuesDtoSchema = z.object({
   toolMaterial: z.enum(TOOL_MATERIALS).optional(),
   coating: z.string().max(COATING_MAX).optional(),
   // per-tool holder override (docs/modes/tool-holder.md#model, hardening DF132 H6)
-  holder: HolderDtoSchema.optional().describe("Overrides the machine's holder for this tool"),
+  holder: HolderDtoSchema.optional().describe("Overrides machine's holder for this tool"),
   presets: z.array(CuttingPresetDtoSchema).default([]).describe('Feeds-and-speeds presets'),
 })
 export type ToolValuesDTO = z.output<typeof ToolValuesDtoSchema>

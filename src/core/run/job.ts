@@ -1156,7 +1156,7 @@ export const runJobStart = defineCommand({
   kind: 'job',
   name: 'run.job.start',
   summary:
-    "Run a plan's program (one setup) or a gCode file on the connected machine: exports with the live work zero, refuses soft-limit violations, streams, waits at each tool change for run.job.continue.",
+    "Run a plan's program (one setup) or a gCode file on the connected machine: exports at the live work zero, refuses soft-limit violations, streams, waits at tool changes for run.job.continue.",
   title: (a) => ((a as { file?: string }).file === undefined ? 'Run plan' : 'Run gCode file'),
   machine: true,
   // job.pause is a feed hold, paused once the controller reports Hold:0 (DF82)
@@ -1164,10 +1164,8 @@ export const runJobStart = defineCommand({
   // apply first (a plan run): docs/architecture/apply.md#implicit-apply
   applyFirst: (a) => (a as { planId?: string }).planId !== undefined,
   args: z.object({
-    planId: PlanIdSchema.optional().describe('The plan to run; or give file'),
-    setupId: PlanRecordIdSchema.optional().describe(
-      'Setup to run; required when the plan has several',
-    ),
+    planId: PlanIdSchema.optional().describe('Plan to run; or give file'),
+    setupId: PlanRecordIdSchema.optional().describe('Setup to run; required when plan has several'),
     from: ResumeFromSchema.optional().describe(
       'Resume at this operation or pass (waits at its tool)',
     ),
@@ -1219,14 +1217,14 @@ export const runJobCheck = defineCommand({
   kind: 'effect',
   name: 'run.job.check',
   summary:
-    "Check a setup's program against the soft limits at the live work zero, as run.job.start does, without moving the machine.",
+    "Check a setup's program against the soft limits at the live work zero as run.job.start does, moving nothing.",
   title: () => 'Check run',
   machine: false,
   // the same program run.job.start would export: docs/architecture/apply.md#implicit-apply
   applyFirst: (a) => (a as { planId?: string }).planId !== undefined,
   args: z.object({
     planId: PlanIdSchema.optional(),
-    setupId: PlanRecordIdSchema.optional().describe('Required when the plan has several setups'),
+    setupId: PlanRecordIdSchema.optional().describe('Required when plan has several setups'),
     // DF226 RO4: the program run.job.start { from } exports (M5's re-entry); allowed while this
     // setup runs (the "Stop and start next" confirmation). Undescribed (tools/list budget).
     from: ResumeFromSchema.optional(),

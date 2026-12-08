@@ -34,7 +34,7 @@ function enumValues(s: z.ZodType): readonly string[] | undefined {
 export const passTypes = defineQuery({
   name: 'plan.pass.types',
   summary:
-    "The pass types: each one's params per operation kind (with defaults), the keys a target may override, whether it may be shared.",
+    'The pass types: params per operation kind (with defaults), keys a target may override, whether it may be shared.',
   args: z.object({}),
   result: z.object({
     types: z.array(

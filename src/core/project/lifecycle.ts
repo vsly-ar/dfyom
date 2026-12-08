@@ -130,12 +130,12 @@ export const projectOpen = defineCommand({
       .string()
       .min(1)
       .refine(isProjectFileName, 'must be a .dfyom file')
-      .describe('Path of the .dfyom project file'),
+      .describe('Path of .dfyom project file'),
     reset: z
       .boolean()
       .default(false)
       .describe(
-        'Only after the user confirmed: on project.incompatible (data of an earlier pre-alpha version), replace the file with an empty project of the same name; on plan.incompatible, reset only those plans (design kept)',
+        'Only after user confirmed: on project.incompatible (earlier pre-alpha data), replace file with an empty project of same name; on plan.incompatible, reset only those plans (design kept)',
       ),
   }),
   result: OpenedSchema.extend({
@@ -158,7 +158,7 @@ export const projectClose = defineCommand({
     confirm: z
       .boolean()
       .default(false)
-      .describe('Must be true to close with unsaved changes (they stay recoverable)'),
+      .describe('true to close with unsaved changes (they stay recoverable)'),
   }),
   result: z.object({ key: z.string() }),
   async run(_doc, args, ctx) {
@@ -211,8 +211,7 @@ export const projectRecoveryList = defineCommand({
 export const projectRecoveryResolve = defineCommand({
   kind: 'effect',
   name: 'project.recovery.resolve',
-  summary:
-    'Restore the unsaved changes of a recoverable project (opens it), or discard them (confirm).',
+  summary: "Restore a recoverable project's unsaved changes (opens it), or discard them (confirm).",
   title: (a) => (a.action === 'restore' ? 'Restore project' : 'Discard unsaved changes'),
   machine: false,
   args: RecoverArgsSchema,

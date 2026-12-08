@@ -951,7 +951,7 @@ export const planExport = defineCommand({
   kind: 'effect',
   name: 'plan.export',
   summary:
-    "Export a plan's GRBL gCode, one program per setup: regenerates stale toolpaths, writes the file, returns stats and machine-check warnings.",
+    "Export a plan's GRBL gCode, a program per setup: regenerates stale toolpaths, writes the file, returns stats and machine-check warnings.",
   title: () => 'Export gCode',
   machine: false,
   // apply first: docs/architecture/apply.md#implicit-apply
@@ -966,10 +966,10 @@ export const planExport = defineCommand({
         `must be a ${GCODE_EXTENSIONS.join(', ')} file or a folder ending in /`,
       )
       .describe(
-        'Absolute gCode file path, or a folder ending in / for the suggested name (project-s1.nc)',
+        'Absolute gCode file path, or a folder ending in / for suggested name (project-s1.nc)',
       ),
     setupId: PlanRecordIdSchema.optional().describe(
-      'Setup to export; required when the plan has several',
+      'Setup to export; required if plan has several',
     ),
     confirm: z.boolean().default(false).describe('Must be true to replace an existing file'),
   }),

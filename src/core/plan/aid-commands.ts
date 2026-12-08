@@ -111,14 +111,12 @@ const AidArgSchema = z
     to: z.tuple([Src, Src]).optional().describe('Mark line end'),
     center: z.tuple([Src, Src]).optional().describe('Hole centre'),
     diameter: Src.optional().describe('Hole Ø; default 6.2 mm (6 mm dowel)'),
-    markDiameter: Src.optional().describe('Mark Ø at the face; default 1 mm'),
-    markDepth: Src.optional().describe(
-      "Or the mark's depth (sets markDiameter by the V-bit angle)",
-    ),
-    spoilboardDepth: Src.optional().describe('Below the stock; default 10 mm, max 15'),
+    markDiameter: Src.optional().describe('Mark Ø at face; default 1 mm'),
+    markDepth: Src.optional().describe("Or mark's depth (sets markDiameter by V-bit angle)"),
+    spoilboardDepth: Src.optional().describe('Below stock; default 10 mm, max 15'),
   })
   .strict()
-  .describe('X, Y in the setup frame')
+  .describe('X, Y in setup frame')
 type AidArg = z.output<typeof AidArgSchema>
 
 type IssueList = { path: (string | number)[]; rule: string; message: string }[]
@@ -296,7 +294,7 @@ export const planAidSet = defineCommand({
   kind: 'document',
   name: 'plan.aid.set',
   summary:
-    'Add, update or remove an alignment aid (witness mark: V-bit spot or line across an edge; registration hole into the spoilboard), or place two in the waste; with forSetupId new aids are alignment points of that later setup.',
+    'Add, update or remove an alignment aid (witness mark: V-bit spot or line across an edge; registration hole into the spoilboard), or place two in the waste; forSetupId: new aids align that later setup.',
   title: () => 'Set alignment aid',
   machine: false,
   args: z.object({
@@ -308,19 +306,19 @@ export const planAidSet = defineCommand({
       .enum(['marks', 'holes'])
       .optional()
       .describe(
-        'Add two: line marks across opposite edges, or holes on the flip axis to the later flipped setup (else at opposite corners)',
+        'Add two: line marks across opposite edges, or holes on flip axis for later flipped setup (else opposite corners)',
       ),
     forSetupId: PlanRecordIdSchema.optional().describe('Later setup that aligns on the new aids'),
     edges: z
       .enum(['frontBack', 'leftRight'])
       .optional()
-      .describe('place marks: which edges (default the longer pair)'),
+      .describe('place marks: which edges (default longer pair)'),
     holesAt: z
       .enum(['axis', 'corners'])
       .optional()
-      .describe('place holes: on the flip axis (default when one exists) or at corners'),
+      .describe('place holes: on flip axis (default if any) or at corners'),
     inset: Src.optional().describe(
-      'place: marks run this far inside the edge (4 mm); holes keep this wall to the stock edge (3 mm)',
+      'place: marks run this far inside edge (4 mm); holes keep this wall to it (3 mm)',
     ),
   }),
   result: z.object({

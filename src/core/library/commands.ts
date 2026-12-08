@@ -112,7 +112,7 @@ const LABEL: Record<LibraryItemKind, string> = {
  * descriptions; workholding-library.md#agent-api).
  */
 const WORKHOLDING_VALUES_HELP =
-  'Per type: toeClamp width, length (toe to heel), top (above stock top), gripMin, gripMax, stud; vise jawWidth, jawThickness, jawHeight, maxOpening, soft; screw headDiameter, headHeight (above stock top), thread; block length, width, height; base baseType, sacrificial, thickness; surface surfaceType'
+  'Per type: toeClamp width, length (toe to heel), top (over stock top), gripMin, gripMax, stud; vise jawWidth, jawThickness, jawHeight, maxOpening, soft; screw headDiameter, headHeight (over stock top), thread; block length, width, height; base baseType, sacrificial, thickness; surface surfaceType'
 
 /** `update` and `remove` refuse a built-in item (workholding-library.md#built-in-items). */
 function refuseBuiltin(kind: LibraryItemKind, id: string, where: string): AppResult<void> {
@@ -528,7 +528,7 @@ const settingsImport = defineCommand({
   kind: 'effect',
   name: 'library.machine.settings.import',
   summary:
-    'Apply accepted changes of pasted GRBL $$ output to a library machine; never writes to GRBL.',
+    'Apply accepted changes of pasted GRBL $$ output to a library machine; never writes GRBL.',
   title: () => 'Import GRBL settings into library machine',
   machine: false,
   args: z.object({
@@ -537,9 +537,7 @@ const settingsImport = defineCommand({
     text: SETTINGS_TEXT,
     accept: z
       .array(z.string())
-      .describe(
-        'Settings to apply, from the preview changes (e.g. ["$110"]); [] keeps the $$ only',
-      ),
+      .describe('Settings to apply, from preview changes (e.g. ["$110"]); [] keeps $$ only'),
   }),
   result: z.object({ item: ITEM_RESULTS.machine, applied: z.array(z.string()) }),
   async run(_doc, args, ctx) {

@@ -290,7 +290,7 @@ export const designMeasure = defineQuery({
       .max(3)
       .optional()
       .describe(
-        'Measure: 2 (distance) or 3 (angle at the 2nd); [x, y, z] or a ref (partZero, hole operation id, surface id)',
+        '2 (distance) or 3 (angle at the 2nd); [x, y, z] or a ref (partZero, hole operation id, surface id)',
       ),
   }),
   result: z.object({
