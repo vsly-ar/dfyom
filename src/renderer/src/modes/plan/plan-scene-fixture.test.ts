@@ -47,4 +47,29 @@ describe('fixtureGlyph (SM-10e)', () => {
     for (const l of foot(points(u.triangles)))
       expect(l).toBeCloseTo(lowest - nominalFixtureFoot(STOCK), 4)
   })
+
+  it('SM-10f: a glyph per type, all under the stock and above the foot', () => {
+    const n = planeFrame({ id: 'plane1', face: '+z', hinge: 'vMin', angle: 15 }, STOCK).n
+    const along = (p: readonly number[]) => p[0]! * n[0] + p[1]! * n[1] + p[2]! * n[2]
+    const corners = [0, STOCK.length].flatMap((x) =>
+      [0, STOCK.width].flatMap((y) => [0, -STOCK.thickness].map((z) => [x, y, z])),
+    )
+    const floor = Math.min(...corners.map(along)) - 30
+    const counts: number[] = []
+    for (const fixture of ['wedge', 'anglePlate', 'sineVise'] as const) {
+      const g = fixtureGlyph(
+        { plane: 'plane1', fixture, fixtureHeight: qty('length', '30') },
+        [PLANE],
+        STOCK,
+      )!
+      counts.push(g.triangles.length / 9)
+      for (const p of points(g.triangles)) {
+        expect(p[2]!).toBeLessThanOrEqual(-STOCK.thickness + 1e-4)
+        expect(along(p)).toBeGreaterThanOrEqual(floor - 1e-4)
+      }
+    }
+    // the wedge one prism; the angle plate two plates and the upright; the sine vise two plates,
+    // two rolls (12-gons), the hinge and the gauge-block stack
+    expect(counts).toEqual([12, 36, 24 + 2 * (24 + 20) + 24])
+  })
 })
