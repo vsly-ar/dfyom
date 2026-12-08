@@ -29,6 +29,7 @@ import type { ExpandedOperation, ExpansionContext, FeatureBase, FeatureKindSpec 
 import { FeatureDtoSchema, type FeatureDTO } from '../feature.dto'
 import { lineDeepest, type Anchor, type LineDepth, type Operation, type Point } from '../operation'
 import { grooveWidth } from '../../geometry/line'
+import { CONNECT_TOLERANCE_MAX } from '../../geometry/line-connect'
 import type { ProjectDoc } from '../../project/document'
 import { lineCutter } from '../tool-choice'
 import {
@@ -99,6 +100,11 @@ export interface Engraving extends FeatureBase {
   readonly fit: EngravingFit
   /** The owned Line's depth: constant, start → end, or `{ min, max }` from the levels. */
   readonly depth: LineDepth
+  /**
+   * DF274 Connect: open lines whose ends lie within this tolerance are joined into one groove
+   * (None = off). Doc: docs/modes/engraved-patterns.md#connect
+   */
+  readonly connect: Option<Quantity>
 }
 
 export const ownedLinesId = (featureId: string): string => `${featureId}_lines`
@@ -174,6 +180,7 @@ const EngravingDtoSchema = FeatureDtoSchema.extend({
   margin: length(),
   fit: z.enum(['whole', 'boundary', 'clip']).optional(),
   depth: DepthDtoSchema,
+  connect: length().optional(),
 })
 
 function engravingFromDTO(raw: FeatureDTO): AppResult<Engraving> {
@@ -221,6 +228,7 @@ function engravingFromDTO(raw: FeatureDTO): AppResult<Engraving> {
   const center = pair(d.center, 'center')
   const size = opt(d.size, 'size')
   const margin = q(d.margin, 'margin')
+  const connect = opt(d.connect, 'connect')
   const ld = d.layout
   const layout: AppResult<EngravingLayout> =
     ld === undefined
@@ -244,34 +252,37 @@ function engravingFromDTO(raw: FeatureDTO): AppResult<Engraving> {
           origin: o === undefined ? None : Some(o as Point),
           alternate: ld.alternate ?? 'none',
         }))
-  return collect<unknown>([depth, rotation, boundary, center, size, margin, layout]).map(() => {
-    const motif: EngravingMotif =
-      'preset' in d.motif
-        ? { kind: 'preset', preset: d.motif.preset }
-        : { kind: 'shapes', shapeIds: [...d.motif.shapeIds] }
-    const b = boundary.unwrap()
-    const c = center.unwrap()
-    const s = size.unwrap()
-    return {
-      kind: 'engraving' as const,
-      id: d.id,
-      name: d.name,
-      on: d.on,
-      motif,
-      center: c === undefined ? None : Some(c),
-      size: s === undefined ? None : Some(s),
-      rotation: rotation.unwrap(),
-      layout: layout.unwrap(),
-      radial: d.radial === true,
-      boundary:
-        b === undefined || bd === undefined
-          ? None
-          : Some({ shapeId: bd.shapeId, center: [b[0]!, b[1]!] as const, rotation: b[2]! }),
-      margin: margin.unwrap(),
-      fit: d.fit ?? 'whole',
-      depth: depth.unwrap(),
-    }
-  })
+  return collect<unknown>([depth, rotation, boundary, center, size, margin, layout, connect]).map(
+    () => {
+      const motif: EngravingMotif =
+        'preset' in d.motif
+          ? { kind: 'preset', preset: d.motif.preset }
+          : { kind: 'shapes', shapeIds: [...d.motif.shapeIds] }
+      const b = boundary.unwrap()
+      const c = center.unwrap()
+      const s = size.unwrap()
+      return {
+        kind: 'engraving' as const,
+        id: d.id,
+        name: d.name,
+        on: d.on,
+        motif,
+        center: c === undefined ? None : Some(c),
+        size: s === undefined ? None : Some(s),
+        rotation: rotation.unwrap(),
+        layout: layout.unwrap(),
+        radial: d.radial === true,
+        boundary:
+          b === undefined || bd === undefined
+            ? None
+            : Some({ shapeId: bd.shapeId, center: [b[0]!, b[1]!] as const, rotation: b[2]! }),
+        margin: margin.unwrap(),
+        fit: d.fit ?? 'whole',
+        depth: depth.unwrap(),
+        connect: connect.unwrap() === undefined ? None : Some(connect.unwrap()!),
+      }
+    },
+  )
 }
 
 function depthToDTO(d: LineDepth): z.input<typeof DepthDtoSchema> {
@@ -328,6 +339,7 @@ function engravingToDTO(e: Engraving): FeatureDTO {
     margin: e.margin.toDTO(),
     ...(e.fit === 'whole' ? {} : { fit: e.fit }),
     depth: depthToDTO(e.depth),
+    ...(e.connect.isSome() ? { connect: e.connect.unwrap().toDTO() } : {}),
   }
 }
 
@@ -346,6 +358,16 @@ function engravingInvariants(e: Engraving): Issue[] {
     if (!ok) issues.push({ path, rule, message })
   }
   check(e.margin.exact.compare(ZERO) >= 0, ['margin'], 'nonNegative', 'must be 0 or more')
+  // DF274: a tolerance over 0 and up to CONNECT_TOLERANCE_MAX (a longer bridge is a groove)
+  if (e.connect.isSome()) {
+    const c = e.connect.unwrap().canonical
+    check(
+      c > 0 && c <= CONNECT_TOLERANCE_MAX,
+      ['connect'],
+      'connectRange',
+      `must be over 0 and at most ${CONNECT_TOLERANCE_MAX} mm`,
+    )
+  }
   if (e.size.isSome())
     check(e.size.unwrap().exact.compare(ZERO) > 0, ['size'], 'positive', 'must be greater than 0')
   const l = e.layout
@@ -471,6 +493,7 @@ export function engravingRecord(
     ...(e.fit === 'whole' ? {} : { fit: e.fit }),
     ...(e.layout.kind === 'single' ? {} : { layout: layoutRecord(e.layout) }),
     ...(e.radial ? { radial: true as const } : {}),
+    ...(e.connect.isSome() ? { connect: e.connect.unwrap().canonical } : {}),
   }
 }
 
@@ -642,6 +665,7 @@ function engravingResult(
     size: Math.round(r.facts.size * 100) / 100,
     ...(e.layout.kind === 'lattice' ? { tiles: r.facts.tiles } : {}),
     crossings: engravingCrossings(r.lines),
+    ...(r.facts.joined === undefined ? {} : { joined: r.facts.joined }),
   }
 }
 

@@ -69,6 +69,7 @@ const params = {
     .enum(['whole', 'boundary', 'clip'])
     .describe('boundary: single scaled to fit (round default); clip: lines cut (tiles default)'),
   depth: LineDepthArg,
+  connect: Src.nullable().describe('Join line ends within (≤ 5 mm); null off'),
 }
 
 type Args = Partial<z.output<z.ZodObject<typeof params>>>
@@ -203,6 +204,12 @@ const spec: FeatureCommandSpec<typeof params, Engraving> = {
         min: f.pick('depth.min', 'length', undefined, undefined, 'lineLevelMin'),
         max: f.pick('depth.max', 'length', undefined, undefined, 'lineLevelMax'),
       })),
+      connect:
+        a.connect === undefined
+          ? (prev?.connect ?? None)
+          : a.connect === null
+            ? None
+            : Some(f.q('connect', 'length', a.connect)),
     }
   },
 }

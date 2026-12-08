@@ -377,6 +377,8 @@ export interface EngravingRecord {
   layout?: EngravingLayoutRecord | undefined
   /** E4: polar tiles turned to face away from the origin. */
   radial?: true | undefined
+  /** DF274 Connect: open lines whose ends lie within this tolerance (mm) are joined. */
+  connect?: number | undefined
 }
 
 /** An engraved pattern's lattice (E4): Pattern's fields; a gap may be 0 (tiles touch). */
@@ -412,6 +414,7 @@ export const EngravingRecordSchema: z.ZodType<EngravingRecord> = z.object({
     })
     .optional(),
   radial: z.literal(true).optional(),
+  connect: num.optional(),
 }) as unknown as z.ZodType<EngravingRecord>
 
 /**

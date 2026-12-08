@@ -28,6 +28,7 @@ import { orientRegion, translateRegion } from '../../geometry/2d/place'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { Region } from '../../geometry/2d/model'
 import { chainOpen, dropCoincident, sliceProfile, type RawLine } from '../../geometry/line'
+import { connectLines } from '../../geometry/line-connect'
 import { lineCrossings } from '../../geometry/line-crossings'
 import type { LinePathLevels, Shape as ShapeGeometry, Vec2 } from '../../geometry/model'
 import { polarNodes, radialTurn, rowNodes, type LatticeNode } from '../pattern/layout'
@@ -66,6 +67,8 @@ export interface EngravingFacts {
   readonly tiles: number
   /** E4: coincident elements removed across tiles. */
   readonly coincident: number
+  /** DF274 Connect: joins made (each saves one entry and one lift); absent = Connect off. */
+  readonly joined?: number | undefined
 }
 
 export interface ResolvedEngraving {
@@ -259,7 +262,7 @@ export function resolveEngraving(
   const key = readsKey(rec, shapes)
   const hit = cache.get(key)
   if (hit !== undefined) return hit
-  const r = resolveUncached(rec, shapes, port)
+  const r = resolveUncached(rec, shapes, port).map((x) => connected(rec, x))
   // a missing port is the caller's, not the record's: not cached
   if (r.isOk() || port !== undefined) {
     if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!)
@@ -364,6 +367,41 @@ function resolveUncached(
       coincident: 0,
     },
   })
+}
+
+/** An engraving line back to a raw line with its level profile (`d` = level). */
+function rawOf(l: EngravingLine): RawLine {
+  const c = l.shape.contour
+  const elements = (
+    c.kind === 'region'
+      ? c.region.pieces.flatMap((p) => p.outer.elements)
+      : c.kind === 'path'
+        ? c.path.elements
+        : []
+  ).map((e) => mapElement(e, (p) => [p[0] + l.shape.center[0], p[1] + l.shape.center[1]]))
+  let L = 0
+  for (const e of elements) L += elementLength(e)
+  const lv = l.levels
+  const profile =
+    lv === null
+      ? { s: [0, L], d: [1, 1] }
+      : lv.kind === 'loops'
+        ? { s: [0, L], d: [lv.level, lv.level] }
+        : { s: lv.u.map((u) => u * L), d: [...lv.level] }
+  return { elements, closed: c.kind === 'region', profile }
+}
+
+/**
+ * DF274 Connect: the resolved lines with open ends within `rec.connect` joined (line-connect.ts);
+ * unchanged without it. Doc: docs/modes/engraved-patterns.md#connect
+ */
+function connected(rec: EngravingRecord, r: ResolvedEngraving): ResolvedEngraving {
+  if (rec.connect === undefined) return r
+  const { lines: raw, joined } = connectLines(r.lines.map(rawOf), rec.connect)
+  if (joined === 0) return { ...r, facts: { ...r.facts, joined } }
+  const lines = raw.map(engravingLine)
+  const f = r.facts
+  return { lines, facts: { ...factsOf(lines, f.size, f.area, f.tiles, f.coincident), joined } }
 }
 
 const crossingsMemo = new WeakMap<readonly EngravingLine[], number>()
