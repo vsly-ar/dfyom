@@ -13,6 +13,7 @@
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { localStock, type Direction, type StockSize } from '../geometry/face'
+import type { Placement } from '../geometry/model'
 import { noSteps, type Steps } from '../workers/steps'
 import type { Move, Toolpath, ToolpathTool, Vec2, Vec3 } from './model'
 import { arcExtremes } from './span'
@@ -41,8 +42,27 @@ export interface SimulateSetup {
   readonly rotation: WcsRotation
   /** The setup's work zero (alignment DF78), as for `setupWcs`. */
   readonly zero?: Vec2 | undefined
+  /**
+   * Stock model SM-10c: a tilted setup's frame (part frame, `tiltGeometry`) and its footprint
+   * (`[length, width]`, what `frameWcs` turns); the toolpaths are in the WCS over it. Absent = the
+   * face frame of `direction`. The face-frame cut maps leave such a setup out (the truth,
+   * `simulateStock`, sweeps it). Doc: docs/architecture/stock-model.md#sm-10c-implemented
+   */
+  readonly tilt?: SetupTilt | undefined
   readonly toolpaths: readonly { readonly tool: ToolpathTool; readonly toolpath: Toolpath }[]
 }
+
+/** A tilted setup's frame and footprint (`SimulateSetup.tilt`). */
+export interface SetupTilt {
+  readonly frame: Placement
+  readonly size: Vec2
+}
+
+/** `SimulateSetup.tilt` of a tilted setup's geometry (`tiltGeometry`). */
+export const simulateTilt = (t: {
+  readonly frame: Placement
+  readonly stock: { readonly length: number; readonly width: number }
+}): SetupTilt => ({ frame: t.frame, size: [t.stock.length, t.stock.width] })
 
 export interface SimulateInput {
   readonly stock: StockSize
@@ -464,7 +484,9 @@ export function simulateHeightmap(
       issues: [{ path: ['cell'], rule: 'tooSmall', message: `at least ${SIMULATE_CELL_MIN} mm` }],
     })
   const grids = new Map<Direction, CutGrid>()
-  for (const s of input.setups) {
+  // SM-10c: a tilted setup cuts no face-frame map (the truth sweeps it)
+  const setups = input.setups.filter((s) => s.tilt === undefined)
+  for (const s of setups) {
     if (grids.has(s.direction)) continue
     const face = localStock(s.direction, input.stock)
     const grid = new CutGrid(face.length, face.width, cell)
@@ -474,6 +496,11 @@ export function simulateHeightmap(
   const total = input.setups.reduce((n, s) => n + s.toolpaths.length, 0)
   let done = 0
   for (const s of input.setups) {
+    // owners stay 1-based over every setup's toolpaths
+    if (s.tilt !== undefined) {
+      done += s.toolpaths.length
+      continue
+    }
     const grid = grids.get(s.direction)!
     const wcs = setupWcs(s.direction, s.rotation, input.stock, s.zero)
     for (const { tool, toolpath } of s.toolpaths) {

@@ -109,6 +109,7 @@ const wcs = z
     rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
     size: Vec2Schema,
     zero: Vec2Schema.exactOptional(),
+    lift: z.number().exactOptional(),
   })
   .exactOptional()
 

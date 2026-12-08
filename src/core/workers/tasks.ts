@@ -558,6 +558,8 @@ export const referenceCompareView: WorkerTask<CompareViewInput, CompareViewOutpu
   },
 }
 
+const V3 = z.tuple([z.number(), z.number(), z.number()]).readonly()
+
 /** A plan's toolpaths per setup as the simulated cut and the stock model take them. */
 const SimulateInputSchema = z.object({
   stock: z.object({
@@ -571,6 +573,13 @@ const SimulateInputSchema = z.object({
       direction: z.enum(DIRECTIONS),
       rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
       zero: z.tuple([z.number(), z.number()]).readonly().optional(),
+      // stock model SM-10c: a tilted setup's frame and footprint
+      tilt: z
+        .object({
+          frame: z.object({ origin: V3, u: V3, v: V3, n: V3 }),
+          size: z.tuple([z.number(), z.number()]).readonly(),
+        })
+        .optional(),
       toolpaths: z.array(z.object({ tool: ToolpathToolSchema, toolpath: ToolpathSpotSchema })),
     }),
   ),

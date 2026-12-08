@@ -17,7 +17,13 @@ import { holeRegion, isOpening, openingRegion, slotRegion } from '../geometry/th
 import { recutUnits } from '../design/already-cut'
 import type { Toolpath } from '../toolpath/model'
 import { toolpathTool } from '../toolpath/inputs'
-import { SIMULATE_CELL, type SimulateInput, type SimulateSetup } from '../toolpath/simulate'
+import {
+  SIMULATE_CELL,
+  simulateTilt,
+  type SimulateInput,
+  type SimulateSetup,
+} from '../toolpath/simulate'
+import { setupTilt } from './inputs'
 import { setupAlignment } from './alignment'
 import { asCutRemovals } from './as-cut'
 import { cutTest } from './cut'
@@ -107,8 +113,18 @@ export function inProcessStockInput(
       toolpaths.push({ tool: toolpathTool(tool, toolId), toolpath: tp })
       keys.push(`${op.id}:${toolId}:${toolpathSignature(tp)}`)
     }
-    setups.push({ direction, rotation, zero, toolpaths })
-    keys.push(`${setup.id}:${direction}:${rotation}:${zero[0]},${zero[1]}`)
+    // SM-10c: a tilted setup sweeps in its frame
+    const tilt = setupTilt(setup, plan)
+    setups.push({
+      direction,
+      rotation,
+      zero,
+      ...(tilt === undefined ? {} : { tilt: simulateTilt(tilt) }),
+      toolpaths,
+    })
+    keys.push(
+      `${setup.id}:${direction}:${rotation}:${zero[0]},${zero[1]}${tilt === undefined ? '' : `:${setup.plane}`}`,
+    )
   }
   if (operations.length === 0 && stamps.length === 0) return { kind: 'none' }
   if (missing.length > 0) return { kind: 'waiting', missing }
@@ -124,7 +140,9 @@ export function inProcessStockInput(
     operations,
     stamps,
     recut: [...new Set(stamps.map((st) => st.unit))],
-    sides: setups.some((s) => s.direction !== '+z' && s.direction !== '-z'),
+    sides: setups.some(
+      (s) => s.tilt !== undefined || (s.direction !== '+z' && s.direction !== '-z'),
+    ),
     outdated,
     key: [plan.dto.id, stock.length, stock.width, stock.thickness, cell, ...keys].join('|'),
   }

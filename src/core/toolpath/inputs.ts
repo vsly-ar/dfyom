@@ -26,7 +26,8 @@ import type { AxisRates, ToolpathTool } from './model'
 import type { FacingRows } from './facing'
 import type { GeneratorRequest, SingleRequest } from './request'
 import { WHERE, type RequestContext } from './requests/context'
-import { setupWcs } from './wcs'
+import { frameWcs, setupWcs } from './wcs'
+import { tiltedTargets } from './tilt'
 import { machinePlanner } from './motion-time'
 
 /**
@@ -201,6 +202,29 @@ function targetGeometry(
       })
     // one approach direction per setup (E1); a plan-only edit of `on` may break it until a rebuild
     const direction = g.direction ?? '+z'
+    // SM-10c: an operation on a user plane belongs to that plane's tilted setup only
+    if ((g.plane?.id ?? undefined) !== input.setup.tilt?.plane.id)
+      return fail(
+        'plan.setup',
+        `${op.id} is ${g.plane === undefined ? 'on an axis face' : `on ${g.plane.id}`} but its setup machines ${input.setup.tilt === undefined ? 'an axis face' : input.setup.tilt.plane.id}`,
+        {
+          issues: [
+            {
+              path: ['operations', op.id, 'on'],
+              rule: 'setupPlane',
+              message: 'the operation is not on the plane its setup machines',
+              params: {
+                ...(g.plane === undefined ? {} : { plane: g.plane.id }),
+                ...(input.setup.tilt === undefined
+                  ? {}
+                  : { setupPlane: input.setup.tilt.plane.id }),
+              },
+            },
+          ],
+          where: WHERE,
+          data: { planOperationId: id, operation: op.id },
+        },
+      )
     if (direction !== input.setup.direction)
       return fail(
         'plan.setup',
@@ -253,7 +277,15 @@ function requestOf(
   const { byId, stock: partStock } = geometry.unwrap()
   const resolved = targetGeometry(input, byId)
   if (resolved.isErr()) return Err(resolved.unwrapErr())
-  const ops = resolved.unwrap()
+  // SM-10c: on a tilted setup, in its frame from the stock top over each region
+  const tilt = input.setup.tilt
+  const tilted =
+    tilt === undefined
+      ? undefined
+      : tiltedTargets(resolved.unwrap(), tilt, partStock, input.planeFaced)
+  if (tilted?.isErr() === true) return Err(tilted.unwrapErr())
+  const lifted = tilted?.unwrap()
+  const ops = lifted?.ops ?? resolved.unwrap()
   if (
     input.aid === undefined &&
     ops.length > 1 &&
@@ -272,8 +304,22 @@ function requestOf(
       data: { planOperationId: id, passes: generating.map((p) => p.id) },
     })
   // the stock as seen in the setup: face rectangle on X/Y, extent along `n` as the thickness
-  const stock: StockGeometry = localStock(input.setup.direction, partStock)
-  const wcs = setupWcs(input.setup.direction, input.setup.rotation, partStock, input.setup.zero)
+  // (a tilted setup's: its footprint, from the request's Z0 down to the deepest material)
+  const stock: StockGeometry = lifted?.stock ?? localStock(input.setup.direction, partStock)
+  const wcs =
+    tilt === undefined || lifted === undefined
+      ? setupWcs(input.setup.direction, input.setup.rotation, partStock, input.setup.zero)
+      : {
+          ...(frameWcs(
+            [tilt.stock.length, tilt.stock.width],
+            input.setup.rotation,
+            input.setup.zero,
+          ) ?? {
+            rotation: 0 as const,
+            size: [tilt.stock.length, tilt.stock.width] as const,
+          }),
+          lift: lifted.lift,
+        }
   const tool = toolpathTool(input.tool, pass.tool)
   const machine = input.machine.isSome() ? input.machine.unwrap() : undefined
   const maxFeedRate: AxisRates | undefined =
@@ -309,7 +355,8 @@ function requestOf(
       planOperationId: id,
       tool,
       heights: {
-        clearanceHeight: input.setup.clearanceHeight,
+        // a tilted request's Z0 is `lift` above the plane
+        clearanceHeight: input.setup.clearanceHeight - (lifted?.lift ?? 0),
         retractHeight: input.setup.retractHeight,
       },
       stock,

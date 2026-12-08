@@ -20,6 +20,7 @@
  * reads it `FOOTPRINT_INSET` inside the tool's radius, so a wall the tool passes at its radius
  * (a cell straddling it keeps the wall's height) is not taken for material under the tool.
  */
+import { groundField, type TiltGround } from './tilt'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import {
   ROLE_CLASS,
@@ -189,9 +190,13 @@ export function materialField(
   origin: readonly [number, number],
   tps: readonly Toolpath[],
   radius: number,
+  /** SM-10c: a tilted setup's stock box as the field's top (`groundField`). */
+  ground?: TiltGround,
 ): StockHeights {
   const extent: FieldExtent = extentOf(tps, radius + 2 * STOCK_CELL, size)
-  return new StockHeights([size[0], size[1]], extent, STOCK_CELL, [origin[0], origin[1]])
+  const f = new StockHeights([size[0], size[1]], extent, STOCK_CELL, [origin[0], origin[1]])
+  if (ground !== undefined) groundField(f, ground)
+  return f
 }
 
 /** Lowers the field by a toolpath (an earlier setup's, or a skipped operation's). */

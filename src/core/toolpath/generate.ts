@@ -236,7 +236,9 @@ export async function ensureToolpath(
   if (request.isErr()) return request
   let req = request.unwrap()
   let view: string | undefined
-  if (readsTruth(req)) {
+  // SM-10c: on a tilted setup the seed is not read (its field is a face frame's): the pass is cut
+  // from its assumed rest (P3), as before SM-8
+  if (readsTruth(req) && input.setup.tilt === undefined) {
     const got = await seeded(cache, workers, input, req, ctl, region2d, upstream)
     if (got.isErr() && got.unwrapErr().code === 'op.aborted') return got
     if (got.isOk()) {

@@ -29,10 +29,11 @@ import {
   edgeDependencies,
   keepWithEdge,
   onDependencies,
-  operationDirections,
+  operationApproaches,
   placeByTool,
   repairOrder,
   surfaceDirection,
+  surfacePlane,
 } from './order'
 import { findPlanOperation, loadPlanDTO, type PlanLoadCache } from './plan'
 import {
@@ -43,7 +44,7 @@ import {
   type PlanOperationDTO,
   type SetupDTO,
 } from './plan.dto'
-import { defaultSetupIndex, deriveSetups, newSetup, setupDirection } from './setups'
+import { defaultSetupIndex, deriveSetups, newSetup, setupApproach } from './setups'
 import { takeDesignSnapshot } from './snapshot'
 import { designToolField, sameDesignToolField } from './design-tool'
 import { resolveTool } from './tool-resolution'
@@ -85,7 +86,7 @@ const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
  * equal design tool field share one plan operation (a plan operation lies in one setup and has
  * one tool, docs/modes/plan-v0.2.md#tool-resolution-from-the-design-tool-field).
  */
-function drillKey(op: Operation, direction: Direction): string | undefined {
+function drillKey(op: Operation, direction: string): string | undefined {
   if (op.kind !== 'drilling') return undefined
   const q = (v: Quantity) => v.exact.toString()
   const depth = op.depth.mapOr('-', q)
@@ -108,7 +109,7 @@ function drillKey(op: Operation, direction: Direction): string | undefined {
  */
 function chamferKey(
   op: Operation,
-  direction: Direction,
+  direction: string,
   byId: ReadonlyMap<string, Operation>,
 ): string | undefined {
   if (op.kind !== 'chamfer') return undefined
@@ -143,7 +144,9 @@ export function groupKeys(
   const byId = new Map(all.map((o) => [o.id, o]))
   const sources = cloneSources(all)
   return (op) => {
-    const direction = surfaceDirection(op.on, byId)
+    // SM-10c: operations on a user plane group apart (their own tilted setup)
+    const plane = surfacePlane(op.on, byId)
+    const direction = plane ?? surfaceDirection(op.on, byId)
     const source = sources.get(op.id)
     const key =
       source !== undefined
@@ -421,7 +424,7 @@ export function createPlan(
   plan.setups = deriveSetups(
     suggested,
     part.unwrap(),
-    (d, setups) => newSetup(c.ids.next('setup'), d, heights, setups),
+    (d, setups, plane) => newSetup(c.ids.next('setup'), d, heights, setups, undefined, plane),
     c.region2d,
   )
   // PW4: every operation's default passes (one-for-one)
@@ -611,7 +614,8 @@ export function rebuildPlan(
   )
     .filter((g) => !keepers.join(g))
     .map((g) => newPlanOperation(c.ids, g))
-  const direction = operationDirections(
+  // SM-10c: by approach (a user plane's operations to its tilted setup)
+  const direction = operationApproaches(
     [...setups.flatMap((s) => s.operations), ...loose, ...fresh],
     part.unwrap(),
   )
@@ -620,7 +624,7 @@ export function rebuildPlan(
   for (const s of setups)
     s.operations = s.operations.filter((p) => {
       if (isAid(p)) return true
-      const same = direction.get(p.id) === setupDirection(s)
+      const same = direction.get(p.id) === setupApproach(s)
       if (!same) placed.push(p)
       return same
     })
@@ -658,11 +662,17 @@ export function rebuildPlan(
     )
     // the last setup of its direction, else a new setup at its default position
     let target = setups.findLast(
-      (s, i) => setupDirection(s) === d && i >= after && (isCut(p) || i >= lastCut),
+      (s, i) => setupApproach(s) === d && i >= after && (isCut(p) || i >= lastCut),
     )
     if (target === undefined) {
-      target = newSetup(c.ids.next('setup'), d, heights, setups)
-      const at = Math.max(defaultSetupIndex(setups, d), after + 1, isCut(p) ? 0 : lastCut + 1)
+      const plane = part.unwrap().planes?.find((x) => x.id === d)
+      target =
+        plane === undefined
+          ? newSetup(c.ids.next('setup'), d as Direction, heights, setups)
+          : newSetup(c.ids.next('setup'), plane.face, heights, setups, undefined, plane)
+      // a tilted setup after the axis setups (SM-10c)
+      const home = plane === undefined ? defaultSetupIndex(setups, d as Direction) : setups.length
+      const at = Math.max(home, after + 1, isCut(p) ? 0 : lastCut + 1)
       setups.splice(at, 0, target)
     }
     for (const id of p.designOperationIds) owner.set(id, p.id)

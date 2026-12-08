@@ -306,6 +306,20 @@ class Writer {
     this.comment(`Stock X ${x} Y ${y} Z ${z} ${this.p.units} on the machine`)
     this.comment(`Faces: ${h.up} up, ${h.front} towards you, ${h.right} on the right`)
     if (h.fromFirst !== undefined) this.comment(`From setup 1: ${h.fromFirst}`)
+    // SM-10c: a tilted setup: the fixture, the plane, the zero on the footprint, Z0 on the plane
+    const tilt = h.tilt
+    if (tilt !== undefined) {
+      this.out(
+        `(${fitName('Tilt: ', tilt.plane, `, ${formatNumber(tilt.angle, 3)} deg about the ${tilt.hinge}`, MAX_LINE_BYTES - 2)})`,
+      )
+      this.comment(`Fixture: ${tilt.fixture} under the stock, the plane level on the machine`)
+      this.comment('Work zero G54 X0 Y0: front-left corner of the stock seen from above')
+      this.comment(
+        `Z0 on the plane: ${this.coord(tilt.top)} ${this.p.units} below the stock's highest point`,
+      )
+      if (h.overreach !== undefined) this.reachComments(h.overreach, h.workholding === undefined)
+      return
+    }
     if (h.zero === undefined && h.zeroOn === undefined)
       this.comment(`Work zero G54 X0 Y0: ${corner} corner of the ${h.up} face`)
     else this.comment(`Corner: ${corner} corner of the ${h.up} face`)

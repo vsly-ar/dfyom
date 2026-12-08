@@ -15,9 +15,10 @@ import {
   defaultOrder,
   edgeDependencies,
   onDependencies,
-  operationDirections,
+  operationApproaches,
   orderFindings,
 } from './order'
+import type { UserPlane } from '../design/plane'
 import type { PlanDTO, PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
 import { holdsOnSurface } from './workholding/items'
 
@@ -26,6 +27,12 @@ export { SETUP_ORDER }
 
 export const setupDirection = (s: Pick<SetupDTO, 'direction'>): Direction => s.direction ?? '+z'
 export const setupRotation = (s: Pick<SetupDTO, 'rotation'>): SetupRotation => s.rotation ?? 0
+/**
+ * A setup's approach (SM-10c): its user plane's id for a tilted setup, else its direction; plan
+ * operations go to setups of their approach (`operationApproaches`).
+ */
+export const setupApproach = (s: Pick<SetupDTO, 'direction' | 'plane'>): string =>
+  s.plane ?? setupDirection(s)
 
 /** "Top", "Bottom", …; a further setup of one direction "Top 2", "Top 3". */
 export function defaultSetupName(direction: Direction, setups: readonly SetupDTO[]): string {
@@ -45,11 +52,13 @@ export function newSetup(
   heights: Pick<SetupDTO, 'clearanceHeight' | 'retractHeight'>,
   setups: readonly SetupDTO[],
   name?: string,
+  plane?: Pick<UserPlane, 'id' | 'name'>,
 ): SetupDTO {
   return {
     id,
-    name: name ?? defaultSetupName(direction, setups),
+    name: name ?? (plane === undefined ? defaultSetupName(direction, setups) : plane.name),
     ...(direction === '+z' ? {} : { direction }),
+    ...(plane === undefined ? {} : { plane: plane.id }),
     workOffset: 'G54',
     clearanceHeight: { ...heights.clearanceHeight },
     retractHeight: { ...heights.retractHeight },
@@ -73,10 +82,10 @@ export function defaultSetupIndex(setups: readonly SetupDTO[], direction: Direct
 export function deriveSetups(
   planOps: readonly PlanOperationDTO[],
   part: Part,
-  make: (direction: Direction, setups: readonly SetupDTO[]) => SetupDTO,
+  make: (direction: Direction, setups: readonly SetupDTO[], plane?: UserPlane) => SetupDTO,
   port?: Region2dPort,
 ): SetupDTO[] {
-  const dir = operationDirections(planOps, part)
+  const dir = operationApproaches(planOps, part)
   const cross = crossSetupDependencies(planOps, part, dir)
   const setups: SetupDTO[] = []
   for (const d of SETUP_ORDER) {
@@ -100,6 +109,15 @@ export function deriveSetups(
     s.operations = defaultOrder(ops, part, port, tool)
     setups.splice(after + 1, 0, s)
   }
+  // SM-10c: a tilted setup per user plane in use, after the axis setups (a re-fixture on the
+  // angle fixture), in plane order
+  for (const plane of part.planes ?? []) {
+    const ops = planOps.filter((p) => dir.get(p.id) === plane.id)
+    if (ops.length === 0) continue
+    const s = make(plane.face, setups, plane)
+    s.operations = defaultOrder(ops, part, port, setups.at(-1)?.operations.at(-1)?.tool)
+    setups.push(s)
+  }
   if (setups.length === 0) setups.push(make('+z', setups))
   return setups
 }
@@ -111,7 +129,7 @@ export function deriveSetups(
 export function crossSetupDependencies(
   planOps: readonly PlanOperationDTO[],
   part: Part,
-  dir: ReadonlyMap<string, Direction> = operationDirections(planOps, part),
+  dir: ReadonlyMap<string, string> = operationApproaches(planOps, part),
 ): Map<string, string[]> {
   const owner = new Map<string, string>()
   for (const p of planOps) for (const d of p.designOperationIds) owner.set(d, p.id)
@@ -178,10 +196,10 @@ export function chooseSetup(
   return Ok({ setup: setups[index]!, next: setups[index + 1] })
 }
 
-/** `plan.setup`: setups of different directions cannot share one setup. */
+/** `plan.setup`: setups of different directions (or user planes, SM-10c) cannot share one setup. */
 export function directionMismatch(
-  a: Direction,
-  b: Direction,
+  a: string,
+  b: string,
   path: string,
   where: string,
 ): AppResult<never> {
@@ -266,6 +284,8 @@ export function splitSetup(
     args.name,
   )
   if (source.rotation !== undefined) created.rotation = source.rotation
+  if (source.plane !== undefined) created.plane = source.plane
+  if (source.fixture !== undefined) created.fixture = source.fixture
   created.operations = source.operations.filter((o) => chosen.has(o.id))
   const setups = [...plan.setups]
   setups[at] = { ...source, operations: source.operations.filter((o) => !chosen.has(o.id)) }
@@ -284,8 +304,8 @@ export function mergeSetups(
   const merged = plan.setups.filter((s) => setupIds.includes(s.id))
   const into = merged[0]!
   for (const s of merged.slice(1))
-    if (setupDirection(s) !== setupDirection(into))
-      return directionMismatch(setupDirection(into), setupDirection(s), 'setupIds', where)
+    if (setupApproach(s) !== setupApproach(into))
+      return directionMismatch(setupApproach(into), setupApproach(s), 'setupIds', where)
   // alignment phase 1: the points of all, the first setup's zero (docs/modes/plan-v0.2.md#alignment-phase-1)
   const alignment = merged.flatMap((s) => s.alignment ?? []).slice(0, ALIGNMENT_POINTS_MAX)
   return Ok(

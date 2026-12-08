@@ -33,6 +33,8 @@ import { CutGrid, toFace } from '../toolpath/simulate'
 import { moveEnd } from '../toolpath/stats'
 import { toolProfile } from '../toolpath/tool-profile'
 import { fromWcs, setupWcs } from '../toolpath/wcs'
+import { stockWOver, type TiltGeometry } from '../geometry/plane'
+import { tiltGround } from '../toolpath/tilt'
 import { stockSizeOf } from './aids'
 import type { PlanWarning } from './checks'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
@@ -124,6 +126,9 @@ export function holderStockCheck(
   const checked = new Set(
     entries.flatMap((e, i) => (envelopes[i]!.length > 0 ? [e.input.planOperationId] : [])),
   )
+  // SM-10c: a tilted setup's parts against its stock box, in its frame
+  const tilt = entries[0]?.input.setup.tilt
+  if (tilt !== undefined) return tiltedHolderCheck(entries, envelopes, checked, tilt)
   const dips = entries.map(
     (e, i) =>
       envelopes[i]!.length > 0 &&
@@ -177,6 +182,17 @@ export function holderStockCheck(
       index += p.face.length
     }
     if (own.length === 0) continue
+    hits.push(operationHit(e, own))
+  }
+  return { hits, checked, swept: true }
+}
+
+/** One operation's `HolderStockHit` from its moves' hits: the worst, the stickout that clears all. */
+function operationHit(
+  e: HolderEntry,
+  own: readonly { hit: IndexedHit; end: readonly [number, number] }[],
+): HolderStockHit {
+  {
     const worst = own.reduce((a, b) => (b.hit.hit.depth > a.hit.hit.depth ? b : a))
     // the stickout that lifts every nut and body hit clear: material − tip − part above the nut face
     const stickout = e.input.stickout
@@ -185,16 +201,91 @@ export function holderStockCheck(
       .map(
         (o) => o.hit.hit.material - o.hit.hit.tipZ - (o.hit.hit.partZ - o.hit.hit.tipZ - stickout),
       )
-    hits.push({
+    return {
       ...worst.hit.hit,
       planOperationId: e.input.planOperationId,
       at: worst.end,
       moveIndex: worst.hit.index,
       moves: own.length,
       ...(lifts.length === 0 ? {} : { neededStickout: Math.max(...lifts) }),
-    })
+    }
   }
-  return { hits, checked, swept: true }
+}
+
+/**
+ * SM-10c: the check on a tilted setup, in its frame (WCS: Z0 on the plane, the stock rising above
+ * it). Per move of an operation of the program, each part's bottom (the move's lowest tip + the
+ * part's `zFrom`) against the **uncut** stock box's highest w over the move's square widened by
+ * the part's radius + `HOLDER_STOCK_MARGIN` (`stockWOver`, exact at a vertex). Conservative: what
+ * earlier operations cut is not subtracted, so a nut is never let into a cavity (a hit asks for a
+ * longer stickout). Doc: docs/architecture/stock-model.md#sm-10c-implemented
+ */
+function tiltedHolderCheck(
+  entries: readonly HolderEntry[],
+  envelopes: readonly ClearanceSegment[][],
+  checked: ReadonlySet<string>,
+  tilt: TiltGeometry,
+): HolderStockResult {
+  const hits: HolderStockHit[] = []
+  let swept = false
+  for (const [i, e] of entries.entries()) {
+    const env = envelopes[i]!
+    if (!e.check || e.input.cut === true || env.length === 0) continue
+    const s = e.input.setup
+    const g = tiltGround(tilt, s.rotation, s.zero)
+    const own: { hit: IndexedHit; end: readonly [number, number] }[] = []
+    let at: Vec3 | undefined
+    let index = 0
+    for (const p of e.toolpath.passes)
+      for (const m of p.moves) {
+        const end = moveEnd(m)
+        const from = at ?? end
+        const tip = m.kind === 'drill' ? m.bottom : Math.min(from[2], end[2])
+        const xy: [number, number][] =
+          m.kind === 'drill'
+            ? [[m.at[0], m.at[1]]]
+            : m.kind === 'arc'
+              ? arcBox(from, m.to, m.center)
+              : [
+                  [from[0], from[1]],
+                  [end[0], end[1]],
+                ]
+        let worst: ClearanceHit | undefined
+        for (const seg of env) {
+          const partZ = tip + seg.zFrom
+          if (partZ >= tilt.top + CLEARANCE_TOL) continue
+          swept = true
+          const r = seg.radius + HOLDER_STOCK_MARGIN
+          const lo: [number, number] = [
+            Math.min(...xy.map((q) => q[0])) - r,
+            Math.min(...xy.map((q) => q[1])) - r,
+          ]
+          const hi: [number, number] = [
+            Math.max(...xy.map((q) => q[0])) + r,
+            Math.max(...xy.map((q) => q[1])) + r,
+          ]
+          const top = stockWOver(g.frame, g.part, lo, hi)?.top
+          if (top === undefined || top - partZ <= CLEARANCE_TOL) continue
+          if (worst === undefined || top - partZ > worst.depth)
+            worst = { part: seg.part, depth: top - partZ, partZ, material: top, tipZ: tip }
+        }
+        if (worst !== undefined) own.push({ hit: { index, hit: worst }, end: [end[0], end[1]] })
+        at = end
+        index++
+      }
+    if (own.length > 0) hits.push(operationHit(e, own))
+  }
+  return { hits, checked, swept }
+}
+
+/** The corners of an arc's box (its circle's: conservative). */
+function arcBox(from: Vec3, to: Vec3, c: readonly [number, number]): [number, number][] {
+  const r = Math.hypot(from[0] - c[0], from[1] - c[1])
+  return [
+    [c[0] - r, c[1] - r],
+    [c[0] + r, c[1] + r],
+    [to[0], to[1]],
+  ]
 }
 
 // ── Plan findings ─────────────────────────────────────────────────────────────────────────
@@ -221,11 +312,17 @@ export function currentSetupHolder(
   // nothing to check: no operation has a nut or a wider shank
   if (own.every((i) => operationEnvelope(i).length === 0)) return undefined
   const direction = own[0]!.setup.direction
+  const plane = own[0]!.setup.tilt?.plane.id
   const index = plan.setups.findIndex((s) => s.id === setup.id)
   const earlierIds = new Set(plan.setups.slice(0, Math.max(0, index)).map((s) => s.id))
   const entries: HolderEntry[] = []
   for (const input of inputs) {
-    if (!earlierIds.has(input.setup.id) || input.setup.direction !== direction) continue
+    if (
+      !earlierIds.has(input.setup.id) ||
+      input.setup.direction !== direction ||
+      input.setup.tilt?.plane.id !== plane
+    )
+      continue
     const tp = toolpaths.get(input.inputHash)
     if (tp === undefined) return undefined
     entries.push({ input, toolpath: tp, check: false })
