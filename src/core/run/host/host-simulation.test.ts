@@ -761,3 +761,56 @@ describe('machine host: practice errors and start state (hardening DF227 SM8)', 
     expect(r.workZero[2]).toBeCloseTo(b.z, 2)
   })
 })
+
+describe('machine host: a lost connection keeps the simulated stock (hardening DF342)', () => {
+  it('the reconnect with keepSimulation finds the cuts, the pose and the findings; a plain connect lays it raw', async () => {
+    const h = harness()
+    /** A plain connect: handshake and reads, never prepared (auto-reconnect's). */
+    const plain = async (target: Record<string, unknown>) =>
+      expectOk(
+        await h.request({
+          type: 'connect',
+          target: {
+            kind: 'virtual',
+            settings: SETTINGS,
+            homing: true,
+            timeScale: 'max',
+            machineKey: KEY,
+            ...target,
+          },
+        }),
+      )
+    await h.connect({ simulation: { ...SIMULATION, practice: { seed: 7 } } })
+    expectOk(
+      await h.request({ type: 'jobStart', jobId: 'j1', program: { lines: PROGRAM, sections: [] } }),
+    )
+    expect(await h.pump(() => h.status()?.job?.phase === 'toolChange')).toBe(true)
+    const before = h.simulation()!
+    expect(before.removedVolume).toBeGreaterThan(0)
+    expect(before.findings.length).toBeGreaterThan(0)
+    await h.pump(() => h.tiles().length > 0)
+    const pose = h.tiles().at(-1)!.header.pose
+    expectOk(await h.request({ type: 'machine', action: { kind: 'simulateLostConnection' } }))
+    expect(
+      await h.pump(() => h.out.some((m) => m.type === 'event' && m.kind === 'connectionLost')),
+    ).toBe(true)
+    await h.pump(() => h.jobEnds() === 1)
+
+    // auto-reconnect: powers up where it stopped, never prepared, the stock kept
+    const n = h.tiles().length
+    await plain({ simulation: { ...SIMULATION, practice: { seed: 99 } }, keepSimulation: true })
+    await h.pump(() => h.tiles().length > n)
+    const after = h.simulation()!
+    expect(after.removedVolume).toBe(before.removedVolume)
+    expect(after.findings).toEqual(before.findings)
+    expect(after.tool).toBe(2)
+    const kept = h.tiles().at(-1)!
+    expect(kept.full).toBe(true)
+    expect(kept.header.pose).toEqual(pose)
+
+    // a plain connect (Restart simulation, the user's Connect) lays the stock raw again
+    expectOk(await h.request({ type: 'disconnect' }))
+    await plain({ simulation: SIMULATION })
+    expect(h.simulation()).toMatchObject({ removedVolume: 0, findings: [] })
+  })
+})
