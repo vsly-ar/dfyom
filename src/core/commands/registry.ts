@@ -19,6 +19,7 @@ import { SOURCE_COMMANDS, SOURCE_QUERIES } from '../design/source-commands'
 import { designMeasure } from '../design/measure'
 import { FASTENER_QUERIES } from '../design/fastener/commands'
 import { FEATURE_COMMANDS, FEATURE_QUERIES } from '../design/feature-commands'
+import { DUPLICATE_COMMANDS } from '../design/duplicate'
 import {
   CLONES_COMMANDS,
   CLONES_QUERIES,
@@ -93,6 +94,7 @@ export const PROJECT_COMMANDS: readonly AnyCommand[] = [
   ...DESIGN_TOOL_COMMANDS,
   ...SHAPE_COMMANDS,
   ...FEATURE_COMMANDS,
+  ...DUPLICATE_COMMANDS,
   ...HOLE_COMMANDS,
   ...CLONES_COMMANDS,
   ...PATTERN_COMMANDS,

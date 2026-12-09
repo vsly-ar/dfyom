@@ -324,7 +324,7 @@ function writeOwnedShapes(
   if (list.length === 0) delete target.shapes
 }
 
-function nextFeatureNumber(dto: PartDTO, prefix: string): number {
+export function nextFeatureNumber(dto: PartDTO, prefix: string): number {
   let max = 0
   for (const f of dto.features ?? [])
     if (f.id.startsWith(prefix) && /^\d+$/.test(f.id.slice(prefix.length)))
@@ -568,7 +568,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
   return Ok([set])
 }
 
-function finish<F extends FeatureBase>(
+export function finish<F extends FeatureBase>(
   draft: Draft<ProjectDoc>,
   partId: string,
   loaded: LoadedPart,
@@ -616,7 +616,11 @@ function finish<F extends FeatureBase>(
  * `design.featureOwned` for a feature nested in another (a hole that is a Clones source): it
  * moves and goes with that feature's span (`design.clones.update { source }` takes it out).
  */
-function refuseNestedFeature(l: LoadedPart, featureId: string, where: string): AppResult<void> {
+export function refuseNestedFeature(
+  l: LoadedPart,
+  featureId: string,
+  where: string,
+): AppResult<void> {
   const ops = l.part.operations
   const first = ops.find((o) => ownerOf(o) === featureId)
   const outer = first === undefined ? undefined : nestingFeature(ops, l.features, first.id)
