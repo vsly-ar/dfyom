@@ -53,12 +53,28 @@ export function createToolpathCache(maxBytes = TOOLPATH_CACHE_MAX_BYTES): Toolpa
   const plans = new Set<string>()
   const views = new Map<string, string>()
   let bytes = 0
+  // SM-13: one toolpath may be cached under two keys (a trimmable operation's generation and its
+  // served toolpath when the trim changed nothing): its size counts once
+  const refs = new Map<Toolpath, number>()
+  const hold = (e: { toolpath: Toolpath; bytes: number }) => {
+    const n = refs.get(e.toolpath) ?? 0
+    if (n === 0) bytes += e.bytes
+    refs.set(e.toolpath, n + 1)
+  }
+  const release = (e: { toolpath: Toolpath; bytes: number }) => {
+    const n = (refs.get(e.toolpath) ?? 1) - 1
+    if (n > 0) refs.set(e.toolpath, n)
+    else {
+      refs.delete(e.toolpath)
+      bytes -= e.bytes
+    }
+  }
   const key = (planId: string, planOperationId: string) => `${planId}\0${planOperationId}`
   const evict = () => {
     for (const [hash, e] of entries) {
       if (bytes <= maxBytes || entries.size <= 1) return
       entries.delete(hash)
-      bytes -= e.bytes
+      release(e)
     }
   }
   return {
@@ -73,11 +89,11 @@ export function createToolpathCache(maxBytes = TOOLPATH_CACHE_MAX_BYTES): Toolpa
       const old = entries.get(inputHash)
       if (old !== undefined) {
         entries.delete(inputHash)
-        bytes -= old.bytes
+        release(old)
       }
-      const size = toolpathBytes(toolpath)
-      entries.set(inputHash, { toolpath, bytes: size })
-      bytes += size
+      const e = { toolpath, bytes: toolpathBytes(toolpath) }
+      entries.set(inputHash, e)
+      hold(e)
       lastHash.set(key(planId, planOperationId), inputHash)
       plans.add(planId)
       evict()
@@ -113,6 +129,7 @@ export function createToolpathCache(maxBytes = TOOLPATH_CACHE_MAX_BYTES): Toolpa
       lastHash.clear()
       plans.clear()
       views.clear()
+      refs.clear()
       bytes = 0
     },
   }

@@ -117,7 +117,7 @@ Facing, pockets and profiles cleared by offset feed each stretch of a cut by how
 
 ## Air trimmed
 
-A facing's or pocket's offset clearing is checked against the stock as the earlier operations of the plan leave it (earlier setups, tilted ones and operations already cut included). Where a stretch of a pass would cut only air (with at least 1 mm beside the tool and 0.5 mm below its tip), it is crossed as a fast link at the same depth: one straight move where that is in the air too, else along the pass. Nothing retracts, the final stock is the same, and the toolpath is changed only if it gets faster. The Feeds tab shows **Air trimmed** with the time saved. Adaptive clearing, finishing passes, ball-nose tools, side setups and stock a through cut freed are left as they are.
+A facing's or pocket's offset clearing is checked against the stock as the earlier operations of the plan leave it (earlier setups, tilted ones and operations already cut included). Where a stretch of a pass would cut only air (with at least 1 mm beside the tool and 0.5 mm below its tip), it is crossed as a fast link at the same depth: one straight move where that is in the air too, else along the pass. Nothing retracts, the final stock is the same, and the toolpath is changed only if it gets faster. The Feeds tab shows **Air trimmed** with the time saved. It keeps the workholding margin from every clamp, vise or screw of the setup. Adaptive clearing, finishing passes, ball-nose tools, side setups and stock a through cut freed are left as they are; so is an operation whose feed rate is entered or locked.
 
 ## Finishing passes
 

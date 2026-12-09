@@ -24,6 +24,7 @@ import type {
   Vec3,
 } from '../toolpath/model'
 import type { PlannerSettings } from '../toolpath/motion-time'
+import { engagementFeedTool } from '../toolpath/engagement-feed'
 import { arcSweep, feedLength, moveEnd, toolpathStats } from '../toolpath/stats'
 import {
   capsuleTop,
@@ -32,6 +33,7 @@ import {
   type ClearanceSurface,
 } from './clearance'
 import type { HeightField, SetupFrame, StockBox } from './query'
+import { segmentDistance, type Footprint } from '../plan/workholding/obstacles'
 
 /** Material at least this far (mm) beside the tool's radius: the travel margin. */
 export const AIR_MARGIN_XY = 1
@@ -57,17 +59,27 @@ export interface AirTrimOptions {
   readonly maxFeed?: number
   /** SM-9's envelope above the flutes (a wider shank, the nut, the body): checked on chords. */
   readonly envelope?: readonly ClearanceSegment[]
+  /**
+   * The setup's workholding (`PlanOperationInput.keepOut`: clamps, vises, screws, bed bolts and
+   * fixtures as prisms in the WCS) and the tool's reach (max(cutting, shank Ø) / 2, the
+   * workholding check's cylinder): a stretch is never air within the check's margin of an item
+   * whose top + margin lies above it (the generator went round it).
+   */
+  readonly workholding?: TrimWorkholding
   /** The stats' machine (as the generator's). */
   readonly maxFeedRate?: Vec3
   readonly planner?: PlannerSettings
 }
 
+export interface TrimWorkholding {
+  readonly zones: readonly { readonly footprint: Footprint; readonly zMax: number }[]
+  readonly margin: number
+  /** The tool's radius in the workholding check (max(cutting, shank Ø) / 2). */
+  readonly radius: number
+}
+
 /** Whether a pass is trimmed: offset clearing (not adaptive: DF261 trims those). */
 export const trimmablePass = (p: Pass): boolean => p.kind === 'rough' && p.engagement === undefined
-
-/** Whether a tool's reach is the cylinder below its flutes (flat and bull-nose end mills). */
-export const trimmableTool = (t: Pick<ToolpathTool, 'type'>): boolean =>
-  t.type === 'flatEndMill' || t.type === 'bullNoseEndMill'
 
 /** One piece of a split move: its end, and whether it is air. */
 interface Piece {
@@ -159,6 +171,8 @@ class AirTest {
     private readonly s: ClearanceSurface,
     private readonly raw: ClearanceSurface,
     private readonly radius: number,
+    private readonly holding: TrimWorkholding | undefined,
+    private readonly envelope: readonly ClearanceSegment[] = [],
   ) {
     this.lo = [s.ou, s.ov]
     this.hi = [s.ou + s.nu * s.cell, s.ov + s.nv * s.cell]
@@ -184,7 +198,28 @@ class AirTest {
   /** The tool's stretch a → b (a chord within `sag` of its path) is air. */
   air(a: Vec3, b: Vec3, sag = 0): boolean {
     const z = Math.min(a[2], b[2])
-    return this.clear(this.s, a, b, this.radius + sag, z - AIR_MARGIN_Z, true)
+    return (
+      this.clear(this.s, a, b, this.radius + sag, z - AIR_MARGIN_Z, true) &&
+      this.holdingClear(a, b, sag)
+    )
+  }
+
+  /**
+   * The tool (and the holder's parts above it) keeps the workholding check's margin from every
+   * item whose top + margin lies above it along a → b (the check's rule, never closer).
+   */
+  holdingClear(a: Vec3, b: Vec3, sag = 0): boolean {
+    const h = this.holding
+    if (h === undefined) return true
+    const z = Math.min(a[2], b[2])
+    const parts = [{ zFrom: 0, radius: h.radius }, ...this.envelope]
+    for (const zone of h.zones)
+      for (const p of parts) {
+        if (!(z + p.zFrom < zone.zMax + h.margin)) continue
+        const d = segmentDistance(zone.footprint, [a[0], a[1]], [b[0], b[1]]).distance
+        if (d - sag - p.radius < h.margin) return false
+      }
+    return true
   }
 
   /** Every part of the envelope clears the truth along a → b (the tip's lower Z). */
@@ -231,10 +266,17 @@ function sub(m: LineMove | ArcMove, to: Vec3): LineMove | ArcMove {
  * or the time would not drop.
  */
 export function trimAir(tp: Toolpath, opts: AirTrimOptions): Toolpath {
-  if (!trimmableTool(opts.tool) || !tp.passes.some(trimmablePass)) return tp
+  // the tools DF165 rates: the reach is the cylinder below the flutes
+  if (!engagementFeedTool(opts.tool) || !tp.passes.some(trimmablePass)) return tp
   const { material, raw } = trimSurfaces(opts.field, opts.stock)
   const R = opts.tool.diameter / 2
-  const test = new AirTest(material, raw, R + AIR_MARGIN_XY + material.cell)
+  const test = new AirTest(
+    material,
+    raw,
+    R + AIR_MARGIN_XY + material.cell,
+    opts.workholding,
+    opts.envelope,
+  )
   const least = Math.max(TRIM_MIN, R)
   let pos: Vec3 | undefined
   let length = 0

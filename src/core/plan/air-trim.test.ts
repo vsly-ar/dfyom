@@ -12,6 +12,7 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { len, libraryInput } from '../library/library.fixture'
 import { exportPlan } from '../post/plan-export'
 import { capsuleTop } from '../stock/clearance'
+import { segmentDistance } from './workholding/obstacles'
 import { simulateStock } from '../stock/simulate-stock'
 import { createToolpathCache, type ToolpathCache } from '../toolpath/cache'
 import { toolpathTool } from '../toolpath/inputs'
@@ -89,7 +90,7 @@ async function fromSetup(
  * Top: a 40 × 30 pocket 8 deep (`narrow: false`: none); Top 2 (split after it): a 56 × 40 pocket
  * 4 deep round it.
  */
-const twoPockets = (narrow = true) =>
+const twoPockets = (narrow = true, holding?: object[]) =>
   fromSetup(
     BLOCK,
     async (run, partId) => {
@@ -116,6 +117,12 @@ const twoPockets = (narrow = true) =>
         setupId: setup!.id,
         planOperationIds: [wide.id],
       })
+      if (holding !== undefined)
+        await s.run('plan.workholding.set', {
+          planId,
+          setupId: s.plan(planId).setups[1]!.id,
+          items: holding,
+        })
     },
   )
 
@@ -259,16 +266,12 @@ function expectLinksInAir(
   )
   const f = sim.model.heightField(frameOf(input), { mode: 'sample' })!
   const surface = { h: f.h, nu: f.nu, nv: f.nv, cell: f.cell, ou: f.origin[0], ov: f.origin[1] }
-  const old = new Set(
-    was.passes.flatMap((p) =>
-      p.moves.filter((m) => m.kind !== 'rapid').map((m) => JSON.stringify(m)),
-    ),
-  )
+  const old = pieces(was)
   let pos: Vec3 | undefined
   let links = 0
   for (const p of o.toolpaths[k]!.passes)
     for (const m of p.moves) {
-      if (pos !== undefined && isNewLink(m, old)) {
+      if (pos !== undefined && isNewLink(pos, m, old)) {
         const to = (m as { to: Vec3 }).to
         const top = capsuleTop(surface, pos[0], pos[1], to[0], to[1], tool.diameter / 2, -Infinity)
         expect(top, `link to ${to.join(',')}`).toBeLessThanOrEqual(Math.min(pos[2], to[2]) + Z_STEP)
@@ -279,8 +282,54 @@ function expectLinksInAir(
   expect(links).toBeGreaterThan(0)
 }
 
-const isNewLink = (m: Move, old: ReadonlySet<string>) =>
-  m.kind !== 'rapid' && m.kind !== 'drill' && m.role === 'link' && !old.has(JSON.stringify(m))
+/** The untrimmed toolpath's links as geometry: line segments and arcs' circles. */
+function pieces(tp: Toolpath) {
+  const lines: { s: [Vec3, Vec3]; feed: number }[] = []
+  const arcs: { center: readonly number[]; r: number; feed: number }[] = []
+  let pos: Vec3 | undefined
+  for (const p of tp.passes)
+    for (const m of p.moves) {
+      const link = m.kind !== 'drill' && m.kind !== 'rapid' && m.role === 'link'
+      if (pos !== undefined && link && m.kind === 'line')
+        lines.push({ s: [pos, m.to], feed: m.feed })
+      if (pos !== undefined && link && m.kind === 'arc')
+        arcs.push({
+          center: m.center,
+          r: Math.hypot(pos[0] - m.center[0], pos[1] - m.center[1]),
+          feed: m.feed,
+        })
+      pos = m.kind === 'drill' ? [m.at[0], m.at[1], m.retract] : m.to
+    }
+  return { lines, arcs }
+}
+
+const onSegment = (x: Vec3, [p, q]: [Vec3, Vec3]) => {
+  const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]
+  const L2 = d[0]! ** 2 + d[1]! ** 2 + d[2]! ** 2
+  const t =
+    L2 === 0 ? 0 : ((x[0] - p[0]) * d[0]! + (x[1] - p[1]) * d[1]! + (x[2] - p[2]) * d[2]!) / L2
+  if (t < -1e-9 || t > 1 + 1e-9) return false
+  return (
+    Math.hypot(p[0] + t * d[0]! - x[0], p[1] + t * d[1]! - x[1], p[2] + t * d[2]! - x[2]) < 1e-6
+  )
+}
+
+/**
+ * A link the trim made: not a kept piece of one of the untrimmed toolpath's links (a piece keeps
+ * its move's geometry, role and feed, so an original link's remainder is no new link).
+ */
+function isNewLink(from: Vec3, m: Move, old: ReturnType<typeof pieces>): boolean {
+  if ((m.kind !== 'line' && m.kind !== 'arc') || m.role !== 'link') return false
+  if (m.kind === 'line')
+    return !old.lines.some((l) => l.feed === m.feed && onSegment(from, l.s) && onSegment(m.to, l.s))
+  const r = Math.hypot(from[0] - m.center[0], from[1] - m.center[1])
+  return !old.arcs.some(
+    (a) =>
+      a.feed === m.feed &&
+      Math.hypot(a.center[0]! - m.center[0], a.center[1]! - m.center[1]) < 1e-6 &&
+      Math.abs(a.r - r) < 1e-6,
+  )
+}
 
 /** Both ways on fresh plans. */
 async function both(build: () => Promise<Built>) {
@@ -453,4 +502,50 @@ describe('air-cut trimming (SM-13)', () => {
       ).length,
     ).toBeGreaterThan(0)
   }, 180_000)
+
+  it('a clamp in the second setup over the first opening: the trim keeps out of it', async () => {
+    // code review 2026-12-09: a screw head on the narrow pocket's floor in Top 2; the wide
+    // pocket's rings go round it (keep-out), and a straight link over the opening must not cut
+    // through it (the workholding check would refuse it, the machine would hit it)
+    const screw = { kind: 'screw', center: ['50', '30'], top: '0' }
+    const r = await both(() => twoPockets(true, [screw]))
+    const k = r.on.inputs.findIndex((i) => i.keepOut !== undefined)
+    expect(k).toBe(1)
+    const input = r.on.inputs[k]!
+    const zones = input.keepOut!.zones
+    expect(zones.length).toBeGreaterThan(0)
+    // no new finding (`both`: plan.workholding.* included); every fed move below the screw's
+    // top keeps the check's margin from it
+    const R = toolpathTool(input.tool, input.toolSnapshotId).diameter / 2
+    let pos: Vec3 | undefined
+    let links = 0
+    for (const p of r.on.toolpaths[k]!.passes)
+      for (const m of p.moves) {
+        if (pos !== undefined && m.kind === 'line' && m.role === 'link' && m.feed > 0)
+          for (const z of zones)
+            if (Math.min(pos[2], m.to[2]) < z.zMax + input.keepOut!.margin) {
+              const d = segmentDistance(z.footprint, [pos[0], pos[1]], [m.to[0], m.to[1]])
+              expect(d.distance - R).toBeGreaterThanOrEqual(input.keepOut!.margin - 1e-6)
+              links++
+            }
+        if (m.kind !== 'drill') pos = m.to
+      }
+    expect(links).toBeGreaterThan(0)
+    expect(r.saved.size).toBe(1)
+  }, 180_000)
+
+  it('a locked feed rate keeps the operation untrimmed (the user way out, as DF165)', async () => {
+    const b = await twoPockets()
+    const s = b.s!
+    const wide = () => expectOk(planOperationInputs(b.doc(), b.planId))[1]!
+    await b.generate()
+    expect(b.toolpaths.get(wide().inputHash)!.trimmed).toBeDefined()
+    await s.run('plan.operation.update', {
+      planId: b.planId,
+      planOperationId: wide().planOperationId,
+      passes: [{ feeds: { locks: { feedRate: true } } }],
+    })
+    await b.generate()
+    expect(b.toolpaths.get(wide().inputHash)!.trimmed).toBeUndefined()
+  }, 120_000)
 })

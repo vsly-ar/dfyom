@@ -24,7 +24,8 @@ import { toolpathGenerate, toolpathSeedTask, toolpathTrimTask } from '../workers
 import type { Operation } from '../design/operation'
 import { airTrimFlag } from '../plan/flags'
 import { operationEnvelope } from '../plan/holder-stock'
-import { trimmablePass, trimmableTool } from '../stock/air-trim'
+import { trimmablePass } from '../stock/air-trim'
+import { engagementFeedTool } from './engagement-feed'
 import { seedCell, setupsOf } from '../plan/truth-before'
 import { resolveSetupFrame } from './setup-frame'
 import { simulateTilt } from './simulate'
@@ -285,12 +286,16 @@ async function airTrimmed(
   upstream: PlanUpstream,
 ): AsyncAppResult<Toolpath> {
   if (!airTrimFlag.on || (input.kind !== 'facing' && input.kind !== 'pocket')) return Ok(toolpath)
+  // the user's way out (as DF165's): a feed rate entered or locked runs as entered, untrimmed
+  const feed = input.feeds.fields.feedRate.mapOr<string | undefined>(undefined, (f) => f.source)
+  if ((feed !== 'calculator' && feed !== 'preset') || input.feeds.locked.includes('feedRate'))
+    return Ok(toolpath)
   // a side setup: the travel check's field for a side face ignores the other faces' cuts (its
   // links over them would read as fed through material)
   const d = input.setup.direction
   if (input.setup.tilt === undefined && d !== '+z' && d !== '-z') return Ok(toolpath)
   const tool = toolpathTool(input.tool, input.toolSnapshotId)
-  if (!trimmableTool(tool) || !toolpath.passes.some(trimmablePass)) return Ok(toolpath)
+  if (!engagementFeedTool(tool) || !toolpath.passes.some(trimmablePass)) return Ok(toolpath)
   const before = upstream.before(input.planOperationId)
   if (before.isErr()) return Ok(toolpath)
   const { inputs, stamps } = before.unwrap()
@@ -337,6 +342,23 @@ async function airTrimmed(
               maxFeed: Math.min(machine.maxFeedRate.x.canonical, machine.maxFeedRate.y.canonical),
             }),
         ...(envelope.length === 0 ? {} : { envelope }),
+        // the setup's workholding: never air within the check's margin of an item (the
+        // generator went round it)
+        ...(input.keepOut === undefined || input.keepOut.zones.length === 0
+          ? {}
+          : {
+              workholding: {
+                zones: input.keepOut.zones.map((z) => ({ footprint: z.footprint, zMax: z.zMax })),
+                margin: input.keepOut.margin,
+                radius:
+                  Math.max(
+                    tool.diameter,
+                    input.tool.shankDiameter.isSome()
+                      ? input.tool.shankDiameter.unwrap().canonical
+                      : 0,
+                  ) / 2,
+              },
+            }),
         ...(first?.maxFeedRate === undefined ? {} : { maxFeedRate: first.maxFeedRate }),
         ...(first?.planner === undefined ? {} : { planner: first.planner }),
       },

@@ -76,4 +76,16 @@ describe('ToolpathCache', () => {
     expect(c.last('p', 'a')).toBeUndefined()
     expect(c.bytes).toBe(0)
   })
+
+  it('counts a toolpath cached under two keys once (SM-13: a generation and its served toolpath)', () => {
+    const c = createToolpathCache()
+    const a = tp('op-1', 10)
+    c.set('plan-1', 'op-1', 'gen', a)
+    const one = c.bytes
+    c.set('plan-1', 'op-1', 'served', a)
+    expect(c.bytes).toBe(one)
+    // the generation replaced by another object: both count
+    c.set('plan-1', 'op-1', 'gen', tp('op-1', 10))
+    expect(c.bytes).toBe(2 * one)
+  })
 })

@@ -878,6 +878,28 @@ export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
           }),
         )
         .exactOptional(),
+      workholding: z
+        .object({
+          zones: z.array(
+            z.object({
+              footprint: z.union([
+                z.object({
+                  kind: z.literal('polygon'),
+                  points: z.array(z.tuple([z.number(), z.number()])),
+                }),
+                z.object({
+                  kind: z.literal('circle'),
+                  center: z.tuple([z.number(), z.number()]),
+                  radius: z.number(),
+                }),
+              ]),
+              zMax: z.number(),
+            }),
+          ),
+          margin: z.number(),
+          radius: z.number(),
+        })
+        .exactOptional(),
       maxFeedRate: V3.exactOptional(),
       planner: z
         .object({
