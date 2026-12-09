@@ -1,3 +1,4 @@
+// @module-tag heavy
 // A facing's Region (design.md § Facing region, DF145 FR3) in the Design inspector against the
 // fake bridge bound to a real dispatcher with the node 2D port: Whole face / Band / Shape, a band's
 // edge and width, a shape region with the pocket's picker ("New shape…" picks and opens it, "Edit

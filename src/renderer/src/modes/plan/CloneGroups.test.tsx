@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Clone groups in the setup panel (hardening DF146 G2) against the fake bridge bound to a real
 // project runtime: a countersunk bolt hole cloned three times plans as one row per source
 // operation, "Bolt hole 1 · drill × 4"; its chevron (and → / ←) shows the instances by their

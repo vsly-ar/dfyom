@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Patterns P1 exit, headless (docs/modes/patterns.md#implementation-p1): a honeycomb of rounded
 // hexagons on a walnut lid's top through the real commands, evaluated (removed volume = cells ×
 // cell area × depth), planned, generated, exported (GRBL, a golden) and streamed through the

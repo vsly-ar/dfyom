@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The facing depth down to the reference model (DF4) in the Design window: Add facing takes it as
 // the new facing's depth, the Depth field's adjust panel (opened on focus) offers it as its recommended value ("Use …"), and a
 // reference at the stock top suggests nothing. Fake bridge bound to a real project runtime with an

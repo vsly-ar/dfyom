@@ -1,3 +1,4 @@
+// @module-tag heavy
 // DF145 facing region: rows clipped to the region, open and inner sides, entry, oracles.
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'

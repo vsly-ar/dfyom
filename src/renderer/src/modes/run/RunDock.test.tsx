@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Hardening DF228 RL1: Run's dock with the gCode tab against the fake bridge: the tab's program
 // while a run streams, the strip's summary while the tab is hidden (the count and the executing
 // line's phrase, a polite status), the run never expanding the dock by itself, and the reveal

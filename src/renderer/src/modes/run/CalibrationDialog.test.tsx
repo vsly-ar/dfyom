@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Calibration cut (v0.5 RV9) in the app against the fake bridge: the navigator opens it with the
 // plan, the check suggests a spot and its problems disable Run, the checked program is previewed,
 // Run waits for homing, the cut is kept per machine, readings give the suggestions ($101 line to

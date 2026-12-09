@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Tiling's exit X3, headless (hardening DF184, docs/modes/tiling.md#slices) on the repo fixture
 // shaped like the developer's jewellery box layer 1 (tiling-box.testing.ts, own geometry): both
 // setups turned 90° and tiled along Y in 2 tiles each (bottom tiles, the flip, top tiles), the "exceeds the Y travel" warnings gone,
@@ -109,7 +110,7 @@ describe('tiling exit X3: the box-shaped tray on 300 × 200 mm of travel', () =>
         expect(programSpan(text, 'Y')).toBeLessThanOrEqual(200)
       }
     }
-  }, 60_000)
+  })
 })
 
 describe('tiling: a tool change touches off inside the tile (IM10)', () => {

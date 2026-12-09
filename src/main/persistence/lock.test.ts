@@ -1,3 +1,4 @@
+// @module-tag heavy
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -144,7 +145,7 @@ describe('acquireLock', () => {
       for (const r of results) if (r.isErr()) expect(r.unwrapErr().code).toBe('persist.locked')
       expect((await readLock()).instanceId).toBe(winners[0]?.unwrap().owner.instanceId)
     }
-  }, 60_000)
+  })
 
   it('a refresh racing a takeover leaves exactly one holder', async () => {
     await mkdir(join(tmp.dir, 'p'))
@@ -167,7 +168,7 @@ describe('acquireLock', () => {
       else expectOk(await holder.release())
       expect((await inspectLock(deps(me))).unwrap()).toEqual({ state: 'none' })
     }
-  }, 60_000)
+  })
 
   it('a takeover mutex left by a crashed instance is broken only once it is old', async () => {
     await mkdir(join(tmp.dir, 'p'))

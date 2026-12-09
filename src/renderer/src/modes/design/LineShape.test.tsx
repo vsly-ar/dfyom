@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Line inspector's geometry (engraved-patterns.md § Simple Line, DF147) against the fake bridge
 // bound to a real dispatcher with the node 2D port. SL1: the Path picker's "New shape…" (an open
 // path, picked here and opened in the Shape Editor, one undo step), "Edit shape…" and the "Edit in

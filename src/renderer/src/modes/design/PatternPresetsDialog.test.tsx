@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The pattern's Presets dialog (hardening DF107): preview cards in one radio group, the current
 // preset marked and focused, arrows and Home/End move, Enter or a click applies once and closes,
 // Escape or the footer's Close (P10) closes without applying; the polar preview's ring guides (P10).

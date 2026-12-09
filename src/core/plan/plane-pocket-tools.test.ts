@@ -1,3 +1,4 @@
+// @module-tag heavy
 // A design command never writes a snapshot over an existing one under a repeated id (hardening.md's
 // "stock copy is missing" row, found with SM-10h's fixture): the tool auto choice of a 12 × 8 r2
 // pocket takes a Ø4 library tool snapshot; a deterministic id generator restarted over a loaded
@@ -38,7 +39,7 @@ describe('snapshot ids are never reused over an existing record', () => {
         jobId: string
       }
       expectOk(await t.d.job(jobId).unwrap().result)
-    }, 60_000)
+    })
 
   it('a plan whose stock copy is another kind names it, not "missing"', async () => {
     const t = await tiltedPlan()
@@ -72,5 +73,5 @@ describe('snapshot ids are never reused over an existing record', () => {
       expect(mine[0]!.message).toMatch(
         /^Pocket \d+ \(.+\): no library tool passes the plan checks; the smallest, Flat 4, fails: tool radius must be at most the corner radius; /,
       )
-    }, 60_000)
+    })
 })

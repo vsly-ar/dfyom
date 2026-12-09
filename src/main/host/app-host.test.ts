@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The app host: project lifecycle commands, unsaved changes, recovery, sessions, library follow on Apply.
 // Spec: docs/architecture/llm-api.md#app-scope-and-project-scope, #sessions-and-sources
 import { realpath } from 'node:fs/promises'

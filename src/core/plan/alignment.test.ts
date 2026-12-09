@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Spec: docs/modes/alignment.md (Setup work zero, Alignment points, Validity, Export,
 // Negative work coordinates, Implementation (slice 1)).
 import { describe, expect, it } from 'vitest'
@@ -114,7 +115,7 @@ describe('setup WCS with a work zero (N2)', () => {
   })
 })
 
-describe('toolpaths, export and findings with a moved zero (A11)', { timeout: 60_000 }, () => {
+describe('toolpaths, export and findings with a moved zero (A11)', () => {
   it('toolpaths equal the corner-zero ones shifted, for the top and the bottom', async () => {
     const { s, planId } = await twoSided()
     const p = s.plan(planId)

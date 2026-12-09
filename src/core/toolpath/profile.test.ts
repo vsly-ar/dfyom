@@ -230,7 +230,7 @@ describe('generateProfile', () => {
 
   // profiles checked on a heightmap and by the tab probe sweep: ~0.6 s alone, several times that
   // under a loaded parallel `npm test` (docs/conventions/testing.md#commands)
-  it('cuts outside and inside slots with tabs left at their height', { timeout: 60_000 }, () => {
+  it('cuts outside and inside slots with tabs left at their height', { tags: ['heavy'] }, () => {
     checkProfile(profile(rect(30, 20, 3), 'outside', 6), endMill(6))
     checkProfile(profile(rect(30, 20, 3), 'outside', 10), endMill(4))
     // 4 mm from the stock front: the front tab moves off the free side (TB1), the cut lifts there
@@ -288,7 +288,7 @@ describe('generateProfile', () => {
 
   // 40 profiles through the same checks: ~1.2 s alone (4 s before the tab oracle's box test),
   // several times that under a loaded parallel `npm test` (docs/conventions/testing.md#commands)
-  it('40 seeded random profiles keep every property', { timeout: 60_000 }, () => {
+  it('40 seeded random profiles keep every property', { tags: ['heavy'] }, () => {
     const rnd = random(11)
     let checked = 0
     for (let n = 0; n < 40; n++) {

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Compare of the design against its reference (DF60 P4): the boolean method, noise, attribution,
 // `cornerRadius`, the height-map fallback for an open mesh, and the BVH distances.
 // Spec: docs/modes/reference-tools.md#test-plans (P4 compare)

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Plan simulation (v0.7 PW10) against the fake bridge bound to a real project runtime with
 // generated toolpaths: the canvas's Simulation view lays the stock (the window's sweep, inline
 // under jsdom), the bar plays, scrubs and switches scope, the scene's stock source is fed; a
@@ -153,7 +154,7 @@ describe('Plan simulation (v0.7 PW10)', () => {
     await t.user.click(within(t.canvas()).getByRole('radio', { name: 'Drawing' }))
     await waitFor(() => expect(sim.getState().active).toBe(false))
     expect(sim.source.get()).toBeUndefined()
-  }, 60_000)
+  })
 
   it('without toolpaths: the No toolpath chip with its (i), nothing to play', async () => {
     const t = await renderSim({ generate: false })
@@ -163,7 +164,7 @@ describe('Plan simulation (v0.7 PW10)', () => {
     expect(within(t.bar()).getByRole('button', { name: 'Play' })).toBeDisabled()
     expect(within(t.bar()).getByRole('slider', { name: 'Time' })).toHaveAttribute('data-disabled')
     await expectNoAxeViolations()
-  }, 60_000)
+  })
 
   it('extra wide: opens on the split (the drawing beside the 3D view); W to 3D and back', async () => {
     act(() => setViewportWidth(1920))
@@ -181,5 +182,5 @@ describe('Plan simulation (v0.7 PW10)', () => {
     await waitFor(() =>
       expect(within(t.canvas()).getByRole('radio', { name: 'Split' })).toBeChecked(),
     )
-  }, 60_000)
+  })
 })

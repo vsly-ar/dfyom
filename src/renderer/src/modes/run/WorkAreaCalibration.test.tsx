@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Work area calibration (hardening DF221) in the Work area dialog against the fake bridge,
 // `run.workArea.set` on the real dispatcher (the library machine): the axes (Z unticked), the
 // pre-flight confirm, the progress from the run status, the result (travel, lost steps), Save to

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // v0.5 RV9 calibration cuts: programs (goldens), gouge-free and inside the footprint by the
 // heightmap oracle, placement and the free spot, readings → suggestions.
 // Doc: docs/modes/run-calibration.md

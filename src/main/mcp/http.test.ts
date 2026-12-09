@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Local HTTP on a real loopback server: token, Host/Origin checks, sessions, discovery file,
 // on by default and the setting.
 // Spec: docs/architecture/llm-api.md#testing (HTTP), #local-http

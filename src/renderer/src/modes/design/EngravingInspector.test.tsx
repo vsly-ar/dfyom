@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The engraved pattern inspector's help tips (DF229 HL6) against the fake bridge bound to a real
 // design runtime: every control of a single motif and of a polar tiling has its tip; a tip open
 // passes axe and its More › opens the engraved pattern article. The canvas is stubbed.

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // "Tool changes" in the setup inspector (hardening DF66) against the fake bridge bound to a real
 // project runtime (core plan fixture plus a bottom facing: setups Bottom, Top): the runs with tool,
 // operations and time, the count (the tool kept from Bottom is no change), a run reordered as a

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Toolpaths of general shapes through the plan (v0.3 T1/T2 wiring): a named-shape pocket and an
 // `on` profile with tab positions generate, export as G-code with arcs ≤ 180°, list their plan
 // findings (`plan.restMaterial`, `plan.stepoverClamped`), go stale on a shape-only edit and abort;

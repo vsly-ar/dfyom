@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Design mode against the fake bridge bound to a real project runtime (design and library
 // commands, in-memory library): stock setup, the operation navigator (add, select, move, remove),
 // the inspector (one commit = one command = one undo step, errors and DFM warnings in place,

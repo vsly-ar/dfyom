@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Project files in the window: New / Open / Save through the app-scope commands, the native
 // dialogs (faked), the recovery prompt, a foreign lock, New / Open with a project open (main picks
 // the window: src/main/window-open.ts), the menu and the shortcut list.

@@ -17,7 +17,7 @@ const curvesOf = (name: string) =>
 // The oracle is brute force (dense polyline × elements): ~1 s per approach for the corpus alone,
 // a few seconds under load; C on the thin ellipse alone takes ~4 s (6000 elements), so it is left
 // to the harness.
-describe('biarc fitting within 0.01 mm, G1', { timeout: 60_000 }, () => {
+describe('biarc fitting within 0.01 mm, G1', { tags: ['heavy'] }, () => {
   for (const approach of ['A', 'B', 'C'] as const satisfies readonly Approach[])
     for (const c of CORPUS) {
       if (approach === 'C' && c.name === 'thin ellipse') continue
@@ -36,7 +36,7 @@ describe('biarc fitting within 0.01 mm, G1', { timeout: 60_000 }, () => {
     }
 })
 
-describe('random G1 cubics (A, B)', { timeout: 60_000 }, () => {
+describe('random G1 cubics (A, B)', { tags: ['heavy'] }, () => {
   // 100 curves × oracle ≈ 1 s per approach alone. C is left out: it breaks down on these
   // (thousands of tiny arcs per curve, see results.md).
   const curves = randomChain(100)[0]!.curves

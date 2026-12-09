@@ -1,3 +1,4 @@
+// @module-tag heavy
 /**
  * The GRBL post fed with the region generators' arcs (v0.3 T3, docs/modes/plan-v0.3.md#arcs-in-g2g3-out):
  * golden programs of a shape pocket and profile, and properties of every shape program in mm and

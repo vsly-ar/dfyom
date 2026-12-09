@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Run scene's workholding through the app (hardening DF133 RW1), against the fake bridge bound
 // to a real project runtime and pushed run statuses: the trust states of run-workholding.md
 // § Trust (outlined, hidden, solid) with the Position panel's status line, the scene's items equal

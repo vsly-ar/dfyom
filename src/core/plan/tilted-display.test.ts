@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stock model SM-10e/SM-10f: what the window draws of a tilted setup. Plan's simulation of a
 // tilted operation plays on the truth (`TiltedPlanSimulation`): at its end the truth `through` the
 // operation, back and forth by its keyframes; rapids cut and leave rapid marks; the window's frame from a plane's geometry is the

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // DF124 T2 (TG #409): a tapered ball end mill cuts Lines. Added to the library beside a ball end
 // mill, it is the engraved pattern's auto tool (no V-bit: tapered balls rank next, Q152), a V-bit
 // still ranks first; the width read-out is the ball-and-cone groove; the plan takes it with F11
@@ -59,7 +60,7 @@ interface OpView {
   feeds: Record<string, { value: number; source: string } | null>
 }
 
-describe('DF124 T2: an engraved pattern with a tapered ball end mill', { timeout: 60_000 }, () => {
+describe('DF124 T2: an engraved pattern with a tapered ball end mill', () => {
   it('auto choice, groove width, F11 feeds, plunge entry, export to the deepest level', async () => {
     const svc = {
       region2d,

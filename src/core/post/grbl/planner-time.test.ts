@@ -1,3 +1,4 @@
+// @module-tag heavy
 /**
  * Planner-time harness (hardening DF220, proposal-arcs.md slice A0): the replayed estimate matches
  * the export's `estimatedSeconds`, the virtual machine never beats it, and the committed goldens'

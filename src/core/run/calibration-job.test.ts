@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The calibration cut commands on the virtual machine (v0.5 RV9).
 // Spec: docs/modes/run-calibration.md
 import { afterEach, describe, expect, it } from 'vitest'
@@ -78,7 +79,7 @@ interface Checked {
   toolId: string
 }
 
-describe('run.calibration.*', { timeout: 60_000 }, () => {
+describe('run.calibration.*', () => {
   it('checks a spot, refuses a bad one and runs the dimension test to its end', async () => {
     const t = await setup()
     // without a connection: a free spot, the program, no travel check

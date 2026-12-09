@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Heatsink presets H2 exit, headless (docs/modes/pattern-presets.md#implementation-h2): pin fins on
 // a 40 × 40 × 14 mm aluminium block filled by the pin steps' args through the real commands.
 // Square pins 3 × 3, channel 2.5 (Ø 2 flat end mill, 12 mm flutes), 8 deep: 7 × 7 = 49 pins with
@@ -155,84 +156,78 @@ async function toolpathOf(s: Awaited<ReturnType<typeof pins>>['s']) {
 describe('heatsink presets H2 exit', () => {
   // heavy: a 47 000-line program streamed through the virtual machine and swept on a heightmap
   // (≈ 5 s idle)
-  it(
-    'square pins: 7 × 7 = 49, border 2, 9 272 mm³, every pin finished, machine',
-    { timeout: 60_000 },
-    async () => {
-      const { s, svc, out, layout, after } = await pins('square')
-      expect(layout).toMatchObject({ pins: 49, grid: [7, 7], border: 2, ratio: 2.7, base: 6 })
-      expect(layout.origin).toBeUndefined()
-      expect(out.cells).toBe(49)
-      expect(after).toEqual([])
+  it('square pins: 7 × 7 = 49, border 2, 9 272 mm³, every pin finished, machine', async () => {
+    const { s, svc, out, layout, after } = await pins('square')
+    expect(layout).toMatchObject({ pins: 49, grid: [7, 7], border: 2, ratio: 2.7, base: 6 })
+    expect(layout.origin).toBeUndefined()
+    expect(out.cells).toBe(49)
+    expect(after).toEqual([])
 
-      // removed volume (1 600 − 49 × 9) × 8 = 9 272 mm³
-      const input = expectOk(partGeometryInput(s.d.doc, s.partId, region2d))
-      const solid = kernel.withSolids((x) => evaluatePart(input, x, undefined, region2d)).unwrap()
-      expect(Math.abs(40 * 40 * 14 - solid.volume - 9272) / 9272).toBeLessThan(0.002)
+    // removed volume (1 600 − 49 × 9) × 8 = 9 272 mm³
+    const input = expectOk(partGeometryInput(s.d.doc, s.partId, region2d))
+    const solid = kernel.withSolids((x) => evaluatePart(input, x, undefined, region2d)).unwrap()
+    expect(Math.abs(40 * 40 * 14 - solid.volume - 9272) / 9272).toBeLessThan(0.002)
 
-      const { planId, warnings, tp } = await toolpathOf(s)
-      expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
-      expect(warnings.filter((w) => w.code === 'plan.restMaterial')).toEqual([])
-      // Q208: 3 mm pins finished in one 8 mm level: the hint, at Finish stepdown
-      const hint = warnings.find((w) => w.code === 'plan.thinWallFinish')
-      expect(hint).toMatchObject({ severity: 'info', field: 'strategy.finishStepdown' })
-      expect(hint?.params).toMatchObject({ web: 3, finishStepdown: 8, suggested: 3 })
+    const { planId, warnings, tp } = await toolpathOf(s)
+    expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
+    expect(warnings.filter((w) => w.code === 'plan.restMaterial')).toEqual([])
+    // Q208: 3 mm pins finished in one 8 mm level: the hint, at Finish stepdown
+    const hint = warnings.find((w) => w.code === 'plan.thinWallFinish')
+    expect(hint).toMatchObject({ severity: 'info', field: 'strategy.finishStepdown' })
+    expect(hint?.params).toMatchObject({ web: 3, finishStepdown: 8, suggested: 3 })
 
-      // down to the 8 mm floor; a finishing ring round every pin
-      const moves = tp.passes
-        .flatMap((p) => p.moves)
-        .flatMap((m) => (m.kind === 'drill' ? [] : [m]))
-      expect(Math.min(...moves.map((m) => m.to[2]))).toBeCloseTo(-8, 9)
-      const finish = tp.passes.filter((p) => p.kind === 'finish').flatMap((p) => p.moves)
-      const centres = Array.from({ length: 7 }, (_, i) => 3.5 + i * 5.5)
-      for (const u of centres)
-        for (const v of centres) {
-          // the tool centre runs round the pin at R from its sides
-          const near = finish.filter(
-            (m) =>
-              m.kind !== 'drill' &&
-              Math.abs(m.to[0] - u) <= 1.5 + 1 + 1e-6 &&
-              Math.abs(m.to[1] - v) <= 1.5 + 1 + 1e-6 &&
-              Math.max(Math.abs(m.to[0] - u), Math.abs(m.to[1] - v)) >= 1.5 + 1 - 1e-6,
-          )
-          expect(near.length, `pin at ${u}, ${v}`).toBeGreaterThanOrEqual(4)
-        }
+    // down to the 8 mm floor; a finishing ring round every pin
+    const moves = tp.passes.flatMap((p) => p.moves).flatMap((m) => (m.kind === 'drill' ? [] : [m]))
+    expect(Math.min(...moves.map((m) => m.to[2]))).toBeCloseTo(-8, 9)
+    const finish = tp.passes.filter((p) => p.kind === 'finish').flatMap((p) => p.moves)
+    const centres = Array.from({ length: 7 }, (_, i) => 3.5 + i * 5.5)
+    for (const u of centres)
+      for (const v of centres) {
+        // the tool centre runs round the pin at R from its sides
+        const near = finish.filter(
+          (m) =>
+            m.kind !== 'drill' &&
+            Math.abs(m.to[0] - u) <= 1.5 + 1 + 1e-6 &&
+            Math.abs(m.to[1] - v) <= 1.5 + 1 + 1e-6 &&
+            Math.max(Math.abs(m.to[0] - u), Math.abs(m.to[1] - v)) >= 1.5 + 1 - 1e-6,
+        )
+        expect(near.length, `pin at ${u}, ${v}`).toBeGreaterThanOrEqual(4)
+      }
 
-      const e = expectOk(await exportPlan(s.d.doc, planId, svc))
-      const machine = loadPlan(s.d.doc, planId, 'test').unwrap().machine.unwrap()
-      const run = await streamProgram(e.lines, machine)
-      expect(run.lines).toBe(e.lines.length)
-      // the plan's time (recorded in pattern-presets.md § Implementation (H2)): ≈ 237 min, 72 m of
-      // cut; 453 min and 100 m before DF136's low entries (every helix fed down from the retract
-      // plane), 264 min before DF166 (the entry helixes now feed 0.44 × at the centre, F13),
-      // 308 min before DF241 (a level now ramps in from the level above, no helix where it can)
-      expect(tp.stats.estimatedSeconds / 60).toBeGreaterThan(220)
-      expect(tp.stats.estimatedSeconds / 60).toBeLessThan(255)
-      expect(tp.stats.cutLength).toBeGreaterThan(68_000) // 72 m since DF241 (no helix bores)
-      expect(tp.stats.cutLength).toBeLessThan(77_000)
+    const e = expectOk(await exportPlan(s.d.doc, planId, svc))
+    const machine = loadPlan(s.d.doc, planId, 'test').unwrap().machine.unwrap()
+    const run = await streamProgram(e.lines, machine)
+    expect(run.lines).toBe(e.lines.length)
+    // the plan's time (recorded in pattern-presets.md § Implementation (H2)): ≈ 237 min, 72 m of
+    // cut; 453 min and 100 m before DF136's low entries (every helix fed down from the retract
+    // plane), 264 min before DF166 (the entry helixes now feed 0.44 × at the centre, F13),
+    // 308 min before DF241 (a level now ramps in from the level above, no helix where it can)
+    expect(tp.stats.estimatedSeconds / 60).toBeGreaterThan(220)
+    expect(tp.stats.estimatedSeconds / 60).toBeLessThan(255)
+    expect(tp.stats.cutLength).toBeGreaterThan(68_000) // 72 m since DF241 (no helix bores)
+    expect(tp.stats.cutLength).toBeLessThan(77_000)
 
-      // DF136 safety on a heightmap of the 40 × 40 block (0.2 mm cells, its (0, 0) 5 mm out so the
-      // open border fits): no rapid into material, every low entry ≥ 0.5 mm over the level above,
-      // no gouge into a pin, nothing below the floor
-      const hm = new Heightmap(50, 50, 0.2)
-      expect(rapidClearance(tp, D2, hm, MARGINS, { origin: [-5, -5], heightmap: hm })).toEqual([])
-      let gouge = 0
-      let below = 0
-      for (let j = 0; j < hm.ny; j++)
-        for (let i = 0; i < hm.nx; i++) {
-          const [x, y] = hm.center(i, j)
-          const z = hm.z[j * hm.nx + i]!
-          if (z < -8 - 1e-9) below++
-          // a pin: 3 × 3 at 3.5 + 5.5 k (+ 5), less 0.02 mm (the cells along its sides)
-          const pin =
-            centres.some((u) => Math.abs(x - 5 - u) < 1.48) &&
-            centres.some((v) => Math.abs(y - 5 - v) < 1.48)
-          if (pin && z < -0.02) gouge++
-        }
-      expect(below).toBe(0)
-      expect(gouge).toBe(0)
-    },
-  )
+    // DF136 safety on a heightmap of the 40 × 40 block (0.2 mm cells, its (0, 0) 5 mm out so the
+    // open border fits): no rapid into material, every low entry ≥ 0.5 mm over the level above,
+    // no gouge into a pin, nothing below the floor
+    const hm = new Heightmap(50, 50, 0.2)
+    expect(rapidClearance(tp, D2, hm, MARGINS, { origin: [-5, -5], heightmap: hm })).toEqual([])
+    let gouge = 0
+    let below = 0
+    for (let j = 0; j < hm.ny; j++)
+      for (let i = 0; i < hm.nx; i++) {
+        const [x, y] = hm.center(i, j)
+        const z = hm.z[j * hm.nx + i]!
+        if (z < -8 - 1e-9) below++
+        // a pin: 3 × 3 at 3.5 + 5.5 k (+ 5), less 0.02 mm (the cells along its sides)
+        const pin =
+          centres.some((u) => Math.abs(x - 5 - u) < 1.48) &&
+          centres.some((v) => Math.abs(y - 5 - v) < 1.48)
+        if (pin && z < -0.02) gouge++
+      }
+    expect(below).toBe(0)
+    expect(gouge).toBe(0)
+  })
 
   it('golden: the same square pins at a 2 mm stepdown (4 levels keep the file small)', async () => {
     const { s, svc } = await pins('square', { stepdown: '2' })

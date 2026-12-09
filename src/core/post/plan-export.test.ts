@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Spec: docs/architecture/grbl.md#plan-export-command, docs/architecture/workers.md#toolpath-cache
 import { describe, expect, it } from 'vitest'
 import { fail, Ok, type AsyncAppResult } from '../../shared/result'

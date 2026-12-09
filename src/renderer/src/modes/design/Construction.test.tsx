@@ -1,3 +1,4 @@
+// @module-tag heavy
 // DF118 V3 (user TG #369) on the user's clamp without the rim: the chamfer cuts the recess floor
 // ("Pocket for M5 floor") away, and the slot and the chamfer still stand on it. Selecting the slot
 // shows the On field's quiet note "Cut away by Chamfer 1" with its (i) tip, and the viewport draws

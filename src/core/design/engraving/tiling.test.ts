@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Engraved patterns E4: tiles on Pattern's lattices through the commands. The Waves default
 // tiles a lid clipped to a rounded rectangle (continuous chained lines, nothing outside the area,
 // no element cut twice); square tiles sharing edges lose the coincident ones (each seam once);

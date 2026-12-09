@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The tool field (task F5) against the fake bridge bound to a real project runtime (design and
 // library commands, the apply hooks, in-memory library): the auto choice on Apply with its
 // source note and reason, "Chosen again on Apply" (muted) and "May change on Apply" checks while

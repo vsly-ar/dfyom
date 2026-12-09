@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Tool mapping: names, parity with both registries, annotations, size budget, compact schemas.
 // Spec: docs/architecture/llm-api.md#testing (Mapping (core))
 import { describe, expect, it } from 'vitest'

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Golden files of the region generators (v0.3 T3, docs/modes/plan-v0.3.md#tests): pockets of S4's
 // corpus (two islands, a neck that splits, the 30° triangle, the 8 × 60 slot with its ramp entry)
 // and profiles (the spike's bracket outside with free tabs, inside, `on` closed and open). Each

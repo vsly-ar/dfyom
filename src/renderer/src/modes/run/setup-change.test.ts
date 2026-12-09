@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Hardening DF291: the setup-change prompt says what the exported program's header says. A plan on
 // the 100 × 60 × 30 block with a top setup, a side setup (a pocket on the front face) and a 15°
 // tilted setup (the SM-10c plane over the front edge of the top face, on a sine vise): each setup

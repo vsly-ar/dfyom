@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Tiling T3's exit (DF184, docs/modes/tiling.md#slices): the simulated cut of every tile's
 // toolpaths, each put back from its WCS into the setup frame by its work zero, equals the untiled
 // setup's cut (heightmap within tolerance): the clips leave no ridge at a boundary and cut nothing
@@ -40,5 +41,5 @@ describe('tiling: the tiles cut what the untiled setup cuts', () => {
     expect(compare(tiles, whole, 0.05)).toMatchObject({ higher: 0 })
     expect(compare(slim, whole, 0.05)).toMatchObject({ deeper: 0 })
     expect(compare(tiles, whole, 0.05).cut).toBeGreaterThan(whole.z.length / 2)
-  }, 60_000)
+  })
 })

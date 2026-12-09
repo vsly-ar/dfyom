@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Run commands with an in-process machine host (real timers, time scale max).
 // Spec: docs/modes/run-v0.1.md#commands-and-queries, #run-job, #testing (Commands)
 import { afterEach, describe, expect, it } from 'vitest'
@@ -207,7 +208,7 @@ interface PlanCompareView {
   unexplained: number
 }
 
-describe('run commands', { timeout: 60_000 }, () => {
+describe('run commands', () => {
   it('fail with run.notConnected without a connection or a machine port', async () => {
     const t = await setup()
     expect(t.status().connection.state).toBe('closed')
@@ -2934,7 +2935,7 @@ describe('machine client', () => {
   })
 })
 
-describe('run commands on a serial target (loopback)', { timeout: 60_000 }, () => {
+describe('run commands on a serial target (loopback)', () => {
   const PATH = '/dev/cu.usbmodem1101'
   const serialOpen = (t: Awaited<ReturnType<typeof setup>>, over: object = {}, source = ui) =>
     t.run(
@@ -3300,7 +3301,7 @@ describe('run commands on a serial target (loopback)', { timeout: 60_000 }, () =
 
 // M8: the failure paths of a real run, end to end (commands → host → loopback controller), with
 // the controller's clock at max. Spec: docs/modes/run-machine.md#fault-injection-m8
-describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, () => {
+describe('fault injection on a real run (loopback, M8)', () => {
   const PATH = '/dev/cu.usbmodem1101'
 
   /** Opens the loopback port (UI), finalizes the plan, homes, places G54 and starts the run. */
@@ -4054,7 +4055,7 @@ describe('fault injection on a real run (loopback, M8)', { timeout: 60_000 }, ()
   })
 })
 
-describe('run.settings.write (hardening DF233)', { timeout: 60_000 }, () => {
+describe('run.settings.write (hardening DF233)', () => {
   const PATH = '/dev/cu.usbmodem1101'
   type Written = {
     results: { n: number; status: string; readBack?: number }[]

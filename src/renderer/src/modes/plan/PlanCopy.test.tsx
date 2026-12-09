@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Plan-only edits in the UI (task E3b) against the fake bridge bound to a real project runtime
 // (core plan fixture): the "Part (plan copy)" group from the shared Design field components,
 // "Edited in plan" and "Revert to design", read-only in draft with the hint, the rebuild that

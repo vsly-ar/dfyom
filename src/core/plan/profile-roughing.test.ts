@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Exit test of roughing passes on profiles (hardening DF122, slice R4): the lid's outline (a plus
 // of 56 × 20 and 20 × 36 with sharp inside corners) cut through the 80 × 50 × 12 walnut lid as an
 // outside profile with a 7 mm slot, four 2 mm tabs and a Ø 3 owner; the roughing tool a Ø 6 (auto:

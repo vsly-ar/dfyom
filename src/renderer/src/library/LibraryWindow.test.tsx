@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Library window against the fake bridge (window kind `library`) with the real app registry
 // and an in-memory library: landmarks and tabs, the list (used chip, search, arrow keys), the item
 // editor's draft (Unsaved, Save, Revert), the leave prompt, New / Duplicate / Remove…, a stale

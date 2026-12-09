@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The real script sandbox (QuickJS-wasm in a worker) over a fake bridge: the bridge, TypeScript,
 // errors, and the escapes and limits of untrusted code.
 // Spec: docs/architecture/llm-api.md#scripts, #script-results-and-errors
@@ -58,7 +59,7 @@ const value = (o: SandboxOutcome) => {
   return (JSON.parse((o as { json: string }).json) as { v: unknown }).v
 }
 
-describe('script sandbox', { timeout: 20_000 }, () => {
+describe('script sandbox', () => {
   it('calls dfyom functions by path with JSON args, logs and progress; returns JSON', async () => {
     const { done, seen } = run(`
       const r = await dfyom.design.pocket.add({ partId: 'p', depth: '2', skip: undefined })
@@ -185,7 +186,7 @@ describe('script sandbox', { timeout: 20_000 }, () => {
     // a loop that is never interrupted never ends; the bound is generous because the full check
     // runs many test files in parallel and this one timed out at 20 s under that load
     expect(Date.now() - t0).toBeLessThan(30_000)
-  }, 60_000)
+  })
 
   it('a worker that never reaches its interrupt is ended by the host watchdog', async () => {
     // a stand-in worker that never answers (as one starved or stuck before QuickJS runs)

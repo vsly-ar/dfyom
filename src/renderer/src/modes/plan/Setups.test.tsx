@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The setup panel (v0.2 task F6) against the fake bridge bound to a real project runtime (core
 // plan fixture plus a facing on the bottom: setups Bottom, Top): setup rows with direction, WCS
 // corner and rotation, operations nested per setup, reorder from the row menus and Alt+↑/↓, split and

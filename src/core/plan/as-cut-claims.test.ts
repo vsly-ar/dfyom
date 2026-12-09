@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Recut operations checked against their as-cut claim (hardening DF252): the material check and
 // the travel pass hold the recut units' as-cut removals (P1 bands, P2 partial cover) as lowered
 // cells, conservatively, and walk the recut operations like any other. A wrong claim (DF250: the

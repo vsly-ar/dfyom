@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The chamfer UI in design mode (v0.4 task U4) against the fake bridge bound to a real project
 // runtime: the Add menu's Chamfer (disabled with its reason without an edge; on the selected
 // drilling, circle pocket or inside circle profile, else the last one), the chamfer inspector (Edge with its options,

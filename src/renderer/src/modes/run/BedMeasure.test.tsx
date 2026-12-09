@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Run's Machine settings › Bed holes › Measure (hardening DF198 BH7) through the app, against the
 // fake bridge bound to a real project runtime: a 3020 (300 × 200, homing to the back right) with
 // the bed-hole-pattern doc's worked example (BQ1 open: a fixture). Homed and Idle, the spindle over

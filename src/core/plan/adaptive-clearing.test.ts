@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Spec: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes (AC1): the `clearing`
 // key on a pocket's clearing pass, opt-in; absent, the resolved strategy, the input hash and the
 // toolpath stay as they were (`offset` resolves as absent); `adaptive` sends even a v0.1 rectangle to the region

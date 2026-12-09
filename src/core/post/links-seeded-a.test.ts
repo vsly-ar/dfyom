@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Safe links (hardening DF64): seeded random setups 1–20 (of 40, in two files so they run in
 // parallel), properties 1–7 and the mutation test on the virtual machine (links.fixture.ts).
 // One `it` per seed: each takes ≈ 2–3 s alone (two or three replays), 60 s under load
@@ -16,7 +17,7 @@ describe('safe links: seeded random setups 1–20', () => {
   let mutations = 0
   let traverses = 0
   for (const seed of seeds)
-    it(`seed ${seed}`, { timeout: 60_000 }, async () => {
+    it(`seed ${seed}`, async () => {
       const r = await seededCase(seed)
       low += r.low
       if (r.mutated) mutations++

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The exit-criteria flows in code mode (`dfyom mcp --tools code`, the
 // default listing): every call a code-mode script (`execute_read` for reads, `execute` otherwise)
 // except what scripts may not do (machine and run commands and `job.resume`: listed classic tools;

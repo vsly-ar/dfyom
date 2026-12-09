@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The v0.1 exit criteria headless, through MCP with the classic listing (`dfyom mcp --tools all`,
 // every call a classic tool, until C5 decides its removal): an SDK client spawns `dfyom mcp` (the
 // bundled CLI, temp data dir) over stdio and runs the v0.1 flow (exit-criteria.fixture.ts: create

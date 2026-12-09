@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Run with an already-cut operation (hardening DF137, TG #454; DF135 C1): the program leaves the
 // cut operation out, so Run's scene draws exactly what Plan draws with "Show cut toolpaths" off
 // (no toolpath of the cut pocket), the pre-flight's tools, "Resume at" and the guard's tool numbers

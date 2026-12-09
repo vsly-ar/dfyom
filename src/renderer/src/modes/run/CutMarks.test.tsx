@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Already-cut marks from Run (hardening DF135 C2) in the run section, against the fake bridge with
 // a real design dispatcher: a real run to the end marks its operations in the window that started
 // it, with Undo; a stopped run offers its finished operations (ticked) and, DF226 RO6 (OQ8), the

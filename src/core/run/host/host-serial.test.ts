@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The machine host on a serial target, over loopback ports (a GRBL emulator behind a USB-like byte
 // stream) with fake wall timers. Spec: docs/modes/run-machine.md#testing, docs/modes/run.md#safety
 import { describe, expect, it } from 'vitest'
@@ -53,7 +54,7 @@ function harness(opts: LoopbackOptions = {}) {
   return { w, out, ports, pump, request, connect, of }
 }
 
-describe('machine host: serial target (loopback)', { timeout: 30_000 }, () => {
+describe('machine host: serial target (loopback)', () => {
   it('lists ports USB first', async () => {
     const h = harness()
     const ports = expectOk(await h.request({ type: 'listPorts' })) as { path: string }[]
@@ -274,7 +275,7 @@ describe('machine host: serial target (loopback)', { timeout: 30_000 }, () => {
   })
 })
 
-describe('machine host: probing and overrides (M4, M6)', { timeout: 30_000 }, () => {
+describe('machine host: probing and overrides (M4, M6)', () => {
   const probe = { kind: 'probeZ', plateThickness: 5, maxTravel: 25, feed: 300, retract: 2 }
   const sentText = (h: ReturnType<typeof harness>, from = 0) =>
     String.fromCharCode(...h.ports.opened[0]!.written.slice(from))
@@ -423,7 +424,7 @@ describe('machine host: probing and overrides (M4, M6)', { timeout: 30_000 }, ()
 })
 
 // Hardening DF172 R2: docs/modes/run-tool-setter-outline.md#tests-plan (Host, emulator)
-describe('machine host: the tool setter (DF172 R2)', { timeout: 30_000 }, () => {
+describe('machine host: the tool setter (DF172 R2)', () => {
   const spot = [-280, -20] as const
   // an 18 mm stock with its top at machine Z −50 (tool 1), a 10 mm plate on the spoilboard at the
   // setter spot: its top 8 mm below the stock top

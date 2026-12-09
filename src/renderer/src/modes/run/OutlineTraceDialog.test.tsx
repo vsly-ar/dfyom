@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Trace outline (hardening DF172 R3, OT1) in the app against the fake bridge: the pre-flight's
 // Outline row and its gate, the trace dialog (shape, height, the steps, Go), the jogs it sends,
 // Stop → "Stopped at", Trace again, Back to Start run? (the check runs again); axe. OT2: the

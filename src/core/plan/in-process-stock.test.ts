@@ -70,124 +70,143 @@ async function cutPart() {
 }
 
 describe('in-process stock (C5): the removed-material input', () => {
-  it('takes only the already-cut operations, and draws the faced top and the cut pocket', async () => {
-    const { s, planId, toolpathOf, loaded } = await cutPart()
-    expect(inProcessStockInput(loaded(), toolpathOf)).toEqual({ kind: 'none' })
-    await s.run('design.part.update', { partId: s.partId, alreadyCut: ['facing1', 'pocket1'] })
-    // new work after the cut: a pocket in the floor, not cut, not in the input
-    await s.run('design.pocket.add', {
-      partId: s.partId,
-      on: 'pocket1.floor',
-      shape: {
-        kind: 'rectangle',
-        center: ['35', '25'],
-        length: '20',
-        width: '10',
-        cornerRadius: '3',
-      },
-      depth: '3',
-    })
-    await s.run('project.apply', {})
-    const ops = s.plan(planId).setups[0]!.operations
-    // the new pocket has no toolpath yet: it does not hold the display back; the cut pocket's
-    // is stale (the work on its floor changed its inputs) and is drawn as last generated
-    const input = inProcessStockInput(loaded(), toolpathOf)
-    if (input.kind !== 'ready') throw new Error(`not ready: ${JSON.stringify(input)}`)
-    expect(input.operations).toEqual(ops.slice(0, 2).map((o) => o.id))
-    expect(input.simulate.setups).toHaveLength(1)
-    expect(input.simulate.setups[0]!.toolpaths).toHaveLength(2)
-    expect(input.simulate.cell).toBe(0.5)
-    expect(input.sides).toBe(false)
-    expect(input.outdated).toBe(true)
-    // the same toolpaths give the same key (the window's cache)
-    expect(inProcessStockInput(loaded(), toolpathOf)).toMatchObject({ key: input.key })
+  it(
+    'takes only the already-cut operations, and draws the faced top and the cut pocket',
+    { tags: ['heavy'], timeout: 120_000 },
+    async () => {
+      const { s, planId, toolpathOf, loaded } = await cutPart()
+      expect(inProcessStockInput(loaded(), toolpathOf)).toEqual({ kind: 'none' })
+      await s.run('design.part.update', { partId: s.partId, alreadyCut: ['facing1', 'pocket1'] })
+      // new work after the cut: a pocket in the floor, not cut, not in the input
+      await s.run('design.pocket.add', {
+        partId: s.partId,
+        on: 'pocket1.floor',
+        shape: {
+          kind: 'rectangle',
+          center: ['35', '25'],
+          length: '20',
+          width: '10',
+          cornerRadius: '3',
+        },
+        depth: '3',
+      })
+      await s.run('project.apply', {})
+      const ops = s.plan(planId).setups[0]!.operations
+      // the new pocket has no toolpath yet: it does not hold the display back; the cut pocket's
+      // is stale (the work on its floor changed its inputs) and is drawn as last generated
+      const input = inProcessStockInput(loaded(), toolpathOf)
+      if (input.kind !== 'ready') throw new Error(`not ready: ${JSON.stringify(input)}`)
+      expect(input.operations).toEqual(ops.slice(0, 2).map((o) => o.id))
+      expect(input.simulate.setups).toHaveLength(1)
+      expect(input.simulate.setups[0]!.toolpaths).toHaveLength(2)
+      expect(input.simulate.cell).toBe(0.5)
+      expect(input.sides).toBe(false)
+      expect(input.outdated).toBe(true)
+      // the same toolpaths give the same key (the window's cache)
+      expect(inProcessStockInput(loaded(), toolpathOf)).toMatchObject({ key: input.key })
 
-    const t0 = performance.now()
-    const mesh = expectOk(inProcessStock(input.simulate, input.stamps))
-    const ms = performance.now() - t0
-    const top = expectOk(simulateStock(input.simulate)).model.faceMaps()[0]!
-    // SM-5: the same solid as the cut maps drew before, byte for byte
-    const old = inProcessStockMesh(
-      legacyCutMapsStock(expectOk(simulateHeightmap(input.simulate)), input.simulate.stock),
-    )
-    expect(Buffer.from(mesh.positions.buffer).equals(Buffer.from(old.positions.buffer))).toBe(true)
-    expect([...mesh.indices]).toEqual([...old.indices])
-    const h = (x: number, y: number) => top.h[Math.floor(y / 0.5) * top.nu + Math.floor(x / 0.5)]!
-    expect(h(40, 25)).toBeCloseTo(-6.5, 3) // the pocket's floor
-    expect(h(5, 5)).toBeCloseTo(-0.5, 3) // the faced top
-    // the solid: the faced block less the pocket (R3 corners), within the wall cells' slope
-    const expected = 80 * 50 * 11.5 - (40 * 30 - (4 - Math.PI) * 9) * 6
-    expect(Math.abs(meshVolume(mesh) - expected) / expected).toBeLessThan(0.01)
-    // SM-10f: the truth's surface (≈ 142 k vertices); fast enough to run in the window
-    expect(mesh.positions.length / 3).toBeLessThan(160_000)
-    expect(ms).toBeLessThan(1000)
-  }, 120_000)
+      const t0 = performance.now()
+      const mesh = expectOk(inProcessStock(input.simulate, input.stamps))
+      const ms = performance.now() - t0
+      const top = expectOk(simulateStock(input.simulate)).model.faceMaps()[0]!
+      // SM-5: the same solid as the cut maps drew before, byte for byte
+      const old = inProcessStockMesh(
+        legacyCutMapsStock(expectOk(simulateHeightmap(input.simulate)), input.simulate.stock),
+      )
+      expect(Buffer.from(mesh.positions.buffer).equals(Buffer.from(old.positions.buffer))).toBe(
+        true,
+      )
+      expect([...mesh.indices]).toEqual([...old.indices])
+      const h = (x: number, y: number) => top.h[Math.floor(y / 0.5) * top.nu + Math.floor(x / 0.5)]!
+      expect(h(40, 25)).toBeCloseTo(-6.5, 3) // the pocket's floor
+      expect(h(5, 5)).toBeCloseTo(-0.5, 3) // the faced top
+      // the solid: the faced block less the pocket (R3 corners), within the wall cells' slope
+      const expected = 80 * 50 * 11.5 - (40 * 30 - (4 - Math.PI) * 9) * 6
+      expect(Math.abs(meshVolume(mesh) - expected) / expected).toBeLessThan(0.01)
+      // SM-10f: the truth's surface (≈ 142 k vertices); fast enough to run in the window
+      expect(mesh.positions.length / 3).toBeLessThan(160_000)
+      expect(ms).toBeLessThan(1000)
+    },
+  )
 
-  it('waits while a cut operation has no toolpath', async () => {
-    const { s, toolpathOf, loaded } = await cutPart()
-    await s.run('design.part.update', { partId: s.partId, alreadyCut: ['pocket1'] })
-    await s.run('project.apply', {})
-    const plan = loaded()
-    const pocket = plan.setups[0]!.operations[1]!.id
-    expect(inProcessStockInput(plan, () => undefined)).toEqual({
-      kind: 'waiting',
-      missing: [pocket],
-    })
-    const none = (id: string) => ({ ...toolpathOf(id), toolpath: null })
-    expect(inProcessStockInput(plan, none)).toEqual({ kind: 'waiting', missing: [pocket] })
-    expect(inProcessStockInput(plan, toolpathOf)).toMatchObject({ kind: 'ready', outdated: false })
-  }, 120_000)
+  it(
+    'waits while a cut operation has no toolpath',
+    { tags: ['heavy'], timeout: 120_000 },
+    async () => {
+      const { s, toolpathOf, loaded } = await cutPart()
+      await s.run('design.part.update', { partId: s.partId, alreadyCut: ['pocket1'] })
+      await s.run('project.apply', {})
+      const plan = loaded()
+      const pocket = plan.setups[0]!.operations[1]!.id
+      expect(inProcessStockInput(plan, () => undefined)).toEqual({
+        kind: 'waiting',
+        missing: [pocket],
+      })
+      const none = (id: string) => ({ ...toolpathOf(id), toolpath: null })
+      expect(inProcessStockInput(plan, none)).toEqual({ kind: 'waiting', missing: [pocket] })
+      expect(inProcessStockInput(plan, toolpathOf)).toMatchObject({
+        kind: 'ready',
+        outdated: false,
+      })
+    },
+  )
 
-  it("stamps a recut pocket's as-cut region (C4 follow-up) before the recut runs", async () => {
-    const { s, planId, toolpathOf, loaded } = await cutPart()
-    await s.run('design.part.update', {
-      partId: s.partId,
-      alreadyCut: ['facing1', 'pocket1'],
-      cutByRun: planId,
-    })
-    await s.run('project.apply', {})
-    expect(asCutStamps(loaded(), region2d)).toEqual([]) // nothing recut yet
-    // deepened after the run: the pocket is recut, the old 6 mm still gone
-    await s.run('design.pocket.update', { partId: s.partId, operationId: 'pocket1', depth: '8' })
-    await s.run('project.apply', {})
-    const plan = loaded()
-    const stamps = asCutStamps(plan, region2d)
-    expect(stamps.map((st) => [st.unit, st.direction, st.floor])).toEqual([['pocket1', '+z', -6.5]])
-    expect(asCutStamps(plan, undefined)).toEqual([]) // no 2D port: nothing stamped
-    const input = inProcessStockInput(plan, toolpathOf, undefined, stamps)
-    if (input.kind !== 'ready') throw new Error(`not ready: ${JSON.stringify(input)}`)
-    // only the facing is still cut (the recut pocket is no cut operation), the stamp is keyed
-    expect(input.operations).toHaveLength(1)
-    expect(input.recut).toEqual(['pocket1'])
-    expect(input.key).not.toBe((inProcessStockInput(plan, toolpathOf) as { key?: string }).key)
-    const model = expectOk(simulateStock(input.simulate, { stamps })).model
-    const top = model.faceMaps()[0]!
-    // SM-5: the stamped truth is the stamped cut map, byte for byte
-    const old = legacyStampAsCut(
-      expectOk(simulateHeightmap(input.simulate)),
-      stamps,
-      input.simulate.stock,
-    )[0]!
-    expect(Buffer.from(top.h.buffer).equals(Buffer.from(old.h.buffer))).toBe(true)
-    const h = (x: number, y: number) => top.h[Math.floor(y / 0.5) * top.nu + Math.floor(x / 0.5)]!
-    expect(h(40, 25)).toBeCloseTo(-6.5, 3) // the old floor, not the new one
-    expect(h(5, 5)).toBeCloseTo(-0.5, 3) // the faced top, untouched
-    expect(h(18, 25)).toBeCloseTo(-0.5, 3) // outside the pocket (x 20…60)
-    expect(h(21, 25)).toBeCloseTo(-6.5, 3) // inside its wall
-    // a stamp only lowers: stamping again changes nothing
-    for (const st of stamps) model.stamp(st)
-    expect(model.faceMaps()[0]!.h).toEqual(top.h)
-    // a recut unit alone (nothing else cut) still draws
-    await s.run('design.part.update', { partId: s.partId, alreadyCut: ['pocket1'] })
-    await s.run('project.apply', {})
-    const alone = inProcessStockInput(
-      loaded(),
-      toolpathOf,
-      undefined,
-      asCutStamps(loaded(), region2d),
-    )
-    expect(alone).toMatchObject({ kind: 'ready', operations: [] })
-  }, 120_000)
+  it(
+    "stamps a recut pocket's as-cut region (C4 follow-up) before the recut runs",
+    { tags: ['heavy'], timeout: 120_000 },
+    async () => {
+      const { s, planId, toolpathOf, loaded } = await cutPart()
+      await s.run('design.part.update', {
+        partId: s.partId,
+        alreadyCut: ['facing1', 'pocket1'],
+        cutByRun: planId,
+      })
+      await s.run('project.apply', {})
+      expect(asCutStamps(loaded(), region2d)).toEqual([]) // nothing recut yet
+      // deepened after the run: the pocket is recut, the old 6 mm still gone
+      await s.run('design.pocket.update', { partId: s.partId, operationId: 'pocket1', depth: '8' })
+      await s.run('project.apply', {})
+      const plan = loaded()
+      const stamps = asCutStamps(plan, region2d)
+      expect(stamps.map((st) => [st.unit, st.direction, st.floor])).toEqual([
+        ['pocket1', '+z', -6.5],
+      ])
+      expect(asCutStamps(plan, undefined)).toEqual([]) // no 2D port: nothing stamped
+      const input = inProcessStockInput(plan, toolpathOf, undefined, stamps)
+      if (input.kind !== 'ready') throw new Error(`not ready: ${JSON.stringify(input)}`)
+      // only the facing is still cut (the recut pocket is no cut operation), the stamp is keyed
+      expect(input.operations).toHaveLength(1)
+      expect(input.recut).toEqual(['pocket1'])
+      expect(input.key).not.toBe((inProcessStockInput(plan, toolpathOf) as { key?: string }).key)
+      const model = expectOk(simulateStock(input.simulate, { stamps })).model
+      const top = model.faceMaps()[0]!
+      // SM-5: the stamped truth is the stamped cut map, byte for byte
+      const old = legacyStampAsCut(
+        expectOk(simulateHeightmap(input.simulate)),
+        stamps,
+        input.simulate.stock,
+      )[0]!
+      expect(Buffer.from(top.h.buffer).equals(Buffer.from(old.h.buffer))).toBe(true)
+      const h = (x: number, y: number) => top.h[Math.floor(y / 0.5) * top.nu + Math.floor(x / 0.5)]!
+      expect(h(40, 25)).toBeCloseTo(-6.5, 3) // the old floor, not the new one
+      expect(h(5, 5)).toBeCloseTo(-0.5, 3) // the faced top, untouched
+      expect(h(18, 25)).toBeCloseTo(-0.5, 3) // outside the pocket (x 20…60)
+      expect(h(21, 25)).toBeCloseTo(-6.5, 3) // inside its wall
+      // a stamp only lowers: stamping again changes nothing
+      for (const st of stamps) model.stamp(st)
+      expect(model.faceMaps()[0]!.h).toEqual(top.h)
+      // a recut unit alone (nothing else cut) still draws
+      await s.run('design.part.update', { partId: s.partId, alreadyCut: ['pocket1'] })
+      await s.run('project.apply', {})
+      const alone = inProcessStockInput(
+        loaded(),
+        toolpathOf,
+        undefined,
+        asCutStamps(loaded(), region2d),
+      )
+      expect(alone).toMatchObject({ kind: 'ready', operations: [] })
+    },
+  )
 
   it('keeps the map within its cell budget', () => {
     expect(inProcessCell({ length: 100, width: 72, thickness: 12 })).toBe(0.5)

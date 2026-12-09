@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Edge chamfers E1 through the plan (docs/modes/edge-chamfers.md#implementation-e1): a chamfer on
 // the rim of a named-shape pocket with an island, its tool chosen (a chamfer mill), entry contour,
 // F10 feeds at the bevel's depth, the plunge refused (`loopEntry`), the slant check; and the E1
@@ -248,7 +249,7 @@ describe('edge chamfers in a plan (E2, outside edges)', () => {
     // heavy (hardening DF430): the whole enclosure generated (≈ 1.4 s), two setups exported with
     // their link and material checks (≈ 1.8 s) and 16 000 lines streamed through the emulator
     // (≈ 1.7 s): ≈ 4.5 s alone at load 20, every step part of the exit criterion
-  }, 60_000)
+  })
 
   it('a split piece chamfers only the source outline, never the split line', async () => {
     const { s } = await enclosurePlan()

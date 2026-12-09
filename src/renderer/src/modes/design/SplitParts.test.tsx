@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Split parts 4a in Design against the fake bridge bound to a real project runtime (core plan
 // fixture with the 2D port): "Split part…" in the part inspector, the split editor (add a line,
 // the margin), the preview and piece chips, pieces indented under their source in the part menu,

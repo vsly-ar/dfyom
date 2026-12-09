@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The user's whole plate job (TG #492, dogfood 2026-11-28) with the tools built for it: a 100 × 60
 // × 10.1 aluminium plate, a 22 mm facing band along the front edge (DF145), an M6 90° countersunk
 // bolt hole cloned ×4 (DF146: one plan operation per clone group), a straight through Line cutting
@@ -273,5 +274,5 @@ describe("the user's plate job (dogfood TG #492)", () => {
         }
       }
     expect(bad).toEqual({})
-  }, 60_000) // heavy (geometry + toolpaths): ~5 s alone, slow under the full suite's load
+  }) // heavy (geometry + toolpaths): ~5 s alone, slow under the full suite's load
 })

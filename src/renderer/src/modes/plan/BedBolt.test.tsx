@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Bed bolts in the setup inspector's Workholding (hardening DF198 BH4), on the bed-hole-pattern
 // doc's worked example (BQ1 open: a fixture, not the user's bed) and the test block (100 × 60 ×
 // 20) placed at X 22.8, Y 17: Add › Bolt in a bed hole (asks for the placement first; the free hole

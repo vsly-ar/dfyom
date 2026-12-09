@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Quick cuts (hardening DF219) against the fake bridge: the fields make the spec, Preview checks
 // it and the viewport previews the checked program, Start waits for a connected, homed machine
 // with a work zero and a travel check, then runs the cut to its end; a library tool fills Ø and

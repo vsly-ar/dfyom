@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Plan mode against the fake bridge bound to a real project runtime (core plan fixture: the test
 // part, four library tools and a machine): create a plan, the operation list in machining order,
 // the tool picker, feeds and speeds with their source, auto mode and locks, stale notices with

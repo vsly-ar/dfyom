@@ -1,3 +1,4 @@
+// @module-tag heavy
 // File › Import…, drag and drop, the model dialog and "Recreate operations…" (v0.6 IM9) against
 // the fake bridge bound to a real project runtime: the menu asks for the file and the extension
 // picks the flow (a DXF the drawing options, an STL the Reference panel), the drop overlay and a

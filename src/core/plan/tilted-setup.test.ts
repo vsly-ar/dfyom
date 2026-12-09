@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stock model SM-10c (docs/architecture/stock-model.md#sm-10c-implemented): a 3+2 pocket on a
 // user plane planned in its tilted setup (after the axis setups), generated from the stock top
 // over its region, the truth swept in the setup's frame against an independent Manifold design

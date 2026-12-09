@@ -314,7 +314,7 @@ describe('simulateHeightmap', () => {
   })
 
   // ≈ 1.5 s alone (the oracle's sweeps, ≈ 1.2 s of it): two programs against the oracle
-  it('maps the enclosure programs as the oracle does, within one cell', { timeout: 60_000 }, () => {
+  it('maps the enclosure programs as the oracle does, within one cell', { tags: ['heavy'] }, () => {
     for (const url of [ENCLOSURE_TOP_NC, ENCLOSURE_BOTTOM_NC]) {
       const programs = parseGcode(readGcode(url))
       const m = simulateHeightmap({

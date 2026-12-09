@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Exit test of the hex nut recess (hardening DF180): an M5 bolt hole with a hex recess on an
 // 80 × 50 × 12 walnut block, the developer's tools: a 1/4" main end mill, a 1/16" corner end mill
 // and a Ø 5.5 drill. The 1/4" roughs the hexagon, the 1/16" cuts only the six corners it left

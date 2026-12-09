@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Features on a plane (hardening DF406–DF408, docs/architecture/stock-model.md#features-on-a-plane-df405df408):
 // holes, profiles and chamfers on SM-10c's 15° plane, planned in its tilted setup, generated in
 // the setup frame (a through cut down to the opposite skin's deepest point under its region, along

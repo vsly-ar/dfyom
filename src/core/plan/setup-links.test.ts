@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Safe links in the plan (hardening DF64, L2): plan.setup.update { retraction, clampHeight }, the
 // links summary and findings of plan.warning.list, DF59's clamp warning and the export with
 // minimum retraction. Doc: docs/modes/safe-links.md#agent-api-and-settings

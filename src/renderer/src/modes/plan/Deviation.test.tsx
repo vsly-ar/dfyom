@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The deviation panel (v0.4-llm-first U4) in the Plan inspector without a selection, against the
 // fake bridge bound to a real project runtime (the core plan fixture, with a reference imported
 // into an in-memory asset store); the comparison job itself (`design.reference.compare`,

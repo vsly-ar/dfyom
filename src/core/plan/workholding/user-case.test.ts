@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The user's case (workholding.md § Testing): two toe clamps 28 × 28 × 12 mm on the X ends of a
 // 250 × 100 × 40 hardwood stock; a facing, a pocket and an outside profile. The exported program
 // is checked by an independent G-code oracle (true arcs), never only by the check itself.

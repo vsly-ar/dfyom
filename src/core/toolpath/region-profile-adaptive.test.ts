@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Adaptive clearing AC7 (docs/plans/proposal-adaptive-clearing.md#ac7-implementation-notes): a
 // profile's slot (a slot wider than the tool, a roughing profile's band) cleared adaptively, proved
 // as AC1's pockets: the engagement oracle on every rough move (passes at the optimal load, the

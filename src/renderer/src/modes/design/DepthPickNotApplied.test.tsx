@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Dogfood TG #369 (DF115–DF117) on the user's clamp: a pocket from the bottom ("M5 long hole" on
 // "Pocket for M5", itself on the bottom facing's floor), the top faced. DF115: a Depth pick takes
 // the surface the cut goes down to (the far side = Through; a level = a formula from `on`), and

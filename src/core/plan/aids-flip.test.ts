@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Spec: docs/modes/alignment.md § Implementation (follow-ups, Q106–Q108 assumed): the flip axis
 // of registration holes (S25), side marks as edge points (S26), a rebuild keeping a setup that
 // holds only aids (S20).
@@ -115,7 +116,7 @@ interface View {
 const view = (s: PlanSetup, planId: string) => s.query('plan.warning.list', { planId }) as View
 const named = (p: PlanDTO, name: string) => p.setups.find((x) => x.name === name)!
 
-describe('registration holes on the flip axis (S25)', { timeout: 60_000 }, () => {
+describe('registration holes on the flip axis (S25)', () => {
   it('the helper puts both holes on the axis, in the waste, as points of the flipped setup', async () => {
     const { s, planId } = await topThenBottom()
     const p0 = s.plan(planId)
@@ -213,7 +214,7 @@ describe('registration holes on the flip axis (S25)', { timeout: 60_000 }, () =>
   })
 })
 
-describe('a witness mark on a side wall (S26, Q108 assumed)', { timeout: 60_000 }, () => {
+describe('a witness mark on a side wall (S26, Q108 assumed)', () => {
   it('is an edge point that checks one axis, with the info sideMark', async () => {
     const s = await planSetup()
     await s.run('library.tool.add', { values: libraryInput(vbit()) })
@@ -242,7 +243,7 @@ describe('a witness mark on a side wall (S26, Q108 assumed)', { timeout: 60_000 
   })
 })
 
-describe('a rebuild keeps a setup left with only aids (S20)', { timeout: 60_000 }, () => {
+describe('a rebuild keeps a setup left with only aids (S20)', () => {
   it('keeps the setup, its aids and the points on them, with the info onlyAids', async () => {
     const { s, planId } = await topThenBottom()
     const p0 = s.plan(planId)

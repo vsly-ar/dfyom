@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Code mode over MCP on a real host and sandbox: execute / execute_read results, the undo group
 // over automatic applies, refusals end to end, progress, the listings, the primer's example.
 // Spec: docs/architecture/llm-api.md#amendment-code-mode-df186, commands.md#script-undo-groups-code-mode
@@ -62,7 +63,7 @@ async function connect(tools?: ToolsMode) {
   return { host, session, client, call, exec }
 }
 
-describe('execute over MCP', { timeout: 60_000 }, () => {
+describe('execute over MCP', () => {
   it('is listed in code mode (the default); with --tools all callable but not listed', async () => {
     const listed = (await (await connect()).client.listTools()).tools
     expect(listed.find((t) => t.name === 'execute')?.annotations).toEqual({

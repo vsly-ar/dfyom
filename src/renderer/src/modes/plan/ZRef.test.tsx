@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Z reference in the plan viewport and the operation inspector (hardening DF69) against the fake
 // bridge bound to a real project runtime with the 2D regions (core plan fixture plus a bottom
 // facing: setups Bottom, Top): which run's reference the plan scene shows (selected setup, a

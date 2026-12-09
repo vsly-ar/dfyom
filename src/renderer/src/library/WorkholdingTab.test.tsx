@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Library window's Workholding tab (WL3) against the fake bridge with the real app registry
 // and an in-memory library: the list grouped by device type with the built-ins after the user's
 // items, the Default / Built-in chips and the size cells; a built-in is read-only and duplicated

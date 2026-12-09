@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Reference model UI (task R3; the Reference panel since dogfood DF2–DF8) against the fake bridge
 // bound to a real project runtime with an in-memory project session and file-reading in-process
 // workers: the toolbar toggle and when the panel closes, import / replace / remove through the

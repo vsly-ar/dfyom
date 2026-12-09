@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Cut state C1 (hardening DF135, docs/modes/cut-state.md#testing): the user's case (TG #442) of
 // plan 2 cut for real, then a pocket in its pocket's floor, a chamfer on its rim and a hole: the
 // continuing plan exports only the new operations, the new pocket starts at the cut floor, and the

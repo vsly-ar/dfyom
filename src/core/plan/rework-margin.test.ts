@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Rework margin (hardening DF246, the user's 300 × 100 plate, TG 2026-12-07): cloned pockets a run
 // cut at 16 × 9.82 mm, 5 deep, then widened to 9.9 (and shortened to 15.5). 0.5.180 cleared every
 // level from the top in the old pocket's air (the split of a partly cleared pocket grew a 0.04 mm

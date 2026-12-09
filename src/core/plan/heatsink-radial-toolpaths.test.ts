@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Heatsink presets H3 exit, headless (docs/modes/pattern-presets.md#implementation-h3): radial fins
 // on a Ø 60 round part (an 80 × 80 × 12 aluminium plate, the part cut free by an outline profile)
 // filled by the Radial fins step's args through the real commands. Hub Ø 24, slots 2 wide (a Ø 2

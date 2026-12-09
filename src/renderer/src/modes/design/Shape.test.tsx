@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Shape Editor UI (task U1) against fake bridges bound to a real dispatcher with the node 2D
 // port: the project window and the Shape Editor window (DF94) rendered side by side, the project
 // window's open requests forwarded to the editor window as main does. The Shapes dialog (D45) in
