@@ -1,6 +1,6 @@
 // A serial connection in the real app (hardening M1) over the loopback port the machine host
 // offers with DFYOM_LOOPBACK_SERIAL=1 (a GRBL emulator behind a serial-like stream, no hardware):
-// Connect to → Serial port, the port and baud selects, connect, the "Serial · path" chip, the
+// Connect to → Serial port, the port and baud selects, connect, the "Serial · usbmodem1101" chip (the port's short name, DF360), the
 // settings check warning (the emulator's defaults differ from the library machine), and the
 // confirmation before the first Home; then (M2, M3) the alarm panel, hold to jog and the real-machine
 // pre-flight; DF231: the $$ kept on the library machine, shown offline in the Library window.
@@ -10,13 +10,15 @@
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, test } from './app.fixture'
+import { closeApp, expect, launchApp, test } from './app.fixture'
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
 const rendersDir = resolve(__dirname, '../design/features/renders')
 const PORT = '/dev/cu.usbmodem1101'
+/** DF360: the toolbar chip names the port's short name. */
+const CHIP = 'Serial · usbmodem1101'
 
 async function render(page: Page, name: string): Promise<void> {
   if (!RENDERS) return
@@ -100,7 +102,7 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
     await render(page, 'm1-serial-picker')
 
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-    await expect(machine.getByText(`Serial · ${PORT}`)).toBeVisible()
+    await expect(machine.getByText(CHIP)).toBeVisible()
     const warning = navigator.getByRole('alert')
     await expect(warning).toContainText("The controller's settings differ from the library machine")
     await expect(warning).toContainText('$110 maxFeedRate.x')
@@ -177,7 +179,7 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
       `${PORT} · Arduino (www.arduino.cc)`,
     )
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-    await expect(machine.getByText(`Serial · ${PORT}`)).toBeVisible()
+    await expect(machine.getByText(CHIP)).toBeVisible()
 
     // M3: GRBL starts locked ($22=1): the badge says so and the Homing header "Not homed",
     // beside Home, the next step (DF46); DF344: no second panel at the navigator's end
@@ -292,7 +294,7 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
 
     await navigator.getByRole('radio', { name: 'Serial port' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-    await expect(machine.getByText(`Serial · ${PORT}`)).toBeVisible()
+    await expect(machine.getByText(CHIP)).toBeVisible()
     await navigator.getByRole('button', { name: 'Home' }).click()
     await page
       .getByRole('alertdialog', { name: 'Home the machine?' })
@@ -451,9 +453,7 @@ test('DF231: the $$ read on a serial connect is kept and shown in the Library of
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
     await navigator.getByRole('radio', { name: 'Serial port' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-    await expect(
-      page.getByRole('group', { name: 'Machine' }).getByText(`Serial · ${PORT}`),
-    ).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Machine' }).getByText(CHIP)).toBeVisible()
     await navigator.getByRole('button', { name: 'Disconnect' }).click()
     await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
     const stored = await bridgeCall<{ controllerSettings?: { source: string; port: string } }>(
@@ -477,6 +477,58 @@ test('DF231: the $$ read on a serial connect is kept and shown in the Library of
     expect(rendererErrors).toEqual([])
   } finally {
     await app.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('DF363: the port and baud a library machine was last connected on are chosen again after a relaunch', async () => {
+  test.setTimeout(90_000)
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
+  const launch = async () => {
+    process.env['DFYOM_LOOPBACK_SERIAL'] = '1'
+    return launchApp(dataDir).finally(() => {
+      delete process.env['DFYOM_LOOPBACK_SERIAL']
+    })
+  }
+  /** Run without a project (DF80): manual control of the library machine. */
+  const openRun = async (app: ElectronApplication) => {
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    await page.getByRole('radio', { name: 'Run' }).click()
+    const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    await navigator.getByRole('radio', { name: 'Serial port' }).click()
+    await expect(navigator.getByRole('combobox', { name: 'Serial port' })).toHaveText(
+      `${PORT} · Arduino (www.arduino.cc)`,
+    )
+    return { page, navigator }
+  }
+  try {
+    const first = await launch()
+    try {
+      const page = await first.app.firstWindow()
+      await page.waitForLoadState('domcontentloaded')
+      await bridgeCall(page, 'library.machine.add', { values: MACHINE })
+      const { navigator } = await openRun(first.app)
+      await expect(navigator.getByRole('combobox', { name: 'Baud' })).toHaveText('115200')
+      await navigator.getByRole('combobox', { name: 'Baud' }).click()
+      await page.getByRole('option', { name: '57600' }).click()
+      await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+      await expect(page.getByRole('group', { name: 'Machine' }).getByText(CHIP)).toBeVisible()
+      await navigator.getByRole('button', { name: 'Disconnect' }).click()
+      await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
+      expect(first.rendererErrors).toEqual([])
+    } finally {
+      await closeApp(first.app)
+    }
+    const second = await launch()
+    try {
+      const { navigator } = await openRun(second.app)
+      await expect(navigator.getByRole('combobox', { name: 'Baud' })).toHaveText('57600')
+      expect(second.rendererErrors).toEqual([])
+    } finally {
+      await closeApp(second.app)
+    }
+  } finally {
     await rm(dataDir, { recursive: true, force: true })
   }
 })

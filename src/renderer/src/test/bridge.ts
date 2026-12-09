@@ -19,6 +19,7 @@ import { planInProcessStock } from '../../../core/plan/in-process-stock-view'
 import { cutIds } from '../../../core/plan/cut'
 import { loadPlan } from '../../../core/plan/plan'
 import type { AppErrorData } from '../../../shared/errors/app-error'
+import type { ProjectView, RememberedPort } from '../../../shared/remembered-views'
 import type {
   AgentSessionInfo,
   CallReply,
@@ -154,6 +155,10 @@ export interface FakeBridge extends PreloadApi {
   setRecentProjects(projects: readonly RecentProjectView[]): void
   /** Paths passed to `files.forgetRecent` (DF114); they also leave the list. */
   readonly forgottenRecent: string[]
+  /** DF362: where each project file was left (`files.view` / `files.rememberView`). */
+  readonly projectViews: Map<string, ProjectView>
+  /** DF363: each library machine's last serial port (`run.lastPort` / `run.rememberPort`). */
+  readonly machinePorts: Map<string, RememberedPort>
   readonly saveDialogNames: string[]
   readonly exportDialogNames: string[]
   /** Paths passed to `files.showInFolder` (DF48). */
@@ -289,6 +294,8 @@ export function createFakeBridge(
   let recentRunFiles: string[] = []
   let recentProjects: readonly RecentProjectView[] = []
   const forgottenRecent: string[] = []
+  const projectViews = new Map<string, ProjectView>()
+  const machinePorts = new Map<string, RememberedPort>()
   const evaluationPush = channel<PartEvaluationView>()
   const menu = channel<MenuAction>()
   const openFiles = channel<string>()
@@ -397,6 +404,11 @@ export function createFakeBridge(
         return Promise.resolve({ ok: true, text })
       },
       recentFiles: () => Promise.resolve(recentRunFiles),
+      lastPort: (machineId) => Promise.resolve(machinePorts.get(machineId) ?? null),
+      rememberPort: (machineId, port) => {
+        machinePorts.set(machineId, port)
+        return Promise.resolve()
+      },
       reconnect(action) {
         reconnects.push(action)
         return Promise.resolve(null)
@@ -543,6 +555,11 @@ export function createFakeBridge(
       forgetRecent: (path) => {
         forgottenRecent.push(path)
         recentProjects = recentProjects.filter((p) => p.path !== path)
+        return Promise.resolve()
+      },
+      view: (path) => Promise.resolve(projectViews.get(path) ?? null),
+      rememberView: (path, view) => {
+        projectViews.set(path, view)
         return Promise.resolve()
       },
     },
@@ -694,6 +711,8 @@ export function createFakeBridge(
       recentProjects = projects
     },
     forgottenRecent,
+    projectViews,
+    machinePorts,
     setFileChoice(choice) {
       fileChoice = { ...fileChoice, ...choice }
     },

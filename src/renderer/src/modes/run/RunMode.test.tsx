@@ -13,6 +13,7 @@ import { prepareGcodeFile } from '../../../../core/run/gcode-file'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { CallReply } from '../../../../shared/preload-api'
 import { DEFAULT_SETTINGS, type AppSettings } from '../../../../shared/settings'
+import type { RememberedPort } from '../../../../shared/remembered-views'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { runStoreOf } from './run-store'
@@ -245,6 +246,8 @@ async function renderRun(
     allCut?: 'draft' | 'settledDesign'
     /** DF140: the app settings the window starts with (a restart). */
     settings?: (machineId: string) => Partial<AppSettings>
+    /** DF363: the library machine's last serial port (app state, an earlier launch). */
+    lastPort?: RememberedPort
   } = {},
 ) {
   const s = await planSetup()
@@ -294,6 +297,7 @@ async function renderRun(
     })
   const bridge = createFakeBridge({ ...DEFAULT_SETTINGS, ...opts.settings?.(s.machineId) })
   bridge.bind(s.d)
+  if (opts.lastPort !== undefined) bridge.machinePorts.set(s.machineId, opts.lastPort)
   const machine = scriptMachine(bridge) as Machine & {
     job: (phase: NonNullable<RunStatus['job']>['phase'], extra?: object) => Partial<RunStatus>
   }
@@ -3125,6 +3129,34 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     await waitFor(() => expect(t.nav().querySelector('[data-library-differs]')).toBeNull())
   })
 
+  it('DF363: preselects the machine’s last port and baud when present; a connect remembers them', async () => {
+    const other = '/dev/tty.Bluetooth-Incoming-Port'
+    const t = await renderRun({ plate: '10', lastPort: { path: other, baud: 57_600 } })
+    scriptSerial(t, true)
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() =>
+      expect(nav.getByRole('combobox', { name: 'Serial port' })).toHaveTextContent(other),
+    )
+    expect(nav.getByRole('combobox', { name: 'Baud' })).toHaveTextContent('57600')
+    // the USB port chosen here is the one remembered after the connect
+    const select = nav.getByRole('combobox', { name: 'Serial port' })
+    select.focus()
+    await t.user.keyboard('{Enter}')
+    const option = await screen.findByRole('option', { name: new RegExp(`^${PORT} · Arduino`) })
+    act(() => option.focus())
+    await t.user.keyboard('{Enter}')
+    await waitFor(() => expect(select).toHaveTextContent(PORT))
+    await t.user.click(await nav.findByRole('button', { name: 'Connect' }))
+    await waitFor(() =>
+      expect(t.bridge.machinePorts.get(t.s.machineId)).toEqual({
+        path: PORT,
+        baud: 57_600,
+        vendorId: '2341',
+      }),
+    )
+  })
+
   it('picks a USB port, connects, warns about differing settings and confirms the first Home', async () => {
     const t = await renderRun()
     scriptSerial(t, false)
@@ -3146,7 +3178,7 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
       baud: 115_200,
     })
     const group = await screen.findByRole('group', { name: 'Machine' })
-    expect(within(group).getByText(`Serial · ${PORT}`)).toBeInTheDocument()
+    expect(within(group).getByText(`Serial · usbmodem1101`)).toBeInTheDocument()
     const alert = await nav.findByRole('alert')
     expect(alert).toHaveTextContent('$130 travel.x is 400 mm on the controller, 300 mm in the plan')
     expect(within(alert).getByRole('button', { name: 'Review' })).toBeInTheDocument()

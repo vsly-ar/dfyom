@@ -489,6 +489,10 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
     const inspector2 = page2.getByRole('complementary', { name: 'Inspector' })
     await nav2.getByRole('button', { name: 'Open project' }).click()
     await expect(page2).toHaveTitle('Enclosure')
+    // DF362: the project opens where it was left (Run, after the simulation); Design to check it
+    await expect(page2.getByRole('radio', { name: 'Run' })).toBeChecked()
+    await page2.keyboard.press('ControlOrMeta+1')
+    await expect(page2.getByRole('radio', { name: 'Design' })).toBeChecked()
     // the reference, placed as saved
     const references2 = await openReferencePanel(page2)
     await expect(

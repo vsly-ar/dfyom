@@ -13,10 +13,11 @@
    machine state (DF340): the end column never gets narrower than its controls (the switcher moves
    off centre instead), nothing in the start or end column wraps, and the start column is clipped
    last, so Stop keeps its place when Feed hold, Resume or Spindle off appear
-   (docs/conventions/ui.md#run-mode-safety-ui) */
+   (docs/conventions/ui.md#run-mode-safety-ui). DF361: the start column keeps room for its "More
+   tools" button, which lists the buttons it cuts off. */
 .toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+  grid-template-columns: minmax(var(--control-md), 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2) 0;
@@ -32,7 +33,7 @@
   padding-bottom: var(--space-1);
 }
 
-.toolbarStart > *,
+.toolbarStartTools > *,
 .toolbarEnd > * {
   background: transparent;
   border: 0;
@@ -41,13 +42,26 @@
 }
 
 /* DF340: a toolbar in the main toolbar never wraps to a second row */
-.toolbarStart > [role='toolbar'],
+.toolbarStartTools > [role='toolbar'],
 .toolbarEnd > [role='toolbar'] {
   flex-wrap: nowrap;
 }
 
-.toolbarStart {
+/* DF361: the start tools are clipped at the column's end; "More tools" (not clipped) follows them */
+.toolbarStartTools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
   overflow-x: clip;
+}
+
+.toolbarStart > * {
+  flex-shrink: 0;
+}
+
+.toolbarStart > .toolbarStartTools {
+  flex-shrink: 1;
 }
 
 .toolbarEnd {

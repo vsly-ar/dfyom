@@ -34,6 +34,7 @@ import {
 } from '../shared/preload-api'
 import type { LibraryChange } from '../core/library/library'
 import type { AppSettings } from '../shared/settings'
+import type { ProjectView, RememberedPort } from '../shared/remembered-views'
 import type { RunProgram, RunStatus } from '../core/run/service'
 import type { RunJournal } from '../core/run/journal'
 import type { SimTiles } from '../core/run/sim/tiles'
@@ -116,6 +117,10 @@ const api: PreloadApi = {
     },
     readFile: (path) => ipcRenderer.invoke(IPC.runFileRead, path) as Promise<RunFileReadReply>,
     recentFiles: () => ipcRenderer.invoke(IPC.runFileRecent) as Promise<readonly string[]>,
+    lastPort: (machineId) =>
+      ipcRenderer.invoke(IPC.runLastPort, machineId) as Promise<RememberedPort | null>,
+    rememberPort: (machineId, port) =>
+      ipcRenderer.invoke(IPC.runRememberPort, machineId, port) as Promise<void>,
     reconnect: (action) =>
       ipcRenderer.invoke(IPC.runReconnect, action) as Promise<AppErrorData | null>,
     record: () => ipcRenderer.invoke(IPC.runRecord) as Promise<RunJournal | null>,
@@ -179,6 +184,9 @@ const api: PreloadApi = {
     showInFolder: (path) => ipcRenderer.invoke(IPC.fileShowInFolder, path) as Promise<boolean>,
     recent: () => ipcRenderer.invoke(IPC.fileRecent) as Promise<readonly RecentProjectView[]>,
     forgetRecent: (path) => ipcRenderer.invoke(IPC.fileForgetRecent, path) as Promise<void>,
+    view: (path) => ipcRenderer.invoke(IPC.fileView, path) as Promise<ProjectView | null>,
+    rememberView: (path, view) =>
+      ipcRenderer.invoke(IPC.fileRememberView, path, view) as Promise<void>,
   },
   reference: {
     mesh: (referenceId) =>

@@ -7,12 +7,14 @@
 // mode. DF210: while a tool or setup change waits, the badge is a button that opens its dialog
 // again (in Run mode). DF205: the probe beep. DF243: "Spindle off" next to Resume while a run is
 // held (a toggle; Resume starts the spindle and waits for its spin-up first), and "Stop spindle on
-// feed hold" pressing it once per hold. Doc: docs/conventions/ui.md#run-mode-safety-ui,
+// feed hold" pressing it once per hold. DF360: the connection chip is capped at the simulation
+// chip's width (a serial port's short name, the path in its tooltip), so Stop keeps its place at
+// 1024 px. Doc: docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run.md#tool-and-setup-change-dialogs-df206,
 // docs/modes/run.md#spindle-stop-during-a-feed-hold-df243
 import { useEffect, useId, useRef } from 'react'
 import { runMessages } from '../../messages/run'
-import { Icon, Button, MachineStateBadge, Tooltip } from '../../ui'
+import { Icon, Button, MachineStateBadge, Tooltip, TruncatedText } from '../../ui'
 import {
   activeJob,
   canResume,
@@ -20,6 +22,7 @@ import {
   holdSpindleView,
   isHeld,
   machineView,
+  serialPortName,
 } from './machine-state'
 import { useRun, useRunStore, waitKey, type RunStore } from './run-store'
 import type { RunStatus } from '../../../../core/run/service'
@@ -121,11 +124,19 @@ export function MachineToolbar(): React.JSX.Element {
           </span>
           {status.connection.target === 'virtual' ? (
             <span className={styles['virtualChip']}>
-              {runMessages.virtualChip(runMessages.timeScale(status.connection.timeScale))}
+              <TruncatedText>
+                {runMessages.virtualChip(runMessages.timeScale(status.connection.timeScale))}
+              </TruncatedText>
             </span>
           ) : status.connection.target === 'serial' && status.connection.port !== undefined ? (
+            // DF360: the port's short name, capped like the simulation chip; the path in its tooltip
             <span className={styles['serialChip']}>
-              {runMessages.serialChip(status.connection.port.path)}
+              <TruncatedText
+                full={runMessages.serialChip(status.connection.port.path)}
+                side="bottom"
+              >
+                {runMessages.serialChip(serialPortName(status.connection.port.path))}
+              </TruncatedText>
             </span>
           ) : null}
           {streaming ? (

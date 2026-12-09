@@ -816,6 +816,11 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
     const inspector2 = page2.getByRole('complementary', { name: 'Inspector' })
     await nav2.getByRole('button', { name: 'Open project' }).click()
     await expect(page2).toHaveTitle('Enclosure shapes')
+    // DF362: the project opens where it was left (Run, after the simulation); the reference and
+    // the shapes are Design's
+    await expect(page2.getByRole('radio', { name: 'Run' })).toBeChecked()
+    await page2.keyboard.press('ControlOrMeta+1')
+    await expect(page2.getByRole('radio', { name: 'Design' })).toBeChecked()
     const references2 = await openReferencePanel(page2)
     await expect(
       references2.locator('[data-truncated-text]', { hasText: /^enclosure-wood-base$/ }),

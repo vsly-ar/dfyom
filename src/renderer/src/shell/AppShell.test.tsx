@@ -85,6 +85,38 @@ describe('AppShell', () => {
     input.remove()
   })
 
+  it('opens a project file in the mode it was left in and remembers the next one (DF362)', async () => {
+    const bridge = createFakeBridge()
+    bridge.projectViews.set('/p/bracket.dfyom', { mode: 'run' })
+    bridge.bind(fixtureDispatcher('Bracket'), 'p1', { file: '/p/bracket.dfyom' })
+    const { user } = renderShell(bridge)
+    const mode = (name: string) => screen.getByRole('radio', { name })
+    await waitFor(() => expect(mode('Run')).toBeChecked())
+    await user.keyboard('{Control>}2{/Control}')
+    await waitFor(() =>
+      expect(bridge.projectViews.get('/p/bracket.dfyom')).toEqual({ mode: 'plan' }),
+    )
+    // another file whose plan is gone opens in Design
+    bridge.projectViews.set('/p/plate.dfyom', { mode: 'plan', planId: 'gone' })
+    act(() => bridge.bind(fixtureDispatcher('Plate'), 'p2', { file: '/p/plate.dfyom' }))
+    // Design opens the Stock dialog of a project without a part
+    await closeStockDialog(user)
+    expect(mode('Design')).toBeChecked()
+    await waitFor(() =>
+      expect(bridge.projectViews.get('/p/plate.dfyom')).toEqual({ mode: 'design' }),
+    )
+  })
+
+  it('a project without a file is remembered from its first save on (DF362)', async () => {
+    const bridge = createFakeBridge()
+    bridge.bind(fixtureDispatcher('Bracket'), 'p1')
+    const { user } = renderShell(bridge)
+    await closeStockDialog(user)
+    await user.keyboard('{Control>}3{/Control}')
+    expect(screen.getByRole('radio', { name: 'Run' })).toBeChecked()
+    expect(bridge.projectViews.size).toBe(0)
+  })
+
   it('shows the bound project: title, save state, unit system; edits arrive by the replica', async () => {
     const bridge = createFakeBridge()
     const d = fixtureDispatcher('Bracket')

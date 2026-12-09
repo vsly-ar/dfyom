@@ -7,6 +7,12 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import type { Logger } from '../../shared/logging'
 import { parseWith } from '../../shared/parse'
+import {
+  ProjectViewSchema,
+  RememberedPortSchema,
+  type ProjectView,
+  type RememberedPort,
+} from '../../shared/remembered-views'
 import { tryCatch } from '../../shared/result'
 import { errnoCode, nodeFs, writeFileAtomic, type PersistFs } from '../persistence/fs'
 
@@ -32,6 +38,34 @@ export const RECENT_RUN_FILES = 8
 
 /** How many recently opened or saved projects are remembered (DF114). */
 export const RECENT_PROJECTS = 8
+
+/** How many project files keep the mode and plan they were left in (DF362). */
+export const PROJECT_VIEWS = 32
+
+/** How many library machines keep the serial port they were last connected on (DF363). */
+export const MACHINE_PORTS = 16
+
+/** One entry of a remembered list: bad entries drop alone. */
+function entries<T extends z.ZodType>(schema: T, max: number) {
+  return z
+    .array(z.unknown())
+    .catch([])
+    .transform((list) =>
+      list
+        .map((e) => schema.safeParse(e))
+        .filter((r) => r.success)
+        .map((r) => r.data as z.output<T>)
+        .slice(0, max),
+    )
+}
+
+export const ProjectViewEntrySchema = ProjectViewSchema.extend({ path: z.string().min(1) })
+export type ProjectViewEntry = Readonly<z.output<typeof ProjectViewEntrySchema>>
+
+export const MachinePortEntrySchema = RememberedPortSchema.extend({
+  machineId: z.string().min(1).max(200),
+})
+export type MachinePortEntry = Readonly<z.output<typeof MachinePortEntrySchema>>
 
 /** A recently opened or saved project file and when (epoch ms; DF114). */
 export const RecentProjectSchema = z.object({
@@ -72,6 +106,10 @@ export const AppStateSchema = z.object({
    * and File → Open Recent: docs/conventions/ui.md#project-files).
    */
   recentProjects: z.array(RecentProjectSchema).max(RECENT_PROJECTS).default([]).catch([]),
+  /** DF362: the mode and plan each project file was left in, newest first. */
+  projectViews: entries(ProjectViewEntrySchema, PROJECT_VIEWS).default([]),
+  /** DF363: the serial port each library machine was last connected on, newest first. */
+  machinePorts: entries(MachinePortEntrySchema, MACHINE_PORTS).default([]),
 })
 export type AppState = Readonly<z.output<typeof AppStateSchema>>
 
@@ -99,8 +137,25 @@ export interface AppStateStore {
   forgetProject(path: string): void
   /** DF114: File → Open Recent → Clear Menu. */
   clearProjects(): void
+  /** DF362: the mode and plan `path` was left in, if remembered. */
+  projectView(path: string): ProjectView | undefined
+  /** DF362: remembers where `path` was left (newest first, at most `PROJECT_VIEWS`). */
+  rememberProjectView(path: string, view: ProjectView): void
+  /** DF363: the serial port library machine `machineId` was last connected on, if remembered. */
+  machinePort(machineId: string): RememberedPort | undefined
+  /** DF363: remembers the port of a serial connection (newest first, at most `MACHINE_PORTS`). */
+  rememberMachinePort(machineId: string, port: RememberedPort): void
   /** Writes a pending change now and resolves when every write has finished (tests, quit). */
   flush(): Promise<void>
+}
+
+function withoutKey<T extends object, K extends keyof T>(o: T, key: K): Omit<T, K> {
+  const { [key]: _, ...rest } = o
+  return rest
+}
+
+function sameJson(a: object, b: object): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
 }
 
 /**
@@ -201,6 +256,28 @@ export function createAppStateStore(o: {
     clearProjects() {
       if (current.recentProjects.length === 0) return
       change({ ...current, recentProjects: [] })
+    },
+    projectView(path) {
+      const e = current.projectViews.find((v) => v.path === path)
+      return e === undefined ? undefined : withoutKey(e, 'path')
+    },
+    rememberProjectView(path, view) {
+      const entry: ProjectViewEntry = { path, ...view }
+      const first = current.projectViews[0]
+      if (first !== undefined && sameJson(first, entry)) return
+      const next = [entry, ...current.projectViews.filter((v) => v.path !== path)]
+      change({ ...current, projectViews: next.slice(0, PROJECT_VIEWS) })
+    },
+    machinePort(machineId) {
+      const e = current.machinePorts.find((p) => p.machineId === machineId)
+      return e === undefined ? undefined : withoutKey(e, 'machineId')
+    },
+    rememberMachinePort(machineId, port) {
+      const entry: MachinePortEntry = { machineId, ...port }
+      const first = current.machinePorts[0]
+      if (first !== undefined && sameJson(first, entry)) return
+      const next = [entry, ...current.machinePorts.filter((p) => p.machineId !== machineId)]
+      change({ ...current, machinePorts: next.slice(0, MACHINE_PORTS) })
     },
     flush() {
       if (timer !== undefined) {

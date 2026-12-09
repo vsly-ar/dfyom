@@ -35,11 +35,13 @@ import { isDirty } from '../state/replica'
 import { useReplica, useSettings, useShell, useUi } from './ShellContext'
 import { REGION_ATTR, shortcutLabel, useShellShortcuts } from './shortcuts'
 import { StatusBar } from './StatusBar'
+import { ToolbarOverflow } from './ToolbarOverflow'
 import { ProjectDialogs } from './project/ProjectDialogs'
 import { ShellViewport } from './ShellViewport'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { ConnectAgentDialog } from './ConnectAgentDialog'
 import { useAppCommands } from './useAppCommands'
+import { useProjectView } from './useProjectView'
 import { sidePanelsOf, useModePanels } from './useModePanels'
 
 /** Below this width the inspector overlays the viewport (ui.md#app-shell). */
@@ -77,12 +79,15 @@ export function AppShell(): React.JSX.Element {
   const wide = useMediaQuery(WIDE_QUERY)
   useWindowTitle()
   useShapeEditorLink()
+  // DF362: a project file opens in the mode and plan it was left in
+  useProjectView()
   useShellShortcuts({
     onMode: setMode,
     onUndo: () => history.step('undo'),
     onRedo: () => history.step('redo'),
   })
 
+  const startTools = useRef<HTMLDivElement>(null)
   const navigator = usePanelRef()
   const inspector = usePanelRef()
   const [navOpen, setNavOpen] = useState(true)
@@ -171,61 +176,65 @@ export function AppShell(): React.JSX.Element {
       <div className={styles['shell']}>
         <header className={styles['toolbar']} aria-label={m.regions.toolbar} {...region}>
           <div className={styles['toolbarStart']}>
-            {/* the File menu's New / Open / Save, same handlers and shortcuts (DF14) */}
-            <Toolbar label={m.file.toolbar}>
-              <ToolbarButton
-                label={m.file.newProject}
-                line={m.controlTips.newProject}
-                shortcut={shortcutLabel('N')}
-                icon={<Icon name="file-new" />}
-                onClick={() => files.getState().newProject()}
-              />
-              <ToolbarButton
-                label={m.file.open}
-                line={m.controlTips.open}
-                shortcut={shortcutLabel('O')}
-                icon={<Icon name="open" />}
-                onClick={() => void files.getState().open()}
-              />
-              <ToolbarButton
-                label={dirty ? m.file.saveDirty : m.file.save}
-                line={m.controlTips.save}
-                shortcut={shortcutLabel('S')}
-                icon={
-                  <span className={styles['saveIcon']} data-dirty={dirty || undefined}>
-                    <Icon name="save" />
-                  </span>
-                }
-                disabled={doc === undefined}
-                onClick={() => void files.getState().save()}
-              />
-            </Toolbar>
-            <Toolbar label="Edit">
-              <UndoRedo
-                undo={history.undo}
-                redo={history.redo}
-                onUndo={() => history.step('undo')}
-                onRedo={() => history.step('redo')}
-                undoShortcut={shortcutLabel('Z')}
-                redoShortcut={shortcutLabel('Z', { shift: true })}
-              />
-            </Toolbar>
-            <ModeTools mode={mode} doc={doc} />
-            {/* the viewport's tools (DF19): Measure, not in Run */}
-            {mode === 'run' ? null : (
-              <Toolbar label={m.viewTools}>
+            <div ref={startTools} className={styles['toolbarStartTools']}>
+              {/* the File menu's New / Open / Save, same handlers and shortcuts (DF14) */}
+              <Toolbar label={m.file.toolbar}>
                 <ToolbarButton
-                  label={snapMessages.measure.tool}
-                  line={m.controlTips.measure}
-                  shortcut="D"
-                  icon={<Icon name="measure" />}
-                  pressed={measuring}
-                  // nothing to measure without a project (DF48)
+                  label={m.file.newProject}
+                  line={m.controlTips.newProject}
+                  shortcut={shortcutLabel('N')}
+                  icon={<Icon name="file-new" />}
+                  onClick={() => files.getState().newProject()}
+                />
+                <ToolbarButton
+                  label={m.file.open}
+                  line={m.controlTips.open}
+                  shortcut={shortcutLabel('O')}
+                  icon={<Icon name="open" />}
+                  onClick={() => void files.getState().open()}
+                />
+                <ToolbarButton
+                  label={dirty ? m.file.saveDirty : m.file.save}
+                  line={m.controlTips.save}
+                  shortcut={shortcutLabel('S')}
+                  icon={
+                    <span className={styles['saveIcon']} data-dirty={dirty || undefined}>
+                      <Icon name="save" />
+                    </span>
+                  }
                   disabled={doc === undefined}
-                  onClick={() => setMeasuring(!measuring)}
+                  onClick={() => void files.getState().save()}
                 />
               </Toolbar>
-            )}
+              <Toolbar label="Edit">
+                <UndoRedo
+                  undo={history.undo}
+                  redo={history.redo}
+                  onUndo={() => history.step('undo')}
+                  onRedo={() => history.step('redo')}
+                  undoShortcut={shortcutLabel('Z')}
+                  redoShortcut={shortcutLabel('Z', { shift: true })}
+                />
+              </Toolbar>
+              <ModeTools mode={mode} doc={doc} />
+              {/* the viewport's tools (DF19): Measure, not in Run */}
+              {mode === 'run' ? null : (
+                <Toolbar label={m.viewTools}>
+                  <ToolbarButton
+                    label={snapMessages.measure.tool}
+                    line={m.controlTips.measure}
+                    shortcut="D"
+                    icon={<Icon name="measure" />}
+                    pressed={measuring}
+                    // nothing to measure without a project (DF48)
+                    disabled={doc === undefined}
+                    onClick={() => setMeasuring(!measuring)}
+                  />
+                </Toolbar>
+              )}
+            </div>
+            {/* DF361: the buttons a narrow window cuts off, in a menu */}
+            <ToolbarOverflow column={startTools} />
           </div>
           <nav aria-label="Modes" className={styles['modes']}>
             <ModeSwitcher value={mode} onValueChange={onMode} />

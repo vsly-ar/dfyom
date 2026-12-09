@@ -23,6 +23,7 @@ import type { LibraryChange } from '../core/library/library'
 import type { UnitSystem } from '../core/project/document'
 import type { AppErrorData } from './errors/app-error'
 import type { LogLevel, LogRecord } from './logging'
+import type { ProjectView, RememberedPort } from './remembered-views'
 import type { AppSettings, AppSettingsPatch } from './settings'
 
 /** Main → renderer push of the machine status (docs/modes/run-v0.1.md#status). */
@@ -139,6 +140,14 @@ export const IPC = {
   fileRecent: 'dfyom:file.recent',
   /** Renderer → main (invoke): remove a project file from the recent projects (DF114). */
   fileForgetRecent: 'dfyom:file.forgetRecent',
+  /** Renderer → main (invoke): where a project file was left (`ProjectView` or null, DF362). */
+  fileView: 'dfyom:file.view',
+  /** Renderer → main (invoke): remember where a project file is left (DF362). */
+  fileRememberView: 'dfyom:file.rememberView',
+  /** Renderer → main (invoke): a library machine's last serial port (`RememberedPort` or null, DF363). */
+  runLastPort: 'dfyom:run.lastPort',
+  /** Renderer → main (invoke): remember a library machine's serial port after a connect (DF363). */
+  runRememberPort: 'dfyom:run.rememberPort',
   /** Renderer → main (invoke): the native "Open project" dialog; the chosen path or null. */
   fileChooseOpen: 'dfyom:file.chooseOpen',
   /** Renderer → main (invoke): the native "Save project" dialog; the chosen path or null. */
@@ -621,6 +630,10 @@ export interface PreloadApi {
     readFile(path: string): Promise<RunFileReadReply>
     /** The recently run gCode files, newest first (at most 8). */
     recentFiles(): Promise<readonly string[]>
+    /** DF363: the serial port library machine `machineId` was last connected on, or null. */
+    lastPort(machineId: string): Promise<RememberedPort | null>
+    /** DF363: remembers the port of a serial connection to library machine `machineId`. */
+    rememberPort(machineId: string, port: RememberedPort): Promise<void>
     /**
      * DF129 RC4: "Stop trying" (`cancel`) or "Simulate a lost connection" (`simulate`, the
      * virtual machine during a run); null when done, else the refusal. Renderer only
@@ -731,6 +744,10 @@ export interface PreloadApi {
     recent(): Promise<readonly RecentProjectView[]>
     /** Removes `path` from the recent projects (DF114). */
     forgetRecent(path: string): Promise<void>
+    /** DF362: the mode and plan the project file `path` was left in, or null. */
+    view(path: string): Promise<ProjectView | null>
+    /** DF362: remembers where the project file `path` is left (app state, not the file). */
+    rememberView(path: string, view: ProjectView): Promise<void>
   }
   /**
    * Reference models of the window's project: the ghost's triangles (R3), a section (U3), the
