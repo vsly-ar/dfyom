@@ -243,7 +243,13 @@ test('run: start a plan at a pass start, with the lead-in and its tool wait (DF1
   expect(streamed!.lines[0]).toBe(`(Resume at line ${fromLine}: lead-in)`)
   const leadIn = streamed!.sections[1]!.fromLine - 1
   expect(streamed!.sections[0]!.label).toBe('Lead-in')
-  expect(streamed!.lines.slice(leadIn)).toEqual(full.program.lines.slice(fromLine - 1))
+  // DF272: the walls pass may start with a modal rapid over its own roughing ("Z-1.5" under G0);
+  // the lead-in leaves G1 set, so the resume states that line's motion word (restateMotion,
+  // DF129 RC2): the start line is the full program's with its G0/G1, the rest the same
+  const rest = full.program.lines.slice(fromLine - 1)
+  const first = streamed!.lines[leadIn]!
+  expect([rest[0], `G0 ${rest[0]}`, `G1 ${rest[0]}`]).toContain(first)
+  expect(streamed!.lines.slice(leadIn + 1)).toEqual(rest.slice(1))
   // it ends where the full program ends (work coordinates)
   const moves = scanProgram(full.program.lines).filter((l) => l.motion !== 'none')
   const end = moves[moves.length - 1]!.end

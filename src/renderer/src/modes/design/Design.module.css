@@ -1764,11 +1764,11 @@
   box-shadow: inset 0 0 0 1px var(--accent-border);
 }
 
-.holeTypes > button[data-state='on'] {
+.holeTypes > button[aria-checked='true'] {
   color: var(--text);
 }
 
-.holeTypes > button[data-state='on'] [data-accent] {
+.holeTypes > button[aria-checked='true'] [data-accent] {
   stroke: var(--accent-icon);
   filter: var(--accent-icon-edge);
 }

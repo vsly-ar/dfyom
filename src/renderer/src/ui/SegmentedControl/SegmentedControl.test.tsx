@@ -64,6 +64,25 @@ describe('SegmentedControl', () => {
     expect(screen.getByRole('radio', { name: 'Climb' })).toBeChecked()
   })
 
+  it('the thumb shows under a selected option with a full label (its Tooltip trigger)', () => {
+    // HL7: the Tooltip around a fullLabel option set data-state "closed" on the selected button;
+    // the thumb looked for data-state "on" and stayed hidden (hole types Recessed, Hex nut)
+    const { container } = renderUi(
+      <SegmentedControl
+        label="Type"
+        options={[
+          { value: 'simple', label: 'Simple' },
+          { value: 'recessed', label: 'Recessed', fullLabel: 'Recessed countersink' },
+        ]}
+        value="recessed"
+        onValueChange={() => undefined}
+      />,
+    )
+    expect(screen.getByRole('radio', { name: 'Recessed countersink' })).toBeChecked()
+    const thumb = container.querySelector<HTMLElement>('[role="radiogroup"] > span')!
+    expect(thumb.style.visibility).not.toBe('hidden')
+  })
+
   it('has no axe violations', async () => {
     renderUi(<Controlled />)
     await expectNoAxeViolations()

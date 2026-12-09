@@ -39,7 +39,7 @@
   color: var(--text);
 }
 
-.item[data-state='on'] {
+.item[aria-checked='true'] {
   color: var(--text-on-accent);
 }
 

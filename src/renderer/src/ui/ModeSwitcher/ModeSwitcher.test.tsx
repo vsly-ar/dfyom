@@ -31,6 +31,13 @@ describe('ModeSwitcher', () => {
     expect(screen.getByRole('radio', { name: 'Design' })).toBeChecked()
   })
 
+  it('the underline shows under the current mode (each mode in a Tooltip, DF393)', () => {
+    // the Tooltip trigger's data-state ("closed") replaced the toggle's "on": the indicator hid
+    const { container } = renderUi(<Controlled />)
+    const indicator = container.querySelector<HTMLElement>('[role="radiogroup"] > span')!
+    expect(indicator.style.visibility).not.toBe('hidden')
+  })
+
   it('switches by click and by arrow keys + Space', async () => {
     const onChange = vi.fn()
     const { user } = renderUi(<Controlled onChange={onChange} />)

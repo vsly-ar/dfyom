@@ -108,8 +108,10 @@ test('plan inspector: a recommended preset adapted to the plan machine (DF139)',
   const feeds = await openInspectorGroup(await openDockTab(page, 'Feeds'), 'Feeds and speeds')
   const line = feeds.getByTestId('adapted-feeds')
   // 1.8 mm needs 0.34 kW of the 0.3 kW the spindle gives at 18 000 rpm; the plunge 1372 > 1000
+  // Help HL5 (fe5f7654) ended the line with an (i) whose text sits in a hidden element inside it,
+  // so the visible line is the start of the text content
   await expect(line).toHaveText(
-    'Adapted for X3 router: plunge 1372 → 1000 mm/min (Z max feed) · stepdown 1.8 → 1.6 mm (spindle power)',
+    /^Adapted for X3 router: plunge 1372 → 1000 mm\/min \(Z max feed\) · stepdown 1\.8 → 1\.6 mm \(spindle power\)Recommended/,
   )
   // the fields show the adapted values, still from the preset
   await expect(feeds.getByLabel('Stepdown', { exact: true })).toHaveValue('1.6 mm')

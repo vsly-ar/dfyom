@@ -109,7 +109,9 @@ test('engraving: a tile preset tiles the face, many grooves in Plan (E4)', async
   const readout = inspector.locator('[data-engraving-readout]')
   await expect(readout).toContainText(/\d+ tiles/)
   const tiles = Number(/(\d+) tiles/.exec((await readout.textContent()) ?? '')![1])
-  expect(tiles).toBeGreaterThan(50)
+  // DF350: a new engraved pattern starts on the face's middle with a quarter of the shorter side
+  // as margin (45 tiles of 8 mm on the default 100 × 60 face, 84 over the whole face before)
+  expect(tiles).toBeGreaterThan(30)
   // E4 follow-ups: the diagonals cross in every tile; the grooves' width at the deepest
   await expect(readout).toContainText(/grooves ≤ [\d.]+ mm wide · \d+ crossings/)
   // the depth legend: Crosshatch's one level, 0.8 → 0.84 mm between 0.2 and 1 mm

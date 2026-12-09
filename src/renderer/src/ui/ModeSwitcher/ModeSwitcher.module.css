@@ -28,11 +28,11 @@
   background: var(--bg-hover);
 }
 
-.item[data-state='on'] {
+.item[aria-checked='true'] {
   color: var(--text);
 }
 
-.item[data-state='on'] .icon [data-accent] {
+.item[aria-checked='true'] .icon [data-accent] {
   stroke: var(--accent-icon);
   filter: var(--accent-icon-edge);
   stroke-width: 1.6px;
