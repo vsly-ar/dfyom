@@ -81,6 +81,8 @@ export const shellMessages = {
   },
   /** The main toolbar's group of viewport tools (Measure, DF19). */
   viewTools: 'Tools',
+  /** DF361: the start column's overflow button and menu (the buttons a narrow window cuts off). */
+  moreTools: 'More tools',
   /**
    * DF229 HL7: a toolbar button's one short line under its name in the tooltip (proposal § 2.1;
    * ≤ 60 characters, no full stop, checked by help-shell.test).
@@ -94,6 +96,7 @@ export const shellMessages = {
     inspector: 'Edits the selection, on the right',
     library: 'Machines, tools, stock and workholding · own window',
     settings: 'Your preferences for every window',
+    moreTools: 'The toolbar buttons this window is too narrow for',
   },
 
   modes: { design: 'Design', plan: 'Plan', run: 'Run' } satisfies Record<AppMode, string>,

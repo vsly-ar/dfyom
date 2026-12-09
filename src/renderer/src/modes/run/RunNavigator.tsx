@@ -391,6 +391,15 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
       ? undefined
       : firstRunSetup(chosenPlan)?.id
 
+  // DF363: the library machine of the connection (the chosen one, or the one the plan's machine copy
+  // came from): its last serial port and baud are preselected when present
+  const portMachine = manual
+    ? machineChosen
+    : chosenPlan?.snapshots.find((x) => x.id === chosenPlan.machine)?.libraryItemId
+  useEffect(() => {
+    void store.getState().followPortMachine(portMachine)
+  }, [portMachine, store])
+
   const connected = isConnected(status)
   // the serial port is the default choice (DF101): list the ports once, as choosing it does
   const closed = status.connection.state === 'closed'

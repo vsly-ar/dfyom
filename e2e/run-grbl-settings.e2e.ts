@@ -14,6 +14,8 @@ import { expect, launchApp, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_SHOTS']
 const PORT = '/dev/cu.usbmodem1101'
+/** DF360: the toolbar chip names the port's short name. */
+const CHIP = 'Serial · usbmodem1101'
 
 const MACHINE = {
   name: 'Router',
@@ -84,9 +86,7 @@ test('DF233: edit $110, write and read back over serial, the backup, Restore…'
     await navigator.getByRole('button', { name: 'Go to Run' }).click()
     await navigator.getByRole('radio', { name: 'Serial port' }).click()
     await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
-    await expect(
-      page.getByRole('group', { name: 'Machine' }).getByText(`Serial · ${PORT}`),
-    ).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Machine' }).getByText(CHIP)).toBeVisible()
 
     const dock = page.getByRole('region', { name: 'Dock' })
     await dock.getByRole('tab', { name: 'Machine settings' }).click()

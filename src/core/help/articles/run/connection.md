@@ -12,6 +12,10 @@ Run talks to a [[grbl|GRBL]] controller over USB (a serial port), or to a [[simu
 
 The **baud rate** must match the firmware: GRBL 1.1 uses 115200.
 
+DFYOM remembers the port and baud each [[library-machine|Library machine]] was last connected on, and picks them again when that port is plugged in.
+
+Once connected, the toolbar names the port in short (`Serial · usbmodem1101`); point at it for the full path.
+
 ## After connecting
 
 DFYOM reads the controller's [[settings-dump|$$ settings]] and [[build-options|build options]] and compares the settings with the [[library-machine|Library machine]]. A difference, or [[homing]] switched off ([[grbl-22|$22]]), shows as a warning with a **Review** button. The machine is usually in [[alarm]] until you home it.

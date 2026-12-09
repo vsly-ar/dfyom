@@ -23,6 +23,7 @@ import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/
 import { DEFAULT_BAUD, type SerialPortInfo } from '../../../../core/run/serial'
 import type { SettingsCheck } from '../../../../core/run/settings-check'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
+import type { RememberedPort } from '../../../../shared/remembered-views'
 import type { CallReply, PreloadApi, RunRecoveryAction } from '../../../../shared/preload-api'
 import { useSettings, useShell } from '../../shell/ShellContext'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -219,6 +220,34 @@ function nextReveal(last: DockReveal | undefined): DockReveal {
 }
 
 /** What a connection emulates or is checked against: the chosen plan, else the library machine. */
+/**
+ * DF363: the port (and baud) to show: the window's own choice if its port is still there, else the
+ * machine's last port when present, else the port shown before if still there, else the first USB
+ * port. Without a scan yet only a remembered port's baud applies.
+ */
+export function portChoice(s: {
+  readonly ports: readonly SerialPortInfo[] | undefined
+  readonly portPath: string | undefined
+  readonly baud: number
+  readonly rememberedPort: RememberedPort | undefined
+  readonly portChosen: boolean
+}): { portPath: string | undefined; baud: number } {
+  const ports = s.ports
+  if (ports === undefined) return { portPath: s.portPath, baud: s.baud }
+  const present = ports.some((p) => p.path === s.portPath)
+  if (s.portChosen && present) return { portPath: s.portPath, baud: s.baud }
+  const remembered = s.rememberedPort === undefined ? undefined : matchPort(ports, s.rememberedPort)
+  if (remembered !== undefined)
+    return {
+      portPath: remembered,
+      baud: s.portChosen ? s.baud : (s.rememberedPort?.baud ?? s.baud),
+    }
+  return {
+    portPath: present ? s.portPath : (ports.find((p) => p.usb) ?? ports[0])?.path,
+    baud: s.baud,
+  }
+}
+
 function connectWhat(
   planId: string | undefined,
   machineId: string | undefined,
@@ -457,6 +486,15 @@ export interface RunState {
   /** Serial port path chosen in the picker; `undefined` = none yet. */
   readonly portPath: string | undefined
   readonly baud: number
+  /**
+   * DF363: the library machine the connection is for (the chosen machine, or the one the plan's
+   * machine copy came from), whose last serial port and baud are preselected when present.
+   */
+  readonly portMachine: string | undefined
+  /** DF363: `portMachine`'s last serial port (app state), once read. */
+  readonly rememberedPort: RememberedPort | undefined
+  /** DF363: the port or baud was chosen in this window for `portMachine`: it wins over memory. */
+  readonly portChosen: boolean
   /** Last `run.ports.scan`; `undefined` = not scanned yet. */
   readonly ports: readonly SerialPortInfo[] | undefined
   /** The serial connection's settings check (`run.connection.open`), until it closes. */
@@ -681,8 +719,14 @@ export interface RunState {
   setConnectTo(to: ConnectTo): void
   setPort(path: string | undefined): void
   setBaud(baud: number): void
-  /** `run.ports.scan`; keeps the chosen port if still there, else picks the first USB one. */
+  /**
+   * `run.ports.scan`; keeps the port chosen in this window if still there, else the machine's last
+   * port when present (DF363, found again by its USB serial number if renamed), else the port
+   * shown before if still there, else the first USB one.
+   */
   scanPorts(): Promise<void>
+  /** DF363: the library machine the connection is for; reads its last port and preselects it. */
+  followPortMachine(machineId: string | undefined): Promise<void>
   setJogStep(stepMm: number): void
   /** Sets the custom step and chooses it. */
   setJogCustom(stepMm: number): void
@@ -1217,6 +1261,9 @@ export function createRunStore(
       connectTo: 'serial',
       portPath: undefined,
       baud: DEFAULT_BAUD,
+      portMachine: undefined,
+      rememberedPort: undefined,
+      portChosen: false,
       ports: undefined,
       settingsCheck: undefined,
       jogStep: undefined,
@@ -1406,17 +1453,23 @@ export function createRunStore(
         // choosing the serial port lists the ports again (one plugged in meanwhile shows)
         if (connectTo === 'serial') void get().scanPorts()
       },
-      setPort: (portPath) => set({ portPath }),
-      setBaud: (baud) => set({ baud }),
+      setPort: (portPath) => set({ portPath, portChosen: true }),
+      setBaud: (baud) => set({ baud, portChosen: true }),
       async scanPorts() {
         const r = await call('run.ports.scan')
         if (!r.ok) return
         const ports = (r.value as { ports: SerialPortInfo[] }).ports
+        set((s) => ({ ports, ...portChoice({ ...s, ports }) }))
+      },
+      async followPortMachine(machineId) {
+        if (machineId === get().portMachine) return
+        set({ portMachine: machineId, rememberedPort: undefined, portChosen: false })
+        if (machineId === undefined) return
+        const remembered = (await bridge.run.lastPort(machineId)) ?? undefined
+        if (get().portMachine !== machineId) return
         set((s) => ({
-          ports,
-          portPath: ports.some((p) => p.path === s.portPath)
-            ? s.portPath
-            : (ports.find((p) => p.usb) ?? ports[0])?.path,
+          rememberedPort: remembered,
+          ...portChoice({ ...s, rememberedPort: remembered }),
         }))
       },
       setJogStep: (jogStep) => set({ jogStep }),
@@ -1675,8 +1728,21 @@ export function createRunStore(
           baud,
           ...what,
         })
-        if (r.ok)
-          set({ settingsCheck: (r.value as { settingsCheck?: SettingsCheck }).settingsCheck })
+        if (!r.ok) return
+        set({ settingsCheck: (r.value as { settingsCheck?: SettingsCheck }).settingsCheck })
+        // DF363: the machine's port and baud for the next launch
+        const machine = get().portMachine
+        if (machine === undefined) return
+        const info = get().ports?.find((p) => p.path === portPath)
+        const port: RememberedPort = {
+          path: portPath,
+          baud,
+          ...(info?.serialNumber === undefined ? {} : { serialNumber: info.serialNumber }),
+          ...(info?.vendorId === undefined ? {} : { vendorId: info.vendorId }),
+          ...(info?.productId === undefined ? {} : { productId: info.productId }),
+        }
+        set({ rememberedPort: port })
+        void bridge.run.rememberPort(machine, port)
       },
       disconnect: async () => void (await call('run.connection.close')),
       async simulate() {

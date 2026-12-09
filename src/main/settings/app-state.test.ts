@@ -3,7 +3,13 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createTestLogger } from '../../shared/testing/logger'
 import { faultFs, useTempDir } from '../persistence/fs.testing'
-import { APP_STATE_FILE, createAppStateStore, EMPTY_APP_STATE, loadAppState } from './app-state'
+import {
+  APP_STATE_FILE,
+  createAppStateStore,
+  EMPTY_APP_STATE,
+  loadAppState,
+  PROJECT_VIEWS,
+} from './app-state'
 
 const tmp = useTempDir()
 const WINDOW = {
@@ -19,6 +25,8 @@ describe('app state store', () => {
       dialogFolders: {},
       recentRunFiles: [],
       recentProjects: [],
+      projectViews: [],
+      machinePorts: [],
     })
     expect(log.at('warn')).toEqual([])
   })
@@ -44,6 +52,8 @@ describe('app state store', () => {
       dialogFolders: { project: '/work/parts', 'reference-import': '/work/models' },
       recentRunFiles: [],
       recentProjects: [],
+      projectViews: [],
+      machinePorts: [],
     })
   })
 
@@ -87,6 +97,64 @@ describe('app state store', () => {
     expect((await loadAppState(tmp.dir, log)).recentProjects).toEqual([])
   })
 
+  it('remembers where each project was left and each machine’s last port, newest first (DF362, DF363)', async () => {
+    const log = createTestLogger()
+    const store = createAppStateStore({ appData: tmp.dir, initial: EMPTY_APP_STATE, log })
+    for (let i = 1; i <= PROJECT_VIEWS + 2; i++)
+      store.rememberProjectView(`/work/${i}.dfyom`, { mode: 'design' })
+    store.rememberProjectView('/work/3.dfyom', { mode: 'plan', planId: 'p1', selection: 's1' })
+    store.rememberMachinePort('m1', { path: '/dev/cu.usbmodem1101', baud: 115_200 })
+    store.rememberMachinePort('m2', {
+      path: '/dev/cu.wchusbserial14220',
+      baud: 250_000,
+      serialNumber: 'A1',
+      vendorId: '1a86',
+      productId: '7523',
+    })
+    store.rememberMachinePort('m1', { path: '/dev/cu.usbmodem1201', baud: 57_600 })
+    await store.flush()
+    const state = await loadAppState(tmp.dir, log)
+    expect(state.projectViews).toHaveLength(PROJECT_VIEWS)
+    expect(state.projectViews[0]).toEqual({
+      path: '/work/3.dfyom',
+      mode: 'plan',
+      planId: 'p1',
+      selection: 's1',
+    })
+    // the oldest left the list
+    expect(state.projectViews.some((v) => v.path === '/work/1.dfyom')).toBe(false)
+    expect(state.machinePorts.map((p) => p.machineId)).toEqual(['m1', 'm2'])
+    const again = createAppStateStore({ appData: tmp.dir, initial: state, log })
+    expect(again.projectView('/work/3.dfyom')).toEqual({
+      mode: 'plan',
+      planId: 'p1',
+      selection: 's1',
+    })
+    expect(again.projectView('/work/unknown.dfyom')).toBeUndefined()
+    expect(again.machinePort('m1')).toEqual({ path: '/dev/cu.usbmodem1201', baud: 57_600 })
+    expect(again.machinePort('m2')).toMatchObject({ serialNumber: 'A1', baud: 250_000 })
+    expect(again.machinePort('m3')).toBeUndefined()
+  })
+
+  it('drops a bad remembered view or port alone (DF362, DF363)', async () => {
+    const log = createTestLogger()
+    await writeFile(
+      join(tmp.dir, APP_STATE_FILE),
+      JSON.stringify({
+        projectViews: [
+          { path: '/a.dfyom', mode: 'cam' },
+          { path: '/b.dfyom', mode: 'run' },
+        ],
+        machinePorts: [{ machineId: 'm1', path: '/dev/x', baud: -1 }],
+        recentRunFiles: ['/cam/1.nc'],
+      }),
+    )
+    const state = await loadAppState(tmp.dir, log)
+    expect(state.projectViews).toEqual([{ path: '/b.dfyom', mode: 'run' }])
+    expect(state.machinePorts).toEqual([])
+    expect(state.recentRunFiles).toEqual(['/cam/1.nc'])
+  })
+
   it('drops a damaged recent projects list alone (DF114)', async () => {
     const log = createTestLogger()
     await writeFile(
@@ -124,6 +192,8 @@ describe('app state store', () => {
       dialogFolders: { project: '/p' },
       recentRunFiles: [],
       recentProjects: [],
+      projectViews: [],
+      machinePorts: [],
     })
     await writeFile(file, '{ not json')
     expect(await loadAppState(tmp.dir, log)).toEqual(EMPTY_APP_STATE)
