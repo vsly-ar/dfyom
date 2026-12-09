@@ -26,7 +26,7 @@ import { issueMessages } from '../../library/LibraryForm'
 import { LibraryLink } from '../../library/LibraryLink'
 import { designMessages } from '../../messages/design'
 import { libraryMessages } from '../../messages/library'
-import { useLibraryVersion } from '../../shell/ShellContext'
+import { useLibraryVersion, useSettings, useShell } from '../../shell/ShellContext'
 import {
   Icon,
   ApplyScope,
@@ -131,6 +131,12 @@ export function StockSetup({
   dialog: StockDialogProps
 }): React.JSX.Element {
   const call = useCommand()
+  const { settings } = useShell()
+  // QoL DF366: a new part starts from the last stock created here (its library stock when it is
+  // still in the library, else its size in these units and its material); edits start from the part
+  const lastStock = useSettings((st) => st.settings.lastStock)
+  const last = edit === undefined && lastStock !== null ? lastStock : undefined
+  const lastSize = last !== undefined && last.units === units ? last.size : undefined
   const fallbackName = edit?.partName ?? initialName ?? m.firstPartName(projectName)
   const [partName, setPartName] = useState(fallbackName)
   const [library, setLibrary] = useState<readonly LibraryStock[]>([])
@@ -138,14 +144,16 @@ export function StockSetup({
   const [size, setSize] = useState(() =>
     edit !== undefined
       ? [edit.length, edit.width, edit.thickness]
-      : DEFAULT_SIZE[units].map((s) => parseLength(s, units)),
+      : (lastSize ?? DEFAULT_SIZE[units]).map((s) => parseLength(s, units)),
   )
   // bumped when a library stock fills the fields, so the inputs show the new values
   const [fill, setFill] = useState(0)
-  const [material, setMaterial] = useState(edit?.material.name ?? '6061-T6')
+  const [material, setMaterial] = useState(edit?.material.name ?? last?.material.name ?? '6061-T6')
   const [materialClass, setMaterialClass] = useState<MaterialClass>(
-    edit?.material.class ?? 'aluminum',
+    edit?.material.class ?? last?.material.class ?? 'aluminum',
   )
+  // the last library stock is chosen once, when the list first loads
+  const preselected = useRef(false)
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [failures, setFailures] = useState(0)
@@ -173,17 +181,6 @@ export function StockSetup({
     return stockOrder(items)
   }
 
-  useEffect(() => {
-    let live = true
-    void reload().then((items) => {
-      if (live) setLibrary(items)
-    })
-    return () => {
-      live = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read on library changes only
-  }, [call, libraryVersion])
-
   const item = itemId === null ? undefined : library.find((i) => i.id === itemId)
   const parentOf = (i: LibraryStock) =>
     i.parentId === undefined ? undefined : library.find((p) => p.id === i.parentId)
@@ -203,6 +200,22 @@ export function StockSetup({
     setMaterialClass(chosen.material.class)
     setFill((n) => n + 1)
   }
+
+  useEffect(() => {
+    let live = true
+    void reload().then((items) => {
+      if (!live) return
+      setLibrary(items)
+      if (preselected.current) return
+      preselected.current = true
+      const id = last?.libraryItemId
+      if (id !== undefined && items.some((i) => i.id === id)) choose(id, items)
+    })
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read on library changes only
+  }, [call, libraryVersion])
 
   const [l, w, t] = size as [Quantity, Quantity, Quantity]
   const summary = m.summary(l.source, w.source, t.source)
@@ -236,6 +249,14 @@ export function StockSetup({
     )
     setBusy(false)
     if (!r.ok) return failed(r.error)
+    settings.getState().update({
+      lastStock: {
+        ...(item !== undefined && !changed ? { libraryItemId: item.id } : {}),
+        units,
+        size: [l.source, w.source, t.source],
+        material: { name: material.trim() || m.classes[materialClass], class: materialClass },
+      },
+    })
     onCreated?.((r.value as { partId: string }).partId)
   }
 

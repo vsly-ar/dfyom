@@ -1,0 +1,78 @@
+// QoL DF366: the Stock dialog of a new part starts from the last stock created there (`lastStock`
+// app setting: its library stock, else its size and material); Create part records it.
+// Doc: docs/conventions/ui.md#stock-dialog-df11df13
+import { screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import type { Dispatcher } from '../../../../core/commands/dispatcher'
+import { DEFAULT_SETTINGS, type AppSettings } from '../../../../shared/settings'
+import { App } from '../../App'
+import { createShell, ShellProvider } from '../../shell/ShellContext'
+import { createFakeBridge, designDispatcher } from '../../test/bridge'
+import { renderUi } from '../../test/render'
+
+async function openStock(lastStock: (stockId: string) => AppSettings['lastStock']) {
+  const d: Dispatcher = await designDispatcher()
+  const added = await d.dispatch(
+    'library.stock.add',
+    {
+      values: {
+        name: 'Birch ply 12',
+        shape: 'block',
+        length: '300',
+        width: '200',
+        thickness: '12',
+        material: { name: 'Birch plywood', class: 'sheetGood' },
+      },
+    },
+    { kind: 'ui', id: 'test' },
+  )
+  const stockId = (added.unwrap().value as { id: string }).id
+  const bridge = createFakeBridge({
+    ...DEFAULT_SETTINGS,
+    lastStock: lastStock(stockId),
+  })
+  bridge.bind(d, 'p1', { file: '/p/bracket.dfyom' })
+  const r = renderUi(
+    <ShellProvider shell={createShell(bridge)}>
+      <App />
+    </ShellProvider>,
+  )
+  const dialog = await screen.findByRole('dialog', { name: 'Stock' })
+  return { ...r, d, bridge, dialog, stockId }
+}
+
+describe('Stock dialog memory (DF366)', () => {
+  it('preselects the last library stock; Create part records it', async () => {
+    const { user, dialog, bridge, stockId } = await openStock((id) => ({
+      libraryItemId: id,
+      units: 'mm',
+      size: ['300', '200', '12'],
+      material: { name: 'Birch plywood', class: 'sheetGood' },
+    }))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('combobox', { name: 'From library' })).toHaveTextContent(
+        'Birch ply 12',
+      ),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Create part' }))
+    await waitFor(() =>
+      expect(bridge.settingsPatches).toContainEqual({
+        lastStock: expect.objectContaining({ libraryItemId: stockId, size: ['300', '200', '12'] }),
+      }),
+    )
+  })
+
+  it('without the library stock, starts from the last size and material', async () => {
+    const { dialog } = await openStock(() => ({
+      units: 'mm',
+      size: ['150', '90', '18'],
+      material: { name: 'Walnut', class: 'hardwood' },
+    }))
+    expect(within(dialog).getByRole('combobox', { name: 'From library' })).toHaveTextContent(
+      'Not selected',
+    )
+    expect(within(dialog).getByRole('combobox', { name: 'Length (X)' })).toHaveValue('150')
+    expect(within(dialog).getByRole('combobox', { name: 'Thickness (Z)' })).toHaveValue('18')
+    expect(within(dialog).getByRole('textbox', { name: 'Material name' })).toHaveValue('Walnut')
+  })
+})

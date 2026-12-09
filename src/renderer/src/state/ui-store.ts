@@ -24,6 +24,9 @@ import type { Box } from '../viewport/mesh'
 let importSeq = 0
 
 /** A pending import (v0.6 IM9): a path (a drop), else File › Import… asks for one. */
+/** QoL DF368: actions the shown mode runs on request (ui.md#keyboard-shortcuts). */
+export type ShellAction = 'add' | 'duplicate' | 'generate' | 'export'
+
 export interface ImportRequest {
   readonly path?: string
   readonly at: number
@@ -108,6 +111,17 @@ export interface UiState {
    */
   readonly dockRequest: { readonly action: 'toggle' | 'maximise'; readonly seq: number } | null
   requestDock(action: 'toggle' | 'maximise'): void
+  /**
+   * QoL DF368: a keyboard or menu action the shown mode runs (Add…, Duplicate, Generate, Export);
+   * `seq` makes a repeat a new request.
+   */
+  /** QoL DF368: a menu shortcut for the mode shown when it was pressed (`mode`). */
+  readonly actionRequest: {
+    readonly action: ShellAction
+    readonly seq: number
+    readonly mode: AppMode
+  } | null
+  requestAction(action: ShellAction): void
   /** DF228 RL1: a maximised dock covers the 3D view, whose frame loop then pauses. */
   readonly viewCovered: boolean
   setViewCovered(covered: boolean): void
@@ -391,6 +405,11 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     dockRequest: null,
     requestDock: (action) =>
       set((s) => ({ dockRequest: { action, seq: (s.dockRequest?.seq ?? 0) + 1 } })),
+    actionRequest: null,
+    requestAction: (action) =>
+      set((s) => ({
+        actionRequest: { action, seq: (s.actionRequest?.seq ?? 0) + 1, mode: s.mode },
+      })),
     viewCovered: false,
     setViewCovered: (viewCovered) => set({ viewCovered }),
     connectAgentOpen: false,

@@ -415,7 +415,12 @@ export interface PlanState {
   selectWorkholding(item: { readonly setupId: string; readonly itemId: string } | undefined): void
   /** Loads the plan queries for `tag` (key, plan, revision, generation) once. */
   want(tag: string, planId: string): void
-  generate(planId: string): Promise<void>
+  /**
+   * Generates the plan's toolpaths. QoL DF370: `applyFirst` (the plan waits for Apply) applies
+   * the pending changes first and waits for the jobs that Apply starts, so one click does both
+   * (docs/architecture/apply.md#apply-and-generate-df370).
+   */
+  generate(planId: string, opts?: { readonly applyFirst?: boolean }): Promise<void>
   /**
    * Exports one program: the whole plan when it has one setup, else `setup` (`setupId` and a
    * label for the outcome dialog; docs/modes/plan-v0.2.md#implementation-task-e2).
@@ -600,9 +605,27 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
         if (tag === t) set({ data })
       })
     },
-    async generate(planId) {
+    async generate(planId, opts) {
       if (get().generating !== undefined) return
       set({ generateError: undefined, failures: {}, progress: undefined })
+      if (opts?.applyFirst === true) {
+        const applied = await bridge.call('project.apply', {})
+        if (!applied.ok) {
+          set({ generateError: applied.error })
+          return
+        }
+        // the jobs Apply starts (toolpaths of kept-current plans) finish first: the generate
+        // after them then finds their toolpaths in the cache
+        const jobIds = (applied.value as { jobIds?: readonly string[] }).jobIds ?? []
+        if (jobIds[0] !== undefined) set({ generating: { planId, jobId: jobIds[0] } })
+        for (const jobId of jobIds)
+          for (;;) {
+            const info = await bridge.call('job.get', { jobId })
+            if (!info.ok || (info.value as JobInfo).state === 'finished') break
+            await new Promise((resolve) => setTimeout(resolve, GENERATE_POLL_MS))
+          }
+        set({ generating: undefined })
+      }
       // DF305: operations with error findings are skipped (they keep their findings), not the plan
       const r = await bridge.call('plan.toolpath.generate', { planId, skipErrors: true })
       if (!r.ok) {

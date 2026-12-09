@@ -14,6 +14,7 @@
 // sketches (learning.tsx).
 // Doc: docs/plans/proposal-plan-workbench.md#the-dock-in-plan, #implementation-pw5,
 // #implementation-pw8
+import { useRequestedMenu } from '../../../shell/useRequestedMenu'
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import { isDecorType, type PassType } from '../../../../../core/plan/passes/model'
@@ -129,6 +130,8 @@ export function PassesTab({
   const kind = view?.kind
   const opTool = view?.tool?.name
   const learning = usePassLearning({ plan, op, view, shown, units })
+  // QoL DF368: Edit › Add… (Cmd/Ctrl+Shift+A) opens Add pass while Plan is the shown mode
+  const [addOpen, setAddOpen] = useRequestedMenu('add', 'plan')
   const keys = shown === undefined || kind === undefined ? [] : passKeys(shown.type, kind)
   // DF246: the depth a recut pocket's clearing starts at (docs/modes/cut-state.md#rework-margin-df246)
   const rework =
@@ -212,6 +215,8 @@ export function PassesTab({
         {addable.length > 0 && !readOnly ? (
           <Menu
             label={w.addPass}
+            open={addOpen}
+            onOpenChange={setAddOpen}
             items={PASS_GROUPS.flatMap(([group, types]) => {
               const items = types
                 .filter((t) => addable.includes(t))

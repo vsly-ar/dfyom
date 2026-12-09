@@ -39,6 +39,9 @@ import { TooltipSlot } from '../../ui/Tooltip/TooltipSlot'
 import styles from './Design.module.css'
 import { failingOperation, type DesignPart } from './model'
 import { useAddOperation } from './useAddOperation'
+import { duplicateTarget, useDuplicate } from './useDuplicate'
+import { ADD_KEY_SHORTCUTS } from '../../shell/shortcuts'
+import { useRequestedMenu } from '../../shell/useRequestedMenu'
 import {
   addItemDescription,
   addItemLabel,
@@ -231,6 +234,19 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
   // Add puts operations on the selected face, if any (DF22; useAddOperation; DF4 facing depth
   // inside); the items come from add-items.ts, as the empty list's and the face's buttons (DF98)
   const adder = useAddOperation(part)
+  // QoL DF368: Edit › Add… (Cmd/Ctrl+Shift+A) opens this menu; Edit › Duplicate (Cmd/Ctrl+D)
+  // copies the selection (DF365); only while Design is the shown mode
+  const [addOpen, setAddOpen] = useRequestedMenu('add', 'design')
+  const duplicate = useDuplicate(part)
+  const request = useUi((st) => st.actionRequest)
+  const handled = useRef(request?.seq ?? 0)
+  useEffect(() => {
+    if (request === null || request.seq === handled.current) return
+    handled.current = request.seq
+    if (request.mode !== 'design' || request.action !== 'duplicate') return
+    const target = duplicateTarget(part, selected)
+    if (target !== undefined) void duplicate(target)
+  }, [request, part, selected, duplicate])
   const addItems: MenuEntry[] = (['operations', 'features', 'planes'] as const).map((group) => ({
     group: f.groups[group],
     // named by the kind alone (DF17), described in a tooltip (DF18); SM-10e: with a plane
@@ -308,8 +324,12 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
         }
         actions={
           piece === undefined ? (
-            <Menu label={m.addMenu} items={addItems}>
-              <IconButton label={m.addMenu} icon={<Icon name="add" />} />
+            <Menu label={m.addMenu} items={addItems} open={addOpen} onOpenChange={setAddOpen}>
+              <IconButton
+                label={m.addMenu}
+                icon={<Icon name="add" />}
+                aria-keyshortcuts={ADD_KEY_SHORTCUTS}
+              />
             </Menu>
           ) : undefined
         }

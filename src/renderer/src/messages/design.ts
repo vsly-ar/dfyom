@@ -812,6 +812,8 @@ export const designMessages = {
     /** The row menu's actions (dogfood DF16). */
     chamfer: 'Chamfer',
     makeClones: 'Make Clones…',
+    /** QoL DF365: the row menu's independent copy beside the original. */
+    duplicateRow: 'Duplicate',
     cloneReasons: {
       select: 'Select a hole, pocket, drilling, chamfer or inside profile to clone.',
       facing: 'A facing can’t be cloned.',

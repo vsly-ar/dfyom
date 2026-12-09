@@ -90,6 +90,31 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
             void bridge.shapeEditor.open({ partId: part.dto.id, shapeId: null })
           return
         }
+        // QoL DF368: the shown mode acts (Design: Add, Duplicate; Plan: Add pass, Generate,
+        // Export); never behind a dialog
+        case 'edit.add':
+        case 'edit.duplicate':
+        case 'plan.generate':
+        case 'plan.export': {
+          if (replica.getState().status !== 'open' || modalDialogOpen()) return
+          const field = document.activeElement
+          // a field's typed value commits first (blur), as Enter would
+          if (field instanceof HTMLElement && isEditableTarget(field)) {
+            field.blur()
+            field.focus()
+          }
+          return ui
+            .getState()
+            .requestAction(
+              action === 'edit.add'
+                ? 'add'
+                : action === 'edit.duplicate'
+                  ? 'duplicate'
+                  : action === 'plan.generate'
+                    ? 'generate'
+                    : 'export',
+            )
+        }
         case 'project.apply': {
           // inactive while a modal dialog is open (apply.md#keyboard)
           if (modalDialogOpen()) return
@@ -153,7 +178,15 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
                       ? e.shiftKey
                         ? 'view.dockMaximise'
                         : 'view.dock'
-                      : undefined
+                      : key === 'd' && !e.shiftKey
+                        ? 'edit.duplicate'
+                        : key === 'a' && e.shiftKey
+                          ? 'edit.add'
+                          : key === 'g' && !e.shiftKey
+                            ? 'plan.generate'
+                            : key === 'e' && !e.shiftKey
+                              ? 'plan.export'
+                              : undefined
         if (action === undefined) return
         e.preventDefault()
         noteKeyAction(action)

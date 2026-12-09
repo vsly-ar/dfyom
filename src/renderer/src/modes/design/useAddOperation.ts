@@ -10,6 +10,7 @@ import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './f
 import { facingDepthSuggestion } from './facing-depth'
 import { lineAcross } from './line-geometry'
 import { addArgs, type DesignPart } from './model'
+import { seededAddArgs } from './add-seed'
 import { useCommand, useDesignReferences, useDesignSelection } from './useDesign'
 
 /** The stock's size (mm) new operations are placed in; a default block without a stock. */
@@ -53,6 +54,16 @@ export function useAddOperation(part: DesignPart): AddOperation {
     // a Line opens in Straight mode across the face's middle (DF147 SL2, engraved-patterns.md
     // § Simple Line); Shape mode is one switch away
     const paths = kind === 'line' ? { paths: [lineAcross(room, part.units)] } : {}
+    // QoL DF367: the last one of this kind's values, beside it; refused (no room, a formula):
+    // the defaults below
+    const seeded = seededAddArgs(part, kind, target?.on)
+    if (seeded !== undefined) {
+      const s = await call(`design.${kind}.add`, { partId: part.dto.id, ...seeded })
+      if (s.ok) {
+        select((s.value as { operationId: string }).operationId)
+        return
+      }
+    }
     const r = await call(`design.${kind}.add`, {
       partId: part.dto.id,
       ...addArgs(kind, room, part.units, defaultAnchor),

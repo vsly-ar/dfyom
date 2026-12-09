@@ -187,6 +187,20 @@ The removal region is a slot of `slotWidth` beside the shape (outside it for `ou
 - Design edits never change existing plans, except plans in `draft` status ([plan snapshots](plan-v0.1.md#plans-are-snapshots)).
 - **Repeat (later):** several identical features (a list of holes, a bolt circle, a row of pockets) are made by a **repeat** feature that instances one operation at several positions, never by list parameters on an operation. This is why drilling has one hole per operation. Drafted as the pattern feature in [features.md § Patterns](features.md#patterns).
 
+## Duplicate (DF365)
+
+Status: implemented (QoL research 2026-12-08 #1). **Duplicate** in a design row's menu and `Ctrl/Cmd+D` (the selected row; Edit → Duplicate) copies an operation or a hole to the end of the part (`design.duplicate { partId, id, offset? }`, one undo step), and selects the copy.
+
+- **Independent:** the copy is a plain operation or feature with its own id; editing either never changes the other (repeats are [Clones](features.md)).
+- **Name:** "<name> copy", then "<name> copy 2", … (`copyName`; a copy of a copy counts on from its base name).
+- **Placed beside the original,** not on top of it (`besideOffset`, `src/core/design/beside.ts`): one width plus 5 mm (0.2 in) along +X, −X, +Y, −Y of its face, the first spot inside the face and clear of the face's other operations (facings and outside profiles are ignored); failing that the first spot inside the face, else in place. `offset` (`[u, v]` mm) overrides it.
+- **What duplicates:** pockets, drillings, inside and on-line profiles, lines, and features with a centre (holes; an owned operation duplicates its feature). Facings, chamfers, outside profiles and features without a centre (patterns, engravings, Clones, joints) refuse (`notDuplicable`); the menu item is left out for them.
+- **Tests:** `duplicate.test.ts` (names, placement, independence, undo, refusals); `Features.test.tsx` (the row menu); hidden e2e `qol-batch-b.e2e.ts`.
+
+## Add from the last values (DF367)
+
+Status: implemented (QoL research 2026-12-08 #3). Add → Pocket, Drilling or Profile starts from the **last top-level operation of that kind on the same face** of the part: its size (rectangle length, width and corner radius, or diameter), depth and options, placed beside it as [Duplicate](#duplicate-df365) places a copy (`seededAddArgs`, `src/renderer/src/modes/design/add-seed.ts`). Without one, or for an outside profile, a named shape, or a refused add, the usual modest defaults apply (DF309, DF350); patterns, engravings and holes keep their defaults. UI only: agents pass their own values. Test: `add-seed.test.ts`.
+
 ## Disabling operations and features (DF106)
 
 Status: implemented (hardening DF106, user TG #349, 2026-11-25; the open choices below were taken on the recommendation by delegation, D70) · UI: [ui.md § Feature rows and Add](../conventions/ui.md#feature-rows-and-add) (Row menu) · Plan side: [plan-v0.4.md § Disabling in a plan](plan-v0.4.md#disabling-in-a-plan-df106) · Code: `src/core/design/disabled.ts`, `disabled-follow.ts`

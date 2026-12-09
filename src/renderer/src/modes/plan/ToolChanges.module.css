@@ -96,6 +96,29 @@
   color: var(--text);
 }
 
+/* QoL DF369: the tool name opens Replace tool (a quiet button, the chevron says it is one) */
+.toolButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: var(--weight-medium);
+  color: var(--text);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.toolButton:hover {
+  text-decoration: underline;
+}
+
+.toolButton:focus-visible {
+  outline-offset: 1px;
+}
+
 .meta {
   font-size: var(--text-xs);
   color: var(--text-muted);

@@ -103,9 +103,16 @@ describe('evaluation push', () => {
     expect(planEvaluationView(h.host, 'p1', 'plan1')).toBeNull()
   })
 
-  it('the menu has File, Edit, View, Window and Help with the documented accelerators', () => {
+  it('the menu has File, Edit, View, Plan, Window and Help with the documented accelerators', () => {
     const t = menuTemplate('linux', false)
-    expect(t.map((m) => m.label ?? m.role)).toEqual(['File', 'Edit', 'View', 'windowMenu', 'help'])
+    expect(t.map((m) => m.label ?? m.role)).toEqual([
+      'File',
+      'Edit',
+      'View',
+      'Plan',
+      'windowMenu',
+      'help',
+    ])
     const accelerators = t.flatMap((m) =>
       Array.isArray(m.submenu) ? m.submenu.map((i) => i.accelerator).filter(Boolean) : [],
     )
@@ -119,11 +126,15 @@ describe('evaluation push', () => {
       'CmdOrCtrl+Z',
       'Ctrl+Y',
       'CmdOrCtrl+Enter',
+      'CmdOrCtrl+Shift+A',
+      'CmdOrCtrl+D',
       'CmdOrCtrl+1',
       'CmdOrCtrl+2',
       'CmdOrCtrl+3',
       'CmdOrCtrl+J',
       'CmdOrCtrl+Shift+J',
+      'CmdOrCtrl+G',
+      'CmdOrCtrl+E',
       'CmdOrCtrl+Shift+L',
       'CmdOrCtrl+Shift+E',
       'F1',

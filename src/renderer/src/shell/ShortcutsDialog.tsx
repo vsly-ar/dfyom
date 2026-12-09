@@ -31,6 +31,9 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
     items: [
       [shortcutLabel('Z'), m.what.undo],
       [shortcutLabel('Z', { shift: true }), m.what.redo],
+      // QoL DF368: the shown mode's Add menu; DF365: a copy of the selected design item
+      [shortcutLabel('A', { shift: true }), m.what.add],
+      [shortcutLabel('D'), m.what.duplicate],
       ['Esc', m.what.escape],
     ],
   },
@@ -75,6 +78,9 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
     items: [
       ['W', m.what.canvasView],
       ['[ ]', m.what.stepPass],
+      // QoL DF368: the plan → export loop
+      [shortcutLabel('G'), m.what.generate],
+      [shortcutLabel('E'), m.what.exportGcode],
     ],
   },
   {

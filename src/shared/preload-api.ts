@@ -492,6 +492,11 @@ export const MENU_ACTIONS = [
   'help.connectAgent',
   'app.settings',
   'window.shapeEditor',
+  // QoL DF368: Edit › Duplicate, Edit › Add…, Plan › Generate toolpaths, Plan › Export gCode…
+  'edit.duplicate',
+  'edit.add',
+  'plan.generate',
+  'plan.export',
 ] as const
 export type MenuAction = (typeof MENU_ACTIONS)[number]
 

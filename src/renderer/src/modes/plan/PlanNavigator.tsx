@@ -7,7 +7,7 @@
 // machining order); toolpath generation and the gCode export (of the window's setup when the plan
 // has several). Doc: docs/conventions/ui.md#plan-mode-task-37,
 // docs/modes/plan-v0.1.md#commands-and-queries-v01
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { cutIds } from '../../../../core/plan/cut'
 import type { PlanDTO, PlanStatus } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
@@ -18,7 +18,8 @@ import { applyMessages } from '../../messages/apply'
 import { planMessages, sentence } from '../../messages/plan'
 import { planTip, type PlanTopic } from '../../messages/plan-help'
 import { TipRow } from './TipRow'
-import { usePending, useShell } from '../../shell/ShellContext'
+import { EXPORT_KEY_SHORTCUTS, GENERATE_KEY_SHORTCUTS } from '../../shell/shortcuts'
+import { usePending, useShell, useUi } from '../../shell/ShellContext'
 import {
   Icon,
   Button,
@@ -600,6 +601,27 @@ function ToolpathSection({
   const index = plan.setups.indexOf(setup)
   const failed = Object.keys(failures).length
   const busy = generating !== undefined
+  // QoL DF370: while the plan waits for Apply, Generate applies first (one click)
+  const waits = data?.pendingApply === true
+  // QoL DF368: Plan › Generate toolpaths (Cmd/Ctrl+G) and Export gCode… (Cmd/Ctrl+E) press these
+  // buttons, so the keys act exactly as a click (nothing while one is disabled)
+  const generateButton = useRef<HTMLButtonElement>(null)
+  const exportButton = useRef<HTMLButtonElement>(null)
+  const request = useUi((st) => st.actionRequest)
+  const mode = useUi((st) => st.mode)
+  const handled = useRef(request?.seq ?? 0)
+  useEffect(() => {
+    if (request === null || request.seq === handled.current) return
+    handled.current = request.seq
+    if (mode !== 'plan') return
+    const button =
+      request.action === 'generate'
+        ? generateButton.current
+        : request.action === 'export'
+          ? exportButton.current
+          : null
+    if (button !== null && !button.disabled) button.click()
+  }, [request, mode])
   // RL10: a reason is a short chip with its sentence in the (i) and the button's description
   const generateWhy: Reason | null =
     skipping === ops.length && blocked
@@ -693,13 +715,16 @@ function ToolpathSection({
       ) : null}
       <div className={styles['actions']}>
         <Button
-          variant={allReady ? 'default' : 'primary'}
-          icon={<Icon name="refresh" />}
+          variant={allReady && !waits ? 'default' : 'primary'}
+          icon={<Icon name={waits ? 'check-all' : 'refresh'} />}
           disabled={busy || generateOff}
           {...(generateWhy === null ? {} : { 'aria-describedby': ids.generate })}
-          onClick={() => void store.getState().generate(plan.id)}
+          ref={generateButton}
+          aria-keyshortcuts={GENERATE_KEY_SHORTCUTS}
+          data-plan-generate=""
+          onClick={() => void store.getState().generate(plan.id, { applyFirst: waits })}
         >
-          {m.toolpaths.generate}
+          {waits ? m.toolpaths.applyAndGenerate : m.toolpaths.generate}
         </Button>
         {generateWhy !== null ? (
           <ReasonLine
@@ -712,6 +737,8 @@ function ToolpathSection({
         <Button
           variant={allReady ? 'primary' : 'default'}
           icon={<Icon name="export-gcode" />}
+          ref={exportButton}
+          aria-keyshortcuts={EXPORT_KEY_SHORTCUTS}
           className={styles['fitButton']}
           disabled={exporting || busy || exportWhy !== null}
           {...(exportNote === null ? {} : { 'aria-describedby': ids.export })}

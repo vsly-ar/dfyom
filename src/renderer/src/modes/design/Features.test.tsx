@@ -299,7 +299,14 @@ describe('feature UI (U1)', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((i) => i.textContent),
-    ).toEqual(['Chamfer', 'Make Clones…', 'Mark as already cut', 'Disable', 'Remove'])
+    ).toEqual([
+      'Chamfer',
+      'DuplicateCtrl+D',
+      'Make Clones…',
+      'Mark as already cut',
+      'Disable',
+      'Remove',
+    ])
     await user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
     expect(pocket).toHaveAttribute('aria-pressed', 'true')
     // the draft (U3) writes nothing until Make clones; it starts without rows (DF240 CU3)

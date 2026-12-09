@@ -147,6 +147,10 @@ export function menuTemplate(
         // the window applies the project's pending changes (docs/architecture/apply.md#keyboard)
         item('Apply changes', 'project.apply', 'CmdOrCtrl+Enter'),
         { type: 'separator' },
+        // QoL DF368: the shown mode's Add menu, and a copy of the selected design item
+        item('Add…', 'edit.add', 'CmdOrCtrl+Shift+A'),
+        item('Duplicate', 'edit.duplicate', 'CmdOrCtrl+D'),
+        { type: 'separator' },
         { role: 'cut' },
         { role: 'copy' },
         { role: 'paste' },
@@ -178,6 +182,14 @@ export function menuTemplate(
               { role: 'toggleDevTools' },
             ] satisfies MenuItemConstructorOptions[])
           : []),
+      ],
+    },
+    {
+      // QoL DF368: the plan → export loop (docs/conventions/ui.md#keyboard-shortcuts)
+      label: 'Plan',
+      submenu: [
+        item('Generate toolpaths', 'plan.generate', 'CmdOrCtrl+G'),
+        item('Export gCode…', 'plan.export', 'CmdOrCtrl+E'),
       ],
     },
     {

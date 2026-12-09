@@ -64,6 +64,7 @@ import {
   type ZRefRunView,
 } from './plan-store'
 import { ClassBreakdown } from './ClassBreakdown'
+import type { Suggestion } from './ToolGroup'
 import styles from './ToolChanges.module.css'
 
 const m = planMessages.toolChanges
@@ -282,6 +283,74 @@ export function ZRefButton({
   )
 }
 
+/**
+ * QoL DF369: the run's tool name as a menu of the library tools that suit its first operation
+ * (`plan.tool.suggest`, read when the menu opens); a choice assigns it to every operation of the
+ * run in one `plan.tool.assign { also }` (one undo step). Text when the plan cannot change.
+ */
+function RunToolMenu({
+  planId,
+  operationIds,
+  tool,
+  units,
+  editable,
+  onRefused,
+}: {
+  planId: string
+  operationIds: readonly string[]
+  tool: ToolFacts
+  units: UnitSystem
+  editable: boolean
+  onRefused: (message: string | undefined) => void
+}): React.JSX.Element {
+  const call = usePlanCommand()
+  const [tools, setTools] = useState<readonly Suggestion[] | undefined>(undefined)
+  const first = operationIds[0]
+  if (!editable || first === undefined) return <span className={styles['tool']}>{tool.name}</span>
+  const load = (open: boolean) => {
+    if (!open) return
+    void call('plan.tool.suggest', { planId, planOperationId: first }).then((r) =>
+      setTools(r.ok ? (r.value as { tools: Suggestion[] }).tools : []),
+    )
+  }
+  const assign = async (id: string) => {
+    const r = await call('plan.tool.assign', {
+      planId,
+      planOperationId: first,
+      toolLibraryItemId: id,
+      ...(operationIds.length > 1 ? { also: operationIds.slice(1) } : {}),
+    })
+    onRefused(r.ok ? undefined : m.refused(sentence(r.error.message)))
+  }
+  const items: MenuEntry[] =
+    tools === undefined
+      ? [{ label: m.toolsLoading, disabledReason: m.toolsLoading, onSelect: () => {} }]
+      : tools.length === 0
+        ? [{ label: m.noTools, disabledReason: m.noTools, onSelect: () => {} }]
+        : [
+            {
+              group: m.replaceTool,
+              items: tools.map((t) => ({
+                label: planMessages.inspector.suggestion(t.name, lengthSource(t.diameter, units)),
+                icon: t.name === tool.name ? <Icon name="check" /> : undefined,
+                onSelect: () => void assign(t.toolLibraryItemId),
+              })),
+            },
+          ]
+  return (
+    <Menu items={items} onOpenChange={load}>
+      <button
+        type="button"
+        className={`${styles['tool']} ${styles['toolButton']}`}
+        aria-label={m.replaceToolOf(tool.name, operationIds.length)}
+      >
+        {tool.name}
+        <Icon name="chevron-down" />
+      </button>
+    </Menu>
+  )
+}
+
 /** DF69: the run's "Z from" with the menu of its eligible surfaces and its worst finding. */
 function ZFrom({
   findings,
@@ -353,6 +422,7 @@ export function ToolChanges({
   const opRows = usePlanState((s) => s.data?.operations)
   const links = usePlanState((s) => s.data?.links.find((l) => l.setupId === setup.id)?.links)
   const canZ = allows(plan, 'plan.operation.update')
+  const canAssign = allows(plan, 'plan.tool.assign')
 
   /** Run `from` to run position `to` (after the move): one block move; false: refused. */
   const runTo = async (from: number, to: number) => {
@@ -467,7 +537,14 @@ export function ToolChanges({
               </span>
               <span className={styles['body']}>
                 <span className={styles['toolLine']}>
-                  <span className={styles['tool']}>{tool.name}</span>
+                  <RunToolMenu
+                    planId={plan.id}
+                    operationIds={run.operations.map((o) => o.id)}
+                    tool={tool}
+                    units={units}
+                    editable={canAssign && run.tool !== undefined}
+                    onRefused={setRefusal}
+                  />
                   {tool.meta !== '' ? <span className={styles['meta']}>{tool.meta}</span> : null}
                 </span>
                 <span className={styles['ops']}>{names.join(', ')}</span>
