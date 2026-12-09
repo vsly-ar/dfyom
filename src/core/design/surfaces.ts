@@ -29,6 +29,7 @@ import { Tolerance } from '../quantity/tolerance'
 import type { Placement } from '../geometry/model'
 import { depthUnder, stockWOver, type PlaneHinge } from '../geometry/plane'
 import { depthBelow, userPlaneFrame } from './plane'
+import { anchorOffset } from './anchor'
 import { roundRadius, roundRadiusHolds } from './round'
 import {
   bottomEdgeFace,
@@ -400,6 +401,21 @@ export class SurfaceTable {
   }
 
   /**
+   * DF409: the raw stock above a user plane over the (u, v) box `[lo, hi]` (mm along n, ≥ 0): the
+   * stock's highest point over it, `stockWOver`; 0 off a plane.
+   */
+  stockAbove(
+    e: SurfaceEntry,
+    lo: readonly [number, number],
+    hi: readonly [number, number],
+  ): number {
+    const p = e.plane === undefined ? undefined : this.planeFrames.get(e.plane)
+    if (p === undefined) return 0
+    const w = stockWOver(p.frame, p.stock, lo, hi)
+    return w === undefined ? 0 : Math.max(0, w.top)
+  }
+
+  /**
    * Expression resolver for an operation at `index`: `<surface>.<axis>`, `.<axis>.min`,
    * `.<axis>.max`, the part-frame coordinate on the axis of the surface's normal
    * (design-v0.2.md#formula-names). A name on another axis is unknown.
@@ -678,4 +694,72 @@ function dependantError(e: AppError, opId: string, path: string): AppError {
   return e
     .prefixIssues('operations', opId, ...path.split('.'))
     .withContext('recalculate', { operationId: opId, param: path })
+}
+
+type Box = [[number, number], [number, number]]
+
+/**
+ * The (u, v) box an operation's cut stays inside, in its face's frame (DF409): a drilling's disc,
+ * a pocket's or profile's shape about its centre (a profile's grown by its slot); undefined for a
+ * named shape and the other kinds (the whole face).
+ */
+export function operationBox(op: Operation): Box | undefined {
+  const disc = (c: readonly [number, number], r: number): Box => [
+    [c[0] - r, c[1] - r],
+    [c[0] + r, c[1] + r],
+  ]
+  if (op.kind === 'drilling')
+    return disc([op.center[0].canonical, op.center[1].canonical], op.diameter.canonical / 2)
+  if (op.kind !== 'pocket' && op.kind !== 'profile') return undefined
+  const s = op.shape
+  if (s.kind === 'named') return undefined
+  const [du, dv] = anchorOffset(s)
+  const half =
+    s.kind === 'circle'
+      ? s.diameter.canonical / 2
+      : Math.hypot(s.length.canonical, s.width.canonical) / 2
+  const slot = op.kind === 'profile' ? op.slotWidth.canonical : 0
+  return disc(
+    [s.center[0].canonical, s.center[1].canonical],
+    Math.hypot(du.toNumber(), dv.toNumber()) + half + slot,
+  )
+}
+
+/** Whether a whole-plane facing of `plane` comes before operation `index` (design order). */
+export const planeFacedBefore = (
+  plane: string,
+  index: number,
+  ops: readonly Operation[],
+): boolean =>
+  ops
+    .slice(0, Math.max(0, index))
+    .some((o) => o.kind === 'facing' && o.on === plane && o.region === undefined)
+
+/** A (u, v) half-width past any stock (mm): the whole plane. */
+const WHOLE = 1e5
+
+/**
+ * DF409: the stock a pocket, drilling or profile standing on a user plane itself cuts through
+ * above the plane before it reaches it (mm along n, ≥ 0): the raw stock's highest point over its
+ * region (`SurfaceTable.stockAbove`; the whole plane for a named shape), 0 when the plane was
+ * faced first, on a floor (its bore is open above) and off a plane. Its tool's flutes and
+ * stickout reach that much further (stock-model.md#features-on-a-plane-df405df408).
+ */
+export function planeAbove(
+  op: Operation,
+  index: number,
+  ops: readonly Operation[],
+  table: SurfaceTable,
+): number {
+  if (op.kind !== 'pocket' && op.kind !== 'drilling' && op.kind !== 'profile') return 0
+  const e = table.get(op.on)
+  if (e.isNone()) return 0
+  const on = e.unwrap()
+  if (on.plane === undefined || on.id !== on.plane) return 0
+  if (planeFacedBefore(on.plane, index, ops)) return 0
+  const box: Box = operationBox(op) ?? [
+    [-WHOLE, -WHOLE],
+    [WHOLE, WHOLE],
+  ]
+  return table.stockAbove(on, box[0], box[1])
 }

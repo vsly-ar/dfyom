@@ -225,6 +225,89 @@ describe('profiles on a plane (DF407)', () => {
   }, 240_000)
 })
 
+describe('reach on an unfaced plane (DF409)', () => {
+  const long = (values: object) => ({
+    values: { fluteCount: '2', overallLength: '100', toolMaterial: 'carbide', ...values },
+  })
+  /** The library item name of the tool the plan gives `designId`, or undefined. */
+  const toolName = (t: Planned, designId: string): string | undefined => {
+    const plan = t.d.doc.plans[t.planId]!
+    const op = plan.setups
+      .flatMap((s) => s.operations)
+      .find((o) => o.designOperationIds.includes(designId))
+    const snap = plan.snapshots.find((s) => s.id === op?.tool)
+    return snap?.values.name
+  }
+
+  it('the tool cuts through the stock above the plane first: none reaches, and it says why', async () => {
+    const t = await tiltedPlan({
+      extra: async (run: Run, partId: string) => {
+        await run('design.hole.add', { partId, on: 'plane1', center: ['30', '40'], diameter: '6' })
+      },
+    })
+    const partId = Object.keys(t.d.doc.parts)[0]!
+    const design = expectOk(t.d.query('design.warning.list', { partId }, ui)).value as {
+      warnings: { code: string; operation?: string; params: { depth: number } }[]
+    }
+    const reach = design.warnings.find((w) => w.code === 'dfm.reach')
+    expect(reach).toMatchObject({ operation: 'hole1_drill' })
+    // the stock above the plane over the hole, then the far skin below it under the hole
+    const tilt = setupTilt(
+      expectOk(loadPlan(t.d.doc, t.planId, 'test')).setups[1]!,
+      expectOk(loadPlan(t.d.doc, t.planId, 'test')),
+    )!
+    const w = stockWOver(tilt.frame, STOCK, [27, 37], [33, 43])!
+    expect(reach!.params.depth).toBeCloseTo(w.top - w.bottom, 3)
+    const plan = expectOk(t.d.query('plan.warning.list', { planId: t.planId }, ui)).value as {
+      warnings: { code: string; rule?: string; message: string }[]
+    }
+    expect(plan.warnings).toContainEqual(
+      expect.objectContaining({ code: 'plan.toolUnresolved', rule: 'noFittingTool' }),
+    )
+  }, 240_000)
+
+  it('a long-enough drill and end mill are chosen, and the export passes the material check', async () => {
+    const t = await tiltedPlan({
+      extra: async (run: Run, partId: string) => {
+        await run(
+          'library.tool.add',
+          long({
+            name: 'Drill 6 long',
+            type: 'drill',
+            diameter: '6',
+            fluteLength: '60',
+            pointAngle: '118',
+            toolMaterial: undefined,
+          }),
+        )
+        await run(
+          'library.tool.add',
+          long({ name: 'Flat 6 long', type: 'flatEndMill', diameter: '6', fluteLength: '50' }),
+        )
+        await run('design.hole.add', { partId, on: 'plane1', center: ['30', '40'], diameter: '6' })
+        await run('design.profile.add', {
+          partId,
+          on: 'plane1',
+          shape: { kind: 'circle', center: ['70', '40'], diameter: '16' },
+          side: 'inside',
+        })
+      },
+    })
+    expect(toolName(t, 'hole1_drill')).toBe('Drill 6 long')
+    expect(toolName(t, 'profile1')).toBe('Flat 6 long')
+    const g = await generated(t)
+    const tilted = g.plan.setups[1]!
+    const out = expectOk(
+      await t.d.dispatch(
+        'plan.export',
+        { planId: t.planId, setupId: tilted.id, target: '/out/unfaced.nc' },
+        ui,
+      ),
+    )
+    expect(out.value).toMatchObject({ filePath: '/out/unfaced.nc' })
+  }, 240_000)
+})
+
 describe('chamfers on a plane (DF408)', () => {
   it('a countersink on the faced plane: the cone about the plane normal at the mouth', async () => {
     const t = await tiltedPlan({

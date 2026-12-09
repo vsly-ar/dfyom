@@ -55,7 +55,13 @@ import {
 import { throughDepths, withThroughDepths } from '../geometry/through-depth'
 import { placeShape } from './placement'
 import { inlineGeometry } from './line-inline'
-import { operationReferences, surfaceDependants, SurfaceTable } from './surfaces'
+import {
+  operationBox,
+  operationReferences,
+  planeAbove,
+  surfaceDependants,
+  SurfaceTable,
+} from './surfaces'
 import { shapeCentre } from './anchor'
 import { instanceOf, stepOf } from './feature'
 import { userPlaneFrame } from './plane'
@@ -247,6 +253,21 @@ export function bandShape(
   }
 }
 
+/**
+ * DF409: a through drilling's, profile's or pocket's material below its plane over its region
+ * (mm), as the plan reads it (`extentThrough`); undefined for a blind cut or a named shape.
+ */
+function planeThrough(op: Operation, plane: string, table: SurfaceTable): number | undefined {
+  const through =
+    (op.kind === 'drilling' && op.bottom === 'through') ||
+    (op.kind === 'profile' && op.depth.isNone()) ||
+    (op.kind === 'pocket' && op.through === true)
+  const box = through ? operationBox(op) : undefined
+  const e = table.get(plane)
+  if (box === undefined || e.isNone()) return undefined
+  return table.extentThrough(e.unwrap(), box[0], box[1]).toNumber()
+}
+
 function operationGeometry(
   op: Operation,
   index: number,
@@ -268,7 +289,18 @@ function operationGeometry(
   const on = entry.unwrap()
   // `+z` is left out, so top-face inputs stay exactly as in v0.1; on a user plane (SM-10b) its
   // frame, positions and `onZ` read in it
-  const plane = on.plane === undefined ? undefined : ctx.planes.get(on.plane)
+  const framed = on.plane === undefined ? undefined : ctx.planes.get(on.plane)
+  // DF409: the stock above an unfaced plane its tool cuts through first
+  const above = framed === undefined ? 0 : planeAbove(op, index, ops, table)
+  const through = framed === undefined ? undefined : planeThrough(op, framed.id, table)
+  const plane =
+    framed === undefined
+      ? undefined
+      : {
+          ...framed,
+          ...(above > 0 ? { above } : {}),
+          ...(through === undefined ? {} : { through }),
+        }
   const direction: { direction?: Direction; plane?: OperationPlane } = {
     ...(on.direction === '+z' ? {} : { direction: on.direction }),
     ...(plane === undefined ? {} : { plane }),

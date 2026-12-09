@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 import { effectiveTolerance, lineDeepest, type Operation, type Part } from '../design/operation'
-import { SurfaceTable } from '../design/surfaces'
+import { operationBox, planeAbove, SurfaceTable } from '../design/surfaces'
 import type { Machine } from '../library/machine'
 import type { Stock } from '../library/stock'
 import type { ToolType } from '../library/tool.dto'
@@ -20,7 +20,7 @@ import { chamferFit } from '../geometry/tool-fit'
 import { localStock, type Direction } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { rectangleWallCorner } from '../geometry/open-sides'
-import { anchorOffset, shapeCentre } from '../design/anchor'
+import { shapeCentre } from '../design/anchor'
 
 export const PLAN_WARNING_CODES = [
   'plan.check',
@@ -181,20 +181,20 @@ const profileMaterial = (
 ): number => {
   if (!PLANE_ID_PATTERN.test(op.on)) return stock.thickness.canonical
   // under the shape's disc grown by the slot (the whole plane for a named shape)
-  const s = op.shape
-  if (s.kind === 'named') return materialBelow(op.on, part.operations, stock, part.planes)
-  const [du, dv] = anchorOffset(s)
-  const half =
-    s.kind === 'circle'
-      ? s.diameter.canonical / 2
-      : Math.hypot(s.length.canonical, s.width.canonical) / 2
-  const r = Math.hypot(du.toNumber(), dv.toNumber()) + half + op.slotWidth.canonical
-  const [x, y] = [s.center[0].canonical, s.center[1].canonical]
-  return materialBelow(op.on, part.operations, stock, part.planes, [
-    [x - r, y - r],
-    [x + r, y + r],
-  ])
+  return materialBelow(op.on, part.operations, stock, part.planes, operationBox(op))
 }
+
+/**
+ * DF409: the stock above an unfaced plane the operation's tool cuts through before the plane (mm,
+ * `planeAbove`; 0 off a plane or once the plane is faced).
+ */
+const aboveOf = (op: Operation, part: Part, table: SurfaceTable): number =>
+  planeAbove(
+    op,
+    part.operations.findIndex((o) => o.id === op.id),
+    part.operations,
+    table,
+  )
 
 /** Depth of a surface below the stock face of its direction (mm, ≥ 0; the top in v0.1). */
 function belowTop(table: SurfaceTable, id: string): number {
@@ -286,7 +286,8 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
             })
         } else if (tool.type !== 'flatEndMill')
           add('tool', 'floorRadius', 'a sharp floor needs a flat end mill', { floorRadius })
-        const depth = pocketFloor(op, i, table) + pocketBreakthrough(op, i)
+        const depth =
+          aboveOf(op, part, table) + pocketFloor(op, i, table) + pocketBreakthrough(op, i)
         if (depth > i.stickout + EPS)
           add('stickout', 'reach', 'pocket depth must be at most the stickout', {
             depth,
@@ -304,7 +305,9 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
             ? holeDepth(op, part.operations, stock, part.planes)
             : left - belowTop(table, op.on)
         const breakthrough = through && i.strategy.kind === 'drilling' ? i.strategy.breakthrough : 0
-        const fromTop = belowTop(table, op.on) + depth + breakthrough
+        // DF409: through the stock above an unfaced plane first
+        const above = aboveOf(op, part, table)
+        const fromTop = above + belowTop(table, op.on) + depth + breakthrough
         if (tool.type === 'drill') {
           if (!withinTolerance(D, op.diameter, op, part))
             add('tool', 'drillDiameter', 'drill diameter must equal the hole diameter', {
@@ -323,9 +326,9 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
           if (op.bottom === 'flat')
             add('tool', 'flatBottom', 'a drill cannot make a flat bottom; use an end mill')
           const tip = D / 2 / Math.tan(((sig / 2) * Math.PI) / 180)
-          if (depth + breakthrough + tip > flute + EPS)
+          if (above + depth + breakthrough + tip > flute + EPS)
             add('tool', 'fluteLength', 'hole depth + tip must be at most the flute length', {
-              depth: depth + breakthrough,
+              depth: above + depth + breakthrough,
               tip,
               fluteLength: flute,
             })
@@ -349,7 +352,9 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
         // a blind `on` groove (v0.3) cuts to its depth below the stock face, without breakthrough
         const breakthrough = i.strategy.kind === 'profile' ? i.strategy.breakthrough : 0
         const material = i.throughDepths?.get(op.id) ?? profileMaterial(op, part, stock)
-        const cut = op.depth.mapOr(material + breakthrough, (d) => d.canonical)
+        // DF409: through the stock above an unfaced plane first
+        const cut =
+          aboveOf(op, part, table) + op.depth.mapOr(material + breakthrough, (d) => d.canonical)
         const what = op.depth.isSome() ? 'groove depth' : 'thickness + breakthrough'
         if (D > op.slotWidth.canonical + EPS)
           add('tool', 'slotWidth', 'tool diameter must be at most the slot width', {
@@ -517,7 +522,7 @@ function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): numb
     case 'facing':
       return belowTop(table, op.on) + op.depth.canonical
     case 'pocket':
-      return pocketFloor(op, i, table) + pocketBreakthrough(op, i)
+      return aboveOf(op, part, table) + pocketFloor(op, i, table) + pocketBreakthrough(op, i)
     case 'drilling': {
       const through = op.bottom === 'through'
       const left = through ? i.throughDepths?.get(op.id) : undefined
@@ -526,12 +531,12 @@ function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): numb
           ? holeDepth(op, part.operations, stock, part.planes)
           : left - belowTop(table, op.on)
       const breakthrough = through && i.strategy.kind === 'drilling' ? i.strategy.breakthrough : 0
-      return belowTop(table, op.on) + depth + breakthrough
+      return aboveOf(op, part, table) + belowTop(table, op.on) + depth + breakthrough
     }
     case 'profile': {
       const breakthrough = i.strategy.kind === 'profile' ? i.strategy.breakthrough : 0
       const material = i.throughDepths?.get(op.id) ?? profileMaterial(op, part, stock)
-      return op.depth.mapOr(material + breakthrough, (d) => d.canonical)
+      return aboveOf(op, part, table) + op.depth.mapOr(material + breakthrough, (d) => d.canonical)
     }
     case 'chamfer': {
       const loop = loopCut(op, part.operations)

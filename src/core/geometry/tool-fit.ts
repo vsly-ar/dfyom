@@ -126,8 +126,16 @@ type Cutting = Exclude<OperationGeometry, { kind: 'facing' }>
  * groove (v0.3) by its depth below the stock face it starts from.
  */
 export function reachDepth(op: Cutting, stock: StockGeometry): [number, string] {
+  // DF409: on an unfaced plane, the stock above the plane over the region comes first
+  const [depth, param] = reachBelow(op, stock)
+  return [depth + (op.plane?.above ?? 0), param]
+}
+
+function reachBelow(op: Cutting, stock: StockGeometry): [number, string] {
   if (op.kind === 'profile')
-    return op.depth === undefined ? [op.throughDepth ?? stock.thickness, 'on'] : [op.depth, 'depth']
+    return op.depth === undefined
+      ? [op.throughDepth ?? op.plane?.through ?? stock.thickness, 'on']
+      : [op.depth, 'depth']
   // a through pocket (patterns P4) as a through profile: its `throughDepth` when set
   if (op.kind === 'pocket') return [op.throughDepth ?? op.depth - op.onZ, 'depth']
   // the cone's bottom (the tool tip when contoured; a plunged tip goes deeper, `toolFit`)
@@ -140,7 +148,7 @@ export function reachDepth(op: Cutting, stock: StockGeometry): [number, string] 
   // a Line (engraved-patterns.md E1): its deepest point below the stock face
   if (op.kind === 'line') return [lineMaxDepth(op) - op.onZ, 'depth']
   return op.bottom.kind === 'through'
-    ? [op.throughDepth ?? stock.thickness, 'on']
+    ? [op.throughDepth ?? op.plane?.through ?? stock.thickness, 'on']
     : [op.bottom.depth - op.onZ, 'depth']
 }
 
