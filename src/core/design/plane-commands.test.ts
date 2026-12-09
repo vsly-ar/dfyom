@@ -65,12 +65,76 @@ describe('design.plane.set', () => {
     // footprint is past it
     await s.fail('design.plane.set', { partId, planeId: 'plane1', angle: '80' }, 'model.invariant')
     await s.run('design.plane.set', { partId, planeId: 'plane1', angle: '10' })
-    // a profile is refused on a plane (planeOperation)
+    // DF407: a through profile on a plane holds no tabs (planeOperation); added there it has none
     const e = await s.fail(
       'design.profile.add',
-      { partId, on: 'plane1', shape: { kind: 'circle', center: ['50', '30'], diameter: '10' } },
+      {
+        partId,
+        on: 'plane1',
+        shape: { kind: 'circle', center: ['50', '30'], diameter: '10' },
+        tabs: { count: '4' },
+      },
       'model.invariant',
     )
-    expect(JSON.stringify(e.issues)).toContain('planeOperation')
+    expect(JSON.stringify(e.issues)).toContain('a through profile on a plane holds no tabs')
+    await s.run('design.profile.add', {
+      partId,
+      on: 'plane1',
+      shape: { kind: 'circle', center: ['50', '30'], diameter: '10' },
+    })
+    expect(s.op('profile1')).toMatchObject({ on: 'plane1', tabs: { count: { source: '0' } } })
+    // a blind one's depth stays above the far skin under its own footprint
+    await s.fail(
+      'design.profile.update',
+      { partId, operationId: 'profile1', depth: '40' },
+      'model.invariant',
+    )
+    await s.run('design.profile.update', { partId, operationId: 'profile1', depth: '3' })
+  })
+
+  it('DF406: a bolt hole stands on a plane; its depth runs along the plane normal', async () => {
+    const s = await designSetup({ thickness: '30' })
+    const { partId } = s
+    await s.run('design.plane.set', { partId })
+    const hole = (args: object) =>
+      s.run('design.hole.add', { partId, on: 'plane1', center: ['50', '30'], ...args })
+    expect(await hole({ fastener: 'M4' })).toMatchObject({ operationIds: ['hole1_drill'] })
+    expect(s.op('hole1_drill')).toMatchObject({ kind: 'drilling', on: 'plane1', bottom: 'through' })
+    expect(await hole({ center: ['30', '20'], fastener: 'M4', type: 'counterbore' })).toMatchObject(
+      { operationIds: ['hole2_counterbore', 'hole2_drill'] },
+    )
+    // the drill stands on the counterbore's floor, a face target in the plane frame
+    expect(s.op('hole2_counterbore')).toMatchObject({ kind: 'pocket', on: 'plane1' })
+    expect(s.op('hole2_drill')).toMatchObject({ on: 'hole2_counterbore.floor' })
+    // DF408: a countersink's chamfer on the plane needs the plane faced first
+    const sink = { partId, on: 'plane1', center: ['70', '20'], fastener: 'M4', type: 'countersink' }
+    const e = await s.fail('design.hole.add', sink, 'model.invariant')
+    expect(JSON.stringify(e.issues)).toContain('planeChamferFaced')
+  })
+
+  it('DF408: a round edge chamfer stands on a faced plane or a floor on it', async () => {
+    const s = await designSetup({ thickness: '30' })
+    const { partId } = s
+    await s.run('design.plane.set', { partId })
+    // a counterbore's drill mouth on its floor: open without facing the plane
+    await s.run('design.hole.add', {
+      partId,
+      on: 'plane1',
+      center: ['30', '20'],
+      fastener: 'M4',
+      type: 'recessedCountersink',
+    })
+    await s.run('design.facing.add', { partId, on: 'plane1', depth: '0' })
+    expect(
+      await s.run('design.hole.add', {
+        partId,
+        on: 'plane1',
+        center: ['70', '20'],
+        fastener: 'M4',
+        type: 'countersink',
+      }),
+    ).toMatchObject({ operationIds: expect.arrayContaining(['hole2_drill']) })
+    const chamfer = s.part().operations.find((o) => o.kind === 'chamfer' && o.on === 'plane1')
+    expect(chamfer).toBeDefined()
   })
 })

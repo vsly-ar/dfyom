@@ -2293,7 +2293,7 @@ export const designMessages = {
     remove: 'Remove plane',
     removed: (name: string) => `${name} removed`,
     /** Add's reason for kinds a plane does not take (a label: why it is disabled). */
-    onlyOn: 'A plane takes facing, pocket and drilling',
+    onlyOn: 'A plane takes facing, pocket, drilling, bolt hole and profile',
     /** The operations on the plane (a label: value). */
     used: (n: number) => (n === 1 ? '1 operation on it' : `${n} operations on it`),
     rowMenu: (name: string) => `${name} actions`,

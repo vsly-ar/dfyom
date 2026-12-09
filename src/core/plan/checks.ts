@@ -15,11 +15,12 @@ import type { Quantity } from '../quantity/quantity'
 import type { Option } from '../../shared/result'
 import type { ResolvedFeeds } from './feeds'
 import type { ResolvedStrategy } from './strategy'
-import { chamferCuts, holeDepth, loopCut } from './strategy'
+import { chamferCuts, holeDepth, loopCut, materialBelow } from './strategy'
 import { chamferFit } from '../geometry/tool-fit'
 import { localStock, type Direction } from '../geometry/face'
+import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { rectangleWallCorner } from '../geometry/open-sides'
-import { shapeCentre } from '../design/anchor'
+import { anchorOffset, shapeCentre } from '../design/anchor'
 
 export const PLAN_WARNING_CODES = [
   'plan.check',
@@ -169,6 +170,32 @@ export interface ToolCheckInput {
 
 type Finding = Omit<PlanWarning, 'code' | 'severity' | 'planOperationId'>
 
+/**
+ * The material a through profile cuts (mm): the stock thickness, or on a user plane (DF407) the
+ * deepest material below the plane (stock-model.md#features-on-a-plane-df405df408).
+ */
+const profileMaterial = (
+  op: Extract<Operation, { kind: 'profile' }>,
+  part: Part,
+  stock: Stock,
+): number => {
+  if (!PLANE_ID_PATTERN.test(op.on)) return stock.thickness.canonical
+  // under the shape's disc grown by the slot (the whole plane for a named shape)
+  const s = op.shape
+  if (s.kind === 'named') return materialBelow(op.on, part.operations, stock, part.planes)
+  const [du, dv] = anchorOffset(s)
+  const half =
+    s.kind === 'circle'
+      ? s.diameter.canonical / 2
+      : Math.hypot(s.length.canonical, s.width.canonical) / 2
+  const r = Math.hypot(du.toNumber(), dv.toNumber()) + half + op.slotWidth.canonical
+  const [x, y] = [s.center[0].canonical, s.center[1].canonical]
+  return materialBelow(op.on, part.operations, stock, part.planes, [
+    [x - r, y - r],
+    [x + r, y + r],
+  ])
+}
+
 /** Depth of a surface below the stock face of its direction (mm, ≥ 0; the top in v0.1). */
 function belowTop(table: SurfaceTable, id: string): number {
   return table.get(id).mapOr(0, (e) => -e.faceZ.toNumber())
@@ -204,7 +231,7 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
       stickout: i.stickout,
       overallLength: oal,
     })
-  const table = SurfaceTable.of(part.operations, stock)
+  const table = SurfaceTable.of(part.operations, stock, part.planes)
   const thickness = stock.thickness.canonical
   for (const op of i.ops) {
     switch (op.kind) {
@@ -273,7 +300,9 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
         // a through hole over material an earlier setup cleared: what is left below `on` (DF61)
         const left = through ? i.throughDepths?.get(op.id) : undefined
         const depth =
-          left === undefined ? holeDepth(op, part.operations, stock) : left - belowTop(table, op.on)
+          left === undefined
+            ? holeDepth(op, part.operations, stock, part.planes)
+            : left - belowTop(table, op.on)
         const breakthrough = through && i.strategy.kind === 'drilling' ? i.strategy.breakthrough : 0
         const fromTop = belowTop(table, op.on) + depth + breakthrough
         if (tool.type === 'drill') {
@@ -319,7 +348,7 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
       case 'profile': {
         // a blind `on` groove (v0.3) cuts to its depth below the stock face, without breakthrough
         const breakthrough = i.strategy.kind === 'profile' ? i.strategy.breakthrough : 0
-        const material = i.throughDepths?.get(op.id) ?? thickness
+        const material = i.throughDepths?.get(op.id) ?? profileMaterial(op, part, stock)
         const cut = op.depth.mapOr(material + breakthrough, (d) => d.canonical)
         const what = op.depth.isSome() ? 'groove depth' : 'thickness + breakthrough'
         if (D > op.slotWidth.canonical + EPS)
@@ -493,13 +522,15 @@ function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): numb
       const through = op.bottom === 'through'
       const left = through ? i.throughDepths?.get(op.id) : undefined
       const depth =
-        left === undefined ? holeDepth(op, part.operations, stock) : left - belowTop(table, op.on)
+        left === undefined
+          ? holeDepth(op, part.operations, stock, part.planes)
+          : left - belowTop(table, op.on)
       const breakthrough = through && i.strategy.kind === 'drilling' ? i.strategy.breakthrough : 0
       return belowTop(table, op.on) + depth + breakthrough
     }
     case 'profile': {
       const breakthrough = i.strategy.kind === 'profile' ? i.strategy.breakthrough : 0
-      const material = i.throughDepths?.get(op.id) ?? stock.thickness.canonical
+      const material = i.throughDepths?.get(op.id) ?? profileMaterial(op, part, stock)
       return op.depth.mapOr(material + breakthrough, (d) => d.canonical)
     }
     case 'chamfer': {
@@ -546,7 +577,7 @@ export function reachPendingOf(f: Finding): Finding {
  */
 export function neededStickout(i: Omit<ToolCheckInput, 'stepdown'>): number {
   if (i.ops.length === 0) return 0
-  const table = SurfaceTable.of(i.part.operations, i.stock)
+  const table = SurfaceTable.of(i.part.operations, i.stock, i.part.planes)
   return Math.max(...i.ops.map((op) => reachDepth(op, i, table))) + STICKOUT_CLEARANCE
 }
 
@@ -562,7 +593,7 @@ export function neededStickout(i: Omit<ToolCheckInput, 'stepdown'>): number {
 export function rigidityFindings(i: Omit<ToolCheckInput, 'stepdown'>): Finding[] {
   const out: Finding[] = []
   const { tool } = i
-  const table = SurfaceTable.of(i.part.operations, i.stock)
+  const table = SurfaceTable.of(i.part.operations, i.stock, i.part.planes)
   const D = tool.diameter.canonical
   const flute = tool.fluteLength.canonical
   const r2 = (v: number) => Math.round(v * 100) / 100

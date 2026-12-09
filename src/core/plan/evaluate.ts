@@ -142,7 +142,9 @@ function slopeAngle(plan: LoadedPlan, op: Operation | undefined): number | undef
 function materialUnder(plan: LoadedPlan, op: Operation | undefined): number | undefined {
   if (op?.kind === 'facing') return plan.stock.thickness.canonical - op.depth.canonical
   if (op?.kind === 'pocket' && op.through !== true)
-    return materialBelow(op.on, plan.part.operations, plan.stock) - op.depth.canonical
+    return (
+      materialBelow(op.on, plan.part.operations, plan.stock, plan.part.planes) - op.depth.canonical
+    )
   return undefined
 }
 
@@ -270,6 +272,7 @@ export function evaluateOperation(
     ops,
     allOps: plan.part.operations,
     stock: plan.stock,
+    planes: plan.part.planes,
     units: plan.units,
     tool,
     preset,

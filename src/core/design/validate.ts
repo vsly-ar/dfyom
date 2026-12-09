@@ -551,8 +551,8 @@ export function operationIssues(
       const shapeOk = checkShape(c, op.shape)
       const facts = factsOf(op, shapeFacts)
       c.positive(op.slotWidth, 'slotWidth')
-      const on = op.side === 'on'
-      c.check(on || !facts.open, 'side', 'openNeedsOn', 'an open path is cut on its line', {
+      const groove = op.side === 'on'
+      c.check(groove || !facts.open, 'side', 'openNeedsOn', 'an open path is cut on its line', {
         allowed: ['on'],
       })
       c.check(
@@ -567,7 +567,10 @@ export function operationIssues(
         // any side may stop at a depth: a blind groove (`on`) or a step (DF53,
         // docs/modes/design-v0.3.md#steps-blind-side-profiles-df53)
         const depth = op.depth.unwrap()
-        if (c.positive(depth, 'depth'))
+        // DF407: on a plane, the material below the profile's own footprint (as a pocket's)
+        if (c.positive(depth, 'depth') && on?.plane !== undefined)
+          checkAboveBottom(c, 'depth', on, depth, footprintExtent(table, on, op.shape, T.exact))
+        else if (depth.canonical > 0)
           c.check(
             depth.exact.compare(T.exact) < 0,
             'depth',
@@ -580,9 +583,15 @@ export function operationIssues(
       // DF122 R4: roughing for inside/outside profiles (a groove is the tool's width); a through
       // profile's floor margin (its skin) under the stock extent
       if (op.roughingPass !== undefined) {
-        c.check(!on, 'roughing', 'notForGroove', 'roughing is for inside and outside profiles', {
-          allowed: ['inside', 'outside'],
-        })
+        c.check(
+          !groove,
+          'roughing',
+          'notForGroove',
+          'roughing is for inside and outside profiles',
+          {
+            allowed: ['inside', 'outside'],
+          },
+        )
         checkRoughingPass(
           c,
           op.roughingPass,
@@ -713,6 +722,27 @@ export function operationIssues(
     case 'chamfer': {
       const edge = ops.slice(0, index).find((o) => o.id === op.edgeOf)
       const edgeKind = chamferEdgeKind(edge)
+      // DF408: on a plane a round edge only, and its mouth open above: the plane itself faced
+      // first by a whole-plane facing (a floor on the plane is open)
+      // (stock-model.md#features-on-a-plane-df405df408)
+      if (plane !== undefined) {
+        c.check(
+          edgeKind === undefined || edgeKind === 'circle',
+          'edgeOf',
+          'planeChamferEdge',
+          'a chamfer on a plane bevels a round edge (a drilling, a circle pocket, an inside circle profile)',
+        )
+        if (op.on === plane)
+          c.check(
+            ops
+              .slice(0, index)
+              .some((o) => o.kind === 'facing' && o.on === plane && o.region === undefined),
+            'on',
+            'planeChamferFaced',
+            `face ${plane} first: a chamfer's mouth on a plane must be open above`,
+            { plane },
+          )
+      }
       c.check(
         edgeKind !== undefined,
         'edgeOf',

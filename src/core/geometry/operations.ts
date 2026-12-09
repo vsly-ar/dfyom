@@ -229,6 +229,17 @@ function planeSolids(
           : { ...op, onZ: op.onZ - top, shape: { ...op.shape, center: shift(op.shape.center) } }
       case 'drilling':
         return { ...op, onZ: op.onZ - top, center: shift(op.center) }
+      case 'chamfer':
+        // DF408: a round edge's cone at its mouth (a faced plane or a floor on it)
+        return 'center' in op ? { ...op, onZ: op.onZ - top, center: shift(op.center) } : undefined
+      case 'profile':
+        // DF407: from the box's top down to its depth below the plane (blind), or through the
+        // box's bottom; no tabs on a plane (planeRefusal)
+        return {
+          ...op,
+          shape: { ...op.shape, center: shift(op.shape.center) },
+          ...(op.depth === undefined ? {} : { depth: op.depth + top }),
+        }
       case 'line':
         // DF274: an engraved pattern's Line on a plane (Fold)
         return op.through === true

@@ -147,7 +147,7 @@ describe('a design with a user plane', () => {
     ])
   })
 
-  it('refuses a profile, a band facing and a through pocket on a plane', async () => {
+  it('refuses a through profile with tabs, a band facing and a through pocket on a plane', async () => {
     const s = await withPlanes([plane()])
     const partId = s.partId
     const shape = {
@@ -159,7 +159,9 @@ describe('a design with a user plane', () => {
     }
     const rules = async (name: string, args: object) =>
       (await s.fail(name, { partId, on: 'plane1', ...args })).issues.map((i) => i.rule)
-    expect(await rules('design.profile.add', { shape, slotWidth: '6' })).toContain('planeOperation')
+    expect(
+      await rules('design.profile.add', { shape, slotWidth: '6', tabs: { count: '4' } }),
+    ).toContain('planeOperation')
     expect(await rules('design.pocket.add', { shape, depth: '5', through: true })).toContain(
       'planeOperation',
     )

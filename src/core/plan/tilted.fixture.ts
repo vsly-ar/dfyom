@@ -7,12 +7,14 @@
 // tool, the auto choice takes a library tool snapshot), `innerOn: 'top'` puts it on the top face,
 // `innerRadius` another corner radius; `holder`, a machine with that holder; `profile`, a through
 // outside profile (the part's outline, the tilted cut extent); `side` (DF291), a pocket on the front
-// face (a side setup). Not app code.
+// face (a side setup); `extra`, more design commands (DF406–DF408's features on the plane). Not
+// app code.
 // Doc: docs/architecture/stock-model.md#sm-10c-implemented, #sm-10d-implemented, #sm-10h-implemented
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createDispatcher, type Dispatcher } from '../commands/dispatcher'
 import { createInProcessWorkers } from '../commands/jobs'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { createAppRegistry } from '../commands/registry'
 import { fakeIds, uiSource } from '../commands/testing'
 import { testStock } from '../design/design.fixture'
@@ -46,6 +48,14 @@ export async function tiltedPlan(
     readonly profile?: boolean
     /** Hardening DF291: a Ø8 pocket 3 mm deep on the front face (a side setup before the tilt). */
     readonly side?: boolean
+    /**
+     * DF406–DF408: more design commands after the fixture's (features on the plane), before the
+     * plan is created; `run` dispatches one.
+     */
+    readonly extra?: (
+      run: (name: string, args: object) => Promise<unknown>,
+      partId: string,
+    ) => Promise<void>
   } = {},
 ) {
   const ui = uiSource()
@@ -76,7 +86,8 @@ export async function tiltedPlan(
     },
     ids: fakeIds(),
     services: {
-      workers: createInProcessWorkers(),
+      // DF407: the 2D port (lazy) for region generators (a blind profile on a plane)
+      workers: createInProcessWorkers({ region2d: () => Ok(nodeRegion2d()) }),
       library: s.library,
       toolpaths,
       exportFiles: files,
@@ -135,6 +146,7 @@ export async function tiltedPlan(
       side: 'outside',
       tabs: { count: '0' },
     })
+  if (opts.extra !== undefined) await opts.extra(run, partId)
   await run('project.apply', {})
   const { planId } = (await run('plan.create', { partId, machineLibraryItemId: machineId })) as {
     planId: string

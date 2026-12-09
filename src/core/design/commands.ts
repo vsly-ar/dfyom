@@ -112,6 +112,7 @@ import { dropUnusedToolSnapshot, ToolArg, toolFromArg, type ToolArgs } from './t
 import { designToolToDTO, type DesignTool } from './tool'
 import { defaultSlotWidth, lengthSourceUp, lineCutter, resolveDesignTool } from './tool-choice'
 import { toGeometryInput } from './geometry-input'
+import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { Tool } from '../library/tool'
 import { reanchor, shapeCentre, type Extents } from './anchor'
 import type { Region2dPort } from '../geometry/2d/port'
@@ -1138,18 +1139,24 @@ const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'pr
   build: (a, prev, { f, id, name }) => {
     const shape = f.placedShape(a.shape, a.anchor, prev?.shape)
     const side = a.side ?? prev?.side ?? 'outside'
+    const on = a.on ?? prev?.on ?? STOCK_TOP
+    // DF407: a new profile on a user plane cuts no tabs (a through one holds none there,
+    // stock-model.md#features-on-a-plane-df405df408)
+    const noTabs = prev === undefined && a.tabs?.count === undefined && PLANE_ID_PATTERN.test(on)
     return {
       kind: 'profile',
       id,
       name,
       generalTolerance: prev?.generalTolerance ?? NO_TOLERANCE,
-      on: a.on ?? prev?.on ?? STOCK_TOP,
+      on,
       shape,
       side,
       slotWidth: f.pick('slotWidth', 'length', a.slotWidth, prev?.slotWidth, 'slotWidth'),
       depth: f.opt('depth', 'length', a.depth, prev?.depth),
       tabs: {
-        count: f.pick('tabs.count', 'scalar', a.tabs?.count, prev?.tabs.count, 'tabCount'),
+        count: noTabs
+          ? f.q('tabs.count', 'scalar', '0')
+          : f.pick('tabs.count', 'scalar', a.tabs?.count, prev?.tabs.count, 'tabCount'),
         width: f.pick('tabs.width', 'length', a.tabs?.width, prev?.tabs.width, 'tabWidth'),
         thickness: f.pick(
           'tabs.thickness',
