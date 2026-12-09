@@ -369,6 +369,26 @@ export async function ensureToolpath(
     cache.remember(input.planId, input.planOperationId, input.inputHash)
     return Ok({ toolpath: hit, status: 'cached' })
   }
+  // SM-13 (DF419): the truth changed, not the generator's input: trim the cached generation again
+  const generated =
+    input.generationHash === input.inputHash ? undefined : cache.get(input.generationHash)
+  if (generated !== undefined) {
+    const request = toGeneratorInputs(input, region2d)
+    if (request.isErr()) return request
+    const trimmed = await airTrimmed(
+      cache,
+      workers,
+      input,
+      generated,
+      request.unwrap(),
+      ctl,
+      region2d,
+      upstream,
+    )
+    if (trimmed.isErr()) return trimmed
+    cache.set(input.planId, input.planOperationId, input.inputHash, trimmed.unwrap())
+    return Ok({ toolpath: trimmed.unwrap(), status: 'generated' })
+  }
   // SM-10h: a tilted setup's operation starts at what the earlier setups left
   const truthful = await withTiltTruth(cache, workers, input, ctl, region2d, upstream)
   if (truthful.isErr()) return truthful
@@ -401,6 +421,9 @@ export async function ensureToolpath(
   // SM-13: the air the truth before it proves re-linked (not a seeded request: its view key
   // reuses a toolpath across upstream edits)
   if (view === undefined) {
+    // the generation on its own key: a change of the truth alone only trims again
+    if (input.generationHash !== input.inputHash)
+      cache.set(input.planId, input.planOperationId, input.generationHash, toolpath)
     const trimmed = await airTrimmed(cache, workers, input, toolpath, req, ctl, region2d, upstream)
     if (trimmed.isErr()) return trimmed
     toolpath = trimmed.unwrap()
