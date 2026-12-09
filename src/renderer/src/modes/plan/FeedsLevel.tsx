@@ -17,6 +17,7 @@ import {
   levelAtLoad,
 } from '../../../../core/feeds-speeds/levels'
 import { levelSeconds } from '../../../../core/plan/feeds'
+import { FEED_RAISE_MAX } from '../../../../core/toolpath/engagement-feed'
 import { passSeconds } from '../../../../core/plan/passes/sections'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -116,6 +117,7 @@ export function FeedsLevel({
   onLevel,
   onLoad,
   adaptive,
+  byEngagement = false,
 }: {
   view: PlanOperationView
   /** The cutting pass's own level (absent: the machine's). */
@@ -135,6 +137,8 @@ export function FeedsLevel({
   onLoad: (load: number | null) => void
   /** AC6: an adaptive pass's tool Ø, optimal load (its stepover) and programmed chip load. */
   adaptive?: AdaptiveInput | undefined
+  /** DF165: the pass feeds by its measured engagement (`engagementFeedApplies`). */
+  byEngagement?: boolean
 }): React.JSX.Element | null {
   const host = useInfoSlotHost()
   const whyId = useId()
@@ -270,6 +274,11 @@ export function FeedsLevel({
           <OptimalLoad input={adaptive} units={units} />
         </InfoSlot>
       ) : null}
+      {byEngagement ? (
+        <InfoSlot value={host.el}>
+          <ByEngagement />
+        </InfoSlot>
+      ) : null}
       {why.length > 0 ? (
         <div className={styles['why']}>
           <button
@@ -340,6 +349,26 @@ function OptimalLoad({
         ]}
       >
         {planTip('optimalLoad', l.optimalLoadHint)}
+      </Info>
+    </div>
+  )
+}
+
+/** DF165: "Feed by engagement · up to × 1.5", its (i) the rule in one line. */
+function ByEngagement(): React.JSX.Element {
+  return (
+    <div className={styles['levelLine']} data-testid="feed-by-engagement">
+      <span className={styles['levelTime']}>
+        <span className={styles['muted']}>{l.byEngagement}</span>{' '}
+        {l.byEngagementValue(FEED_RAISE_MAX)}
+      </span>
+      <Info
+        label={m.about(l.byEngagementAbout)}
+        align="end"
+        infoId="plan.byEngagement"
+        testId="feed-by-engagement-info"
+      >
+        {planTip('byEngagement', l.byEngagementHint)}
       </Info>
     </div>
   )

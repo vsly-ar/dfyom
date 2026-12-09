@@ -18,6 +18,7 @@ import { planTip } from '../../../messages/plan-help'
 import { useCancelGesture } from '../../../shell/hooks'
 import { ViewportDock, type DockTab } from '../../../shell/ViewportDock'
 import { ErrorMessage, InspectorGroup, LabelInfo, useFieldLabelWidth } from '../../../ui'
+import { engagementFeedApplies } from '../../../../../core/toolpath/engagement-feed'
 import { FeedsGroup } from '../FeedsGroup'
 import { revealPlanField, severityOf } from '../field-slot'
 import { editable, feedFields, machineFeedsLevel, type PlanOperationView } from '../model'
@@ -212,6 +213,7 @@ export function PlanDock({
                   onLevel={(level) => update({ level })}
                   onLoad={(load) => update({ load })}
                   adaptive={adaptiveInput(view, toolDiameter)}
+                  byEngagement={byEngagement(plan, view)}
                 />
               ) : undefined
             }
@@ -292,6 +294,20 @@ function DockTabRoot({
 }
 
 /** AC6: an adaptive clearing pass's optimal load inputs (Ø, a_e, chip load); else undefined. */
+/** DF165: whether the cutting pass feeds by its measured engagement. */
+function byEngagement(plan: PlanDTO, view: PlanOperationView): boolean {
+  const tool = plan.snapshots.find((x) => x.id === view.tool?.snapshotId)?.values as
+    { type?: string } | undefined
+  const feed = view.feeds.feedRate
+  return engagementFeedApplies({
+    kind: view.kind,
+    clearing: view.strategy['clearing'] === 'adaptive' ? 'adaptive' : 'offset',
+    toolType: tool?.type,
+    feedSource: feed?.source,
+    locked: feed?.locked === true,
+  })
+}
+
 function adaptiveInput(
   view: PlanOperationView,
   diameter: number | undefined,
