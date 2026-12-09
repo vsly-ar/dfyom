@@ -226,16 +226,27 @@ describe('jogs through the workholding guard (DF133 RW3)', () => {
     await act(() => t.run().getState().jogHoldStart('x', 1, 2000))
     const sent = t.jogs()[0] as { to: number[] }
     t.push({ state: 'Jog', mpos: [sent.to[0]! - 8, sent.to[1]!, sent.to[2]!] })
-    act(() => t.run().getState().jogHoldEnd())
-    t.at([sent.to[0]! - 7 - G54[0], sent.to[1]! - G54[1], sent.to[2]! - G54[2]])
-    act(() => t.run().getState().setJogStep(1))
-    await t.user.click(jogButton(t, 'Jog X+'))
-    await waitFor(() => expect(notice(t)).toHaveTextContent(/^Not moved: machine still moving/))
-    expect(t.jogs()).toHaveLength(1)
-    // once settled, the same step is sent from the report's position
-    await new Promise((r) => setTimeout(r, SETTLE_MS + 50))
-    await t.user.click(jogButton(t, 'Jog X+'))
-    await waitFor(() => expect(t.jogs()).toHaveLength(2))
+    // The settle window is wall time (Date.now in the store): a loaded machine can take longer
+    // than SETTLE_MS between the cancel and the click, so only Date is faked here (timers, and so
+    // user-event and waitFor, stay real) and frozen until the window is stepped over on purpose
+    // (docs/conventions/testing.md#load-stable-tests).
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const cancelAt = Date.now()
+      vi.setSystemTime(cancelAt)
+      act(() => t.run().getState().jogHoldEnd())
+      t.at([sent.to[0]! - 7 - G54[0], sent.to[1]! - G54[1], sent.to[2]! - G54[2]])
+      act(() => t.run().getState().setJogStep(1))
+      await t.user.click(jogButton(t, 'Jog X+'))
+      await waitFor(() => expect(notice(t)).toHaveTextContent(/^Not moved: machine still moving/))
+      expect(t.jogs()).toHaveLength(1)
+      // once settled, the same step is sent from the report's position
+      vi.setSystemTime(cancelAt + SETTLE_MS)
+      await t.user.click(jogButton(t, 'Jog X+'))
+      await waitFor(() => expect(t.jogs()).toHaveLength(2))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('the Jog menu’s switch turns the guard off until reconnect; the status line warns', async () => {

@@ -157,6 +157,10 @@ Order: TT1 → TT2 → TT3 give most of the gain. TT4 and TT5 follow and are ind
 
 `scripts/test-plan.mjs` (map in [testing.md](../conventions/testing.md#when-each-tier-runs)), 22 unit tests; beyond the table: `vendor/**` runs like core (the WASM ships in the app), a test file under `src` runs its tiers without T4, a version-only `package.json`/lockfile change asks for nothing, unknown paths run everything; `.gitignore` now ignores a symlinked `node_modules`. The hook runs T1 **before** the bump (a failing T1 must not leave a bumped, staged `package.json`); on a loaded machine (load ≈ 25–45): docs-only commit 0.17 s (skipped with its reason), code commit 57 s (4 720 T1 tests), a planted failure aborts with `package.json` untouched, `--no-verify` skips both. A clean `git merge` runs no hook (no `pre-merge-commit` added: `check` gates merges). `recordDependencies` on in the config: `test:t1` 45–50 s off against 48 s on (noise); a full `check` (8 min 21 s at load 15 → 54) wrote records for all 810 files (1.3 MB); `--changed` after a scripts-only edit ran 1 file in 0.8 s, after a one-line edit of `core/feeds-speeds/levels.ts` 442 of 810 files (9 min 43 s at load ≈ 45, its one failure `run-guard.test.tsx`'s DF428 settle-time test, which passes alone; it failed a second `check` at load ≈ 55 too: a 400 ms wall-clock window, open for the [load-stable rules](../conventions/testing.md#load-stable-tests)).
 
+### Found on the way
+
+- `run-guard.test.tsx` DF428 (2026-12-09) failed under load (≈ 45–300): the 400 ms settle window (`SETTLE_MS`) is wall time, and a loaded machine took longer than that between the jog cancel and the click. Now only `Date` is faked across the step and moved past the window on purpose; timers stay real.
+
 ## Questions (answered 2026-12-09: all on the recommendations)
 
 - **TQ1** Should the pre-commit hook run T1 (≈ 30 s, more under load) when staged files touch code? **Recommended: yes**, skipped for docs-only commits. The bypass is `--no-verify`.
