@@ -138,8 +138,31 @@ export function simulationLayoutOf(
 }
 
 /**
- * The simulation of a plan on `machine`: its first setup laid (`simulationLayoutOf`), the
- * Balanced cell. Undefined when that setup can't be laid (a side setup, past 255 tools).
+ * DF410: a plan whose first setup is tilted starts with the raw stock lying flat, top up, as the
+ * operator unpacks it (no setup laid, no work zero yet): the Start run check then lays it on the
+ * fixture (`tiltedLayoutOf`, `run.simulation.stock { lay }`) as a later tilted setup is laid at
+ * its setup change. Undefined past 255 tools.
+ */
+function rawLayoutOf(
+  plan: LoadedPlan,
+  machine: Machine,
+  setup: SetupDTO,
+): SimulationLayout | undefined {
+  const tools = setupTools(plan, setup)
+  if (tools.length > 255) return undefined
+  return {
+    direction: '+z',
+    rotation: 0,
+    corner: simulatedStockCorner(plan, machine, { ...setup, direction: '+z', rotation: 0 }),
+    tools,
+    ...(tools.length > 0 ? { spindle: 1 } : {}),
+  }
+}
+
+/**
+ * The simulation of a plan on `machine`: its first setup laid (`simulationLayoutOf`; DF410 a
+ * tilted one's raw stock flat, `rawLayoutOf`), the Balanced cell. Undefined when that setup can't
+ * be laid (a side setup, past 255 tools).
  */
 export function simulationSetupOf(
   plan: LoadedPlan,
@@ -148,7 +171,9 @@ export function simulationSetupOf(
 ): SimulationSetup | undefined {
   const setup = plan.setups[0]
   if (setup === undefined) return undefined
-  const layout = simulationLayoutOf(plan, machine, setup, port)
+  const layout =
+    simulationLayoutOf(plan, machine, setup, port) ??
+    (setup.plane === undefined ? undefined : rawLayoutOf(plan, machine, setup))
   if (layout === undefined) return undefined
   const stock = {
     length: plan.stock.length.canonical,

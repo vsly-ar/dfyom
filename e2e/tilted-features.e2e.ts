@@ -196,3 +196,90 @@ test('DF406–DF407: a hole and a through profile on a plane, planned and cut in
   expect(done.findings).toEqual([])
   expect(dfyom.rendererErrors).toEqual([])
 })
+
+test('DF410: a plan whose only setup is tilted runs: Start run lays the stock on the fixture and zeroes it', async ({
+  dfyom,
+}) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const { partId, machineId } = await library(page)
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  // every operation stands on the plane: the tilted setup is the plan's first and only one
+  await call('design.plane.set', { partId, angle: '12°' })
+  await call('design.facing.add', { partId, on: 'plane1', depth: '0' })
+  await call('design.profile.add', {
+    partId,
+    on: 'plane1',
+    shape: { kind: 'circle', center: ['70', '30'], diameter: '20' },
+    side: 'inside',
+  })
+  await call('project.apply', {})
+  const { planId } = await call<{ planId: string }>('plan.create', {
+    partId,
+    machineLibraryItemId: machineId,
+  })
+  type PlanView = { plan: { setups: { id: string; plane?: string; operations: unknown[] }[] } }
+  const setups = (await call<PlanView>('plan.get', { planId })).plan.setups.filter(
+    (s) => s.operations.length > 0,
+  )
+  expect(setups.map((s) => s.plane)).toEqual(['plane1'])
+  await call('plan.setup.update', {
+    planId,
+    setupId: setups[0]!.id,
+    fixture: 'sineVise',
+    fixtureHeight: '30',
+  })
+  await page.keyboard.press('ControlOrMeta+2')
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '100×' }).click()
+  await navigator.getByRole('button', { name: 'Simulate' }).click()
+  await expect(machine.getByText('Simulation · 100×')).toBeVisible()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  type Status = {
+    state: string
+    job?: { phase: string }
+    simulation?: { removedVolume: number; tilted?: true; findings: unknown[] }
+  }
+  const status = () => call<Status>('run.status.get')
+  // the check laid the raw stock on the fixture; its corner is offered as the work zero
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
+  await expect(offer).toBeVisible({ timeout: 30_000 })
+  await expect.poll(async () => (await status()).simulation?.tilted).toBe(true)
+  await offer.getByRole('button', { name: 'Zero at stock corner' }).click()
+  const start = preflight.getByRole('button', { name: 'Start simulation' })
+  await expect(start).toBeEnabled({ timeout: 30_000 })
+  await start.click()
+  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  await expect
+    .poll(
+      async () => {
+        if (await waits().isVisible())
+          await waits().getByRole('button', { name: 'Continue' }).click()
+        const s = await status()
+        return s.job === undefined || s.job.phase === 'done' ? s.state : 'running'
+      },
+      { timeout: 240_000 },
+    )
+    .toBe('Idle')
+  const done = (await status()).simulation!
+  expect(done.tilted).toBe(true)
+  // the bevel (≈ 38 cm³) plus the profile's slot
+  expect(done.removedVolume).toBeGreaterThan(38_000)
+  expect(done.findings).toEqual([])
+  expect(dfyom.rendererErrors).toEqual([])
+})

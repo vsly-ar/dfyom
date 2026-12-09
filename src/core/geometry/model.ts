@@ -173,6 +173,17 @@ interface FacePlacement {
 export interface OperationPlane {
   readonly id: string
   readonly frame: Placement
+  /**
+   * DF409: the raw stock above the plane over the operation's region (mm along n, > 0) that its
+   * tool cuts through first: on the plane itself, the plane not faced before (`planeAbove`);
+   * absent otherwise. Its flutes and stickout reach that much further (`reachDepth`).
+   */
+  readonly above?: number
+  /**
+   * DF409: a through cut's material below the plane over its region (mm along −n, the far skin's
+   * deepest point, `SurfaceTable.extentThrough`); absent for a blind cut. Its tool reaches it.
+   */
+  readonly through?: number
 }
 
 /** True if the operation stands on an axis face (no user plane). */
