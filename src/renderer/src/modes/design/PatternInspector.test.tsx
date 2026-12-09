@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The pattern inspector's layout (DF110 S4) against the fake bridge bound to a real design
 // runtime: the rarely used fields behind their group's More row (cell Rotation; Origin and Flip;
 // Boundary cells and Invert), a More row shown open while a field in it holds a non-default

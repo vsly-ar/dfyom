@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Spec: docs/modes/run-operations.md#levels-on-the-card-df248 and
 // docs/modes/run-recovery.md#start-at-and-resume-name-the-place-hardening-df248 (hardening DF248,
 // the user's feedback after a real run, 2026-12-07): a line's place (pass, operation, Clones
@@ -78,7 +79,7 @@ describe('places of a run program (DF248)', () => {
     expect(all[2]!.last).toBe(walls.last)
     // outside the operation (the header) there is no copy
     expect(copyAt(copies, e.lineOps, 1)).toBeUndefined()
-  }, 60_000)
+  })
 
   it('a pocket on its own has no copies; its places name the pass only', async () => {
     const { e, map } = await clonedPocket(0)
@@ -91,7 +92,7 @@ describe('places of a run program (DF248)', () => {
     })
     // a program without a line map has no place
     expect(linePlace({}, [], 5)).toEqual({})
-  }, 60_000)
+  })
 
   it('a line in a copy names its pass and its copy (Start at, the resume dialog)', async () => {
     const { e, map } = await clonedPocket(2)
@@ -106,7 +107,7 @@ describe('places of a run program (DF248)', () => {
     })
     // a comment line (the copy's own) looks ahead to the pass it starts
     expect(linePlace(map, copies, copies[1]!.line).pass).toMatch(/· Clearing$/)
-  }, 60_000)
+  })
 
   it('the card: the operation over both passes, the copy, each with progress by time', async () => {
     const { e, map } = await clonedPocket(2)
@@ -130,7 +131,7 @@ describe('places of a run program (DF248)', () => {
     expect(levels.feature!.progress).toBeCloseTo((line - c.first + 1) / (c.last - c.first + 1), 9)
     // between the passes' lines (the header): no copy
     expect(runLevels(ops, timeline, 1, { lineOps: e.lineOps, copies }).feature).toBeUndefined()
-  }, 60_000)
+  })
 
   it('a lone pocket has no operation level (its pass is the operation unless it has two)', () => {
     const one: RunOperation[] = [
@@ -189,7 +190,7 @@ describe('places of a run program (DF248)', () => {
     const plan = s.plan(planId)
     // the pocket's Clones is the copies' level (from the program), not a feature
     expect(planFeatures(plan, plan.setups[0]!.id)).toEqual([])
-  }, 60_000)
+  })
 
   it('planFeatures: a counterbored hole names its feature on each of its plan operations', async () => {
     const sv = services()
@@ -208,7 +209,7 @@ describe('places of a run program (DF248)', () => {
     expect(features.length).toBe(setup.operations.length)
     expect(new Set(features.map((f) => f.id))).toEqual(new Set(['hole1']))
     expect(features[0]!.label).toBe(s.d.doc.parts[s.partId]!.features![0]!.name)
-  }, 60_000)
+  })
 })
 
 /** Seconds of lines between `from` and `to` in no row (the comments between spans). */

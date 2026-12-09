@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Clones mirror UI (hardening DF126 M2) against the fake bridge bound to a real project runtime:
 // Add row → Mirror in the Make Clones… draft (the card: Mirror in "u (+X)" / "v (+Y)", About,
 // the read-outs "· 1 on the line" and "Mirrors 1 · 1 on the line"), a new path row goes above

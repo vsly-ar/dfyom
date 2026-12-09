@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Check alignment (v0.5 RV6) in the app against the fake bridge: the Probing section's button
 // waits for the X/Y zero; the pointer's corner stops at the gap, the first move in the safe order
 // (Z up first) to the corner at the sighting height, Next along the outline at the trace feed,

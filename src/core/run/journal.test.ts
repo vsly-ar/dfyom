@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The run record and journal (hardening DF129, RC1): the throttle, the executing line by source,
 // the modal state, the recorder's end states, and a real run on the loopback port (the GRBL
 // emulator behind a USB-like stream) unplugged mid-job. Spec: docs/modes/run-recovery.md#implementation-rc1
@@ -287,7 +288,7 @@ describe('RunRecorder', () => {
 
 // A real run on the loopback port: the record follows the emulator, the journal is written at the
 // start, throttled, and once more when the run ends.
-describe('the run journal of a real run (loopback)', { timeout: 60_000 }, () => {
+describe('the run journal of a real run (loopback)', () => {
   const PATH = '/dev/cu.usbmodem1101'
   const MOVES = 60
   /** Line 1 units and distance, line 2 the spindle, lines 3.. one 1 mm move in −X each. */

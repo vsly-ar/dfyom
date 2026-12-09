@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Homing repeatability (v0.5 RV8) in the app against the fake bridge: the Homing section opens
 // it, Start waits for homing and a start, Use this position takes the MPos, the test's result
 // (spread per axis, pass/fail) is kept per machine with the date, the lost-steps check; axe.

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Run mode UI: without a project or a machine, external gCode files, recovery, the tool setter and
 // the navigator, against the fake bridge (run-mode.fixture.tsx: a project with a real plan and a
 // scripted machine). One of the RunMode*.test.tsx files, split by topic so they run in parallel

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Real `worker_threads` through the pool: the bundled test entry (global-setup.ts) with the
 // production tasks and fixtures. Spec: docs/architecture/workers.md#testing
 import { existsSync, readdirSync, statSync } from 'node:fs'
@@ -68,7 +69,7 @@ function pauseState() {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-describe('worker_threads host', { timeout: 60_000 }, () => {
+describe('worker_threads host', () => {
   it('evaluates the test part end to end: buffers transferred, no live objects', async () => {
     const p = pool()
     const e = expectOk(await p.run(geometryEvaluate, testPart(), ctl()))
@@ -237,7 +238,7 @@ function builtWorkerChunk(): string | undefined {
 
 const built = builtWorkerChunk()
 
-describe('production worker chunk (out/main, after npm run build)', { timeout: 60_000 }, () => {
+describe('production worker chunk (out/main, after npm run build)', () => {
   beforeEach((ctx) => need(ctx, capability('workerBundle', built !== undefined)))
 
   it('evaluates the test part through the built CJS chunk', async () => {

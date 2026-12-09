@@ -1,3 +1,4 @@
+// @module-tag heavy
 // A one-sided chamfer along a groove with capped ends or corners (DF147 SL4 follow-up,
 // engraved-patterns.md § Implementation (SL3–SL4)): a Line with a depth (one Straight / Arc) and a
 // profile `on` (an open path with corners, a closed loop). The groove is cut first (a flat end mill

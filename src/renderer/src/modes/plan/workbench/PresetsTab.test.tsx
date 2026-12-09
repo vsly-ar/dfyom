@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Presets tab (v0.7 PW12) against the fake bridge bound to a real project runtime: the shown
 // pass's ranked presets (provenance and match chips), Apply sends the pass's `feeds.preset`, the
 // applied row, Save as preset… adds a library item (Mine), editing it in the library shows Preset

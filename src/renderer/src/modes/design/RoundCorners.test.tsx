@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Round switch of a rectangle's corner radius (DF120 R2) against the fake bridge bound to a
 // real design runtime: the switch under Corner radius in the pocket, profile and pattern cell
 // inspectors, the read-only derived radius while on, a too-large radius or a narrowing size edit

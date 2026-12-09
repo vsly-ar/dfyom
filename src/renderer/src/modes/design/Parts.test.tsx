@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Several parts per project (split parts S0) against the fake bridge bound to a real project
 // runtime (core plan fixture): the part menu in the Design navigator (switch, New part…, Remove
 // with an undo toast or a confirmation when plans go too), Plan's part choice (the start card's

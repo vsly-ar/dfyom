@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Set X/Y zero (v0.5 RV5) in the app against the fake bridge: the Probing section opens it, the
 // stock picture's picks (the plan's zero corner first), Probe disabled for a Z plate with the next
 // step, the touch method (Touching per edge, the feeler and the bit's radius) to the confirmation

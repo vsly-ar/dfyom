@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Adaptive clearing AC7b (ACQ13, docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes)
 // through the plan: R4's lid outline (a plus of 56 × 20 and 20 × 36) cut through 12 mm walnut on a
 // 120 × 90 stock as an outside profile (7 mm slot, four tabs, Ø 3 owner) with a Ø 6 roughing set to

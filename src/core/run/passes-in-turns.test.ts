@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Spec: docs/modes/run-operations.md#passes-cut-in-turns-df247 (hardening DF247, user bug
 // 2026-12-07): a clone group cuts each instance's passes in turn (Clearing, Walls, Clearing, …);
 // Run's rows stay its passes, each with its spans of lines, and the current pass, its progress
@@ -104,7 +105,7 @@ describe('passes cut in turns (DF247)', () => {
     const map = mapOf(e)
     expect(operationEndAt(e.lines, map, mid)).toBe(walls.last)
     expect(operationEndAt(e.lines, map, c1)).toBe(walls.last)
-  }, 60_000)
+  })
 
   it('a pocket on its own keeps one run per pass (no spans)', async () => {
     const e = await clonedPocket(0)
@@ -114,7 +115,7 @@ describe('passes cut in turns (DF247)', () => {
       ['Pocket 1 · Walls', undefined],
     ])
     expect(ops[0]!.last + 1).toBe(ops[1]!.first)
-  }, 60_000)
+  })
 
   it('the record: both passes running with their own progress; a stop marks both', () => {
     const ops: RunOperation[] = [

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // A chamfer's Feeds fields in the plan inspector are the ones core accepts (hardening DF142, user
 // TG #490: a Stepdown field was offered and `plan.operation.update` refused it, `notForKind`).
 // Against the fake bridge bound to a real project runtime: every field shown is entered and

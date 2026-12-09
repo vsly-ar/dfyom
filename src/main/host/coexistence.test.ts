@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Two instances on one data dir: one owner per project, the connect hint, same-instance re-open,
 // and the `dfyom mcp --connect` bridge reaching the owner's dispatcher.
 // Spec: docs/architecture/llm-api.md#testing (Coexistence), #coexistence-with-a-running-gui
@@ -37,7 +38,7 @@ async function twoHosts() {
   return { dir: t.dir, a, b, sa, key, file }
 }
 
-describe('coexistence', { timeout: 60_000 }, () => {
+describe('coexistence', () => {
   it('a second instance gets persist.locked with the holder; with HTTP also the connect hint', async () => {
     const { a, b, file } = await twoHosts()
     const sb = b.openSession({ kind: 'agent', id: 'stdio-1' })

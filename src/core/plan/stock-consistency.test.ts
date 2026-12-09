@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Claims against the simulated cut (architecture review of the material models, recommendation 3):
 // for every plan of a corpus (stacked pockets and partial cover, a pattern on a pattern's floor,
 // the cut-state scenarios – hand marks, C4's deepened, enlarged and one-way lengthened pocket
@@ -1053,49 +1054,57 @@ function stackedRecut(): Record<string, Scenario> {
 
 // ≈ 0.3–1.6 s per plan alone (≈ 9 s the file): small parts generated and exported up to three
 // times, one simulation per operation with claims; up to 6× that under load
-describe('planner claims against the simulated cut', { timeout: 180_000 }, () => {
-  it.each(Object.entries(SCENARIOS))('%s', async (name, scenario) => {
-    const job = await scenario()
-    expectConsistent(name, check(job))
-  })
+describe('planner claims against the simulated cut', () => {
+  it.each(Object.entries(SCENARIOS))(
+    '%s',
+    async (name, scenario) => {
+      const job = await scenario()
+      expectConsistent(name, check(job))
+    },
+    180_000,
+  )
 
   // SM-8: the recut scenarios with adaptive pockets, the rework seeded from the truth and not
   const RECUT = Object.entries(SCENARIOS).filter(([name]) => /C4|DF24|DF250/.test(name))
-  it.each(RECUT)('adaptive, seeded and not: %s', async (name, scenario) => {
-    const run = async (seed: boolean) => {
-      const was = [adaptivePockets, truthSeedFlag.adaptive] as const
-      adaptivePockets = true
-      truthSeedFlag.adaptive = seed
-      try {
-        return check(await scenario())
-      } finally {
-        ;[adaptivePockets, truthSeedFlag.adaptive] = was
+  it.each(RECUT)(
+    'adaptive, seeded and not: %s',
+    async (name, scenario) => {
+      const run = async (seed: boolean) => {
+        const was = [adaptivePockets, truthSeedFlag.adaptive] as const
+        adaptivePockets = true
+        truthSeedFlag.adaptive = seed
+        try {
+          return check(await scenario())
+        } finally {
+          ;[adaptivePockets, truthSeedFlag.adaptive] = was
+        }
       }
-    }
-    const after = await run(true)
-    expectConsistent(`${name}, adaptive`, after)
-    const before = await run(false)
-    const roles = (a: AirFeed) =>
-      Object.entries(a.byRole)
-        .map(([r, v]) => `${r} ${v.toFixed(1)}`)
-        .join(', ')
-    const ratio = (a: AirFeed) =>
-      `${a.air.toFixed(1)} of ${a.feed.toFixed(1)} mm, at cutting feed ${cuttingAir(a).toFixed(1)} (${roles(a)})`
-    console.log(
-      [`SM-8 air feed, ${name}:`]
-        .concat(
-          after.air.map((a, k) => {
-            const b = before.air[k]
-            const t = (x: { seconds: number }) => `${x.seconds.toFixed(1)} s`
-            return (
-              `  ${a.op}: seeded ${ratio(a.air)}, ${t(a)}; ` +
-              `P3 ${b === undefined ? '–' : `${ratio(b.air)}, ${t(b)}`}`
-            )
-          }),
-        )
-        .join('\n'),
-    )
-  })
+      const after = await run(true)
+      expectConsistent(`${name}, adaptive`, after)
+      const before = await run(false)
+      const roles = (a: AirFeed) =>
+        Object.entries(a.byRole)
+          .map(([r, v]) => `${r} ${v.toFixed(1)}`)
+          .join(', ')
+      const ratio = (a: AirFeed) =>
+        `${a.air.toFixed(1)} of ${a.feed.toFixed(1)} mm, at cutting feed ${cuttingAir(a).toFixed(1)} (${roles(a)})`
+      console.log(
+        [`SM-8 air feed, ${name}:`]
+          .concat(
+            after.air.map((a, k) => {
+              const b = before.air[k]
+              const t = (x: { seconds: number }) => `${x.seconds.toFixed(1)} s`
+              return (
+                `  ${a.op}: seeded ${ratio(a.air)}, ${t(a)}; ` +
+                `P3 ${b === undefined ? '–' : `${ratio(b.air)}, ${t(b)}`}`
+              )
+            }),
+          )
+          .join('\n'),
+      )
+    },
+    180_000,
+  )
 
   // ≈ 6 s alone (≈ 4 s of it (d)'s three-family sweeps): two 250 × 200 programs, no plan (no
   // claims): (b), (c) and (d)

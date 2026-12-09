@@ -1,3 +1,4 @@
+// @module-tag heavy
 // A circular chamfer wider than the tool's cutting edge, cut in levels (hardening DF142, user TG
 // #488): the M6 countersink Ø6.4 → Ø13.84 with a 1/4" 90° V-bit after the hole is bored. The
 // heightmap starts with the bore cut through; the sweep checks that the shank (the tool above its

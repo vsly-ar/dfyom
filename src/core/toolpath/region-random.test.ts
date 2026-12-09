@@ -1,3 +1,4 @@
+// @module-tag heavy
 // 30 seeded random regions from S4's corpus (v0.3 T3, docs/modes/plan-v0.3.md#tests): each is
 // pocketed by `generateRegionPocket` and checked with the heightmap oracle (S4's three-way
 // classification): no gouge, nothing below the floor, no reachable cell left, and the uncut area

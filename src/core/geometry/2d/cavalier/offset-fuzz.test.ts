@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Reproducer corpus (hardening B2): offsets of random regions (unions and differences of circles,
 // rounded rectangles and polygons with convex and concave, non-tangent arcs), swept over a grid
 // of offsets and over offsets just past or short of every arc's radius. Before B2 the library's

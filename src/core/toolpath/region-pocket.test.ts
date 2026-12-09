@@ -1,3 +1,4 @@
+// @module-tag heavy
 import { describe, expect, it } from 'vitest'
 import type { Vec2, Vec3 } from '../geometry/model'
 import {
@@ -538,55 +539,39 @@ describe('coverage oracle (heightmap)', () => {
     }
   }
 
-  it(
-    "clears the spike's star with 2 islands: no leftover, no gouge, uncut = region − opening",
-    { timeout: 60_000 }, // ≈ 5 s alone (heightmap at 0.2 mm cells)
-    () => {
-      const { cov, expectedRest, rules } = cover(star(200), 2.4, 0.2)
-      expect(rules).toEqual([])
-      expect(cov.gouge).toBe(0)
-      expect(cov.belowFloor).toBe(0)
-      expect(cov.leftover).toBeLessThan(0.5)
-      expect(Math.abs(cov.rest - expectedRest)).toBeLessThan(0.01 * expectedRest + 2)
-    },
-  )
+  it("clears the spike's star with 2 islands: no leftover, no gouge, uncut = region − opening", () => {
+    const { cov, expectedRest, rules } = cover(star(200), 2.4, 0.2)
+    expect(rules).toEqual([])
+    expect(cov.gouge).toBe(0)
+    expect(cov.belowFloor).toBe(0)
+    expect(cov.leftover).toBeLessThan(0.5)
+    expect(Math.abs(cov.rest - expectedRest)).toBeLessThan(0.01 * expectedRest + 2)
+  })
 
-  it(
-    'clears the pocket with 2 islands at a clamped 0.9 D stepover',
-    { timeout: 60_000 }, // ≈ 2 s alone
-    () => {
-      const { cov, rules } = cover(twoIslands(), 5.4, 0.1)
-      expect(rules).toEqual([])
+  it('clears the pocket with 2 islands at a clamped 0.9 D stepover', () => {
+    const { cov, rules } = cover(twoIslands(), 5.4, 0.1)
+    expect(rules).toEqual([])
+    expect(cov.gouge).toBe(0)
+    expect(cov.leftover).toBeLessThan(0.05)
+  })
+
+  it('clears the enclosure cavity (X0 fixture, Béziers as lines)', () => {
+    const { cov, expectedRest, rules } = cover([enclosureCavity()], 2.4, 0.25)
+    expect(rules).toEqual([])
+    expect(cov.gouge).toBe(0)
+    expect(cov.belowFloor).toBe(0)
+    expect(cov.leftover).toBeLessThan(0.5)
+    expect(Math.abs(cov.rest - expectedRest)).toBeLessThan(0.01 * expectedRest + 2)
+  })
+
+  it('leaves exactly the rest material in a 4 mm neck and 30° corners', () => {
+    for (const loops of [[dumbbell(2)], [triangle(30, 40)]]) {
+      const { cov, expectedRest } = cover(loops, 2.4, 0.1)
       expect(cov.gouge).toBe(0)
       expect(cov.leftover).toBeLessThan(0.05)
-    },
-  )
-
-  it(
-    'clears the enclosure cavity (X0 fixture, Béziers as lines)',
-    { timeout: 60_000 }, // ≈ 8 s alone (heightmap at 0.25 mm cells over 245 × 167 mm)
-    () => {
-      const { cov, expectedRest, rules } = cover([enclosureCavity()], 2.4, 0.25)
-      expect(rules).toEqual([])
-      expect(cov.gouge).toBe(0)
-      expect(cov.belowFloor).toBe(0)
-      expect(cov.leftover).toBeLessThan(0.5)
-      expect(Math.abs(cov.rest - expectedRest)).toBeLessThan(0.01 * expectedRest + 2)
-    },
-  )
-
-  it(
-    'leaves exactly the rest material in a 4 mm neck and 30° corners',
-    { timeout: 60_000 }, // ≈ 1 s alone
-    () => {
-      for (const loops of [[dumbbell(2)], [triangle(30, 40)]]) {
-        const { cov, expectedRest } = cover(loops, 2.4, 0.1)
-        expect(cov.gouge).toBe(0)
-        expect(cov.leftover).toBeLessThan(0.05)
-        expect(Math.abs(cov.rest - expectedRest)).toBeLessThan(0.01 * expectedRest + 0.5)
-      }
-    },
-  )
+      expect(Math.abs(cov.rest - expectedRest)).toBeLessThan(0.01 * expectedRest + 0.5)
+    }
+  })
 })
 
 describe('rest material (plan.restMaterial finding)', () => {
@@ -700,7 +685,7 @@ describe('roughing and rest machining (DF108)', () => {
 })
 
 // heightmap checks per shape; slow under the check-under-load criterion
-describe('rest clipping (DF122 R3)', { timeout: 60_000 }, () => {
+describe('rest clipping (DF122 R3)', () => {
   // S4's corpus with a Ø 3 owner after a Ø 8 roughing (wall 0.2, to the floor)
   const D3 = endMill(3)
   const D8 = endMill(8)
@@ -753,7 +738,7 @@ describe('rest clipping (DF122 R3)', { timeout: 60_000 }, () => {
       // every rest level cuts runs only: nothing but the corners and links (≈ 10 % of the Ø 3)
       expect(r.tp.stats.cutLength).toBeLessThan(0.2 * r.plain.stats.cutLength)
     }
-  }, 60_000) // two shapes with heightmap checks; slow under the check-under-load criterion
+  }) // two shapes with heightmap checks; slow under the check-under-load criterion
 
   it('a neck the Ø 8 cannot pass: the Ø 3 clears it whole, entering as without roughing', () => {
     const r = rest([dumbbell(3)])
@@ -856,38 +841,34 @@ describe('stay-down between levels (DF241)', () => {
   const lifted = (moves: readonly { kind: string; to: Vec3 }[]) =>
     moves.some((m) => m.kind === 'rapid' && m.to[2] > -1e-9)
 
-  it(
-    'an island in the user’s 40 × 30 R4: ramps from the level above, no lift between levels, no gouge',
-    { timeout: 60_000 }, // a heightmap at 0.1 mm over 5 levels: ≈ 2 s alone
-    () => {
-      const { region, size } = placed([rect(0, 0, 40, 30, 4), hole(circle(12, 15, 4))])
-      const inp = input(region, { depth: 1.5, stepdown: 0.3, strategy: { finishStepdown: 1.5 } })
-      const tp = generateRegionPocket(inp, port).unwrap()
-      expect(checkRules(inp, tp)).toEqual([])
-      expect(outsideCleared(region, tp)).toEqual([])
-      expect(steepRamps(tp, Math.tan((3 * Math.PI) / 180))).toEqual([])
-      const starts = levelStarts(tp)
-      expect(starts).toHaveLength(4)
-      for (const moves of starts) {
-        // no lift above the stock before the level's first ring: a fed ramp or link first
-        expect(lifted(moves)).toBe(false)
-        expect(moves[0]!.kind).toBe('line')
-      }
-      // a leaf entered by one straight ramp from the level above (no helix): where the way to
-      // it is at least the ramp length (0.3 mm at 3°: 5.7 mm) and clear of the island
-      const rough = new Set(tp.passes.filter((p) => p.kind === 'rough').slice(1))
-      expect(
-        walk(tp).some(
-          (s) => rough.has(tp.passes[s.pass]!) && s.move.kind === 'line' && s.move.role === 'ramp',
-        ),
-      ).toBe(true)
-      const c0 = port.offset(region, R).unwrap()
-      const cov = regionCoverage(region, c0, tp, D6, size, -1.5, 0.1)
-      expect(cov.gouge).toBe(0)
-      expect(cov.belowFloor).toBe(0)
-      expect(cov.leftover).toBeLessThan(0.05)
-    },
-  )
+  it('an island in the user’s 40 × 30 R4: ramps from the level above, no lift between levels, no gouge', () => {
+    const { region, size } = placed([rect(0, 0, 40, 30, 4), hole(circle(12, 15, 4))])
+    const inp = input(region, { depth: 1.5, stepdown: 0.3, strategy: { finishStepdown: 1.5 } })
+    const tp = generateRegionPocket(inp, port).unwrap()
+    expect(checkRules(inp, tp)).toEqual([])
+    expect(outsideCleared(region, tp)).toEqual([])
+    expect(steepRamps(tp, Math.tan((3 * Math.PI) / 180))).toEqual([])
+    const starts = levelStarts(tp)
+    expect(starts).toHaveLength(4)
+    for (const moves of starts) {
+      // no lift above the stock before the level's first ring: a fed ramp or link first
+      expect(lifted(moves)).toBe(false)
+      expect(moves[0]!.kind).toBe('line')
+    }
+    // a leaf entered by one straight ramp from the level above (no helix): where the way to
+    // it is at least the ramp length (0.3 mm at 3°: 5.7 mm) and clear of the island
+    const rough = new Set(tp.passes.filter((p) => p.kind === 'rough').slice(1))
+    expect(
+      walk(tp).some(
+        (s) => rough.has(tp.passes[s.pass]!) && s.move.kind === 'line' && s.move.role === 'ramp',
+      ),
+    ).toBe(true)
+    const c0 = port.offset(region, R).unwrap()
+    const cov = regionCoverage(region, c0, tp, D6, size, -1.5, 0.1)
+    expect(cov.gouge).toBe(0)
+    expect(cov.belowFloor).toBe(0)
+    expect(cov.leftover).toBeLessThan(0.05)
+  })
 
   it('two pieces: the move between them lifts; each level starts down where the last ended', () => {
     const region = norm([rect(0, 0, 30, 20, 3), rect(50, 0, 30, 20, 3)])

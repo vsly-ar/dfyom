@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Clones UI (v0.4 task U3) against the fake bridge bound to a real project runtime: the Make
 // Clones… draft (no rows at first, made by Make clones, Escape or leaving it, DF240; the read-out from the
 // throttled preview, the 100-instance error), the rows editor, the Clones inspector's read-out,

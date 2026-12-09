@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stock model SM-8 (adaptive seeding, adaptive clearing AC5) through the plan: a 60 × 40 pocket
 // 8 mm deep on the 80 × 50 lid (as pocket-roughing.test.ts), roughed with the Ø 8 and its rest
 // cleared adaptively with the Ø 3. The rest reads the truth (the Ø 8's cut swept by the stock

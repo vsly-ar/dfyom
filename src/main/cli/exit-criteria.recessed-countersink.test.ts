@@ -1,3 +1,4 @@
+// @module-tag heavy
 // H1 headless: one recessed countersunk M5 hole (a recess, the hole and its countersink on the
 // recess floor) through `dfyom batch` and the agent's tools only: `design.hole.add` with
 // `type: recessedCountersink`, the plan (an end mill for the recess and the bore, a chamfer mill for
@@ -23,7 +24,7 @@ const GOLDEN = './__golden__/exit-criteria-recessed-countersink-m5.nc'
 const t = tempDir('dfyom-e2e-recessed-')
 afterAll(() => t.cleanup())
 
-describe('H1: a recessed countersunk M5 hole, headless', { timeout: 180_000 }, () => {
+describe('H1: a recessed countersunk M5 hole, headless', () => {
   it('designs, plans, exports and runs the hole on the virtual machine', async () => {
     const cli = spawnCli(['batch'], t.dir)
     const call = async (name: string, args: object = {}): Promise<CallResult> => {
@@ -120,5 +121,5 @@ describe('H1: a recessed countersunk M5 hole, headless', { timeout: 180_000 }, (
     await ok('project.save', { target: join(t.dir, 'clamp.dfyom') })
     cli.end()
     expect(await cli.exited).toMatchObject({ code: 0, stderr: '' })
-  })
+  }, 180_000)
 })

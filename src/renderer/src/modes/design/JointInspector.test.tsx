@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The layer joint inspector (DF185) against the fake bridge bound to a real design runtime: a
 // tray (a cut-out profile round a pocket 6 mm in) with a ridge; the read-out (height · inner glue
 // flat), Side to Groove (Clearance appears), a width that leaves under 0.5 mm of inner glue flat

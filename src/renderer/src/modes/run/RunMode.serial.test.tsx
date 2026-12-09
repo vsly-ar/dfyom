@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Run mode UI: the simulation and the serial port, against the fake bridge (run-mode.fixture.tsx: a
 // project with a real plan and a scripted machine). One of the RunMode*.test.tsx files, split by
 // topic so they run in parallel (hardening DF434). Doc: docs/conventions/ui.md#run-mode-safety-ui,

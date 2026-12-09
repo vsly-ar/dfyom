@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stock model SM-8 (adaptive seeding, adaptive clearing AC5) in the generator: an adaptive rest
 // whose levels start from a seed (the area the truth found cleared). The seed's air needs no
 // helix: the passes start where it meets material; a seed over the whole piece leaves nothing to

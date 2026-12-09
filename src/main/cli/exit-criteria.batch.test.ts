@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The v0.1 exit criteria headless, through the CLI: `dfyom batch` (the bundled CLI, temp data dir)
 // runs the v0.1 flow (exit-criteria.fixture.ts), one JSON line per call, answered line by line,
 // with its exit code; the same golden. The later flows (v0.2–v0.4, v0.4-llm-first) run once, in
@@ -13,7 +14,7 @@ import { type CallResult, exitCriteriaFlow } from './exit-criteria.fixture'
 const t = tempDir('dfyom-e2e-batch-')
 afterAll(() => t.cleanup())
 
-describe('exit criteria headless: dfyom batch', { timeout: 180_000 }, () => {
+describe('exit criteria headless: dfyom batch', () => {
   it('runs the v0.1 flow as JSON lines in one session', async () => {
     const cli = spawnCli(['batch'], t.dir)
     const call = async (name: string, args: object = {}): Promise<CallResult> => {
@@ -25,5 +26,5 @@ describe('exit criteria headless: dfyom batch', { timeout: 180_000 }, () => {
     // nothing left unsaved (that would be exit 6 and a stderr notice); the exit code is the first
     // failing line's: the flow's one expected failure, a design query after the close (code 2)
     expect(await cli.exited).toMatchObject({ code: 2, stderr: '' })
-  })
+  }, 180_000)
 })

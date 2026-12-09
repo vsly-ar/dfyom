@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Feeds tab's feeds level (v0.7 PW11) against the fake bridge bound to a real project runtime:
 // the level (the machine's by default), choosing one sends the cutting pass's `feeds.level`, the
 // load gauge, the level chart behind the line's (i), Why closed by default; the provenance tag

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Go to coordinates (DF128) in the app against the fake bridge: the DRO values open the dialog on
 // their frame and axis, the fields start at the position, Enter sends the steps in the safe order,
 // the gates and findings, Escape restores a field / stops / closes, and the jog hotkeys stay off

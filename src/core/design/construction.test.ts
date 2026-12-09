@@ -1,3 +1,4 @@
+// @module-tag heavy
 /**
  * Construction surfaces and `dfm.surfaceCutAway` on parts built through the design commands
  * (DF118): a surface its own dependants cut away is silent, an unrelated later cut warns.
@@ -79,7 +80,7 @@ async function clamps(chamferWidth: string): Promise<DesignSetup> {
   return s
 }
 
-describe('construction surfaces (DF118)', { timeout: 60_000 }, () => {
+describe('construction surfaces (DF118)', () => {
   it('clamps_40 with a 0.05 mm rim: the recess floor keeps triangles, nothing to report', async () => {
     const e = evaluate(await clamps('5.7/2'))
     expect(e.surfaces).toContain('pocket1.floor')

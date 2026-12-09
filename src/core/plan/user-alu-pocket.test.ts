@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Hardening DF241 (docs/plans/hardening.md, user feedback 2026-12-07): the user's aluminium
 // pocket on their 3020-class router, Ø6 2F flat, 6061, 8 mm deep: the time the roughing saves by
 // staying down between levels (docs/modes/plan-v0.1.md#pocket-offset-clearing,
@@ -121,12 +122,12 @@ describe('the user’s aluminium pocket (DF241)', () => {
     // material and the light last ring feed by their engagement)
     expect(tp.stats.estimatedSeconds).toBeCloseTo(2237.1, 0)
     expect(tp.stats.estimatedSeconds).toBeLessThan(0.9 * 2572.8)
-  }, 60_000) // plans and streams a 27-level pocket
+  }) // plans and streams a 27-level pocket
   it('the region: lifts only where an island blocks the way, 5 % faster', async () => {
     const { tp, lines } = await aluPocket('region')
     expect(lines.filter((l) => l === 'G0 Z2')).toHaveLength(31)
     // DF165: 2549.7 → 2491.4 s (feed by engagement)
     expect(tp.stats.estimatedSeconds).toBeCloseTo(2491.4, 0)
     expect(tp.stats.estimatedSeconds).toBeLessThan(0.96 * 2672.4)
-  }, 60_000)
+  })
 })

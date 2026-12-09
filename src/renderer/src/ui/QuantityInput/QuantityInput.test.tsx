@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Spec: docs/conventions/ui.md#quantity-and-expression-input (task 3.4); grammar edge cases from
 // the plan's known issues (`+1/2` deviation pair, `D -1/2`, Greek mu).
 import { act, screen, waitFor, within } from '@testing-library/react'

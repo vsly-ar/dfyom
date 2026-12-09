@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Adaptive clearing AC7b (ACQ13, docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes):
 // an adaptive through outside roughing profile's slot widened into the offcut. The band: the slot's
 // own band always, out to 2.2 D + the wall, clipped to the stock's reach, kept out of the

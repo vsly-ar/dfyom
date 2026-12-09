@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The bed's holes in the Plan and Run scenes through the app (hardening DF198 BH2), against the
 // fake bridge bound to a real project runtime: a 300 × 200 machine with the bed-hole-pattern doc's
 // worked example (BQ1 open: a fixture), the plan's setup unplaced (nothing), placed on X (the

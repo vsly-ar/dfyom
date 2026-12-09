@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Clones mirror through the plan (hardening DF126, slice M1): a mirrored pocket and inside profile
 // of an asymmetric named shape keep the source's climb sense on the toolpath (the generators
 // derive the ring direction from the cut side, not from how the mirrored loop was drawn); a

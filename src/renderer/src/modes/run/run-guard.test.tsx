@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Jogs through the workholding guard in the app (hardening DF133 RW3), against the fake bridge
 // bound to a real project runtime with a toe clamp and pushed run statuses: without the guard
 // (no items, not homed, G54 unset) the pad sends exactly today's commands; with it a step and a

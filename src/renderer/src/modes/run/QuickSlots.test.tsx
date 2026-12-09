@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Quick slots (hardening DF217) and their hover preview (DF218) in the app against the fake bridge:
 // disabled with why until homed, an empty slot stores, a filled position slot goes there through
 // the Go to dialog (DF242: X and Y only), a filled work zero slot sets G54 after a confirmation, the right-click menu

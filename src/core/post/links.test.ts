@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Safe links on the virtual machine (hardening DF64, L1): exported programs with minimum
 // retraction replayed through GrblSender and the virtual machine, every executed rapid checked
 // against an independent stock simulation (links.fixture.ts): the geometry test part and an

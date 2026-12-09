@@ -236,7 +236,7 @@ describe('evaluatePart: seeded random parts with planes and axis faces', () => {
 
   it(
     'evaluates 20 random parts: one piece, no airSurface error, slivers ≤ ε_V',
-    { timeout: 60_000 },
+    { tags: ['heavy'] },
     () => {
       const rand = rng(20261208)
       const between = (lo: number, hi: number) => lo + (hi - lo) * rand()

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Exit test of roughing passes on pockets (hardening DF122, slice R1): a 60 × 40 pocket 8 mm deep
 // with R 1.5 corners on the 80 × 50 × 12 walnut lid, the pocket's tool a Ø 3 (its corners) and the
 // roughing tool a Ø 8 (auto: the largest library end mill within 0.6 × the width). The roughing
@@ -167,7 +168,7 @@ describe('pocket roughing DF122 R1 exit', () => {
     // the Ø 8 2,571 mm in 38 s, then the Ø 3 1,704 mm in 60 s: 98 s (R1's ring skipping: 126 s)
     // SM-13 (air-cut trimming, re-pinned 2026-12-09): the Ø 3 crosses the roughed floor along the
     // walls as links at the machine feed (F5000): 44.6 + 61.6 = 106.3 s → 44.6 + 52.0 = 96.6 s
-  }, 60_000) // plans and simulates two pockets; slow under the check-under-load criterion
+  }) // plans and simulates two pockets; slow under the check-under-load criterion
 
   it('margins: the roughing strategy takes no finishing keys; a thin wall warns; a floor margin', async () => {
     const r = await lid({ wall: '0.1', floor: '1' })
@@ -218,5 +219,5 @@ describe('pocket roughing DF122 R1 exit', () => {
     )
     expect(cov.gouge).toBe(0)
     expect(cov.leftover).toBeLessThan(0.05)
-  }, 60_000) // plans and simulates two pockets; slow under the check-under-load criterion
+  }) // plans and simulates two pockets; slow under the check-under-load criterion
 })

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stock model SM-10d (docs/architecture/stock-model.md#sm-10d-implemented): the exported program
 // of a 3+2 setup streamed headlessly through the virtual machine with the stock laid tilted on its
 // fixture; the executed motion swept into the truth through the inverse pose equals Plan's truth

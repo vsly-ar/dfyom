@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Recognition (v0.6 IM8): design.reference.find { kind: 'operations' } on the STEP fixtures,
 // and the tray rebuilt from its suggestions to the model's volume.
 // Spec: docs/modes/import.md#recognition-from-a-model-to-operations

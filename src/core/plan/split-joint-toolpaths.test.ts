@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Split parts 4d (docs/modes/split-parts.md#implementation-4d), the toolpaths of the new joints
 // (and 4e, a shape line):
 // a 190 × 90 board of 12 mm plywood split across by one line with a finger joint, then with a
@@ -122,7 +123,7 @@ describe('split parts 4d: joint toolpaths', () => {
     // the outline cut through (tabs aside) in both pieces
     expect(lowest.get('1:split1_outline')).toBeLessThan(-11.9)
     expect(lowest.get('2:split1_outline')).toBeLessThan(-11.9)
-  }, 60_000)
+  })
 
   it('a half lap: the male from its top, the female from its bottom, goldens, machine', async () => {
     const b = await board()
@@ -135,7 +136,7 @@ describe('split parts 4d: joint toolpaths', () => {
     // both lap pockets end on the lap plane, 6 mm from their face
     expect(lowest.get('1:split1_lap1')).toBeCloseTo(-6, 6)
     expect(lowest.get('2:split1_lap1')).toBeCloseTo(-6, 6)
-  }, 60_000)
+  })
 
   // 4e (docs/modes/split-parts.md#implementation-4e): a line along an open shape, a slanted
   // straight run (a puzzle key in its frame) and a tangent arc (no key): the outline intersects
@@ -171,5 +172,5 @@ describe('split parts 4d: joint toolpaths', () => {
     ])
     expect(lowest.get('1:split1_outline')).toBeLessThan(-11.9)
     expect(lowest.get('2:split1_outline')).toBeLessThan(-11.9)
-  }, 60_000)
+  })
 })

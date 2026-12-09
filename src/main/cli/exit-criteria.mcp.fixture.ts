@@ -186,53 +186,49 @@ export function exitCriteriaSuites(mode: ToolsMode): void {
     for (const d of made) rmSync(d, { recursive: true, force: true })
   })
 
-  describe(
-    `exit criteria headless: dfyom mcp --tools ${mode} (stdio)`,
-    { timeout: 180_000 },
-    () => {
-      it('runs the v0.1 flow through MCP tools, with progress notifications', async () => {
-        const dir = mk('v01')
-        const { client, call, stderr, notifications, scripts } = await connectMcp(dir, mode)
+  describe(`exit criteria headless: dfyom mcp --tools ${mode} (stdio)`, () => {
+    it('runs the v0.1 flow through MCP tools, with progress notifications', async () => {
+      const dir = mk('v01')
+      const { client, call, stderr, notifications, scripts } = await connectMcp(dir, mode)
 
+      const { tools } = await client.listTools()
+      await expectReachable(client, mode, REACHED.v01)
+      expect(tools.every((t) => t.outputSchema === undefined)).toBe(true)
+
+      const { runProgress } = await exitCriteriaFlow(call, dir)
+
+      // the run's progress also reaches the client as MCP progress notifications of job_wait,
+      // incl. the tool-change label. Not asserted: that the last one is complete. The SDK client
+      // handles a notification a microtask after a response read in the same chunk, so it drops
+      // a final tick sent just before the response (the job_wait result carries it).
+      const lines = runProgress.at(-1)!.total!
+      const runNotes = notifications.filter((n) => n.name === 'job_wait' && n.p.total === lines)
+      expect(runNotes.length).toBeGreaterThan(0)
+      const notified = runNotes.map((n) => n.p.progress)
+      expect(notified).toEqual([...notified].sort((a, b) => a - b))
+      expect(runNotes.some((n) => n.p.message?.startsWith('Tool change ') === true)).toBe(true)
+      // code mode made its calls as scripts; the classic listing none
+      expect(scripts.count > 0).toBe(mode === 'code')
+      await client.close()
+      // no CLI errors and no "unsaved changes kept for recovery" notice (logs go to the log file)
+      expect(stderr.join('')).toBe('')
+    }, 180_000)
+
+    if (mode === 'all')
+      it('lists every tool the other exit flows call', async () => {
+        const { client, stderr } = await connectMcp(mk('listing'), mode)
+        await expectReachable(
+          client,
+          mode,
+          Object.values(REACHED).flatMap((x) => x),
+        )
+        // tools/list within its budget (llm-api.md § Size budget, § Listings)
         const { tools } = await client.listTools()
-        await expectReachable(client, mode, REACHED.v01)
-        expect(tools.every((t) => t.outputSchema === undefined)).toBe(true)
-
-        const { runProgress } = await exitCriteriaFlow(call, dir)
-
-        // the run's progress also reaches the client as MCP progress notifications of job_wait,
-        // incl. the tool-change label. Not asserted: that the last one is complete. The SDK client
-        // handles a notification a microtask after a response read in the same chunk, so it drops
-        // a final tick sent just before the response (the job_wait result carries it).
-        const lines = runProgress.at(-1)!.total!
-        const runNotes = notifications.filter((n) => n.name === 'job_wait' && n.p.total === lines)
-        expect(runNotes.length).toBeGreaterThan(0)
-        const notified = runNotes.map((n) => n.p.progress)
-        expect(notified).toEqual([...notified].sort((a, b) => a - b))
-        expect(runNotes.some((n) => n.p.message?.startsWith('Tool change ') === true)).toBe(true)
-        // code mode made its calls as scripts; the classic listing none
-        expect(scripts.count > 0).toBe(mode === 'code')
+        expect(JSON.stringify({ tools }).length).toBeLessThanOrEqual(TOOLS_LIST_BUDGET_CHARS - 1)
         await client.close()
-        // no CLI errors and no "unsaved changes kept for recovery" notice (logs go to the log file)
         expect(stderr.join('')).toBe('')
-      })
-
-      if (mode === 'all')
-        it('lists every tool the other exit flows call', async () => {
-          const { client, stderr } = await connectMcp(mk('listing'), mode)
-          await expectReachable(
-            client,
-            mode,
-            Object.values(REACHED).flatMap((x) => x),
-          )
-          // tools/list within its budget (llm-api.md § Size budget, § Listings)
-          const { tools } = await client.listTools()
-          expect(JSON.stringify({ tools }).length).toBeLessThanOrEqual(TOOLS_LIST_BUDGET_CHARS - 1)
-          await client.close()
-          expect(stderr.join('')).toBe('')
-        })
-    },
-  )
+      }, 180_000)
+  })
 
   // the heavy flows once, in the default listing
   if (mode === 'code') heavySuites(mk)
@@ -249,36 +245,32 @@ function heavySuites(mk: (name: string) => string): void {
     llm: mk('llm-first'),
   }
 
-  describe(
-    `exit criteria headless: dfyom mcp --tools ${mode}, v0.2 and v0.3`,
-    { timeout: 180_000 },
-    () => {
-      it('runs the v0.2 flow (reference, three faces, a program per setup) through MCP tools', async () => {
-        const { client, call, stderr, scripts } = await connectMcp(dirs.v02, mode)
-        await expectReachable(client, mode, REACHED.v02)
-        await exitCriteriaV02Flow(call, dirs.v02)
-        // code mode made its calls as scripts
-        expect(scripts.count).toBeGreaterThan(0)
-        await client.close()
-        expect(stderr.join('')).toBe('')
-      })
+  describe(`exit criteria headless: dfyom mcp --tools ${mode}, v0.2 and v0.3`, () => {
+    it('runs the v0.2 flow (reference, three faces, a program per setup) through MCP tools', async () => {
+      const { client, call, stderr, scripts } = await connectMcp(dirs.v02, mode)
+      await expectReachable(client, mode, REACHED.v02)
+      await exitCriteriaV02Flow(call, dirs.v02)
+      // code mode made its calls as scripts
+      expect(scripts.count).toBeGreaterThan(0)
+      await client.close()
+      expect(stderr.join('')).toBe('')
+    }, 180_000)
 
-      it('runs the v0.3 flow (SVG shapes, Shape Editor, shape operations, two setups) through MCP tools', async () => {
-        const { client, call, stderr, scripts } = await connectMcp(dirs.v03, mode)
-        await expectReachable(client, mode, REACHED.v03)
-        const { evaluation } = await exitCriteriaV03Flow(call, dirs.v03)
-        // the solid tabs of the imported enclosure outline (tab bands on its fitted arcs,
-        // geometry/tab-bands.ts)
-        expectEvaluated(evaluation)
-        // code mode made its calls as scripts
-        expect(scripts.count).toBeGreaterThan(0)
-        await client.close()
-        expect(stderr.join('')).toBe('')
-      })
-    },
-  )
+    it('runs the v0.3 flow (SVG shapes, Shape Editor, shape operations, two setups) through MCP tools', async () => {
+      const { client, call, stderr, scripts } = await connectMcp(dirs.v03, mode)
+      await expectReachable(client, mode, REACHED.v03)
+      const { evaluation } = await exitCriteriaV03Flow(call, dirs.v03)
+      // the solid tabs of the imported enclosure outline (tab bands on its fitted arcs,
+      // geometry/tab-bands.ts)
+      expectEvaluated(evaluation)
+      // code mode made its calls as scripts
+      expect(scripts.count).toBeGreaterThan(0)
+      await client.close()
+      expect(stderr.join('')).toBe('')
+    }, 180_000)
+  })
 
-  describe(`exit criteria headless: dfyom mcp --tools ${mode}, v0.4`, { timeout: 180_000 }, () => {
+  describe(`exit criteria headless: dfyom mcp --tools ${mode}, v0.4`, () => {
     it('runs the v0.4 flow (holes, Clones, chamfers, the lid) through MCP tools', async () => {
       const { client, call, stderr, scripts } = await connectMcp(dirs.v04, mode)
       await expectReachable(client, mode, REACHED.v04)
@@ -290,66 +282,52 @@ function heavySuites(mk: (name: string) => string): void {
       expect(stderr.join('')).toBe('')
       expect(stats.calls - stats.polls).toBeLessThanOrEqual(CALL_BUDGET.calls)
       expect(stats.largest.bytes, stats.largest.name).toBeLessThanOrEqual(CALL_BUDGET.resultBytes)
-    })
+    }, 180_000)
   })
 
   // hardening DF78: docs/modes/alignment.md#implementation-slice-2
-  describe(
-    `exit criteria headless: dfyom mcp --tools ${mode}, alignment phase 1`,
-    { timeout: 180_000 },
-    () => {
-      it('cuts aids in the Top, aligns the flipped Bottom on them and runs both setups', async () => {
-        const { client, call, stderr, scripts } = await connectMcp(dirs.align, mode)
-        await expectReachable(client, mode, REACHED.align)
-        await exitCriteriaAlignmentFlow(call, dirs.align)
-        // code mode made its calls as scripts
-        expect(scripts.count).toBeGreaterThan(0)
-        await client.close()
-        expect(stderr.join('')).toBe('')
-      })
-    },
-  )
+  describe(`exit criteria headless: dfyom mcp --tools ${mode}, alignment phase 1`, () => {
+    it('cuts aids in the Top, aligns the flipped Bottom on them and runs both setups', async () => {
+      const { client, call, stderr, scripts } = await connectMcp(dirs.align, mode)
+      await expectReachable(client, mode, REACHED.align)
+      await exitCriteriaAlignmentFlow(call, dirs.align)
+      // code mode made its calls as scripts
+      expect(scripts.count).toBeGreaterThan(0)
+      await client.close()
+      expect(stderr.join('')).toBe('')
+    }, 180_000)
+  })
 
   // hardening DF91: docs/modes/split-parts.md#implementation-4a, #implementation-4b (dowels, keys), #implementation-4c (split to fit), #implementation-4d (fingers), #implementation-4e (shape lines)
-  describe(
-    `exit criteria headless: dfyom mcp --tools ${mode}, split parts 4a`,
-    { timeout: 300_000 },
-    () => {
-      it('splits the enclosure by a level, the level and two lines, the level with dowels, the 600 × 400 panel with a puzzle key and its Test fit coupon, the enclosure split to fit a library board, a shelf longer than the travel with a finger joint, a round table top split by a curved line with keys; every piece runs', async () => {
-        const { client, call, stderr, scripts } = await connectMcp(dirs.split, mode)
-        await expectReachable(client, mode, REACHED.split)
-        const r = await exitCriteriaSplitFlow(call, dirs.split)
-        // code mode made its calls as scripts
-        expect(scripts.count).toBeGreaterThan(0)
-        await client.close()
-        expect(stderr.join('')).toBe('')
-        expect(r.pieces).toBe(30)
-      })
-    },
-  )
+  describe(`exit criteria headless: dfyom mcp --tools ${mode}, split parts 4a`, () => {
+    it('splits the enclosure by a level, the level and two lines, the level with dowels, the 600 × 400 panel with a puzzle key and its Test fit coupon, the enclosure split to fit a library board, a shelf longer than the travel with a finger joint, a round table top split by a curved line with keys; every piece runs', async () => {
+      const { client, call, stderr, scripts } = await connectMcp(dirs.split, mode)
+      await expectReachable(client, mode, REACHED.split)
+      const r = await exitCriteriaSplitFlow(call, dirs.split)
+      // code mode made its calls as scripts
+      expect(scripts.count).toBeGreaterThan(0)
+      await client.close()
+      expect(stderr.join('')).toBe('')
+      expect(r.pieces).toBe(30)
+    }, 300_000)
+  })
 
   // v0.4-llm-first X1: docs/plans/v0.4-llm-first.md#exit-criteria
-  describe(
-    `exit criteria headless: dfyom mcp --tools ${mode}, v0.4-llm-first`,
-    { timeout: 180_000 },
-    () => {
-      it('rebuilds the enclosure base from its STL, held by toe clamps, within the exit numbers', async () => {
-        const { client, call, stderr, scripts } = await connectMcp(dirs.llm, mode)
-        // tools/list within the mode's budget (llm-api.md § Size budget, § Listings)
-        const { tools } = await client.listTools()
-        expect(JSON.stringify({ tools }).length).toBeLessThanOrEqual(CODE_TOOLS_LIST_BUDGET_CHARS)
-        await expectReachable(client, mode, REACHED.llm)
-        // the same golden programs as the batch run: byte-equal
-        const { stats } = await exitCriteriaLlmFirstFlow(call, dirs.llm)
-        // code mode made its calls as scripts
-        expect(scripts.count).toBeGreaterThan(0)
-        await client.close()
-        expect(stderr.join('')).toBe('')
-        expect(stats.calls).toBeLessThanOrEqual(EXIT_NUMBERS.calls)
-        expect(stats.largest.bytes, stats.largest.name).toBeLessThanOrEqual(
-          EXIT_NUMBERS.resultBytes,
-        )
-      })
-    },
-  )
+  describe(`exit criteria headless: dfyom mcp --tools ${mode}, v0.4-llm-first`, () => {
+    it('rebuilds the enclosure base from its STL, held by toe clamps, within the exit numbers', async () => {
+      const { client, call, stderr, scripts } = await connectMcp(dirs.llm, mode)
+      // tools/list within the mode's budget (llm-api.md § Size budget, § Listings)
+      const { tools } = await client.listTools()
+      expect(JSON.stringify({ tools }).length).toBeLessThanOrEqual(CODE_TOOLS_LIST_BUDGET_CHARS)
+      await expectReachable(client, mode, REACHED.llm)
+      // the same golden programs as the batch run: byte-equal
+      const { stats } = await exitCriteriaLlmFirstFlow(call, dirs.llm)
+      // code mode made its calls as scripts
+      expect(scripts.count).toBeGreaterThan(0)
+      await client.close()
+      expect(stderr.join('')).toBe('')
+      expect(stats.calls).toBeLessThanOrEqual(EXIT_NUMBERS.calls)
+      expect(stats.largest.bytes, stats.largest.name).toBeLessThanOrEqual(EXIT_NUMBERS.resultBytes)
+    }, 180_000)
+  })
 }

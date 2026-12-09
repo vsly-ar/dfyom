@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The hole inspector (v0.4 U2) against the fake bridge bound to a real design runtime: groups and
 // the section illustration, the fastener refill with its undo toast, the custom-size note with
 // "Use …", the disabled tap drill with its reason, countersink, the Tools group (one tool field

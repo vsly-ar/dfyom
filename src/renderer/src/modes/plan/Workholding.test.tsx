@@ -1,3 +1,4 @@
+// @module-tag heavy
 // "Workholding" in the setup inspector (docs/modes/workholding.md#ui-summary) against the fake
 // bridge bound to a real project runtime (core plan fixture, one Top setup): the empty note, the
 // Add menu, an item's summary and fields (each change one `plan.workholding.set` with the whole

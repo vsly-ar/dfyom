@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Spec: docs/modes/alignment.md (Alignment aids, Implementation (slice 2)).
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
@@ -93,7 +94,7 @@ function zRange(tp: Toolpath): { min: number; max: number } {
   return { min, max }
 }
 
-describe('alignment aids (S13–S19)', { timeout: 60_000 }, () => {
+describe('alignment aids (S13–S19)', () => {
   it('mark depth follows the V-bit angle', () => {
     expect(markDepth(1, 90)).toBeCloseTo(0.5)
     expect(markDepth(1, 60)).toBeCloseTo(0.866, 3)
@@ -302,7 +303,7 @@ describe('alignment aids (S13–S19)', { timeout: 60_000 }, () => {
 })
 
 // DF83: every sensible parameter of an aid is editable like any plan operation
-describe('aid parameters (DF83)', { timeout: 60_000 }, () => {
+describe('aid parameters (DF83)', () => {
   const oneHole = async () => {
     const { s, planId } = await twoSided()
     const first = s.plan(planId).setups[0]!

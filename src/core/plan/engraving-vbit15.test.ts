@@ -1,3 +1,4 @@
+// @module-tag heavy
 // DF123 (TG #407): a 15° engraving V-bit, now that a chamfer mill's included angle goes down to
 // 10°. Added to the library, it is the engraved pattern's auto tool (the only V-bit); the groove
 // width read-out (`maxWidth`) is its own, the plan takes it with modest F10 feeds and the export
@@ -46,7 +47,7 @@ interface OpView {
   feeds: Record<string, { value: number; source: string } | null>
 }
 
-describe('DF123: an engraved pattern with a 15° V-bit', { timeout: 60_000 }, () => {
+describe('DF123: an engraved pattern with a 15° V-bit', () => {
   it('groove width, plan with the V-bit, modest feeds, export to the deepest level', async () => {
     const svc = {
       region2d,

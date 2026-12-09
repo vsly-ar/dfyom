@@ -117,7 +117,7 @@ describe('evaluatePart: test part', () => {
   // under a loaded parallel `npm test` (docs/conventions/testing.md#commands)
   it(
     'frees every WASM object and keeps the heap flat over repeated evaluations',
-    { timeout: 60_000 },
+    { tags: ['heavy'] },
     async () => {
       const hosted = expectOk(await loadManifold(nodeManifoldSource()))
       const run = () => expectOk(hosted.withSolids((s) => evaluatePart(testPart(), s)))
@@ -313,7 +313,7 @@ describe('evaluatePart: edge cases', () => {
 
   // a part per corner size and side: ~1 s alone, several times that
   // under a loaded parallel `npm test` (docs/conventions/testing.md#commands)
-  it('evaluates tabs over corners of every size on both profile sides', { timeout: 60_000 }, () => {
+  it('evaluates tabs over corners of every size on both profile sides', { tags: ['heavy'] }, () => {
     for (const side of ['outside', 'inside'] as const)
       for (const cornerRadius of [0, 0.5, 2, 5, 9.5])
         for (const [count, width] of [
@@ -630,7 +630,7 @@ describe('evaluatePart: seeded random valid parameters', () => {
 
   // 40 seeded parts: ~1 s alone, several times that
   // under a loaded parallel `npm test` (docs/conventions/testing.md#commands)
-  it('evaluates 40 random parts without error or air triangles', { timeout: 60_000 }, () => {
+  it('evaluates 40 random parts without error or air triangles', { tags: ['heavy'] }, () => {
     const rand = rng(20261117)
     const between = (lo: number, hi: number) => lo + (hi - lo) * rand()
     for (let i = 0; i < 40; i++) {

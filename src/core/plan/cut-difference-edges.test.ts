@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Cut state C4 follow-up (hardening DF135): a recut Line or chamfer cuts only the difference where
 // its as-cut twin is the same cut, less deep or less wide. Heightmap oracle as cut-difference.test.ts:
 // the run's program, then the new one, against one program of the edited design from the raw

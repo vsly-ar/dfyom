@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Engraved patterns E1 headless: a Line fluting an open curve from 0.2 to 1.5 mm with a 60° V-bit
 // on a lid, through `dfyom batch` and the agent's tools only: the shape, `design.line.add` with a
 // `{ start, end }` depth, the plan (the V-bit chosen from the library), the toolpath, the export
@@ -40,7 +41,7 @@ const V_BIT = {
   ],
 }
 
-describe('E1: a Line fluting 0.2 → 1.5 mm with a V-bit, headless', { timeout: 180_000 }, () => {
+describe('E1: a Line fluting 0.2 → 1.5 mm with a V-bit, headless', () => {
   it('designs, plans, exports and runs the line on the virtual machine', async () => {
     const cli = spawnCli(['batch'], t.dir)
     const call = async (name: string, args: object = {}): Promise<CallResult> => {
@@ -157,5 +158,5 @@ describe('E1: a Line fluting 0.2 → 1.5 mm with a V-bit, headless', { timeout: 
     await ok('project.save', { target: join(t.dir, 'line-lid.dfyom') })
     cli.end()
     expect(await cli.exited).toMatchObject({ code: 0, stderr: '' })
-  })
+  }, 180_000)
 })

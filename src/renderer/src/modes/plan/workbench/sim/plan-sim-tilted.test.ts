@@ -1,3 +1,4 @@
+// @module-tag heavy
 // SM-10f: the window's Plan simulation of a tilted setup (the store with its host on this thread):
 // the job laid on the truth, its surface as `tiltedMesh`, ready to play; a seek sends the surface
 // at the new time (less material forward, the start again back); no column tiles. STQ10: rapids

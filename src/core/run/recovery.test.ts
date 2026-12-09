@@ -1,3 +1,4 @@
+// @module-tag heavy
 /**
  * Resume points and the lead-in (hardening DF129, slice RC2): the modal state at a line, the
  * resume points and findings of DFYOM goldens and the DF93 sample files, the suggestion, the
@@ -678,14 +679,10 @@ describe('resumed on the virtual machine', () => {
     },
   )
 
-  it(
-    'a line inside a helix still resumes exactly there (plunging straight down)',
-    { timeout: 60_000 },
-    async () => {
-      const program = fileProgram(GOLDEN.helix)
-      const scan = scanProgram(program.lines)
-      const inside = scan.find((l) => l.arc && l.start[2] !== l.end[2] && l.line > 20)!.line + 1
-      await equivalence(program, [inside], 'inside the helix')
-    },
-  )
+  it('a line inside a helix still resumes exactly there (plunging straight down)', async () => {
+    const program = fileProgram(GOLDEN.helix)
+    const scan = scanProgram(program.lines)
+    const inside = scan.find((l) => l.arc && l.start[2] !== l.end[2] && l.line > 20)!.line + 1
+    await equivalence(program, [inside], 'inside the helix')
+  })
 })

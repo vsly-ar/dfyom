@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Code mode end to end: an SDK client spawns `dfyom mcp` (the bundled CLI, temp data dir) and runs
 // the v0.4-llm-first exit flow (X1, exit-criteria.llm-first.fixture.ts) as two `execute` scripts
 // around the classic `run_connection_open`: script 1 builds the library, the part from its STL
@@ -147,7 +148,7 @@ return out
 
 const withConstants = (code: string, c: unknown) => code.replace('__CONSTANTS__', JSON.stringify(c))
 
-describe('code mode: the X1 flow as scripts through dfyom mcp', { timeout: 600_000 }, () => {
+describe('code mode: the X1 flow as scripts through dfyom mcp', () => {
   it('builds, plans and exports byte-equal to the X1 goldens; machine commands stay classic', async () => {
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -227,5 +228,5 @@ describe('code mode: the X1 flow as scripts through dfyom mcp', { timeout: 600_0
     } finally {
       await client.close()
     }
-  })
+  }, 600_000)
 })

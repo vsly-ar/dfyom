@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Adaptive clearing AC1 (docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes): the
 // level generator's own numbers, and every generated toolpath proved with the engagement oracle
 // (passes at the optimal load; the helix bore and the boundary loop's corners the documented

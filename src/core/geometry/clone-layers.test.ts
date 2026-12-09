@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Clone layers (v0.4, S6 follow-up): clone groups subtracted first in layers of up to
 // CLONE_LAYER, the part after them kept across evaluations. Grouping changes the work, never the
 // part. Doc: docs/architecture/geometry.md#clone-layers
@@ -150,7 +151,7 @@ describe('cloneOrder', () => {
   })
 })
 
-describe('clone layers', { timeout: 60_000 }, () => {
+describe('clone layers', () => {
   it('give the same labelled triangles as layers of 25 (16 counterbored holes)', () => {
     same(run(ungrouped(holes(16))), run(holes(16)))
   })

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Multi-select in the Design navigator (hardening DF135) against the fake bridge bound to a real
 // project runtime: Cmd/Ctrl-click toggles, Shift-click selects a range, Shift+↓ extends, Escape
 // clears; the inspector shows "N items selected" with the bulk actions; a selected row's menu acts

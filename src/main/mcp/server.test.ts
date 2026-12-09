@@ -1,3 +1,4 @@
+// @module-tag heavy
 // MCP server over the SDK's in-memory transport: list, call, errors, progress, resources.
 // Spec: docs/architecture/llm-api.md#testing (MCP server)
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'

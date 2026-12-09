@@ -1,3 +1,4 @@
+// @module-tag heavy
 import { describe, expect, it } from 'vitest'
 import type { Vec2, Vec3 } from '../geometry/model'
 import { line, regionArea, type Loop, type Region } from '../geometry/2d/model'
@@ -515,22 +516,18 @@ describe('generateRegionProfile: tabs', () => {
     }
   })
 
-  it(
-    'generates on the enclosure outline with 2–6 tabs and a tab at 346.91 (known-issue repro)',
-    { timeout: 60_000 },
-    () => {
-      const { outline } = enclosure()
-      const L = chainLength(outline)
-      const cases = [2, 3, 4, 5, 6].map((count) => tabCentres(L, { count }))
-      cases.push([346.91])
-      for (const positions of cases) {
-        const inp = input(outline, { stepdown: 2, tabs: { positions, width: 6, thickness: 2 } })
-        const tp = generateRegionProfile(inp, port).unwrap()
-        expect(checkRules(inp, tp)).toEqual([])
-        expect(atLevel(tp, -4).length).toBeGreaterThan(0)
-      }
-    },
-  )
+  it('generates on the enclosure outline with 2–6 tabs and a tab at 346.91 (known-issue repro)', () => {
+    const { outline } = enclosure()
+    const L = chainLength(outline)
+    const cases = [2, 3, 4, 5, 6].map((count) => tabCentres(L, { count }))
+    cases.push([346.91])
+    for (const positions of cases) {
+      const inp = input(outline, { stepdown: 2, tabs: { positions, width: 6, thickness: 2 } })
+      const tp = generateRegionProfile(inp, port).unwrap()
+      expect(checkRules(inp, tp)).toEqual([])
+      expect(atLevel(tp, -4).length).toBeGreaterThan(0)
+    }
+  })
 
   it('starts mid-way to the next tab when a tab lies at the start point', () => {
     const chain = rect(0, 0, 40, 20)
@@ -761,66 +758,54 @@ function enclosure(): { outline: Loop; cavity: Loop } {
 }
 
 describe('coverage oracle (heightmap)', () => {
-  it(
-    'outside profile of the enclosure outline (X0) with tabs and finishing: no gouge, no leftover, tabs kept',
-    { timeout: 60_000 },
-    () => {
-      const { outline } = enclosure()
-      const positions = [40, 250, 480]
-      const inp = input(outline, {
-        slotWidth: 8,
-        stepdown: 2,
-        tabs: { positions, width: 8, thickness: 2 },
-      })
-      const bands = generalTabBands(outline, positions, 8, -8, 0)
-      const { cov, rules } = cover(inp, { length: 274, width: 202 }, 0.25, bands)
-      expect(rules).toEqual([])
-      expect(cov.gouge).toBe(0)
-      expect(cov.belowFloor).toBe(0)
-      expect(cov.leftover).toBeLessThan(0.5)
-      expect(cov.tabCut).toBe(0)
-      expect(cov.tabKept).toBeGreaterThan(3 * 8 * 8 * 0.8)
-    },
-  )
+  it('outside profile of the enclosure outline (X0) with tabs and finishing: no gouge, no leftover, tabs kept', () => {
+    const { outline } = enclosure()
+    const positions = [40, 250, 480]
+    const inp = input(outline, {
+      slotWidth: 8,
+      stepdown: 2,
+      tabs: { positions, width: 8, thickness: 2 },
+    })
+    const bands = generalTabBands(outline, positions, 8, -8, 0)
+    const { cov, rules } = cover(inp, { length: 274, width: 202 }, 0.25, bands)
+    expect(rules).toEqual([])
+    expect(cov.gouge).toBe(0)
+    expect(cov.belowFloor).toBe(0)
+    expect(cov.leftover).toBeLessThan(0.5)
+    expect(cov.tabCut).toBe(0)
+    expect(cov.tabKept).toBeGreaterThan(3 * 8 * 8 * 0.8)
+  })
 
-  it(
-    'outside profile of the enclosure outline, 6 tabs and one at 346.91 (known-issue repro): tabs kept, no gouge',
-    { timeout: 60_000 },
-    () => {
-      const { outline } = enclosure()
-      const positions = [...tabCentres(chainLength(outline), { count: 6 }), 346.91]
-      const inp = input(outline, {
-        slotWidth: 6,
-        stepdown: 2,
-        tabs: { positions, width: 6, thickness: 2 },
-      })
-      const bands = generalTabBands(outline, positions, 6, -6, 0)
-      const { cov, rules } = cover(inp, { length: 274, width: 202 }, 0.25, bands)
-      expect(rules).toEqual([])
-      expect(cov.gouge).toBe(0)
-      expect(cov.belowFloor).toBe(0)
-      expect(cov.leftover).toBeLessThan(0.5)
-      expect(cov.tabCut).toBe(0)
-      expect(cov.tabKept).toBeGreaterThan(7 * 6 * 6 * 0.8)
-    },
-  )
+  it('outside profile of the enclosure outline, 6 tabs and one at 346.91 (known-issue repro): tabs kept, no gouge', () => {
+    const { outline } = enclosure()
+    const positions = [...tabCentres(chainLength(outline), { count: 6 }), 346.91]
+    const inp = input(outline, {
+      slotWidth: 6,
+      stepdown: 2,
+      tabs: { positions, width: 6, thickness: 2 },
+    })
+    const bands = generalTabBands(outline, positions, 6, -6, 0)
+    const { cov, rules } = cover(inp, { length: 274, width: 202 }, 0.25, bands)
+    expect(rules).toEqual([])
+    expect(cov.gouge).toBe(0)
+    expect(cov.belowFloor).toBe(0)
+    expect(cov.leftover).toBeLessThan(0.5)
+    expect(cov.tabCut).toBe(0)
+    expect(cov.tabKept).toBeGreaterThan(7 * 6 * 6 * 0.8)
+  })
 
-  it(
-    'inside profile of the enclosure cavity (X0): uncut = slot − swept within 1 %',
-    { timeout: 60_000 },
-    () => {
-      const { cavity } = enclosure()
-      const inp = input(cavity, { side: 'inside', slotWidth: 10, stepdown: 7 })
-      const { cov, expectedRest, rules } = cover(inp, { length: 274, width: 202 }, 0.25)
-      expect(rules).toEqual([])
-      expect(cov.gouge).toBe(0)
-      expect(cov.belowFloor).toBe(0)
-      expect(cov.leftover).toBeLessThan(0.5)
-      expect(Math.abs(cov.rest - expectedRest)).toBeLessThan(0.01 * expectedRest + 2)
-    },
-  )
+  it('inside profile of the enclosure cavity (X0): uncut = slot − swept within 1 %', () => {
+    const { cavity } = enclosure()
+    const inp = input(cavity, { side: 'inside', slotWidth: 10, stepdown: 7 })
+    const { cov, expectedRest, rules } = cover(inp, { length: 274, width: 202 }, 0.25)
+    expect(rules).toEqual([])
+    expect(cov.gouge).toBe(0)
+    expect(cov.belowFloor).toBe(0)
+    expect(cov.leftover).toBeLessThan(0.5)
+    expect(Math.abs(cov.rest - expectedRest)).toBeLessThan(0.01 * expectedRest + 2)
+  })
 
-  it('blind groove on an open path, wide slot: no gouge, no leftover', { timeout: 60_000 }, () => {
+  it('blind groove on an open path, wide slot: no gouge, no leftover', () => {
     const path = hook(15, 15)
     const inp = input(path, {
       closed: false,
@@ -838,58 +823,48 @@ describe('coverage oracle (heightmap)', () => {
     expect(cov.rest).toBeLessThan(expectedRest + 0.5)
   })
 
-  it(
-    'a step (blind outside and inside, DF53): no gouge, no leftover, stops at its depth',
-    {
-      timeout: 60_000,
-    },
-    () => {
-      for (const side of ['outside', 'inside'] as const) {
-        const inp = input(bracket(20, 20), {
-          side,
-          through: false,
-          depth: 2,
-          slotWidth: 9,
-          stepdown: 1,
-        })
-        const { cov, expectedRest, rules } = cover(inp, { length: 85, width: 75 }, 0.1)
-        expect(rules).toEqual([])
-        expect(cov.gouge).toBe(0)
-        expect(cov.belowFloor).toBe(0)
-        expect(cov.leftover).toBeLessThan(0.05)
-        expect(cov.rest).toBeLessThan(expectedRest + 0.5)
-        const tp = generateRegionProfile(inp, port).unwrap()
-        const zs = walk(tp).map((s) => s.move.to[2])
-        // no breakthrough: the step's floor is the lowest point
-        expect(Math.min(...zs)).toBeCloseTo(-2, 9)
-      }
-    },
-  )
+  it('a step (blind outside and inside, DF53): no gouge, no leftover, stops at its depth', () => {
+    for (const side of ['outside', 'inside'] as const) {
+      const inp = input(bracket(20, 20), {
+        side,
+        through: false,
+        depth: 2,
+        slotWidth: 9,
+        stepdown: 1,
+      })
+      const { cov, expectedRest, rules } = cover(inp, { length: 85, width: 75 }, 0.1)
+      expect(rules).toEqual([])
+      expect(cov.gouge).toBe(0)
+      expect(cov.belowFloor).toBe(0)
+      expect(cov.leftover).toBeLessThan(0.05)
+      expect(cov.rest).toBeLessThan(expectedRest + 0.5)
+      const tp = generateRegionProfile(inp, port).unwrap()
+      const zs = walk(tp).map((s) => s.move.to[2])
+      // no breakthrough: the step's floor is the lowest point
+      expect(Math.min(...zs)).toBeCloseTo(-2, 9)
+    }
+  })
 
-  it(
-    'bracket outside and on, wide slots, with tabs: no gouge, no leftover',
-    { timeout: 60_000 },
-    () => {
-      const chain = bracket(20, 20)
-      const positions = [25, 50 + (10 * Math.PI) / 4, 150]
-      for (const side of ['outside', 'inside', 'on'] as const) {
-        const sw = 11
-        const inp = input(chain, {
-          side,
-          slotWidth: sw,
-          stepdown: 3,
-          tabs: { positions, width: 5, thickness: 2 },
-        })
-        const [lo, hi] = side === 'on' ? [-sw / 2, sw / 2] : side === 'outside' ? [-sw, 0] : [0, sw]
-        const bands = generalTabBands(chain, positions, 5, lo, hi)
-        const { cov, rules } = cover(inp, { length: 100, width: 80 }, 0.1, bands)
-        expect(rules).toEqual([])
-        expect(cov.gouge).toBe(0)
-        expect(cov.belowFloor).toBe(0)
-        expect(cov.leftover).toBeLessThan(0.05)
-        expect(cov.tabCut).toBe(0)
-        expect(cov.tabKept).toBeGreaterThan(0)
-      }
-    },
-  )
+  it('bracket outside and on, wide slots, with tabs: no gouge, no leftover', () => {
+    const chain = bracket(20, 20)
+    const positions = [25, 50 + (10 * Math.PI) / 4, 150]
+    for (const side of ['outside', 'inside', 'on'] as const) {
+      const sw = 11
+      const inp = input(chain, {
+        side,
+        slotWidth: sw,
+        stepdown: 3,
+        tabs: { positions, width: 5, thickness: 2 },
+      })
+      const [lo, hi] = side === 'on' ? [-sw / 2, sw / 2] : side === 'outside' ? [-sw, 0] : [0, sw]
+      const bands = generalTabBands(chain, positions, 5, lo, hi)
+      const { cov, rules } = cover(inp, { length: 100, width: 80 }, 0.1, bands)
+      expect(rules).toEqual([])
+      expect(cov.gouge).toBe(0)
+      expect(cov.belowFloor).toBe(0)
+      expect(cov.leftover).toBeLessThan(0.05)
+      expect(cov.tabCut).toBe(0)
+      expect(cov.tabKept).toBeGreaterThan(0)
+    }
+  })
 })

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // DF280: a sloped pocket through the plan's public commands: stepped roughing and the slope
 // finish (`<op>_slope`, own tool), swept onto a fine height field: no point below the sloped
 // plane (no gouge), the cusp after the finish within the scallop, no rapid into material; a
@@ -236,7 +237,7 @@ class Field {
 
 const toolOf = (tp: { readonly cutter: ToolpathTool }): ToolpathTool => tp.cutter
 
-describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
+describe('sloped floors in the plan (DF280)', () => {
   it('roughs in steps, finishes with a ball: no gouge, cusp within the scallop, no rapid in material', async () => {
     const { ops, update, feeds, toolpath, warnings } = await sloped([
       { center: ['40', '25'], length: '50', width: '30', depth: '2', angle: '15°' },
@@ -280,7 +281,7 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
     expect(
       warnings().filter((w) => w.planOperationId?.startsWith(pocket.id) && w.severity === 'error'),
     ).toEqual([])
-  })
+  }, 180_000)
 
   it('a V-bit whose flank lies on the slope: few passes, the same surface', async () => {
     // 45° slope ⇔ a 90° V-bit's flank
@@ -336,7 +337,7 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
     const w = warnings().find((x) => x.rule === 'slopeFlank')
     expect(w?.severity).toBe('warning')
     expect(w?.params).toMatchObject({ match: 140 })
-  })
+  }, 180_000)
 
   it('DF299: a slope finish by default when a tool fits; removed, a rebuild leaves it out', async () => {
     const pocket = {
@@ -393,7 +394,7 @@ describe('sloped floors in the plan (DF280)', { timeout: 180_000 }, () => {
         .some((p) => p.type === 'slope'),
     ).toBe(false)
     expect(none.warnings().some((w) => w.rule === 'slopeSteps')).toBe(true)
-  })
+  }, 180_000)
 
   it('two overlapping slopes (10° and 20°) and a flat pocket over them: no gouge below either', async () => {
     const { ops, update, feeds, chain } = await sloped([

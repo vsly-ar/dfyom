@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Manual machine control without a project (hardening DF80): a session with no bound project
 // runs the manual-control run commands on the host's machine-scope dispatcher (in-process machine
 // host, time scale max); plan runs still need a project; a bound session shares the connection.
@@ -42,7 +43,7 @@ async function setup() {
 const rule = (r: Awaited<ReturnType<AgentSession['call']>>) =>
   expectErrCode(r.result, 'input.malformed').issues[0]?.rule
 
-describe('machine scope (DF80)', { timeout: 60_000 }, () => {
+describe('machine scope (DF80)', () => {
   it('is a subset of the project scope: no new tools', async () => {
     const { host } = await setup()
     for (const c of MACHINE_SCOPE_COMMANDS)
@@ -146,7 +147,7 @@ async function connectHomed(t: Awaited<ReturnType<typeof setup>>, by: [number, n
 const fixture = (name: string) =>
   fileURLToPath(new URL(`../../core/run/__fixtures__/${name}`, import.meta.url))
 
-describe('an external gCode file without a project (DF93)', { timeout: 60_000 }, () => {
+describe('an external gCode file without a project (DF93)', () => {
   it('checks and runs a Fusion-style file on the virtual machine, tool changes included', async () => {
     const t = await setup()
     const { ui, agent, value, status } = t

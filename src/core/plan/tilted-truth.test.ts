@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stock model SM-10h (docs/architecture/stock-model.md#sm-10h-implemented): a tilted setup reads
 // the truth before it. SM-10c's 3+2 plan with a 40 × 30 top pocket 8 mm deep over the plane
 // pocket (`cover`) and a second, inner plane pocket of the same tool (`inner`):

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stock model SM-10d (docs/architecture/stock-model.md#sm-10d-implemented): SM-10c's known limits
 // closed. The machine checks read the posed stock (a tilted setup's box on its fixture, `setupPosedSize`):
 // the travel, the fixture's height in the Z stack and its unknown warning; alignment points on a

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // "New tool…" and "New machine…" in plan mode against the fake bridge bound to a real project
 // runtime (core plan fixture, in-memory library): the forms add the item with `library.*.add`,
 // the tool is assigned to the plan operation, the machine set on the plan or offered to "Create

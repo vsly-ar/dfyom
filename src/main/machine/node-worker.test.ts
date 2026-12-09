@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The machine host in a real `worker_threads` worker (bundled entry, global-setup.ts): the test
 // part at `max` speed end to end, and a host crash. Spec: docs/modes/run-v0.1.md#testing
 import { afterEach, describe, expect, inject, it } from 'vitest'
@@ -41,7 +42,7 @@ function client(): { c: MachineClient; handles: MachineHostHandle[]; logs: LogRe
 const settings = () =>
   Object.fromEntries(Object.entries(machineSettings(testMachine())).map(([k, v]) => [k, v]))
 
-describe('machine host in worker_threads', { timeout: 60_000 }, () => {
+describe('machine host in worker_threads', () => {
   it('runs the test part at max speed end to end, continuing each tool change', async () => {
     const { c, logs } = client()
     const e = expectOk(exportProgram({ ...testPartExport(), workZero: WORK_ZERO }, OPTS))

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // As-cut placement frozen at mark time (hardening DF250): a run mark records what the machine
 // removed, so its as-cut geometry must land where the run cut it, whatever was edited since.
 // Clones: copies added, spacing changed, the source moved, copies skipped and back, another
@@ -349,5 +350,5 @@ describe('what a cut unit stands on (DF250)', () => {
       ),
     } as PartDTO
     expect(cutChangedUnits(renamed).has('pocket2')).toBe(false)
-  }, 60_000)
+  })
 })

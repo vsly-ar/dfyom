@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Cut state C4 (hardening DF135): an operation a run marked already cut and that was edited since
 // (`plan.cutChanged`) is cut again for the difference only – its as-cut version is a hidden earlier
 // removal. Heightmap oracle: plan 2's program, then the new one, against one program of the edited

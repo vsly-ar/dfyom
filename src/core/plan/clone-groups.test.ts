@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Clone groups in Plan (hardening DF146 G1): the source operation and its Clones instances share
 // one plan operation for every kind (a pocket, its edge chamfer, a Line); the toolpath joins the
 // instances in path order, each pass named by its instance; one feed edit reaches every
@@ -144,7 +145,7 @@ describe('clone groups in Plan (DF146 G1)', () => {
         '(Pocket 1 + 2 more clones #3)',
       ]).flat(),
     )
-  }, 60_000) // plans and generates nine region toolpaths
+  }) // plans and generates nine region toolpaths
 
   it('one feed edit reaches every instance; a skipped instance leaves the group', async () => {
     const t = await setup()
@@ -188,5 +189,5 @@ describe('clone groups in Plan (DF146 G1)', () => {
       expect.arrayContaining([['pocket1'], ['chamfer1'], ['line1']]),
     )
     expect(t.rows().find((r) => r.ids[0] === 'pocket1')!.id).toBe(pocket.id)
-  }, 60_000)
+  })
 })

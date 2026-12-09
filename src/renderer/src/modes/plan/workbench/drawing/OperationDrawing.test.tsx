@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Plan operation drawing (v0.7 PW9) against the fake bridge bound to a real project runtime
 // with generated toolpaths: a pocket's Drawing (the default) draws the clearing in plan and
 // section with its dimensions; a drag writes one `drawing` offset (undoable, not pending); a

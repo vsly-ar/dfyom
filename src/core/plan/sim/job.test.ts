@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Plan simulation (v0.7 PW10, docs/plans/proposal-plan-workbench.md#implementation-pw10): the
 // job of a scope (every pass before it as the start stock, its own segments timed by the
 // planner) and the column map swept along it, against the offline cut map (`simulateHeightmap`,

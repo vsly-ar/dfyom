@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stock model SM-13 (docs/architecture/stock-model.md#air-cut-trimming-sm-13): air-cut trimming
 // on four plans – a pocket after a larger facing, a rest pass after roughing, a second setup over
 // material the first cleared, a tilted setup after the axis setup – each generated with the flag

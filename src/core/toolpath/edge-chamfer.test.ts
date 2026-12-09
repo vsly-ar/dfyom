@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The edge chamfer generator (edge-chamfers.md E1): one ring per loop of the edge's air region
 // (the rim and each island), at the bevel's tip Z, swept over a heightmap with the cone tip and
 // compared with the bevel (no gouge past it, nothing left on it); path rules, refusals, the

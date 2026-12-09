@@ -102,7 +102,7 @@ async function enclosure() {
 }
 
 describe('X0: the exit part read from its STL (enclosure-exit.testing.ts)', () => {
-  it('placement, levels, sections and holes equal the fixture', { timeout: 60_000 }, async () => {
+  it('placement, levels, sections and holes equal the fixture', { tags: ['heavy'] }, async () => {
     const { imported, find } = await enclosure()
     expectNear(imported.placed, EXIT_PLACED, 'placed')
 

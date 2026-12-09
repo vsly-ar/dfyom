@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Feature UI in design mode (v0.4 task U1) against the fake bridge bound to a real project
 // runtime: the Add menu's groups (kinds without "Add", Bolt hole, tooltips; DF16–DF18), feature
 // rows collapsed by default with nested owned operations (keyboard: → / ←, Alt+↑/↓ moving the

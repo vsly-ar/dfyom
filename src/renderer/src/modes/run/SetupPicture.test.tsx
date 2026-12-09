@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Hardening DF291: the setup-change picture of a tilted setup shows the stock posed on its fixture
 // (the glyph Plan draws, taken into the WCS), its top the face facing most up and the work zero at
 // the hinge edge's end; an axis setup keeps the upright box. axe.
@@ -49,5 +50,5 @@ describe('SetupPicture (DF291)', () => {
     expect(axisSvg!.querySelector('[data-fixture]')).toBeNull()
     expect(container.querySelectorAll('polygon').length).toBeGreaterThan(6)
     await expectNoAxeViolations()
-  }, 60_000)
+  })
 })

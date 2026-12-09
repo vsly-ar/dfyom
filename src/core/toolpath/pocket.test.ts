@@ -1,3 +1,4 @@
+// @module-tag heavy
 import { describe, expect, it } from 'vitest'
 import { offsetContour } from '../geometry/contour'
 import { CHORD_TOLERANCE, type AnalyticContour as Contour } from '../geometry/model'
@@ -184,7 +185,7 @@ describe('generatePocket', () => {
 
   // three pockets checked on a heightmap: ~1 s alone, several times that
   // under a loaded parallel `npm test` (docs/conventions/testing.md#commands)
-  it('clears a circle and a rounded rectangle exactly (flat end mill)', { timeout: 60_000 }, () => {
+  it('clears a circle and a rounded rectangle exactly (flat end mill)', () => {
     checkPocket(pocket({ kind: 'circle', radius: 9 }, 5), endMill(6))
     checkPocket(pocket(rect(40, 25, 4), 8, 0, -0.5), endMill(6))
     checkPocket(pocket(rect(25, 40, 3), 4), endMill(6))
@@ -192,12 +193,12 @@ describe('generatePocket', () => {
 
   // two pockets checked on a heightmap: ~1 s alone, several times that
   // under a loaded parallel `npm test` (docs/conventions/testing.md#commands)
-  it('leaves the floor fillet with a matching bull nose', { timeout: 60_000 }, () => {
+  it('leaves the floor fillet with a matching bull nose', () => {
     checkPocket(pocket(rect(40, 25, 4), 8, 2, -0.5), bullNose(6, 2))
     checkPocket(pocket({ kind: 'circle', radius: 10 }, 4, 1), bullNose(8, 1))
   })
 
-  it('30 seeded random pockets keep every property', { timeout: 60_000 }, () => {
+  it('30 seeded random pockets keep every property', () => {
     const rnd = random(7)
     for (let n = 0; n < 30; n++) {
       const D = [3, 4, 6, 8][Math.floor(rnd() * 4)]!
@@ -239,48 +240,44 @@ describe('generatePocket', () => {
 
   // DF241 stay-down between levels (docs/modes/plan-v0.1.md#pocket-offset-clearing): each level
   // after the first starts where the level above ended (its outermost ring), without a lift
-  it(
-    'stays down between levels: one straight ramp from the level above, or a link and the entry',
-    { timeout: 60_000 }, // two pockets on a heightmap: ~1 s alone
-    () => {
-      const tan = (a: number) => Math.tan((a * Math.PI) / 180)
-      const check = (contour: Contour, entry: 'helix' | 'ramp' | 'plunge') => {
-        const base = pocketInput(stock, pocket(contour, 2), endMill(6))
-        const over = {
-          strategy: { ...base.strategy, entry },
-          cutting: { ...base.cutting, stepdown: 0.5 },
-        }
-        const { input, tp } = checkPocket(pocket(contour, 2), endMill(6), over)
-        const rough = tp.passes.filter((p) => p.kind === 'rough')
-        expect(rough).toHaveLength(4)
-        // no rapid between the first level's first cut and the last level's last (the
-        // roughing's one retract ends the last level)
-        for (const p of rough.slice(1))
-          expect(p.moves.slice(0, -1).filter((m) => m.kind === 'rapid')).toEqual([])
-        expect(rough.slice(0, -1).every((p) => p.moves.at(-1)!.kind !== 'rapid')).toBe(true)
-        const all = steps(tp)
-        const firsts = rough.slice(1).map((p) => all.find((s) => tp.passes[s.pass] === p)!)
-        for (const s of firsts) {
-          // from the level above's Z (0.5 mm up), never steeper than the ramp angle
-          expect(s.from[2] - s.move.to[2]).toBeLessThan(0.5 + 1e-9)
-          if (s.move.kind === 'line' && s.move.role === 'ramp') {
-            const xy = Math.hypot(s.move.to[0] - s.from[0], s.move.to[1] - s.from[1])
-            expect(s.from[2] - s.move.to[2]).toBeLessThanOrEqual(
-              xy * tan(input.strategy.rampAngle) + 1e-9,
-            )
-          }
-        }
-        return firsts.map((s) => s.move.kind === 'line' && s.move.role)
+  it('stays down between levels: one straight ramp from the level above, or a link and the entry', () => {
+    const tan = (a: number) => Math.tan((a * Math.PI) / 180)
+    const check = (contour: Contour, entry: 'helix' | 'ramp' | 'plunge') => {
+      const base = pocketInput(stock, pocket(contour, 2), endMill(6))
+      const over = {
+        strategy: { ...base.strategy, entry },
+        cutting: { ...base.cutting, stepdown: 0.5 },
       }
-      // 40 × 30: the way from the outermost ring to the innermost is long enough to ramp
-      expect(check(rect(40, 30, 4), 'helix')).toEqual(['ramp', 'ramp', 'ramp'])
-      // a plunge entry: a link at the level above to the centre, then the plunge
-      expect(check(rect(40, 30, 4), 'plunge')).toEqual(['link', 'link', 'link'])
-      // 30 × 10: the way across is shorter than D (ramp length 9.5 mm at 3°): a link, then the
-      // pocket's ramp entry from there
-      expect(check(rect(30, 10, 3), 'ramp')).toEqual(['link', 'link', 'link'])
-    },
-  )
+      const { input, tp } = checkPocket(pocket(contour, 2), endMill(6), over)
+      const rough = tp.passes.filter((p) => p.kind === 'rough')
+      expect(rough).toHaveLength(4)
+      // no rapid between the first level's first cut and the last level's last (the
+      // roughing's one retract ends the last level)
+      for (const p of rough.slice(1))
+        expect(p.moves.slice(0, -1).filter((m) => m.kind === 'rapid')).toEqual([])
+      expect(rough.slice(0, -1).every((p) => p.moves.at(-1)!.kind !== 'rapid')).toBe(true)
+      const all = steps(tp)
+      const firsts = rough.slice(1).map((p) => all.find((s) => tp.passes[s.pass] === p)!)
+      for (const s of firsts) {
+        // from the level above's Z (0.5 mm up), never steeper than the ramp angle
+        expect(s.from[2] - s.move.to[2]).toBeLessThan(0.5 + 1e-9)
+        if (s.move.kind === 'line' && s.move.role === 'ramp') {
+          const xy = Math.hypot(s.move.to[0] - s.from[0], s.move.to[1] - s.from[1])
+          expect(s.from[2] - s.move.to[2]).toBeLessThanOrEqual(
+            xy * tan(input.strategy.rampAngle) + 1e-9,
+          )
+        }
+      }
+      return firsts.map((s) => s.move.kind === 'line' && s.move.role)
+    }
+    // 40 × 30: the way from the outermost ring to the innermost is long enough to ramp
+    expect(check(rect(40, 30, 4), 'helix')).toEqual(['ramp', 'ramp', 'ramp'])
+    // a plunge entry: a link at the level above to the centre, then the plunge
+    expect(check(rect(40, 30, 4), 'plunge')).toEqual(['link', 'link', 'link'])
+    // 30 × 10: the way across is shorter than D (ramp length 9.5 mm at 3°): a link, then the
+    // pocket's ramp entry from there
+    expect(check(rect(30, 10, 3), 'ramp')).toEqual(['link', 'link', 'link'])
+  })
 
   it('falls back from helix to ramp to plunge when the entry does not fit', () => {
     const entryOf = (contour: Contour) => {

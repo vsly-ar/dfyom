@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The plan scene's holder ghost (hardening DF132 H5) against the fake bridge bound to a real
 // project runtime: tool-holder.md's user case (a 25 mm toe clamp 9 mm from a 6 mm deep pocket, an
 // ER11 holder). With the tool's 25 mm stickout the ghost stands at the holder collision's first

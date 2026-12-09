@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Regression (LLM black-box test, 2026-11-22, F3): pockets of the enclosure outline inset by a
 // few mm, built the way an agent builds an inset (each arc of the resolved outline scaled about
 // its centre, ends rounded to 0.1 µm), failed at 4.83 and 5.00 mm with "the 2D library returned
@@ -155,41 +156,37 @@ describe('pockets of the enclosure outline inset by 4.70–5.10 mm', () => {
     ['the inset region', insetShape],
     ['a rectangle − keep-outs − the inset', keepOutShape],
   ] as const)
-    it(
-      `${name} at 4.83 mm: no leftover, no gouge, uncut = region − opening`,
-      { timeout: 60_000 },
-      () => {
-        const { region, size } = placed(shape(4.83))
-        const inp = pocketInput(region, size)
-        const tp = generateRegionPocket(inp, port).unwrap()
-        const wall = port.offset(region, R - 1e-4).unwrap()
-        expect(
-          violations(tp, {
-            feedRate: inp.cutting.feedRate,
-            plungeRate: inp.cutting.plungeRate,
-            rampAngle: 3,
-            retractZ: HEIGHTS.retractHeight,
-            lowRapids: true,
-            clearanceZ: HEIGHTS.clearanceHeight,
-            targetZ: -1,
-            contains: (p: Vec3) =>
-              p[2] > 1e-9 || (p[2] >= -1 - 1e-9 && port.contains(wall, [p[0], p[1]])),
-          }),
-        ).toEqual([])
-        const c0 = port.offset(region, R).unwrap()
-        const cov = regionCoverage(region, c0, tp, D6, size, -1, CELL)
-        const opening = port.offset(c0, -R).unwrap()
-        const rest = port.difference(region, opening).unwrap()
-        const expectedRest = regionArea(rest)
-        expect(cov.gouge).toBe(0)
-        expect(pocketRapids(tp, inp, CELL)).toEqual([])
-        expect(cov.belowFloor).toBe(0)
-        expect(cov.leftover).toBeLessThan(0.5)
-        // + 1 mm² and 0.25 mm² per rest piece (the keep-outs' 8 sharp corners): their boundary
-        // cells classify either way
-        expect(Math.abs(cov.rest - expectedRest)).toBeLessThan(
-          0.01 * expectedRest + 1 + 0.25 * rest.pieces.length,
-        )
-      },
-    )
+    it(`${name} at 4.83 mm: no leftover, no gouge, uncut = region − opening`, () => {
+      const { region, size } = placed(shape(4.83))
+      const inp = pocketInput(region, size)
+      const tp = generateRegionPocket(inp, port).unwrap()
+      const wall = port.offset(region, R - 1e-4).unwrap()
+      expect(
+        violations(tp, {
+          feedRate: inp.cutting.feedRate,
+          plungeRate: inp.cutting.plungeRate,
+          rampAngle: 3,
+          retractZ: HEIGHTS.retractHeight,
+          lowRapids: true,
+          clearanceZ: HEIGHTS.clearanceHeight,
+          targetZ: -1,
+          contains: (p: Vec3) =>
+            p[2] > 1e-9 || (p[2] >= -1 - 1e-9 && port.contains(wall, [p[0], p[1]])),
+        }),
+      ).toEqual([])
+      const c0 = port.offset(region, R).unwrap()
+      const cov = regionCoverage(region, c0, tp, D6, size, -1, CELL)
+      const opening = port.offset(c0, -R).unwrap()
+      const rest = port.difference(region, opening).unwrap()
+      const expectedRest = regionArea(rest)
+      expect(cov.gouge).toBe(0)
+      expect(pocketRapids(tp, inp, CELL)).toEqual([])
+      expect(cov.belowFloor).toBe(0)
+      expect(cov.leftover).toBeLessThan(0.5)
+      // + 1 mm² and 0.25 mm² per rest piece (the keep-outs' 8 sharp corners): their boundary
+      // cells classify either way
+      expect(Math.abs(cov.rest - expectedRest)).toBeLessThan(
+        0.01 * expectedRest + 1 + 0.25 * rest.pieces.length,
+      )
+    })
 })

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The operation inspector for shapes (task U2) against the fake bridge bound to a real dispatcher
 // with the node 2D port: the shape picker (inline kinds, named shapes with "Used by", one update
 // per choice), rotation and mirror, side On set with an open path's pick, the tab positions (Add

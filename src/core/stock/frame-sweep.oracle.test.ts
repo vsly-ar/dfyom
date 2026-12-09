@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stock model SM-10a (docs/architecture/stock-model.md#the-stock-truth-in-any-frame-sm-10a): the
 // tri-dexel swept from tilted setup frames (a stock face turned about one of its edges, as an
 // angle plate, sine vise or wedge holds it) against the independent Manifold oracle: removed

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Map stock surface (v0.5 RV10) in the app against the fake bridge: the Probing section opens it,
 // the grid (columns × rows or a spacing) over the stock top less the margin, the probe check, one
 // `run.machine.surfacePoint` job per point in serpentine order with the travel height following

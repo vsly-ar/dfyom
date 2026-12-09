@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The Plan operation workbench shell (v0.7 PW5) against the fake bridge bound to a real project
 // runtime (core plan fixture): the Plan dock and the canvas control show only with a plan
 // operation selected; the pass list (machining order, the cutting pass's box locked, a finishing

@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The plan inspector's Strategy group and "Show calculation" (v0.2, strategy editing phase 1)
 // against the fake bridge bound to a real project runtime (core plan fixture): choices as
 // segmented controls, the drilling cycle by tool type with "Use default" on a cycle that no

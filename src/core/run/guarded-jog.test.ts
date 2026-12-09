@@ -384,7 +384,7 @@ async function virtualMachine() {
   return { run, status, settle, send, guarded }
 }
 
-describe('guarded jogs on the virtual machine (DF133 RW3)', { timeout: 60_000 }, () => {
+describe('guarded jogs on the virtual machine (DF133 RW3)', { tags: ['heavy'] }, () => {
   it('a step toward the block stops at the margin; further in is blocked; moving out is allowed', async () => {
     const t = await virtualMachine()
     expect(t.status().wpos).toEqual([0, 0, 10])

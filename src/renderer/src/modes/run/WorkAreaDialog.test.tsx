@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Work area (v0.5 RV7, hardening DF268) in the app against the fake bridge, `run.workArea.set` on
 // the real dispatcher (the library machine): the Calibration tab opens it, no hand marking, the
 // stored far mark's `$13n=` line with Apply…, the closed Details, the margin, Clear; axe. The

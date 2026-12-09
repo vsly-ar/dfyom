@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Tiling and the Z touch-off spots and work zero (TG #559, hardening DF184) on a box-shaped
 // board (tiling-box.testing.ts, own geometry): each tile's spot is its own and lies in what
 // that tile (and the ones before) actually cut, and tile 1's zero lies in its reach.

@@ -1,7 +1,8 @@
 // Vitest global setup: bundles the test worker entry, the production worker entry, the machine
 // host entry and the CLI test entry with Vite's build API into temp `.mjs` files,
 // because a worker thread cannot load the TypeScript sources directly. Tests read its path with
-// `inject('workerEntry')`. Doc: docs/architecture/workers.md#testing
+// `inject('workerEntry')`. Only the `app` project runs it (docs/conventions/testing.md#tiers).
+// Doc: docs/architecture/workers.md#testing
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'

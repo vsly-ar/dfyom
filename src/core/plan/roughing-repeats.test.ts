@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Roughing repeats (hardening DF122, slice R5): a Clones of a pocket with roughing plans every
 // instance's roughing in one tool run before the owners, and each owner instance cuts only its
 // rest (the same as its source); a split part's pieces each rough their cell of a pocket crossing

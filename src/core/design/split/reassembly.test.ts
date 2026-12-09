@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The reassembly invariant of split parts 4a (docs/modes/split-parts.md#model): the pieces, each
 // evaluated in its own blank and moved back by its offset, are the source inside their cells; the
 // dowel holes of 4b are the joint and are not compared (docs/modes/split-parts.md#implementation-4b);
@@ -125,81 +126,77 @@ const cases: [string, object, object?][] = [
 ]
 
 describe('reassembly: pieces == source', () => {
-  it.each(cases)(
-    '%s',
-    async (_, split, board) => {
-      const s = await enclosure()
-      if (board !== undefined) await s.run('library.stock.add', { values: board })
-      await s.run('design.split.set', { partId: s.partId, split })
-      const source = evaluate(s, s.partId)
-      const loaded = expectOk(loadPart(s.d.doc, s.partId, 'test'))
-      const planned = expectOk(planPieces(loaded, loaded.dto.split!, region2d))
-      const random = lcg(7)
-      let solid = 0
-      let checked = 0
-      for (const plan of planned.pieces) {
-        const piece = Object.values(s.d.doc.parts).find((p) => p.derivedFrom?.index === plan.n)!
-        const off = piece.offset!.map(mm)
-        const e = evaluate(s, piece.id)
-        // a pocket through the piece maps to an inside profile: its core is waste (an offcut)
-        const pieceLoaded = expectOk(loadPart(s.d.doc, piece.id, 'test'))
-        const geometry = expectOk(toGeometryInput(pieceLoaded.part, pieceLoaded.stock, region2d))
-        const waste = geometry.operations.flatMap((g) =>
-          g.kind === 'profile' && g.side === 'inside' ? [shapeRegion(g.shape)!] : [],
-        )
-        // dowel holes (4b) are the joint, not the source: their columns are not compared
-        const blankW = pieceLoaded.stock.width.canonical
-        const dowels = pieceLoaded.part.operations.flatMap((op, i) => {
-          const g = geometry.operations[i]
-          if (!op.id.startsWith('split1_dowel') || g?.kind !== 'drilling') return []
-          const v = g.direction === '-z' ? blankW - g.center[1] : g.center[1]
-          const depth = g.bottom.kind === 'through' ? 0 : g.bottom.depth
-          const T = pieceLoaded.stock.thickness.canonical
-          const z = g.direction === '-z' ? -T + depth / 2 : -depth / 2
-          return [{ c: [g.center[0], v] as const, r: g.diameter / 2 + 0.01, z }]
-        })
-        // and they are cut: empty at half their depth
-        for (const d of dowels) expect(inside(e, [d.c[0], d.c[1], d.z]), plan.name).toBe(false)
-        const { bounds, band } = plan.cell
-        // 4c: the surplus above the piece is faced off
+  it.each(cases)('%s', async (_, split, board) => {
+    const s = await enclosure()
+    if (board !== undefined) await s.run('library.stock.add', { values: board })
+    await s.run('design.split.set', { partId: s.partId, split })
+    const source = evaluate(s, s.partId)
+    const loaded = expectOk(loadPart(s.d.doc, s.partId, 'test'))
+    const planned = expectOk(planPieces(loaded, loaded.dto.split!, region2d))
+    const random = lcg(7)
+    let solid = 0
+    let checked = 0
+    for (const plan of planned.pieces) {
+      const piece = Object.values(s.d.doc.parts).find((p) => p.derivedFrom?.index === plan.n)!
+      const off = piece.offset!.map(mm)
+      const e = evaluate(s, piece.id)
+      // a pocket through the piece maps to an inside profile: its core is waste (an offcut)
+      const pieceLoaded = expectOk(loadPart(s.d.doc, piece.id, 'test'))
+      const geometry = expectOk(toGeometryInput(pieceLoaded.part, pieceLoaded.stock, region2d))
+      const waste = geometry.operations.flatMap((g) =>
+        g.kind === 'profile' && g.side === 'inside' ? [shapeRegion(g.shape)!] : [],
+      )
+      // dowel holes (4b) are the joint, not the source: their columns are not compared
+      const blankW = pieceLoaded.stock.width.canonical
+      const dowels = pieceLoaded.part.operations.flatMap((op, i) => {
+        const g = geometry.operations[i]
+        if (!op.id.startsWith('split1_dowel') || g?.kind !== 'drilling') return []
+        const v = g.direction === '-z' ? blankW - g.center[1] : g.center[1]
+        const depth = g.bottom.kind === 'through' ? 0 : g.bottom.depth
         const T = pieceLoaded.stock.thickness.canonical
-        const surplus = T - (band.zt - band.zb)
-        if (board !== undefined) {
-          expect(surplus, plan.name).toBeCloseTo(10, 6)
-          const mid = [
-            (bounds.min[0] + bounds.max[0]) / 2 + off[0]!,
-            bounds.min[1] + 3 + off[1]!,
-            -surplus / 2,
-          ] as const
-          expect(inside(e, mid), plan.name).toBe(false)
-        }
-        // the part between its facings: 9.738 below the top, above the bottom
-        const zt = Math.min(band.zt, -9.738)
-        const zb = Math.max(band.zb, -80 + 9.738)
-        for (let k = 0; k < 150; k++) {
-          const p: [number, number, number] = [
-            bounds.min[0] + (0.002 + 0.996 * random()) * (bounds.max[0] - bounds.min[0]),
-            bounds.min[1] + (0.002 + 0.996 * random()) * (bounds.max[1] - bounds.min[1]),
-            zb + (0.002 + 0.996 * random()) * (zt - zb),
-          ]
-          if (!regionContains(plan.cell.region, [p[0], p[1]])) continue
-          if (waste.some((w) => regionContains(w, [p[0] + off[0]!, p[1] + off[1]!]))) continue
-          const q = [p[0] + off[0]!, p[1] + off[1]!] as const
-          if (dowels.some((d) => Math.hypot(q[0] - d.c[0], q[1] - d.c[1]) <= d.r)) continue
-          const want = inside(source, p)
-          const got = inside(e, [p[0] + off[0]!, p[1] + off[1]!, p[2] + off[2]!])
-          expect([plan.n, p, got]).toEqual([plan.n, p, want])
-          checked++
-          if (want) solid++
-        }
+        const z = g.direction === '-z' ? -T + depth / 2 : -depth / 2
+        return [{ c: [g.center[0], v] as const, r: g.diameter / 2 + 0.01, z }]
+      })
+      // and they are cut: empty at half their depth
+      for (const d of dowels) expect(inside(e, [d.c[0], d.c[1], d.z]), plan.name).toBe(false)
+      const { bounds, band } = plan.cell
+      // 4c: the surplus above the piece is faced off
+      const T = pieceLoaded.stock.thickness.canonical
+      const surplus = T - (band.zt - band.zb)
+      if (board !== undefined) {
+        expect(surplus, plan.name).toBeCloseTo(10, 6)
+        const mid = [
+          (bounds.min[0] + bounds.max[0]) / 2 + off[0]!,
+          bounds.min[1] + 3 + off[1]!,
+          -surplus / 2,
+        ] as const
+        expect(inside(e, mid), plan.name).toBe(false)
       }
-      // the sample hit both material and the cavity
-      expect(checked).toBeGreaterThan(50 * planned.pieces.length)
-      expect(solid).toBeGreaterThan(0)
-      expect(solid).toBeLessThan(checked)
-    },
-    60_000,
-  )
+      // the part between its facings: 9.738 below the top, above the bottom
+      const zt = Math.min(band.zt, -9.738)
+      const zb = Math.max(band.zb, -80 + 9.738)
+      for (let k = 0; k < 150; k++) {
+        const p: [number, number, number] = [
+          bounds.min[0] + (0.002 + 0.996 * random()) * (bounds.max[0] - bounds.min[0]),
+          bounds.min[1] + (0.002 + 0.996 * random()) * (bounds.max[1] - bounds.min[1]),
+          zb + (0.002 + 0.996 * random()) * (zt - zb),
+        ]
+        if (!regionContains(plan.cell.region, [p[0], p[1]])) continue
+        if (waste.some((w) => regionContains(w, [p[0] + off[0]!, p[1] + off[1]!]))) continue
+        const q = [p[0] + off[0]!, p[1] + off[1]!] as const
+        if (dowels.some((d) => Math.hypot(q[0] - d.c[0], q[1] - d.c[1]) <= d.r)) continue
+        const want = inside(source, p)
+        const got = inside(e, [p[0] + off[0]!, p[1] + off[1]!, p[2] + off[2]!])
+        expect([plan.n, p, got]).toEqual([plan.n, p, want])
+        checked++
+        if (want) solid++
+      }
+    }
+    // the sample hit both material and the cavity
+    expect(checked).toBeGreaterThan(50 * planned.pieces.length)
+    expect(solid).toBeGreaterThan(0)
+    expect(solid).toBeLessThan(checked)
+  })
 })
 
 // Split parts 4b-2: with keys the pieces meet along the keyed boundary, the knob in the female's
@@ -207,81 +204,77 @@ describe('reassembly: pieces == source', () => {
 // piece, except in the clearance band (the socket around the knob, at most the clearance wide).
 describe('reassembly with keys (4b-2): pieces == source up to the clearance band', () => {
   // fingers (4d): their T-bones are relief, missing from both pieces like the clearance band
-  it.each(['puzzle', 'dovetail', 'finger'] as const)(
-    '%s on the 600 × 400 panel',
-    async (kind) => {
-      const s = await designSetup({ stock: PANEL_STOCK, services: { region2d } })
-      for (const [name, args] of panelCommands(s.partId)) await s.run(name, args)
-      await s.run('design.split.set', {
-        partId: s.partId,
-        split: { lines: [PANEL_LINE], joint: kind },
-      })
-      const source = evaluate(s, s.partId)
-      const loaded = expectOk(loadPart(s.d.doc, s.partId, 'test'))
-      const planned = expectOk(planPieces(loaded, loaded.dto.split!, region2d))
-      expect(planned.keys.keys.length).toBe(kind === 'finger' ? 10 : 2)
-      const pieces = planned.pieces.map((plan) => {
-        const piece = Object.values(s.d.doc.parts).find((p) => p.derivedFrom?.index === plan.n)!
-        // the blank outside the outline's slot stays as an offcut: only the piece is compared
-        const pl = expectOk(loadPart(s.d.doc, piece.id, 'test'))
-        const g = expectOk(toGeometryInput(pl.part, pl.stock, region2d)).operations
-        const at = pl.part.operations.findIndex((o) => o.id === 'split1_outline')
-        const og = g[at]
-        const outline = og?.kind === 'profile' ? shapeRegion(og.shape) : undefined
-        expect(outline).toBeDefined()
-        return { plan, off: piece.offset!.map(mm), e: evaluate(s, piece.id), outline: outline! }
-      })
-      const knobs = planned.keys.keys.map((k) => {
-        const r = expectOk(resolveShape(region2d, [keyItem(k, 'male')]))
-        return r.kind === 'region' ? regionLoops(r.region) : []
-      })
-      const c = planned.keys.keys[0]!.clearance
-      const tBones = planned.keys.keys.flatMap((k) =>
-        k.size.kind !== 'finger'
-          ? []
-          : (['male', 'female'] as const).flatMap((side) =>
-              tBoneCentres(k.size, c, side).map((q) => ({
-                at: [k.at + q[1], k.u + q[0]] as const,
-                r: k.size.fillet + 0.01,
-              })),
-            ),
-      )
-      const inBand = (p: readonly [number, number]) =>
-        knobs.some((loops) => (region2d.distance(loops, p)?.distance ?? Infinity) <= c + 0.01) ||
-        tBones.some((t) => Math.hypot(p[0] - t.at[0], p[1] - t.at[1]) <= t.r)
-      const random = lcg(11)
-      const points: [number, number, number][] = []
-      for (let k = 0; k < 300; k++)
-        points.push([5 + 600 * random(), 5 + 400 * random(), -18 * (0.01 + 0.98 * random())])
-      // and dense around each key, where the pieces meet
-      for (const key of planned.keys.keys)
-        for (let k = 0; k < 250; k++)
-          points.push([
-            key.at - 5 + (key.size.depth + 10) * random(),
-            key.u - key.size.half + 2 * key.size.half * random(),
-            -18 * (0.01 + 0.98 * random()),
-          ])
-      let solid = 0
-      let band = 0
-      for (const p of points) {
-        const want = inside(source, p)
-        const hits = pieces.filter(
-          ({ off, e, outline }) =>
-            regionContains(outline, [p[0] + off[0]!, p[1] + off[1]!]) &&
-            inside(e, [p[0] + off[0]!, p[1] + off[1]!, p[2] + off[2]!]),
-        ).length
-        if (want && hits === 0 && inBand([p[0], p[1]])) {
-          band++
-          continue
-        }
-        expect([p, hits]).toEqual([p, want ? 1 : 0])
-        if (want) solid++
+  it.each(['puzzle', 'dovetail', 'finger'] as const)('%s on the 600 × 400 panel', async (kind) => {
+    const s = await designSetup({ stock: PANEL_STOCK, services: { region2d } })
+    for (const [name, args] of panelCommands(s.partId)) await s.run(name, args)
+    await s.run('design.split.set', {
+      partId: s.partId,
+      split: { lines: [PANEL_LINE], joint: kind },
+    })
+    const source = evaluate(s, s.partId)
+    const loaded = expectOk(loadPart(s.d.doc, s.partId, 'test'))
+    const planned = expectOk(planPieces(loaded, loaded.dto.split!, region2d))
+    expect(planned.keys.keys.length).toBe(kind === 'finger' ? 10 : 2)
+    const pieces = planned.pieces.map((plan) => {
+      const piece = Object.values(s.d.doc.parts).find((p) => p.derivedFrom?.index === plan.n)!
+      // the blank outside the outline's slot stays as an offcut: only the piece is compared
+      const pl = expectOk(loadPart(s.d.doc, piece.id, 'test'))
+      const g = expectOk(toGeometryInput(pl.part, pl.stock, region2d)).operations
+      const at = pl.part.operations.findIndex((o) => o.id === 'split1_outline')
+      const og = g[at]
+      const outline = og?.kind === 'profile' ? shapeRegion(og.shape) : undefined
+      expect(outline).toBeDefined()
+      return { plan, off: piece.offset!.map(mm), e: evaluate(s, piece.id), outline: outline! }
+    })
+    const knobs = planned.keys.keys.map((k) => {
+      const r = expectOk(resolveShape(region2d, [keyItem(k, 'male')]))
+      return r.kind === 'region' ? regionLoops(r.region) : []
+    })
+    const c = planned.keys.keys[0]!.clearance
+    const tBones = planned.keys.keys.flatMap((k) =>
+      k.size.kind !== 'finger'
+        ? []
+        : (['male', 'female'] as const).flatMap((side) =>
+            tBoneCentres(k.size, c, side).map((q) => ({
+              at: [k.at + q[1], k.u + q[0]] as const,
+              r: k.size.fillet + 0.01,
+            })),
+          ),
+    )
+    const inBand = (p: readonly [number, number]) =>
+      knobs.some((loops) => (region2d.distance(loops, p)?.distance ?? Infinity) <= c + 0.01) ||
+      tBones.some((t) => Math.hypot(p[0] - t.at[0], p[1] - t.at[1]) <= t.r)
+    const random = lcg(11)
+    const points: [number, number, number][] = []
+    for (let k = 0; k < 300; k++)
+      points.push([5 + 600 * random(), 5 + 400 * random(), -18 * (0.01 + 0.98 * random())])
+    // and dense around each key, where the pieces meet
+    for (const key of planned.keys.keys)
+      for (let k = 0; k < 250; k++)
+        points.push([
+          key.at - 5 + (key.size.depth + 10) * random(),
+          key.u - key.size.half + 2 * key.size.half * random(),
+          -18 * (0.01 + 0.98 * random()),
+        ])
+    let solid = 0
+    let band = 0
+    for (const p of points) {
+      const want = inside(source, p)
+      const hits = pieces.filter(
+        ({ off, e, outline }) =>
+          regionContains(outline, [p[0] + off[0]!, p[1] + off[1]!]) &&
+          inside(e, [p[0] + off[0]!, p[1] + off[1]!, p[2] + off[2]!]),
+      ).length
+      if (want && hits === 0 && inBand([p[0], p[1]])) {
+        band++
+        continue
       }
-      expect(solid).toBeGreaterThan(400)
-      expect(band).toBeLessThan(kind === 'finger' ? 200 : 40)
-    },
-    60_000,
-  )
+      expect([p, hits]).toEqual([p, want ? 1 : 0])
+      if (want) solid++
+    }
+    expect(solid).toBeGreaterThan(400)
+    expect(band).toBeLessThan(kind === 'finger' ? 200 : 40)
+  })
 })
 
 // Split parts 4d: a half lap. The male keeps the bottom half over the lap, the female the top
@@ -342,7 +335,7 @@ describe('reassembly with a half lap (4d): pieces == source up to the clearance'
     }
     expect(solid).toBeGreaterThan(600)
     expect(band).toBeLessThan(20)
-  }, 60_000)
+  })
 })
 
 // Engraved patterns (engraved-patterns.md § Split pieces): a Line with a ramp (an open path and a
@@ -443,5 +436,5 @@ describe('reassembly with Lines crossing the split (engraved patterns)', () => {
     // the sample hit the grooves and the wood beside them
     expect(empty).toBeGreaterThan(50)
     expect(empty).toBeLessThan(points.length - 50)
-  }, 60_000)
+  })
 })

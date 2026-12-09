@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The bundled CLI, spawned with a temp --data-dir: one-shot save / --no-save, batch across lines,
 // exit codes, tools, and stdout holding only results (no log lines).
 // Spec: docs/architecture/llm-api.md#testing (CLI), #cli
@@ -53,7 +54,7 @@ const file = join(t.dir, 'cli.dfyom')
 const ENCLOSURE = fileURLToPath(ENCLOSURE_STL)
 const ENCLOSURE_SVG = fileURLToPath(ENCLOSURE_SECTIONS_SVG)
 
-describe('dfyom CLI', { timeout: 60_000 }, () => {
+describe('dfyom CLI', () => {
   let stock = ''
   let partId = ''
 

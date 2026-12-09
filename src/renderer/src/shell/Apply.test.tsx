@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Apply in the window (task P3) against the fake bridge bound to a real project runtime (the core
 // plan fixture: the test part, library tools and a machine): the toolbar button appears with the
 // pending count, the field rule (Enter commits and applies, Tab commits only, an invalid value

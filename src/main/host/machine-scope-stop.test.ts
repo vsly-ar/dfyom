@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stop across scopes (hardening DF80): a homing or Probe Z job started without a project is
 // stopped from a project window and by a bound agent, and a project window's job from a window
 // without a project, through every stop path (Q50/Q64: stop paths are every source's). The
@@ -101,7 +102,7 @@ async function setup() {
   }
 }
 
-describe('stop across scopes (DF80)', { timeout: 90_000 }, () => {
+describe('stop across scopes (DF80)', () => {
   it('job.abort of a homing job stops the cycle by a reset (ALARM:6), not only the job', async () => {
     const t = await setup()
     const jobId = await t.homing(t.free)
@@ -110,7 +111,7 @@ describe('stop across scopes (DF80)', { timeout: 90_000 }, () => {
     const s = await t.status()
     expect(s.homed).toBe(false)
     expect(s.alarm?.code).toBe(6)
-  })
+  }, 90_000)
 
   for (const stopper of ['win', 'agent'] as const)
     for (const cycle of ['homing', 'probing'] as const)
@@ -125,7 +126,7 @@ describe('stop across scopes (DF80)', { timeout: 90_000 }, () => {
         // and follows it there (job.get, job.wait)
         expectOk((await by.call('job.get', { jobId })).result)
         await t.expectStopped(by, jobId)
-      })
+      }, 90_000)
 
   for (const stopper of ['win', 'agent'] as const)
     for (const path of ['run.machine.reset', 'run.machine.jogCancel'] as const)
@@ -148,7 +149,7 @@ describe('stop across scopes (DF80)', { timeout: 90_000 }, () => {
           expect((await t.status()).state).toBe('Idle')
           expect((await t.status()).mpos[0]).toBeGreaterThan(-150)
         }
-      })
+      }, 90_000)
 
   // DF82: a job state never claims paused while the machine moves
   // (docs/modes/run.md#1-emergency-stop-stop-and-reset)
@@ -166,7 +167,7 @@ describe('stop across scopes (DF80)', { timeout: 90_000 }, () => {
     expect((await t.status()).state).toMatch(/^Home/)
     expectOk((await t.agent.call('job.abort', { jobId })).result)
     await t.expectStopped(t.agent, jobId)
-  })
+  }, 90_000)
 
   it('job.pause of a Probe Z job holds the machine (Hold:0) from a bound session; resume finishes the probe', async () => {
     const t = await setup()
@@ -192,7 +193,7 @@ describe('stop across scopes (DF80)', { timeout: 90_000 }, () => {
     // the probe went on from where it held: the contact is below the held position
     expect(waited.outcome?.value?.contact[2]).toBeLessThan(z)
     await t.reach(/^Idle/)
-  })
+  }, 90_000)
 
   it('job.abort of a held Probe Z job stops it with a reset', async () => {
     const t = await setup()
@@ -201,7 +202,7 @@ describe('stop across scopes (DF80)', { timeout: 90_000 }, () => {
     expect((await t.status()).state).toBe('Hold:0')
     expectOk((await t.agent.call('job.abort', { jobId })).result)
     await t.expectStopped(t.free, jobId)
-  })
+  }, 90_000)
 
   for (const cycle of ['homing', 'probing'] as const)
     it(`a project window's ${cycle} job stops from a window without a project`, async () => {
@@ -214,7 +215,7 @@ describe('stop across scopes (DF80)', { timeout: 90_000 }, () => {
       await t.expectStopped(t.win, jobId)
       // the stop session ended
       expect(t.host.sessions().some((s) => s.source.id === 'stop-1')).toBe(false)
-    })
+    }, 90_000)
 
   it("a project's job: an unbound agent stops it with run.machine.reset; abortElsewhere skips the own project", async () => {
     const t = await setup()
@@ -226,5 +227,5 @@ describe('stop across scopes (DF80)', { timeout: 90_000 }, () => {
     ).toBeUndefined()
     expectOk((await t.agentFree.call('run.machine.reset', {})).result)
     await t.expectStopped(t.win, jobId)
-  })
+  }, 90_000)
 })

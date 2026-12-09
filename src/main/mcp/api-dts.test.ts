@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The code-mode API's index.d.ts compiles with tsc (strict), and a script against it type-checks.
 // In src/main: it spawns tsc. Spec: docs/architecture/llm-api.md#the-generated-api
 import { spawnSync } from 'node:child_process'
@@ -64,5 +65,5 @@ describe('generated API types', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
-  }, 60_000)
+  })
 })

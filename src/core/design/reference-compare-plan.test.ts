@@ -1,3 +1,4 @@
+// @module-tag heavy
 // The simulated cut against the reference (V3): statistics, the edge band, region causes, the
 // size cap, and X0's numbers on the black-box test's programs against its STL.
 // Spec: docs/modes/deviation.md#result, #implementation-v3
@@ -391,44 +392,38 @@ function enclosure(cell: number): PlanCompareResult {
 
 describe('X0: the enclosure programs against the STL (Q44)', () => {
   // ≈ 1.5 s: both programs swept and the STL mapped at 0.5 mm
-  it(
-    'meets p95/p99 outside the edge band; the drill points break through the floor',
-    { timeout: 60_000 },
-    () => {
-      const r = enclosure(0.5)
-      // Q44: p95 |dev| ≤ 0.05 mm and p99 ≤ 0.1 mm outside the edge band, per face
-      for (const f of r.faces) {
-        expect(f.p95).toBeLessThanOrEqual(0.05)
-        expect(f.p99).toBeLessThanOrEqual(0.1)
-      }
-      expect(r.faces.map((f) => [f.face, f.p95, f.p99])).toEqual([
-        ['stock.top', 0.005, 0.005],
-        ['stock.bottom', 0.001, 0.001],
-      ])
-      expect(JSON.stringify(r).length).toBeLessThanOrEqual(PLAN_RESULT_BYTES_MAX)
-      // the tabs (both faces) and the outline's corner steps come back with their causes
-      const causes = r.regions.map((g) => g.cause ?? 'none')
-      expect(causes.filter((c) => c === 'tab').length).toBeGreaterThanOrEqual(8)
-      expect(causes.filter((c) => c === 'toolRadius')).toHaveLength(2)
-      // Q44 misses here: the 2.5 mm drill's point reaches 5.559 mm into the bottom, 0.374 mm past
-      // the 5.185 mm the cavity leaves, at all four holes; seen from both faces (8 regions over
-      // 0.5 mm without a cause; a real defect of the black-box programs, not of the check)
-      const unexplained = r.regions.filter(
-        (g) => g.cause === undefined && g.maxDev > EXPLAIN_OVER_MM,
-      )
-      expect(r.unexplained).toBe(8)
-      expect(unexplained.map((g) => [g.face, g.sign, g.operationId])).toEqual([
-        ['stock.bottom', 'overcut', '-z/program-2'],
-        ['stock.bottom', 'overcut', '-z/program-2'],
-        ['stock.bottom', 'overcut', '-z/program-2'],
-        ['stock.bottom', 'overcut', '-z/program-2'],
-        ['stock.top', 'overcut', '+z/program-1'],
-        ['stock.top', 'overcut', '+z/program-1'],
-        ['stock.top', 'overcut', '+z/program-1'],
-        ['stock.top', 'overcut', '+z/program-1'],
-      ])
-    },
-  )
+  it('meets p95/p99 outside the edge band; the drill points break through the floor', () => {
+    const r = enclosure(0.5)
+    // Q44: p95 |dev| ≤ 0.05 mm and p99 ≤ 0.1 mm outside the edge band, per face
+    for (const f of r.faces) {
+      expect(f.p95).toBeLessThanOrEqual(0.05)
+      expect(f.p99).toBeLessThanOrEqual(0.1)
+    }
+    expect(r.faces.map((f) => [f.face, f.p95, f.p99])).toEqual([
+      ['stock.top', 0.005, 0.005],
+      ['stock.bottom', 0.001, 0.001],
+    ])
+    expect(JSON.stringify(r).length).toBeLessThanOrEqual(PLAN_RESULT_BYTES_MAX)
+    // the tabs (both faces) and the outline's corner steps come back with their causes
+    const causes = r.regions.map((g) => g.cause ?? 'none')
+    expect(causes.filter((c) => c === 'tab').length).toBeGreaterThanOrEqual(8)
+    expect(causes.filter((c) => c === 'toolRadius')).toHaveLength(2)
+    // Q44 misses here: the 2.5 mm drill's point reaches 5.559 mm into the bottom, 0.374 mm past
+    // the 5.185 mm the cavity leaves, at all four holes; seen from both faces (8 regions over
+    // 0.5 mm without a cause; a real defect of the black-box programs, not of the check)
+    const unexplained = r.regions.filter((g) => g.cause === undefined && g.maxDev > EXPLAIN_OVER_MM)
+    expect(r.unexplained).toBe(8)
+    expect(unexplained.map((g) => [g.face, g.sign, g.operationId])).toEqual([
+      ['stock.bottom', 'overcut', '-z/program-2'],
+      ['stock.bottom', 'overcut', '-z/program-2'],
+      ['stock.bottom', 'overcut', '-z/program-2'],
+      ['stock.bottom', 'overcut', '-z/program-2'],
+      ['stock.top', 'overcut', '+z/program-1'],
+      ['stock.top', 'overcut', '+z/program-1'],
+      ['stock.top', 'overcut', '+z/program-1'],
+      ['stock.top', 'overcut', '+z/program-1'],
+    ])
+  })
 })
 
 // ── the command on the enclosure: a plan made in the app (headless) ───────────────────────────
@@ -512,52 +507,46 @@ async function comparePlan(s: CompareSetup, source: object) {
 }
 
 describe('design.reference.compare { source: plan } (headless, the enclosure)', () => {
-  it(
-    'generates the toolpaths, compares both faces and names what the design leaves out',
-    { timeout: 60_000 },
-    async () => {
-      const { s, planId } = await enclosurePlan()
-      const r = expectOk(await comparePlan(s, { planId })) as PlanCompareResult & { planId: string }
-      expect(r).toMatchObject({ source: 'plan', method: 'heightmap', cell: 0.5, planId })
-      expect(JSON.stringify(r).length).toBeLessThanOrEqual(PLAN_RESULT_BYTES_MAX)
-      // every operation generated on the way (the cache holds them now)
-      const ops = s.d.doc.plans[planId]!.setups.flatMap((x) => x.operations.map((o) => o.id))
-      const plan = s.d.doc.plans[planId]!
-      /** The plan operation of the design operation of a kind (one each). */
-      const opOf = (kind: string) =>
-        plan.setups
-          .flatMap((x) => x.operations)
-          .find((o) => o.designOperationIds[0]!.startsWith(kind))!.id
-      // the top meets Q44 outside the edge band: the cavity and the outline as designed
-      const topStats = r.faces.find((f) => f.face === 'stock.top')!
-      expect(topStats.p95).toBeLessThanOrEqual(0.05)
-      expect(topStats.p99).toBeLessThanOrEqual(0.1)
-      const of = (face: string, cause?: string) =>
-        r.regions.filter((g) => g.face === face && g.cause === cause)
-      // the tabs, from the top (the profile) and from the bottom (the facing leaves them)
-      expect(of('stock.top', 'tab').map((g) => g.operationId)).toEqual(
-        Array(4).fill(opOf('profile')),
-      )
-      expect(of('stock.bottom', 'tab')).toHaveLength(4)
-      // the cavity's two sharp corners: the 6 mm tool's radius, on the pocket
-      expect(of('stock.top', 'toolRadius').map((g) => g.operationId)).toEqual(
-        Array(2).fill(opOf('pocket')),
-      )
-      // what the design omits: the bottom steps (material left over the outline band, 1.771 mm)
-      // and the four holes, unexplained, on the bottom facing
-      const left = of('stock.bottom')
-      expect(left.map((g) => [g.sign, g.maxDev])).toEqual([
-        ['undercut', 1.771],
-        ['undercut', 3.944],
-        ['undercut', 3.944],
-        ['undercut', 3.944],
-        ['undercut', 3.944],
-      ])
-      expect(new Set(left.map((g) => g.operationId))).toEqual(new Set([opOf('facing')]))
-      expect(r.unexplained).toBe(5)
-      expect(ops.length).toBe(3)
-    },
-  )
+  it('generates the toolpaths, compares both faces and names what the design leaves out', async () => {
+    const { s, planId } = await enclosurePlan()
+    const r = expectOk(await comparePlan(s, { planId })) as PlanCompareResult & { planId: string }
+    expect(r).toMatchObject({ source: 'plan', method: 'heightmap', cell: 0.5, planId })
+    expect(JSON.stringify(r).length).toBeLessThanOrEqual(PLAN_RESULT_BYTES_MAX)
+    // every operation generated on the way (the cache holds them now)
+    const ops = s.d.doc.plans[planId]!.setups.flatMap((x) => x.operations.map((o) => o.id))
+    const plan = s.d.doc.plans[planId]!
+    /** The plan operation of the design operation of a kind (one each). */
+    const opOf = (kind: string) =>
+      plan.setups
+        .flatMap((x) => x.operations)
+        .find((o) => o.designOperationIds[0]!.startsWith(kind))!.id
+    // the top meets Q44 outside the edge band: the cavity and the outline as designed
+    const topStats = r.faces.find((f) => f.face === 'stock.top')!
+    expect(topStats.p95).toBeLessThanOrEqual(0.05)
+    expect(topStats.p99).toBeLessThanOrEqual(0.1)
+    const of = (face: string, cause?: string) =>
+      r.regions.filter((g) => g.face === face && g.cause === cause)
+    // the tabs, from the top (the profile) and from the bottom (the facing leaves them)
+    expect(of('stock.top', 'tab').map((g) => g.operationId)).toEqual(Array(4).fill(opOf('profile')))
+    expect(of('stock.bottom', 'tab')).toHaveLength(4)
+    // the cavity's two sharp corners: the 6 mm tool's radius, on the pocket
+    expect(of('stock.top', 'toolRadius').map((g) => g.operationId)).toEqual(
+      Array(2).fill(opOf('pocket')),
+    )
+    // what the design omits: the bottom steps (material left over the outline band, 1.771 mm)
+    // and the four holes, unexplained, on the bottom facing
+    const left = of('stock.bottom')
+    expect(left.map((g) => [g.sign, g.maxDev])).toEqual([
+      ['undercut', 1.771],
+      ['undercut', 3.944],
+      ['undercut', 3.944],
+      ['undercut', 3.944],
+      ['undercut', 3.944],
+    ])
+    expect(new Set(left.map((g) => g.operationId))).toEqual(new Set([opOf('facing')]))
+    expect(r.unexplained).toBe(5)
+    expect(ops.length).toBe(3)
+  })
 
   it("fails without planId, with another part's plan or an unknown one", async () => {
     const { s, planId } = await enclosurePlan()
@@ -581,58 +570,53 @@ describe('design.reference.compare { source: plan } (headless, the enclosure)', 
 // ── U4's block (e2e/deviation.e2e.ts) headless: a facing and two pockets against the stock box ──
 
 describe('design.reference.compare { source: plan } (headless, U4 block)', () => {
-  it(
-    'the facing and each pocket are their own over-cut regions with their own values (R6)',
-    { timeout: 60_000 },
-    async () => {
-      const BOX = '/models/u4-block.stl'
-      SOURCES[BOX] ??= asciiStl(boxSoup(100, 60, 20), 'block')
-      const s = await compareSetup(
-        {
-          name: 'Block',
-          shape: 'block',
-          length: '100',
-          width: '60',
-          thickness: '20',
-          material: { name: '6061-T6', class: 'aluminum' },
-        },
-        undefined,
-        { toolpaths: createToolpathCache() },
-      )
-      const partId = s.partId
-      await s.run('design.facing.add', { partId, on: 'stock.top', depth: '0.5' })
-      for (const x of ['25', '75'])
-        await s.run('design.pocket.add', {
-          partId,
-          on: 'facing1.floor',
-          shape: { kind: 'circle', center: [x, '30'], diameter: '16' },
-          depth: '2',
-        })
-      await s.run('design.reference.import', { partId, path: BOX, sourceUnit: 'mm' })
-      const add = async (kind: string, values: object) =>
-        ((await s.run(`library.${kind}.add`, { values: libraryInput(values) })) as { id: string })
-          .id
-      const tool = await add('tool', flat6())
-      const { kind: _, ...m } = machineValues()
-      const machine = await add('machine', m)
-      await s.run('project.apply', {})
-      const { planId } = (await s.run('plan.create', {
+  it('the facing and each pocket are their own over-cut regions with their own values (R6)', async () => {
+    const BOX = '/models/u4-block.stl'
+    SOURCES[BOX] ??= asciiStl(boxSoup(100, 60, 20), 'block')
+    const s = await compareSetup(
+      {
+        name: 'Block',
+        shape: 'block',
+        length: '100',
+        width: '60',
+        thickness: '20',
+        material: { name: '6061-T6', class: 'aluminum' },
+      },
+      undefined,
+      { toolpaths: createToolpathCache() },
+    )
+    const partId = s.partId
+    await s.run('design.facing.add', { partId, on: 'stock.top', depth: '0.5' })
+    for (const x of ['25', '75'])
+      await s.run('design.pocket.add', {
         partId,
-        machineLibraryItemId: machine,
-      })) as { planId: string }
-      const plan = s.d.doc.plans[planId]!
-      const ops = plan.setups.flatMap((x) => x.operations)
-      for (const op of ops)
-        await s.run('plan.tool.assign', { planId, planOperationId: op.id, toolLibraryItemId: tool })
-      const r = expectOk(await comparePlan(s, { planId })) as PlanCompareResult
-      const opOf = (design: string) => ops.find((o) => o.designOperationIds[0] === design)!.id
-      const over = r.regions.filter((g) => g.sign === 'overcut')
-      expect(over.map((g) => [g.operationId, g.maxDev])).toEqual([
-        [opOf('facing1'), 0.5],
-        [opOf('pocket1'), 2.5],
-        [opOf('pocket2'), 2.5],
-      ])
-      expect(r.regions).toHaveLength(3)
-    },
-  )
+        on: 'facing1.floor',
+        shape: { kind: 'circle', center: [x, '30'], diameter: '16' },
+        depth: '2',
+      })
+    await s.run('design.reference.import', { partId, path: BOX, sourceUnit: 'mm' })
+    const add = async (kind: string, values: object) =>
+      ((await s.run(`library.${kind}.add`, { values: libraryInput(values) })) as { id: string }).id
+    const tool = await add('tool', flat6())
+    const { kind: _, ...m } = machineValues()
+    const machine = await add('machine', m)
+    await s.run('project.apply', {})
+    const { planId } = (await s.run('plan.create', {
+      partId,
+      machineLibraryItemId: machine,
+    })) as { planId: string }
+    const plan = s.d.doc.plans[planId]!
+    const ops = plan.setups.flatMap((x) => x.operations)
+    for (const op of ops)
+      await s.run('plan.tool.assign', { planId, planOperationId: op.id, toolLibraryItemId: tool })
+    const r = expectOk(await comparePlan(s, { planId })) as PlanCompareResult
+    const opOf = (design: string) => ops.find((o) => o.designOperationIds[0] === design)!.id
+    const over = r.regions.filter((g) => g.sign === 'overcut')
+    expect(over.map((g) => [g.operationId, g.maxDev])).toEqual([
+      [opOf('facing1'), 0.5],
+      [opOf('pocket1'), 2.5],
+      [opOf('pocket2'), 2.5],
+    ])
+    expect(r.regions).toHaveLength(3)
+  })
 })

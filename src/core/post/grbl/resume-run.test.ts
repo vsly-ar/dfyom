@@ -1,3 +1,4 @@
+// @module-tag heavy
 /**
  * Section resume on the virtual machine (hardening M5): the resumed program of every operation of
  * the test part, streamed by GrblSender through the emulator, moves exactly as the full program
@@ -115,7 +116,7 @@ function traceIndex(emu: GrblEmulator, text: string, n: number): number {
 
 const near = (a: number, b: number, tol = 0.002) => Math.abs(a - b) <= tol
 
-describe('section resume on the virtual machine (M5)', { timeout: 120_000 }, () => {
+describe('section resume on the virtual machine (M5)', () => {
   const machine = testMachine()
   const full = exported(machine)
   const labels = testPartExport(machine).operations.map((o) => `(${o.label})`)
@@ -144,7 +145,7 @@ describe('section resume on the virtual machine (M5)', { timeout: 120_000 }, () 
     expect(full.lines).toContain(marker)
     expect(e.lines.filter((l) => labels.includes(l))).toEqual(labels.slice(2))
     expect(e.stats.toolChanges).toBeGreaterThan(0)
-  })
+  }, 120_000)
 
   it('moves as the full program from every operation on (trace comparison)', async () => {
     const reference = await run(machine, full.lines, 'jog')
@@ -176,5 +177,5 @@ describe('section resume on the virtual machine (M5)', { timeout: 120_000 }, () 
         ).toBe(true)
       })
     }
-  })
+  }, 120_000)
 })

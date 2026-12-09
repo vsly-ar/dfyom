@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Quick cuts on the virtual machine without a plan (hardening DF219): the check with and without a
 // connection, the refusals before homing and without a work zero, a soft-limit finding, and a run
 // of each cut to its end (in-process machine host, time scale max, headless).
@@ -116,7 +117,7 @@ interface Checked {
   travelChecked: boolean
 }
 
-describe('run.quickCut.*', { timeout: 60_000 }, () => {
+describe('run.quickCut.*', () => {
   it('checks without a connection, refuses before homing and without a work zero, then runs each cut', async () => {
     const t = await setup()
     // no connection: the program, no travel check

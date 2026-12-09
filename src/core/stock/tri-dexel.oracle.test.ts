@@ -1,3 +1,4 @@
+// @module-tag heavy
 // Stock model SM-6 (docs/architecture/stock-model.md#the-tri-dexel-sm-6): the tri-dexel truth
 // of side setups against an independent oracle (the proposal's: Manifold mesh booleans). The
 // oracle shares only the tool profile: each straight move's swept tool is the convex hull of the
