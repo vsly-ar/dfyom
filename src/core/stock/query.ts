@@ -80,6 +80,16 @@ export interface HeightField {
 /** How a height field reads the truth: `sample` at cell centres (T2); `upper` bounds it (T1, SM-6). */
 export type HeightFieldMode = 'sample' | 'upper'
 
+export interface HeightFieldOptions {
+  readonly mode: HeightFieldMode
+  /**
+   * `upper` on a face frame: an emptied ray reads the face (T1's pinning: a piece a through cut
+   * freed may lie there). False (SM-13's air-cut trimming, when no earlier cut goes through): the
+   * ray reads as empty. Default true.
+   */
+  readonly pinEmptied?: boolean
+}
+
 /** Read side: everything planners, checks and the display may ask (proposal-stock-model.md § API). */
 export interface StockQuery {
   /** The snapshot's content key (SM-5); undefined for a model not swept by a keyed simulation. */
@@ -104,7 +114,7 @@ export interface StockQuery {
    * (`faceSetupFrame`) in `sample` mode; SM-6: every face; SM-10a (the tri-dexel): any rigid frame,
    * on a grid over the stock's footprint in the frame (never `raw`); undefined otherwise.
    */
-  heightField(frame: SetupFrame, opts: { readonly mode: HeightFieldMode }): HeightField | undefined
+  heightField(frame: SetupFrame, opts: HeightFieldOptions): HeightField | undefined
   /** The material's volume (mm³): Σ interval length × cell² over the rays. */
   volume(): number
 }

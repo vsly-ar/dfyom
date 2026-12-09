@@ -59,6 +59,8 @@ const OPERATION = {
   optimalLoad: { article: 'feeds-and-speeds', anchor: 'optimal-load' },
   // DF165
   byEngagement: { article: 'feeds-and-speeds', anchor: 'feed-by-engagement' },
+  // SM-13
+  airTrimmed: { article: 'feeds-and-speeds', anchor: 'air-trimmed' },
   finishFeeds: { article: 'feeds-and-speeds', anchor: 'finishing-passes' },
   calculation: { article: 'feeds-and-speeds', anchor: 'the-calculation' },
   passes: { article: 'plan-passes' },

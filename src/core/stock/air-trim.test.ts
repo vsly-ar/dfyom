@@ -1,0 +1,144 @@
+// Stock model SM-13 (docs/architecture/stock-model.md#air-cut-trimming-sm-13): `trimAir` on a
+// synthetic truth – a 100 × 60 stock whose middle 40 mm (x 30–70) an earlier cut lowered to
+// −10 – and straight clearing rows at Z −2.
+import { describe, expect, it } from 'vitest'
+import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
+import { toolpathStats } from '../toolpath/stats'
+import { AIR_MARGIN_XY, trimAir, type AirTrimOptions } from './air-trim'
+import type { HeightField } from './query'
+
+const STOCK = { length: 100, width: 60, thickness: 20 }
+const CELL = 0.5
+const FRAME = {
+  origin: [0, 0, 20] as Vec3,
+  u: [1, 0, 0] as Vec3,
+  v: [0, 1, 0] as Vec3,
+  n: [0, 0, 1] as Vec3,
+}
+
+/** The truth: 0 everywhere, `low` over x in [x0, x1]. */
+function field(x0 = 30, x1 = 70, low = -10): HeightField {
+  const nu = STOCK.length / CELL
+  const nv = STOCK.width / CELL
+  const h = new Float32Array(nu * nv)
+  for (let j = 0; j < nv; j++)
+    for (let i = 0; i < nu; i++) {
+      const x = (i + 0.5) * CELL
+      h[j * nu + i] = x > x0 && x < x1 ? low : 0
+    }
+  return { frame: FRAME, cell: CELL, nu, nv, origin: [0, 0], h, raw: false }
+}
+
+const MAX: Vec3 = [3000, 3000, 1000]
+
+/** Rows along x at Z −2 from x 5 to 95, 6 mm apart, with fed links between them (a plunge from Z 1: less than R of it is air). */
+function rows(kind: Pass['kind'] = 'rough', feed = 600): Toolpath {
+  const moves: Move[] = [
+    { kind: 'rapid', to: [5, 10, 1], role: 'traverse' },
+    { kind: 'line', to: [5, 10, -2], feed: 200, role: 'plunge' },
+  ]
+  for (let k = 0; k < 4; k++) {
+    const y = 10 + 6 * k
+    const [a, b] = k % 2 === 0 ? [5, 95] : [95, 5]
+    if (k > 0) moves.push({ kind: 'line', to: [a, y, -2], feed, role: 'link' })
+    moves.push({ kind: 'line', to: [b, y, -2], feed, role: 'cut' })
+  }
+  moves.push({ kind: 'rapid', to: [5, 28, 5], role: 'retract' })
+  const passes: Pass[] = [{ kind, moves }]
+  return {
+    planOperationId: 'op',
+    tool: 't',
+    spindleSpeed: 18000,
+    passes,
+    stats: toolpathStats(passes, MAX),
+  }
+}
+
+const opts = (over: Partial<AirTrimOptions> = {}): AirTrimOptions => ({
+  field: field(),
+  stock: STOCK,
+  tool: { diameter: 6, type: 'flatEndMill' },
+  maxFeed: 3000,
+  maxFeedRate: MAX,
+  ...over,
+})
+
+const fed = (tp: Toolpath) =>
+  tp.passes
+    .flatMap((p) => p.moves)
+    .filter(
+      (m): m is Exclude<Move, { kind: 'rapid' | 'drill' }> => m.kind === 'line' || m.kind === 'arc',
+    )
+
+describe('trimAir (SM-13)', () => {
+  it('each row stretch over the opening becomes one link at the machine feed', () => {
+    const tp = rows()
+    const t = trimAir(tp, opts())
+    expect(t.trimmed).toBeDefined()
+    expect(t.trimmed!.spans).toBe(4)
+    expect(t.stats.estimatedSeconds).toBeLessThan(tp.stats.estimatedSeconds)
+    expect(t.trimmed!.seconds).toBeCloseTo(tp.stats.estimatedSeconds - t.stats.estimatedSeconds, 9)
+    // the air: x 30–70 less R + 1 mm + a cell each side
+    const m = 3 + AIR_MARGIN_XY + CELL
+    const links = fed(t).filter((x) => x.role === 'link' && x.feed === 3000)
+    expect(links).toHaveLength(4)
+    for (const l of links)
+      expect([30 + m, 70 - m].some((x) => Math.abs(l.to[0] - x) <= 1)).toBe(true)
+    expect(t.trimmed!.length).toBeGreaterThan(4 * (40 - 2 * m - 2))
+    // the cuts left on the material stay at their feed and Z
+    expect(
+      fed(t)
+        .filter((x) => x.role === 'cut')
+        .every((x) => x.feed === 600 && x.to[2] === -2),
+    ).toBe(true)
+    // no Z change: nothing retracts
+    expect(t.passes[0]!.moves.filter((x) => x.kind === 'rapid')).toHaveLength(2)
+  })
+
+  it('keeps the toolpath when nothing is air, or the opening is shallower than the margin', () => {
+    const tp = rows()
+    expect(trimAir(tp, opts({ field: field(30, 70, 0) }))).toBe(tp)
+    // −2.4: within 0.5 mm below the tip
+    expect(trimAir(tp, opts({ field: field(30, 70, -2.4) }))).toBe(tp)
+    expect(trimAir(tp, opts({ field: field(30, 70, -2.6) })).trimmed).toBeDefined()
+  })
+
+  it('trims only offset clearing with a flat or bull-nose end mill', () => {
+    const fin = rows('finish')
+    expect(trimAir(fin, opts())).toBe(fin)
+    const tp = rows()
+    expect(trimAir(tp, opts({ tool: { diameter: 6, type: 'ballEndMill' } }))).toBe(tp)
+    const adaptive: Toolpath = { ...tp, passes: [{ ...tp.passes[0]!, engagement: [] as never }] }
+    expect(trimAir(adaptive, opts())).toBe(adaptive)
+  })
+
+  it('a span shorter than the radius stays cut; off the stock is never air', () => {
+    const tp = rows()
+    // an opening of 2 R + 2 margins + 2 cells + 2 mm: under R of air
+    const m = 3 + AIR_MARGIN_XY + CELL
+    expect(trimAir(tp, opts({ field: field(50 - m - 1, 50 + m + 1) }))).toBe(tp)
+    // the rows run past the stock (x −10 to 110) over a truth all air: the stretches beyond it
+    // keep their feed
+    const past: Toolpath = {
+      ...tp,
+      passes: [
+        {
+          kind: 'rough',
+          moves: [
+            { kind: 'rapid', to: [-10, 10, 1], role: 'traverse' },
+            { kind: 'line', to: [-10, 10, -2], feed: 200, role: 'plunge' },
+            { kind: 'line', to: [110, 10, -2], feed: 600, role: 'cut' },
+          ],
+        },
+      ],
+    }
+    const withStats = { ...past, stats: toolpathStats(past.passes, MAX) }
+    const t = trimAir(withStats, opts({ field: field(-1, 101) }))
+    const cuts = fed(t).filter((x) => x.role === 'cut')
+    expect(cuts.map((c) => Math.round(c.to[0]))).toEqual([0, 110])
+  })
+
+  it('is deterministic', () => {
+    expect(JSON.stringify(trimAir(rows(), opts()))).toBe(JSON.stringify(trimAir(rows(), opts())))
+  })
+})

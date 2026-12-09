@@ -31,3 +31,13 @@ export const truthSeedFlag = { adaptive: true }
  * Doc: docs/architecture/feeds-speeds.md#feed-by-engagement-hardening-df165
  */
 export const engagementFeedFlag = { on: true }
+
+/**
+ * `airTrim.on` (stock model SM-13): after generation, the offset clearing passes of a facing or
+ * pocket re-link the fed moves the truth before the operation proves are air
+ * (`stock/air-trim.ts`, worker task `toolpath.trim`). On by default; off, every toolpath is as
+ * before SM-13, byte for byte. Code level, nothing persisted. Tests switch it per test, or off for
+ * a whole run with `DFYOM_AIR_TRIM=0` (`src/core/testing/flags.setup.ts`).
+ * Doc: docs/architecture/stock-model.md#air-cut-trimming-sm-13
+ */
+export const airTrimFlag = { on: true }

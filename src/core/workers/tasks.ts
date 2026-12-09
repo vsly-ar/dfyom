@@ -61,7 +61,8 @@ import { columnsOf } from '../run/sim/columns'
 import type { SimStart } from '../run/sim/column-map'
 import { simulateStock, SnapshotCache } from '../stock/simulate-stock'
 import { seedRequest } from '../stock/adaptive-seed'
-import type { StockQuery } from '../stock/query'
+import type { SetupFrame, StockQuery } from '../stock/query'
+import { trimAir, type AirTrimOptions } from '../stock/air-trim'
 import { RegionSchema } from '../geometry/schemas'
 
 /** Operations built by earlier evaluations in this worker (unchanged ones are not rebuilt). */
@@ -833,10 +834,85 @@ export const referenceHeightmapTask: WorkerTask<ReferenceHeightmapInput, Referen
   },
 }
 
+/** SM-13: a generated toolpath and the truth before its operation. */
+export interface ToolpathTrimTaskInput {
+  readonly toolpath: Toolpath
+  /** The plan's earlier operations (already cut ones too), swept as the truth before it. */
+  readonly simulate: SimulateInput
+  readonly stamps: readonly ZStamp[]
+  /** The toolpath's frame (its setup's WCS) in the stock frame. */
+  readonly frame: SetupFrame
+  /**
+   * An earlier cut goes through (a freed piece may lie in its kerf): emptied rays read as the face
+   * (`HeightFieldOptions.pinEmptied`).
+   */
+  readonly pinned: boolean
+  readonly options: Omit<AirTrimOptions, 'field' | 'stock'>
+}
+
+/**
+ * Air-cut trimming (stock model SM-13, docs/architecture/stock-model.md#air-cut-trimming-sm-13):
+ * the truth before a plan operation swept from the earlier operations' toolpaths (resuming from
+ * this worker's snapshots, as `toolpath.seed`), read as the `upper` field in the operation's WCS,
+ * and its toolpath's air re-linked (`trimAir`). No field in that frame: the toolpath as it is.
+ */
+export const toolpathTrimTask: WorkerTask<ToolpathTrimTaskInput, Toolpath> = {
+  name: 'toolpath.trim',
+  lane: 'toolpath',
+  input: z.object({
+    toolpath: ToolpathSchema,
+    simulate: SimulateInputSchema,
+    stamps: z.array(ZStampSchema),
+    frame: z.object({ origin: V3, u: V3, v: V3, n: V3 }),
+    pinned: z.boolean(),
+    options: z.object({
+      tool: ToolpathToolSchema,
+      maxFeed: z.number().positive().exactOptional(),
+      envelope: z
+        .array(
+          z.object({
+            part: z.enum(['shank', 'nut', 'body']),
+            radius: z.number(),
+            zFrom: z.number(),
+            zTo: z.number().exactOptional(),
+          }),
+        )
+        .exactOptional(),
+      maxFeedRate: V3.exactOptional(),
+      planner: z
+        .object({
+          acceleration: V3,
+          junctionDeviation: z.number(),
+          arcTolerance: z.number(),
+        })
+        .exactOptional(),
+    }),
+  }),
+  output: ToolpathSchema,
+  timeoutMs: 120_000,
+  run(input, ctl) {
+    // a side or tilted operation reads the truth through every family (a Z-only model has no
+    // side family to read a side face through)
+    const axisZ = Math.abs(Math.abs(input.frame.n[2]) - 1) < 1e-9
+    const got = simulateStock(input.simulate, {
+      stamps: input.stamps,
+      cache: stockSnapshots,
+      steps: ctl.steps,
+      ...(axisZ ? {} : { families: 'xyz' as const }),
+    })
+    if (got.isErr()) return Err(got.unwrapErr())
+    const model = got.unwrap().model
+    const field = model.heightField(input.frame, { mode: 'upper', pinEmptied: input.pinned })
+    if (field === undefined) return Ok(input.toolpath)
+    return Ok(trimAir(input.toolpath, { ...input.options, field, stock: model.stock }))
+  },
+}
+
 export const WORKER_TASKS: readonly AnyWorkerTask[] = [
   geometryEvaluate,
   toolpathGenerate,
   toolpathSeedTask,
+  toolpathTrimTask,
   stlParse,
   stlMesh,
   referenceSection,

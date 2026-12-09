@@ -30,6 +30,8 @@ function countingPort(hook?: (request: GeneratorRequest) => unknown) {
   const runs: string[] = []
   const port: WorkerPort = {
     async run(task, input, ctl) {
+      // SM-13's trim after a generation is not a generation
+      if (task.name !== 'toolpath.generate') return inner.run(task, input, ctl)
       const request = input as GeneratorRequest
       runs.push(request.inputs[0]!.planOperationId)
       const replaced = await hook?.(request)

@@ -106,6 +106,11 @@ const PassEngagementSchema = z
   .object({ limit: z.number(), max: z.number(), p95: z.number() })
   .describe('Adaptive engagement, degrees: limit, max and p95 measured')
 
+/** SM-13: docs/architecture/stock-model.md#air-cut-trimming-sm-13 */
+const AirTrimSchema = z
+  .object({ seconds: z.number(), length: z.number(), spans: z.number().int() })
+  .describe('Air-cut trimming: seconds saved, fed mm turned into links, spans')
+
 const PassSchema = z.object({
   kind: z.enum(['rough', 'finish', 'floor', 'drill']),
   moves: z.array(MoveSchema).readonly(),
@@ -127,6 +132,7 @@ export const ToolpathSchema: z.ZodType<Toolpath> = z
       .array(z.enum(['narrow', 'boundary', 'stalled']))
       .readonly()
       .exactOptional(),
+    trimmed: AirTrimSchema.exactOptional(),
   })
   .describe('Toolpath of one plan operation: float64 mm in the setup WCS, feeds in mm/min')
 
@@ -163,6 +169,7 @@ export const ToolpathSpotSchema: z.ZodType<Toolpath> = z.object({
     .array(z.enum(['narrow', 'boundary', 'stalled']))
     .readonly()
     .exactOptional(),
+  trimmed: AirTrimSchema.exactOptional(),
 })
 
 export const ToolpathToolSchema: z.ZodType<ToolpathTool> = z.object({

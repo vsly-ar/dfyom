@@ -50,7 +50,7 @@ import {
   faceSetupFrame,
   sameFrame,
   type HeightField,
-  type HeightFieldMode,
+  type HeightFieldOptions,
   type Interval,
   type RayAxis,
   type RayFamily,
@@ -505,10 +505,7 @@ export class TriDexel implements StockModel {
    * a side face's from its family, per ray the material's end the face sees (the far face when
    * the ray is empty), raw while nothing cut it. `upper` (T1's view): see `upperField`.
    */
-  heightField(
-    frame: SetupFrame,
-    opts: { readonly mode: HeightFieldMode },
-  ): HeightField | undefined {
+  heightField(frame: SetupFrame, opts: HeightFieldOptions): HeightField | undefined {
     this.flush()
     const d = this.directionOf(frame)
     if (d === undefined) {
@@ -517,7 +514,7 @@ export class TriDexel implements StockModel {
       const src = alignedSource(this.sources(), frame.n)
       return frameHeightField(src, this.stock, this.cell, frame, opts.mode)
     }
-    if (opts.mode === 'upper') return this.upperField(d)
+    if (opts.mode === 'upper') return this.upperField(d, opts.pinEmptied ?? true)
     if (d === '+z' || d === '-z') return this.z.heightField(frame, opts)
     return this.sideSample(d)
   }
@@ -549,11 +546,11 @@ export class TriDexel implements StockModel {
   /**
    * The conservative view (T1's semantics, SM-6) along a face's axis, on its grid: per cell the
    * highest material its own family's rays show within one cell (the cell's ray and its eight
-   * neighbours), a ray emptied through counting at the face (its freed piece may still lie there,
+   * neighbours), a ray emptied through counting at the face unless `pin` is false (its freed piece may still lie there,
    * T1's pinning), and every ray across the axis whose material passes within a cell of the
    * cell's square, at its height plus half a cell. Never below `sample`.
    */
-  private upperField(d: Direction): HeightField | undefined {
+  private upperField(d: Direction, pin: boolean): HeightField | undefined {
     const frame = this.frames.get(d)!
     const s =
       d === '+z' || d === '-z' ? this.z.heightField(frame, { mode: 'sample' }) : this.sideSample(d)
@@ -571,7 +568,7 @@ export class TriDexel implements StockModel {
             if (v > m) m = v
           }
         // an emptied ray: pinned at the face
-        if (s.h[j * nu + i]! <= -extent) m = 0
+        if (pin && s.h[j * nu + i]! <= -extent) m = 0
         h[j * nu + i] = m
       }
     // the rays across the axis: walls exactly where they stand
