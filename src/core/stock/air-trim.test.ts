@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { toolpathStats } from '../toolpath/stats'
+import { segmentDistance } from '../plan/workholding/obstacles'
 import { AIR_MARGIN_XY, trimAir, type AirTrimOptions } from './air-trim'
 import type { HeightField } from './query'
 
@@ -17,6 +18,7 @@ const FRAME = {
 }
 
 /** The truth: 0 everywhere, `low` over x in [x0, x1]. */
+const fieldOf = (x0?: number, x1?: number, low?: number) => field(x0, x1, low)
 function field(x0 = 30, x1 = 70, low = -10): HeightField {
   const nu = STOCK.length / CELL
   const nv = STOCK.width / CELL
@@ -141,4 +143,63 @@ describe('trimAir (SM-13)', () => {
   it('is deterministic', () => {
     expect(JSON.stringify(trimAir(rows(), opts()))).toBe(JSON.stringify(trimAir(rows(), opts())))
   })
+
+  it('never crosses workholding: a clamp on the cleared step keeps its margin', () => {
+    // an earlier setup lowered x 20–80 to −10; a clamp sits on that step at x 45–55, y 25–35;
+    // the ring at Z −2 goes round it (code review 2026-12-09)
+    const moves: Move[] = [
+      { kind: 'rapid', to: [40, 30, 1], role: 'traverse' },
+      { kind: 'line', to: [40, 30, -2], feed: 200, role: 'plunge' },
+      { kind: 'line', to: [40, 20, -2], feed: 600, role: 'cut' },
+      { kind: 'line', to: [60, 20, -2], feed: 600, role: 'cut' },
+      { kind: 'line', to: [60, 30, -2], feed: 600, role: 'cut' },
+      { kind: 'line', to: [95, 30, -2], feed: 600, role: 'cut' },
+      { kind: 'rapid', to: [95, 30, 5], role: 'retract' },
+    ]
+    const passes: Pass[] = [{ kind: 'rough', moves }]
+    const tp: Toolpath = { ...rows(), passes, stats: toolpathStats(passes, MAX) }
+    const clamp = {
+      footprint: {
+        kind: 'polygon' as const,
+        points: [
+          [45, 25],
+          [55, 25],
+          [55, 35],
+          [45, 35],
+        ] as [number, number][],
+      },
+      zMax: 5,
+    }
+    const workholding = { zones: [clamp], margin: 2, radius: 3 }
+    const field = fieldOf(20, 80, -10)
+    // without the clamp the ring's corner becomes one straight link through it
+    const blind = trimAir(tp, opts({ field }))
+    expect(crossesClamp(blind)).toBe(true)
+    const t = trimAir(tp, opts({ field, workholding }))
+    expect(crossesClamp(t)).toBe(false)
+    // every fed move keeps R + the margin from the clamp, as the workholding check wants
+    let pos: Vec3 = [40, 30, 1]
+    for (const m of t.passes[0]!.moves) {
+      if (m.kind === 'line' && m.to[2] < 0 && m.role === 'link') {
+        const d = segmentDistance(clamp.footprint, [pos[0], pos[1]], [m.to[0], m.to[1]]).distance
+        expect(d - 3).toBeGreaterThanOrEqual(2)
+      }
+      if (m.kind !== 'drill') pos = m.to
+    }
+  })
 })
+
+/** Whether a fed move below the clamp's top crosses x 42–58, y 22–38 (the clamp grown by R). */
+function crossesClamp(tp: Toolpath): boolean {
+  let pos: Vec3 = [0, 0, 0]
+  for (const m of tp.passes[0]!.moves) {
+    if (m.kind === 'line' && m.to[2] < 0)
+      for (let t = 0; t <= 1; t += 0.01) {
+        const x = pos[0] + (m.to[0] - pos[0]) * t
+        const y = pos[1] + (m.to[1] - pos[1]) * t
+        if (x > 42 && x < 58 && y > 22 && y < 38) return true
+      }
+    if (m.kind !== 'drill') pos = m.to
+  }
+  return false
+}

@@ -1282,7 +1282,7 @@ export const planMessages = {
       airTrimmed: 'Air trimmed',
       airTrimmedAbout: 'air trimmed',
       airTrimmedHint:
-        'Stretches of the clearing that earlier operations already emptied are crossed as fast links at the same depth instead of being cut; the time shown is what that saves.',
+        'Stretches of the clearing that earlier operations already emptied are crossed as fast links at the same depth instead of being cut; the time shown is what that saves. Lock the feed rate to cut them as generated.',
       /** AC6: an adaptive pass's optimal load line and its (i)'s views. */
       optimalLoad: 'Optimal load',
       optimalLoadValue: (ae: string, phi: number, k: number) =>
