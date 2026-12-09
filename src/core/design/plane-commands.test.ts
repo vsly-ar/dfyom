@@ -65,13 +65,31 @@ describe('design.plane.set', () => {
     // footprint is past it
     await s.fail('design.plane.set', { partId, planeId: 'plane1', angle: '80' }, 'model.invariant')
     await s.run('design.plane.set', { partId, planeId: 'plane1', angle: '10' })
-    // a profile is refused on a plane (planeOperation)
+    // DF407: a through profile on a plane holds no tabs (planeOperation); added there it has none
     const e = await s.fail(
       'design.profile.add',
-      { partId, on: 'plane1', shape: { kind: 'circle', center: ['50', '30'], diameter: '10' } },
+      {
+        partId,
+        on: 'plane1',
+        shape: { kind: 'circle', center: ['50', '30'], diameter: '10' },
+        tabs: { count: '4' },
+      },
       'model.invariant',
     )
-    expect(JSON.stringify(e.issues)).toContain('planeOperation')
+    expect(JSON.stringify(e.issues)).toContain('a through profile on a plane holds no tabs')
+    await s.run('design.profile.add', {
+      partId,
+      on: 'plane1',
+      shape: { kind: 'circle', center: ['50', '30'], diameter: '10' },
+    })
+    expect(s.op('profile1')).toMatchObject({ on: 'plane1', tabs: { count: { source: '0' } } })
+    // a blind one's depth stays above the far skin under its own footprint
+    await s.fail(
+      'design.profile.update',
+      { partId, operationId: 'profile1', depth: '40' },
+      'model.invariant',
+    )
+    await s.run('design.profile.update', { partId, operationId: 'profile1', depth: '3' })
   })
 
   it('DF406: a bolt hole stands on a plane; its depth runs along the plane normal', async () => {

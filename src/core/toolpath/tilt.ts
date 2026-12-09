@@ -45,8 +45,26 @@ function regionBox(op: OperationGeometry): readonly [Vec2, Vec2] | undefined {
     ]
   }
   if (op.kind === 'line') return lineBox(op)
+  // DF407: a profile's shape grown by its slot on every side (its cut stays inside)
+  if (op.kind === 'profile') {
+    const b = shapeBox(op.shape)
+    const s = op.slotWidth
+    return b === undefined
+      ? undefined
+      : [
+          [b[0][0] - s, b[0][1] - s],
+          [b[1][0] + s, b[1][1] + s],
+        ]
+  }
   if (op.kind !== 'pocket') return undefined
-  const { center: c, contour } = op.shape
+  return shapeBox(op.shape)
+}
+
+/** A pocket's or profile's shape box (plane frame); undefined for an open path's. */
+function shapeBox(
+  shape: Extract<OperationGeometry, { kind: 'pocket' }>['shape'],
+): readonly [Vec2, Vec2] | undefined {
+  const { center: c, contour } = shape
   switch (contour.kind) {
     case 'rectangle':
       return [
@@ -67,8 +85,16 @@ function regionBox(op: OperationGeometry): readonly [Vec2, Vec2] | undefined {
             [c[0] + b.max[0], c[1] + b.max[1]],
           ]
     }
-    case 'path':
-      return undefined
+    case 'path': {
+      // DF407: an open path (a profile `on`'s groove)
+      const b = chainBounds(contour.path.elements)
+      return b === undefined
+        ? undefined
+        : [
+            [c[0] + b.min[0], c[1] + b.min[1]],
+            [c[0] + b.max[0], c[1] + b.max[1]],
+          ]
+    }
   }
 }
 
@@ -174,6 +200,18 @@ export function tiltedTargets(
         })
         break
       }
+      case 'profile':
+        // DF407: cut from its stock top (Z0 of its own request: a profile is generated alone)
+        // down its depth below the plane, or through to the far skin under its region
+        out.push({
+          ...rest,
+          shape: {
+            ...rest.shape,
+            center: [rest.shape.center[0] - shift[0], rest.shape.center[1] - shift[1]],
+          },
+          ...(rest.depth === undefined ? throughAt(exits[i], lift) : { depth: lift + rest.depth }),
+        })
+        break
       case 'line':
         // DF274: engraved on the plane (faced first), its depths below it unchanged
         out.push({
@@ -233,6 +271,7 @@ function floorOf(op: OperationGeometry): number | undefined {
   if (op.kind === 'pocket') return op.onZ - op.depth
   if (op.kind === 'drilling' && op.bottom.kind !== 'through') return op.onZ - op.bottom.depth
   if (op.kind === 'facing') return -op.depth
+  if (op.kind === 'profile' && op.depth !== undefined) return -op.depth
   return undefined
 }
 

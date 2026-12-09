@@ -14,6 +14,7 @@ import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createDispatcher, type Dispatcher } from '../commands/dispatcher'
 import { createInProcessWorkers } from '../commands/jobs'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { createAppRegistry } from '../commands/registry'
 import { fakeIds, uiSource } from '../commands/testing'
 import { testStock } from '../design/design.fixture'
@@ -85,7 +86,8 @@ export async function tiltedPlan(
     },
     ids: fakeIds(),
     services: {
-      workers: createInProcessWorkers(),
+      // DF407: the 2D port (lazy) for region generators (a blind profile on a plane)
+      workers: createInProcessWorkers({ region2d: () => Ok(nodeRegion2d()) }),
       library: s.library,
       toolpaths,
       exportFiles: files,

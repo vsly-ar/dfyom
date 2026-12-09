@@ -24,7 +24,7 @@ The anchor is the point of the shape's bounding box the position fields give: a 
 
 ## Planes
 
-A **plane** is a stock face tilted about one of its edges by an angle (more than 0°, less than 90°), the far side going into the stock: a bevel or a sloped face. Add it from Add › Plane (or on a selected face), then choose its face, the hinge edge and the angle. A facing (the whole plane, a bevel from the hinge), a pocket, a drilling or a bolt hole can stand on it; positions are on the plane, u and v as on its face, depths square to the plane. A through hole goes down to where the far side of the stock is deepest under it. In the viewport a plane is drawn through the part; click its outline to select it (the outline is picked before the faces in front of it).
+A **plane** is a stock face tilted about one of its edges by an angle (more than 0°, less than 90°), the far side going into the stock: a bevel or a sloped face. Add it from Add › Plane (or on a selected face), then choose its face, the hinge edge and the angle. A facing (the whole plane, a bevel from the hinge), a pocket, a drilling, a bolt hole or a profile can stand on it; positions are on the plane, u and v as on its face, depths square to the plane. A through hole or profile goes down to where the far side of the stock is deepest under it; a through profile on a plane has no tabs. In the viewport a plane is drawn through the part; click its outline to select it (the outline is picked before the faces in front of it).
 
 Plan cuts a plane's operations in a **tilted setup** of their own: the stock laid on a sine vise, an angle plate or a wedge so the plane faces the spindle, the work zero set again on the tilted stock (3+2 machining on a 3-axis machine).
 

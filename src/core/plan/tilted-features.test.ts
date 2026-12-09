@@ -157,3 +157,77 @@ describe('holes on a plane (DF406)', () => {
     expect(out.value).toMatchObject({ filePath: '/out/holes.nc' })
   }, 240_000)
 })
+
+describe('profiles on a plane (DF407)', () => {
+  it('a through profile ends at the far skin under its region; a blind groove at its depth', async () => {
+    const t = await tiltedPlan({
+      extra: async (run: Run, partId: string) => {
+        await run('design.facing.add', { partId, on: 'plane1', depth: '0' })
+        // tabs: none on a plane (the default there)
+        await run('design.profile.add', {
+          partId,
+          on: 'plane1',
+          shape: { kind: 'circle', center: ['70', '40'], diameter: '16' },
+          side: 'inside',
+        })
+        await run('design.profile.add', {
+          partId,
+          on: 'plane1',
+          shape: { kind: 'circle', center: ['25', '40'], diameter: '16' },
+          side: 'inside',
+          depth: '2',
+        })
+      },
+    })
+    const g = await generated(t)
+    const { tilt } = g
+    const tilted = g.plan.setups[1]!
+    const opOf = (id: string) => tilted.operations.find((o) => o.designOperationIds.includes(id))!
+    const lowest = (id: string) => Math.min(...moves(g.toolpathOf(opOf(id).id)).map(lowZ))
+    // through: the far skin's deepest point under the circle grown by its slot (6) − 0.5
+    const exit = stockWOver(tilt.frame, STOCK, [70 - 14, 40 - 14], [70 + 14, 40 + 14])!.bottom
+    expect(lowest('profile1')).toBeCloseTo(exit - 0.5, 6)
+    expect(lowest('profile1')).toBeGreaterThan(-tilt.stock.thickness)
+    // blind: 2 mm below the plane, along the tool axis
+    expect(lowest('profile2')).toBeCloseTo(-2, 6)
+
+    // the truth: the slot open from the plane through the far skin, the groove 2 deep
+    const model = truth(g)
+    const wcs = resolveSetupFrame(
+      { direction: '+z', rotation: 0, tilt: simulateTilt(tilt) },
+      STOCK,
+    ).wcs
+    const at = (u: number, v: number, w: number): Vec3 =>
+      applyPlacement(wcs, [u - tilt.shift[0], v - tilt.shift[1], w])
+    const inStock = (p: Vec3) =>
+      p.every((x, a) => x > 0.3 && x < [STOCK.length, STOCK.width, STOCK.thickness][a]! - 0.3)
+    let checked = 0
+    for (let w = -0.5; w > -20; w -= 1) {
+      const p = at(70 + 5, 40, w)
+      if (!inStock(p)) continue
+      checked++
+      expect(material(model, p), `the slot at w ${w}`).toBe(false)
+      expect(material(model, at(70 + 9.5, 40, w)), `beside the slot at w ${w}`).toBe(true)
+    }
+    expect(checked).toBeGreaterThan(15)
+    expect(material(model, at(30, 40, -1))).toBe(false)
+    expect(material(model, at(30, 40, -3))).toBe(true)
+    expect(material(model, at(25, 40, -1))).toBe(true)
+
+    const out = expectOk(
+      await t.d.dispatch(
+        'plan.export',
+        { planId: t.planId, setupId: tilted.id, target: '/out/profiles.nc' },
+        ui,
+      ),
+    )
+    expect(out.value).toMatchObject({ filePath: '/out/profiles.nc' })
+  }, 240_000)
+})
+
+/** The lowest Z a move reaches (its end; an arc's or a helix's too). */
+function lowZ(m: Move): number {
+  if ('to' in m && Array.isArray(m.to)) return m.to[2] as number
+  if (m.kind === 'drill') return m.bottom
+  return Infinity
+}

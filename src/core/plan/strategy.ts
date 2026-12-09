@@ -692,7 +692,7 @@ export function resolveStrategy(
       const depth =
         op?.kind === 'profile'
           ? op.depth.mapOr(
-              materialBelow(op.on, c.allOps, c.stock) + breakthrough,
+              materialBelow(op.on, c.allOps, c.stock, c.planes) + breakthrough,
               (d) => d.canonical,
             )
           : 0
