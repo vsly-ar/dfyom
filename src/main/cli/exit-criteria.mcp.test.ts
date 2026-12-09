@@ -22,10 +22,14 @@ exitCriteriaSuites('all')
 
 describe('exit criteria: npm run check green in CI', () => {
   const root = resolve(import.meta.dirname, '../../..')
-  it('CI runs npm run check, which runs these tests', () => {
+  it("CI runs npm run check's gates, the tests among them", () => {
     const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
     expect(ci).toMatch(/^\s*-\s*run:\s*npm ci\s*$/m)
-    expect(ci).toMatch(/^\s*-\s*run:\s*npm run check\s*$/m)
+    // CI splits `check` over jobs (docs/conventions/testing.md#ci): every step but the tests in
+    // `static`, the tests (`npm test`) in shards joined by `merge`, which runs the skip guard.
+    expect(ci).toMatch(/^\s*-\s*run:\s*node scripts\/check\.mjs --skip test\s*$/m)
+    expect(ci).toMatch(/^\s*-\s*run:\s*npm test -- --shard=\$\{\{ matrix\.shard \}\}\//m)
+    expect(ci).toMatch(/^\s*-\s*run:\s*npx vitest run --merge-reports\s*$/m)
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
       scripts: Record<string, string>
     }

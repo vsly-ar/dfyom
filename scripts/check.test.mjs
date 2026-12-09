@@ -6,6 +6,7 @@ import {
   formatDuration,
   parseArgs,
   report,
+  selectSteps,
   statusLine,
 } from './check.mjs'
 import { ESLINT_CACHE, eslintArgs, isCI } from './eslint.mjs'
@@ -22,9 +23,18 @@ describe('check steps', () => {
   })
 
   it('parses --serial and rejects unknown options', () => {
-    expect(parseArgs([])).toEqual({ serial: false, help: false })
-    expect(parseArgs(['--serial'])).toEqual({ serial: true, help: false })
+    expect(parseArgs([])).toEqual({ serial: false, help: false, skip: [] })
+    expect(parseArgs(['--serial'])).toEqual({ serial: true, help: false, skip: [] })
     expect(() => parseArgs(['--fast'])).toThrow(/unknown option --fast/)
+  })
+
+  it('leaves out the steps --skip names (CI shards the tests itself)', () => {
+    expect(parseArgs(['--skip', 'test']).skip).toEqual(['test'])
+    expect(parseArgs(['--skip=test,lint']).skip).toEqual(['test', 'lint'])
+    expect(() => parseArgs(['--skip'])).toThrow(/needs a step name/)
+    expect(() => parseArgs(['--skip', 'tests'])).toThrow(/unknown step tests/)
+    expect(selectSteps(STEPS, ['test'])).toEqual(['typecheck', 'lint', 'format:check'])
+    expect(selectSteps(SERIAL_ORDER, [])).toEqual(SERIAL_ORDER)
   })
 })
 

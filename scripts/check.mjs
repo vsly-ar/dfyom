@@ -5,6 +5,9 @@
 //                                     the full output of each failed step; exit 1 if any failed
 //   node scripts/check.mjs --serial   the old behaviour: one step after the other, output streamed,
 //                                     stop at the first failure
+//   node scripts/check.mjs --skip test
+//                                     leave steps out (comma-separated): CI's `static` job runs the
+//                                     rest and shards the tests over jobs of their own (TT7, S8)
 import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
@@ -18,13 +21,32 @@ export const SERIAL_ORDER = ['typecheck', 'lint', 'format:check', 'test']
 
 /** @param {string[]} argv */
 export function parseArgs(argv) {
-  const opts = { serial: false, help: false }
-  for (const a of argv) {
+  /** @type {{ serial: boolean, help: boolean, skip: string[] }} */
+  const opts = { serial: false, help: false, skip: [] }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
     if (a === '--serial') opts.serial = true
     else if (a === '--help' || a === '-h') opts.help = true
-    else throw new Error(`check: unknown option ${a} (use --serial or --help)`)
+    else if (a === '--skip' || a.startsWith('--skip=')) {
+      const value = a === '--skip' ? argv[++i] : a.slice('--skip='.length)
+      if (!value) throw new Error('check: --skip needs a step name')
+      for (const name of value.split(',')) {
+        if (!STEPS.includes(name))
+          throw new Error(`check: --skip: unknown step ${name} (steps: ${STEPS.join(', ')})`)
+        opts.skip.push(name)
+      }
+    } else throw new Error(`check: unknown option ${a} (use --serial, --skip <steps> or --help)`)
   }
   return opts
+}
+
+/**
+ * The steps to run, in `order`, without the skipped ones.
+ * @param {readonly string[]} order
+ * @param {readonly string[]} skip
+ */
+export function selectSteps(order, skip) {
+  return order.filter((s) => !skip.includes(s))
 }
 
 /** @param {number} ms */
@@ -152,7 +174,9 @@ function onInterrupt(signal) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
   if (opts.help) {
-    console.log('usage: node scripts/check.mjs [--serial]  (docs/conventions/testing.md#commands)')
+    console.log(
+      'usage: node scripts/check.mjs [--serial] [--skip <step>[,<step>]]  (docs/conventions/testing.md#commands)',
+    )
     return
   }
   process.on('SIGINT', () => onInterrupt('SIGINT'))
@@ -164,7 +188,8 @@ async function main() {
   const start = Date.now()
 
   if (opts.serial) {
-    for (const name of SERIAL_ORDER) {
+    const steps = selectSteps(SERIAL_ORDER, opts.skip)
+    for (const name of steps) {
       console.log(`check: ${name}`)
       const r = await runStep(name, false, process.env)
       console.log(statusLine(r))
@@ -174,17 +199,19 @@ async function main() {
         return
       }
     }
-    console.log(
-      `check: all ${SERIAL_ORDER.length} steps passed in ${formatDuration(Date.now() - start)}`,
-    )
+    console.log(`check: all ${steps.length} steps passed in ${formatDuration(Date.now() - start)}`)
     return
   }
 
   // Buffered output is not a terminal; keep the colours the steps would show in one.
   const env = process.stdout.isTTY ? { ...process.env, FORCE_COLOR: '1' } : process.env
-  console.log(`check: running ${STEPS.join(', ')} in parallel (--serial for one after the other)`)
+  const steps = selectSteps(STEPS, opts.skip)
+  const skipped = opts.skip.length > 0 ? `, skipping ${opts.skip.join(', ')}` : ''
+  console.log(
+    `check: running ${steps.join(', ')} in parallel${skipped} (--serial for one after the other)`,
+  )
   const results = await Promise.all(
-    STEPS.map((name) =>
+    steps.map((name) =>
       runStep(name, true, env).then((r) => {
         console.log(statusLine(r))
         return r

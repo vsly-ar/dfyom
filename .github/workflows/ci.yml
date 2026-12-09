@@ -1,4 +1,10 @@
-# CI: same gate as locally – docs/conventions/testing.md#commands
+# CI: the gates of `npm run check`, split over jobs – docs/conventions/testing.md#ci
+#
+#   t1      npm run test:t1                    the first signal (≈ 2 min)
+#   static  typecheck, lint (uncached), format:check
+#   unit    the whole unit suite (T3) in shards, each with a blob report
+#   merge   joins the blob reports: the full test report and the CI skip guard
+#   e2e     Playwright for Electron (docs/conventions/testing.md#ci-e2e-job)
 name: CI
 
 on:
@@ -15,10 +21,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  # Tier T1 (core, without `heavy`): the fast first signal; `static` and `unit` run beside it.
+  t1:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
-      # `build` and `check` never launch Electron; don't fetch its binary.
+      # Only `e2e` launches Electron; the other jobs don't fetch its binary.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:t1
+
+  # Everything `check` runs except the tests, in parallel; ESLint is uncached under CI.
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: node scripts/check.mjs --skip test
+
+  # `npm test` (all of T3) split by file over the matrix; the count comes from the matrix
+  # (`strategy.job-total`). Why four: docs/plans/proposal-test-tiers.md#tt7-notes.
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v7
@@ -30,7 +73,42 @@ jobs:
       # The production worker chunk tests need out/main (src/main/workers/node.test.ts): without it
       # they skip as "worker bundle missing", which the skip guard fails (docs/conventions/testing.md#skips).
       - run: npm run build
-      - run: npm run check
+      # The CLI reporters replace the configured ones, skip guard included: `merge` runs the guard
+      # over all shards at once.
+      - run: npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=blob
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: vitest-blob-${{ matrix.shard }}
+          path: .vitest/blob/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # One report of all shards, with the configured reporters (`default` + the skip guard under CI).
+  # Runs after a failed shard too, so the failures show in one place; fails when a shard's report
+  # is missing.
+  merge:
+    needs: unit
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: vitest-blob-*
+          merge-multiple: true
+          path: .vitest/blob/
+      - run: node scripts/ci-blobs.mjs .vitest/blob
+      - run: npx vitest run --merge-reports
 
   # Playwright-for-Electron tests of the built app: docs/conventions/testing.md#ci-e2e-job
   e2e:
@@ -50,6 +128,7 @@ jobs:
       - run: npm ci
       # `npm run e2e` builds (electron-vite) and runs Playwright under a virtual display, larger
       # than xvfb's default 1280×1024 so the 1440 × 900 window fits and new windows cascade.
+      # The e2e command (TT6 may change it, e.g. workers or area tags) is this one step.
       - run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run e2e
       - if: failure()
         uses: actions/upload-artifact@v7
