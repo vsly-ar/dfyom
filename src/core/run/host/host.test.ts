@@ -755,6 +755,74 @@ describe('machine host', () => {
     expect(lastStatus(h)).toMatchObject({ homed: false, state: 'Alarm' })
   })
 
+  it('refuses the work zero outside Idle: Jog, Hold, Door, Run and Alarm send no G10 (DF424)', async () => {
+    // the host's state gate is the only one (agents and MCP skip the renderer's buttons); a G10
+    // L20 in Hold or Door would land on the parser's position, not where the tool stopped
+    const h = harness()
+    await connectedHost(h, { timeScale: 1, prepare: { workZero: [-500, -500, -50] } })
+    const g54 = lastStatus(h)!.workZero
+    const refused = async (state: RegExp) => {
+      const e = expectErrCode(
+        await h.request({
+          type: 'machine',
+          action: { kind: 'setWorkZero', axes: ['x', 'y', 'z'] },
+        }),
+        'run.state',
+      )
+      expect(e.message).toMatch(/cannot set the work zero in state|not while a run/)
+      expect(e.toJSON().frames[0]?.data).toMatchObject({ state: expect.stringMatching(state) })
+      expect(lastStatus(h)?.workZero).toEqual(g54)
+    }
+    // Jog: at once after the jog's ok (the last report still says Idle), then while it moves
+    expectOk(
+      await h.request({ type: 'machine', action: { kind: 'jog', by: [-200, 0, 0], feed: 600 } }),
+    )
+    await refused(/^Jog$/)
+    expect(await h.pump(() => lastStatus(h)?.state === 'Jog')).toBe(true)
+    await refused(/^Jog$/)
+    expectOk(await h.request({ type: 'machine', action: { kind: 'jogCancel' } }))
+    expect(await h.pump(() => lastStatus(h)?.state === 'Idle')).toBe(true)
+    // Hold (a manual feed hold outside a run)
+    expectOk(await h.request({ type: 'machine', action: { kind: 'feedHold' } }))
+    expect(lastStatus(h)?.state).toBe('Hold:0')
+    await refused(/^Hold/)
+    expectOk(await h.request({ type: 'machine', action: { kind: 'cycleStart' } }))
+    expect(await h.pump(() => lastStatus(h)?.state === 'Idle')).toBe(true)
+    // Door (the safety door ajar)
+    expectOk(
+      await h.request({
+        type: 'machine',
+        action: { kind: 'simulateInput', input: 'door', pressed: true },
+      }),
+    )
+    expect(await h.pump(() => lastStatus(h)?.state.startsWith('Door') === true)).toBe(true)
+    await refused(/^Door/)
+    expectOk(
+      await h.request({
+        type: 'machine',
+        action: { kind: 'simulateInput', input: 'door', pressed: false },
+      }),
+    )
+    expectOk(await h.request({ type: 'machine', action: { kind: 'cycleStart' } }))
+    expect(await h.pump(() => lastStatus(h)?.state === 'Idle')).toBe(true)
+    expect(lastStatus(h)?.workZero).toEqual(g54)
+    // Run
+    expectOk(
+      await h.request({
+        type: 'jobStart',
+        jobId: 'j1',
+        program: { lines: ['G21 G91', 'G1 X-100 F600'], sections: [] },
+      }),
+    )
+    expect(await h.pump(() => lastStatus(h)?.state === 'Run')).toBe(true)
+    await refused(/^Run$/)
+    // Alarm (a reset during motion)
+    expectOk(await h.request({ type: 'machine', action: { kind: 'reset' } }))
+    expect(await h.pump(() => h.of('jobEnd').length > 0)).toBe(true)
+    expect(await h.pump(() => lastStatus(h)?.state === 'Alarm')).toBe(true)
+    await refused(/^Alarm$/)
+  })
+
   it('disconnects and lets the process exit', async () => {
     const h = harness()
     await connectedHost(h)

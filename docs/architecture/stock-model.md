@@ -778,6 +778,7 @@ Status: design 2026-12-09 (agent, from the 2026-12-09 feature research, item 3; 
 - **Plan's tool checks** (`checks.ts`): the pocket's, hole's and profile's flute and stickout checks and the auto stickout (`reachDepth`) add `planeAbove`. A tool that falls short is refused (`plan.toolUnresolved`, `noFittingTool`, with the depth), never exported for the material check to refuse.
 - **Conservative:** the raw stock, not the truth after the earlier setups: an earlier axis setup that cut above the plane leaves less than this counts (the export's material check reads the truth). Lines on a plane stay as they were (engraved on the faced plane).
 - **Proof:** `plan/tilted-features.test.ts` (DF409: a through hole on SM-10c's unfaced plane with only the 30 mm drill: `dfm.reach` at the stock above plus the far skin under the hole, Plan's `noFittingTool`; with a 60 mm drill and a 50 mm end mill in the library, the hole and a Ø16 through profile take them and the export passes the material check).
+- **Blind features on the unfaced plane (DF426, tests only):** `plan/tilted-features.test.ts` checks the truth under 11–15 mm of stock above the plane (a drill-point hole, a blind groove and a recessed countersink: each floor at its depth below the plane, not below the stock top); `toolpath/tilt.test.ts` checks `tiltedTargets`' floors in the plane frame with `lift` > 0 and after a facing deeper than the floors (the `MIN_CUT` clamp).
 
 ## Optimisation metrics (SM-11)
 
