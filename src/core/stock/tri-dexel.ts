@@ -589,12 +589,29 @@ export class TriDexel implements StockModel {
       const toFrame = (g: number, x: number) => f.sign[g]! * (x - o[f.axis[g]!]!)
       const [ns, nc] = fs === 0 ? [nu, nv] : [nv, nu]
       const [os, oc] = fs === 0 ? [ou, ov] : [ov, ou]
-      for (let j = 0; j < fam.nv; j++)
-        for (let i = 0; i < fam.nu; i++) {
-          const ivs = this.intervals(axis, i, j)
+      // the rays from the highest down: a cell takes the first (highest) ray over it and is then
+      // skipped (`next`: per row, the first cell at or after a not yet taken, path-compressed),
+      // so each cell is written once per family, not once per ray over it
+      const [nw, nk] = wFirst ? [fam.nu, fam.nv] : [fam.nv, fam.nu]
+      const wOf = (kw: number) => Math.min(0, toFrame(2, (kw + 0.5) * c) + c / 2)
+      const order = Array.from({ length: nw }, (_, kw) => kw).sort((p, q) => wOf(q) - wOf(p))
+      const next = new Int32Array(nc * (ns + 1))
+      for (let g = 0; g < nc; g++) for (let a = 0; a <= ns; a++) next[g * (ns + 1) + a] = a
+      const find = (row: number, a: number): number => {
+        let r = a
+        while (next[row + r]! !== r) r = next[row + r]!
+        while (next[row + a]! !== r) {
+          const up = next[row + a]!
+          next[row + a] = r
+          a = up
+        }
+        return r
+      }
+      for (const kw of order) {
+        const w = wOf(kw)
+        for (let kc = 0; kc < nk; kc++) {
+          const ivs = wFirst ? this.intervals(axis, kw, kc) : this.intervals(axis, kc, kw)
           if (ivs.length === 0) continue
-          const [kw, kc] = wFirst ? [i, j] : [j, i]
-          const w = Math.min(0, toFrame(2, (kw + 0.5) * c) + c / 2)
           const cc = toFrame(fc, (kc + 0.5) * c)
           const gc = Math.round((cc - oc) / c - 0.5)
           for (const [lo, hi] of ivs) {
@@ -602,13 +619,17 @@ export class TriDexel implements StockModel {
             const s1 = toFrame(fs, hi)
             const a0 = Math.max(0, Math.ceil((Math.min(s0, s1) - c - os) / c - 0.5))
             const a1 = Math.min(ns - 1, Math.floor((Math.max(s0, s1) + c - os) / c - 0.5))
-            for (let g = Math.max(0, gc - 1); g <= Math.min(nc - 1, gc + 1); g++)
-              for (let a = a0; a <= a1; a++) {
+            for (let g = Math.max(0, gc - 1); g <= Math.min(nc - 1, gc + 1); g++) {
+              const row = g * (ns + 1)
+              for (let a = find(row, a0); a <= a1; a = find(row, a + 1)) {
                 const k = fs === 0 ? g * nu + a : a * nu + g
                 if (w > h[k]!) h[k] = w
+                next[row + a] = a + 1
               }
+            }
           }
         }
+      }
     }
     return { ...s, h, raw: false }
   }

@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { toolpathStats } from '../toolpath/stats'
 import { segmentDistance } from '../plan/workholding/obstacles'
-import { AIR_MARGIN_XY, trimAir, type AirTrimOptions } from './air-trim'
-import type { HeightField } from './query'
+import { AIR_MARGIN_XY, removalTouches, trimAir, trimRegion, type AirTrimOptions } from './air-trim'
+import { faceSetupFrame, type HeightField } from './query'
 
 const STOCK = { length: 100, width: 60, thickness: 20 }
 const CELL = 0.5
@@ -203,3 +203,39 @@ function crossesClamp(tp: Toolpath): boolean {
   }
   return false
 }
+
+describe('the early-out (trimRegion, removalTouches)', () => {
+  const STOCK = { length: 100, width: 60, thickness: 20 }
+  const cut = (z: number, x0 = 10, x1 = 90): Toolpath => {
+    const moves: Move[] = [
+      { kind: 'rapid', to: [x0, 30, 5], role: 'traverse' },
+      { kind: 'line', to: [x0, 30, z], feed: 200, role: 'plunge' },
+      { kind: 'line', to: [x1, 30, z], feed: 600, role: 'cut' },
+      { kind: 'rapid', to: [x1, 30, 5], role: 'retract' },
+    ]
+    const passes: Pass[] = [{ kind: 'rough', moves }]
+    return { ...rows(), passes, stats: toolpathStats(passes, MAX) }
+  }
+  const top = faceSetupFrame('+z', STOCK)
+  const bottom = faceSetupFrame('-z', STOCK)
+
+  it('an earlier cut over the region reaches it; one on the other face, or beside it, does not', () => {
+    const region = trimRegion(cut(-2), 3 + AIR_MARGIN_XY + 1)!
+    expect(region.lo[2]).toBeLessThan(-2)
+    // the same face: a facing over the pocket
+    expect(removalTouches(cut(-1), 3, top, top, STOCK, region)).toBe(true)
+    // the bottom face 5 deep: its body runs out of the stock below, never up to Z −2
+    expect(removalTouches(cut(-5), 3, bottom, top, STOCK, region)).toBe(false)
+    // the bottom face through (−19): its tip reaches the top's Z −1, within the region
+    expect(removalTouches(cut(-19), 3, bottom, top, STOCK, region)).toBe(true)
+    // the same face, beside the region: no
+    const beside = trimRegion(cut(-2, 10, 30), 3 + AIR_MARGIN_XY + 1)!
+    expect(removalTouches(cut(-1, 60, 90), 3, top, top, STOCK, beside)).toBe(false)
+    // rapids alone remove nothing
+    const rapids: Toolpath = {
+      ...rows(),
+      passes: [{ kind: 'rough', moves: [{ kind: 'rapid', to: [50, 30, -1], role: 'traverse' }] }],
+    }
+    expect(removalTouches(rapids, 3, top, top, STOCK, region)).toBe(false)
+  })
+})

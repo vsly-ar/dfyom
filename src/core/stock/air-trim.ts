@@ -391,3 +391,113 @@ function relink(
       : { kind: 'arc', to: pc.to, center: m.center, cw: m.cw, feed, role: 'link' }
   })
 }
+
+/** An axis-aligned box (mm). */
+export interface TrimBox {
+  readonly lo: Vec3
+  readonly hi: Vec3
+}
+
+/**
+ * Where a trim could find air (the early-out, before any truth is built): the box of the
+ * trimmable passes' fed moves in their WCS, grown by `reach` in X/Y and by `AIR_MARGIN_Z` + 1
+ * below, open upwards. Undefined: nothing to trim.
+ */
+export function trimRegion(tp: Toolpath, reach: number): TrimBox | undefined {
+  const lo: [number, number, number] = [Infinity, Infinity, Infinity]
+  const hi: [number, number] = [-Infinity, -Infinity]
+  const add = (x: number, y: number, z: number, r: number) => {
+    lo[0] = Math.min(lo[0], x - r)
+    lo[1] = Math.min(lo[1], y - r)
+    hi[0] = Math.max(hi[0], x + r)
+    hi[1] = Math.max(hi[1], y + r)
+    lo[2] = Math.min(lo[2], z)
+  }
+  for (const p of tp.passes) {
+    if (!trimmablePass(p)) continue
+    for (const m of p.moves) {
+      if (m.kind === 'line') add(m.to[0], m.to[1], m.to[2], reach)
+      if (m.kind === 'arc') {
+        const r = Math.hypot(m.to[0] - m.center[0], m.to[1] - m.center[1])
+        add(m.center[0], m.center[1], m.to[2], r + reach)
+      }
+    }
+  }
+  if (!(lo[0] <= hi[0])) return undefined
+  return { lo: [lo[0], lo[1], lo[2] - AIR_MARGIN_Z - 1], hi: [hi[0], hi[1], Infinity] }
+}
+
+/**
+ * Whether an earlier toolpath (moves in its WCS `from`; both frames in the stock frame) can have
+ * removed material inside `region` (in the WCS `to`): per fed move the box of the tool's body (the
+ * tip's path and that path pushed out along the tool axis past the stock, grown by the radius),
+ * clipped to the stock box, its corners in `to`. Rapids are left out. Leaving an operation out of
+ * the truth only leaves material in it: the trim finds less air, never more.
+ */
+export function removalTouches(
+  tp: Toolpath,
+  radius: number,
+  from: SetupFrame,
+  to: SetupFrame,
+  stock: StockBox,
+  region: TrimBox,
+): boolean {
+  const L = Math.hypot(stock.length, stock.width, stock.thickness)
+  const S = [stock.length, stock.width, stock.thickness]
+  const toStock = (p: readonly number[]): number[] => {
+    const { origin: o, u, v, n } = from
+    return [0, 1, 2].map((a) => o[a]! + p[0]! * u[a]! + p[1]! * v[a]! + p[2]! * n[a]!)
+  }
+  const touches = (pts: readonly (readonly number[])[], r: number): boolean => {
+    const lo = [Infinity, Infinity, Infinity]
+    const hi = [-Infinity, -Infinity, -Infinity]
+    for (const p of pts)
+      for (const q of [p, [p[0]!, p[1]!, p[2]! + L]]) {
+        const s = toStock(q)
+        for (let a = 0; a < 3; a++) {
+          lo[a] = Math.min(lo[a]!, s[a]! - r)
+          hi[a] = Math.max(hi[a]!, s[a]! + r)
+        }
+      }
+    for (let a = 0; a < 3; a++) {
+      lo[a] = Math.max(lo[a]!, 0)
+      hi[a] = Math.min(hi[a]!, S[a]!)
+      if (lo[a]! > hi[a]!) return false
+    }
+    const blo = [Infinity, Infinity, Infinity]
+    const bhi = [-Infinity, -Infinity, -Infinity]
+    for (let k = 0; k < 8; k++) {
+      const d = [
+        (k & 1 ? hi[0]! : lo[0]!) - to.origin[0],
+        (k & 2 ? hi[1]! : lo[1]!) - to.origin[1],
+        (k & 4 ? hi[2]! : lo[2]!) - to.origin[2],
+      ]
+      const w = [to.u, to.v, to.n].map((e) => d[0]! * e[0] + d[1]! * e[1] + d[2]! * e[2])
+      for (let a = 0; a < 3; a++) {
+        blo[a] = Math.min(blo[a]!, w[a]!)
+        bhi[a] = Math.max(bhi[a]!, w[a]!)
+      }
+    }
+    for (let a = 0; a < 3; a++) if (bhi[a]! < region.lo[a]! || blo[a]! > region.hi[a]!) return false
+    return true
+  }
+  let pos: Vec3 | undefined
+  for (const p of tp.passes)
+    for (const m of p.moves) {
+      if (m.kind === 'drill') {
+        const pts = [
+          [m.at[0], m.at[1], m.bottom],
+          [m.at[0], m.at[1], m.top],
+        ]
+        if (touches(pts, radius)) return true
+        continue
+      }
+      if (pos !== undefined && m.kind === 'line' && touches([pos, m.to], radius)) return true
+      if (pos !== undefined && m.kind === 'arc') {
+        const r = Math.hypot(m.to[0] - m.center[0], m.to[1] - m.center[1])
+        if (touches([pos, m.to, [m.center[0], m.center[1], m.to[2]]], radius + r)) return true
+      }
+      pos = m.to
+    }
+  return false
+}

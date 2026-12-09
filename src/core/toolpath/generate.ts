@@ -24,7 +24,8 @@ import { toolpathGenerate, toolpathSeedTask, toolpathTrimTask } from '../workers
 import type { Operation } from '../design/operation'
 import { airTrimFlag } from '../plan/flags'
 import { operationEnvelope } from '../plan/holder-stock'
-import { trimmablePass } from '../stock/air-trim'
+import type { StockSize } from '../geometry/face'
+import { AIR_MARGIN_XY, removalTouches, trimmablePass, trimRegion } from '../stock/air-trim'
 import { engagementFeedTool } from './engagement-feed'
 import { seedCell, setupsOf } from '../plan/truth-before'
 import { resolveSetupFrame } from './setup-frame'
@@ -261,6 +262,20 @@ async function withTiltTruth(
   return Ok(truth === undefined ? input : { ...input, tiltTruth: truth })
 }
 
+/** A plan operation's WCS in the stock frame (`resolveSetupFrame`). */
+function wcsOf(input: PlanOperationInput, stock: StockSize) {
+  const tilt = input.setup.tilt
+  return resolveSetupFrame(
+    {
+      direction: input.setup.direction,
+      rotation: input.setup.rotation,
+      zero: input.setup.zero,
+      ...(tilt === undefined ? {} : { tilt: simulateTilt(tilt) }),
+    },
+    stock,
+  ).wcs
+}
+
 /** A through cut: the piece it frees may lie in its kerf (T1's pinning). */
 const freesPieces = (op: Operation): boolean =>
   (op.kind === 'profile' && op.depth.isNone()) ||
@@ -300,28 +315,28 @@ async function airTrimmed(
   if (before.isErr()) return Ok(toolpath)
   const { inputs, stamps } = before.unwrap()
   if (inputs.length === 0 && stamps.length === 0) return Ok(toolpath)
-  const earlier: UpstreamEntry[] = []
-  const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
-  for (const e of inputs) {
-    const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
-    if (tp.isErr()) return tp.unwrapErr().code === 'op.aborted' ? tp : Ok(toolpath)
-    earlier.push({ input: e, toolpath: tp.unwrap().toolpath })
-  }
   const stock = {
     length: input.stock.length.canonical,
     width: input.stock.width.canonical,
     thickness: input.stock.thickness.canonical,
   }
-  const tilt = input.setup.tilt
-  const frame = resolveSetupFrame(
-    {
-      direction: input.setup.direction,
-      rotation: input.setup.rotation,
-      zero: input.setup.zero,
-      ...(tilt === undefined ? {} : { tilt: simulateTilt(tilt) }),
-    },
-    stock,
-  ).wcs
+  const frame = wcsOf(input, stock)
+  const region = trimRegion(toolpath, tool.diameter / 2 + AIR_MARGIN_XY + 1)
+  if (region === undefined) return Ok(toolpath)
+  // the early-out (before any truth is built): only the earlier operations whose cuts reach the
+  // region are swept (leaving one out only leaves material: less air, never more); none and no
+  // stamp, nothing to trim
+  const earlier: UpstreamEntry[] = []
+  const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
+  for (const e of inputs) {
+    const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
+    if (tp.isErr()) return tp.unwrapErr().code === 'op.aborted' ? tp : Ok(toolpath)
+    const t = tp.unwrap().toolpath
+    const r = toolpathTool(e.tool, e.toolSnapshotId).diameter / 2
+    if (removalTouches(t, r, wcsOf(e, stock), frame, stock, region))
+      earlier.push({ input: e, toolpath: t })
+  }
+  if (earlier.length === 0 && stamps.length === 0) return Ok(toolpath)
   const first = (request.kind === 'group' ? request.parts[0] : request)?.inputs[0]
   const machine = input.machine.isSome() ? input.machine.unwrap() : undefined
   const envelope = operationEnvelope(input)
@@ -332,8 +347,8 @@ async function airTrimmed(
       simulate: { stock, cell: seedCell(stock), setups: setupsOf(earlier) },
       stamps,
       frame,
-      // a stamped (cut) operation is not known: pinned
-      pinned: stamps.length > 0 || earlier.some((e) => e.input.operations.some(freesPieces)),
+      // a stamped (cut) operation is not known: pinned (any earlier through cut: its piece)
+      pinned: stamps.length > 0 || inputs.some((e) => e.operations.some(freesPieces)),
       options: {
         tool,
         ...(machine === undefined
