@@ -15,6 +15,10 @@ export default defineConfig({
   // (docs/conventions/testing.md#load-stable-tests).
   expect: { timeout: 15_000 },
   forbidOnly: !!process.env['CI'],
-  // CI also writes the HTML report (playwright-report/), uploaded with the traces when the job fails.
-  reporter: process.env['CI'] ? [['github'], ['html', { open: 'never' }]] : 'list',
+  // CI also writes the HTML report (playwright-report/), uploaded with the traces when the job fails,
+  // and runs the skip guard: a spec skipped for a reason not on CI_ALLOWED fails the run
+  // (docs/conventions/testing.md#skips).
+  reporter: process.env['CI']
+    ? [['github'], ['html', { open: 'never' }], ['./e2e/skip-guard.reporter.ts']]
+    : 'list',
 })

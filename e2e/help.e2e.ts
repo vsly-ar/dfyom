@@ -8,6 +8,7 @@
 // Docs: docs/conventions/ui.md#help-window-df229, docs/conventions/testing.md#end-to-end
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
+import { SKIP } from '../src/shared/testing/capabilities'
 import { expect, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_HELP_SHOTS']
@@ -118,7 +119,7 @@ test('a term link in a rich help tip opens its article (dev gallery)', async ({ 
     .waitFor({ timeout: 5000 })
     .then(() => true)
     .catch(() => false)
-  test.skip(!shown, 'the gallery is in development builds only')
+  test.skip(!shown, SKIP.devBuild)
   await page.setViewportSize(SIZE)
   await row.first().scrollIntoViewIfNeeded()
   // the gallery shows a light and a dark column: the tip of each column's field

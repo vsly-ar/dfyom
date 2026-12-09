@@ -4,6 +4,7 @@
 // (docs/conventions/testing.md#load-stable-tests). LINK_SEED=n runs one seed.
 // Doc: docs/modes/safe-links.md#verification-on-the-virtual-machine
 import { describe, expect, it } from 'vitest'
+import { can, need } from '../../shared/testing/capabilities'
 import { seededCase } from './links.fixture'
 
 const only = process.env['LINK_SEED']
@@ -23,13 +24,11 @@ describe('safe links: seeded random setups 1–20', () => {
       if (r.traverse) traverses++
     })
 
-  it.skipIf(only !== undefined)(
-    'the corpus exercises the links: many lowered, some mutated',
-    () => {
-      expect(low).toBeGreaterThan(10)
-      expect(mutations).toBeGreaterThan(2)
-      // DF225 T2: traverses lowered 1.5 mm fail the replay's TV-1
-      expect(traverses).toBeGreaterThan(2)
-    },
-  )
+  it('the corpus exercises the links: many lowered, some mutated', (ctx) => {
+    need(ctx, can.allLinkSeeds)
+    expect(low).toBeGreaterThan(10)
+    expect(mutations).toBeGreaterThan(2)
+    // DF225 T2: traverses lowered 1.5 mm fail the replay's TV-1
+    expect(traverses).toBeGreaterThan(2)
+  })
 })
