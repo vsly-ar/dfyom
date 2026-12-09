@@ -326,6 +326,9 @@ test('the native title has the version; window bounds and the project folder sur
       recentProjects: [
         { path: await realpath(join(folder, 'Lid.dfyom')), openedAt: expect.any(Number) },
       ],
+      // DF362: the project's last mode; DF363: the serial port per machine (none here)
+      projectViews: [{ path: await realpath(join(folder, 'Lid.dfyom')), mode: 'design' }],
+      machinePorts: [],
     })
   await app.close()
 
