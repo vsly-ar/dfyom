@@ -486,19 +486,23 @@ export function onChoices(
   table: SurfaceTable,
   index: number,
   kind: OperationKind,
-  /** SM-10e: an operation (not a feature) may stand on a user plane. */
+  /** SM-10e: an operation (DF406: or a hole) may stand on a user plane. */
   operation = false,
 ): SurfaceChoice[] {
   const stockOnly = kind === 'facing' || kind === 'profile'
-  // SM-10e: facing, pocket and drilling stand on user planes too (a facing on the whole plane)
-  const onPlanes = operation && (kind === 'facing' || kind === 'pocket' || kind === 'drilling')
+  // SM-10e: facing, pocket and drilling stand on user planes too (a facing on the whole plane);
+  // DF407: a profile on the plane itself
+  const onPlanes =
+    operation &&
+    (kind === 'facing' || kind === 'pocket' || kind === 'drilling' || kind === 'profile')
   const choices = table
     .before(index)
     .filter((e) =>
       e.plane !== undefined && !onPlanes
         ? false
         : stockOnly
-          ? STOCK_FACES.includes(e.id) || (kind === 'facing' && e.id === e.plane)
+          ? STOCK_FACES.includes(e.id) ||
+            ((kind === 'facing' || kind === 'profile') && e.id === e.plane)
           : e.onTarget,
     )
     .map((e) => choice(part, e))

@@ -44,9 +44,35 @@ function regionBox(op: OperationGeometry): readonly [Vec2, Vec2] | undefined {
       [op.center[0] + r, op.center[1] + r],
     ]
   }
+  // DF408: a round edge's chamfer, its rim's disc
+  if (op.kind === 'chamfer' && 'center' in op) {
+    const r = op.diameter / 2
+    return [
+      [op.center[0] - r, op.center[1] - r],
+      [op.center[0] + r, op.center[1] + r],
+    ]
+  }
   if (op.kind === 'line') return lineBox(op)
+  // DF407: a profile's shape grown by its slot on every side (its cut stays inside)
+  if (op.kind === 'profile') {
+    const b = shapeBox(op.shape)
+    const s = op.slotWidth
+    return b === undefined
+      ? undefined
+      : [
+          [b[0][0] - s, b[0][1] - s],
+          [b[1][0] + s, b[1][1] + s],
+        ]
+  }
   if (op.kind !== 'pocket') return undefined
-  const { center: c, contour } = op.shape
+  return shapeBox(op.shape)
+}
+
+/** A pocket's or profile's shape box (plane frame); undefined for an open path's. */
+function shapeBox(
+  shape: Extract<OperationGeometry, { kind: 'pocket' }>['shape'],
+): readonly [Vec2, Vec2] | undefined {
+  const { center: c, contour } = shape
   switch (contour.kind) {
     case 'rectangle':
       return [
@@ -67,8 +93,16 @@ function regionBox(op: OperationGeometry): readonly [Vec2, Vec2] | undefined {
             [c[0] + b.max[0], c[1] + b.max[1]],
           ]
     }
-    case 'path':
-      return undefined
+    case 'path': {
+      // DF407: an open path (a profile `on`'s groove)
+      const b = chainBounds(contour.path.elements)
+      return b === undefined
+        ? undefined
+        : [
+            [c[0] + b.min[0], c[1] + b.min[1]],
+            [c[0] + b.max[0], c[1] + b.max[1]],
+          ]
+    }
   }
 }
 
@@ -112,6 +146,8 @@ export function tiltedTargets(
 ): AppResult<TiltedTargets> {
   const shift = tilt.shift
   const tops: number[] = []
+  /** DF406: the opposite skin's deepest w under each region (a through cut ends there). */
+  const exits: (number | undefined)[] = []
   for (const op of ops) {
     if (op.plane === undefined || op.plane.id !== tilt.plane.id)
       return fail('internal.unexpected', `${op.id} is not on ${tilt.plane.id}`, {
@@ -121,6 +157,7 @@ export function tiltedTargets(
     const moved = movedBox(op, shift)
     const over = moved === undefined ? undefined : stockWOver(tilt.frame, part, moved[0], moved[1])
     let top = over?.top ?? tilt.top
+    exits.push(over?.bottom)
     if (faced !== undefined) top = Math.min(top, -faced)
     // SM-10h: what the earlier setups left over the region (the whole field for a facing)
     if (truth !== undefined) {
@@ -155,6 +192,7 @@ export function tiltedTargets(
       }
       case 'drilling': {
         const down = top - rest.onZ
+        const through = rest.bottom.kind === 'through'
         const bottom =
           rest.bottom.kind === 'through'
             ? rest.bottom
@@ -164,9 +202,37 @@ export function tiltedTargets(
           center: [rest.center[0] - shift[0], rest.center[1] - shift[1]],
           onZ: top - lift,
           bottom,
+          // DF406: a through hole ends at the opposite skin's deepest point under its disc, along
+          // the tool axis (stock-model.md#features-on-a-plane-df405df408)
+          ...(through ? throughAt(exits[i], lift) : {}),
         })
         break
       }
+      case 'profile':
+        // DF407: cut from its stock top (Z0 of its own request: a profile is generated alone)
+        // down its depth below the plane, or through to the far skin under its region
+        out.push({
+          ...rest,
+          shape: {
+            ...rest.shape,
+            center: [rest.shape.center[0] - shift[0], rest.shape.center[1] - shift[1]],
+          },
+          ...(rest.depth === undefined ? throughAt(exits[i], lift) : { depth: lift + rest.depth }),
+        })
+        break
+      case 'chamfer':
+        // DF408: a round edge's cone at its mouth on the plane (faced first) or a floor on it
+        if (!('center' in rest))
+          return fail('internal.unexpected', 'a loop chamfer cannot stand on a plane', {
+            where: WHERE,
+            data: { operation: op.id },
+          })
+        out.push({
+          ...rest,
+          center: [rest.center[0] - shift[0], rest.center[1] - shift[1]],
+          onZ: rest.onZ - lift,
+        })
+        break
       case 'line':
         // DF274: engraved on the plane (faced first), its depths below it unchanged
         out.push({
@@ -187,7 +253,7 @@ export function tiltedTargets(
         })
         break
       default:
-        return fail('internal.unexpected', `a ${rest.kind} cannot stand on a plane`, {
+        return fail('internal.unexpected', `a ${op.kind} cannot stand on a plane`, {
           where: WHERE,
           data: { operation: op.id },
         })
@@ -204,6 +270,13 @@ export function tiltedTargets(
   })
 }
 
+/**
+ * DF406: a through cut's `throughDepth` below the request's Z0 (`lift`): down to the opposite
+ * skin's deepest w under its region; none without a region (the deepest material of the setup).
+ */
+const throughAt = (exit: number | undefined, lift: number): { throughDepth?: number } =>
+  exit === undefined ? {} : { throughDepth: lift - exit }
+
 /** The region box of an operation (plane frame) moved into the setup frame. */
 function movedBox(op: OperationGeometry, shift: Vec2): readonly [Vec2, Vec2] | undefined {
   const b = regionBox(op)
@@ -219,6 +292,7 @@ function floorOf(op: OperationGeometry): number | undefined {
   if (op.kind === 'pocket') return op.onZ - op.depth
   if (op.kind === 'drilling' && op.bottom.kind !== 'through') return op.onZ - op.bottom.depth
   if (op.kind === 'facing') return -op.depth
+  if (op.kind === 'profile' && op.depth !== undefined) return -op.depth
   return undefined
 }
 

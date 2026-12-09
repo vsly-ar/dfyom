@@ -1606,6 +1606,7 @@ const operationUpdate = defineCommand({
         ops: e.ops,
         allOps: plan.part.operations,
         stock: plan.stock,
+        planes: plan.part.planes,
         units,
         tool: e.tool,
         preset: e.preset,

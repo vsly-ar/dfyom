@@ -100,6 +100,8 @@ export function addTarget(
   const local = localStock(face.direction, stock)
   // SM-10e: a facing on a plane faces the whole plane
   if (kind === 'facing' && isPlaneFace(face)) return { on: face.id, room: local }
+  // DF407: a profile on a plane (or a floor on it) starts from the plane itself
+  if (kind === 'profile' && face.plane !== undefined) return { on: face.plane, room: local }
   if (kind === 'facing' || kind === 'profile')
     return { on: STOCK_FACE[face.direction], room: local }
   return {

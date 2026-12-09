@@ -11,6 +11,7 @@ import {
   addItemLabel,
   addItemsFor,
   NOT_ADDED,
+  planeRefusal,
   type AddSurface,
 } from './add-items'
 
@@ -55,5 +56,29 @@ describe('Add items (DF98)', () => {
     expect(ADD_ITEMS.map((i) => addItemLabel(i.id, 'empty'))).toContain('Add pattern')
     // engraved-patterns.md E1: Line among the operations
     expect(ADD_ITEMS.map((i) => addItemLabel(i.id, 'menu'))).toContain('Line')
+  })
+})
+
+describe('Add on a plane (SM-10e, DF406)', () => {
+  const plane = {
+    id: 'plane1',
+    label: 'Plane 1',
+    direction: '+z',
+    faceZ: 0,
+    stockFace: false,
+    plane: 'plane1',
+  } as const
+  const floor = { ...plane, id: 'pocket1.floor', label: 'Pocket 1 floor', faceZ: -3 }
+
+  it('a plane takes a facing on itself, a pocket, a drilling, a bolt hole and a profile', () => {
+    const taken = ADD_ITEMS.filter((i) => planeRefusal(i.id, plane) === undefined).map((i) => i.id)
+    expect(taken).toEqual(
+      expect.arrayContaining(['facing', 'pocket', 'drilling', 'hole', 'profile']),
+    )
+    expect(planeRefusal('facing', floor)).toBe(
+      'A plane takes facing, pocket, drilling, bolt hole and profile',
+    )
+    expect(planeRefusal('hole', floor)).toBeUndefined()
+    expect(planeRefusal('pattern', plane)).toBeDefined()
   })
 })

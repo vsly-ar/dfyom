@@ -104,11 +104,12 @@ export function addItemDescription(id: AddItemId): string {
 
 /**
  * SM-10e: why an item cannot go on the selected face because it lies on a user plane (a plane
- * takes a facing on itself, a pocket and a drilling; stock-model.md § SM-10b); undefined when it can.
+ * takes a facing on itself, a pocket, a drilling, (DF406) a hole and (DF407) a profile; stock-model.md § Features on
+ * a plane); undefined when it can.
  */
 export function planeRefusal(id: AddItemId, face: SelectedFace | undefined): string | undefined {
   if (face?.plane === undefined || id === 'plane') return undefined
-  if (id === 'pocket' || id === 'drilling') return undefined
+  if (id === 'pocket' || id === 'drilling' || id === 'hole' || id === 'profile') return undefined
   if (id === 'facing' && isPlaneFace(face)) return undefined
   return m.planes.onlyOn
 }
