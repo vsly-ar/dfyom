@@ -49,6 +49,7 @@ import {
   RegionProfileInputSchema,
 } from './schemas'
 import { toolpathStats } from './stats'
+import { engagementFeeds, type PassRating } from './engagement-feed'
 import { toolpath } from './common'
 import { turnToolpath, type SetupWcs } from './wcs'
 import { clipModeOf, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
@@ -278,8 +279,84 @@ function joinedParts(
   return { ...first, passes, stats: toolpathStats(passes, input.maxFeedRate, input.planner) }
 }
 
-/** The toolpath in the face frame (generators are top-down). */
+/** The toolpath in the face frame (generators are top-down), fed by engagement (DF165). */
 function generateLocal(
+  request: SingleRequest,
+  steps: Steps,
+  region2d: PortSource,
+): AppResult<Toolpath> {
+  return generateFaceFrame(request, steps, region2d).map((tp) => byEngagement(request, tp))
+}
+
+type MillingInput = GeneratorInput<unknown, unknown> & { readonly operation: object }
+
+/**
+ * DF165: the toolpath's cutting moves fed by their measured engagement, when the request's
+ * inputs carry a rating (`CuttingParams.engagementFeed`). Each input's passes (in order, as the
+ * joins put them) take its rating: rough and floor passes `rated`, a profile's finishing passes
+ * `finishRated` (a pocket's walls are DF241's). The stats are recomputed.
+ * Doc: docs/architecture/feeds-speeds.md#feed-by-engagement-hardening-df165
+ */
+function byEngagement(request: SingleRequest, tp: Toolpath): Toolpath {
+  if (!ENGAGEMENT_KINDS.has(request.kind)) return tp
+  const inputs = request.inputs as readonly MillingInput[]
+  if (!inputs.some((i) => i.cutting.engagementFeed !== undefined)) return tp
+  const first = inputs[0]!
+  const profile = request.kind === 'profile' || request.kind === 'regionProfile'
+  // the input each pass came from (a joined request's parts, `OWNERS`), else the first
+  const owners = OWNERS.get(tp)
+  const ratings = tp.passes.map((p, i): PassRating | undefined => {
+    const rating = inputs[owners?.[i] ?? 0]?.cutting.engagementFeed
+    if (rating === undefined) return undefined
+    const rated =
+      p.kind === 'finish'
+        ? profile
+          ? rating.finishRated
+          : undefined
+        : p.kind === 'rough' || p.kind === 'floor'
+          ? rating.rated
+          : undefined
+    return rated === undefined ? undefined : { rated }
+  })
+  const onPlane = inputs.some((i) => (i.operation as { plane?: unknown }).plane !== undefined)
+  const max = first.maxFeedRate
+  const passes = engagementFeeds(tp.passes, ratings, {
+    tool: first.tool,
+    ...(onPlane ? {} : { stock: first.stock }),
+    ...(max === undefined ? {} : { maxFeed: Math.min(max[0], max[1]) }),
+  })
+  return { ...tp, passes, stats: toolpathStats(passes, first.maxFeedRate, first.planner) }
+}
+
+/** DF165: a joined toolpath's input index per pass (facing with its floor, region pocket parts). */
+const OWNERS = new WeakMap<Toolpath, readonly number[]>()
+
+/** `joinedParts`, remembering each pass's input (`OWNERS`). */
+function joinedOwned(
+  parts: readonly { readonly tp: Toolpath; readonly input: number }[],
+  input: Pick<GeneratorInput<unknown, unknown>, 'maxFeedRate' | 'planner'>,
+): Toolpath {
+  const tp = joinedParts(
+    parts.map((p) => p.tp),
+    input,
+  )
+  OWNERS.set(
+    tp,
+    parts.flatMap((p) => p.tp.passes.map(() => p.input)),
+  )
+  return tp
+}
+
+const ENGAGEMENT_KINDS: ReadonlySet<SingleRequest['kind']> = new Set([
+  'facing',
+  'pocket',
+  'profile',
+  'regionPocket',
+  'regionProfile',
+])
+
+/** The toolpath in the face frame as the generators make it. */
+function generateFaceFrame(
   request: SingleRequest,
   steps: Steps,
   region2d: PortSource,
@@ -288,16 +365,16 @@ function generateLocal(
     case 'facing': {
       // DF145: a region facing needs the 2D port; a whole-face one keeps its rows; PW6: its
       // floor pass (a second input) joined after it
-      const parts: Toolpath[] = []
-      for (const input of request.inputs) {
+      const parts: { tp: Toolpath; input: number }[] = []
+      for (const [i, input] of request.inputs.entries()) {
         const tp =
           input.operation.region === undefined
             ? generateFacing(input, steps)
             : region2d().andThen((port) => generateRegionFacing(input, port, steps))
         if (tp.isErr()) return tp
-        parts.push(tp.unwrap())
+        parts.push({ tp: tp.unwrap(), input: i })
       }
-      return Ok(joinedParts(parts, request.inputs[0]!))
+      return Ok(joinedOwned(parts, request.inputs[0]!))
     }
     case 'pocket':
       return generatePocket(request.inputs[0]!, steps)
@@ -322,18 +399,18 @@ function generateLocal(
       return region2d().andThen((port) => {
         // a partly cleared pocket (DF61 follow-up): the uncovered part above the cleared level,
         // then the whole region below it, as one toolpath
-        const parts: Toolpath[] = []
-        for (const input of request.inputs) {
+        const parts: { tp: Toolpath; input: number }[] = []
+        for (const [i, input] of request.inputs.entries()) {
           // DF280 slice 2: an input over air only cuts nothing
           if (input.operation.air === true) continue
           const tp = generateRegionPocket(input, port, steps)
           if (tp.isErr()) return tp
-          parts.push(tp.unwrap())
+          parts.push({ tp: tp.unwrap(), input: i })
         }
         return Ok(
           parts.length === 0
             ? toolpath(request.inputs[0]!, [])
-            : joinedParts(parts, request.inputs[0]!),
+            : joinedOwned(parts, request.inputs[0]!),
         )
       })
     case 'regionProfile': {

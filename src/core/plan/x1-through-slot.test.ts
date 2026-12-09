@@ -149,14 +149,25 @@ describe("the user's 6.5 mm through slot, Ø 6.22 (DF164)", () => {
     // below the top: only feeds on the centre line (traverses and step-downs past the edge)
     const cuts = rough.filter((m) => m.kind !== 'rapid' && xyz(m)[2]! < -1e-9)
     for (const m of cuts) expect(xyz(m)[1]).toBeCloseTo(Y, 9)
-    const along = cuts.filter((m, i) => i > 0 && Math.abs(xyz(m)[0]! - xyz(cuts[i - 1]!)[0]!) > 1)
+    // DF165: a level's run along the slot is split where its feed changes (the ends past the
+    // stock edges feed by their engagement): the pieces of one run share its Z and direction
+    const run = (i: number) =>
+      i > 0 && Math.abs(xyz(cuts[i]!)[0]! - xyz(cuts[i - 1]!)[0]!) > 1
+        ? Math.sign(xyz(cuts[i]!)[0]! - xyz(cuts[i - 1]!)[0]!)
+        : 0
+    const pieces = cuts.filter((_, i) => run(i) !== 0)
+    const along = cuts.filter(
+      (m, i) =>
+        run(i) !== 0 &&
+        !(run(i - 1) === run(i) && Math.abs(xyz(cuts[i - 1]!)[2]! - xyz(m)[2]!) <= 1e-9),
+    )
     expect(along).toHaveLength(levels)
     const first = Math.sign(xyz(along[0]!)[0]! - 50)
     expect(along.map((m) => Math.sign(xyz(m)[0]! - 50))).toEqual(
       Array.from({ length: levels }, (_, k) => (k % 2 === 0 ? first : -first)),
     )
     // step-downs only past the stock edges, the tool's disc wholly in air
-    for (const m of cuts.filter((x) => !along.includes(x))) {
+    for (const m of cuts.filter((x) => !pieces.includes(x))) {
       const x = xyz(m)[0]!
       expect(x < -inp.tool.diameter / 2 || x > 100 + inp.tool.diameter / 2).toBe(true)
     }

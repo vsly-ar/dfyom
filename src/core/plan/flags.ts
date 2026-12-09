@@ -23,3 +23,11 @@ export const regionStackFlag = { bands: false }
  * Doc: docs/architecture/stock-model.md#adaptive-seeding-sm-8
  */
 export const truthSeedFlag = { adaptive: true }
+
+/**
+ * `engagementFeed.on` (hardening DF165): every cutting move of a facing, pocket or profile feeds by
+ * its measured engagement (`toolpath/engagement-feed.ts`). On by default; off, the requests carry
+ * no rating and the toolpaths are as before DF165, byte for byte. Code level, nothing persisted.
+ * Doc: docs/architecture/feeds-speeds.md#feed-by-engagement-hardening-df165
+ */
+export const engagementFeedFlag = { on: true }

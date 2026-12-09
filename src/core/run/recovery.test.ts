@@ -358,7 +358,8 @@ describe('the lead-in', () => {
       'G4 P3',
       'G0 X30 Y3',
       'G0 Z2',
-      'F2743.2',
+      // the lap's feed: 2743.2 raised x1.5 by engagement (DF165), the lap cuts beside the first
+      'F4114.8',
     ])
     expect(r.program.lines.slice(r.leadIn.length)).toEqual(program.lines.slice(lap - 1))
     expect(r.offset).toBe(r.leadIn.length - lap + 1)

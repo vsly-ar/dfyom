@@ -57,6 +57,8 @@ const OPERATION = {
   chipLoad: { article: 'feeds-and-speeds', anchor: 'chip-load' },
   feedsLevel: { article: 'feeds-and-speeds', anchor: 'feeds-level' },
   optimalLoad: { article: 'feeds-and-speeds', anchor: 'optimal-load' },
+  // DF165
+  byEngagement: { article: 'feeds-and-speeds', anchor: 'feed-by-engagement' },
   finishFeeds: { article: 'feeds-and-speeds', anchor: 'finishing-passes' },
   calculation: { article: 'feeds-and-speeds', anchor: 'the-calculation' },
   passes: { article: 'plan-passes' },

@@ -124,7 +124,7 @@ export function slopeRoughRequest(
   const zAt = (d: number) => op.slope.z0 + g * d
   const shallow = Math.min(onZ, zAt(hi) + leave)
   const deep = zAt(lo) + leave
-  return milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
+  return milling(pass, passes, ctx.id, ctx.tool).andThen((c): AppResult<GeneratorRequest> => {
     const pocket = op.kind === 'pocket' ? paramsOf(pass, 'pocket', ctx.id) : undefined
     if (pocket?.isErr()) return Err(pocket.unwrapErr())
     const p = pocket?.unwrap()
@@ -381,7 +381,7 @@ export function flatAgainstTruth(
   const m = materialIn(port, truth, where.region, () => floor, R)
   if (m.isErr()) return Err(m.unwrapErr())
   if (m.unwrap().pieces.length === 0)
-    return milling(pass, passes, ctx.id).map((c) => ({
+    return milling(pass, passes, ctx.id, ctx.tool).map((c) => ({
       request: {
         kind: 'regionPocket',
         ...ctx.turned,

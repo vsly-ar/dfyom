@@ -1272,6 +1272,12 @@ export const planMessages = {
       aeHeldHint:
         'A narrower stepover would thin the chip at this feed, so the pass keeps Normal’s stepover; the stepdown follows the level.',
       why: 'Why',
+      /** DF165: feed by engagement on an offset facing, pocket or profile. */
+      byEngagement: 'Feed by engagement',
+      byEngagementValue: (k: number) => `up to × ${k}`,
+      byEngagementAbout: 'feed by engagement',
+      byEngagementHint:
+        'Each stretch feeds by how much of the tool is in the material: lighter cuts faster at the same chip, up to the factor shown and the machine’s limit; heavier finishing corners slower. A full-width slot keeps its feed.',
       /** AC6: an adaptive pass's optimal load line and its (i)'s views. */
       optimalLoad: 'Optimal load',
       optimalLoadValue: (ae: string, phi: number, k: number) =>

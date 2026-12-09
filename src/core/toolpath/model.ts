@@ -280,6 +280,20 @@ export interface CuttingParams {
    * Doc: docs/plans/proposal-adaptive-clearing.md#ac3-implementation-notes
    */
   readonly adaptive?: AdaptiveCutting
+  /**
+   * DF165: feed by engagement: the engagement (degrees) `feedRate` was rated at (`rated`: the
+   * cutting and floor passes) and, for a profile's finishing passes, `finishFeedRate`
+   * (`finishRated`; absent: they keep their feed). Absent: the rule is off (an entered or locked
+   * feed, adaptive, no calculator or preset feed).
+   * Doc: docs/architecture/feeds-speeds.md#feed-by-engagement-hardening-df165
+   */
+  readonly engagementFeed?: EngagementFeedRating
+}
+
+/** DF165: the engagements (degrees) a pass's feeds were rated at. */
+export interface EngagementFeedRating {
+  readonly rated: number
+  readonly finishRated?: number
 }
 
 /** AC3: an adaptive pass's slot values and its per-move feed's cap (mm/min, mm). */

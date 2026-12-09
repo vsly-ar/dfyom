@@ -112,7 +112,7 @@ export function profileRequest(
   if (params.isErr()) return Err(params.unwrapErr())
   const { s, w } = params.unwrap()
   return single(ctx, 'profile').andThen((op) =>
-    milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
+    milling(pass, passes, ctx.id, ctx.tool).andThen((c): AppResult<GeneratorRequest> => {
       const strategy = {
         entry: s.entry,
         rampAngle: s.rampAngle,

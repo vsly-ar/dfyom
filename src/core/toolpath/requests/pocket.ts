@@ -97,241 +97,243 @@ function pocketOf(
     const floorCut =
       floor !== undefined && op.roughing !== true && op.through !== true ? floor : undefined
     const lift = floorCut?.params.floorAllowance ?? 0
-    const request = milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
-      const strategy = {
-        entry: s.entry,
-        helixDiameter: s.helixDiameter,
-        rampAngle: s.rampAngle,
-        finishAllowance: w.finishAllowance,
-        finishStepdown: w.finishStepdown,
-        direction: s.direction,
-        cornerRadius: s.cornerRadius,
-        ...(w.springPass === 'on' ? { springPass: true as const } : {}),
-        // PW13: only when set (inputs and hashes unchanged without them)
-        ...(w.finishDirection === undefined ? {} : { finishDirection: w.finishDirection }),
-        ...(w.lead === undefined ? {} : { lead: w.lead }),
-        ...(w.leadRadius === undefined ? {} : { leadRadius: w.leadRadius }),
-        ...(s.helixAngle === undefined ? {} : { helixAngle: s.helixAngle }),
-        ...(s.order === 'region' ? { order: 'region' as const } : {}),
-      }
-      // a through pocket (patterns P4) goes `breakthrough` below the opposite face, or below
-      // the material an earlier setup left under it (its `throughDepth`, DF50)
-      const outline = pocketRegion(op)
-      const left = op.throughDepth === undefined ? outline.depth : op.throughDepth + outline.onZ
-      // DF122: a roughing pocket with a floor margin stops that much above the floor (or the
-      // stock bottom: no breakthrough)
-      const roughFloor = input.roughingFloor
-      const deep =
-        roughFloor !== undefined
-          ? { ...outline, depth: left - roughFloor }
-          : op.through === true
-            ? { ...outline, depth: left + (s.breakthrough ?? 0) }
-            : floorCut !== undefined
-              ? { ...outline, depth: outline.depth - lift }
-              : outline
-      // H1 slot rule: slots as wide as the tool (DF164: or wider by at most 2 × the
-      // allowance) are taken out of the region (before its open region is built) and cut
-      // along their centre lines; not with workholding keep-outs or a partly cleared region
-      // (those keep the rings), nor in v0.1 shapes the v0.1 generator cuts (closed, blind)
-      const slotted =
-        region2d !== undefined &&
-        op.roughing !== true &&
-        floorCut === undefined &&
-        input.keepOut === undefined &&
-        input.material?.partial === undefined &&
-        (!isAnalyticOperation(op) ||
-          op.through === true ||
-          opensStock(region2d, deep.region, stock))
-          ? slotSplit(deep.region, tool.diameter, w.finishAllowance, stock, region2d)
-          : undefined
-      const slots = slotted === undefined || slotted.slots.length === 0 ? undefined : slotted
-      const placed = slots === undefined ? deep : { ...deep, region: slots.region }
-      const R = tool.diameter / 2
-      const reach = openReach(R, w.finishAllowance)
-      // DF108: a roughing pocket, and its pocket's rest machining after it (DF122: down to
-      // the roughing's floor)
-      const after = input.restAfter
-      const rest = {
-        ...(op.roughing === true ? { roughing: true as const } : {}),
-        ...(slots === undefined ? {} : { slots: slots.slots }),
-        ...(after === undefined
-          ? {}
-          : {
-              restAfter: {
-                radius: after.radius,
-                cornerRadius: after.cornerRadius,
-                wall: after.wall,
-                floorDepth: after.floor > 0 ? left - after.floor : placed.depth,
-              },
-            }),
-      }
-      // open sides (DF61): a pocket reaching the stock edge is cut as its open region, so the
-      // tool runs past the edge there
-      const open =
-        region2d !== undefined &&
-        placed.region.pieces.length > 0 &&
-        opensStock(region2d, placed.region, stock)
-      // WH-D: the clearing goes around the workholding (no partial-cover split then)
-      if (region2d !== undefined && input.keepOut !== undefined) {
-        const whole = open ? openRegion(region2d, placed.region, stock, reach) : Ok(placed.region)
-        const kept = whole.andThen((r) =>
-          keepOutRegion(region2d, r, input.keepOut!, placed.onZ - placed.depth, wcs),
-        )
-        if (kept.isErr()) return Err(kept.unwrapErr())
-        const around = kept.unwrap()
-        if (around !== undefined)
-          return Ok({
-            kind: 'regionPocket',
-            ...turned,
-            unmachined: around.unmachined,
-            inputs: [
-              {
-                ...base,
-                ...material,
-                cutting: c,
-                operation: { ...placed, region: around.region, ...rest },
-                strategy,
-              },
-            ],
-          })
-      }
-      // AC1: adaptive clearing in a closed pocket only (open sides, workholding and a partly
-      // cleared region keep the rings: AC2, but SM-8's rework of a recut below); the floor pass
-      // stays offset (`withFloor`)
-      const adaptive = s.clearing === 'adaptive'
-      const closed = adaptive
-        ? {
-            ...strategy,
-            clearing: 'adaptive' as const,
-            // AC4b: both ways, with adaptive clearing only
-            ...(s.bothWays === 'on' ? { bothWays: true as const } : {}),
-          }
-        : strategy
-      const partial = input.material?.partial
-      if (region2d !== undefined && (open || partial !== undefined))
-        return (open ? openRegion(region2d, placed.region, stock, reach) : Ok(placed.region)).map(
-          (region): GeneratorRequest => {
-            const whole = { ...placed, region, ...rest }
-            // partly cleared (DF61 follow-up): the uncovered part down to the cleared level,
-            // then the whole region from there; no split when it could skip material. DF246: a
-            // recut pocket whose added material lies within the walls' allowance has nothing for
-            // the clearing above the cleared level (the walls pass takes it)
-            const recut = partial?.asCut === true
-            const within =
-              recut && withinAllowance(region2d, region, partial!.region, w.finishAllowance)
-            // DF246 follow-up: a recut pocket with more added than the allowance (longer, wider,
-            // and deeper or not) clears above the level only the rings that reach the added
-            // material, clipped to what the as-cut pocket cleared (rest machining, DF122 R3); a
-            // roughing rest keeps C4's split of the uncovered part
-            const clippedUpper = recut && !within && rest.restAfter === undefined
-            const uncovered =
-              partial === undefined
-                ? undefined
-                : within || clippedUpper
-                  ? { pieces: [] }
-                  : uncoveredRegion(region2d, region, partial.region, reach, R)
-            if (
-              partial === undefined ||
-              uncovered === undefined ||
-              !splitSaves(
-                region,
-                uncovered,
-                placed,
-                partial.level,
-                band,
-                c.stepdown,
-                partial.asCut === true,
-              )
-            )
-              return {
-                kind: 'regionPocket',
-                ...turned,
-                inputs: [{ ...base, ...material, cutting: c, operation: whole, strategy }],
-              }
-            // DF246: below a recut's as-cut level the entries rapid down to it (its column is
-            // air: the as-cut removal over the covered part, the upper input over the rest)
-            const below = {
-              material: {
-                ...band,
-                top: partial.level,
-                ...(partial.asCut === true ? { airDown: true as const } : {}),
-              },
-            }
-            const lower = { ...base, ...below, cutting: c, operation: whole, strategy }
-            const asDeep = partial.level <= placed.onZ - placed.depth + 1e-9
-            if (clippedUpper) {
-              // the whole region down to the level, its rings clipped to what the as-cut pocket
-              // left; roughing levels only when the lower input follows (its finishing pass
-              // takes the walls at full depth)
-              const clipped = {
-                ...base,
-                ...material,
-                cutting: c,
-                operation: {
-                  ...whole,
-                  depth: placed.onZ - partial.level,
-                  ...(asDeep ? {} : { roughing: true as const }),
-                  restAfter: { cleared: partial.region, floorDepth: placed.onZ - partial.level },
-                },
-                // SM-8: a closed one clears adaptively from the truth (AC5), with the flag
-                strategy: open || !truthSeedFlag.adaptive ? strategy : closed,
-              }
-              return {
-                kind: 'regionPocket',
-                ...turned,
-                inputs: asDeep ? [clipped] : [clipped, lower],
-              }
-            }
-            if (uncovered.pieces.length === 0)
-              return { kind: 'regionPocket', ...turned, inputs: [lower] }
-            const upper = {
-              ...base,
-              ...material,
-              cutting: c,
-              operation: {
-                region: uncovered,
-                onZ: placed.onZ,
-                depth: placed.onZ - partial.level,
-                ...rest,
-              },
-              strategy,
-            }
-            // DF135 C4: a recut pocket's as-cut version cleared down to its floor (widened,
-            // the old one as deep): the whole-region pass would only re-trace the old floor
-            if (partial.asCut === true && asDeep)
-              return { kind: 'regionPocket', ...turned, inputs: [upper] }
-            return { kind: 'regionPocket', ...turned, inputs: [upper, lower] }
-          },
-        )
-      // v0.1 rectangles and circles keep the v0.1 generator (byte-identical v0.1/v0.2
-      // output); general shapes (and a floor pass, PW6, and adaptive clearing, AC1) go to the
-      // region generator in the face frame (T1 wiring)
-      return Ok(
-        isAnalyticOperation(op) &&
-          op.through !== true &&
-          Object.keys(rest).length === 0 &&
+    const request = milling(pass, passes, ctx.id, ctx.tool).andThen(
+      (c): AppResult<GeneratorRequest> => {
+        const strategy = {
+          entry: s.entry,
+          helixDiameter: s.helixDiameter,
+          rampAngle: s.rampAngle,
+          finishAllowance: w.finishAllowance,
+          finishStepdown: w.finishStepdown,
+          direction: s.direction,
+          cornerRadius: s.cornerRadius,
+          ...(w.springPass === 'on' ? { springPass: true as const } : {}),
+          // PW13: only when set (inputs and hashes unchanged without them)
+          ...(w.finishDirection === undefined ? {} : { finishDirection: w.finishDirection }),
+          ...(w.lead === undefined ? {} : { lead: w.lead }),
+          ...(w.leadRadius === undefined ? {} : { leadRadius: w.leadRadius }),
+          ...(s.helixAngle === undefined ? {} : { helixAngle: s.helixAngle }),
+          ...(s.order === 'region' ? { order: 'region' as const } : {}),
+        }
+        // a through pocket (patterns P4) goes `breakthrough` below the opposite face, or below
+        // the material an earlier setup left under it (its `throughDepth`, DF50)
+        const outline = pocketRegion(op)
+        const left = op.throughDepth === undefined ? outline.depth : op.throughDepth + outline.onZ
+        // DF122: a roughing pocket with a floor margin stops that much above the floor (or the
+        // stock bottom: no breakthrough)
+        const roughFloor = input.roughingFloor
+        const deep =
+          roughFloor !== undefined
+            ? { ...outline, depth: left - roughFloor }
+            : op.through === true
+              ? { ...outline, depth: left + (s.breakthrough ?? 0) }
+              : floorCut !== undefined
+                ? { ...outline, depth: outline.depth - lift }
+                : outline
+        // H1 slot rule: slots as wide as the tool (DF164: or wider by at most 2 × the
+        // allowance) are taken out of the region (before its open region is built) and cut
+        // along their centre lines; not with workholding keep-outs or a partly cleared region
+        // (those keep the rings), nor in v0.1 shapes the v0.1 generator cuts (closed, blind)
+        const slotted =
+          region2d !== undefined &&
+          op.roughing !== true &&
           floorCut === undefined &&
-          !adaptive
-          ? {
-              kind: 'pocket',
-              ...turned,
-              inputs: [{ ...base, ...material, cutting: c, operation: op, strategy }],
-            }
-          : {
+          input.keepOut === undefined &&
+          input.material?.partial === undefined &&
+          (!isAnalyticOperation(op) ||
+            op.through === true ||
+            opensStock(region2d, deep.region, stock))
+            ? slotSplit(deep.region, tool.diameter, w.finishAllowance, stock, region2d)
+            : undefined
+        const slots = slotted === undefined || slotted.slots.length === 0 ? undefined : slotted
+        const placed = slots === undefined ? deep : { ...deep, region: slots.region }
+        const R = tool.diameter / 2
+        const reach = openReach(R, w.finishAllowance)
+        // DF108: a roughing pocket, and its pocket's rest machining after it (DF122: down to
+        // the roughing's floor)
+        const after = input.restAfter
+        const rest = {
+          ...(op.roughing === true ? { roughing: true as const } : {}),
+          ...(slots === undefined ? {} : { slots: slots.slots }),
+          ...(after === undefined
+            ? {}
+            : {
+                restAfter: {
+                  radius: after.radius,
+                  cornerRadius: after.cornerRadius,
+                  wall: after.wall,
+                  floorDepth: after.floor > 0 ? left - after.floor : placed.depth,
+                },
+              }),
+        }
+        // open sides (DF61): a pocket reaching the stock edge is cut as its open region, so the
+        // tool runs past the edge there
+        const open =
+          region2d !== undefined &&
+          placed.region.pieces.length > 0 &&
+          opensStock(region2d, placed.region, stock)
+        // WH-D: the clearing goes around the workholding (no partial-cover split then)
+        if (region2d !== undefined && input.keepOut !== undefined) {
+          const whole = open ? openRegion(region2d, placed.region, stock, reach) : Ok(placed.region)
+          const kept = whole.andThen((r) =>
+            keepOutRegion(region2d, r, input.keepOut!, placed.onZ - placed.depth, wcs),
+          )
+          if (kept.isErr()) return Err(kept.unwrapErr())
+          const around = kept.unwrap()
+          if (around !== undefined)
+            return Ok({
               kind: 'regionPocket',
               ...turned,
+              unmachined: around.unmachined,
               inputs: [
                 {
                   ...base,
                   ...material,
                   cutting: c,
-                  operation: { ...placed, ...rest },
-                  strategy: closed,
+                  operation: { ...placed, region: around.region, ...rest },
+                  strategy,
                 },
               ],
+            })
+        }
+        // AC1: adaptive clearing in a closed pocket only (open sides, workholding and a partly
+        // cleared region keep the rings: AC2, but SM-8's rework of a recut below); the floor pass
+        // stays offset (`withFloor`)
+        const adaptive = s.clearing === 'adaptive'
+        const closed = adaptive
+          ? {
+              ...strategy,
+              clearing: 'adaptive' as const,
+              // AC4b: both ways, with adaptive clearing only
+              ...(s.bothWays === 'on' ? { bothWays: true as const } : {}),
+            }
+          : strategy
+        const partial = input.material?.partial
+        if (region2d !== undefined && (open || partial !== undefined))
+          return (open ? openRegion(region2d, placed.region, stock, reach) : Ok(placed.region)).map(
+            (region): GeneratorRequest => {
+              const whole = { ...placed, region, ...rest }
+              // partly cleared (DF61 follow-up): the uncovered part down to the cleared level,
+              // then the whole region from there; no split when it could skip material. DF246: a
+              // recut pocket whose added material lies within the walls' allowance has nothing for
+              // the clearing above the cleared level (the walls pass takes it)
+              const recut = partial?.asCut === true
+              const within =
+                recut && withinAllowance(region2d, region, partial!.region, w.finishAllowance)
+              // DF246 follow-up: a recut pocket with more added than the allowance (longer, wider,
+              // and deeper or not) clears above the level only the rings that reach the added
+              // material, clipped to what the as-cut pocket cleared (rest machining, DF122 R3); a
+              // roughing rest keeps C4's split of the uncovered part
+              const clippedUpper = recut && !within && rest.restAfter === undefined
+              const uncovered =
+                partial === undefined
+                  ? undefined
+                  : within || clippedUpper
+                    ? { pieces: [] }
+                    : uncoveredRegion(region2d, region, partial.region, reach, R)
+              if (
+                partial === undefined ||
+                uncovered === undefined ||
+                !splitSaves(
+                  region,
+                  uncovered,
+                  placed,
+                  partial.level,
+                  band,
+                  c.stepdown,
+                  partial.asCut === true,
+                )
+              )
+                return {
+                  kind: 'regionPocket',
+                  ...turned,
+                  inputs: [{ ...base, ...material, cutting: c, operation: whole, strategy }],
+                }
+              // DF246: below a recut's as-cut level the entries rapid down to it (its column is
+              // air: the as-cut removal over the covered part, the upper input over the rest)
+              const below = {
+                material: {
+                  ...band,
+                  top: partial.level,
+                  ...(partial.asCut === true ? { airDown: true as const } : {}),
+                },
+              }
+              const lower = { ...base, ...below, cutting: c, operation: whole, strategy }
+              const asDeep = partial.level <= placed.onZ - placed.depth + 1e-9
+              if (clippedUpper) {
+                // the whole region down to the level, its rings clipped to what the as-cut pocket
+                // left; roughing levels only when the lower input follows (its finishing pass
+                // takes the walls at full depth)
+                const clipped = {
+                  ...base,
+                  ...material,
+                  cutting: c,
+                  operation: {
+                    ...whole,
+                    depth: placed.onZ - partial.level,
+                    ...(asDeep ? {} : { roughing: true as const }),
+                    restAfter: { cleared: partial.region, floorDepth: placed.onZ - partial.level },
+                  },
+                  // SM-8: a closed one clears adaptively from the truth (AC5), with the flag
+                  strategy: open || !truthSeedFlag.adaptive ? strategy : closed,
+                }
+                return {
+                  kind: 'regionPocket',
+                  ...turned,
+                  inputs: asDeep ? [clipped] : [clipped, lower],
+                }
+              }
+              if (uncovered.pieces.length === 0)
+                return { kind: 'regionPocket', ...turned, inputs: [lower] }
+              const upper = {
+                ...base,
+                ...material,
+                cutting: c,
+                operation: {
+                  region: uncovered,
+                  onZ: placed.onZ,
+                  depth: placed.onZ - partial.level,
+                  ...rest,
+                },
+                strategy,
+              }
+              // DF135 C4: a recut pocket's as-cut version cleared down to its floor (widened,
+              // the old one as deep): the whole-region pass would only re-trace the old floor
+              if (partial.asCut === true && asDeep)
+                return { kind: 'regionPocket', ...turned, inputs: [upper] }
+              return { kind: 'regionPocket', ...turned, inputs: [upper, lower] }
             },
-      )
-    })
+          )
+        // v0.1 rectangles and circles keep the v0.1 generator (byte-identical v0.1/v0.2
+        // output); general shapes (and a floor pass, PW6, and adaptive clearing, AC1) go to the
+        // region generator in the face frame (T1 wiring)
+        return Ok(
+          isAnalyticOperation(op) &&
+            op.through !== true &&
+            Object.keys(rest).length === 0 &&
+            floorCut === undefined &&
+            !adaptive
+            ? {
+                kind: 'pocket',
+                ...turned,
+                inputs: [{ ...base, ...material, cutting: c, operation: op, strategy }],
+              }
+            : {
+                kind: 'regionPocket',
+                ...turned,
+                inputs: [
+                  {
+                    ...base,
+                    ...material,
+                    cutting: c,
+                    operation: { ...placed, ...rest },
+                    strategy: closed,
+                  },
+                ],
+              },
+        )
+      },
+    )
     if (floorCut === undefined || request.isErr()) return request
     return request.andThen((r) => withFloor(ctx, r, floorCut, pocketRegion(op), lift))
   })
@@ -354,7 +356,7 @@ function withFloor(
   const last = request.inputs.at(-1)!
   const floorZ = outline.onZ - outline.depth
   const top = Math.min(ctx.band.top ?? Infinity, floorZ + lift)
-  return floorCutting(floor, ctx.id).map((c) => ({
+  return floorCutting(floor, ctx.id, ctx.tool).map((c) => ({
     ...request,
     inputs: [
       ...request.inputs,
