@@ -26,7 +26,7 @@ import { fromMcpName, toMcpName, TOOLS_LIST_BUDGET_CHARS } from '../../core/agen
 import { createAppScopeRegistry, createProjectRegistry } from '../../core/commands/registry'
 import { type CallResult, exitCriteriaFlow } from './exit-criteria.fixture'
 import { exitCriteriaV02Flow } from './exit-criteria.v02.fixture'
-import { exitCriteriaV03Flow } from './exit-criteria.v03.fixture'
+import { exitCriteriaV03Flow, expectEvaluated } from './exit-criteria.v03.fixture'
 import { CALL_BUDGET, exitCriteriaV04Flow } from './exit-criteria.v04.fixture'
 import { exitCriteriaAlignmentFlow } from './exit-criteria.alignment.fixture'
 import { exitCriteriaSplitFlow } from './exit-criteria.split.fixture'
@@ -143,25 +143,47 @@ async function expectReachable(client: Client, mode: ToolsMode, mcpNames: readon
   expect(value?.functions.map((f) => f.name)).toEqual(mcpNames.map(fromMcpName))
 }
 
+/** What each flow calls that its listing must reach (classic names). */
+const REACHED = {
+  v01: ['project_create', 'design_pocket_add', 'job_wait', 'run_job_continue'],
+  v02: [
+    'design_reference_import',
+    'design_reference_list',
+    'design_tool_candidates',
+    'plan_design_operation_update',
+  ],
+  v03: ['design_shape_import', 'design_shape_add', 'design_shape_item_update', 'design_shape_get'],
+  v04: [
+    'design_fastener_list',
+    'design_hole_add',
+    'design_hole_update',
+    'design_clones_preview',
+    'design_clones_add',
+    'design_clones_update',
+    'design_feature_list',
+  ],
+  align: ['plan_aid_set', 'plan_alignment_set', 'run_align_goto'],
+  split: ['design_split_set'],
+  llm: ['design_reference_find', 'design_reference_compare', 'plan_workholding_set'],
+} as const
+
 /**
  * The exit-criteria flows (v0.1-v0.4, alignment, split parts, v0.4-llm-first) through `dfyom mcp
- * --tools <mode>`, each in its own data dir, asserting the same goldens and numbers in both modes.
+ * --tools <mode>`, each in its own data dir. Code mode (the default listing) runs every flow; the
+ * classic listing (`all`) runs the v0.1 flow and checks that it lists every tool the other flows
+ * call: the flows reach the same session either way, so running each again in the classic listing
+ * only repeated the work (hardening DF434, ≈ 190 s of the suite's time).
  * Specs: the plans' exit criteria named in exit-criteria.mcp.test.ts.
  */
 export function exitCriteriaSuites(mode: ToolsMode): void {
-  const mk = (name: string) => mkdtempSync(join(tmpdir(), `dfyom-e2e-mcp-${mode}-${name}-`))
-  // each flow in its own data dir: a fresh library, so its auto tool choice sees only its tools
-  const dirs = {
-    v01: mk('v01'),
-    v02: mk('v02'),
-    v03: mk('v03'),
-    v04: mk('v04'),
-    align: mk('align'),
-    split: mk('split'),
-    llm: mk('llm-first'),
+  const made: string[] = []
+  const mk = (name: string) => {
+    const d = mkdtempSync(join(tmpdir(), `dfyom-e2e-mcp-${mode}-${name}-`))
+    made.push(d)
+    return d
   }
   afterAll(() => {
-    for (const d of Object.values(dirs)) rmSync(d, { recursive: true, force: true })
+    for (const d of made) rmSync(d, { recursive: true, force: true })
   })
 
   describe(
@@ -169,18 +191,14 @@ export function exitCriteriaSuites(mode: ToolsMode): void {
     { timeout: 180_000 },
     () => {
       it('runs the v0.1 flow through MCP tools, with progress notifications', async () => {
-        const { client, call, stderr, notifications, scripts } = await connectMcp(dirs.v01, mode)
+        const dir = mk('v01')
+        const { client, call, stderr, notifications, scripts } = await connectMcp(dir, mode)
 
         const { tools } = await client.listTools()
-        await expectReachable(client, mode, [
-          'project_create',
-          'design_pocket_add',
-          'job_wait',
-          'run_job_continue',
-        ])
+        await expectReachable(client, mode, REACHED.v01)
         expect(tools.every((t) => t.outputSchema === undefined)).toBe(true)
 
-        const { runProgress } = await exitCriteriaFlow(call, dirs.v01)
+        const { runProgress } = await exitCriteriaFlow(call, dir)
 
         // the run's progress also reaches the client as MCP progress notifications of job_wait,
         // incl. the tool-change label. Not asserted: that the last one is complete. The SDK client
@@ -199,32 +217,61 @@ export function exitCriteriaSuites(mode: ToolsMode): void {
         expect(stderr.join('')).toBe('')
       })
 
+      if (mode === 'all')
+        it('lists every tool the other exit flows call', async () => {
+          const { client, stderr } = await connectMcp(mk('listing'), mode)
+          await expectReachable(
+            client,
+            mode,
+            Object.values(REACHED).flatMap((x) => x),
+          )
+          // tools/list within its budget (llm-api.md § Size budget, § Listings)
+          const { tools } = await client.listTools()
+          expect(JSON.stringify({ tools }).length).toBeLessThanOrEqual(TOOLS_LIST_BUDGET_CHARS - 1)
+          await client.close()
+          expect(stderr.join('')).toBe('')
+        })
+    },
+  )
+
+  // the heavy flows once, in the default listing
+  if (mode === 'code') heavySuites(mk)
+}
+
+function heavySuites(mk: (name: string) => string): void {
+  const mode: ToolsMode = 'code'
+  const dirs = {
+    v02: mk('v02'),
+    v03: mk('v03'),
+    v04: mk('v04'),
+    align: mk('align'),
+    split: mk('split'),
+    llm: mk('llm-first'),
+  }
+
+  describe(
+    `exit criteria headless: dfyom mcp --tools ${mode}, v0.2 and v0.3`,
+    { timeout: 180_000 },
+    () => {
       it('runs the v0.2 flow (reference, three faces, a program per setup) through MCP tools', async () => {
         const { client, call, stderr, scripts } = await connectMcp(dirs.v02, mode)
-        await expectReachable(client, mode, [
-          'design_reference_import',
-          'design_reference_list',
-          'design_tool_candidates',
-          'plan_design_operation_update',
-        ])
+        await expectReachable(client, mode, REACHED.v02)
         await exitCriteriaV02Flow(call, dirs.v02)
-        // code mode made its calls as scripts; the classic listing none
-        expect(scripts.count > 0).toBe(mode === 'code')
+        // code mode made its calls as scripts
+        expect(scripts.count).toBeGreaterThan(0)
         await client.close()
         expect(stderr.join('')).toBe('')
       })
 
       it('runs the v0.3 flow (SVG shapes, Shape Editor, shape operations, two setups) through MCP tools', async () => {
         const { client, call, stderr, scripts } = await connectMcp(dirs.v03, mode)
-        await expectReachable(client, mode, [
-          'design_shape_import',
-          'design_shape_add',
-          'design_shape_item_update',
-          'design_shape_get',
-        ])
-        await exitCriteriaV03Flow(call, dirs.v03)
-        // code mode made its calls as scripts; the classic listing none
-        expect(scripts.count > 0).toBe(mode === 'code')
+        await expectReachable(client, mode, REACHED.v03)
+        const { evaluation } = await exitCriteriaV03Flow(call, dirs.v03)
+        // the solid tabs of the imported enclosure outline (tab bands on its fitted arcs,
+        // geometry/tab-bands.ts)
+        expectEvaluated(evaluation)
+        // code mode made its calls as scripts
+        expect(scripts.count).toBeGreaterThan(0)
         await client.close()
         expect(stderr.join('')).toBe('')
       })
@@ -234,19 +281,11 @@ export function exitCriteriaSuites(mode: ToolsMode): void {
   describe(`exit criteria headless: dfyom mcp --tools ${mode}, v0.4`, { timeout: 180_000 }, () => {
     it('runs the v0.4 flow (holes, Clones, chamfers, the lid) through MCP tools', async () => {
       const { client, call, stderr, scripts } = await connectMcp(dirs.v04, mode)
-      await expectReachable(client, mode, [
-        'design_fastener_list',
-        'design_hole_add',
-        'design_hole_update',
-        'design_clones_preview',
-        'design_clones_add',
-        'design_clones_update',
-        'design_feature_list',
-      ])
+      await expectReachable(client, mode, REACHED.v04)
       // the same golden program as the batch run (exit-criteria.v04.fixture.ts): byte-equal
       const { stats } = await exitCriteriaV04Flow(call, dirs.v04)
-      // code mode made its calls as scripts; the classic listing none
-      expect(scripts.count > 0).toBe(mode === 'code')
+      // code mode made its calls as scripts
+      expect(scripts.count).toBeGreaterThan(0)
       await client.close()
       expect(stderr.join('')).toBe('')
       expect(stats.calls - stats.polls).toBeLessThanOrEqual(CALL_BUDGET.calls)
@@ -261,14 +300,10 @@ export function exitCriteriaSuites(mode: ToolsMode): void {
     () => {
       it('cuts aids in the Top, aligns the flipped Bottom on them and runs both setups', async () => {
         const { client, call, stderr, scripts } = await connectMcp(dirs.align, mode)
-        await expectReachable(client, mode, [
-          'plan_aid_set',
-          'plan_alignment_set',
-          'run_align_goto',
-        ])
+        await expectReachable(client, mode, REACHED.align)
         await exitCriteriaAlignmentFlow(call, dirs.align)
-        // code mode made its calls as scripts; the classic listing none
-        expect(scripts.count > 0).toBe(mode === 'code')
+        // code mode made its calls as scripts
+        expect(scripts.count).toBeGreaterThan(0)
         await client.close()
         expect(stderr.join('')).toBe('')
       })
@@ -282,10 +317,10 @@ export function exitCriteriaSuites(mode: ToolsMode): void {
     () => {
       it('splits the enclosure by a level, the level and two lines, the level with dowels, the 600 × 400 panel with a puzzle key and its Test fit coupon, the enclosure split to fit a library board, a shelf longer than the travel with a finger joint, a round table top split by a curved line with keys; every piece runs', async () => {
         const { client, call, stderr, scripts } = await connectMcp(dirs.split, mode)
-        await expectReachable(client, mode, ['design_split_set'])
+        await expectReachable(client, mode, REACHED.split)
         const r = await exitCriteriaSplitFlow(call, dirs.split)
-        // code mode made its calls as scripts; the classic listing none
-        expect(scripts.count > 0).toBe(mode === 'code')
+        // code mode made its calls as scripts
+        expect(scripts.count).toBeGreaterThan(0)
         await client.close()
         expect(stderr.join('')).toBe('')
         expect(r.pieces).toBe(30)
@@ -302,18 +337,12 @@ export function exitCriteriaSuites(mode: ToolsMode): void {
         const { client, call, stderr, scripts } = await connectMcp(dirs.llm, mode)
         // tools/list within the mode's budget (llm-api.md § Size budget, § Listings)
         const { tools } = await client.listTools()
-        expect(JSON.stringify({ tools }).length).toBeLessThanOrEqual(
-          mode === 'all' ? TOOLS_LIST_BUDGET_CHARS - 1 : CODE_TOOLS_LIST_BUDGET_CHARS,
-        )
-        await expectReachable(client, mode, [
-          'design_reference_find',
-          'design_reference_compare',
-          'plan_workholding_set',
-        ])
+        expect(JSON.stringify({ tools }).length).toBeLessThanOrEqual(CODE_TOOLS_LIST_BUDGET_CHARS)
+        await expectReachable(client, mode, REACHED.llm)
         // the same golden programs as the batch run: byte-equal
         const { stats } = await exitCriteriaLlmFirstFlow(call, dirs.llm)
-        // code mode made its calls as scripts; the classic listing none
-        expect(scripts.count > 0).toBe(mode === 'code')
+        // code mode made its calls as scripts
+        expect(scripts.count).toBeGreaterThan(0)
         await client.close()
         expect(stderr.join('')).toBe('')
         expect(stats.calls).toBeLessThanOrEqual(EXIT_NUMBERS.calls)

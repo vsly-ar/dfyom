@@ -112,7 +112,7 @@ Every candidate is GPL-3.0-or-later compatible: `quickjs-emscripten` and QuickJS
 
 - **Unchanged:** the command, session and shaping tests (`src/core/agent/*.test.ts`): code mode calls the same session.
 - **Listing tests:** `TOOLS_LIST_BUDGET_CHARS` (120 K, `src/core/agent/tools.ts`) stays for `--tools all` while it exists; a new budget (≤ 20,000 chars) covers the code-mode listing; parity becomes "every registry name has an API function" (structural, generated).
-- **Exit criteria** (`src/main/cli/exit-criteria.mcp.test.ts`, the v0.1–v0.4 and llm-first fixtures): keep running them with `--tools all` (CQ7, decided in C5: the classic listing stays); port each flow to code mode (the llm-first flow as a few scripts), asserting the same goldens and numbers (Q44). When the classic listing goes, the classic variants run through `dfyom batch` (same session path) instead.
+- **Exit criteria** (`src/main/cli/exit-criteria.mcp.test.ts`, the v0.1–v0.4 and llm-first fixtures): keep running them with `--tools all` (CQ7, decided in C5: the classic listing stays); port each flow to code mode (the llm-first flow as a few scripts), asserting the same goldens and numbers (Q44). When the classic listing goes, the classic variants run through `dfyom batch` (same session path) instead. Since hardening DF434 (2026-12-09) the classic listing and batch run the v0.1 flow only (transport smoke tests), and the later flows run once, in code mode ([testing.md § End-to-end](../conventions/testing.md#end-to-end)).
 - **New:** sandbox security suite, limits, cancellation, undo grouping, `execute_read` refusal, machine and `confirm` refusals, GUI responsiveness while a script runs.
 
 ## Measurements

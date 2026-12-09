@@ -1,16 +1,13 @@
 // The v0.1 exit criteria headless, through MCP with the classic listing (`dfyom mcp --tools all`,
 // every call a classic tool, until C5 decides its removal): an SDK client spawns `dfyom mcp` (the
-// bundled CLI, temp data dir) over stdio and runs the exit-criteria flows
-// (exit-criteria.mcp.fixture.ts): v0.1 (exit-criteria.fixture.ts: create → design → plan →
-// toolpaths → export (golden gCode) → virtual run at `max` with tool changes and progress → save →
-// close → reopen); v0.2 (exit-criteria.v02.fixture.ts: reference, three faces, a program per setup
-// run in turn); v0.3 (exit-criteria.v03.fixture.ts: SVG shapes, Shape Editor commands, shape
-// operations, two setups, the deviation check); v0.4 (exit-criteria.v04.fixture.ts: the enclosure
-// lid with holes, Clones and countersink chamfers); alignment phase 1
-// (exit-criteria.alignment.fixture.ts, DF78); split parts 4a (exit-criteria.split.fixture.ts,
-// DF91); v0.4-llm-first (exit-criteria.llm-first.fixture.ts: the black-box test's enclosure base
-// from its STL, toe clamps, the G-code oracle and the deviation check). The same flows in code
-// mode: exit-criteria.code-mode.test.ts. Also checks the CI criterion.
+// bundled CLI, temp data dir) over stdio and runs the v0.1 flow (exit-criteria.fixture.ts: create
+// → design → plan → toolpaths → export (golden gCode) → virtual run at `max` with tool changes and
+// progress → save → close → reopen), and checks that the listing has every tool the later flows
+// call. The later flows (v0.2 exit-criteria.v02.fixture.ts, v0.3 exit-criteria.v03.fixture.ts,
+// v0.4 exit-criteria.v04.fixture.ts, alignment phase 1 exit-criteria.alignment.fixture.ts (DF78),
+// split parts 4a exit-criteria.split.fixture.ts (DF91), v0.4-llm-first
+// exit-criteria.llm-first.fixture.ts) run once, in code mode: exit-criteria.code-mode.test.ts
+// (exit-criteria.mcp.fixture.ts, hardening DF434). Also checks the CI criterion.
 // Spec: docs/plans/v0.1.md#exit-criteria, docs/plans/v0.2.md#exit-criteria,
 // docs/plans/v0.3.md#exit-criteria, docs/plans/v0.4.md#exit-criteria,
 // docs/plans/v0.4-llm-first.md#exit-criteria, docs/architecture/llm-api.md#testing,
