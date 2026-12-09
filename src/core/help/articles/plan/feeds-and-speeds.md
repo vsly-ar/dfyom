@@ -115,6 +115,10 @@ An adaptive pass shows its **Optimal load** under the cut load: the stepover it 
 
 Facing, pockets and profiles cleared by offset feed each stretch of a cut by how much of the tool is in the material. Where a pass cuts less than it was rated for (the light side of a ring, a return through a narrow slot, a row past the stock edge), the chip gets thinner, so the feed rises until the chip is the rated one again: at most 1.5 × and never past the machine's limit. A full-width slot keeps its feed. A profile's finishing pass slows where it cuts more than its allowance, in inside corners. The engagement is measured on the stock as this operation cuts it (earlier operations are not subtracted, so the rise is never more than the real cut allows). An entered or locked feed is left as entered. The Feeds tab shows **Feed by engagement** when it applies; the time and the program follow.
 
+## Air trimmed
+
+A facing's or pocket's offset clearing is checked against the stock as the earlier operations of the plan leave it (earlier setups, tilted ones and operations already cut included). Where a stretch of a pass would cut only air (with at least 1 mm beside the tool and 0.5 mm below its tip), it is crossed as a fast link at the same depth: one straight move where that is in the air too, else along the pass. Nothing retracts, the final stock is the same, and the toolpath is changed only if it gets faster. The Feeds tab shows **Air trimmed** with the time saved. Adaptive clearing, finishing passes, ball-nose tools, side setups and stock a through cut freed are left as they are.
+
 ## Finishing passes
 
 A walls [[plan-passes|pass]] takes its own spindle speed and feed; a floor pass also its own plunge rate and stepover. A finishing pass has no preset, auto mode or locks of its own: it starts from the operation's values. When its spindle speed differs, the program sets the new speed before that pass.

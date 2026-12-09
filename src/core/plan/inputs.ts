@@ -18,7 +18,7 @@ import {
   type Part,
 } from '../design/operation'
 import { roughingSkin } from '../design/roughing'
-import type { OperationKind } from '../design/part.dto'
+import type { OperationKind, PartDTO } from '../design/part.dto'
 import type { Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { Machine } from '../library/machine'
@@ -46,6 +46,7 @@ import { setupTilt } from './setup-frame'
 import { loadPlan, setupOf, type LoadedPlan } from './plan'
 import { planMaterialBands, planThroughDepths } from './through'
 import type { MaterialBand, MaterialCover } from '../geometry/through-depth'
+import { airTrimFlag } from './flags'
 import { hashJson } from './snapshot'
 import { setupZero } from './alignment'
 import type { Vec2 } from '../geometry/model'
@@ -228,7 +229,28 @@ export interface PlanOperationInput {
    * input marks a cached toolpath stale.
    */
   readonly inputHash: string
+  /**
+   * SM-13 (hardening DF419): the generator's own key, the chained hash without what only the
+   * air-cut trim reads (`truthKey`). Equal to `inputHash` for an operation the trim never
+   * touches; a facing's or pocket's `inputHash` adds the truth key, so a trim is never served
+   * from the cache after the truth it was proven on changed, while its generation stays cached.
+   */
+  readonly generationHash: string
 }
+
+/**
+ * SM-13 (hardening DF419): what the air-cut trim reads from the truth before an operation beyond
+ * the earlier operations' toolpaths (the chain): the as-cut stamps' source (the recut units'
+ * as-cut runs, C4) and whether the trim is on. A cut mark without a changed geometry changes
+ * nothing the trim reads (the planned cut is the cut), so it keeps every toolpath (DF135). Doc:
+ * docs/architecture/stock-model.md#air-cut-trimming-sm-13
+ */
+export function truthKey(part: PartDTO): string {
+  return hashJson({ stamps: recutAsCut(part), airTrim: airTrimFlag.on })
+}
+
+/** The operation kinds the air-cut trim may change (SM-13): their hash adds the truth key. */
+const trimmedKind = (kind: OperationKind): boolean => kind === 'facing' || kind === 'pocket'
 
 /**
  * AC7b: an adaptive through `outside` roughing profile, whose slot widens into the offcut (its
@@ -429,6 +451,8 @@ export function planOperationInputs(
     ...(Object.keys(recut).length === 0 ? {} : { recut }),
   })
   const isCut = cutTest(plan.dto.design.part)
+  // SM-13 (DF419): a facing's or pocket's served key adds what its trim reads from the truth
+  const truth = truthKey(plan.dto.design.part)
   let chain = ''
   let previous: string | undefined
   // SM-10c: per user plane, the deepest whole-plane facing so far in machining order
@@ -468,6 +492,10 @@ export function planOperationInputs(
     previous = op.id
     if (!wanted(op.id)) return
     const e = evaluateOperation(plan, op)
+    const served = (generationHash: string) => ({
+      generationHash,
+      inputHash: trimmedKind(e.kind) ? hashJson({ generationHash, truth }) : generationHash,
+    })
     // SM-10c: the axis analyses (through depths, material bands) leave a plane's operations out
     const tilted = setup.tilt !== undefined
     const through = tilted ? new Map<string, number>() : planThroughDepths(plan, port)
@@ -589,12 +617,13 @@ export function planOperationInputs(
         ? {}
         : { tileClip: tileClipOf(own.tile, zero, tileDeferred(own, op.id)) }),
       // the keep-out joins this operation's hash, not the chain (later operations keep theirs)
-      inputHash:
+      ...served(
         widenAids !== undefined && widenAids.length > 0
           ? hashJson({ chain, keepOut, widenAids })
           : keepOut === undefined
             ? chain
             : hashJson({ chain, keepOut }),
+      ),
     }
     if (asked(op.id)) out.push(input)
     // its tile copies: the same work in their setups, clipped to their tiles (DF184)
@@ -619,7 +648,7 @@ export function planOperationInputs(
         ...(c.setup.tile === undefined
           ? {}
           : { tileClip: tileClipOf(c.setup.tile, si.zero, tileDeferred(c.setup, c.op.id)) }),
-        inputHash: k === undefined ? hash : hashJson({ hash, keepOut: k }),
+        ...served(k === undefined ? hash : hashJson({ hash, keepOut: k })),
       })
     }
   })

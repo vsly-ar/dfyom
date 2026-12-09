@@ -1278,6 +1278,11 @@ export const planMessages = {
       byEngagementAbout: 'feed by engagement',
       byEngagementHint:
         'Each stretch feeds by how much of the tool is in the material: lighter cuts faster at the same chip, up to the factor shown and the machine’s limit; heavier finishing corners slower. A full-width slot keeps its feed.',
+      /** SM-13: the time air-cut trimming saved on the operation. */
+      airTrimmed: 'Air trimmed',
+      airTrimmedAbout: 'air trimmed',
+      airTrimmedHint:
+        'Stretches of the clearing that earlier operations already emptied are crossed as fast links at the same depth instead of being cut; the time shown is what that saves.',
       /** AC6: an adaptive pass's optimal load line and its (i)'s views. */
       optimalLoad: 'Optimal load',
       optimalLoadValue: (ae: string, phi: number, k: number) =>

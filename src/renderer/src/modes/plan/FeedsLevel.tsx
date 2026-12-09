@@ -279,6 +279,11 @@ export function FeedsLevel({
           <ByEngagement />
         </InfoSlot>
       ) : null}
+      {toolpath?.trimmed !== undefined && !outdated ? (
+        <InfoSlot value={host.el}>
+          <AirTrimmed seconds={toolpath.trimmed.seconds} />
+        </InfoSlot>
+      ) : null}
       {why.length > 0 ? (
         <div className={styles['why']}>
           <button
@@ -369,6 +374,25 @@ function ByEngagement(): React.JSX.Element {
         testId="feed-by-engagement-info"
       >
         {planTip('byEngagement', l.byEngagementHint)}
+      </Info>
+    </div>
+  )
+}
+
+/** SM-13: "Air trimmed · −12 s", its (i) the rule in one line. */
+function AirTrimmed({ seconds }: { seconds: number }): React.JSX.Element {
+  return (
+    <div className={styles['levelLine']} data-testid="feed-air-trimmed">
+      <span className={styles['levelTime']}>
+        <span className={styles['muted']}>{l.airTrimmed}</span> −{formatDuration(seconds)}
+      </span>
+      <Info
+        label={m.about(l.airTrimmedAbout)}
+        align="end"
+        infoId="plan.airTrimmed"
+        testId="feed-air-trimmed-info"
+      >
+        {planTip('airTrimmed', l.airTrimmedHint)}
       </Info>
     </div>
   )

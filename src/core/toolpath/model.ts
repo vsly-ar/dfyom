@@ -219,6 +219,21 @@ export interface Toolpath {
    * adaptive). Doc: docs/plans/proposal-adaptive-clearing.md#ac1-implementation-notes
    */
   readonly adaptiveFallbacks?: readonly AdaptiveFallback[]
+  /**
+   * SM-13: what air-cut trimming re-linked (absent: nothing). Set after generation by
+   * `trimAir` (`src/core/stock/air-trim.ts`). Doc: docs/architecture/stock-model.md#air-cut-trimming-sm-13
+   */
+  readonly trimmed?: AirTrim
+}
+
+/** SM-13: what a trim did to a toolpath. */
+export interface AirTrim {
+  /** The time it saves (s, the toolpath's estimate before less after). */
+  readonly seconds: number
+  /** The fed length that became links (mm). */
+  readonly length: number
+  /** The spans re-linked. */
+  readonly spans: number
 }
 
 /**

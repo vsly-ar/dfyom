@@ -20,7 +20,15 @@ import { derivePasses } from '../plan/passes/derive'
 import { tagPasses } from '../plan/passes/tag'
 import { planPendingApply } from '../plan/pending'
 import { PlanIdSchema, PlanRecordIdSchema } from '../plan/plan.dto'
-import { toolpathGenerate, toolpathSeedTask } from '../workers/tasks'
+import { toolpathGenerate, toolpathSeedTask, toolpathTrimTask } from '../workers/tasks'
+import type { Operation } from '../design/operation'
+import { airTrimFlag } from '../plan/flags'
+import { operationEnvelope } from '../plan/holder-stock'
+import { trimmablePass, trimmableTool } from '../stock/air-trim'
+import { seedCell, setupsOf } from '../plan/truth-before'
+import { resolveSetupFrame } from './setup-frame'
+import { simulateTilt } from './simulate'
+import { toolpathTool } from './inputs'
 import type { ProjectDoc } from '../project/document'
 import { loadPlan } from '../plan/plan'
 import { asCutStamps, type AsCutStamp } from '../plan/in-process-stock'
@@ -252,6 +260,93 @@ async function withTiltTruth(
   return Ok(truth === undefined ? input : { ...input, tiltTruth: truth })
 }
 
+/** A through cut: the piece it frees may lie in its kerf (T1's pinning). */
+const freesPieces = (op: Operation): boolean =>
+  (op.kind === 'profile' && op.depth.isNone()) ||
+  (op.kind === 'pocket' && op.through === true) ||
+  (op.kind === 'drilling' && op.bottom === 'through') ||
+  (op.kind === 'line' && op.depth.kind === 'through')
+
+/**
+ * SM-13: `toolpath` with the air the truth before `input` proves re-linked (`toolpath.trim`, after
+ * the earlier operations' toolpaths are ensured): a facing or pocket with an offset clearing pass
+ * and something before it. Anything unknown (an earlier operation fails, the sweep fails): the
+ * toolpath as generated; an abort aborts.
+ * Doc: docs/architecture/stock-model.md#air-cut-trimming-sm-13
+ */
+async function airTrimmed(
+  cache: ToolpathCache,
+  workers: WorkerPort,
+  input: PlanOperationInput,
+  toolpath: Toolpath,
+  request: GeneratorRequest,
+  ctl: WorkerControl,
+  region2d: Region2dPort | undefined,
+  upstream: PlanUpstream,
+): AsyncAppResult<Toolpath> {
+  if (!airTrimFlag.on || (input.kind !== 'facing' && input.kind !== 'pocket')) return Ok(toolpath)
+  // a side setup: the travel check's field for a side face ignores the other faces' cuts (its
+  // links over them would read as fed through material)
+  const d = input.setup.direction
+  if (input.setup.tilt === undefined && d !== '+z' && d !== '-z') return Ok(toolpath)
+  const tool = toolpathTool(input.tool, input.toolSnapshotId)
+  if (!trimmableTool(tool) || !toolpath.passes.some(trimmablePass)) return Ok(toolpath)
+  const before = upstream.before(input.planOperationId)
+  if (before.isErr()) return Ok(toolpath)
+  const { inputs, stamps } = before.unwrap()
+  if (inputs.length === 0 && stamps.length === 0) return Ok(toolpath)
+  const earlier: UpstreamEntry[] = []
+  const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
+  for (const e of inputs) {
+    const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
+    if (tp.isErr()) return tp.unwrapErr().code === 'op.aborted' ? tp : Ok(toolpath)
+    earlier.push({ input: e, toolpath: tp.unwrap().toolpath })
+  }
+  const stock = {
+    length: input.stock.length.canonical,
+    width: input.stock.width.canonical,
+    thickness: input.stock.thickness.canonical,
+  }
+  const tilt = input.setup.tilt
+  const frame = resolveSetupFrame(
+    {
+      direction: input.setup.direction,
+      rotation: input.setup.rotation,
+      zero: input.setup.zero,
+      ...(tilt === undefined ? {} : { tilt: simulateTilt(tilt) }),
+    },
+    stock,
+  ).wcs
+  const first = (request.kind === 'group' ? request.parts[0] : request)?.inputs[0]
+  const machine = input.machine.isSome() ? input.machine.unwrap() : undefined
+  const envelope = operationEnvelope(input)
+  const got = await workers.run(
+    toolpathTrimTask,
+    {
+      toolpath,
+      simulate: { stock, cell: seedCell(stock), setups: setupsOf(earlier) },
+      stamps,
+      frame,
+      // a stamped (cut) operation is not known: pinned
+      pinned: stamps.length > 0 || earlier.some((e) => e.input.operations.some(freesPieces)),
+      options: {
+        tool,
+        ...(machine === undefined
+          ? {}
+          : {
+              maxFeed: Math.min(machine.maxFeedRate.x.canonical, machine.maxFeedRate.y.canonical),
+            }),
+        ...(envelope.length === 0 ? {} : { envelope }),
+        ...(first?.maxFeedRate === undefined ? {} : { maxFeedRate: first.maxFeedRate }),
+        ...(first?.planner === undefined ? {} : { planner: first.planner }),
+      },
+    },
+    quiet,
+  )
+  if (got.isErr()) return got.unwrapErr().code === 'op.aborted' ? got : Ok(toolpath)
+  return Ok(got.unwrap())
+}
+
 /**
  * The current toolpath of one plan operation: the cache entry for its `inputHash`, else
  * generated on the `toolpath` lane and stored. Shared by the job and the export.
@@ -273,6 +368,26 @@ export async function ensureToolpath(
   if (hit !== undefined) {
     cache.remember(input.planId, input.planOperationId, input.inputHash)
     return Ok({ toolpath: hit, status: 'cached' })
+  }
+  // SM-13 (DF419): the truth changed, not the generator's input: trim the cached generation again
+  const generated =
+    input.generationHash === input.inputHash ? undefined : cache.get(input.generationHash)
+  if (generated !== undefined) {
+    const request = toGeneratorInputs(input, region2d)
+    if (request.isErr()) return request
+    const trimmed = await airTrimmed(
+      cache,
+      workers,
+      input,
+      generated,
+      request.unwrap(),
+      ctl,
+      region2d,
+      upstream,
+    )
+    if (trimmed.isErr()) return trimmed
+    cache.set(input.planId, input.planOperationId, input.inputHash, trimmed.unwrap())
+    return Ok({ toolpath: trimmed.unwrap(), status: 'generated' })
   }
   // SM-10h: a tilted setup's operation starts at what the earlier setups left
   const truthful = await withTiltTruth(cache, workers, input, ctl, region2d, upstream)
@@ -302,7 +417,17 @@ export async function ensureToolpath(
   const tp = await workers.run(toolpathGenerate, req, ctl)
   if (tp.isErr()) return tp
   // each pass names the plan pass that cut it (PW2)
-  const toolpath = tagPasses(tp.unwrap(), derivePasses(input), input.strategy.kind)
+  let toolpath = tagPasses(tp.unwrap(), derivePasses(input), input.strategy.kind)
+  // SM-13: the air the truth before it proves re-linked (not a seeded request: its view key
+  // reuses a toolpath across upstream edits)
+  if (view === undefined) {
+    // the generation on its own key: a change of the truth alone only trims again
+    if (input.generationHash !== input.inputHash)
+      cache.set(input.planId, input.planOperationId, input.generationHash, toolpath)
+    const trimmed = await airTrimmed(cache, workers, input, toolpath, req, ctl, region2d, upstream)
+    if (trimmed.isErr()) return trimmed
+    toolpath = trimmed.unwrap()
+  }
   cache.set(input.planId, input.planOperationId, input.inputHash, toolpath)
   if (view !== undefined) cache.setView(view, input.inputHash)
   return Ok({ toolpath, status: 'generated' })
