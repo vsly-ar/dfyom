@@ -300,9 +300,9 @@ export function JogPad({
         <span className={styles['jogAxis']}>{axis.toUpperCase()}</span>
         <span className={styles['jogDir']}>{dir}</span>
         {key?.badge === undefined ? null : (
-          <span className={styles['jogKey']} aria-hidden="true" data-jog-key="">
-            {key.badge}
-          </span>
+          // the cap is drawn from `data-jog-key` (CSS content), not text: the button's visible
+          // text stays its name's "Y+" (UI audit #9, DF387; the key is aria-keyshortcuts)
+          <span className={styles['jogKey']} aria-hidden="true" data-jog-key={key.badge} />
         )}
       </Button>
     )
@@ -342,6 +342,7 @@ export function JogPad({
           </span>
         </div>
         <Slider
+          size="run"
           label={controls.cutting === true ? m.cuttingJogFeed : m.jogFeed}
           min={controls.feedRange.min}
           max={controls.feedRange.max}
@@ -373,7 +374,12 @@ export function JogPad({
       </div>
       <div className={styles['jogFoot']}>
         {/* the default look: bordered when enabled, dimmed when disabled (DF46) */}
-        <Button size="sm" disabled={disabled} onClick={controls.cancel}>
+        <Button
+          size="sm"
+          className={styles['jogStop']}
+          disabled={disabled}
+          onClick={controls.cancel}
+        >
           {m.cancelJog}
         </Button>
         {hintShown ? (

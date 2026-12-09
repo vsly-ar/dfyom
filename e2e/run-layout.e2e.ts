@@ -180,7 +180,7 @@ test('run: dock panes side by side, split, close, fold and unfold (DF228 RL6)', 
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
-    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.setViewportSize({ width: 2400, height: 1350 })
     await plan(page)
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
     const dock = page.getByRole('region', { name: 'Dock' })
@@ -216,10 +216,10 @@ test('run: dock panes side by side, split, close, fold and unfold (DF228 RL6)', 
 
     // Quick cuts reflows without squashing a field: its own pane at 1920, a wider one at 2560, in
     // the first of two panes at 1280 (the wide class's default)
-    await quickCutsAt(page, dock, 1920, 1080)
-    await quickCutsAt(page, dock, 2560, 1440)
-    await quickCutsAt(page, dock, 1280, 800)
-    await page.setViewportSize({ width: 1920, height: 1080 })
+    await quickCutsAt(page, dock, 2400, 1350)
+    await quickCutsAt(page, dock, 3200, 1800)
+    await quickCutsAt(page, dock, 1600, 1000)
+    await page.setViewportSize({ width: 2400, height: 1350 })
     await expect(dock.getByRole('tablist')).toHaveCount(3)
 
     // the active (i) beside "Homed": outlined, its accent only a small mark (not a "!")
@@ -257,7 +257,7 @@ test('run: dock panes side by side, split, close, fold and unfold (DF228 RL6)', 
     await expect(gcodeTab).toHaveAttribute('aria-selected', 'true')
 
     // 2560: the split menu of pane 2 lists the tabs not visible; Calibration opens beside it
-    await page.setViewportSize({ width: 2560, height: 1440 })
+    await page.setViewportSize({ width: 3200, height: 1800 })
     await expect(dock.getByRole('tablist')).toHaveCount(3)
     // the wide Probing pane flows its groups into columns: the routines beside Probe Z
     await dock.getByRole('tab', { name: 'Probing' }).click()
@@ -284,28 +284,31 @@ test('run: dock panes side by side, split, close, fold and unfold (DF228 RL6)', 
     await expect(refused).toHaveAttribute('aria-disabled', 'true')
     await expect(refused).toHaveAccessibleDescription('At most 4 panes')
 
-    // 1440 (wide): the wide class's own layout, two panes; gCode beside Spindle makes three
-    await page.setViewportSize({ width: 1440, height: 900 })
+    // 1660 (wide): the wide class's own layout, two panes; at the designed 16 px root (DF393) a
+    // wide window has no room for a third (1440 px made three at the old 13 px root)
+    await page.setViewportSize({ width: 1660, height: 1040 })
     await expect(dock.getByRole('tablist')).toHaveCount(2)
     await dock.getByRole('tab', { name: 'Spindle' }).click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Move to new pane on the right' }).click()
-    await expect(dock.getByRole('tablist')).toHaveCount(3)
-    // 1280: the rightmost pane folds into its neighbour, its tab marked; the layout stays
+    await expect(
+      page.getByRole('menuitem', { name: 'Move to new pane on the right' }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    await page.keyboard.press('Escape')
+    // 1280: the rightmost pane folds into its neighbour, its tabs marked; the layout stays
     await page.setViewportSize({ width: 1280, height: 800 })
-    await expect(dock.getByRole('tablist')).toHaveCount(2)
-    await expect(dock.locator('[role="tab"][data-folded]')).toHaveCount(1)
+    await expect(dock.getByRole('tablist')).toHaveCount(1)
+    await expect(dock.locator('[role="tab"][data-folded]')).toHaveCount(2)
     await capture(page, 'folded-1280')
     // no room for another pane: the split is refused with its reason
     await expect(dock.locator('[data-dock-split]').first()).toHaveAccessibleDescription(
       'No room: widen the window or narrow the side panels',
     )
     // the width returns: the pane unfolds as it was
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await expect(dock.getByRole('tablist')).toHaveCount(3)
+    await page.setViewportSize({ width: 1660, height: 1040 })
+    await expect(dock.getByRole('tablist')).toHaveCount(2)
     await expect(dock.locator('[role="tab"][data-folded]')).toHaveCount(0)
 
     // the probe cycle view fits the dock: wholly inside the pane, no part clipped
-    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.setViewportSize({ width: 1600, height: 1000 })
     await dock.getByRole('tab', { name: 'Probing' }).click()
     const pane = dock.getByRole('tabpanel', { name: 'Probing' })
     await pane.getByTestId('probe-z-info').click({ button: 'right' })
@@ -375,7 +378,7 @@ test('run: drag tabs between panes and to an edge; a refused drop springs back (
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
-    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.setViewportSize({ width: 2400, height: 1350 })
     await page.keyboard.press('ControlOrMeta+3')
     await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
     const inspector = page.getByRole('complementary', { name: 'Inspector' })
@@ -474,7 +477,7 @@ test('run: drag tabs between panes and to an edge; a refused drop springs back (
 
     // 1280 (the wide class's own two panes): gCode to the first pane's left edge needs 28 + 24 +
     // 18 rem, more than the dock has (the panes fold at this width, RL6): refused, no room
-    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.setViewportSize({ width: 1600, height: 1000 })
     await expect(dock.getByRole('tablist')).toHaveCount(2)
     expect((await dock.boundingBox())!.width / 16).toBeLessThan(28 + 24 + 18 + 0.2)
     await settled(dock)

@@ -237,7 +237,15 @@ export function AppShell(): React.JSX.Element {
             <ToolbarOverflow column={startTools} />
           </div>
           <nav aria-label="Modes" className={styles['modes']}>
-            <ModeSwitcher value={mode} onValueChange={onMode} />
+            <ModeSwitcher
+              value={mode}
+              onValueChange={onMode}
+              shortcuts={{
+                design: shortcutLabel('1'),
+                plan: shortcutLabel('2'),
+                run: shortcutLabel('3'),
+              }}
+            />
           </nav>
           <div className={styles['toolbarEnd']}>
             {/* first in the end column: appearing never moves the controls to its right */}

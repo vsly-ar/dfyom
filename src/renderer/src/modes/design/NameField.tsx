@@ -33,6 +33,7 @@ export function NameField({
   return (
     <Field label={label} readOnly={readOnly}>
       <FieldInput
+        face="text"
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}

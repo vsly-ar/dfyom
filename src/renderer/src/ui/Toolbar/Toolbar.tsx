@@ -36,10 +36,14 @@ export function Toolbar({
   )
 }
 
-/** An IconButton that takes part in the toolbar's roving focus. */
+/**
+ * An IconButton that takes part in the toolbar's roving focus. `disabled` goes to Radix too, so a
+ * disabled button is no roving stop and a group of only disabled buttons is no Tab stop at all
+ * (UI audit 2026-12-08 #6, DF384: "Edit" and "Tools" took two invisible stops with no project).
+ */
 export function ToolbarButton(props: IconButtonProps): React.JSX.Element {
   return (
-    <RadixToolbar.Button asChild>
+    <RadixToolbar.Button asChild disabled={props.disabled}>
       <IconButton {...props} />
     </RadixToolbar.Button>
   )

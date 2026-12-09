@@ -77,6 +77,18 @@
   stroke: none;
 }
 
+/* dark: 10 % left the inside about #2a2e2e on #1e2323, read only from the dashed outline (UI
+   audit 2026-12-08 #14, DF390) */
+:global(:root[data-theme='dark']) .fill {
+  fill: color-mix(in oklab, var(--vp-edge) 22%, var(--vp-removal));
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme='light'])) .fill {
+    fill: color-mix(in oklab, var(--vp-edge) 22%, var(--vp-removal));
+  }
+}
+
 /* the face-on context (task U2): the stock face of the first operation using the shape */
 .stockFace {
   pointer-events: none;

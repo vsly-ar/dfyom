@@ -62,6 +62,18 @@
     box-shadow var(--motion-fast) var(--ease-standard);
 }
 
+/* Run mode (DF383): the root is the 44 px hit area (a press on the track moves the thumb there),
+   the thumb 24 px; px, so a 13 or 16 px root font changes neither */
+.root[data-size='run'] {
+  height: var(--target-run);
+}
+
+.root[data-size='run'] .thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+}
+
 .thumb:hover {
   transform: scale(1.15);
 }

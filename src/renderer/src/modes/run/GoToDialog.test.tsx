@@ -339,8 +339,8 @@ describe('the DRO’s =0 and →0 (DF140)', () => {
   it('=0 and →0 per axis, with tooltips saying what they do; →0 disabled with why', async () => {
     const t = await renderRun()
     const setX = within(t.dro()).getByRole('button', { name: 'Set X zero' })
-    expect(setX).toHaveTextContent('=0')
-    expect(goZero(t, 'X')).toHaveTextContent('→0')
+    expect(setX).toHaveAttribute('data-glyph', '=0')
+    expect(goZero(t, 'X')).toHaveAttribute('data-glyph', '→0')
     expect(goZero(t, 'X')).toBeDisabled()
     expect(goZero(t, 'X')).toHaveAccessibleDescription('Connect to a machine first.')
     await connectAndHome(t)

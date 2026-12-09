@@ -647,7 +647,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             {/* RL4: always in a simulation (disabled outside a run, saying so), so the
                 navigator keeps its height when a run starts and ends */}
             {
-              <div className={styles['buttons']}>
+              <div className={styles['buttons']} data-keep-info="">
                 <Button
                   disabled={status.job === undefined}
                   aria-describedby={status.job === undefined ? ids.simulateLost : undefined}
@@ -760,7 +760,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
         infoId={RUN_INFO.homing}
         data-run-homing=""
       >
-        <div className={styles['buttons']}>
+        <div className={styles['buttons']} data-keep-info="">
           {/* DF262: on an `H` build Home is a split button; its caret's menu homes one axis
               (DF173 G6: $HX, $HY, $HZ), with Home's gate and confirmation */}
           <span className={styles['split']}>
@@ -1014,8 +1014,8 @@ function GoToWorkZero({
   const zeroViews = useWorkZeroViews(gate === null)
   return (
     <>
-      {/* RL4: icon only, so Home, Unlock and it fit one row of the 16 rem navigator; the name is
-          the tooltip's first line */}
+      {/* RL4: icon only, so Home, Unlock, it and its (i) fit one row of the navigator (the row
+          never wraps, DF385); the name is the tooltip's first line */}
       <Tooltip content={m.goToWorkZero} line={line} side="top">
         <Button
           icon={<Icon name="work-zero" />}

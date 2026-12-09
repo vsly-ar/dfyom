@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, test, zeroXyz } from './app.fixture'
+import { expect, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -150,7 +150,7 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)',
     await expect(machine.getByText('Idle')).toBeVisible()
 
     // Machine settings › Tool setter shows the spot (machine X/Y); DF228 RL8: a dock tab
-    await dock.getByRole('tab', { name: 'Machine settings' }).click()
+    await selectDockTab(page, 'Machine settings')
     const settings = dock.getByRole('tabpanel', { name: 'Machine settings' })
     const setterX = settings.getByRole('combobox', { name: 'Setter X (machine)' })
     await expect(setterX).toHaveValue('-700')

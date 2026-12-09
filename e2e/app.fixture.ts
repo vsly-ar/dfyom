@@ -191,6 +191,29 @@ export const test = base.extend<{ dfyom: AppFixture }>({
 })
 
 /**
+ * Selects the Run dock's tab `name`: from its strip, or from its pane's "More tabs" menu where the
+ * strip has no room for it (at the designed 16 px root, DF393, the default 1440 px window's dock
+ * lists Machine settings there). Doc: docs/conventions/inspector-layout.md (Overflow, DF172)
+ */
+export async function selectDockTab(page: Page, name: string): Promise<void> {
+  const dock = page.getByRole('region', { name: 'Dock' })
+  const tab = dock.getByRole('tab', { name, exact: true })
+  if ((await tab.count()) === 0) {
+    const panes = dock.getByRole('button', { name: 'More tabs' })
+    for (let i = 0; i < (await panes.count()); i++) {
+      await panes.nth(i).click()
+      const item = page.getByRole('menuitem', { name: new RegExp(`^${name}`) })
+      if ((await item.count()) > 0) {
+        await item.click()
+        break
+      }
+      await page.keyboard.press('Escape')
+    }
+  } else await tab.click()
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+}
+
+/**
  * Opens one of design mode's part-setup dialogs (D45: Stock, Shapes) from the main
  * toolbar, unless it is open; returns the dialog. While a modal dialog is open the rest of the
  * window is hidden from role queries: close it (`closeDialog`) before using the navigator or the

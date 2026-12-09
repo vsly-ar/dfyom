@@ -1,4 +1,4 @@
-// FieldInput: the plain input box of a Field (mono, tabular digits, muted unit suffix, the Field's
+// FieldInput: the plain input box of a Field (mono, tabular digits, or the UI face for names, muted unit suffix, the Field's
 // provenance tag after it since PW11, `field-tag.tsx`). Nothing else sits in the box since DF9 (the adjust panel opens under the field on focus), so Tab goes
 // from field to field. QuantityInput (task 3.4) adds parsing, echo, steppers and the panel.
 // Doc: docs/conventions/ui.md#field, #quantity-and-expression-input
@@ -14,6 +14,11 @@ export interface FieldInputProps extends Omit<InputHTMLAttributes<HTMLInputEleme
    * error underline and the muted computed value after the source.
    */
   overlay?: ReactNode
+  /**
+   * `text`: a name or other words, set in the UI face; mono (the default) is for quantities and
+   * expressions only (ui.md § Type; UI audit 2026-12-08 #11, DF388).
+   */
+  face?: 'mono' | 'text'
   /** Layout only; appended to the box's class. */
   className?: string | undefined
   ref?: Ref<HTMLInputElement>
@@ -22,6 +27,7 @@ export interface FieldInputProps extends Omit<InputHTMLAttributes<HTMLInputEleme
 export function FieldInput({
   unit,
   overlay,
+  face = 'mono',
   className,
   type = 'text',
   ...rest
@@ -32,6 +38,7 @@ export function FieldInput({
       className={[styles['box'], className].filter(Boolean).join(' ')}
       data-invalid={rest['aria-invalid'] === true || rest['aria-invalid'] === 'true' || undefined}
       data-readonly={rest.readOnly || undefined}
+      data-face={face === 'text' ? 'text' : undefined}
     >
       {overlay === undefined ? (
         input

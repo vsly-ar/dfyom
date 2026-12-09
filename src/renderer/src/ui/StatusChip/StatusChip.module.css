@@ -37,7 +37,7 @@
 }
 
 .chip[data-tone='busy'] .icon {
-  animation: spin 0.9s linear infinite;
+  animation: spin var(--motion-spin) linear infinite;
 }
 
 @keyframes spin {

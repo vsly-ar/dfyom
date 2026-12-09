@@ -841,7 +841,9 @@ export const libraryMessages = {
       deviceSize: 'Size',
       deviceDetails: 'Details',
     },
-    sortBy: (column: string) => `Sort by ${column}`,
+    /** UI audit #9 (DF387): the visible header first, so speech control can say what it sees. */
+    sortBy: (label: string, full?: string) =>
+      full === undefined || full === label ? `Sort by ${label}` : `${label}, sort by ${full}`,
     /** Header tooltips where the header is short (DF48). */
     columnTips: { cornerRadius: 'Corner radius (RE)', diameter: 'Diameter (DC)' } as Record<
       string,

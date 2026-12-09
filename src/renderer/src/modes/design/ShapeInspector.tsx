@@ -701,7 +701,7 @@ function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element | null
       return (
         <>
           <Field label={t.offsetSource} readOnly info={t.tips.offsetSource}>
-            <FieldInput readOnly value={source?.name ?? item.shapeId} />
+            <FieldInput face="text" readOnly value={source?.name ?? item.shapeId} />
           </Field>
           <ItemQuantity
             ctx={ctx}

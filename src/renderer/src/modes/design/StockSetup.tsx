@@ -172,7 +172,7 @@ export function StockSetup({
   const [asking, setAsking] = useState(false)
   const section = useRef<HTMLElement>(null)
   // DF235: the label column fits "Thickness (Z)" beside its drawing and (i) instead of clipping it
-  // in the default 124 px (useFieldLabelWidth, as the Plan dock)
+  // in the default 9.5 rem (useFieldLabelWidth, as the Plan dock)
   const fitLabels = useFieldLabelWidth()
   const sectionRef = useCallback(
     (el: HTMLElement | null) => {
@@ -430,7 +430,11 @@ export function StockSetup({
           aria-label={edit !== undefined ? m.editTitle : m.setupTitle}
         >
           <Field label={m.partName}>
-            <FieldInput value={partName} onChange={(e) => setPartName(e.target.value)} />
+            <FieldInput
+              face="text"
+              value={partName}
+              onChange={(e) => setPartName(e.target.value)}
+            />
           </Field>
           {/* an empty library has nothing to choose: disabled with the way to fill it (DF48) */}
           <Field

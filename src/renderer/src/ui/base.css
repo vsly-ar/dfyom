@@ -11,8 +11,13 @@ body {
   margin: 0;
   background: var(--bg-app);
   color: var(--text);
-  font: var(--text-md) / var(--lh-md) var(--font-ui);
   -webkit-font-smoothing: antialiased;
+}
+
+/* the body font only, as ui-design-system.html: on `html` it made the root 13 px and every rem
+   token rendered at 81 % of the design (UI audit 2026-12-08 #1, DF393) */
+body {
+  font: var(--text-md) / var(--lh-md) var(--font-ui);
 }
 
 /* a theme scope (.t-light / .t-dark) paints its own surface and text */

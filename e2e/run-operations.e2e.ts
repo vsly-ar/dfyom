@@ -200,7 +200,9 @@ async function startRun(
   walls = false,
 ) {
   await page.waitForLoadState('domcontentloaded')
-  await page.setViewportSize({ width: 1280, height: 800 })
+  // 1600 × 1000: 1280 × 800 at the old 13 px root; the dock's pane minimums are in rem, so at the
+  // designed 16 px root (DF393) a 1280 px window folds its second pane
+  await page.setViewportSize({ width: 1600, height: 1000 })
   await twoToolPlan(page, walls)
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
@@ -613,7 +615,7 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
   test.setTimeout(300_000)
   const page = await dfyom.app.firstWindow()
   const dock = page.getByRole('region', { name: 'Dock' })
-  // DF228 RL6: at 1280 (wide) two panes, [Probing, Calibration, Quick cuts] · [Spindle, gCode]
+  // DF228 RL6: at 1600 (startRun) two panes, [Probing, Calibration, Quick cuts] · [Spindle, gCode]
   const selected = dock.getByRole('tablist').first().getByRole('tab', { selected: true })
   const isSelected = (name: string) =>
     expect(dock.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true')

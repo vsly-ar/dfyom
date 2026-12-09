@@ -3,7 +3,7 @@
 .field {
   display: grid;
   /* a roomy form (the Library window's editor) widens the label column with --field-label-width */
-  grid-template-columns: var(--field-label-width, 124px) 20px minmax(0, 1fr);
+  grid-template-columns: var(--field-label-width, 9.5rem) 20px minmax(0, 1fr);
   gap: 4px 6px;
   align-items: start;
   position: relative;
@@ -133,7 +133,7 @@
     margin-left: 5px;
     border: 1px solid var(--border);
     border-radius: var(--radius-xs);
-    font-size: 10px;
+    font-size: var(--text-xs);
     line-height: 1;
   }
 }
@@ -252,6 +252,12 @@
   transition:
     border-color var(--motion-fast),
     box-shadow var(--motion-base);
+}
+
+/* names and other words (DF388): the UI face, not the quantities' mono */
+.box[data-face='text'] {
+  font-family: var(--font-ui);
+  font-variant-numeric: normal;
 }
 
 .box:hover {

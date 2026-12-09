@@ -11,7 +11,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, test, zeroXyz } from './app.fixture'
+import { expect, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -124,7 +124,7 @@ async function connectAndHome(page: Page) {
 /** DF228 RL8: the dock's Machine settings tab, selected; its panel. */
 async function settingsTab(page: Page) {
   const dock = page.getByRole('region', { name: 'Dock' })
-  await dock.getByRole('tab', { name: 'Machine settings' }).click()
+  await selectDockTab(page, 'Machine settings')
   return dock.getByRole('tabpanel', { name: 'Machine settings' })
 }
 

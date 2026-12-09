@@ -354,7 +354,7 @@ export function ItemTable({
                 type="button"
                 tabIndex={-1}
                 className={styles['sortButton']}
-                aria-label={w.sortBy(w.columnTips[c.key] ?? c.label)}
+                aria-label={w.sortBy(c.label, w.columnTips[c.key])}
                 onClick={() => setSort({ key: c.key, dir: active ? (-sort.dir as 1 | -1) : 1 })}
               >
                 {c.label}

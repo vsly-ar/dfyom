@@ -4,7 +4,9 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
-  overflow: hidden;
+  /* clip, not hidden: a focus ring at the window edge (the status bar's (i)) cannot scroll the
+     shell, so the toolbar and Stop never move (UI audit #4, DF382) */
+  overflow: clip;
   background: var(--bg-chrome);
   color: var(--text);
 }
@@ -369,42 +371,68 @@
   gap: var(--space-4);
   /* the groups' rules (InspectorGroup, DF110) stay within the dialog's body */
   --inspector-bleed: 0px;
+  /* UI audit #8 (DF386): one label column for every value row; the QuantityInput rows use it as
+     their Field label width, so captions, (i)s and controls line up down the dialog */
+  --setting-label-width: 12rem;
 }
 
-/* the rows inside a group keep the dialog's row rhythm (each has a hint line under it): the
-   group's --space-2 gap plus --space-2 between rows */
-.settingsGroup > .settingRow + .settingRow {
-  margin-top: var(--space-2);
-}
-
-.settingRow {
-  display: grid;
-  gap: var(--space-1);
-  justify-items: start;
-}
-
-/* the snap grid's two lengths (mm and inch projects), one field row each */
-.settingPair {
+/* the snap grid's caption and its two field rows */
+.settingRows {
   display: grid;
   gap: var(--space-2);
-  width: 100%;
-  --field-label-width: 12rem;
 }
 
-/* a short choice (auto-apply delay, DF28) */
-.settingSelect {
-  width: 10rem;
+/* One row layout (UI audit #8, DF386). value: caption and (i) | control, the Field's columns.
+   switch: caption and (i), the switch at the row's end (one column of switches). field: a
+   QuantityInput with its own label and (i) in the same columns (UI audit #3: no second caption). */
+.settingRow {
+  display: grid;
+  grid-template-columns: var(--setting-label-width) 20px minmax(0, 1fr);
+  column-gap: 6px;
+  align-items: center;
+  min-height: var(--control-md);
 }
 
-.settingLabel {
-  font-weight: var(--weight-medium);
+.settingRow[data-kind='switch'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
 }
 
-/* DF229 HL7: a setting's caption or switch, then its (i) */
+.settingRow[data-kind='field'] {
+  grid-template-columns: minmax(0, 1fr);
+  --field-label-width: var(--setting-label-width);
+}
+
+.settingRow[data-kind='value'] > .settingHead {
+  grid-column: 1 / span 2;
+}
+
+.settingControl {
+  grid-column: 3;
+  justify-self: start;
+  min-width: 0;
+}
+
+/* selects take the control column, as the fields' inputs do */
+.settingControl[data-fill] {
+  justify-self: stretch;
+}
+
+.settingLabel,
+.settingSwitchLabel {
+  color: var(--text-muted);
+}
+
+.settingSwitchLabel {
+  cursor: pointer;
+}
+
+/* DF229 HL7: a switch's caption, then its (i) */
 .settingHead {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
 }
 
 .srOnly {

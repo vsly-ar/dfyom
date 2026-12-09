@@ -300,6 +300,7 @@ function OverrideRow({
           {m.minus}
         </Button>
         <Slider
+          size="run"
           label={m.sliderLabel(label)}
           min={range.min}
           max={range.max}

@@ -48,7 +48,8 @@
   background: var(--bg-raised);
   color: var(--text);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-2);
+  /* ui.md § Elevation: toasts are --shadow-1 (UI audit #18, DF391) */
+  box-shadow: var(--shadow-1);
   animation: enter var(--motion-slow) var(--ease-emphasized);
 }
 

@@ -116,10 +116,12 @@ const SHARED = [
   '--control-sm',
   '--control-md',
   '--control-lg',
+  '--target-run',
   ...['sm', 'md', 'lg', 'xl'].map((s) => `--icon-${s}`),
   '--icon-stroke',
   ...['toolbar', 'popover', 'dialog', 'toast', 'safety'].map((s) => `--z-${s}`),
   ...MOTION_DURATIONS(),
+  '--motion-spin',
   '--ease-standard',
   '--ease-emphasized',
   '--ease-exit',
@@ -303,6 +305,12 @@ describe('tokens.css', () => {
   it('uses rem for type and spacing, so Electron zoom scales the UI', () => {
     const typeAndSpace = SHARED.filter((t) => /^--(text|lh|space|control)-/.test(t))
     expect(typeAndSpace.filter((t) => !/^\d+(\.\d+)?rem$/.test(shared.get(t) ?? ''))).toEqual([])
+  })
+
+  // UI audit 2026-12-08 #5 (DF383): Run's 44 px target is a hard floor, not a scale step, so it
+  // stays px and holds at a 13 or a 16 px root font
+  it('keeps the Run pointer target at 44 px whatever the root font', () => {
+    expect(shared.get('--target-run')).toBe('44px')
   })
 
   it.each([

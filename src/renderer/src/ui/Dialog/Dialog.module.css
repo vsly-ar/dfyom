@@ -17,6 +17,10 @@
   width: min(420px, calc(100% - 32px));
   max-height: calc(100% - 32px);
   overflow: auto;
+  /* a themed thin scroll bar (it was the light classic bar in dark, squaring the corner; UI audit
+     #16, DF392) */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-control) transparent;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
   color: var(--text);

@@ -165,7 +165,11 @@ export function QuickSlots({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
                 onFocus={() => hover(true)}
                 onBlur={() => hover(false)}
               >
-                {slot === null ? m.empty : shortLabel(slot.at, units)}
+                {/* the text ellipsizes in its own box, so the button can carry its 44 px hit area
+                    (DF383) */}
+                <span className={styles['quickSlotText']}>
+                  {slot === null ? m.empty : shortLabel(slot.at, units)}
+                </span>
               </button>
             </Tooltip>
           </span>
