@@ -49,10 +49,12 @@ test('view cube: keys, a click on an edge, the Views menu, a drag', async ({ dfy
   const cx = box.x + box.width - MARGIN - TOOLBAR - BOX / 2
   const cy = box.y + MARGIN + BOX / 2
 
-  // the toolbar right of the cube keeps Fit and Views (DF19: Measure moved to the main toolbar);
-  // no Top/Front/Right/Iso
+  // the toolbar right of the cube keeps Fit and Views (DF19: Measure moved to the main toolbar),
+  // DF335 put Zoom in / Zoom out between them; icon buttons only, no Top/Front/Right/Iso
   const toolbar = viewport.getByRole('toolbar', { name: 'View' })
-  await expect(toolbar.getByRole('button')).toHaveText(['', ''])
+  await expect(toolbar.getByRole('button')).toHaveText(['', '', '', ''])
+  for (const [i, name] of ['Fit', 'Zoom in', 'Zoom out', 'Views'].entries())
+    await expect(toolbar.getByRole('button').nth(i)).toHaveAccessibleName(name)
   await expect(toolbar.getByRole('button', { name: 'Fit' })).toBeVisible()
   const bar = (await toolbar.boundingBox())!
   // at the right edge (within the region's border), the cube's square left of it

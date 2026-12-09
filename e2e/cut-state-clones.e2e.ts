@@ -149,6 +149,23 @@ function instance(program: string, n: number): string {
   return end < 0 ? rest : rest.slice(0, end)
 }
 
+/** The Z of every rapid (modal G0) below the deepest Z an earlier feed of the text cut to. */
+function rapidsBelowCut(text: string): number[] {
+  let mode = 'G0'
+  let cut = 0
+  const out: number[] = []
+  for (const line of text.split('\n')) {
+    const g = /^G([0-3])\b/.exec(line)
+    if (g !== null) mode = `G${g[1]}`
+    const z = /Z(-?[\d.]+)/.exec(line)
+    if (z === null) continue
+    const v = Number(z[1])
+    if (mode !== 'G0') cut = Math.min(cut, v)
+    else if (v < cut - 1e-9) out.push(v)
+  }
+  return out
+}
+
 /** The Z of every rapid (modal G0) below the stock face. */
 function rapidsBelowFace(text: string): number[] {
   let mode = 'G0'
@@ -199,9 +216,12 @@ test('Clones cut by a run, then a copy added and deepened: the new copy is cut f
   // the run's three: a rapid down to the rework margin (the old floor −4, + 0.5), then the feed
   for (const n of [1, 2, 3])
     expect(instance(program, n), `instance #${n}`).toMatch(/^Z-3\nG1 Z-3\.5( F[\d.]+)?$/m)
-  // the new copy: no rapid below the face, cut from the top down to the new floor
+  // the new copy: cut from the top down to the new floor; no rapid below the face before its own
+  // roughing reached that depth (DF272: the walls entry rapids to 0.5 mm above the walls level
+  // over the copy's own roughing, Z-4.5 after the floor at -5)
   const added = instance(program, 4)
-  expect(rapidsBelowFace(added)).toEqual([])
+  expect(rapidsBelowCut(added)).toEqual([])
+  expect(rapidsBelowFace(added)).toEqual([-4.5])
   const z = [...added.matchAll(/Z(-?[\d.]+)/g)].map((m) => Number(m[1]))
   expect(z.some((v) => v <= 0 && v > -1.6)).toBe(true)
   expect(Math.min(...z)).toBeCloseTo(-5, 6)
