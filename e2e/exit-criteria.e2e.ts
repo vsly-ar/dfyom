@@ -209,7 +209,13 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   const lengths = [['Flute length', '25']] as const
   await planRows(page).nth(0).click()
   await expect(inspector.getByRole('heading', { name: 'Facing 1' })).toBeVisible()
-  await newTool(page, inspector, { values: [['Diameter', '6'], ...lengths] })
+  // set out 30 mm: the profile goes 20.5 mm down (20 mm stock + 0.5 mm breakthrough), so its
+  // flute length (25 mm, the stickout default) would leave the collet nut within 5 mm of the stock
+  // top (shortStickout, plan-v0.1.md#minimum-stickout-hardening-df130); the golden flow stays
+  // warning-free, so Start run? (DF292) lists the tools alone
+  await newTool(page, inspector, {
+    values: [['Diameter', '6'], ...lengths, ['Stickout', '30']],
+  })
   await expect(planRows(page).nth(0)).toHaveText(/^Facing 1Flat 6/)
   await planRows(page).nth(2).click()
   await expect(inspector.getByRole('heading', { name: 'Pocket 1' })).toBeVisible()
@@ -344,6 +350,10 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
     const inspector2 = page2.getByRole('complementary', { name: 'Inspector' })
     await nav2.getByRole('button', { name: 'Open project' }).click()
     await expect(page2).toHaveTitle('Bracket')
+    // DF362: the project opens where it was left (Run, after the simulation); the part is Design's
+    await expect(page2.getByRole('radio', { name: 'Run' })).toBeChecked()
+    await page2.keyboard.press('ControlOrMeta+1')
+    await expect(page2.getByRole('radio', { name: 'Design' })).toBeChecked()
     await expect(designRows(page2)).toHaveText([
       /^Facing 1/,
       /^Pocket 1/,
@@ -363,7 +373,9 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
       /^Pocket 1Bull 6/,
       /^Profile 1Flat 6/,
     ])
-    await planRows(page2).nth(1).click()
+    // DF362: the plan's selection came back too (the drilling, last selected for its feeds); a
+    // click on it would deselect it
+    await expect(planRows(page2).nth(1)).toHaveAttribute('aria-pressed', 'true')
     await expect(
       (await openDockTab(page2, 'Feeds')).getByLabel('Feed rate', { exact: true }),
     ).toHaveValue(/^150( mm\/min)?$/)
