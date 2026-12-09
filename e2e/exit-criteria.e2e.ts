@@ -120,6 +120,10 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   await setField(setup, 'Length (X)', '100')
   await setField(setup, 'Width (Y)', '60')
   await setField(setup, 'Thickness (Z)', '20')
+  // the exit part is aluminium 6061 (the dialog's own default is birch plywood since DF358/DF366)
+  await setup.getByRole('textbox', { name: 'Material name' }).fill('6061-T6')
+  await setup.getByRole('combobox', { name: 'Material class' }).click()
+  await page.getByRole('option', { name: 'Aluminium', exact: true }).click()
   await page
     .getByRole('dialog', { name: 'Stock' })
     .getByRole('button', { name: 'Create part' })
