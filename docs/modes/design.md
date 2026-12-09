@@ -300,7 +300,7 @@ How the design mode screens use the commands above; UI rules in [ui.md](../conve
 
 ## Retained regions: tabs and fillets
 
-Cutout operations (profile, straight/curved line and shape cuts) may include **tabs**, and pockets may leave **fillets**. Both use one mechanism – [geometry.md#cutting-operation-framework](../architecture/geometry.md#cutting-operation-framework).
+Cutout operations (profile, straight/curved line and shape cuts) may include **tabs**, and pockets may leave **fillets**. Both use one mechanism – [geometry.md#cutting-operation-framework](../architecture/geometry.md#cutting-operation-framework). An onion skin instead of tabs (a thin retained skin along the whole slot) is drafted in [onion-skin.md](onion-skin.md).
 
 ## Carving and engraving (later)
 
