@@ -10,7 +10,10 @@ import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
 import { renderUi } from '../../test/render'
 
-async function openStock(lastStock: (stockId: string) => AppSettings['lastStock']) {
+async function openStock(
+  lastStock: (stockId: string) => AppSettings['lastStock'],
+  material = { name: 'Birch plywood', class: 'sheetGood' as const },
+) {
   const d: Dispatcher = await designDispatcher()
   const added = await d.dispatch(
     'library.stock.add',
@@ -21,7 +24,7 @@ async function openStock(lastStock: (stockId: string) => AppSettings['lastStock'
         length: '300',
         width: '200',
         thickness: '12',
-        material: { name: 'Birch plywood', class: 'sheetGood' },
+        material,
       },
     },
     { kind: 'ui', id: 'test' },
@@ -74,5 +77,13 @@ describe('Stock dialog memory (DF366)', () => {
     expect(within(dialog).getByRole('combobox', { name: 'Length (X)' })).toHaveValue('150')
     expect(within(dialog).getByRole('combobox', { name: 'Thickness (Z)' })).toHaveValue('18')
     expect(within(dialog).getByRole('textbox', { name: 'Material name' })).toHaveValue('Walnut')
+  })
+
+  it('without a remembered stock, follows the library\u2019s most used material (DF358)', async () => {
+    const { dialog } = await openStock(() => null, { name: 'MDF', class: 'sheetGood' as const })
+    await waitFor(() =>
+      expect(within(dialog).getByRole('textbox', { name: 'Material name' })).toHaveValue('MDF'),
+    )
+    expect(within(dialog).getByRole('combobox', { name: 'Length (X)' })).toHaveValue('100')
   })
 })

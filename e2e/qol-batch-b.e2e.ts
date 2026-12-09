@@ -98,8 +98,11 @@ test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, App
   await expect(dialog).toBeVisible()
   await dialog.getByRole('combobox', { name: 'Length (X)' }).fill('150')
   await dialog.getByRole('combobox', { name: 'Thickness (Z)' }).fill('18')
-  await dialog.getByRole('textbox', { name: 'Material name' }).fill('Walnut')
-  await dialog.getByRole('textbox', { name: 'Material name' }).press('Tab')
+  // no memory yet: the library has no stock, so the default is birch plywood (DF358, DF366)
+  await expect(dialog.getByRole('textbox', { name: 'Material name' })).toHaveValue('Birch plywood')
+  await dialog.getByRole('textbox', { name: 'Material name' }).fill('6061-T6')
+  await dialog.getByRole('combobox', { name: 'Material class' }).click()
+  await page.getByRole('option', { name: 'Aluminium' }).click()
   await dialog.getByRole('button', { name: 'Create part' }).click()
   await expect(dialog).toBeHidden()
   await call('project.create', { name: 'QoL 2', unitSystem: 'mm' })
@@ -107,7 +110,7 @@ test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, App
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('combobox', { name: 'Length (X)' })).toHaveValue('150')
   await expect(dialog.getByRole('combobox', { name: 'Thickness (Z)' })).toHaveValue('18')
-  await expect(dialog.getByRole('textbox', { name: 'Material name' })).toHaveValue('Walnut')
+  await expect(dialog.getByRole('textbox', { name: 'Material name' })).toHaveValue('6061-T6')
   await shoot(page, 'df366-stock-memory')
   await dialog.getByRole('button', { name: 'Create part' }).click()
   await expect(dialog).toBeHidden()
@@ -197,6 +200,12 @@ test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, App
   await page.keyboard.press('ControlOrMeta+z')
   await expect(runs.first()).toContainText(original)
   await expect(runs).toHaveCount(1)
+  // chosen again: the plan keeps Flat 3, which resolves its feeds in aluminium (DF371) and so
+  // generates below
+  await replace.click()
+  await page.getByRole('menuitem').filter({ hasText: chosen }).click()
+  await expect(runs.first()).toContainText(chosen)
+  expect(chosen).toBe('Flat 3')
 
   // a design edit leaves the draft plan waiting for Apply: one click applies and generates
   await call('design.pocket.update', { partId, operationId: 'pocket1', depth: '4' })

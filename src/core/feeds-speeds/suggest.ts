@@ -17,6 +17,7 @@ import {
   bandOf,
   classFactors,
   DEFAULT_RIGIDITY,
+  DIAMETER_BANDS,
   findRow,
   MATERIAL_DATA,
   pick,
@@ -390,9 +391,15 @@ function contextOf(input: CuttingInput, data: readonly MaterialRow[]): Lookup {
       diameter: D,
     })
   // below the smallest charted diameter (a chamfer's De: 1/8"; an end mill: 1/16"), that chart's
-  // fz scaled by the diameter (fzScale; feeds-speeds.md#small-end-mills-hardening-df39)
-  const chartD = chamfer !== undefined ? CHART_MIN_DIAMETER : SMALL_CHART_DIAMETER
-  const scaled = !isDrill && D > 0 && D < chartD
+  // fz scaled by the diameter (fzScale; feeds-speeds.md#small-end-mills-hardening-df39). A row
+  // without a 1/16" value (metal, QoL DF371) scales its 1/8" value for end mills in the empty
+  // ≤ 3 mm band only: 3–3.175 mm keep the 1/8" value as before
+  const emptySmall = !isDrill && chamfer === undefined && row.bands[0]?.fz === undefined
+  const chartD =
+    chamfer !== undefined || (emptySmall && D <= DIAMETER_BANDS[0])
+      ? CHART_MIN_DIAMETER
+      : SMALL_CHART_DIAMETER
+  const scaled = !isDrill && D > 0 && D < chartD && (!emptySmall || D <= DIAMETER_BANDS[0])
   const band = bandOf(row, scaled ? chartD : D)
   const chart = band === undefined ? undefined : isDrill ? band.fn : band.fz
   if (band === undefined || chart === undefined)

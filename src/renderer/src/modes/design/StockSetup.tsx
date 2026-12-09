@@ -21,7 +21,13 @@ import type { UnitSystem } from '../../../../core/project/document'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { displayQuantity, issuesAt, unmatchedIssues } from '../../library/form'
+import {
+  DEFAULT_STOCK_MATERIAL,
+  displayQuantity,
+  issuesAt,
+  newStockMaterial,
+  unmatchedIssues,
+} from '../../library/form'
 import { issueMessages } from '../../library/LibraryForm'
 import { LibraryLink } from '../../library/LibraryLink'
 import { designMessages } from '../../messages/design'
@@ -148,10 +154,16 @@ export function StockSetup({
   )
   // bumped when a library stock fills the fields, so the inputs show the new values
   const [fill, setFill] = useState(0)
-  const [material, setMaterial] = useState(edit?.material.name ?? last?.material.name ?? '6061-T6')
-  const [materialClass, setMaterialClass] = useState<MaterialClass>(
-    edit?.material.class ?? last?.material.class ?? 'aluminum',
+  // without an edit or a remembered stock: the library's most used material, else birch plywood
+  // (DF358, `newStockMaterial`, as the Library's New stock), set when the library first loads
+  const [material, setMaterial] = useState(
+    edit?.material.name ?? last?.material.name ?? DEFAULT_STOCK_MATERIAL.name,
   )
+  const [materialClass, setMaterialClass] = useState<MaterialClass>(
+    edit?.material.class ?? last?.material.class ?? DEFAULT_STOCK_MATERIAL.class,
+  )
+  // every stock item of the library (variants and other shapes too), for the common material
+  const allStock = useRef<readonly LibraryItemDTO[]>([])
   // the last library stock is chosen once, when the list first loads
   const preselected = useRef(false)
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
@@ -175,7 +187,8 @@ export function StockSetup({
   const reload = async (): Promise<readonly LibraryStock[]> => {
     const r = await call('library.stock.list', {})
     if (!r.ok) return library
-    const items = ((r.value as { items: LibraryItemDTO[] }).items ?? []).filter(
+    allStock.current = (r.value as { items: LibraryItemDTO[] }).items ?? []
+    const items = allStock.current.filter(
       (i): i is LibraryItemDTO & { kind: 'stock' } => i.kind === 'stock' && i.shape === 'block',
     ) as LibraryStock[]
     return stockOrder(items)
@@ -210,6 +223,14 @@ export function StockSetup({
       preselected.current = true
       const id = last?.libraryItemId
       if (id !== undefined && items.some((i) => i.id === id)) choose(id, items)
+      else if (edit === undefined && last === undefined) {
+        const common = newStockMaterial(
+          allStock.current.map((i) => ('material' in i ? { material: i.material } : {})),
+        )
+        setMaterial(common.name)
+        setMaterialClass(common.class)
+        setFill((n) => n + 1)
+      }
     })
     return () => {
       live = false
