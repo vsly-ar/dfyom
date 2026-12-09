@@ -172,7 +172,7 @@ export function StockSetup({
   const [asking, setAsking] = useState(false)
   const section = useRef<HTMLElement>(null)
   // DF235: the label column fits "Thickness (Z)" beside its drawing and (i) instead of clipping it
-  // in the default 124 px (useFieldLabelWidth, as the Plan dock)
+  // in the default 9.5 rem (useFieldLabelWidth, as the Plan dock)
   const fitLabels = useFieldLabelWidth()
   const sectionRef = useCallback(
     (el: HTMLElement | null) => {

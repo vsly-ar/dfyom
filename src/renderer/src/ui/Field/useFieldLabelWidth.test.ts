@@ -18,13 +18,18 @@ describe('labelWidth (PW11)', () => {
   })
 
   it('widens to the widest natural label where the field has the room', () => {
-    expect(labelWidth([row(320, 90), row(320, 139.2)])).toBe(140)
+    expect(labelWidth([row(340, 90), row(340, 169.2)])).toBe(170)
   })
 
   it('never leaves an input narrower than its minimum', () => {
-    // 283 px field: 283 − 32 (lock and gaps) − 112 = 139 px for the label
-    expect(labelWidth([row(283, 170)])).toBe(283 - 32 - MIN_INPUT)
+    // 320 px field: 320 − 32 (lock and gaps) − 112 = 176 px for the label
+    expect(labelWidth([row(320, 200)])).toBe(320 - 32 - MIN_INPUT)
     // never below the default, even in a narrower field (the narrow-container rule takes over)
     expect(labelWidth([row(200, 170)])).toBe(LABEL_WIDTH)
+  })
+
+  it('takes the default column in px from the caller (9.5 rem at the root font, DF393)', () => {
+    expect(LABEL_WIDTH).toBe(152)
+    expect(labelWidth([row(300, 90)], 123.5)).toBe(124)
   })
 })

@@ -1,13 +1,15 @@
 // The label column of the fields inside a container, sized to its widest label (v0.7 PW11): at
-// least the default 124 px, at most what leaves every input `MIN_INPUT` px, so a label stays on one
+// least the default 9.5 rem (152 px at the 16 px root, DF393), at most what leaves every input `MIN_INPUT` px, so a label stays on one
 // line where the pane has the room instead of wrapping in a fixed column (HL5 known issue: the
 // Plan dock's narrow panes). Sets `--field-label-width` on the container; a label still longer
 // clips with "…" (Field's TruncatedText).
 // Doc: docs/conventions/ui.md#field, docs/plans/proposal-plan-workbench.md#implementation-pw11
 import { useCallback, useRef } from 'react'
 
-/** The default label column (Field.module.css). */
-export const LABEL_WIDTH = 124
+/** The default label column (Field.module.css), in rem. */
+export const LABEL_WIDTH_REM = 9.5
+/** The default label column in px at the designed 16 px root (DF393). */
+export const LABEL_WIDTH = LABEL_WIDTH_REM * 16
 /** The narrowest input box a wider label column leaves (a 5-digit value, its unit and tag). */
 export const MIN_INPUT = 112
 /** The lock column and the two column gaps (Field.module.css). */
@@ -16,11 +18,12 @@ const LOCK_AND_GAPS = 20 + 2 * 6
 /** The label column for `fields` (each `[field, label, text]`): widest natural, capped. */
 export function labelWidth(
   fields: readonly { field: number; label: number; text: number; textNatural: number }[],
+  min = LABEL_WIDTH,
 ): number {
-  if (fields.length === 0) return LABEL_WIDTH
+  if (fields.length === 0) return min
   const natural = Math.max(...fields.map((f) => f.label - f.text + f.textNatural))
   const room = Math.min(...fields.map((f) => f.field - LOCK_AND_GAPS - MIN_INPUT))
-  return Math.ceil(Math.max(LABEL_WIDTH, Math.min(natural, room)))
+  return Math.ceil(Math.max(min, Math.min(natural, room)))
 }
 
 /** A ref for the container of a field list whose label column fits its labels. */
@@ -49,7 +52,8 @@ export function useFieldLabelWidth(): (el: HTMLElement | null) => void {
           },
         ]
       })
-      const w = `${labelWidth(rows)}px`
+      const root = parseFloat(getComputedStyle(el.ownerDocument.documentElement).fontSize) || 16
+      const w = `${labelWidth(rows, LABEL_WIDTH_REM * root)}px`
       if (el.style.getPropertyValue('--field-label-width') === w) return
       el.style.setProperty('--field-label-width', w)
       // the new column changes what the labels measure (fonts, the (i) after a clipped text):

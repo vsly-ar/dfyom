@@ -107,6 +107,9 @@ test('Probe Z without the probe check (DF244), then a limit hit while jogging: U
   await expect(probeZ).toBeEnabled()
   await expect(dock.getByRole('group', { name: 'Probe input' })).toHaveCount(0)
   await capture(page, 'df244-probing-tab')
+  // the capture's 1280 px window folds the dock's panes at the 16 px root (RL6, DF393): the
+  // folded group shows gCode, the tab last selected there
+  await dock.getByRole('tab', { name: 'Probing' }).click()
   // DF168: an advanced user gets "Probe Z?" too; Probe waits for a touch since it opened
   await probeZ.click()
   const confirm = page.getByRole('alertdialog', { name: 'Probe Z?' })

@@ -187,13 +187,26 @@ test('settings: one row layout, fields with room (DF380, DF386)', async ({ dfyom
   await dialog.getByRole('button', { name: 'Done' }).click()
 })
 
-test('design: a Tab walk has no invisible stop and never scrolls the window (DF382, DF384)', async ({
+test('design: the designed root font; a Tab walk has no invisible stop, never scrolls (DF382, DF384, DF393)', async ({
   dfyom,
 }) => {
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect(page.getByRole('button', { name: 'New project' }).first()).toBeVisible()
+  // DF393: the designed scale: the font on the body only, the root stays at the 16 px default
+  expect(
+    await page.evaluate(() => {
+      const d = globalThis as unknown as {
+        document: { documentElement: object; body: object }
+        getComputedStyle: (e: object) => { fontSize: string }
+      }
+      return [
+        d.getComputedStyle(d.document.documentElement).fontSize,
+        d.getComputedStyle(d.document.body).fontSize,
+      ]
+    }),
+  ).toEqual(['16px', '13px'])
   expect(await tabWalk(page, 40)).toBe(0)
   await walkPlan(page)
   await expect(page.getByRole('button', { name: /^Pocket 1/ }).first()).toBeVisible()
@@ -232,6 +245,7 @@ test('run: Stop stays put through a Tab walk, 44 px targets, (i)s on their rows 
         document: {
           querySelectorAll(s: string): Iterable<{
             getBoundingClientRect(): { x: number; y: number; width: number; height: number }
+            scrollIntoView(o: object): void
             contains(o: unknown): boolean
             getAttribute(n: string): string | null
             textContent: string | null
@@ -257,18 +271,20 @@ test('run: Stop stays put through a Tab walk, 44 px targets, (i)s on their rows 
       [h, 0],
     ] as const
     return els.map((el) => {
+      // the navigator scrolls: Stop jog sits below the fold at 1440 × 900
+      el.scrollIntoView({ block: 'center' })
       const r = el.getBoundingClientRect()
       const cx = r.x + r.width / 2
       const cy = r.y + r.height / 2
-      // across, the square narrows to the control's own width where neighbours sit closer (the
-      // quick slots at a 13 px root font); WIDE = the full 44 px across too
+      // WIDE: the full 44 px across too (the designed 16 px root, DF393, gives the quick slots
+      // the room; at a 13 px root they sat closer than 44 px)
       const w = WIDE ? h : Math.min(h, r.width / 2 - 1)
       const misses = pts.filter(
         ([dx, dy]) => !el.contains(doc.elementFromPoint(cx + Math.sign(dx) * w, cy + dy)),
       )
       return `${el.getAttribute('aria-label') ?? el.textContent}: ${misses.length} misses`
     })
-  }, false)
+  }, true)
   expect(probes.length).toBeGreaterThanOrEqual(6 + 8 + 1)
   for (const p of probes) expect(p).toMatch(/: 0 misses$/)
   const slider = page.getByRole('slider', { name: /^Jog feed/ })

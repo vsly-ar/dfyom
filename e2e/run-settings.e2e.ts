@@ -2,8 +2,8 @@
 // settings edit the library machine (Save), and the controller's $$ shows read-only with names,
 // units and a line to copy where the machine differs. Hardening DF228 RL8: the settings are the
 // dock's last tab, not a group in the inspector; one column in a narrow pane, their sub-groups
-// flowing into columns in a wide one (one pane after the others merge into it), at 1920 and 1280.
-// Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: rl8-{narrow,wide}-{1920,1280}-{light,dark}.png
+// flowing into columns in a wide one (one pane after the others merge into it), at 2400 and 1600 (1920 and 1280 at the old 13 px root, DF393).
+// Windows stay hidden (fixture). With DFYOM_SHOTS=<dir>: rl8-{narrow,wide}-{2400,1600}-{light,dark}.png
 // there (the dock maximised). Doc: docs/conventions/ui.md#run-settings-v05-rv2,
 // docs/modes/run-layout.md#implementation-rl8
 import type { Locator, Page } from '@playwright/test'
@@ -106,7 +106,8 @@ test('RV2, DF228 RL8: the Machine settings tab saves the library machine and sho
   test.setTimeout(240_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  await page.setViewportSize({ width: 1920, height: 1080 })
+  // 2400 px: at the designed 16 px root (DF393) a 1920 px window gives the third pane about 38 rem
+  await page.setViewportSize({ width: 2400, height: 1350 })
   const added = await call(page, 'library.machine.add', { values: ROUTER })
   expect(added.ok, JSON.stringify(added)).toBe(true)
   const id = (added as { value: { id: string } }).value.id
@@ -181,7 +182,7 @@ test('RV2, DF228 RL8: the Machine settings tab saves the library machine and sho
   await expect(info.getByText('planner 15 blocks · RX buffer 128 bytes')).toBeAttached()
   await expect(info.locator('[data-forced-origin]')).toHaveCount(0)
   await scrollTab(group, 'top')
-  await capture(page, dock, 'narrow-1920')
+  await capture(page, dock, 'narrow-2400')
 
   // a wide pane: the other panes merged into the first, the sub-groups flow into columns
   await onePane(page, dock)
@@ -193,10 +194,11 @@ test('RV2, DF228 RL8: the Machine settings tab saves the library machine and sho
   await expect(group.getByRole('heading', { name: 'Probe' })).not.toBeInViewport()
   await expect(group.getByRole('button', { name: 'Save' })).toBeInViewport()
   await scrollTab(group, 'top')
-  await capture(page, dock, 'wide-1920')
+  await capture(page, dock, 'wide-2400')
 
-  // 1280 (wide class, its own layout): the first of two panes holds the tab, narrow
-  await page.setViewportSize({ width: 1280, height: 800 })
+  // 1600 (wide class, its own layout; 1280 px at the old 13 px root, DF393: at 16 px a 1280 px
+  // dock folds its third pane into one, RL6): the first of two panes holds the tab, narrow
+  await page.setViewportSize({ width: 1600, height: 1000 })
   await expect(dock.getByRole('tablist')).toHaveCount(2)
   await tab.click()
   await expect(dock.getByRole('tablist').first().getByRole('tab').last()).toHaveText(
@@ -204,12 +206,12 @@ test('RV2, DF228 RL8: the Machine settings tab saves the library machine and sho
   )
   expect(await columns(group)).toBe(1)
   await scrollTab(group, 'top')
-  await capture(page, dock, 'narrow-1280')
+  await capture(page, dock, 'narrow-1600')
   await onePane(page, dock)
   await tab.click()
   await expect.poll(() => columns(group)).toBeGreaterThanOrEqual(2)
   await scrollTab(group, 'top')
-  await capture(page, dock, 'wide-1280')
+  await capture(page, dock, 'wide-1600')
 
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])

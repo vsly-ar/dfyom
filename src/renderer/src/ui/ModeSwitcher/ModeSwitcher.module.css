@@ -50,3 +50,21 @@
     transform var(--motion-emphasis) var(--ease-emphasized),
     width var(--motion-emphasis) var(--ease-emphasized);
 }
+
+/* a window narrower than 1200 px shows the mode icons only, the name stays the accessible name: at
+   the designed 16 px root (DF393) Feed hold, Resume, Spindle off and Stop need the room at 1024 px
+   (DF340: Stop never moves) */
+@media (max-width: 1199.98px) {
+  .item {
+    padding: 0 8px;
+  }
+
+  .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

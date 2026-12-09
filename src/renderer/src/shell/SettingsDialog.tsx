@@ -147,6 +147,9 @@ export function SettingsDialog(): React.JSX.Element {
       onOpenChange={setOpen}
       title={m.title}
       description={m.description}
+      // lg: at the designed 16 px root (DF393) the label column and "Ask again for every machine"
+      // no longer fit the 420 px dialog
+      size="lg"
       footer={
         <DialogClose>
           <Button>{m.done}</Button>

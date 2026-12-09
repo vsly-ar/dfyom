@@ -5,6 +5,7 @@ import { ToggleGroup } from 'radix-ui'
 import { useRef } from 'react'
 import { APP_MODES, isAppMode, type AppMode } from '../../../../core/modes'
 import { Icon, type IconName } from '../icons/Icon'
+import { Tooltip } from '../Tooltip/Tooltip'
 import { useSlidingIndicator } from '../useSlidingIndicator'
 import styles from './ModeSwitcher.module.css'
 
@@ -19,12 +20,15 @@ export interface ModeSwitcherProps {
   onValueChange: (mode: AppMode) => void
   /** Layout only; appended to the wrapper's class. */
   className?: string | undefined
+  /** Each mode's shortcut for its tooltip ("⌘1"); a narrow window shows the icons only (DF393). */
+  shortcuts?: Partial<Record<AppMode, string>> | undefined
 }
 
 export function ModeSwitcher({
   value,
   onValueChange,
   className,
+  shortcuts,
 }: ModeSwitcherProps): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null)
   const indicator = useSlidingIndicator(root, '[data-state="on"]', value, 10)
@@ -40,10 +44,16 @@ export function ModeSwitcher({
       className={[styles['root'], className].filter(Boolean).join(' ')}
     >
       {APP_MODES.map((m) => (
-        <ToggleGroup.Item key={m} value={m} className={styles['item']}>
-          <Icon name={MODES[m].icon} className={styles['icon']} />
-          {MODES[m].label}
-        </ToggleGroup.Item>
+        <Tooltip
+          key={m}
+          content={MODES[m].label}
+          {...(shortcuts?.[m] !== undefined ? { shortcut: shortcuts[m] } : {})}
+        >
+          <ToggleGroup.Item value={m} className={styles['item']}>
+            <Icon name={MODES[m].icon} className={styles['icon']} />
+            <span className={styles['label']}>{MODES[m].label}</span>
+          </ToggleGroup.Item>
+        </Tooltip>
       ))}
       <span className={styles['indicator']} style={indicator} aria-hidden="true" />
     </ToggleGroup.Root>

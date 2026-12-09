@@ -12,6 +12,11 @@
      attached) a refusal at the end overflowing the panel added a scroll bar, the narrower panel
      wrapped Home/Unlock and the jog pad moved down a row; the gutter is reserved up front */
   scrollbar-gutter: stable;
+  /* the containing block of absolutely placed descendants (screen-reader-only text such as the
+     Past the travel alert's): else they overflow the side Panel below this scroller and give it a
+     scroll bar of its own, narrowing the navigator and moving the jog pad (DF34; seen at the
+     designed 16 px root, DF393) */
+  position: relative;
   display: grid;
   /* the sections take the panel's width, never their widest control's (the 16 rem navigator) */
   grid-template-columns: minmax(0, 1fr);

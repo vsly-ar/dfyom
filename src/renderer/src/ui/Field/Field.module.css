@@ -3,7 +3,7 @@
 .field {
   display: grid;
   /* a roomy form (the Library window's editor) widens the label column with --field-label-width */
-  grid-template-columns: var(--field-label-width, 124px) 20px minmax(0, 1fr);
+  grid-template-columns: var(--field-label-width, 9.5rem) 20px minmax(0, 1fr);
   gap: 4px 6px;
   align-items: start;
   position: relative;
