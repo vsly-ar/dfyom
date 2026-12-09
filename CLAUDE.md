@@ -22,4 +22,4 @@ Guidance for AI agents working in this repo. Keep it short; link to docs instead
 
 - `npm run check` – typecheck + lint + format check + tests; run before committing (CI runs it too, see `docs/conventions/testing.md`).
 - `npm run dev` / `npm run build`.
-- Commits touching app code auto-bump the patch version via `.githooks/pre-commit` (`docs/conventions/versioning.md`).
+- Commits touching app code auto-bump the patch version via `.githooks/pre-commit` (`docs/conventions/versioning.md`); commits touching code run test tier T1 first (bypass `--no-verify`). `npm run test:plan` lists the tiers a change needs (`docs/conventions/testing.md#when-each-tier-runs`).
