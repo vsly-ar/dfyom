@@ -58,6 +58,8 @@ export function IconButton({
         {...rest}
         type={type}
         aria-label={label}
+        // the main toolbar's overflow menu lists a cut-off button with its shortcut (DF361)
+        {...(shortcut ? { 'data-shortcut': shortcut } : {})}
         {...(pressed !== undefined ? { 'aria-pressed': pressed } : {})}
         data-size={size}
         className={[styles['button'], className].filter(Boolean).join(' ')}

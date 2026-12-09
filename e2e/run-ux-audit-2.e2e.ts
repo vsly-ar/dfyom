@@ -2,7 +2,10 @@
 // the virtual machine. Windows stay hidden (fixture).
 // DF340 (#1): the main toolbar stays one row in every machine state at 1280, 1440 and 1920 px:
 // Stop keeps its box and the toolbar its height across Needs homing, Idle, Run (Feed hold), Hold
-// (Resume, Spindle off), Door open and Alarm.
+// (Resume, Spindle off), Door open and Alarm. DF360, DF361 (QoL audit 2026-12-08 Part A): also at
+// 1024 and 1100 px, with a design change pending (Apply 1) and a long serial port name in the
+// connection chip (`/dev/cu.wchusbserial14220`, put in the chip's text: the fixture cannot open a
+// serial port); the File and Edit buttons the start column cuts off are in "More tools".
 // DF341 (#3): a jog into the stock with the spindle off: the banner's findings chip shows the
 // count and opens the Findings list; Start run? shows the latest crash with Reset stock.
 // DF342 (#4): "Simulate a lost connection" mid-run: after the reconnect the stock keeps its cuts.
@@ -60,6 +63,11 @@ async function capture(page: Page, name: string): Promise<void> {
  * audit's walk; the plan id.
  */
 async function walkPlan(page: Page): Promise<string> {
+  return (await walkPart(page)).planId
+}
+
+/** `walkPlan` with the part's id too. */
+async function walkPart(page: Page): Promise<{ planId: string; partId: string }> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -143,10 +151,28 @@ async function walkPlan(page: Page): Promise<string> {
     partId,
     machineLibraryItemId: machine.id,
   })
-  return planId
+  return { planId, partId }
 }
 
-const WIDTHS = [1280, 1440, 1920] as const
+const WIDTHS = [1024, 1100, 1280, 1440, 1920] as const
+
+/** QoL audit Part A: the longest chip seen, a CH340's macOS path in full. */
+const LONG_CHIP = 'Serial · /dev/cu.wchusbserial14220'
+
+/** DF360: the connection chip's text as a real CH340 port would make it at its longest. */
+async function longChip(page: Page): Promise<void> {
+  await page.evaluate((text) => {
+    const doc = (
+      globalThis as unknown as {
+        document: { querySelector(s: string): { textContent: string | null } | null }
+      }
+    ).document
+    const chip = doc.querySelector(
+      '[role="group"][aria-label="Machine"] [class*="virtualChip"] span',
+    )
+    if (chip !== null) chip.textContent = text
+  }, LONG_CHIP)
+}
 
 interface Box {
   readonly x: number
@@ -163,24 +189,39 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1440, height: 860 })
-  const planId = await walkPlan(page)
+  const { planId, partId } = await walkPart(page)
+  // DF360: a design change left pending (auto-apply off): the Apply control widens the end column
+  await page.evaluate(() =>
+    (globalThis as unknown as { dfyom: PreloadApi }).dfyom.settings.update({ autoApplyDelay: 0 }),
+  )
+  await bridgeCall(page, 'design.pocket.add', {
+    partId,
+    shape: { kind: 'circle', center: ['100', '65'], diameter: '6' },
+    depth: '1',
+  })
+  await expect(page.getByRole('button', { name: /^Apply 1 change/ })).toBeVisible()
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
   const machine = page.getByRole('group', { name: 'Machine' })
   const stop = machine.getByRole('button', { name: 'Stop', exact: true })
+  const more = page.getByRole('button', { name: 'More tools' })
   const header = page.locator('header[aria-label="Main toolbar"]')
   const status = () => bridgeCall<RunStatus>(page, 'run.status.get')
 
   const boxes = new Map<string, Box[]>()
   const measure = async (state: string): Promise<void> => {
     const at: Box[] = []
+    await longChip(page)
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 860 })
       await page.waitForTimeout(250)
       const b = (await stop.boundingBox())!
       const h = (await header.boundingBox())!
+      // nothing scrolls sideways: the end column fits (DF360)
+      const scroll = await header.evaluate((el) => el.scrollWidth - el.clientWidth)
+      expect(scroll, `${state} at ${width} px: the toolbar's overflow`).toBeLessThanOrEqual(0)
       // from the window's right edge: Stop is right-aligned in the end column
       at.push({ x: width - b.x, y: b.y, width: b.width, height: b.height, toolbar: h.height })
     }
@@ -224,6 +265,13 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
     )
     .toBe(true)
   await expect(machine.getByRole('button', { name: 'Feed hold', exact: true })).toBeVisible()
+  // Start run applied the pending change: another one, so Apply stays in the toolbar (DF360)
+  await bridgeCall(page, 'design.pocket.add', {
+    partId,
+    shape: { kind: 'circle', center: ['20', '65'], diameter: '6' },
+    depth: '1',
+  })
+  await expect(page.getByRole('button', { name: /^Apply 1 change/ })).toBeVisible()
   await measure('run')
 
   // held: Resume and Spindle off beside Stop (the audit's two-row toolbar)
@@ -231,6 +279,19 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
   await expect(machine.getByRole('button', { name: 'Resume' })).toBeEnabled({ timeout: 15_000 })
   await expect(machine.getByRole('button', { name: 'Spindle off' })).toBeVisible()
   await measure('hold')
+  // DF361: at 1024 px the start column cuts File and Edit off; "More tools" lists them
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await expect(more).toBeVisible()
+  await capture(page, 'df360-hold-1024')
+  await more.click()
+  const menu = page.getByRole('menu', { name: 'More tools' })
+  for (const name of [/^Open project/, /^Save/, /^Undo/, /^Redo/])
+    await expect(menu.getByRole('menuitem', { name })).toBeVisible()
+  await capture(page, 'df361-more-tools-1024')
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await page.setViewportSize({ width: 1920, height: 900 })
+  await expect(more).toBeHidden()
   await page.setViewportSize({ width: 1280, height: 800 })
   await capture(page, 'df340-hold-1280')
   await page.setViewportSize({ width: 1440, height: 860 })

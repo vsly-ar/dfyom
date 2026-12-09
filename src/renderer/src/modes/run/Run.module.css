@@ -1032,6 +1032,13 @@ p.endNote {
   color: var(--warning);
 }
 
+/* DF360: both connection chips are capped at the simulation chip's longest text ("Simulation ·
+   Max"), so a long port name never widens the end column and moves Stop (ui.md#run-mode-safety-ui) */
+.serialChip,
+.virtualChip {
+  max-width: calc(16ch + 18px);
+}
+
 .serialChip {
   display: inline-flex;
   align-items: center;

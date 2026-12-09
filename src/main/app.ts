@@ -33,6 +33,7 @@ import { createGcodeFiles } from './persistence/gcode-file'
 import { createSourceFiles } from './persistence/source-files'
 import { openRunFile, registerRunFileIpc, type RunFileDeps } from './run-file'
 import { recentMenuLabels, registerRecentProjectsIpc } from './recent-projects'
+import { registerRememberedViewsIpc } from './remembered-views'
 import { resolveAppData } from './persistence/paths'
 import {
   quitSteps,
@@ -561,6 +562,11 @@ void app.whenReady().then(async () => {
     // the OS list (Dock menu, Finder's recent items) only for the installed app, never test runs
     if (app.isPackaged && !hideWindows) app.addRecentDocument(file)
     installMenu()
+  })
+  // DF362, DF363: where each project was left and each library machine's last serial port
+  registerRememberedViewsIpc({
+    store: appState,
+    isProjectWindow: (id) => sessions.isProjectWindow(id),
   })
   registerRecentProjectsIpc({
     recent: appState,

@@ -20,6 +20,20 @@ const CRITICAL_ALARMS: ReadonlySet<number> = new Set([1, 2])
 
 export const isConnected = (s: RunStatus): boolean => s.connection.state === 'open'
 
+/**
+ * DF360: a serial port's short name for the toolbar chip: the path's last segment without macOS's
+ * `cu.` / `tty.` prefix (`/dev/cu.wchusbserial14220` → `wchusbserial14220`, `COM3` stays).
+ */
+export function serialPortName(path: string): string {
+  const last =
+    path
+      .split(/[\\/]/)
+      .filter((p) => p !== '')
+      .at(-1) ?? path
+  const short = last.replace(/^(cu|tty)\./, '')
+  return short === '' ? last : short
+}
+
 /** The run job in progress (not yet in a terminal phase), if any. */
 export function activeJob(s: RunStatus): RunStatus['job'] {
   return s.job !== undefined && !TERMINAL_PHASES.has(s.job.phase) ? s.job : undefined

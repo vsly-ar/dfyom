@@ -259,7 +259,8 @@ export const runMessages = {
   machineRegion: 'Machine',
   /** DF227 SM1: the toolbar chip of a simulation (the virtual machine), in every mode. */
   virtualChip: (scale: string) => `Simulation · ${scale}`,
-  serialChip: (path: string) => `Serial · ${path}`,
+  /** The chip shows the port's short name (`serialPortName`); its tooltip the full path (DF360). */
+  serialChip: (port: string) => `Serial · ${port}`,
   timeScale: (scale: number | 'max') => (scale === 'max' ? 'Max' : `${scale}×`),
   /** Hardening DF228 RL4: a plain (i)'s accessible name (docs/conventions/info-tips.md#plain-i). */
   about: (what: string) => `About ${what}`,
