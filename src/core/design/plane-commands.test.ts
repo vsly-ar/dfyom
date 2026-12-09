@@ -73,4 +73,27 @@ describe('design.plane.set', () => {
     )
     expect(JSON.stringify(e.issues)).toContain('planeOperation')
   })
+
+  it('DF406: a bolt hole stands on a plane; its depth runs along the plane normal', async () => {
+    const s = await designSetup({ thickness: '30' })
+    const { partId } = s
+    await s.run('design.plane.set', { partId })
+    const hole = (args: object) =>
+      s.run('design.hole.add', { partId, on: 'plane1', center: ['50', '30'], ...args })
+    expect(await hole({ fastener: 'M4' })).toMatchObject({ operationIds: ['hole1_drill'] })
+    expect(s.op('hole1_drill')).toMatchObject({ kind: 'drilling', on: 'plane1', bottom: 'through' })
+    expect(await hole({ center: ['30', '20'], fastener: 'M4', type: 'counterbore' })).toMatchObject(
+      { operationIds: ['hole2_counterbore', 'hole2_drill'] },
+    )
+    // the drill stands on the counterbore's floor, a face target in the plane frame
+    expect(s.op('hole2_counterbore')).toMatchObject({ kind: 'pocket', on: 'plane1' })
+    expect(s.op('hole2_drill')).toMatchObject({ on: 'hole2_counterbore.floor' })
+    // a countersink needs a chamfer on the plane (DF408)
+    const e = await s.fail(
+      'design.hole.add',
+      { partId, on: 'plane1', center: ['70', '20'], fastener: 'M4', type: 'countersink' },
+      'model.invariant',
+    )
+    expect(JSON.stringify(e.issues)).toContain('planeOperation')
+  })
 })

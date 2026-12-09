@@ -748,6 +748,14 @@ Status: design 2026-12-09 (agent, from the 2026-12-09 feature research, item 3; 
 
 **Proof per kind:** core tests (the design resolved in the plane frame, the toolpath's depths in the setup frame, the truth after the tilted setup against the design solid, the export's checks) and one hidden e2e (`e2e/tilted-features.e2e.ts`): a tilted setup with a hole and a profile, planned, generated and simulated in Run.
 
+**DF406 implemented** (2026-12-09):
+
+- **Generation:** `tiltedTargets` gives a through drilling on the plane its `throughDepth` below the request's Z0: down to `stockWOver(…).bottom` over the disc's box (`toolpath/tilt.ts`, `throughAt`). Before, a through hole on a plane drilled to the setup's deepest material (the whole turned box's lowest corner), past the far skin by up to the stock's tilt.
+- **Plan's depths:** `SurfaceTable.of` takes the part's planes (memoised per planes array), and `materialBelow` / `holeDepth` read a plane's surface with them: a through hole's material is the deepest under its disc (`SurfaceTable.extentThrough`). The tool checks (`checks.ts`), the strategy (`StrategyContext.planes`: the peck cycle) and `materialUnder` pass `part.planes`. Before, `plane1` was unknown to the plan's table and a through hole on it counted the stock thickness (the 30 mm drill was refused on SM-10c's 30 mm block).
+- **UI:** Add › Bolt hole on a selected plane (`planeRefusal`, "A plane takes facing, pocket, drilling and bolt hole"); the hole inspector's On lists the planes and their floors.
+- **Proof:** `design/plane-commands.test.ts` (a simple and a counterbore hole on a plane, the drill on the bore's floor; a countersink refused, `planeOperation`); `plan/tilted-features.test.ts` (SM-10c's plan with the plane faced, a Ø6 through hole and a Ø10 × 3 counterbore hole on it: each drill's tip at the far skin's deepest point under its disc − 0.5 − the tip, the truth open along the hole axis and solid 1.5 mm beside it, the counterbore's ring cut, the export past the material check, the travel pass and the holder check); `add-items.test.ts`.
+- **Found:** the plan's tool reach on a plane counts from the plane, not from the stock above an **unfaced** plane; a drill whose flutes reach the hole from the plane but not from the stock top is chosen, and the export's material check then refuses it ("under material … above its cutting height"). Pockets on a plane share it. Row DF409.
+
 ## Optimisation metrics (SM-11)
 
 [Proposal § 5](proposal-stock-model.md#5-optimisation-engine-vision)'s metrics, measured per operation and per plan, shown in Plan and returned by `plan_get`. They score a plan for the user (and later the optimiser); none of them changes a toolpath.

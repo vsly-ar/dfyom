@@ -482,7 +482,7 @@ export function HoleInspector({
 
   const onOwner = `${feature.id}:on`
   const picking = pick?.owner === onOwner
-  const ons = table ? onChoices(part.dto, table, index, 'drilling') : []
+  const ons = table ? onChoices(part.dto, table, index, 'drilling', true) : []
   const onField = (
     <div className={styles['onRow']} {...track('on')}>
       <Field label={h.on} messages={messagesAt('on')} info={h.tips.on}>

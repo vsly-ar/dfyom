@@ -204,7 +204,7 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
       stickout: i.stickout,
       overallLength: oal,
     })
-  const table = SurfaceTable.of(part.operations, stock)
+  const table = SurfaceTable.of(part.operations, stock, part.planes)
   const thickness = stock.thickness.canonical
   for (const op of i.ops) {
     switch (op.kind) {
@@ -273,7 +273,9 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
         // a through hole over material an earlier setup cleared: what is left below `on` (DF61)
         const left = through ? i.throughDepths?.get(op.id) : undefined
         const depth =
-          left === undefined ? holeDepth(op, part.operations, stock) : left - belowTop(table, op.on)
+          left === undefined
+            ? holeDepth(op, part.operations, stock, part.planes)
+            : left - belowTop(table, op.on)
         const breakthrough = through && i.strategy.kind === 'drilling' ? i.strategy.breakthrough : 0
         const fromTop = belowTop(table, op.on) + depth + breakthrough
         if (tool.type === 'drill') {
@@ -493,7 +495,9 @@ function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): numb
       const through = op.bottom === 'through'
       const left = through ? i.throughDepths?.get(op.id) : undefined
       const depth =
-        left === undefined ? holeDepth(op, part.operations, stock) : left - belowTop(table, op.on)
+        left === undefined
+          ? holeDepth(op, part.operations, stock, part.planes)
+          : left - belowTop(table, op.on)
       const breakthrough = through && i.strategy.kind === 'drilling' ? i.strategy.breakthrough : 0
       return belowTop(table, op.on) + depth + breakthrough
     }
@@ -546,7 +550,7 @@ export function reachPendingOf(f: Finding): Finding {
  */
 export function neededStickout(i: Omit<ToolCheckInput, 'stepdown'>): number {
   if (i.ops.length === 0) return 0
-  const table = SurfaceTable.of(i.part.operations, i.stock)
+  const table = SurfaceTable.of(i.part.operations, i.stock, i.part.planes)
   return Math.max(...i.ops.map((op) => reachDepth(op, i, table))) + STICKOUT_CLEARANCE
 }
 
@@ -562,7 +566,7 @@ export function neededStickout(i: Omit<ToolCheckInput, 'stepdown'>): number {
 export function rigidityFindings(i: Omit<ToolCheckInput, 'stepdown'>): Finding[] {
   const out: Finding[] = []
   const { tool } = i
-  const table = SurfaceTable.of(i.part.operations, i.stock)
+  const table = SurfaceTable.of(i.part.operations, i.stock, i.part.planes)
   const D = tool.diameter.canonical
   const flute = tool.fluteLength.canonical
   const r2 = (v: number) => Math.round(v * 100) / 100

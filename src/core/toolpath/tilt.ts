@@ -112,6 +112,8 @@ export function tiltedTargets(
 ): AppResult<TiltedTargets> {
   const shift = tilt.shift
   const tops: number[] = []
+  /** DF406: the opposite skin's deepest w under each region (a through cut ends there). */
+  const exits: (number | undefined)[] = []
   for (const op of ops) {
     if (op.plane === undefined || op.plane.id !== tilt.plane.id)
       return fail('internal.unexpected', `${op.id} is not on ${tilt.plane.id}`, {
@@ -121,6 +123,7 @@ export function tiltedTargets(
     const moved = movedBox(op, shift)
     const over = moved === undefined ? undefined : stockWOver(tilt.frame, part, moved[0], moved[1])
     let top = over?.top ?? tilt.top
+    exits.push(over?.bottom)
     if (faced !== undefined) top = Math.min(top, -faced)
     // SM-10h: what the earlier setups left over the region (the whole field for a facing)
     if (truth !== undefined) {
@@ -155,6 +158,7 @@ export function tiltedTargets(
       }
       case 'drilling': {
         const down = top - rest.onZ
+        const through = rest.bottom.kind === 'through'
         const bottom =
           rest.bottom.kind === 'through'
             ? rest.bottom
@@ -164,6 +168,9 @@ export function tiltedTargets(
           center: [rest.center[0] - shift[0], rest.center[1] - shift[1]],
           onZ: top - lift,
           bottom,
+          // DF406: a through hole ends at the opposite skin's deepest point under its disc, along
+          // the tool axis (stock-model.md#features-on-a-plane-df405df408)
+          ...(through ? throughAt(exits[i], lift) : {}),
         })
         break
       }
@@ -203,6 +210,13 @@ export function tiltedTargets(
     },
   })
 }
+
+/**
+ * DF406: a through cut's `throughDepth` below the request's Z0 (`lift`): down to the opposite
+ * skin's deepest w under its region; none without a region (the deepest material of the setup).
+ */
+const throughAt = (exit: number | undefined, lift: number): { throughDepth?: number } =>
+  exit === undefined ? {} : { throughDepth: lift - exit }
 
 /** The region box of an operation (plane frame) moved into the setup frame. */
 function movedBox(op: OperationGeometry, shift: Vec2): readonly [Vec2, Vec2] | undefined {

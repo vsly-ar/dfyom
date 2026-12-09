@@ -15,11 +15,12 @@ import {
   isLoopChamferOp,
   lineDeepest,
   type Operation,
+  type Part,
 } from '../design/operation'
 import type { OperationKind } from '../design/part.dto'
 import { chamferEdge } from '../design/geometry-input'
 import { SurfaceTable } from '../design/surfaces'
-import { chamferDepth, chamferTerraces, loopChamferDepth } from '../geometry/model'
+import { chamferDepth, chamferTerraces, loopChamferDepth, type Vec2 } from '../geometry/model'
 import type { MaterialClass } from '../library/item'
 import type { Stock } from '../library/stock'
 import type { CuttingPreset, Tool } from '../library/tool'
@@ -518,6 +519,8 @@ export interface StrategyContext {
   readonly ops: readonly Operation[]
   readonly allOps: readonly Operation[]
   readonly stock: Stock
+  /** DF406: the part's user planes (through depths on a plane). */
+  readonly planes?: Part['planes']
   readonly units: UnitSystem
   readonly tool: Option<Tool>
   readonly preset: Option<CuttingPreset>
@@ -544,17 +547,44 @@ export function holeDepth(
   op: Extract<Operation, { kind: 'drilling' }>,
   allOps: readonly Operation[],
   stock: Stock,
+  /** DF406: the part's user planes (a hole on one goes through to the skin under its disc). */
+  planes?: Part['planes'],
 ): number {
   if (op.bottom !== 'through' && op.depth.isSome()) return op.depth.unwrap().canonical
-  return materialBelow(op.on, allOps, stock)
+  const [x, y] = [op.center[0].canonical, op.center[1].canonical]
+  const r = op.diameter.canonical / 2
+  return materialBelow(op.on, allOps, stock, planes, [
+    [x - r, y - r],
+    [x + r, y + r],
+  ])
 }
 
-/** The material below the surface `on` along its normal (mm; the stock thickness on the top). */
-export function materialBelow(on: string, allOps: readonly Operation[], stock: Stock): number {
-  const table = SurfaceTable.of(allOps, stock)
+/**
+ * The material below the surface `on` along its normal (mm; the stock thickness on the top). On
+ * a user plane (DF406, with `planes`) the most material below it over the (u, v) box `over`
+ * (a through cut's opposite skin), the whole plane's without one.
+ */
+export function materialBelow(
+  on: string,
+  allOps: readonly Operation[],
+  stock: Stock,
+  planes?: Part['planes'],
+  over?: readonly [Vec2, Vec2],
+): number {
+  const table = SurfaceTable.of(allOps, stock, planes)
   return table
     .get(on)
-    .mapOr(stock.thickness.canonical, (e) => e.faceZ.add(table.extent(e.direction)).toNumber())
+    .mapOr(stock.thickness.canonical, (e) =>
+      e.faceZ
+        .add(
+          e.plane === undefined
+            ? table.extent(e.direction)
+            : over === undefined
+              ? table.extentOf(e)
+              : table.extentThrough(e, over[0], over[1]),
+        )
+        .toNumber(),
+    )
 }
 
 /** Every parameter with its default (docs/modes/plan-v0.1.md#pass-strategies-v01). */
@@ -635,7 +665,7 @@ export function resolveStrategy(
     }
     case 'drilling': {
       const op = c.ops[0]
-      const depth = op?.kind === 'drilling' ? holeDepth(op, c.allOps, c.stock) : 0
+      const depth = op?.kind === 'drilling' ? holeDepth(op, c.allOps, c.stock, c.planes) : 0
       const isDrill = c.tool.mapOr(true, (t) => t.type === 'drill')
       const presetStepdown = c.preset.andThen((p) => p.stepdown).map((q) => q.canonical)
       const decrement = mm(s.peckDecrement).unwrapOr(0)

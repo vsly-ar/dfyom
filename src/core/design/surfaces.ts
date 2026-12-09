@@ -27,7 +27,7 @@ import { Quantity } from '../quantity/quantity'
 import { Rational } from '../quantity/rational'
 import { Tolerance } from '../quantity/tolerance'
 import type { Placement } from '../geometry/model'
-import { depthUnder, type PlaneHinge } from '../geometry/plane'
+import { depthUnder, stockWOver, type PlaneHinge } from '../geometry/plane'
 import { depthBelow, userPlaneFrame } from './plane'
 import { roundRadius, roundRadiusHolds } from './round'
 import {
@@ -185,6 +185,11 @@ interface PlaneFrameOf {
 
 /** `SurfaceTable.of`: tables by operations array, then stock (weakly held). */
 const memo = new WeakMap<readonly Operation[], WeakMap<Stock, SurfaceTable>>()
+/** DF406: `of` with the part's user planes, once per (planes, operations, stock). */
+const planeMemo = new WeakMap<
+  NonNullable<Part['planes']>,
+  WeakMap<readonly Operation[], WeakMap<Stock, SurfaceTable>>
+>()
 
 /** Planar face surfaces in design order: the six stock faces, then each operation's. */
 export class SurfaceTable {
@@ -321,11 +326,19 @@ export class SurfaceTable {
    * a table per plan operation made plan creation and export quadratic in operations).
    * Doc: docs/research/s6-clone-budgets.md#follow-up-p4
    */
-  static of(ops: readonly Operation[], stock: Stock): SurfaceTable {
-    let byStock = memo.get(ops)
-    if (byStock === undefined) memo.set(ops, (byStock = new WeakMap()))
+  static of(ops: readonly Operation[], stock: Stock, planes?: Part['planes']): SurfaceTable {
+    // DF406: with the part's user planes, their surfaces are known (a hole's depth on a plane)
+    let byOps = memo
+    if (planes !== undefined && planes.length > 0) {
+      let m = planeMemo.get(planes)
+      if (m === undefined) planeMemo.set(planes, (m = new WeakMap()))
+      byOps = m
+    }
+    let byStock = byOps.get(ops)
+    if (byStock === undefined) byOps.set(ops, (byStock = new WeakMap()))
     let table = byStock.get(stock)
-    if (table === undefined) byStock.set(stock, (table = SurfaceTable.build(ops, stock)))
+    if (table === undefined)
+      byStock.set(stock, (table = SurfaceTable.build(ops, stock, undefined, planes)))
     return table
   }
 
@@ -367,6 +380,23 @@ export class SurfaceTable {
     if (p === undefined) return this.extentOf(e)
     const d = depthUnder(p.frame, p.stock, center, radius)
     return d === undefined ? this.extentOf(e) : micrometres(d)
+  }
+
+  /**
+   * DF406: the stock below `e` a through cut over the (u, v) box `[lo, hi]` (`e`'s frame) goes
+   * through: on a user plane the most material below the plane over it (the opposite skin's
+   * deepest point along −n, `stockWOver`, µm-rounded; stock-model.md § Features on a plane), else
+   * `extentOf`.
+   */
+  extentThrough(
+    e: SurfaceEntry,
+    lo: readonly [number, number],
+    hi: readonly [number, number],
+  ): Rational {
+    const p = e.plane === undefined ? undefined : this.planeFrames.get(e.plane)
+    if (p === undefined) return this.extentOf(e)
+    const w = stockWOver(p.frame, p.stock, lo, hi)
+    return w === undefined ? this.extentOf(e) : micrometres(-w.bottom)
   }
 
   /**

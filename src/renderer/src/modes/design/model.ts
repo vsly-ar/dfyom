@@ -486,7 +486,7 @@ export function onChoices(
   table: SurfaceTable,
   index: number,
   kind: OperationKind,
-  /** SM-10e: an operation (not a feature) may stand on a user plane. */
+  /** SM-10e: an operation (DF406: or a hole) may stand on a user plane. */
   operation = false,
 ): SurfaceChoice[] {
   const stockOnly = kind === 'facing' || kind === 'profile'
