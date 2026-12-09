@@ -28,7 +28,10 @@ describe('exit criteria: npm run check green in CI', () => {
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
       scripts: Record<string, string>
     }
-    expect(pkg.scripts['check']).toMatch(/npm run typecheck && npm run lint && .*npm run test/)
+    // `check` runs its steps through scripts/check.mjs (in parallel, docs/conventions/testing.md#commands).
+    expect(pkg.scripts['check']).toBe('node scripts/check.mjs')
+    const check = readFileSync(join(root, 'scripts/check.mjs'), 'utf8')
+    expect(check).toMatch(/^export const STEPS = \['test', 'typecheck', 'lint', 'format:check'\]$/m)
     expect(pkg.scripts['test']).toBe('vitest run')
   })
 })
