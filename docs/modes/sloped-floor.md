@@ -135,7 +135,7 @@ Built 2026-12-08 on a branch (hardening DF280): the overlap made optimal, the De
 - **Sloped facing:** a test on the cut stock (whole face, 10°, depth 0.5, ball Ø6): every level without a wall allowance (a facing has no walls; `finishAllowance` 0), the request parses, after the roughing the stock is at least the leave above the plane in steps of at most 3 mm, after the finish never below the plane and within the scallop away from the edges.
 - **"Tool rubs"** on the sloped e2e: `feeds.rubbing` from the feeds calculator (`chipLoadWarnings`), on the pocket's clearing and the slope pass alike, before any slope pass exists: the e2e's wood preset (1200 mm/min at 18,000 rpm, 2 flutes: fz 0.033 mm) is under hardwood's data minimum (0.0762 mm). Correct, the fixture's preset; not a slope finish issue.
 
-**Numbers** (the overlap fixture of `plan/passes/slope.test.ts`, swept in machining order on a 0.1 mm field; fed in air of fed length, time):
+**Numbers** (the overlap fixture of `plan/passes/slope.overlap.test.ts`, swept in machining order on a 0.1 mm field; fed in air of fed length, time):
 
 | Operation             | Slice 1 (claims)       | Slice 2 (truth)        |
 | --------------------- | ---------------------- | ---------------------- |
@@ -158,7 +158,7 @@ Built 2026-12-08 on a branch (hardening DF280): what slice 1 left out, the overl
 - **Walls runs** (`region-pocket.ts` `keptRuns`, `finishKeepTop`): a partial ring's runs are cut short to the material (from the last tool position before it, whose tool reaches none, to the first after it: entries and exits in air); a gap of air between two runs no longer than the plunge it saves is cut through (one entry less; the ring is the walls' own path at that Z, so no gouge); every gap short: the whole ring with its leads. The runs enter from just above the highest material over the level's region (`finishKeepTop`, the truth's conservative top) instead of the retract plane, and cross between runs there when the straight link stays inside the walls' tool-centre region (else over the retract plane): no rapid into material.
 - **Simulation:** a finished sloped floor (its slope finish cut by the playhead, or shown in the dock) is drawn without its clearing's **and walls'** lines (the walls' level rings cross the slope at each step) and without its roughing operation's (`plan-scene-toolpaths.ts` `slopedFloors`; PW15b's `decoratedFloors` now hides a decorated floor's roughing operation too). An Operation or Pass scope starts from what the earlier operations left: those count as cut (`simCut`; PW15b counted only the scope's own). The e2e's close-ups view from behind, high and from the right (`fromBehind`): a floor falling to the back faces the view, and in the overlap the step where the 10° floor meets the deeper 20° one shows both angles.
 
-**Numbers** (`plan/passes/slope.test.ts`, swept on a 0.1 mm field):
+**Numbers** (`plan/passes/slope.overlap.test.ts`, swept on a 0.1 mm field):
 
 | Case                                                           | Before                          | Slice 3                                                                   |
 | -------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------- |

@@ -7,7 +7,7 @@
 // call. The later flows (v0.2 exit-criteria.v02.fixture.ts, v0.3 exit-criteria.v03.fixture.ts,
 // v0.4 exit-criteria.v04.fixture.ts, alignment phase 1 exit-criteria.alignment.fixture.ts (DF78),
 // split parts 4a exit-criteria.split.fixture.ts (DF91), v0.4-llm-first
-// exit-criteria.llm-first.fixture.ts) run once, in code mode: exit-criteria.code-mode.test.ts
+// exit-criteria.llm-first.fixture.ts) run once, in code mode: exit-criteria.code-mode*.test.ts
 // (exit-criteria.mcp.fixture.ts, hardening DF434). Also checks the CI criterion.
 // Spec: docs/plans/v0.1.md#exit-criteria, docs/plans/v0.2.md#exit-criteria,
 // docs/plans/v0.3.md#exit-criteria, docs/plans/v0.4.md#exit-criteria,
