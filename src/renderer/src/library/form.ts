@@ -213,8 +213,23 @@ export function defaultMachineValues(units: UnitSystem): MachineDraft {
   }
 }
 
-/** The stock setup's new block: 100 × 60 × 20 mm (4 × 2½ × ¾″) of 6061-T6. */
-export function defaultStockValues(units: UnitSystem): StockDraft {
+/**
+ * DF358 (UX audit 2026-12-08 2 #13): a new stock's material when the library has none to follow:
+ * birch plywood (a sheet good), the hobby shop's common stock, not aluminium.
+ */
+export const DEFAULT_STOCK_MATERIAL: StockDraft['material'] = {
+  name: 'Birch plywood',
+  class: 'sheetGood',
+}
+
+/**
+ * The stock setup's new block: 100 × 60 × 20 mm (4 × 2½ × ¾″) of `material` (the library's most
+ * used, `commonMaterial`; else birch plywood, DF358).
+ */
+export function defaultStockValues(
+  units: UnitSystem,
+  material: StockDraft['material'] = DEFAULT_STOCK_MATERIAL,
+): StockDraft {
   const [l, w, t] = units === 'mm' ? ['100', '60', '20'] : ['4', '2 1/2', '3/4']
   return {
     kind: 'stock',
@@ -223,8 +238,25 @@ export function defaultStockValues(units: UnitSystem): StockDraft {
     length: qdto('length', l, units),
     width: qdto('length', w, units),
     thickness: qdto('length', t, units),
-    material: { name: '6061-T6', class: 'aluminum' },
+    material,
   }
+}
+
+/** DF358: the material most of the library's stock items use (the first such on a tie). */
+export function commonMaterial(
+  items: readonly { readonly material?: StockDraft['material'] | undefined }[],
+): StockDraft['material'] | undefined {
+  const counts = new Map<string, { material: StockDraft['material']; n: number }>()
+  for (const i of items) {
+    if (i.material === undefined) continue
+    const key = `${i.material.class}\u0000${i.material.name}`
+    const c = counts.get(key)
+    if (c === undefined) counts.set(key, { material: i.material, n: 1 })
+    else c.n++
+  }
+  let best: { material: StockDraft['material']; n: number } | undefined
+  for (const c of counts.values()) if (best === undefined || c.n > best.n) best = c
+  return best?.material
 }
 
 /**

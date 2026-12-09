@@ -118,6 +118,38 @@ describe('AppShell', () => {
     await waitFor(() => expect(document.title).toBe('Bracket — Edited'))
   })
 
+  it('an undo in Plan that reverts a Design edit names it with its mode; Show switches (DF356)', async () => {
+    const bridge = createFakeBridge()
+    bridge.bind(await designDispatcher())
+    const { user, shell } = renderShell(bridge)
+    await closeStockDialog(user)
+    const stock = await bridge.call('library.stock.add', {
+      values: {
+        name: 'Ply',
+        shape: 'block',
+        length: '100',
+        width: '60',
+        thickness: '10',
+        material: { name: 'Birch ply', class: 'sheetGood' },
+      },
+    })
+    if (!stock.ok) throw new Error('stock')
+    await act(async () => {
+      await bridge.call('design.part.add', {
+        name: 'Tray',
+        stockLibraryItemId: (stock.value as { id: string }).id,
+      })
+    })
+    act(() => shell.ui.getState().setMode('plan'))
+    await user.click(await screen.findByRole('button', { name: /^Undo Add part/ }))
+    const toast = await screen.findByText(/^Undid Add part.* · Design$/)
+    expect(shell.ui.getState().mode).toBe('plan')
+    const status = toast.closest('li') as HTMLElement
+    await user.click(within(status).getByRole('button', { name: 'Show' }))
+    await waitFor(() => expect(shell.ui.getState().mode).toBe('design'))
+    await waitFor(() => expect(screen.queryByText(/^Undid Add part/)).toBeNull())
+  })
+
   it('has New / Open / Save in the toolbar; Save shows unsaved changes (DF14)', async () => {
     const bridge = createFakeBridge()
     bridge.bind(fixtureDispatcher('Bracket'), 'p1', { file: '/p/bracket.dfyom' })

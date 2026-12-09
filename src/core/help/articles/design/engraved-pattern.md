@@ -25,7 +25,7 @@ The feature places a motif once or repeats it as tiles over an area, and cuts al
 
 ## Area
 
-The motif fills the [[face-target|face]] or a closed **boundary** shape on it, less the **margin** (2–10 mm keeps the grooves off the edge).
+The motif fills the [[face-target|face]] or a closed **boundary** shape on it, less the **margin** (2–10 mm keeps the grooves off the edge). A new engraved pattern starts with a margin of a quarter of the face's shorter side; lower it to widen the motif. **Grooves cut into a feature** marks grooves that cross another feature's walls on the face.
 
 ## Placement
 

@@ -36,7 +36,7 @@ Give the spacing as a **gap** or as a **pitch**. The gap is the [[web]], the wal
 
 ## Area and boundary
 
-The cells fill the [[face-target|face]] the pattern is on, or a closed **boundary** shape on it, placed by its centre and rotation. The **margin** keeps the cells this far inside the boundary or the face edge, 3–10 mm on most parts; it can differ across and along the face. A new pattern starts on the middle half of the face (room for four cells across at least) with at most 60 cells; widen the area by lowering the margin.
+The cells fill the [[face-target|face]] the pattern is on, or a closed **boundary** shape on it, placed by its centre and rotation. The **margin** keeps the cells this far inside the boundary or the face edge, 3–10 mm on most parts; it can differ across and along the face. A new pattern starts on the middle half of the face (room for four cells across at least) with at most 60 cells; widen the area by lowering the margin. **Cells cut into a feature** marks cells that notch another feature's walls on the face (a pocket, a hole): widen the margin or move the pattern.
 
 ## Clip and invert
 

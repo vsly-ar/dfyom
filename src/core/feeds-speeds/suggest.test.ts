@@ -662,6 +662,8 @@ describe('suggestCutting: machine clamps', () => {
     expect(value(s.feedRate)).toBeCloseTo(24_000 * 2 * 0.03, 6)
     expect(s.display.unwrap().vc).toBeCloseTo((Math.PI * 3 * 24_000) / 1000, 6)
     expect(codes(s)).toEqual(['feeds.rpmAboveMachine', 'feeds.powerSkipped'])
+    // DF351: compensated, so a note
+    expect(s.warnings[0]!.severity).toBe('info')
   })
 
   it('rpm below the machine (router floor): n = min, fz kept, actual vc too high', () => {
@@ -688,6 +690,8 @@ describe('suggestCutting: machine clamps', () => {
     expect(w.params['chipLoad']).toBeCloseTo(0.02, 9)
     expect(w.params['suggestedChipLoad']).toBeCloseTo(0.02, 9)
     expect(w.params['chipLoadDrop']).toBe(0)
+    // DF351: the chip load kept: a note
+    expect(w.severity).toBe('info')
   })
 
   it('feed clamped below the rpm floor: fz drops and the tool rubs', () => {
@@ -704,6 +708,8 @@ describe('suggestCutting: machine clamps', () => {
     expect(w.params['chipLoad']).toBeCloseTo(0.005, 9)
     expect(w.params['suggestedChipLoad']).toBeCloseTo(0.02, 9)
     expect(w.params['chipLoadDrop']).toBeCloseTo(75, 6)
+    // DF351: the cut is compromised: still a warning
+    expect(w.severity).toBe('warning')
   })
 
   it('plunge rate is clamped to the Z maximum', () => {

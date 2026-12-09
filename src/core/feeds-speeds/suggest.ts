@@ -1612,8 +1612,9 @@ function clampRpm(
   const { minSpeed, maxSpeed } = machine.unwrap()
   if (n0 > maxSpeed) {
     steps.push(clampStep('rpmClamp', 'n ≤ spindle.maxSpeed', { n: n0, maxSpeed }, maxSpeed, 'rpm'))
+    // DF351: compensated (the chip load kept, only the surface speed lower): a note, not a warning
     warnings.push(
-      warn(
+      note(
         'feeds.rpmAboveMachine',
         'Spindle speed above the machine maximum: runs at the maximum with the same chip load (lower surface speed).',
         { suggested: n0, maxSpeed },
@@ -1646,8 +1647,9 @@ function clampZ(
   steps.push(
     clampStep('feedClamp', 'plungeRate ≤ maxFeedRate.z', { v, maxFeedZ }, maxFeedZ, 'mm/min'),
   )
+  // DF351: a slower plunge compromises nothing: a note
   warnings.push(
-    warn('feeds.feedClamped', 'Plunge rate limited to the machine maximum (Z).', {
+    note('feeds.feedClamped', 'Plunge rate limited to the machine maximum (Z).', {
       suggested: v,
       maxFeedRate: maxFeedZ,
     }),
@@ -1719,7 +1721,9 @@ function feedClampedWarning(
     : c.locked
       ? `the spindle speed is locked, so the ${what} drops by ${Math.round(drop)} %`
       : `the spindle speed stops at the machine minimum, so the ${what} drops by ${Math.round(drop)} %`
-  return warn('feeds.feedClamped', `${lead}; ${ending}.`, {
+  // DF351: the chip load kept is compensated (a note); a dropped one is a warning (feeds.rubbing
+  // follows when it falls below the data range)
+  return (kept ? note : warn)('feeds.feedClamped', `${lead}; ${ending}.`, {
     suggested: c.vf0,
     maxFeedRate: c.max,
     spindleSpeed: c.n,
@@ -1735,6 +1739,18 @@ const warn = (
   message: string,
   params: Record<string, number | string>,
 ): CuttingWarning => ({ code, severity: 'warning', message, params })
+
+/**
+ * Hardening DF351 (UX audit 2026-12-08 2 #5): a limit the calculator already worked within (the
+ * spindle at its max with the chip load kept, a feed capped with the speed lowered with it) is a
+ * note: shown under the Why, dismissible, never counted as a warning.
+ * Doc: docs/architecture/feeds-speeds.md#compensated-limits-are-notes-hardening-df351
+ */
+const note = (
+  code: CuttingWarningCode,
+  message: string,
+  params: Record<string, number | string>,
+): CuttingWarning => ({ code, severity: 'info', message, params })
 
 function noData(reason: string, params: Record<string, number | string>): CuttingSuggestion {
   return {

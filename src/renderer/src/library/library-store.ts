@@ -12,6 +12,7 @@ import { WORKHOLDING_TYPES, type WorkholdingType } from '../../../core/library/w
 import type { LibraryChange } from '../../../core/library/library'
 import type { LibraryItemDTO } from '../../../core/library/library-item'
 import type { UnitSystem } from '../../../core/project/document'
+import { starterTools } from '../../../core/library/starter-tools'
 import type { AppErrorData } from '../../../shared/errors/app-error'
 import type {
   CallReply,
@@ -23,13 +24,16 @@ import { libraryMessages } from '../messages/library'
 import type { SettingsStore } from '../state/settings'
 import {
   commandInput,
+  commonMaterial,
   copyName,
+  defaultStockValues,
   defaultValues,
   draftIssues,
   itemValues,
   toolName,
   uniqueName,
   type DraftValues,
+  type StockDraft,
   type WorkholdingDraft,
 } from './form'
 import { asWorkholding, isBuiltIn } from './workholding-view'
@@ -83,6 +87,13 @@ export interface LibraryState {
   readonly removing: boolean
   /** The tool form's Details group is open (DF1): kept across items and tabs in this window. */
   readonly toolDetailsOpen: boolean
+  /**
+   * DF354: the fields holding a typed value that does not read (never committed to the draft):
+   * the draft counts as unsaved, Save refuses, Revert clears them.
+   */
+  readonly invalidFields: ReadonlySet<string>
+  /** Bumped when an item is shown again (Revert, select): the form remounts, typed text dropped. */
+  readonly formKey: number
 }
 
 export interface LibraryActions {
@@ -117,6 +128,13 @@ export interface LibraryActions {
   closeDiscard(): void
   closeCancel(): void
   isDirty(): boolean
+  /** DF354: a field's typed value stopped or started reading. */
+  setFieldInvalid(field: string, invalid: boolean): void
+  /**
+   * DF358: the empty Tools list's "Add starter tools" (DF310's set in the window's units), then
+   * the first is selected; false when an add failed (its error shown).
+   */
+  addStarterTools(): Promise<boolean>
   draftName(): string
   /** The names of the draft kind's other items (all of them for a new item; DF47). */
   otherNames(): readonly string[]
@@ -210,6 +228,8 @@ export function createLibraryStore(deps: {
         draft: item === undefined ? null : draftOf(item),
         error: undefined,
         conflict: null,
+        invalidFields: new Set(),
+        formKey: get().formKey + 1,
       })
     }
 
@@ -293,6 +313,11 @@ export function createLibraryStore(deps: {
       const d = get().draft
       if (d === null) return true
       const issues = draftIssues(d.values, d.autoName)
+      // DF354: a field still holding text that does not read: its error is in place already
+      if (get().invalidFields.size > 0) {
+        set((s) => ({ failures: s.failures + 1 }))
+        return false
+      }
       if (issues.length > 0) {
         set((s) => ({
           error: {
@@ -365,6 +390,8 @@ export function createLibraryStore(deps: {
       closeRequest: null,
       removing: false,
       toolDetailsOpen: false,
+      invalidFields: new Set(),
+      formKey: 0,
       setToolDetailsOpen: (toolDetailsOpen) => set({ toolDetailsOpen }),
 
       async makeBuiltinDefault() {
@@ -452,7 +479,17 @@ export function createLibraryStore(deps: {
       newItem(kind, type) {
         const k = kind ?? get().tab
         guard(() => {
-          const values = defaultValues(k, get().units(), type)
+          // DF358: a new stock follows the library's most used material (birch plywood first)
+          const material =
+            k === 'stock'
+              ? commonMaterial(
+                  get().lists.stock.items as readonly { material?: StockDraft['material'] }[],
+                )
+              : undefined
+          const values =
+            k === 'stock' && material !== undefined
+              ? defaultStockValues(get().units(), material)
+              : defaultValues(k, get().units(), type)
           // a default name never repeats another item's (a tool's follows type and size; DF47)
           const taken = get().lists[k].items.map((i) => i.name)
           patch({
@@ -626,7 +663,35 @@ export function createLibraryStore(deps: {
 
       isDirty() {
         const d = get().draft
-        return d !== null && (d.id === null || !sameValues(d.values, d.base))
+        return (
+          d !== null &&
+          (d.id === null || get().invalidFields.size > 0 || !sameValues(d.values, d.base))
+        )
+      },
+
+      async addStarterTools() {
+        const units = get().units()
+        for (const t of starterTools(units)) {
+          const r = await call('library.tool.add', { values: t.values, units })
+          if (!r.ok) {
+            set((s) => ({ error: r.error, failures: s.failures + 1 }))
+            await get().load('tool')
+            return false
+          }
+        }
+        await get().load('tool')
+        const first = get().lists.tool.items[0]
+        if (first !== undefined && get().draft === null) showItem('tool', first.id)
+        return true
+      },
+
+      setFieldInvalid(field, invalid) {
+        const now = get().invalidFields
+        if (now.has(field) === invalid) return
+        const next = new Set(now)
+        if (invalid) next.add(field)
+        else next.delete(field)
+        patch({ invalidFields: next })
       },
 
       draftName() {

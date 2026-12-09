@@ -3,7 +3,7 @@
 // material below it (DF22); the new item is selected. Doc: docs/modes/design.md#design-ui-task-36,
 // docs/conventions/ui.md#selection-and-picking
 import type { OperationKind } from '../../../../core/design/part.dto'
-import { patternAddArgs } from '../../../../core/design/pattern/add-defaults'
+import { engravingAddArgs, patternAddArgs } from '../../../../core/design/pattern/add-defaults'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import { useSettings } from '../../shell/ShellContext'
 import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './face-selection'
@@ -88,10 +88,15 @@ export function useAddOperation(part: DesignPart): AddOperation {
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
+  // DF350: as a pattern's, a modest start: a quarter of the face's shorter side as the margin
+  // (engraved-patterns.md § Add defaults)
   const addEngraving = async () => {
+    const room =
+      face === undefined ? stockDims(part) : addTarget(face, 'pocket', stockDims(part)).room
     const r = await call('design.engraving.add', {
       partId: part.dto.id,
       ...(face !== undefined ? { on: face.id } : {}),
+      ...engravingAddArgs([room.length, room.width], part.units),
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }

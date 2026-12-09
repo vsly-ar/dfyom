@@ -90,6 +90,20 @@ export const planeFold = (d: Development): FoldRecord => ({
 /** The owned role of a plane's portion: `plane1Pocket`, `plane1Line`. */
 export const foldRole = (planeId: string, what: 'Pocket' | 'Line'): string => `${planeId}${what}`
 
+/**
+ * DF352: the words a fold portion's operation adds to its feature's name, with the plane's own
+ * name ("Pattern 1 · Front bevel pocket"); none when the plane is not at hand (`roleName` then
+ * says "Plane 1 pocket").
+ */
+export function foldWords(
+  planeId: string,
+  what: 'pocket' | 'line',
+  ctx: Pick<ExpansionContext, 'planes'>,
+): { words: string } | Record<string, never> {
+  const name = ctx.planes?.find((p) => p.id === planeId)?.name
+  return name === undefined ? {} : { words: `${name} ${what}` }
+}
+
 /** The plane of a fold role (`plane1Pocket` → `plane1`), else undefined. */
 export function foldRolePlane(role: string): string | undefined {
   const m = /^(plane[1-9]\d*)(Pocket|Line)$/.exec(role)

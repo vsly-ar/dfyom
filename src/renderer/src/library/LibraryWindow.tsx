@@ -259,6 +259,7 @@ export function LibraryWindow(): React.JSX.Element {
               }
               units={units}
               onSelect={(id) => (id === NEW ? undefined : s.select(s.tab, id))}
+              onAddStarter={() => s.addStarterTools()}
               onEnter={() =>
                 editorRef.current
                   ?.querySelector<HTMLElement>('input:not([readonly]), button, select, textarea')

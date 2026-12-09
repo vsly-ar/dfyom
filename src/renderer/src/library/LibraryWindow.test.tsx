@@ -73,6 +73,81 @@ async function renderLibrary(context: Partial<LibraryContext> = {}) {
 }
 
 describe('Library window', () => {
+  it('first run: the empty Tools list adds the starter tools; a new stock is not aluminium (DF358)', async () => {
+    const library = (await Library.open(createMemoryLibraryStorage())).unwrap()
+    const d: Dispatcher = await designDispatcher('Bracket', 'mm', { library })
+    const bridge = createFakeBridge(DEFAULT_SETTINGS, 'library')
+    bridge.appScope(d, library)
+    bridge.emitLibraryContext({ project: null, target: null, tab: 'tool' })
+    const shell = createShell(bridge)
+    const { user } = renderUi(
+      <ShellProvider shell={shell}>
+        <App />
+      </ShellProvider>,
+    )
+    const grid = await screen.findByRole('grid', { name: 'Tools' })
+    expect(await screen.findByText('No tools yet')).toBeInTheDocument()
+    const starter = await screen.findByRole('button', { name: 'Add starter tools' })
+    await expectNoAxeViolations()
+    await user.click(starter)
+    await waitFor(() =>
+      expect(within(grid).getAllByRole('row', { name: /Flat|Drill|V-bit|Chamfer/ })).toHaveLength(
+        4,
+      ),
+    )
+    expect(screen.queryByRole('button', { name: 'Add starter tools' })).toBeNull()
+    expect(within(grid).getByRole('row', { name: /Flat 6/ })).toBeInTheDocument()
+    // no stock yet: a new one is birch plywood, not 6061
+    await user.click(screen.getByRole('tab', { name: 'Stock' }))
+    await user.click(await screen.findByRole('button', { name: 'New stock' }))
+    const editor = screen.getByRole('region', { name: 'Item editor' })
+    await waitFor(() =>
+      expect(within(editor).getByRole('textbox', { name: 'Material name' })).toHaveValue(
+        'Birch plywood',
+      ),
+    )
+  })
+
+  it('a new stock follows the library’s most used material (DF358)', async () => {
+    const library = (await Library.open(createMemoryLibraryStorage())).unwrap()
+    const d: Dispatcher = await designDispatcher('Bracket', 'mm', { library })
+    for (const name of ['Walnut A', 'Walnut B'])
+      (
+        await d.dispatch(
+          'library.stock.add',
+          {
+            values: {
+              name,
+              shape: 'block',
+              length: '100',
+              width: '60',
+              thickness: '20',
+              material: { name: 'Walnut', class: 'hardwood' },
+            },
+            units: 'mm',
+          },
+          UI,
+        )
+      ).unwrap()
+    const bridge = createFakeBridge(DEFAULT_SETTINGS, 'library')
+    bridge.appScope(d, library)
+    bridge.emitLibraryContext({ project: null, target: null, tab: 'stock' })
+    const shell = createShell(bridge)
+    const { user } = renderUi(
+      <ShellProvider shell={shell}>
+        <App />
+      </ShellProvider>,
+    )
+    await within(await screen.findByRole('grid', { name: 'Stock' })).findByRole('row', {
+      name: /Walnut A/,
+    })
+    await user.click(screen.getByRole('button', { name: 'New stock' }))
+    const editor = screen.getByRole('region', { name: 'Item editor' })
+    await waitFor(() =>
+      expect(within(editor).getByRole('textbox', { name: 'Material name' })).toHaveValue('Walnut'),
+    )
+  })
+
   it('has the landmarks, the tabs and a list of the tab’s items', async () => {
     const { user, row, editor } = await renderLibrary()
     expect(screen.getByRole('banner')).toBeInTheDocument()
@@ -135,6 +210,24 @@ describe('Library window', () => {
     expect(get('tool', flat6).revision).toBe(2)
     await waitFor(() => expect(row(/Flat 6/)).not.toHaveTextContent('Unsaved'))
     expect(bridge.libraryReports.at(-1)).toEqual({ draft: null, tab: 'tool' })
+  })
+
+  it('an invalid typed value is unsaved: Revert enabled, Save refused, Revert restores (DF354)', async () => {
+    const { user, row, editor, get, flat6 } = await renderLibrary()
+    await user.click(row(/Flat 6/))
+    const dc = within(editor()).getByLabelText('Diameter', { selector: 'input' })
+    await user.clear(dc)
+    await user.tab()
+    await waitFor(() => expect(row(/Flat 6/)).toHaveTextContent('Unsaved'))
+    expect(within(editor()).getByRole('button', { name: 'Revert' })).toBeEnabled()
+    expect(dc).toHaveAttribute('aria-invalid', 'true')
+    // Save refuses: the stored item is untouched
+    await user.click(within(editor()).getByRole('button', { name: 'Save' }))
+    expect(get('tool', flat6).revision).toBe(1)
+    await user.click(within(editor()).getByRole('button', { name: 'Revert' }))
+    await waitFor(() => expect(row(/Flat 6/)).not.toHaveTextContent('Unsaved'))
+    expect(within(editor()).getByLabelText('Diameter', { selector: 'input' })).toHaveValue('6')
+    expect(within(editor()).getByRole('button', { name: 'Revert' })).toBeDisabled()
   })
 
   it('keeps material, coating and notes in a collapsed Details group, open across items and tabs (DF1)', async () => {

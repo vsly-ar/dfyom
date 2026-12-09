@@ -451,6 +451,19 @@ describe('shape editor', () => {
     ).toBeVisible()
   })
 
+  it('Add segment on a closed square adds a real segment every time (DF353)', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    const add = within(inspector()).getByRole('button', { name: 'Add segment' })
+    const segs = () => (shape().items[0] as { segments: unknown[] }).segments
+    for (let k = 1; k <= 6; k++) {
+      await user.click(add)
+      await waitFor(() => expect(segs()).toHaveLength(k))
+    }
+    expect(within(inspector()).queryByText('Does not resolve')).toBeNull()
+    expect(shape().items[0]).toMatchObject({ closed: true })
+  })
+
   it('moves a segment with Alt+arrows and removes it with Delete on its number', async () => {
     const { user, bridge, shape, addShape } = await renderShapes()
     await addShape('Path')

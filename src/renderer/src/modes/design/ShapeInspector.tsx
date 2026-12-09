@@ -94,6 +94,8 @@ export interface ItemEditContext {
   readonly dto: ShapeItemDTO
   readonly errors: ShapeFieldErrors | undefined
   send(fields: Record<string, unknown>, gesture?: string): void
+  /** `send`, resolving whether the edit was taken (DF353: Add segment selects only a taken row). */
+  trySend(fields: Record<string, unknown>): Promise<boolean>
   cancelGesture(gesture: string): Promise<boolean>
 }
 
@@ -133,6 +135,7 @@ export function ShapeInspector({
       setErrors(placeShapeErrors(r.error, n))
       ui.getState().setShapeIssues({ shapeId: shape.id, issues: r.error.issues })
     }
+    return r.ok
   }
   /** Replaces the item list (move, remove, add): one `design.shape.update`. */
   const sendItems = async (items: unknown[], select?: number) => {
@@ -184,6 +187,7 @@ export function ShapeInspector({
     dto,
     errors: errors?.index === index ? errors : undefined,
     send: (fields, gesture) => void sendItem(index, fields, gesture),
+    trySend: (fields) => sendItem(index, fields),
     cancelGesture,
   }
   const resolved = info?.resolved

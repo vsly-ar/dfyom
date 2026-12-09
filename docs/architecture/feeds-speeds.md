@@ -46,7 +46,7 @@ Symbols follow Sandvik Coromant (ISO): `vc` surface speed, `D` tool diameter, `z
 
 | Warning code            | When                                                                                                                                        | Effect                                                                                                                        |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `feeds.rpmAboveMachine` | `n > spindle.maxSpeed` (small tools, aluminum)                                                                                              | `n` = max; `vf` keeps `fz` (F2), actual `vc` shown lower                                                                      |
+| `feeds.rpmAboveMachine` | `n > spindle.maxSpeed` (small tools, aluminum)                                                                                              | `n` = max; `vf` keeps `fz` (F2), actual `vc` shown lower; a note ([DF351](#compensated-limits-are-notes-hardening-df351))     |
 | `feeds.rpmBelowMachine` | `n < spindle.minSpeed` (large tools, steel, router spindles)                                                                                | `n` = min; actual `vc` too high → heat/wear warning; `fz` kept                                                                |
 | `feeds.feedClamped`     | `vf > min(maxFeedRate.x, .y)`                                                                                                               | `vf` = max; `n` lowered to keep `fz` while `n ≥ minSpeed`, else `fz` drops ([DF56](#feed-clamp-and-chip-load-hardening-df56)) |
 | `feeds.rubbing`         | actual `fz` < data minimum after clamping (also the finishing pass, rule `finishRubbing`: [DF74](#finishing-pass-feed-hardening-df74))      | warn: chips too thin, tool rubs and heats                                                                                     |
@@ -227,6 +227,15 @@ The agent test of 2026-11-23 (TG #232) read the old `feeds.feedClamped` warning 
 - **Params:** `suggested` (the unclamped feed) and `maxFeedRate` as before; `spindleSpeed` is the speed used, `suggestedSpindleSpeed` the speed before the clamp, `chipLoad` and `suggestedChipLoad` the programmed chip load (`vf / (n·z)`, mm per tooth; drilling `vf / n`, mm per revolution) after and before, `chipLoadDrop` the drop in % (0 when kept).
 - The plunge clamp (`maxFeedRate.z`) changes no speed and keeps its message.
 - Presets and entered feeds are not calculated, so they are never clamped: a feed above the machine maximum is the `plan.machine` finding `maxFeedRate`.
+
+### Compensated limits are notes (hardening DF351)
+
+UX audit 2026-12-08 2 #5: "Spindle speed above the max" and "Feed limited to the machine max" stayed amber on every plan for the user's 12,000 rpm 3020, with no fix and no dismiss, although the calculator had already worked within the limits. Constant amber teaches the user to ignore amber.
+
+- **Decision:** a limit the calculator compensated is a **note** (`info`: soft tier, dismissible, not counted, [ui.md § Warnings and DFM](../conventions/ui.md#warnings-and-dfm)): `feeds.rpmAboveMachine` (the spindle at its max, the chip load kept, only `vc` lower), `feeds.feedClamped` when the chip load is kept (`chipLoadDrop` 0: the speed came down with the feed) and the plunge clamp (a slower plunge).
+- **Still a warning** when the cut is compromised: `feeds.feedClamped` with the chip load dropping (a locked speed or the spindle's minimum), and `feeds.rubbing` / `feeds.chipLoadHigh` from the final-value check. A preset or entered value above the machine is the `plan.machine` warning (`spindleRange`, `maxFeedRate`) with its one-click fix, unchanged.
+- **Consistent with:** PW15b (a decorative pass drops `feeds.rpmAboveMachine` altogether) and DF300 (one card per cause: the notes of several operations group as one soft card).
+- **Code:** `feeds-speeds/suggest.ts` (`note`). Tests: `suggest.test.ts` (machine clamps), `plan/tiling.test.ts`.
 
 ### Finishing pass feed (hardening DF74)
 

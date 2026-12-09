@@ -17,6 +17,8 @@ import {
   Panel,
   PanelGroup,
   PanelResizeHandle,
+  Toast,
+  ToastRegion,
   Toolbar,
   ToolbarButton,
   ToolbarSeparator,
@@ -66,7 +68,12 @@ export function AppShell(): React.JSX.Element {
   const layouts = useSettings((s) => s.settings.layouts)
   const measuring = useUi((s) => s.measuring)
   const setMeasuring = useUi((s) => s.setMeasuring)
-  const history = useHistorySteps()
+  const history = useHistorySteps(mode)
+  const { elsewhere, dismissElsewhere } = history
+  // DF356: the toast of a step in another mode goes once that mode is shown
+  useEffect(() => {
+    if (elsewhere?.mode === mode) dismissElsewhere()
+  }, [elsewhere, mode, dismissElsewhere])
   const wide = useMediaQuery(WIDE_QUERY)
   useWindowTitle()
   useShapeEditorLink()
@@ -342,6 +349,28 @@ export function AppShell(): React.JSX.Element {
         <ShortcutsDialog />
         <ConnectAgentDialog />
         <ModeDialogs mode={mode} doc={doc} />
+        {/* DF356: an undo or redo that changed another mode says which, with Show (mounted only
+            then: one notifications region at a time, the mode's own is not shown) */}
+        {elsewhere !== null ? (
+          <ToastRegion>
+            <Toast
+              key={elsewhere.text}
+              open
+              onOpenChange={(o) => {
+                if (!o) dismissElsewhere()
+              }}
+              message={elsewhere.text}
+              action={{
+                label: m.historyShow,
+                altText: m.historyShowAlt(elsewhere.mode),
+                onClick: () => {
+                  setMode(elsewhere.mode)
+                  dismissElsewhere()
+                },
+              }}
+            />
+          </ToastRegion>
+        ) : null}
       </div>
     </ApplyScope>
   )
