@@ -373,6 +373,9 @@
   --control-sm: 1.5rem;
   --control-md: 1.75rem;
   --control-lg: 2.75rem;
+  /* Run mode's pointer target (decision 9, WCAG 2.5.5): px, not rem, so it holds whatever the
+     root font is (UI audit 2026-12-08 #5, DF383); a small control reaches it with a hit area */
+  --target-run: 44px;
   /* icons */
   --icon-sm: 14px;
   --icon-md: 16px;
@@ -392,6 +395,9 @@
   --motion-slow: 280ms;
   --motion-emphasis: 450ms;
   --motion-draw: 900ms;
+  /* one turn of a busy spinner: a loop that says "working", not a transition, so reduced motion
+     does not zero it (UI audit #18, DF391) */
+  --motion-spin: 900ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-emphasized: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);

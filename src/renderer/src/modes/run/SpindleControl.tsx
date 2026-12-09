@@ -179,6 +179,7 @@ export function SpindleControl({
             ))}
           </div>
           <Slider
+            size="run"
             label={m.speed}
             min={range.min}
             max={range.max}

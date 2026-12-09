@@ -27,6 +27,11 @@ export interface SliderProps {
   valueText?: (value: number) => string
   disabled?: boolean
   'aria-describedby'?: string | undefined
+  /**
+   * `run`: Run mode's 44 px target (decision 9; UI audit 2026-12-08 #5, DF383): a 44 px tall root
+   * (the track's hit area) and a 24 px thumb, in px so it holds at any root font.
+   */
+  size?: 'md' | 'run'
   /** Layout only; appended to the root's class. */
   className?: string | undefined
   ref?: Ref<HTMLSpanElement>
@@ -46,6 +51,7 @@ export function Slider({
   valueText,
   disabled = false,
   'aria-describedby': describedBy,
+  size = 'md',
   className,
   ref,
 }: SliderProps): React.JSX.Element {
@@ -58,6 +64,7 @@ export function Slider({
     <RadixSlider.Root
       ref={ref}
       className={[styles['root'], className].filter(Boolean).join(' ')}
+      data-size={size === 'run' ? 'run' : undefined}
       min={min}
       max={max}
       step={step}

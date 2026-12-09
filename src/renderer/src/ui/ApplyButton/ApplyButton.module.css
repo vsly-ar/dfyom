@@ -119,7 +119,7 @@
 }
 
 .ring[data-indeterminate] {
-  animation: spin 1s linear infinite;
+  animation: spin var(--motion-spin) linear infinite;
 }
 
 /* rich tooltip body (on the inverted tooltip surface) */

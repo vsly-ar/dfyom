@@ -179,6 +179,7 @@ export function NameField({
   return (
     <Field label={label} messages={messages} readOnly={readOnly}>
       <FieldInput
+        face="text"
         value={value}
         maxLength={120}
         readOnly={readOnly}

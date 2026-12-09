@@ -548,7 +548,12 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       fit()
       return
     }
-    if (e.key === 'Tab' && handles.length > 0 && selected !== null) {
+    // Tab walks the handles only from the region itself or a handle; from the canvas toolbar
+    // (Snap, Measure, zoom) it goes on to the inspector (ui.md § Keyboard and focus, no trap)
+    const fromHandleOrRoot =
+      e.target === e.currentTarget ||
+      (e.target instanceof Element && e.target.hasAttribute('data-handle'))
+    if (e.key === 'Tab' && fromHandleOrRoot && handles.length > 0 && selected !== null) {
       const ids = handles.map((h) => h.id)
       const at = focused === null ? -1 : ids.indexOf(focused)
       const next = at + (e.shiftKey ? -1 : 1)

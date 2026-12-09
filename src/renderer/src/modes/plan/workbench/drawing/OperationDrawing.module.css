@@ -213,7 +213,7 @@ circle.entry {
 
 .zLabel {
   fill: var(--text-muted);
-  font-size: 10px;
+  font-size: var(--text-xs); /* DF389: a type token, not a literal (UI audit #13) */
   dominant-baseline: middle;
   font-variant-numeric: tabular-nums;
 }
@@ -265,7 +265,7 @@ circle.entry {
 
 .value {
   fill: var(--text);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   text-anchor: middle;
   dominant-baseline: central;
@@ -578,7 +578,7 @@ circle.entry {
 .explainLabel,
 .explainText {
   fill: var(--text);
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   paint-order: stroke;
   stroke: var(--bg-chrome);

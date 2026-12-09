@@ -126,7 +126,12 @@ export function SavePresetDialog({
           same === undefined ? [] : [{ id: 'replaces', severity: 'note', text: m.replaces }]
         }
       >
-        <FieldInput value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+        <FieldInput
+          face="text"
+          value={name}
+          maxLength={60}
+          onChange={(e) => setName(e.target.value)}
+        />
       </Field>
       <Field label={m.exactTool} kind="toggle" info={w.saveTips.exactTool}>
         <Checkbox

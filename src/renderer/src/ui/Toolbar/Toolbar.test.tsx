@@ -43,6 +43,22 @@ describe('Toolbar', () => {
     expect(document.body).toHaveFocus()
   })
 
+  // UI audit 2026-12-08 #6 (DF384): no invisible Tab stop on a group with nothing enabled
+  it('is no tab stop while every button is disabled', async () => {
+    const { user } = renderUi(
+      <>
+        <Toolbar label="Edit">
+          <ToolbarButton label="Undo" disabled icon={<Icon name="undo" />} />
+          <ToolbarButton label="Redo" disabled icon={<Icon name="redo" />} />
+        </Toolbar>
+        <button type="button">After</button>
+      </>,
+    )
+    expect(screen.getByRole('toolbar', { name: 'Edit' })).toHaveAttribute('tabindex', '-1')
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'After' })).toHaveFocus()
+  })
+
   it('has no axe violations', async () => {
     renderUi(<Tools />)
     await expectNoAxeViolations()

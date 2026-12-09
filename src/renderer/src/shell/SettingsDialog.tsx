@@ -156,38 +156,20 @@ export function SettingsDialog(): React.JSX.Element {
       <div className={styles['settings']}>
         {project === undefined ? null : (
           <InspectorGroup title={m.groups.project} className={styles['settingsGroup']}>
-            <div
-              className={styles['settingRow']}
-              data-help-article={tipArticle(tips.markCutAfterRun)}
-            >
-              <div className={styles['settingHead']}>
-                <Switch
-                  label={m.markCutAfterRun}
-                  checked={marksCutAfterRun(project)}
-                  onCheckedChange={(on) =>
-                    // off is the default: cleared, not stored
-                    void call('project.settings.update', { markCutAfterRun: on ? true : null })
-                  }
-                  aria-describedby={hint('markCut')}
-                />
-                <SettingInfo
-                  id={hint('markCut')}
-                  label={m.markCutAfterRun}
-                  tip={tips.markCutAfterRun}
-                />
-              </div>
-            </div>
+            <SwitchRow
+              label={m.markCutAfterRun}
+              infoId={hint('markCut')}
+              tip={tips.markCutAfterRun}
+              checked={marksCutAfterRun(project)}
+              onCheckedChange={(on) =>
+                // off is the default: cleared, not stored
+                void call('project.settings.update', { markCutAfterRun: on ? true : null })
+              }
+            />
           </InspectorGroup>
         )}
         <InspectorGroup title={m.groups.appearance} className={styles['settingsGroup']}>
-          <div className={styles['settingRow']} data-help-article={tipArticle(tips.theme)}>
-            <div className={styles['settingHead']}>
-              {/* the group is named by its own aria-label; this is the visible caption */}
-              <span className={styles['settingLabel']} aria-hidden="true">
-                {m.theme}
-              </span>
-              <SettingInfo id={hint('theme')} label={m.theme} tip={tips.theme} />
-            </div>
+          <ValueRow label={m.theme} infoId={hint('theme')} tip={tips.theme}>
             <SegmentedControl<ThemeSetting>
               label={m.theme}
               aria-describedby={hint('theme')}
@@ -195,58 +177,36 @@ export function SettingsDialog(): React.JSX.Element {
               value={settings.theme}
               onValueChange={(theme) => update({ theme })}
             />
-          </div>
-          <div className={styles['settingRow']} data-help-article={tipArticle(tips.reduceMotion)}>
-            <div className={styles['settingHead']}>
-              <Switch
-                label={m.reduceMotion}
-                checked={settings.reduceMotion}
-                onCheckedChange={(reduceMotion) => update({ reduceMotion })}
-                aria-describedby={hint('motion')}
-              />
-              <SettingInfo id={hint('motion')} label={m.reduceMotion} tip={tips.reduceMotion} />
-            </div>
-          </div>
-          <div className={styles['settingRow']} data-help-article={tipArticle(tips.showWhy)}>
-            <div className={styles['settingHead']}>
-              <Switch
-                label={m.showWhy}
-                checked={settings.showWhy}
-                onCheckedChange={(showWhy) => update({ showWhy })}
-                aria-describedby={hint('showWhy')}
-              />
-              <SettingInfo id={hint('showWhy')} label={m.showWhy} tip={tips.showWhy} />
-            </div>
-          </div>
+          </ValueRow>
+          <SwitchRow
+            label={m.reduceMotion}
+            infoId={hint('motion')}
+            tip={tips.reduceMotion}
+            checked={settings.reduceMotion}
+            onCheckedChange={(reduceMotion) => update({ reduceMotion })}
+          />
+          <SwitchRow
+            label={m.showWhy}
+            infoId={hint('showWhy')}
+            tip={tips.showWhy}
+            checked={settings.showWhy}
+            onCheckedChange={(showWhy) => update({ showWhy })}
+          />
         </InspectorGroup>
         <InspectorGroup title={m.groups.editing} className={styles['settingsGroup']}>
-          <div className={styles['settingRow']} data-help-article={tipArticle(tips.autoApply)}>
-            <div className={styles['settingHead']}>
-              <span className={styles['settingLabel']} aria-hidden="true">
-                {m.autoApply}
-              </span>
-              <SettingInfo id={hint('autoApply')} label={m.autoApply} tip={tips.autoApply} />
-            </div>
-            <div className={styles['settingSelect']}>
-              <Select<string>
-                aria-label={m.autoApply}
-                aria-describedby={hint('autoApply')}
-                options={delays.map((s) => ({
-                  value: String(s),
-                  label: s === 0 ? m.autoApplyOff : m.autoApplySeconds(s),
-                }))}
-                value={String(settings.autoApplyDelay)}
-                onValueChange={(v) => update({ autoApplyDelay: Number(v) })}
-              />
-            </div>
-          </div>
-          <div className={styles['settingRow']} data-help-article={tipArticle(tips.defaultAnchor)}>
-            <div className={styles['settingHead']}>
-              <span className={styles['settingLabel']} aria-hidden="true">
-                {m.defaultAnchor}
-              </span>
-              <SettingInfo id={hint('anchor')} label={m.defaultAnchor} tip={tips.defaultAnchor} />
-            </div>
+          <ValueRow label={m.autoApply} infoId={hint('autoApply')} tip={tips.autoApply} fill>
+            <Select<string>
+              aria-label={m.autoApply}
+              aria-describedby={hint('autoApply')}
+              options={delays.map((s) => ({
+                value: String(s),
+                label: s === 0 ? m.autoApplyOff : m.autoApplySeconds(s),
+              }))}
+              value={String(settings.autoApplyDelay)}
+              onValueChange={(v) => update({ autoApplyDelay: Number(v) })}
+            />
+          </ValueRow>
+          <ValueRow label={m.defaultAnchor} infoId={hint('anchor')} tip={tips.defaultAnchor}>
             {/* named in the top face's frame: new operations start on the stock top */}
             <AnchorPicker
               label={m.defaultAnchor}
@@ -256,21 +216,16 @@ export function SettingsDialog(): React.JSX.Element {
               onValueChange={(defaultAnchor) => update({ defaultAnchor })}
               aria-describedby={hint('anchor')}
             />
-          </div>
+          </ValueRow>
           <div
-            className={styles['settingRow']}
+            className={styles['settingRows']}
             role="group"
             aria-label={m.snapGrid}
             aria-describedby={hint('grid')}
             data-help-article={tipArticle(tips.snapGrid)}
           >
-            <div className={styles['settingHead']}>
-              <span className={styles['settingLabel']} aria-hidden="true">
-                {m.snapGrid}
-              </span>
-              <SettingInfo id={hint('grid')} label={m.snapGrid} tip={tips.snapGrid} />
-            </div>
-            <div className={styles['settingPair']}>
+            <ValueRow label={m.snapGrid} infoId={hint('grid')} tip={tips.snapGrid} />
+            <div className={styles['settingRow']} data-kind="field">
               <QuantityInput
                 label={m.snapGridMm}
                 stepKind="small"
@@ -281,6 +236,8 @@ export function SettingsDialog(): React.JSX.Element {
                 info={tips.snapGrid}
                 onCommit={(q) => update({ snapGrid: { ...settings.snapGrid, mm: q.canonical } })}
               />
+            </div>
+            <div className={styles['settingRow']} data-kind="field">
               <QuantityInput
                 label={m.snapGridInch}
                 stepKind="small"
@@ -297,180 +254,185 @@ export function SettingsDialog(): React.JSX.Element {
           </div>
         </InspectorGroup>
         <InspectorGroup title={m.groups.run} className={styles['settingsGroup']}>
-          <div className={styles['settingRow']} data-help-article={tipArticle(tips.jogKeys)}>
-            <div className={styles['settingHead']}>
-              <span className={styles['settingLabel']} aria-hidden="true">
-                {m.jogKeys}
-              </span>
-              <SettingInfo id={hint('jogKeys')} label={m.jogKeys} tip={tips.jogKeys} />
-            </div>
-            <div className={styles['settingSelect']}>
-              <Select<string>
-                aria-label={m.jogKeys}
-                aria-describedby={hint('jogKeys')}
-                options={[
-                  ...JOG_KEY_STYLES.map((s) => ({ value: s, label: m.jogKeyStyles[s] })),
-                  { value: 'custom', label: m.jogKeysCustom, disabled: true },
-                ]}
-                value={settings.jogKeys}
-                onValueChange={(v) => {
-                  const style = JOG_KEY_STYLES.find((s) => s === v)
-                  if (style !== undefined) update({ jogKeys: style })
-                }}
-              />
-            </div>
-          </div>
-          <div className={styles['settingRow']} data-help-article={tipArticle(homeTip)}>
-            <div className={styles['settingHead']}>
-              <span className={styles['settingLabel']} aria-hidden="true">
-                {m.homeConfirm}
-              </span>
-              <SettingInfo id={hint('home')} label={m.homeConfirm} tip={homeTip} />
-            </div>
-            <div>
-              <Button
-                disabled={settings.skipHomeConfirm.length === 0}
-                aria-describedby={hint('home')}
-                onClick={() => update({ skipHomeConfirm: [] })}
-              >
-                {m.homeConfirmReset}
-              </Button>
-            </div>
-          </div>
-          <div className={styles['settingRow']} data-help-article={tipArticle(tips.autoReconnect)}>
-            <div className={styles['settingHead']}>
-              <Switch
-                label={m.autoReconnect}
-                checked={settings.autoReconnect}
-                onCheckedChange={(autoReconnect) => update({ autoReconnect })}
-                aria-describedby={hint('reconnect')}
-              />
-              <SettingInfo
-                id={hint('reconnect')}
-                label={m.autoReconnect}
-                tip={tips.autoReconnect}
-              />
-            </div>
-          </div>
+          <ValueRow label={m.jogKeys} infoId={hint('jogKeys')} tip={tips.jogKeys} fill>
+            <Select<string>
+              aria-label={m.jogKeys}
+              aria-describedby={hint('jogKeys')}
+              options={[
+                ...JOG_KEY_STYLES.map((s) => ({ value: s, label: m.jogKeyStyles[s] })),
+                { value: 'custom', label: m.jogKeysCustom, disabled: true },
+              ]}
+              value={settings.jogKeys}
+              onValueChange={(v) => {
+                const style = JOG_KEY_STYLES.find((s) => s === v)
+                if (style !== undefined) update({ jogKeys: style })
+              }}
+            />
+          </ValueRow>
+          <ValueRow label={m.homeConfirm} infoId={hint('home')} tip={homeTip}>
+            <Button
+              disabled={settings.skipHomeConfirm.length === 0}
+              aria-describedby={hint('home')}
+              onClick={() => update({ skipHomeConfirm: [] })}
+            >
+              {m.homeConfirmReset}
+            </Button>
+          </ValueRow>
+          <SwitchRow
+            label={m.autoReconnect}
+            infoId={hint('reconnect')}
+            tip={tips.autoReconnect}
+            checked={settings.autoReconnect}
+            onCheckedChange={(autoReconnect) => update({ autoReconnect })}
+          />
           {/* DF243: stop the spindle on a feed hold (docs/modes/run.md#spindle-stop-during-a-feed-hold-df243) */}
-          <div
-            className={styles['settingRow']}
-            data-help-article={tipArticle(tips.holdSpindleStop)}
-          >
-            <div className={styles['settingHead']}>
-              <Switch
-                label={m.holdSpindleStop}
-                checked={settings.holdSpindleStop}
-                onCheckedChange={(holdSpindleStop) => update({ holdSpindleStop })}
-                aria-describedby={hint('holdSpindle')}
-              />
-              <SettingInfo
-                id={hint('holdSpindle')}
-                label={m.holdSpindleStop}
-                tip={tips.holdSpindleStop}
-              />
-            </div>
-          </div>
+          <SwitchRow
+            label={m.holdSpindleStop}
+            infoId={hint('holdSpindle')}
+            tip={tips.holdSpindleStop}
+            checked={settings.holdSpindleStop}
+            onCheckedChange={(holdSpindleStop) => update({ holdSpindleStop })}
+          />
           {/* DF143: advanced user (docs/modes/run.md#advanced-user-df143) */}
-          <div className={styles['settingRow']} data-help-article={tipArticle(tips.advancedUser)}>
-            <div className={styles['settingHead']}>
-              <Switch
-                label={m.advancedUser}
-                checked={settings.advancedUser}
-                onCheckedChange={(advancedUser) => update({ advancedUser })}
-                aria-describedby={hint('advanced')}
-              />
-              <SettingInfo id={hint('advanced')} label={m.advancedUser} tip={tips.advancedUser} />
-            </div>
-          </div>
+          <SwitchRow
+            label={m.advancedUser}
+            infoId={hint('advanced')}
+            tip={tips.advancedUser}
+            checked={settings.advancedUser}
+            onCheckedChange={(advancedUser) => update({ advancedUser })}
+          />
           {/* DF177: the controller's work zero before homing (docs/modes/run.md#work-zero-across-sessions-df167) */}
-          <div
-            className={styles['settingRow']}
-            data-help-article={tipArticle(tips.storedWorkZeroUnhomed)}
-          >
-            <div className={styles['settingHead']}>
-              <Switch
-                label={m.storedWorkZeroUnhomed}
-                checked={settings.storedWorkZeroUnhomed}
-                onCheckedChange={(storedWorkZeroUnhomed) => update({ storedWorkZeroUnhomed })}
-                aria-describedby={hint('storedZero')}
-              />
-              <SettingInfo
-                id={hint('storedZero')}
-                label={m.storedWorkZeroUnhomed}
-                tip={tips.storedWorkZeroUnhomed}
-              />
-            </div>
-          </div>
-          {/* DF173 G2: "Unlock and back off" is for every user, so its distance always shows */}
-          <div className={styles['settingRow']}>
-            <span className={styles['settingLabel']} aria-hidden="true">
-              {m.limitBackOff}
-            </span>
-            <div className={styles['settingSelect']}>
-              <QuantityInput
-                label={m.limitBackOff}
-                stepKind="small"
-                kind="length"
-                defaultUnit="mm"
-                value={gridValue(settings.limitBackOff, 'mm')}
-                validate={backOffRange}
-                info={tips.limitBackOff}
-                onCommit={(q) => update({ limitBackOff: q.canonical })}
-              />
-            </div>
+          <SwitchRow
+            label={m.storedWorkZeroUnhomed}
+            infoId={hint('storedZero')}
+            tip={tips.storedWorkZeroUnhomed}
+            checked={settings.storedWorkZeroUnhomed}
+            onCheckedChange={(storedWorkZeroUnhomed) => update({ storedWorkZeroUnhomed })}
+          />
+          {/* DF173 G2: "Unlock and back off" is for every user, so its distance always shows; the
+              field's own label and (i) are the row's (UI audit #3, DF380: no second caption) */}
+          <div className={styles['settingRow']} data-kind="field">
+            <QuantityInput
+              label={m.limitBackOff}
+              stepKind="small"
+              kind="length"
+              defaultUnit="mm"
+              value={gridValue(settings.limitBackOff, 'mm')}
+              validate={backOffRange}
+              info={tips.limitBackOff}
+              onCommit={(q) => update({ limitBackOff: q.canonical })}
+            />
           </div>
           {/* v0.5 RV10: the surface map's follow limit (docs/modes/run-surface.md#refusals) */}
-          <div className={styles['settingRow']}>
-            <span className={styles['settingLabel']} aria-hidden="true">
-              {m.surfaceMapMaxRange}
-            </span>
-            <div className={styles['settingSelect']}>
-              <QuantityInput
-                label={m.surfaceMapMaxRange}
-                stepKind="small"
-                kind="length"
-                defaultUnit="mm"
-                value={gridValue(settings.surfaceMapMaxRange, 'mm')}
-                validate={surfaceRange}
-                info={tips.surfaceMapMaxRange}
-                onCommit={(q) => update({ surfaceMapMaxRange: q.canonical })}
-              />
-            </div>
+          <div className={styles['settingRow']} data-kind="field">
+            <QuantityInput
+              label={m.surfaceMapMaxRange}
+              stepKind="small"
+              kind="length"
+              defaultUnit="mm"
+              value={gridValue(settings.surfaceMapMaxRange, 'mm')}
+              validate={surfaceRange}
+              info={tips.surfaceMapMaxRange}
+              onCommit={(q) => update({ surfaceMapMaxRange: q.canonical })}
+            />
           </div>
           {/* v0.5 RV11: a bed map older than this warns (docs/modes/run-surface.md#stale-and-old) */}
-          <div className={styles['settingRow']} data-help-article={tipArticle(tips.bedMapMaxAge)}>
-            <div className={styles['settingHead']}>
-              <span className={styles['settingLabel']} aria-hidden="true">
-                {m.bedMapMaxAge}
-              </span>
-              <SettingInfo id={hint('bedAge')} label={m.bedMapMaxAge} tip={tips.bedMapMaxAge} />
-            </div>
-            <div className={styles['settingSelect']}>
-              <Select<string>
-                aria-label={m.bedMapMaxAge}
-                aria-describedby={hint('bedAge')}
-                options={ages.map((d) => ({ value: String(d), label: m.bedMapAgeDays(d) }))}
-                value={String(settings.bedMapMaxAge)}
-                onValueChange={(v) => update({ bedMapMaxAge: Number(v) })}
-              />
-            </div>
-          </div>
+          <ValueRow label={m.bedMapMaxAge} infoId={hint('bedAge')} tip={tips.bedMapMaxAge} fill>
+            <Select<string>
+              aria-label={m.bedMapMaxAge}
+              aria-describedby={hint('bedAge')}
+              options={ages.map((d) => ({ value: String(d), label: m.bedMapAgeDays(d) }))}
+              value={String(settings.bedMapMaxAge)}
+              onValueChange={(v) => update({ bedMapMaxAge: Number(v) })}
+            />
+          </ValueRow>
         </InspectorGroup>
         <InspectorGroup title={m.groups.agents} className={styles['settingsGroup']}>
-          <div className={styles['settingRow']} data-help-article={tipArticle(agentsTip)}>
-            <div className={styles['settingHead']}>
-              <Switch
-                label={m.allowAgents}
-                checked={settings.allowLocalAgents}
-                onCheckedChange={(allowLocalAgents) => update({ allowLocalAgents })}
-                aria-describedby={hint('agents')}
-              />
-              <SettingInfo id={hint('agents')} label={m.allowAgents} tip={agentsTip} />
-            </div>
-          </div>
+          <SwitchRow
+            label={m.allowAgents}
+            infoId={hint('agents')}
+            tip={agentsTip}
+            checked={settings.allowLocalAgents}
+            onCheckedChange={(allowLocalAgents) => update({ allowLocalAgents })}
+          />
         </InspectorGroup>
       </div>
     </Dialog>
+  )
+}
+
+/**
+ * A setting whose control is a value (UI audit #8, DF386): caption and (i), then the control, in
+ * the Field's columns (`--setting-label-width` and its 20 px lock column, then the control), so the
+ * captions, (i)s and controls of the value rows and the QuantityInput rows line up. Without children: a
+ * caption row over the fields that follow (the snap grid).
+ */
+function ValueRow({
+  label,
+  infoId,
+  tip,
+  fill = false,
+  children,
+}: {
+  label: string
+  infoId: string
+  tip: HelpTip
+  /** The control takes the whole control column (selects, as the fields' inputs). */
+  fill?: boolean
+  children?: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <div className={styles['settingRow']} data-kind="value" data-help-article={tipArticle(tip)}>
+      <span className={styles['settingHead']}>
+        {/* the control is named by its own aria-label; this is the visible caption */}
+        <span className={styles['settingLabel']} aria-hidden="true">
+          {label}
+        </span>
+        <SettingInfo id={infoId} label={label} tip={tip} />
+      </span>
+      {children === undefined ? null : (
+        <div className={styles['settingControl']} data-fill={fill ? '' : undefined}>
+          {children}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * An on/off setting (UI audit #8, DF386): caption and (i) on the left, the switch at the row's end,
+ * so every switch of the dialog sits in one column (the inspector's Already cut / Through rows).
+ */
+function SwitchRow({
+  label,
+  infoId,
+  tip,
+  checked,
+  onCheckedChange,
+}: {
+  label: string
+  infoId: string
+  tip: HelpTip
+  checked: boolean
+  onCheckedChange: (checked: boolean) => void
+}): React.JSX.Element {
+  const id = useId()
+  return (
+    <div className={styles['settingRow']} data-kind="switch" data-help-article={tipArticle(tip)}>
+      <span className={styles['settingHead']}>
+        <label htmlFor={id} className={styles['settingSwitchLabel']}>
+          {label}
+        </label>
+        <SettingInfo id={infoId} label={label} tip={tip} />
+      </span>
+      <Switch
+        id={id}
+        label={label}
+        hideLabel
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        aria-describedby={infoId}
+      />
+    </div>
   )
 }

@@ -124,10 +124,9 @@ export function Dro({
                         aria-label={m.setZero(axis)}
                         disabled={zeroDisabled}
                         {...(zeroDisabled ? { 'aria-describedby': whyId } : {})}
+                        data-glyph={m.zero}
                         onClick={() => zero.onZero(axis.toLowerCase() as Axis)}
-                      >
-                        {m.zero}
-                      </button>
+                      />
                     </Tooltip>
                   )}
                 </span>
@@ -141,6 +140,7 @@ export function Dro({
                       type="button"
                       className={styles['droZero']}
                       data-dro-go-zero=""
+                      data-glyph={m.goZeroLabel}
                       aria-label={m.goZero(axis)}
                       disabled={goZeroDisabled}
                       {...(goZeroDisabled ? { 'aria-describedby': goZeroWhyId } : {})}
@@ -152,9 +152,7 @@ export function Dro({
                       onPointerLeave={() => goZero.onHover?.(undefined)}
                       onFocus={() => goZero.onHover?.(axis.toLowerCase() as Axis)}
                       onBlur={() => goZero.onHover?.(undefined)}
-                    >
-                      {m.goZeroLabel}
-                    </button>
+                    />
                   </Tooltip>
                 )}
               </td>

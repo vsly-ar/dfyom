@@ -25,7 +25,7 @@
 .spinner {
   width: var(--icon-sm);
   height: var(--icon-sm);
-  animation: spin 0.9s linear infinite;
+  animation: spin var(--motion-spin) linear infinite;
 }
 
 .mini {

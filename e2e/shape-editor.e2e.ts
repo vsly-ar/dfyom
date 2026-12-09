@@ -162,6 +162,15 @@ test('shape editor: add a shape, drag a handle, edit a field, undo', async ({ df
   await win.keyboard.press('Escape')
   await expect(editor).toBeVisible()
 
+  // Tab leaves the view: the handles, the canvas toolbar, then the inspector (UI audit #2, no trap)
+  await editor.focus()
+  let reached = false
+  for (let k = 0; k < 30 && !reached; k++) {
+    await win.keyboard.press('Tab')
+    reached = (await shapeInspector.locator(':focus').count()) > 0
+  }
+  expect(reached).toBe(true)
+
   // ── closing the project (with its window) closes its Shape Editor window ─────────────────
   const closed = win.waitForEvent('close')
   await page.evaluate(() =>

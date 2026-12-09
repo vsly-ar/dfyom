@@ -491,7 +491,10 @@ describe('JogPad: the jog keys on the pad (DF140)', () => {
       <JogPad controls={controls({ keys: 'game' })} disabledReason={null} reasonId="why" />,
     )
     const cap = (name: string) =>
-      screen.getByRole('button', { name }).querySelector('[data-jog-key]')?.textContent
+      screen
+        .getByRole('button', { name })
+        .querySelector('[data-jog-key]')
+        ?.getAttribute('data-jog-key')
     expect(cap('Jog Y+')).toBe('W')
     expect(cap('Jog X−')).toBe('A')
     expect(cap('Jog Z+')).toBe('␣')

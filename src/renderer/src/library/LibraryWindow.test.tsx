@@ -558,7 +558,9 @@ describe('Library window', () => {
       row(/Chamfer 90° Ø6/).querySelector('[data-type-icon="Chamfer mill"] svg'),
     ).not.toBeNull()
     // short headers explain themselves in the shared tooltip (DF48, HL7)
-    const sortRe = within(grid()).getByRole('button', { name: 'Sort by Corner radius (RE)' })
+    const sortRe = within(grid()).getByRole('button', {
+      name: 'Corner R, sort by Corner radius (RE)',
+    })
     expect(sortRe).not.toHaveAttribute('title')
     await user.hover(sortRe)
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Corner radius (RE)')
