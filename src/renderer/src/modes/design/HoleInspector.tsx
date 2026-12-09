@@ -821,5 +821,7 @@ function focusFeatureField(root: HTMLElement | null, field: string): void {
     wrappers.find((w) => field.startsWith(`${w.dataset['featureField']}.`)) ??
     wrappers.find((w) => w.dataset['featureField']?.startsWith(`${field}.`))
   revealInInspector(target)
-  target?.querySelector<HTMLElement>('input, [role="combobox"], button[data-state="on"]')?.focus()
+  target
+    ?.querySelector<HTMLElement>('input, [role="combobox"], button[aria-checked="true"]')
+    ?.focus()
 }

@@ -6,7 +6,7 @@ import { useRef } from 'react'
 import { APP_MODES, isAppMode, type AppMode } from '../../../../core/modes'
 import { Icon, type IconName } from '../icons/Icon'
 import { Tooltip } from '../Tooltip/Tooltip'
-import { useSlidingIndicator } from '../useSlidingIndicator'
+import { SELECTED_ITEM, useSlidingIndicator } from '../useSlidingIndicator'
 import styles from './ModeSwitcher.module.css'
 
 const MODES: Record<AppMode, { label: string; icon: IconName }> = {
@@ -31,7 +31,8 @@ export function ModeSwitcher({
   shortcuts,
 }: ModeSwitcherProps): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null)
-  const indicator = useSlidingIndicator(root, '[data-state="on"]', value, 10)
+  // aria-checked, not data-state: each mode's Tooltip (DF393) sets the trigger's data-state
+  const indicator = useSlidingIndicator(root, SELECTED_ITEM, value, 10)
   return (
     <ToggleGroup.Root
       ref={root}

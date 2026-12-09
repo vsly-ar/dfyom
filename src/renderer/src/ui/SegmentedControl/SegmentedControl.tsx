@@ -4,7 +4,7 @@
 import { ToggleGroup } from 'radix-ui'
 import { useRef, type ReactNode } from 'react'
 import { Tooltip } from '../Tooltip/Tooltip'
-import { useSlidingIndicator } from '../useSlidingIndicator'
+import { SELECTED_ITEM, useSlidingIndicator } from '../useSlidingIndicator'
 import styles from './SegmentedControl.module.css'
 
 export interface SegmentedOption<V extends string> {
@@ -59,7 +59,9 @@ export function SegmentedControl<V extends string>({
   'aria-describedby': describedBy,
 }: SegmentedControlProps<V>): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null)
-  const thumb = useSlidingIndicator(root, '[data-state="on"]', value, 0, wrap)
+  // the selected item by aria-checked, never data-state: a Tooltip around an item (fullLabel)
+  // sets the trigger's data-state ("closed") over the toggle's "on", and the thumb went hidden
+  const thumb = useSlidingIndicator(root, SELECTED_ITEM, value, 0, wrap)
   return (
     <ToggleGroup.Root
       ref={root}

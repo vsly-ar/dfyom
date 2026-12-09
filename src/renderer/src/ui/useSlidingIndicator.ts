@@ -3,6 +3,13 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 
 /**
+ * The selected item of a single-choice Radix ToggleGroup (role radio). Not `[data-state="on"]`: a
+ * Tooltip trigger wrapping the item (asChild) puts its own data-state ("closed") on the same
+ * button, so the selected item lost its "on" and the indicator went hidden (HL7, DF393).
+ */
+export const SELECTED_ITEM = '[aria-checked="true"]'
+
+/**
  * Measures the element matching `selector` inside `root` whenever `key` changes or the root
  * resizes, and returns the indicator's style. `inset` shrinks it on both sides (px). Hidden
  * until the first measurement; the first placement and resizes jump, selection changes slide.
