@@ -602,6 +602,34 @@ describe('library copies', () => {
     )
   })
 
+  it('QoL DF369: assigns one tool to several operations in one undo step', async () => {
+    const s = await planSetup()
+    const planId = await s.create()
+    const ids = opsOf(s.plan(planId)).map((o) => o.id)
+    const [first, ...rest] = ids
+    const depth = s.d.history.undoable.length
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: first!,
+      toolLibraryItemId: s.tools.flat4,
+      also: rest,
+    })
+    expect(s.d.history.undoable.length).toBe(depth + 1)
+    const p = s.plan(planId)
+    const tools = new Set(opsOf(p).map((o) => o.tool))
+    expect(tools.size).toBe(1)
+    expect(opsOf(p).every((o) => o.toolSource === 'plan')).toBe(true)
+    // an unknown operation refuses the whole assignment
+    await s.undo()
+    const before = s.plan(planId)
+    await s.failWith(
+      'plan.tool.assign',
+      { planId, planOperationId: first!, toolLibraryItemId: s.tools.flat4, also: ['nope1'] },
+      'input.malformed',
+    )
+    expect(s.plan(planId)).toEqual(before)
+  })
+
   it('plan.machine.set takes a copy and replaces the previous one', async () => {
     const s = await planSetup()
     const planId = await s.create()

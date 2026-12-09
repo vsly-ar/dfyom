@@ -21,12 +21,18 @@ import type { UnitSystem } from '../../../../core/project/document'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { displayQuantity, issuesAt, unmatchedIssues } from '../../library/form'
+import {
+  DEFAULT_STOCK_MATERIAL,
+  displayQuantity,
+  issuesAt,
+  newStockMaterial,
+  unmatchedIssues,
+} from '../../library/form'
 import { issueMessages } from '../../library/LibraryForm'
 import { LibraryLink } from '../../library/LibraryLink'
 import { designMessages } from '../../messages/design'
 import { libraryMessages } from '../../messages/library'
-import { useLibraryVersion } from '../../shell/ShellContext'
+import { useLibraryVersion, useSettings, useShell } from '../../shell/ShellContext'
 import {
   Icon,
   ApplyScope,
@@ -131,6 +137,12 @@ export function StockSetup({
   dialog: StockDialogProps
 }): React.JSX.Element {
   const call = useCommand()
+  const { settings } = useShell()
+  // QoL DF366: a new part starts from the last stock created here (its library stock when it is
+  // still in the library, else its size in these units and its material); edits start from the part
+  const lastStock = useSettings((st) => st.settings.lastStock)
+  const last = edit === undefined && lastStock !== null ? lastStock : undefined
+  const lastSize = last !== undefined && last.units === units ? last.size : undefined
   const fallbackName = edit?.partName ?? initialName ?? m.firstPartName(projectName)
   const [partName, setPartName] = useState(fallbackName)
   const [library, setLibrary] = useState<readonly LibraryStock[]>([])
@@ -138,14 +150,22 @@ export function StockSetup({
   const [size, setSize] = useState(() =>
     edit !== undefined
       ? [edit.length, edit.width, edit.thickness]
-      : DEFAULT_SIZE[units].map((s) => parseLength(s, units)),
+      : (lastSize ?? DEFAULT_SIZE[units]).map((s) => parseLength(s, units)),
   )
   // bumped when a library stock fills the fields, so the inputs show the new values
   const [fill, setFill] = useState(0)
-  const [material, setMaterial] = useState(edit?.material.name ?? '6061-T6')
-  const [materialClass, setMaterialClass] = useState<MaterialClass>(
-    edit?.material.class ?? 'aluminum',
+  // without an edit or a remembered stock: the library's most used material, else birch plywood
+  // (DF358, `newStockMaterial`, as the Library's New stock), set when the library first loads
+  const [material, setMaterial] = useState(
+    edit?.material.name ?? last?.material.name ?? DEFAULT_STOCK_MATERIAL.name,
   )
+  const [materialClass, setMaterialClass] = useState<MaterialClass>(
+    edit?.material.class ?? last?.material.class ?? DEFAULT_STOCK_MATERIAL.class,
+  )
+  // every stock item of the library (variants and other shapes too), for the common material
+  const allStock = useRef<readonly LibraryItemDTO[]>([])
+  // the last library stock is chosen once, when the list first loads
+  const preselected = useRef(false)
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [failures, setFailures] = useState(0)
@@ -167,22 +187,12 @@ export function StockSetup({
   const reload = async (): Promise<readonly LibraryStock[]> => {
     const r = await call('library.stock.list', {})
     if (!r.ok) return library
-    const items = ((r.value as { items: LibraryItemDTO[] }).items ?? []).filter(
+    allStock.current = (r.value as { items: LibraryItemDTO[] }).items ?? []
+    const items = allStock.current.filter(
       (i): i is LibraryItemDTO & { kind: 'stock' } => i.kind === 'stock' && i.shape === 'block',
     ) as LibraryStock[]
     return stockOrder(items)
   }
-
-  useEffect(() => {
-    let live = true
-    void reload().then((items) => {
-      if (live) setLibrary(items)
-    })
-    return () => {
-      live = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read on library changes only
-  }, [call, libraryVersion])
 
   const item = itemId === null ? undefined : library.find((i) => i.id === itemId)
   const parentOf = (i: LibraryStock) =>
@@ -203,6 +213,30 @@ export function StockSetup({
     setMaterialClass(chosen.material.class)
     setFill((n) => n + 1)
   }
+
+  useEffect(() => {
+    let live = true
+    void reload().then((items) => {
+      if (!live) return
+      setLibrary(items)
+      if (preselected.current) return
+      preselected.current = true
+      const id = last?.libraryItemId
+      if (id !== undefined && items.some((i) => i.id === id)) choose(id, items)
+      else if (edit === undefined && last === undefined) {
+        const common = newStockMaterial(
+          allStock.current.map((i) => ('material' in i ? { material: i.material } : {})),
+        )
+        setMaterial(common.name)
+        setMaterialClass(common.class)
+        setFill((n) => n + 1)
+      }
+    })
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read on library changes only
+  }, [call, libraryVersion])
 
   const [l, w, t] = size as [Quantity, Quantity, Quantity]
   const summary = m.summary(l.source, w.source, t.source)
@@ -236,6 +270,14 @@ export function StockSetup({
     )
     setBusy(false)
     if (!r.ok) return failed(r.error)
+    settings.getState().update({
+      lastStock: {
+        ...(item !== undefined && !changed ? { libraryItemId: item.id } : {}),
+        units,
+        size: [l.source, w.source, t.source],
+        material: { name: material.trim() || m.classes[materialClass], class: materialClass },
+      },
+    })
     onCreated?.((r.value as { partId: string }).partId)
   }
 

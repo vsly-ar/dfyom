@@ -100,6 +100,28 @@ const designOrder = (ops: readonly { designOperationIds: readonly string[] }[]) 
   ops.map((o) => o.designOperationIds.join('+'))
 
 describe('Tool changes (DF66)', () => {
+  it('QoL DF369: the run\u2019s tool opens Replace tool; a choice assigns it to the whole run', async () => {
+    const t = await renderTop()
+    const run = t.runs()[1]!
+    const ids = t
+      .top()
+      .operations.filter(
+        (o) => o.designOperationIds[0]?.startsWith('drill') && o.designOperationIds[0] !== 'drill2',
+      )
+      .map((o) => o.id)
+    await t.user.click(within(run).getByRole('button', { name: 'Replace Drill 6 in 2 operations' }))
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.length).toBeGreaterThan(0)
+    await t.user.click(items[0]!)
+    await waitFor(() => expect(t.callsOf('plan.tool.assign')).toHaveLength(1))
+    expect(t.callsOf('plan.tool.assign')[0]).toMatchObject({
+      planId: t.planId,
+      planOperationId: ids[0],
+      also: [ids[1]],
+    })
+    await expectNoAxeViolations(t.inspector())
+  })
+
   it('lists the tool runs with tool, operations and time; the kept tool is no change', async () => {
     const t = await renderTop()
     // Top: Flat 6 (facing) · Drill 6 (2 drillings) · Flat 4 · Bull 6 (pocket) · Flat 6 (profile)

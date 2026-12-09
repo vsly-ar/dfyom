@@ -250,4 +250,21 @@ describe('Apply', () => {
     )
     expect(t.applies()).toBe(1)
   })
+
+  it('QoL DF370: while the plan waits for Apply, Generate reads "Apply and generate" and does both', async () => {
+    const t = await renderApp({ plan: true, mode: 'plan' })
+    await within(t.nav()).findByRole('combobox', { name: 'Plan status' })
+    await act(async () => {
+      await t.edit({ depth: '7' })
+    })
+    const button = await within(t.nav()).findByRole('button', { name: 'Apply and generate' })
+    await t.user.click(button)
+    await waitFor(() =>
+      expect(t.bridge.calls.some((c) => c.name === 'plan.toolpath.generate')).toBe(true),
+    )
+    const names = t.bridge.calls.map((c) => c.name)
+    expect(names.indexOf('project.apply')).toBeGreaterThanOrEqual(0)
+    expect(names.indexOf('project.apply')).toBeLessThan(names.indexOf('plan.toolpath.generate'))
+    await within(t.nav()).findByRole('button', { name: 'Generate toolpaths' })
+  })
 })

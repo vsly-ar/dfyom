@@ -898,6 +898,12 @@ export const planMessages = {
   },
   toolChanges: {
     title: 'Tool changes',
+    /** QoL DF369: the run's tool menu (one assignment for the whole run). */
+    replaceTool: 'Replace tool',
+    replaceToolOf: (tool: string, n: number) =>
+      `Replace ${tool} in ${plural(n, 'operation', 'operations')}`,
+    toolsLoading: 'Loading tools',
+    noTools: 'No suitable tool',
     count: (n: number) => (n === 0 ? 'No tool change' : plural(n, 'tool change', 'tool changes')),
     listLabel: (setup: string) => `Tool runs of ${setup} in machining order`,
     /** "Ø 6 mm · Flat end mill" */
@@ -1009,6 +1015,8 @@ export const planMessages = {
   toolpaths: {
     title: 'Toolpaths',
     generate: 'Generate toolpaths',
+    /** QoL DF370: the plan waits for Apply; one click applies, then generates. */
+    applyAndGenerate: 'Apply and generate',
     generating: 'Generating toolpaths…',
     progress: 'Toolpath progress',
     state: {

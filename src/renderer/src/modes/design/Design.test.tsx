@@ -153,7 +153,9 @@ describe('design mode', () => {
       partRow.compareDocumentPosition(within(navigator()).getAllByRole('heading')[0]!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
-    expect(within(navigator()).getByText(/^Stock: 120 × 60 × 20 · 6061-T6$/)).toBeInTheDocument()
+    expect(
+      within(navigator()).getByText(/^Stock: 120 × 60 × 20 · Birch plywood$/),
+    ).toBeInTheDocument()
     const part = Object.values(d.doc.parts)[0]!
     expect(part.name).toBe('Bracket 1')
     const snap = d.doc.snapshots[part.stock]!
@@ -168,7 +170,7 @@ describe('design mode', () => {
       ).items,
     ).toHaveLength(0)
     // DF96: the own block is named after its material class and material, not "Block"
-    expect((snap.values as { name: string }).name).toBe('Aluminium 6061-T6 120 × 60 × 20')
+    expect((snap.values as { name: string }).name).toBe('Sheet good Birch plywood 120 × 60 × 20')
     // the read-out opens the Stock dialog again, now to change the stock (DF95)
     await user.click(within(navigator()).getByRole('button', { name: /^Stock: 120/ }))
     const again = await screen.findByRole('dialog', { name: 'Stock' })

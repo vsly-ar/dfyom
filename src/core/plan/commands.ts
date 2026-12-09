@@ -1893,30 +1893,37 @@ const toolAssign = defineCommand({
     "Assign a library tool to a plan operation (plan takes or reuses a copy), reset its preset; toolSource 'plan': rebuilds keep it.",
   title: () => 'Assign tool',
   machine: false,
-  args: z.object({ ...PlanOpArg, toolLibraryItemId: ItemIdSchema }),
+  args: z.object({
+    ...PlanOpArg,
+    toolLibraryItemId: ItemIdSchema,
+    // QoL DF369: a tool run's operations at once, one undo step
+    also: z.array(PlanRecordIdSchema).max(500).optional().describe('More operations'),
+  }),
   result: Empty,
   run(draft, args, ctx) {
     const where = 'plan.tool.assign'
     const loaded = loadedFor(draft, args.planId, where)
     if (loaded.isErr()) return loaded
-    const index = findPlanOperation(loaded.unwrap(), args.planOperationId, where)
-    if (index.isErr()) return index
-    if (cutIds(loaded.unwrap().dto).has(args.planOperationId))
-      return cutLocked(loaded.unwrap().dto, index.unwrap().op, where)
+    const ids = [args.planOperationId, ...(args.also ?? [])]
+    for (const id of ids) {
+      const index = findPlanOperation(loaded.unwrap(), id, where)
+      if (index.isErr()) return index
+      if (cutIds(loaded.unwrap().dto).has(id))
+        return cutLocked(loaded.unwrap().dto, index.unwrap().op, where)
+    }
     const item = libraryItem(ctx, 'tool', args.toolLibraryItemId, 'toolLibraryItemId', where)
     if (item.isErr()) return item
     const plan = plainCopy(loaded.unwrap().dto)
-    const r = assignTool(plan, args.planOperationId, item.unwrap(), {
-      ids: ctx.ids,
-      now: nowIso(ctx),
-    })
-    if (r.isErr()) return Err(r.unwrapErr().withContext(where))
-    // a deliberate plan decision: wins over the design tool field (plan-v0.2.md § Tool resolution)
-    const ref = findPlanOperation(plan, args.planOperationId, where)
-    if (ref.isOk()) {
-      const op = plan.setups[ref.unwrap().setup]!.operations[ref.unwrap().index]!
-      op.toolSource = 'plan'
-      delete op.designToolChanged
+    for (const id of ids) {
+      const r = assignTool(plan, id, item.unwrap(), { ids: ctx.ids, now: nowIso(ctx) })
+      if (r.isErr()) return Err(r.unwrapErr().withContext(where))
+      // a deliberate plan decision: wins over the design tool field (plan-v0.2.md § Tool resolution)
+      const ref = findPlanOperation(plan, id, where)
+      if (ref.isOk()) {
+        const op = plan.setups[ref.unwrap().setup]!.operations[ref.unwrap().index]!
+        op.toolSource = 'plan'
+        delete op.designToolChanged
+      }
     }
     writePlan(draft, plan)
     return Ok({})

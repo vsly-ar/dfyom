@@ -21,6 +21,13 @@ export const APPLY_SHORTCUT = IS_MAC ? '⌘↵' : 'Ctrl+Enter'
 /** Apply's `aria-keyshortcuts`. */
 export const APPLY_KEY_SHORTCUTS = IS_MAC ? 'Meta+Enter' : 'Control+Enter'
 
+/** QoL DF368: `aria-keyshortcuts` of Generate toolpaths, Export gCode…, Duplicate and Add…. */
+const MOD = IS_MAC ? 'Meta' : 'Control'
+export const GENERATE_KEY_SHORTCUTS = `${MOD}+G`
+export const EXPORT_KEY_SHORTCUTS = `${MOD}+E`
+export const DUPLICATE_KEY_SHORTCUTS = `${MOD}+D`
+export const ADD_KEY_SHORTCUTS = `${MOD}+Shift+A`
+
 /** Typing targets: inputs, text areas, editable content and ARIA text boxes. */
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false

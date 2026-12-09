@@ -219,6 +219,10 @@ Rules for [ui.md](../conventions/ui.md) once accepted.
 
 - **Accessible name** "Apply 3 changes"; `aria-keyshortcuts="Meta+Enter"` (macOS) or `"Control+Enter"`. A polite live region announces "3 changes not applied" (debounced 1 s) and "Changes applied" / "Apply failed".
 
+### Apply and generate (DF370)
+
+QoL research 2026-12-08 #7: after a tool edit from Plan the draft plan waits for Apply, and Generate alone would make toolpaths of the old plan. While the plan waits (`pendingApply`), the plan navigator's Generate button reads **Apply and generate** (primary, `check-all` icon): one click runs `project.apply`, waits for its jobs, then generates (`plan-store.generate(planId, { applyFirst })`). Apply stays a separate concept (the toolbar's Apply and "Apply now" are unchanged); Export already applies first ([Implicit apply](#implicit-apply)). Test: `Apply.test.tsx`.
+
 ### Tooltip
 
 Rich tooltip (after `--delay-tooltip`), concept first, then the list:

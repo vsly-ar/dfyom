@@ -697,6 +697,38 @@ function valueOf(q: Quantity, delta: Rational): AppResult<Quantity> {
 const LINE_PATH =
   /^paths\.(\d+)\.((?:center|(?:segment|arc)\.(?:start|through|end))\.([01])|rotation)$/
 
+/**
+ * Operation `op` moved by `[du, dv]` mm in its face frame (a Clones instance without flips; QoL
+ * DF365 Duplicate): every position quantity shifted as `valueOf` does (literals keep their unit).
+ */
+export function translatedOperation(
+  op: Operation,
+  offset: readonly [number, number],
+): AppResult<Operation> {
+  const delta = [exactMm(offset[0]), exactMm(offset[1])] as const
+  let moved = op
+  for (const { path, value } of quantityParams(op)) {
+    const line = LINE_PATH.exec(path)
+    const axis =
+      POSITION[path] ?? (line?.[3] === undefined ? undefined : (Number(line[3]) as 0 | 1))
+    if (axis === undefined) continue
+    const q = valueOf(value, delta[axis])
+    if (q.isErr()) return Err(q.unwrapErr().prefixIssues(...path.split('.')))
+    moved = withParam(moved, path, q.unwrap())
+  }
+  return Ok(moved)
+}
+
+/** A quantity record moved by `mm` (a feature's `center` coordinate, QoL DF365 Duplicate). */
+export function translatedQuantityDto(
+  dto: z.output<typeof QuantityDtoSchema>,
+  mm: number,
+): AppResult<z.output<typeof QuantityDtoSchema>> {
+  return Quantity.fromDTO(dto)
+    .andThen((q) => valueOf(q, exactMm(mm)))
+    .map((q) => q.toDTO())
+}
+
 /** The shape a rotation path turns: an operation's shape or a Line's path. */
 function rotatedShape(op: Operation, path: string): Shape | undefined {
   if (path === 'shape.rotation' && 'shape' in op) return op.shape

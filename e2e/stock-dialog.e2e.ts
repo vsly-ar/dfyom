@@ -57,7 +57,7 @@ test('stock dialog: library stock, save as variant, own block, part row above Op
   // Save to library adds the block and chooses it; its material is locked then
   await setup.getByRole('button', { name: 'Save to library' }).click()
   const from = setup.getByRole('combobox', { name: 'From library' })
-  await expect(from).toContainText('Aluminium 6061-T6 100 × 60 × 20')
+  await expect(from).toContainText('Sheet good Birch plywood 100 × 60 × 20')
   await expect(setup.getByRole('textbox', { name: 'Material name' })).toHaveAttribute('readonly')
   await expect(setup.getByRole('button', { name: 'Save to library' })).toBeDisabled()
 
@@ -67,14 +67,14 @@ test('stock dialog: library stock, save as variant, own block, part row above Op
   const ask = page.getByRole('dialog', { name: 'Save to library' })
   await ask.getByRole('button', { name: 'Save as variant' }).click()
   await expect(ask).toBeHidden()
-  await expect(from).toContainText('Aluminium 6061-T6 100 × 60 × 20 · 50 × 60 × 20')
+  await expect(from).toContainText('Sheet good Birch plywood 100 × 60 × 20 · 50 × 60 × 20')
 
   if (RENDERS) {
     for (const t of ['light', 'dark'] as const) {
       await closeDialog(stock, 'Cancel')
       await theme(page, t)
       stock = await openPartSetup(page, 'Stock')
-      await choose(page, setup, 'From library', 'Aluminium 6061-T6 100 × 60 × 20')
+      await choose(page, setup, 'From library', 'Sheet good Birch plywood 100 × 60 × 20')
       await setField(setup, 'Length (X)', '80')
       await page.waitForTimeout(400)
       await page.screenshot({ path: `${rendersDir}/df13-stock-${t}.png` })
@@ -90,7 +90,7 @@ test('stock dialog: library stock, save as variant, own block, part row above Op
 
   // the variant unchanged: Create part links the part's copy to it
   stock = await openPartSetup(page, 'Stock')
-  await choose(page, setup, 'From library', 'Aluminium 6061-T6 100 × 60 × 20 · 50 × 60 × 20')
+  await choose(page, setup, 'From library', 'Sheet good Birch plywood 100 × 60 × 20 · 50 × 60 × 20')
   await page
     .getByRole('dialog', { name: 'Stock' })
     .getByRole('button', { name: 'Create part' })
@@ -143,12 +143,12 @@ test('stock dialog: library stock, save as variant, own block, part row above Op
   await lib.getByRole('tab', { name: 'Stock' }).click()
   const grid = lib.getByRole('grid', { name: 'Stock' })
   const variant = grid.getByRole('row', {
-    name: 'Aluminium 6061-T6 100 × 60 × 20 · 50 × 60 × 20, variant of Aluminium 6061-T6 100 × 60 × 20',
+    name: 'Sheet good Birch plywood 100 × 60 × 20 · 50 × 60 × 20, variant of Sheet good Birch plywood 100 × 60 × 20',
   })
   await variant.click()
   const editor = lib.getByRole('region', { name: 'Item editor' })
   await expect(
-    editor.getByRole('button', { name: 'Variant of Aluminium 6061-T6 100 × 60 × 20' }),
+    editor.getByRole('button', { name: 'Variant of Sheet good Birch plywood 100 × 60 × 20' }),
   ).toBeVisible()
   if (RENDERS)
     for (const t of ['light', 'dark'] as const) {

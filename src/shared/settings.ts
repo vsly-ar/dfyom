@@ -9,6 +9,7 @@
 import { z } from 'zod'
 import { AnchorDtoSchema } from '../core/design/part.dto'
 import { UnitSystemSchema } from '../core/project/document'
+import { MATERIAL_CLASSES } from '../core/library/item'
 import { APP_MODES } from '../core/modes'
 import { BACK_OFF_DEFAULT_MM, BACK_OFF_MAX_MM, BACK_OFF_MIN_MM } from '../core/run/back-off'
 import { BED_MAP_AGE } from '../core/run/bed-map'
@@ -238,6 +239,23 @@ const fields = {
    * card (docs/conventions/ui.md#plan-start-df29). `null`: none yet. Only plan mode writes it.
    */
   lastMachine: z.string().min(1).nullable(),
+  /**
+   * QoL DF366: the stock of the last part created with the Stock dialog (its library stock, else
+   * its size as typed and its material); the dialog starts from it
+   * (docs/conventions/ui.md#stock-dialog-df11df13). `null`: none yet. Only the Stock dialog writes it.
+   */
+  lastStock: z
+    .object({
+      libraryItemId: z.string().min(1).max(200).optional(),
+      units: UnitSystemSchema,
+      size: z.tuple([
+        z.string().min(1).max(64),
+        z.string().min(1).max(64),
+        z.string().min(1).max(64),
+      ]),
+      material: z.object({ name: z.string().min(1).max(200), class: z.enum(MATERIAL_CLASSES) }),
+    })
+    .nullable(),
   /** Jog hotkey style in Run mode (DF88, docs/conventions/ui.md#jog-hotkeys). */
   jogKeys: z.enum(JOG_KEY_STYLES),
   /**
@@ -368,6 +386,7 @@ export const AppSettingsSchema = z.object({
   autoApplyDelay: fields.autoApplyDelay.default(10),
   sidePanels: fields.sidePanels.default({}),
   lastMachine: fields.lastMachine.default(null),
+  lastStock: fields.lastStock.catch(null).default(null),
   jogKeys: fields.jogKeys.default('game'),
   skipHomeConfirm: fields.skipHomeConfirm.default([]),
   autoReconnect: fields.autoReconnect.default(true),
@@ -423,6 +442,7 @@ export function mergeSettings(
     autoApplyDelay: patch.autoApplyDelay ?? current.autoApplyDelay,
     sidePanels: { ...current.sidePanels, ...(patch.sidePanels ?? {}) },
     lastMachine: patch.lastMachine === undefined ? current.lastMachine : patch.lastMachine,
+    lastStock: patch.lastStock === undefined ? current.lastStock : patch.lastStock,
     jogKeys: patch.jogKeys ?? current.jogKeys,
     skipHomeConfirm: patch.skipHomeConfirm ?? current.skipHomeConfirm,
     autoReconnect: patch.autoReconnect ?? current.autoReconnect,

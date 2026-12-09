@@ -24,7 +24,7 @@ import { libraryMessages } from '../messages/library'
 import type { SettingsStore } from '../state/settings'
 import {
   commandInput,
-  commonMaterial,
+  newStockMaterial,
   copyName,
   defaultStockValues,
   defaultValues,
@@ -479,16 +479,15 @@ export function createLibraryStore(deps: {
       newItem(kind, type) {
         const k = kind ?? get().tab
         guard(() => {
-          // DF358: a new stock follows the library's most used material (birch plywood first)
-          const material =
-            k === 'stock'
-              ? commonMaterial(
-                  get().lists.stock.items as readonly { material?: StockDraft['material'] }[],
-                )
-              : undefined
+          // DF358: a new stock follows the library's most used material, else birch plywood
           const values =
-            k === 'stock' && material !== undefined
-              ? defaultStockValues(get().units(), material)
+            k === 'stock'
+              ? defaultStockValues(
+                  get().units(),
+                  newStockMaterial(
+                    get().lists.stock.items as readonly { material?: StockDraft['material'] }[],
+                  ),
+                )
               : defaultValues(k, get().units(), type)
           // a default name never repeats another item's (a tool's follows type and size; DF47)
           const taken = get().lists[k].items.map((i) => i.name)

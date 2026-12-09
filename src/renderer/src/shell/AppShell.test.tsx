@@ -324,6 +324,7 @@ describe('AppShell', () => {
         autoApplyDelay: 10,
         sidePanels: {},
         lastMachine: null,
+        lastStock: null,
         jogKeys: 'game',
         skipHomeConfirm: [],
         autoReconnect: true,

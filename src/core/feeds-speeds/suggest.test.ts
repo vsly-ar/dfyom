@@ -165,15 +165,30 @@ describe('shipped material table: golden cases against the cited charts', () => 
     expect(value(s.stepdown)).toBeCloseTo(6.35 * 0.75, 9)
   })
 
-  it('HSS, drills, end mills ≤ 3 mm in metal and under 1 mm have no data (feeds.noData → strategy/preset fallback)', () => {
+  it('HSS, drills and end mills under 1 mm have no data (feeds.noData → strategy/preset fallback)', () => {
     const drill = tool({ type: 'drill', diameter: len('5'), pointAngle: deg('118') })
     for (const s of [
       shipped({ tool: tool({ toolMaterial: 'hss' }) }),
       shipped({ tool: drill, engagement: { kind: 'drill' } }),
-      shipped({ tool: tool({ diameter: len('3') }) }), // aluminium: Harvey prints nothing below 1/8"
+      shipped({ tool: tool({ diameter: len('0.8') }) }), // aluminium
       shipped({ tool: tool({ diameter: len('0.8') }), materialClass: 'softwood' }),
     ])
       expect(codes(s)).toEqual(['feeds.noData'])
+  })
+
+  it('QoL DF371: 3 mm end mill in aluminium: the 1/8" chip load × D / 3.175 (fzScale)', () => {
+    // Harvey prints nothing below 1/8": the empty ≤ 3 mm band of a metal row scales the 1/8" value
+    const s = shipped({ tool: tool({ diameter: len('3') }) })
+    expect(codes(s)).not.toContain('feeds.noData')
+    const at8th = shipped({ tool: tool({ diameter: len('3.175') }) })
+    expect(s.display.unwrap().fz).toBeCloseTo(at8th.display.unwrap().fz * (3 / 3.175), 9)
+    const scale = s.feedRate.unwrap().derivation.find((d) => d.step === 'fzScale')
+    expect(scale?.formula).toContain('3.175')
+    // 3–3.175 mm keep the unscaled 1/8" value, as before
+    const at31 = shipped({ tool: tool({ diameter: len('3.1') }) })
+    expect(at31.display.unwrap().fz).toBeCloseTo(at8th.display.unwrap().fz, 9)
+    // 1 mm resolves too
+    expect(codes(shipped({ tool: tool({ diameter: len('1') }) }))).not.toContain('feeds.noData')
   })
 
   it('3 mm 2F carbide flat slotting plywood, hobby: Amana MDF 1/16" chip load (DF39)', () => {

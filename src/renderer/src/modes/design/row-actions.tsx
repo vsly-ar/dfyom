@@ -20,6 +20,8 @@ import { clonesSource } from './feature-view'
 import { listRefusal } from './list-refusal'
 import { disabledOf, type DesignPart } from './model'
 import { useCommand } from './useDesign'
+import { duplicateTarget, useDuplicate } from './useDuplicate'
+import { shortcutLabel } from '../../shell/shortcuts'
 
 const m = designMessages
 const f = m.features
@@ -44,6 +46,7 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
   const setClonesDraft = useUi((s) => s.setClonesDraft)
   const setClonesRow = useUi((s) => s.setClonesRow)
   const leaveDraft = useLeaveClonesDraft()
+  const duplicate = useDuplicate(part, onRefused)
   const partId = part.dto.id
 
   // Chamfer: `design.chamfer.add` with the core defaults (width 0.5 mm / 1/64″, 90°) on this edge,
@@ -114,6 +117,15 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
         label: f.chamfer,
         icon: <Icon name="chamfer" />,
         onSelect: () => void chamfer(op.id),
+      })
+    // QoL DF365: an independent copy beside it, selected (Cmd/Ctrl+D on the selection too)
+    const copyOf = duplicateTarget(part, id)
+    if (copyOf !== undefined)
+      items.push({
+        label: f.duplicateRow,
+        icon: <Icon name="copy" />,
+        shortcut: shortcutLabel('D'),
+        onSelect: () => void duplicate(copyOf),
       })
     // Make Clones… opens the draft in the inspector for this row (ui.md § Clones): no rows at
     // first, nothing written until "Make clones" or leaving it (DF240 CU3); a first row puts one

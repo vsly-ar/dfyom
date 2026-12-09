@@ -790,7 +790,11 @@ export function settle(
 }
 
 /** Writes operations whose DTO changed (and appended ones) to the draft. */
-function writeOperations(draft: Draft<ProjectDoc>, partId: string, ops: readonly Operation[]) {
+export function writeOperations(
+  draft: Draft<ProjectDoc>,
+  partId: string,
+  ops: readonly Operation[],
+) {
   const list = draft.parts[partId]!.operations
   writeOperationList(list, ops)
   // a removed operation shortens the list
@@ -829,7 +833,7 @@ export function writeFeatures(
   }
 }
 
-function nextNumber(part: Part, kind: OperationKind): number {
+export function nextNumber(part: Part, kind: OperationKind): number {
   const prefix = ID_PREFIX[kind]
   let max = 0
   for (const o of part.operations)

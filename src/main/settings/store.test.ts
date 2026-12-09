@@ -42,6 +42,7 @@ describe('settings store', () => {
       autoApplyDelay: 10,
       sidePanels: {},
       lastMachine: 'machine-1',
+      lastStock: null,
       jogKeys: 'game',
       skipHomeConfirm: [],
       autoReconnect: true,

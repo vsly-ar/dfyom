@@ -14,8 +14,16 @@ import type { SessionCallResult } from './session'
 
 const ui = uiSource()
 
-/** Flat 3 without presets: no feeds data in aluminium (the ≤ 3 mm metal band is empty). */
-const flat3 = () => ({ ...flat4(), name: 'Flat 3', diameter: len('3') })
+/**
+ * Flat 3 without presets, of HSS: no feeds data (HSS has none; since QoL DF371 a carbide Flat 3 in
+ * aluminium resolves by the 1/8" chip load × D / 3.175).
+ */
+const flat3 = () => ({
+  ...flat4(),
+  name: 'Flat 3',
+  diameter: len('3'),
+  toolMaterial: 'hss' as const,
+})
 
 /**
  * A Ø3.6 circle pocket (only Flat 3 fits) repeated by a 10 × 10 grid: 100 instances (one plan

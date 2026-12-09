@@ -242,6 +242,17 @@ export function defaultStockValues(
   }
 }
 
+/**
+ * DF358 / QoL DF366: the material of a new stock without anything to start from: the library's most
+ * used (`commonMaterial`), else birch plywood. The Library's New stock and a new part's Stock dialog
+ * (without a remembered `lastStock`) both use it, so they agree.
+ */
+export function newStockMaterial(
+  items: readonly { readonly material?: StockDraft['material'] | undefined }[],
+): StockDraft['material'] {
+  return commonMaterial(items) ?? DEFAULT_STOCK_MATERIAL
+}
+
 /** DF358: the material most of the library's stock items use (the first such on a tie). */
 export function commonMaterial(
   items: readonly { readonly material?: StockDraft['material'] | undefined }[],
