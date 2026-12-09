@@ -110,7 +110,7 @@ export function planeIssues(planes: readonly UserPlane[]): Issue[] {
 
 /**
  * Why an operation cannot stand on a plane (SM-10b: a whole-face facing, a blind pocket, a
- * drilling; DF407: a profile without tabs when through); undefined when it can.
+ * drilling; DF407: a profile without tabs when through; DF408: a chamfer); undefined when it can.
  */
 export function planeRefusal(op: Operation): string | undefined {
   switch (op.kind) {
@@ -126,6 +126,10 @@ export function planeRefusal(op: Operation): string | undefined {
       return op.depth.isNone() && profileHasTabs(op)
         ? 'a through profile on a plane holds no tabs yet: set Tabs to 0'
         : undefined
+    // DF408: a round edge's chamfer; its edge and the faced plane are checked with the operations
+    // before it (validate.ts, planeChamferEdge, planeChamferFaced)
+    case 'chamfer':
+      return undefined
     // DF274 (engraved patterns' Fold): a Line, not through and not a joint's groove
     case 'line':
       return op.depth.kind === 'through'
@@ -133,8 +137,6 @@ export function planeRefusal(op: Operation): string | undefined {
         : op.angle !== undefined
           ? "a layer joint's groove cannot stand on a plane"
           : undefined
-    default:
-      return `a ${op.kind} cannot stand on a plane yet (facing, pocket, drilling, profile and Line can)`
   }
 }
 

@@ -30,10 +30,10 @@ type Planned = Awaited<ReturnType<typeof tiltedPlan>>
 
 /** Generates every toolpath and returns them per plan operation, with the plan and its tilt. */
 async function generated(t: Planned) {
-  // entered feeds for the drill: it has no calculator data
+  // entered feeds for the drill and the V-bit: they have no calculator data
   for (const setup of t.d.doc.plans[t.planId]!.setups)
     for (const op of setup.operations)
-      if (op.designOperationIds.some((id) => id.endsWith('_drill')))
+      if (op.designOperationIds.some((id) => id.endsWith('_drill') || id.endsWith('_countersink')))
         await t.run('plan.operation.update', {
           planId: t.planId,
           planOperationId: op.id,
@@ -222,6 +222,75 @@ describe('profiles on a plane (DF407)', () => {
       ),
     )
     expect(out.value).toMatchObject({ filePath: '/out/profiles.nc' })
+  }, 240_000)
+})
+
+describe('chamfers on a plane (DF408)', () => {
+  it('a countersink on the faced plane: the cone about the plane normal at the mouth', async () => {
+    const t = await tiltedPlan({
+      extra: async (run: Run, partId: string) => {
+        await run('library.tool.add', {
+          values: {
+            name: '90 V-bit',
+            type: 'chamferMill',
+            diameter: '12',
+            angle: '90',
+            fluteLength: '10',
+            overallLength: '60',
+            fluteCount: '2',
+          },
+        })
+        await run('design.facing.add', { partId, on: 'plane1', depth: '0' })
+        await run('design.hole.add', {
+          partId,
+          on: 'plane1',
+          center: ['70', '40'],
+          fastener: 'M4',
+          type: 'countersink',
+        })
+      },
+    })
+    const g = await generated(t)
+    const tilted = g.plan.setups[1]!
+    const { tilt } = g
+    const ids = tilted.operations.flatMap((o) => o.designOperationIds)
+    expect(ids).toEqual(expect.arrayContaining(['facing1', 'hole1_drill', 'hole1_countersink']))
+    const op = tilted.operations.find((o) => o.designOperationIds.includes('hole1_countersink'))!
+    // the V-bit cuts at the plane (Z0 on the faced plane), never below the cone's tip
+    const low = Math.min(...moves(g.toolpathOf(op.id)).map(lowZ))
+    expect(low).toBeLessThan(0)
+    expect(low).toBeGreaterThan(-6)
+
+    // the truth: the cone about the plane normal (M4: Ø4.5 edge, 2.43 wide at 90°, rim r 4.68)
+    const model = truth(g)
+    const wcs = resolveSetupFrame(
+      { direction: '+z', rotation: 0, tilt: simulateTilt(tilt) },
+      STOCK,
+    ).wcs
+    const at = (u: number, v: number, w: number): Vec3 =>
+      applyPlacement(wcs, [u - tilt.shift[0], v - tilt.shift[1], w])
+    for (const [du, dv] of [
+      [4, 0],
+      [0, 4],
+      [-4, 0],
+      [0, -4],
+    ] as const) {
+      expect(material(model, at(70 + du, 40 + dv, -0.3)), `in the cone at ${du},${dv}`).toBe(false)
+      expect(material(model, at(70 + du, 40 + dv, -1.3)), `below the cone at ${du},${dv}`).toBe(
+        true,
+      )
+      expect(material(model, at(70 + du * 1.4, 40 + dv * 1.4, -0.3)), 'outside the rim').toBe(true)
+    }
+    expect(material(model, at(70, 40, -5))).toBe(false)
+
+    const out = expectOk(
+      await t.d.dispatch(
+        'plan.export',
+        { planId: t.planId, setupId: tilted.id, target: '/out/countersink.nc' },
+        ui,
+      ),
+    )
+    expect(out.value).toMatchObject({ filePath: '/out/countersink.nc' })
   }, 240_000)
 })
 

@@ -44,6 +44,14 @@ function regionBox(op: OperationGeometry): readonly [Vec2, Vec2] | undefined {
       [op.center[0] + r, op.center[1] + r],
     ]
   }
+  // DF408: a round edge's chamfer, its rim's disc
+  if (op.kind === 'chamfer' && 'center' in op) {
+    const r = op.diameter / 2
+    return [
+      [op.center[0] - r, op.center[1] - r],
+      [op.center[0] + r, op.center[1] + r],
+    ]
+  }
   if (op.kind === 'line') return lineBox(op)
   // DF407: a profile's shape grown by its slot on every side (its cut stays inside)
   if (op.kind === 'profile') {
@@ -212,6 +220,19 @@ export function tiltedTargets(
           ...(rest.depth === undefined ? throughAt(exits[i], lift) : { depth: lift + rest.depth }),
         })
         break
+      case 'chamfer':
+        // DF408: a round edge's cone at its mouth on the plane (faced first) or a floor on it
+        if (!('center' in rest))
+          return fail('internal.unexpected', 'a loop chamfer cannot stand on a plane', {
+            where: WHERE,
+            data: { operation: op.id },
+          })
+        out.push({
+          ...rest,
+          center: [rest.center[0] - shift[0], rest.center[1] - shift[1]],
+          onZ: rest.onZ - lift,
+        })
+        break
       case 'line':
         // DF274: engraved on the plane (faced first), its depths below it unchanged
         out.push({
@@ -232,7 +253,7 @@ export function tiltedTargets(
         })
         break
       default:
-        return fail('internal.unexpected', `a ${rest.kind} cannot stand on a plane`, {
+        return fail('internal.unexpected', `a ${op.kind} cannot stand on a plane`, {
           where: WHERE,
           data: { operation: op.id },
         })

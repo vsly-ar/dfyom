@@ -764,6 +764,12 @@ Status: design 2026-12-09 (agent, from the 2026-12-09 feature research, item 3; 
 - **UI:** Add › Profile on a selected plane (on the plane itself; a floor on it gives the plane); the profile inspector's On lists the planes.
 - **Proof:** `design/plane-commands.test.ts` (tabs refused through, Tabs 0 by default, a blind depth past the far skin refused); `plan/tilted-features.test.ts` (SM-10c's plan with the plane faced, a Ø16 through inside profile ending at the far skin under its region − 0.5 and a Ø16 × 2 blind one: the truth open through the slot from the plane to the far skin, solid beside it, the blind slot 2 deep; the export past the material, travel and holder checks); `e2e/tilted-features.e2e.ts` (hidden: a top pocket, the plane faced, a bolt hole added from the plane inspector and a through profile on it, planned on a sine vise and cut in Run's simulation through the setup change, no finding).
 
+**DF408 implemented** (2026-12-09):
+
+- **Design:** `planeRefusal` takes a chamfer; `validate.ts` checks the rest with the operations before it: on a plane only a round edge (rule `planeChamferEdge`), and a chamfer on the plane itself needs an earlier whole-plane facing of it (rule `planeChamferFaced`); one on a floor on the plane (a recessed countersink's bore) needs none. So the countersink and recessed countersink holes now resolve on a plane.
+- **Generation:** `tiltedTargets` shifts the chamfer's centre and puts its mouth at `onZ − lift`, as a Line's; its region is the rim's disc. `planeSolids` places the cone in the plane box (a loop chamfer stays refused there).
+- **Proof:** `design/plane-commands.test.ts` (a countersink on an unfaced plane refused, `planeChamferFaced`; a recessed countersink on it and a countersink on the faced plane resolve); `plan/tilted-features.test.ts` (SM-10c's plan with the plane faced and an M4 countersink on it, a 90° V-bit: the truth open inside the cone 4 mm off the axis 0.3 mm below the plane, solid 1.3 mm below and outside the rim, the drill's bore open; the export past the material, travel and holder checks).
+
 ## Optimisation metrics (SM-11)
 
 [Proposal § 5](proposal-stock-model.md#5-optimisation-engine-vision)'s metrics, measured per operation and per plan, shown in Plan and returned by `plan_get`. They score a plan for the user (and later the optimiser); none of them changes a toolpath.

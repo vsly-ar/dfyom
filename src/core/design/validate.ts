@@ -722,6 +722,27 @@ export function operationIssues(
     case 'chamfer': {
       const edge = ops.slice(0, index).find((o) => o.id === op.edgeOf)
       const edgeKind = chamferEdgeKind(edge)
+      // DF408: on a plane a round edge only, and its mouth open above: the plane itself faced
+      // first by a whole-plane facing (a floor on the plane is open)
+      // (stock-model.md#features-on-a-plane-df405df408)
+      if (plane !== undefined) {
+        c.check(
+          edgeKind === undefined || edgeKind === 'circle',
+          'edgeOf',
+          'planeChamferEdge',
+          'a chamfer on a plane bevels a round edge (a drilling, a circle pocket, an inside circle profile)',
+        )
+        if (op.on === plane)
+          c.check(
+            ops
+              .slice(0, index)
+              .some((o) => o.kind === 'facing' && o.on === plane && o.region === undefined),
+            'on',
+            'planeChamferFaced',
+            `face ${plane} first: a chamfer's mouth on a plane must be open above`,
+            { plane },
+          )
+      }
       c.check(
         edgeKind !== undefined,
         'edgeOf',
