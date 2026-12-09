@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fail, Ok, type AppResult } from '../../../shared/result'
 import { expectErrCode, expectOk } from '../../../shared/testing/result'
 import { systemTimerHost, type TimerHost } from '../clock'
+import { FakeTimers } from '../clock.fixture'
 import { FAST } from '../grbl/emulator.fixture'
 import { loopbackSerialNumber, loopbackSerialPorts } from '../grbl/loopback.fixture'
 import type { SerialPortInfo } from '../serial'
@@ -277,8 +278,11 @@ describe('auto-reconnect on the loopback port', { timeout: 60_000 }, () => {
     const second = c.ports.opened[1]!
     expect(second.emulator).toBe(c.port.emulator)
     const mpos = second.emulator.status().mpos
-    // nothing more is sent while it waits for the user
-    await new Promise((r) => setTimeout(r, 1500))
+    // nothing more is sent while it waits for the user: three more status polls go out, and
+    // nothing else (a wait on the host's own activity, not a wall-clock sleep: hardening DF432)
+    const polls = () => second.written.filter((b) => b === 0x3f).length
+    const before = polls()
+    expect(await waitFor(() => polls() >= before + 3)).toBe(true)
     expect(second.emulator.status().mpos).toEqual(mpos)
     expect(second.emulator.status().state).toBe('Alarm')
     // the exact bytes: the handshake's reads and status polls, never $H, $X, a jog or a line
@@ -757,9 +761,14 @@ describe('the pending settings restore (DF221)', { timeout: 60_000 }, () => {
   it('calibrates on a serial board with $21=0 whose hard limits are armed anyway (DF239)', async () => {
     // the user's report (2026-12-06 21:57Z): `$$` read `$20=0 $21=0`, the calibration wrote
     // nothing and the first switch raised ALARM:1; the board prints its banner after `$H`, arms
-    // its hard limits at every start and restarts by itself after ALARM:1
+    // its hard limits at every start and restarts by itself after ALARM:1.
+    // Fake wall timers (hardening DF431): the seek sees a switch at most `SEEK_LATENCY_MS` late
+    // (100 ms) and backs off by the overshoot that allows; on real timers at 5x a loaded test
+    // process saw the switch far later in machine time and ended "still pressed after backing
+    // off" (9 s of wall time; 'max' fails the same way: the jog ends before any poll)
+    const w = new FakeTimers()
     const m = memoryStore()
-    const ports = loopbackSerialPorts(systemTimerHost, {
+    const ports = loopbackSerialPorts(w, {
       emulator: {
         settings: settings({ 20: 0, 21: 0, 27: 3 }),
         homing: true,
@@ -770,24 +779,37 @@ describe('the pending settings restore (DF221)', { timeout: 60_000 }, () => {
         position: [-30, -30, -40],
         limitSwitches: { x: { min: -63, max: 3 }, y: { min: -63, max: 3 }, z: { max: 3 } },
       },
-      timeScale: 5,
     })
     const client = new MachineClient({
-      factory: inProcessHostFactory({ timers: systemTimerHost, serial: ports }),
+      factory: inProcessHostFactory({ timers: w, serial: ports }),
       logLevel: 'warn',
       settingsRestore: m.store,
     })
     clients.push(client)
+    /** `p` with the fake wall time running 10 ms per event loop turn until it settles. */
+    const pumped = async <T>(p: Promise<T>): Promise<T> => {
+      let done = false
+      void p.finally(() => (done = true))
+      while (!done) {
+        await new Promise((r) => setImmediate(r))
+        if (!done) w.advance(10)
+      }
+      return p
+    }
     expectOk(
-      await client.connect({
-        kind: 'serial',
-        path: '/dev/cu.usbmodem1101',
-        baud: 115_200,
-        machineKey: 'k',
-      }),
+      await pumped(
+        client.connect({
+          kind: 'serial',
+          path: '/dev/cu.usbmodem1101',
+          baud: 115_200,
+          machineKey: 'k',
+        }),
+      ),
     )
-    expectOk(await client.machine({ kind: 'home' }))
-    const r = expectOk(await client.machine({ kind: 'workAreaCalibrate', axes: ['x'] })) as {
+    expectOk(await pumped(client.machine({ kind: 'home' })))
+    const r = expectOk(
+      await pumped(client.machine({ kind: 'workAreaCalibrate', axes: ['x'] })),
+    ) as {
       axes: { travel: number }[]
     }
     expect(r.axes[0]!.travel).toBeGreaterThan(60)

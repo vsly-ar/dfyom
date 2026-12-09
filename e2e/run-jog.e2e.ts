@@ -154,13 +154,17 @@ test('jog (DF88): click = step, custom step, hold = continuous, WASD, Escape, ze
   await page.keyboard.press('Escape')
   await expect(machine.getByText('Idle')).toBeVisible()
   await page.keyboard.up('a')
-  // typing never jogs
+  // typing never jogs: a jog the keys had started would run before a step clicked after them, so
+  // once that step is done Y is still where it was (a positive signal, not a fixed wait: DF432)
   const before = await at('Machine position Y')
   await custom.fill('')
   await custom.pressSequentially('ww')
-  await page.waitForTimeout(600)
-  expect(await at('Machine position Y')).toBe(before)
   await custom.press('Escape')
+  const x0 = await at('Machine position X')
+  await navigator.getByRole('button', { name: 'Jog X+' }).click()
+  await expect.poll(() => at('Machine position X')).toBeGreaterThan(x0)
+  await expect(machine.getByText('Idle')).toBeVisible()
+  expect(await at('Machine position Y')).toBe(before)
 
   // zero per axis with the "0" buttons beside the axis letters
   await dro.getByRole('button', { name: 'Set X zero' }).click()

@@ -1,0 +1,1100 @@
+// Run mode UI: resuming, the pre-flight, tool changes, run failures, setups and alignment, against
+// the fake bridge (run-mode.fixture.tsx: a project with a real plan and a scripted machine). One of
+// the RunMode*.test.tsx files, split by topic so they run in parallel (hardening DF434). Doc:
+// docs/conventions/ui.md#run-mode-safety-ui, #testing
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import type { RecordEntry } from '../../../../core/run/operation-record'
+import { runPlanHash } from '../../../../core/run/plan-hash'
+import { resumePoints, resumeProgram, scanProgram } from '../../../../core/run/recovery'
+import { runStoreOf } from './run-store'
+import { setupFindings } from './PlanChecks'
+import type { PlanWarning } from '../../../../core/plan/checks'
+import { expectNoAxeViolations } from '../../test/render'
+import { ok, TWO_PASSES, renderRun, machineGroup, tabTo, connectAndHome } from './run-mode.fixture'
+
+describe('Run mode', () => {
+  describe('resume a stopped operation (DF226 RO5)', () => {
+    /** Two operations: Pocket 1 (two passes, the second on a ramp), then Pocket 2 with tool 2. */
+    const TWO_OPS = [
+      ...TWO_PASSES,
+      '(Pocket 2)',
+      '(DFYOM TOOL CHANGE 2: Flat 3)',
+      'M0',
+      'M3 S18000',
+      'G0 Z5',
+      'G0 X30 Y30',
+      'G1 Z-1 F150',
+      'G1 X40 F600',
+      'G0 Z5',
+      'M5',
+    ]
+    /** `run.job.check` on TWO_OPS, the program hash `hash-1` as the scripted machine's. */
+    const checkTwoOps = (t: Awaited<ReturnType<typeof renderRun>>) =>
+      t.bridge.handle('run.job.check', (a) => {
+        const { fromLine, program } = a as { fromLine?: number; program?: boolean }
+        const points = resumePoints(scanProgram(TWO_OPS))
+        const r =
+          fromLine === undefined
+            ? undefined
+            : resumeProgram({ lines: TWO_OPS, sections: [] }, fromLine, {
+                topZ: -1,
+                spinUpSeconds: 3,
+                spindleControl: 'gcode',
+              }).unwrap()
+        return ok({
+          setupId: 's',
+          findings: [],
+          ...(program === true ? { program: { lines: TWO_OPS, sections: [], points } } : {}),
+          ...(r === undefined
+            ? {}
+            : {
+                resume: {
+                  fromLine: r.fromLine,
+                  programHash: 'hash-1',
+                  leadIn: r.leadIn,
+                  findings: r.findings,
+                  before: points.filter((p) => p.line <= r.fromLine).at(-1)?.line,
+                  after: points.find((p) => p.line > r.fromLine)?.line,
+                },
+              }),
+        })
+      })
+    const record = (
+      t: Awaited<ReturnType<typeof renderRun>>,
+      over: { programHash?: string; stopLine?: number; later?: 'done' | 'pending' } = {},
+    ) => {
+      const plan = t.plan()
+      const setupId = plan.setups.at(-1)!.id
+      return {
+        key: `plan:${plan.id}:${setupId}:h`,
+        jobId: 'run-1',
+        ...(over.programHash === undefined
+          ? { programHash: 'hash-1' }
+          : { programHash: over.programHash }),
+        operations: [
+          {
+            index: 0,
+            id: 'op-pocket-1',
+            label: 'Pocket 1',
+            tool: { n: 1, name: 'Flat 6' },
+            status: 'stopped' as const,
+            progress: 0.62,
+            first: 1,
+            last: 20,
+            ...(over.stopLine === undefined ? { stopLine: 17 } : { stopLine: over.stopLine }),
+            stoppedBy: 'user' as const,
+            jobId: 'run-1',
+          },
+          {
+            index: 1,
+            id: 'op-pocket-2',
+            label: 'Pocket 2',
+            tool: { n: 2, name: 'Flat 3' },
+            status: over.later ?? ('done' as const),
+            progress: over.later === 'pending' ? 0 : 1,
+            jobId: 'run-1',
+          },
+        ],
+      }
+    }
+
+    it('opens the pre-flight at the pass start before the stop line; Stop after starts with untilOperationEnd', async () => {
+      const t = await renderRun()
+      checkTwoOps(t)
+      await connectAndHome(t)
+      const operationRecord = record(t)
+      t.machine.push({ operationRecord })
+      act(() => runStoreOf(t.bridge).getState().openStopResume(operationRecord.operations[0]!))
+      const preflight = within(await screen.findByRole('dialog', { name: 'Start run?' }))
+      // placed once the program's points are in: pass 2 (line 15), 2 lines before line 17
+      expect(
+        await preflight.findByText(
+          'From the start of pass 2 of Pocket 1 (line 15), 2 lines before where it stopped (line 17).',
+        ),
+      ).toBeVisible()
+      expect(t.callsOf('run.job.check')[0]).toMatchObject({ program: true })
+      expect(t.callsOf('run.job.check')[0]).not.toHaveProperty('fromLine')
+      await waitFor(() => expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ fromLine: 15 }))
+      // every later operation is done: Stop after by default (OQ9)
+      const then = preflight.getByRole('radiogroup', { name: 'Then' })
+      expect(within(then).getByRole('radio', { name: 'Stop after Pocket 1' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      const leadIn = within(await preflight.findByRole('region', { name: 'Lead-in' }))
+      const steps = leadIn.getAllByRole('listitem').map((li) => li.textContent)
+      expect(steps.slice(-2)).toEqual([
+        'Runs the program from line 15 to the end of Pocket 1.',
+        'Then straight up to the tool-change height, spindle and coolant off, and the program ends.',
+      ])
+      await expectNoAxeViolations()
+      const start = preflight.getByRole('button', { name: 'Start at line 15' })
+      await waitFor(() => expect(start).toBeEnabled())
+      await t.user.click(start)
+      expect(t.callsOf('run.job.start')).toEqual([
+        {
+          planId: t.plan().id,
+          setupId: expect.any(String),
+          fromLine: 15,
+          programHash: 'hash-1',
+          untilOperationEnd: true,
+        },
+      ])
+    })
+
+    it('Continue by default before pending operations; the stop line itself a click away', async () => {
+      const t = await renderRun()
+      checkTwoOps(t)
+      await connectAndHome(t)
+      const operationRecord = record(t, { later: 'pending' })
+      t.machine.push({ operationRecord })
+      act(() => runStoreOf(t.bridge).getState().openStopResume(operationRecord.operations[0]!))
+      const preflight = within(await screen.findByRole('dialog', { name: 'Start run?' }))
+      const then = await preflight.findByRole('radiogroup', { name: 'Then' })
+      expect(
+        within(then).getByRole('radio', { name: 'Continue with the program' }),
+      ).toHaveAttribute('aria-checked', 'true')
+      await t.user.click(
+        preflight.getByRole('button', { name: 'Start at line 17 where it stopped' }),
+      )
+      await waitFor(() => expect(t.callsOf('run.job.check').at(-1)).toMatchObject({ fromLine: 17 }))
+      const start = preflight.getByRole('button', { name: 'Start at line 17' })
+      await waitFor(() => expect(start).toBeEnabled())
+      await t.user.click(start)
+      expect(t.callsOf('run.job.start').at(-1)).not.toHaveProperty('untilOperationEnd')
+    })
+
+    it('a changed program offers the operation start (M5); no stop line goes there at once', async () => {
+      const t = await renderRun()
+      checkTwoOps(t)
+      await connectAndHome(t)
+      const changed = record(t, { programHash: 'hash-old' })
+      t.machine.push({ operationRecord: changed })
+      const store = runStoreOf(t.bridge)
+      act(() => store.getState().openStopResume(changed.operations[0]!))
+      const preflight = within(await screen.findByRole('dialog', { name: 'Start run?' }))
+      expect(
+        await preflight.findByText(
+          'The plan changed since the stop: resume Pocket 1 from its start instead.',
+        ),
+      ).toBeVisible()
+      // the preview is of another program than the record's: nothing starts from the stop line
+      expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeDisabled()
+      await t.user.click(preflight.getByRole('button', { name: 'Resume Pocket 1 from its start…' }))
+      expect(store.getState()).toMatchObject({ resumeFrom: 'op-pocket-1', stopResume: undefined })
+      act(() => store.getState().setPreflightOpen(false))
+      // M5's gap: a re-entry before any full run keeps no stop line: the operation resume at once
+      const { stopLine: _s, ...noLine } = changed.operations[0] as RecordEntry
+      act(() => store.getState().openStopResume(noLine))
+      expect(store.getState()).toMatchObject({
+        preflightOpen: true,
+        resumeFrom: 'op-pocket-1',
+        stopResume: undefined,
+      })
+    })
+  })
+
+  it('pre-flight: a program outside the travel keeps Start run disabled and says why (DF46)', async () => {
+    const t = await renderRun()
+    t.machine.findings = [
+      { rule: 'softLimit', params: { axis: 'x', min: -812, max: -12, travel: 800 } },
+    ]
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    await within(preflight).findByText(
+      'X leaves the travel: the program spans -812.000 to -12.000 mm, the travel is -800.000 to 0.000 mm.',
+    )
+    const start = within(preflight).getByRole('button', { name: 'Start simulation' })
+    expect(start).toBeDisabled()
+    expect(start).toHaveAccessibleDescription(/Move the work zero/)
+    expect(within(preflight).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    // a new work zero is checked again
+    t.machine.findings = []
+    t.machine.push({ workZero: [-400, -300, -60] })
+    await within(preflight).findByText('Inside the travel at this work zero.')
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(t.callsOf('run.job.check')).toHaveLength(2)
+    await expectNoAxeViolations()
+  })
+
+  // DF259: the refusal is an error (alert, danger tone) naming each axis, its overrun and the
+  // zero's move; the explanation under the (i)
+  it('pre-flight: the refusal names each axis past the travel and the work zero move (DF259)', async () => {
+    const t = await renderRun()
+    t.machine.findings = [
+      {
+        rule: 'softLimit',
+        params: {
+          ...{ axis: 'x', min: -298.35, max: 0.65, travel: 300 },
+          ...{ rangeMin: -300, rangeMax: 0, span: 299, shift: -0.65 },
+        },
+      },
+      {
+        rule: 'softLimit',
+        params: {
+          ...{ axis: 'y', min: -201.15, max: -101.15, travel: 200 },
+          ...{ rangeMin: -200, rangeMax: 0, span: 100, shift: 1.15 },
+        },
+      },
+      {
+        rule: 'softLimit',
+        params: {
+          ...{ axis: 'z', min: -90, max: 0, travel: 80 },
+          ...{ rangeMin: -80, rangeMax: 0, span: 90 },
+        },
+      },
+    ]
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    const refusal = await within(preflight).findByRole('alert')
+    expect(refusal).toHaveAttribute('data-tone', 'danger')
+    expect(within(refusal).getByText('Program outside the travel')).toBeVisible()
+    expect(
+      within(refusal)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([
+      'X: 0.650 mm past the right end · move zero 0.650 mm left',
+      'Y: 1.150 mm past the front end · move zero 1.150 mm to the back',
+      'Z: 10.000 mm longer than the travel · no work zero fits',
+    ])
+    expect(
+      within(refusal).getByRole('button', { name: 'About the program outside the travel' }),
+    ).toBeVisible()
+    // the facts row: the span of the travel, compact
+    expect(within(preflight).getByText('X needs 299.000 of 300.000 mm')).toBeVisible()
+    const start = within(preflight).getByRole('button', { name: 'Start simulation' })
+    expect(start).toBeDisabled()
+    expect(start).toHaveAccessibleDescription(/X: 0\.650 mm past the right end/)
+    await expectNoAxeViolations()
+  })
+
+  it('pre-flight: everything marked already cut offers Clear marks; a draft plan then runs it all (DF135 Q199)', async () => {
+    const t = await renderRun({ allCut: 'draft' })
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = within(screen.getByRole('dialog', { name: 'Start run?' }))
+    const offer = within(preflight.getByRole('group', { name: 'Already cut' }))
+    expect(
+      offer.getByText(/^Everything in .* is marked already cut\. Cutting a new blank\?/),
+    ).toBeVisible()
+    const start = preflight.getByRole('button', { name: 'Start simulation' })
+    expect(start).toBeDisabled()
+    expect(start).toHaveAccessibleDescription(/^Nothing to cut in .*: every operation is marked/)
+    // no program to check
+    expect(t.callsOf('run.job.check')).toEqual([])
+    await expectNoAxeViolations()
+    await t.user.click(offer.getByRole('button', { name: 'Clear marks' }))
+    await waitFor(() => expect(t.plan().design.part.alreadyCut).toBeUndefined())
+    expect(t.callsOf('design.part.update').at(-1)).toMatchObject({ alreadyCut: [] })
+    expect(t.callsOf('project.apply')).toHaveLength(1)
+    await preflight.findByText('Inside the travel at this work zero.')
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(preflight.queryByRole('group', { name: 'Already cut' })).toBeNull()
+  })
+
+  it('pre-flight: a plan that is not a draft keeps its copy of the marks and says so (DF135 Q199)', async () => {
+    const t = await renderRun({ allCut: 'settledDesign' })
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = within(screen.getByRole('dialog', { name: 'Start run?' }))
+    const offer = within(preflight.getByRole('group', { name: 'Already cut' }))
+    expect(offer.getByText(/\(Settled design\) keeps its own copy of the marks/)).toBeVisible()
+    await t.user.click(offer.getByRole('button', { name: 'Clear marks' }))
+    await offer.findByText(/^The marks are cleared in Design\./)
+    expect(offer.queryByRole('button', { name: 'Clear marks' })).toBeNull()
+    expect(t.callsOf('project.apply')).toEqual([])
+    expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeDisabled()
+    await expectNoAxeViolations()
+  })
+
+  it('tool change: dialog with steps, Close to the inspector, Continue names the wait', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({
+      state: 'Idle',
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    // DF206: the steps as cards, the important part bold; the controls on the left
+    const steps = within(dialog).getByRole('list', { name: 'Steps' })
+    const cards = within(steps).getAllByRole('listitem')
+    expect(cards.map((c) => c.querySelector('strong')?.textContent)).toEqual([
+      'Raise the spindle',
+      'Change to Drill 6',
+      'Touch off the new tool',
+      'Continue',
+    ])
+    expect(cards[1]).toHaveTextContent('Change to Drill 6.')
+    expect(cards[3]).toHaveTextContent(/^4Continue once Drill 6 is in and Z is set/)
+    // DF216: the description names the tool in bold
+    expect(dialog.querySelector('[data-tool-name]')).toHaveTextContent('Drill 6')
+    // DF204: Z not set yet: said inside the last card, no dialog on top
+    expect(cards[3]).toHaveTextContent('Z is not set for this tool yet')
+    const controls = within(dialog).getByRole('region', { name: 'Jog and Z zero' })
+    expect(within(controls).getByRole('button', { name: 'Jog Z+' })).toBeEnabled()
+    // DF206: Close is an outlined button, not a text link
+    expect(within(dialog).getByRole('button', { name: 'Close (stay paused)' })).toHaveAttribute(
+      'data-variant',
+      'default',
+    )
+    expect(within(machineGroup()!).getByText('Tool change')).toHaveAttribute('data-state', 'action')
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Close (stay paused)' }))
+    expect(screen.queryByRole('dialog', { name: 'Tool change 2' })).toBeNull()
+    // DF210: the badge brings it back, switching to Run mode from another mode
+    t.shell.ui.getState().setMode('design')
+    await t.user.click(
+      within(machineGroup()!).getByRole('button', { name: 'Tool change: show the instructions' }),
+    )
+    expect(t.shell.ui.getState().mode).toBe('run')
+    const back = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    await t.user.click(within(back).getByRole('button', { name: 'Close (stay paused)' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tool change 2' })).toBeNull())
+
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    // DF216: the tool's name in bold
+    const waiting = within(inspector).getByText(
+      (_, el) => el?.tagName === 'SPAN' && el.textContent === 'Waiting for tool change 2: Drill 6',
+    )
+    expect(waiting.querySelector('strong')).toHaveTextContent('Drill 6')
+    await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
+    const again = screen.getByRole('dialog', { name: 'Tool change 2' })
+    await t.user.click(within(again).getByRole('button', { name: 'Continue' }))
+    // DF149: the wait's line too, so a late second click cannot end a later wait at T2
+    expect(t.callsOf('run.job.continue')).toEqual([{ jobId: 'run-1', toolChange: 2, line: 1 }])
+  })
+
+  // docs/modes/z-reference.md#dfyom-run (DF69)
+  it('tool change on a Z reference other than the top face names the surface and the spot', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const toolChange = {
+      n: 2,
+      name: 'Flat 4',
+      surface: 'Facing 1 floor, 0.50 below the stock top',
+      spot: 'X50 Y30',
+      level: -0.5,
+      at: [50, 30],
+    }
+    // jogged away from the spot to change the tool, Z above the clearance height
+    t.machine.push({
+      state: 'Idle',
+      workZero: [-400, -300, -60],
+      mpos: [-10, -10, -20],
+      ...t.machine.job('toolChange', { toolChange }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(
+      'Touch off the new tool on Facing 1 floor, 0.50 below the stock top at X50 Y30 and set Z zero there.',
+    )
+    await expectNoAxeViolations()
+    // back over the spot: confirmed, X Y at the current (higher) Z, never down
+    await t.user.click(within(dialog).getByRole('button', { name: 'Move to touch-off spot' }))
+    const confirm = await screen.findByRole('alertdialog', { name: 'Move to the touch-off spot?' })
+    expect(within(confirm).getByText(/moves to X50 Y30 over Facing 1 floor\./)).toBeInTheDocument()
+    await t.user.click(within(confirm).getByRole('button', { name: 'Move' }))
+    await waitFor(() =>
+      expect(t.callsOf('run.machine.jog')).toEqual([{ to: [-350, -270, -20], feed: 2000 }]),
+    )
+    // at the spot: no button
+    t.machine.push({ mpos: [-350, -270, -20] })
+    await waitFor(() =>
+      expect(within(dialog).queryByRole('button', { name: 'Move to touch-off spot' })).toBeNull(),
+    )
+  })
+
+  // docs/architecture/grbl.md#tool-change-position-hardening-df166
+  it('tool change raised to the tool-change height says so; a stock-top spot moves back over it', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const dialogOf = async () => screen.findByRole('dialog', { name: 'Tool change 2' })
+    // an external file: not raised by the program
+    t.machine.push({
+      state: 'Idle',
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    expect(
+      within(within(await dialogOf()).getByRole('list', { name: 'Steps' })).getAllByRole(
+        'listitem',
+      )[0],
+    ).toHaveTextContent(/^1Raise the spindle clear of the part \(jog Z\+\)\./)
+    // DFYOM's program: G53 to the tool-change position, away from the stock-top spot
+    t.machine.push({
+      state: 'Idle',
+      workZero: [-400, -300, -60],
+      mpos: [-700, -50, -1],
+      ...t.machine.job('toolChange', {
+        toolChange: { n: 2, name: 'Drill 6', spot: 'X50 Y30', at: [50, 30], raisedTo: -1 },
+      }),
+    })
+    const dialog = await dialogOf()
+    // DF206: raised: no raise card; the last card says where it waits and that Continue goes down
+    await waitFor(() =>
+      expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(
+        'goes back down from the tool-change height (machine Z -1.000 mm; Machine settings › Tool change sets it).',
+      ),
+    )
+    const steps = within(dialog).getByRole('list', { name: 'Steps' })
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(3)
+    expect(steps).toHaveTextContent(
+      'Touch off the new tool on the stock top at X50 Y30 and set Z zero.',
+    )
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Move to touch-off spot' }))
+    const confirm = await screen.findByRole('alertdialog', { name: 'Move to the touch-off spot?' })
+    expect(within(confirm).getByText(/moves to X50 Y30 over the stock top\./)).toBeInTheDocument()
+  })
+
+  // docs/modes/tool-holder.md#run-mode (DF132 H3)
+  it('tool change whose stickout a clamp decides shows the reason line', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({
+      state: 'Idle',
+      ...t.machine.job('toolChange', {
+        toolChange: {
+          n: 2,
+          name: 'Flat 6, 6 mm flat, min stickout 36 mm',
+          stickoutReason: 'Collet nut must clear Toe clamp 1, holder ER11',
+        },
+      }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    expect(
+      within(dialog).getByText(
+        'Collet nut must clear Toe clamp 1, holder ER11: chuck the tool with at least the stickout above.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('note')).toHaveTextContent('Collet nut must clear')
+    await expectNoAxeViolations()
+  })
+
+  it('a failed run opens a blocking dialog with what happened and what to do next', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.outcome = {
+      ok: false,
+      error: {
+        code: 'machine.alarm',
+        message: 'ALARM:2',
+        issues: [],
+        frames: [{ where: 'run', data: { code: 2, line: 42 } }],
+      },
+    }
+    t.machine.push({ state: 'Alarm', homed: false, alarm: { code: 2, text: 'Soft limit.' } })
+    const dialog = await screen.findByRole('dialog', { name: 'Machine alarm 2' })
+    expect(within(dialog).getByText('At line 42.')).toBeInTheDocument()
+    expect(within(dialog).getByText(/Home the machine again/)).toBeInTheDocument()
+    expect(within(machineGroup()!).getByText('Alarm 2: soft limit')).toBeInTheDocument()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('every run dialog carries its own Stop, reachable by keyboard while the dialog is modal', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+
+    // pre-flight: Stop leads the footer; with a jog under way it cancels the jog
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    await waitFor(() =>
+      expect(within(preflight).getByRole('button', { name: 'Start simulation' })).toHaveFocus(),
+    )
+    t.machine.push({ state: 'Jog' })
+    await tabTo(t, within(preflight).getByRole('button', { name: 'Stop' }))
+    await t.user.keyboard('{Enter}')
+    expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1)
+    await expectNoAxeViolations()
+    await t.user.click(within(preflight).getByRole('button', { name: 'Cancel' }))
+    t.machine.push({ state: 'Idle' })
+
+    // program pause: Close (stay paused) has the first focus (never Stop or Continue); Stop
+    // aborts the run. No bare M0 jargon: the badge says "Paused by program" (DF46)
+    t.machine.push({ state: 'Hold:0', ...t.machine.job('programPause', { pause: 1 }) })
+    const pause = await screen.findByRole('dialog', { name: /Program pause/ })
+    expect(within(pause).getByRole('button', { name: 'Close (stay paused)' })).toHaveFocus()
+    expect(within(pause).getByText(/^Program pause \(M0\) in the gCode/)).toBeInTheDocument()
+    expect(within(machineGroup()!).getByText('Paused by program')).toBeInTheDocument()
+    await tabTo(t, within(pause).getByRole('button', { name: 'Stop' }))
+    await t.user.keyboard('{Enter}')
+    expect(t.callsOf('job.abort')).toEqual([{ jobId: 'run-1' }])
+    await expectNoAxeViolations()
+
+    // tool change: the same Stop, pressed with Space
+    t.machine.push({
+      state: 'Idle',
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const change = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    await tabTo(t, within(change).getByRole('button', { name: 'Stop' }))
+    await t.user.keyboard(' ')
+    expect(t.callsOf('job.abort')).toEqual([{ jobId: 'run-1' }, { jobId: 'run-1' }])
+  })
+
+  it('the failure dialog carries Stop too and focuses Close first', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.outcome = {
+      ok: false,
+      error: { code: 'machine.error', message: 'error:20', issues: [], frames: [] },
+    }
+    t.machine.push({ state: 'Idle' })
+    const dialog = await screen.findByRole('dialog', { name: /stopped with an error/ })
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toHaveFocus()
+    await tabTo(t, within(dialog).getByRole('button', { name: 'Stop' }))
+    await expectNoAxeViolations()
+  })
+
+  // DF292: docs/modes/run.md#plan-checks-before-a-run-df292
+  it('Start run? lists the setup’s open Plan checks; a subject opens Plan on it', async () => {
+    const t = await renderRun()
+    const [bottom] = t.plan().setups
+    // the plan's own findings, as Plan lists them: the setup's errors and warnings
+    const all = (
+      (await t.bridge.call('plan.warning.list', { planId: t.plan().id })) as {
+        ok: true
+        value: { warnings: PlanWarning[] }
+      }
+    ).value.warnings
+    const own = setupFindings(all, t.plan(), bottom!.id)
+    expect(own.every((w) => w.severity !== 'info')).toBe(true)
+    expect(own.length, 'the setup has open checks').toBeGreaterThan(0)
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    const row = preflight.querySelector('[data-plan-checks]')!
+    await waitFor(() => expect(row).toHaveAttribute('data-plan-checks', String(own.length)))
+    expect(within(preflight).getByText('Plan checks')).toBeInTheDocument()
+    expect(row).not.toHaveTextContent('None open')
+    const list = within(preflight).getByRole('region', { name: 'Plan checks of this setup' })
+    expect(within(list).getAllByRole('listitem').length).toBeGreaterThan(0)
+    await expectNoAxeViolations()
+    // Show in Plan: Plan mode, the setup selected, the dialog closed
+    await t.user.click(within(preflight).getByRole('button', { name: 'Show in Plan' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Start run?' })).toBeNull())
+    expect(t.shell.ui.getState().mode).toBe('plan')
+    expect(t.shell.ui.getState().selection.plan).toBe(bottom!.id)
+  })
+
+  it('several setups: one run per setup, the setup-change prompt between them (E2)', async () => {
+    const t = await renderRun({ bottom: true })
+    const [bottom, top] = t.plan().setups
+    expect([bottom?.name, top?.name]).toEqual(['Bottom', 'Top'])
+    await connectAndHome(t)
+    expect(within(t.nav()).getByRole('combobox', { name: 'Setup' })).toHaveTextContent('1. Bottom')
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    expect(within(preflight).getByText('Bottom (1 of 2)')).toBeInTheDocument()
+    await within(preflight).findByText('Inside the travel at this work zero.')
+    await t.user.click(within(preflight).getByRole('button', { name: 'Start simulation' }))
+    expect(t.callsOf('run.job.start')).toEqual([{ planId: t.plan().id, setupId: bottom!.id }])
+
+    // the bottom setup's run ends: the prompt for the top setup opens, never continuing by itself
+    t.machine.outcome = {
+      ok: true,
+      value: {
+        lines: 20,
+        seconds: 60,
+        elapsedSeconds: 65,
+        toolChanges: 0,
+        pauses: 0,
+        warnings: [],
+        setupId: bottom!.id,
+        next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+      },
+    }
+    t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+    const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    expect(within(prompt).getByRole('img', { name: /top face up/ })).toBeInTheDocument()
+    // DF207: the setup's state to check, not a flip; the cards in the right column
+    expect(prompt).toHaveAccessibleDescription(
+      'Setup 1 is done. Setup 2 cuts the top face: check the stock, set the work zero, then start.',
+    )
+    const cards = within(within(prompt).getByRole('list', { name: 'Steps' })).getAllByRole(
+      'listitem',
+    )
+    expect(cards[0]).toHaveTextContent(
+      /^1Setup 2 cuts the top face: top face up, as in the picture, clamped/,
+    )
+    // DF291: the corner and the face as the export's header names them
+    expect(cards[1]).toHaveTextContent(
+      /^2Set the work zero on the top face: X0 Y0 at its front-left corner \(front left on the machine\), Z0 on its surface\.$/,
+    )
+    // DF208: the same tool stays in: Start says it cuts at once
+    expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6')
+    // DF216: the tool names in bold
+    expect(prompt.querySelector('[data-first-tool] strong')).toHaveTextContent('Flat 6')
+    expect(prompt.querySelector('[data-spindle-tool]')).toHaveTextContent(
+      'Flat 6 (last tool of setup 1)',
+    )
+    expect(prompt.querySelector('[data-spindle-tool] strong')).toHaveTextContent('Flat 6')
+    expect(cards[2]).toHaveTextContent(
+      /^3Start cutting setup 2 with Flat 6 in the spindle: cutting starts at once, no tool change\./,
+    )
+    // the zero to set and the part corner it is (M7)
+    expect(within(prompt).getByText('Zero to set')).toBeInTheDocument()
+    expect(prompt.querySelector('[data-zero-to-set]')).toHaveTextContent(
+      'X0 Y0 at the front-left corner of the top face (front left on the machine) · Z0 on the top face',
+    )
+    expect(within(prompt).getByText('Stock on the machine')).toBeInTheDocument()
+    // DF88: "Zero X Y Z" is gone; the per-axis buttons stay in the prompt
+    expect(within(prompt).getByRole('button', { name: 'Zero X' })).toBeEnabled()
+    expect(within(prompt).queryByRole('button', { name: 'Zero X Y Z' })).toBeNull()
+    expect(within(prompt).getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+    expect(within(machineGroup()!).getByText('Setup change')).toBeInTheDocument()
+    expect(t.callsOf('run.job.start')).toHaveLength(1)
+    await expectNoAxeViolations()
+
+    // Later puts it off to the inspector; Show instructions brings it back
+    await t.user.click(within(prompt).getByRole('button', { name: 'Close (start later)' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
+    const again = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    await t.user.click(within(again).getByRole('button', { name: 'Start cutting setup 2' }))
+    expect(t.callsOf('run.job.start').at(-1)).toEqual({ planId: t.plan().id, setupId: top!.id })
+  })
+
+  // DF208: docs/modes/run.md#tool-and-setup-change-dialogs-df206
+  it('a setup change to another tool names both tools and starts the setup at tool change 1', async () => {
+    const t = await renderRun({ bottom: true, bottomTool: true })
+    const [bottom, top] = t.plan().setups
+    await connectAndHome(t)
+    t.machine.outcome = {
+      ok: true,
+      value: {
+        lines: 20,
+        seconds: 60,
+        elapsedSeconds: 65,
+        toolChanges: 0,
+        pauses: 0,
+        warnings: [],
+        setupId: bottom!.id,
+        next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+      },
+    }
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+    const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    expect(prompt.querySelector('[data-first-tool]')).toHaveTextContent('Flat 6')
+    expect(prompt.querySelector('[data-spindle-tool]')).toHaveTextContent(
+      'Flat 4 (last tool of setup 1)',
+    )
+    const steps = within(prompt).getByRole('list', { name: 'Steps' })
+    expect(within(steps).getAllByRole('listitem').at(-1)).toHaveTextContent(
+      /Start setup 2 at tool change 1: Flat 6 first, not the Flat 4 in the spindle\. The run waits at the tool-change height for the change and touch-off\./,
+    )
+    await expectNoAxeViolations()
+    await t.user.click(
+      within(prompt).getByRole('button', { name: 'Start setup 2 at tool change 1' }),
+    )
+    expect(t.callsOf('run.job.start').at(-1)).toEqual({
+      planId: t.plan().id,
+      setupId: top!.id,
+      toolChangeFirst: true,
+    })
+  })
+
+  it('the Setup change badge opens the closed prompt again, in Run mode (DF210)', async () => {
+    const t = await renderRun({ bottom: true })
+    const [bottom, top] = t.plan().setups
+    await connectAndHome(t)
+    t.machine.outcome = {
+      ok: true,
+      value: {
+        lines: 20,
+        seconds: 60,
+        elapsedSeconds: 65,
+        toolChanges: 0,
+        pauses: 0,
+        warnings: [],
+        setupId: bottom!.id,
+        next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+      },
+    }
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+    const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    await t.user.click(within(prompt).getByRole('button', { name: 'Close (start later)' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    t.shell.ui.getState().setMode('plan')
+    await t.user.click(
+      within(machineGroup()!).getByRole('button', { name: 'Setup change: show the instructions' }),
+    )
+    expect(t.shell.ui.getState().mode).toBe('run')
+    expect(
+      await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' }),
+    ).toBeInTheDocument()
+  })
+
+  // DF78: docs/modes/alignment.md#run-the-alignment-step; Q107 (assumed): the step is docked in
+  // the Run inspector, the prompt points to it and keeps its start gate
+  it('the alignment step runs in the docked Run panel; the prompt hands over and Start waits', async () => {
+    const t = await renderRun({ bottom: true, points: true })
+    const [bottom, top] = t.plan().setups
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    await within(preflight).findByText('Inside the travel at this work zero.')
+    await t.user.click(within(preflight).getByRole('button', { name: 'Start simulation' }))
+    t.machine.outcome = {
+      ok: true,
+      value: {
+        lines: 20,
+        seconds: 60,
+        elapsedSeconds: 65,
+        toolChanges: 0,
+        pauses: 0,
+        warnings: [],
+        setupId: bottom!.id,
+        next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+      },
+    }
+    t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+    const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    const start = within(prompt).getByRole('button', { name: 'Start cutting setup 2' })
+    expect(start).toBeDisabled()
+    expect(start).toHaveAccessibleDescription('Confirm the alignment first.')
+    // the prompt points to the panel; no step inside it
+    const handover = within(prompt).getByRole('region', { name: 'Alignment' })
+    expect(within(handover).getByText(/in the Alignment panel beside the DRO/)).toBeInTheDocument()
+    expect(within(prompt).queryByRole('button', { name: 'Start alignment' })).toBeNull()
+    await expectNoAxeViolations()
+    await t.user.click(within(handover).getByRole('button', { name: 'Align in the Run panel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    // the panel beside the DRO takes the focus; the DRO stays in view
+    const panel = within(inspector).getByRole('region', { name: 'Alignment of Top' })
+    await waitFor(() => expect(panel).toHaveFocus())
+    expect(within(inspector).getAllByText('Position').length).toBeGreaterThan(0)
+    expect(
+      within(panel).getByRole('img', { name: /^The stock on the machine/ }),
+    ).toBeInTheDocument()
+    const step = within(panel).getByRole('region', { name: 'Alignment' })
+    expect(within(step).getByText(/the alignment point in turn/)).toBeInTheDocument()
+
+    // Start alignment asks once, then sends the pointer to the work zero
+    await t.user.click(within(step).getByRole('button', { name: 'Start alignment' }))
+    const ask = screen.getByRole('alertdialog', {
+      name: 'Move the spindle over the alignment points?',
+    })
+    await t.user.click(within(ask).getByRole('button', { name: 'Start alignment' }))
+    expect(t.callsOf('run.align.goto')).toEqual([
+      { planId: t.plan().id, setupId: top!.id, to: 'zero' },
+    ])
+    const list = await within(step).findByRole('list', { name: 'Alignment points' })
+    const zero = within(list).getByRole('checkbox', { name: 'Work zero lines up' })
+    expect(within(list).getByRole('checkbox', { name: 'Back right lines up' })).toBeDisabled()
+    // Q108: the side mark's entry names the one axis it checks
+    expect(within(list).getByText('Y only')).toBeInTheDocument()
+    expect(within(step).getByRole('button', { name: 'Set zero here' })).toBeEnabled()
+    await expectNoAxeViolations()
+    await t.user.click(zero)
+    expect(t.callsOf('run.align.tick')).toEqual([{ entry: 'zero', ticked: true }])
+
+    // Next: the point; the picture and "pointer here" show it once the spindle is there; no
+    // "Zero on this point" (DF212)
+    await t.user.click(within(step).getByRole('button', { name: 'Next' }))
+    expect(t.callsOf('run.align.goto').at(-1)).toMatchObject({ to: 'next' })
+    await waitFor(() =>
+      expect(within(list).getByRole('checkbox', { name: 'Back right lines up' })).toBeEnabled(),
+    )
+    expect(within(step).queryByRole('button', { name: 'Zero on this point' })).toBeNull()
+    expect(panel.querySelector('[data-align-point][data-current]')).not.toBeNull()
+    expect(within(list).getByText('pointer here')).toBeInTheDocument()
+    // DF212: jogged off the point: no "pointer here", the picture's highlight goes too
+    t.machine.push({ wpos: [80.5, 50, 5] })
+    await waitFor(() => expect(within(list).queryByText('pointer here')).toBeNull())
+    expect(panel.querySelector('[data-align-point][data-current]')).toBeNull()
+    // DF212: a click on a row moves the pointer there; a click on its checkbox only ticks
+    const goes = t.callsOf('run.align.goto').length
+    await t.user.click(list.querySelector('[data-align-entry="zero"]')!)
+    expect(t.callsOf('run.align.goto').at(-1)).toMatchObject({ to: 'zero' })
+    await waitFor(() => expect(within(list).getByText('pointer here')).toBeInTheDocument())
+    await t.user.click(within(list).getByRole('checkbox', { name: 'Work zero lines up' }))
+    expect(t.callsOf('run.align.goto')).toHaveLength(goes + 1)
+    expect(t.callsOf('run.align.tick').at(-1)).toEqual({ entry: 'zero', ticked: false })
+    // the row's button: the keyboard's way to the same move
+    await t.user.click(
+      within(list).getByRole('button', { name: /^Move the pointer to Back right/ }),
+    )
+    expect(t.callsOf('run.align.goto')).toHaveLength(goes + 2)
+    expect(t.callsOf('run.align.goto').at(-1)).toMatchObject({ to: 'al1' })
+    await waitFor(() => expect(within(list).getByText('pointer here')).toBeInTheDocument())
+
+    // confirming with an unchecked point asks once; then back to the prompt, Start enabled
+    await t.user.click(within(step).getByRole('button', { name: 'Confirm alignment' }))
+    const skip = screen.getByRole('alertdialog', {
+      name: '2 of 2 points not checked. Continue anyway?',
+    })
+    await t.user.click(within(skip).getByRole('button', { name: 'Continue' }))
+    expect(t.callsOf('run.align.tick').at(-1)).toEqual({ confirm: true, skipUnticked: true })
+    await within(step).findByText('Alignment confirmed · 2 not checked')
+    await t.user.click(
+      within(panel).getByRole('button', { name: 'Back to the setup change (start setup 2)' }),
+    )
+    const again = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    expect(
+      within(again).getByText('Alignment confirmed in the Alignment panel.'),
+    ).toBeInTheDocument()
+    expect(within(again).getByRole('button', { name: 'Start cutting setup 2' })).toBeEnabled()
+  })
+
+  it('a run started elsewhere names its plan; once stopped, "Resume from…" restarts at an operation (M5, M7)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const plan = t.plan()
+    const setup = plan.setups[0]!
+    const ops = setup.operations
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    // another window (or an agent) starts a run: the status names its plan
+    t.machine.push({
+      state: 'Run',
+      ...t.machine.job('streaming', {
+        jobId: 'other-1',
+        plan: {
+          planId: plan.id,
+          planName: plan.name,
+          setupId: setup.id,
+          setupName: setup.name,
+          setup: 1,
+          setups: 1,
+        },
+        planOperationId: ops[1]!.id,
+      }),
+    })
+    expect(await within(inspector).findByText(plan.name)).toBeInTheDocument()
+    // DF228 RL4: a short phrase, the sentence behind its (i)
+    expect(within(inspector).getByText(/Started elsewhere/)).toBeVisible()
+    expect(
+      within(inspector).getByRole('button', {
+        name: 'About Started elsewhere',
+        description: 'Started in another window or by an agent.',
+      }),
+    ).toBeInTheDocument()
+    expect(within(inspector).queryByRole('button', { name: 'Resume from…' })).toBeNull()
+    // it is stopped in the second operation
+    t.machine.outcome = {
+      ok: false,
+      error: { code: 'op.aborted', message: 'aborted', issues: [], frames: [] },
+    }
+    const { job: _job, ...idle } = t.machine.status
+    t.machine.status = idle
+    t.machine.push({
+      state: 'Idle',
+      lastRun: {
+        jobId: 'other-1',
+        planId: plan.id,
+        setupId: setup.id,
+        outcome: 'stopped',
+        planOperationId: ops[1]!.id,
+      },
+    })
+    const resume = await within(inspector).findByRole('button', { name: 'Resume from…' })
+    await t.user.click(resume)
+    const dialog = await screen.findByRole('dialog', { name: 'Resume run?' })
+    const at = within(dialog).getByRole('combobox', { name: 'Resume at' })
+    expect(at).toHaveTextContent(/\(stopped here\)/)
+    expect(within(dialog).getByText(/The run waits at the tool first/)).toBeInTheDocument()
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Resume run' }))
+    expect(t.callsOf('run.job.start')).toEqual([
+      { planId: plan.id, setupId: setup.id, from: ops[1]!.id },
+    ])
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('"Resume from…" after the plan was edited: the stopped operation by id, the change said (DF85)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const plan = t.plan()
+    const setup = plan.setups[0]!
+    const ids = setup.operations.map((o) => o.id)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const stopped = (over: object) =>
+      t.machine.push({
+        state: 'Idle',
+        lastRun: {
+          jobId: 'run-0',
+          planId: plan.id,
+          setupId: setup.id,
+          outcome: 'stopped',
+          planOperationId: ids[1]!,
+          ...over,
+        },
+      })
+    t.machine.placeOps = ids
+    // the plan as the run had it: no notes
+    stopped({ planHash: runPlanHash(plan, setup.id), operations: ids })
+    await t.user.click(await within(inspector).findByRole('button', { name: 'Resume from…' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Resume run?' })
+    expect(within(dialog).queryByText(/The plan changed since the stop/)).toBeNull()
+    // DF248: where it starts in the program, and how it was found
+    const facts = () => dialog.querySelector('[data-resume-start]')!
+    await waitFor(() => expect(facts()).toHaveTextContent(/Starts at.* · line \d/))
+    expect(facts()).toHaveTextContent('MappedSame program')
+    await t.user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // edited and in another order since: the stopped operation is still preselected by id
+    stopped({ planHash: 'another', operations: [...ids].reverse() })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Resume from…' }))
+    dialog = await screen.findByRole('dialog', { name: 'Resume run?' })
+    expect(
+      within(dialog).getByText(
+        'The plan changed since the stop: the resumed program is exported from the current plan.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'The operations were reordered since the stop. Check where to resume.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('combobox', { name: 'Resume at' })).toHaveTextContent(
+      /\(stopped here\)/,
+    )
+    // DF248: a changed plan maps by operation, at its line in the new program
+    await waitFor(() => expect(facts()).toHaveTextContent(/Starts at.* · line \d/))
+    expect(facts()).toHaveTextContent('MappedBy operation')
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // the stopped operation was removed: said, and the first one offered
+    stopped({ planHash: 'another', operations: ids, planOperationId: 'planOp-gone' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Resume from…' }))
+    dialog = await screen.findByRole('dialog', { name: 'Resume run?' })
+    expect(
+      within(dialog).getByText(
+        'The operation the run stopped in is no longer in this setup. Choose where to resume.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('combobox', { name: 'Resume at' })).not.toHaveTextContent(
+      /stopped here/,
+    )
+    // DF248: nothing maps: refused until a start is chosen
+    expect(facts()).toHaveTextContent('MappedNot mapped')
+    expect(within(dialog).getByRole('button', { name: 'Resume run' })).toBeDisabled()
+    await t.user.click(within(dialog).getByRole('combobox', { name: 'Resume at' }))
+    await t.user.click(screen.getAllByRole('option')[0]!)
+    await waitFor(() => expect(facts()).toHaveTextContent('MappedBy operation'))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Resume run' })).toBeEnabled(),
+    )
+    await t.user.click(within(dialog).getByRole('button', { name: 'Resume run' }))
+    expect(t.callsOf('run.job.start').at(-1)).toEqual({
+      planId: plan.id,
+      setupId: setup.id,
+      from: ids[0],
+    })
+  })
+
+  it('"Resume from…" on the duplicate of the plan that ran (an inUse plan is changed in a copy, DF85)', async () => {
+    const t = await renderRun()
+    const plan = t.plan()
+    const setup = plan.setups[0]!
+    const ids = setup.operations.map((o) => o.id)
+    const { planId: copy } = (await t.s.run('plan.duplicate', { planId: plan.id })) as {
+      planId: string
+    }
+    // the copy is chosen in Run (before connecting: no simulation to restart)
+    const choose = within(t.nav()).getByRole('combobox', { name: 'Plan' })
+    const pick = async (name: string) => {
+      choose.focus()
+      await t.user.keyboard('{Enter}')
+      const option = await screen.findByRole('option', { name })
+      act(() => option.focus())
+      await t.user.keyboard('{Enter}')
+      await waitFor(() => expect(choose).toHaveTextContent(name))
+    }
+    await pick(`${plan.name} (copy)`)
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    // the run stopped on the plan the copy was made from
+    t.machine.push({
+      state: 'Idle',
+      lastRun: {
+        jobId: 'run-0',
+        planId: plan.id,
+        setupId: setup.id,
+        outcome: 'stopped',
+        planOperationId: ids[1]!,
+        planHash: runPlanHash(plan, setup.id),
+        operations: ids,
+      },
+    })
+    // the copy keeps the setup and operation ids: the stopped one preselected
+    await t.user.click(await within(inspector).findByRole('button', { name: 'Resume from…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Resume run?' })
+    expect(within(dialog).getByRole('combobox', { name: 'Resume at' })).toHaveTextContent(
+      /\(stopped here\)/,
+    )
+    expect(within(dialog).queryByText(/The plan changed since the stop/)).toBeNull()
+    await expectNoAxeViolations()
+    await t.user.click(within(dialog).getByRole('button', { name: 'Resume run' }))
+    expect(t.callsOf('run.job.start').at(-1)).toEqual({
+      planId: copy,
+      setupId: setup.id,
+      from: ids[1],
+    })
+  })
+
+  it('the failure dialog offers "Resume from…" after a failed run (M5)', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const plan = t.plan()
+    const setup = plan.setups[0]!
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    await t.user.click(within(preflight).getByRole('button', { name: 'Start simulation' }))
+    await within(machineGroup()!).findByText('Running')
+    t.machine.outcome = {
+      ok: false,
+      error: { code: 'machine.error', message: 'error:20', issues: [], frames: [] },
+    }
+    const { job: _job, ...idle } = t.machine.status
+    t.machine.status = idle
+    t.machine.push({
+      state: 'Idle',
+      lastRun: { jobId: 'run-1', planId: plan.id, setupId: setup.id, outcome: 'failed' },
+    })
+    const dialog = await screen.findByRole('dialog', { name: /stopped with an error/ })
+    await t.user.click(within(dialog).getByRole('button', { name: 'Resume from…' }))
+    const resume = await screen.findByRole('dialog', { name: 'Resume run?' })
+    // no operation known: the first is offered
+    expect(within(resume).getByRole('combobox', { name: 'Resume at' })).not.toHaveTextContent(
+      /stopped here/,
+    )
+    await t.user.click(within(resume).getByRole('button', { name: 'Resume run' }))
+    expect(t.callsOf('run.job.start').at(-1)).toEqual({
+      planId: plan.id,
+      setupId: setup.id,
+      from: setup.operations[0]!.id,
+    })
+  })
+})

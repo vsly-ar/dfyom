@@ -182,6 +182,8 @@ test('PW10: the pocket simulated on the faced stock – scrub, play, pass scope;
   await expect(time).not.toHaveText(new RegExp(`^0:00 / `), { timeout: 10_000 })
   await page.waitForTimeout(1200)
   await bar.getByRole('button', { name: 'Pause' }).click()
+  // paused once Play is back, not at the click's return (a frame can still move the time: DF432)
+  await expect(bar.getByRole('button', { name: 'Play' })).toBeVisible()
   const held = await time.textContent()
   await page.waitForTimeout(600)
   await expect(time).toHaveText(held!)

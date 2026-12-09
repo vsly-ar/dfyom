@@ -245,7 +245,10 @@ describe('edge chamfers in a plan (E2, outside edges)', () => {
     }
     // the chamfer mill touches off on the faced top: the bevel's tip is Z−1.5 in its program
     expect(lines.some((l) => /Z-1\.5\b/.test(l))).toBe(true)
-  })
+    // heavy (hardening DF430): the whole enclosure generated (≈ 1.4 s), two setups exported with
+    // their link and material checks (≈ 1.8 s) and 16 000 lines streamed through the emulator
+    // (≈ 1.7 s): ≈ 4.5 s alone at load 20, every step part of the exit criterion
+  }, 60_000)
 
   it('a split piece chamfers only the source outline, never the split line', async () => {
     const { s } = await enclosurePlan()
