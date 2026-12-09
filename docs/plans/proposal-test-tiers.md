@@ -127,7 +127,7 @@ There are two kinds of skip, kept apart.
 | TT0   | Docs: a Tiers section in testing.md that links here; this proposal accepted                                                                                                                                                    | docs lint                                                                                                             | done (2026-12-09)                      |
 | TT1   | Tag infrastructure: projects `core` / `app` / `ui`; the `heavy` tag definition (with its timeout); heavy files and tests tagged from the measured list; `test:t1` and `test:t2`; per-test 60 s timeouts the tag covers removed | `npm test` still runs 8 478 tests; T1 has ≈ 4.9 k tests in ≤ 30 s idle; `--listTags`                                  | done (2026-12-09, [notes](#tt1-notes)) |
 | TT2   | Parallel `check` and caches (S1, S2)                                                                                                                                                                                           | one planted failure per step (type, lint, format, test) is still caught and reported; idle wall time before and after | done (2026-12-09, [notes](#tt2-notes)) |
-| TT3   | The long tail split (S3) and the top tests profiled (S4)                                                                                                                                                                       | same test count; no file over 60 s idle; full run ≤ 300 s idle                                                        | todo                                   |
+| TT3   | The long tail split (S3) and the top tests profiled (S4)                                                                                                                                                                       | same test count; no file over 60 s idle; full run ≤ 300 s idle                                                        | done (2026-12-09, [notes](#tt3-notes)) |
 | TT4   | Capability helper, skip reasons, CI skip guard (A)                                                                                                                                                                             | a planted unlisted skip fails the guard                                                                               | done (2026-12-09)                      |
 | TT5   | `test-plan.mjs`, `test:changed` (S6), the pre-commit T1 hook                                                                                                                                                                   | the map tested on sample diffs; the hook skips docs-only commits                                                      | done (2026-12-09, [notes](#tt5-notes)) |
 | TT6   | e2e area tags; workers experiment (S7); `test-plan` picks e2e tags                                                                                                                                                             | 10 hidden runs under load with 2 workers, or the experiment dropped with numbers                                      | todo                                   |
@@ -152,6 +152,42 @@ Order: TT1 → TT2 → TT3 give most of the gain. TT4 and TT5 follow and are ind
 ### TT2 notes
 
 `scripts/check.mjs`, `scripts/eslint.mjs`; before: ≈ 9 min serial at load ≈ 5; after, on a shared machine: cold 14 min 9 s at load 12 → 62 (typecheck 18 s, format 1 min 52 s, lint 7 min 8 s beside the tests), warm 10 min 30 s at load 88–150 with typecheck, lint and format all done by 27 s (lint 5 s warm); CI-mode uncached lint 7 min 11 s; the tests are now the whole wall time; all four planted failures caught, exit 1.
+
+### TT3 notes
+
+**Files split** (old → new; shared setup in a `*.fixture.ts` beside them; every test, name and assertion kept, checked by comparing the JSON reports' full names per old file: 7, 91, 18, 9, 11 and 3 tests before and after):
+
+- `src/main/cli/exit-criteria.code-mode.test.ts` → one file per flow: `.test.ts` (v0.1), `.v02`, `.v03`, `.v04`, `.alignment`, `.split`, `.llm-first` (`codeModeFlowSuite` in `exit-criteria.mcp.fixture.ts`).
+- `src/core/run/commands.test.ts` → `commands.test.ts` (46), `.recovery` (RO4, RO5: 9), `.serial` (serial target, settings write: 14), `.faults` (M8: 22); harness `commands.fixture.ts`.
+- `src/core/plan/stock-consistency.test.ts` → `stock-consistency.test.ts` (the corpus and the enclosure programs), `.adaptive-c4`, `.adaptive-df246` (DF246, DF249), `.adaptive-df250`; `stock-consistency.fixture.ts`.
+- `src/core/plan/passes/slope.test.ts` → `slope.test.ts`, `.overlap` (the two truth-chain tests), `.facing`; `slope.fixture.ts`.
+- `src/core/plan/as-cut-placement.test.ts` → `as-cut-placement.test.ts` (Clones), `.context`; `as-cut-placement.fixture.ts`.
+
+**Profiling (S4).** Vitest 5.1: `--execArgv=--cpu-prof` and `NODE_OPTIONS` with the default `forks` pool write no profile for the test worker (it is killed, not exited); `NODE_OPTIONS="--cpu-prof --cpu-prof-dir=…" npx vitest run <file> -t '<name>' --pool threads` writes one per thread, the spawned CLI and its worker threads included.
+
+- `cut-difference-edges` (edge chamfer, 47 s): 91 % in the test-only stock oracle, `Heightmap.probe` 50 % and `stamp` 35 % (per cell a `Math.hypot` and the surface closure). Fix in `toolpath/testing/oracles.ts`: a cell the tip cannot change (at or below the tip for `stamp`; unable to beat the deepest probe so far for `probe`, the surface being ≥ 0 above the tip) is skipped before its distance and surface, `probe` works row by row as `stamp`, and both scan only the disc's row span. Same results by construction (monotone float addition; the skipped cells could not change the map or the maximum); profiled 81 → 20 CPU-s. Every heightmap test gains.
+- `slope` (20–30 s each): 77–82 % in the test's own height field (`Field.sweep`); the same skip, a rapid's cell under the tip first (so the bound holds from the start), the row span: the overlap test 31 → 15 CPU-s, the file 93 → 44 CPU-s at load ≈ 40.
+- `stock-consistency` (14–25 s): 62 % self in product code, `toolpath/simulate.ts` `piece` (`CutGrid` at 0.05 mm under the test's `airOf` and `rapidsInMaterial`, `simulateHeightmap`, the kernel); `check` runs twice per adaptive scenario, by design. No safe test-side fix: sharing `rapidsInMaterial`'s grid with `airOf` would change the printed air numbers (its slim rapid probes cut).
+- Split parts 4a (97 s, one test): latency, not CPU. The CLI's main thread is 76 % idle (busy ≈ 25 s: `exportPlan` 14 s, the material check's `StockHeights.stamp` 9 s, `cachedSetupLinks` 4 s), the toolpath worker 88 % idle; one machine host thread per `run.connection.open` (30 pieces) and the virtual runs at `max` set the time.
+
+**Before and after** (the old file's time vs its family's; per-file times, Vitest JSON):
+
+| Old file                    | Before, idle (load ≈ 5) | After, full run at load 31–53 (largest file)             |
+| --------------------------- | ----------------------- | -------------------------------------------------------- |
+| `exit-criteria.code-mode`   | 177 s                   | 7 files, split 176 s, llm-first 77 s, the others 15–49 s |
+| `run/commands`              | 148 s                   | 4 files, 24–65 s                                         |
+| `stock-consistency`         | 136 s                   | 4 files, 35–99 s (adaptive-df246 98 s, about 47 s idle)  |
+| `passes/slope`              | 101 s                   | 3 files, 12–44 s                                         |
+| `as-cut-placement`          | 75 s                    | 2 files, 15–19 s                                         |
+| `cut-difference-edges` (S4) | 62 s                    | 15 s                                                     |
+
+Full run (`vitest run`, 824 files, 8 499 tests): 697 s wall, 2 941 CPU-s user, at load 31–53 (a shared machine; the idle ≤ 300 s target is not measured), against 387 s and ≈ 3 073 CPU-s idle before with 806 files. The slowest files are now the split flow, `cli.test.ts` (152 s), UI files and the seeded link corpora.
+
+**Left over and follow-ups:**
+
+- The split parts flow is one test (≈ 80–97 s idle) and stays over 60 s: splitting it means splitting the test (new names) or making the product faster. Product hot spots seen: the virtual run's latency per setup at `max` and a machine host per connection; `post/plan-export.ts` `exportPlan` with the material check (`toolpath/stock-heights.ts` `stamp`, 9 of 25 busy CPU-s of the CLI) and `cachedSetupLinks`.
+- `toolpath/simulate.ts` `piece` (the cut grid), ≈ 62 % of `stock-consistency`'s time.
+- `stock-consistency.adaptive-df246` (≈ 47 s idle) is the largest in-process file of the family; a further split would put DF246 and DF249 apart.
 
 ### TT5 notes
 

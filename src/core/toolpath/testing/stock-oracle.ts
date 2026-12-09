@@ -4,7 +4,7 @@
  * (`Heightmap`, 0.05–0.1 mm). It reports the area cut deeper than the reference (gouge), the area
  * left higher (leftover), the rapids that would remove material and, per feed move, how much of
  * it removes nothing (the air feed). One helper for the cut-state tests (C4, DF246, DF250) and the
- * claim-vs-simulation corpus check (`plan/stock-consistency.test.ts`).
+ * claim-vs-simulation corpus check (`plan/stock-consistency*.test.ts`).
  * Doc: docs/conventions/testing.md#stock-oracle
  */
 import type { Vec3 } from '../../geometry/model'

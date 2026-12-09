@@ -74,6 +74,26 @@ export function insideDistance(c: Contour, center: Vec2, p: Vec2): number {
   return -(outside + Math.min(Math.max(qx, qy), 0) - r)
 }
 
+/**
+ * The cells of row `i0..i1` whose centres can lie within `R` of `x` (`dy2`: the row's squared
+ * distance), with a cell to spare on each side: the corners of a disc's bounding box are skipped
+ * without a distance each; the cells' own tests stay (TT3).
+ */
+function discRow(
+  x: number,
+  R: number,
+  dy2: number,
+  cell: number,
+  i0: number,
+  i1: number,
+): readonly [number, number] {
+  const half = Math.sqrt(Math.max(0, R * R - dy2))
+  return [
+    Math.max(i0, Math.floor((x - half) / cell) - 1),
+    Math.min(i1, Math.ceil((x + half) / cell) + 1),
+  ]
+}
+
 /** Heightmap over `0..length × 0..width` (cell centers), starting at the stock top Z0. */
 export class Heightmap {
   readonly nx: number
@@ -110,17 +130,23 @@ export class Heightmap {
     const flat = profile.flat
     const reach = R + 1e-12
     const surface = flat ? undefined : reachSurface(profile)
+    // The surface is a height above the tip (≥ 0): a cell at or below the tip's Z keeps its
+    // height, so it is skipped before the distance and the surface (the same numbers; most cells
+    // of a sweep were cut by the samples before: 35–65 % of the stock oracle's time, TT3)
+    const tip = p[2]
     for (let j = j0; j <= j1; j++) {
       const dy2 = ((j + 0.5) * cell - p[1]) ** 2
       const row = j * nx
+      const [a, b] = discRow(p[0], R, dy2, cell, i0, i1)
       if (flat) {
-        for (let i = i0; i <= i1; i++)
-          if (Math.sqrt(((i + 0.5) * cell - p[0]) ** 2 + dy2) <= reach && p[2] < z[row + i]!)
-            z[row + i] = p[2]
+        for (let i = a; i <= b; i++)
+          if (tip < z[row + i]! && Math.sqrt(((i + 0.5) * cell - p[0]) ** 2 + dy2) <= reach)
+            z[row + i] = tip
         continue
       }
-      for (let i = i0; i <= i1; i++) {
-        const h = p[2] + surface!(Math.sqrt(((i + 0.5) * cell - p[0]) ** 2 + dy2))
+      for (let i = a; i <= b; i++) {
+        if (tip >= z[row + i]!) continue
+        const h = tip + surface!(Math.sqrt(((i + 0.5) * cell - p[0]) ** 2 + dy2))
         if (h < z[row + i]!) z[row + i] = h
       }
     }
@@ -131,21 +157,26 @@ export class Heightmap {
     const R = tool.diameter / 2
     const { cell, nx, z } = this
     const surface = reachSurface(toolProfile(tool))
+    const i0 = Math.max(0, Math.floor((p[0] - R) / cell))
+    const i1 = Math.min(nx - 1, Math.ceil((p[0] + R) / cell))
+    const j0 = Math.max(0, Math.floor((p[1] - R) / cell))
+    const j1 = Math.min(this.ny - 1, Math.ceil((p[1] + R) / cell))
+    const tip = p[2]
     let most = 0
-    for (
-      let j = Math.max(0, Math.floor((p[1] - R) / cell));
-      j <= Math.min(this.ny - 1, Math.ceil((p[1] + R) / cell));
-      j++
-    )
-      for (
-        let i = Math.max(0, Math.floor((p[0] - R) / cell));
-        i <= Math.min(nx - 1, Math.ceil((p[0] + R) / cell));
-        i++
-      ) {
-        const h = p[2] + surface(Math.hypot((i + 0.5) * cell - p[0], (j + 0.5) * cell - p[1]))
-        const k = j * nx + i
-        if (h < z[k]!) most = Math.max(most, z[k]! - h)
+    // row by row as `stamp` (its distance, not `Math.hypot`); a cell that cannot beat `most` even
+    // at the tip (the surface is ≥ 0) is skipped before the distance and the surface, which cannot
+    // change the result: ≈ 50 % of the stock oracle's time before (TT3)
+    for (let j = j0; j <= j1; j++) {
+      const dy2 = ((j + 0.5) * cell - p[1]) ** 2
+      const row = j * nx
+      const [a, b] = discRow(p[0], R, dy2, cell, i0, i1)
+      for (let i = a; i <= b; i++) {
+        const zk = z[row + i]!
+        if (zk - tip <= most) continue
+        const h = tip + surface(Math.sqrt(((i + 0.5) * cell - p[0]) ** 2 + dy2))
+        if (h < zk) most = Math.max(most, zk - h)
       }
+    }
     return most
   }
 
