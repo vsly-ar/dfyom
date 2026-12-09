@@ -66,6 +66,8 @@ Stock model (user direction, Telegram 2026-12-07: arbitrary planes now, rotary m
 
 DXF and STEP import (user request 2026-11-30, an example job folder): researched and drafted as its own plan, not hardening rows (a new modelling capability): [v0.6-import.md](v0.6-import.md) (slices IM0–IM10; IQ1–IQ14 accepted; IM0 (DXF part), IM1–IM3 done), design [import.md](../modes/import.md), [research](../research/2026-11-30-dxf-step-import.md).
 
+Feature research 2026-12-09 (`.continuous/research/2026-12-09-features.md`): five candidates drafted as their own designs, not hardening rows (all **draft**, awaiting the user's confirmation, each with open questions and recommended answers): [text.md](../modes/text.md) (Hershey and outline fonts, cnc-code's text module copied per D103; TXQ1–TXQ8), [corner-reliefs.md](../modes/corner-reliefs.md) (dogbone and T-bone on pockets and profiles from the split's T-bones; CRQ1–CRQ7), [onion-skin.md](../modes/onion-skin.md) (a skin instead of tabs, a shared skin pass last; OSQ1–OSQ7), [run-air-pass.md](../modes/run-air-pass.md) (dry run with Z lifted in the streamed program, no `G10`/`G92`; APQ1–APQ9), [coolant-outputs.md](../modes/coolant-outputs.md) (`M7`/`M8` for air blast, mist, dust extraction, vacuum table; COQ1–COQ8).
+
 ## Exit criteria
 
 - **The user cuts the [v0.4 lid](v0.4.md#exit-criteria) on their machine using only the app:** design (or open the saved project) → plan → Run over the serial connection: connect, home, jog, zero X/Y and Z (touch plate if present), three tool changes with Z re-zero, one feed hold and resume, finish without an alarm. The lid fits the v0.3 enclosure: holes and cutout where the drawing puts them (within 0.2 mm), countersinks flush with M3 screws.
