@@ -698,6 +698,10 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
     const inspector2 = page2.getByRole('complementary', { name: 'Inspector' })
     await nav2.getByRole('button', { name: 'Open project' }).click()
     await expect(page2).toHaveTitle('Enclosure lid')
+    // DF362: the project opens where it was left (Run, after the simulation); Design to check it
+    await expect(page2.getByRole('radio', { name: 'Run' })).toBeChecked()
+    await page2.keyboard.press('ControlOrMeta+1')
+    await expect(page2.getByRole('radio', { name: 'Design' })).toBeChecked()
     // the features, their sizes and clone counts
     for (const row of [
       /^Bolt hole 1, M3 countersink/,
