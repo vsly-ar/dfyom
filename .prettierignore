@@ -6,3 +6,4 @@ package-lock.json
 docs/conventions/ui-design-system.html
 .continuous/
 temp/
+.vitest/

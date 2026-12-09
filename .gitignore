@@ -32,3 +32,6 @@ Thumbs.db
 
 # user scratch files (models, projects)
 temp/
+
+# Vitest blob reports (CI shards) and attachments
+.vitest/
