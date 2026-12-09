@@ -21,6 +21,8 @@
     "test:t1": "DFYOM_TEST_SKIP_HEAVY=1 vitest run --project core --tagsFilter '!heavy'",
     "test:t2": "DFYOM_TEST_SKIP_HEAVY=1 vitest run --tagsFilter '!heavy'",
     "test:tiers": "node scripts/test-tiers.mjs",
+    "test:plan": "node scripts/test-plan.mjs",
+    "test:changed": "vitest run --changed main",
     "perf": "vitest run --config vitest.perf.config.mts",
     "wasm:cavalier": "node scripts/build-cavalier-wasm.mjs",
     "e2e": "electron-vite build && playwright test",

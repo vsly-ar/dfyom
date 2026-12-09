@@ -41,6 +41,10 @@ const exclude = [
 
 export default defineConfig({
   test: {
+    // Each full run records the modules every test file loaded (dynamic imports included) in
+    // node_modules/.vite/vitest/<hash>/dependencies.json; `npm run test:changed` (`--changed main`)
+    // reads them. A file without a record always runs (docs/conventions/testing.md#when-each-tier-runs).
+    experimental: { recordDependencies: true },
     // CI skip guard: a test skipped for a reason not on CI_ALLOWED fails the run
     // (docs/conventions/testing.md#skips).
     reporters: process.env['CI'] ? ['default', './scripts/skip-guard.vitest.ts'] : ['default'],

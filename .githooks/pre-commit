@@ -1,3 +1,44 @@
 #!/bin/sh
+# Pre-commit: tier T1 when the staged files touch code, then the automatic version bump.
+# T1: docs/conventions/testing.md#when-each-tier-runs; bump: docs/conventions/versioning.md.
+# Bypass both: git commit --no-verify. T1 only: SKIP_T1=1 git commit …
+
+# T1 first: a failing T1 aborts the commit before the bump stages package.json, so the next
+# attempt does not bump twice.
+if [ "${SKIP_T1:-}" = "1" ]; then
+  echo "[pre-commit] T1 skipped: SKIP_T1=1"
+elif [ ! -f scripts/test-plan.mjs ]; then
+  # A checkout from before TT5, run through a shared (absolute) core.hooksPath.
+  echo "[pre-commit] T1 skipped: no scripts/test-plan.mjs in this checkout"
+else
+  reason=$(node scripts/test-plan.mjs --staged --has t1)
+  status=$?
+  case $status in
+    0)
+      if [ ! -x node_modules/.bin/vitest ]; then
+        echo "[pre-commit] T1 needs node_modules (npm install, or link the main checkout's);" \
+          "bypass: git commit --no-verify" >&2
+        exit 1
+      fi
+      echo "[pre-commit] staged code: T1 (npm run test:t1; bypass: git commit --no-verify)"
+      start=$(date +%s)
+      # Git exports its index and dirs to hooks; a test running git in a temp repo must not see them.
+      if ! (
+        unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
+        npm run -s test:t1
+      ); then
+        echo "[pre-commit] T1 failed: commit aborted (bypass: git commit --no-verify)" >&2
+        exit 1
+      fi
+      echo "[pre-commit] T1 passed in $(($(date +%s) - start)) s"
+      ;;
+    1) echo "[pre-commit] $reason" ;;
+    *)
+      echo "[pre-commit] scripts/test-plan.mjs failed (exit $status); bypass: git commit --no-verify" >&2
+      exit 1
+      ;;
+  esac
+fi
+
 # Auto-bump the app version when app code is committed. See docs/conventions/versioning.md
 node scripts/bump-version.mjs || exit 1
