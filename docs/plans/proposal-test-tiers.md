@@ -1,0 +1,152 @@
+# Proposal: test tiers, faster checks, conditional skips
+
+Status: accepted (2026-12-09: the user accepted TQ1–TQ5 on the recommendations and asked for the implementation; the living plan of the test-tier work, this table owns the slices' status) · was draft (2026-12-09) · Convention: [testing.md](../conventions/testing.md) · Principle: [principles.md §2](../principles.md#2-testability)
+
+Three goals: faster local testing; skipping blocks of tests where running them makes no sense; tiers with rules for when each runs. Tier 1 is the fastest, always runs and holds the low-level (core) tests.
+
+## Measurements (2026-12-09)
+
+These were measured on an idle 10-core Mac (load average ≈ 5) at `41086d85`. The full Vitest run used `--reporter=json`.
+
+| Step                             | Wall        | CPU     | Notes                                                    |
+| -------------------------------- | ----------- | ------- | -------------------------------------------------------- |
+| `typecheck`                      | 6.5 s       | 30 s    | tsgo; already fast                                       |
+| `lint`                           | 114 s       | 199 s   | typed ESLint, no cache                                   |
+| `format:check`                   | 40 s        | 61 s    | no cache; 11 s with `--cache`, warm                      |
+| `test`                           | **387 s**   | 3 073 s | 806 files, 8 478 tests, 0 skipped                        |
+| `check` (the four in a row)      | **≈ 9 min** |         |                                                          |
+| `vitest run` of one small folder | 1.2 s       |         | the global setup (5 bundles) costs little: no fix needed |
+| `e2e` (139 files, `workers: 1`)  | ≥ 12.5 min  |         | last recorded with 93 tests (hardening); not re-measured |
+
+How the unit time is spread:
+
+- **The long tail decides the wall time.** 579 files under 1 s take 99 CPU-s together. The 40 files of 15 s or more take 1 714 CPU-s, 63 % of the total. 100 tests of 5 s or more take 1 059 CPU-s. 6 710 tests under 0.1 s take 65 CPU-s.
+- **The slowest files:** `exit-criteria.code-mode.test.ts` 177 s (one test alone takes 97 s: split parts 4a), `run/commands.test.ts` 148 s, `plan/stock-consistency.test.ts` 136 s, `plan/passes/slope.test.ts` 101 s, `post/links-seeded-b.test.ts` 83 s, `plan/as-cut-placement.test.ts` 75 s. Other single tests over 20 s: `cut-difference-edges` 47 s, `slope` 30 s, `stock-consistency` 25 s.
+- **Floor:** 2 909 CPU-s of test time over 10 cores is ≈ 290 s, but the run takes 387 s. The ≈ 95 s gap is the tail: a single 177 s file cannot spread over workers.
+- **Tier 1 candidates:** files in `src/core`, `src/shared`, `scripts` and `spikes` under 3 s. That is 434 files and 4 871 tests (57 % of all tests), using 160 CPU-s, an estimated **20–30 s wall** with import overhead. The 59 heavy low-level files take 1 284 CPU-s.
+- **By area (CPU-s):** renderer 898 (UI 890, of which 843 s in 71 files of 3 s or more), core/plan 644, main 367 (18 heavy files take 348 s of it), core/toolpath 247, core/run 242, core/post 183. Everything else is under 65.
+
+## What is already good (keep)
+
+- The [load-stable rules](../conventions/testing.md#load-stable-tests): state waits, fake timers, cheap oracles, no wall-clock budgets in `check`.
+- Two projects (`node` and `ui`); perf budgets kept outside `check`, one file at a time; hidden e2e.
+- Golden files; per-run seed selection (`LINK_SEED=n`); `RunMode*.test.tsx` already split by topic (DF434).
+- Vitest 5.1 already provides what this plan needs, so no new dependency:
+  - test tags with per-tag options (`timeout`, `retry`, `skip`);
+  - file tags written as a `// @module-tag x` comment;
+  - `--tagsFilter` with `&&`, `||` and `!`;
+  - `--changed` / `--sinceLastRun` with `experimental.recordDependencies`;
+  - `--shard` and `--merge-reports`.
+
+## Gaps
+
+1. **One gate.** Between "one file" and `check` (≈ 9 min) there is nothing. Agents and the user run the whole thing or guess.
+2. **Steps run in a row and nothing is cached.** Lint and format could run beside the tests; Prettier and ESLint run without their caches.
+3. **The long tail.** A handful of big files set the wall time.
+4. **"Heavy" has no machine-readable label.** It is spread over ≈ 70 files' per-test `{ timeout: 60_000 }`, so heavy tests cannot be selected or left out.
+5. **Skips are ad hoc.** There are 7 sites, with no rule that a skip must give a reason and no guard against a test silently skipped in CI.
+6. **e2e is all-or-nothing on one worker.** "Run after changes to main, preload, …" is a rule in prose that nothing applies.
+7. **The pre-commit hook runs no tests.** It only bumps the version.
+
+## Tiers
+
+| Tier                     | Contents                                                                                                                                       | Command (planned)                                          | Target (idle / load ≈ 30) | When it runs (rule)                                                                                                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **T1 Core**              | `src/core`, `src/shared`, `scripts`, `spikes`, without `heavy`                                                                                 | `npm run test:t1` (`--project core --tagsFilter '!heavy'`) | ≤ 30 s / ≤ 90 s           | **Always:** the pre-commit hook whenever staged files touch code; an agent's inner loop after each edit; CI's first job, for a fast signal                                     |
+| **T2 App**               | T1, plus the rest of the non-heavy tests: `src/main`, renderer logic, short UI component tests                                                 | `npm run test:t2` (`--tagsFilter '!heavy'`)                | ≤ 90 s / ≤ 4 min          | Before a commit that touches `src/main`, `src/preload` or `src/renderer`; before an agent hands back a slice                                                                   |
+| **T3 Heavy**             | `heavy`: seeded corpora, oracle sweeps, long virtual-machine streams, spawned CLI and exit-criteria flows, multi-step UI flows, worker threads | `npm test`, inside `npm run check` (T1 + T2 + T3)          | ≤ 5 min / ≤ 15 min        | Before merging or pushing to `main` (today's rule, unchanged); CI                                                                                                              |
+| **T4 e2e**               | Playwright for Electron                                                                                                                        | `npm run e2e`; `npm run e2e -- --grep @area` per area      | (measured in TT6)         | Changes to main, preload, the renderer entry, workers or the build (today's prose rule, now applied by `test-plan`); every milestone install; CI (skipped for docs-only diffs) |
+| **T5 Budgets, hardware** | `npm run perf`, the real-machine checklist, review captures                                                                                    | as today                                                   |                           | Milestone close; perf after changes to geometry, stock or toolpath hot paths; the real machine for releases touching the sender (manual, never agents)                         |
+
+**Membership rules**
+
+- **T1 by location.** A new Vitest project `core` (node environment) includes `src/core`, `src/shared`, `scripts` and `spikes`. The `node` project becomes `app` (`src/main` and renderer `*.test.ts`); `ui` stays as it is. Core's headless rule (ESLint layer boundaries) already keeps T1 free of Electron and processes.
+- **`heavy` by property, not by area.** A test or file is heavy when:
+  - it takes over 3 s idle; or
+  - it spawns a process or a `worker_threads` worker, or uses the global-setup bundles (`inject(...)`); or
+  - it runs a seeded corpus or property loop.
+
+  Mark a file with `// @module-tag heavy` and a test or `describe` with `{ tags: ['heavy'] }`. The tag's definition in `vitest.config.mts` carries `timeout: 60_000`, which replaces the scattered per-test 60 s timeouts. The comment saying why and how long the test takes stays. Flows that need longer (the spawned CLI) keep their own.
+
+- **Tier audit, never a gate.** `npm run test:tiers` reads a JSON report and lists untagged files over 3 s and `heavy` files under 0.5 s. Timings depend on load, so it informs only. It runs at milestone close and in the regular audits.
+
+## Speed work
+
+- **S1 Parallel `check`.** `scripts/check.mjs` starts typecheck, lint and format beside the tests. It buffers each step's output, prints the failing steps' output and exits non-zero if any step fails. Estimate: ≈ 9 min → ≈ 6.5 min (lint's 199 CPU-s compete with the tests for cores).
+- **S2 Caches.**
+  - Prettier `--cache`: 40 s → 11 s warm.
+  - ESLint `--cache --cache-strategy content`, stored in `node_modules/.cache/eslint`, locally only. ESLint's cache is keyed on a file's own content, so a typed rule can go stale when another file's types change. CI keeps an uncached lint as the backstop.
+- **S3 Split the long tail.** Same rule as DF434: a long file split by topic spreads over the workers.
+  - `exit-criteria.code-mode.test.ts` → one file per flow.
+  - `run/commands.test.ts`, `stock-consistency.test.ts`, `slope.test.ts` and `as-cut-placement.test.ts` → split by topic.
+
+  Target: no file over 60 s idle. Estimate: 387 s → ≈ 300 s for the full run.
+
+- **S4 Profile the top heavy tests** (`--cpu-prof`). Candidates: the 97 s split-parts flow, the 47 s `cut-difference-edges`, `slope`, `stock-consistency`. Look for setup recomputed per test that could be built once in `beforeAll`, and for oracles that are not cheap (the existing "make oracles cheap" rule).
+- **S5 Pool and isolation for `core`**, gated on measurement. Try `pool: 'threads'` and `isolate: false` for T1 only. Module state such as the flags set in `flags.setup.ts` makes `isolate: false` risky, so adopt it only if T1 passes 10 times with `--sequence.shuffle` and the gain is ≥ 20 %.
+- **S6 Affected-only runs.** `npm run test:changed` = `vitest run --changed` with `experimental.recordDependencies` (each file's recorded imports, dynamic ones included). It is for the inner loop and never a gate.
+- **S7 e2e.**
+  - Try `workers: 2–3`: each launch already has its own data dir and hidden windows. Adopt if 10 hidden runs under load pass.
+  - Add area tags in test titles (`@design`, `@plan`, `@run`, `@library`, `@agent`, `@import`) so `test-plan` can pick a subset.
+- **S8 CI.**
+  - T1 as a fast first job.
+  - The unit tests sharded over 2–3 jobs (`--shard`, with reports joined by `--merge-reports`).
+  - Lint, typecheck and format as their own job.
+  - Ubuntu runners have 4 vCPUs, so today's single `check` job is the slowest signal.
+
+## Conditional skips
+
+There are two kinds of skip, kept apart.
+
+**A. Capability: the test cannot run here.** Examples: the platform (`storage.test.ts` on macOS or Windows only), no Electron binary or built app, missing worker bundles, a dev-only build (the help gallery), no serial port or real machine, no review dir, no Rust toolchain (the WASM reproducibility check).
+
+- One helper module of named capabilities, used as `describe.skipIf(!can.x)` or as `ctx.skip(reason)` when the capability is only found at run time. Each capability has a fixed reason string, so a report says why.
+- Playwright: `test.skip(condition, reason)`, as `help.e2e.ts` does today.
+- **CI skip guard.** A check over the JSON report fails CI when a test is skipped for a reason that is not on the CI allowlist. "macOS/Windows only" on Linux is allowed; "worker bundle missing" is not. Coverage cannot drop silently.
+
+**B. Relevance: the test is not worth running for this change.** This is decided by tier selection and never by `skipIf` inside a test, so a test never hides itself.
+
+- `scripts/test-plan.mjs` maps the changed paths (the working tree against `main`, or staged files) to the tiers and e2e tags to run, and prints the commands, or runs them with `--run`.
+
+| Changed paths                                       | Runs                                                                           |
+| --------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `docs/**` only                                      | `format:check` and the docs lint test                                          |
+| `src/core/**`, `src/shared/**`                      | T1 → T3; T4 in full (core changes reach the app)                               |
+| `src/main/**`, `src/preload/**`, workers, the build | T1 → T3 and T4                                                                 |
+| `src/renderer/**`                                   | T1 (cheap), T2 → T3 and T4 for the touched areas' tags; a full T4 before merge |
+| `e2e/**` only                                       | the touched e2e files                                                          |
+| `scripts/**`, `vendor/**`                           | T1, plus a full T4 if the build or packaging scripts changed                   |
+
+- No smaller corpora as a speed-up: seeded corpora stay full in T3. Correctness outranks minutes, and `LINK_SEED=n` stays for debugging.
+- **No skips for flaky tests.** A flaky test is fixed by the load-stable rules. `it.todo` is allowed only with a plan row id.
+
+## Slices
+
+| Slice | What                                                                                                                                                                                                                           | Verification                                                                                                          | Status            |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| TT0   | Docs: a Tiers section in testing.md that links here; this proposal accepted                                                                                                                                                    | docs lint                                                                                                             | done (2026-12-09) |
+| TT1   | Tag infrastructure: projects `core` / `app` / `ui`; the `heavy` tag definition (with its timeout); heavy files and tests tagged from the measured list; `test:t1` and `test:t2`; per-test 60 s timeouts the tag covers removed | `npm test` still runs 8 478 tests; T1 has ≈ 4.9 k tests in ≤ 30 s idle; `--listTags`                                  | todo              |
+| TT2   | Parallel `check` and caches (S1, S2)                                                                                                                                                                                           | one planted failure per step (type, lint, format, test) is still caught and reported; idle wall time before and after | todo              |
+| TT3   | The long tail split (S3) and the top tests profiled (S4)                                                                                                                                                                       | same test count; no file over 60 s idle; full run ≤ 300 s idle                                                        | todo              |
+| TT4   | Capability helper, skip reasons, CI skip guard (A)                                                                                                                                                                             | a planted unlisted skip fails the guard                                                                               | todo              |
+| TT5   | `test-plan.mjs`, `test:changed` (S6), the pre-commit T1 hook                                                                                                                                                                   | the map tested on sample diffs; the hook skips docs-only commits                                                      | todo              |
+| TT6   | e2e area tags; workers experiment (S7); `test-plan` picks e2e tags                                                                                                                                                             | 10 hidden runs under load with 2 workers, or the experiment dropped with numbers                                      | todo              |
+| TT7   | CI: T1 first, shards, a separate lint job (S8)                                                                                                                                                                                 | CI green; time to the first signal and total time recorded                                                            | todo              |
+| TT8   | Pool and isolation for `core` (S5), measurement-gated                                                                                                                                                                          | T1 passes 10× shuffled; ≥ 20 % faster, or dropped with numbers                                                        | todo              |
+
+Order: TT1 → TT2 → TT3 give most of the gain. TT4 and TT5 follow and are independent of each other. TT6–TT8 last.
+
+**Expected result:**
+
+- A T1 inner loop of ≈ 30 s instead of 9 min.
+- T2 at about 1.5 min.
+- `check` from ≈ 9 min to ≈ 5 min idle (S1–S3).
+- CI's first signal in about 2 min.
+
+## Questions (answered 2026-12-09: all on the recommendations)
+
+- **TQ1** Should the pre-commit hook run T1 (≈ 30 s, more under load) when staged files touch code? **Recommended: yes**, skipped for docs-only commits. The bypass is `--no-verify`.
+- **TQ2** Use the ESLint cache locally, accepting rare stale typed findings that CI catches? **Recommended: yes**, local only.
+- **TQ3** Should UI component tests of 3 s or more (71 files, 843 s) count as `heavy` and so move to T3? **Recommended: yes**, so that T2 stays around 1.5 min.
+- **TQ4** Run e2e with more than one worker? **Recommended: try 2** under load and adopt only if stable (TT6).
+- **TQ5** Where does this plan sit beside [hardening.md](hardening.md)? **Recommended:** its own proposal, run beside hardening like PW0–PW4, with a "Next up" pointer in hardening once accepted.

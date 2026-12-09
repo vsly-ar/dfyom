@@ -13,6 +13,10 @@ Status: draft · Principle: [principles.md §2](../principles.md#2-testability)
 | Real machine    | Manual checklist on the user's machine, opt-in ([Real machine](#real-machine), draft)                       | The serial sender and run on real hardware, per release that touches them; never in CI. Agents do not drive it ([run.md § 2](../modes/run.md#2-who-may-command-a-real-connection-q50)). |
 | Performance     | Vitest, `*.perf.ts` (`vitest.perf.config.mts`, `npm run perf`)                                              | Benchmarks for heavy operations with budgets; not in `npm run check` (flaky timings); files run one at a time.                                                                          |
 
+## Tiers
+
+Planned ([proposal-test-tiers.md](../plans/proposal-test-tiers.md), accepted 2026-12-09; this section is filled as its slices land): **T1 Core** (`src/core`, `src/shared`, `scripts`, `spikes`, without `heavy`; always), **T2 App** (all non-`heavy` tests; before commits touching the app), **T3 Heavy** (everything, `npm run check`; before main), **T4 e2e** (main, preload, workers, build changes; milestones; CI), **T5** perf, real machine, review captures (milestones).
+
 ## Commands
 
 - `npm test` – all unit tests once; `npm run test:watch` – watch mode; `npm run perf` – performance budgets (e.g. [geometry](../architecture/geometry.md#performance-budgets-v01)).
