@@ -3178,6 +3178,44 @@ describe('run commands on a serial target (loopback)', { timeout: 60_000 }, () =
     expectOk(await t.run('run.connection.close', {}, ui))
   })
 
+  it('a differing controller refuses a file run and a quick cut, homed and zeroed (DF425)', async () => {
+    const file = '/files/a.nc'
+    const t = await setup({
+      serial: (settings) => ({ emulator: { settings: { ...settings, 130: 123 } } }),
+      files: new Map([[file, 'G21 G90\nG0 X1 Y1\nM30\n']]),
+    })
+    expectOk(await serialOpen(t))
+    const { jobId } = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
+    expectOk(await t.d.job(jobId).unwrap().result)
+    expectOk(await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values: [100, 100, 30] }, ui))
+    expect(t.status()).toMatchObject({ state: 'Idle', homed: true })
+    const refusedJob = async (name: string, args: object) => {
+      const started = await t.run(name, args, ui)
+      const r = started.isOk()
+        ? await t.d.job((started.unwrap() as { jobId: string }).jobId).unwrap().result
+        : started
+      const e = expectErrCode(r, 'run.state')
+      expect(e.issues[0]?.rule).toBe('settingsMismatch')
+      expect(e.toJSON().frames[0]?.data?.['differences']).toMatchObject([{ setting: '$130' }])
+    }
+    await refusedJob('run.job.start', { file })
+    await refusedJob('run.quickCut.start', {
+      cut: {
+        kind: 'drill',
+        tool: { diameter: 6, name: 'Flat 6' },
+        spindleSpeed: 12000,
+        feedRate: 1500,
+        plungeRate: 400,
+        at: [10, 10],
+        depth: 2,
+        method: 'peck',
+        peck: 1,
+      },
+    })
+    expect(t.status().job).toBeUndefined()
+    expectOk(await t.run('run.connection.close', {}, ui))
+  })
+
   it('the settings check is asked again after the library machine changed (DF87)', async () => {
     const t = await setup({
       serial: (settings) => ({ emulator: { settings: { ...settings, 110: 1234 } } }),

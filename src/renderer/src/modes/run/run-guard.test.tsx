@@ -18,6 +18,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { jogStart, SETTLE_MS } from './run-guard'
 import { runStoreOf } from './run-store'
 
 vi.mock('@react-three/fiber', () => ({
@@ -205,6 +206,35 @@ describe('jogs through the workholding guard (DF133 RW3)', () => {
     await t.user.click(jogButton(t, 'Jog X+'))
     await waitFor(() => expect(notice(t)).toHaveTextContent(/^Not moved: machine still moving/))
     expect(t.jogs()).toHaveLength(1)
+  })
+
+  it('right after a jog cancel an Idle report is not trusted until the settle time (DF428)', async () => {
+    // pure: the report's MPos only once SETTLE_MS have passed since the cancel
+    const idle = { ...closedStatus(), state: 'Idle', mpos: [1, 2, 3] } as RunStatus
+    const now = 10_000
+    expect(jogStart(idle, undefined, now - 10, now)).toBeUndefined()
+    expect(jogStart(idle, undefined, now - SETTLE_MS + 1, now)).toBeUndefined()
+    expect(jogStart(idle, undefined, now - SETTLE_MS, now)).toEqual([1, 2, 3])
+    expect(jogStart(idle, undefined, undefined, now)).toEqual([1, 2, 3])
+    expect(jogStart(idle, [4, 5, 6], now - 10, now)).toEqual([4, 5, 6])
+    // in the app: a hold released early, the next report already Idle, a step at once
+    const t = await renderGuard()
+    const c = await clamp(t)
+    t.at([c.minX - 20, c.midY, 5])
+    await waitFor(() => expect(notice(t)).not.toBeNull())
+    await act(() => t.run().getState().jogHoldStart('x', 1, 2000))
+    const sent = t.jogs()[0] as { to: number[] }
+    t.push({ state: 'Jog', mpos: [sent.to[0]! - 8, sent.to[1]!, sent.to[2]!] })
+    act(() => t.run().getState().jogHoldEnd())
+    t.at([sent.to[0]! - 7 - G54[0], sent.to[1]! - G54[1], sent.to[2]! - G54[2]])
+    act(() => t.run().getState().setJogStep(1))
+    await t.user.click(jogButton(t, 'Jog X+'))
+    await waitFor(() => expect(notice(t)).toHaveTextContent(/^Not moved: machine still moving/))
+    expect(t.jogs()).toHaveLength(1)
+    // once settled, the same step is sent from the report's position
+    await new Promise((r) => setTimeout(r, SETTLE_MS + 50))
+    await t.user.click(jogButton(t, 'Jog X+'))
+    await waitFor(() => expect(t.jogs()).toHaveLength(2))
   })
 
   it('the Jog menu’s switch turns the guard off until reconnect; the status line warns', async () => {

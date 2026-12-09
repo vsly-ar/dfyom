@@ -1228,8 +1228,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         c.jogEnd = undefined
         return c.sender.realtime(REALTIME.jogCancel)
       case 'setWorkZero': {
-        if (jobBusy || state !== 'Idle')
-          return stateError(`cannot set the work zero in state ${state}`, state)
+        if (jobBusy) return stateError(`cannot set the work zero in state ${state}`, state)
+        // DF424: on a report taken now; the last one may predate a jog just accepted (stale Idle)
+        await c.sender.freshStatus()
+        const now = machineState(c)
+        if (now !== 'Idle') return stateError(`cannot set the work zero in state ${now}`, now)
         const words = action.axes.map((a) => {
           const v = action.values?.[AXES.indexOf(a)] ?? 0
           return `${a.toUpperCase()}${fmt(v)}`

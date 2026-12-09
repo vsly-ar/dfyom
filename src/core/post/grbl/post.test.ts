@@ -931,6 +931,27 @@ describe('postGrbl', () => {
     ])
   })
 
+  it('tool change: an operation ending below the clearance retracts after M5, before the M0 (DF427)', () => {
+    // the block before the change ends at Z2 (a retract plane), not at the clearance Z10; G0 is
+    // modal from that rapid
+    const blocks = [tool(1), spin(), rapid(1, 2, 10), feed(1, 2, -1), rapid(1, 2, 2), tool(2)]
+    const at = (over: Partial<MachiningProgram> = {}) =>
+      body(expectOk(postGrblLines(program(blocks, over), OPTS)))
+    const plain = at()
+    const m5 = plain.indexOf('(Tool change to T2: spindle off, retract)') + 1
+    expect(plain.slice(m5, m5 + 3)).toEqual(['M5', 'Z10', '(DFYOM TOOL CHANGE 2: T2, 6 mm flat)'])
+    expect(plain.indexOf('M0 ;Install T2 T2, 6 mm flat, then zero Z')).toBe(m5 + 3)
+    // with a tool-change position: the clearance first, then up to it in machine coordinates
+    const lifted = at({ toolChangeAt: { z: -2 } })
+    const k = lifted.indexOf('(Tool change to T2: spindle off, retract)') + 1
+    expect(lifted.slice(k, k + 4)).toEqual([
+      'M5',
+      'Z10',
+      'G53 G0 Z-2',
+      '(DFYOM TOOL CHANGE 2: T2, 6 mm flat)',
+    ])
+  })
+
   it('tool change: up to the tool-change position in machine coordinates before the pause (DF169)', () => {
     const blocks = [tool(1), spin(), rapid(1, 2, 10), feed(1, 2, -1), rapid(1, 2, 10), tool(2)]
     const at = (over: Partial<MachiningProgram>) =>

@@ -308,6 +308,129 @@ describe('reach on an unfaced plane (DF409)', () => {
   }, 240_000)
 })
 
+describe('blind features on an unfaced plane (DF426)', () => {
+  // the stock rises 11–15 mm above the plane over these features (the generators' Z0, `lift`, sits
+  // there): each floor must still land at its depth below the plane, not below the stock top
+  const long = (values: object) => ({
+    values: { fluteCount: '2', overallLength: '100', toolMaterial: 'carbide', ...values },
+  })
+  /** The truth's material at plane-frame (u, v, w) of the tilted setup. */
+  const oracle = (g: Awaited<ReturnType<typeof generated>>) => {
+    const model = truth(g)
+    const { tilt } = g
+    const wcs = resolveSetupFrame(
+      { direction: '+z', rotation: 0, tilt: simulateTilt(tilt) },
+      STOCK,
+    ).wcs
+    return (u: number, v: number, w: number) =>
+      material(model, applyPlacement(wcs, [u - tilt.shift[0], v - tilt.shift[1], w]))
+  }
+
+  it('a blind hole and a blind groove: floors at their depths below the plane', async () => {
+    const t = await tiltedPlan({
+      extra: async (run: Run, partId: string) => {
+        await run(
+          'library.tool.add',
+          long({
+            name: 'Drill 6 long',
+            type: 'drill',
+            diameter: '6',
+            fluteLength: '60',
+            pointAngle: '118',
+            toolMaterial: undefined,
+          }),
+        )
+        await run(
+          'library.tool.add',
+          long({ name: 'Flat 6 long', type: 'flatEndMill', diameter: '6', fluteLength: '50' }),
+        )
+        await run('design.hole.add', {
+          partId,
+          on: 'plane1',
+          center: ['30', '40'],
+          diameter: '6',
+          bottom: 'drillPoint',
+          depth: '5',
+        })
+        await run('design.profile.add', {
+          partId,
+          on: 'plane1',
+          shape: { kind: 'circle', center: ['70', '40'], diameter: '16' },
+          side: 'inside',
+          depth: '2',
+        })
+      },
+    })
+    const g = await generated(t)
+    expect(stockWOver(g.tilt.frame, STOCK, [27, 37], [33, 43])!.top).toBeGreaterThan(10)
+    const solid = oracle(g)
+    // the hole: open through the stock above and down to 5 below the plane (full Ø), the tip's
+    // cone below; solid beside it
+    for (const w of [8, 3, -1, -4.6]) {
+      expect(solid(30, 40, w), `hole axis at w ${w}`).toBe(false)
+      expect(solid(32.4, 40, w), `hole wall at w ${w}`).toBe(false)
+    }
+    expect(solid(32.4, 40, -5.6), 'below the full Ø').toBe(true)
+    expect(solid(30, 40, -6.4), 'the tip').toBe(false)
+    expect(solid(30, 40, -7.3), 'below the tip').toBe(true)
+    expect(solid(34.5, 40, 3), 'beside the hole').toBe(true)
+    // the groove (Ø16 inside, a 6 mm slot): open to 2 below the plane, solid under it and in the core
+    for (const w of [8, 1, -1.6]) expect(solid(75, 40, w), `groove at w ${w}`).toBe(false)
+    expect(solid(75, 40, -2.6), 'under the groove').toBe(true)
+    expect(solid(70, 40, 5), 'the core').toBe(true)
+    expect(solid(70, 40, -1), 'the core').toBe(true)
+  }, 240_000)
+
+  it('a recessed countersink: the cone at the recess floor below the plane', async () => {
+    const t = await tiltedPlan({
+      extra: async (run: Run, partId: string) => {
+        await run('library.tool.add', {
+          values: {
+            name: '90 V-bit long',
+            type: 'chamferMill',
+            diameter: '12',
+            angle: '90',
+            fluteLength: '10',
+            overallLength: '80',
+            fluteCount: '2',
+          },
+        })
+        await run(
+          'library.tool.add',
+          long({ name: 'Flat 6 long', type: 'flatEndMill', diameter: '6', fluteLength: '50' }),
+        )
+        await run('design.hole.add', {
+          partId,
+          on: 'plane1',
+          center: ['45', '45'],
+          fastener: 'M4',
+          type: 'recessedCountersink',
+          bottom: 'flat',
+          depth: '6',
+        })
+      },
+    })
+    const g = await generated(t)
+    expect(stockWOver(g.tilt.frame, STOCK, [40, 40], [50, 50])!.top).toBeGreaterThan(10)
+    const solid = oracle(g)
+    // the recess floor 2 below the plane; the cone (M4: rim r 4.68, 90°) below it; the bore
+    for (const [du, dv] of [
+      [4, 0],
+      [0, 4],
+      [-4, 0],
+      [0, -4],
+    ] as const) {
+      expect(solid(45 + du, 45 + dv, 5), `the recess at ${du},${dv}`).toBe(false)
+      expect(solid(45 + du, 45 + dv, -2.4), `in the cone at ${du},${dv}`).toBe(false)
+      expect(solid(45 + du, 45 + dv, -3.2), `below the cone at ${du},${dv}`).toBe(true)
+    }
+    expect(solid(48, 45, -3.4), 'in the cone at r 3').toBe(false)
+    expect(solid(48, 45, -4.2), 'below the cone at r 3').toBe(true)
+    expect(solid(45, 45, -5.6), 'the bore').toBe(false)
+    expect(solid(45, 45, -6.6), 'under the bore').toBe(true)
+  }, 240_000)
+})
+
 describe('chamfers on a plane (DF408)', () => {
   it('a countersink on the faced plane: the cone about the plane normal at the mouth', async () => {
     const t = await tiltedPlan({
