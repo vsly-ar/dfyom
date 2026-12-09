@@ -145,16 +145,38 @@ describe('heatsink presets H1 exit', () => {
     // each slot once per level, from an open end past the stock to the other (no ramp)
     const past = Math.SQRT1_2 + 0.2 + 0.001
     const passes = new Map<string, number>()
+    // DF165: a run along a slot is split where its feed changes (its ends past the stock feed by
+    // their engagement): pieces at the same Z, X and direction join into one run
     let prev = moves[0]!.to
+    let slot: { from: number; to: number; x: number; z: number } | undefined
+    const close = () => {
+      if (slot === undefined) return
+      expect(Math.abs(slot.to - slot.from)).toBeCloseTo(40 + 2 * past, 3)
+      const k = `${slotOf(slot.x)}@${slot.z.toFixed(4)}`
+      passes.set(k, (passes.get(k) ?? 0) + 1)
+      slot = undefined
+    }
     for (const m of moves) {
-      if (m.kind === 'line' && m.to[2] < -1e-9 && Math.abs(m.to[1] - prev[1]) > 1) {
-        expect(m.to[2]).toBeCloseTo(prev[2], 9)
-        expect(Math.abs(m.to[1] - prev[1])).toBeCloseTo(40 + 2 * past, 3)
-        const k = `${slotOf(m.to[0])}@${m.to[2].toFixed(4)}`
-        passes.set(k, (passes.get(k) ?? 0) + 1)
+      const along =
+        m.kind === 'line' &&
+        m.to[2] < -1e-9 &&
+        Math.abs(m.to[1] - prev[1]) > 1e-6 &&
+        Math.abs(m.to[0] - prev[0]) < 1e-9 &&
+        Math.abs(m.to[2] - prev[2]) < 1e-9
+      const same =
+        along &&
+        slot !== undefined &&
+        slot.x === m.to[0] &&
+        slot.z === m.to[2] &&
+        Math.sign(m.to[1] - prev[1]) === Math.sign(slot.to - slot.from)
+      if (same) slot!.to = m.to[1]
+      else {
+        close()
+        if (along) slot = { from: prev[1], to: m.to[1], x: m.to[0], z: m.to[2] }
       }
       prev = m.to
     }
+    close()
     expect(passes.size).toBe(11 * 63)
     expect([...passes.values()].every((n) => n === 1)).toBe(true)
     // the plan's time (recorded in pattern-presets.md § Implementation (H1)): ≈ 87 min, 29.4 m

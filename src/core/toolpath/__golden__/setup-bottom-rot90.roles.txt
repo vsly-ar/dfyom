@@ -6,6 +6,7 @@ pass rough
   line ramp
   line cut
   line cut
+  line cut
   arc link
   line cut
   arc link
@@ -61,15 +62,18 @@ pass rough
   arc cut
   arc cut
   line cut
+  line cut
   arc cut
   arc cut
   line cut
   arc link
   arc link
   line cut
+  line cut
   arc cut
   line cut
   arc cut
+  line cut
   line cut
   arc cut
   line cut
@@ -87,15 +91,18 @@ pass rough
   arc cut
   arc cut
   line cut
+  line cut
   arc cut
   arc cut
   line cut
   arc link
   arc link
   line cut
+  line cut
   arc cut
   line cut
   arc cut
+  line cut
   line cut
   arc cut
   line cut
@@ -113,15 +120,18 @@ pass rough
   arc cut
   arc cut
   line cut
+  line cut
   arc cut
   arc cut
   line cut
   arc link
   arc link
   line cut
+  line cut
   arc cut
   line cut
   arc cut
+  line cut
   line cut
   arc cut
   line cut

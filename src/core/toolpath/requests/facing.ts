@@ -66,7 +66,7 @@ function flatFacing(
   if (floor === undefined || main.isErr()) return main
   const top = Math.min(ctx.band.top ?? Infinity, -face.depth + lift)
   return main.andThen((r) =>
-    floorCutting(floor, ctx.id).map((c): GeneratorRequest => {
+    floorCutting(floor, ctx.id, ctx.tool).map((c): GeneratorRequest => {
       if (r.kind === 'facing') {
         const i = r.inputs[0]!
         return {
@@ -114,7 +114,7 @@ function facingOf(
   const { input, region2d, stock, wcs, turned, tool, base, material, machine } = ctx
   return paramsOf(pass, 'facing', ctx.id).andThen((s) =>
     (Ok(operation) as AppResult<FacingOperation>).andThen((operation) =>
-      milling(pass, passes, ctx.id).andThen((c): AppResult<GeneratorRequest> => {
+      milling(pass, passes, ctx.id, ctx.tool).andThen((c): AppResult<GeneratorRequest> => {
         // DF256: the tool centre clipped to the work area on the chosen machine axes
         const window =
           s.workAreaClip === undefined || machine === undefined

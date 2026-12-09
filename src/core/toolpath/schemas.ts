@@ -200,6 +200,9 @@ const CuttingSchema = z.object({
       maxFeed: z.number().exactOptional(),
     })
     .exactOptional(),
+  engagementFeed: z
+    .object({ rated: z.number(), finishRated: z.number().exactOptional() })
+    .exactOptional(),
 })
 const DrillCuttingSchema = CuttingSchema.pick({
   spindleSpeed: true,

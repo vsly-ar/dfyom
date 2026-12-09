@@ -119,12 +119,15 @@ describe('toGeneratorInputs', () => {
       strategy: { pattern: 'zigzag', axis: 'x', overshoot: 1, direction: 'climb' },
     })
     expect(Object.keys(facing.inputs[0]!.cutting).sort()).toEqual([
+      // DF165: a calculated facing feed, rated at its 0.75 D stepover (the full chip)
+      'engagementFeed',
       'feedRate',
       'plungeRate',
       'spindleSpeed',
       'stepdown',
       'stepover',
     ])
+    expect(facing.inputs[0]!.cutting.engagementFeed).toEqual({ rated: 90 })
 
     const pocket = requests[4] as Extract<GeneratorRequest, { kind: 'pocket' }>
     expect(pocket.inputs[0]).toMatchObject({

@@ -17,6 +17,7 @@ import type { AxisRates, CuttingParams, ToolpathTool } from '../model'
 import type { PlannerSettings } from '../motion-time'
 import type { GeneratorRequest } from '../request'
 import type { SetupWcs } from '../wcs'
+import { engagementDeg, engagementFeedApplies } from '../engagement-feed'
 
 export const WHERE = 'toGeneratorInputs'
 
@@ -105,6 +106,7 @@ export function milling(
   pass: DerivedPass,
   passes: readonly DerivedPass[],
   planOperationId: string,
+  tool?: ToolpathTool,
 ): AppResult<CuttingParams> {
   // the walls pass's feed only when it is the DF74 finishing feed or entered for it (PW6; else
   // it is the cutting feed)
@@ -138,6 +140,49 @@ export function milling(
             },
           }
     })
+    .map((c): CuttingParams => {
+      // DF165: the engagements its feeds were rated at, when feed by engagement applies
+      const rated = tool === undefined ? undefined : ratedEngagement(pass.feeds, tool)
+      if (rated === undefined || tool === undefined) return c
+      const d = tool.diameter
+      const own = walls?.feeds.fields.feedRate.mapOr(false, (f) => f.source === 'override')
+      const finishRated =
+        walls === undefined
+          ? // no finishing feed of its own: the walls pass runs at the cutting feed
+            passes.some((p) => p.type === 'walls')
+            ? rated
+            : undefined
+          : own === true
+            ? undefined
+            : walls.feeds.finish.mapOr<number | undefined>(undefined, (f) =>
+                engagementDeg(f.allowance, d),
+              )
+      return {
+        ...c,
+        engagementFeed: { rated, ...(finishRated === undefined ? {} : { finishRated }) },
+      }
+    })
+}
+
+/**
+ * DF165: the engagement (degrees) a pass's feed rate was rated at, when feed by engagement
+ * applies to it (`engagementFeedApplies`): the slot 90°, a stepover its angle; else undefined.
+ * Doc: docs/architecture/feeds-speeds.md#feed-by-engagement-hardening-df165
+ */
+export function ratedEngagement(feeds: ResolvedFeeds, tool: ToolpathTool): number | undefined {
+  const e = feeds.engagement
+  const applies = engagementFeedApplies({
+    // the rule's kinds are those `milling` serves; the engagement tells the clearing
+    kind: 'pocket',
+    clearing: feeds.adaptive !== undefined || e.kind === 'adaptive' ? 'adaptive' : 'offset',
+    toolType: tool.type,
+    feedSource: feeds.fields.feedRate.mapOr<string | undefined>(undefined, (f) => f.source),
+    locked: feeds.locked.includes('feedRate'),
+  })
+  if (!applies) return undefined
+  if (e.kind === 'slot') return 90
+  if (e.kind === 'stepover') return engagementDeg(e.ae, tool.diameter)
+  return undefined
 }
 
 /**
@@ -147,12 +192,17 @@ export function milling(
 export function floorCutting(
   floor: DerivedPass,
   planOperationId: string,
+  tool?: ToolpathTool,
 ): AppResult<CuttingParams> {
   return cutting(
     floor.feeds,
     ['spindleSpeed', 'feedRate', 'plungeRate', 'stepdown', 'stepover'],
     planOperationId,
-  )
+  ).map((c): CuttingParams => {
+    // DF165: the floor pass at its own feed's rating
+    const rated = tool === undefined ? undefined : ratedEngagement(floor.feeds, tool)
+    return rated === undefined ? c : { ...c, engagementFeed: { rated } }
+  })
 }
 
 /** The pass's only target, of `kind`; else a mapper bug. */
