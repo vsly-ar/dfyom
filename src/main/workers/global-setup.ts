@@ -2,7 +2,7 @@
 // host entry and the CLI test entry with Vite's build API into temp `.mjs` files,
 // because a worker thread cannot load the TypeScript sources directly. Tests read its path with
 // `inject('workerEntry')`. Doc: docs/architecture/workers.md#testing
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -26,6 +26,33 @@ declare module 'vitest' {
   }
 }
 
+/** A bundle dir left by a run older than this is gone (ms): no run lasts a day. */
+const STALE_MS = 24 * 3600_000
+
+/**
+ * Removes the `prefix*` dirs in `dir` older than `STALE_MS`: a run killed before its teardown
+ * (Ctrl-C, a killed agent) leaves its bundles behind (hardening DF435: 32 CLI bundles, 95 MB);
+ * younger ones may belong to a run still going.
+ */
+function sweepStale(dir: string, prefix: string): void {
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return
+  }
+  const now = Date.now()
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue
+    const path = join(dir, name)
+    try {
+      if (now - statSync(path).mtimeMs > STALE_MS) rmSync(path, { recursive: true, force: true })
+    } catch {
+      // gone meanwhile (another run's sweep) or unreadable: left alone
+    }
+  }
+}
+
 export default async function setup(project: TestProject): Promise<() => void> {
   // The vendored 2D module for CLI test runs (src/main/cli/test-entry.ts): test processes inherit
   // this environment and pass it on to the CLIs they spawn.
@@ -33,6 +60,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
     import.meta.dirname,
     '../../../vendor/cavalier-contours/cavalier_contours.wasm',
   )
+  sweepStale(tmpdir(), 'dfyom-workers-')
   const outDir = mkdtempSync(join(tmpdir(), 'dfyom-workers-'))
   // manifold-3d stays external (its glue locates nothing: the host passes the bytes), imported
   // by absolute path so the bundle needs no node_modules next to it
@@ -105,6 +133,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
   // under node_modules/.cache so Node resolves them from the repo's node_modules.
   const cacheDir = resolve(import.meta.dirname, '../../../node_modules/.cache')
   mkdirSync(cacheDir, { recursive: true })
+  sweepStale(cacheDir, 'dfyom-cli-test-')
   const cliDir = mkdtempSync(join(cacheDir, 'dfyom-cli-test-'))
   await build({
     configFile: false,

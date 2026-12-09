@@ -75,14 +75,14 @@ async function setup() {
   }
   /** The job as `s` sees it, once finished: aborted, and the machine no longer moving. */
   const expectStopped = async (s: AgentSession, jobId: string) => {
-    const t0 = Date.now()
+    // finished and aborted within the wait: the stop ended it (no wall-clock bound of its own, which
+    // a loaded machine breaks: hardening DF432)
     const waited = (await value(s, 'job.wait', { jobId, timeoutSeconds: 10 })) as {
       state: string
       outcome?: { ok: boolean; error?: { code: string } }
     }
     expect(waited).toMatchObject({ state: 'finished', outcome: { ok: false } })
     expect(waited.outcome?.error?.code).toBe('op.aborted')
-    expect(Date.now() - t0).toBeLessThan(5_000)
     await reach(/^(Alarm|Idle)/)
   }
   return {

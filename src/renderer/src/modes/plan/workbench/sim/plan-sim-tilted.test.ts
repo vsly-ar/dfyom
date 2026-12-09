@@ -10,7 +10,7 @@ import { loadPlan } from '../../../../../../core/plan/plan'
 import { planSimInput } from '../../../../../../core/plan/sim/job'
 import { tiltedPlan } from '../../../../../../core/plan/tilted.fixture'
 import { meshVolume } from '../../../../../../core/stock/mesh'
-import { createPlanSimStore } from './plan-sim-store'
+import { createPlanSimStore, defaultSimChannel } from './plan-sim-store'
 
 const until = async (ok: () => boolean, ms = 20_000) => {
   const end = Date.now() + ms
@@ -37,7 +37,16 @@ describe('the Plan simulation of a tilted setup (SM-10f)', () => {
     expect(input.kind).toBe('ready')
     if (input.kind !== 'ready') return
 
-    const store = createPlanSimStore()
+    // the time of the last surface the host sent: on the way to a seek's time it also sends the
+    // surface reached so far (every `MESH_MS`, more of them on a loaded machine), so a test waits
+    // for the surface at the seek's time, not for any new one (hardening DF433)
+    let meshTime: number | undefined
+    const store = createPlanSimStore((onReply) =>
+      defaultSimChannel((r) => {
+        if (r.type === 'mesh') meshTime = r.time
+        onReply(r)
+      }),
+    )
     store.getState().setActive(true)
     store.getState().load(input)
     expect(store.getState().tilted).toBe(true)
@@ -50,12 +59,12 @@ describe('the Plan simulation of a tilted setup (SM-10f)', () => {
     expect(store.getState().rapidMarks).toEqual([])
 
     store.getState().seek(input.job.duration)
-    await until(() => store.getState().tiltedMesh !== start)
+    await until(() => meshTime === input.job.duration)
     const end = store.getState().tiltedMesh!
     expect(meshVolume(end)).toBeLessThan(meshVolume(start) - 1000)
 
     store.getState().seek(0)
-    await until(() => store.getState().tiltedMesh !== end)
+    await until(() => meshTime === 0)
     expect(meshVolume(store.getState().tiltedMesh!)).toBeCloseTo(meshVolume(start), 3)
     store.getState().setActive(false)
     expect(store.getState().tiltedMesh).toBeUndefined()

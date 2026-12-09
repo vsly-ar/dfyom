@@ -106,12 +106,10 @@ test('a lost connection mid-run reconnects by itself: reconnecting → reconnect
   expect(phases[0]).toBe('waiting')
   expect(phases.filter((p) => p === 'connecting').length).toBeGreaterThanOrEqual(2)
   expect(phases.at(-1)).toBe('reconnected')
-  // the controller restarted: GRBL's start-up lock, not homed; DFYOM moved nothing
+  // the controller restarted: GRBL's start-up lock, not homed; DFYOM moved nothing (the exact
+  // bytes sent after a reconnect: reconnect.test.ts; no fixed wait here: DF432)
   await expect(machine.getByText('Needs homing')).toBeVisible()
   await expect(navigator.getByText('Not homed').first()).toBeVisible()
-  const before = await cell('Machine position X').textContent()
-  await page.waitForTimeout(1000)
-  expect(await cell('Machine position X').textContent()).toBe(before)
   const record = await page.evaluate(() => (globalThis as unknown as Dfyom).dfyom.run.record())
   expect(record).toMatchObject({
     state: 'interrupted',

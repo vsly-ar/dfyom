@@ -539,9 +539,11 @@ describe('toolpaths against the travel, unplaced (DF255) and clipped to it (DF25
     return { ...b, facing, params, exported, travel }
   }
 
-  it('an overshoot of 999 mm: an error on the overshoot per axis, the export refused', async () => {
+  it('an overshoot of 99 mm: an error on the overshoot per axis, the export refused', async () => {
     const { params, exported, travel, setupId } = await faced()
-    await params({ overshoot: '999' })
+    // 99 mm, not the user's 999 (DF255): the same refusal, a facing a tenth the size (2.2 s →
+    // 0.2 s; 999 timed out under load, hardening DF430)
+    await params({ overshoot: '99' })
     const e = (await exported()).unwrapErr()
     expect(e.code).toBe('plan.check')
     const issues = e.issues.filter((i) => i.rule === 'travel')
@@ -551,7 +553,7 @@ describe('toolpaths against the travel, unplaced (DF255) and clipped to it (DF25
       [`${setupId}.machine`, 'y'],
     ])
     expect(issues[0]!.message).toMatch(
-      /^the program spans more than the X travel: Facing.* alone spans X [\d.]+ mm, [\d.]+ mm more than the 300 mm travel; an overshoot of 9 mm \(now 999 mm\) fits it, or clip it to the work area$/,
+      /^the program spans more than the X travel: Facing.* alone spans X [\d.]+ mm, [\d.]+ mm more than the 300 mm travel; an overshoot of 9 mm \(now 99 mm\) fits it, or clip it to the work area$/,
     )
     // Plan says so once the toolpath is current, before any export is tried
     expect(travel()).toEqual([

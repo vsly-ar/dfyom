@@ -113,6 +113,17 @@ describe('Run: the Simulation tab (DF227 SM4)', () => {
 
   it('Reset stock and a preset change go to the host; a change after a cut is confirmed', async () => {
     const t = renderPanel()
+    // the host answers late on purpose: the quality stays disabled until it has, so a step waits
+    // for it enabled, not for the call alone (hardening DF433: "Fine" not found under load)
+    t.bridge.handle(
+      'run.simulation.stock',
+      () => new Promise((r) => setTimeout(() => r({ ok: true, value: {}, revision: 0 }), 100)),
+    )
+    const openQuality = async () => {
+      const quality = screen.getByRole('combobox', { name: 'Quality' })
+      await waitFor(() => expect(quality).toBeEnabled())
+      fireEvent.click(quality)
+    }
     t.emit(simulating({ ...SUMMARY, removedVolume: 0, findings: [] }))
     act(() => t.bridge.emitSimTiles(tiles()))
     fireEvent.click(await screen.findByRole('button', { name: 'Reset stock' }))
@@ -121,17 +132,17 @@ describe('Run: the Simulation tab (DF227 SM4)', () => {
       /Raw stock again/,
     )
     // nothing removed yet: Fine at once
-    fireEvent.click(screen.getByRole('combobox', { name: 'Quality' }))
+    await openQuality()
     fireEvent.click(await screen.findByRole('option', { name: /Fine/ }))
     await waitFor(() => expect(stockCalls(t.bridge)).toEqual([{ reset: true }, { preset: 'fine' }]))
     // after a cut: asked first; Cancel keeps it
     t.emit(simulating())
-    fireEvent.click(screen.getByRole('combobox', { name: 'Quality' }))
+    await openQuality()
     fireEvent.click(await screen.findByRole('option', { name: /Fast/ }))
     const ask = await screen.findByRole('alertdialog', { name: 'Change the simulation quality?' })
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
     expect(stockCalls(t.bridge)).toHaveLength(2)
-    fireEvent.click(screen.getByRole('combobox', { name: 'Quality' }))
+    await openQuality()
     fireEvent.click(await screen.findByRole('option', { name: /Fast/ }))
     fireEvent.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', {

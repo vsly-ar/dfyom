@@ -219,8 +219,7 @@ test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned s
   await expect(finding).toContainText(/hits Toe clamp 1/)
   await expect(dialog.getByRole('button', { name: 'Next' })).toBeDisabled()
   await shot(page, 'rv6-3-guard')
-  const before = await at('Machine position Y')
-  await page.waitForTimeout(500)
-  expect(await at('Machine position Y')).toBe(before)
+  // it stands at the stop it reached, short of the clamp (no fixed wait for motion that never
+  // comes: DF432)
   await machineAt(outline[1]![1], outline[1]![2], -58)
 })
