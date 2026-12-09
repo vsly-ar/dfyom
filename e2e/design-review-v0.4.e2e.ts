@@ -12,12 +12,13 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
+import { can } from '../src/shared/testing/capabilities'
 import { expect, openPartSetup, openReferencePanel, shapeEditorWindow, test } from './app.fixture'
 
 const DIR = process.env['DFYOM_REVIEW_DIR']
 const SIZE = { width: 1440, height: 900 }
 
-test.skip(!DIR, 'review captures only: set DFYOM_REVIEW_DIR')
+test.skip(!can.reviewDir.available, can.reviewDir.reason)
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { request } from 'node:http'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { afterEach, describe, expect, it } from 'vitest'
+import { can, need } from '../../shared/testing/capabilities'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { noopLogger } from '../../shared/logging'
 import type { AppHost } from '../host/app-host'
@@ -271,8 +272,8 @@ describe('local HTTP', () => {
     await expect.poll(() => host.sessions()).toEqual([])
   })
 
-  it('refuses an instances folder other users can read', async () => {
-    if (process.platform === 'win32') return
+  it('refuses an instances folder other users can read', async (ctx) => {
+    need(ctx, can.posixModes)
     const t = tempDir()
     cleanups.push(t.cleanup)
     mkdirSync(join(t.dir, 'instances'), { mode: 0o755 })

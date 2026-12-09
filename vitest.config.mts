@@ -4,6 +4,9 @@ import { defineConfig } from 'vitest/config'
 // `ui` (jsdom, Testing Library, axe-core) for renderer component tests (docs/conventions/ui.md#testing).
 export default defineConfig({
   test: {
+    // CI skip guard: a test skipped for a reason not on CI_ALLOWED fails the run
+    // (docs/conventions/testing.md#skips).
+    reporters: process.env['CI'] ? ['default', './scripts/skip-guard.vitest.ts'] : ['default'],
     projects: [
       {
         test: {

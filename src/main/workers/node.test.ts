@@ -2,7 +2,7 @@
 // production tasks and fixtures. Spec: docs/architecture/workers.md#testing
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, inject, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest'
 import type { PauseState } from '../../core/commands/context'
 import type { JobProgress } from '../../core/commands/context'
 import { evaluatePart } from '../../core/geometry/evaluate'
@@ -13,6 +13,7 @@ import { testPart } from '../../core/geometry/testing/test-part'
 import { createWorkerPool, type PoolOptions, type WorkerPool } from '../../core/workers/pool'
 import { geometryEvaluate } from '../../core/workers/tasks'
 import { stepImportTask } from '../../core/import/step/task'
+import { capability, need } from '../../shared/testing/capabilities'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { nodeWorkerFactory, readManifoldWasm, readOcctWasm } from './node'
 import { testExit, testHang, testLog, testLoop, testRegion2d, testThrow } from './test-tasks'
@@ -237,29 +238,25 @@ function builtWorkerChunk(): string | undefined {
 const built = builtWorkerChunk()
 
 describe('production worker chunk (out/main, after npm run build)', { timeout: 60_000 }, () => {
-  it.skipIf(built === undefined)(
-    'evaluates the test part through the built CJS chunk',
-    async () => {
-      const p = createWorkerPool({ factory: nodeWorkerFactory(built!), wasm: readManifoldWasm })
-      pools.push(p)
-      const e = expectOk(await p.run(geometryEvaluate, testPart(), ctl()))
-      expect(e.positions).toBeInstanceOf(Float32Array)
-      expect(p.lastStats('geometry')!.stats.liveObjects).toBe(0)
-    },
-  )
+  beforeEach((ctx) => need(ctx, capability('workerBundle', built !== undefined)))
 
-  it.skipIf(built === undefined)(
-    'converts a STEP through the built chunk (occt-import-js external, ADR 0022)',
-    async () => {
-      const p = createWorkerPool({
-        factory: nodeWorkerFactory(built!),
-        wasm: readManifoldWasm,
-        importWasm: readOcctWasm,
-      })
-      pools.push(p)
-      const tray = resolve(import.meta.dirname, '../../core/import/step/__fixtures__/tray.step')
-      const r = expectOk(await p.run(stepImportTask, { path: tray }, ctl()))
-      expect(r.bodies[0]!.volume).toBeCloseTo(103_863.5, -1)
-    },
-  )
+  it('evaluates the test part through the built CJS chunk', async () => {
+    const p = createWorkerPool({ factory: nodeWorkerFactory(built!), wasm: readManifoldWasm })
+    pools.push(p)
+    const e = expectOk(await p.run(geometryEvaluate, testPart(), ctl()))
+    expect(e.positions).toBeInstanceOf(Float32Array)
+    expect(p.lastStats('geometry')!.stats.liveObjects).toBe(0)
+  })
+
+  it('converts a STEP through the built chunk (occt-import-js external, ADR 0022)', async () => {
+    const p = createWorkerPool({
+      factory: nodeWorkerFactory(built!),
+      wasm: readManifoldWasm,
+      importWasm: readOcctWasm,
+    })
+    pools.push(p)
+    const tray = resolve(import.meta.dirname, '../../core/import/step/__fixtures__/tray.step')
+    const r = expectOk(await p.run(stepImportTask, { path: tray }, ctl()))
+    expect(r.bodies[0]!.volume).toBeCloseTo(103_863.5, -1)
+  })
 })

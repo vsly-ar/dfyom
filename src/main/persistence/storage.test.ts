@@ -22,6 +22,7 @@ import type { ReferenceDTO } from '../../core/design/reference.dto'
 import type { QuantityKind } from '../../core/quantity/units'
 import { noopLogger } from '../../shared/logging'
 import { Ok } from '../../shared/result'
+import { can, need } from '../../shared/testing/capabilities'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { sha256 } from './archive'
 import { buildArchive, loadArchiveBytes as loadArchive } from './archive.testing'
@@ -167,14 +168,13 @@ describe('one file, one folder and lock', () => {
     )
   })
 
-  it.runIf(process.platform === 'darwin' || process.platform === 'win32')(
-    'a different letter case of the same file hits the same lock',
-    async () => {
-      await projectFile()
-      opened(expectOk(await storage(A).open(file())))
-      expectErrCode(await storage(B).open(join(tmp.dir, 'docs', 'BRACKET.dfyom')), 'persist.locked')
-    },
-  )
+  it('a different letter case of the same file hits the same lock', async (ctx) => {
+    // case-insensitive file systems only
+    need(ctx, can.macOrWindows)
+    await projectFile()
+    opened(expectOk(await storage(A).open(file())))
+    expectErrCode(await storage(B).open(join(tmp.dir, 'docs', 'BRACKET.dfyom')), 'persist.locked')
+  })
 })
 
 describe('revisions', () => {
