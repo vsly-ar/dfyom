@@ -16,6 +16,7 @@ import { parseLiteral } from '../../../../core/quantity/parse'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { UNITS } from '../../../../core/quantity/units'
 import type { Issue } from '../../../../shared/errors/app-error'
+import { defaultPrecision } from '../../ui/QuantityInput/reading'
 import { isFormula, quantityOf } from './model'
 import { segmentGeometry } from './segment-size'
 
@@ -257,6 +258,19 @@ export function dragUpdate(
       }
     })
   return Object.fromEntries([...changed].map((k) => [k, sources[k]]))
+}
+
+/**
+ * A length (mm) as a bare source in the project unit, rounded **up** to the unit's display
+ * precision (3 decimals in mm, 4 in inches): a minimum written so that it still holds (SCQ13's
+ * "Use R <min>", DF487).
+ */
+export function lengthSourceUp(mm: number, units: UnitSystem): string {
+  const unit = units === 'mm' ? 'mm' : 'in'
+  const v = units === 'mm' ? mm : mm / 25.4
+  const digits = defaultPrecision(unit)
+  const f = 10 ** digits
+  return String(+(Math.ceil(v * f - 1e-6) / f).toFixed(digits))
 }
 
 /** A length in the project unit as a bare source (the bare-number unit of the project). */

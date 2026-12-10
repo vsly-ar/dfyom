@@ -18,7 +18,7 @@ A path item is a start point and a list of segments, one row each. A new path is
 
 - **Type**: a **Line** goes straight to its end point; an **Arc** curves to it with a radius; a **Tangent arc** curves on in the direction of the segment before, so the joint has no kink ([[tangent-arc]]).
 - **End X**, **End Y**: where the segment ends, in the shape frame. The next segment starts there.
-- **Radius**: the arc's radius. It must be at least half the distance between the arc's ends; exactly half is a half circle.
+- **Radius**: the arc's radius. It must be at least half the distance between the arc's ends; exactly half is a half circle. A smaller radius is not applied: the message under it offers **Use R …**, the half circle.
 - **Direction**: whether the arc turns clockwise (CW) or counter-clockwise (CCW) from its start to its end.
 - **Large arc**: two arcs of one radius join the same two ends, a short one and a long one; this takes the long one.
 

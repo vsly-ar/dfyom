@@ -20,6 +20,7 @@ import {
   newSegment,
   niceStep,
   numberAtPath,
+  lengthSourceUp,
   withoutItem,
   withoutSegment,
 } from './shape-model'
@@ -233,5 +234,15 @@ describe('removal from the view (DF468)', () => {
     expect(list).toHaveLength(1)
     expect(list[0]).toMatchObject({ kind: 'rectangle', op: 'add' })
     expect(withoutItem([rect], 0)).toBeUndefined()
+  })
+})
+
+describe('lengthSourceUp (SCQ13, DF487)', () => {
+  it('rounds a minimum up to the display precision of the project unit', () => {
+    expect(lengthSourceUp(5, 'mm')).toBe('5')
+    expect(lengthSourceUp(5.0000000001, 'mm')).toBe('5')
+    expect(lengthSourceUp(7.0711, 'mm')).toBe('7.072')
+    expect(lengthSourceUp(25.4, 'inch')).toBe('1')
+    expect(lengthSourceUp(10, 'inch')).toBe('0.3938')
   })
 })

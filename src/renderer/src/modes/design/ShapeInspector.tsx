@@ -62,6 +62,7 @@ import {
   fieldUpdate,
   itemNumbers,
   itemSources,
+  lengthSourceUp,
   liveSource,
   newItemArgs,
   newItemPlace,
@@ -537,11 +538,30 @@ export function ItemQuantity({
   const [ownError, setOwnError] = useState(false)
   const host = useContext(CellSupportHost)
   const error = ownError ? undefined : ctx.errors?.byField.get(key)
-  const messages: FieldMessage[] = error
-    ? [{ id: `error:${key}`, severity: 'error', text: error }]
-    : []
   const commit = (source: string, gesture?: string) =>
     ctx.send(fieldUpdate(ctx.dto, path, source), gesture, { key, source })
+  // SCQ13 (DF487): a radius below half the chord keeps its error and offers the half circle, its
+  // smallest radius rounded up in the project unit; never a silent clamp of a typed value
+  const issue = ownError ? undefined : ctx.errors?.issueByField.get(key)
+  const min = issue?.rule === 'arcRadius' ? issue.params?.['min'] : undefined
+  const minSource = typeof min === 'number' ? lengthSourceUp(min, ctx.part.units) : undefined
+  const messages: FieldMessage[] = error
+    ? [
+        {
+          id: `error:${key}`,
+          severity: 'error',
+          text: error,
+          ...(minSource !== undefined
+            ? {
+                fix: {
+                  label: t.useMinRadius(minSource, ctx.part.units),
+                  onApply: () => commit(minSource),
+                },
+              }
+            : {}),
+        },
+      ]
+    : []
   // DF229 HL6: a field's help tip by what it sets (a segment table cell's is its column header's)
   const tip = compact ? undefined : tipOf(String(path[0]))
   const common = {

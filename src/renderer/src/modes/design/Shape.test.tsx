@@ -572,6 +572,30 @@ describe('shape editor', () => {
     expect(within(inspector()).queryByText('The closed path crosses itself')).toBeNull()
   })
 
+  it('a typed arc radius below half the chord keeps its error and offers "Use R <min>" (SCQ13, DF487)', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Arc' }))
+    type Seg = { kind: string; radius?: { source: string } }
+    const seg = () => (shape().items[0] as { segments: Seg[] }).segments[1]!
+    await waitFor(() => expect(seg().kind).toBe('arc'))
+    const stored = seg().radius!.source
+    await retype(user, field('Segment 2 Radius'), '1{Enter}')
+    expect(await within(inspector()).findByText('Must be at least half the chord')).toBeVisible()
+    // never a silent clamp: the typed value is refused and kept as Not applied
+    expect(seg().radius!.source).toBe(stored)
+    expect(field('Segment 2 Radius')).toHaveValue('1')
+    // the chord (10, 0) → (10, 10) is 10 mm: the half circle is R 5
+    await user.click(within(inspector()).getByRole('button', { name: 'Use R 5 mm' }))
+    await waitFor(() => expect(seg().radius!.source).toBe('5'))
+    await waitFor(() =>
+      expect(within(inspector()).queryByText('Must be at least half the chord')).toBeNull(),
+    )
+    expect(within(editor()).queryByTestId('shape-invalid')).toBeNull()
+  })
+
   it('segment cells have the unit and the adjust panel; their errors span the row (DF470, DF471)', async () => {
     const { user, addShape } = await renderShapes()
     await addShape('Path')
