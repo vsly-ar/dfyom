@@ -1631,7 +1631,7 @@ The style is the app setting **Jog keys** (`jogKeys`):
 Target: **WCAG 2.2 AA** for all non-3D UI, except that colour contrast (1.4.3, 1.4.6, 1.4.11) is measured with APCA ([colour](#colour)); the 3D viewport has a non-visual equivalent for every task.
 
 - **Keyboard:** every action is reachable by keyboard; tab order follows the visual order ([keyboard and focus](#keyboard-and-focus)); `F6`/`Shift+F6` cycle shell regions (main toolbar, navigator, viewport, Run's dock (DF228), inspector, status bar); `?` opens the shortcut list. Shortcuts never fire while typing in a field, except feed hold.
-- **Focus:** visible `:focus-visible` ring (2 px `--focus`, 2 px offset, Lc ≥ 30 against both neighbours); focus returns to the trigger when a popover or dialog closes; never `outline: none` without a replacement.
+- **Focus:** visible `:focus-visible` ring (2 px `--focus`, 2 px offset, Lc ≥ 30 against both neighbours); focus returns to the trigger when a popover or dialog closes; never `outline: none` without a replacement. **A menu closed with the pointer** (hardening DF496, UX report B18: the ring stayed on the inspector's "+" after a mouse choice, because Chromium treats a script focus after a focused menu item as keyboard focus) gives focus back to its trigger quietly: `Menu` marks it `data-quiet-focus` (`quietFocus`), and base.css hides the ring until the next key on it or until it loses focus; a menu closed with the keyboard keeps the ring.
 - **Contrast:** as in [colour](#colour); checked by the token unit test and axe in component tests.
 - **Reduced motion:** as in [motion](#motion); also an app setting independent of the OS.
 - **Screen readers:**

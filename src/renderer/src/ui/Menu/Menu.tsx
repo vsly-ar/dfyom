@@ -6,7 +6,14 @@
 // DF121 WL4: a submenu entry (`MenuSub`, one level: the workholding Add menu's devices per type).
 // Doc: docs/conventions/ui.md#radix-wrapping-pattern, #inventory-v01, #feature-rows-and-add
 import { ContextMenu as RadixContextMenu, DropdownMenu } from 'radix-ui'
-import { useId, useState, type ComponentType, type ReactElement, type ReactNode } from 'react'
+import {
+  useId,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
 import { dialogCollision } from '../Dialog/modal-stack'
 import { Icon } from '../icons/Icon'
 import { usePortalContainer } from '../UiProvider/UiProvider'
@@ -95,6 +102,16 @@ export function Menu({
   onCloseAutoFocus,
 }: MenuProps): React.JSX.Element {
   const container = usePortalContainer()
+  // DF496: the last input in the menu or on its trigger; a menu left with the pointer gives focus
+  // back to its trigger without the keyboard ring (UX report B18: a heavy ring stayed on "+")
+  const byPointer = useRef(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const pointer = () => {
+    byPointer.current = true
+  }
+  const keys = () => {
+    byPointer.current = false
+  }
   return (
     <DropdownMenu.Root
       modal={modal}
@@ -102,7 +119,9 @@ export function Menu({
       {...(defaultOpen !== undefined ? { defaultOpen } : {})}
       {...(onOpenChange ? { onOpenChange } : {})}
     >
-      <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>
+      <DropdownMenu.Trigger asChild ref={trigger} onPointerDown={pointer} onKeyDown={keys}>
+        {children}
+      </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content
           className={styles['content']}
@@ -110,13 +129,39 @@ export function Menu({
           sideOffset={4}
           collisionPadding={8}
           {...(label ? { 'aria-label': label } : {})}
-          {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
+          onPointerDown={pointer}
+          onPointerDownOutside={pointer}
+          onKeyDown={keys}
+          onCloseAutoFocus={(e) => {
+            onCloseAutoFocus?.(e)
+            if (e.defaultPrevented || !byPointer.current || trigger.current === null) return
+            e.preventDefault()
+            quietFocus(trigger.current)
+          }}
         >
           <Entries p={DROPDOWN} items={items} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   )
+}
+
+/**
+ * Focuses `el` after a pointer interaction without the keyboard focus ring (DF496): Chromium shows
+ * `:focus-visible` on a script focus that follows focus on a menu item, whatever input moved it.
+ * `data-quiet-focus` hides the ring (base.css) until the next key on it or it loses focus; a key
+ * then shows the ring as usual.
+ */
+export function quietFocus(el: HTMLElement): void {
+  el.setAttribute('data-quiet-focus', '')
+  const end = () => {
+    el.removeAttribute('data-quiet-focus')
+    el.removeEventListener('keydown', end)
+    el.removeEventListener('blur', end)
+  }
+  el.addEventListener('keydown', end)
+  el.addEventListener('blur', end)
+  el.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
 }
 
 export interface ContextMenuProps {
