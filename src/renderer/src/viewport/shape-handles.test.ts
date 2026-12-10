@@ -9,6 +9,8 @@ import {
   badMark,
   constrain15,
   dragHandle,
+  filletGeometry,
+  filletHandles,
   handleReadout,
   itemHandles,
   segmentElements,
@@ -219,5 +221,61 @@ describe('flat view', () => {
       true,
     )
     expect(d.match(/A/g)).toHaveLength(2)
+  })
+})
+
+describe('fillet handles (DF484)', () => {
+  // a closed 20 × 20 square closing at its start: vertex 2 (the end of segment 1) rounded 2 mm
+  const square = {
+    kind: 'path',
+    op: 'add',
+    start: [0, 0],
+    closed: true,
+    segments: [
+      { kind: 'line', to: [20, 0] },
+      { kind: 'line', to: [20, 20] },
+      { kind: 'line', to: [0, 20] },
+      { kind: 'line', to: [0, 0] },
+    ],
+    fillets: [
+      { vertex: 2, radius: 2 },
+      { vertex: 0, radius: 3 },
+    ],
+  } as const satisfies Item
+  const k = Math.SQRT2 - 1 // a 90° corner: the arc's middle is (√2 − 1) r from the corner
+
+  it("sits on the fillet arc's middle, on the corner's diagonal", () => {
+    const g = filletGeometry(square, 2)!
+    expect(g.corner).toEqual([20, 20])
+    expect(g.mid[0]).toBeCloseTo(20 - 2 * k * Math.SQRT1_2, 9)
+    expect(g.mid[1]).toBeCloseTo(20 - 2 * k * Math.SQRT1_2, 9)
+    expect(g.perRadius).toBeCloseTo(k, 9)
+    // vertex 0 of a path closing at its start: the start's corner
+    expect(filletGeometry(square, 0)!.corner).toEqual([0, 0])
+    expect(filletGeometry(square, 1)).toBeUndefined()
+  })
+
+  it('has a size handle per asked vertex with a fillet, editing its radius', () => {
+    const hs = filletHandles(square, [2, 1])
+    expect(hs.map((h) => h.id)).toEqual(['fillet.2'])
+    expect(hs[0]!.paths).toEqual([['fillets', 0, 'radius']])
+    expect(handleReadout(square, hs[0]!)).toEqual({ kind: 'length', field: 'radius', mm: 2 })
+  })
+
+  it('drags the radius by the distance from the corner, clamped to the largest', () => {
+    const g = filletGeometry(square, 2)!
+    const at = (r: number): [number, number] => [
+      g.corner[0] + g.dir[0] * k * r,
+      g.corner[1] + g.dir[1] * k * r,
+    ]
+    const radius = (it: Item) =>
+      it.kind === 'path' ? it.fillets?.find((f) => f.vertex === 2)?.radius : undefined
+    expect(radius(dragHandle(square, 'fillet.2', at(5)))).toBeCloseTo(5, 9)
+    expect(radius(dragHandle(square, 'fillet.2', at(50), { filletMax: 17 }))).toBe(17)
+    // past the corner: a hair, never 0 or negative
+    expect(radius(dragHandle(square, 'fillet.2', [30, 30]))).toBeGreaterThan(0)
+    // the other fillet stays
+    const other = dragHandle(square, 'fillet.2', at(5))
+    expect(other.kind === 'path' && other.fillets?.find((f) => f.vertex === 0)?.radius).toBe(3)
   })
 })

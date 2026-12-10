@@ -21,8 +21,14 @@ import { designMessages } from '../../messages/design'
 import { shapeMessages } from '../../messages/shape'
 import { useRegion2d, useSettings, useUi } from '../../shell/ShellContext'
 import { snapGridMm } from '../../viewport/snap'
-import { ShapeView, type FaceContext, type FlatDrawing } from '../../viewport/ShapeView'
-import type { DesignPart } from './model'
+import {
+  ShapeView,
+  type CanvasFillet,
+  type FaceContext,
+  type FlatDrawing,
+} from '../../viewport/ShapeView'
+import type { ShapeItemDTO } from '../../../../core/design/shape.dto'
+import { defaultUnit, quantityOf, type DesignPart } from './model'
 import { axisNames } from './model'
 import { shapePlacement } from './operation-shape'
 import { operationFace, type OperationFace } from './outline'
@@ -31,13 +37,15 @@ import { badMark, type ShapeHandle } from '../../viewport/shape-handles'
 import {
   anyFormula,
   definitionNumbers,
+  endVertex,
+  fieldUpdate,
   issueItem,
   itemNumbers,
   type ItemNumbers,
 } from './shape-model'
 import { useDesignPart, useDesignSelection } from './useDesign'
 import { useShapeDrag } from './useShapeDrag'
-import { useShapeEdits, useShapeRefusal } from './useShapeEdits'
+import { useShapeEdits, useShapeRefusal, type ShapeRefusal } from './useShapeEdits'
 import { isShapeId, useShapeInfo } from './useShapes'
 
 const m = shapeMessages
@@ -197,7 +205,7 @@ function ShapeEditorView({
   const sel = Math.min(selectedItem, shape.items.length - 1)
   const selItem = shape.items[sel]
   const segment = editor?.shapeId === shapeId ? editor.segment : null
-  const pin = filletPin(items[sel], segment, part.units)
+  const fillets = canvasFillets(items[sel], selItem, segment, part.units, sel, refusal)
   const loops = drawing?.loops.length ?? 0
   const elements = drawing?.loops.reduce((s, l) => s + l.elements.length, 0) ?? 0
   const summary = m.view.summary({
@@ -216,7 +224,18 @@ function ShapeEditorView({
       items={items}
       selected={sel}
       segment={segment}
-      pin={pin}
+      fillets={fillets}
+      onFilletCommit={(vertex, q) => {
+        // DF484: the note's value as the popover's field would send it (same refusal key)
+        const fi = filletIndex(selItem, vertex)
+        if (selItem === undefined || fi < 0) return
+        const path = ['fillets', fi, 'radius'] as const
+        void edits.sendItem(sel, fieldUpdate(selItem, path, q.source), undefined, {
+          key: path.join('.'),
+          source: q.source,
+        })
+      }}
+      onFilletRevert={edits.revert}
       onSelectSegment={(k) => selectShapeItem(shapeId, sel, k)}
       onSelectItem={(n) => selectShapeItem(shapeId, n)}
       onClearSegment={() => selectShapeItem(shapeId, sel)}
@@ -240,18 +259,58 @@ function ShapeEditorView({
   )
 }
 
+/** The index in item `dto`'s fillets of the one at `vertex`, or −1. */
+function filletIndex(dto: ShapeItemDTO | undefined, vertex: number): number {
+  return dto?.kind === 'path' ? (dto.fillets ?? []).findIndex((f) => f.vertex === vertex) : -1
+}
+
 /**
- * The selected segment's fillet ("R 1.6 mm") at the vertex it rounds, the segment's end (DF476);
- * null without a fillet there. Doc: docs/conventions/ui.md#shape-editor
+ * The selected segment's fillets on the canvas (DF476, DF484): the one at the vertex the segment
+ * ends at (`endVertex`: a closed path's last segment ending at the start rounds vertex 0, DF485),
+ * and with a closing line the start's ("Fillet at start", the Start row's) beside the first
+ * segment. Each with its stored value and, while refused (DF449), its text and error.
+ * Doc: docs/conventions/ui.md#shape-editor
  */
-export function filletPin(
+export function canvasFillets(
   item: ItemNumbers | undefined,
+  dto: ShapeItemDTO | undefined,
   segment: number | null,
   units: UnitSystem,
-): { at: readonly [number, number]; text: string } | null {
-  if (item?.kind !== 'path' || segment === null) return null
-  const end = item.segments[segment]?.to
-  const f = item.fillets?.find((x) => x.vertex === segment + 1)
-  if (end === undefined || f === undefined || !(f.radius > 0)) return null
-  return { at: end, text: m.view.chipLength('radius', f.radius, units) }
+  index: number,
+  refusal?: ShapeRefusal,
+): CanvasFillet[] {
+  if (item?.kind !== 'path' || dto?.kind !== 'path' || segment === null) return []
+  if (item.segments[segment] === undefined) return []
+  const n = item.segments.length
+  const closingLine = item.closed && endVertex(item, n - 1) !== 0
+  const vertices = [endVertex(item, segment)]
+  if (closingLine && segment === 0) vertices.unshift(0)
+  return vertices.flatMap((v) => {
+    const f = item.fillets?.find((x) => x.vertex === v)
+    const fi = filletIndex(dto, v)
+    const q = dto.fillets?.[fi]?.radius
+    if (f === undefined || !(f.radius > 0) || q === undefined) return []
+    const at = v === 0 ? item.start : item.segments[v - 1]!.to
+    const key = `fillets.${fi}.radius`
+    const mine = refusal?.errors.index === index ? refusal : undefined
+    const startRow = v === 0 && closingLine
+    return [
+      {
+        vertex: v,
+        at,
+        text: m.view.chipLength('radius', f.radius, units),
+        label: startRow
+          ? m.inspector.startFillet
+          : m.segments.cell(endRow(item, v) + 1, m.segments.fillet),
+        value: quantityOf(q),
+        defaultUnit: defaultUnit('length', units),
+        pending: mine?.field?.key === key ? mine.field.source : undefined,
+        error: mine?.errors.byField.get(key),
+      },
+    ]
+  })
 }
+
+/** The segment row whose end is vertex `v` (vertex 0 of a path closing at its start: the last). */
+const endRow = (item: Extract<ItemNumbers, { kind: 'path' }>, v: number): number =>
+  v === 0 ? item.segments.length - 1 : v - 1

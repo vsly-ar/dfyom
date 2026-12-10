@@ -5,7 +5,7 @@
 // Doc: docs/conventions/ui.md#shape-editor, docs/modes/design-v0.3.md#shape-definition
 import { itemChain } from '../../../core/design/shape-items'
 import type { ShapeItem } from '../../../core/design/shape.dto'
-import { line, type Element } from '../../../core/geometry/2d/model'
+import { arcRadius, arcSweep, line, type Element } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
 
 type Item = ShapeItem<number>
@@ -22,6 +22,8 @@ export type HandleRole =
   | { readonly kind: 'end'; readonly segment: number }
   | { readonly kind: 'radius'; readonly segment: number }
   | { readonly kind: 'size'; readonly field: 'length' | 'width' | 'diameter' | 'cornerRadius' }
+  /** A path fillet's radius at `vertex` (0: the start), on the fillet arc's midpoint (DF484). */
+  | { readonly kind: 'fillet'; readonly vertex: number }
 
 export interface ShapeHandle {
   /** Stable within the item: `center`, `start`, `seg.2.to`, `seg.2.radius`, `length`, … */
@@ -243,6 +245,67 @@ export function constrain15(origin: Vec2, p: Vec2): Vec2 {
   return [origin[0] + r * Math.cos(a), origin[1] + r * Math.sin(a)]
 }
 
+/**
+ * Where path `item`'s fillet at `vertex` (0: the start) is drawn: its arc's midpoint, the sharp
+ * corner it rounds, the unit direction from the corner to the midpoint and that distance per mm of
+ * radius (exact between two lines; near enough beside arcs). Undefined without a fillet there or
+ * when the path does not resolve (DF484).
+ */
+export interface FilletGeometry {
+  readonly mid: Vec2
+  readonly corner: Vec2
+  readonly dir: Vec2
+  readonly perRadius: number
+}
+
+export function filletGeometry(item: PathItem, v: number): FilletGeometry | undefined {
+  const f = item.fillets?.find((x) => x.vertex === v)
+  const corner = v === 0 ? item.start : item.segments[v - 1]?.to
+  if (f === undefined || !(f.radius > 0) || corner === undefined) return undefined
+  const chain = itemChain(item, 0, [])
+  if (chain === undefined) return undefined
+  // the fillet arc: of its radius, the one whose midpoint is nearest the corner
+  let mid: Vec2 | undefined
+  let best = Infinity
+  for (const e of chain.loop.elements) {
+    if (e.kind !== 'arc' || Math.abs(arcRadius(e) - f.radius) > 1e-6 * Math.max(1, f.radius))
+      continue
+    const a = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0]) + arcSweep(e) / 2
+    const r = arcRadius(e)
+    const m: Vec2 = [e.centre[0] + r * Math.cos(a), e.centre[1] + r * Math.sin(a)]
+    const d = dist(m, corner)
+    if (d < best) {
+      best = d
+      mid = m
+    }
+  }
+  if (mid === undefined || best < 1e-9) return undefined
+  const off = sub(mid, corner)
+  return { mid, corner, dir: mul(off, 1 / best), perRadius: best / f.radius }
+}
+
+/**
+ * The fillet handles of path `item` at `vertices` (the selected segment's, DF484): a size handle
+ * on each fillet arc's midpoint, editing its radius.
+ */
+export function filletHandles(item: Item, vertices: readonly number[]): ShapeHandle[] {
+  if (item.kind !== 'path') return []
+  return vertices.flatMap((v) => {
+    const g = filletGeometry(item, v)
+    const i = item.fillets?.findIndex((f) => f.vertex === v) ?? -1
+    if (g === undefined || i < 0) return []
+    return [
+      {
+        id: `fillet.${v}`,
+        kind: 'size' as const,
+        role: { kind: 'fillet' as const, vertex: v },
+        at: g.mid,
+        paths: [['fillets', i, 'radius']],
+      },
+    ]
+  })
+}
+
 export interface DragOptions {
   /** Shift: points move in 15° steps (from the previous vertex, or from where the drag began). */
   readonly shift?: boolean
@@ -250,6 +313,8 @@ export interface DragOptions {
   readonly from?: Vec2
   /** Ctrl/Cmd: a moved point keeps the radius of its arcs (clamped at the half circle, SCQ12). */
   readonly keepRadius?: boolean
+  /** A fillet handle's largest radius (the corner's, below the written rounding; DF484). */
+  readonly filletMax?: number
 }
 
 /**
@@ -331,6 +396,18 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
         const to = shift && item.segments[0] ? constrain15(item.segments[0].to, p) : p
         return moveVertex(item, -1, [to[0], to[1]], keepRadius)
       }
+      // DF484: a fillet's radius follows the pointer's distance from the corner along the
+      // corner–midpoint line, between a hair and the largest the corner takes
+      const fm = /^fillet\.(\d+)$/.exec(id)
+      if (fm) {
+        const v = Number(fm[1])
+        const g = filletGeometry(item, v)
+        if (g === undefined) return item
+        const max = opts.filletMax ?? Infinity
+        const r = Math.min(max, Math.max(MIN_SIZE, dot(sub(p, g.corner), g.dir) / g.perRadius))
+        const fillets = (item.fillets ?? []).map((f) => (f.vertex === v ? { ...f, radius: r } : f))
+        return { ...item, fillets }
+      }
       const m = /^seg\.(\d+)\.(to|radius)$/.exec(id)
       const k = m ? Number(m[1]) : -1
       const seg = item.segments[k]
@@ -377,6 +454,10 @@ export function handleReadout(item: Item, handle: ShapeHandle): HandleReadout {
   if (role.kind === 'size') {
     const v = (item as Record<string, unknown>)[role.field]
     return { kind: 'length', field: role.field, mm: typeof v === 'number' ? v : 0 }
+  }
+  if (role.kind === 'fillet') {
+    const f = item.kind === 'path' ? item.fillets?.find((x) => x.vertex === role.vertex) : undefined
+    return { kind: 'length', field: 'radius', mm: f?.radius ?? 0 }
   }
   if (role.kind === 'radius' && item.kind === 'path') {
     const s = item.segments[role.segment]

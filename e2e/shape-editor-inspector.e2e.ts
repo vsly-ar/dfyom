@@ -1,5 +1,5 @@
 // The Shape Editor's segment rows in the built app (windows hidden, app.fixture.ts), hardening
-// DF470–DF477: "Add segment" is a menu of the segment types (Line, Arc, Tangent arc); a segment
+// DF470–DF477, DF484: "Add segment" is a menu of the segment types (Line, Arc, Tangent arc); a segment
 // cell has its unit and the adjust panel, its error runs under the whole row; a row is entered by
 // size (a line's length and angle, an arc's sweep); a row's fillet opens in a popover with its
 // steps inline; a new item lands beside the path. With DFYOM_SE_SHOTS=<dir> the window is
@@ -9,6 +9,8 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, openPartSetup, shapeEditorWindow, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_SE_SHOTS']
+/** DF484: the editable canvas fillet captured to this file (a .png path). */
+const CANVAS_SHOT = process.env['DFYOM_SE_CANVAS_SHOT']
 
 async function shot(page: Page, name: string): Promise<void> {
   if (SHOTS === undefined) return
@@ -117,6 +119,38 @@ test('shape editor: add segment menu, cells with adjust panel, size entry, fille
   // DF476: the selected segment's fillet beside its corner in the view
   await expect(win.getByTestId('shape-pin')).toHaveText(/^R 1\.6/)
   await shot(win, 'fillet-pin')
+
+  // ── DF484: the note edits in place; the handle on the fillet arc drags its radius ─────────
+  const view = win.getByRole('region', { name: 'Shape Editor' })
+  const corner = (await view.locator('[data-handle="seg.0.to"]').boundingBox())!
+  const filletHandle = view.locator('[data-handle="fillet.1"]')
+  const mid = (await filletHandle.boundingBox())!
+  const c = [corner.x + corner.width / 2, corner.y + corner.height / 2] as const
+  const m = [mid.x + mid.width / 2, mid.y + mid.height / 2] as const
+  await win.mouse.move(m[0], m[1])
+  await win.mouse.down()
+  for (const k of [1.5, 2, 2.5])
+    await win.mouse.move(c[0] + (m[0] - c[0]) * k, c[1] + (m[1] - c[1]) * k, {
+      steps: 4,
+    })
+  await expect(win.getByTestId('shape-value-chip')).toHaveText(/^R /)
+  await win.mouse.up()
+  await expect(win.getByTestId('shape-pin')).not.toHaveText(/^R 1\.60/)
+  await win.getByTestId('shape-pin').click()
+  const note = input(win.getByTestId('shape-pin-edit'), 'Segment 1 Fillet')
+  await expect(note).toBeFocused()
+  await note.fill('2.4')
+  await note.press('Enter')
+  await expect(win.getByTestId('shape-pin')).toHaveText(/^R 2\.40/)
+  await win.getByTestId('shape-pin').click()
+  await expect(note).toBeFocused()
+  await filletHandle.hover()
+  if (CANVAS_SHOT !== undefined) {
+    await win.waitForTimeout(300)
+    await win.screenshot({ path: CANVAS_SHOT })
+  }
+  await note.press('Escape')
+  await expect(win.getByTestId('shape-pin-edit')).toHaveCount(0)
 
   // ── DF477: a new item beside the path ────────────────────────────────────────────────────
   await inspector.getByRole('button', { name: 'Add item' }).click()

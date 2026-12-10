@@ -398,6 +398,7 @@ export const shapeMessages = {
         diameter: 'Diameter',
         cornerRadius: 'Corner radius',
       },
+      fillet: 'Fillet radius',
     },
     handleName: (name: string, value: string) => `${name}, ${value}`,
     point: (x: number, y: number, units: UnitSystem) => `X ${num(x, units)}, Y ${num(y, units)}`,

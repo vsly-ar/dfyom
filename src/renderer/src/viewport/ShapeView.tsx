@@ -22,12 +22,14 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react'
-import { isIncompletePath, itemChain } from '../../../core/design/shape-items'
+import { isIncompletePath, itemChain, maxCornerRadius } from '../../../core/design/shape-items'
 import type { ShapeItem } from '../../../core/design/shape.dto'
 import type { Bounds2, Element as Element2 } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
 import type { UnitSystem } from '../../../core/project/document'
 import type { Quantity } from '../../../core/quantity/quantity'
+import type { UnitId } from '../../../core/quantity/units'
+import { fail, Ok, type AppResult } from '../../../shared/result'
 import { lengthText, shapeMessages } from '../messages/shape'
 import { snapMessages } from '../messages/snap'
 import { viewportMessages } from '../messages/viewport'
@@ -59,6 +61,7 @@ import { FlatGrid, useElementSize, useFlatViewport } from './FlatCanvas'
 import {
   arcGeometry,
   dragHandle,
+  filletHandles,
   handleReadout,
   hasManySegments,
   itemHandles,
@@ -189,11 +192,42 @@ export interface ShapeViewProps {
   /** The reference section while a reference is shown on a face (task U3). */
   readonly section?: SectionView | null
   /**
-   * A note pinned beside a point of the shape frame (mm), hidden while a handle drags: the
-   * selected segment's fillet at the corner it rounds (DF476).
+   * The selected segment's fillets (DF476, DF484): a note beside each corner it rounds ("R 1.6
+   * mm", hidden while a handle drags) that a click edits in place, and a handle on the fillet
+   * arc's midpoint that drags its radius (through `onDrag`, clamped to the largest the corner
+   * takes).
    */
-  readonly pin?: { readonly at: readonly [number, number]; readonly text: string } | null
+  readonly fillets?: readonly CanvasFillet[]
+  /** A value typed in a fillet note (Enter or focus leaving): one command, one undo step. */
+  onFilletCommit?(vertex: number, value: Quantity): void
+  /** A refused fillet value dropped (Escape, Revert): the refusal ends (DF449). */
+  onFilletRevert?(): void
 }
+
+/** A fillet shown on the canvas (DF484): the selected segment's, at the corner it rounds. */
+export interface CanvasFillet {
+  /** The path vertex it rounds (0: the start). */
+  readonly vertex: number
+  /** The sharp corner (shape frame, mm): the note sits beside it. */
+  readonly at: readonly [number, number]
+  /** "R 1.60 mm". */
+  readonly text: string
+  /** Its field's name ("Segment 2 Fillet", "Fillet at start"). */
+  readonly label: string
+  /** The stored radius, and the unit a bare number means. */
+  readonly value: Quantity | undefined
+  readonly defaultUnit: UnitId
+  /** DF117: a refused text kept as "Not applied" (the note stays open with it), and its error. */
+  readonly pending?: string | undefined
+  readonly error?: string | undefined
+}
+
+const positiveRadius = (q: Quantity): AppResult<Quantity> =>
+  q.canonical > 0
+    ? Ok(q)
+    : fail('model.invariant', 'must be positive', {
+        issues: [{ path: ['exact'], rule: 'positive', message: shapeMessages.segments.positive }],
+      })
 
 /** The face an operation places the shape on (face frame, mm). */
 export interface FaceContext {
@@ -224,6 +258,8 @@ interface Drag {
   readonly targets: SnapTargets | null
   readonly startView: Vec2
   snapped: boolean
+  /** A fillet handle's largest radius, found once at the press (DF484). */
+  readonly filletMax?: number | undefined
 }
 
 interface Measure {
@@ -245,6 +281,8 @@ const handleName = (h: ShapeHandle): string => {
       return m.handle.radius(r.segment + 1)
     case 'size':
       return m.handle.size[r.field]
+    case 'fillet':
+      return m.handle.fillet
   }
 }
 
@@ -291,6 +329,8 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const [measuring, setMeasuring] = useState(false)
   const [measure, setMeasure] = useState<Measure>({ a: null, b: null })
   const [measureHover, setMeasureHover] = useState<Vec2 | null>(null)
+  // DF484: the fillet note being edited in place (its vertex)
+  const [editingFillet, setEditingFillet] = useState<number | null>(null)
   const measurePress = useRef<{ at: Vec2; last: Vec2; panned: boolean } | null>(null)
 
   const inset = props.insetRight ?? 0
@@ -362,9 +402,17 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     selected === null ? undefined : drag?.index === selected ? drag.last : items[selected]
   const segment = props.segment
   // the handles shown: all, or the selected segment's on a path with many segments (L3-7)
+  // DF484: the selected segment's fillet handles after them (on each fillet arc's midpoint)
+  const filletVertices = useMemo(() => (props.fillets ?? []).map((f) => f.vertex), [props.fillets])
   const handles = useMemo(
-    () => (item === undefined ? [] : shownHandles(item, itemHandles(item), segment)),
-    [item, segment],
+    () =>
+      item === undefined
+        ? []
+        : [
+            ...shownHandles(item, itemHandles(item), segment),
+            ...filletHandles(item, filletVertices),
+          ],
+    [item, segment, filletVertices],
   )
   const segmentChains = useMemo(
     () => (item?.kind === 'path' ? segmentElements(item) : null),
@@ -401,6 +449,15 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         stepMm: d.snapped ? SNAP_STEP_MM : dragStepMm(v.scale),
       })
   }
+  /**
+   * A fillet handle's largest radius: the corner's (core `maxCornerRadius`, with the item's other
+   * fillets), less one written step so the value as written still fits (DF484).
+   */
+  const filletMaxOf = (it: Item, h: ShapeHandle): number | undefined => {
+    if (h.role.kind !== 'fillet') return undefined
+    const max = maxCornerRadius(it, h.role.vertex)
+    return max === undefined ? undefined : Math.max(0, max - dragStepMm(v.scale))
+  }
   const onHandleDown = (e: PointerEvent, index: number, h: ShapeHandle) => {
     if (e.button !== 0 || item === undefined || measuring) return
     // DF467: a press on a path point (or an arc's radius) selects the segment whose row edits it,
@@ -425,6 +482,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       targets,
       startView: toView(h.at),
       snapped: false,
+      ...(h.role.kind === 'fillet' ? { filletMax: filletMaxOf(item, h) } : {}),
     }
     dragRef.current = d
     setDrag(d)
@@ -452,7 +510,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       // DF463: an arc's radius handle takes no point snaps (a grid point gave R 3400 mm): its
       // position is a sagitta, not a point of the drawing
       const s =
-        e.shiftKey || d.handle.role.kind === 'radius'
+        e.shiftKey || d.handle.role.kind === 'radius' || d.handle.role.kind === 'fillet'
           ? null
           : snapAt(toView(target), e, d.targets, d.startView)
       if (s !== null) target = fromView(s.at)
@@ -463,6 +521,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         from: d.handle.at,
         // SCQ12: Ctrl (Cmd on macOS) keeps the radius of the point's arcs
         keepRadius: e.metaKey || e.ctrlKey,
+        ...(d.filletMax !== undefined ? { filletMax: d.filletMax } : {}),
       })
       d.last = next
       d.pointer = at
@@ -675,16 +734,20 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           targets: null,
           startView: toView(h.at),
           snapped: false,
+          ...(h.role.kind === 'fillet' ? { filletMax: filletMaxOf(item, h) } : {}),
         }
         run = { drag: d, timer: setTimeout(endKeyRun, KEY_RUN_MS) }
         onDrag({ phase: 'start', index: selected, handle: h.id, item, stepMm: 0.1 })
       }
       clearTimeout(run.timer)
       const cur = itemHandles(run.drag.last).find((x) => x.id === h.id) ?? h
-      const next = dragHandle(run.drag.last, h.id, [
-        cur.at[0] + dir[0] * step,
-        cur.at[1] + dir[1] * step,
-      ])
+      const fm = run.drag.filletMax
+      const next = dragHandle(
+        run.drag.last,
+        h.id,
+        [cur.at[0] + dir[0] * step, cur.at[1] + dir[1] * step],
+        fm !== undefined ? { filletMax: fm } : {},
+      )
       const nextDrag: Drag = { ...run.drag, last: next }
       keyRun.current = { drag: nextDrag, timer: setTimeout(endKeyRun, KEY_RUN_MS) }
       setKeyDrag(nextDrag)
@@ -815,7 +878,11 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const chipAt = drag?.started
     ? drag.pointer
     : chipHandle && item
-      ? scr(itemHandles(item).find((h) => h.id === chipHandle.id)?.at ?? [0, 0])
+      ? scr(
+          [...itemHandles(item), ...filletHandles(item, filletVertices)].find(
+            (h) => h.id === chipHandle.id,
+          )?.at ?? [0, 0],
+        )
       : null
   const chipText =
     chipHandle && item
@@ -1245,15 +1312,45 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           {chipText}
         </div>
       ) : null}
-      {props.pin && !drag?.started && keyDrag === null ? (
-        <div
-          className={styles['pin']}
-          style={{ left: scr(props.pin.at)[0] + 10, top: scr(props.pin.at)[1] - 30 }}
-          data-testid="shape-pin"
-        >
-          {props.pin.text}
-        </div>
-      ) : null}
+      {!drag?.started && keyDrag === null
+        ? (props.fillets ?? []).map((f) => {
+            const open = editingFillet === f.vertex || f.pending !== undefined
+            const arc = handles.find((h) => h.id === `fillet.${f.vertex}`)
+            const at = notePlace(scr(f.at), arc ? scr(arc.at) : null, open, size, inset)
+            return (
+              <div
+                key={f.vertex}
+                className={styles['pinBox']}
+                style={{ left: at[0], top: at[1] }}
+                data-open={open ? '' : undefined}
+              >
+                {open ? (
+                  <FilletNoteInput
+                    fillet={f}
+                    focus={editingFillet === f.vertex}
+                    onCommit={(q) => {
+                      setEditingFillet(null)
+                      props.onFilletCommit?.(f.vertex, q)
+                    }}
+                    onRevert={() => props.onFilletRevert?.()}
+                    onClose={() => setEditingFillet(null)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className={styles['pin']}
+                    data-testid="shape-pin"
+                    aria-label={m.handleName(f.label, f.text)}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => setEditingFillet(f.vertex)}
+                  >
+                    {f.text}
+                  </button>
+                )}
+              </div>
+            )
+          })
+        : null}
       {drawing === null ? <p className={styles['empty']}>{m.noOutline}</p> : null}
       {bad !== null ? (
         <p className={styles['invalidNote']} role="status">
@@ -1274,6 +1371,120 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             )}`
           : ''}
       </p>
+    </div>
+  )
+}
+
+/** A fillet note's box (px): closed, and open as a field (the `.pin` and `.pinEdit` sizes). */
+const NOTE_BOX = { closed: [88, 20], open: [160, 40] } as const
+
+/**
+ * Where a fillet note goes beside its corner `at` (DF476, DF484): on the corner's outer side, away
+ * from the fillet arc's handle `arc` (it never covers it), else turned where it would run under
+ * the inspector overlay (`inset`) or out of the view; kept inside.
+ */
+export function notePlace(
+  at: Vec2,
+  arc: Vec2 | null,
+  open: boolean,
+  view: { readonly width: number; readonly height: number },
+  inset: number,
+): Vec2 {
+  const [w, h] = open ? NOTE_BOX.open : NOTE_BOX.closed
+  const margin = 8
+  const gap = 10
+  const right = view.width - inset - margin
+  const bottom = view.height - margin
+  // away from the arc: right of the corner when the arc is left of it, below when it is above
+  const outRight = arc === null || arc[0] <= at[0]
+  const outDown = arc !== null && arc[1] < at[1]
+  const xs = [at[0] + gap, at[0] - gap - w]
+  const ys = [at[1] + gap, at[1] - gap - h]
+  if (!outRight) xs.reverse()
+  if (!outDown) ys.reverse()
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+  const covers = (x: number, y: number, p: Vec2) =>
+    p[0] > x - 12 && p[0] < x + w + 12 && p[1] > y - 12 && p[1] < y + h + 12
+  const places = ys.flatMap((y) => xs.map((x) => [x, y] as const))
+  const fits = (x: number, y: number) =>
+    x >= margin && x + w <= right && y >= margin && y + h <= bottom
+  const inside = (x: number, y: number): Vec2 => [
+    clamp(x, margin, Math.max(margin, right - w)),
+    clamp(y, margin, Math.max(margin, bottom - h)),
+  ]
+  const clear = (q: Vec2) => !covers(q[0], q[1], at) && (arc === null || !covers(q[0], q[1], arc))
+  for (const [x, y] of places) if (fits(x, y) && clear([x, y])) return [x, y]
+  for (const [x, y] of places) {
+    const q = inside(x, y)
+    if (clear(q)) return q
+  }
+  return inside(places[0]![0], places[0]![1])
+}
+
+/**
+ * A fillet note edited in place (DF484): a compact value field ("R" and the radius). Enter or
+ * focus leaving commits (one command); Escape closes it unchanged, or drops a refused value
+ * (DF117 "Not applied"). Opened by a click it takes focus with its text selected; reopened by a
+ * refusal it does not.
+ */
+function FilletNoteInput({
+  fillet,
+  focus,
+  onCommit,
+  onRevert,
+  onClose,
+}: {
+  fillet: CanvasFillet
+  focus: boolean
+  onCommit(value: Quantity): void
+  onRevert(): void
+  onClose(): void
+}): React.JSX.Element {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!focus) return
+    const input = ref.current?.querySelector('input')
+    input?.focus({ preventScroll: true })
+    input?.select()
+  }, [focus])
+  return (
+    <div
+      ref={ref}
+      className={styles['pinEdit']}
+      data-testid="shape-pin-edit"
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDownCapture={(e) => {
+        if (e.key !== 'Escape') return
+        e.preventDefault()
+        e.stopPropagation()
+        if (fillet.pending !== undefined) onRevert()
+        onClose()
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onClose()
+      }}
+    >
+      <span className={styles['pinPrefix']} aria-hidden="true">
+        R
+      </span>
+      <QuantityInput
+        label={fillet.label}
+        kind="length"
+        defaultUnit={fillet.defaultUnit}
+        value={fillet.value}
+        stepKind="small"
+        dense
+        className={styles['pinField']}
+        validate={positiveRadius}
+        messages={
+          fillet.error !== undefined
+            ? [{ id: `error:fillet.${fillet.vertex}`, severity: 'error', text: fillet.error }]
+            : []
+        }
+        {...(fillet.pending !== undefined ? { pending: fillet.pending } : {})}
+        onRevert={onRevert}
+        onCommit={onCommit}
+      />
     </div>
   )
 }
