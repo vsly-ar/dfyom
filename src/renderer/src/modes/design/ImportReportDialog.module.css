@@ -76,9 +76,11 @@
   line-height: var(--lh-sm);
 }
 
+/* a long value wraps (at most 60 % of the row) instead of squeezing its label to nothing: with
+   wider system fonts (Linux) "792 segments → 26 elements, ≤ 0.000 mm" took the whole row (DF441) */
 .fact {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(min-content, 1fr) fit-content(60%);
   gap: var(--space-3);
 }
 

@@ -98,7 +98,22 @@ async function measure(page: Page, label: string, ms: number): Promise<void> {
     }
     const frames: number[] = []
     const long: number[] = []
-    g['__probe'] = { frames, long }
+    const gl = { clears: 0, draws: 0 }
+    g['__probe'] = { frames, long, gl }
+    const proto = (g as unknown as { WebGL2RenderingContext: { prototype: Record<string, unknown> } })
+      .WebGL2RenderingContext.prototype
+    if (proto['__df437'] === undefined) {
+      proto['__df437'] = true
+      for (const name of ['clear', 'drawElements', 'drawArrays', 'drawElementsInstanced']) {
+        const orig = proto[name] as (...a: unknown[]) => unknown
+        proto[name] = function (this: unknown, ...a: unknown[]) {
+          const c = (g['__probe'] as { gl: { clears: number; draws: number } }).gl
+          if (name === 'clear') c.clears++
+          else c.draws++
+          return orig.apply(this, a)
+        }
+      }
+    }
     let last = -1
     const tick = (t: number) => {
       if (last >= 0) frames.push(t - last)
@@ -125,7 +140,12 @@ async function measure(page: Page, label: string, ms: number): Promise<void> {
     profile: { nodes: ProfileNode[]; startTime: number; endTime: number }
   }
   const probe = await page.evaluate(
-    () => (globalThis as unknown as { __probe: { frames: number[]; long: number[] } }).__probe,
+    () =>
+      (
+        globalThis as unknown as {
+          __probe: { frames: number[]; long: number[]; gl: { clears: number; draws: number } }
+        }
+      ).__probe,
   )
   const self = new Map<string, number>()
   let total = 0
@@ -140,6 +160,8 @@ async function measure(page: Page, label: string, ms: number): Promise<void> {
     label,
     ms,
     frames: probe.frames.length,
+    glClears: probe.gl.clears,
+    glDraws: probe.gl.draws,
     frameMedian: f[Math.floor(f.length / 2)],
     frameP90: f[Math.floor(f.length * 0.9)],
     frameMax: f[f.length - 1],

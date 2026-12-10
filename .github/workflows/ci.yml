@@ -142,6 +142,7 @@ jobs:
       # Each shard runs the skip guard over its own tests (docs/conventions/testing.md#ci).
       - run: (while true; do date; top -b -n1 -w 250 -c | head -30; sleep 5; done) > top.log 2>&1 &  # DF437-TEMP
       - run: nproc; free -m; xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run e2e -- e2e/df437-probe.e2e.ts  # DF437-TEMP
+      - run: echo NO-TRACE; CI= xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test e2e/df437-probe.e2e.ts  # DF437-TEMP
       - if: always()  # DF437-TEMP
         uses: actions/upload-artifact@v7
         with:
