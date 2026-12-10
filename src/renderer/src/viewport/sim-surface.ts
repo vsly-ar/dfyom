@@ -104,20 +104,25 @@ export function takePending(
   return { whole: false, rects }
 }
 
-/** The patch every tile draws (instanced): (SIM_TILE + 1)² vertices at cell offsets, two triangles a cell. */
-export function patchGeometry(): { positions: Float32Array; index: Uint32Array } {
-  const n = SIM_TILE + 1
+/**
+ * The patch every tile draws (instanced): (SIM_TILE / stride + 1)² vertices at cell offsets
+ * `stride` apart, two triangles a quad. `stride` 1 is a vertex per cell; a software renderer draws
+ * a coarser one (`patchStride`).
+ */
+export function patchGeometry(stride = 1): { positions: Float32Array; index: Uint32Array } {
+  const m = SIM_TILE / stride
+  const n = m + 1
   const positions = new Float32Array(n * n * 3)
   for (let b = 0; b < n; b++)
     for (let a = 0; a < n; a++) {
       const k = 3 * (b * n + a)
-      positions[k] = a
-      positions[k + 1] = b
+      positions[k] = a * stride
+      positions[k + 1] = b * stride
     }
-  const index = new Uint32Array(SIM_TILE * SIM_TILE * 6)
+  const index = new Uint32Array(m * m * 6)
   let q = 0
-  for (let b = 0; b < SIM_TILE; b++)
-    for (let a = 0; a < SIM_TILE; a++) {
+  for (let b = 0; b < m; b++)
+    for (let a = 0; a < m; a++) {
       const p = b * n + a
       // counter-clockwise from above; the diagonal alternates per cell (no grain along one axis)
       if ((a + b) % 2 === 0) index.set([p, p + 1, p + n + 1, p, p + n + 1, p + n], q)
@@ -125,6 +130,27 @@ export function patchGeometry(): { positions: Float32Array; index: Uint32Array }
       q += 6
     }
   return { positions, index }
+}
+
+/** A WebGL renderer without a GPU (`UNMASKED_RENDERER_WEBGL`): SwiftShader, llvmpipe, softpipe. */
+export function isSoftwareRenderer(name: string | undefined): boolean {
+  return name !== undefined && /swiftshader|llvmpipe|softpipe|software/i.test(name)
+}
+
+/** Vertices a software renderer is given for the surface (each samples ≈ 25 texels). */
+export const SOFTWARE_SURFACE_VERTICES = 40_000
+
+/**
+ * The patch's stride for a grid: 1 on a GPU; on a software renderer the smallest power of two
+ * that keeps the surface within `SOFTWARE_SURFACE_VERTICES`. A vertex per cell there (up to
+ * 2 × 10⁶ vertex shader runs a frame, top and bottom) took seconds a frame and starved the
+ * window (hardening DF444). Doc: docs/modes/run-simulation.md#implementation-sm4
+ */
+export function patchStride(header: Pick<SimTilesHeader, 'nu' | 'nv'>, software: boolean): number {
+  if (!software) return 1
+  let s = 1
+  while (s < SIM_TILE && (header.nu / s) * (header.nv / s) > SOFTWARE_SURFACE_VERTICES) s *= 2
+  return s
 }
 
 /** Each tile's first cell (i0, j0): the patch's instanced offset. */

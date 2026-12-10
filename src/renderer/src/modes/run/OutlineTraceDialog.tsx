@@ -369,7 +369,7 @@ function TraceOpen({
       todo.map((x) => ({ to: x.to, feed: x.axis === 'z' ? feed.z : feed.xy })),
       { anyway },
     )
-    const arrived = sent && (await follow(store, todo[todo.length - 1]!.to, abort))
+    const arrived = sent && (await follow(store, todo, abort))
     if (abort.current) return
     const now = store.getState().status
     setPhase(

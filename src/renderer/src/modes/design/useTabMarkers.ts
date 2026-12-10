@@ -74,6 +74,10 @@ export function tabQuad(
   return [pt(-h, a), pt(h, a), pt(h, b), pt(-h, b)]
 }
 
+function sameSources(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  return a !== undefined && a.length === b.length && a.every((x, i) => x === b[i])
+}
+
 interface Gesture {
   readonly id: string
   readonly index: number
@@ -115,6 +119,17 @@ export function useTabMarkers(
   const keyRun = useRef<{ g: Gesture; at: number; timer: ReturnType<typeof setTimeout> } | null>(
     null,
   )
+  // the positions an ended key run left, until `op` shows them (or a step fails): a run that
+  // starts meanwhile builds on them, not on the stale operation (a slow renderer ends runs between
+  // keys, hardening DF442)
+  const runTail = useRef<{
+    centres: readonly number[]
+    sources: readonly string[]
+    /** `op` when the run's replies were in: a later one is past the run. */
+    settled?: OperationDTO | undefined
+  } | null>(null)
+  const opRef = useRef(op)
+  opRef.current = op
 
   const loadedOp =
     op?.kind === 'profile' ? part?.loaded?.part.operations.find((o) => o.id === op.id) : undefined
@@ -156,14 +171,21 @@ export function useTabMarkers(
   const begin = useCallback(
     (index: number): Gesture | undefined => {
       if (tabs === undefined || part === undefined) return undefined
+      const shown = op?.kind === 'profile' ? op.tabs.positions?.map((q) => q.source) : undefined
+      const t = runTail.current
+      if (t !== null && (sameSources(shown, t.sources) || ('settled' in t && t.settled !== op)))
+        runTail.current = null
+      const tail = runTail.current
       const entered =
-        op?.kind === 'profile' && op.tabs.positions !== undefined
-          ? op.tabs.positions.map((q) => q.source)
-          : tabs.centres.map((c) => lengthSource(c, part.units))
+        tail !== null
+          ? tail.sources
+          : op?.kind === 'profile' && op.tabs.positions !== undefined
+            ? op.tabs.positions.map((q) => q.source)
+            : tabs.centres.map((c) => lengthSource(c, part.units))
       return {
         id: newGestureId(),
         index,
-        base: tabs.centres,
+        base: tail?.centres ?? tabs.centres,
         sources: entered,
         pending: null,
         last: undefined,
@@ -192,8 +214,22 @@ export function useTabMarkers(
     clearTimeout(run.timer)
     keyRun.current = null
     flush(run.g)
+    if (part !== undefined) {
+      const g = run.g
+      const centres = [...g.base]
+      centres[g.index] = run.at
+      const sources = [...g.sources]
+      sources[g.index] = lengthSource(run.at, part.units)
+      const tail: NonNullable<typeof runTail.current> = { centres, sources }
+      runTail.current = tail
+      void g.chain.then(() => {
+        if (runTail.current !== tail) return
+        if (sameSources(g.lastSources, sources)) tail.settled = opRef.current
+        else runTail.current = null
+      })
+    }
     void run.g.chain.then(() => setPreview(null))
-  }, [flush])
+  }, [flush, part])
 
   // a typed position ends the run first: its pending step goes out now and the typed edit waits
   // for the run's replies, building on the positions it left

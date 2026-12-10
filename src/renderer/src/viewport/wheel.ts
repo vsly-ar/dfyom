@@ -147,3 +147,17 @@ export const IS_MAC_WHEEL =
 export function cameraDeltaY(log: number, mac: boolean): number {
   return (-log * (mac ? 10 : 30)) / -Math.log(0.95)
 }
+
+/**
+ * The deltas of the wheel event the 3D view re-sends to camera-controls (without `ctrlKey`) for a
+ * mouse or pinch event: a zoom as the `deltaY` that dollies by e^`log` (`cameraDeltaY`), a pan as
+ * its pixels. A pinch's own `deltaY` would dolly 3× less off macOS (hardening DF440).
+ */
+export function cameraWheel(
+  action: WheelAction,
+  mac: boolean,
+): { deltaX: number; deltaY: number; deltaMode: 0 } {
+  return action.kind === 'pan'
+    ? { deltaX: action.dx, deltaY: action.dy, deltaMode: 0 }
+    : { deltaX: 0, deltaY: cameraDeltaY(action.log, mac), deltaMode: 0 }
+}

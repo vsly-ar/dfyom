@@ -88,17 +88,25 @@ export function stopName(stop: CheckStop): string {
 }
 
 /**
- * Follows a sent jog sequence until the machine is Idle at `end` (true) or stops short of it: Idle
- * elsewhere after jogging, or any other state (false). `abort` ends the wait (false).
+ * Follows a sent jog sequence until the machine is Idle at the last step's end (true) or stops short
+ * of it: Idle elsewhere after jogging, or any other state (false). Idle at an earlier step's end is
+ * between steps: the store sends the steps one jog at a time, and a slow window may send the next
+ * one only after the machine finished the last (hardening DF439). `abort` ends the wait (false).
  */
-export function follow(store: RunStore, end: Vec3, abort: { current: boolean }): Promise<boolean> {
+export function follow(
+  store: RunStore,
+  steps: readonly { readonly to: Vec3 }[],
+  abort: { current: boolean },
+): Promise<boolean> {
+  const end = steps[steps.length - 1]!.to
+  const between = (at: readonly number[]) => steps.slice(0, -1).some((st) => near(at, st.to))
   return new Promise((resolve) => {
     let sawJog = false
     const check = (s: RunStatus): boolean | undefined => {
       if (abort.current) return false
       if (s.state === 'Idle' && near(s.mpos, end)) return true
       if (s.state.startsWith('Jog')) sawJog = true
-      else if (s.state !== 'Idle' || sawJog) return false
+      else if (s.state !== 'Idle' || (sawJog && !between(s.mpos))) return false
       return undefined
     }
     // already there (the report came before this wait began): done
@@ -407,7 +415,7 @@ function CheckOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
       mv.steps.map((x) => ({ to: x.to, feed: feedOf(x) })),
       { anyway: dir > 0 && anyway },
     )
-    const arrived = sent && (await follow(store, mv.steps[mv.steps.length - 1]!.to, abort))
+    const arrived = sent && (await follow(store, mv.steps, abort))
     if (abort.current) return
     const now = store.getState().status
     setWalk(
@@ -445,7 +453,7 @@ function CheckOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
           steps.map((x) => ({ to: x.to, feed: feedOf(x) })),
           { anyway: true },
         )
-        const arrived = sent && (await follow(store, steps[steps.length - 1]!.to, abort))
+        const arrived = sent && (await follow(store, steps, abort))
         if (abort.current) return
         if (!arrived) return setMeasure({ kind: 'failed' })
       }

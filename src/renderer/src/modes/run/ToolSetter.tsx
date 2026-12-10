@@ -252,7 +252,7 @@ function useSetterSequence(
       moves.map((s) => ({ to: s.to, feed: feedOf(s) })),
       { anyway: go },
     )
-    return sent && (await follow(store, moves[moves.length - 1]!.to, abort))
+    return sent && (await follow(store, moves, abort))
   }
 
   const run = async (

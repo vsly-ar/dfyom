@@ -64,6 +64,7 @@ import {
   windowTitle,
   type WindowStart,
 } from './window-state'
+import { APP_VERSION } from './version'
 import { WORKER_ENTRY_PATH } from './workers/bundled'
 import { SCRIPT_ENTRY_PATH } from './script/bundled'
 import { createScriptSandbox } from './script/node'
@@ -125,7 +126,7 @@ function createAppWindow(
         workAreas,
         primary,
       })
-  const version = app.getVersion()
+  const version = APP_VERSION
   const win = new BrowserWindow({
     ...(library
       ? LIBRARY_WINDOW_SIZE
@@ -360,7 +361,7 @@ void app.whenReady().then(async () => {
   const gcodeFiles = createGcodeFiles()
   const created = await createAppHost({
     appData: app.getPath('userData'),
-    appVersion: app.getVersion(),
+    appVersion: APP_VERSION,
     instanceId: instance,
     log,
     report,
@@ -406,7 +407,7 @@ void app.whenReady().then(async () => {
   const httpSetting = localHttpSetting(process.argv, settings.get().allowLocalAgents)
   const http = createLocalHttpControl({
     host,
-    appVersion: app.getVersion(),
+    appVersion: APP_VERSION,
     log,
     machine,
     ...(httpSetting.port === undefined ? {} : { port: httpSetting.port }),

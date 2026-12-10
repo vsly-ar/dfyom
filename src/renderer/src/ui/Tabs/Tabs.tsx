@@ -105,6 +105,13 @@ export function overflowTabs(
   return out
 }
 
+/** A flex row's width at its children's own widths and gaps (whatever room it was given). */
+function naturalWidth(row: HTMLElement): number {
+  const kids = [...row.children].filter((k): k is HTMLElement => k instanceof HTMLElement)
+  const gap = parseFloat(getComputedStyle(row).columnGap) || 0
+  return kids.reduce((a, k) => a + k.offsetWidth, 0) + gap * Math.max(0, kids.length - 1)
+}
+
 export function Tabs<V extends string>({
   label,
   items,
@@ -151,12 +158,14 @@ export function Tabs<V extends string>({
       )
       const gap = parseFloat(getComputedStyle(el).columnGap) || 0
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-      // the strip's end keeps its controls; a part marked `data-strip-fill` gives way to the tabs
+      // the strip's end keeps its controls; a part marked `data-strip-fill` gives way to the tabs.
+      // Its controls' own widths, not the end's: the end shrinks to nothing when the tabs fill the
+      // strip, and its controls then lay over "More tabs" (wider fonts, Linux, DF441)
       const endEl = end.current
       const endPx =
         endEl === null
           ? 0
-          : endEl.offsetWidth -
+          : naturalWidth(endEl) -
             [...endEl.querySelectorAll<HTMLElement>('[data-strip-fill]')].reduce(
               (a, f) => a + f.offsetWidth,
               0,

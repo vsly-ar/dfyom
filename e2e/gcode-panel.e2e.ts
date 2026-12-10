@@ -298,12 +298,19 @@ test('run: the gCode panel follows the executing line and stops following on a s
   // the highlighted line advances and the list follows it: it stays in view, scrolled down
   await expect.poll(() => executingLine(list), { timeout: 30_000 }).toBeGreaterThan(first + 20)
   await expect.poll(scrolled).toBeGreaterThan(0)
-  const current = list.locator('[aria-current="step"]')
-  await expect(current).toBeInViewport()
-  const listBox = (await list.boundingBox())!
-  const rowBox = (await current.boundingBox())!
-  expect(rowBox.y).toBeGreaterThanOrEqual(listBox.y)
-  expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(listBox.y + listBox.height + 1)
+  // the row and the list measured in one go: the run moves on between two separate reads (a slow
+  // window took seconds for them on Linux CI, DF437), and the follow catches up a frame later
+  const rowInList = () =>
+    list.evaluate((el) => {
+      type Box = { top: number; bottom: number }
+      type El = { getBoundingClientRect(): Box; querySelector(s: string): El | null }
+      const l = (el as unknown as El).getBoundingClientRect()
+      const row = (el as unknown as El).querySelector('[aria-current="step"]')
+      if (row === null) return false
+      const r = row.getBoundingClientRect()
+      return r.top >= l.top && r.bottom <= l.bottom + 1
+    })
+  await expect.poll(rowInList).toBe(true)
   // DF225 U1: each moving line's role after its number; the header names the executing line's
   await expect(list.locator('[data-group]').first()).toBeVisible()
   await expect(list.getByText('cut', { exact: true }).first()).toBeVisible()

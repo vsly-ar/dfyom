@@ -17,3 +17,4 @@ The app version (`package.json` `version`) **bumps its patch number automaticall
 - If `package.json`/`package-lock.json` have **unstaged** changes, the hook aborts rather than staging them silently.
 - Escape hatch: `SKIP_VERSION_BUMP=1 git commit …` (e.g. for `--amend` of an already-bumped commit). `git commit --no-verify` skips the whole hook, the bump included.
 - A clean `git merge` runs no `pre-commit` hook, so it does not bump; a merge committed after resolving conflicts does.
+- **Where the app reads it:** main uses `APP_VERSION` (`src/main/version.ts`, bundled from `package.json`) for the window title, the logs, the CLI and the gCode header, never `app.getVersion()`: run from the built file (`electron out/main/index.js`, as e2e does) that answers Electron's own version on macOS and `0.0` on Linux (hardening DF438).

@@ -402,6 +402,36 @@ describe('operation inspector for shapes', () => {
     expect(region.textContent).not.toBe(before)
   })
 
+  it('a key run that starts before the last one is applied builds on it (DF442)', async () => {
+    const { user, part, bridge, d } = await renderOps()
+    await user.click(await within(navigator()).findByRole('button', { name: 'Add profile' }))
+    await within(inspector()).findByRole('heading', { name: 'Profile 1' })
+    await user.click(within(inspector()).getByRole('button', { name: 'More (Tab positions)' }))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Add tab' }))
+    await waitFor(() => expect(scene.tabs?.markers.length).toBeGreaterThan(1))
+    const op = part().operations[0]!
+    if (op.kind !== 'profile') throw new Error('expected a profile')
+    const start = parseFloat(op.tabs.positions![0]!.source)
+    // a slow window: the first run's step is still on its way when the next run starts
+    let release: () => void = () => undefined
+    const held = new Promise<void>((r) => (release = r))
+    bridge.handle('design.profile.update', async (args) => {
+      await held
+      const r = await d.dispatch('design.profile.update', args as never, src)
+      return { ok: true as const, ...r.unwrap() }
+    })
+    const updates = () => bridge.calls.filter((c) => c.name === 'design.profile.update')
+    const before = updates().length
+    act(() => scene.tabs!.onNudge(0, 1))
+    act(() => scene.tabs!.onNudge(1, 1)) // another tab ends the first run
+    act(() => scene.tabs!.onNudge(0, 1)) // tab 1 again: a new run, the first reply still held
+    await waitFor(() => expect(updates().length).toBeGreaterThanOrEqual(before + 3))
+    // every step of the new run keeps tab 1's first move
+    const last = updates().at(-1)!.args as { tabs: { positions: string[] } }
+    expect(parseFloat(last.tabs.positions[0]!)).toBeCloseTo(start + 2, 6)
+    release()
+  })
+
   it('a typed tab position ends an open key run of the markers first (X2)', async () => {
     const { user, part, bridge } = await renderOps()
     await user.click(await within(navigator()).findByRole('button', { name: 'Add profile' }))
