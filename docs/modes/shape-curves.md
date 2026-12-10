@@ -160,7 +160,7 @@ Today (`dragHandle` in `src/renderer/src/viewport/shape-handles.ts`): the arc's 
 
 - **Radius exact**, centre analytic: the fillet arc is r to float precision.
 - **Tangent (G1) on the resolved outline** to float precision at both ends: the fillet is tangent to the very elements the toolpaths cut.
-- **Against the stored curve:** the kept part of the run is part of its fit, so it stays within the chord tolerance (0.01 mm, [shapes.md § Arc fitting](../architecture/shapes.md#arc-fitting)); the tangent point lies within 0.01 mm of the curve and the fillet's end direction differs from the curve's tangent there only by the fit's angular error (a fraction of a degree; tested ≤ 1° on the test curves, 0 on the fitter's joints).
+- **Against the stored curve:** the kept part of the run is part of its fit, so it stays within the chord tolerance (0.01 mm, [shapes.md § Arc fitting](../architecture/shapes.md#arc-fitting)); the tangent point lies within 0.01 mm of the curve and the fillet's end direction differs from the curve's tangent there only by the fit's angular error (≈ 0.11° and 0.005 mm at most on the test curves, asserted ≤ 0.25°).
 - **The price SCQ3 named:** where exactly the largest fillet stops depends on the fit (by the order of the chord tolerance). Accepted: `maxCornerRadius` bisects on the resolver itself, so the radius the editor offers always fits.
 
 ### Refusals
@@ -223,6 +223,15 @@ Done 2026-12-10: `keepCurves` on `importSvg` and `design.shape.import` and the S
 - **Goldens:** unchanged (the default fits as before).
 - **Agent API:** `keepCurves` arg with a short description (`tools/list` 119 782 → 119 873 chars; budget 120 000).
 - **Done by D-se-5:** a fillet beside a Bézier (into the curve's fitted chain), then Keep curves on by default ([§ 4](#4-fillets-beside-curves-and-smoothed-arcs)).
+
+### Implementation (DF521, DF522)
+
+Done 2026-12-10 (core).
+
+- **Code:** `shape-items.ts`: `applyFillets` works on **runs** (one per segment and the closing line; a polygon's sides one element each); `filletRuns` tries `filletCorner` on the two elements at the corner, then every pair of the two runs (pruned once a candidate cuts less than the pair's skipped length); `largestRunFillet` bisects the `max` of `filletTooLarge`. `filletBezier` and `filletSmoothArc` are gone; `smoothNeedsLines` stays.
+- **A remainder by its parameter:** a run element whose tangent point is its far end is dropped by the foot's parameter, not only its length (an arc from a point to itself would read as a full circle; seen when a fillet touched a fitted joint).
+- **Byte-identical** for corners between lines and plain arcs (the element pair at the corner is tried first with the old construction; the existing shape, fillet and toolpath tests pass unchanged).
+- **Tests:** `shape-curve-fillets.test.ts` (R 0.5–16 beside a Bézier arch: radius to 1e-9, G1 to 1e-9 on the outline, ≤ 0.01 mm and ≤ 0.25° against the stored curve, the kept curve within the chord tolerance both ways and part of the unfilleted fit, no gouge; Bézier–Bézier; refusal with `max` that fits and `max + 1 µm` that does not, agreeing with `maxCornerRadius`; tangent join `filletNoCorner`; smoothed arc both ends, its smoothing kept; a 200-curve zigzag with 199 fillets within 3× its sharp resolve), `shape-dfm.test.ts` (the UX report's smoothed arched lid: two `dfm.cornerSharp` and `dfm.noFittingTool`, then fillets at the arch and the 6 mm tool fits).
 
 ## Open questions
 

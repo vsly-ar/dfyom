@@ -230,6 +230,16 @@ const head = (e: Element, p: Vec2): Element =>
 const tail = (e: Element, p: Vec2): Element =>
   e.kind === 'line' ? line(p, e.b) : arc(p, e.b, e.centre, e.ccw)
 
+/**
+ * The part of `e` before (`head`) or after (`tail`) its foot `f`; undefined when nothing is left,
+ * by the foot's parameter too, since an arc from a point to itself would be a full circle.
+ */
+function kept(part: typeof head, e: Element, f: { at: Vec2; t: number }): Element | undefined {
+  if (part === head ? f.t <= 0 : f.t >= 1) return undefined
+  const p = part(e, f.at)
+  return elementLength(p) > 1e-12 ? p : undefined
+}
+
 type FilletResult =
   | {
       readonly ok: true
@@ -261,14 +271,122 @@ function filletCorner(a: Element, b: Element, r: number): FilletResult {
   const fb = footOn(b, centre)
   if (fa === undefined || fb === undefined) return { ok: false, rule: 'filletTooLarge' }
   // a remainder shorter than the smallest element stays: the port merges it (wire.ts)
-  const ha = head(a, fa.at)
-  const rest = tail(b, fb.at)
+  const ha = kept(head, a, fa)
+  const rest = kept(tail, b, fb)
   return {
     ok: true,
-    a: elementLength(ha) > 1e-12 ? ha : undefined,
+    a: ha,
     fillet: arc(fa.at, fb.at, centre, side > 0),
-    b: elementLength(rest) > 1e-12 ? rest : undefined,
+    b: rest,
   }
+}
+
+/** A fillet between two runs: what each keeps (empty when used up) and the fillet's arcs. */
+type RunFillet =
+  | {
+      readonly ok: true
+      readonly left: Element[]
+      readonly fillet: Element[]
+      readonly right: Element[]
+    }
+  | { readonly ok: false; readonly rule: 'filletTooLarge' | 'filletNoCorner' }
+
+const TOO_LARGE = { ok: false, rule: 'filletTooLarge' } as const
+
+/**
+ * Rounds the corner where run `left` ends and run `right` starts (each a segment's resolved
+ * elements: one for a line, the fitted arcs of a Curve or a smoothed arc) with a circle of radius
+ * `r` tangent to one element of each (shape-curves.md § 4, D-se-5). The elements next to the
+ * corner first (`filletCorner`, so lines and plain arcs resolve as before); else every pair, the
+ * circle cutting the least length off both runs winning, each tangent point on its element and
+ * the arc running the way both elements do there. The runs are trimmed at the tangent points.
+ */
+function filletRuns(left: readonly Element[], right: readonly Element[], r: number): RunFillet {
+  const a = left[left.length - 1]
+  const b = right[0]
+  if (a === undefined || b === undefined) return TOO_LARGE
+  const near = filletCorner(a, b, r)
+  if (near.ok)
+    return {
+      ok: true,
+      left: near.a === undefined ? left.slice(0, -1) : [...left.slice(0, -1), near.a],
+      fillet: [near.fillet],
+      right: near.b === undefined ? right.slice(1) : [near.b, ...right.slice(1)],
+    }
+  if (near.rule === 'filletNoCorner' || (left.length === 1 && right.length === 1)) return near
+  const side: 1 | -1 =
+    cross(elementPointAt(a, 1).tangent, elementPointAt(b, 0).tangent) > 0 ? 1 : -1
+  // length cut off a run beyond element i (left: after it; right: before it)
+  const cutLeft: number[] = []
+  for (let i = left.length - 1, acc = 0; i >= 0; i--) {
+    cutLeft[i] = acc
+    acc += elementLength(left[i]!)
+  }
+  const cutRight: number[] = []
+  for (let j = 0, acc = 0; j < right.length; j++) {
+    cutRight[j] = acc
+    acc += elementLength(right[j]!)
+  }
+  type Foot = { at: Vec2; t: number }
+  let best: { cost: number; i: number; j: number; fa: Foot; fb: Foot; centre: Vec2 } | undefined
+  for (let i = left.length - 1; i >= 0; i--) {
+    const ei = left[i]!
+    if (best !== undefined && cutLeft[i]! >= best.cost) break
+    const ca = offsetCarrier(ei, side, r)
+    if (ca === undefined) continue
+    for (let j = 0; j < right.length; j++) {
+      const ej = right[j]!
+      if (best !== undefined && cutLeft[i]! + cutRight[j]! >= best.cost) break
+      const cb = offsetCarrier(ej, side, r)
+      if (cb === undefined) continue
+      for (const centre of carrierPoints(ca, cb)) {
+        const fa = footOn(ei, centre)
+        const fb = footOn(ej, centre)
+        if (fa === undefined || fb === undefined || dist(fa.at, fb.at) <= POSITION_EPSILON) continue
+        // the arc leaves the left run and joins the right one in their direction of travel
+        const ta = elementPointAt(ei, fa.t).tangent
+        const tb = elementPointAt(ej, fb.t).tangent
+        const ra = sub(fa.at, centre)
+        const rb = sub(fb.at, centre)
+        const out: Vec2 = side > 0 ? [-ra[1], ra[0]] : [ra[1], -ra[0]]
+        const into: Vec2 = side > 0 ? [-rb[1], rb[0]] : [rb[1], -rb[0]]
+        if (dot(out, ta) <= 0 || dot(into, tb) <= 0) continue
+        const cost =
+          cutLeft[i]! + (1 - fa.t) * elementLength(ei) + cutRight[j]! + fb.t * elementLength(ej)
+        if (best === undefined || cost < best.cost) best = { cost, i, j, fa, fb, centre }
+      }
+    }
+  }
+  if (best === undefined) return TOO_LARGE
+  const ha = kept(head, left[best.i]!, best.fa)
+  const tb = kept(tail, right[best.j]!, best.fb)
+  const fillet: Element[] = []
+  pushArc(fillet, arc(best.fa.at, best.fb.at, best.centre, side > 0))
+  return {
+    ok: true,
+    left: [...left.slice(0, best.i), ...(ha === undefined ? [] : [ha])],
+    fillet,
+    right: [...(tb === undefined ? [] : [tb]), ...right.slice(best.j + 1)],
+  }
+}
+
+/**
+ * The largest radius `filletRuns` takes between `left` and `right` (bisection to 1e-6 mm; 0 when
+ * none from 1 µm): the `max` of a `filletTooLarge` issue.
+ */
+function largestRunFillet(left: readonly Element[], right: readonly Element[]): number {
+  const fits = (r: number) => filletRuns(left, right, r).ok
+  const length = [...left, ...right].reduce((s, e) => s + elementLength(e), 0)
+  let hi = length / Math.tan(0.5 * DEG)
+  let lo = MIN_RADIUS_TRIED
+  if (!fits(lo)) return 0
+  if (fits(hi)) return hi
+  for (let k = 0; k < 80 && hi - lo > MAX_RADIUS_TOLERANCE; k++) {
+    const mid = (lo + hi) / 2
+    if (fits(mid)) lo = mid
+    else hi = mid
+  }
+  return lo
 }
 
 /** A fillet to apply at a junction (`smooth` 0–1, shape curves DF458). */
@@ -321,86 +439,98 @@ function fairShare(self: number, other: number, room: number): number {
 }
 
 /**
- * Applies fillets at junctions of `elements` (`junction` k = where element k − 1 ends and k
- * starts; k = 0 joins the last element for a closed chain). Issues go to `path(i)` of fillet i.
- * A fillet with `smooth` between two lines becomes a smooth corner of the same radius whose extent
- * grows with the smoothing, lowered to the room its edges leave (the neighbouring corners' extents,
- * a smooth neighbour's growth shared by `fairShare`); `used(i, requested, effective)` hears of it.
+ * Applies fillets at junctions of `runs` (each run a segment's elements in order; `junction` k =
+ * where run k − 1 ends and run k starts; k = 0 joins the last run for a closed chain). A fillet
+ * may reach past the element next to its corner into the run (a Curve's or smoothed arc's fitted
+ * arcs, `filletRuns`). Issues go to `path(i)` of fillet i (`filletTooLarge` with the `max` that
+ * fits there). A fillet with `smooth` between two lines becomes a smooth corner of the same radius
+ * whose extent grows with the smoothing, lowered to the room its edges leave (the neighbouring
+ * corners' extents, a smooth neighbour's growth shared by `fairShare`); `used(i, requested,
+ * effective)` hears of it.
  */
 function applyFillets(
-  elements: Element[],
+  runs: readonly (readonly Element[])[],
   closed: boolean,
   fillets: readonly FilletAt[],
   path: (i: number) => Path,
   issues: Issues,
   used?: (index: number, requested: number, effective: number) => void,
 ): Element[] {
-  const n = elements.length
-  const cur: (Element | undefined)[] = [...elements]
+  const n = runs.length
+  const cur: Element[][] = runs.map((r) => [...r])
   const corners = new Map<number, readonly Element[]>()
   const byJunction = new Map(fillets.map((f) => [f.junction, f]))
   const done = new Set<number>()
-  /** A line–line corner's circular extent and smooth growth; undefined next to an arc. */
+  /** The line run `k` is, if it is one line. */
+  const lineOf = (k: number) => {
+    const run = cur[k]!
+    return run.length === 1 && run[0]!.kind === 'line' ? run[0]! : undefined
+  }
+  /** A line–line corner's circular extent and smooth growth; undefined next to anything else. */
   const demand = (f: FilletAt): { p0: number; grow: number } | undefined => {
-    const a = cur[(f.junction - 1 + n) % n]
-    const b = cur[f.junction]
-    if (a?.kind !== 'line' || b?.kind !== 'line') return undefined
+    const a = lineOf((f.junction - 1 + n) % n)
+    const b = lineOf(f.junction)
+    if (a === undefined || b === undefined) return undefined
     const theta = deflection(a, b)
     const p0 = f.radius * Math.tan(theta / 2)
     const s = f.smooth ?? 0
     return { p0, grow: s > 0 ? smoothCornerExtent(theta, s, f.radius) - p0 : 0 }
   }
   /**
-   * The room for corner `f` on its edge `e` whose other end is junction `other` (−1: a path end):
-   * all of `e` when that corner is done or has no fillet, else `e` less that corner's extent.
+   * The room for corner `f` on its edge, the line run `k`, whose other end is junction `other`
+   * (−1: a path end): all of it when that corner is done or has no fillet, else less that
+   * corner's extent.
    */
-  const room = (f: FilletAt, mine: { p0: number; grow: number }, e: Element, other: number) => {
-    const length = elementLength(e)
+  const room = (f: FilletAt, mine: { p0: number; grow: number }, k: number, other: number) => {
+    const length = elementLength(cur[k]![0]!)
     const g = byJunction.get(other)
     if (g === undefined || g === f || done.has(other)) return length
     const d = demand(g)
     if (d === undefined) {
-      // a corner with an arc: its circular fillet's trim on this line
-      const before = cur[(other - 1 + n) % n]
-      const after = cur[other]
-      const r = before && after ? filletCorner(before, after, g.radius) : undefined
-      if (r === undefined || !r.ok) return length
-      const kept = after === e ? r.b : r.a
-      return kept === undefined ? 0 : elementLength(kept)
+      // a corner with an arc or a curve: its circular fillet's trim on this line
+      const r = filletRuns(cur[(other - 1 + n) % n]!, cur[other]!, g.radius)
+      if (!r.ok) return length
+      const kept = other === k ? r.right : r.left
+      return kept.reduce((s, e) => s + elementLength(e), 0)
     }
     return length - d.p0 - fairShare(d.grow, mine.grow, length - mine.p0 - d.p0)
   }
+  const tooLarge = (f: FilletAt, max: number) =>
+    issue(issues, path(f.index), 'filletTooLarge', 'is too large for the neighbouring segments', {
+      radius: f.radius,
+      max,
+    })
   for (const f of [...fillets].sort((x, y) => x.junction - y.junction)) {
     const ia = (f.junction - 1 + n) % n
     const ib = f.junction
-    const a = cur[ia]
-    const b = cur[ib]
-    if (a === undefined || b === undefined || (!closed && f.junction === 0)) {
-      issue(issues, path(f.index), 'filletTooLarge', 'is too large for the neighbouring segments', {
-        radius: f.radius,
-      })
+    const left = cur[ia]!
+    const right = cur[ib]!
+    if (!closed && f.junction === 0) {
+      tooLarge(f, 0)
       continue
     }
-    const r = filletCorner(a, b, f.radius)
+    const r = filletRuns(left, right, f.radius)
     if (!r.ok) {
-      issue(
-        issues,
-        path(f.index),
-        r.rule,
-        r.rule === 'filletNoCorner'
-          ? 'the vertex has no corner to round (the segments are tangent)'
-          : 'is too large for the neighbouring segments',
-        { radius: f.radius },
-      )
+      if (r.rule === 'filletNoCorner')
+        issue(
+          issues,
+          path(f.index),
+          r.rule,
+          'the vertex has no corner to round (the segments are tangent)',
+          { radius: f.radius },
+        )
+      else tooLarge(f, largestRunFillet(left, right))
       continue
     }
     done.add(f.junction)
     const s = f.smooth ?? 0
     const mine = s > 0 ? demand(f) : undefined
     if (mine !== undefined) {
+      const a = left[0]!
+      const b = right[0]!
       const max = Math.min(
-        room(f, mine, a, closed || ia > 0 ? ia : -1),
-        room(f, mine, b, closed || ib + 1 < n ? (ib + 1) % n : -1),
+        room(f, mine, ia, closed || ia > 0 ? ia : -1),
+        room(f, mine, ib, closed || ib + 1 < n ? (ib + 1) % n : -1),
       )
       const eff = largestSmoothing(deflection(a, b), f.radius, s, max)
       used?.(f.index, s, eff)
@@ -408,22 +538,21 @@ function applyFillets(
         const c = smoothCornerElements(a.b, unitOf(a), unitOf(b), f.radius, eff)
         const ha = line(a.a, c.start)
         const tb = line(c.end, b.b)
-        cur[ia] = elementLength(ha) > 1e-12 ? ha : undefined
-        cur[ib] = elementLength(tb) > 1e-12 ? tb : undefined
+        cur[ia] = elementLength(ha) > 1e-12 ? [ha] : []
+        cur[ib] = elementLength(tb) > 1e-12 ? [tb] : []
         corners.set(ib, c.elements)
         continue
       }
     }
-    cur[ia] = r.a
-    cur[ib] = r.b
-    corners.set(ib, [r.fillet])
+    cur[ia] = r.left
+    cur[ib] = r.right
+    corners.set(ib, r.fillet)
   }
   const out: Element[] = []
   for (let k = 0; k < n; k++) {
     const fa = corners.get(k)
     if (fa !== undefined) out.push(...fa)
-    const e = cur[k]
-    if (e !== undefined) out.push(e)
+    out.push(...cur[k]!)
   }
   return out
 }
@@ -601,9 +730,6 @@ function vertexTouches(
   return (beforeV !== undefined && test(beforeV)) || (after !== undefined && test(after))
 }
 
-const isSmoothed = (s: ShapeSegment<number>): boolean =>
-  (s.kind === 'arc' || s.kind === 'tangentArc') && (s.smooth ?? 0) > 0
-
 function pathChain(
   item: Extract<ShapeItem<number>, { kind: 'path' }>,
   base: Path,
@@ -677,20 +803,7 @@ function pathChain(
       continue
     }
     seen.add(f.vertex)
-    // SCQ3: a corner next to a curve is shaped with its handles; a smoothed arc ends tangent
-    if (vertexTouches(item, f.vertex, (s) => s.kind === 'bezier')) {
-      issue(issues, [...path, 'vertex'], 'filletBezier', 'a corner next to a curve has no fillet')
-      continue
-    }
-    if (vertexTouches(item, f.vertex, isSmoothed)) {
-      issue(
-        issues,
-        [...path, 'vertex'],
-        'filletSmoothArc',
-        'a corner next to a smoothed arc has no fillet',
-      )
-      continue
-    }
+    // D-se-5: a corner beside a Curve or a smoothed arc rounds into its resolved run
     const s = f.smooth ?? 0
     if (!smoothInRange(s, [...path, 'smooth'], issues)) continue
     if (s > 0 && vertexTouches(item, f.vertex, (x) => x.kind !== 'line')) {
@@ -704,7 +817,7 @@ function pathChain(
     }
     if (positive(issues, f.radius, [...path, 'radius']))
       valid.push({
-        junction: segStart[f.vertex]!,
+        junction: f.vertex,
         radius: f.radius,
         ...(s > 0 ? { smooth: s } : {}),
         index: i,
@@ -712,8 +825,10 @@ function pathChain(
   }
   if (issues.length > before) return undefined
   if (valid.length === 0) return out
+  // one run per segment (and the closing line): the fillet at vertex v joins runs v − 1 and v
+  const runs = segStart.map((k, v) => out.slice(k, segStart[v + 1] ?? out.length))
   const filleted = applyFillets(
-    out,
+    runs,
     item.closed,
     valid,
     (i) => [...base, 'fillets', i, 'radius'],
@@ -861,7 +976,7 @@ export function itemChain(
       elements =
         r > 0
           ? applyFillets(
-              out,
+              out.map((e) => [e]),
               true,
               out.map((_, k) => ({ junction: k, radius: r, index: 0 })),
               () => [...base, 'cornerRadius'],

@@ -229,7 +229,7 @@ describe('Keep curves (DF457)', () => {
     expect(shapes(s)[1]!.source?.options).toMatchObject({ keepCurves: false })
   })
 
-  it('on: stores the Béziers as bezier segments, records the option; fillets beside them are refused', async () => {
+  it('on: stores the Béziers as bezier segments, records the option; a fillet beside one rounds into it', async () => {
     const s = await setup()
     await importSvg(s, { path: ENCLOSURE, keepCurves: true })
     const cavity = shapes(s)[1]!.items[0]!
@@ -247,13 +247,14 @@ describe('Keep curves (DF457)', () => {
       expect(a.bounds.min[k]!).toBeCloseTo(b.bounds.min[k]!, 1)
       expect(a.bounds.max[k]!).toBeCloseTo(b.bounds.max[k]!, 1)
     }
-    // vertex 0 joins the closing curve and a line: shaped with the handles, not a fillet
-    const e = await s.fail(
-      'design.shape.item.update',
-      { partId: s.partId, shapeId: 'shape2', index: 0, fillets: [{ vertex: 0, radius: '0.25' }] },
-      'model.invariant',
-    )
-    expect(e.issues.map((i) => i.rule)).toContain('filletBezier')
+    // vertex 0 joins the closing curve and a line: the fillet rounds into the curve (D-se-5)
+    await s.run('design.shape.item.update', {
+      partId: s.partId,
+      shapeId: 'shape2',
+      index: 0,
+      fillets: [{ vertex: 0, radius: '0.25' }],
+    })
+    expect(get(s, 'shape2').resolved!.area).toBeCloseTo(a.area, 0)
   })
 
   it('an update repeats the option; a record without it fits', async () => {
