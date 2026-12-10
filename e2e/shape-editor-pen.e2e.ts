@@ -57,7 +57,7 @@ test('shape editor pen: click a Line, drag a Curve, close on the start, one undo
   const draw = editor.getByRole('button', { name: /^Draw/ })
   await draw.click()
   await expect(draw).toHaveAttribute('aria-pressed', 'true')
-  await expect(editor.getByTestId('pen-prompt')).toHaveText('Click to place the first point.')
+  await expect(editor.getByTestId('pen-prompt')).toHaveText('Click the first point')
   const box = (await editor.boundingBox())!
   const cx = box.x + box.width / 2 - 120
   const cy = box.y + box.height / 2

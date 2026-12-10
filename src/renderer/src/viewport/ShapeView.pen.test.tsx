@@ -96,7 +96,7 @@ describe('pen (DF498)', () => {
     const root = container.firstElementChild!
     fireEvent.keyDown(root, { key: 'p' })
     expect(screen.getByRole('button', { name: /^Draw/ })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByTestId('pen-prompt')).toHaveTextContent('Click to place the first point.')
+    expect(screen.getByTestId('pen-prompt')).toHaveTextContent('Click the first point')
     fireEvent.keyDown(root, { key: 'd' })
     expect(screen.queryByTestId('pen-catcher')).toBeNull()
     expect(screen.getByRole('button', { name: /^Draw/ })).toHaveAttribute('aria-pressed', 'false')
