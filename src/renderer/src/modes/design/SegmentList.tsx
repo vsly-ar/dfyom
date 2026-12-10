@@ -485,18 +485,22 @@ export function SegmentList({
               <Prefix tip="start" tipId={tipId}>
                 {t.start}
               </Prefix>
-              <span className={styles['segClosed']}>
-                <Prefix tip="closed" tipId={tipId}>
-                  {it.closed}
-                </Prefix>
-                <Switch
-                  label={it.closed}
-                  hideLabel
-                  checked={path.closed}
-                  aria-describedby={tipId('closed')}
-                  onCheckedChange={(closed) => ctx.send({ closed })}
-                />
-              </span>
+              {n === 0 ? null : (
+                // DF514: no Closed switch before there is a segment to close (the pen's first
+                // point made a shown "Closed" flip off by itself)
+                <span className={styles['segClosed']}>
+                  <Prefix tip="closed" tipId={tipId}>
+                    {it.closed}
+                  </Prefix>
+                  <Switch
+                    label={it.closed}
+                    hideLabel
+                    checked={path.closed}
+                    aria-describedby={tipId('closed')}
+                    onCheckedChange={(closed) => ctx.send({ closed })}
+                  />
+                </span>
+              )}
             </span>
             <span className={styles['segActions']}>{start?.toggle}</span>
             <div className={styles['segCoords']}>
@@ -735,8 +739,9 @@ export function SegmentList({
                       // DF458: Smoothing after Large arc; a smoothed arc keeps its ends, so its
                       // middle radius shrinks ("min R")
                       <div className={styles['segSmooth']}>
+                        {/* DF514: a short word as X/Y/R have, not the fillet button's glyph */}
                         <Prefix tip="smoothing" tipId={tipId}>
-                          <Icon name="fillet" />
+                          {t.short.smooth}
                         </Prefix>
                         <SmoothingField
                           ctx={ctx}

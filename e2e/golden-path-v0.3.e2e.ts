@@ -560,14 +560,15 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await nameField.fill('Label groove')
   await nameField.press('Enter')
   await expect(shapeInspector.getByRole('heading', { name: 'Label groove' })).toBeVisible()
-  await shapeInspector.getByRole('switch', { name: 'Closed' }).click()
-  await expect(shapeInspector.getByRole('switch', { name: 'Closed' })).not.toBeChecked()
   // a new path is its start only (DF320): a line, then a tangent arc to (60, 20)
   // DF474: Add segment is a menu of the segment types
   for (let k = 0; k < 2; k++) {
     await shapeInspector.getByRole('button', { name: 'Add segment' }).click()
     await se.getByRole('menuitem', { name: /^Line/ }).click()
   }
+  // DF514: the Closed switch shows once there is a segment
+  await shapeInspector.getByRole('switch', { name: 'Closed' }).click()
+  await expect(shapeInspector.getByRole('switch', { name: 'Closed' })).not.toBeChecked()
   await setField(shapeInspector, 'Segment 1 End X', '40')
   await setField(shapeInspector, 'Segment 1 End Y', '0')
   await choose(se, shapeInspector, 'Segment 2 Type', 'Tangent arc')

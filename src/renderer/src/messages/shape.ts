@@ -294,6 +294,8 @@ export const shapeMessages = {
       sweep: 'θ',
       c1: 'C1',
       c2: 'C2',
+      /** DF514: an arc's Smoothing line. */
+      smooth: 'Smooth',
     },
     /** DF456: a Curve's control points ("Segment 2 Control 1 X"). */
     control: (which: 'c1' | 'c2', axis: 'X' | 'Y') => `Control ${which === 'c1' ? 1 : 2} ${axis}`,

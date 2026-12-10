@@ -68,7 +68,8 @@ test('shape editor: an empty path built segment by segment; rows reorder; the in
   const start = inspector.getByRole('group', { name: 'Start point' })
   await expect(start).toBeVisible()
   await expect(input(start, 'Start X')).toHaveValue('0')
-  await expect(start.getByRole('switch', { name: 'Closed' })).toBeChecked()
+  // DF514: no Closed switch before there is a segment to close
+  await expect(start.getByRole('switch', { name: 'Closed' })).toHaveCount(0)
   const rows = inspector.getByRole('list', { name: 'Segments of Path 1' }).getByRole('listitem')
   await expect(rows).toHaveCount(0)
   await expect(inspector.getByText('Does not resolve', { exact: true })).toHaveCount(0)
@@ -83,6 +84,7 @@ test('shape editor: an empty path built segment by segment; rows reorder; the in
   }
   await add()
   await expect(rows).toHaveCount(1)
+  await expect(start.getByRole('switch', { name: 'Closed' })).toBeChecked()
   await add()
   await add()
   await expect(rows).toHaveCount(3)

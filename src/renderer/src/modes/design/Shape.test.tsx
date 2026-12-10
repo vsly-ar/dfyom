@@ -552,7 +552,8 @@ describe('shape editor', () => {
     await addShape('Path')
     await waitFor(() => expect(shape().items[0]).toMatchObject({ kind: 'path', segments: [] }))
     const start = within(inspector()).getByRole('group', { name: 'Start point' })
-    expect(within(start).getByRole('switch', { name: 'Closed' })).toBeChecked()
+    // DF514: nothing to close yet, so no Closed switch; it shows (on) with the first segment
+    expect(within(start).queryByRole('switch', { name: 'Closed' })).toBeNull()
     expect(within(start).queryByRole('button', { name: /^Remove/ })).toBeNull()
     const list = within(inspector()).getByRole('list', { name: /Segments of Path 1/ })
     expect(within(list).queryAllByRole('listitem')).toHaveLength(0)
@@ -562,6 +563,7 @@ describe('shape editor', () => {
     await waitFor(() =>
       expect((shape().items[0] as { segments: unknown[] }).segments).toHaveLength(3),
     )
+    expect(await within(start).findByRole('switch', { name: 'Closed' })).toBeChecked()
     // only an arc has radius, direction and Large arc
     expect(
       within(inspector()).queryByLabelText('Segment 2 Radius', { selector: 'input' }),
@@ -1498,6 +1500,9 @@ describe('shape curves (DF456, DF458/DF479)', () => {
       expect((shape().items[0] as unknown as Path).segments[1]!.smooth?.source).toBe('50%'),
     )
     expect(await within(inspector()).findByText(/^min R \d+\.\d\d mm$/)).toBeInTheDocument()
+    // DF514: the Smoothing line says what it is, as X/Y/R do
+    const line = smooth.closest('[class*="segSmooth"]')!
+    expect(within(line as HTMLElement).getByText('Smooth')).toBeInTheDocument()
     await addShape('Rectangle')
     await retype(user, field('Corner smoothing'), '30{Enter}')
     await waitFor(() =>
