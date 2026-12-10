@@ -4,8 +4,9 @@
 import { describe, expect, it } from 'vitest'
 import { arcRadius, arcSweep, type Element } from '../../geometry/2d/model'
 import { buildChain, emptyStats } from '../common/chain'
-import { cross, cubicCurve, curveOf, dist, dot, ellipseCurve } from '../common/curves'
-import { biarc, elemTangents, fitCurve, type BElem } from '../common/fit'
+import { cross, cubicCurve, dist, dot, ellipseCurve } from '../../geometry/2d/curves'
+import { biarc, elemTangents, fitCurve, type BElem } from '../../geometry/2d/fit'
+import { curveOf } from '../common/seg'
 import { parsePathData, type Seg } from './path-data'
 import { deviation } from './testing/oracle'
 

@@ -32,7 +32,7 @@ Layout rules (size by cap height, lines, letter spacing, alignment by ink, missi
 ## Geometry
 
 - **Single-line glyphs** are open polylines in font units (Hershey data: flat `[x, y, …]` strokes). They become **open path items** of `<id>_glyphs`, fitted to lines and arcs by `fitPolyline` ([`src/core/geometry/2d/fit-polyline.ts`](../../src/core/geometry/2d/fit-polyline.ts)) within the chord tolerance, so the program has arcs where the letter is round instead of hundreds of short `G1`s. A closed letter ("O") stays one path that ends where it starts.
-- **Outline glyphs** are quadratic or cubic Béziers. They are fitted to biarcs as SVG import does ([`src/core/import/common/fit.ts`](../../src/core/import/common/fit.ts), [research S5](../research/s5-biarc-fitting.md)), not flattened as cnc-code does, and filled by the **non-zero** rule (an overlapping stroke of a letter is still solid). Counters ("O", "A") are holes of the region; pockets keep them as islands.
+- **Outline glyphs** are quadratic or cubic Béziers. They are fitted to biarcs as SVG import does ([`src/core/geometry/2d/fit.ts`](../../src/core/geometry/2d/fit.ts), [research S5](../research/s5-biarc-fitting.md)), not flattened as cnc-code does, and filled by the **non-zero** rule (an overlapping stroke of a letter is still solid). Counters ("O", "A") are holes of the region; pockets keep them as islands.
 - The owned shape is regenerated whenever a text field changes (`followFeature`, as patterns). It is read-only in the Shape Editor; **Detach** turns it into a plain named shape the user may edit ([split-parts.md](split-parts.md#implementation-4d) has the pattern).
 - Determinism: the same font bytes and fields give the same shape (golden tests).
 
@@ -100,7 +100,7 @@ Add menu › Text. Inspector: the text box (multi-line), font picker (built-in f
 
 - Feature framework and owned shapes: [`feature.ts`](../../src/core/design/feature.ts), [`feature-commands.ts`](../../src/core/design/feature-commands.ts), patterns' owned `<id>_cells`.
 - Line operation and engraving: [`src/core/design/engraving/`](../../src/core/design/engraving/), `line` operations ([engraved-patterns.md](engraved-patterns.md)).
-- Arc fitting: `fit-polyline.ts`, `import/common/fit.ts`; assets: [persistence.md](../architecture/persistence.md#assets-and-references-v02).
+- Arc fitting: `fit-polyline.ts`, `geometry/2d/fit.ts`; assets: [persistence.md](../architecture/persistence.md#assets-and-references-v02).
 
 ## Slices and effort
 

@@ -37,9 +37,9 @@ segment = line       { to }
 
 ### Resolving
 
-In `segmentElements` (`src/core/design/shape-items.ts`), a `bezier` becomes the cubic `p0, c1, c2, to` and goes through the existing approach-B fitter (`fitCurve` in `src/core/import/common/fit.ts`, with `cubicCurve` from `curves.ts`): split at cusps (true corners), inflections; biarcs at the incenter; subdivide until the 0.01 mm estimate holds; lines only for degenerate arcs; arcs over 180° split. The fitted chain starts exactly at `p0` and ends exactly at `to`, with the cubic's own end tangents (`c1 − p0`, `to − c2`, or the next control point when one coincides with its end).
+In `segmentElements` (`src/core/design/shape-items.ts`), a `bezier` becomes the cubic `p0, c1, c2, to` and goes through the existing approach-B fitter (`fitCurve` in `src/core/geometry/2d/fit.ts`, with `cubicCurve` from `curves.ts`): split at cusps (true corners), inflections; biarcs at the incenter; subdivide until the 0.01 mm estimate holds; lines only for degenerate arcs; arcs over 180° split. The fitted chain starts exactly at `p0` and ends exactly at `to`, with the cubic's own end tangents (`c1 − p0`, `to − c2`, or the next control point when one coincides with its end).
 
-- **Where the fitter lives:** `fit.ts` and `curves.ts` move from `src/core/import/common/` to `src/core/geometry/2d/` (a pure move; import keeps calling them), since shapes, not only imports, now fit curves.
+- **Where the fitter lives:** `fit.ts` and `curves.ts` moved from `src/core/import/common/` to `src/core/geometry/2d/` (a pure move; import keeps calling them; `curveOf`, the importers' segment → curve, stays in `import/common/seg.ts`), since shapes, not only imports, now fit curves.
 - **`tangentArc` after a `bezier`** is tangent to the cubic's analytic end tangent, not to the last fitted arc's (they agree to 1e-13 rad, but the analytic one is the defined one).
 - **Cost and caching:** ≈ 30 µs and 7–8 elements per cubic (S5). `resolveShape` stays cached per definition; the fit is also memoised per segment on its four points (a frozen-memo keyed by the numbers), so dragging one handle of a 500-curve path re-fits one curve, not 500.
 - **Element limit:** a resolved shape has at most 20 000 elements, the SVG import's limit (issue `shapeElementsMax` at `items.<n>.segments`), so 20 000 Béziers cannot become 160 000 arcs.
