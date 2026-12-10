@@ -248,7 +248,7 @@ function ShapeEditorView({
             shapeId: shape.id,
             items: [
               ...shape.items.map((i) => itemSources(i) as unknown),
-              penNewArgs(e.item, part.units, e.stepMm),
+              penNewArgs(e.item, part.units, e.stepMm, e.controlStepMm),
             ],
           })
           if (r.ok) selectShapeItem(shapeId, shape.items.length)
@@ -256,7 +256,7 @@ function ShapeEditorView({
         }
         const dto = shape.items[e.index]
         if (dto?.kind !== 'path' || e.before === null) return false
-        const fields = penUpdate(dto, e.before, e.item, e.stepMm)
+        const fields = penUpdate(dto, e.before, e.item, e.stepMm, e.controlStepMm)
         if (Object.keys(fields).length === 0) return true
         return edits.sendItem(e.index, fields)
       }}

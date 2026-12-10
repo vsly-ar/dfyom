@@ -270,22 +270,30 @@ const bareLength = (units: UnitSystem): QuantityDTO => ({
   exact: { num: '0', den: '1' },
 })
 
-/** The sources of path `p`'s segments from `from` on, each value written like `tpl`, to `stepMm`. */
+/**
+ * The sources of path `p`'s segments from `from` on, each value written like `tpl`: end points to
+ * `stepMm`, a Curve's control points to `controlStepMm` (a snapped point is exact, the controls
+ * derived from it are not: they keep about a pixel's precision, not 0.1 µm).
+ */
 function segmentSources(
   p: PathNumbers,
   from: number,
   tpl: QuantityDTO | undefined,
   stepMm: number,
+  controlStepMm: number,
 ) {
   const tail = { ...p, segments: p.segments.slice(from), fillets: [] }
-  const out = mapItem(tail, (v) => dragSource(tpl, v, stepMm))
+  const out = mapItem(tail, (v, path) =>
+    dragSource(tpl, v, path.includes('c1') || path.includes('c2') ? controlStepMm : stepMm),
+  )
   return (out as Extract<ShapeItem<string>, { kind: 'path' }>).segments
 }
 
 /**
  * The update fields of a pen step (hardening DF498): a moved start, the segments appended after the
  * ones there (those keep their sources, formulas and units), and `closed` when it changed. New
- * values are written in the start's unit, rounded to `stepMm` like a drag's.
+ * values are written in the start's unit, rounded like a drag's: points to `stepMm`, Curve
+ * control points to `controlStepMm`.
  * Doc: docs/conventions/ui.md#shape-editor (Draw (pen tool))
  */
 export function penUpdate(
@@ -293,6 +301,7 @@ export function penUpdate(
   before: PathNumbers,
   after: PathNumbers,
   stepMm: number,
+  controlStepMm = stepMm,
 ): Record<string, unknown> {
   const tpl = quantityAtPath(dto, ['start', 0])
   const out: Record<string, unknown> = {}
@@ -301,7 +310,7 @@ export function penUpdate(
     out['start'] = [0, 1].map((i) => dragSource(dto.start[i as 0 | 1], after.start[i]!, stepMm))
   const n = before.segments.length
   if (after.segments.length > n)
-    out['segments'] = [...src.segments, ...segmentSources(after, n, tpl, stepMm)]
+    out['segments'] = [...src.segments, ...segmentSources(after, n, tpl, stepMm, controlStepMm)]
   if (after.closed !== before.closed) out['closed'] = after.closed
   return out
 }
@@ -311,12 +320,13 @@ export function penNewArgs(
   path: PathNumbers,
   units: UnitSystem,
   stepMm: number,
+  controlStepMm = stepMm,
 ): Record<string, unknown> {
   const tpl = bareLength(units)
   return {
     kind: 'path',
     start: [dragSource(tpl, path.start[0], stepMm), dragSource(tpl, path.start[1], stepMm)],
-    segments: segmentSources(path, 0, tpl, stepMm),
+    segments: segmentSources(path, 0, tpl, stepMm, controlStepMm),
     closed: path.closed,
   }
 }

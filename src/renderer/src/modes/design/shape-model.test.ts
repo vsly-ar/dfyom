@@ -281,6 +281,14 @@ describe('pen updates (DF498)', () => {
     const segs = u['segments'] as unknown[]
     expect(segs.slice(0, 3)).toEqual((itemSources(dto) as { segments: unknown[] }).segments)
     expect(segs[3]).toEqual({ kind: 'bezier', c1: ['-1', '22'], c2: ['-3.3', '8'], to: ['0', '5'] })
+    // a snapped point is exact, its derived controls keep about a pixel's precision
+    const snapped = penUpdate(dto, before, after, 1e-4, 0.1)
+    expect((snapped['segments'] as unknown[])[3]).toEqual({
+      kind: 'bezier',
+      c1: ['-1', '22'],
+      c2: ['-3.3', '8'],
+      to: ['0', '5'],
+    })
     expect(penUpdate(dto, before, { ...before, start: [5, 5], closed: false }, 1)).toEqual({
       start: ['5', '5'],
       closed: false,

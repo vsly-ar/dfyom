@@ -234,8 +234,10 @@ export interface PenEvent {
   readonly index: number | null
   readonly before: PenPath | null
   readonly item: PenPath
-  /** The rounding of new values: about a pixel, or `SNAP_STEP_MM` on an exact snap. */
+  /** The rounding of the placed point: about a pixel, or `SNAP_STEP_MM` on an exact snap. */
   readonly stepMm: number
+  /** The rounding of a Curve's control points: about a pixel. */
+  readonly controlStepMm: number
 }
 
 /** The pen's state between points (DF498): the rest is the stored path. */
@@ -690,6 +692,9 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const togglePen = () => {
     if (pen !== null) return endPen()
     endMeasure()
+    // the view holds still while drawing (the first outline or a point outside it would refit it
+    // under the pointer, as DF465 for drags); F fits
+    flat.setUserView(v)
     setPen({ index: null, open: false, handle: null, count: 0 })
   }
   /** The point the pen places under the pointer: on 15° steps (Shift), snapped, or where it is. */
@@ -749,7 +754,8 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     penPress.current = null
     setPenPull(null)
     if (press === null || pen === null) return
-    const stepMm = press.exact ? SNAP_STEP_MM : dragStepMm(v.scale)
+    const controlStepMm = dragStepMm(v.scale)
+    const stepMm = press.exact ? SNAP_STEP_MM : controlStepMm
     const pull = press.pull
     const curve = pull !== null || penHandle !== null
     if (penPath !== undefined && press.closes) {
@@ -758,7 +764,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         const item = penClose(penPath, pull, penHandle)
         // already closed beside other items and nothing to add: the click only finishes
         if (item.closed !== penPath.closed || item.segments.length > n)
-          send({ index: pen.index, before: penPath, item, stepMm }, pen)
+          send({ index: pen.index, before: penPath, item, stepMm, controlStepMm }, pen)
         endPen()
         return
       }
@@ -769,7 +775,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       if (Math.hypot(press.p[0] - end[0], press.p[1] - end[1]) < stepMm) return
       const r = penPlace(penPath, press.p, pull, penHandle, { first: false, open: pen.open })
       send(
-        { index: pen.index, before: penPath, item: r.path, stepMm },
+        { index: pen.index, before: penPath, item: r.path, stepMm, controlStepMm },
         { ...pen, handle: r.handle, count: r.path.segments.length },
       )
       return
@@ -779,7 +785,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     if (t.kind === 'new') {
       const item = penNewPath(press.p, t.closed)
       send(
-        { index: null, before: null, item, stepMm },
+        { index: null, before: null, item, stepMm, controlStepMm },
         { index: items.length, open: !t.closed, handle: pull, count: 0 },
       )
       return
@@ -788,7 +794,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     const open = items.length === 1
     const r = penPlace(it, press.p, pull, null, { first: it.segments.length === 0, open })
     send(
-      { index: t.index, before: it, item: r.path, stepMm },
+      { index: t.index, before: it, item: r.path, stepMm, controlStepMm },
       {
         index: t.index,
         open: open && !r.path.closed,
