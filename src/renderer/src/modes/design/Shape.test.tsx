@@ -654,7 +654,10 @@ describe('shape editor', () => {
     const turned = Number((field('Segment 2 Angle') as HTMLInputElement).value)
     // heading −30°, then from the end of segment 1 to (10, 10)
     const heading = (Math.atan2(10 + 12.5, 10 - to(0)[0]!) * 180) / Math.PI
-    expect(turned).toBeCloseTo(heading + 30, 2)
+    expect(turned).toBeCloseTo(heading + 30, 1)
+    // DF486: shown at the unit's display precision (2 decimals in degrees), not 4
+    expect((field('Segment 2 Angle') as HTMLInputElement).value).toMatch(/^-?\d+(\.\d{1,2})?$/)
+    expect((field('Segment 2 Length') as HTMLInputElement).value).toMatch(/^\d+(\.\d{1,3})?$/)
     // segment 3 becomes an arc (R its chord, 10: a 60° sweep) and is entered by sweep
     await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 3 Type' }))
     await user.click(await screen.findByRole('option', { name: 'Arc' }))
