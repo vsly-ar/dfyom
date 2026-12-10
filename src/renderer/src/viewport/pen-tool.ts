@@ -1,11 +1,16 @@
 // The Shape Editor's pen (Draw mode, hardening DF498), pure and in the shape frame (mm, y up): what
 // the pen draws on, the path a placed point gives (a click: a Line; a drag: a Curve with a smooth
-// point), closing on the start, and the preview segment under the pointer. The view keeps only the
+// point), closing on the start, dropping a smooth point's control (a click on the last point), and
+// the preview segment under the pointer, and whether a new path lies in the material (a hole). The view keeps only the
 // item being drawn and the last smooth point's outgoing control; everything else is the stored
 // path, so undo needs nothing from here.
 // Doc: docs/conventions/ui.md#shape-editor (Draw (pen tool))
 import type { ShapeItem } from '../../../core/design/shape.dto'
+import { bezierPoint } from '../../../core/geometry/2d/bezier'
+import { windingNumber } from '../../../core/geometry/2d/measure'
+import type { Loop } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
+import { arcGeometry } from './shape-handles'
 
 type Item = ShapeItem<number>
 export type PenPath = Extract<Item, { kind: 'path' }>
@@ -98,6 +103,15 @@ export function penClosesAt(path: PenPath, px: number, curve: boolean): boolean 
 }
 
 /**
+ * Whether a press there (px from the path's last point) acts on the last point's outgoing control
+ * (DF505, the drawing programs' convention): a click drops it, so the next segment (or the close)
+ * leaves the point straight; a drag pulls a new one. Only while the last point has one.
+ */
+export function penCornersAt(handle: Vec2 | null, px: number): boolean {
+  return handle !== null && px <= PEN_CLOSE_PX
+}
+
+/**
  * The path closed on its start: a Curve back to it first when the press dragged or the last point
  * was smooth, else the closing line it implies.
  */
@@ -115,4 +129,41 @@ export function penReadout(a: Vec2, b: Vec2): { length: number; angle: number } 
   const dy = b[1] - a[1]
   const deg = (Math.atan2(dy, dx) * 180) / Math.PI
   return { length: Math.hypot(dx, dy), angle: Math.abs(deg) < 1e-9 ? 0 : deg }
+}
+
+/** Whether `p` lies in the region the closed `loops` bound (even-odd: a hole's inside is out). */
+function inRegion(p: Vec2, loops: readonly Loop[]): boolean {
+  let n = 0
+  for (const l of loops) if (windingNumber(l, p) !== 0) n++
+  return n % 2 === 1
+}
+
+/** Points along path `path`: its vertices, each segment's middle and the closing line's. */
+function penSamples(path: PenPath): Vec2[] {
+  const out: Vec2[] = [path.start]
+  let from: Vec2 = path.start
+  for (const s of path.segments) {
+    if (s.kind === 'bezier')
+      for (const t of [0.25, 0.5, 0.75])
+        out.push(bezierPoint({ p0: from, c1: s.c1, c2: s.c2, p3: s.to }, t))
+    else if (s.kind === 'arc') {
+      const g = arcGeometry(from, s.to, s.radius, s.cw, Boolean(s.large))
+      if (g !== undefined) out.push(g.mid)
+    } else if (s.kind === 'line') out.push(lerp(from, s.to, 0.5))
+    out.push(s.to)
+    from = s.to
+  }
+  if (path.segments.length > 1) out.push(lerp(from, path.start, 0.5))
+  return out
+}
+
+/**
+ * The operation of a new path the pen draws beside other items (DF501, decision D-se-4): Subtract
+ * while all of it (its points, each segment's middle, the closing line's) lies in `material`, the
+ * region the other items made when the path was started, so a cut-out drawn inside a part reads
+ * as a hole; else Add.
+ */
+export function penOp(path: PenPath, material: readonly Loop[]): 'add' | 'subtract' {
+  if (material.length === 0) return 'add'
+  return penSamples(path).every((p) => inRegion(p, material)) ? 'subtract' : 'add'
 }

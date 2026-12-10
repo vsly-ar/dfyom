@@ -208,13 +208,18 @@ export function FlatGrid({
   size,
   units,
   className,
+  origin,
 }: {
   view: FlatView
   size: Size
   units: UnitSystem
   className?: string | undefined
+  /** The point (view frame) a line pair runs through (DF503: a shape's origin on its face). */
+  origin?: readonly [number, number] | undefined
 }): React.JSX.Element {
-  const lines = useMemo(() => gridLines(view, size, units), [view, size, units])
+  const ox = origin?.[0] ?? 0
+  const oy = origin?.[1] ?? 0
+  const lines = useMemo(() => gridLines(view, size, units, [ox, oy]), [view, size, units, ox, oy])
   return (
     <g className={className}>
       {lines.map((l, i) => (

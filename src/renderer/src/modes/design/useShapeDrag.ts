@@ -27,6 +27,8 @@ interface Gesture {
   /** The latest valid state not yet sent. */
   pending: ItemNumbers | null
   stepMm: number
+  /** DF503: the rounding of a radius the drag refits (about a pixel). */
+  radiusStepMm: number
   lastSent: number
   sent: boolean
   timer: ReturnType<typeof setTimeout> | undefined
@@ -63,7 +65,7 @@ export function useShapeDrag(
       g.lastSent = performance.now()
       const dtoItem = g.dto.items[g.index]
       if (dtoItem === undefined) return
-      const fields = dragUpdate(dtoItem, g.before, item, g.stepMm)
+      const fields = dragUpdate(dtoItem, g.before, item, g.stepMm, g.radiusStepMm)
       if (Object.keys(fields).length === 0) return
       g.chain = g.chain.then(async () => {
         const r = await call(
@@ -102,6 +104,7 @@ export function useShapeDrag(
           dto,
           pending: null,
           stepMm: e.stepMm,
+          radiusStepMm: e.radiusStepMm ?? e.stepMm,
           lastSent: 0,
           sent: false,
           timer: undefined,
@@ -114,6 +117,7 @@ export function useShapeDrag(
       if (g === null || g.index !== e.index) return
       if (e.phase === 'move') {
         g.stepMm = e.stepMm
+        g.radiusStepMm = e.radiusStepMm ?? e.stepMm
         s.setShapePreview({ shapeId: g.dto.id, index: g.index, item: e.item })
         if (port !== undefined) {
           const def = definitionNumbers(g.dto.items, shapes ?? [], g.dto.id)

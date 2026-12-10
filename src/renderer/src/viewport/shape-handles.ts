@@ -34,6 +34,11 @@ export interface ShapeHandle {
   readonly kind: HandleKind
   readonly role: HandleRole
   readonly at: Vec2
+  /**
+   * Where the mark is drawn when not at `at` (DF504: a smoothed arc's radius handle sits on the
+   * smoothed curve's middle; `at`, the circular arc's, still drives the drag).
+   */
+  readonly shown?: Vec2
   /** The quantities it edits (a formula among them locks the handle). */
   readonly paths: readonly ParamPath[]
 }
@@ -149,6 +154,9 @@ export function itemHandles(item: Item): ShapeHandle[] {
       // no handles: the item follows its source shape (design-llm-first.md § Offset item)
       return []
     case 'path': {
+      // DF504: the resolved segments, only when an arc is smoothed (its handle sits on the curve)
+      const smoothed = item.segments.some((s) => s.kind === 'arc' && (s.smooth ?? 0) > 0)
+      const resolved = smoothed ? segmentElements(item) : null
       const out: ShapeHandle[] = [
         {
           id: 'start',
@@ -174,12 +182,17 @@ export function itemHandles(item: Item): ShapeHandle[] {
         })
         if (s.kind !== 'arc') return
         const g = arcGeometry(vertex(item, k - 1), s.to, s.radius, s.cw, Boolean(s.large))
+        const apex =
+          g !== undefined && resolved !== null && (s.smooth ?? 0) > 0
+            ? smoothArcMiddle(resolved[k] ?? [], g)
+            : undefined
         if (g !== undefined)
           out.push({
             id: `seg.${k}.radius`,
             kind: 'size',
             role: { kind: 'radius', segment: k },
             at: g.mid,
+            ...(apex !== undefined ? { shown: apex.at } : {}),
             paths: [['segments', k, 'radius']],
           })
       })
@@ -255,6 +268,40 @@ export function segmentElements(item: PathItem): Element[][] {
   return out
 }
 
+/**
+ * DF504: the middle of a smoothed arc segment (shape-curves.md § 2: its ends and end tangents
+ * stay, the middle tightens to "min R"): the point of its resolved `elements` farthest from the
+ * chord on the bulge side (the symmetric curve's middle), and the centre and radius of the middle
+ * arc there (min R). Undefined when no arc element holds the middle.
+ */
+export function smoothArcMiddle(
+  elements: readonly Element[],
+  g: { readonly chordMid: Vec2; readonly bulge: Vec2 },
+): { at: Vec2; centre: Vec2; radius: number } | undefined {
+  let best: { at: Vec2; centre: Vec2; radius: number } | undefined
+  let far = -Infinity
+  for (const e of elements) {
+    if (e.kind !== 'arc') continue
+    const r = arcRadius(e)
+    // the arc's farthest point along the bulge, if its sweep holds it
+    const top: Vec2 = add(e.centre, mul(g.bulge, r))
+    const a0 = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0])
+    const at = Math.atan2(top[1] - e.centre[1], top[0] - e.centre[0])
+    const sweep = arcSweep(e)
+    let t = (at - a0) / sweep
+    // the angle from the start, the arc's way round, as a fraction of the sweep
+    const turn = (2 * Math.PI) / Math.abs(sweep)
+    t = ((t % turn) + turn) % turn
+    if (t > 1 + 1e-9) continue
+    const d = dot(sub(top, g.chordMid), g.bulge)
+    if (d > far) {
+      far = d
+      best = { at: top, centre: e.centre, radius: r }
+    }
+  }
+  return best
+}
+
 /** `p` constrained to 15° steps around `origin` (Shift), keeping its distance. */
 export function constrain15(origin: Vec2, p: Vec2): Vec2 {
   const d = sub(p, origin)
@@ -301,6 +348,62 @@ export function filletGeometry(item: PathItem, v: number): FilletGeometry | unde
   if (mid === undefined || best < 1e-9) return undefined
   const off = sub(mid, corner)
   return { mid, corner, dir: mul(off, 1 / best), perRadius: best / f.radius }
+}
+
+/**
+ * DF506: the sharp corner of path `item` at `vertex` (0: the start) as a fillet there would round
+ * it: the corner, the unit bisector into the corner (where the fillet arc's midpoint goes) and
+ * that midpoint's distance per mm of radius (`1/sin(θ/2) − 1`, exact between two lines; near
+ * enough beside arcs). Undefined without a sharp corner there (an open path's end, a straight
+ * join, a fillet already there, a path that does not resolve).
+ */
+export function cornerGeometry(item: PathItem, vertex: number): FilletGeometry | undefined {
+  const corner = vertex === 0 ? item.start : item.segments[vertex - 1]?.to
+  if (corner === undefined) return undefined
+  const chain = itemChain(item, 0, [])
+  if (chain === undefined) return undefined
+  const els = chain.loop.elements
+  const arriving = els.find((e) => dist(e.b, corner) < 1e-6)
+  const leaving = els.find((e) => dist(e.a, corner) < 1e-6)
+  if (arriving === undefined || leaving === undefined) return undefined
+  // unit directions leaving the corner along each side
+  const u1 = mul(tangentAt(arriving, arriving.b), -1)
+  const u2 = tangentAt(leaving, leaving.a)
+  const bis = add(u1, u2)
+  const l = Math.hypot(bis[0], bis[1])
+  const cos = Math.max(-1, Math.min(1, dot(u1, u2)))
+  if (l < 1e-9 || cos < -1 + 1e-9) return undefined
+  const half = Math.acos(cos) / 2
+  const dir = mul(bis, 1 / l)
+  return { mid: corner, corner, dir, perRadius: 1 / Math.sin(half) - 1 }
+}
+
+/** The unit tangent of element `e` at its point `p`, in its own direction. */
+function tangentAt(e: Element, p: Vec2): Vec2 {
+  if (e.kind === 'line') {
+    const d = sub(e.b, e.a)
+    return mul(d, 1 / Math.hypot(d[0], d[1]))
+  }
+  const r = sub(p, e.centre)
+  const t: Vec2 = e.ccw ? [-r[1], r[0]] : [r[1], -r[0]]
+  return mul(t, 1 / Math.hypot(t[0], t[1]))
+}
+
+/**
+ * DF506: the "add fillet" handle at a sharp corner of path `item`: a fillet handle whose drag
+ * starts at radius 0 (`at` is the corner; the mark is drawn inside the corner, `ShapeView`).
+ */
+export function addFilletHandle(item: Item, vertex: number): ShapeHandle | undefined {
+  if (item.kind !== 'path' || item.fillets?.some((f) => f.vertex === vertex)) return undefined
+  const g = cornerGeometry(item, vertex)
+  if (g === undefined) return undefined
+  return {
+    id: `fillet.${vertex}`,
+    kind: 'size',
+    role: { kind: 'fillet', vertex },
+    at: g.corner,
+    paths: [['fillets', item.fillets?.length ?? 0, 'radius']],
+  }
 }
 
 /**
@@ -429,8 +532,14 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
       if (fm) {
         const v = Number(fm[1])
         const g = filletGeometry(item, v)
-        if (g === undefined) return item
         const max = opts.filletMax ?? Infinity
+        if (g === undefined) {
+          // DF506: a sharp corner's "add fillet" handle: the fillet starts at 0 and is appended
+          const c = cornerGeometry(item, v)
+          if (c === undefined) return item
+          const r = Math.min(max, Math.max(MIN_SIZE, dot(sub(p, c.corner), c.dir) / c.perRadius))
+          return { ...item, fillets: [...(item.fillets ?? []), { vertex: v, radius: r }] }
+        }
         const r = Math.min(max, Math.max(MIN_SIZE, dot(sub(p, g.corner), g.dir) / g.perRadius))
         const fillets = (item.fillets ?? []).map((f) => (f.vertex === v ? { ...f, radius: r } : f))
         return { ...item, fillets }

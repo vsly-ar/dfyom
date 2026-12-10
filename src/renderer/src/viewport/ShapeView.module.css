@@ -359,6 +359,26 @@
   stroke-width: 2;
 }
 
+/* DF506: the "add fillet" diamond inside a sharp corner: a quiet ghost until hovered or dragged */
+.handle[data-ghost] .mark {
+  fill: transparent;
+  stroke-dasharray: 2 1.5;
+  opacity: 0.6;
+}
+
+.handle[data-ghost][data-state='hovered'] .mark {
+  fill: var(--vp-hover);
+  stroke-dasharray: none;
+  opacity: 1;
+}
+
+.handle[data-ghost][data-state='dragged'] .mark {
+  fill: var(--vp-selected);
+  stroke: var(--accent-border);
+  stroke-dasharray: none;
+  opacity: 1;
+}
+
 .handle[data-locked] {
   cursor: not-allowed;
 }

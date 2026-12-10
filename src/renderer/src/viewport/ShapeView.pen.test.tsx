@@ -6,6 +6,7 @@ import { act, fireEvent, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ShapeItem } from '../../../core/design/shape.dto'
+import { line } from '../../../core/geometry/2d/model'
 import { renderUi } from '../test/render'
 import { fitView, toScreen } from './flat-view'
 import type { PenPath } from './pen-tool'
@@ -21,8 +22,10 @@ function Harness(p: {
   selected?: number | null
   log: PenEvent[]
   over?: Partial<ShapeViewProps>
+  onEdit?: (set: (f: (xs: Item[]) => Item[]) => void) => void
 }) {
   const [items, setItems] = useState<Item[]>(p.initial)
+  p.onEdit?.(setItems)
   const [selected, setSelected] = useState<number | null>(p.selected ?? null)
   return (
     <ShapeView
@@ -145,6 +148,30 @@ describe('pen (DF498)', () => {
     expect(next.c1[1]).toBeCloseTo(20, 0)
   })
 
+  it('a click on the last smooth point drops its control: the next click is a Line, the close straight (DF505)', async () => {
+    const log: PenEvent[] = []
+    const { container } = renderUi(<Harness initial={[empty]} selected={0} log={log} />)
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    await click([10, 10])
+    await click([40, 10])
+    await drag([40, 30], [45, 40])
+    expect(screen.getByTestId('pen-handle')).toBeInTheDocument()
+    expect(screen.getByTestId('pen-prompt')).toHaveTextContent('last point: corner')
+    // on the last point: ringed, the chip says Corner; a click there sends no command
+    fireEvent.pointerMove(catcher(), at([40, 30], { clientX: toScreen(view, [40, 30])[0] + 3 }))
+    expect(screen.getByTestId('pen-corner')).toBeInTheDocument()
+    expect(screen.getByTestId('shape-value-chip')).toHaveTextContent('Corner')
+    await click([40, 30])
+    expect(log).toHaveLength(3)
+    expect(screen.queryByTestId('pen-handle')).toBeNull()
+    await click([10, 30])
+    expect(last(log).segments.at(-1)).toEqual({ kind: 'line', to: [10, 30] })
+    // a click on the start closes with the implied line: no Curve forced back
+    await click([10, 10])
+    expect(last(log)).toMatchObject({ closed: true })
+    expect(last(log).segments).toHaveLength(3)
+  })
+
   it('a click on the start closes the path and ends Draw; the start shows a ring first', async () => {
     const log: PenEvent[] = []
     const { container } = renderUi(<Harness initial={[empty]} selected={0} log={log} />)
@@ -161,6 +188,34 @@ describe('pen (DF498)', () => {
     expect(screen.queryByTestId('pen-catcher')).toBeNull()
   })
 
+  it('P on an open path goes on from its end: band and close ring at once, a click on the start closes (DF500)', async () => {
+    const open: Item = {
+      kind: 'path',
+      op: 'add',
+      start: [10, 10],
+      segments: [
+        { kind: 'line', to: [40, 10] },
+        { kind: 'line', to: [40, 30] },
+      ],
+      closed: false,
+    }
+    const log: PenEvent[] = []
+    const { container } = renderUi(<Harness initial={[open]} selected={0} log={log} />)
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    expect(screen.getByTestId('pen-prompt')).not.toHaveTextContent('Click the first point')
+    // the rubber band from the path's end, before any click
+    fireEvent.pointerMove(catcher(), at([20, 40]))
+    expect(screen.getByTestId('pen-preview')).toHaveAttribute('data-kind', 'line')
+    // the start rings as the close target; a click there closes, adding no segment
+    fireEvent.pointerMove(catcher(), at([10, 10], { clientX: toScreen(view, [10, 10])[0] + 3 }))
+    expect(screen.getByTestId('pen-close')).toBeInTheDocument()
+    await click([10, 10])
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatchObject({ index: 0, item: { closed: true } })
+    expect(last(log).segments).toHaveLength(2)
+    expect(screen.queryByTestId('pen-catcher')).toBeNull()
+  })
+
   it('beside other items the first click adds a new closed path, selected', async () => {
     const log: PenEvent[] = []
     const { container } = renderUi(<Harness initial={[rect]} selected={0} log={log} />)
@@ -170,6 +225,69 @@ describe('pen (DF498)', () => {
     await click([80, 10])
     expect(log[1]).toMatchObject({ index: 1 })
     expect(last(log).segments).toEqual([{ kind: 'line', to: [80, 10] }])
+  })
+
+  it('a new path drawn inside the material is Subtract, one outside Add (DF501)', async () => {
+    const sq = (a: number, b: number) => [
+      line([a, a], [b, a]),
+      line([b, a], [b, b]),
+      line([b, b], [a, b]),
+      line([a, b], [a, a]),
+    ]
+    const drawing = {
+      loops: [{ elements: sq(15, 25), closed: true, hole: false }],
+      bounds: { min: [15, 15] as [number, number], max: [25, 25] as [number, number] },
+    }
+    const log: PenEvent[] = []
+    const { container } = renderUi(
+      <Harness initial={[rect]} selected={0} log={log} over={{ drawing }} />,
+    )
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    await click([17, 17])
+    expect(log[0]).toMatchObject({ index: null, item: { op: 'subtract' } })
+    await click([23, 17])
+    await click([23, 23])
+    expect(last(log).op).toBe('subtract')
+    // a point outside the material makes it Add again, in the same step
+    await click([40, 23])
+    expect(last(log).op).toBe('add')
+  })
+
+  it('the pen leaves an op changed by hand alone (DF501)', async () => {
+    const drawing = {
+      loops: [
+        {
+          elements: [
+            line([15, 15], [25, 15]),
+            line([25, 15], [25, 25]),
+            line([25, 25], [15, 25]),
+            line([15, 25], [15, 15]),
+          ],
+          closed: true,
+          hole: false,
+        },
+      ],
+      bounds: { min: [15, 15] as [number, number], max: [25, 25] as [number, number] },
+    }
+    const log: PenEvent[] = []
+    let edit: ((f: (xs: Item[]) => Item[]) => void) | undefined
+    const { container } = renderUi(
+      <Harness
+        initial={[rect]}
+        selected={0}
+        log={log}
+        over={{ drawing }}
+        onEdit={(f) => (edit = f)}
+      />,
+    )
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    await click([17, 17])
+    expect(log[0]!.item.op).toBe('subtract')
+    // the user switches it to Add in the inspector: the pen no longer decides it
+    act(() => edit!((xs) => xs.map((x, i) => (i === 1 ? { ...x, op: 'add' } : x))))
+    await click([23, 17])
+    await click([23, 23])
+    expect(last(log).op).toBe('add')
   })
 
   it('snaps (stock corner), places freely with Alt, steps 15° with Shift; shows the rubber band', async () => {
@@ -195,6 +313,25 @@ describe('pen (DF498)', () => {
     await click([60.37, 30.41], { altKey: true })
     const free = (last(log).segments[1] as { to: [number, number] }).to
     expect(free[0]).not.toBe(Math.round(free[0]))
+  })
+
+  it('on a face the grid is the shape frame’s: a snapped point writes round values (DF503)', async () => {
+    const log: PenEvent[] = []
+    const placement = { cos: 1, sin: 0, mirror: false, offset: [0.37, 0.41] as [number, number] }
+    const context = {
+      placement,
+      stock: { length: 100, width: 50 },
+      axes: ['x', 'y'] as [string, string],
+    }
+    const { container } = renderUi(
+      <Harness initial={[empty]} selected={0} log={log} over={{ context }} />,
+    )
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    // the pointer over the face point (30.4, 20.3): shape point (30.03, 19.89), snapped to (30, 20)
+    await click([30.4, 20.3])
+    const start = last(log).start
+    expect(start[0]).toBeCloseTo(30, 9)
+    expect(start[1]).toBeCloseTo(20, 9)
   })
 
   it('Escape while pressing drops that placement only; then ends Draw', async () => {

@@ -204,6 +204,98 @@ describe('shape model', () => {
   })
 })
 
+describe('drag rounding of a refitted radius (DF503)', () => {
+  it('a snapped point is exact; the radius refitted to it keeps about a pixel', () => {
+    const before = itemNumbers(path)!
+    if (before.kind !== 'path') throw new Error('path')
+    const segments = before.segments.map((x, k) =>
+      k === 0
+        ? { ...x, to: [41, 0] as [number, number] }
+        : k === 1 && x.kind === 'arc'
+          ? { ...x, radius: 10.4033 }
+          : x,
+    )
+    const u = dragUpdate(path, before, { ...before, segments }, 1e-4, 0.1)
+    const segs = u['segments'] as { to: string[]; radius?: string }[]
+    expect(segs[0]!.to).toEqual(['41', '0'])
+    expect(segs[1]!.radius).toBe('10.4')
+    // without the radius step it is written as the point is
+    const exact = dragUpdate(path, before, { ...before, segments }, 1e-4)
+    expect((exact['segments'] as { radius?: string }[])[1]!.radius).toBe('10.4033')
+  })
+})
+
+describe('a drag that adds a fillet (DF506)', () => {
+  it('appends the fillet, written like the start', () => {
+    const before = itemNumbers(path)!
+    if (before.kind !== 'path') throw new Error('path')
+    const after = { ...before, fillets: [...(before.fillets ?? []), { vertex: 3, radius: 2.4 }] }
+    const u = dragUpdate(path, before, after, 0.1)
+    expect(Object.keys(u)).toEqual(['fillets'])
+    expect(u['fillets']).toEqual([
+      { vertex: 1, radius: '2' },
+      { vertex: 3, radius: '2.4' },
+    ])
+  })
+})
+
+describe('typed points carry Curve controls (DF502)', () => {
+  const curves: ShapeItemDTO = {
+    kind: 'path',
+    op: 'add',
+    start: [len('0'), len('0')],
+    closed: false,
+    segments: [
+      {
+        kind: 'bezier',
+        c1: [len('5'), len('5')],
+        c2: [len('15'), len('5')],
+        to: [len('20'), len('0')],
+      },
+      {
+        kind: 'bezier',
+        c1: [len('25'), len('-5')],
+        c2: [len('35'), len('-5')],
+        to: [len('40'), len('0')],
+      },
+    ],
+  }
+  it('an end point moves the control points attached to it, as a drag does', () => {
+    const u = fieldUpdate(curves, ['segments', 0, 'to', 0], '22')
+    const segs = u['segments'] as { c1: string[]; c2: string[]; to: string[] }[]
+    expect(segs[0]!.to).toEqual(['22', '0'])
+    expect(segs[0]!.c2).toEqual(['17', '5'])
+    expect(segs[1]!.c1).toEqual(['27', '-5'])
+    // the controls not attached stay
+    expect(segs[0]!.c1).toEqual(['5', '5'])
+    expect(segs[1]!.c2).toEqual(['35', '-5'])
+  })
+  it('the start carries the first Curve’s first control; a unit as typed', () => {
+    const u = fieldUpdate(curves, ['start', 1], '3 mm')
+    expect(u['start']).toEqual(['0', '3 mm'])
+    expect((u['segments'] as { c1: string[] }[])[0]!.c1).toEqual(['5', '8'])
+  })
+  it('a formula point or control carries nothing', () => {
+    const typed = fieldUpdate(curves, ['segments', 0, 'to', 0], '=a + 1')['segments'] as {
+      c2: string[]
+    }[]
+    expect(typed[0]!.c2).toEqual(['15', '5'])
+    const formula: ShapeItemDTO = structuredClone(curves)
+    if (formula.kind === 'path' && formula.segments[1]?.kind === 'bezier')
+      formula.segments[1].c1[0] = { ...len('25'), source: '=25' }
+    const segs = fieldUpdate(formula, ['segments', 0, 'to', 0], '22')['segments'] as {
+      c1: string[]
+      c2: string[]
+    }[]
+    expect(segs[1]!.c1[0]).toBe('=25')
+    expect(segs[0]!.c2[0]).toBe('17')
+  })
+  it('a line end next to no Curve sends its point only', () => {
+    expect(Object.keys(fieldUpdate(path, ['segments', 0, 'to', 0], '41'))).toEqual(['segments'])
+    expect(Object.keys(fieldUpdate(path, ['start', 0], '1'))).toEqual(['start'])
+  })
+})
+
 describe('offset items (design-llm-first.md § Offset item)', () => {
   const offset: ShapeItemDTO = {
     kind: 'offset',
@@ -327,5 +419,12 @@ describe('pen updates (DF498)', () => {
       start: ['5', '5'],
       closed: false,
     })
+  })
+  it('writes the op the pen gave a new path inside the material (DF501)', () => {
+    const dto = path as Extract<ShapeItemDTO, { kind: 'path' }>
+    const before = itemNumbers(dto) as P
+    expect(penUpdate(dto, before, { ...before, op: 'subtract' }, 1)).toEqual({ op: 'subtract' })
+    const hole: P = { kind: 'path', op: 'subtract', start: [1, 2], segments: [], closed: true }
+    expect(penNewArgs(hole, 'mm', 1)).toMatchObject({ op: 'subtract', start: ['1', '2'] })
   })
 })
