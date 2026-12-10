@@ -1355,6 +1355,25 @@ describe('shape curves (DF456, DF458/DF479)', () => {
     expect((shape().items[0] as unknown as Path).fillets ?? []).toEqual([])
   })
 
+  it('a press on a row’s control selects the row without scrolling the list (the click lands)', async () => {
+    const { user, addShape } = await renderShapes()
+    await addShape('Path')
+    await threeLines(user)
+    const scroll = vi.fn()
+    const had = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    Element.prototype.scrollIntoView = scroll
+    try {
+      await user.click(
+        within(inspector()).getByRole('button', { name: 'Fillet at the end of Segment 1' }),
+      )
+      expect(await screen.findByRole('dialog', { name: 'Fillet of Segment 1' })).toBeVisible()
+      expect(scroll).not.toHaveBeenCalled()
+    } finally {
+      if (had) Object.defineProperty(Element.prototype, 'scrollIntoView', had)
+      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
   it('a fillet’s Smoothing in %, with its echo when lowered to fit', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Path')

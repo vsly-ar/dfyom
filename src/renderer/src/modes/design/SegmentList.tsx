@@ -128,9 +128,16 @@ export function SegmentList({
   const numbers = useRef(new Map<number, HTMLButtonElement>())
   const [announcement, setAnnouncement] = useState('')
   const entry = useUi((s) => s.segmentEntry)
-  // a segment picked in the flat view: its row scrolls into view (long imported paths, L3-7)
+  // a segment picked in the flat view: its row scrolls into view (long imported paths, L3-7).
+  // Not when the row selected itself by taking focus (a press on its fillet button, its type):
+  // scrolling between the press and the release would move the control from under the pointer
+  // and lose the click (a partly visible row's fillet popover never opened).
+  const focusSelected = useRef<number | null>(null)
   useEffect(() => {
-    if (selected !== null) rows.current.get(selected)?.scrollIntoView?.({ block: 'nearest' })
+    const own = focusSelected.current === selected
+    focusSelected.current = null
+    if (selected !== null && !own)
+      rows.current.get(selected)?.scrollIntoView?.({ block: 'nearest' })
   }, [selected])
   const dto = ctx.dto
   const path = itemNumbers(dto)
@@ -571,7 +578,9 @@ export function SegmentList({
                   data-selected={selected === k ? '' : undefined}
                   data-invalid={bad ? '' : undefined}
                   onFocus={() => {
-                    if (selected !== k) onSelect(k)
+                    if (selected === k) return
+                    focusSelected.current = k
+                    onSelect(k)
                   }}
                   onContextMenu={() => {
                     if (selected !== k) onSelect(k)

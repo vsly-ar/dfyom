@@ -55,10 +55,10 @@ test('shape editor: add segment menu, cells with adjust panel, size entry, fille
   await expect(inspector.getByRole('heading', { name: 'Shape 1' })).toBeVisible()
   const rows = inspector.getByRole('list', { name: 'Segments of Path 1' }).getByRole('listitem')
 
-  // ── DF474: Add segment ▾ Line, Arc, Tangent arc (not as the first segment) ───────────────
+  // ── DF474: Add segment ▾ Line, Arc, Tangent arc (not first), Curve (DF478) ───────────────
   await inspector.getByRole('button', { name: 'Add segment' }).click()
   const menu = win.getByRole('menu', { name: 'Add segment' })
-  await expect(menu.getByRole('menuitem')).toHaveText([/^Line/, /^Arc/, /^Tangent arc/])
+  await expect(menu.getByRole('menuitem')).toHaveText([/^Line/, /^Arc/, /^Tangent arc/, /^Curve/])
   await expect(menu.getByRole('menuitem', { name: /^Tangent arc/ })).toHaveAttribute(
     'aria-disabled',
     'true',
@@ -109,7 +109,9 @@ test('shape editor: add segment menu, cells with adjust panel, size entry, fille
   await expect(pop).toBeVisible()
   await pop.getByRole('switch', { name: 'Segment 1 Fillet' }).click()
   await expect(input(pop, 'Segment 1 Fillet')).toHaveValue(/^1\.6/)
-  await expect(pop.getByRole('group', { name: 'Adjust Segment 1 Fillet' })).toBeVisible()
+  await expect(
+    pop.getByRole('group', { name: 'Adjust Segment 1 Fillet', exact: true }),
+  ).toBeVisible()
   await shot(win, 'fillet-popover')
   await win.keyboard.press('Escape')
   await expect(pop).toHaveCount(0)
