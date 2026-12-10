@@ -711,6 +711,25 @@ describe('shape editor', () => {
     await waitFor(() => expect(fillets()).toEqual([]))
   })
 
+  it("shows the selected segment's fillet beside its corner in the view (DF476)", async () => {
+    const { user, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    await user.click(
+      within(inspector()).getByRole('button', { name: 'Fillet at the end of Segment 1' }),
+    )
+    const pop = await screen.findByRole('dialog', { name: 'Fillet of Segment 1' })
+    await user.click(within(pop).getByRole('switch', { name: 'Segment 1 Fillet' }))
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Fillet of Segment 1' })).toBeNull(),
+    )
+    // its row is selected: the radius beside the corner; another row: none
+    expect(await within(editor()).findByTestId('shape-pin')).toHaveTextContent(/^R 1\.6/)
+    await user.click(within(inspector()).getByRole('button', { name: /^Segment 2:/ }))
+    await waitFor(() => expect(within(editor()).queryByTestId('shape-pin')).toBeNull())
+  })
+
   it('adds a new item beside the shape, not on the path start at the origin (DF477)', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Path')

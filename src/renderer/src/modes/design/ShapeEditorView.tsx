@@ -7,6 +7,7 @@
 // "Snap" toggle and the snap grid setting) and the reference section on that face.
 // Doc: docs/conventions/ui.md#shape-editor, #shape-editor-window-df94, docs/architecture/shapes.md#where-the-2d-layer-runs
 import { useMemo, useState } from 'react'
+import type { UnitSystem } from '../../../../core/project/document'
 import {
   onlyIncomplete,
   resolveShape,
@@ -187,6 +188,8 @@ function ShapeEditorView({
   if (part === undefined || shape === undefined) return null
   const sel = Math.min(selectedItem, shape.items.length - 1)
   const selItem = shape.items[sel]
+  const segment = editor?.shapeId === shapeId ? editor.segment : null
+  const pin = filletPin(items[sel], segment, part.units)
   const loops = drawing?.loops.length ?? 0
   const elements = drawing?.loops.reduce((s, l) => s + l.elements.length, 0) ?? 0
   const summary = m.view.summary({
@@ -204,7 +207,8 @@ function ShapeEditorView({
       drawing={drawing}
       items={items}
       selected={sel}
-      segment={editor?.shapeId === shapeId ? editor.segment : null}
+      segment={segment}
+      pin={pin}
       onSelectSegment={(k) => selectShapeItem(shapeId, sel, k)}
       showItems={showItems}
       onShowItems={setShowItems}
@@ -221,4 +225,20 @@ function ShapeEditorView({
       section={section}
     />
   )
+}
+
+/**
+ * The selected segment's fillet ("R 1.6 mm") at the vertex it rounds, the segment's end (DF476);
+ * null without a fillet there. Doc: docs/conventions/ui.md#shape-editor
+ */
+export function filletPin(
+  item: ItemNumbers | undefined,
+  segment: number | null,
+  units: UnitSystem,
+): { at: readonly [number, number]; text: string } | null {
+  if (item?.kind !== 'path' || segment === null) return null
+  const end = item.segments[segment]?.to
+  const f = item.fillets?.find((x) => x.vertex === segment + 1)
+  if (end === undefined || f === undefined || !(f.radius > 0)) return null
+  return { at: end, text: m.view.chipLength('radius', f.radius, units) }
 }
