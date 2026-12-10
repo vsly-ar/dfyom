@@ -14,6 +14,7 @@ import {
   issueField,
   issueItem,
   itemNumbers,
+  itemSources,
   liveSource,
   newItemArgs,
   newItemPlace,
@@ -21,6 +22,8 @@ import {
   niceStep,
   numberAtPath,
   lengthSourceUp,
+  penNewArgs,
+  penUpdate,
   withoutItem,
   withoutSegment,
 } from './shape-model'
@@ -244,5 +247,43 @@ describe('lengthSourceUp (SCQ13, DF487)', () => {
     expect(lengthSourceUp(7.0711, 'mm')).toBe('7.072')
     expect(lengthSourceUp(25.4, 'inch')).toBe('1')
     expect(lengthSourceUp(10, 'inch')).toBe('0.3938')
+  })
+})
+
+describe('pen updates (DF498)', () => {
+  type P = Extract<NonNullable<ReturnType<typeof itemNumbers>>, { kind: 'path' }>
+  it('a new path’s values in the project unit', () => {
+    const p: P = {
+      kind: 'path',
+      op: 'add',
+      start: [25.4, 12.7],
+      segments: [{ kind: 'line', to: [50.8, 12.7] }],
+      closed: false,
+    }
+    expect(penNewArgs(p, 'inch', 0.254)).toEqual({
+      kind: 'path',
+      start: ['1', '0.5'],
+      segments: [{ kind: 'line', to: ['2', '0.5'] }],
+      closed: false,
+    })
+  })
+
+  it('appends segments and keeps the ones there; a moved start; closing', () => {
+    const dto = path as Extract<ShapeItemDTO, { kind: 'path' }>
+    const before = itemNumbers(dto) as P
+    const after: P = {
+      ...before,
+      segments: [...before.segments, { kind: 'bezier', c1: [-1, 22], c2: [-3.333, 8], to: [0, 5] }],
+    }
+    const u = penUpdate(dto, before, after, 0.1)
+    expect(u['start']).toBeUndefined()
+    expect(u['closed']).toBeUndefined()
+    const segs = u['segments'] as unknown[]
+    expect(segs.slice(0, 3)).toEqual((itemSources(dto) as { segments: unknown[] }).segments)
+    expect(segs[3]).toEqual({ kind: 'bezier', c1: ['-1', '22'], c2: ['-3.3', '8'], to: ['0', '5'] })
+    expect(penUpdate(dto, before, { ...before, start: [5, 5], closed: false }, 1)).toEqual({
+      start: ['5', '5'],
+      closed: false,
+    })
   })
 })

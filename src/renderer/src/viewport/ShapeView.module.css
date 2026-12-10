@@ -134,6 +134,39 @@
   cursor: crosshair;
 }
 
+/* DF498: the pen's preview: the segment it would place dashed, a drag's controls as Curve
+   controls are drawn, the start ringed while a click there closes the path */
+.pen {
+  pointer-events: none;
+}
+
+.penBand {
+  fill: none;
+  stroke: var(--vp-selected);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.penControls path {
+  fill: none;
+  stroke: var(--vp-selected);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+.penControls circle {
+  fill: var(--bg-viewport);
+  stroke: var(--vp-selected);
+  stroke-width: 1.25;
+}
+
+.penCloseRing {
+  fill: none;
+  stroke: var(--vp-selected);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
 .measurePrompt {
   position: absolute;
   left: 50%;

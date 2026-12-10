@@ -455,6 +455,18 @@ export const shapeMessages = {
       mac
         ? { angle: '⇧', free: '⌥', keepRadius: '⌘', breakJoin: '⌘', remove: '⌫' }
         : { angle: 'Shift', free: 'Alt', keepRadius: 'Ctrl', breakJoin: 'Ctrl', remove: 'Del' },
+    /** DF498: the Draw (pen) tool. */
+    pen: {
+      tool: 'Draw',
+      line: 'Click a corner, drag a curve',
+      /** The pen's value chip: the new segment's length and angle. */
+      chip: (length: number, angle: number, units: UnitSystem) =>
+        `L ${lengthText(length, units)}  A ${angle.toFixed(1)}°`,
+      closeChip: 'Close',
+      prompt: 'Click to place the first point.',
+      next: 'Click a corner or drag a curve; Enter ends, click the first point to close.',
+      catcher: 'Drawing area',
+    },
     /** DF494: the Snap toggle's tooltip line. */
     snapLine: (mac: boolean) => `${mac ? '⌥' : 'Alt'} while dragging places freely`,
     point: (x: number, y: number, units: UnitSystem) => `X ${num(x, units)}, Y ${num(y, units)}`,

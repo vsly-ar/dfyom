@@ -260,6 +260,67 @@ export function dragUpdate(
   return Object.fromEntries([...changed].map((k) => [k, sources[k]]))
 }
 
+type PathNumbers = Extract<ItemNumbers, { kind: 'path' }>
+
+/** A bare length in the project unit: the template of values a new item writes. */
+const bareLength = (units: UnitSystem): QuantityDTO => ({
+  kind: 'length',
+  source: '0',
+  defaultUnit: units === 'mm' ? 'mm' : 'in',
+  exact: { num: '0', den: '1' },
+})
+
+/** The sources of path `p`'s segments from `from` on, each value written like `tpl`, to `stepMm`. */
+function segmentSources(
+  p: PathNumbers,
+  from: number,
+  tpl: QuantityDTO | undefined,
+  stepMm: number,
+) {
+  const tail = { ...p, segments: p.segments.slice(from), fillets: [] }
+  const out = mapItem(tail, (v) => dragSource(tpl, v, stepMm))
+  return (out as Extract<ShapeItem<string>, { kind: 'path' }>).segments
+}
+
+/**
+ * The update fields of a pen step (hardening DF498): a moved start, the segments appended after the
+ * ones there (those keep their sources, formulas and units), and `closed` when it changed. New
+ * values are written in the start's unit, rounded to `stepMm` like a drag's.
+ * Doc: docs/conventions/ui.md#shape-editor (Draw (pen tool))
+ */
+export function penUpdate(
+  dto: Extract<ShapeItemDTO, { kind: 'path' }>,
+  before: PathNumbers,
+  after: PathNumbers,
+  stepMm: number,
+): Record<string, unknown> {
+  const tpl = quantityAtPath(dto, ['start', 0])
+  const out: Record<string, unknown> = {}
+  const src = itemSources(dto) as Extract<ItemSources, { kind: 'path' }>
+  if (!sameNumber(before.start[0], after.start[0]) || !sameNumber(before.start[1], after.start[1]))
+    out['start'] = [0, 1].map((i) => dragSource(dto.start[i as 0 | 1], after.start[i]!, stepMm))
+  const n = before.segments.length
+  if (after.segments.length > n)
+    out['segments'] = [...src.segments, ...segmentSources(after, n, tpl, stepMm)]
+  if (after.closed !== before.closed) out['closed'] = after.closed
+  return out
+}
+
+/** A new path item the pen starts (DF498), as `design.shape.update` item args. */
+export function penNewArgs(
+  path: PathNumbers,
+  units: UnitSystem,
+  stepMm: number,
+): Record<string, unknown> {
+  const tpl = bareLength(units)
+  return {
+    kind: 'path',
+    start: [dragSource(tpl, path.start[0], stepMm), dragSource(tpl, path.start[1], stepMm)],
+    segments: segmentSources(path, 0, tpl, stepMm),
+    closed: path.closed,
+  }
+}
+
 /**
  * A length (mm) as a bare source in the project unit, rounded **up** to the unit's display
  * precision (3 decimals in mm, 4 in inches): a minimum written so that it still holds (SCQ13's

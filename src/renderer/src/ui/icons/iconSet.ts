@@ -673,6 +673,17 @@ export const ICON_SET = {
     parts: [{ d: 'M2.5 4h3M2.5 8h3M2.5 12h3' }, { d: 'M8.5 3.5h5v4.5h-5v4.5h5', a: true }],
   },
   // ── CNC actions ─────────────────────────────────────────────────────────────────────────────
+  /** DF498: the Shape Editor's Draw (pen) tool: a nib, its slit and breather hole the accent. */
+  pen: {
+    label: 'Draw',
+    group: 'cnc',
+    src: 'b22',
+    parts: [
+      { d: 'M2.5 13.5L4 8.5l5.5-5.5 3.5 3.5L7.5 12z' },
+      { d: 'M2.5 13.5l3.2-3.2', a: true },
+      { circle: [6.6, 9.4, 1.1], a: true },
+    ],
+  },
   measure: {
     label: 'Measure',
     group: 'cnc',

@@ -41,9 +41,12 @@ import {
   fieldUpdate,
   issueItem,
   itemNumbers,
+  itemSources,
+  penNewArgs,
+  penUpdate,
   type ItemNumbers,
 } from './shape-model'
-import { useDesignPart, useDesignSelection } from './useDesign'
+import { useCommand, useDesignPart, useDesignSelection } from './useDesign'
 import { useShapeDrag } from './useShapeDrag'
 import { useShapeEdits, useShapeRefusal, type ShapeRefusal } from './useShapeEdits'
 import { isShapeId, useShapeInfo } from './useShapes'
@@ -149,6 +152,7 @@ function ShapeEditorView({
   // DF488: the inspector's Remove; a refusal is the inspector's too (DF489)
   const edits = useShapeEdits(part?.dto.id ?? '', shape)
   const refusal = useShapeRefusal(shape)
+  const call = useCommand()
   // the last valid outline, kept while the current state does not resolve
   const [lastGood, setLastGood] = useState<FlatDrawing | null>(null)
 
@@ -236,6 +240,26 @@ function ShapeEditorView({
         })
       }}
       onFilletRevert={edits.revert}
+      onPen={async (e) => {
+        // DF498: one command per placed point, one undo step
+        if (e.index === null) {
+          const r = await call('design.shape.update', {
+            partId: part.dto.id,
+            shapeId: shape.id,
+            items: [
+              ...shape.items.map((i) => itemSources(i) as unknown),
+              penNewArgs(e.item, part.units, e.stepMm),
+            ],
+          })
+          if (r.ok) selectShapeItem(shapeId, shape.items.length)
+          return r.ok
+        }
+        const dto = shape.items[e.index]
+        if (dto?.kind !== 'path' || e.before === null) return false
+        const fields = penUpdate(dto, e.before, e.item, e.stepMm)
+        if (Object.keys(fields).length === 0) return true
+        return edits.sendItem(e.index, fields)
+      }}
       onSelectSegment={(k) => selectShapeItem(shapeId, sel, k)}
       onSelectItem={(n) => selectShapeItem(shapeId, n)}
       onClearSegment={() => selectShapeItem(shapeId, sel)}
