@@ -170,8 +170,14 @@ export function dragUpdate(
   if (after.kind === 'path' && before.kind === 'path')
     after.segments.forEach((s, k) => {
       const b = before.segments[k]
-      if (s.kind === 'arc' && b?.kind === 'arc' && Boolean(s.large) !== Boolean(b.large)) {
+      if (s.kind !== 'arc' || b?.kind !== 'arc') return
+      if (Boolean(s.large) !== Boolean(b.large)) {
         setAt(sources, ['segments', k, 'large'], Boolean(s.large))
+        changed.add('segments')
+      }
+      // SCQ11: the radius handle across the chord turns the arc (shape-curves.md § 3)
+      if (s.cw !== b.cw) {
+        setAt(sources, ['segments', k, 'cw'], s.cw)
         changed.add('segments')
       }
     })

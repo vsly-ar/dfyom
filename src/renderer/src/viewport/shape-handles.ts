@@ -43,6 +43,11 @@ const axes = (deg: number): { ux: Vec2; uy: Vec2 } => {
   const s = Math.sin(deg * DEG)
   return { ux: [c, s], uy: [-s, c] }
 }
+/**
+ * The dead band about an arc's chord, as a fraction of the chord (shape-curves.md § 3, SCQ11): the
+ * radius handle keeps its side until the pointer is this far past the chord.
+ */
+export const ARC_DEAD_BAND = 1e-3
 /** Sizes never drag below this (an invalid size is shown red by the resolver, not reached here). */
 const MIN_SIZE = 1e-3
 
@@ -247,7 +252,8 @@ export interface DragOptions {
 /**
  * The item with handle `id` dragged to `p` (shape frame). Sizes follow the pointer's projection on
  * their axis (symmetric about the centre); an arc's radius follows its sagitta, flipping to the
- * large arc past a half circle. Unknown ids leave the item unchanged.
+ * large arc past a half circle and to the other direction past the chord (SCQ11). Unknown ids
+ * leave the item unchanged. Doc: docs/modes/shape-curves.md#3-flexible-arc-editing
  */
 export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = {}): Item {
   const shift = opts.shift ?? false
@@ -295,10 +301,15 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
       if (seg.kind !== 'arc') return item
       const g = arcGeometry(vertex(item, k - 1), seg.to, seg.radius, seg.cw, Boolean(seg.large))
       if (g === undefined) return item
-      const s = Math.max(g.chord * 1e-3, dot(sub(p, g.chordMid), g.bulge))
+      // SCQ11: the signed sagitta against the bulge side at drag start; past the chord (and its
+      // dead band) the arc turns the other way and bulges to the pointer's side, never a line
+      const band = g.chord * ARC_DEAD_BAND
+      const t = dot(sub(p, g.chordMid), g.bulge)
+      const flip = t < -band
+      const s = flip ? -t : Math.max(band, t)
       const half = g.chord / 2
       const radius = (s * s + half * half) / (2 * s)
-      segments[k] = { ...seg, radius, large: s > half }
+      segments[k] = { ...seg, radius, cw: flip ? !seg.cw : seg.cw, large: s > half }
       return { ...item, segments }
     }
   }

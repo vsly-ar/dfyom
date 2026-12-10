@@ -78,6 +78,15 @@ describe('shape model', () => {
       segments: p.segments.map((s, k) => (k === 0 ? { ...s, to: [45, 0] as [number, number] } : s)),
     }
     expect(Object.keys(dragUpdate(path, p, moved, 0.1))).toEqual(['segments'])
+    // SCQ11: a radius drag across the chord writes the arc's new direction
+    const turned = {
+      ...p,
+      segments: p.segments.map((s, k) =>
+        k === 1 && s.kind === 'arc' ? { ...s, radius: 12.5, cw: true } : s,
+      ),
+    }
+    const segs = dragUpdate(path, p, turned, 0.1)['segments'] as Record<string, unknown>[]
+    expect(segs[1]).toMatchObject({ radius: '12.5', cw: true })
   })
 
   it('places an issue at its field of the item', () => {

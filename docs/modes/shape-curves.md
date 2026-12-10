@@ -1,6 +1,6 @@
 # Shape curves: Bézier segments, smooth corners and flexible arc editing
 
-Status: draft (2026-12-10, user request; D-se-1 and D-se-2 decided by the user, the rest **not confirmed, do not implement yet**; open questions [SCQ1–SCQ15](#open-questions)) · Shape model: [design-v0.3.md § Shape definition](design-v0.3.md#shape-definition) · 2D layer and fitting: [shapes.md § Resolving a shape](../architecture/shapes.md#resolving-a-shape), [§ Arc fitting](../architecture/shapes.md#arc-fitting), spike [research/s5-biarc-fitting.md](../research/s5-biarc-fitting.md) · Shape Editor UI: [ui.md § Shape Editor](../conventions/ui.md#shape-editor) · Imports: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [import.md § Curves, chaining and arc fitting](import.md#curves-chaining-and-arc-fitting) · Plan rows: [hardening.md](../plans/hardening.md) DF455–DF459 · Terms: [glossary.md](../glossary.md)
+Status: draft (2026-12-10, user request; D-se-1 and D-se-2 decided by the user, the rest **not confirmed, do not implement yet**, except [§ 3](#3-flexible-arc-editing)'s canvas rules, built on a branch on the recommendations while the user confirms SCQ11–SCQ14; open questions [SCQ1–SCQ15](#open-questions)) · Shape model: [design-v0.3.md § Shape definition](design-v0.3.md#shape-definition) · 2D layer and fitting: [shapes.md § Resolving a shape](../architecture/shapes.md#resolving-a-shape), [§ Arc fitting](../architecture/shapes.md#arc-fitting), spike [research/s5-biarc-fitting.md](../research/s5-biarc-fitting.md) · Shape Editor UI: [ui.md § Shape Editor](../conventions/ui.md#shape-editor) · Imports: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [import.md § Curves, chaining and arc fitting](import.md#curves-chaining-and-arc-fitting) · Plan rows: [hardening.md](../plans/hardening.md) DF455–DF459 · Terms: [glossary.md](../glossary.md)
 
 Three extensions of the shape definition and the Shape Editor:
 
@@ -138,6 +138,8 @@ Today (`dragHandle` in `src/renderer/src/viewport/shape-handles.ts`): the arc's 
 3. **A typed radius below half the chord is refused** ([SCQ13](#open-questions)): the field keeps the error (`arcRadius`, its params give the minimum), and its message offers a one-click **"Use R <min>"** (the half circle). Agents get the same error with `min`. A drag clamps because the pointer is not a dimension; a typed value is, and silently changing it would break "what you type is what is cut".
 4. **Fields and agents stay literal:** a field commit of an end's X or Y and every `design.shape.item.update` store exactly what was given (the radius is not re-scaled); only drags apply rule 2.
 5. **Centre:** while an arc segment is selected its centre shows as a cross with thin radius lines to its ends, not draggable ([SCQ14](#open-questions)).
+
+**Implementation** (hardening DF460–DF464, 2026-12-10, on the recommendations; each rule its own commit so a different answer is one revert): rule 1 (DF460) in `dragHandle` (`ARC_DEAD_BAND`), with `dragUpdate` writing the flipped `cw`. Not yet: rules 2, 3 and 5.
 
 ## Slices
 

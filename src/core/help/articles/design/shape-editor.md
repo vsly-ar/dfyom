@@ -34,6 +34,8 @@ Fillets are how a path gets the inside corners a tool can cut: an end mill canno
 
 The view has handles for each item: the centre, the size, the corner radius, and for a path its start point, every segment's end point and every arc's radius. Drag a handle, or Tab to it and press the arrow keys: 1 mm a step, Alt for 0.1 mm, Shift for 10 mm. While dragging, the value beside the pointer and the fields show where the point is; the value turns red where the shape cannot go. Escape cancels a drag. A field with a formula has a locked handle: remove the formula to drag it. A path with more than 20 segments shows the handles of the selected segment only.
 
+An arc's radius handle sits on the middle of the arc: drag it across the straight line between the arc's ends and the arc turns the other way (its Direction changes); it never becomes a straight line. Typed values are kept as typed.
+
 In the segment list, on a segment's number: Alt+↑ or Alt+↓ moves the segment, and Delete removes it (with undo). Right-click a row, or press Shift+F10 on its number, for its menu.
 
 ## Importing a drawing

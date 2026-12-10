@@ -86,6 +86,32 @@ describe('shape handles', () => {
     expect(far.segments[1]!.large).toBe(true)
   })
 
+  it('flips the arc past its chord, keeps its side within the dead band (SCQ11)', () => {
+    // seg 1: CCW half circle from [40, 0] to [40, 20], bulging right (+x)
+    const arcOf = (it: Item) => {
+      if (it.kind !== 'path' || it.segments[1]!.kind !== 'arc') throw new Error('arc expected')
+      return it.segments[1]!
+    }
+    const flipped = arcOf(dragHandle(path, 'seg.1.radius', [35, 10]))
+    expect(flipped.cw).toBe(true)
+    expect(flipped.radius).toBeCloseTo((25 + 100) / 10) // sagitta 5 on a chord of 20
+    expect(flipped.large).toBe(false)
+    // the bulge is now on the pointer's side: the handle sits where the pointer is
+    const h = itemHandles(dragHandle(path, 'seg.1.radius', [35, 10])).find(
+      (x) => x.id === 'seg.1.radius',
+    )!
+    expect(h.at[0]).toBeCloseTo(35)
+    expect(h.at[1]).toBeCloseTo(10)
+    // within the dead band (chord · 1e-3 = 0.02) it keeps its side, never a line
+    const near = arcOf(dragHandle(path, 'seg.1.radius', [39.99, 10]))
+    expect(near.cw).toBe(false)
+    expect(near.radius).toBeGreaterThan(10)
+    expect(Number.isFinite(near.radius)).toBe(true)
+    // far across: the large arc on the other side
+    const farOver = arcOf(dragHandle(path, 'seg.1.radius', [20, 10]))
+    expect(farOver).toMatchObject({ cw: true, large: true })
+  })
+
   it('shows only the selected segment handles above 20 segments (L3-7)', () => {
     // a closed 24-gon of lines with one arc at segment 5
     const many: Item = {
