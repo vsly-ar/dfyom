@@ -282,7 +282,7 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
   const [unit, setUnit] = useState<SvgUnit>(dxf ? 'mm' : 'px96')
   const [split, setSplit] = useState<SvgSplit | 'layer'>(dxf ? 'layer' : 'element')
   const [fit, setFit] = useState(true)
-  const [keep, setKeep] = useState(false)
+  const [keep, setKeep] = useState(true)
   const [face, setFace] = useState<DxfFace>('stock.top')
   const [seenFrom, setSeenFrom] = useState<'top' | 'bottom'>('top')
   const [place, setPlace] = useState<'center' | 'origin' | 'corner'>('center')

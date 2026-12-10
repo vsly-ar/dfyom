@@ -39,13 +39,12 @@ function pathOf(segments: ShapeSegment<QuantityDTO>[]): {
 }
 
 describe('retype to a Curve', () => {
-  it('a line: control points at its thirds (the same line), end kept, fillets beside it go', () => {
+  it('a line: control points at its thirds (the same line), end kept', () => {
     const { dto, path, sources } = pathOf([{ kind: 'line', to: pt(30, 0) }])
     expect(curveControls(path, 0)).toEqual({ c1: [10, 0], c2: [20, 0] })
     const r = retypeWithCurves(path, sources, dto.segments, 0, 'bezier', 'mm')
     expect(r).toEqual({
       segment: { kind: 'bezier', c1: ['10', '0'], c2: ['20', '0'], to: ['30', '0'] },
-      dropFillets: true,
     })
   })
 

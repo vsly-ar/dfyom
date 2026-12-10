@@ -9,6 +9,8 @@ import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { designSetup, type DesignSetup } from './design.fixture'
 import { ENCLOSURE_SECTIONS_SVG } from './enclosure-sections.testing'
 import { updateArgs } from './shape-source-update'
+import { maxCornerRadius } from './shape-items'
+import { mapItem, shapeFromDTO } from './shape'
 import type { ShapeDTO } from './shape.dto'
 
 interface NodeProcess {
@@ -77,7 +79,7 @@ const get = (s: DesignSetup, shapeId: string) =>
 describe('design.shape.import', () => {
   it('imports the enclosure drawing as two shapes in one undo step', async () => {
     const s = await setup()
-    const r = await importSvg(s, { path: ENCLOSURE })
+    const r = await importSvg(s, { path: ENCLOSURE, keepCurves: false })
     expect(r.shapeIds).toEqual(['shape1', 'shape2'])
     expect(r.warnings).toEqual([])
     expect(r.report).toMatchObject({
@@ -125,7 +127,8 @@ describe('design.shape.import', () => {
 
   it('reports the cavity smallest inside radius as its pocket corners: 0, then its fillets', async () => {
     const s = await setup()
-    await importSvg(s, { path: ENCLOSURE })
+    // fitted, as X1's vertex numbers (exit-criteria.v03.fixture.ts) were
+    await importSvg(s, { path: ENCLOSURE, keepCurves: false })
     const radius = (id: string) =>
       (
         expectOk(s.d.query('design.shape.get', { partId: s.partId, shapeId: id }, ui)).value as {
@@ -146,6 +149,51 @@ describe('design.shape.import', () => {
       ],
     })
     expect(radius('shape2')).toBeCloseTo(0.25, 9)
+  })
+
+  it('D32 with curves kept (D-se-5): the same two step corners take fillets', async () => {
+    const s = await setup()
+    await importSvg(s, { path: ENCLOSURE, keepCurves: false })
+    await importSvg(s, { path: ENCLOSURE })
+    const radius = (id: string) =>
+      (
+        expectOk(s.d.query('design.shape.get', { partId: s.partId, shapeId: id }, ui)).value as {
+          resolved: { smallestInsideRadius?: number }
+        }
+      ).resolved.smallestInsideRadius
+    const pathOf = (id: string) => {
+      const named = expectOk(shapeFromDTO(shapes(s).find((x) => x.id === id)!))
+      const it = mapItem(named.items[0]!, (q) => q.canonical)
+      if (it.kind !== 'path') throw new Error('path expected')
+      return it
+    }
+    const fitted = pathOf('shape2')
+    const kept = pathOf('shape4')
+    expect(kept.segments.some((g) => g.kind === 'bezier')).toBe(true)
+    expect(radius('shape4')).toBe(0)
+    // X1's corners (fitted vertices 72 and 0) by position on the kept path
+    const at = (p: typeof fitted, v: number) => (v === 0 ? p.start : p.segments[v - 1]!.to)
+    const vertexAt = (q: readonly number[]) =>
+      [kept.start, ...kept.segments.map((g) => g.to)].findIndex(
+        (p) => Math.hypot(p[0] - q[0]!, p[1] - q[1]!) < 1e-6,
+      )
+    const vertices = [vertexAt(at(fitted, 72)), vertexAt(at(fitted, 0))]
+    expect(vertices.every((v) => v >= 0)).toBe(true)
+    // both take at least X1's radii; the corner X1 held to 0.25 (a 0.33 mm fitted arc beside it)
+    // rounds into the kept curve
+    const max = vertices.map((v) => maxCornerRadius(kept, v)!)
+    expect(max[0]).toBeGreaterThanOrEqual(1)
+    expect(max[1]).toBeGreaterThanOrEqual(0.25)
+    await s.run('design.shape.item.update', {
+      partId: s.partId,
+      shapeId: 'shape4',
+      index: 0,
+      fillets: [
+        { vertex: vertices[0], radius: '1' },
+        { vertex: vertices[1], radius: '0.25' },
+      ],
+    })
+    expect(radius('shape4')).toBeCloseTo(0.25, 9)
   })
 
   it('assumes 96 px per inch for unitless files unless told otherwise', async () => {
@@ -221,17 +269,17 @@ describe('design.shape.import', () => {
 })
 
 describe('Keep curves (DF457)', () => {
-  it('off by default (D-se-3): fitted, the option recorded', async () => {
+  it('off: fitted, the option recorded', async () => {
     const s = await setup()
-    await importSvg(s, { path: ENCLOSURE })
+    await importSvg(s, { path: ENCLOSURE, keepCurves: false })
     const cavity = shapes(s)[1]!.items[0]!
     expect(cavity.kind === 'path' && cavity.segments.some((g) => g.kind === 'bezier')).toBe(false)
     expect(shapes(s)[1]!.source?.options).toMatchObject({ keepCurves: false })
   })
 
-  it('on: stores the Béziers as bezier segments, records the option; fillets beside them are refused', async () => {
+  it('on by default (D-se-5): stores the Béziers as bezier segments, records the option; a fillet beside one rounds into it', async () => {
     const s = await setup()
-    await importSvg(s, { path: ENCLOSURE, keepCurves: true })
+    await importSvg(s, { path: ENCLOSURE })
     const cavity = shapes(s)[1]!.items[0]!
     if (cavity.kind !== 'path') throw new Error('path expected')
     const kinds = cavity.segments.map((g) => g.kind)
@@ -239,7 +287,7 @@ describe('Keep curves (DF457)', () => {
     expect(kinds.filter((k) => k === 'arc')).toEqual([])
     expect(shapes(s)[1]!.source?.options).toMatchObject({ keepCurves: true })
     // the same outline as the fitted import, to the chord tolerance
-    const fitted = await importSvg(s, { path: ENCLOSURE })
+    const fitted = await importSvg(s, { path: ENCLOSURE, keepCurves: false })
     const a = get(s, 'shape2').resolved!
     const b = get(s, fitted.shapeIds[1]!).resolved!
     expect(Math.abs(a.area - b.area)).toBeLessThan(0.01 * 600)
@@ -247,13 +295,14 @@ describe('Keep curves (DF457)', () => {
       expect(a.bounds.min[k]!).toBeCloseTo(b.bounds.min[k]!, 1)
       expect(a.bounds.max[k]!).toBeCloseTo(b.bounds.max[k]!, 1)
     }
-    // vertex 0 joins the closing curve and a line: shaped with the handles, not a fillet
-    const e = await s.fail(
-      'design.shape.item.update',
-      { partId: s.partId, shapeId: 'shape2', index: 0, fillets: [{ vertex: 0, radius: '0.25' }] },
-      'model.invariant',
-    )
-    expect(e.issues.map((i) => i.rule)).toContain('filletBezier')
+    // vertex 0 joins the closing curve and a line: the fillet rounds into the curve (D-se-5)
+    await s.run('design.shape.item.update', {
+      partId: s.partId,
+      shapeId: 'shape2',
+      index: 0,
+      fillets: [{ vertex: 0, radius: '0.25' }],
+    })
+    expect(get(s, 'shape2').resolved!.area).toBeCloseTo(a.area, 0)
   })
 
   it('an update repeats the option; a record without it fits', async () => {

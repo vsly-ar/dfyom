@@ -329,10 +329,12 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   // in the Shapes dialog (D45); the import's dialogs stack over it
   let shapes = await openPartSetup(page, 'Shapes')
   await shapes.getByRole('button', { name: 'Import drawing…' }).click()
-  await page
-    .getByRole('dialog', { name: 'Import SVG' })
-    .getByRole('button', { name: 'Import' })
-    .click()
+  const svgOptions = page.getByRole('dialog', { name: 'Import SVG' })
+  // Keep curves is on by default (D-se-5); X1's vertex numbers and goldens are the fitted drawing's
+  const keep = svgOptions.getByRole('checkbox', { name: 'Keep curves' })
+  await expect(keep).toBeChecked()
+  await keep.uncheck()
+  await svgOptions.getByRole('button', { name: 'Import' }).click()
   const report = page.getByRole('dialog', { name: 'Imported 2 shapes' })
   await expect(report).toBeVisible({ timeout: 30_000 })
   await expect(report.getByText('250.00 × 178.00 mm')).toBeVisible()

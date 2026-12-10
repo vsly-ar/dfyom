@@ -251,3 +251,58 @@ describe('ring pockets round the stock edge (DF53)', () => {
     })
   })
 })
+
+describe('a pocket on a smoothed arched lid (D-se-5, UX report C3)', () => {
+  /** 40 × 25: rounded bottom corners, a smoothed arch, sharp where the arch meets the sides. */
+  const lid = (top?: string) => [
+    {
+      kind: 'path',
+      op: 'add',
+      start: ['-20', '-10'],
+      segments: [
+        { kind: 'line', to: ['20', '-10'] },
+        { kind: 'line', to: ['20', '5'] },
+        { kind: 'arc', to: ['-20', '5'], radius: '30', cw: false, smooth: '0.5' },
+      ],
+      closed: true,
+      fillets: [
+        { vertex: 0, radius: '4' },
+        { vertex: 1, radius: '4' },
+        ...(top === undefined
+          ? []
+          : [
+              { vertex: 2, radius: top },
+              { vertex: 3, radius: top },
+            ]),
+      ],
+    },
+  ]
+
+  it('its sharp corners beside the arch take fillets, and then a tool fits', async () => {
+    const s = await setup()
+    await s.run('design.shape.add', { partId: s.partId, items: lid() })
+    const add = (await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'named', shapeId: 'shape2', center: ['50', '30'] },
+      depth: '3',
+    })) as { warnings: DfmWarning[] }
+    const codes = add.warnings.map((w) => w.code)
+    expect(codes.filter((c) => c === 'dfm.cornerSharp')).toHaveLength(2)
+    expect(codes).toContain('dfm.noFittingTool')
+    // the report's dead end: fillets beside the smoothed arch were refused (filletSmoothArc)
+    const r = (await s.run('design.shape.item.update', {
+      partId: s.partId,
+      shapeId: 'shape2',
+      index: 0,
+      fillets: lid('3.5')[0]!.fillets,
+    })) as { warnings: DfmWarning[] }
+    expect(r.warnings.map((w) => w.code)).not.toContain('dfm.cornerSharp')
+    expect(r.warnings.map((w) => w.code)).not.toContain('dfm.noFittingTool')
+    await s.run('project.apply', {})
+    const c = expectOk(
+      s.d.query('design.tool.candidates', { partId: s.partId, operationId: 'pocket1' }, ui),
+    ).value as { fitting: { toolLibraryItemId: string }[] }
+    expect(c.fitting.map((f) => f.toolLibraryItemId)).toContain(s.tools['6'])
+    expect(s.op('pocket1').tool).toMatchObject({ kind: 'specific' })
+  })
+})

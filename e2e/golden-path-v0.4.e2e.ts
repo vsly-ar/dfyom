@@ -318,10 +318,10 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   // in the Shapes dialog (D45); the import's dialogs stack over it
   let shapes = await openPartSetup(page, 'Shapes')
   await shapes.getByRole('button', { name: 'Import drawing…' }).click()
-  await page
-    .getByRole('dialog', { name: 'Import SVG' })
-    .getByRole('button', { name: 'Import' })
-    .click()
+  const svgOptions = page.getByRole('dialog', { name: 'Import SVG' })
+  // Keep curves off: X1's golden is the fitted drawing's (Keep curves is on by default, D-se-5)
+  await svgOptions.getByRole('checkbox', { name: 'Keep curves' }).uncheck()
+  await svgOptions.getByRole('button', { name: 'Import' }).click()
   const report = page.getByRole('dialog', { name: 'Imported 2 shapes' })
   await expect(report).toBeVisible({ timeout: 30_000 })
   await report.getByRole('button', { name: 'Close' }).first().click()

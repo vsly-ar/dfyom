@@ -3,8 +3,7 @@
 // control points at 1/3 and 2/3 (the same line); Arc or Tangent arc → Curve: one cubic with its
 // handles along the arc's end tangents, `4/3 · tan(sweep / 4) · r` long; Curve → Arc: the arc
 // through the curve's midpoint (three points); Curve → Line or Tangent arc: the handles go.
-// A fillet cannot sit beside a Curve (SCQ3, `filletBezier`): a change to a Curve drops the fillets
-// at its two ends in the same edit (one undo step) rather than being refused.
+// The fillets at its ends stay: a fillet beside a Curve rounds into it (D-se-5, shape-curves.md § 4).
 // Doc: docs/modes/shape-curves.md#shape-editor, docs/conventions/ui.md#shape-editor
 import { bezierPoint } from '../../../../core/geometry/2d/bezier'
 import type { ShapeSegment } from '../../../../core/design/shape.dto'
@@ -75,10 +74,7 @@ export function segmentVertices(path: Path, k: number): [number, number] {
   return [k, endVertex(path, k)]
 }
 
-/**
- * Segment `k` of `dto` as `kind` with the same end point (sources in the end point's unit), and
- * whether the fillets beside it go (a Curve takes none).
- */
+/** Segment `k` of `dto` as `kind` with the same end point (sources in the end point's unit). */
 export function retypeWithCurves(
   path: Path,
   sources: readonly ShapeSegment<string>[],
@@ -86,7 +82,7 @@ export function retypeWithCurves(
   k: number,
   kind: Kind,
   units: UnitSystem,
-): { segment: ShapeSegment<string>; dropFillets: boolean } {
+): { segment: ShapeSegment<string> } {
   const s = sources[k]!
   const n = path.segments[k]!
   const from: P2 = k === 0 ? path.start : path.segments[k - 1]!.to
@@ -95,7 +91,7 @@ export function retypeWithCurves(
     dragSource(toDto[axis], mm, CONTROL_STEP_MM, up)
   const chord = Math.hypot(n.to[0] - from[0], n.to[1] - from[1])
   if (kind === 'bezier') {
-    if (s.kind === 'bezier') return { segment: s, dropFillets: false }
+    if (s.kind === 'bezier') return { segment: s }
     const c = curveControls(path, k)
     return {
       segment: {
@@ -104,7 +100,6 @@ export function retypeWithCurves(
         c2: [src(0, c.c2[0]), src(1, c.c2[1])],
         to: s.to,
       },
-      dropFillets: true,
     }
   }
   if (s.kind === 'bezier' && kind === 'arc' && n.kind === 'bezier') {
@@ -119,8 +114,7 @@ export function retypeWithCurves(
           cw: a.cw,
           ...(a.large ? { large: true } : {}),
         },
-        dropFillets: false,
       }
   }
-  return { segment: retypeSegment(s, kind, chord, units), dropFillets: false }
+  return { segment: retypeSegment(s, kind, chord, units) }
 }

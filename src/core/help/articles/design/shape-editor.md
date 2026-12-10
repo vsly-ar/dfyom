@@ -46,7 +46,7 @@ A Curve (a cubic Bézier) runs from the end of the segment before to its own end
 
 Where a Curve meets another segment the joint is **smooth** when both run in the same direction there, and a **corner** otherwise. Dragging a control point at a smooth joint keeps it smooth: the control point on the other side turns with it, or, next to a line or an arc, the control point slides along that direction. Hold Ctrl (⌘ on a Mac) while dragging to make a corner instead. The row's menu has **Make smooth** and **Make corner** for the joint at the segment's end. Dragging an end point moves its control points with it.
 
-A corner next to a Curve cannot have a fillet: shape the curve itself instead. Turning a segment into a Curve removes a fillet at its ends.
+A corner next to a Curve, or next to a smoothed arc, takes a fillet like any other: the fillet rounds into the curve. Turning a segment into a Curve keeps the fillets at its ends; **Make smooth** removes the fillet at that joint, since a smooth joint has no corner.
 
 ## Smoothing
 

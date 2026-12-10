@@ -213,7 +213,14 @@ export async function exitCriteriaV04Flow(rawCall: Call, dir: string): Promise<F
   ).value
 
   // ── Criterion: import the SVG sections and keep the outline ──────────────────────────────
-  const svg = (await ok<ShapeImport>('design.shape.import', { partId, path: ENCLOSURE_SVG })).value
+  // fitted, as v0.3's flow (its goldens are the fitted drawing's)
+  const svg = (
+    await ok<ShapeImport>('design.shape.import', {
+      partId,
+      path: ENCLOSURE_SVG,
+      keepCurves: false,
+    })
+  ).value
   expect(svg.shapeIds).toEqual(['shape1', 'shape2'])
   await ok('design.shape.remove', { partId, shapeId: 'shape2' })
   const shapes = (await ok<{ shapes: ShapeSummary[] }>('design.shape.list', { partId })).value

@@ -101,18 +101,17 @@ describe('bezier segments resolve (DF455)', () => {
   })
 
   it('one vertex per bezier: a fillet index counts it as one segment', () => {
-    // vertex 1 joins the two lines; vertex 2 is the line/curve join (refused, SCQ3)
+    // vertex 1 joins the two lines; vertex 2 is the line/curve join (D-se-5: rounds into the curve)
     const p = path([0, 0], [L(40, 0), L(40, 20), B([30, 40], [10, 40], [0, 20])], {
       fillets: [{ vertex: 1, radius: 3 }],
     })
     expect(issuesOf(p)).toEqual([])
-    expect(issuesOf({ ...p, fillets: [{ vertex: 2, radius: 3 }] })).toEqual([
-      { rule: 'filletBezier', path: 'items.0.fillets.0.vertex' },
-    ])
+    expect(issuesOf({ ...p, fillets: [{ vertex: 2, radius: 3 }] })).toEqual([])
     // the closing line's vertex 0 next to the curve's end (0, 20) → (0, 0): vertex 3 is the
-    // curve/closing line join
-    expect(issuesOf({ ...p, fillets: [{ vertex: 3, radius: 3 }] })).toEqual([
-      { rule: 'filletBezier', path: 'items.0.fillets.0.vertex' },
+    // curve/closing line join; a radius too large names the vertex's fillet
+    expect(issuesOf({ ...p, fillets: [{ vertex: 3, radius: 3 }] })).toEqual([])
+    expect(issuesOf({ ...p, fillets: [{ vertex: 3, radius: 300 }] })).toEqual([
+      { rule: 'filletTooLarge', path: 'items.0.fillets.0.radius' },
     ])
   })
 
@@ -230,7 +229,7 @@ describe('smooth corners (DF458)', () => {
     ).toEqual(['filletTooLarge'])
   })
 
-  it('smoothNeedsLines, smoothRange, filletSmoothArc', () => {
+  it('smoothNeedsLines, smoothRange; a fillet beside a smoothed arc (D-se-5)', () => {
     const withArc = path([0, 0], [L(20, 0), { kind: 'arc', to: [20, 20], radius: 15, cw: false }])
     expect(issuesOf({ ...withArc, fillets: [{ vertex: 1, radius: 2, smooth: 0.5 }] })).toEqual([
       { rule: 'smoothNeedsLines', path: 'items.0.fillets.0.smooth' },
@@ -245,9 +244,16 @@ describe('smooth corners (DF458)', () => {
       [0, 0],
       [L(20, 0), { kind: 'arc', to: [30, 10], radius: 10, cw: false, smooth: 0.5 }, L(30, 30)],
     )
+    // the arc ends tangent to the line after it: no corner there
     expect(issuesOf({ ...smoothArc, fillets: [{ vertex: 2, radius: 2 }] })).toEqual([
-      { rule: 'filletSmoothArc', path: 'items.0.fillets.0.vertex' },
+      { rule: 'filletNoCorner', path: 'items.0.fillets.0.radius' },
     ])
+    // a corner beside it is rounded into its transition
+    const cornered = path(
+      [0, 0],
+      [L(20, 0), { kind: 'arc', to: [30, 10], radius: 10, cw: false, smooth: 0.5 }, L(10, 30)],
+    )
+    expect(issuesOf({ ...cornered, fillets: [{ vertex: 2, radius: 2 }] })).toEqual([])
   })
 
   it('a smoothed arc keeps its ends and end tangents; its middle radius shrinks', () => {
@@ -402,13 +408,13 @@ describe('DTO and commands', () => {
         partId: s.partId,
         shapeId: 'shape1',
         index: 0,
-        fillets: [{ vertex: 2, radius: '2' }],
+        fillets: [{ vertex: 2, radius: '200' }],
       },
       'model.invariant',
     )
     expect(e.issues.map((i) => [i.rule, i.path.join('.')])).toContainEqual([
-      'filletBezier',
-      'items.0.fillets.0.vertex',
+      'filletTooLarge',
+      'items.0.fillets.0.radius',
     ])
     const segs = [...items[0]!.segments!]
     segs[2] = { kind: 'bezier', c1: ['30', '45'], c2: ['10', '45'], to: ['0', '20'] }

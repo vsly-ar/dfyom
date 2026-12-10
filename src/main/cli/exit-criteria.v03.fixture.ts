@@ -221,7 +221,15 @@ export async function exitCriteriaV03Flow(call: Call, dir: string): Promise<Flow
   expect(placed.max.z).toBeCloseTo(-1, 1)
 
   // ── Criterion: import the SVG sections: two shapes, Béziers fitted to arcs, the deviation ─
-  const svg = (await ok<ShapeImport>('design.shape.import', { partId, path: ENCLOSURE_SVG })).value
+  // fitted (Keep curves off): X1's vertex numbers and goldens are the fitted drawing's; the same
+  // corners with curves kept take fillets too (shape-import.test.ts, D32 with curves kept, D-se-5)
+  const svg = (
+    await ok<ShapeImport>('design.shape.import', {
+      partId,
+      path: ENCLOSURE_SVG,
+      keepCurves: false,
+    })
+  ).value
   expect(svg.shapeIds).toEqual(['shape1', 'shape2'])
   expect(svg.report).toMatchObject({
     unit: 'mm',
