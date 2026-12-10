@@ -217,8 +217,11 @@ export interface ShapeViewProps {
    * takes).
    */
   readonly fillets?: readonly CanvasFillet[]
-  /** A value typed in a fillet note (Enter or focus leaving): one command, one undo step. */
-  onFilletCommit?(vertex: number, value: Quantity): void
+  /**
+   * A value typed in a fillet note (Enter or focus leaving) or its "Use R <max>" fix (DF513): one
+   * command, one undo step.
+   */
+  onFilletCommit?(vertex: number, source: string): void
   /** A refused fillet value dropped (Escape, Revert): the refusal ends (DF449). */
   onFilletRevert?(): void
   /**
@@ -279,6 +282,8 @@ export interface CanvasFillet {
   /** DF117: a refused text kept as "Not applied" (the note stays open with it), and its error. */
   readonly pending?: string | undefined
   readonly error?: string | undefined
+  /** DF513: with a too-large error, the largest radius the corner takes ("Use R 12.4 mm"). */
+  readonly useMax?: { readonly source: string; readonly label: string } | undefined
 }
 
 const positiveRadius = (q: Quantity): AppResult<Quantity> =>
@@ -1702,7 +1707,15 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         ? (props.fillets ?? []).map((f) => {
             const open = editingFillet === f.vertex || f.pending !== undefined
             const arc = handles.find((h) => h.id === `fillet.${f.vertex}`)
-            const at = notePlace(scr(f.at), arc ? scr(arc.at) : null, open, size, inset)
+            // DF513: an error widens the open note, so its text is not a word per line
+            const wide = open && f.error !== undefined
+            const at = notePlace(
+              scr(f.at),
+              arc ? scr(arc.at) : null,
+              wide ? 'wide' : open,
+              size,
+              inset,
+            )
             return (
               <div
                 key={f.vertex}
@@ -1716,7 +1729,11 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
                     focus={editingFillet === f.vertex}
                     onCommit={(q) => {
                       setEditingFillet(null)
-                      props.onFilletCommit?.(f.vertex, q)
+                      props.onFilletCommit?.(f.vertex, q.source)
+                    }}
+                    onUseMax={(source) => {
+                      setEditingFillet(null)
+                      props.onFilletCommit?.(f.vertex, source)
                     }}
                     onRevert={() => props.onFilletRevert?.()}
                     onClose={() => setEditingFillet(null)}
@@ -1761,8 +1778,11 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   )
 }
 
-/** A fillet note's box (px): closed, and open as a field (the `.pin` and `.pinEdit` sizes). */
-const NOTE_BOX = { closed: [88, 20], open: [160, 40] } as const
+/**
+ * A fillet note's box (px): closed, open as a field, and open with an error (DF513: wider, with
+ * its message and fix under it): the `.pin`, `.pinEdit` and `.pinEdit[data-wide]` sizes.
+ */
+const NOTE_BOX = { closed: [88, 20], open: [160, 40], wide: [256, 112] } as const
 
 /**
  * Where a fillet note goes beside its corner `at` (DF476, DF484): on the corner's outer side, away
@@ -1772,11 +1792,11 @@ const NOTE_BOX = { closed: [88, 20], open: [160, 40] } as const
 export function notePlace(
   at: Vec2,
   arc: Vec2 | null,
-  open: boolean,
+  open: boolean | 'wide',
   view: { readonly width: number; readonly height: number },
   inset: number,
 ): Vec2 {
-  const [w, h] = open ? NOTE_BOX.open : NOTE_BOX.closed
+  const [w, h] = open === 'wide' ? NOTE_BOX.wide : open ? NOTE_BOX.open : NOTE_BOX.closed
   const margin = 8
   const gap = 10
   const right = view.width - inset - margin
@@ -1817,12 +1837,14 @@ function FilletNoteInput({
   fillet,
   focus,
   onCommit,
+  onUseMax,
   onRevert,
   onClose,
 }: {
   fillet: CanvasFillet
   focus: boolean
   onCommit(value: Quantity): void
+  onUseMax(source: string): void
   onRevert(): void
   onClose(): void
 }): React.JSX.Element {
@@ -1838,6 +1860,7 @@ function FilletNoteInput({
       ref={ref}
       className={styles['pinEdit']}
       data-testid="shape-pin-edit"
+      data-wide={fillet.error !== undefined ? '' : undefined}
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDownCapture={(e) => {
         if (e.key !== 'Escape') return
@@ -1864,7 +1887,21 @@ function FilletNoteInput({
         validate={positiveRadius}
         messages={
           fillet.error !== undefined
-            ? [{ id: `error:fillet.${fillet.vertex}`, severity: 'error', text: fillet.error }]
+            ? [
+                {
+                  id: `error:fillet.${fillet.vertex}`,
+                  severity: 'error',
+                  text: fillet.error,
+                  ...(fillet.useMax !== undefined
+                    ? {
+                        fix: {
+                          label: fillet.useMax.label,
+                          onApply: () => onUseMax(fillet.useMax!.source),
+                        },
+                      }
+                    : {}),
+                },
+              ]
             : []
         }
         {...(fillet.pending !== undefined ? { pending: fillet.pending } : {})}

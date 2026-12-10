@@ -514,6 +514,12 @@
   width: 10rem;
 }
 
+/* DF513: with an error (and its "Use R …" fix and Not applied) the note is wider, so the
+   message reads in lines, not three or four words each */
+.pinEdit[data-wide] {
+  width: 16rem;
+}
+
 .pinPrefix {
   color: var(--text-muted);
   font: var(--weight-medium) var(--text-xs) / 1.75rem var(--font-ui);

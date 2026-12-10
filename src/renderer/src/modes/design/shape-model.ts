@@ -4,6 +4,7 @@
 // or item starts with, and where a command issue belongs. Commands do the checking.
 // Doc: docs/modes/design-v0.3.md#shape-definition, docs/conventions/ui.md#shape-editor
 import { itemQuantities, mapItem, withOffsetSources } from '../../../../core/design/shape'
+import { maxCornerRadius } from '../../../../core/design/shape-items'
 import type {
   ShapeDTO,
   ShapeItem,
@@ -342,6 +343,35 @@ export function lengthSourceUp(mm: number, units: UnitSystem): string {
   const digits = defaultPrecision(unit)
   const f = 10 ** digits
   return String(+(Math.ceil(v * f - 1e-6) / f).toFixed(digits))
+}
+
+/**
+ * A length (mm) as a bare source in the project unit, rounded **down** to the unit's display
+ * precision: a maximum written so that it still fits ("Use R <max>", DF513).
+ */
+export function lengthSourceDown(mm: number, units: UnitSystem): string {
+  const unit = units === 'mm' ? 'mm' : 'in'
+  const v = units === 'mm' ? mm : mm / 25.4
+  const digits = defaultPrecision(unit)
+  const f = 10 ** digits
+  return String(+(Math.floor(v * f + 1e-6) / f).toFixed(digits))
+}
+
+/**
+ * DF513: the fix of a path fillet refused as too large (`filletTooLarge`): the largest radius its
+ * corner takes with the other fillets in place (core `maxCornerRadius`), rounded down in the
+ * project unit; undefined when the corner takes none.
+ */
+export function filletMaxSource(
+  item: ItemNumbers | undefined,
+  vertex: number,
+  units: UnitSystem,
+): string | undefined {
+  if (item?.kind !== 'path') return undefined
+  const max = maxCornerRadius(item, vertex)
+  if (max === undefined || !(max > 0)) return undefined
+  const source = lengthSourceDown(max, units)
+  return Number(source) > 0 ? source : undefined
 }
 
 /** A length in the project unit as a bare source (the bare-number unit of the project). */

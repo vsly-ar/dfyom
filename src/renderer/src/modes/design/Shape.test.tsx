@@ -365,7 +365,7 @@ describe('shape editor', () => {
       await waitFor(() => expect(invalid()).toBeInTheDocument())
       expect(field('Length')).toHaveValue('-5')
       // DF117: the refused text is marked "Not applied" at its field
-      expect(within(inspector()).getByText('Not applied: the part still uses 40')).toBeVisible()
+      expect(within(inspector()).getByText('Not applied: the part still uses 40 mm')).toBeVisible()
     }
     await refuse()
     // typed back to the stored value: nothing to send, and the error state ends
@@ -841,6 +841,29 @@ describe('shape editor', () => {
     await waitFor(() => expect(within(editor()).queryByTestId('shape-invalid')).toBeNull())
     expect(within(editor()).queryByTestId('shape-pin-edit')).toBeNull()
     expect(within(editor()).getByTestId('shape-pin')).toHaveTextContent(/^R 1\.60/)
+  })
+
+  it('DF513: a too-large fillet note is wide, says the unit and offers Use R max', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    await filletOnSegment1(user)
+    const radius = () => (shape().items[0] as Filleted).fillets?.[0]?.radius.source
+    await waitFor(() => expect(radius()).toBe('1.6'))
+    await user.click(await within(editor()).findByTestId('shape-pin'))
+    const input = () => within(editor()).getByLabelText('Segment 1 Fillet', { selector: 'input' })
+    await waitFor(() => expect(input()).toHaveFocus())
+    await user.keyboard('100{Enter}')
+    const note = await within(editor()).findByTestId('shape-pin-edit')
+    expect(note).toHaveAttribute('data-wide')
+    expect(await within(note).findByText('Not applied: the part still uses 1.6 mm')).toBeVisible()
+    const fix = within(note).getByRole('button', { name: /^Use R \d+(\.\d+)? mm$/ })
+    const max = Number(/R ([\d.]+)/.exec(fix.textContent ?? '')![1])
+    expect(max).toBeGreaterThan(1.6)
+    expect(max).toBeLessThan(100)
+    await user.click(fix)
+    await waitFor(() => expect(Number(radius())).toBe(max))
+    await waitFor(() => expect(within(editor()).queryByTestId('shape-invalid')).toBeNull())
   })
 
   it('drags the fillet handle on its arc: one gesture, clamped to the corner (DF484)', async () => {

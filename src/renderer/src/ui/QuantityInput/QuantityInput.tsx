@@ -936,6 +936,12 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     : false
   const suffix =
     showComputed || writtenUnit ? undefined : UNIT_LABEL[defaultUnit] || unitLabel || undefined
+  // DF513: the stored value in "Not applied" with its unit when it is a bare number ("8 mm")
+  const storedUnit = UNIT_LABEL[defaultUnit] || unitLabel
+  const storedText =
+    storedUnit && /^[-+−]?(\d+\.?\d*|\.\d+)$/.test(stored.trim())
+      ? `${stored.trim()}${defaultUnit === 'deg' ? '' : ' '}${storedUnit}`
+      : stored
 
   const mark = explained?.mark
   const overlay = mark ? (
@@ -1130,7 +1136,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
                 {
                   id: 'quantity.notApplied',
                   severity: 'info' as const,
-                  text: quantityText.notApplied(stored),
+                  text: quantityText.notApplied(storedText),
                   ...(onRevert
                     ? { fix: { label: quantityText.revert(), onApply: revertPending, plain: true } }
                     : {}),
@@ -1149,7 +1155,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
             : []),
         ]}
         readOnly={readOnly}
-        {...(pendingShown && !readOnly ? { pending: quantityText.notAppliedTip(stored) } : {})}
+        {...(pendingShown && !readOnly ? { pending: quantityText.notAppliedTip(storedText) } : {})}
         className={className}
         {...(supportHost !== undefined ? { supportHost } : {})}
       >

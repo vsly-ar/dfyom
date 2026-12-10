@@ -60,6 +60,7 @@ import {
 } from './useShapeEdits'
 import {
   fieldUpdate,
+  filletMaxSource,
   itemNumbers,
   itemSources,
   lengthSourceUp,
@@ -549,6 +550,15 @@ export function ItemQuantity({
   const issue = ownError ? undefined : ctx.errors?.issueByField.get(key)
   const min = issue?.rule === 'arcRadius' ? issue.params?.['min'] : undefined
   const minSource = typeof min === 'number' ? lengthSourceUp(min, ctx.part.units) : undefined
+  // DF513: a path fillet too large for its corner offers the largest radius the corner takes
+  const filletVertex =
+    issue?.rule === 'filletTooLarge' && path[0] === 'fillets' && ctx.dto.kind === 'path'
+      ? ctx.dto.fillets?.[Number(path[1])]?.vertex
+      : undefined
+  const maxSource =
+    filletVertex === undefined
+      ? undefined
+      : filletMaxSource(itemNumbers(ctx.dto), filletVertex, ctx.part.units)
   const messages: FieldMessage[] = error
     ? [
         {
@@ -562,7 +572,14 @@ export function ItemQuantity({
                   onApply: () => commit(minSource),
                 },
               }
-            : {}),
+            : maxSource !== undefined
+              ? {
+                  fix: {
+                    label: t.useMaxRadius(maxSource, ctx.part.units),
+                    onApply: () => commit(maxSource),
+                  },
+                }
+              : {}),
         },
       ]
     : []

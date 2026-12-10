@@ -39,6 +39,7 @@ import {
   definitionNumbers,
   endVertex,
   fieldUpdate,
+  filletMaxSource,
   issueItem,
   itemNumbers,
   itemSources,
@@ -229,14 +230,14 @@ function ShapeEditorView({
       selected={sel}
       segment={segment}
       fillets={fillets}
-      onFilletCommit={(vertex, q) => {
+      onFilletCommit={(vertex, source) => {
         // DF484: the note's value as the popover's field would send it (same refusal key)
         const fi = filletIndex(selItem, vertex)
         if (selItem === undefined || fi < 0) return
         const path = ['fillets', fi, 'radius'] as const
-        void edits.sendItem(sel, fieldUpdate(selItem, path, q.source), undefined, {
+        void edits.sendItem(sel, fieldUpdate(selItem, path, source), undefined, {
           key: path.join('.'),
-          source: q.source,
+          source,
         })
       }}
       onFilletRevert={edits.revert}
@@ -318,6 +319,9 @@ export function canvasFillets(
     const key = `fillets.${fi}.radius`
     const mine = refusal?.errors.index === index ? refusal : undefined
     const startRow = v === 0 && closingLine
+    // DF513: a radius too large for the corner offers the largest it takes (as an arc's Use R min)
+    const tooLarge = mine?.errors.issueByField.get(key)?.rule === 'filletTooLarge'
+    const max = tooLarge ? filletMaxSource(item, v, units) : undefined
     return [
       {
         vertex: v,
@@ -330,6 +334,10 @@ export function canvasFillets(
         defaultUnit: defaultUnit('length', units),
         pending: mine?.field?.key === key ? mine.field.source : undefined,
         error: mine?.errors.byField.get(key),
+        useMax:
+          max === undefined
+            ? undefined
+            : { source: max, label: m.inspector.useMaxRadius(max, units) },
       },
     ]
   })

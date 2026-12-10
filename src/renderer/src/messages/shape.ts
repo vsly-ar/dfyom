@@ -172,6 +172,8 @@ export const shapeMessages = {
     noneZero: '0',
     /** SCQ13 (DF487): the fix of an arc radius below half the chord: its half circle. */
     useMinRadius: (source: string, units: UnitSystem) => `Use R ${source} ${unitLabel(units)}`,
+    /** DF513: the fix of a fillet too large for its corner: the largest radius it takes. */
+    useMaxRadius: (source: string, units: UnitSystem) => `Use R ${source} ${unitLabel(units)}`,
     summary: 'Shape',
     area: 'Area',
     size: 'Size',
