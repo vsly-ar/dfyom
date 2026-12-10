@@ -2000,6 +2000,8 @@ export const designMessages = {
       rotationNone: '0°',
       mirror: 'Mirror (flip x)',
       scale: 'Scale',
+      /** DF515: identical shape warnings as one ("Sharp inside corner ×2"). */
+      counted: (title: string, n: number) => `${title} ×${n}`,
       roundCorners: (r: string) => `Round corners to ≥ ${r}`,
       roundCornersFit: (r: string) => `Round corners to ${r} (largest that fits)`,
       roundFitSmaller: (fit: string, tool: string) =>

@@ -254,30 +254,32 @@ export function ShapePicker({
         (e) => (e.path === 'shape' || e.path.startsWith('shape.')) && !FIELD_PATHS.has(e.path),
       )
       .map((e, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: e.text })),
-    ...ctx.warnings
-      .filter(
-        (w) =>
-          w.parameter === 'shape' &&
-          (shape.kind === 'named' || isCornerWarning(w) || isRotated(shape)),
-      )
-      .map((w, i): FieldMessage => {
-        const corner = cornerFix(w)
-        const fix = corner?.fix
-        const base = dfmMessages.text(w, ctx.units, dfmNames(ctx.part.dto))
-        const noFix =
-          isCornerWarning(w) && corner === undefined && shape.kind === 'named' && !ctx.readOnly
-        return {
-          id: `${w.code}:${i}`,
-          severity: dfmMessages.tier(w),
-          title: dfmMessages.title(w),
-          text: noFix
-            ? `${base} ${p.noRoundFix}`
-            : corner?.note !== undefined
-              ? `${base} ${corner.note}`
-              : base,
-          ...(fix ? { fix } : {}),
-        }
-      }),
+    ...mergeSame(
+      ctx.warnings
+        .filter(
+          (w) =>
+            w.parameter === 'shape' &&
+            (shape.kind === 'named' || isCornerWarning(w) || isRotated(shape)),
+        )
+        .map((w, i): FieldMessage => {
+          const corner = cornerFix(w)
+          const fix = corner?.fix
+          const base = dfmMessages.text(w, ctx.units, dfmNames(ctx.part.dto))
+          const noFix =
+            isCornerWarning(w) && corner === undefined && shape.kind === 'named' && !ctx.readOnly
+          return {
+            id: `${w.code}:${i}`,
+            severity: dfmMessages.tier(w),
+            title: dfmMessages.title(w),
+            text: noFix
+              ? `${base} ${p.noRoundFix}`
+              : corner?.note !== undefined
+                ? `${base} ${corner.note}`
+                : base,
+            ...(fix ? { fix } : {}),
+          }
+        }),
+    ),
   ]
 
   return (
@@ -385,4 +387,30 @@ export function isRotated(shape: {
   if (shape.kind !== 'rectangle' || shape.rotation === undefined) return false
   const q = quantityOf(shape.rotation as Parameters<typeof quantityOf>[0])
   return q !== undefined && q.canonical !== 0
+}
+
+/**
+ * DF515 (UX report C17): identical shape warnings (the same tier, title and sentence, no fix of
+ * their own: two sharp inside corners) are one message with the count ("Sharp inside corner ×2"),
+ * not the same line twice.
+ */
+export function mergeSame(messages: readonly FieldMessage[]): FieldMessage[] {
+  const groups = new Map<string, { message: FieldMessage; count: number }>()
+  const out: { message: FieldMessage; count: number }[] = []
+  for (const m of messages) {
+    const key = m.fix === undefined ? [m.severity, m.title ?? '', m.text].join('\u0000') : undefined
+    const g = key === undefined ? undefined : groups.get(key)
+    if (g !== undefined) {
+      g.count += 1
+      continue
+    }
+    const entry = { message: m, count: 1 }
+    out.push(entry)
+    if (key !== undefined) groups.set(key, entry)
+  }
+  return out.map(({ message, count }) =>
+    count === 1 || message.title === undefined
+      ? message
+      : { ...message, title: p.counted(message.title, count) },
+  )
 }
