@@ -32,7 +32,7 @@ const importTips = {
   },
   keepCurves: {
     what: 'Keeps Bézier curves editable; cut within 0.01 mm.',
-    why: 'Off fits them with arcs. A corner beside a curve takes no fillet.',
+    why: 'A corner beside a kept curve takes no fillet; off fits curves with arcs.',
     more: MORE('svg-and-dxf-options'),
   },
   face: {

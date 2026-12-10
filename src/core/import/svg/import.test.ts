@@ -280,8 +280,7 @@ describe('clean-up and report', () => {
   it('reads the S1 corpus: heart (cusp corner), gear (exact arcs)', () => {
     const heart = ok(fixture('heart.svg'))
     validShapes(heart)
-    expect(heart.report.beziersKept).toBe(6) // Keep curves (DF457)
-    expect(ok(fixture('heart.svg'), { keepCurves: false }).report.beziersFitted).toBe(6)
+    expect(heart.report.beziersFitted).toBe(6)
     expect(heart.report.arcs).toBe(40)
     const gear = ok(fixture('gear.svg'))
     validShapes(gear)

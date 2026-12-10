@@ -72,7 +72,7 @@ export interface ImportOptions {
   readonly unit: SvgUnit
   readonly split: SvgSplit | 'layer'
   readonly fitPolylines?: boolean
-  /** SVG: Béziers kept as curves (DF457; default on). */
+  /** SVG: Béziers kept as curves (DF457; default off, D-se-3). */
   readonly keepCurves?: boolean
   readonly face?: DxfFace
   readonly seenFrom?: 'top' | 'bottom'
@@ -282,7 +282,7 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
   const [unit, setUnit] = useState<SvgUnit>(dxf ? 'mm' : 'px96')
   const [split, setSplit] = useState<SvgSplit | 'layer'>(dxf ? 'layer' : 'element')
   const [fit, setFit] = useState(true)
-  const [keep, setKeep] = useState(true)
+  const [keep, setKeep] = useState(false)
   const [face, setFace] = useState<DxfFace>('stock.top')
   const [seenFrom, setSeenFrom] = useState<'top' | 'bottom'>('top')
   const [place, setPlace] = useState<'center' | 'origin' | 'corner'>('center')

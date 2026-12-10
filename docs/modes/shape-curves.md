@@ -12,11 +12,12 @@ Everything not said here stays as in [design-v0.3.md](design-v0.3.md) and [shape
 
 ## Decisions
 
-| Id     | Decision (user, 2026-12-10)                                                                                                                                                               | Section                             |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| D-se-1 | `path` items gain a cubic **`bezier { c1, c2, to }`** segment, control points in the shape frame, stored exactly; resolved to arcs and lines by biarc fitting within the chord tolerance. | [Bézier segment](#1-bézier-segment) |
-| D-se-2 | Arcs and corner fillets gain a **smoothness option** producing a curvature-continuous ("squircle") blend, also resolved by biarc fitting.                                                 | [Smooth corners](#2-smooth-corners) |
-| D-scq  | SCQ1–SCQ15 settled as recommended (user did not object, 2026-12-10).                                                                                                                      | [Open questions](#open-questions)   |
+| Id     | Decision (user, 2026-12-10)                                                                                                                                                                                                                                                | Section                             |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| D-se-1 | `path` items gain a cubic **`bezier { c1, c2, to }`** segment, control points in the shape frame, stored exactly; resolved to arcs and lines by biarc fitting within the chord tolerance.                                                                                  | [Bézier segment](#1-bézier-segment) |
+| D-se-2 | Arcs and corner fillets gain a **smoothness option** producing a curvature-continuous ("squircle") blend, also resolved by biarc fitting.                                                                                                                                  | [Smooth corners](#2-smooth-corners) |
+| D-scq  | SCQ1–SCQ15 settled as recommended (user did not object, 2026-12-10).                                                                                                                                                                                                       | [Open questions](#open-questions)   |
+| D-se-3 | Keep curves is **off** by default (amends SCQ4, 2026-12-10, orchestrator): a fillet beside a kept Bézier is refused (SCQ3), which would break filleting a sharp corner of an imported drawing (X1, D32). On by default once a fillet beside a Bézier is supported (later). | [Imports](#imports)                 |
 
 ## 1. Bézier segment
 
@@ -82,7 +83,7 @@ Builds on [ui.md § Shape Editor](../conventions/ui.md#shape-editor); ui.md gets
 
 ### Imports
 
-- **SVG:** `path-data.ts` already turns `C`, `S` (reflected first control point resolved), `Q` and `T` into cubics (quadratics elevated exactly) and transforms them before fitting. With **Keep curves** ([SCQ4](#open-questions)) `svgShapeItems` writes each cubic as a `bezier` segment (control points transformed by the same affine map: exact, as Béziers are affine-invariant; sources rounded to 1 nm as now) instead of its fitted arcs. Elliptical arcs stay biarcs (circular ones exact arcs): an ellipse is not a segment kind. Lines stay lines. Exceptions where the import keeps fitted elements:
+- **SVG:** `path-data.ts` already turns `C`, `S` (reflected first control point resolved), `Q` and `T` into cubics (quadratics elevated exactly) and transforms them before fitting. With **Keep curves** ([SCQ4](#open-questions), off by default: [D-se-3](#decisions)) `svgShapeItems` writes each cubic as a `bezier` segment (control points transformed by the same affine map: exact, as Béziers are affine-invariant; sources rounded to 1 nm as now) instead of its fitted arcs. Elliptical arcs stay biarcs (circular ones exact arcs): an ellipse is not a segment kind. Lines stay lines. Exceptions where the import keeps fitted elements:
   - a loop the **fill repair** split (the repair works on fitted elements); counted in the report as now;
   - `<polyline>`/`<polygon>` refits (lines in, tangent arcs out, unchanged).
   - The report's "Béziers fitted" becomes "Béziers kept" / "fitted" per case; the max deviation still covers every fitted curve (now measured when the shape resolves for the kept ones).
@@ -166,13 +167,14 @@ Done 2026-12-10 (core and agent API; the fields and handles are DF456).
 
 ### Implementation (DF457)
 
-Done 2026-12-10: `keepCurves` on `importSvg` and `design.shape.import` (default on, the SVG options dialog's **Keep curves**), `src/core/import/svg/keep-curves.ts`; rules in [shapes.md § SVG import](../architecture/shapes.md#svg-import).
+Done 2026-12-10: `keepCurves` on `importSvg` and `design.shape.import` and the SVG options dialog's **Keep curves** checkbox, **off by default** ([D-se-3](#decisions)); `src/core/import/svg/keep-curves.ts`; rules in [shapes.md § SVG import](../architecture/shapes.md#svg-import).
 
 - **Kept only when exact:** besides fill-repaired loops and polyline refits, a chain where the importer merged tiny pieces or micro corners, an open path split at `data-level` stops, and a subpath with a Bézier the shape would refuse (`segmentTooShort`, `bezierDegenerate`) keep their fitted elements. The kept outline resolves through the same fitter, so it matches the fitted import within the chord tolerance (tested on the enclosure drawing).
 - **Report:** `beziersFitted` counts only the curves fitted at import; `beziersKept` (absent when 0) the kept ones; the dialog shows "Curves kept".
-- **Fillets:** a corner between a kept Bézier and a line takes no fillet (`filletBezier`, SCQ3). The enclosure drawing's two sharp cavity corners (X1, D32) are such corners: the v0.3 exit flow and golden-path e2e import with Keep curves off, as a user filleting those corners would. Re-imports repeat the recorded option; a record from before DF457 has none and fits.
-- **Goldens:** `exit-criteria-lid.nc` (v0.4, default on) changed in four words by 1 µm (one arc end and its centre offset at a tab-ramp split, from the 1 nm rounding of the stored control points); every other golden is unchanged (v0.3 imports fitted; the other flows do not import an SVG with curves).
-- **Agent API:** `keepCurves` arg with a short description (`tools/list` 119 782 → 119 872 chars, +90; budget 120 000).
+- **Fillets:** a corner between a kept Bézier and a line takes no fillet (`filletBezier`, SCQ3). The enclosure drawing's two sharp cavity corners (X1, D32) are such corners, hence the default. Re-imports repeat the recorded option (always recorded); a record without it fits.
+- **Goldens:** unchanged (the default fits as before).
+- **Agent API:** `keepCurves` arg with a short description (`tools/list` 119 782 → 119 873 chars; budget 120 000).
+- **Later:** a fillet beside a Bézier (trimming the curve at the fillet's tangent point, or a fillet into the curve's fitted chain kept valid), then Keep curves on by default.
 
 ## Open questions
 
@@ -183,7 +185,7 @@ All settled on the recommendation ([D-scq](#decisions), 2026-12-10); the column 
 | SCQ1  | Name of the kind and its UI label                     | Data and API `bezier` (the industry term, matches SVG/DXF tooling); UI label **Curve** (shorter, no diacritic in a `Select`).                                                                            |
 | SCQ2  | Smooth vs corner points: stored flag or derived?      | **Derived** from the geometry (collinear tangents within 0.1°); drags keep a smooth vertex smooth, `Ctrl`/`Cmd` breaks it, row menu "Make smooth"/"Make corner". No symmetric (equal-length) mode in v1. |
 | SCQ3  | Fillets at a vertex next to a Bézier                  | **Refuse** (`filletBezier`): trimming into a fitted chain would make validity depend on fitting internals. Shape the corner with the handles.                                                            |
-| SCQ4  | SVG import: keep Béziers or fit them, and the default | Option **Keep curves**, **on** by default for new imports: the stored shape is small and editable; fill-repaired loops and polyline refits stay fitted. Goldens re-recorded.                             |
+| SCQ4  | SVG import: keep Béziers or fit them, and the default | Option **Keep curves**; recommended on by default, **amended to off** ([D-se-3](#decisions)) until a fillet beside a Bézier is supported. Fill-repaired loops and polyline refits stay fitted.           |
 | SCQ5  | DXF splines as Béziers                                | **Later**: keep the polyline fit now; non-rational cubic splines to Bézier segments under the same option when someone edits a DXF curve.                                                                |
 | SCQ6  | Smoothing math                                        | **Clothoid transitions + middle arc** (true G2, monotone curvature, no tuning constant, smallest radius = r). Not cubic Figma-style blends, not a superellipse.                                          |
 | SCQ7  | User parameter                                        | One **Smoothing 0–100 %** (stored 0–1 scalar) per fillet, per rectangle/polygon (`cornerSmooth`) and per arc segment; default 0. No shape-wide setting.                                                  |

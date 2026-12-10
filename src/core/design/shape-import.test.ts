@@ -85,8 +85,7 @@ describe('design.shape.import', () => {
       unitAssumed: false,
       size: { width: 250, height: 178 },
       imported: { path: 2 },
-      beziersFitted: 0,
-      beziersKept: 22,
+      beziersFitted: 22,
       loops: 2,
       openPaths: 0,
       warnings: [],
@@ -107,8 +106,7 @@ describe('design.shape.import', () => {
       expect(sh.items).toHaveLength(1)
       const item = sh.items[0]!
       expect(item.kind === 'path' && item.closed).toBe(true)
-      // the drawn segments (Keep curves): a line or a Bézier each, not their fitted arcs
-      expect(item.kind === 'path' && item.segments.length).toBeGreaterThan(10)
+      expect(item.kind === 'path' && item.segments.length).toBeGreaterThan(20)
       expect(get(s, sh.id).resolved?.kind).toBe('region')
     }
     // the cavity lies inside the outline
@@ -127,9 +125,7 @@ describe('design.shape.import', () => {
 
   it('reports the cavity smallest inside radius as its pocket corners: 0, then its fillets', async () => {
     const s = await setup()
-    // the corners sit next to the curved walls: filleting them needs the fitted import (a
-    // fillet beside a kept Bézier is refused, SCQ3)
-    await importSvg(s, { path: ENCLOSURE, keepCurves: false })
+    await importSvg(s, { path: ENCLOSURE })
     const radius = (id: string) =>
       (
         expectOk(s.d.query('design.shape.get', { partId: s.partId, shapeId: id }, ui)).value as {
@@ -225,9 +221,17 @@ describe('design.shape.import', () => {
 })
 
 describe('Keep curves (DF457)', () => {
-  it('stores the Béziers as bezier segments, records the option; fillets beside them are refused', async () => {
+  it('off by default (D-se-3): fitted, the option recorded', async () => {
     const s = await setup()
     await importSvg(s, { path: ENCLOSURE })
+    const cavity = shapes(s)[1]!.items[0]!
+    expect(cavity.kind === 'path' && cavity.segments.some((g) => g.kind === 'bezier')).toBe(false)
+    expect(shapes(s)[1]!.source?.options).toMatchObject({ keepCurves: false })
+  })
+
+  it('on: stores the Béziers as bezier segments, records the option; fillets beside them are refused', async () => {
+    const s = await setup()
+    await importSvg(s, { path: ENCLOSURE, keepCurves: true })
     const cavity = shapes(s)[1]!.items[0]!
     if (cavity.kind !== 'path') throw new Error('path expected')
     const kinds = cavity.segments.map((g) => g.kind)
@@ -235,7 +239,7 @@ describe('Keep curves (DF457)', () => {
     expect(kinds.filter((k) => k === 'arc')).toEqual([])
     expect(shapes(s)[1]!.source?.options).toMatchObject({ keepCurves: true })
     // the same outline as the fitted import, to the chord tolerance
-    const fitted = await importSvg(s, { path: ENCLOSURE, keepCurves: false })
+    const fitted = await importSvg(s, { path: ENCLOSURE })
     const a = get(s, 'shape2').resolved!
     const b = get(s, fitted.shapeIds[1]!).resolved!
     expect(Math.abs(a.area - b.area)).toBeLessThan(0.01 * 600)
@@ -252,9 +256,9 @@ describe('Keep curves (DF457)', () => {
     expect(e.issues.map((i) => i.rule)).toContain('filletBezier')
   })
 
-  it('an update repeats the option; a record from before it was fitted', async () => {
+  it('an update repeats the option; a record without it fits', async () => {
     const s = await setup()
-    await importSvg(s, { path: ENCLOSURE })
+    await importSvg(s, { path: ENCLOSURE, keepCurves: true })
     const doc = structuredClone(s.d.doc)
     const read = (d: typeof doc) =>
       expectOk(updateArgs(d, { partId: s.partId, update: { shapeIds: ['shape1'] } }, 'test'))

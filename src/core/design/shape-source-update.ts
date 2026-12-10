@@ -99,7 +99,7 @@ export function updateArgs(
     first ??= l
   }
   const stored = ReadOptionsSchema.safeParse(first!.options ?? {})
-  // an SVG imported before Keep curves (DF457) was fitted: its update fits again
+  // a record without Keep curves (DF457) fits, the default
   const options: Partial<FileImportArgs> = stored.success
     ? { ...stored.data, keepCurves: stored.data.keepCurves ?? false }
     : {}

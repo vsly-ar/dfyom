@@ -19,7 +19,8 @@ import type { KeptCurves } from './keep-curves'
 const port = nodeRegion2d()
 const MM = 'xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"'
 const doc = (body: string): string => `<svg ${MM}>${body}</svg>`
-const items = (svg: string, o: SvgImportOptions = {}): SvgShapeItem[] =>
+const KEEP = { keepCurves: true } as const
+const items = (svg: string, o: SvgImportOptions = KEEP): SvgShapeItem[] =>
   importSvg(svg, o)
     .unwrap()
     .shapes.flatMap((s) => s.items)
@@ -48,7 +49,7 @@ const chainOf = (i: SvgShapeItem): readonly Element[] =>
 const DROP = '<path d="M10,80 L90,80 C90,40 60,10 50,10 C40,10 10,40 10,80 Z"/>'
 
 describe('Keep curves in the SVG import (DF457)', () => {
-  it('keeps the cubics of a drawn loop, on by default; the fitted chain matches them', () => {
+  it('keeps the cubics of a drawn loop; the fitted chain matches them', () => {
     const [item] = items(doc(DROP))
     expect(item!.kind).toBe('loop')
     const c = item!.curves!
@@ -61,7 +62,7 @@ describe('Keep curves in the SVG import (DF457)', () => {
     // closed: the last step ends at the start exactly
     const last = c.steps[c.steps.length - 1]!
     expect(last.kind === 'bezier' && last.to).toEqual(c.start)
-    const r = importSvg(doc(DROP)).unwrap().report
+    const r = importSvg(doc(DROP), KEEP).unwrap().report
     expect(r.beziersKept).toBe(2)
     expect(r.beziersFitted).toBe(0)
   })
@@ -81,10 +82,10 @@ describe('Keep curves in the SVG import (DF457)', () => {
     expect(a).toBeGreaterThan(0)
   })
 
-  it('keepCurves: false fits them as before', () => {
-    const [item] = items(doc(DROP), { keepCurves: false })
+  it('off by default (D-se-3): fitted as before', () => {
+    const [item] = items(doc(DROP), {})
     expect(item!.curves).toBeUndefined()
-    const r = importSvg(doc(DROP), { keepCurves: false }).unwrap().report
+    const r = importSvg(doc(DROP)).unwrap().report
     expect(r.beziersFitted).toBe(2)
     expect(r.beziersKept).toBeUndefined()
   })
@@ -92,7 +93,7 @@ describe('Keep curves in the SVG import (DF457)', () => {
   it('a loop the fill rebuilt, lines only, and a polygon keep their fitted elements', () => {
     // two overlapping drops: the fill repairs them into one loop
     const twin = doc(`${DROP}<path d="M30,80 L110,80 C110,40 80,10 70,10 C60,10 30,40 30,80 Z"/>`)
-    const r = importSvg(twin, { split: 'file' }).unwrap()
+    const r = importSvg(twin, { ...KEEP, split: 'file' }).unwrap()
     expect(r.report.loopsRepaired).toBeGreaterThan(0)
     expect(r.shapes.flatMap((s) => s.items).every((i) => i.curves === undefined)).toBe(true)
     expect(items(doc('<path d="M10,10 L90,10 L90,90 Z"/>'))[0]!.curves).toBeUndefined()
@@ -121,7 +122,7 @@ describe('Keep curves in the SVG import (DF457)', () => {
   })
 
   it('the shape items resolve to the fitted outline within the chord tolerance', () => {
-    const shape = importSvg(doc(DROP)).unwrap().shapes[0]!
+    const shape = importSvg(doc(DROP), KEEP).unwrap().shapes[0]!
     const kept = expectOk(svgShapeItems(shape, 'mm'))
     const p = kept[0]!
     expect(p.kind === 'path' && p.segments.map((s) => s.kind)).toEqual(['line', 'bezier', 'bezier'])

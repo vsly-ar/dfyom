@@ -53,7 +53,7 @@ export interface FileImportArgs {
   readonly split?: 'element' | 'layer' | 'file' | 'loop' | undefined
   readonly joinTolerance?: number | undefined
   readonly fitPolylines?: boolean | undefined
-  /** SVG: Béziers as `bezier` segments (DF457); default true. */
+  /** SVG: Béziers as `bezier` segments (DF457); default false (D-se-3). */
   readonly keepCurves?: boolean | undefined
   readonly fitTolerance?: number | undefined
   readonly layers?: readonly string[] | undefined
@@ -194,12 +194,12 @@ export async function prepareFile(
     ctx,
     path,
     'svg',
-    // keepCurves always recorded, so an update repeats it (records without it were fitted)
+    // keepCurves always recorded, so an update repeats it (records without it fit)
     readOptions({
       unit: args.unit,
       split,
       fitPolylines: args.fitPolylines,
-      keepCurves: args.keepCurves ?? true,
+      keepCurves: args.keepCurves ?? false,
     }),
   )
   return Ok({ kind: 'svg' as const, svg: r.unwrap(), link })

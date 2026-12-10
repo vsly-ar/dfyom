@@ -66,7 +66,8 @@ export interface SvgImportOptions {
    */
   readonly fitPolylines?: boolean
   /**
-   * Keep cubic and quadratic Béziers as curves (`curves` on the items, DF457; default on): the
+   * Keep cubic and quadratic Béziers as curves (`curves` on the items, DF457; default off until a
+   * fillet beside a Bézier is supported, D-se-3): the
    * shape stores them exactly. Loops the fill rebuilt, polyline refits, chains with merged tiny
    * pieces and open paths split at level stops keep their fitted elements.
    */
@@ -835,7 +836,7 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
 
   const stats: ChainStats = emptyStats()
   const fitPolylines = options.fitPolylines ?? true
-  const keepCurves = options.keepCurves ?? true
+  const keepCurves = options.keepCurves ?? false
   let kept = 0
   const poly = emptyPolylineStats()
   const shapes: SvgShape[] = []
