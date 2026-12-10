@@ -733,6 +733,13 @@ class Field {
  * where it can be, and only if it is at most `ratio` × the straight distance (FreeCAD's keep tool
  * down ratio); else none (the link goes over the top). The ends are trusted: the tool stood at
  * the first (its disc cut there), the cut that starts at the last begins there.
+ *
+ * DF436: the search's costs are whole `LINK_COST_UNIT`s of a spacing (a diagonal step
+ * `LINK_DIAGONAL` of them), so equally long grid ways cost exactly the same whatever order their
+ * steps were summed in, and their ties go to the lower node. With float costs the many equal ways
+ * of an 8-neighbour grid were told apart by last-bit rounding, which follows the ends' last bits,
+ * and those differ across machines (V8's Math.sin/cos/atan2 differ in the last bit between arm64
+ * and x64): the same plan then took another way on Linux CI than on macOS.
  */
 interface LinkPlanner {
   /** The way from `a` to `b` (its first point `a`, its last `b`), or undefined. */
@@ -741,9 +748,16 @@ interface LinkPlanner {
   changed(): void
 }
 
+/** DF436: the link search's cost unit, a spacing's fraction (a power of two: exact). */
+const LINK_COST_UNIT = 1024
+/** DF436: a diagonal step's cost in units (√2 rounded up: a diagonal never looks shorter than it is). */
+const LINK_DIAGONAL = Math.ceil(LINK_COST_UNIT * Math.SQRT2)
+
 function linkPlanner(f: Field, R: number, cell: number, inset: number): LinkPlanner {
   const g = f.g
   const spacing = Math.max(cell, Math.sqrt(8 * R * inset * 0.8) / Math.SQRT2)
+  /** A length in whole cost units (DF436). */
+  const units = (mm: number) => Math.round((mm / spacing) * LINK_COST_UNIT)
   const ni = Math.max(1, Math.ceil((g.nu * cell) / spacing))
   const nj = Math.max(1, Math.ceil((g.nv * cell) / spacing))
   const n = ni * nj
@@ -790,7 +804,7 @@ function linkPlanner(f: Field, R: number, cell: number, inset: number): LinkPlan
       }
     return out.sort((x, y) => x.d - y.d || x.k - y.k).map((x) => x.k)
   }
-  // a binary heap of nodes by f = g + h (ties to the lower node: deterministic)
+  // a binary heap of nodes by f = g + h in whole units (ties to the lower node: deterministic)
   const heap: number[] = []
   const fs: number[] = []
   const before = (fa: number, ka: number, fb: number, kb: number) =>
@@ -831,14 +845,14 @@ function linkPlanner(f: Field, R: number, cell: number, inset: number): LinkPlan
     return top
   }
   const STEPS: readonly (readonly [number, number, number])[] = [
-    [1, 0, 1],
-    [-1, 0, 1],
-    [0, 1, 1],
-    [0, -1, 1],
-    [1, 1, Math.SQRT2],
-    [-1, 1, Math.SQRT2],
-    [1, -1, Math.SQRT2],
-    [-1, -1, Math.SQRT2],
+    [1, 0, LINK_COST_UNIT],
+    [-1, 0, LINK_COST_UNIT],
+    [0, 1, LINK_COST_UNIT],
+    [0, -1, LINK_COST_UNIT],
+    [1, 1, LINK_DIAGONAL],
+    [-1, 1, LINK_DIAGONAL],
+    [1, -1, LINK_DIAGONAL],
+    [-1, -1, LINK_DIAGONAL],
   ]
   return {
     changed: () => {
@@ -854,9 +868,10 @@ function linkPlanner(f: Field, R: number, cell: number, inset: number): LinkPlan
       search++
       heap.length = 0
       fs.length = 0
-      const h = (k: number) => Math.hypot(nodeX(k) - b[0], nodeY(k) - b[1])
+      const h = (k: number) => units(Math.hypot(nodeX(k) - b[0], nodeY(k) - b[1]))
+      const cap = units(1.09 * most + 4 * spacing)
       for (const k of starts) {
-        const g0 = Math.hypot(nodeX(k) - a[0], nodeY(k) - a[1])
+        const g0 = units(Math.hypot(nodeX(k) - a[0], nodeY(k) - a[1]))
         seen[k] = search
         gScore[k] = g0
         from[k] = -1
@@ -867,8 +882,8 @@ function linkPlanner(f: Field, R: number, cell: number, inset: number): LinkPlan
         const fk = fs[0]!
         const k = pop()
         // the grid's way is at most ≈ 8 % longer than the straightest one (pulled below)
-        if (fk > 1.09 * most + 4 * spacing) break
-        if (fk > gScore[k]! + h(k) + 1e-9) continue
+        if (fk > cap) break
+        if (fk > gScore[k]! + h(k)) continue
         if (goals.has(k)) {
           end = k
           break
@@ -881,7 +896,7 @@ function linkPlanner(f: Field, R: number, cell: number, inset: number): LinkPlan
           const jj = j + dj
           if (ii < 0 || jj < 0 || ii >= ni || jj >= nj) continue
           const q = jj * ni + ii
-          const gq = gk + w * spacing
+          const gq = gk + w
           if (seen[q] === search && gScore[q]! <= gq) continue
           if (!nodeFree(q)) continue
           seen[q] = search
