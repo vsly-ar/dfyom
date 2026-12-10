@@ -1,5 +1,5 @@
 // The shape picker of a pocket or profile (task U2): one Select with the inline kinds (Rectangle,
-// Circle) and the part's named shapes (mini outline, "Used by n"), plus "New shape…", "Edit shape…"
+// Circle) and the part's named shapes (`ShapePreview`, DF450; "Used by n"), plus "New shape…", "Edit shape…"
 // (the picked named shape, DF147 SL1) and "Import drawing…" (DF49: imports and uses the first shape, one undo step); under it "Edit shape" and "Place
 // as drawn" (X2-2: at its own coordinates, a section's shape where the section lies) for a named
 // shape or "Convert to shape" for an inline one, and the shape's issues and corner warnings with
@@ -9,17 +9,15 @@
 // Doc: docs/conventions/ui.md#shape-in-the-operation-inspector, #import-svg-where-it-is-looked-for-df49,
 // docs/modes/design-v0.3.md#dfm-checks-for-shapes
 import { useId, useMemo } from 'react'
-import { resolveShape } from '../../../../core/design/shape'
 import type { ShapeDTO } from '../../../../core/design/shape.dto'
-import { chainBounds, type Element } from '../../../../core/geometry/2d/model'
-import type { Region2dPort } from '../../../../core/geometry/2d/port'
+import { chainBounds } from '../../../../core/geometry/2d/model'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import { designMessages } from '../../messages/design'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useRegion2d } from '../../shell/ShellContext'
 import { shapeMessages } from '../../messages/shape'
 import { Icon, Button, Field, Select, Tooltip, type FieldMessage } from '../../ui'
-import { chainPath, fitView, unplacePoint } from '../../viewport/flat-view'
+import { unplacePoint } from '../../viewport/flat-view'
 import styles from './Design.module.css'
 import { dfmNames, quantityOf, updateArgs } from './model'
 import {
@@ -39,9 +37,19 @@ import {
   type PickerValue,
 } from './operation-shape'
 import type { OperationFieldsContext } from './OperationFields'
-import { definitionNumbers } from './shape-model'
+import {
+  INLINE_LOOPS,
+  LoopsPreview,
+  previewLoops,
+  ShapePreview,
+  type PreviewLoop,
+} from './ShapePreview'
 import type { UnitSystem } from '../../../../core/project/document'
 
+// `shapeLoops` moved to ShapePreview.tsx (DF450); kept here for its importers
+export { shapeLoops } from './ShapePreview'
+
+const NO_SHAPES: readonly ShapeDTO[] = []
 const t = designMessages.inspector
 const p = t.picker
 
@@ -73,55 +81,9 @@ export interface LineShapeActions {
   convert(): void
 }
 
-/** A named shape's loops resolved by the renderer's port (shape frame, mm). */
-export function shapeLoops(
-  port: Region2dPort | undefined,
-  shape: ShapeDTO,
-  /** The part's shapes: the sources of offset items (design-llm-first.md § Offset item). */
-  all?: readonly ShapeDTO[],
-): { elements: readonly Element[]; closed: boolean }[] {
-  if (port === undefined) return []
-  const def = definitionNumbers(shape.items, all, shape.id)
-  if (def === undefined) return []
-  const r = resolveShape(port, def)
-  if (r.isErr()) return []
-  const s = r.unwrap()
-  return s.kind === 'path'
-    ? [{ elements: s.path.elements, closed: false }]
-    : s.region.pieces.flatMap((piece) => [
-        { elements: piece.outer.elements, closed: true },
-        ...piece.holes.map((h) => ({ elements: h.elements, closed: true })),
-      ])
-}
-
-const MINI = { w: 28, h: 18 }
-
-/** A shape's outline at icon size (the picker's list). */
-export function MiniOutline({
-  loops,
-}: {
-  loops: readonly { elements: readonly Element[]; closed: boolean }[]
-}): React.JSX.Element {
-  const bounds = chainBounds(loops.flatMap((l) => l.elements))
-  const v = fitView(bounds, MINI.w, MINI.h, 0.06)
-  const fill = loops
-    .filter((l) => l.closed)
-    .map((l) => chainPath(v, l.elements, true))
-    .join('')
-  return (
-    <svg
-      className={styles['miniOutline']}
-      width={MINI.w}
-      height={MINI.h}
-      viewBox={`0 0 ${MINI.w} ${MINI.h}`}
-      aria-hidden="true"
-    >
-      {fill ? <path className={styles['miniFill']} d={fill} fillRule="evenodd" /> : null}
-      {loops.map((l, i) => (
-        <path key={i} className={styles['miniEdge']} d={chainPath(v, l.elements, l.closed)} />
-      ))}
-    </svg>
-  )
+/** A shape's outline at icon size from loops (pattern cells; the picker's list uses `ShapePreview`). */
+export function MiniOutline({ loops }: { loops: readonly PreviewLoop[] }): React.JSX.Element {
+  return <LoopsPreview loops={loops} size="inline" />
 }
 
 /** Paths of the inline shape fields: their issues show there, every other `shape` issue here. */
@@ -150,10 +112,8 @@ export function ShapePicker({
     () => (ctx.part.dto.shapes ?? []).filter((s) => s.owner === undefined),
     [ctx.part],
   )
-  const outlines = useMemo(
-    () => new Map(shapes.map((s) => [s.id, shapeLoops(port, s, shapes)])),
-    [shapes, port],
-  )
+  // the replica's array (one per revision): the previews' cache key
+  const all = ctx.part.dto.shapes ?? NO_SHAPES
   if (op.kind !== 'pocket' && op.kind !== 'profile') return null
   const shape = op.shape
   const usedBy = (id: string) =>
@@ -179,7 +139,7 @@ export function ShapePicker({
       : shape.kind === 'named'
         ? shape.shapeId
         : undefined
-    const loops = id === undefined ? [] : (outlines.get(id) ?? [])
+    const loops = id === undefined ? [] : previewLoops(port, all, id)
     const bounds = chainBounds(loops.flatMap((l) => l.elements))
     const args = shapeChoiceArgs(shape, choice, bounds, ctx.units)
     // only On cuts an open path (`openNeedsOn`): switch the side with the pick, one undo step
@@ -194,14 +154,24 @@ export function ShapePicker({
   }
 
   const options = [
-    { value: 'rectangle', label: t.shapes.rectangle, group: p.inline },
-    { value: 'circle', label: t.shapes.circle, group: p.inline },
+    {
+      value: 'rectangle',
+      label: t.shapes.rectangle,
+      group: p.inline,
+      icon: <LoopsPreview loops={INLINE_LOOPS.rectangle} />,
+    },
+    {
+      value: 'circle',
+      label: t.shapes.circle,
+      group: p.inline,
+      icon: <LoopsPreview loops={INLINE_LOOPS.circle} />,
+    },
     ...shapes.map((s) => ({
       value: `named:${s.id}`,
       label: s.name,
       group: p.named,
       description: p.usedBy(usedBy(s.id)),
-      icon: <MiniOutline loops={outlines.get(s.id) ?? []} />,
+      icon: <ShapePreview shapeId={s.id} shapes={all} />,
     })),
     ...(actions && !ctx.readOnly
       ? [

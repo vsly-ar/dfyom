@@ -1,0 +1,219 @@
+/* The Shapes list (DF451, ui.md#navigator-and-add): the Shapes dialog's body and the Shape Editor
+   window's list. An action row, then the rows in a recessed well (the dialog; the window's column
+   is the well itself): preview tile, name over its read-out, the use chip and the failed marker.
+   Neutral chrome; amber only on the selected row's edge and drawing. Tokens only. */
+.root {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--text);
+  container-type: inline-size;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.root[data-empty] .actions {
+  justify-content: center;
+}
+
+.empty {
+  justify-self: center;
+  width: 100%;
+  max-width: none;
+}
+
+.list {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-field);
+  /* the dialog keeps its actions and footer in view: the rows scroll inside the well */
+  max-height: min(26rem, 56vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* the Shape Editor window's column scrolls itself and is the well */
+.root[data-layout='panel'] .list {
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.row {
+  position: relative;
+  border-radius: var(--radius-sm);
+  animation: row-in var(--motion-base) var(--ease-emphasized) backwards;
+  animation-delay: calc(min(var(--row-index, 0), 10) * 18ms);
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row {
+    animation: none;
+  }
+}
+
+:root[data-motion='reduce'] .row {
+  animation: none;
+}
+
+.select {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.select:hover {
+  background: var(--bg-hover);
+}
+
+.select:focus-visible {
+  outline-offset: -2px;
+}
+
+.select:active {
+  background: var(--bg-active);
+  transition-duration: var(--motion-instant);
+}
+
+/* the selected row: an amber edge at its start and the accent's quiet wash */
+.row[data-selected] .select {
+  background: var(--accent-subtle);
+}
+
+.row::before {
+  content: '';
+  position: absolute;
+  inset: var(--space-1) auto var(--space-1) 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    transform var(--motion-base) var(--ease-emphasized);
+}
+
+.row[data-selected]::before {
+  opacity: 1;
+  transform: none;
+}
+
+/* the preview's tile: a small drawing sheet, the line in the edge colour */
+.tile {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  /* between the field and the viewport: a sheet, lighter than the 3D view's ground */
+  background: color-mix(in oklab, var(--bg-viewport) 55%, var(--bg-field));
+  color: var(--vp-edge);
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.select:hover .tile {
+  border-color: var(--border-control);
+}
+
+.row[data-selected] .tile {
+  border-color: var(--accent-border);
+  color: var(--accent-icon);
+  /* the accent is a line, never a fill: the region keeps its neutral tint */
+  --preview-fill: var(--vp-edge);
+}
+
+.text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.readout {
+  overflow: hidden;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* "Used by 2": a quiet chip; its tooltip names the operations */
+.use {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  line-height: calc(var(--lh-xs) + 2px);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.failed {
+  display: inline-flex;
+  color: var(--danger);
+}
+
+.failed svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* the window's narrow column: the chip gives way to the name */
+.root[data-layout='panel'] .select {
+  gap: var(--space-2);
+}
+
+@container (width < 13rem) {
+  .use {
+    display: none;
+  }
+}

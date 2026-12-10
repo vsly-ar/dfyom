@@ -48,6 +48,7 @@ import {
 import { designTip } from '../../messages/design-help'
 import { TooltipSlot } from '../../ui/Tooltip/TooltipSlot'
 import styles from './Design.module.css'
+import { ShapePreview } from './ShapePreview'
 import { NameField } from './NameField'
 import { defaultUnit, quantityOf, type DesignPart, dfmNames } from './model'
 import {
@@ -390,6 +391,7 @@ export function SplitSection({
                     options={openShapes.map((x) => ({
                       value: x.id,
                       label: x.name,
+                      icon: <ShapePreview shapeId={x.id} shapes={part.dto.shapes ?? []} />,
                       disabled: x.id !== line.shape && used.has(x.id),
                     }))}
                     onValueChange={(v) =>

@@ -22,6 +22,7 @@ import {
   Select,
 } from '../../ui'
 import styles from './Design.module.css'
+import { ShapePreview } from './ShapePreview'
 import { defaultUnit, type DesignPart } from './model'
 import { useShapeList } from './useShapes'
 
@@ -132,7 +133,11 @@ function OffsetForm({
             <Field label={t.source} info={tips.offsetSource}>
               <Select
                 id="offset-source"
-                options={sources.map((r) => ({ value: r.id, label: r.name }))}
+                options={sources.map((r) => ({
+                  value: r.id,
+                  label: r.name,
+                  icon: <ShapePreview shapeId={r.id} shapes={part.dto.shapes ?? []} />,
+                }))}
                 {...(chosen === undefined ? {} : { value: chosen })}
                 onValueChange={(id) => {
                   setChosen(id)

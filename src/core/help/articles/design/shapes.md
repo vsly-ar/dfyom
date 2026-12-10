@@ -8,7 +8,7 @@ Shapes are the outlines operations cut: rectangles, circles, polygons, slots and
 
 ## In DFYOM
 
-A shape belongs to its part and has a name. Pockets and profiles cut it, a pattern or a line operation can follow it, and one shape can serve several operations: edit it once and every operation that uses it follows. The Shapes group of the navigator lists the part's shapes with their size and how many operations use them; the [[shape-editor|Shape Editor]] draws and edits them.
+A shape belongs to its part and has a name. Pockets and profiles cut it, a pattern or a line operation can follow it, and one shape can serve several operations: edit it once and every operation that uses it follows. The **Shapes** dialog (the Shapes button in the toolbar) lists the part's shapes, each with a small drawing of its outline, its size and how many operations use them; the [[shape-editor|Shape Editor]] draws and edits them. The same drawing shows wherever you choose a shape, such as an operation's Shape field. A dashed frame instead of a drawing means the shape draws nothing yet or does not resolve.
 
 A shape is built from one or more **items**, each a simple outline with its own fields. The Summary under the items gives the area, the size, the number of loops and [[island|islands]], and the smallest inside radius, so you can see before planning whether a tool fits into every corner.
 

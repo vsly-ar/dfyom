@@ -1,23 +1,26 @@
-// The Shapes dialog's body (task U1; the navigator's "Shapes" group until D45): one row per named shape as
-// `design.shape.list` gives it (shape icon, name, "used by n", the failed marker when it does not
-// resolve), in the operation-row pattern without move actions (shapes have no order). Remove is
-// disabled while an operation uses the shape, with the reason in the menu and as visible text. "Add
-// shape" offers the primitives and a path; "Import drawing…" is a button beside it (DF49; task U2: the
-// file dialog, the options step of the import dialog, `design.shape.import`, then its report;
-// "Edit shape" opens the first created shape). With no shapes the empty-state text comes first
-// and the two buttons follow it. `useSvgImport` also serves the operation shape picker and the
-// Shape Editor (DF49). Adding or choosing a shape opens it in the Shape Editor window (DF94,
-// `useOpenShape`) and closes the dialog (`onChosen`); the window lists the same rows. Row actions are a context menu (DF70, ui.md decision 27): right-click,
-// Shift+F10 / the Menu key on a row open "Actions for Shape 1" (Remove; the row has no action
-// button) and, above it, "Offset…" (U3: a dialog for distance and direction, then a new shape with one
-// offset item of the row's shape, opened in the Shape Editor; disabled with the reason for an open
-// path or a shape that does not resolve). `Delete` (or `Backspace`) on a row removes an unused shape, and focus goes to the next
-// row (else the previous one, else "Add shape"). Doc: docs/conventions/ui.md#navigator-and-add,
-// docs/conventions/ui.md#import-svg-where-it-is-looked-for-df49,
+// The Shapes dialog's body (task U1; the navigator's "Shapes" group until D45) and the Shape Editor
+// window's list: one row per named shape as `design.shape.list` gives it (since DF451 its preview
+// drawing in a small tile, `ShapePreview`; name over the read-out "Path · 250 × 178"; the "Used
+// by n" chip, whose tooltip names the operations; the failed marker when it does not resolve), in
+// a recessed well that scrolls inside the dialog. Shapes have no order. "Add shape" offers the
+// primitives and a path; "Import drawing…" is a button beside it (DF49; task U2: the file dialog,
+// the options step of the import dialog, `design.shape.import`, then its report; "Edit shape"
+// opens the first created shape). With no shapes the empty state (title, its (i); DF453) comes
+// first and the two buttons follow it. `useSvgImport` also serves the operation shape picker and the Shape
+// Editor (DF49). Adding or choosing a shape opens it in the Shape Editor window (DF94,
+// `useOpenShape`) and closes the dialog (`onChosen`). Row actions are a context menu (DF70, ui.md
+// decision 27): right-click, Shift+F10 / the Menu key on a row open "Actions for Shape 1" with
+// "Offset…" (U3: a dialog for distance and direction, then a new shape with one offset item of the
+// row's shape, opened in the Shape Editor; disabled with the reason for an open path or a shape
+// that does not resolve) and Remove, disabled with the reason while an operation uses the shape
+// (the reason is also the row's description). `Delete` (or `Backspace`) on a row removes an unused
+// shape, and focus goes to the next row (else the previous one, else "Add shape"); ↑/↓, Home and
+// End move between rows (DF454). Doc: docs/conventions/ui.md#navigator-and-add,
+// docs/conventions/ui.md#shape-previews-df450, docs/conventions/ui.md#import-svg-where-it-is-looked-for-df49,
 // docs/conventions/ui.md#design-sidebar-and-setup-dialogs-v04-d45, docs/modes/design-v0.3.md#what-a-shape-is
 import { isIncompletePath } from '../../../../core/design/shape-items'
 import { useId, useRef, useState } from 'react'
-import type { ShapeItemKind } from '../../../../core/design/shape.dto'
+import type { ShapeDTO, ShapeItemKind } from '../../../../core/design/shape.dto'
 import { chainBounds } from '../../../../core/geometry/2d/model'
 import type { DxfLayerRow } from '../../../../core/design/dxf-layers'
 import type { DxfImportReport } from '../../../../core/import/dxf'
@@ -31,6 +34,7 @@ import { keepLastImport } from './useShapeEditorLink'
 import {
   Button,
   ContextMenu,
+  EmptyState,
   Icon,
   isContextMenuKey,
   Menu,
@@ -50,14 +54,16 @@ import {
 } from './ImportReportDialog'
 import { OffsetDialog } from './OffsetDialog'
 import { itemName, type DesignPart } from './model'
-import { shapeLoops } from './ShapePicker'
 import { newItemArgs, type DrawnItemKind } from './shape-model'
 import { ShapeKindIcon } from './ShapeKindIcon'
+import css from './ShapeList.module.css'
+import { shapeLoops, ShapePreview } from './ShapePreview'
 import { useCommand, useDesignSelection } from './useDesign'
 import { useShapeList, type ShapeRow } from './useShapes'
 
 const m = shapeMessages.navigator
 const nav = designMessages.navigator
+const NO_SHAPES: readonly ShapeDTO[] = []
 export const SHAPE_KINDS: readonly DrawnItemKind[] = [
   'rectangle',
   'circle',
@@ -246,11 +252,14 @@ export function ShapeList({
   part,
   onRemoved,
   onChosen,
+  layout = 'dialog',
 }: {
   part: DesignPart
   onRemoved: (name: string) => void
   /** A shape was chosen or added and is selected: the dialog closes so its editor shows. */
   onChosen: () => void
+  /** `dialog`: the rows in a scrolling well; `panel`: the Shape Editor window's column (DF451). */
+  layout?: 'dialog' | 'panel'
 }): React.JSX.Element {
   const call = useCommand()
   const openShape = useOpenShape()
@@ -309,10 +318,10 @@ export function ShapeList({
       readout: m.readout(kind, size, part.units),
     }
   }
-  // with no shapes the explanation comes first and its actions follow it (DF49); else the
+  // with no shapes the empty state comes first and its actions follow it (DF49, DF453); else the
   // actions head the list
   const actions = (
-    <div className={styles['setupActions']}>
+    <div className={css['actions']}>
       <Menu label={m.add} items={addShapeEntries((k) => void add(k))}>
         <Button ref={addButton} size="sm" icon={<Icon name="add" />}>
           {m.add}
@@ -323,15 +332,42 @@ export function ShapeList({
       </Button>
     </div>
   )
+  /** DF454: ↑/↓, Home and End move between the rows (each row stays a Tab stop too). */
+  const moveFocus = (e: React.KeyboardEvent, id: string): boolean => {
+    const ids = rows.map((r) => r.id)
+    const at = ids.indexOf(id)
+    const to =
+      e.key === 'ArrowDown'
+        ? ids[at + 1]
+        : e.key === 'ArrowUp'
+          ? ids[at - 1]
+          : e.key === 'Home'
+            ? ids[0]
+            : e.key === 'End'
+              ? ids.at(-1)
+              : undefined
+    if (to === undefined) return e.key === 'ArrowDown' || e.key === 'ArrowUp'
+    rowButtons.current.get(to)?.focus()
+    return true
+  }
+  const all = part.dto.shapes ?? NO_SHAPES
 
   return (
-    <div className={styles['setupList']}>
+    <div className={css['root']} data-layout={layout} data-empty={empty ? '' : undefined}>
       {/* the actions keep their place in the tree, so "Add shape" keeps focus across the switch */}
-      {empty ? <p className={styles['setupEmpty']}>{m.empty}</p> : null}
+      {empty ? (
+        <EmptyState
+          className={css['empty']}
+          icon={<Icon name="shapes" />}
+          title={m.emptyTitle}
+          description={m.emptyInfo}
+          headingLevel={3}
+        />
+      ) : null}
       {actions}
       {empty ? null : (
-        <ul className={styles['ops']} aria-label={m.listLabel}>
-          {rows.map((listed) => {
+        <ul className={css['list']} aria-label={m.listLabel}>
+          {rows.map((listed, index) => {
             const row = { ...listed, ...rowLook(listed) }
             const used = row.usedBy.length > 0
             // DF320: a shape whose paths have no outline yet is empty, not failed
@@ -373,7 +409,8 @@ export function ShapeList({
                 }}
               >
                 <li
-                  className={styles['op']}
+                  className={css['row']}
+                  style={{ '--row-index': index } as React.CSSProperties}
                   data-row-menu=""
                   data-selected={selected === row.id ? '' : undefined}
                 >
@@ -383,7 +420,7 @@ export function ShapeList({
                       if (el) rowButtons.current.set(row.id, el)
                       else rowButtons.current.delete(row.id)
                     }}
-                    className={styles['opSelect']}
+                    className={css['select']}
                     aria-pressed={selected === row.id}
                     aria-keyshortcuts="Shift+F10 Delete"
                     aria-describedby={reason ? `${hintId} ${reasonId}` : hintId}
@@ -395,6 +432,7 @@ export function ShapeList({
                         e.preventDefault()
                         return openContextMenu(el)
                       }
+                      if (moveFocus(e, row.id)) return e.preventDefault()
                       if (e.key !== 'Delete' && e.key !== 'Backspace') return
                       e.preventDefault()
                       if (!used) void remove(row.id, row.name)
@@ -405,35 +443,40 @@ export function ShapeList({
                       onChosen()
                     }}
                   >
-                    {/* the kind's icon and a read-out tell shapes apart (DF48) */}
-                    {row.single !== undefined ? (
-                      <ShapeKindIcon kind={row.single} />
-                    ) : (
-                      <Icon name="shapes" />
-                    )}
-                    <span className={styles['featureText']}>
-                      <TruncatedText className={styles['opName']}>{row.name}</TruncatedText>
-                      <span className={styles['featureReadout']}>
+                    {/* the drawing and a read-out tell shapes apart (DF48, DF451) */}
+                    <span className={css['tile']}>
+                      <ShapePreview shapeId={row.id} shapes={all} size="row" />
+                    </span>
+                    <span className={css['text']}>
+                      <TruncatedText className={css['name']}>{row.name}</TruncatedText>
+                      <span className={css['readout']}>
                         <span className={styles['srOnly']}>{', '}</span>
                         {row.readout}
                       </span>
                     </span>
-                    {used ? (
-                      <span className={styles['shapeUse']}>{m.usedBy(row.usedBy.length)}</span>
-                    ) : null}
-                    {failed ? (
-                      <Tooltip content={m.failed} side="top">
-                        <span className={styles['opFailed']}>
-                          <Icon name="error" />
-                          <span className={styles['srOnly']}>{m.failed}</span>
-                        </span>
-                      </Tooltip>
+                    {used || failed ? (
+                      <span className={css['status']}>
+                        {used ? (
+                          <Tooltip content={reason}>
+                            <span className={css['use']}>{m.usedBy(row.usedBy.length)}</span>
+                          </Tooltip>
+                        ) : null}
+                        {failed ? (
+                          <Tooltip content={m.failed} side="top">
+                            <span className={css['failed']}>
+                              <Icon name="error" />
+                              <span className={styles['srOnly']}>{m.failed}</span>
+                            </span>
+                          </Tooltip>
+                        ) : null}
+                      </span>
                     ) : null}
                   </button>
+                  {/* why Remove is refused: the chip's tooltip, the menu and the row's description */}
                   {reason ? (
-                    <p id={reasonId} className={styles['shapeReason']}>
+                    <span id={reasonId} className={styles['srOnly']}>
                       {reason}
-                    </p>
+                    </span>
                   ) : null}
                 </li>
               </ContextMenu>
