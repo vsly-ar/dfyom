@@ -602,7 +602,8 @@ describe('shape editor', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((i) => i.getAttribute('aria-disabled') === 'true'),
-    ).toEqual([false, false, true])
+    ).toEqual([false, false, true, false])
+    expect(within(menu).getByRole('menuitem', { name: /^Curve/ })).toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: /^Tangent arc/ })).toHaveTextContent(
       'Needs a segment before it',
     )
@@ -705,7 +706,8 @@ describe('shape editor', () => {
     expect(screen.queryByRole('dialog', { name: 'Adjust Segment 1 Fillet' })).toBeNull()
     await retype(user, radius, '2.5{Enter}')
     await waitFor(() => expect(fillets()[0]!.radius.source).toBe('2.5'))
-    await user.click(within(pop).getByRole('button', { name: 'Increase' }))
+    const steps = within(pop).getByRole('group', { name: 'Adjust Segment 1 Fillet' })
+    await user.click(within(steps).getByRole('button', { name: 'Increase' }))
     await waitFor(() => expect(Number(fillets()[0]!.radius.source)).toBeGreaterThan(2.5))
     await user.click(within(pop).getByRole('switch', { name: 'Segment 1 Fillet' }))
     await waitFor(() => expect(fillets()).toEqual([]))

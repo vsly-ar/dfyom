@@ -14,7 +14,11 @@
 // Doc: docs/conventions/ui.md#shape-editor, docs/modes/design-v0.3.md#shape-definition
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { ShapeSegment } from '../../../../core/design/shape.dto'
-import { maxCornerRadius } from '../../../../core/design/shape-items'
+import { maxCornerRadius, smoothingOf } from '../../../../core/design/shape-items'
+import { smoothArcRadius, SMOOTH_SWEEP_MAX_DEG } from '../../../../core/geometry/2d/clothoid'
+import { lengthText } from '../../messages/shape'
+import { joinAt, joinState, makeSmooth } from '../../viewport/bezier-handles'
+import { isMarkedCorner, markCorner } from '../../viewport/corner-marks'
 import { designMessages } from '../../messages/design'
 import { shapeMessages } from '../../messages/shape'
 import { useShell, useUi } from '../../shell/ShellContext'
@@ -47,8 +51,12 @@ import { defaultUnit } from './model'
 import styles from './Design.module.css'
 import { CellSupportHost, ItemQuantity, type ItemEditContext } from './ShapeInspector'
 import { ArcRadiusBySize, SegmentSizeFields } from './SegmentSize'
-import type { SegmentEntryMode } from './segment-size'
+import { segmentGeometry, type SegmentEntryMode } from './segment-size'
+import { retypeWithCurves, segmentVertices } from './curve-model'
+import { SmoothingField } from './SmoothingField'
 import {
+  dragSource,
+  dragUpdate,
   endVertex,
   fieldUpdate,
   itemNumbers,
@@ -60,23 +68,30 @@ import {
 
 const t = shapeMessages.segments
 const it = shapeMessages.inspector
-type Fillet = { vertex: number; radius: string }
+type Fillet = { vertex: number; radius: string; smooth?: string | undefined }
 type TipKey = keyof typeof t.tips | 'start' | 'closed' | 'startFillet'
 type SegmentKind = ShapeSegment<string>['kind']
 
 /**
  * DF474: the segment types, in the order "Add segment" and the type select offer them, with their
- * icons. Hook for the cubic Bézier (shape-curves.md, DF456): core's `ShapeSegment` has `bezier`
- * (DF455) but the editor does not offer it yet; to offer it add 'bezier' here, its icon, its
- * description in messages/shape.ts and its new segment in `newSegment`/`retypeSegment`.
+ * icons; DF478: the cubic Bézier as Curve (shape-curves.md, SCQ1), its conversions in
+ * curve-model.ts.
  */
-export const SEGMENT_KINDS = ['line', 'arc', 'tangentArc'] as const satisfies readonly SegmentKind[]
+export const SEGMENT_KINDS = [
+  'line',
+  'arc',
+  'tangentArc',
+  'bezier',
+] as const satisfies readonly SegmentKind[]
 type OfferedKind = (typeof SEGMENT_KINDS)[number]
 const SEGMENT_ICONS: Record<OfferedKind, IconName> = {
   line: 'seg-line',
   arc: 'seg-arc',
   tangentArc: 'seg-tangent-arc',
+  bezier: 'seg-curve',
 }
+/** A new Curve's control points are written to 1 µm. */
+const CONTROL_STEP_MM = 1e-3
 
 /**
  * DF475: a new fillet's radius: 1.6 mm (1/16″, the smallest a 1/8″ end mill turns in, help
@@ -211,12 +226,28 @@ export function SegmentList({
     const to = newSegmentEnd(path, after, ctx.part.units)
     const chord = Math.hypot(to[0] - from[0], to[1] - from[1])
     const next = [...segments]
+    // DF456: a new Curve is the line with its control points at its thirds (drag them to bend it)
+    const ref = (axis: 0 | 1) => (after < 0 ? dto.start[axis] : dto.segments[after]!.to[axis])
+    const third = (f: number, axis: 0 | 1) =>
+      dragSource(ref(axis), from[axis] + (to[axis] - from[axis]) * f, CONTROL_STEP_MM)
     next.splice(
       after + 1,
       0,
-      kind === 'line' ? line : retypeSegment(line, kind, chord, ctx.part.units),
+      kind === 'line'
+        ? line
+        : kind === 'bezier'
+          ? {
+              kind,
+              c1: [third(1 / 3, 0), third(1 / 3, 1)],
+              c2: [third(2 / 3, 0), third(2 / 3, 1)],
+              to: line.to,
+            }
+          : retypeSegment(line, kind, chord, ctx.part.units),
     )
-    const fl = remapFillets((v) => (v > after + 1 ? v + 1 : v))
+    // a Curve takes no fillet at its start (SCQ3, filletBezier): the corner is shaped by its handle
+    const fl = remapFillets((v) =>
+      kind === 'bezier' && v === after + 1 ? undefined : v > after + 1 ? v + 1 : v,
+    )
     if (await ctx.trySend({ segments: next, fillets: fl })) {
       remapModes((k) => (k > after ? k + 1 : k), after + 1)
       onSelect(after + 1)
@@ -245,10 +276,37 @@ export function SegmentList({
       radius === undefined ? undefined : { key: newFilletKey(vertex), source: radius },
     )
   }
+  /**
+   * DF456 (SCQ2): "Make smooth" / "Make corner" at row `k`'s end point, where a Curve meets it:
+   * smooth aligns the handles (lengths kept), corner changes nothing but frees the next drag.
+   */
+  const joinEntries = (k: number): MenuEntry[] => {
+    const state = joinState(path, k)
+    if (state === undefined) return []
+    const at = joinAt(path, k)!.at
+    const smooth = state === 'smooth' && !isMarkedCorner(at)
+    return [
+      {
+        label: t.makeSmooth,
+        disabled: smooth,
+        onSelect: () => {
+          const after = makeSmooth(path, k)
+          if (after !== undefined) ctx.send(dragUpdate(dto, path, after, CONTROL_STEP_MM))
+        },
+      },
+      {
+        label: t.makeCorner,
+        disabled: !smooth,
+        onSelect: () => markCorner(at),
+      },
+      'separator',
+    ]
+  }
   /** Row `k`'s context menu (DF70): move up / down, remove. */
   const rowMenu = (k: number): MenuEntry[] => {
     const num = k + 1
     return [
+      ...joinEntries(k),
       { label: t.moveUp(num), shortcut: 'Alt+↑', disabled: k === 0, onSelect: () => step(k, -1) },
       {
         label: t.moveDown(num),
@@ -290,10 +348,14 @@ export function SegmentList({
     const on = fi >= 0
     // a new fillet's issues: at its index in the sorted list it is sent in
     const at = fillets.filter((x) => x.vertex < vertex).length
+    // DF456: a corner beside a Curve or a smoothed arc takes no fillet (`filletBezier`,
+    // `filletSmoothArc`): the refusal names the fillet's vertex, shown at its field
+    const vertexError = ctx.errors?.byField.get(`fillets.${on ? fi : at}.vertex`)
     const error = on
       ? undefined
       : (ctx.errors?.byField.get(newFilletKey(vertex)) ??
-        ctx.errors?.byField.get(`fillets.${at}.radius`))
+        ctx.errors?.byField.get(`fillets.${at}.radius`) ??
+        vertexError)
     const fieldLabel = row < 0 ? it.startFillet : t.cell(row + 1, t.fillet)
     const turnOn = () => {
       const item = itemNumbers(dto)
@@ -341,6 +403,20 @@ export function SegmentList({
             }}
           />
         )}
+        {on && vertexError !== undefined ? (
+          <p className={styles['segError']} role="alert">
+            {vertexError}
+          </p>
+        ) : null}
+        {on ? (
+          // DF479: Smoothing under the radius (smooth corners, shape-curves.md § 2)
+          <SmoothingField
+            ctx={ctx}
+            path={['fillets', fi, 'smooth']}
+            label={t.smoothingOf(fieldLabel)}
+            adjust="inline"
+          />
+        ) : null}
       </div>
     )
     const toggle = (
@@ -361,6 +437,18 @@ export function SegmentList({
   }
 
   const start = closingLine ? fillet(-1, 0, t.startRow) : null
+  // DF458: each arc's circle (its sweep and radius, for "min R") and the smoothing in use
+  const geometry = segmentGeometry(path)
+  const smoothings = smoothingOf(path)
+  /** "min R 7.31 mm": the middle radius smoothed arc `k` shrinks to (shape-curves.md § 2). */
+  const minRadius = (k: number): string | undefined => {
+    const circle = geometry[k]?.circle
+    const s = smoothings.find((u) => u.path.join('.') === `segments.${k}.smooth`)?.effective ?? 0
+    if (circle === undefined || s <= 0 || circle.sweep >= (SMOOTH_SWEEP_MAX_DEG * Math.PI) / 180)
+      return undefined
+    const r = smoothArcRadius(circle.sweep, s, circle.radius * Math.tan(circle.sweep / 2))
+    return t.minRadius(lengthText(r, ctx.part.units))
+  }
   const closedError = ctx.errors?.byField.get('closed')
 
   return (
@@ -443,13 +531,10 @@ export function SegmentList({
             // an open path has no fillet at its end; vertex 0 is the start row's with a closing line
             const filletable = (path.closed || k < n - 1) && !(vertex === 0 && closingLine)
             const f = filletable ? fillet(k, vertex, name) : null
-            const from = k === 0 ? path.start : path.segments[k - 1]!.to
-            const to = path.segments[k]!.to
-            const chord = Math.hypot(to[0] - from[0], to[1] - from[1])
             const bad =
               ctx.errors !== undefined &&
               [...ctx.errors.byField.keys()].some((p) => p.startsWith(`segments.${k}.`))
-            // a Curve row (DF455) has no size: it shows its end point until DF456 edits curves
+            // a Curve row (DF456) has no size: its end point and control points
             const curve = s.kind === 'bezier'
             const bySize = !curve && modeOf(k) === 'size'
             const sizeFields = bySize ? (
@@ -526,11 +611,25 @@ export function SegmentList({
                         }))}
                         value={s.kind}
                         onValueChange={(kind) => {
-                          // a Curve row shows its type until the editor offers curves (DF456)
-                          if (kind === s.kind || kind === 'bezier') return
+                          if (kind === s.kind) return
+                          // DF456: the closest geometry of the new type, end point kept
+                          const r = retypeWithCurves(
+                            path,
+                            segments,
+                            dto.segments,
+                            k,
+                            kind,
+                            ctx.part.units,
+                          )
                           const next = [...segments]
-                          next[k] = retypeSegment(s, kind, chord, ctx.part.units)
-                          sendSegments(next)
+                          next[k] = r.segment
+                          const ends = new Set(segmentVertices(path, k))
+                          sendSegments(
+                            next,
+                            r.dropFillets
+                              ? remapFillets((v) => (ends.has(v) ? undefined : v))
+                              : undefined,
+                          )
                         }}
                       />
                     </span>
@@ -621,6 +720,48 @@ export function SegmentList({
                             </Prefix>
                           </span>
                         )}
+                      </div>
+                    ) : null}
+                    {s.kind === 'arc' || s.kind === 'tangentArc' ? (
+                      // DF458: Smoothing after Large arc; a smoothed arc keeps its ends, so its
+                      // middle radius shrinks ("min R")
+                      <div className={styles['segSmooth']}>
+                        <Prefix tip="smoothing" tipId={tipId}>
+                          <Icon name="fillet" />
+                        </Prefix>
+                        <SmoothingField
+                          ctx={ctx}
+                          path={['segments', k, 'smooth']}
+                          label={t.cell(num, t.smoothing)}
+                          compact
+                          alsoErrors={segmentVertices(path, k).flatMap((v) => {
+                            const i = fillets.findIndex((f) => f.vertex === v)
+                            return i < 0 ? [] : [`fillets.${i}.vertex`]
+                          })}
+                          note={minRadius(k)}
+                        />
+                      </div>
+                    ) : null}
+                    {s.kind === 'bezier' ? (
+                      // DF456: the control points C1 and C2 (each X and Y)
+                      <div className={styles['segCurve']}>
+                        {(['c1', 'c2'] as const).map((which) => (
+                          <span key={which} className={styles['segControl']}>
+                            <Prefix tip="control" tipId={tipId}>
+                              {t.short[which]}
+                            </Prefix>
+                            {([0, 1] as const).map((axis) => (
+                              <ItemQuantity
+                                key={axis}
+                                ctx={ctx}
+                                path={['segments', k, which, axis]}
+                                stepKind="xy"
+                                label={t.cell(num, t.control(which, axis === 0 ? 'X' : 'Y'))}
+                                compact
+                              />
+                            ))}
+                          </span>
+                        ))}
                       </div>
                     ) : null}
                   </RowStrip>

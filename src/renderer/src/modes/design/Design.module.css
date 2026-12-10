@@ -2657,3 +2657,46 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+/* ── shape curves (DF456, DF458/DF479): a Curve row's control points, Smoothing ──────────── */
+
+/* a Curve's second line: C1 X Y, C2 X Y (each pair wraps as a unit in a narrow panel) */
+.segCurve {
+  grid-column: 3 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.segControl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  flex: 1 1 12rem;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+/* an arc row's smoothing line (after Large arc) */
+.segSmooth {
+  grid-column: 3 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+/* the field and its compact slider */
+.smoothing {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.smoothingSlider {
+  min-width: 0;
+}

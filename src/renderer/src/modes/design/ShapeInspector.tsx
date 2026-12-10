@@ -63,6 +63,7 @@ import {
   numberAtPath,
   type DrawnItemKind,
 } from './shape-model'
+import { SmoothingField } from './SmoothingField'
 import { useCommand } from './useDesign'
 import { useShapeInfo } from './useShapes'
 
@@ -709,6 +710,8 @@ function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element | null
             icon="corner"
             derived={item.round === true}
           />
+          {/* DF458: the corners' smoothing (shape-curves.md § 2) */}
+          <SmoothingField ctx={ctx} path={['cornerSmooth']} label={t.cornerSmooth} />
           <RoundField checked={item.round === true} onChange={(round) => ctx.send({ round })} />
           <ItemQuantity
             ctx={ctx}
@@ -781,6 +784,7 @@ function ItemFields({ ctx }: { ctx: ItemEditContext }): React.JSX.Element | null
             icon="corner"
             optional
           />
+          <SmoothingField ctx={ctx} path={['cornerSmooth']} label={t.cornerSmooth} />
           <ItemQuantity
             ctx={ctx}
             path={['rotation']}

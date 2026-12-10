@@ -541,6 +541,20 @@ export const ICON_SET = {
       { circle: [13, 7.5, 0.9], fill: true },
     ],
   },
+  // DF478: a Curve (cubic Bézier): the S-curve with its two control points and their tangent lines
+  'seg-curve': {
+    label: 'Curve segment',
+    group: 'shape',
+    src: 'b22',
+    parts: [
+      { d: 'M2.5 13C3.5 5 12.5 11 13.5 3' },
+      { d: 'M2.5 13L3.5 5M13.5 3L12.5 11', dash: '1 1.5' },
+      { circle: [3.5, 5, 1] },
+      { circle: [12.5, 11, 1] },
+      { circle: [2.5, 13, 0.9], fill: true },
+      { circle: [13.5, 3, 0.9], fill: true },
+    ],
+  },
   // ── pass types (DF304, UX audit 2026-12-08 #13: the Add pass menu and the pass list; a
   // section or top view, the pass's own cut the accent) ─────────────────────────────────────
   // steps of the roughing levels down a wall
