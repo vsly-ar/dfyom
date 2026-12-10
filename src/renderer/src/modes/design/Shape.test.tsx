@@ -1037,6 +1037,18 @@ describe('shape editor', () => {
     await waitFor(() => expect(field('Length')).toHaveValue('60'))
   })
 
+  it('heads its shape list as an inspector group with icon buttons (DF497)', async () => {
+    const { addShape } = await renderShapes()
+    await addShape('Rectangle')
+    const list = within(editorWindow).getByRole('navigation', { name: 'Shapes' })
+    expect(within(list).getByRole('heading', { name: 'Shapes', level: 3 })).toBeInTheDocument()
+    const add = within(list).getByRole('button', { name: 'Add shape' })
+    const imp = within(list).getByRole('button', { name: 'Import drawing…' })
+    // icon buttons: the name is the tooltip's, no visible label
+    expect(add).toHaveTextContent('')
+    expect(imp).toHaveTextContent('')
+  })
+
   it('names the part and the edited shape in its toolbar (DF495)', async () => {
     const { part, addShape } = await renderShapes()
     await addShape('Rectangle')

@@ -17,6 +17,28 @@
   align-items: center;
 }
 
+/* DF497: the Shape Editor window's column heads its rows as an inspector group: the title in
+   InspectorGroup's style (xs, bold, uppercase) and icon buttons at its end */
+.panelHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-left: var(--space-1);
+}
+
+.panelTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  font-weight: var(--weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+
 .root[data-empty] .actions {
   justify-content: center;
 }

@@ -36,6 +36,7 @@ import {
   ContextMenu,
   EmptyState,
   Icon,
+  IconButton,
   isContextMenuKey,
   Menu,
   newGestureId,
@@ -320,8 +321,19 @@ export function ShapeList({
     }
   }
   // with no shapes the empty state comes first and its actions follow it (DF49, DF453); else the
-  // actions head the list
-  const actions = (
+  // actions head the list. DF497 (UX report B21): the Shape Editor window's column is a panel, so
+  // its actions are the inspector's: a titled header with icon buttons, as the Items group's "+",
+  // above the rows or the empty state
+  const panel = layout === 'panel'
+  const actions = panel ? (
+    <div className={css['panelHead']}>
+      <h3 className={css['panelTitle']}>{m.title}</h3>
+      <Menu label={m.add} items={addShapeEntries((k) => void add(k))}>
+        <IconButton ref={addButton} label={m.add} icon={<Icon name="add" />} />
+      </Menu>
+      <IconButton label={m.importSvg} icon={<Icon name="shape-import" />} onClick={svg.start} />
+    </div>
+  ) : (
     <div className={css['actions']}>
       <Menu label={m.add} items={addShapeEntries((k) => void add(k))}>
         <Button ref={addButton} size="sm" icon={<Icon name="add" />}>
@@ -356,6 +368,7 @@ export function ShapeList({
   return (
     <div className={css['root']} data-layout={layout} data-empty={empty ? '' : undefined}>
       {/* the actions keep their place in the tree, so "Add shape" keeps focus across the switch */}
+      {panel ? actions : null}
       {empty ? (
         <EmptyState
           className={css['empty']}
@@ -365,7 +378,7 @@ export function ShapeList({
           headingLevel={3}
         />
       ) : null}
-      {actions}
+      {panel ? null : actions}
       {empty ? null : (
         <ul className={css['list']} aria-label={m.listLabel}>
           {rows.map((listed, index) => {
