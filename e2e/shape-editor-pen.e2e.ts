@@ -69,9 +69,10 @@ test('shape editor pen: click a Line, drag a Curve, close on the start, one undo
   await win.mouse.click(...a)
   const start = inspector.getByRole('group', { name: 'Start point' })
   await expect.poll(async () => Number(await input(start, 'Start X').inputValue())).not.toBe(0)
-  await expect(start.getByRole('switch', { name: 'Closed' })).not.toBeChecked()
   await win.mouse.click(...b)
   await expect(rows).toHaveCount(1)
+  // the Closed switch shows once there is a segment (DF514); the pen draws open
+  await expect(start.getByRole('switch', { name: 'Closed' })).not.toBeChecked()
   await expect(inspector.getByRole('combobox', { name: 'Segment 1 Type' })).toHaveText(/Line/)
   // the rubber band and its length and angle from the last point
   await win.mouse.move(c[0], c[1], { steps: 4 })

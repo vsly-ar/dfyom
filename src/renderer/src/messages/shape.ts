@@ -535,7 +535,7 @@ export const shapeMessages = {
     optionsDescriptionDxf:
       'Layers become shapes with holes; faceted curves are refitted with arcs within 0.01 mm.',
     /** DF516: the (i) beside the options title, the description behind it. */
-    optionsAbout: 'About importing drawings',
+    optionsAbout: 'About these options',
     fitPolylines: 'Fit arcs to dense polylines',
     /** DF457: an SVG's Béziers stored as curves. */
     keepCurves: 'Keep curves',
