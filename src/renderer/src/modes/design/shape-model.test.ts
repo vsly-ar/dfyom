@@ -170,6 +170,27 @@ describe('shape model', () => {
   })
 })
 
+describe('drag rounding of a refitted radius (DF503)', () => {
+  it('a snapped point is exact; the radius refitted to it keeps about a pixel', () => {
+    const before = itemNumbers(path)!
+    if (before.kind !== 'path') throw new Error('path')
+    const segments = before.segments.map((x, k) =>
+      k === 0
+        ? { ...x, to: [41, 0] as [number, number] }
+        : k === 1 && x.kind === 'arc'
+          ? { ...x, radius: 10.4033 }
+          : x,
+    )
+    const u = dragUpdate(path, before, { ...before, segments }, 1e-4, 0.1)
+    const segs = u['segments'] as { to: string[]; radius?: string }[]
+    expect(segs[0]!.to).toEqual(['41', '0'])
+    expect(segs[1]!.radius).toBe('10.4')
+    // without the radius step it is written as the point is
+    const exact = dragUpdate(path, before, { ...before, segments }, 1e-4)
+    expect((exact['segments'] as { radius?: string }[])[1]!.radius).toBe('10.4033')
+  })
+})
+
 describe('typed points carry Curve controls (DF502)', () => {
   const curves: ShapeItemDTO = {
     kind: 'path',

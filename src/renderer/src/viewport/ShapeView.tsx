@@ -53,6 +53,8 @@ import {
   placeChip,
   placePoint,
   scaleBar,
+  shapeGridOrigin,
+  shapeGridPoint,
   toScreen,
   toShape,
   unplacePoint,
@@ -97,6 +99,7 @@ import { BezierTangents } from './BezierTangents'
 import { SnapGlyph } from './SnapGlyph'
 import {
   isExactSnap,
+  SNAP_PX,
   shapePoints,
   snapPoint,
   stockTargets,
@@ -137,11 +140,16 @@ export interface ShapeDragEvent {
    * the point snapped to an exact target, so a grid or stock value is written as it is.
    */
   readonly stepMm: number
+  /**
+   * DF503: the rounding of an arc radius the drag refits (about a pixel at this zoom), also when
+   * the point snapped exactly. Absent: `stepMm`.
+   */
+  readonly radiusStepMm?: number
 }
 
 /** Snapping in the editor (task U3). */
 export interface SnapSettings {
-  /** Grid step (mm) in the view's frame: the face frame, or the shape frame without a face. */
+  /** Grid step (mm), always in the shape frame (DF503: on a face too, not the face frame's). */
   readonly grid: number
   /** The "Snap" toolbar toggle (per window). */
   readonly on: boolean
@@ -473,11 +481,25 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     }
   }, [snap, drawing, fc, segments])
   const snapActive = snap !== null && snap.on
-  /** The snap for a view-frame point, unless snapping is off or Alt is held. */
-  const snapAt = (q: Vec2, e: { altKey: boolean }, t: SnapTargets | null, exclude?: Vec2) =>
-    snapActive && !e.altKey && t !== null
-      ? snapPoint(q, t, { pxPerUnit: v.scale, ...(exclude ? { exclude } : {}) })
-      : null
+  /**
+   * The snap for a view-frame point, unless snapping is off or Alt is held. On a face the grid is
+   * the shape frame's (DF503: the face grid's points wrote the placement's offset into the shape,
+   * −23.5656): the other targets first, then the nearest shape-frame grid point within reach.
+   */
+  const snapAt = (
+    q: Vec2,
+    e: { altKey: boolean },
+    t: SnapTargets | null,
+    exclude?: Vec2,
+  ): Snap | null => {
+    if (!snapActive || e.altKey || t === null) return null
+    const opts = { pxPerUnit: v.scale, ...(exclude ? { exclude } : {}) }
+    if (fc === null) return snapPoint(q, t, opts)
+    const s = snapPoint(q, { ...t, grid: null }, opts)
+    if (s !== null || t.grid == null || !(t.grid > 0)) return s
+    const at = shapeGridPoint(fc.placement, q, t.grid)
+    return Math.hypot(q[0] - at[0], q[1] - at[1]) * v.scale <= SNAP_PX ? { at, kind: 'grid' } : null
+  }
   const toView = (p: Vec2): Vec2 => (fc === null ? p : placePoint(fc.placement, p))
   const fromView = (q: Vec2): Vec2 => (fc === null ? q : unplacePoint(fc.placement, q))
 
@@ -530,6 +552,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         handle: d.handle.id,
         item: d.last,
         stepMm: d.snapped ? SNAP_STEP_MM : dragStepMm(v.scale),
+        radiusStepMm: dragStepMm(v.scale),
       })
   }
   /**
@@ -616,6 +639,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         handle: d.handle.id,
         item: next,
         stepMm: d.snapped ? SNAP_STEP_MM : dragStepMm(v.scale),
+        radiusStepMm: dragStepMm(v.scale),
       })
       return
     }
@@ -1297,7 +1321,13 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           height={size.height}
           onPointerDown={(e) => onBackgroundDown(e, true)}
         />
-        <FlatGrid view={v} size={size} units={units} className={styles['grid']} />
+        <FlatGrid
+          view={v}
+          size={size}
+          units={units}
+          className={styles['grid']}
+          origin={shapeGridOrigin(fc?.placement ?? null)}
+        />
         {fc !== null ? (
           <path
             className={styles['stockFace']}

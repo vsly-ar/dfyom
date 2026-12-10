@@ -131,12 +131,15 @@ export function scaleBar(
 
 /**
  * The grid's lines over a `size` px canvas (screen-space path data), each marked major or minor;
- * none when there would be more than 600 (a zoom too far out to draw a grid).
+ * none when there would be more than 600 (a zoom too far out to draw a grid). `origin` (the
+ * view frame's point a grid line pair runs through; default its origin) puts the lines on the
+ * shape frame's round values when the Shape Editor shows a shape on a face (DF503).
  */
 export function gridLines(
   v: FlatView,
   size: { readonly width: number; readonly height: number },
   units: UnitSystem,
+  origin: readonly [number, number] = [0, 0],
 ): { d: string; major: boolean }[] {
   const { minor, major } = gridSteps(v.scale, units)
   const lo = toShape(v, [0, size.height])
@@ -145,11 +148,35 @@ export function gridLines(
   const count = (hi[0] - lo[0]) / minor + (hi[1] - lo[1]) / minor
   if (count > 600) return lines
   const isMajor = (t: number) => Math.abs(t / major - Math.round(t / major)) < 1e-6
-  for (let x = Math.ceil(lo[0] / minor) * minor; x <= hi[0]; x += minor)
-    lines.push({ d: `M${v.ox + x * v.scale} 0V${size.height}`, major: isMajor(x) })
-  for (let y = Math.ceil(lo[1] / minor) * minor; y <= hi[1]; y += minor)
-    lines.push({ d: `M0 ${v.oy - y * v.scale}H${size.width}`, major: isMajor(y) })
+  const [ox, oy] = origin
+  for (let x = Math.ceil((lo[0] - ox) / minor) * minor; x + ox <= hi[0]; x += minor)
+    lines.push({ d: `M${v.ox + (x + ox) * v.scale} 0V${size.height}`, major: isMajor(x) })
+  for (let y = Math.ceil((lo[1] - oy) / minor) * minor; y + oy <= hi[1]; y += minor)
+    lines.push({ d: `M0 ${v.oy - (y + oy) * v.scale}H${size.width}`, major: isMajor(y) })
   return lines
+}
+
+/**
+ * DF503: where the grid lines of a shape shown on a face run through (face frame): the shape's
+ * origin when its placement keeps the axes (a quarter-turn rotation, a mirror, no scale), so the
+ * drawn grid is the shape frame's and its points are the ones a grid snap writes; else the
+ * face's origin.
+ */
+export function shapeGridOrigin(t: ShapePlacement | null): readonly [number, number] {
+  if (t === null) return [0, 0]
+  const k = t.scale ?? 1
+  const quarter = Math.abs(t.cos * t.sin) < 1e-9
+  return quarter && Math.abs(k - 1) < 1e-9 ? [t.offset[0], t.offset[1]] : [0, 0]
+}
+
+/**
+ * DF503: the grid point nearest `q` (face frame) on the **shape frame's** grid of step `grid`,
+ * placed back on the face: a point snapped there writes round values in the shape frame, not
+ * the face grid's leftovers of the placement's offset (−23.5656).
+ */
+export function shapeGridPoint(t: ShapePlacement, q: Vec2, grid: number): Vec2 {
+  const p = unplacePoint(t, q)
+  return placePoint(t, [Math.round(p[0] / grid) * grid, Math.round(p[1] / grid) * grid])
 }
 
 /**

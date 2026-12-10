@@ -315,6 +315,25 @@ describe('pen (DF498)', () => {
     expect(free[0]).not.toBe(Math.round(free[0]))
   })
 
+  it('on a face the grid is the shape frame’s: a snapped point writes round values (DF503)', async () => {
+    const log: PenEvent[] = []
+    const placement = { cos: 1, sin: 0, mirror: false, offset: [0.37, 0.41] as [number, number] }
+    const context = {
+      placement,
+      stock: { length: 100, width: 50 },
+      axes: ['x', 'y'] as [string, string],
+    }
+    const { container } = renderUi(
+      <Harness initial={[empty]} selected={0} log={log} over={{ context }} />,
+    )
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    // the pointer over the face point (30.4, 20.3): shape point (30.03, 19.89), snapped to (30, 20)
+    await click([30.4, 20.3])
+    const start = last(log).start
+    expect(start[0]).toBeCloseTo(30, 9)
+    expect(start[1]).toBeCloseTo(20, 9)
+  })
+
   it('Escape while pressing drops that placement only; then ends Draw', async () => {
     const onPen = vi.fn(async () => true)
     const { container } = renderUi(

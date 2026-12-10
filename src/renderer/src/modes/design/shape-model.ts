@@ -272,6 +272,11 @@ export function dragUpdate(
   before: ItemNumbers,
   after: ItemNumbers,
   stepMm: number,
+  /**
+   * DF503: the rounding of a radius the drag changed (about a pixel): a snapped point is exact,
+   * the arc radius refitted to it is not (it wrote R 209.3966). Default `stepMm`.
+   */
+  radiusStepMm = stepMm,
 ): Record<string, unknown> {
   const sources = structuredClone(itemSources(dto)) as unknown as Record<string, unknown>
   const changed = new Set<string>()
@@ -284,7 +289,8 @@ export function dragUpdate(
     if (prev !== undefined && sameNumber(prev.value, value)) return
     const q = quantityAtPath(dto, path)
     const isAngle = q?.kind === 'angle' || path[0] === 'rotation'
-    const r = dragRounding(q, value, isAngle ? 0.1 : stepMm)
+    const step = isAngle ? 0.1 : path.at(-1) === 'radius' ? Math.max(stepMm, radiusStepMm) : stepMm
+    const r = dragRounding(q, value, step)
     setAt(sources, path, r.source)
     written.set(path.join('.'), r.mm)
     changed.add(String(path[0]))

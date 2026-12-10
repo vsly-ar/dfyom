@@ -6,12 +6,15 @@ import type { Element } from '../../../core/geometry/2d/model'
 import {
   chainPath,
   fitView,
+  gridLines,
   overallDimensions,
   placeChip,
   placedBounds,
   placeElements,
   placePoint,
   scaleBar,
+  shapeGridOrigin,
+  shapeGridPoint,
   unplacePoint,
   type ShapePlacement,
 } from './flat-view'
@@ -158,5 +161,28 @@ describe('chainPath arcs over a half turn (DF499)', () => {
       false,
     )
     expect(arcs(d)).toEqual(['A50 50 0 0 0 0 -50'])
+  })
+})
+
+describe('the shape frame grid on a face (DF503)', () => {
+  const t = turn(90, false, [23.5656, 20.325])
+  it('a grid point on the face is a round point of the shape frame', () => {
+    const q: [number, number] = [30.1, 31.2]
+    const at = shapeGridPoint(t, q, 1)
+    const p = unplacePoint(t, at)
+    expect(p[0]).toBeCloseTo(Math.round(p[0]), 9)
+    expect(p[1]).toBeCloseTo(Math.round(p[1]), 9)
+    expect(Math.hypot(at[0] - q[0], at[1] - q[1])).toBeLessThan(Math.SQRT1_2 + 1e-9)
+  })
+  it('the drawn grid runs through the shape origin while the placement keeps the axes', () => {
+    expect(shapeGridOrigin(t)).toEqual([23.5656, 20.325])
+    expect(shapeGridOrigin(turn(30, false, [5, 5]))).toEqual([0, 0])
+    expect(shapeGridOrigin({ ...t, scale: 2 })).toEqual([0, 0])
+    expect(shapeGridOrigin(null)).toEqual([0, 0])
+    const v = { ox: 0, oy: 100, scale: 10 }
+    const lines = gridLines(v, { width: 100, height: 100 }, 'mm', [0.5, 0.25])
+    // vertical lines at x = 0.5 + k (screen 5 + 10k), horizontal at y = 0.25 + k
+    expect(lines[0]!.d).toBe('M5 0V100')
+    expect(lines.find((l) => l.d.startsWith('M0 '))!.d).toBe('M0 97.5H100')
   })
 })
