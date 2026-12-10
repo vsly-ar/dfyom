@@ -1,0 +1,38 @@
+/* Shape previews (DF450, ui.md#shape-previews-df450): the Shape UI's drawing style at icon size,
+   tokens only. The line takes the surrounding text colour (`currentcolor`), so a list can tone it
+   with its state (selected rows draw it amber); the region tint is the quiet edge mix the picker's
+   mini outlines had. */
+.preview {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.fill {
+  fill: color-mix(in oklab, var(--preview-fill, currentcolor) 18%, transparent);
+  stroke: none;
+  transition: fill var(--motion-fast) var(--ease-standard);
+}
+
+.edge,
+.open {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.open {
+  stroke-linecap: round;
+  stroke-width: 1.5;
+}
+
+/* nothing to draw (does not resolve, or an empty path): a quiet dashed frame */
+.placeholder {
+  fill: none;
+  stroke: var(--text-faint);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  vector-effect: non-scaling-stroke;
+}

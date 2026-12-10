@@ -11,6 +11,7 @@ import type { ProjectDoc } from '../../../../core/project/document'
 import { LibraryLink } from '../../library/LibraryLink'
 import { designMessages } from '../../messages/design'
 import { libraryMessages } from '../../messages/library'
+import { shapeMessages } from '../../messages/shape'
 import { useReplica, useUi } from '../../shell/ShellContext'
 import { Button, Dialog, DialogClose, Icon, Toolbar, ToolbarButton } from '../../ui'
 import styles from './Design.module.css'
@@ -241,6 +242,7 @@ export function PartSetupDialogs({
         description={m.shapesDescription(
           part?.dto.shapes?.some((s) => s.owner === undefined) ?? false,
         )}
+        about={{ label: shapeMessages.navigator.about, more: { article: 'shapes' } }}
         open={dialog === 'shapes'}
         onOpenChange={onOpenChange}
         onCloseAutoFocus={returnFocus}

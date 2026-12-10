@@ -1025,14 +1025,7 @@
   }
 }
 
-/* Shapes group (task U1, ui.md#navigator-and-add) */
-.shapeUse {
-  font-size: var(--text-xs);
-  line-height: var(--lh-xs);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
+/* Shapes group (task U1, ui.md#navigator-and-add; its rows since DF451 in ShapeList.module.css) */
 .shapeReason {
   margin: 0;
   padding: 0 var(--space-3) var(--space-1)
@@ -1430,10 +1423,6 @@
 }
 
 /* ── shape picker, placement and tab positions (task U2) ─────────────────────────────────── */
-.miniOutline {
-  display: block;
-}
-
 .miniFill {
   fill: color-mix(in oklab, var(--vp-edge) 12%, transparent);
   stroke: none;

@@ -79,8 +79,11 @@ export const shapeMessages = {
     add: 'Add shape',
     addKind: (k: ShapeItemKind) => KIND[k],
     importSvg: 'Import drawing…',
-    /** Shown in the Shapes dialog and window: a dialog keeps its sentence (RL10). */
-    empty: 'No shapes yet: draw one, or import an SVG or DXF drawing.',
+    /** DF453: the empty list's title; its sentence is the title's (i) (`emptyInfo`). */
+    emptyTitle: 'No shapes yet',
+    emptyInfo: 'Draw one with Add shape, or import an SVG or DXF drawing.',
+    /** DF453: the Shapes dialog's (i) beside its title (the dialog's description, DF308). */
+    about: 'About shapes',
     usedBy: (n: number) => (n === 0 ? 'Not used' : `Used by ${n}`),
     /** A row's read-out (DF48): its kind ("Path", "3 items") and box size, "Path · 250 × 178". */
     readout: (kind: string, size: readonly [number, number] | undefined, units: UnitSystem) =>

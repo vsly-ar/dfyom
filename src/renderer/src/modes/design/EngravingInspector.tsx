@@ -54,7 +54,7 @@ import { motifThumb, presetThumb } from './engraving-thumbs'
 import { operationUnits, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
-import { MiniOutline, shapeLoops } from './ShapePicker'
+import { LoopsPreview, ShapePreview } from './ShapePreview'
 import { DepthLegend } from './DepthLegend'
 import { ToolField } from './ToolField'
 import { defaultUnit, dfmNames, onChoices, quantityOf, type DesignPart } from './model'
@@ -162,17 +162,10 @@ export function EngravingInspector({
     folded === undefined || foldLines === undefined
       ? undefined
       : { lines: foldLines, plane: part.dto.planes?.find((d) => d.id === folded)?.name ?? folded }
-  const shapesKey = JSON.stringify(named)
-  const outlines = useMemo(
-    () => new Map(named.map((s) => [s.id, shapeLoops(port, s)])),
-    // the shapes' records, not the filtered array (new every render)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [port, shapesKey],
-  )
   const shapeOption = (s: { id: string; name: string }) => ({
     value: s.id,
     label: s.name,
-    icon: <MiniOutline loops={outlines.get(s.id) ?? []} />,
+    icon: <ShapePreview shapeId={s.id} shapes={part.dto.shapes ?? []} />,
   })
   const boundary = feature['boundary'] as
     { shapeId: string; center: [QuantityDTO, QuantityDTO]; rotation: QuantityDTO } | undefined
@@ -415,7 +408,11 @@ export function EngravingInspector({
             shapeIds.map((id, i) => {
               const options = named.map(shapeOption)
               if (!options.some((o) => o.value === id))
-                options.push({ value: id, label: e.shapeMissing, icon: <MiniOutline loops={[]} /> })
+                options.push({
+                  value: id,
+                  label: e.shapeMissing,
+                  icon: <LoopsPreview loops={[]} />,
+                })
               return (
                 <div key={`${id}-${i}`} data-feature-field={`motif.shapeIds.${i}`}>
                   <Field

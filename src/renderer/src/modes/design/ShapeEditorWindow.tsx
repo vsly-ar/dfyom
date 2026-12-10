@@ -245,6 +245,7 @@ export function ShapeEditorWindow(): React.JSX.Element {
                   part={shown}
                   onRemoved={(name) => setRemovedToast(shapeMessages.navigator.removed(name))}
                   onChosen={() => {}}
+                  layout="panel"
                 />
               )}
             </nav>
