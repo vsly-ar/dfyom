@@ -1,6 +1,7 @@
 // The Shape Editor's pen (Draw mode, hardening DF498), pure and in the shape frame (mm, y up): what
 // the pen draws on, the path a placed point gives (a click: a Line; a drag: a Curve with a smooth
-// point), closing on the start, and the preview segment under the pointer. The view keeps only the
+// point), closing on the start, dropping a smooth point's control (a click on the last point), and
+// the preview segment under the pointer. The view keeps only the
 // item being drawn and the last smooth point's outgoing control; everything else is the stored
 // path, so undo needs nothing from here.
 // Doc: docs/conventions/ui.md#shape-editor (Draw (pen tool))
@@ -95,6 +96,15 @@ export function penPlace(
 export function penClosesAt(path: PenPath, px: number, curve: boolean): boolean {
   const n = path.segments.length
   return px <= PEN_CLOSE_PX && (n >= 2 || (n >= 1 && curve))
+}
+
+/**
+ * Whether a press there (px from the path's last point) acts on the last point's outgoing control
+ * (DF505, the drawing programs' convention): a click drops it, so the next segment (or the close)
+ * leaves the point straight; a drag pulls a new one. Only while the last point has one.
+ */
+export function penCornersAt(handle: Vec2 | null, px: number): boolean {
+  return handle !== null && px <= PEN_CLOSE_PX
 }
 
 /**

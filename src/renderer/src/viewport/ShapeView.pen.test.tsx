@@ -145,6 +145,30 @@ describe('pen (DF498)', () => {
     expect(next.c1[1]).toBeCloseTo(20, 0)
   })
 
+  it('a click on the last smooth point drops its control: the next click is a Line, the close straight (DF505)', async () => {
+    const log: PenEvent[] = []
+    const { container } = renderUi(<Harness initial={[empty]} selected={0} log={log} />)
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    await click([10, 10])
+    await click([40, 10])
+    await drag([40, 30], [45, 40])
+    expect(screen.getByTestId('pen-handle')).toBeInTheDocument()
+    expect(screen.getByTestId('pen-prompt')).toHaveTextContent('last point: corner')
+    // on the last point: ringed, the chip says Corner; a click there sends no command
+    fireEvent.pointerMove(catcher(), at([40, 30], { clientX: toScreen(view, [40, 30])[0] + 3 }))
+    expect(screen.getByTestId('pen-corner')).toBeInTheDocument()
+    expect(screen.getByTestId('shape-value-chip')).toHaveTextContent('Corner')
+    await click([40, 30])
+    expect(log).toHaveLength(3)
+    expect(screen.queryByTestId('pen-handle')).toBeNull()
+    await click([10, 30])
+    expect(last(log).segments.at(-1)).toEqual({ kind: 'line', to: [10, 30] })
+    // a click on the start closes with the implied line: no Curve forced back
+    await click([10, 10])
+    expect(last(log)).toMatchObject({ closed: true })
+    expect(last(log).segments).toHaveLength(3)
+  })
+
   it('a click on the start closes the path and ends Draw; the start shows a ring first', async () => {
     const log: PenEvent[] = []
     const { container } = renderUi(<Harness initial={[empty]} selected={0} log={log} />)

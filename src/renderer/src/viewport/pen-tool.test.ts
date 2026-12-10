@@ -3,6 +3,7 @@ import type { ShapeItem } from '../../../core/design/shape.dto'
 import {
   penClose,
   penClosesAt,
+  penCornersAt,
   penNewPath,
   penPlace,
   penReadout,
@@ -97,6 +98,23 @@ describe('pen closing (DF498)', () => {
     const curved = penClose(two, [-5, 5], null)
     expect(curved.closed).toBe(true)
     expect(curved.segments[2]).toMatchObject({ kind: 'bezier', c2: [5, -5], to: [0, 0] })
+  })
+})
+
+describe('pen corner (DF505)', () => {
+  it('a press on the last point acts on its control only while it has one', () => {
+    expect(penCornersAt([5, 5], 3)).toBe(true)
+    expect(penCornersAt([5, 5], 9)).toBe(false)
+    expect(penCornersAt(null, 0)).toBe(false)
+  })
+
+  it('without the control the next click is a Line and the close the implied line', () => {
+    const p = path([
+      { kind: 'line', to: [10, 0] },
+      { kind: 'bezier', c1: [12, 0], c2: [20, 2], to: [20, 10] },
+    ])
+    expect(penSegment([20, 10], [0, 10], null, null)).toEqual({ kind: 'line', to: [0, 10] })
+    expect(penClose(p, null, null).segments).toHaveLength(2)
   })
 })
 

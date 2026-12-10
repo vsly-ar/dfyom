@@ -83,6 +83,7 @@ import {
   PEN_CLOSE_PX,
   penClose,
   penClosesAt,
+  penCornersAt,
   penEnd,
   penNewPath,
   penPlace,
@@ -259,6 +260,8 @@ interface PenPress {
   readonly exact: boolean
   /** Whether the press closes the path on its start. */
   readonly closes: boolean
+  /** Whether the press is on the last point while it has a control (DF505: drops or re-pulls it). */
+  readonly corner: boolean
   /** The outgoing control pulled by a drag (shape frame), or null: a click. */
   pull: Vec2 | null
 }
@@ -397,7 +400,12 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const [pen, setPen] = useState<PenSession | null>(null)
   const penPress = useRef<PenPress | null>(null)
   const penBusy = useRef(false)
-  const [penHover, setPenHover] = useState<{ p: Vec2; px: Vec2; closes: boolean } | null>(null)
+  const [penHover, setPenHover] = useState<{
+    p: Vec2
+    px: Vec2
+    closes: boolean
+    corner: boolean
+  } | null>(null)
   const [penPull, setPenPull] = useState<{ p: Vec2; pull: Vec2 } | null>(null)
 
   const inset = props.insetRight ?? 0
@@ -709,29 +717,52 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const penPoint = (
     at: Vec2,
     e: { altKey: boolean; shiftKey: boolean },
-  ): { p: Vec2; snap: Snap | null; exact: boolean; closes: boolean } => {
+  ): { p: Vec2; snap: Snap | null; exact: boolean; closes: boolean; corner: boolean } => {
     const start = penPath === undefined ? null : scr(penPath.start)
     const closes =
       penPath !== undefined &&
       start !== null &&
       penClosesAt(penPath, Math.hypot(at[0] - start[0], at[1] - start[1]), true)
-    if (closes) return { p: penPath.start, snap: null, exact: true, closes }
+    if (closes) return { p: penPath.start, snap: null, exact: true, closes, corner: false }
+    // DF505: on the last point while it has a control: a click drops it
+    const end = penPath === undefined ? null : penEnd(penPath)
+    const endPx = end === null ? null : scr(end)
+    if (
+      end !== null &&
+      endPx !== null &&
+      penCornersAt(penHandle, Math.hypot(at[0] - endPx[0], at[1] - endPx[1]))
+    )
+      return { p: end, snap: null, exact: true, closes: false, corner: true }
     const q = toShape(v, at)
     if (e.shiftKey && penPath !== undefined)
-      return { p: constrain15(penEnd(penPath), fromView(q)), snap: null, exact: false, closes }
+      return {
+        p: constrain15(penEnd(penPath), fromView(q)),
+        snap: null,
+        exact: false,
+        closes,
+        corner: false,
+      }
     const s = snapAt(q, e, targets)
     return {
       p: fromView(s?.at ?? q),
       snap: s,
       exact: s !== null && isExactSnap(s.kind),
       closes,
+      corner: false,
     }
   }
   const onPenDown = (e: PointerEvent) => {
     if (e.button !== 0 || penBusy.current) return
     const at = local(e)
     const pt = penPoint(at, e)
-    penPress.current = { at, p: pt.p, exact: pt.exact, closes: pt.closes, pull: null }
+    penPress.current = {
+      at,
+      p: pt.p,
+      exact: pt.exact,
+      closes: pt.closes,
+      corner: pt.corner,
+      pull: null,
+    }
     ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
     rootRef.current?.focus({ preventScroll: true })
   }
@@ -747,7 +778,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     }
     const pt = penPoint(at, e)
     setSnapShown(pt.snap)
-    setPenHover({ p: pt.p, px: at, closes: pt.closes })
+    setPenHover({ p: pt.p, px: at, closes: pt.closes, corner: pt.corner })
   }
   const send = (e: PenEvent, next: PenSession | null) => {
     if (props.onPen === undefined) return
@@ -765,6 +796,12 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     const controlStepMm = dragStepMm(v.scale)
     const stepMm = press.exact ? SNAP_STEP_MM : controlStepMm
     const pull = press.pull
+    // DF505: a click on the last point drops its control (the next segment leaves it straight); a
+    // drag from it pulls a new one. The control is the session's only: no command
+    if (press.corner) {
+      setPen({ ...pen, handle: pull })
+      return
+    }
     const curve = pull !== null || penHandle !== null
     if (penPath !== undefined && press.closes) {
       const n = penPath.segments.length
@@ -1129,12 +1166,14 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       ? null
       : penHover.closes && penPull === null
         ? m.pen.closeChip
-        : penFrom === null
-          ? m.chipPoint(penTo[0], penTo[1], units)
-          : (() => {
-              const r = penReadout(penFrom, penTo)
-              return m.pen.chip(r.length, r.angle, units)
-            })()
+        : penHover.corner && penPull === null
+          ? m.pen.cornerChip
+          : penFrom === null
+            ? m.chipPoint(penTo[0], penTo[1], units)
+            : (() => {
+                const r = penReadout(penFrom, penTo)
+                return m.pen.chip(r.length, r.angle, units)
+              })()
   const chipAt =
     penChipText !== null
       ? penPull !== null
@@ -1444,7 +1483,23 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             }}
           />
         ) : null}
-        {pen !== null && penFrom !== null && penTo !== null
+        {pen !== null && penPath !== undefined && penHandle !== null
+          ? (() => {
+              // DF505: the last smooth point's outgoing control, which a click on the point drops
+              const a = scr(penEnd(penPath))
+              const k = scr(penHandle)
+              return (
+                <g className={`${styles['pen']} ${styles['penControls']}`} data-testid="pen-handle">
+                  <path d={`M${a[0]} ${a[1]}L${k[0]} ${k[1]}`} />
+                  <circle cx={k[0]} cy={k[1]} r={3} />
+                </g>
+              )
+            })()
+          : null}
+        {pen !== null &&
+        penFrom !== null &&
+        penTo !== null &&
+        !(penHover?.corner === true && penPull === null)
           ? (() => {
               // DF498: the segment the pen would place, and a drag's control points
               const pull = penPull?.pull ?? null
@@ -1483,6 +1538,20 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
                   cy={s[1]}
                   r={PEN_CLOSE_PX}
                   data-testid="pen-close"
+                />
+              )
+            })()
+          : null}
+        {pen !== null && penPath !== undefined && penHover?.corner === true && penPull === null
+          ? (() => {
+              const s = scr(penEnd(penPath))
+              return (
+                <circle
+                  className={styles['penCloseRing']}
+                  cx={s[0]}
+                  cy={s[1]}
+                  r={PEN_CLOSE_PX}
+                  data-testid="pen-corner"
                 />
               )
             })()
@@ -1571,7 +1640,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       ) : null}
       {pen !== null ? (
         <p className={styles['measurePrompt']} role="status" data-testid="pen-prompt">
-          {penStarted ? m.pen.next : m.pen.prompt}
+          {penStarted ? (penHandle !== null ? m.pen.nextSmooth : m.pen.next) : m.pen.prompt}
         </p>
       ) : null}
       {!measuring && pen === null && segment === null && hasManySegments(item) ? (

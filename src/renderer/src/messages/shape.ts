@@ -463,8 +463,11 @@ export const shapeMessages = {
       chip: (length: number, angle: number, units: UnitSystem) =>
         `L ${lengthText(length, units)}  A ${angle.toFixed(1)}°`,
       closeChip: 'Close',
+      /** DF505: the chip on the last point while it has a control (a click drops it). */
+      cornerChip: 'Corner',
       prompt: 'Click the first point',
       next: 'Click a corner, drag a curve · Enter ends · first point closes',
+      nextSmooth: 'Click a corner, drag a curve · last point: corner · first point closes',
       catcher: 'Drawing area',
     },
     /** DF494: the Snap toggle's tooltip line. */
