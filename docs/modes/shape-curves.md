@@ -175,7 +175,7 @@ The fillet **consumes the smoothed arc's transition at that end**: the arc keeps
 
 ### Editor and imports
 
-- **Converting to Curve keeps the fillets** at the segment's ends (C9 is moot); the fillet switch beside a Curve or a smoothed arc works like any other.
+- **Converting to Curve keeps the fillets** at the segment's ends (C9 is moot); the fillet switch beside a Curve or a smoothed arc works like any other. **Make smooth** at a filleted join removes that fillet in the same edit: a smooth join has no corner (`filletNoCorner`). (DF523)
 - **Keep curves on by default** again ([SCQ4](#open-questions)): the enclosure drawing's sharp cavity corners (D32) are filleted with its curves kept (v0.3 exit flow, `golden-path-v0.3` e2e).
 
 ## Slices
