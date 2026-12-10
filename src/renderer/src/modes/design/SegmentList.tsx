@@ -186,18 +186,15 @@ export function SegmentList({
     moveRow(k, to)
     requestAnimationFrame(() => numbers.current.get(to)?.focus())
   }
+  // DF488: the shared Remove (the flat view's Delete is the same): its fillet goes, the later ones
+  // one vertex down, "Removed segment 2" with Undo, one undo step; refused, nothing moves
   const removeRow = (k: number) => {
-    const next = segments.filter((_, i) => i !== k)
-    sendSegments(
-      next,
-      remapFillets((v) => (v === k + 1 ? undefined : v > k + 1 ? v - 1 : v)),
-    )
-    remapModes((j) => (j === k ? undefined : j > k ? j - 1 : j))
-    // the navigator's undo toast (one toast region per mode)
-    ui.getState().setRemovedToast(t.removed(k + 1))
-    onSelect(null)
-    const focus = Math.min(k, n - 2)
-    if (focus >= 0) requestAnimationFrame(() => numbers.current.get(focus)?.focus())
+    void ctx.removeSegment(k).then((ok) => {
+      if (!ok) return
+      remapModes((j) => (j === k ? undefined : j > k ? j - 1 : j))
+      const focus = Math.min(k, n - 2)
+      if (focus >= 0) requestAnimationFrame(() => numbers.current.get(focus)?.focus())
+    })
   }
   // DF353: after the selected row (kept in range); the new row is selected only once taken, so a
   // refused add never leaves a selection past the list. DF474: of the chosen type, at the point a

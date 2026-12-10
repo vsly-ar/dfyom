@@ -8,11 +8,11 @@
 // docs/modes/design-v0.3.md#shape-definition
 import { Quantity } from '../../../../core/quantity/quantity'
 import { onlyIncomplete } from '../../../../core/design/shape'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ShapeDTO, ShapeItemDTO, ShapeOp } from '../../../../core/design/shape.dto'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { QuantityKind } from '../../../../core/quantity/units'
-import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
+import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
 import { infoMessages } from '../../messages/info'
@@ -51,10 +51,15 @@ import { OffsetDialog } from './OffsetDialog'
 import { addShapeEntries, useSvgImport } from './ShapeList'
 import { shapeLoops } from './ShapePicker'
 import { ShapeKindIcon } from './ShapeKindIcon'
-import { adjustedNote, RoundField } from './RoundField'
+import { RoundField } from './RoundField'
+import {
+  useShapeEdits,
+  useShapeRefusal,
+  type RefusedField,
+  type ShapeFieldErrors,
+} from './useShapeEdits'
 import {
   fieldUpdate,
-  issueField,
   itemNumbers,
   itemSources,
   liveSource,
@@ -67,57 +72,8 @@ import { useCommand } from './useDesign'
 import { useShapeInfo } from './useShapes'
 
 const t = shapeMessages.inspector
-const sentence = (s: string) => (s.length === 0 ? s : s[0]!.toUpperCase() + s.slice(1))
 
-/**
- * A command error's issues by field of item `n` (`center.0`, `segments.2.radius`). An issue that
- * names no field of the item (the closed path crosses itself, the shape has no area) shows at the
- * edited field when a field's edit was refused (DF483: at the field that caused it, as a named
- * field's own), else at the top.
- */
-export interface ShapeFieldErrors {
-  readonly index: number
-  readonly byField: ReadonlyMap<string, string>
-  readonly summary: AppErrorData | undefined
-}
-
-export function placeShapeErrors(
-  error: AppErrorData,
-  index: number,
-  field?: string,
-): ShapeFieldErrors {
-  const byField = new Map<string, string>()
-  let rest = false
-  for (const issue of error.issues) {
-    const named = issueField(issue, index)
-    const f = named === undefined || named === '' ? field : named
-    if (f === undefined) rest = true
-    else if (!byField.has(f)) byField.set(f, sentence(issue.message))
-  }
-  return { index, byField, summary: rest || byField.size === 0 ? error : undefined }
-}
-
-/** A field's refused text (DF117 "Not applied"): `key` names the field (`length`, `segments.2.radius`). */
-export interface RefusedField {
-  readonly key: string
-  readonly source: string
-}
-
-/**
- * The last refused item edit (DF449): its errors (at the fields, and in the flat view through the
- * ui store's `shapeIssues`), the field's refused text, and the item list it was refused against.
- * One at a time: a new edit replaces it (DF482). It ends when an edit is taken, when the field
- * goes back to the stored value (Escape, Revert or that value typed: no command, the field tells
- * `onRevert`), when the items change elsewhere (a drag, undo, an agent), or when the store's
- * issues are no longer its own (a drag started, Undo discarded it, DF481): never left behind
- * while the shape shows a valid stored state.
- */
-interface Refusal {
-  readonly errors: ShapeFieldErrors
-  readonly issues: readonly Issue[]
-  readonly field: RefusedField | undefined
-  readonly items: string
-}
+export { placeShapeErrors, type RefusedField, type ShapeFieldErrors } from './useShapeEdits'
 
 /** Sends one item edit; its errors show at the field. */
 export interface ItemEditContext {
@@ -134,6 +90,8 @@ export interface ItemEditContext {
   revert(): void
   /** `send`, resolving whether the edit was taken (DF353: Add segment selects only a taken row). */
   trySend(fields: Record<string, unknown>): Promise<boolean>
+  /** Removes segment `k` of this path (the shared Remove, DF488); resolves whether it was taken. */
+  removeSegment(k: number): Promise<boolean>
   cancelGesture(gesture: string): Promise<boolean>
 }
 
@@ -150,58 +108,18 @@ export function ShapeInspector({
   const info = useShapeInfo(part, shape.id)
   const svg = useSvgImport(part)
   const editor = useUi((s) => s.shapeEditor)
-  const [held, setHeld] = useState<Refusal | undefined>(undefined)
   const [top, setTop] = useState<AppErrorData | undefined>(undefined)
-  const itemsKey = useMemo(() => JSON.stringify(shape.items), [shape.items])
-  const shownIssues = useUi((s) => s.shapeIssues)
-  // DF449: a refusal holds only against the items it was refused for, while the view shows it
-  const isLive = (r: Refusal | undefined): r is Refusal =>
-    r !== undefined && r.items === itemsKey && shownIssues?.issues === r.issues
-  const refusal = isLive(held) ? held : undefined
-  // a refusal that no longer holds goes at once (adjusting state while rendering)
-  if (held !== undefined && refusal === undefined) setHeld(undefined)
-  /** Takes the refused edit's issues out of the flat view (never a drag's own). */
-  const clearRefusedIssues = useCallback(() => {
-    const s = ui.getState()
-    if (s.shapeIssues?.refused === true && s.shapeIssues.shapeId === shape.id)
-      s.setShapeIssues(null)
-  }, [ui, shape.id])
-  const orphaned = shownIssues?.refused === true && shownIssues.shapeId === shape.id && !refusal
-  useEffect(() => {
-    if (orphaned) clearRefusedIssues()
-  }, [orphaned, clearRefusedIssues])
+  // DF449, DF488: the refused edit lives in the ui store (one state for the inspector and the view)
+  const edits = useShapeEdits(part.dto.id, shape)
+  const refusal = useShapeRefusal(shape)
   // a refusal does not outlive the inspector (another shape, the window closing)
-  useEffect(() => clearRefusedIssues, [clearRefusedIssues])
+  const { revert } = edits
+  useEffect(() => revert, [revert])
   const index = Math.min(editor?.shapeId === shape.id ? editor.item : 0, shape.items.length - 1)
   const dto = shape.items[index]!
   const selectItem = (n: number, segment: number | null = null) =>
     ui.getState().selectShapeItem(shape.id, n, segment)
 
-  const sendItem = async (
-    n: number,
-    fields: Record<string, unknown>,
-    gesture?: string,
-    field?: RefusedField,
-  ) => {
-    const items = itemsKey
-    const r = await call(
-      'design.shape.item.update',
-      { partId: part.dto.id, shapeId: shape.id, index: n, ...fields },
-      gesture === undefined ? undefined : { gesture },
-    )
-    if (r.ok) {
-      setHeld(undefined)
-      ui.getState().setShapeIssues(null)
-      // DF120: a radius too large for the rectangle applied as Round; say so, with Undo
-      const note = adjustedNote(r)
-      if (note !== undefined) ui.getState().setRemovedToast(note, { edit: true })
-    } else {
-      const issues = r.error.issues
-      setHeld({ errors: placeShapeErrors(r.error, n, field?.key), issues, field, items })
-      ui.getState().setShapeIssues({ shapeId: shape.id, issues, refused: true })
-    }
-    return r.ok
-  }
   /** Replaces the item list (move, remove, add): one `design.shape.update`. */
   const sendItems = async (items: unknown[], select?: number) => {
     const r = await call('design.shape.update', {
@@ -222,13 +140,7 @@ export function ShapeInspector({
     ;(list[0] as { op: ShapeOp }).op = 'add'
     return sendItems(list, to)
   }
-  const remove = async (n: number) => {
-    if (shape.items.length <= 1) return false
-    const list = sources()
-    list.splice(n, 1)
-    ;(list[0] as { op: ShapeOp }).op = 'add'
-    return sendItems(list, Math.max(0, Math.min(index, list.length - 1)))
-  }
+  const remove = (n: number) => edits.remove(n, null)
   // DF477: beside what is there, not on the path's start at the origin
   const addItem = (kind: DrawnItemKind) => {
     const numbers = shape.items.flatMap((i) => itemNumbers(i) ?? [])
@@ -256,12 +168,10 @@ export function ShapeInspector({
     dto,
     errors: refusal?.errors.index === index ? refusal.errors : undefined,
     refused: refusal?.errors.index === index ? refusal.field : undefined,
-    send: (fields, gesture, field) => void sendItem(index, fields, gesture, field),
-    revert: () => {
-      setHeld(undefined)
-      clearRefusedIssues()
-    },
-    trySend: (fields) => sendItem(index, fields),
+    send: (fields, gesture, field) => void edits.sendItem(index, fields, gesture, field),
+    revert: edits.revert,
+    trySend: (fields) => edits.sendItem(index, fields),
+    removeSegment: (k) => edits.remove(index, k),
     cancelGesture,
   }
   const resolved = info?.resolved
@@ -310,7 +220,7 @@ export function ShapeInspector({
             units={part.units}
             nameOf={nameOf}
             onSelect={(n) => selectItem(n)}
-            onOp={(n, op) => void sendItem(n, { op })}
+            onOp={(n, op) => void edits.sendItem(n, { op })}
             onMove={move}
             onRemove={remove}
           />

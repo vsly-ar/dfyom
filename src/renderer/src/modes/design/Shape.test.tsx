@@ -730,6 +730,63 @@ describe('shape editor', () => {
     await waitFor(() => expect(within(editor()).queryByTestId('shape-pin')).toBeNull())
   })
 
+  it("a refused Delete in the view is the inspector's refusal: Undo or an edit elsewhere ends it (DF488, DF489)", async () => {
+    const { user, bridge, part, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    // a U with a slot from the top: without segment 1 the closing diagonal crosses the slot
+    const pts = [
+      [10, 0],
+      [10, 10],
+      [6, 10],
+      [6, 2],
+      [4, 2],
+      [4, 10],
+      [0, 10],
+    ]
+    const update = (extra: Record<string, unknown> = {}) =>
+      bridge.call('design.shape.item.update', {
+        partId: part().id,
+        shapeId: shape().id,
+        index: 0,
+        start: ['0', '0'],
+        segments: pts.map(([x, y]) => ({ kind: 'line', to: [String(x), String(y)] })),
+        closed: true,
+        ...extra,
+      })
+    await update()
+    const items = () => JSON.stringify(shape().items)
+    const invalid = () => within(editor()).queryByTestId('shape-invalid')
+    const refuseDelete = async () => {
+      const kept = items()
+      await user.click(await within(inspector()).findByRole('button', { name: /^Segment 1:/ }))
+      editor().focus()
+      await user.keyboard('{Delete}')
+      await waitFor(() => expect(invalid()).toBeInTheDocument())
+      expect(within(inspector()).getByText('Edit not made')).toBeVisible()
+      expect(items()).toBe(kept)
+    }
+    await refuseDelete()
+    // DF481: Undo discards the refusal, not the edit before it
+    await user.click(within(editorWindow).getByRole('button', { name: /^Undo not applied value/ }))
+    await waitFor(() => expect(invalid()).toBeNull())
+    expect(within(inspector()).queryByText('Edit not made')).toBeNull()
+    expect((shape().items[0] as { segments: unknown[] }).segments).toHaveLength(7)
+    // an edit from elsewhere (an agent) ends it too: never a marker over a valid stored shape
+    await refuseDelete()
+    await update({ start: ['0', '0.5'] })
+    await waitFor(() => expect(invalid()).toBeNull())
+    expect(within(inspector()).queryByText('Edit not made')).toBeNull()
+    // a taken Delete: the segment goes, one undo step, the toast
+    await user.click(within(inspector()).getByRole('button', { name: /^Segment 7:/ }))
+    editor().focus()
+    await user.keyboard('{Delete}')
+    await waitFor(() =>
+      expect((shape().items[0] as { segments: unknown[] }).segments).toHaveLength(6),
+    )
+    expect(await screen.findByText('Removed segment 7')).toBeInTheDocument()
+    expect(invalid()).toBeNull()
+  })
+
   it('adds a new item beside the shape, not on the path start at the origin (DF477)', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Path')

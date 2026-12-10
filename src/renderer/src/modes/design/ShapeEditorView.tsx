@@ -37,7 +37,7 @@ import {
 } from './shape-model'
 import { useDesignPart, useDesignSelection } from './useDesign'
 import { useShapeDrag } from './useShapeDrag'
-import { useShapeViewDelete } from './useShapeViewDelete'
+import { useShapeEdits, useShapeRefusal } from './useShapeEdits'
 import { isShapeId, useShapeInfo } from './useShapes'
 
 const m = shapeMessages
@@ -138,7 +138,9 @@ function ShapeEditorView({
   const setShowDimensions = useUi((s) => s.setShowShapeDimensions)
   const selectShapeItem = useUi((s) => s.selectShapeItem)
   const onDrag = useShapeDrag(part?.dto.id ?? '', shape, port, part?.dto.shapes)
-  const onDelete = useShapeViewDelete(part?.dto.id ?? '', shape)
+  // DF488: the inspector's Remove; a refusal is the inspector's too (DF489)
+  const edits = useShapeEdits(part?.dto.id ?? '', shape)
+  const refusal = useShapeRefusal(shape)
   // the last valid outline, kept while the current state does not resolve
   const [lastGood, setLastGood] = useState<FlatDrawing | null>(null)
 
@@ -179,9 +181,11 @@ function ShapeEditorView({
       ? []
       : live.issues.length > 0
         ? live.issues
-        : stored?.shapeId === shapeId
-          ? stored.issues
-          : (info?.issues ?? [])
+        : refusal !== undefined
+          ? refusal.issues
+          : stored?.shapeId === shapeId && stored.refused !== true
+            ? stored.issues
+            : (info?.issues ?? [])
   const bad = firstBad(issues, items)
   const onFace = useMemo(() => faceContext(part, shapeId, port), [part, shapeId, port])
   const snapOn = useUi((s) => s.snapOn)
@@ -216,7 +220,7 @@ function ShapeEditorView({
       onSelectSegment={(k) => selectShapeItem(shapeId, sel, k)}
       onSelectItem={(n) => selectShapeItem(shapeId, n)}
       onClearSegment={() => selectShapeItem(shapeId, sel)}
-      onDelete={() => onDelete(sel, editor?.shapeId === shapeId ? editor.segment : null)}
+      onDelete={() => void edits.remove(sel, segment)}
       showItems={showItems}
       onShowItems={setShowItems}
       showDimensions={showDimensions}
