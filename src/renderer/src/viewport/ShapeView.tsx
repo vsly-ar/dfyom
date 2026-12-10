@@ -34,6 +34,7 @@ import { lengthText, shapeMessages } from '../messages/shape'
 import { snapMessages } from '../messages/snap'
 import { viewportMessages } from '../messages/viewport'
 import { ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from './canvas-zoom'
+import { IS_MAC_WHEEL } from './wheel'
 import {
   Icon,
   QuantityInput,
@@ -51,6 +52,7 @@ import {
   overallDimensions,
   placeChip,
   placePoint,
+  scaleBar,
   toScreen,
   toShape,
   unplacePoint,
@@ -60,12 +62,16 @@ import {
 import { FlatGrid, useElementSize, useFlatViewport } from './FlatCanvas'
 import {
   arcGeometry,
+  closingLine,
+  constrain15,
   dragHandle,
   filletHandles,
+  handleKeys,
   handleReadout,
   hasManySegments,
   itemHandles,
   nudgeStep,
+  openChain,
   segmentElements,
   segmentEnds,
   shownHandles,
@@ -73,6 +79,18 @@ import {
   type ShapeHandle,
 } from './shape-handles'
 import { Dimension2d, MeasureChip, measureBetween } from './MeasureTool'
+import {
+  PEN_CLOSE_PX,
+  penClose,
+  penClosesAt,
+  penEnd,
+  penNewPath,
+  penPlace,
+  penReadout,
+  penSegment,
+  penTarget,
+  type PenPath,
+} from './pen-tool'
 import { BezierTangents } from './BezierTangents'
 import { SnapGlyph } from './SnapGlyph'
 import {
@@ -203,6 +221,46 @@ export interface ShapeViewProps {
   onFilletCommit?(vertex: number, value: Quantity): void
   /** A refused fillet value dropped (Escape, Revert): the refusal ends (DF449). */
   onFilletRevert?(): void
+  /**
+   * DF498: a point the pen placed (Draw mode; absent: no Draw toggle). One command, one undo step;
+   * resolves false when it was refused.
+   */
+  onPen?(e: PenEvent): Promise<boolean>
+}
+
+/** One pen step (DF498): the path as it is stored and as the placed point makes it. */
+export interface PenEvent {
+  /** The path item drawn on; null: a new path item, appended and then selected. */
+  readonly index: number | null
+  readonly before: PenPath | null
+  readonly item: PenPath
+  /** The rounding of the placed point: about a pixel, or `SNAP_STEP_MM` on an exact snap. */
+  readonly stepMm: number
+  /** The rounding of a Curve's control points: about a pixel. */
+  readonly controlStepMm: number
+}
+
+/** The pen's state between points (DF498): the rest is the stored path. */
+interface PenSession {
+  /** The path item drawn on; null until the first click. */
+  readonly index: number | null
+  /** Drawn open (the shape's only item). */
+  readonly open: boolean
+  /** The last smooth point's outgoing control, valid while the path has `count` segments. */
+  readonly handle: Vec2 | null
+  readonly count: number
+}
+
+interface PenPress {
+  /** Screen point of the press. */
+  readonly at: Vec2
+  /** The placed point (shape frame), snapped or on 15° steps. */
+  readonly p: Vec2
+  readonly exact: boolean
+  /** Whether the press closes the path on its start. */
+  readonly closes: boolean
+  /** The outgoing control pulled by a drag (shape frame), or null: a click. */
+  pull: Vec2 | null
 }
 
 /** A fillet shown on the canvas (DF484): the selected segment's, at the corner it rounds. */
@@ -335,6 +393,12 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   // DF484: the fillet note being edited in place (its vertex)
   const [editingFillet, setEditingFillet] = useState<number | null>(null)
   const measurePress = useRef<{ at: Vec2; last: Vec2; panned: boolean } | null>(null)
+  // DF498: Draw mode (null: off), the press placing a point, the pointer's point and a drag's pull
+  const [pen, setPen] = useState<PenSession | null>(null)
+  const penPress = useRef<PenPress | null>(null)
+  const penBusy = useRef(false)
+  const [penHover, setPenHover] = useState<{ p: Vec2; px: Vec2; closes: boolean } | null>(null)
+  const [penPull, setPenPull] = useState<{ p: Vec2; pull: Vec2 } | null>(null)
 
   const inset = props.insetRight ?? 0
   // the face-on placement, frozen while a drag or a key run edits the shape
@@ -568,7 +632,11 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     setSnapShown(null)
     measurePress.current = null
   }
-  const toggleMeasure = () => (measuring ? endMeasure() : setMeasuring(true))
+  const toggleMeasure = () => {
+    if (measuring) return endMeasure()
+    endPen()
+    setMeasuring(true)
+  }
   /** The measured point under the pointer: snapped, or where it is. */
   const measurePoint = (at: Vec2, e: { altKey: boolean }): { at: Vec2; snap: Snap | null } => {
     const q = toShape(v, at)
@@ -604,6 +672,138 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     setMeasure((m0) => (m0.a === null || m0.b !== null ? { a: p, b: null } : { a: m0.a, b: p }))
   }
 
+  // ── pen: Draw mode (DF498) ───────────────────────────────────────────────────────────────
+  // the path drawn on, as stored (an undo that removed it ends the session's hold on it)
+  const penItem = pen?.index != null ? items[pen.index] : undefined
+  const penPath: PenPath | undefined = penItem?.kind === 'path' ? penItem : undefined
+  const penStarted = penPath !== undefined
+  // a smooth point's control holds only while the path is as the pen left it (not after an undo)
+  const penHandle =
+    pen !== null && penPath !== undefined && penPath.segments.length === pen.count
+      ? pen.handle
+      : null
+  function endPen() {
+    setPen(null)
+    setPenHover(null)
+    setPenPull(null)
+    penPress.current = null
+    setSnapShown(null)
+  }
+  const togglePen = () => {
+    if (pen !== null) return endPen()
+    endMeasure()
+    // the view holds still while drawing (the first outline or a point outside it would refit it
+    // under the pointer, as DF465 for drags); F fits
+    flat.setUserView(v)
+    setPen({ index: null, open: false, handle: null, count: 0 })
+  }
+  /** The point the pen places under the pointer: on 15° steps (Shift), snapped, or where it is. */
+  const penPoint = (
+    at: Vec2,
+    e: { altKey: boolean; shiftKey: boolean },
+  ): { p: Vec2; snap: Snap | null; exact: boolean; closes: boolean } => {
+    const start = penPath === undefined ? null : scr(penPath.start)
+    const closes =
+      penPath !== undefined &&
+      start !== null &&
+      penClosesAt(penPath, Math.hypot(at[0] - start[0], at[1] - start[1]), true)
+    if (closes) return { p: penPath.start, snap: null, exact: true, closes }
+    const q = toShape(v, at)
+    if (e.shiftKey && penPath !== undefined)
+      return { p: constrain15(penEnd(penPath), fromView(q)), snap: null, exact: false, closes }
+    const s = snapAt(q, e, targets)
+    return {
+      p: fromView(s?.at ?? q),
+      snap: s,
+      exact: s !== null && isExactSnap(s.kind),
+      closes,
+    }
+  }
+  const onPenDown = (e: PointerEvent) => {
+    if (e.button !== 0 || penBusy.current) return
+    const at = local(e)
+    const pt = penPoint(at, e)
+    penPress.current = { at, p: pt.p, exact: pt.exact, closes: pt.closes, pull: null }
+    ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+    rootRef.current?.focus({ preventScroll: true })
+  }
+  const onPenMove = (e: PointerEvent) => {
+    const at = local(e)
+    const press = penPress.current
+    if (press !== null) {
+      if (press.pull !== null || Math.hypot(at[0] - press.at[0], at[1] - press.at[1]) >= CLICK_PX) {
+        press.pull = toItem(at)
+        setPenPull({ p: press.p, pull: press.pull })
+      }
+      return
+    }
+    const pt = penPoint(at, e)
+    setSnapShown(pt.snap)
+    setPenHover({ p: pt.p, px: at, closes: pt.closes })
+  }
+  const send = (e: PenEvent, next: PenSession | null) => {
+    if (props.onPen === undefined) return
+    penBusy.current = true
+    setPen(next)
+    void props.onPen(e).finally(() => {
+      penBusy.current = false
+    })
+  }
+  const onPenUp = () => {
+    const press = penPress.current
+    penPress.current = null
+    setPenPull(null)
+    if (press === null || pen === null) return
+    const controlStepMm = dragStepMm(v.scale)
+    const stepMm = press.exact ? SNAP_STEP_MM : controlStepMm
+    const pull = press.pull
+    const curve = pull !== null || penHandle !== null
+    if (penPath !== undefined && press.closes) {
+      const n = penPath.segments.length
+      if (n >= 2 || (n >= 1 && curve)) {
+        const item = penClose(penPath, pull, penHandle)
+        // already closed beside other items and nothing to add: the click only finishes
+        if (item.closed !== penPath.closed || item.segments.length > n)
+          send({ index: pen.index, before: penPath, item, stepMm, controlStepMm }, pen)
+        endPen()
+        return
+      }
+    }
+    if (penPath !== undefined) {
+      // a press on the last point adds nothing (no zero-length segment)
+      const end = penEnd(penPath)
+      if (Math.hypot(press.p[0] - end[0], press.p[1] - end[1]) < stepMm) return
+      const r = penPlace(penPath, press.p, pull, penHandle, { first: false, open: pen.open })
+      send(
+        { index: pen.index, before: penPath, item: r.path, stepMm, controlStepMm },
+        { ...pen, handle: r.handle, count: r.path.segments.length },
+      )
+      return
+    }
+    // the first point: on the selected empty or open path, or a new path item
+    const t = penTarget(items, selected)
+    if (t.kind === 'new') {
+      const item = penNewPath(press.p, t.closed)
+      send(
+        { index: null, before: null, item, stepMm, controlStepMm },
+        { index: items.length, open: !t.closed, handle: pull, count: 0 },
+      )
+      return
+    }
+    const it = items[t.index] as PenPath
+    const open = items.length === 1
+    const r = penPlace(it, press.p, pull, null, { first: it.segments.length === 0, open })
+    send(
+      { index: t.index, before: it, item: r.path, stepMm, controlStepMm },
+      {
+        index: t.index,
+        open: open && !r.path.closed,
+        handle: r.handle,
+        count: r.path.segments.length,
+      },
+    )
+  }
+
   // ── keyboard ─────────────────────────────────────────────────────────────────────────────
   const endKeyRun = useCallback(() => {
     const run = keyRun.current
@@ -622,6 +822,33 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   useEffect(() => endKeyRun, [endKeyRun])
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // DF498: Escape drops a placement being pressed, else it and Enter end the path and Draw
+    if (
+      pen !== null &&
+      (e.key === 'Escape' || (e.key === 'Enter' && e.target === e.currentTarget))
+    ) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape' && penPress.current !== null) {
+        penPress.current = null
+        setPenPull(null)
+        return
+      }
+      endPen()
+      return
+    }
+    if (
+      (e.key === 'p' || e.key === 'P') &&
+      props.onPen !== undefined &&
+      e.target === e.currentTarget &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey
+    ) {
+      e.preventDefault()
+      togglePen()
+      return
+    }
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -777,6 +1004,12 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   })
   const others = props.showItems ? otherOutlines : []
   const selectedChain = selected === null ? undefined : itemElements(item, selected)
+  // DF493: a selected closed path shows its implied closing line apart (dotted, not dashed)
+  const closing = closingLine(item)
+  const selectedOpen = useMemo(
+    () => (selected === null ? undefined : openChain(item, selected)),
+    [item, selected],
+  )
 
   const badDraw = useMemo(() => {
     if (bad === null) return null
@@ -869,9 +1102,10 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const axisLen = 28
   const triad: Vec2 = [20, size.height - 20]
   const axisNames = fc?.axes ?? (['x', 'y'] as const)
+  const bar = scaleBar(v.scale, units)
   // DF466: a hovered handle reads its value too (a point its coordinates), when nothing drags
   const hoverHandle =
-    drag === null && keyDrag === null && !measuring && hovered !== null
+    drag === null && keyDrag === null && !measuring && pen === null && hovered !== null
       ? handles.find((h) => h.id === hovered)
       : undefined
   const chipHandle = drag?.started
@@ -879,19 +1113,47 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     : keyDrag !== null
       ? keyDrag.handle
       : (hoverHandle ?? null)
-  const chipAt = drag?.started
-    ? drag.pointer
-    : chipHandle && item
-      ? scr(
-          [...itemHandles(item), ...filletHandles(item, filletVertices)].find(
-            (h) => h.id === chipHandle.id,
-          )?.at ?? [0, 0],
-        )
-      : null
+  // DF498: the pen's chip: the new segment's length and angle (the first point: its position)
+  const penFrom = penPath !== undefined ? penEnd(penPath) : null
+  const penTo = penPull?.p ?? penHover?.p ?? null
+  const penChipText =
+    pen === null || penTo === null || penHover === null
+      ? null
+      : penHover.closes && penPull === null
+        ? m.pen.closeChip
+        : penFrom === null
+          ? m.chipPoint(penTo[0], penTo[1], units)
+          : (() => {
+              const r = penReadout(penFrom, penTo)
+              return m.pen.chip(r.length, r.angle, units)
+            })()
+  const chipAt =
+    penChipText !== null
+      ? penPull !== null
+        ? scr(penPull.p)
+        : penHover!.px
+      : drag?.started
+        ? drag.pointer
+        : chipHandle && item
+          ? scr(
+              [...itemHandles(item), ...filletHandles(item, filletVertices)].find(
+                (h) => h.id === chipHandle.id,
+              )?.at ?? [0, 0],
+            )
+          : null
+  // DF494: a hovered handle's keys (Shift 15°, Alt no snap, Ctrl/Cmd keep R or corner, Delete)
+  const hoverKeys =
+    hoverHandle !== undefined &&
+    item !== undefined &&
+    !(selected !== null && props.isLocked(selected, hoverHandle))
+      ? handleKeys(item, hoverHandle, { snap: snapActive, segment })
+      : []
+  const caps = m.keyCaps(IS_MAC_WHEEL)
   const chipText =
-    chipHandle && item
+    penChipText ??
+    (chipHandle && item
       ? readoutText(drag?.last ?? keyDrag?.last ?? item, chipHandle, units, true)
-      : null
+      : null)
   // the chip stays inside the view and off the toolbar (DF466, B17): measured after each change
   const chipRef = useRef<HTMLDivElement>(null)
   const [chipBox, setChipBox] = useState<{ width: number; height: number; avoid: ScreenRect[] }>({
@@ -930,6 +1192,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       data-reduced={reduced ? '' : undefined}
       data-dragging={drag?.started ? '' : undefined}
       data-measuring={measuring ? '' : undefined}
+      data-drawing={pen !== null ? '' : undefined}
       data-shape-editor=""
       onKeyDown={onKeyDown}
       onPointerMove={onPointerMove}
@@ -984,6 +1247,18 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             {axisNames[1]}
           </text>
         </g>
+        {/* DF491: the scale bar beside the triad, so size reads without the dimensions */}
+        <g
+          className={styles['scaleBar']}
+          data-testid="shape-scale-bar"
+          data-mm={bar.mm}
+          transform={`translate(${triad[0] + axisLen + 24} ${triad[1]})`}
+        >
+          <path d={`M0 -4V0H${bar.px.toFixed(1)}V-4`} />
+          <text x={bar.px / 2} y={-7}>
+            {m.scaleBar(bar.value, units)}
+          </text>
+        </g>
         <g className={styles['drawing']} data-testid="shape-outline">
           {fillPath ? <path className={styles['fill']} d={fillPath} fillRule="evenodd" /> : null}
           {drawing?.loops.map((l, i) => (
@@ -1016,8 +1291,24 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         {selectedChain ? (
           <path
             className={styles['selectedOutline']}
-            d={path(selectedChain.elements, selectedChain.closed)}
+            d={
+              selectedOpen !== undefined
+                ? path(selectedOpen, false)
+                : path(selectedChain.elements, selectedChain.closed)
+            }
             data-testid="shape-selected-item"
+          />
+        ) : null}
+        {selectedChain && selectedOpen !== undefined && closing !== undefined ? (
+          // DF493: a closed path's implied closing line, dotted, apart from the drawn segments
+          <path
+            className={styles['closingEdge']}
+            d={(() => {
+              const a = scr(closing[0])
+              const b = scr(closing[1])
+              return `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`
+            })()}
+            data-testid="shape-closing-edge"
           />
         ) : null}
         {badDraw ? (
@@ -1145,6 +1436,65 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             }}
           />
         ) : null}
+        {pen !== null && penFrom !== null && penTo !== null
+          ? (() => {
+              // DF498: the segment the pen would place, and a drag's control points
+              const pull = penPull?.pull ?? null
+              const seg = penSegment(penFrom, penTo, pull, penHandle)
+              const a = scr(penFrom)
+              const b = scr(seg.to)
+              let d = `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`
+              if (seg.kind === 'bezier') {
+                const c1 = scr(seg.c1)
+                const c2 = scr(seg.c2)
+                d = `M${a[0]} ${a[1]}C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${b[0]} ${b[1]}`
+              }
+              const k = pull === null ? null : scr(pull)
+              const mk = seg.kind === 'bezier' && pull !== null ? scr(seg.c2) : null
+              return (
+                <g className={styles['pen']} data-testid="pen-preview" data-kind={seg.kind}>
+                  <path className={styles['penBand']} d={d} />
+                  {k !== null && mk !== null ? (
+                    <g className={styles['penControls']}>
+                      <path d={`M${mk[0]} ${mk[1]}L${k[0]} ${k[1]}`} />
+                      <circle cx={k[0]} cy={k[1]} r={3} />
+                      <circle cx={mk[0]} cy={mk[1]} r={3} />
+                    </g>
+                  ) : null}
+                </g>
+              )
+            })()
+          : null}
+        {pen !== null && penPath !== undefined && penHover?.closes === true
+          ? (() => {
+              const s = scr(penPath.start)
+              return (
+                <circle
+                  className={styles['penCloseRing']}
+                  cx={s[0]}
+                  cy={s[1]}
+                  r={PEN_CLOSE_PX}
+                  data-testid="pen-close"
+                />
+              )
+            })()
+          : null}
+        {pen !== null ? (
+          <rect
+            className={styles['measureCatcher']}
+            width={size.width}
+            height={size.height}
+            data-testid="pen-catcher"
+            onPointerDown={onPenDown}
+            onPointerMove={onPenMove}
+            onPointerUp={onPenUp}
+            onPointerLeave={() => {
+              if (penPress.current !== null) return
+              setSnapShown(null)
+              setPenHover(null)
+            }}
+          />
+        ) : null}
         {mA !== null ? <Dimension2d a={toScreen(v, mA)} b={mB ? toScreen(v, mB) : null} /> : null}
         {dims.length > 0 ? (
           <g className={snapStyles['dimension']} data-testid="shape-dimensions">
@@ -1211,7 +1561,12 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           label={sm.target[snapShown.kind]}
         />
       ) : null}
-      {!measuring && segment === null && hasManySegments(item) ? (
+      {pen !== null ? (
+        <p className={styles['measurePrompt']} role="status" data-testid="pen-prompt">
+          {penStarted ? m.pen.next : m.pen.prompt}
+        </p>
+      ) : null}
+      {!measuring && pen === null && segment === null && hasManySegments(item) ? (
         <p className={styles['measurePrompt']} role="status">
           {m.pickSegment}
         </p>
@@ -1234,6 +1589,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             <ToolbarButton
               label={sm.toggle}
               icon={<Icon name="snap" />}
+              line={m.snapLine(IS_MAC_WHEEL)}
               pressed={snap.on}
               tooltipSide="bottom"
               onClick={() => snap.onToggle(!snap.on)}
@@ -1247,6 +1603,17 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             tooltipSide="bottom"
             onClick={toggleMeasure}
           />
+          {props.onPen !== undefined ? (
+            <ToolbarButton
+              label={m.pen.tool}
+              shortcut="P"
+              line={m.pen.line}
+              icon={<Icon name="pen" />}
+              pressed={pen !== null}
+              tooltipSide="bottom"
+              onClick={togglePen}
+            />
+          ) : null}
           <ToolbarSeparator />
           <ToolbarButton
             label={m.showItems}
@@ -1319,6 +1686,16 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           data-testid="shape-value-chip"
         >
           {chipText}
+          {hoverKeys.length > 0 ? (
+            // DF494: what the keys do on this handle, under its value (hover only)
+            <span className={styles['chipKeys']} data-testid="shape-handle-keys">
+              {hoverKeys.map((k) => (
+                <span key={k} className={styles['chipKey']}>
+                  <kbd>{caps[k]}</kbd> {m.handleKeys[k]}
+                </span>
+              ))}
+            </span>
+          ) : null}
         </div>
       ) : null}
       {!drag?.started && keyDrag === null

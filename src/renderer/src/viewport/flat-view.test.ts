@@ -4,12 +4,14 @@
 import { describe, expect, it } from 'vitest'
 import type { Element } from '../../../core/geometry/2d/model'
 import {
+  chainPath,
   fitView,
   overallDimensions,
   placeChip,
   placedBounds,
   placeElements,
   placePoint,
+  scaleBar,
   unplacePoint,
   type ShapePlacement,
 } from './flat-view'
@@ -104,5 +106,57 @@ describe('dimensions overlay (DF469)', () => {
     const v = fitView(bounds, 800, 600)
     const line = { min: [0, 10] as [number, number], max: [100, 10] as [number, number] }
     expect(overallDimensions(v, line, box).map((d) => d.axis)).toEqual(['x'])
+  })
+})
+
+describe('scaleBar (DF491)', () => {
+  it('is the longest 1-2-5 length in the project unit that fits', () => {
+    // 5 px/mm: 120 px is 24 mm → 20 mm, 100 px
+    expect(scaleBar(5, 'mm')).toEqual({ value: 20, mm: 20, px: 100 })
+    // 50 px/mm: 2.4 mm → 2 mm
+    expect(scaleBar(50, 'mm').value).toBe(2)
+    // 0.4 px/mm: 300 mm → 200 mm
+    expect(scaleBar(0.4, 'mm').value).toBe(200)
+    // 2000 px/mm (the closest zoom): 0.06 mm → 0.05 mm
+    expect(scaleBar(2000, 'mm').value).toBe(0.05)
+  })
+  it('counts in inches in an inch project', () => {
+    // 2 px/mm = 50.8 px/in: 120 px is 2.36 in → 2 in
+    const b = scaleBar(2, 'inch')
+    expect(b.value).toBe(2)
+    expect(b.mm).toBeCloseTo(50.8)
+    expect(b.px).toBeCloseTo(101.6)
+  })
+})
+
+describe('chainPath arcs over a half turn (DF499)', () => {
+  const v = { scale: 10, ox: 0, oy: 0 }
+  const arcs = (d: string) => d.match(/A[^A-Z]*/g) ?? []
+  it('draws a full circle as two halves', () => {
+    const d = chainPath(v, [{ kind: 'arc', a: [5, 0], b: [5, 0], centre: [0, 0], ccw: true }], true)
+    expect(arcs(d)).toHaveLength(2)
+    // through the opposite point
+    expect(arcs(d)[0]).toContain('-50 0')
+  })
+  it('a near-full arc whose ends meet once rounded keeps both halves (SVG drops it otherwise)', () => {
+    const eps = 1e-5
+    const e: Element = {
+      kind: 'arc',
+      a: [5, 0],
+      b: [5 * Math.cos(-eps), 5 * Math.sin(-eps)],
+      centre: [0, 0],
+      ccw: true,
+    }
+    const parts = arcs(chainPath(v, [e], true))
+    expect(parts).toHaveLength(2)
+    for (const p of parts) expect(p).toMatch(/^A50 50 0 0 0 /)
+  })
+  it('an arc up to a half turn is one arc with the small-arc flag', () => {
+    const d = chainPath(
+      v,
+      [{ kind: 'arc', a: [5, 0], b: [0, 5], centre: [0, 0], ccw: true }],
+      false,
+    )
+    expect(arcs(d)).toEqual(['A50 50 0 0 0 0 -50'])
   })
 })

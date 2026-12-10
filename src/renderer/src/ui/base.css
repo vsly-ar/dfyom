@@ -40,6 +40,12 @@ textarea {
   outline-offset: 2px;
 }
 
+/* DF496: focus given back to a menu's trigger after a pointer choice: no keyboard ring until the
+   next key (Menu.tsx `quietFocus`) */
+[data-quiet-focus]:focus-visible {
+  outline: none;
+}
+
 [hidden] {
   display: none !important;
 }

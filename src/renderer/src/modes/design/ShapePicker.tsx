@@ -16,7 +16,7 @@ import { designMessages } from '../../messages/design'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useRegion2d } from '../../shell/ShellContext'
 import { shapeMessages } from '../../messages/shape'
-import { Icon, Button, Field, Select, Tooltip, type FieldMessage } from '../../ui'
+import { Icon, Button, Field, Select, Tooltip, type FieldMessage, type IconName } from '../../ui'
 import { unplacePoint } from '../../viewport/flat-view'
 import styles from './Design.module.css'
 import { dfmNames, quantityOf, updateArgs } from './model'
@@ -52,6 +52,13 @@ export { shapeLoops } from './ShapePreview'
 const NO_SHAPES: readonly ShapeDTO[] = []
 const t = designMessages.inspector
 const p = t.picker
+
+/** DF492: an action's icon in the picker, centred in a preview's width so the labels line up. */
+const actionIcon = (name: IconName) => (
+  <span className={styles['pickerActionIcon']}>
+    <Icon name={name} />
+  </span>
+)
 
 /** Design-only actions of the picker (the plan copy has none). */
 export interface ShapeActions {
@@ -173,13 +180,14 @@ export function ShapePicker({
       description: p.usedBy(usedBy(s.id)),
       icon: <ShapePreview shapeId={s.id} shapes={all} />,
     })),
+    // DF492: the actions are no shapes: apart under a rule, no heading, each with its icon
     ...(actions && !ctx.readOnly
       ? [
-          { value: NEW_SHAPE, label: p.newShape, group: p.named },
+          { value: NEW_SHAPE, label: p.newShape, icon: actionIcon('add') },
           ...(shape.kind === 'named'
-            ? [{ value: EDIT_SHAPE, label: p.editShapeEntry, group: p.named }]
+            ? [{ value: EDIT_SHAPE, label: p.editShapeEntry, icon: actionIcon('edit') }]
             : []),
-          { value: IMPORT_SVG, label: p.importSvg, group: p.named },
+          { value: IMPORT_SVG, label: p.importSvg, icon: actionIcon('shape-import') },
         ]
       : []),
   ]

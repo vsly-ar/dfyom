@@ -3,7 +3,7 @@
 // what the value chip and the handle's name read, and where an issue marks the outline red.
 // Every handle edits quantities that are also inspector fields (ui.md § Shapes: numbers first).
 // Doc: docs/conventions/ui.md#shape-editor, docs/modes/design-v0.3.md#shape-definition
-import { itemChain } from '../../../core/design/shape-items'
+import { isIncompletePath, itemChain } from '../../../core/design/shape-items'
 import type { ShapeItem } from '../../../core/design/shape.dto'
 import { arcRadius, arcSweep, line, type Element } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
@@ -530,6 +530,80 @@ export function segmentEnds(item: PathItem, mark: BadMark): readonly [Vec2, Vec2
     return item.segments.length > 0 ? [item.segments.at(-1)!.to, item.start] : undefined
   if (mark.kind !== 'segment' || item.segments[mark.segment] === undefined) return undefined
   return [vertex(item, mark.segment - 1), item.segments[mark.segment]!.to]
+}
+
+/**
+ * The implied closing line of a closed path (DF493): last end → start, when the last segment does
+ * not end at the start and the path has an outline (not one line closed back on itself).
+ */
+export function closingLine(
+  item: ShapeItem<number> | undefined,
+): readonly [Vec2, Vec2] | undefined {
+  if (item?.kind !== 'path' || !item.closed || item.segments.length === 0) return undefined
+  if (isIncompletePath(item)) return undefined
+  const last = item.segments.at(-1)!.to
+  const gap = Math.hypot(last[0] - item.start[0], last[1] - item.start[1])
+  return gap > 1e-9 ? [last, item.start] : undefined
+}
+
+/**
+ * The drawn segments of a closed path without its closing line, as an open chain (DF493): the
+ * fillets at its ends (vertex 0 and the last end) belong to the closing corners and are left out.
+ * Undefined when the path has no closing line or the open chain does not resolve.
+ */
+export function openChain(item: ShapeItem<number> | undefined, n: number): Element[] | undefined {
+  if (item?.kind !== 'path' || closingLine(item) === undefined) return undefined
+  const last = item.segments.length
+  const fillets = (item.fillets ?? []).filter((f) => f.vertex > 0 && f.vertex < last)
+  const chain = itemChain({ ...item, closed: false, fillets }, n, [])
+  return chain === undefined ? undefined : [...chain.loop.elements]
+}
+
+/** A key that changes a handle drag, or acts on the handle's segment (DF494's hover hints). */
+export type HandleKey = 'angle' | 'free' | 'keepRadius' | 'breakJoin' | 'remove'
+
+/**
+ * The keys that do something on handle `h` of `item` (DF494, UX report B19: they worked unseen):
+ * Shift steps a point or control 15°, Alt places it without snapping (`snap`: snapping is on and
+ * the handle takes snaps), Ctrl/Cmd keeps the radius of a point's arcs (SCQ12) or breaks a smooth
+ * join at a control (SCQ2), Delete removes the selected segment its end point belongs to. A
+ * radius, fillet or size handle takes none of the angle keys (no point snaps on the radii).
+ */
+export function handleKeys(
+  item: ShapeItem<number>,
+  h: ShapeHandle,
+  o: { readonly snap: boolean; readonly segment: number | null },
+): HandleKey[] {
+  const r = h.role
+  const free: HandleKey[] = o.snap ? ['free'] : []
+  switch (r.kind) {
+    case 'centre':
+      return ['angle', ...free]
+    case 'start':
+    case 'end': {
+      if (item.kind !== 'path') return ['angle', ...free]
+      const v = r.kind === 'start' ? 0 : r.segment + 1
+      const n = item.segments.length
+      const touching = [item.segments[v - 1], item.segments[v]]
+      if (v === 0 && item.closed) touching.push(item.segments[n - 1])
+      if (v === n && item.closed) touching.push(item.segments[0])
+      const arc = touching.some((s) => s?.kind === 'arc')
+      const remove = r.kind === 'end' && o.segment === r.segment
+      return [
+        'angle',
+        ...free,
+        ...(arc ? (['keepRadius'] as const) : []),
+        ...(remove ? (['remove'] as const) : []),
+      ]
+    }
+    case 'control':
+      return ['angle', ...free, 'breakJoin']
+    case 'size':
+      return free
+    case 'radius':
+    case 'fillet':
+      return []
+  }
 }
 
 /** A keyboard nudge (arrows): 1 mm, 0.1 mm with Alt, 10 mm with Shift (ui.md § Accessibility). */

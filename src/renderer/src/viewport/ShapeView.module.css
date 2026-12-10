@@ -65,6 +65,27 @@
   font: var(--weight-medium) var(--text-xs) / 1 var(--font-ui);
 }
 
+/* DF491: the scale bar beside the axis triad: a hairline bracket and its length, muted like the
+   axis names (no accent, no box) */
+.scaleBar {
+  pointer-events: none;
+}
+
+.scaleBar path {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.scaleBar text {
+  fill: var(--text-muted);
+  stroke: none;
+  text-anchor: middle;
+  font: var(--weight-medium) var(--text-xs) / 1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
 .drawing {
   pointer-events: none;
 }
@@ -111,6 +132,39 @@
 .measureCatcher {
   fill: transparent;
   cursor: crosshair;
+}
+
+/* DF498: the pen's preview: the segment it would place dashed, a drag's controls as Curve
+   controls are drawn, the start ringed while a click there closes the path */
+.pen {
+  pointer-events: none;
+}
+
+.penBand {
+  fill: none;
+  stroke: var(--vp-selected);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.penControls path {
+  fill: none;
+  stroke: var(--vp-selected);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+.penControls circle {
+  fill: var(--bg-viewport);
+  stroke: var(--vp-selected);
+  stroke-width: 1.25;
+}
+
+.penCloseRing {
+  fill: none;
+  stroke: var(--vp-selected);
+  stroke-width: 1.5;
+  pointer-events: none;
 }
 
 .measurePrompt {
@@ -172,6 +226,18 @@
   stroke: var(--vp-selected);
   stroke-width: 1.5;
   stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+
+/* DF493: the selected closed path's implied closing line: the selection colour, dotted and a
+   little lighter than the drawn segments' dashes, so the line no row draws reads apart */
+.closingEdge {
+  fill: none;
+  stroke: var(--vp-selected);
+  stroke-width: 1.5;
+  stroke-dasharray: 1 3;
+  stroke-linecap: round;
+  opacity: 0.75;
   pointer-events: none;
 }
 
@@ -329,6 +395,22 @@
 .valueChip[data-invalid] {
   border-color: var(--danger);
   color: var(--danger-text);
+}
+
+/* DF494: a hovered handle's keys under its value: muted, in the UI font, key caps in mono */
+.chipKeys {
+  display: flex;
+  gap: var(--space-2);
+  padding-bottom: 1px;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-weight: var(--weight-regular);
+}
+
+.chipKey kbd {
+  font: inherit;
+  font-family: var(--font-mono);
+  color: var(--text);
 }
 
 .valueChip {

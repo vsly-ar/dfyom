@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ShapeItem } from '../../../core/design/shape.dto'
 import { renderUi } from '../test/render'
 import type { Bounds2 } from '../../../core/geometry/2d/model'
-import { fitView, toScreen, toShape } from './flat-view'
+import { fitView, scaleBar, toScreen, toShape } from './flat-view'
 import { ShapeView, type ShapeDragEvent, type ShapeViewProps } from './ShapeView'
 
 type Item = ShapeItem<number>
@@ -253,5 +253,109 @@ describe('dimensions overlay (DF469)', () => {
   it('has no toggle without the setting', () => {
     setup({ drawing })
     expect(screen.queryByRole('button', { name: 'Dimensions' })).toBeNull()
+  })
+})
+
+describe('scale bar (DF491)', () => {
+  it('shows a 1-2-5 length beside the axes that follows the zoom', () => {
+    const { container } = setup()
+    const bar = screen.getByTestId('shape-scale-bar')
+    // the fitted view: 100 × 50 stock in 800 × 600 px
+    const expected = scaleBar(view.scale, 'mm')
+    expect(bar).toHaveTextContent(`${expected.value} mm`)
+    expect(Number(bar.getAttribute('data-mm'))).toBe(expected.mm)
+    expect(bar.querySelector('path')!.getAttribute('d')).toBe(
+      `M0 -4V0H${expected.px.toFixed(1)}V-4`,
+    )
+    // a zoom step in: a shorter length (the bar stays at most 120 px)
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    const zoomed = Number(
+      container.querySelector('[data-testid="shape-scale-bar"]')!.getAttribute('data-mm'),
+    )
+    expect(zoomed).toBeLessThanOrEqual(expected.mm)
+  })
+})
+
+describe('key hints (DF494)', () => {
+  it('a hovered point lists its keys under its value; a drag shows only the value', () => {
+    const { container, root } = setup({ segment: 0 })
+    const h = handle(container, 'seg.0.to')
+    fireEvent.pointerEnter(h)
+    const keys = screen.getByTestId('shape-handle-keys')
+    // jsdom is not macOS: the key names spelled out
+    expect(keys).toHaveTextContent('Shift 15°')
+    expect(keys).toHaveTextContent('Alt No snap')
+    expect(keys).toHaveTextContent('Ctrl Keep R')
+    expect(keys).toHaveTextContent('Del Remove')
+    const at = toScreen(view, [40, 10])
+    fireEvent.pointerDown(h, { button: 0, pointerId: 1, clientX: at[0], clientY: at[1] })
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: at[0] + 20, clientY: at[1] })
+    expect(screen.queryByTestId('shape-handle-keys')).toBeNull()
+    fireEvent.pointerUp(root, { pointerId: 1 })
+  })
+
+  it('the Snap toggle’s tooltip says what Alt does', async () => {
+    const { user } = setup()
+    await user.hover(screen.getByRole('button', { name: 'Snap' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Alt while dragging places freely')
+  })
+})
+
+describe('closing line (DF493)', () => {
+  it('marks a selected closed path’s implied closing line apart, dotted', () => {
+    const { container } = setup()
+    const edge = screen.getByTestId('shape-closing-edge')
+    const a = toScreen(view, [10, 30])
+    const b = toScreen(view, [10, 10])
+    expect(edge.getAttribute('d')).toBe(`M${a[0]} ${a[1]}L${b[0]} ${b[1]}`)
+    // the dashed selection outline is the drawn segments only: open, no Z
+    const outline = container.querySelector('[data-testid="shape-selected-item"]')!
+    expect(outline.getAttribute('d')).not.toMatch(/Z$/)
+  })
+
+  it('shows none on an open path, one ending at its start, or another item', () => {
+    const open: Item = { ...path, closed: false } as Item
+    const { unmount } = setup({ items: [open, circle] })
+    expect(screen.queryByTestId('shape-closing-edge')).toBeNull()
+    unmount()
+    const ends: Item =
+      path.kind === 'path'
+        ? { ...path, segments: [...path.segments, { kind: 'line', to: [10, 10] }] }
+        : path
+    const r2 = setup({ items: [ends, circle] })
+    expect(screen.queryByTestId('shape-closing-edge')).toBeNull()
+    r2.unmount()
+    setup({ selected: 1 })
+    expect(screen.queryByTestId('shape-closing-edge')).toBeNull()
+  })
+})
+
+describe('holes (DF490)', () => {
+  it('a subtracted hole is cut out of the fill (even-odd) and keeps its own edge', () => {
+    // a 40 × 20 region with a Ø 8 hole, as the 2D port resolves a Circle Subtract inside it
+    const outer = [
+      { kind: 'line' as const, a: [0, 0] as [number, number], b: [40, 0] as [number, number] },
+      { kind: 'line' as const, a: [40, 0] as [number, number], b: [40, 20] as [number, number] },
+      { kind: 'line' as const, a: [40, 20] as [number, number], b: [0, 20] as [number, number] },
+      { kind: 'line' as const, a: [0, 20] as [number, number], b: [0, 0] as [number, number] },
+    ]
+    const hole = [
+      { kind: 'arc' as const, a: [20, 6] as [number, number], b: [20, 6] as [number, number] },
+    ].map((e) => ({ ...e, centre: [20, 10] as [number, number], ccw: false }))
+    const { container } = setup({
+      drawing: {
+        loops: [
+          { elements: outer, closed: true, hole: false },
+          { elements: hole, closed: true, hole: true },
+        ],
+        bounds: { min: [0, 0], max: [40, 20] },
+      },
+    })
+    const fill = container.querySelector('[data-testid="shape-outline"] path[fill-rule]')!
+    expect(fill.getAttribute('fill-rule')).toBe('evenodd')
+    // the hole is a second subpath of the one fill path: even-odd leaves it clear
+    expect(fill.getAttribute('d')!.match(/M/g)).toHaveLength(2)
+    expect(fill.getAttribute('d')!.match(/A/g)).toHaveLength(2)
+    expect(container.querySelector('[data-testid="shape-outline"] path[data-hole]')).not.toBeNull()
   })
 })

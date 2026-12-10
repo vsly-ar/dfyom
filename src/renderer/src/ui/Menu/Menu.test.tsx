@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { Button } from '../Button/Button'
 import { ContextMenu, isContextMenuKey, Menu, openContextMenu } from './Menu'
@@ -33,6 +34,29 @@ describe('Menu', () => {
     expect(duplicate).not.toHaveBeenCalled()
     expect(screen.queryByRole('menu')).toBeNull()
     expect(screen.getByRole('button', { name: 'Actions' })).toHaveFocus()
+    // DF496: a keyboard choice keeps the keyboard ring on the trigger
+    expect(screen.getByRole('button', { name: 'Actions' })).not.toHaveAttribute('data-quiet-focus')
+  })
+
+  it('gives focus back without the keyboard ring after a pointer choice, until a key (DF496)', async () => {
+    const add = vi.fn()
+    const { user } = renderUi(
+      <Menu items={[{ label: 'Circle', onSelect: add }]}>
+        <Button>Add item</Button>
+      </Menu>,
+    )
+    const trigger = screen.getByRole('button', { name: 'Add item' })
+    await user.click(trigger)
+    await user.click(await screen.findByRole('menuitem', { name: 'Circle' }))
+    expect(add).toHaveBeenCalledOnce()
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute('data-quiet-focus')
+    // the ring comes back with the keyboard
+    await user.keyboard('{Shift}')
+    expect(trigger).not.toHaveAttribute('data-quiet-focus')
+    expect(cssRule('src/renderer/src/ui/base.css', '[data-quiet-focus]:focus-visible')).toEqual({
+      outline: 'none',
+    })
   })
 
   it('groups items under labels; a disabled item with a reason stays focusable and does nothing', async () => {
