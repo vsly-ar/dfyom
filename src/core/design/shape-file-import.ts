@@ -53,6 +53,8 @@ export interface FileImportArgs {
   readonly split?: 'element' | 'layer' | 'file' | 'loop' | undefined
   readonly joinTolerance?: number | undefined
   readonly fitPolylines?: boolean | undefined
+  /** SVG: Béziers as `bezier` segments (DF457); default true. */
+  readonly keepCurves?: boolean | undefined
   readonly fitTolerance?: number | undefined
   readonly layers?: readonly string[] | undefined
   readonly face?: 'stock.top' | 'stock.bottom' | undefined
@@ -85,6 +87,7 @@ export const READ_OPTIONS = [
   'split',
   'joinTolerance',
   'fitPolylines',
+  'keepCurves',
   'fitTolerance',
   'layers',
 ] as const
@@ -183,7 +186,7 @@ export async function prepareFile(
   const split = args.split === 'layer' ? 'element' : args.split
   const r = await ctx.services.workers.run(
     svgImportTask,
-    { path, unit: args.unit, split, fitPolylines: args.fitPolylines },
+    { path, unit: args.unit, split, fitPolylines: args.fitPolylines, keepCurves: args.keepCurves },
     noSignal,
   )
   if (r.isErr()) return Err(r.unwrapErr().withContext(where, { path }))
@@ -191,7 +194,13 @@ export async function prepareFile(
     ctx,
     path,
     'svg',
-    readOptions({ unit: args.unit, split, fitPolylines: args.fitPolylines }),
+    // keepCurves always recorded, so an update repeats it (records without it were fitted)
+    readOptions({
+      unit: args.unit,
+      split,
+      fitPolylines: args.fitPolylines,
+      keepCurves: args.keepCurves ?? true,
+    }),
   )
   return Ok({ kind: 'svg' as const, svg: r.unwrap(), link })
 }

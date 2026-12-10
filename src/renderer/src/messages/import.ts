@@ -30,6 +30,11 @@ const importTips = {
     why: 'Off keeps every segment as drawn.',
     more: MORE('svg-and-dxf-options'),
   },
+  keepCurves: {
+    what: 'Keeps Bézier curves editable; cut within 0.01 mm.',
+    why: 'Off fits them with arcs. A corner beside a curve takes no fillet.',
+    more: MORE('svg-and-dxf-options'),
+  },
   face: {
     what: 'The stock face the drawing lands on; Bottom is cut from a flipped setup.',
     more: MORE('placement-and-faces'),

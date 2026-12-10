@@ -164,6 +164,16 @@ Done 2026-12-10 (core and agent API; the fields and handles are DF456).
 - **Measured** (`shape.perf.ts`, a busy machine): a 500-Bézier path resolves to 4 000 elements (8 per cubic) in ≈ 126 ms cold; after one handle moves, the memo keeps 499 fits and the resolve is ≈ 17 ms (the crossing test of 4 000 elements dominates). A smooth corner fits in ≈ 0.1 ms.
 - **Tests:** `bezier.test.ts`, `clothoid.test.ts` (Fresnel against Simpson, the extents above, the curvature oracle, fit within 0.01 mm, G1 joins, no arc below r − 1 µm), `shape-curves.test.ts` (resolve, invariants with paths, room, DTO round trip, commands), `plan/shape-curves-toolpaths.test.ts` (profile and pocket generate, export G2/G3 and stream).
 
+### Implementation (DF457)
+
+Done 2026-12-10: `keepCurves` on `importSvg` and `design.shape.import` (default on, the SVG options dialog's **Keep curves**), `src/core/import/svg/keep-curves.ts`; rules in [shapes.md § SVG import](../architecture/shapes.md#svg-import).
+
+- **Kept only when exact:** besides fill-repaired loops and polyline refits, a chain where the importer merged tiny pieces or micro corners, an open path split at `data-level` stops, and a subpath with a Bézier the shape would refuse (`segmentTooShort`, `bezierDegenerate`) keep their fitted elements. The kept outline resolves through the same fitter, so it matches the fitted import within the chord tolerance (tested on the enclosure drawing).
+- **Report:** `beziersFitted` counts only the curves fitted at import; `beziersKept` (absent when 0) the kept ones; the dialog shows "Curves kept".
+- **Fillets:** a corner between a kept Bézier and a line takes no fillet (`filletBezier`, SCQ3). The enclosure drawing's two sharp cavity corners (X1, D32) are such corners: the v0.3 exit flow and golden-path e2e import with Keep curves off, as a user filleting those corners would. Re-imports repeat the recorded option; a record from before DF457 has none and fits.
+- **Goldens:** `exit-criteria-lid.nc` (v0.4, default on) changed in four words by 1 µm (one arc end and its centre offset at a tab-ramp split, from the 1 nm rounding of the stored control points); every other golden is unchanged (v0.3 imports fitted; the other flows do not import an SVG with curves).
+- **Agent API:** `keepCurves` arg with a short description (`tools/list` 119 782 → 119 872 chars, +90; budget 120 000).
+
 ## Open questions
 
 All settled on the recommendation ([D-scq](#decisions), 2026-12-10); the column keeps its name so links stay valid.

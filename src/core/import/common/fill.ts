@@ -35,6 +35,11 @@ export interface FilledLoop {
   readonly loop: Loop
   /** `add`: an outer loop (counter-clockwise); `subtract`: a hole (clockwise). */
   readonly op: 'add' | 'subtract'
+  /**
+   * The source loop it is, when it was not rebuilt (`reversed`: turned round for its fill side),
+   * so an importer can keep what it knows of that loop (its curves, DF457).
+   */
+  readonly from?: { readonly loop: Loop; readonly reversed: boolean }
 }
 
 export interface FillResult {
@@ -314,6 +319,7 @@ export function fillLoops(sources: readonly FillSource[]): FillResult {
   )
   const hits = findHits(all)
   let out: Loop[] = []
+  const origin = new Map<Loop, { loop: Loop; reversed: boolean }>()
   let repaired = 0
   let dropped = 0
   let unclosed = 0
@@ -326,13 +332,20 @@ export function fillLoops(sources: readonly FillSource[]): FillResult {
     for (const l of all) {
       const s = sides(all, rules, longest(l.loop))
       if (s.left === s.right) dropped++
-      else out.push(s.left ? l.loop : reverseLoop(l.loop))
+      else {
+        const loop = s.left ? l.loop : reverseLoop(l.loop)
+        origin.set(loop, { loop: l.loop, reversed: !s.left })
+        out.push(loop)
+      }
     }
   }
   const loops = out
     .map((loop) => ({ loop, area: signedArea(loop) }))
     .filter((l) => Math.abs(l.area) > MIN_LOOP_AREA && l.loop.elements.length >= 2)
     .sort((a, b) => Math.abs(b.area) - Math.abs(a.area))
-    .map((l): FilledLoop => ({ loop: l.loop, op: l.area > 0 ? 'add' : 'subtract' }))
+    .map((l): FilledLoop => {
+      const from = origin.get(l.loop)
+      return { loop: l.loop, op: l.area > 0 ? 'add' : 'subtract', ...(from ? { from } : {}) }
+    })
   return { loops, repaired, dropped, unclosed }
 }

@@ -329,10 +329,12 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   // in the Shapes dialog (D45); the import's dialogs stack over it
   let shapes = await openPartSetup(page, 'Shapes')
   await shapes.getByRole('button', { name: 'Import drawing…' }).click()
-  await page
-    .getByRole('dialog', { name: 'Import SVG' })
-    .getByRole('button', { name: 'Import' })
-    .click()
+  const options = page.getByRole('dialog', { name: 'Import SVG' })
+  // fitted, not kept as curves (DF457): the X1 fillets below sit beside the curved wall, which a
+  // kept Bézier refuses (shape-curves.md SCQ3)
+  await options.getByRole('checkbox', { name: 'Keep curves' }).click()
+  await expect(options.getByRole('checkbox', { name: 'Keep curves' })).not.toBeChecked()
+  await options.getByRole('button', { name: 'Import' }).click()
   const report = page.getByRole('dialog', { name: 'Imported 2 shapes' })
   await expect(report).toBeVisible({ timeout: 30_000 })
   await expect(report.getByText('250.00 × 178.00 mm')).toBeVisible()

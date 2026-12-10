@@ -42,7 +42,9 @@ describe('enclosure-sections.svg import', () => {
     expect(report.unit).toBe('mm')
     expect(report.unitAssumed).toBe(false)
     expect(report.imported).toEqual({ path: 2 })
-    expect(report.beziersFitted).toBe(22)
+    // Keep curves (DF457, default): the 22 cubics stay curves; the elements are their fit
+    expect(report.beziersFitted).toBe(0)
+    expect(report.beziersKept).toBe(22)
     expect(report.warnings).toEqual([])
     expect(report.maxDeviation).toBeLessThanOrEqual(0.01)
     // S5 measured 159 elements for the fitted cubics; the 3 lines stay lines
