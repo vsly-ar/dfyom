@@ -293,7 +293,7 @@ function segmentSources(
  * The update fields of a pen step (hardening DF498): a moved start, the segments appended after the
  * ones there (those keep their sources, formulas and units), and `closed` when it changed. New
  * values are written in the start's unit, rounded like a drag's: points to `stepMm`, Curve
- * control points to `controlStepMm`.
+ * control points to `controlStepMm`; `op` when the pen changed it (DF501).
  * Doc: docs/conventions/ui.md#shape-editor (Draw (pen tool))
  */
 export function penUpdate(
@@ -312,6 +312,8 @@ export function penUpdate(
   if (after.segments.length > n)
     out['segments'] = [...src.segments, ...segmentSources(after, n, tpl, stepMm, controlStepMm)]
   if (after.closed !== before.closed) out['closed'] = after.closed
+  // DF501: a new path beside other items turns Subtract while it lies in their material
+  if (after.op !== before.op) out['op'] = after.op
   return out
 }
 
@@ -325,6 +327,7 @@ export function penNewArgs(
   const tpl = bareLength(units)
   return {
     kind: 'path',
+    ...(path.op !== 'add' ? { op: path.op } : {}),
     start: [dragSource(tpl, path.start[0], stepMm), dragSource(tpl, path.start[1], stepMm)],
     segments: segmentSources(path, 0, tpl, stepMm, controlStepMm),
     closed: path.closed,

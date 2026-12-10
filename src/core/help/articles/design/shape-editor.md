@@ -16,7 +16,7 @@ The flat view shows the shape in its [[shapes#shape-frame|shape frame]], or flat
 
 **Draw** (the pen in the view's toolbar, or P) draws a path point by point. Click to place a corner: a **Line** to it. Press and drag to place a smooth point: a **Curve** to it, its control points pulled by the drag. Each point is one undo step, and snaps like a dragged handle (Alt places it freely, Shift keeps it on 15° steps from the last point). After a smooth point the next segment leaves along its control point; click the smooth point itself to drop that control and make it a corner, so the next segment, or the close, leaves it straight. Click the first point again to close the path; Enter or Escape ends it.
 
-The pen draws on the selected path when it has no segments yet or is open, and goes on from its end; otherwise the first click starts a new path. A path that is the shape's only item stays open until you close it; next to other items it is closed, so it has an area.
+The pen draws on the selected path when it has no segments yet or is open, and goes on from its end; otherwise the first click starts a new path. A path that is the shape's only item stays open until you close it; next to other items it is closed, so it has an area. A new path drawn wholly inside the material is a hole: it is added as **Subtract**, as its item's Add / Subtract switch shows; click **Add** there to keep it as material.
 
 ## Segments
 

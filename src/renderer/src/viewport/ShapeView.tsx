@@ -24,7 +24,7 @@ import {
 } from 'react'
 import { isIncompletePath, itemChain, maxCornerRadius } from '../../../core/design/shape-items'
 import type { ShapeItem } from '../../../core/design/shape.dto'
-import type { Bounds2, Element as Element2 } from '../../../core/geometry/2d/model'
+import type { Bounds2, Element as Element2, Loop as Loop2 } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
 import type { UnitSystem } from '../../../core/project/document'
 import type { Quantity } from '../../../core/quantity/quantity'
@@ -86,6 +86,7 @@ import {
   penCornersAt,
   penEnd,
   penNewPath,
+  penOp,
   penPlace,
   penReadout,
   penSegment,
@@ -250,6 +251,13 @@ interface PenSession {
   /** The last smooth point's outgoing control, valid while the path has `count` segments. */
   readonly handle: Vec2 | null
   readonly count: number
+  /**
+   * DF501: the material the other items made when the pen started this new path (shape frame),
+   * and the operation the pen last gave it; null: the op is left alone (not a new path beside
+   * other items, or its op was changed by hand).
+   */
+  readonly material?: readonly Loop2[] | null
+  readonly autoOp?: 'add' | 'subtract' | null
 }
 
 interface PenPress {
@@ -788,6 +796,22 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       penBusy.current = false
     })
   }
+  /**
+   * DF501: path `item` with the operation the pen gives a new path beside other items (Subtract
+   * while it lies wholly in the material, `penOp`), and the session after it; unchanged once the
+   * op was changed by hand.
+   */
+  const withPenOp = (
+    s: PenSession,
+    before: PenPath,
+    item: PenPath,
+  ): { item: PenPath; auto: Pick<PenSession, 'material' | 'autoOp'> } => {
+    const material = s.material ?? null
+    if (material === null || s.autoOp == null || before.op !== s.autoOp)
+      return { item, auto: { material: null, autoOp: null } }
+    const op = penOp(item, material)
+    return { item: { ...item, op }, auto: { material, autoOp: op } }
+  }
   const onPenUp = () => {
     const press = penPress.current
     penPress.current = null
@@ -806,9 +830,10 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     if (penPath !== undefined && press.closes) {
       const n = penPath.segments.length
       if (n >= 2 || (n >= 1 && curve)) {
-        const item = penClose(penPath, pull, penHandle)
+        const closed = penClose(penPath, pull, penHandle)
+        const { item } = withPenOp(pen, penPath, closed)
         // already closed beside other items and nothing to add: the click only finishes
-        if (item.closed !== penPath.closed || item.segments.length > n)
+        if (item.closed !== penPath.closed || item.segments.length > n || item.op !== penPath.op)
           send({ index: pen.index, before: penPath, item, stepMm, controlStepMm }, pen)
         endPen()
         return
@@ -819,19 +844,32 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       const end = penEnd(penPath)
       if (Math.hypot(press.p[0] - end[0], press.p[1] - end[1]) < stepMm) return
       const r = penPlace(penPath, press.p, pull, penHandle, { first: false, open: pen.open })
+      const { item, auto } = withPenOp(pen, penPath, r.path)
       send(
-        { index: pen.index, before: penPath, item: r.path, stepMm, controlStepMm },
-        { ...pen, handle: r.handle, count: r.path.segments.length },
+        { index: pen.index, before: penPath, item, stepMm, controlStepMm },
+        { ...pen, ...auto, handle: r.handle, count: r.path.segments.length },
       )
       return
     }
     // the first point: on the selected empty or open path, or a new path item
     const t = penTarget(items, selected)
     if (t.kind === 'new') {
-      const item = penNewPath(press.p, t.closed)
+      // DF501: beside other items, the path is a hole while it lies in their material
+      const material = t.closed
+        ? (drawing?.loops ?? []).filter((l) => l.closed && l.elements.length > 0)
+        : []
+      const fresh = penNewPath(press.p, t.closed)
+      const op = penOp(fresh, material)
       send(
-        { index: null, before: null, item, stepMm, controlStepMm },
-        { index: items.length, open: !t.closed, handle: pull, count: 0 },
+        { index: null, before: null, item: { ...fresh, op }, stepMm, controlStepMm },
+        {
+          index: items.length,
+          open: !t.closed,
+          handle: pull,
+          count: 0,
+          material: material.length > 0 ? material : null,
+          autoOp: material.length > 0 ? op : null,
+        },
       )
       return
     }

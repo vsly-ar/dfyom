@@ -294,4 +294,11 @@ describe('pen updates (DF498)', () => {
       closed: false,
     })
   })
+  it('writes the op the pen gave a new path inside the material (DF501)', () => {
+    const dto = path as Extract<ShapeItemDTO, { kind: 'path' }>
+    const before = itemNumbers(dto) as P
+    expect(penUpdate(dto, before, { ...before, op: 'subtract' }, 1)).toEqual({ op: 'subtract' })
+    const hole: P = { kind: 'path', op: 'subtract', start: [1, 2], segments: [], closed: true }
+    expect(penNewArgs(hole, 'mm', 1)).toMatchObject({ op: 'subtract', start: ['1', '2'] })
+  })
 })

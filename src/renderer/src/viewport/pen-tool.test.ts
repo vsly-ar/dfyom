@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { ShapeItem } from '../../../core/design/shape.dto'
+import { line } from '../../../core/geometry/2d/model'
 import {
   penClose,
   penClosesAt,
   penCornersAt,
   penNewPath,
+  penOp,
   penPlace,
   penReadout,
   penSegment,
@@ -115,6 +117,94 @@ describe('pen corner (DF505)', () => {
     ])
     expect(penSegment([20, 10], [0, 10], null, null)).toEqual({ kind: 'line', to: [0, 10] })
     expect(penClose(p, null, null).segments).toHaveLength(2)
+  })
+})
+
+describe('pen op (DF501)', () => {
+  const square = (a: number, b: number) => ({
+    elements: [
+      line([a, a], [b, a]),
+      line([b, a], [b, b]),
+      line([b, b], [a, b]),
+      line([a, b], [a, a]),
+    ],
+  })
+  const tri = (pts: [number, number][]): PenPath => ({
+    kind: 'path',
+    op: 'add',
+    start: pts[0]!,
+    segments: pts.slice(1).map((to) => ({ kind: 'line' as const, to })),
+    closed: true,
+  })
+  it('Subtract while the whole path lies in the material, else Add', () => {
+    const material = [square(0, 100)]
+    expect(
+      penOp(
+        tri([
+          [10, 10],
+          [50, 10],
+          [50, 50],
+        ]),
+        material,
+      ),
+    ).toBe('subtract')
+    expect(
+      penOp(
+        tri([
+          [10, 10],
+          [150, 10],
+          [50, 50],
+        ]),
+        material,
+      ),
+    ).toBe('add')
+    expect(penOp(tri([[10, 10]]), [])).toBe('add')
+  })
+  it('a path inside a hole of the material is not in it (even-odd)', () => {
+    const material = [square(0, 100), square(20, 80)]
+    expect(
+      penOp(
+        tri([
+          [30, 30],
+          [60, 30],
+          [60, 60],
+        ]),
+        material,
+      ),
+    ).toBe('add')
+    expect(
+      penOp(
+        tri([
+          [5, 5],
+          [15, 5],
+          [15, 15],
+        ]),
+        material,
+      ),
+    ).toBe('subtract')
+  })
+  it('a closing line that leaves a concave material makes it Add', () => {
+    // an L: the square 0..100 less its top-right quarter
+    const L = {
+      elements: [
+        line([0, 0], [100, 0]),
+        line([100, 0], [100, 50]),
+        line([100, 50], [50, 50]),
+        line([50, 50], [50, 100]),
+        line([50, 100], [0, 100]),
+        line([0, 100], [0, 0]),
+      ],
+    }
+    expect(
+      penOp(
+        tri([
+          [90, 10],
+          [90, 40],
+          [40, 90],
+        ]),
+        [L],
+      ),
+    ).toBe('add')
   })
 })
 

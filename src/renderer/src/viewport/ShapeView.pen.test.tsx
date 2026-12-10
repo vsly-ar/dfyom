@@ -6,6 +6,7 @@ import { act, fireEvent, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ShapeItem } from '../../../core/design/shape.dto'
+import { line } from '../../../core/geometry/2d/model'
 import { renderUi } from '../test/render'
 import { fitView, toScreen } from './flat-view'
 import type { PenPath } from './pen-tool'
@@ -21,8 +22,10 @@ function Harness(p: {
   selected?: number | null
   log: PenEvent[]
   over?: Partial<ShapeViewProps>
+  onEdit?: (set: (f: (xs: Item[]) => Item[]) => void) => void
 }) {
   const [items, setItems] = useState<Item[]>(p.initial)
+  p.onEdit?.(setItems)
   const [selected, setSelected] = useState<number | null>(p.selected ?? null)
   return (
     <ShapeView
@@ -222,6 +225,69 @@ describe('pen (DF498)', () => {
     await click([80, 10])
     expect(log[1]).toMatchObject({ index: 1 })
     expect(last(log).segments).toEqual([{ kind: 'line', to: [80, 10] }])
+  })
+
+  it('a new path drawn inside the material is Subtract, one outside Add (DF501)', async () => {
+    const sq = (a: number, b: number) => [
+      line([a, a], [b, a]),
+      line([b, a], [b, b]),
+      line([b, b], [a, b]),
+      line([a, b], [a, a]),
+    ]
+    const drawing = {
+      loops: [{ elements: sq(15, 25), closed: true, hole: false }],
+      bounds: { min: [15, 15] as [number, number], max: [25, 25] as [number, number] },
+    }
+    const log: PenEvent[] = []
+    const { container } = renderUi(
+      <Harness initial={[rect]} selected={0} log={log} over={{ drawing }} />,
+    )
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    await click([17, 17])
+    expect(log[0]).toMatchObject({ index: null, item: { op: 'subtract' } })
+    await click([23, 17])
+    await click([23, 23])
+    expect(last(log).op).toBe('subtract')
+    // a point outside the material makes it Add again, in the same step
+    await click([40, 23])
+    expect(last(log).op).toBe('add')
+  })
+
+  it('the pen leaves an op changed by hand alone (DF501)', async () => {
+    const drawing = {
+      loops: [
+        {
+          elements: [
+            line([15, 15], [25, 15]),
+            line([25, 15], [25, 25]),
+            line([25, 25], [15, 25]),
+            line([15, 25], [15, 15]),
+          ],
+          closed: true,
+          hole: false,
+        },
+      ],
+      bounds: { min: [15, 15] as [number, number], max: [25, 25] as [number, number] },
+    }
+    const log: PenEvent[] = []
+    let edit: ((f: (xs: Item[]) => Item[]) => void) | undefined
+    const { container } = renderUi(
+      <Harness
+        initial={[rect]}
+        selected={0}
+        log={log}
+        over={{ drawing }}
+        onEdit={(f) => (edit = f)}
+      />,
+    )
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    await click([17, 17])
+    expect(log[0]!.item.op).toBe('subtract')
+    // the user switches it to Add in the inspector: the pen no longer decides it
+    act(() => edit!((xs) => xs.map((x, i) => (i === 1 ? { ...x, op: 'add' } : x))))
+    await click([23, 17])
+    await click([23, 23])
+    expect(last(log).op).toBe('add')
   })
 
   it('snaps (stock corner), places freely with Alt, steps 15° with Shift; shows the rubber band', async () => {
