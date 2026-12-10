@@ -1349,7 +1349,7 @@ describe('shape curves (DF456, DF458/DF479)', () => {
     await waitFor(() => expect(segs()[1]).toEqual({ kind: 'line', to: segs()[1]!.to }))
   })
 
-  it('a Curve beside a filleted corner drops the fillet; Make smooth aligns its handle', async () => {
+  it('a Curve beside a filleted corner keeps the fillet (C9); Make smooth aligns its handle', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Path')
     await threeLines(user)
@@ -1364,7 +1364,8 @@ describe('shape curves (DF456, DF458/DF479)', () => {
     await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
     await user.click(await screen.findByRole('option', { name: 'Curve' }))
     await waitFor(() => expect(item().segments[1]!.kind).toBe('bezier'))
-    expect(item().fillets ?? []).toEqual([])
+    // D-se-5: the fillet rounds into the curve
+    expect(item().fillets).toHaveLength(1)
     // bend C1 off the line before it: the corner reads as one; Make smooth puts it back on it
     await retype(user, field('Segment 2 Control 1 Y'), '3{Enter}')
     await waitFor(() => expect(item().segments[1]!.c1![1]!.source).toBe('3'))
@@ -1377,11 +1378,13 @@ describe('shape curves (DF456, DF458/DF479)', () => {
       'true',
     )
     await user.click(within(menu).getByRole('menuitem', { name: 'Make smooth' }))
-    // segment 1 runs along +x from the start: C1 lands on that line
+    // segment 1 runs along +x from the start: C1 lands on that line; the join has no corner left,
+    // so its fillet goes in the same edit
     await waitFor(() => expect(Number(item().segments[1]!.c1![1]!.source)).toBe(0))
+    expect(item().fillets ?? []).toEqual([])
   })
 
-  it('a fillet at a Curve is refused at the fillet (filletBezier, DF449)', async () => {
+  it('a fillet at a Curve rounds into it (D-se-5)', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Path')
     await threeLines(user)
@@ -1395,10 +1398,8 @@ describe('shape curves (DF456, DF458/DF479)', () => {
     )
     const pop = await screen.findByRole('dialog', { name: 'Fillet of Segment 1' })
     await user.click(within(pop).getByRole('switch', { name: 'Segment 1 Fillet' }))
-    expect(
-      await within(pop).findByText('A corner next to a curve has no fillet'),
-    ).toBeInTheDocument()
-    expect((shape().items[0] as unknown as Path).fillets ?? []).toEqual([])
+    await waitFor(() => expect((shape().items[0] as unknown as Path).fillets).toHaveLength(1))
+    expect(within(pop).queryByRole('alert')).toBeNull()
   })
 
   it('a press on a row’s control selects the row without scrolling the list (the click lands)', async () => {

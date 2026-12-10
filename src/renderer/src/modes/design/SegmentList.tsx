@@ -52,7 +52,7 @@ import styles from './Design.module.css'
 import { CellSupportHost, ItemQuantity, type ItemEditContext } from './ShapeInspector'
 import { ArcRadiusBySize, SegmentSizeFields } from './SegmentSize'
 import { segmentGeometry, type SegmentEntryMode } from './segment-size'
-import { retypeWithCurves, segmentVertices } from './curve-model'
+import { retypeWithCurves } from './curve-model'
 import { SmoothingField } from './SmoothingField'
 import {
   dragSource,
@@ -248,10 +248,8 @@ export function SegmentList({
             }
           : retypeSegment(line, kind, chord, ctx.part.units),
     )
-    // a Curve takes no fillet at its start (SCQ3, filletBezier): the corner is shaped by its handle
-    const fl = remapFillets((v) =>
-      kind === 'bezier' && v === after + 1 ? undefined : v > after + 1 ? v + 1 : v,
-    )
+    // a Curve keeps the fillet at its start (D-se-5: the fillet rounds into the curve)
+    const fl = remapFillets((v) => (v > after + 1 ? v + 1 : v))
     if (await ctx.trySend({ segments: next, fillets: fl })) {
       remapModes((k) => (k > after ? k + 1 : k), after + 1)
       onSelect(after + 1)
@@ -295,7 +293,15 @@ export function SegmentList({
         disabled: smooth,
         onSelect: () => {
           const after = makeSmooth(path, k)
-          if (after !== undefined) ctx.send(dragUpdate(dto, path, after, CONTROL_STEP_MM))
+          if (after === undefined) return
+          // a smooth join has no corner: its fillet goes in the same edit (filletNoCorner)
+          const v = endVertex(path, k)
+          const update = dragUpdate(dto, path, after, CONTROL_STEP_MM)
+          ctx.send(
+            fillets.some((f) => f.vertex === v)
+              ? { ...update, fillets: remapFillets((x) => (x === v ? undefined : x)) }
+              : update,
+          )
         },
       },
       {
@@ -352,8 +358,7 @@ export function SegmentList({
     const on = fi >= 0
     // a new fillet's issues: at its index in the sorted list it is sent in
     const at = fillets.filter((x) => x.vertex < vertex).length
-    // DF456: a corner beside a Curve or a smoothed arc takes no fillet (`filletBezier`,
-    // `filletSmoothArc`): the refusal names the fillet's vertex, shown at its field
+    // a refusal naming the fillet's vertex (`filletVertex`) is shown at its field
     const vertexError = ctx.errors?.byField.get(`fillets.${on ? fi : at}.vertex`)
     const error = on
       ? undefined
@@ -629,13 +634,8 @@ export function SegmentList({
                           )
                           const next = [...segments]
                           next[k] = r.segment
-                          const ends = new Set(segmentVertices(path, k))
-                          sendSegments(
-                            next,
-                            r.dropFillets
-                              ? remapFillets((v) => (ends.has(v) ? undefined : v))
-                              : undefined,
-                          )
+                          // D-se-5: the fillets at its ends stay (C9)
+                          sendSegments(next)
                         }}
                       />
                     </span>
@@ -740,10 +740,6 @@ export function SegmentList({
                           path={['segments', k, 'smooth']}
                           label={t.cell(num, t.smoothing)}
                           compact
-                          alsoErrors={segmentVertices(path, k).flatMap((v) => {
-                            const i = fillets.findIndex((f) => f.vertex === v)
-                            return i < 0 ? [] : [`fillets.${i}.vertex`]
-                          })}
                           note={minRadius(k)}
                         />
                       </div>

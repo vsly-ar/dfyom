@@ -587,12 +587,15 @@ describe('operation inspector for shapes', () => {
     expect(
       within(options).getByRole('checkbox', { name: 'Fit arcs to dense polylines' }),
     ).toBeChecked()
+    // Keep curves on by default (shape-curves.md D-se-5)
+    expect(within(options).getByRole('checkbox', { name: 'Keep curves' })).toBeChecked()
     await user.click(within(options).getByRole('button', { name: 'Import' }))
     const report = await screen.findByRole('dialog', { name: /^Imported/ })
     expect(within(report).getByText('Polylines refitted')).toBeVisible()
     expect(bridge.calls.find((c) => c.name === 'design.shape.import')?.args).toMatchObject({
       path: FLAT,
       fitPolylines: true,
+      keepCurves: true,
     })
     // the stored read options repeat the fit on an update (IM5)
     expect(part().shapes?.[0]?.source?.options).toMatchObject({ fitPolylines: true })
