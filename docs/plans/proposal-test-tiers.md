@@ -200,6 +200,7 @@ Jobs `t1`, `static` (`node scripts/check.mjs --skip test`, the new `--skip`), `u
 ### Found on the way
 
 - `run-guard.test.tsx` DF428 (2026-12-09) failed under load (≈ 45–300): the 400 ms settle window (`SETTLE_MS`) is wall time, and a loaded machine took longer than that between the jog cancel and the click. Now only `Date` is faked across the step and moved past the window on purpose; timers stay real.
+- `region-golden.test.ts` `region-pocket-adaptive-neck-splits` (2026-12-09) failed on every Linux CI run and passed on macOS: not load (it passed under 10 × `yes`, and no toolpath code reads a clock) but the CPU. V8's `Math.sin`/`cos`/`atan2`/`exp`/`log`/`pow` differ in the last bit between arm64 and x64 (an x64 Node 22 under Rosetta gave CI's exact output). A stay-down link's A\* broke ties between equally long grid ways by float rounding of the link's ends. Now its costs are whole units (DF436). The golden test is reproducible on a Mac by bundling it with esbuild and running it with an x64 Node under Rosetta, since Vitest's native bindings are arm64 only.
 
 ## Questions (answered 2026-12-09: all on the recommendations)
 

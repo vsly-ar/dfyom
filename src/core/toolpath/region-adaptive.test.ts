@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Vec2, Vec3 } from '../geometry/model'
 import type { Loop } from '../geometry/2d/model'
-import { circle, hole, rect } from '../geometry/2d/testing/fixtures'
+import { circle, dumbbell, hole, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { aborted, noSteps } from '../workers/steps'
 import { Ok } from '../../shared/result'
@@ -34,7 +34,7 @@ import { cutting, endMill, HEIGHTS, RATES } from './testing/fixtures'
 import { placeLoops, pocketDeepCuts, pocketRapids, regionCoverage } from './testing/region-coverage'
 import { violations } from './testing/rules'
 import { segLength, segPoint, type Seg } from './path'
-import { steps as pathSteps } from './testing/oracles'
+import { render, steps as pathSteps } from './testing/oracles'
 import { triangle } from './testing/region-fixtures'
 
 const port = nodeRegion2d()
@@ -405,6 +405,49 @@ describe('adaptivePiece (one level)', () => {
     expect(r.isErr() && r.unwrapErr().code).toBe('op.aborted')
     expect(calls).toBe(4)
   })
+})
+
+/**
+ * DF436: V8's Math.sin/cos/atan2 (and exp, log, pow, …) differ in the last bit between arm64
+ * and x64, so a cut's end differs there by ~1e-13 mm. `otherMachine` runs `fn` with the given functions
+ * one bit off on about half their inputs (by an input bit: deterministic), as another machine.
+ */
+function otherMachine<T>(names: readonly ('sin' | 'cos' | 'atan2')[], fn: () => T): T {
+  const buf = new Float64Array(1)
+  const bits = new BigUint64Array(buf.buffer)
+  const M = Math as unknown as Record<string, (...a: number[]) => number>
+  const saved = names.map((n) => [n, M[n]!] as const)
+  for (const [n, orig] of saved)
+    M[n] = (...a: number[]) => {
+      const r = orig(...a)
+      buf[0] = a[0]!
+      if ((bits[0]! & 2n) === 0n || r === 0 || !Number.isFinite(r)) return r
+      buf[0] = r
+      bits[0]! ^= 1n
+      return buf[0]
+    }
+  try {
+    return fn()
+  } finally {
+    for (const [n, orig] of saved) M[n] = orig
+  }
+}
+
+describe('the same plan on every machine (DF436)', () => {
+  // the neck pocket's golden (region-golden.test.ts) took another stay-down way on Linux x64 CI:
+  // equally long ways on the link grid were told apart by the ends' last bits
+  it(
+    'the stay-down links do not follow the last bits of the trig functions',
+    { timeout: 60_000 },
+    () => {
+      const inp = input([dumbbell(5)], { tool: endMill(6), depth: 2, so: 0.1, stepdown: 2 })
+      const here = render(generateRegionPocket(inp, port).unwrap())
+      for (const names of [['sin', 'cos'], ['atan2']] as const)
+        expect(otherMachine(names, () => render(generateRegionPocket(inp, port).unwrap()))).toBe(
+          here,
+        )
+    },
+  )
 })
 
 describe('adaptive region pockets, proved with the oracles', () => {
