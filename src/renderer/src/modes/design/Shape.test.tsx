@@ -645,6 +645,28 @@ describe('shape editor', () => {
     )
   })
 
+  it('a typed or sized end carries the next Curve’s control point, as a drag does (DF502)', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    type Seg = { kind: string; to: { source: string }[]; c1?: { source: string }[] }
+    const segs = () => (shape().items[0] as { segments: Seg[] }).segments
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Curve' }))
+    await waitFor(() => expect(segs()[1]!.kind).toBe('bezier'))
+    const c1 = () => segs()[1]!.c1!.map((q) => Number(q.source))
+    const [x0, y0] = c1() as [number, number]
+    // typed: End X of segment 1 moves 5 to the right, and the Curve's C1 with it
+    await retype(user, field('Segment 1 End X'), '15{Enter}')
+    await waitFor(() => expect(c1()[0]).toBeCloseTo(x0 + 5, 3))
+    expect(c1()[1]).toBeCloseTo(y0, 3)
+    // by size: length 25 along +X moves it 10 more
+    await user.click(within(inspector()).getByRole('button', { name: 'Segment 1 by size' }))
+    await retype(user, field('Segment 1 Length'), '25{Enter}')
+    await waitFor(() => expect(c1()[0]).toBeCloseTo(x0 + 15, 3))
+    expect(c1()[1]).toBeCloseTo(y0, 3)
+  })
+
   it('takes a line by length and angle, an arc by sweep; later points stay (DF472, DF473)', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Path')

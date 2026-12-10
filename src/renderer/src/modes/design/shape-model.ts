@@ -13,6 +13,7 @@ import type {
 } from '../../../../core/design/shape.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { parseLiteral } from '../../../../core/quantity/parse'
+import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { UNITS } from '../../../../core/quantity/units'
 import type { Issue } from '../../../../shared/errors/app-error'
@@ -117,7 +118,8 @@ const setAt = (root: unknown, path: ParamPath, value: unknown): void => {
 
 /**
  * The `design.shape.item.update` fields of one edited value: a point is sent as its pair, a path
- * as its whole segment (or fillet) list, any other field alone.
+ * as its whole segment (or fillet) list, any other field alone. A path point also sends the
+ * segment list when it carries Curve control points with it (DF502).
  */
 export function fieldUpdate(
   dto: ShapeItemDTO,
@@ -127,8 +129,72 @@ export function fieldUpdate(
   const item = structuredClone(itemSources(dto)) as unknown as Record<string, unknown>
   setAt(item, path, value)
   const key = String(path[0])
+  // DF502: a typed path point carries the Curve control points attached to it, as a drag does
+  const moved = typedVertexMove(dto, path, value)
+  if (moved !== undefined && carryControlSources(dto, item, moved.vertex, moved.delta))
+    return { [key]: item[key], segments: item['segments'] }
   return { [key]: item[key] }
 }
+
+/** The vertex a typed point coordinate moves (−1: the start) and by how much (mm), if any. */
+function typedVertexMove(
+  dto: ShapeItemDTO,
+  path: ParamPath,
+  value: unknown,
+): { vertex: number; delta: readonly [number, number] } | undefined {
+  if (dto.kind !== 'path' || typeof value !== 'string') return undefined
+  const axis = path.at(-1)
+  if (axis !== 0 && axis !== 1) return undefined
+  let vertex: number
+  if (path.length === 2 && path[0] === 'start') vertex = -1
+  else if (path.length === 4 && path[0] === 'segments' && path[2] === 'to') vertex = Number(path[1])
+  else return undefined
+  const q = quantityAtPath(dto, path)
+  const old = q === undefined ? undefined : quantityOf(q)?.canonical
+  const typed = Quantity.parse(value, { kind: 'length', defaultUnit: q?.defaultUnit ?? 'mm' })
+  // a formula (or text that does not read) moves nothing it could carry
+  if (old === undefined || typed.isErr()) return undefined
+  const d = typed.unwrap().canonical - old
+  if (d === 0) return undefined
+  return { vertex, delta: axis === 0 ? [d, 0] : [0, d] }
+}
+
+/**
+ * DF502: the control points attached to vertex `vertex` (−1: the start) of path `dto` – `c2` of the
+ * Curve ending there and `c1` of the one starting there – moved by `delta` (mm) in `sources` (the
+ * item's sources, changed in place), so a typed or sized point carries them as a dragged one does
+ * (`carryControls` in bezier-handles.ts; shape-curves.md § Shape Editor). Each written in its own
+ * unit to 0.0001 mm; a formula stays. Whether any moved.
+ */
+export function carryControlSources(
+  dto: ShapeItemDTO,
+  sources: Record<string, unknown>,
+  vertex: number,
+  delta: readonly [number, number],
+): boolean {
+  if (dto.kind !== 'path') return false
+  const segments = sources['segments'] as unknown[] | undefined
+  if (segments === undefined) return false
+  let moved = false
+  const carry = (k: number, which: 'c1' | 'c2') => {
+    if (dto.segments[k]?.kind !== 'bezier') return
+    for (const axis of [0, 1] as const) {
+      if (delta[axis] === 0) continue
+      const cp = ['segments', k, which, axis] as const
+      const q = quantityAtPath(dto, cp)
+      const at = q === undefined ? undefined : quantityOf(q)
+      if (q === undefined || at === undefined || isFormula(q)) continue
+      setAt(sources, cp, dragSource(q, at.canonical + delta[axis], CARRY_STEP_MM))
+      moved = true
+    }
+  }
+  if (vertex >= 0) carry(vertex, 'c2')
+  carry(vertex + 1, 'c1')
+  return moved
+}
+
+/** The rounding of a carried control point: as a typed size is written (0.0001 mm). */
+const CARRY_STEP_MM = 1e-4
 
 /**
  * A dragged value as a source in the unit the stored value is written in (a bare number stays

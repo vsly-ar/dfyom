@@ -170,6 +170,63 @@ describe('shape model', () => {
   })
 })
 
+describe('typed points carry Curve controls (DF502)', () => {
+  const curves: ShapeItemDTO = {
+    kind: 'path',
+    op: 'add',
+    start: [len('0'), len('0')],
+    closed: false,
+    segments: [
+      {
+        kind: 'bezier',
+        c1: [len('5'), len('5')],
+        c2: [len('15'), len('5')],
+        to: [len('20'), len('0')],
+      },
+      {
+        kind: 'bezier',
+        c1: [len('25'), len('-5')],
+        c2: [len('35'), len('-5')],
+        to: [len('40'), len('0')],
+      },
+    ],
+  }
+  it('an end point moves the control points attached to it, as a drag does', () => {
+    const u = fieldUpdate(curves, ['segments', 0, 'to', 0], '22')
+    const segs = u['segments'] as { c1: string[]; c2: string[]; to: string[] }[]
+    expect(segs[0]!.to).toEqual(['22', '0'])
+    expect(segs[0]!.c2).toEqual(['17', '5'])
+    expect(segs[1]!.c1).toEqual(['27', '-5'])
+    // the controls not attached stay
+    expect(segs[0]!.c1).toEqual(['5', '5'])
+    expect(segs[1]!.c2).toEqual(['35', '-5'])
+  })
+  it('the start carries the first Curve’s first control; a unit as typed', () => {
+    const u = fieldUpdate(curves, ['start', 1], '3 mm')
+    expect(u['start']).toEqual(['0', '3 mm'])
+    expect((u['segments'] as { c1: string[] }[])[0]!.c1).toEqual(['5', '8'])
+  })
+  it('a formula point or control carries nothing', () => {
+    const typed = fieldUpdate(curves, ['segments', 0, 'to', 0], '=a + 1')['segments'] as {
+      c2: string[]
+    }[]
+    expect(typed[0]!.c2).toEqual(['15', '5'])
+    const formula: ShapeItemDTO = structuredClone(curves)
+    if (formula.kind === 'path' && formula.segments[1]?.kind === 'bezier')
+      formula.segments[1].c1[0] = { ...len('25'), source: '=25' }
+    const segs = fieldUpdate(formula, ['segments', 0, 'to', 0], '22')['segments'] as {
+      c1: string[]
+      c2: string[]
+    }[]
+    expect(segs[1]!.c1[0]).toBe('=25')
+    expect(segs[0]!.c2[0]).toBe('17')
+  })
+  it('a line end next to no Curve sends its point only', () => {
+    expect(Object.keys(fieldUpdate(path, ['segments', 0, 'to', 0], '41'))).toEqual(['segments'])
+    expect(Object.keys(fieldUpdate(path, ['start', 0], '1'))).toEqual(['start'])
+  })
+})
+
 describe('offset items (design-llm-first.md § Offset item)', () => {
   const offset: ShapeItemDTO = {
     kind: 'offset',

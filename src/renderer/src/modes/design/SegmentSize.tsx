@@ -23,7 +23,7 @@ import {
   sweepInRange,
   type AngleReference,
 } from './segment-size'
-import { dragSource, itemNumbers, itemSources } from './shape-model'
+import { carryControlSources, dragSource, itemNumbers, itemSources } from './shape-model'
 
 const t = shapeMessages.segments
 
@@ -97,6 +97,12 @@ export function SegmentSizeFields({
       if (edit.radius !== undefined) s.radius = edit.radius
       if (edit.large !== undefined) s.large = edit.large
     }
+    // DF502: the moved end carries the next Curve's first control point, as a drag does
+    const old = seg.to
+    carryControlSources(dto, sources as unknown as Record<string, unknown>, k, [
+      edit.to[0] - old[0],
+      edit.to[1] - old[1],
+    ])
     ctx.send({ segments: sources.segments }, gesture, { key, source })
   }
 
