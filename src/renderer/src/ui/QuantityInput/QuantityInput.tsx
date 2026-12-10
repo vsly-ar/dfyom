@@ -411,6 +411,20 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     }
   }
 
+  // DF480: the owner dropped a refused value (another edit, undo, a drag): unless the user typed
+  // on, the field shows the stored value again instead of the refused text without its marker
+  const [seenPending, setSeenPending] = useState(pending)
+  if (pending !== seenPending) {
+    setSeenPending(pending)
+    if (seenPending !== undefined && pending === undefined) {
+      if (draft === seenPending) {
+        setDraft(null)
+        setErrorsShown(false)
+      }
+      if (committed === seenPending) setCommitted(null)
+    }
+  }
+
   const text = draft ?? resting
   /** Empty text of an optional field: unset, not an error. */
   const isUnset = (s: string): boolean => props.optional === true && s.trim() === ''
@@ -533,6 +547,8 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     if (isUnset(source)) {
       if (value === undefined) {
         revert()
+        // emptied back to "no value": a refused value is no longer pending (DF117, DF449)
+        if (pendingShown) onRevert?.()
         return true
       }
       setDraft(source)

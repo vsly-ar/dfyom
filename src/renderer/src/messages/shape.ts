@@ -67,6 +67,8 @@ export const shapeMessages = {
     view: 'Shape view',
     noShape: 'No shape chosen',
     noShapeDescription: 'Choose a shape from the list, or add one.',
+    /** DF481: Undo's step while a refused value shows ("Undo not applied value"). */
+    refusedStep: 'not applied value',
     noPart: 'This part is gone',
     noPartDescription: 'Open a shape again from the project window.',
     noProject: 'No project',

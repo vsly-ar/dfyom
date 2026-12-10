@@ -151,14 +151,20 @@ export function SegmentList({
     const fl = remapFillets((v) => (v > after + 1 ? v + 1 : v))
     if (await ctx.trySend({ segments: next, fillets: fl })) onSelect(after + 1)
   }
+  /** A new fillet's field (DF449: its refused text is kept there, keyed by the vertex). */
+  const newFilletKey = (vertex: number) => `newFillet.${vertex}`
   const setFillet = (vertex: number, radius: string | undefined) => {
     const rest = fillets.filter((f) => f.vertex !== vertex)
-    ctx.send({
-      fillets:
-        radius === undefined
-          ? rest
-          : [...rest, { vertex, radius }].sort((x, y) => x.vertex - y.vertex),
-    })
+    ctx.send(
+      {
+        fillets:
+          radius === undefined
+            ? rest
+            : [...rest, { vertex, radius }].sort((x, y) => x.vertex - y.vertex),
+      },
+      undefined,
+      radius === undefined ? undefined : { key: newFilletKey(vertex), source: radius },
+    )
   }
   const toggleOpened = (row: number, open: boolean) =>
     setOpened((s) => {
@@ -207,7 +213,11 @@ export function SegmentList({
     const shown = fi >= 0 || opened.has(row)
     // a new fillet's issues: at its index in the sorted list it is sent in
     const at = fillets.filter((x) => x.vertex < vertex).length
-    const error = fi >= 0 ? undefined : ctx.errors?.byField.get(`fillets.${at}.radius`)
+    const error =
+      fi >= 0
+        ? undefined
+        : (ctx.errors?.byField.get(newFilletKey(vertex)) ??
+          ctx.errors?.byField.get(`fillets.${at}.radius`))
     const toggle = (
       <IconButton
         label={
@@ -254,6 +264,8 @@ export function SegmentList({
             className={styles['cellInput']}
             dense
             messages={error ? [{ id: 'error:fillet', severity: 'error', text: error }] : []}
+            {...(ctx.refused?.key === newFilletKey(vertex) ? { pending: ctx.refused.source } : {})}
+            onRevert={ctx.revert}
             onCommit={(v) => {
               if (v !== undefined) setFillet(vertex, v.source)
             }}

@@ -8,11 +8,11 @@
 // docs/modes/design-v0.3.md#shape-definition
 import { Quantity } from '../../../../core/quantity/quantity'
 import { onlyIncomplete } from '../../../../core/design/shape'
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ShapeDTO, ShapeItemDTO, ShapeOp } from '../../../../core/design/shape.dto'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { QuantityKind } from '../../../../core/quantity/units'
-import type { AppErrorData } from '../../../../shared/errors/app-error'
+import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
 import { infoMessages } from '../../messages/info'
@@ -68,22 +68,54 @@ import { useShapeInfo } from './useShapes'
 const t = shapeMessages.inspector
 const sentence = (s: string) => (s.length === 0 ? s : s[0]!.toUpperCase() + s.slice(1))
 
-/** A command error's issues by field of item `n` (`center.0`, `segments.2.radius`); the rest at the top. */
+/**
+ * A command error's issues by field of item `n` (`center.0`, `segments.2.radius`). An issue that
+ * names no field of the item (the closed path crosses itself, the shape has no area) shows at the
+ * edited field when a field's edit was refused (DF483: at the field that caused it, as a named
+ * field's own), else at the top.
+ */
 export interface ShapeFieldErrors {
   readonly index: number
   readonly byField: ReadonlyMap<string, string>
   readonly summary: AppErrorData | undefined
 }
 
-export function placeShapeErrors(error: AppErrorData, index: number): ShapeFieldErrors {
+export function placeShapeErrors(
+  error: AppErrorData,
+  index: number,
+  field?: string,
+): ShapeFieldErrors {
   const byField = new Map<string, string>()
   let rest = false
   for (const issue of error.issues) {
-    const f = issueField(issue, index)
-    if (f === undefined || f === '') rest = true
+    const named = issueField(issue, index)
+    const f = named === undefined || named === '' ? field : named
+    if (f === undefined) rest = true
     else if (!byField.has(f)) byField.set(f, sentence(issue.message))
   }
   return { index, byField, summary: rest || byField.size === 0 ? error : undefined }
+}
+
+/** A field's refused text (DF117 "Not applied"): `key` names the field (`length`, `segments.2.radius`). */
+export interface RefusedField {
+  readonly key: string
+  readonly source: string
+}
+
+/**
+ * The last refused item edit (DF449): its errors (at the fields, and in the flat view through the
+ * ui store's `shapeIssues`), the field's refused text, and the item list it was refused against.
+ * One at a time: a new edit replaces it (DF482). It ends when an edit is taken, when the field
+ * goes back to the stored value (Escape, Revert or that value typed: no command, the field tells
+ * `onRevert`), when the items change elsewhere (a drag, undo, an agent), or when the store's
+ * issues are no longer its own (a drag started, Undo discarded it, DF481): never left behind
+ * while the shape shows a valid stored state.
+ */
+interface Refusal {
+  readonly errors: ShapeFieldErrors
+  readonly issues: readonly Issue[]
+  readonly field: RefusedField | undefined
+  readonly items: string
 }
 
 /** Sends one item edit; its errors show at the field. */
@@ -93,7 +125,12 @@ export interface ItemEditContext {
   readonly index: number
   readonly dto: ShapeItemDTO
   readonly errors: ShapeFieldErrors | undefined
-  send(fields: Record<string, unknown>, gesture?: string): void
+  /** The field whose edit was refused, its text kept as "Not applied" (DF117, DF449). */
+  readonly refused: RefusedField | undefined
+  /** `field`: the edit is that field's text (kept at it as "Not applied" if refused). */
+  send(fields: Record<string, unknown>, gesture?: string, field?: RefusedField): void
+  /** The refused field went back to the stored value (its `onRevert`): the refusal ends. */
+  revert(): void
   /** `send`, resolving whether the edit was taken (DF353: Add segment selects only a taken row). */
   trySend(fields: Record<string, unknown>): Promise<boolean>
   cancelGesture(gesture: string): Promise<boolean>
@@ -112,28 +149,55 @@ export function ShapeInspector({
   const info = useShapeInfo(part, shape.id)
   const svg = useSvgImport(part)
   const editor = useUi((s) => s.shapeEditor)
-  const [errors, setErrors] = useState<ShapeFieldErrors | undefined>(undefined)
+  const [held, setHeld] = useState<Refusal | undefined>(undefined)
   const [top, setTop] = useState<AppErrorData | undefined>(undefined)
+  const itemsKey = useMemo(() => JSON.stringify(shape.items), [shape.items])
+  const shownIssues = useUi((s) => s.shapeIssues)
+  // DF449: a refusal holds only against the items it was refused for, while the view shows it
+  const isLive = (r: Refusal | undefined): r is Refusal =>
+    r !== undefined && r.items === itemsKey && shownIssues?.issues === r.issues
+  const refusal = isLive(held) ? held : undefined
+  // a refusal that no longer holds goes at once (adjusting state while rendering)
+  if (held !== undefined && refusal === undefined) setHeld(undefined)
+  /** Takes the refused edit's issues out of the flat view (never a drag's own). */
+  const clearRefusedIssues = useCallback(() => {
+    const s = ui.getState()
+    if (s.shapeIssues?.refused === true && s.shapeIssues.shapeId === shape.id)
+      s.setShapeIssues(null)
+  }, [ui, shape.id])
+  const orphaned = shownIssues?.refused === true && shownIssues.shapeId === shape.id && !refusal
+  useEffect(() => {
+    if (orphaned) clearRefusedIssues()
+  }, [orphaned, clearRefusedIssues])
+  // a refusal does not outlive the inspector (another shape, the window closing)
+  useEffect(() => clearRefusedIssues, [clearRefusedIssues])
   const index = Math.min(editor?.shapeId === shape.id ? editor.item : 0, shape.items.length - 1)
   const dto = shape.items[index]!
   const selectItem = (n: number, segment: number | null = null) =>
     ui.getState().selectShapeItem(shape.id, n, segment)
 
-  const sendItem = async (n: number, fields: Record<string, unknown>, gesture?: string) => {
+  const sendItem = async (
+    n: number,
+    fields: Record<string, unknown>,
+    gesture?: string,
+    field?: RefusedField,
+  ) => {
+    const items = itemsKey
     const r = await call(
       'design.shape.item.update',
       { partId: part.dto.id, shapeId: shape.id, index: n, ...fields },
       gesture === undefined ? undefined : { gesture },
     )
     if (r.ok) {
-      setErrors(undefined)
+      setHeld(undefined)
       ui.getState().setShapeIssues(null)
       // DF120: a radius too large for the rectangle applied as Round; say so, with Undo
       const note = adjustedNote(r)
       if (note !== undefined) ui.getState().setRemovedToast(note, { edit: true })
     } else {
-      setErrors(placeShapeErrors(r.error, n))
-      ui.getState().setShapeIssues({ shapeId: shape.id, issues: r.error.issues })
+      const issues = r.error.issues
+      setHeld({ errors: placeShapeErrors(r.error, n, field?.key), issues, field, items })
+      ui.getState().setShapeIssues({ shapeId: shape.id, issues, refused: true })
     }
     return r.ok
   }
@@ -185,8 +249,13 @@ export function ShapeInspector({
     shape,
     index,
     dto,
-    errors: errors?.index === index ? errors : undefined,
-    send: (fields, gesture) => void sendItem(index, fields, gesture),
+    errors: refusal?.errors.index === index ? refusal.errors : undefined,
+    refused: refusal?.errors.index === index ? refusal.field : undefined,
+    send: (fields, gesture, field) => void sendItem(index, fields, gesture, field),
+    revert: () => {
+      setHeld(undefined)
+      clearRefusedIssues()
+    },
     trySend: (fields) => sendItem(index, fields),
     cancelGesture,
   }
@@ -211,7 +280,9 @@ export function ShapeInspector({
       />
       <div className={styles['fields']}>
         {top ? <ErrorMessage error={top} title={t.commandFailed} /> : null}
-        {errors?.summary ? <ErrorMessage error={errors.summary} title={t.commandFailed} /> : null}
+        {refusal?.errors.summary ? (
+          <ErrorMessage error={refusal.errors.summary} title={t.commandFailed} />
+        ) : null}
         <NameField
           label={t.name}
           name={shape.name}
@@ -534,12 +605,15 @@ export function ItemQuantity({
       : undefined
   const kind = KIND_OF[String(path[0])] ?? 'length'
   const unitKind = kind === 'angle' ? 'angle' : kind === 'scalar' ? 'scalar' : 'length'
-  const error = ctx.errors?.byField.get(key)
+  // DF482: a command error is about the refused text; once the field's own text does not read,
+  // its own error replaces it instead of stacking under it
+  const [ownError, setOwnError] = useState(false)
+  const error = ownError ? undefined : ctx.errors?.byField.get(key)
   const messages: FieldMessage[] = error
     ? [{ id: `error:${key}`, severity: 'error', text: error }]
     : []
   const commit = (source: string, gesture?: string) =>
-    ctx.send(fieldUpdate(ctx.dto, path, source), gesture)
+    ctx.send(fieldUpdate(ctx.dto, path, source), gesture, { key, source })
   // DF229 HL6: a field's help tip by what it sets (a segment table cell's is its column header's)
   const tip = compact ? undefined : tipOf(String(path[0]))
   const common = {
@@ -561,6 +635,10 @@ export function ItemQuantity({
     ...(icon && !compact ? { illustration: <FieldIcon name={icon} /> } : {}),
     ...(compact ? { className: styles['cellInput'], dense: true } : {}),
     ...(derived ? { readOnly: true } : {}),
+    // DF117/DF449: a refused text stays as "Not applied"; back to the stored value ends the refusal
+    ...(ctx.refused?.key === key ? { pending: ctx.refused.source } : {}),
+    onRevert: ctx.revert,
+    onInvalidChange: setOwnError,
   }
   return optional ? (
     <QuantityInput
