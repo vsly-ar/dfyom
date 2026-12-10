@@ -26,10 +26,14 @@ export interface ElsewhereStep {
   readonly mode: AppMode
 }
 
-function stepName(items: unknown): string | null {
-  const top = Array.isArray(items) ? (items[0] as HistoryItem | undefined) : undefined
+function stepName(items: unknown, throughApply = false): string | null {
+  const list = Array.isArray(items) ? (items as HistoryItem[]) : []
+  // DF510: an Apply on top is undone together with the edit under it, so Undo names that edit
+  const top = throughApply && list[0]?.command === APPLY && list.length > 1 ? list[1] : list[0]
   return top === undefined ? null : m.historyStep(top.title, top.source.kind)
 }
+
+const APPLY = 'project.apply'
 
 export interface HistorySteps {
   /** The step undo would revert, or null. */
@@ -50,14 +54,23 @@ export interface HistorySteps {
  * undone first and then the edit; otherwise one step.
  */
 export async function undoEdit(bridge: Pick<PreloadApi, 'call'>): Promise<void> {
-  const list = await bridge.call('history.list', { limit: 1 })
-  const top = list.ok ? (list.value as { undo?: { command?: string }[] }).undo?.[0] : undefined
-  if (top?.command === 'project.apply') await bridge.call('history.undo', {})
+  const list = await bridge.call('history.list', { limit: 2 })
+  const undo = list.ok ? (list.value as { undo?: { command?: string }[] }).undo : undefined
+  if (undo?.[0]?.command === APPLY && undo.length > 1) await bridge.call('history.undo', {})
   await bridge.call('history.undo', {})
 }
 
-/** The top undo/redo steps of the bound project (`history.list`), re-read after every change. */
-export function useHistorySteps(mode?: AppMode): HistorySteps {
+/**
+ * The top undo/redo steps of the bound project (`history.list`), re-read after every change.
+ * `throughApply` (the Shape Editor window, DF510): an Apply on top of the history (Enter or
+ * auto-apply in the project window) is not a step of its own there: Undo names the edit under it
+ * and undoes both (`undoEdit`), so the first Undo visibly undoes the edit.
+ */
+export function useHistorySteps(
+  mode?: AppMode,
+  opts: { readonly throughApply?: boolean } = {},
+): HistorySteps {
+  const throughApply = opts.throughApply === true
   const { bridge } = useShell()
   const replica = useReplica()
   const key = replica.status === 'open' ? replica.key : undefined
@@ -69,22 +82,23 @@ export function useHistorySteps(mode?: AppMode): HistorySteps {
   useEffect(() => {
     if (key === undefined) return
     let live = true
-    void bridge.call('history.list', { limit: 1 }).then((r) => {
+    void bridge.call('history.list', { limit: throughApply ? 2 : 1 }).then((r) => {
       if (!live) return
       if (!r.ok) return setSteps({ undo: null, redo: null })
       const v = r.value as { undo?: unknown; redo?: unknown }
-      setSteps({ undo: stepName(v.undo), redo: stepName(v.redo) })
+      setSteps({ undo: stepName(v.undo, throughApply), redo: stepName(v.redo) })
     })
     return () => {
       live = false
     }
-  }, [bridge, key, revision])
+  }, [bridge, key, revision, throughApply])
   const [elsewhere, setElsewhere] = useState<ElsewhereStep | null>(null)
   const dismissElsewhere = useCallback(() => setElsewhere(null), [])
   const step = useCallback(
     (which: 'undo' | 'redo') => {
       if (key === undefined) return
       void (async () => {
+        if (throughApply && which === 'undo') return undoEdit(bridge)
         // the history is shared by every mode (ui.md § Undo and redo): read the step first, so an
         // undo that changes another mode than the one shown can say so
         const list =
@@ -100,7 +114,7 @@ export function useHistorySteps(mode?: AppMode): HistorySteps {
         )
       })()
     },
-    [bridge, key, mode],
+    [bridge, key, mode, throughApply],
   )
   const base = { step, elsewhere, dismissElsewhere }
   return key === undefined

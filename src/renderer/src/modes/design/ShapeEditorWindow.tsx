@@ -159,11 +159,13 @@ function useShapeEditorKeys(onUndo: () => void, onRedo: () => void): void {
 }
 
 export function ShapeEditorWindow(): React.JSX.Element {
-  const { pending, bridge, ui } = useShell()
+  const { bridge, ui } = useShell()
   const replica = useReplica()
   const part = useDesignPart()
   const [selected] = useDesignSelection()
-  const history = useHistorySteps()
+  // DF510: Enter here commits only (no Apply button in this window: Apply is the project
+  // window's), and an Apply on top of the history is undone with the edit under it
+  const history = useHistorySteps(undefined, { throughApply: true })
   const removed = useUi((s) => s.removedToast)
   const removedEdit = useUi((s) => s.removedToastEdit)
   const setRemovedToast = useUi((s) => s.setRemovedToast)
@@ -205,7 +207,7 @@ export function ShapeEditorWindow(): React.JSX.Element {
     )
 
   return (
-    <ApplyScope onApply={() => void pending.apply()}>
+    <ApplyScope onApply={null}>
       <div className={styles['window']}>
         <header className={styles['toolbar']} aria-label={w.toolbar} {...region}>
           <Toolbar label={w.edit}>

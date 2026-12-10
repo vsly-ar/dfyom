@@ -316,6 +316,31 @@ describe('shape editor', () => {
     await waitFor(() => expect(field('Length')).toHaveValue('40'))
   })
 
+  it('DF510: Enter only commits here, and Undo undoes the edit under an Apply', async () => {
+    const { user, bridge, project, part, shape, addShape } = await renderShapes()
+    await addShape('Rectangle')
+    // a pocket: its tool choice is pending, so an Apply has work and makes an undo entry
+    await project.call('design.pocket.add', {
+      partId: part().id,
+      shape: { kind: 'rectangle', center: ['20', '30'], length: '40', width: '30' },
+      depth: '5',
+    })
+    await retype(user, field('Length'), '60{Enter}')
+    await waitFor(() => expect(shape().items[0]).toMatchObject({ length: { source: '60' } }))
+    // no Apply from the Shape Editor window: the history holds the edit alone
+    expect(bridge.calls.filter((c) => c.name === 'project.apply')).toEqual([])
+    // the project window applies (its Enter, button or auto-apply): one Apply on top
+    await project.call('project.apply', {})
+    const top = await bridge.call('history.list', { limit: 1 })
+    expect(top.ok && (top.value as { undo: { command: string }[] }).undo[0]!.command).toBe(
+      'project.apply',
+    )
+    // the editor's Undo names the edit and undoes it with the Apply on top in one click
+    const undo = await within(editorWindow).findByRole('button', { name: /^Undo Edit shape/ })
+    await user.click(undo)
+    await waitFor(() => expect(shape().items[0]).toMatchObject({ length: { source: '40' } }))
+  })
+
   it('shows a refused value at its field and keeps the stored one', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Rectangle')
