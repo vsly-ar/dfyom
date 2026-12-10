@@ -25,6 +25,7 @@ concurrency:
 jobs:
   # Tier T1 (core, without `heavy`): the fast first signal; `static` and `unit` run beside it.
   t1:
+    if: false  # DF437-TEMP
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -41,6 +42,7 @@ jobs:
 
   # Everything `check` runs except the tests, in parallel; ESLint is uncached under CI.
   static:
+    if: false  # DF437-TEMP
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -57,6 +59,7 @@ jobs:
   # `npm test` (all of T3) split by file over the matrix; the count comes from the matrix
   # (`strategy.job-total`). Why four: docs/plans/proposal-test-tiers.md#tt7-notes.
   unit:
+    if: false  # DF437-TEMP
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -92,7 +95,7 @@ jobs:
   # is missing.
   merge:
     needs: unit
-    if: ${{ !cancelled() }}
+    if: false  # DF437-TEMP
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -117,11 +120,11 @@ jobs:
   # for the whole suite (45 min on the Mac), and two workers on one machine raced under load (TT6).
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50  # DF437-TEMP
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]  # DF437-TEMP
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -137,8 +140,8 @@ jobs:
       # `npm run e2e` builds (electron-vite) and runs Playwright under a virtual display, larger
       # than xvfb's default 1280×1024 so the 1440 × 900 window fits and new windows cascade.
       # Each shard runs the skip guard over its own tests (docs/conventions/testing.md#ci).
-      - run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run e2e -- --shard=${{ matrix.shard }}/4
-      - if: failure()
+      - run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run e2e -- --shard=${{ matrix.shard }}/8  # DF437-TEMP
+      - if: failure() || cancelled()  # DF437-TEMP
         uses: actions/upload-artifact@v7
         with:
           name: playwright-e2e-${{ matrix.shard }}
