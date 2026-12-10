@@ -77,3 +77,18 @@ describe('arc radius handle (DF463)', () => {
     fireEvent.pointerUp(root, { pointerId: 1 })
   })
 })
+
+describe('arc centre (DF464)', () => {
+  it('shows the selected arc segment centre as a cross, not a handle', () => {
+    const { container, unmount } = setup({ segment: 1 })
+    const centre = screen.getByTestId('shape-arc-centre')
+    const c = toScreen(view, [40, 20])
+    expect(centre.querySelector('path:last-child')!.getAttribute('d')).toBe(
+      `M${c[0] - 5} ${c[1]}h10M${c[0]} ${c[1] - 5}v10`,
+    )
+    expect(container.querySelector('[data-handle="center"]')).toBeNull()
+    unmount()
+    setup({ segment: 0 })
+    expect(screen.queryByTestId('shape-arc-centre')).toBeNull()
+  })
+})

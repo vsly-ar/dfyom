@@ -53,6 +53,7 @@ import {
 } from './flat-view'
 import { FlatGrid, useElementSize, useFlatViewport } from './FlatCanvas'
 import {
+  arcGeometry,
   dragHandle,
   handleReadout,
   hasManySegments,
@@ -348,6 +349,17 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     () => (item?.kind === 'path' ? segmentElements(item) : null),
     [item],
   )
+  // SCQ14 (DF464): the selected arc segment's centre and ends, drawn as a cross with radius lines
+  const arcCentre = useMemo(() => {
+    if (item?.kind !== 'path' || segment === null) return null
+    const s = item.segments[segment]
+    if (s?.kind !== 'arc') return null
+    const from = segment === 0 ? item.start : item.segments[segment - 1]!.to
+    const g = arcGeometry(from, s.to, s.radius, s.cw, Boolean(s.large))
+    // an arc too short for its chord has no centre to show (it is drawn red instead)
+    if (g === undefined || s.radius < (g.chord / 2) * (1 - 1e-9)) return null
+    return { centre: g.centre, a: from, b: s.to }
+  }, [item, segment])
 
   // ── pointer ──────────────────────────────────────────────────────────────────────────────
   const local = (e: { clientX: number; clientY: number }): Vec2 => {
@@ -840,6 +852,22 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
               : null}
           </g>
         ) : null}
+        {arcCentre !== null && !measuring
+          ? (() => {
+              const c = scr(arcCentre.centre)
+              const a = scr(arcCentre.a)
+              const b = scr(arcCentre.b)
+              return (
+                <g className={styles['arcCentre']} data-testid="shape-arc-centre">
+                  <path
+                    className={styles['arcRadii']}
+                    d={`M${a[0]} ${a[1]}L${c[0]} ${c[1]}L${b[0]} ${b[1]}`}
+                  />
+                  <path d={`M${c[0] - 5} ${c[1]}h10M${c[0]} ${c[1] - 5}v10`} />
+                </g>
+              )
+            })()
+          : null}
         {selected !== null && item !== undefined ? (
           <g className={styles['handles']} key={selected}>
             {handles.map((h) => {
