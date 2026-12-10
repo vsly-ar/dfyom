@@ -205,6 +205,15 @@ export interface QuantityInputBaseProps {
    * so the number keeps the narrow box; the echo still says how the value is read.
    */
   dense?: boolean
+  /**
+   * Where the adjust panel shows (DF475): `popover` (default) under the input box while it has
+   * focus; `inline` in the flow under the field, always shown, for a field that already sits in
+   * a popover (no popover over a popover). A press on an inline step focuses the input first, so
+   * its steps are one live gesture that ends when focus leaves, as in the popover.
+   */
+  adjust?: 'popover' | 'inline'
+  /** DF471: the support area (echo, errors, Not applied) renders there: see `Field`. */
+  supportHost?: HTMLElement | null | undefined
   className?: string | undefined
 }
 
@@ -302,6 +311,8 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     messages = [],
     readOnly = false,
     dense = false,
+    adjust = 'popover',
+    supportHost,
     className,
   } = props
   const ctx: ParseContext = useMemo(() => ({ kind, defaultUnit }), [kind, defaultUnit])
@@ -363,8 +374,9 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
   const [list, setList] = useState<ListState | null>(null)
   /** Read-only and dense (table cell) fields have nothing to adjust: no panel (ui.md#field). */
   const hasPanel = !readOnly && !dense
-  /** The reference list takes the panel's place while it is open. */
-  const panelShown = hasPanel && adjustOpen && list === null
+  const inline = adjust === 'inline'
+  /** The reference list takes the panel's place while it is open; an inline panel always shows. */
+  const panelShown = hasPanel && (inline || adjustOpen) && list === null
 
   const inputRef = useRef<HTMLInputElement>(null)
   const overlayRef = useRef<HTMLSpanElement>(null)
@@ -946,108 +958,119 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
   // above when the window has no room; the notes under the input never move it, DF245) and
   // portalled at the popover layer so no pane or dialog clips it. A pointer press in it never takes
   // focus from the input, its controls are out of the Tab order (⌘↓ / Ctrl+↓ moves in).
-  const panel = panelShown ? (
-    <Popper.Content
-      asChild
-      side="bottom"
-      align="end"
-      sideOffset={4}
-      avoidCollisions
-      collisionPadding={8}
-      hideWhenDetached={HIDE_WHEN_DETACHED}
+  const panelBody = panelShown ? (
+    <div
+      ref={setPanel}
+      id={panelId}
+      role={inline ? 'group' : 'dialog'}
+      aria-label={quantityText.adjust(label)}
+      className={styles['panel']}
+      data-inline={inline || undefined}
+      onMouseDown={(e) => {
+        e.preventDefault()
+        // DF475: an inline step pressed while the input has no focus starts there
+        if (inline && document.activeElement !== inputRef.current) returnToInput()
+      }}
+      onKeyDown={onPanelKeyDown}
+      onBlur={(e) => focusLeft(e.relatedTarget)}
     >
-      <div
-        ref={setPanel}
-        id={panelId}
-        role="dialog"
-        aria-label={quantityText.adjust(label)}
-        className={styles['panel']}
-        onMouseDown={(e) => e.preventDefault()}
-        onKeyDown={onPanelKeyDown}
-        onBlur={(e) => focusLeft(e.relatedTarget)}
-      >
+      {inline ? null : (
         <div className={styles['title']}>
           {quantityText.adjust(label)}
           <span>{quantityText.adjustHint()}</span>
         </div>
-        <SegmentedControl
-          label={quantityText.step()}
-          size="sm"
-          tabbable={false}
-          options={ladder.steps.map((s) => ({ value: s, label: stepLabel(s) }))}
-          value={step}
-          onValueChange={(s) => {
-            setStepSize(s)
-            memory.set(memoryKey, s)
-          }}
-        />
-        <div className={styles['adjust']}>
-          <Button
-            tabIndex={-1}
-            aria-label={quantityText.decrease()}
-            disabled={!steppable}
-            onClick={() => stepBy(-1, Rational.ONE, true)}
-          >
-            −
-          </Button>
-          <output className={styles['value']}>
-            {text}
-            {suffix ? <small>{suffix}</small> : null}
-          </output>
-          <Button
-            tabIndex={-1}
-            aria-label={quantityText.increase()}
-            disabled={!steppable}
-            onClick={() => stepBy(1, Rational.ONE, true)}
-          >
-            +
-          </Button>
-        </div>
-        {steppable ? null : <p className={styles['note']}>{quantityText.stepsNeedNumber()}</p>}
-        {recommended ? (
-          <div className={styles['recommended']}>
-            <span>
-              {quantityText.recommended()} <b>{recommended.text}</b>
-            </span>
-            <Button
-              tabIndex={-1}
-              size="sm"
-              variant="primary"
-              icon={<Icon name="check" />}
-              disabled={!fixAvailable}
-              onClick={() => {
-                const fromPanel = panelRef.current?.contains(document.activeElement) ?? false
-                commitSource(recommended.source, startSession())
-                closeAdjust()
-                if (fromPanel) returnToInput()
-              }}
-            >
-              {quantityText.fix(recommended.source)}
-            </Button>
-          </div>
-        ) : null}
-        {onPick ? (
+      )}
+      <SegmentedControl
+        label={quantityText.step()}
+        size="sm"
+        tabbable={false}
+        options={ladder.steps.map((s) => ({ value: s, label: stepLabel(s) }))}
+        value={step}
+        onValueChange={(s) => {
+          setStepSize(s)
+          memory.set(memoryKey, s)
+        }}
+      />
+      <div className={styles['adjust']}>
+        <Button
+          tabIndex={-1}
+          aria-label={quantityText.decrease()}
+          disabled={!steppable}
+          onClick={() => stepBy(-1, Rational.ONE, true)}
+        >
+          −
+        </Button>
+        <output className={styles['value']}>
+          {text}
+          {suffix ? <small>{suffix}</small> : null}
+        </output>
+        <Button
+          tabIndex={-1}
+          aria-label={quantityText.increase()}
+          disabled={!steppable}
+          onClick={() => stepBy(1, Rational.ONE, true)}
+        >
+          +
+        </Button>
+      </div>
+      {steppable ? null : <p className={styles['note']}>{quantityText.stepsNeedNumber()}</p>}
+      {recommended ? (
+        <div className={styles['recommended']}>
+          <span>
+            {quantityText.recommended()} <b>{recommended.text}</b>
+          </span>
           <Button
             tabIndex={-1}
             size="sm"
-            variant="ghost"
-            icon={<Icon name="pick" />}
-            aria-pressed={picking}
-            className={styles['pickToggle']}
-            onClick={togglePick}
+            variant="primary"
+            icon={<Icon name="check" />}
+            disabled={!fixAvailable}
+            onClick={() => {
+              const fromPanel = panelRef.current?.contains(document.activeElement) ?? false
+              commitSource(recommended.source, startSession())
+              closeAdjust()
+              if (fromPanel) returnToInput()
+            }}
           >
-            {quantityText.pick(label)}
-            <kbd aria-hidden="true">⌥P</kbd>
+            {quantityText.fix(recommended.source)}
           </Button>
-        ) : null}
-      </div>
-    </Popper.Content>
+        </div>
+      ) : null}
+      {onPick ? (
+        <Button
+          tabIndex={-1}
+          size="sm"
+          variant="ghost"
+          icon={<Icon name="pick" />}
+          aria-pressed={picking}
+          className={styles['pickToggle']}
+          onClick={togglePick}
+        >
+          {quantityText.pick(label)}
+          <kbd aria-hidden="true">⌥P</kbd>
+        </Button>
+      ) : null}
+    </div>
   ) : null
+  const panel =
+    panelBody === null || inline ? null : (
+      <Popper.Content
+        asChild
+        side="bottom"
+        align="end"
+        sideOffset={4}
+        avoidCollisions
+        collisionPadding={8}
+        hideWhenDetached={HIDE_WHEN_DETACHED}
+      >
+        {panelBody}
+      </Popper.Content>
+    )
   // the panel's host in the portal, there while the field has focus or the panel shows: in a modal
   // dialog it is a branch of the dialog's layer (a press in the panel is not outside) and of its
   // focus trap (focus may move into the panel), registered before the panel is needed (DF245)
   const panelHost =
-    hasPanel && (focused || panelShown) ? (
+    hasPanel && !inline && (focused || panelShown) ? (
       <Portal.Root container={portalContainer}>
         <DismissableLayer.Branch ref={setHostNode} className={styles['panelHost']}>
           {panel}
@@ -1057,24 +1080,25 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
 
   const activeId = list ? `${listId}-${list.active}` : undefined
   // a combobox whose popup is the reference list while it is open, else the adjust panel
-  const combobox = hasPanel
-    ? {
-        role: 'combobox' as const,
-        ...(references.length > 0 ? { 'aria-autocomplete': 'list' as const } : {}),
-        'aria-haspopup': list ? ('listbox' as const) : ('dialog' as const),
-        'aria-expanded': list !== null || panelShown,
-        ...(list ? { 'aria-controls': listId } : panelShown ? { 'aria-controls': panelId } : {}),
-        ...(activeId ? { 'aria-activedescendant': activeId } : {}),
-      }
-    : references.length > 0 && !readOnly
+  const combobox =
+    hasPanel && !inline
       ? {
           role: 'combobox' as const,
-          'aria-autocomplete': 'list' as const,
-          'aria-expanded': list !== null,
-          ...(list ? { 'aria-controls': listId } : {}),
+          ...(references.length > 0 ? { 'aria-autocomplete': 'list' as const } : {}),
+          'aria-haspopup': list ? ('listbox' as const) : ('dialog' as const),
+          'aria-expanded': list !== null || panelShown,
+          ...(list ? { 'aria-controls': listId } : panelShown ? { 'aria-controls': panelId } : {}),
           ...(activeId ? { 'aria-activedescendant': activeId } : {}),
         }
-      : {}
+      : references.length > 0 && !readOnly
+        ? {
+            role: 'combobox' as const,
+            'aria-autocomplete': 'list' as const,
+            'aria-expanded': list !== null,
+            ...(list ? { 'aria-controls': listId } : {}),
+            ...(activeId ? { 'aria-activedescendant': activeId } : {}),
+          }
+        : {}
 
   return (
     <Popper.Root>
@@ -1118,6 +1142,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
         readOnly={readOnly}
         {...(pendingShown && !readOnly ? { pending: quantityText.notAppliedTip(stored) } : {})}
         className={className}
+        {...(supportHost !== undefined ? { supportHost } : {})}
       >
         <ControlSlot
           render={(control) => (
@@ -1201,6 +1226,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
           )}
         />
       </Field>
+      {inline ? panelBody : null}
     </Popper.Root>
   )
 }

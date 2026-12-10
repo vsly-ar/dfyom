@@ -1293,9 +1293,68 @@
 .segCoords,
 .segArc,
 .segFillet,
-.segError {
+.segError,
+.segSupport {
   grid-column: 3 / -1;
   min-width: 0;
+}
+
+/* DF471: the row's strip for its cells' support areas (errors, echo, Not applied): the row's
+   width, so a message reads as a line instead of one word per line under a narrow box */
+.segSupport {
+  display: grid;
+  gap: 2px;
+}
+
+.segSupport:empty {
+  display: none;
+}
+
+/* DF472: the angle's reference toggle in front of it (A from +X, Δ from the segment before) */
+.segPrefixToggle {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1rem;
+  height: var(--control-sm);
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.segPrefixToggle:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.segPrefixToggle[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--accent-subtle);
+}
+
+.segPrefixToggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* DF475: the fillet popover: the on/off switch, then the radius with its steps inline */
+.filletPopover {
+  display: grid;
+  gap: var(--space-2);
+  width: 15rem;
+  container-type: inline-size;
+}
+
+.filletSwitch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
 }
 
 .segCoords {
@@ -1408,7 +1467,8 @@
 
   .segArc,
   .segFillet,
-  .segError {
+  .segError,
+  .segSupport {
     grid-column: 3 / -1;
   }
 

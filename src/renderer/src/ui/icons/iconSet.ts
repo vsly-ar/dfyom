@@ -507,6 +507,40 @@ export const ICON_SET = {
     src: 'b22',
     parts: [{ rect: [4.5, 6, 7, 4, 0.5], dash: '1.4 1.1' }, { rect: [2, 3.5, 12, 9, 3] }],
   },
+  // DF474: a path's segment types (the Shape Editor's Add segment menu): the segment with its end
+  // points as dots; a tangent arc after its segment before (dashed); no accent, like the kinds
+  'seg-line': {
+    label: 'Line segment',
+    group: 'shape',
+    src: 'b22',
+    parts: [
+      { d: 'M3 13L13 3' },
+      { circle: [3, 13, 0.9], fill: true },
+      { circle: [13, 3, 0.9], fill: true },
+    ],
+  },
+  'seg-arc': {
+    label: 'Arc segment',
+    group: 'shape',
+    src: 'b22',
+    parts: [
+      { d: 'M2.5 11.5a5.5 5.5 0 0 1 11 0' },
+      { d: 'M8 10.5v2M7 11.5h2' },
+      { circle: [2.5, 11.5, 0.9], fill: true },
+      { circle: [13.5, 11.5, 0.9], fill: true },
+    ],
+  },
+  'seg-tangent-arc': {
+    label: 'Tangent arc segment',
+    group: 'shape',
+    src: 'b22',
+    parts: [
+      { d: 'M2 13.5h5', dash: '1 2' },
+      { d: 'M7 13.5a6 6 0 0 0 6-6' },
+      { circle: [7, 13.5, 0.9], fill: true },
+      { circle: [13, 7.5, 0.9], fill: true },
+    ],
+  },
   // ── pass types (DF304, UX audit 2026-12-08 #13: the Add pass menu and the pass list; a
   // section or top view, the pass's own cut the accent) ─────────────────────────────────────
   // steps of the roughing levels down a wall

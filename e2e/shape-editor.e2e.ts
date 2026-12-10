@@ -194,7 +194,11 @@ test('shape editor: a segment row opens its actions by right-click and Shift+F10
   // the Shape Editor window (DF94) shows the path's segment list: empty (DF320), three added
   const { page, inspector } = await shapeEditorWindow(dfyom.app)
   const list = inspector.getByRole('list', { name: /Segments of Path 1/ })
-  for (let k = 0; k < 3; k++) await inspector.getByRole('button', { name: 'Add segment' }).click()
+  // DF474: Add segment is a menu of the segment types
+  for (let k = 0; k < 3; k++) {
+    await inspector.getByRole('button', { name: 'Add segment' }).click()
+    await page.getByRole('menuitem', { name: /^Line/ }).click()
+  }
   // by CSS: the open menu hides the rest from the accessibility tree (modal)
   const row = (n: number) =>
     inspector.locator('ol[aria-label^="Segments of Path 1"] > li').nth(n - 1)

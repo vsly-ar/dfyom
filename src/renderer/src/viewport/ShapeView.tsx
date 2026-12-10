@@ -188,6 +188,11 @@ export interface ShapeViewProps {
   readonly snap?: SnapSettings | null
   /** The reference section while a reference is shown on a face (task U3). */
   readonly section?: SectionView | null
+  /**
+   * A note pinned beside a point of the shape frame (mm), hidden while a handle drags: the
+   * selected segment's fillet at the corner it rounds (DF476).
+   */
+  readonly pin?: { readonly at: readonly [number, number]; readonly text: string } | null
 }
 
 /** The face an operation places the shape on (face frame, mm). */
@@ -1238,6 +1243,15 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           data-testid="shape-value-chip"
         >
           {chipText}
+        </div>
+      ) : null}
+      {props.pin && !drag?.started && keyDrag === null ? (
+        <div
+          className={styles['pin']}
+          style={{ left: scr(props.pin.at)[0] + 10, top: scr(props.pin.at)[1] - 30 }}
+          data-testid="shape-pin"
+        >
+          {props.pin.text}
         </div>
       ) : null}
       {drawing === null ? <p className={styles['empty']}>{m.noOutline}</p> : null}

@@ -362,6 +362,17 @@
   container-type: inline-size;
 }
 
+/* DF471: a table cell's support area in its row's strip (Field `supportHost`): a plain box the
+   row's width, not pulled out from under the narrow input */
+.support[data-hosted] {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  margin: 0;
+  border-top: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  animation: none;
+}
+
 .support[data-tier='soft'] {
   box-shadow:
     inset 2px 0 0 var(--border-control),

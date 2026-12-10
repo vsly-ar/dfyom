@@ -438,8 +438,12 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
         name: atStart ? 'Fillet at start' : `Fillet at the end of Segment ${row}`,
       })
       .click()
-    await setField(shapeInspector, label, f.radius)
-    await expect(input(shapeInspector, label)).toHaveValue(new RegExp(`^${f.radius}`))
+    // DF475: the fillet opens in a popover by its button
+    const pop = se.getByRole('dialog', { name: /^Fillet of / })
+    await setField(pop, label, f.radius)
+    await expect(input(pop, label)).toHaveValue(new RegExp(`^${f.radius}`))
+    await se.keyboard.press('Escape')
+    await expect(pop).toHaveCount(0)
   }
   await expect(shapeInspector.getByText('Does not resolve', { exact: true })).toHaveCount(0)
   // what the cavity still says: corners below every end mill's radius, none sharp (the project
@@ -559,8 +563,11 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await shapeInspector.getByRole('switch', { name: 'Closed' }).click()
   await expect(shapeInspector.getByRole('switch', { name: 'Closed' })).not.toBeChecked()
   // a new path is its start only (DF320): a line, then a tangent arc to (60, 20)
-  for (let k = 0; k < 2; k++)
+  // DF474: Add segment is a menu of the segment types
+  for (let k = 0; k < 2; k++) {
     await shapeInspector.getByRole('button', { name: 'Add segment' }).click()
+    await se.getByRole('menuitem', { name: /^Line/ }).click()
+  }
   await setField(shapeInspector, 'Segment 1 End X', '40')
   await setField(shapeInspector, 'Segment 1 End Y', '0')
   await choose(se, shapeInspector, 'Segment 2 Type', 'Tangent arc')
@@ -835,9 +842,13 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
     // in the Shape Editor window (DF94); its list switches shapes there
     const shapeWin2 = await shapeEditorWindow(second.app)
     await expect(shapeWin2.inspector.getByRole('heading', { name: 'cavity' })).toBeVisible()
-    await expect(input(shapeWin2.inspector, `Segment ${FILLETS[0].vertex} Fillet`)).toHaveValue(
-      /^1/,
-    )
+    // DF475: the fillet is in the row's fillet popover
+    await shapeWin2.inspector
+      .getByRole('button', { name: `Fillet at the end of Segment ${FILLETS[0].vertex}` })
+      .click()
+    const pop2 = shapeWin2.page.getByRole('dialog', { name: /^Fillet of / })
+    await expect(input(pop2, `Segment ${FILLETS[0].vertex} Fillet`)).toHaveValue(/^1/)
+    await shapeWin2.page.keyboard.press('Escape')
     await shapeWin2.list.getByRole('button', { name: /^Cable notch/ }).click()
     await expect(itemRows(shapeWin2.inspector)).toHaveText([/Obround 24 × 10/, /Rectangle 12 × 10/])
     // the placements, the notch's rotation, the tab positions and the tool lock

@@ -109,6 +109,19 @@
   animation: pop var(--motion-base) var(--ease-emphasized);
 }
 
+/* DF475: the panel in the flow under its field (a field inside a popover): no popover look */
+.panel[data-inline] {
+  z-index: auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+
 .title {
   font-weight: var(--weight-bold);
   display: flex;
