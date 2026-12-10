@@ -9,9 +9,16 @@
 import type { Vec2 } from '../../geometry/model'
 import { CHORD_TOLERANCE } from '../../geometry/model'
 import { arc, line, MIN_ELEMENT_LENGTH, type Element } from '../../geometry/2d/model'
-import { curveOf, dist } from './curves'
-import { arcGeom, elemLength, fitCurve, type BElem, type FitOptions, FIT_DEFAULTS } from './fit'
-import { segEnd, segStart, type Seg } from './seg'
+import { dist } from '../../geometry/2d/curves'
+import {
+  arcGeom,
+  elemLength,
+  fitCurve,
+  type BElem,
+  type FitOptions,
+  FIT_DEFAULTS,
+} from '../../geometry/2d/fit'
+import { curveOf, segEnd, segStart, type Seg } from './seg'
 import type { Pt } from './affine'
 
 /** Running counts for the import report. */

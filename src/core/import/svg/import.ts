@@ -29,6 +29,7 @@ import { parsePathData, transformSeg, type Seg, type Subpath } from './path-data
 import { compose, parseTransform, type Affine, type Pt } from './transform'
 import { rootViewport, userLength, type SvgUnit } from './units'
 import { parseXml, svgError, type XmlElement } from './xml'
+import { keptCurves, reverseCurves, type KeptCurves } from './keep-curves'
 import { levelOfRgb, parseColour, parseDataLevel, stopsAt } from './paint'
 
 /** Import limits (docs/architecture/shapes.md#svg-import); beyond them `input.malformed`, rule `svgLimit`. */
@@ -64,6 +65,13 @@ export interface SvgImportOptions {
    * DXF importer's polyline fit (default on, DF220 A6); path data, rects and lines never.
    */
   readonly fitPolylines?: boolean
+  /**
+   * Keep cubic and quadratic Béziers as curves (`curves` on the items, DF457; default off until a
+   * fillet beside a Bézier is supported, D-se-3): the
+   * shape stores them exactly. Loops the fill rebuilt, polyline refits, chains with merged tiny
+   * pieces and open paths split at level stops keep their fitted elements.
+   */
+  readonly keepCurves?: boolean
   /** Lower limits (tests). */
   readonly limits?: Partial<SvgLimits>
 }
@@ -81,8 +89,15 @@ export type SvgShapeItem =
       readonly op: 'add' | 'subtract'
       readonly loop: Loop
       readonly level?: number
+      /** With Keep curves: the same outline with its Béziers kept (starts where `loop` does). */
+      readonly curves?: KeptCurves
     }
-  | { readonly kind: 'path'; readonly path: Path; readonly levels?: number | readonly number[] }
+  | {
+      readonly kind: 'path'
+      readonly path: Path
+      readonly levels?: number | readonly number[]
+      readonly curves?: KeptCurves
+    }
 
 export interface SvgShape {
   /** The element's label (`inkscape:label`) or id, else "Path 2", "Group 3", … */
@@ -115,8 +130,10 @@ export interface SvgImportReport {
   readonly imported: Readonly<Record<string, number>>
   /** Elements not imported, by tag (`text`, `image`, `use`, …; `hidden` for display none). */
   readonly skipped: Readonly<Record<string, number>>
-  /** Cubic and quadratic Béziers fitted with arcs. */
+  /** Cubic and quadratic Béziers fitted with arcs (those not kept as curves). */
   readonly beziersFitted: number
+  /** Béziers kept as curves (Keep curves, DF457); absent when none. */
+  readonly beziersKept?: number
   /** Elliptical arcs (and non-circular ellipses, rounded-rect corners) fitted with arcs. */
   readonly ellipticalArcsFitted: number
   /** Largest deviation of a fitted piece by the in-fit estimate (mm, ≤ 0.01), polylines' too. */
@@ -648,8 +665,12 @@ function splitElement(e: Element, u: number): [Element, Element] {
  * one per vertex; else one level for the path, its stroke's. Level 1 everywhere (black, or no
  * stroke) is left out: it is the default.
  */
-function openItem(elements: readonly Element[], level: DrawnLevel): SvgShapeItem {
-  const plain: SvgShapeItem = { kind: 'path', path: { elements } }
+function openItem(
+  elements: readonly Element[],
+  level: DrawnLevel,
+  curves?: KeptCurves,
+): SvgShapeItem {
+  const plain: SvgShapeItem = { kind: 'path', path: { elements }, ...(curves ? { curves } : {}) }
   const stops = level.stops
   if (stops === undefined || stops.length === 1) {
     const one = stops?.[0] ?? level.open
@@ -815,6 +836,8 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
 
   const stats: ChainStats = emptyStats()
   const fitPolylines = options.fitPolylines ?? true
+  const keepCurves = options.keepCurves ?? false
+  let kept = 0
   const poly = emptyPolylineStats()
   const shapes: SvgShape[] = []
   let repaired = 0
@@ -822,14 +845,24 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
   let unclosed = 0
   for (const g of groups) {
     const sources: FillSource[] = []
-    const opens: { chain: Chain; level: DrawnLevel }[] = []
+    const opens: { chain: Chain; level: DrawnLevel; curves?: KeptCurves | undefined }[] = []
+    const curvesOf = new Map<Loop, KeptCurves>()
     const levelled: { loop: Loop; level: number }[] = []
     for (const d of g.drawn) {
       const loops: Loop[] = []
       for (const s of d.subpaths) {
+        const merges = stats.microCorners + stats.tinySegments
         const built = buildChain(s.segs, s.closed, stats)
         if (stats.elements > limits.maxElements) return limitError('elements', limits.maxElements)
         const chain = fitPolylines && d.polyline ? fitPolyline(built, poly) : built
+        // Keep curves: only a chain built as drawn (nothing merged), not a polyline refit
+        const curves =
+          keepCurves &&
+          chain !== undefined &&
+          !d.polyline &&
+          stats.microCorners + stats.tinySegments === merges
+            ? keptCurves(s.segs, chain)
+            : undefined
         if (chain === undefined) {
           dropped++
           w.warnings.push({
@@ -838,10 +871,12 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
             element: d.ref,
           })
         } else if (chain.closed) {
-          loops.push({ elements: chain.elements })
+          const loop: Loop = { elements: chain.elements }
+          loops.push(loop)
+          if (curves) curvesOf.set(loop, curves)
           const lv = closedLevel(d.level)
           if (lv !== undefined) levelled.push({ loop: { elements: chain.elements }, level: lv })
-        } else opens.push({ chain, level: d.level })
+        } else opens.push({ chain, level: d.level, curves })
       }
       if (loops.length > 0) sources.push({ rule: d.rule, loops })
     }
@@ -851,7 +886,17 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
     unclosed += fill.unclosed
     const items: SvgShapeItem[] = fill.loops.map((l) => {
       const level = loopLevel(l.loop, levelled)
-      return { kind: 'loop', op: l.op, loop: l.loop, ...(level === undefined ? {} : { level }) }
+      // a loop the fill kept as drawn keeps its curves (turned round with it)
+      const c = l.from && curvesOf.get(l.from.loop)
+      const curves = c && (l.from!.reversed ? reverseCurves(c) : c)
+      if (curves) kept += curves.beziers
+      return {
+        kind: 'loop',
+        op: l.op,
+        loop: l.loop,
+        ...(level === undefined ? {} : { level }),
+        ...(curves ? { curves } : {}),
+      }
     })
     if (split === 'loop') {
       // each outer loop with the holes directly inside it (the smallest containing outer loop)
@@ -878,13 +923,16 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
       )
     } else if (items.length > 0)
       shapes.push({ name: g.name, source: { element: g.element }, items })
-    opens.forEach((o, k) =>
+    opens.forEach((o, k) => {
+      // level stops split the elements: such a path keeps them, not its curves (openItem)
+      const open = openItem(o.chain.elements, o.level, o.curves)
+      if (open.curves) kept += open.curves.beziers
       shapes.push({
         name: items.length > 0 || opens.length > 1 ? `${g.name} path ${k + 1}` : g.name,
         source: { element: g.element },
-        items: [openItem(o.chain.elements, o.level)],
-      }),
-    )
+        items: [open],
+      })
+    })
   }
   if (repaired > 0)
     w.warnings.push({
@@ -927,7 +975,8 @@ export function importSvg(text: string, options: SvgImportOptions = {}): AppResu
     unitAssumed: view.assumed,
     imported: w.imported,
     skipped: w.skipped,
-    beziersFitted: stats.beziers,
+    beziersFitted: stats.beziers - kept,
+    ...(kept > 0 ? { beziersKept: kept } : {}),
     ellipticalArcsFitted: stats.ellipses,
     maxDeviation: Math.max(stats.maxDeviation, poly.maxDeviation),
     cornersAtCusps: stats.cusps,

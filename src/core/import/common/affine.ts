@@ -5,10 +5,9 @@
  */
 export type Affine = readonly [number, number, number, number, number, number]
 
-export interface Pt {
-  readonly x: number
-  readonly y: number
-}
+import type { Pt } from '../../geometry/2d/curves'
+
+export type { Pt }
 
 export const IDENTITY: Affine = [1, 0, 0, 1, 0, 0]
 

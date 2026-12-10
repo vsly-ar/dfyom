@@ -172,3 +172,41 @@ it('resolves and checks a 200-element shape operation within the command budget 
   )
   expect(totalMs).toBeLessThanOrEqual(3)
 })
+
+/**
+ * A closed path of `n` Béziers around a wavy circle (shape curves, DF455): each curve bulges a
+ * little off its chord, as an imported outline would. `bump` moves one handle.
+ */
+function curvyShape(n: number, scale = 1, bump = 0): ShapeDefinition {
+  const at = (i: number, r: number): [number, number] => {
+    const a = (2 * Math.PI * i) / n
+    return [r * scale * Math.cos(a), r * scale * Math.sin(a)]
+  }
+  const segments = Array.from({ length: n }, (_, k) => ({
+    kind: 'bezier' as const,
+    c1: at(k + 1 / 3, k % 2 === 0 ? 104 + (k === 0 ? bump : 0) : 98),
+    c2: at(k + 2 / 3, k % 2 === 0 ? 104 : 98),
+    to: k === n - 1 ? at(0, 100) : at(k + 1, 100),
+  }))
+  return [{ kind: 'path', op: 'add', start: at(0, 100), segments, closed: true }]
+}
+
+it('resolves a 500-curve path, and re-resolves it after dragging one handle (DF455)', () => {
+  const port = loadRegion2dSync(nodeCavalierWasm()).unwrap()
+  let k = 0
+  // every curve new (scaled): the fit of all 500 curves, uncached
+  const coldMs = median(10, () => resolveDefinition(port, curvyShape(500, 1 + ++k * 1e-9)).unwrap())
+  const r = resolveDefinition(port, curvyShape(500)).unwrap()
+  const elements = r.kind === 'region' ? regionLoops(r.region)[0]!.elements.length : 0
+  // one handle moved: 499 curves come from the per-segment memo
+  let b = 0
+  const dragMs = median(30, () => resolveDefinition(port, curvyShape(500, 1, ++b * 1e-6)).unwrap())
+  console.log(
+    `resolve of a 500-Bézier path (${elements} elements): ${coldMs.toFixed(2)} ms cold ` +
+      `(${((coldMs * 1000) / 500).toFixed(0)} µs per curve), ${dragMs.toFixed(2)} ms after ` +
+      'dragging one handle (memo)',
+  )
+  expect(elements).toBeLessThanOrEqual(20_000)
+  expect(dragMs).toBeLessThanOrEqual(coldMs / 3)
+  expect(dragMs).toBeLessThanOrEqual(40) // the crossing test of 4000 elements dominates
+})

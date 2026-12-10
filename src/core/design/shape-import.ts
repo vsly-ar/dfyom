@@ -12,6 +12,7 @@ import { collect, Err, fail, Ok, type AppResult } from '../../shared/result'
 import { arcSweep, type Element } from '../geometry/2d/model'
 import type { Vec2 } from '../geometry/model'
 import type { SvgShape } from '../import/svg'
+import type { KeptCurves } from '../import/svg/keep-curves'
 import type { UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
 import { fieldContext } from './operation'
@@ -49,25 +50,43 @@ function quantities(units: UnitSystem) {
   }
 }
 
+const pt = (p: Vec2): ShapePoint<number> => [round(p[0]), round(p[1])]
+
+/** One line or arc as a path segment (rounded to 1 nm). */
+function elementSegment(e: Element): ShapeSegment<number> {
+  const to = pt(e.b)
+  if (e.kind === 'line') return { kind: 'line', to }
+  const a = pt(e.a)
+  const half = Math.hypot(to[0] - a[0], to[1] - a[1]) / 2
+  const r = round(Math.hypot(e.a[0] - e.centre[0], e.a[1] - e.centre[1]))
+  // never below half the rounded chord: up to 1 nm larger for a half circle
+  const radius = r >= half ? r : Math.ceil(half * SCALE) / SCALE
+  const large = Math.abs(arcSweep(e)) > Math.PI
+  return { kind: 'arc', to, radius, cw: !e.ccw, ...(large ? { large } : {}) }
+}
+
 /** One importer item → one `path` item (quantities in mm). */
 function pathItem(
   elements: readonly Element[],
   op: 'add' | 'subtract',
   closed: boolean,
 ): ShapeItem<number> {
-  const pt = (p: Vec2): ShapePoint<number> => [round(p[0]), round(p[1])]
-  const segments: ShapeSegment<number>[] = elements.map((e) => {
-    const to = pt(e.b)
-    if (e.kind === 'line') return { kind: 'line', to }
-    const a = pt(e.a)
-    const half = Math.hypot(to[0] - a[0], to[1] - a[1]) / 2
-    const r = round(Math.hypot(e.a[0] - e.centre[0], e.a[1] - e.centre[1]))
-    // never below half the rounded chord: up to 1 nm larger for a half circle
-    const radius = r >= half ? r : Math.ceil(half * SCALE) / SCALE
-    const large = Math.abs(arcSweep(e)) > Math.PI
-    return { kind: 'arc', to, radius, cw: !e.ccw, ...(large ? { large } : {}) }
-  })
+  const segments = elements.map(elementSegment)
   return { kind: 'path', op, start: pt(elements[0]!.a), segments, closed }
+}
+
+/**
+ * A kept-curves item (DF457) → one `path` item: its Béziers as `bezier` segments (control points
+ * rounded like every point: Béziers are affine-invariant, so the transform was exact), its lines
+ * and fitted arcs as segments.
+ */
+function curvesItem(c: KeptCurves, op: 'add' | 'subtract', closed: boolean): ShapeItem<number> {
+  const segments = c.steps.map((s): ShapeSegment<number> =>
+    s.kind === 'element'
+      ? elementSegment(s.element)
+      : { kind: 'bezier', c1: pt(s.c1), c2: pt(s.c2), to: pt(s.to) },
+  )
+  return { kind: 'path', op, start: pt(c.start), segments, closed }
 }
 
 function toQuantities(
@@ -111,8 +130,24 @@ export function svgShapeItems(s: SvgShape, units: UnitSystem): AppResult<ShapeIt
       : { ...item, levels: typeof levels === 'number' ? levels : [...levels] }
   const items = s.items.map((it) =>
     it.kind === 'loop'
-      ? toQuantities(withLevels(pathItem(it.loop.elements, it.op, true), it.level), q)
-      : toQuantities(withLevels(pathItem(it.path.elements, 'add', false), it.levels), q),
+      ? toQuantities(
+          withLevels(
+            it.curves
+              ? curvesItem(it.curves, it.op, true)
+              : pathItem(it.loop.elements, it.op, true),
+            it.level,
+          ),
+          q,
+        )
+      : toQuantities(
+          withLevels(
+            it.curves
+              ? curvesItem(it.curves, 'add', false)
+              : pathItem(it.path.elements, 'add', false),
+            it.levels,
+          ),
+          q,
+        ),
   )
   const all = collect(items)
   return all.isErr() ? Err(all.unwrapErr().withContext('svgShapeItems', { shape: s.name })) : all

@@ -61,7 +61,7 @@ Where `G1` stands in for an arc or a needless sharp corner today, and where it d
 ### Principles
 
 - **Arcs end to end.** A toolpath is only as round as its source. Exact arcs come from the 2D port and analytic geometry and stay `arc` moves through the generators, tiling, the post and Run. No export-time arc fitting of `G1` runs: it would hide where chords came from and could move the cut.
-- **Fit at the source, once.** Faceted input (SVG polylines, meshes, DXF polylines, splines) is fitted at import with the existing fitters (`import/common/fit.ts` biarcs for curves; `geometry/2d/fit-polyline.ts` for vertex-only polylines) within 0.01 mm, corners kept. The import report says what was fitted.
+- **Fit at the source, once.** Faceted input (SVG polylines, meshes, DXF polylines, splines) is fitted at import with the existing fitters (`geometry/2d/fit.ts` biarcs for curves; `geometry/2d/fit-polyline.ts` for vertex-only polylines) within 0.01 mm, corners kept. The import report says what was fitted.
 - **Round only what does not define the part.** Roughing rings, links, leads, U-turns and entries may be rounded; a pass that leaves the final wall or floor may not. Rounding only ever removes the corner region of a ring (an opening of the ring's region), so the tool never goes outside today's path envelope. "Roughing never enters the finishing allowance" ([plan-v0.1.md test rules](../modes/plan-v0.1.md#toolpath-generators-task-210)) holds by construction.
 - **Split, don't flatten.** Where Z must vary along an arc (surface map, ramps), cut the arc into shorter helical arcs, not into chords.
 

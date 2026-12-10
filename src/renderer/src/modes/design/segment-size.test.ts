@@ -99,4 +99,19 @@ describe('segment sizes (DF472, DF473)', () => {
     expect(sweepInRange(360)).toBe(false)
     expect(sweepInRange(-10)).toBe(false)
   })
+  it("takes a Bézier's end directions from its control legs (a zero leg: the next point)", () => {
+    const g = segmentGeometry({
+      start: [0, 0],
+      segments: [
+        { kind: 'bezier', c1: [0, 10], c2: [10, 10], to: [10, 0] },
+        { kind: 'bezier', c1: [10, 0], c2: [20, 0], to: [20, 10] },
+      ],
+    })
+    expect(g[0]!.startDir).toBeCloseTo(Math.PI / 2)
+    expect(g[0]!.endDir).toBeCloseTo(-Math.PI / 2)
+    expect(g[0]!.circle).toBeUndefined()
+    // c1 on the start: towards c2
+    expect(g[1]!.startDir).toBeCloseTo(0)
+    expect(g[1]!.endDir).toBeCloseTo(Math.PI / 2)
+  })
 })

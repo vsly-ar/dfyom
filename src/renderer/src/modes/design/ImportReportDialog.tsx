@@ -72,6 +72,8 @@ export interface ImportOptions {
   readonly unit: SvgUnit
   readonly split: SvgSplit | 'layer'
   readonly fitPolylines?: boolean
+  /** SVG: Béziers kept as curves (DF457; default off, D-se-3). */
+  readonly keepCurves?: boolean
   readonly face?: DxfFace
   readonly seenFrom?: 'top' | 'bottom'
   readonly place?: 'center' | 'origin' | 'corner'
@@ -167,6 +169,9 @@ export function ImportReportDialog(props: ImportReportDialogProps): React.JSX.El
             <Fact label={t.imported} value={t.byKind(r.imported)} />
             <Fact label={t.skipped} value={t.byKind(r.skipped)} note={skipped > 0} />
             <Fact label={t.fitted} value={t.fittedValue(fitted, r.maxDeviation)} />
+            {!('dxf' in r) && r.beziersKept !== undefined ? (
+              <Fact label={t.kept} value={String(r.beziersKept)} />
+            ) : null}
             <Fact label={t.cusps} value={String(r.cornersAtCusps)} />
             <Fact label={t.micro} value={String(r.microCornersMerged)} />
             <Fact label={t.repaired} value={String(r.loopsRepaired)} note={r.loopsRepaired > 0} />
@@ -277,6 +282,7 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
   const [unit, setUnit] = useState<SvgUnit>(dxf ? 'mm' : 'px96')
   const [split, setSplit] = useState<SvgSplit | 'layer'>(dxf ? 'layer' : 'element')
   const [fit, setFit] = useState(true)
+  const [keep, setKeep] = useState(false)
   const [face, setFace] = useState<DxfFace>('stock.top')
   const [seenFrom, setSeenFrom] = useState<'top' | 'bottom'>('top')
   const [place, setPlace] = useState<'center' | 'origin' | 'corner'>('center')
@@ -301,7 +307,7 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
                 unit,
                 split,
                 fitPolylines: fit,
-                ...(dxf ? { face, seenFrom, place, parts } : {}),
+                ...(dxf ? { face, seenFrom, place, parts } : { keepCurves: keep }),
               })
             }
           >
@@ -347,6 +353,24 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
             {tips.fitPolylines}
           </Info>
         </div>
+        {dxf ? null : (
+          <div className={styles['check']} data-help-article={tips.keepCurves.more.article}>
+            <Checkbox
+              id="svg-import-keep-curves"
+              label={t.keepCurves}
+              checked={keep}
+              aria-describedby="svg-import-keep-curves-tip"
+              onCheckedChange={(c) => setKeep(c === true)}
+            />
+            <Info
+              id="svg-import-keep-curves-tip"
+              label={infoMessages.about(t.keepCurves)}
+              align="start"
+            >
+              {tips.keepCurves}
+            </Info>
+          </div>
+        )}
         {dxf ? (
           <>
             <Field label={t.face} info={tips.face}>

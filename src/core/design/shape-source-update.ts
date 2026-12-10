@@ -64,6 +64,7 @@ const ReadOptionsSchema = z
     split: z.enum(['element', 'layer', 'file', 'loop']).optional(),
     joinTolerance: z.number().optional(),
     fitPolylines: z.boolean().optional(),
+    keepCurves: z.boolean().optional(),
     fitTolerance: z.number().optional(),
     layers: z.array(z.string()).optional(),
   })
@@ -98,7 +99,10 @@ export function updateArgs(
     first ??= l
   }
   const stored = ReadOptionsSchema.safeParse(first!.options ?? {})
-  const options: Partial<FileImportArgs> = stored.success ? stored.data : {}
+  // a record without Keep curves (DF457) fits, the default
+  const options: Partial<FileImportArgs> = stored.success
+    ? { ...stored.data, keepCurves: stored.data.keepCurves ?? false }
+    : {}
   const given: Partial<FileImportArgs> = Object.fromEntries(
     READ_OPTIONS.flatMap((k) => (args[k] === undefined ? [] : [[k, args[k]]])),
   )

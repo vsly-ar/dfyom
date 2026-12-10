@@ -82,6 +82,7 @@ export function mapItem<A, B>(item: ShapeItem<A>, f: (a: A, path: ParamPath) => 
         cornerRadius: f(item.cornerRadius, ['cornerRadius']),
         ...(item.round === true ? { round: true as const } : {}),
         ...opt('rotation', item.rotation),
+        ...opt('cornerSmooth', item.cornerSmooth),
       }
     case 'circle':
       return {
@@ -109,6 +110,7 @@ export function mapItem<A, B>(item: ShapeItem<A>, f: (a: A, path: ParamPath) => 
         ...(item.across === undefined ? {} : { across: item.across }),
         ...opt('cornerRadius', item.cornerRadius),
         ...opt('rotation', item.rotation),
+        ...opt('cornerSmooth', item.cornerSmooth),
       }
     case 'path':
       return {
@@ -116,14 +118,29 @@ export function mapItem<A, B>(item: ShapeItem<A>, f: (a: A, path: ParamPath) => 
         op: item.op,
         start: pt(item.start, 'start'),
         segments: item.segments.map((s, k): ShapeSegment<B> => {
-          const to = pt(s.to, 'segments', k, 'to')
-          if (s.kind !== 'arc') return { kind: s.kind, to }
-          return {
-            kind: 'arc',
-            to,
-            radius: f(s.radius, ['segments', k, 'radius']),
-            cw: s.cw,
-            ...(s.large === undefined ? {} : { large: s.large }),
+          const smooth = (v: A | undefined): { smooth?: B } =>
+            v === undefined ? {} : { smooth: f(v, ['segments', k, 'smooth']) }
+          switch (s.kind) {
+            case 'line':
+              return { kind: 'line', to: pt(s.to, 'segments', k, 'to') }
+            case 'tangentArc':
+              return { kind: 'tangentArc', to: pt(s.to, 'segments', k, 'to'), ...smooth(s.smooth) }
+            case 'bezier':
+              return {
+                kind: 'bezier',
+                c1: pt(s.c1, 'segments', k, 'c1'),
+                c2: pt(s.c2, 'segments', k, 'c2'),
+                to: pt(s.to, 'segments', k, 'to'),
+              }
+            case 'arc':
+              return {
+                kind: 'arc',
+                to: pt(s.to, 'segments', k, 'to'),
+                radius: f(s.radius, ['segments', k, 'radius']),
+                cw: s.cw,
+                ...(s.large === undefined ? {} : { large: s.large }),
+                ...smooth(s.smooth),
+              }
           }
         }),
         closed: item.closed,
@@ -133,6 +150,9 @@ export function mapItem<A, B>(item: ShapeItem<A>, f: (a: A, path: ParamPath) => 
               fillets: item.fillets.map((x, i) => ({
                 vertex: x.vertex,
                 radius: f(x.radius, ['fillets', i, 'radius']),
+                ...(x.smooth === undefined
+                  ? {}
+                  : { smooth: f(x.smooth, ['fillets', i, 'smooth']) }),
               })),
             }),
         ...(item.levels === undefined
@@ -290,6 +310,12 @@ export type ResolvedShape =
     }
   | { readonly kind: 'path'; readonly path: Path }
 
+/**
+ * Lines and arcs a resolved shape holds at most (the SVG import's limit), so Béziers cannot
+ * multiply into an unbounded chain (`shapeElementsMax`, docs/modes/shape-curves.md#resolving).
+ */
+export const SHAPE_ELEMENTS_MAX = 20_000
+
 const isPattern = (def: AnyShapeDefinition): def is readonly [PatternDefinition] =>
   def.length === 1 && def[0]!.kind === 'pattern'
 
@@ -381,6 +407,20 @@ export function resolveDefinition(
     item.kind === 'offset' || isIncompletePath(item) ? undefined : itemChain(item, n, issues),
   )
   if (issues.length > 0) return invalid(issues)
+  // shape curves (DF455): fitted curves multiply elements; the SVG import's limit holds per shape
+  let elements = 0
+  for (const [n, chain] of chains.entries()) {
+    elements += chain?.loop.elements.length ?? 0
+    if (elements > SHAPE_ELEMENTS_MAX)
+      return invalid([
+        {
+          path: ['items', n, 'segments'],
+          rule: 'shapeElementsMax',
+          message: `the shape resolves to more than ${SHAPE_ELEMENTS_MAX} lines and arcs`,
+          params: { max: SHAPE_ELEMENTS_MAX, actual: elements },
+        },
+      ])
+  }
   const first = chains[live[0]![0]]
   if (first !== undefined && !first.closed) return Ok({ kind: 'path', path: first.loop })
   let acc: Region | undefined

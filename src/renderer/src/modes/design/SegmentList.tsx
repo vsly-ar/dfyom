@@ -66,12 +66,13 @@ type SegmentKind = ShapeSegment<string>['kind']
 
 /**
  * DF474: the segment types, in the order "Add segment" and the type select offer them, with their
- * icons. Hook for the cubic Bézier (shape-curves.md, DF455/DF456): once core's `ShapeSegment` has
- * `bezier`, `SEGMENT_ICONS` stops typechecking until it has an icon; then add 'bezier' here, its
- * label and description in messages/shape.ts and its new segment in `newSegment`/`retypeSegment`.
+ * icons. Hook for the cubic Bézier (shape-curves.md, DF456): core's `ShapeSegment` has `bezier`
+ * (DF455) but the editor does not offer it yet; to offer it add 'bezier' here, its icon, its
+ * description in messages/shape.ts and its new segment in `newSegment`/`retypeSegment`.
  */
 export const SEGMENT_KINDS = ['line', 'arc', 'tangentArc'] as const satisfies readonly SegmentKind[]
-const SEGMENT_ICONS: Record<SegmentKind, IconName> = {
+type OfferedKind = (typeof SEGMENT_KINDS)[number]
+const SEGMENT_ICONS: Record<OfferedKind, IconName> = {
   line: 'seg-line',
   arc: 'seg-arc',
   tangentArc: 'seg-tangent-arc',
@@ -203,7 +204,7 @@ export function SegmentList({
   // refused add never leaves a selection past the list. DF474: of the chosen type, at the point a
   // line would take (an arc's radius: its chord, so it is valid); it starts in the last entry mode
   const insertAfter = Math.min(selected ?? n - 1, n - 1)
-  const addRow = async (kind: SegmentKind) => {
+  const addRow = async (kind: OfferedKind) => {
     const after = insertAfter
     const line = newSegment(path, dto, after, ctx.part.units)
     const from = after < 0 ? path.start : path.segments[after]!.to
@@ -448,7 +449,9 @@ export function SegmentList({
             const bad =
               ctx.errors !== undefined &&
               [...ctx.errors.byField.keys()].some((p) => p.startsWith(`segments.${k}.`))
-            const bySize = modeOf(k) === 'size'
+            // a Curve row (DF455) has no size: it shows its end point until DF456 edits curves
+            const curve = s.kind === 'bezier'
+            const bySize = !curve && modeOf(k) === 'size'
             const sizeFields = bySize ? (
               <SegmentSizeFields
                 ctx={ctx}
@@ -523,7 +526,8 @@ export function SegmentList({
                         }))}
                         value={s.kind}
                         onValueChange={(kind) => {
-                          if (kind === s.kind) return
+                          // a Curve row shows its type until the editor offers curves (DF456)
+                          if (kind === s.kind || kind === 'bezier') return
                           const next = [...segments]
                           next[k] = retypeSegment(s, kind, chord, ctx.part.units)
                           sendSegments(next)
@@ -531,12 +535,14 @@ export function SegmentList({
                       />
                     </span>
                     <span className={styles['segActions']}>
-                      <IconButton
-                        label={t.bySize(num)}
-                        icon={<Icon name="measure" />}
-                        pressed={bySize}
-                        onClick={() => setMode(k, bySize ? 'coords' : 'size')}
-                      />
+                      {curve ? null : (
+                        <IconButton
+                          label={t.bySize(num)}
+                          icon={<Icon name="measure" />}
+                          pressed={bySize}
+                          onClick={() => setMode(k, bySize ? 'coords' : 'size')}
+                        />
+                      )}
                       {f?.toggle}
                       <IconButton
                         label={t.remove(num)}
