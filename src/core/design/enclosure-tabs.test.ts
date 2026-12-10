@@ -53,7 +53,13 @@ beforeAll(async () => {
 
 describe('tabs on the imported enclosure outline', () => {
   const cases: [string, object, number][] = [
-    ...[2, 3, 4, 5, 6].map((n): [string, object, number] => [`${n} tabs`, { count: String(n) }, n]),
+    // Each case sets the tabs whole (`positions: null` clears earlier positions), so the cases
+    // pass in any order (`--sequence.shuffle`).
+    ...[2, 3, 4, 5, 6].map((n): [string, object, number] => [
+      `${n} tabs`,
+      { count: String(n), positions: null },
+      n,
+    ]),
     ['a tab at 346.91', { positions: ['346.91'] }, 1],
     ['tabs at 10, 346.91, 600', { positions: ['10', '346.91', '600'] }, 3],
   ]

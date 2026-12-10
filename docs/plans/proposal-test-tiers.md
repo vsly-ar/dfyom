@@ -1,6 +1,6 @@
 # Proposal: test tiers, faster checks, conditional skips
 
-Status: accepted (2026-12-09: the user accepted TQ1–TQ5 on the recommendations and asked for the implementation; the living plan of the test-tier work, this table owns the slices' status) · was draft (2026-12-09) · Convention: [testing.md](../conventions/testing.md) · Principle: [principles.md §2](../principles.md#2-testability)
+Status: implemented (2026-12-10: TT0–TT8 done; the CI e2e job red on Linux is left to hardening DF437) · accepted (2026-12-09: the user accepted TQ1–TQ5 on the recommendations and asked for the implementation; the living plan of the test-tier work, this table owns the slices' status) · was draft (2026-12-09) · Convention: [testing.md](../conventions/testing.md) · Principle: [principles.md §2](../principles.md#2-testability)
 
 Three goals: faster local testing; skipping blocks of tests where running them makes no sense; tiers with rules for when each runs. Tier 1 is the fastest, always runs and holds the low-level (core) tests.
 
@@ -132,7 +132,7 @@ There are two kinds of skip, kept apart.
 | TT5   | `test-plan.mjs`, `test:changed` (S6), the pre-commit T1 hook                                                                                                                                                                   | the map tested on sample diffs; the hook skips docs-only commits                                                      | done (2026-12-09, [notes](#tt5-notes)) |
 | TT6   | e2e area tags; workers experiment (S7); `test-plan` picks e2e tags                                                                                                                                                             | 10 hidden runs under load with 2 workers, or the experiment dropped with numbers                                      | done (2026-12-09, [notes](#tt6-notes)) |
 | TT7   | CI: T1 first, shards, a separate lint job (S8)                                                                                                                                                                                 | CI green; time to the first signal and total time recorded                                                            | done (2026-12-09, [notes](#tt7-notes)) |
-| TT8   | Pool and isolation for `core` (S5), measurement-gated                                                                                                                                                                          | T1 passes 10× shuffled; ≥ 20 % faster, or dropped with numbers                                                        | todo                                   |
+| TT8   | Pool and isolation for `core` (S5), measurement-gated                                                                                                                                                                          | T1 passes 10× shuffled; ≥ 20 % faster, or dropped with numbers                                                        | done (2026-12-10, [notes](#tt8-notes)) |
 
 Order: TT1 → TT2 → TT3 give most of the gain. TT4 and TT5 follow and are independent of each other. TT6–TT8 last.
 
@@ -219,8 +219,22 @@ Full run (`vitest run`, 824 files, 8 499 tests): 697 s wall, 2 941 CPU-s user, a
 
 Jobs `t1`, `static` (`node scripts/check.mjs --skip test`, the new `--skip`), `unit` (4 shards, each `npm run build` + `npm test -- --shard=i/4` with a blob report), `merge` (`scripts/ci-blobs.mjs` checks every shard's report arrived, then `vitest run --merge-reports`) and `e2e` unchanged; table in [testing.md](../conventions/testing.md#ci). **Four shards, not 2–3:** the last single `check` job (run 48419996067, 2026-12-09) took 29 min for the tests beside lint (7 min) and format (2.5 min) on 4 vCPUs, ≈ 6 500 CPU-s, ≈ 2.2× the Mac's 3 073; that is ≈ 9.5 min a shard for three and ≈ 7 min for four, and the floor is the longest file (`exit-criteria.code-mode` 177 s on the Mac, ≈ 6.5 min there) until TT3 splits it, so a fifth shard buys little while each costs only ≈ 30 s of setup (checkout, `npm ci` 13 s, build 4 s). Vitest shards by path hash, not by time, so the longest shard runs above the mean. **Skip guard:** the shards' CLI `--reporter` drops the configured guard; `merge` replays all blob reports through the configured reporters, skip notes included, so each test is judged once; files of other shards are never collected in a shard, so they cannot count as skips. Simulated locally (`CI=1`): `src/shared` in 2 shards with a planted `it.skip` → shards exit 0, merge exit 1 with the guard message; a planted `ctx.skip('worker bundle missing')` beside an allowed `SKIP.macOrWindows` → only the first reported; a planted failure → its shard and the merge exit 1; `scripts` + `src/shared` in 3 shards → 7 + 7 + 6 files, merged 20 files, 124 tests, exit 0; a deleted blob → `ci-blobs` exit 1. `actionlint` 1.7.12 clean. Not cached: Vitest's results cache (it only orders files within a shard). The real CI times (first signal, total, per shard) are measured after the push.
 
+### TT8 notes
+
+Measured on the 10-core Mac at load ≈ 33–68 (other agents running), T1 (`--project core --tagsFilter '!heavy'`, heavy files left out), the four variants alternated three times so the load fell on each alike:
+
+| Variant                     | Runs (s)   | vs. today |
+| --------------------------- | ---------- | --------- |
+| `forks`, isolated (today)   | 44, 43, 44 |           |
+| `threads`, isolated         | 41, 41, 41 | −7 %      |
+| `threads`, `isolate: false` | 20, 19, 20 | −55 %     |
+| `forks`, `isolate: false`   | 18, 18, 18 | −59 %     |
+
+**Adopted:** `forks` with `isolate: false` for the `core` project when `DFYOM_TEST_SKIP_HEAVY=1` (T1, and T2's core part); a full run keeps isolation, its heavy core files untested without it. **Gate:** the first 10 shuffled runs failed 9 times, all in `src/core/design/enclosure-tabs.test.ts`; it failed shuffled with isolation too, so the cause was the file's own order: its `count` cases ran after the `positions` cases kept the earlier positions. Each case now sets the tabs whole (`positions: null`). Then 10 of 10 shuffled runs passed (seeds 189388, 174857, 39450, 79701, 134540, 135528, 45992, 42514, 93937, 102023; 19–21 s at load ≈ 33–37), and 2 shuffled isolated runs as a control. Afterwards `npm run test:t1` 21 s wall, T2 48 s.
+
 ### Found on the way
 
+- **CI e2e red on Linux** (2026-12-10, open, hardening DF437): the first sharded run (48478250765) finished one shard (56 of 57 passed, 17.6 min); the other three ran into 30 min with 23 failures between them, mostly Run flows. The single job had hidden them since 2026-11-22 by timing out first. Unit CI on the same run: `t1` 3 min, `static` 5 min, `unit` 5–9 min, `merge` < 1 min.
 - **RO6 Stop timing** (`run-cut-marks.e2e.ts`, 2026-12-10, open): under load the pocket's last 8 % ran out between the poll seeing 92 % and the Stop click, so Walls ended Done and the Stop hit the chamfer. A Feed hold before reading the percentage would make it stable.
 - **Agent worktrees share Playwright's output folder** (`node_modules/.cache/playwright` through the linked `node_modules`), cleared at every run start: parallel worktree runs delete each other's traces. Use `--output` ([testing.md § Workers](../conventions/testing.md#workers)).
 - `run-guard.test.tsx` DF428 (2026-12-09) failed under load (≈ 45–300): the 400 ms settle window (`SETTLE_MS`) is wall time, and a loaded machine took longer than that between the jog cancel and the click. Now only `Date` is faked across the step and moved past the window on purpose; timers stay real.

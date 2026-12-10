@@ -34,10 +34,9 @@ function moduleTagged(tag: string): string[] {
       (f) => /\.test\.(ts|tsx|mjs)$/.test(f) && tagged.test(readFileSync(join(root, f), 'utf8')),
     )
 }
-const exclude = [
-  ...configDefaults.exclude,
-  ...(process.env['DFYOM_TEST_SKIP_HEAVY'] === '1' ? moduleTagged('heavy') : []),
-]
+const SKIP_HEAVY = process.env['DFYOM_TEST_SKIP_HEAVY'] === '1'
+
+const exclude = [...configDefaults.exclude, ...(SKIP_HEAVY ? moduleTagged('heavy') : [])]
 
 export default defineConfig({
   test: {
@@ -76,6 +75,9 @@ export default defineConfig({
           environment: 'node',
           // No global setup: no core test reads its bundles (`inject`), so T1 does not build them.
           setupFiles: [FLAGS_SETUP],
+          // T1/T2 (no heavy files): one module graph per worker, not per file, 44 s → 19 s for T1.
+          // Passed 10 shuffled runs (proposal-test-tiers TT8); a full run keeps isolation.
+          isolate: !SKIP_HEAVY,
           testTimeout: NODE_TIMEOUT,
         },
       },
