@@ -384,7 +384,11 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       })
   }
   const onHandleDown = (e: PointerEvent, index: number, h: ShapeHandle) => {
-    if (e.button !== 0 || item === undefined || props.isLocked(index, h) || measuring) return
+    if (e.button !== 0 || item === undefined || measuring) return
+    // DF467: a press on a path point (or an arc's radius) selects the segment whose row edits it,
+    // the one ending there; locked handles too (their row holds the formula)
+    if (h.role.kind === 'end' || h.role.kind === 'radius') props.onSelectSegment?.(h.role.segment)
+    if (props.isLocked(index, h)) return
     e.stopPropagation()
     e.preventDefault()
     ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)

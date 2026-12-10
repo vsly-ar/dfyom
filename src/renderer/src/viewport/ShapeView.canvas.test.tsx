@@ -144,7 +144,7 @@ describe('release after a drag (DF465)', () => {
   })
 })
 
-describe('points (DF466)', () => {
+describe('points (DF466, DF467)', () => {
   it('hovering a point reads its coordinates in the value chip', () => {
     const { container } = setup()
     expect(screen.queryByTestId('shape-value-chip')).toBeNull()
@@ -154,5 +154,22 @@ describe('points (DF466)', () => {
     expect(chip).toHaveAttribute('data-hover', '')
     fireEvent.pointerOut(handle(container, 'seg.0.to'))
     expect(screen.queryByTestId('shape-value-chip')).toBeNull()
+  })
+
+  it('a press on a point selects the segment ending there', () => {
+    const onSelectSegment = vi.fn()
+    const { container, root } = setup({ onSelectSegment })
+    for (const [id, k] of [
+      ['seg.2.to', 2],
+      ['seg.1.radius', 1],
+    ] as const) {
+      fireEvent.pointerDown(handle(container, id), { button: 0, pointerId: 1 })
+      fireEvent.pointerUp(root, { pointerId: 1 })
+      expect(onSelectSegment).toHaveBeenLastCalledWith(k)
+    }
+    // the start point is the Start row's, not a segment's
+    onSelectSegment.mockClear()
+    fireEvent.pointerDown(handle(container, 'start'), { button: 0, pointerId: 1 })
+    expect(onSelectSegment).not.toHaveBeenCalled()
   })
 })
