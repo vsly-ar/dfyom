@@ -12,6 +12,12 @@ The Shape Editor opens from a shape's row in the navigator, or with Edit on an o
 
 The flat view shows the shape in its [[shapes#shape-frame|shape frame]], or flat on the face an operation places it on. **Show items** draws each item's own outline, so a subtracted circle is visible as a circle and not only as a hole. **Dimensions** shows the shape's overall width and height beside it, and they follow every change.
 
+## Drawing with the pen
+
+**Draw** (the pen in the view's toolbar, or P) draws a path point by point. Click to place a corner: a **Line** to it. Press and drag to place a smooth point: a **Curve** to it, its control points pulled by the drag. Each point is one undo step, and snaps like a dragged handle (Alt places it freely, Shift keeps it on 15° steps from the last point). Click the first point again to close the path; Enter or Escape ends it.
+
+The pen draws on the selected path when it has no segments yet or is open, and goes on from its end; otherwise the first click starts a new path. A path that is the shape's only item stays open until you close it; next to other items it is closed, so it has an area.
+
 ## Segments
 
 A path item is a start point and a list of segments, one row each. A new path is its **Start** row only: **Add segment** (the + of the Segments group) lists **Line**, **Arc**, **Tangent arc** and **Curve**; the chosen segment goes after the selected row, short and placed where it crosses nothing, and the path draws once it has segments (a closed path needs at least two). The Start row stays; any segment can be removed. Each row has:
