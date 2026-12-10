@@ -488,6 +488,23 @@ describe('QuantityInput: optional (empty = unset)', () => {
     expect(committed(onCommit)).toEqual(['5 = 5', 'unset'])
   })
 
+  it('DF512: an empty optional field steps from 0, without the formulas note', async () => {
+    const { user, input, onCommit } = setup({ optional: true, initial: undefined })
+    await user.click(input)
+    expect(screen.queryByText(/plain numbers/)).toBeNull()
+    const plus = screen.getByRole('button', { name: 'Increase' })
+    expect(plus).toBeEnabled()
+    await user.click(plus)
+    expect(committed(onCommit)).toHaveLength(1)
+    expect(onCommit.mock.calls[0]![0]!.exact.toString()).not.toBe('0')
+  })
+
+  it('DF512: a shorter label on screen keeps the full accessible name', () => {
+    setup({ shownLabel: 'Radius' })
+    expect(screen.getByText('Radius')).toBeInTheDocument()
+    expect(screen.queryByText('Width')).toBeNull()
+  })
+
   it('still rejects invalid text and reverts on Escape', async () => {
     const { user, input, onCommit } = setup({ optional: true })
     await retype(user, input, '3..5')

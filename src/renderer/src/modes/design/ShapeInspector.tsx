@@ -498,6 +498,7 @@ export function ItemQuantity({
   path,
   stepKind,
   label,
+  shownLabel,
   icon,
   optional = false,
   compact = false,
@@ -509,6 +510,8 @@ export function ItemQuantity({
   /** What the field measures (inspector-layout.md § Step assignment, Shape Editor rows). */
   stepKind: StepKind
   label: string
+  /** DF512: a shorter label on screen ("Radius" in a fillet popover); `label` names the input. */
+  shownLabel?: string
   icon?: FieldIconName
   /** Absent means 0 (rotation, polygon corner radius): an emptied field commits 0. */
   optional?: boolean
@@ -567,6 +570,7 @@ export function ItemQuantity({
   const tip = compact ? undefined : tipOf(String(path[0]))
   const common = {
     label,
+    shownLabel,
     ...(tip !== undefined ? { info: tip } : {}),
     kind,
     stepKind,

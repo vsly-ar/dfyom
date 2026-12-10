@@ -1437,6 +1437,16 @@ describe('shape curves (DF456, DF458/DF479)', () => {
     const smooth = await within(pop).findByLabelText('Segment 1 Fillet smoothing', {
       selector: 'input',
     })
+    // DF512: the popover's title names the corner, so its fields read Radius and Smoothing; the
+    // empty Smoothing steps from 0 and shows no sentence
+    const shown = [...pop.querySelectorAll('[data-label-text]')].map((e) => e.textContent)
+    expect(shown).toEqual(['Radius', 'Smoothing'])
+    expect(within(pop).getByLabelText('Segment 1 Fillet', { selector: 'input' })).toHaveAttribute(
+      'aria-label',
+      'Segment 1 Fillet',
+    )
+    await user.click(smooth)
+    expect(within(pop).queryByText(/plain numbers/)).toBeNull()
     expect(within(pop).getByRole('slider', { name: 'Segment 1 Fillet smoothing' })).toBeVisible()
     await retype(user, smooth, '60{Enter}')
     await waitFor(() => expect(item().fillets![0]!.smooth?.source).toBe('60%'))

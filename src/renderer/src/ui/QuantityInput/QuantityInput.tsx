@@ -110,7 +110,13 @@ const BOUNCE_MS = 50
 export type QuantityInputProps = QuantityInputBaseProps & QuantityCommitProps
 
 export interface QuantityInputBaseProps {
+  /** The field's name: its label and accessible name. */
   label: string
+  /**
+   * DF512: a shorter label on screen where the context already says what it belongs to
+   * ("Radius" in the popover "Fillet of Segment 1"); `label` stays the input's accessible name.
+   */
+  shownLabel?: string | undefined
   /** The field's quantity kind (length, angle, …). */
   kind: QuantityKind
   /** Unit a bare number means (the project unit for the kind); also the display unit. */
@@ -278,6 +284,7 @@ const TENTH = stepRational('0.1')
 export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
   const {
     label,
+    shownLabel,
     kind,
     defaultUnit,
     unitLabel,
@@ -613,14 +620,16 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
     setList(null)
   }
 
-  const steppable = stepSource(text, ctx, Rational.ONE, prec).isSome()
+  // DF512: an empty optional field steps from 0 (it reads as none), so −/+ give it a value
+  const stepText = props.optional === true && text.trim() === '' ? '0' : text
+  const steppable = stepSource(stepText, ctx, Rational.ONE, prec).isSome()
 
   /** ↑/↓ in the field change the text only; a panel step (`live`) commits it with the gesture. */
   function stepBy(direction: 1 | -1, multiplier: Rational = Rational.ONE, live = false): boolean {
     const delta = stepRational(step)
       .mul(multiplier)
       .mul(Rational.int(BigInt(direction)))
-    const next = stepSource(text, ctx, delta, prec)
+    const next = stepSource(stepText, ctx, delta, prec)
     if (next.isNone()) return false
     if (live) return commitSource(next.unwrap(), startSession())
     setDraft(next.unwrap())
@@ -1001,7 +1010,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
           −
         </Button>
         <output className={styles['value']}>
-          {text}
+          {stepText}
           {suffix ? <small>{suffix}</small> : null}
         </output>
         <Button
@@ -1103,7 +1112,7 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
   return (
     <Popper.Root>
       <Field
-        label={label}
+        label={shownLabel ?? label}
         illustration={illustration}
         {...(info !== undefined ? { info } : {})}
         views={views}
@@ -1150,6 +1159,9 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
               <div className={styles['wrap']}>
                 <FieldInput
                   {...control}
+                  {...(shownLabel !== undefined && shownLabel !== label
+                    ? { 'aria-label': label }
+                    : {})}
                   {...combobox}
                   ref={inputRef}
                   value={text}

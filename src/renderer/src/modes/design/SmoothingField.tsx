@@ -56,6 +56,7 @@ export function SmoothingField({
   ctx,
   path,
   label,
+  shownLabel,
   compact = false,
   adjust = 'popover',
   alsoErrors = [],
@@ -65,6 +66,8 @@ export function SmoothingField({
   /** The smoothing inside the item: `fillets.<i>.smooth`, `cornerSmooth`, `segments.<k>.smooth`. */
   path: readonly (string | number)[]
   label: string
+  /** DF512: a shorter label on screen ("Smoothing" in a fillet popover); `label` names it. */
+  shownLabel?: string
   /** A segment row cell (the label for screen readers only). */
   compact?: boolean
   adjust?: 'popover' | 'inline'
@@ -102,6 +105,7 @@ export function SmoothingField({
     <span className={styles['smoothing']} data-smoothing={key}>
       <QuantityInput
         label={label}
+        shownLabel={shownLabel}
         kind="scalar"
         defaultUnit="%"
         stepKind="percent"

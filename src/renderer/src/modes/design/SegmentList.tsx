@@ -383,6 +383,7 @@ export function SegmentList({
             path={['fillets', fi, 'radius']}
             stepKind="small"
             label={fieldLabel}
+            shownLabel={t.radius}
             icon="corner"
             adjust="inline"
             optional
@@ -390,6 +391,7 @@ export function SegmentList({
         ) : (
           <QuantityInput
             label={fieldLabel}
+            shownLabel={t.radius}
             kind="length"
             defaultUnit={defaultUnit('length', ctx.part.units)}
             value={undefined}
@@ -418,6 +420,7 @@ export function SegmentList({
             ctx={ctx}
             path={['fillets', fi, 'smooth']}
             label={t.smoothingOf(fieldLabel)}
+            shownLabel={t.smoothing}
             adjust="inline"
           />
         ) : null}
