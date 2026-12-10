@@ -159,7 +159,7 @@ async function generate(navigator: Locator): Promise<void> {
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
 }
 
-test('U1, L1, W6: workholding Add menu, Arrange automatically, an open clamp', async ({
+test('U1, L1, W6: workholding Add menu, Arrange automatically, an open clamp @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -210,7 +210,7 @@ test('U1, L1, W6: workholding Add menu, Arrange automatically, an open clamp', a
   await shoot(page, 'u1-clamp-item')
 })
 
-test('W5: held pieces, tape and a screw in the part', async ({ dfyom }) => {
+test('W5: held pieces, tape and a screw in the part @design @plan', async ({ dfyom }) => {
   test.setTimeout(120_000)
   const page = await firstWindow(dfyom.app)
   const { planId, setupId } = await hardwoodPlan(page, (partId) =>
@@ -272,7 +272,7 @@ function boxStl(x: number, y: number, z: number): string {
   return `solid box\n${body}\nendsolid box\n`
 }
 
-test('U4, U2: deviation panel, reference levels', async ({ dfyom }) => {
+test('U4, U2: deviation panel, reference levels @design @plan', async ({ dfyom }) => {
   test.setTimeout(180_000)
   const page = await firstWindow(dfyom.app)
   const stl = join(dfyom.dataDir, 'block.stl')
@@ -331,7 +331,7 @@ test('U4, U2: deviation panel, reference levels', async ({ dfyom }) => {
   await shoot(page, 'u4-deviation-panel')
 })
 
-test('U3: Offset dialog, adjust panel after a click in the dialog, offset item, pocket scale', async ({
+test('U3: Offset dialog, adjust panel after a click in the dialog, offset item, pocket scale @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -473,7 +473,7 @@ async function clamp(page: Page): Promise<string> {
   return partId
 }
 
-test('DF115–DF118, DF120: construction note, depth pick, Through, refused value, Round', async ({
+test('DF115–DF118, DF120: construction note, depth pick, Through, refused value, Round @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(150_000)
@@ -541,7 +541,7 @@ test('DF115–DF118, DF120: construction note, depth pick, Through, refused valu
   await shoot(page, 'df120-round')
 })
 
-test('DF119: recessed countersink and slotted bolt holes', async ({ dfyom }) => {
+test('DF119: recessed countersink and slotted bolt holes @design @plan', async ({ dfyom }) => {
   test.setTimeout(120_000)
   const page = await firstWindow(dfyom.app)
   const stock = await bridgeCall<{ id: string }>(page, 'library.stock.add', {

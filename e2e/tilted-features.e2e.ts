@@ -72,7 +72,7 @@ async function library(page: Page): Promise<{ partId: string; machineId: string 
   return { partId, machineId: machine.id }
 }
 
-test('DF406–DF407: a hole and a through profile on a plane, planned and cut in Run’s simulation', async ({
+test('DF406–DF407: a hole and a through profile on a plane, planned and cut in Run’s simulation @design @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -197,7 +197,7 @@ test('DF406–DF407: a hole and a through profile on a plane, planned and cut in
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('DF410: a plan whose only setup is tilted runs: Start run lays the stock on the fixture and zeroes it', async ({
+test('DF410: a plan whose only setup is tilted runs: Start run lays the stock on the fixture and zeroes it @design @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)

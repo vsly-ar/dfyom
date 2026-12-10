@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, launchEnv, test } from './app.fixture'
 
-test('a load failure in a hidden run exits without a dialog, in its own data dir', async () => {
+test('a load failure in a hidden run exits without a dialog, in its own data dir @shell', async () => {
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-boot-')))
   try {
     const packaged = process.env['DFYOM_E2E_APP']

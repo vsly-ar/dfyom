@@ -97,7 +97,9 @@ async function clonedPocketPlan(page: Page): Promise<{ partId: string; planId: s
   return { partId, planId }
 }
 
-test('Already cut on a Clones marks every instance; the export skips them', async ({ dfyom }) => {
+test('Already cut on a Clones marks every instance; the export skips them @design', async ({
+  dfyom,
+}) => {
   test.setTimeout(120_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -182,7 +184,7 @@ function rapidsBelowFace(text: string): number[] {
 // DF250 (docs/modes/cut-state.md#as-cut-placement-frozen-df250): a copy added to a run-marked
 // Clones after the run was never cut, whatever the Clones says now; the run's copies keep the
 // places it cut them at
-test('Clones cut by a run, then a copy added and deepened: the new copy is cut from the top', async ({
+test('Clones cut by a run, then a copy added and deepened: the new copy is cut from the top @design', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

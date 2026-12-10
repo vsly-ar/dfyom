@@ -107,7 +107,9 @@ interface Metrics {
   plan: { removed: number | null; air: { share: number } | null }
 }
 
-test("SM-11: the plan's and an operation's metrics, the same in plan_get", async ({ dfyom }) => {
+test("SM-11: the plan's and an operation's metrics, the same in plan_get @plan", async ({
+  dfyom,
+}) => {
   test.setTimeout(240_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

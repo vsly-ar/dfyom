@@ -48,7 +48,7 @@ async function bedToggle(page: Page): Promise<string | null> {
   return checked
 }
 
-test('bed holes (DF198 BH2): drawn in Plan through the placement and in Run in the machine frame', async ({
+test('bed holes (DF198 BH2): drawn in Plan through the placement and in Run in the machine frame @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

@@ -46,7 +46,7 @@ async function render(page: Page, name: string): Promise<void> {
   }
 }
 
-test('an interrupted run: the sheet, the recovery panel, reconnect, home, resume near where it stopped, run to Idle (DF129 RC5)', async ({
+test('an interrupted run: the sheet, the recovery panel, reconnect, home, resume near where it stopped, run to Idle (DF129 RC5) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

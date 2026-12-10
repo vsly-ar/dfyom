@@ -163,7 +163,7 @@ async function pocketPlan(
   return planId
 }
 
-test('run: Simulate, the banner and frame, Restart and Stop simulation (DF227 SM1)', async ({
+test('run: Simulate, the banner and frame, Restart and Stop simulation (DF227 SM1) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -339,7 +339,7 @@ async function frameTimes(page: Page, ms: number) {
   }, ms)
 }
 
-test('run: the simulated stock is cut by the run and drawn (DF227 SM4)', async ({ dfyom }) => {
+test('run: the simulated stock is cut by the run and drawn (DF227 SM4) @run', async ({ dfyom }) => {
   test.setTimeout(420_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -459,7 +459,7 @@ for (const look of [
   { name: 'plywood', material: { name: 'Birch plywood 18', class: 'sheetGood' } },
   { name: 'aluminium', material: { name: '6061', class: 'aluminum' } },
 ] as const) {
-  test(`run: Simulate, Home, Zero at stock corner, run; ${look.name} (DF227 SM4b)`, async ({
+  test(`run: Simulate, Home, Zero at stock corner, run; ${look.name} (DF227 SM4b) @run`, async ({
     dfyom,
   }) => {
     test.setTimeout(480_000)
@@ -592,7 +592,7 @@ function throughPlan(page: Page): Promise<string> {
   })
 }
 
-test('run: the setup change turns the simulated stock; setup 2 finishes the pocket through (DF227 SM6)', async ({
+test('run: the setup change turns the simulated stock; setup 2 finishes the pocket through (DF227 SM6) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(480_000)
@@ -618,14 +618,24 @@ test('run: the setup change turns the simulated stock; setup 2 finishes the pock
   await expect(machine.getByText('Idle')).toBeVisible()
 
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  /** Job ids already run to their end: a later run waits for its own job (below). */
+  const ended = new Set<string>()
   const runToEnd = async (): Promise<void> => {
+    let mine: string | undefined
     await expect
       .poll(
         async () => {
           if (await waits().isVisible())
             await waits().getByRole('button', { name: 'Continue' }).click()
           const s = await status()
-          return s.job === undefined || s.job.phase === 'done' ? s.state : 'running'
+          // Until the new job starts, the status still shows the last one done and Idle: under
+          // load setup 2 was read as ended before it began (TT6, 2 workers beside ten `yes`).
+          if (s.job !== undefined && !ended.has(s.job.jobId)) mine = s.job.jobId
+          if (mine === undefined) return 'not started'
+          const over = s.job === undefined || s.job.jobId !== mine || s.job.phase === 'done'
+          if (!over) return 'running'
+          if (s.state === 'Idle') ended.add(mine)
+          return s.state
         },
         { timeout: 300_000 },
       )
@@ -683,7 +693,7 @@ test('run: the setup change turns the simulated stock; setup 2 finishes the pock
   await captureStock(page, 'sm6', 'done')
 })
 
-test('run: practice errors misplace the simulated stock; probing finds it, Lay stock at work zero fixes it (DF227 SM8)', async ({
+test('run: practice errors misplace the simulated stock; probing finds it, Lay stock at work zero fixes it (DF227 SM8) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(420_000)

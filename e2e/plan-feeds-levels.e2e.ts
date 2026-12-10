@@ -156,7 +156,7 @@ async function wrappedLabels(scope: Locator): Promise<string[]> {
   )
 }
 
-test('PW11: the dock keeps field labels on one line (Feeds and Walls)', async ({ dfyom }) => {
+test('PW11: the dock keeps field labels on one line (Feeds and Walls) @plan', async ({ dfyom }) => {
   test.setTimeout(150_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -182,7 +182,7 @@ test('PW11: the dock keeps field labels on one line (Feeds and Walls)', async ({
   await expect(walls.locator('[data-field-tag="Default"]').first()).toBeVisible()
 })
 
-test('PW11: the Feeds tab’s level changes the cut; gauge, time, the levels chart and Why', async ({
+test('PW11: the Feeds tab’s level changes the cut; gauge, time, the levels chart and Why @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(200_000)

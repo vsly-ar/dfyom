@@ -32,7 +32,7 @@ async function render(page: Page, name: string, before?: () => Promise<void>): P
   }
 }
 
-test('mode switch: side panels per mode, the Plan start card, the auto-apply setting', async ({
+test('mode switch: side panels per mode, the Plan start card, the auto-apply setting @shell @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

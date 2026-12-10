@@ -32,7 +32,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
-test('work area (v0.5 RV7): stored far marks, a Go to beyond them is refused', async ({
+test('work area (v0.5 RV7): stored far marks, a Go to beyond them is refused @run @library', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -150,7 +150,7 @@ test('work area (v0.5 RV7): stored far marks, a Go to beyond them is refused', a
 // Hardening DF237 (user 2026-12-06: "workarea calibration ended up with connection lost"): the
 // calibration through the real app on the virtual machine ends with its result, still connected,
 // limits back on and nothing left to write back. Docs: docs/modes/run.md#work-area-calibration-df221
-test('work area calibration (DF221, DF237, DF266-DF268): ends connected, settings back, Apply…', async ({
+test('work area calibration (DF221, DF237, DF266-DF268): ends connected, settings back, Apply… @run @library', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

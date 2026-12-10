@@ -120,7 +120,7 @@ async function pocketPlan(page: Page): Promise<string> {
   return planId
 }
 
-test('after a crash: the next launch offers the panel; open the project, connect, home, resume near where it stopped, run to Idle (DF129 RC6)', async ({
+test('after a crash: the next launch offers the panel; open the project, connect, home, resume near where it stopped, run to Idle (DF129 RC6) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)

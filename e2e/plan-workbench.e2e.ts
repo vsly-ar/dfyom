@@ -208,7 +208,7 @@ async function expectFits(region: Locator): Promise<void> {
     expect(right, `"${label}" ends inside the params pane`).toBeLessThanOrEqual(edge + 0.5)
 }
 
-test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck schedule', async ({
+test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck schedule @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -318,7 +318,7 @@ test('PW6: a floor pass with its own feeds, a walls pass speed, a drilling peck 
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
 })
 
-test('PW13: the walls pass’s direction and leads, the clearing’s order and helix angle behind More', async ({
+test('PW13: the walls pass’s direction and leads, the clearing’s order and helix angle behind More @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -401,7 +401,7 @@ test('PW13: the walls pass’s direction and leads, the clearing’s order and h
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
 })
 
-test('PW14: a texture pass on the pocket floor with its own ball, drawn and simulated', async ({
+test('PW14: a texture pass on the pocket floor with its own ball, drawn and simulated @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)
@@ -529,7 +529,7 @@ test('PW14: a texture pass on the pocket floor with its own ball, drawn and simu
   await shootTo(SHOTS14, 'pw14', page, 'texture-3d')
 })
 
-test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn and simulated', async ({
+test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn and simulated @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(600_000)
@@ -708,7 +708,7 @@ test('PW15: spiral, radial, perlée and fluting on the pocket floor, each drawn 
   }
 })
 
-test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D focus', async ({
+test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D focus @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -857,7 +857,7 @@ test('PW5: the operation workbench – dock, canvas control, keys, inspector, 3D
 /** PW8: the shared pass's captures (1280 × 800, light and dark). */
 const SHOTS8 = process.env['DFYOM_PW8_SHOTS']
 
-test('PW8: two drillings share a pass; one keeps its own breakthrough; Separate and Share with', async ({
+test('PW8: two drillings share a pass; one keeps its own breakthrough; Separate and Share with @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

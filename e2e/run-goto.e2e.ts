@@ -40,7 +40,7 @@ async function render(page: Page, name: string): Promise<void> {
   }
 }
 
-test('go to (DF128): open from the DRO, jog keys off, safe order to a work coordinate', async ({
+test('go to (DF128): open from the DRO, jog keys off, safe order to a work coordinate @run', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -200,7 +200,7 @@ test('go to (DF128): open from the DRO, jog keys off, safe order to a work coord
 
 // DF173 G3: before homing, Go to moves in the work frame once a work zero was set in this
 // connection (docs/modes/run.md#work-zero-across-sessions-df167)
-test('go to before homing (DF173 G3): the work frame only, after a work zero set now', async ({
+test('go to before homing (DF173 G3): the work frame only, after a work zero set now @run', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

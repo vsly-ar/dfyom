@@ -18,7 +18,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-test('plan inspector: a recommended preset adapted to the plan machine (DF139)', async ({
+test('plan inspector: a recommended preset adapted to the plan machine (DF139) @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(60_000)

@@ -104,7 +104,7 @@ interface PlanView {
   plan: { setups: { id: string; name: string; workholding?: { kind: string; hole?: string }[] }[] }
 }
 
-test('bed bolts (DF198 BH4): a bolt in a bed hole, by the Hole field and by the viewport pick', async ({
+test('bed bolts (DF198 BH4): a bolt in a bed hole, by the Hole field and by the viewport pick @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -175,7 +175,7 @@ interface StatusView {
   job?: { phase: string }
 }
 
-test('bed bolts in Run (DF198 BH5): at the hole when the stock sits off the plan, the setup change by hole', async ({
+test('bed bolts in Run (DF198 BH5): at the hole when the stock sits off the plan, the setup change by hole @run @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -328,7 +328,7 @@ interface TiledView {
   }
 }
 
-test('tiling on the bed (DF198 BH6): the push in whole hole pitches, the copies’ bolts shifted', async ({
+test('tiling on the bed (DF198 BH6): the push in whole hole pitches, the copies’ bolts shifted @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

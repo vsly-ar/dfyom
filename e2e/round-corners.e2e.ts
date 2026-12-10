@@ -36,7 +36,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-test('Round corners: a length below twice the radius turns Round on and the 3D view follows (DF120)', async ({
+test('Round corners: a length below twice the radius turns Round on and the 3D view follows (DF120) @design', async ({
   dfyom,
 }) => {
   const page = await dfyom.app.firstWindow()

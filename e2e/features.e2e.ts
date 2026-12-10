@@ -112,7 +112,7 @@ async function renderDialog(
   }
 }
 
-test('features: add a hole, expand its row, the owned inspector is read-only, Make Clones…', async ({
+test('features: add a hole, expand its row, the owned inspector is read-only, Make Clones… @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -421,7 +421,7 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('chamfer: add a drilling, add a chamfer from Add, edit it in its inspector', async ({
+test('chamfer: add a drilling, add a chamfer from Add, edit it in its inspector @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

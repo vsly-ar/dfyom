@@ -17,7 +17,7 @@ async function setField(scope: Locator, label: string, value: string): Promise<v
 const input = (scope: Locator, label: string) =>
   scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
 
-test('face picking and anchors: on by direction, side-face fields, anchor picker, default anchor', async ({
+test('face picking and anchors: on by direction, side-face fields, anchor picker, default anchor @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

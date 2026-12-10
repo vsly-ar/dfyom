@@ -15,7 +15,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-test('Facing region: a 22 mm band along the front edge, from the inspector (DF145)', async ({
+test('Facing region: a 22 mm band along the front edge, from the inspector (DF145) @design', async ({
   dfyom,
 }) => {
   const page = await dfyom.app.firstWindow()

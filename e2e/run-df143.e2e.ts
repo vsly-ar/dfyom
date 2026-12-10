@@ -51,7 +51,7 @@ async function capture(page: Page, name: string): Promise<void> {
 
 const FIXTURE = resolve(__dirname, '../src/core/run/__fixtures__/fusion-grbl.nc')
 
-test('Probe Z without the probe check (DF244), then a limit hit while jogging: Unlock and back off, Start waits for homing (DF143)', async ({
+test('Probe Z without the probe check (DF244), then a limit hit while jogging: Unlock and back off, Start waits for homing (DF143) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

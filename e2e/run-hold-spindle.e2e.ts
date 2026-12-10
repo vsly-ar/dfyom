@@ -107,7 +107,9 @@ async function pocketPlan(page: Page): Promise<string> {
   return planId
 }
 
-test('run: Spindle off in a feed hold, Resume turns it on again (DF243)', async ({ dfyom }) => {
+test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', async ({
+  dfyom,
+}) => {
   test.setTimeout(180_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

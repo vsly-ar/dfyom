@@ -90,7 +90,7 @@ async function blockPlan(page: Page): Promise<{ planId: string; machineId: strin
   return { planId, machineId: machine.id }
 }
 
-test('run: map the stock surface, follow it, run to the end (RV10)', async ({ dfyom }) => {
+test('run: map the stock surface, follow it, run to the end (RV10) @run', async ({ dfyom }) => {
   test.setTimeout(240_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

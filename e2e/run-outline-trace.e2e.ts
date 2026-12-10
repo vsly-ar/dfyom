@@ -82,7 +82,7 @@ async function noSidewaysScroll(page: Page): Promise<void> {
   }
 }
 
-test('run: trace the outline from the pre-flight, then run (DF172 OT2)', async () => {
+test('run: trace the outline from the pre-flight, then run (DF172 OT2) @run', async () => {
   test.setTimeout(300_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   const { app, rendererErrors } = await launchApp(dataDir)

@@ -19,7 +19,7 @@ async function setField(scope: Locator, label: string, value: string): Promise<v
   await field.blur()
 }
 
-test('tool field: auto choice on Apply with its reason, chosen again on Apply, lock', async ({
+test('tool field: auto choice on Apply with its reason, chosen again on Apply, lock @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -127,7 +127,7 @@ async function render(
 // DF42: every library tool of the type is listed (with why it doesn't fit); the near match is
 // offered beside "Add to library"; a locked tool wider than the slot offers "Widen slot to …".
 // With DFYOM_RENDERS=1: df42-near-match-{light,dark}.png and df42-library-list-{light,dark}.png.
-test('tool field: library tools of the type, the near match, widen the slot (DF42)', async ({
+test('tool field: library tools of the type, the near match, widen the slot (DF42) @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

@@ -15,7 +15,7 @@ async function call(page: Page, name: string, args: object = {}): Promise<CallRe
   )
 }
 
-test('DF230: Y+ tooltip does not take the click meant for Y−', async ({ dfyom }) => {
+test('DF230: Y+ tooltip does not take the click meant for Y− @run', async ({ dfyom }) => {
   test.setTimeout(120_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

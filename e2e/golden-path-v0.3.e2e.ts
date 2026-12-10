@@ -262,7 +262,7 @@ const setupOps = (page: Page, setup: string) =>
 const sections = (gcode: string) =>
   [...gcode.matchAll(/^\(((?:Facing|Pocket|Profile|Drilling)[^)]*)\)$/gm)].map((m) => m[1])
 
-test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, tabs, two setups, reopen', async ({
+test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, tabs, two setups, reopen @import @design @plan @run @library', async ({
   dfyom,
 }) => {
   // a long multi-step UI flow: library, design with shapes, plan, two exports and runs, a relaunch

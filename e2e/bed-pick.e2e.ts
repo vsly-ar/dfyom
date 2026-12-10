@@ -44,7 +44,7 @@ interface PlanView {
   reach?: { setupId: string; bedMatch?: string }[]
 }
 
-test('bed pick (DF198 BH3): the placement picked from the bed holes, stepped by a hole, matched', async ({
+test('bed pick (DF198 BH3): the placement picked from the bed holes, stepped by a hole, matched @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

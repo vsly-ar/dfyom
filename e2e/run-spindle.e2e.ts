@@ -45,7 +45,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}-light.png` })
 }
 
-test('RV1: spindle on in Idle, refused in a jog, Off during a jog stops both', async ({
+test('RV1: spindle on in Idle, refused in a jog, Off during a jog stops both @run', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

@@ -115,7 +115,9 @@ async function newPart(page: Page, size: [string, string, string]): Promise<void
     .click()
 }
 
-test('IM9: File › Import… and a drop open the drawing import of a DXF', async ({ dfyom }) => {
+test('IM9: File › Import… and a drop open the drawing import of a DXF @import @design', async ({
+  dfyom,
+}) => {
   test.setTimeout(120_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -153,7 +155,7 @@ test('IM9: File › Import… and a drop open the drawing import of a DXF', asyn
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('IM9: a dropped STEP opens the model dialog; Recreate operations adds the tray’s in one undo step', async ({
+test('IM9: a dropped STEP opens the model dialog; Recreate operations adds the tray’s in one undo step @import @design', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

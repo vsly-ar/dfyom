@@ -33,7 +33,7 @@ async function shoot(page: Page, name: string, reopen: () => Promise<void>): Pro
   }
 }
 
-test('HL6: a Design field (i) More › opens its article; a control tooltip is name + line', async ({
+test('HL6: a Design field (i) More › opens its article; a control tooltip is name + line @design @shell', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

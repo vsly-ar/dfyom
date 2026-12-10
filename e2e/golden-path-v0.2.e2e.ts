@@ -112,7 +112,7 @@ const setupOps = (page: Page, setup: string) =>
     .getByRole('list', { name: `Plan operations of ${setup} in machining order` })
     .getByRole('button', { name: /^(Facing|Pocket|Drilling|Profile) \d/ })
 
-test('v0.2 golden path through the UI: reference, faces, setups, export and run per setup, reopen', async ({
+test('v0.2 golden path through the UI: reference, faces, setups, export and run per setup, reopen @import @design @plan @run @library', async ({
   dfyom,
 }) => {
   // a long multi-step UI flow: design, plan, three exports and three runs, a relaunch

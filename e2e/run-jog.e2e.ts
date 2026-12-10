@@ -52,7 +52,7 @@ async function render(page: Page, name: string): Promise<void> {
   }
 }
 
-test('jog (DF88): click = step, custom step, hold = continuous, WASD, Escape, zero in the table', async ({
+test('jog (DF88): click = step, custom step, hold = continuous, WASD, Escape, zero in the table @run', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -179,7 +179,7 @@ test('jog (DF88): click = step, custom step, hold = continuous, WASD, Escape, ze
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('DF140: a jog key after a clicked step, →0 to the work zero, jog settings after a restart', async ({
+test('DF140: a jog key after a clicked step, →0 to the work zero, jog settings after a restart @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

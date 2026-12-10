@@ -68,7 +68,7 @@ type Machine = {
   controllerSettingsBackups?: { reason: string; port?: string; settings: Record<string, number> }[]
 }
 
-test('DF233: edit $110, write and read back over serial, the backup, Restore…', async () => {
+test('DF233: edit $110, write and read back over serial, the backup, Restore… @run @library', async () => {
   test.setTimeout(180_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   process.env['DFYOM_LOOPBACK_SERIAL'] = '1'

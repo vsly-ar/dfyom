@@ -34,7 +34,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
-test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned stock, guard', async ({
+test('check alignment (v0.5 RV6): perimeter trace at the gap, Measure a turned stock, guard @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

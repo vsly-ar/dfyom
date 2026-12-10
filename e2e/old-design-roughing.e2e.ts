@@ -64,7 +64,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(dir, `${name}.png`) })
 }
 
-test('a pre-PW8 file with Design roughing: the notice, then the roughing as a Plan pass', async ({
+test('a pre-PW8 file with Design roughing: the notice, then the roughing as a Plan pass @design @plan @library', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -165,7 +165,7 @@ test('a pre-PW8 file with Design roughing: the notice, then the roughing as a Pl
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('a pre-PW8 plan with roughing: one Roughing pass, the same cut, one roughing section', async ({
+test('a pre-PW8 plan with roughing: one Roughing pass, the same cut, one roughing section @design @plan @library', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

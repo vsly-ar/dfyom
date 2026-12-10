@@ -15,7 +15,9 @@ async function setField(scope: Locator, label: string, value: string): Promise<v
   await field.blur()
 }
 
-test('in-process stock: a side setup’s pocket is cut out of the solid', async ({ dfyom }) => {
+test('in-process stock: a side setup’s pocket is cut out of the solid @plan @library', async ({
+  dfyom,
+}) => {
   test.setTimeout(180_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

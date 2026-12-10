@@ -34,7 +34,7 @@ async function choose(page: Page, scope: Locator, label: string, option: string)
   await expect(scope.getByRole('combobox', { name: label })).toContainText(option)
 }
 
-test('stock dialog: library stock, save as variant, own block, part row above Operations', async ({
+test('stock dialog: library stock, save as variant, own block, part row above Operations @design @library', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

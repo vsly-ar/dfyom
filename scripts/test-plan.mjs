@@ -11,8 +11,10 @@
 //   … --has <step>                              exit 0 if the plan has the step, else print why not
 //                                               and exit 1 (2 on an error)
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { posix } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { AREAS } from './e2e-areas.mjs'
 
 /**
  * The steps, in run order: cheap and fast-failing first. `t1` → `t2` → `t3` escalate (each later
@@ -32,6 +34,10 @@ export const STEPS = {
     what: 'T3: typecheck, lint, format and every test',
   },
   e2e: { command: ['npm', 'run', '-s', 'e2e'], what: 'T4 e2e in full' },
+  'e2e-areas': {
+    command: ['npm', 'run', '-s', 'e2e', '--', '--grep'],
+    what: 'T4: the touched areas’ e2e tests, a full T4 before merging',
+  },
   'e2e-files': { command: ['npm', 'run', '-s', 'e2e', '--'], what: 'T4: the touched e2e files' },
 }
 const ORDER = Object.keys(STEPS)
@@ -110,7 +116,8 @@ export const CATEGORIES = [
     steps: TIERS_E2E,
   },
   {
-    // TT6 adds e2e area tags: then `rendererE2e` picks `--grep @area` per touched area.
+    // `plan` narrows the full T4 to `e2e-areas` when every renderer path maps to e2e areas
+    // (`rendererAreas`).
     id: 'renderer',
     label: 'src/renderer',
     match: (p) => p.startsWith('src/renderer/'),
@@ -175,6 +182,157 @@ export const CATEGORIES = [
   },
 ]
 
+const RENDERER = 'src/renderer/src/'
+
+/**
+ * Renderer files owned by e2e areas (`e2e/areas.json`), first match wins. Anything else is shared
+ * (`ui`, `viewport`, `state`, `messages`, most of `shell`, the entry files) and runs a full T4.
+ * Keep in step with docs/conventions/testing.md#area-tags.
+ * @type {[RegExp, string[]][]}
+ */
+export const RENDERER_AREAS = [
+  [/^src\/renderer\/src\/modes\/design\/(Import|ModelImport|DxfLayer)/, ['@design', '@import']],
+  [/^src\/renderer\/src\/modes\/design\//, ['@design']],
+  [/^src\/renderer\/src\/modes\/plan\//, ['@plan']],
+  [/^src\/renderer\/src\/modes\/run\//, ['@run']],
+  [/^src\/renderer\/src\/library\//, ['@library']],
+  [/^src\/renderer\/src\/help\//, ['@shell']],
+  [/^src\/renderer\/src\/shell\/(ConnectAgentDialog|AgentIndicator)\b/, ['@agent']],
+  [/^src\/renderer\/src\/shell\/(SettingsDialog|ShortcutsDialog)\b/, ['@shell']],
+]
+
+/**
+ * Files that mount others (the app root, the shell's frame and viewport, the mode switch, the
+ * dev-only gallery): being imported by one adds no area, since the mounted file's own area tests
+ * reach it. A change to a mount itself is shared.
+ */
+const MOUNTS = new Set([
+  `${RENDERER}main.tsx`,
+  `${RENDERER}App.tsx`,
+  `${RENDERER}shell/AppShell.tsx`,
+  `${RENDERER}shell/ShellViewport.tsx`,
+  `${RENDERER}modes/ModePanels.tsx`,
+])
+const isMount = (p) => MOUNTS.has(p) || p.startsWith(`${RENDERER}gallery/`)
+
+const SOURCE = /\.(tsx?|css)$/
+/** Relative static, dynamic and side-effect imports and re-exports; a `?url` query is dropped. */
+const IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.{1,2}\/[^'"?]+)(?:\?[^'"]*)?['"]/g
+/** `import { a, b as c } from './x'`: resolved through a barrel to the files that define them. */
+const NAMED_IMPORT = /\bimport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['"](\.{1,2}\/[^'"?]+)['"]/g
+/** `export { a, b } from './x'`: a barrel's (`modes/run/index.ts`) re-exports. */
+const RE_EXPORT = /\bexport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['"](\.{1,2}\/[^'"?]+)['"]/g
+/** Files that never ship: their imports do not count. */
+const testOnly = (p) =>
+  isTest(p) || /\.(fixture|testing)\.tsx?$/.test(p) || p.startsWith(`${RENDERER}test/`)
+
+/** `a, type b, c as d` → `['a', 'b', 'c']` (the exported names). */
+const names = (list) =>
+  list
+    .split(',')
+    .map(
+      (n) =>
+        n
+          .trim()
+          .replace(/^type\s+/, '')
+          .split(/\s+as\s+/)[0],
+    )
+    .filter(Boolean)
+
+/**
+ * Who imports each file, from the sources' relative imports. A named import from a barrel counts
+ * as an import of the files that define those names (every window mounts `MachineToolbar` from
+ * `modes/run`, which must not make all of Run's files reach every window).
+ * @param {Map<string, string>} sources repo-relative path → text, shipping files only
+ * @param {Iterable<string>} [known] every resolvable path (default: the sources' paths)
+ * @returns {Map<string, string[]>} file → the files that import it
+ */
+export function importGraph(sources, known = sources.keys()) {
+  const exists = new Set(known)
+  const resolve = (from, spec) => {
+    const base = posix.join(posix.dirname(from), spec)
+    return ['', '.ts', '.tsx', '/index.ts', '/index.tsx']
+      .map((e) => base + e)
+      .find((c) => exists.has(c))
+  }
+  /** @type {Map<string, Map<string, string>>} barrel → exported name → defining file */
+  const reExports = new Map()
+  for (const [f, text] of sources) {
+    for (const m of text.matchAll(RE_EXPORT)) {
+      const target = resolve(f, m[2])
+      if (!target) continue
+      const map = reExports.get(f) ?? new Map()
+      for (const n of names(m[1])) map.set(n, target)
+      reExports.set(f, map)
+    }
+  }
+  /** @type {Map<string, string[]>} */
+  const importers = new Map()
+  const add = (target, f) => {
+    const list = importers.get(target) ?? []
+    if (!list.includes(f)) importers.set(target, [...list, f])
+  }
+  for (const [f, text] of sources) {
+    /** Statement starts already resolved through a barrel. */
+    const viaBarrel = new Set()
+    for (const m of text.matchAll(NAMED_IMPORT)) {
+      const target = resolve(f, m[2])
+      const map = target && reExports.get(target)
+      const defs = map && names(m[1]).map((n) => map.get(n))
+      if (!defs || defs.some((d) => !d)) continue
+      for (const d of defs) add(/** @type {string} */ (d), f)
+      viaBarrel.add(m.index + m[0].length)
+    }
+    for (const m of text.matchAll(IMPORT)) {
+      if (viaBarrel.has(m.index + m[0].length)) continue
+      const target = resolve(f, m[1])
+      if (target) add(target, f)
+    }
+  }
+  return importers
+}
+
+/**
+ * Who imports each renderer file, from the sources on disk (shipping files only).
+ * @param {string} [root] the repo root
+ * @returns {Map<string, string[]>} repo-relative file → the files that import it
+ */
+export function rendererImporters(root = fileURLToPath(new URL('..', import.meta.url))) {
+  const files = readdirSync(posix.join(root, RENDERER), { recursive: true, encoding: 'utf8' })
+    .map((f) => RENDERER + f.replace(/\\/g, '/'))
+    .filter((f) => SOURCE.test(f))
+  const sources = new Map(
+    files.filter((f) => !testOnly(f)).map((f) => [f, readFileSync(posix.join(root, f), 'utf8')]),
+  )
+  return importGraph(sources, files)
+}
+
+/**
+ * The e2e areas a renderer change reaches: the changed files' own areas and those of every file
+ * importing them, transitively, up to a mount. Null when any of them is shared (not in
+ * `RENDERER_AREAS`), or when the areas are all of them: then the change needs a full T4.
+ * @param {string[]} paths renderer paths
+ * @param {Map<string, string[]>} importers from `rendererImporters`
+ * @returns {string[] | null} area tags in `AREAS` order
+ */
+export function rendererAreas(paths, importers) {
+  const tags = new Set()
+  const seen = new Set()
+  const todo = [...paths]
+  while (todo.length > 0) {
+    const f = /** @type {string} */ (todo.pop())
+    if (seen.has(f)) continue
+    seen.add(f)
+    if (isMount(f) && !paths.includes(f)) continue
+    const own = RENDERER_AREAS.find(([re]) => re.test(f))?.[1]
+    if (!own) return null
+    for (const t of own) tags.add(t)
+    todo.push(...(importers.get(f) ?? []))
+  }
+  const areas = AREAS.filter((a) => tags.has(a))
+  return areas.length === 0 || areas.length === AREAS.length ? null : areas
+}
+
 /**
  * Paths never planned for: a symlinked `node_modules` in an agent worktree (untracked; the
  * `node_modules/` ignore rule matched folders only before TT5).
@@ -207,8 +365,9 @@ const count = (n) => `${n} file${n === 1 ? '' : 's'}`
  * The plan for a set of changed paths: the steps in run order, each with its command and a
  * one-line reason (the categories that asked for it).
  * @param {string[]} paths repo-relative changed paths
- * @param {{ versionOnly?: Iterable<string>, deleted?: Iterable<string> }} [opts]
- *   `deleted`: removed paths (a removed e2e spec has nothing left to run)
+ * @param {{ versionOnly?: Iterable<string>, deleted?: Iterable<string>, importers?: Map<string, string[]> }} [opts]
+ *   `deleted`: removed paths (a removed e2e spec has nothing left to run); `importers`: the
+ *   renderer import graph (default: `rendererImporters()` from disk, read only for renderer paths)
  * @returns {{ categories: { id: string, label: string, files: string[] }[], steps: { id: string, command: string[], reason: string }[] }}
  */
 export function plan(paths, opts = {}) {
@@ -216,9 +375,18 @@ export function plan(paths, opts = {}) {
   const groups = classify(paths, opts)
   /** @type {Map<string, string[]>} step id → labels of the categories that asked for it */
   const asked = new Map()
+  /** @type {string[] | null} */
+  let areas = null
   for (const [id, files] of groups) {
     const cat = CATEGORIES.find((c) => c.id === id)
-    for (const s of cat.steps) {
+    let steps = cat.steps
+    if (id === 'renderer') {
+      // A deleted file's importers changed too (they are in the diff), so it adds no areas itself.
+      const kept = files.filter((p) => !deleted.has(p))
+      areas = rendererAreas(kept, opts.importers ?? rendererImporters())
+      if (areas) steps = steps.map((s) => (s === 'e2e' ? 'e2e-areas' : s))
+    }
+    for (const s of steps) {
       asked.set(s, [...(asked.get(s) ?? []), `${cat.label} (${count(files.length)})`])
     }
   }
@@ -226,9 +394,15 @@ export function plan(paths, opts = {}) {
   for (const s of covered) asked.delete(s)
   const specs = (groups.get('e2e-spec') ?? []).filter((p) => !deleted.has(p))
   if (asked.has('e2e') || specs.length === 0) asked.delete('e2e-files')
+  if (asked.has('e2e')) asked.delete('e2e-areas')
   const steps = ORDER.filter((s) => asked.has(s)).map((id) => {
     const step = STEPS[id]
-    const command = id === 'e2e-files' ? [...step.command, ...specs] : step.command
+    const command =
+      id === 'e2e-files'
+        ? [...step.command, ...specs]
+        : id === 'e2e-areas'
+          ? [...step.command, (areas ?? []).join('|')]
+          : step.command
     const also = id === 't3' && covered.length > 0 ? `; covers ${covered.join(', ')}` : ''
     const reason = `${step.what}: ${(asked.get(id) ?? []).join('; ')}${also}`
     return { id, command, reason }
@@ -297,6 +471,10 @@ export function parseArgs(argv) {
   return opts
 }
 
+/** A command as a line to paste into a shell (`--grep '@design|@import'` quoted). */
+export const commandLine = (command) =>
+  command.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)).join(' ')
+
 /**
  * The plan as text: what changed, then the numbered steps.
  * @param {ReturnType<typeof plan>} p
@@ -315,7 +493,7 @@ export function format(p, source) {
   }
   lines.push('Steps:')
   p.steps.forEach((s, i) => {
-    lines.push(`  ${i + 1}. ${s.command.join(' ')}`)
+    lines.push(`  ${i + 1}. ${commandLine(s.command)}`)
     lines.push(`     ${s.reason}`)
   })
   if (!p.steps.some((s) => s.id === 't3')) {
@@ -405,7 +583,7 @@ function changes(opts) {
 /** Run the steps one after the other, output streamed; stop at the first failure. */
 async function runSteps(steps) {
   for (const [i, s] of steps.entries()) {
-    console.log(`\ntest-plan: ${i + 1}/${steps.length} ${s.command.join(' ')}`)
+    console.log(`\ntest-plan: ${i + 1}/${steps.length} ${commandLine(s.command)}`)
     const start = Date.now()
     const code = await new Promise((done) => {
       const [cmd, ...args] = s.command

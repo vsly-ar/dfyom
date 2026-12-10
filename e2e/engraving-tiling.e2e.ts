@@ -53,7 +53,9 @@ async function dark(page: Page): Promise<void> {
   await expect(settings).toBeHidden()
 }
 
-test('engraving: a tile preset tiles the face, many grooves in Plan (E4)', async ({ dfyom }) => {
+test('engraving: a tile preset tiles the face, many grooves in Plan (E4) @design @plan @library', async ({
+  dfyom,
+}) => {
   test.setTimeout(180_000)
   await dfyom.app.evaluate(({ dialog }, dir) => {
     dialog.showSaveDialog = ((...args: unknown[]) => {

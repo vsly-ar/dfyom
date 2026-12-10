@@ -58,7 +58,7 @@ const titles = (app: ElectronApplication) =>
       .map((w) => w.webContents.getTitle()),
   )
 
-test('a file in the launch arguments opens in the first window', async ({ dfyom }) => {
+test('a file in the launch arguments opens in the first window @shell', async ({ dfyom }) => {
   const page = await dfyom.app.firstWindow()
   const file = await projectFile(page, dfyom.dataDir, 'Bracket')
   await dfyom.app.close()
@@ -74,7 +74,7 @@ test('a file in the launch arguments opens in the first window', async ({ dfyom 
   }
 })
 
-test('a second launch hands its file to the running app and quits; open-file takes the same path', async ({
+test('a second launch hands its file to the running app and quits; open-file takes the same path @shell', async ({
   dfyom,
 }) => {
   const { app, dataDir } = dfyom
@@ -134,7 +134,7 @@ const openRecentLabels = (app: ElectronApplication) =>
     return (recent?.submenu?.items ?? []).filter((i) => i.type !== 'separator').map((i) => i.label)
   })
 
-test('the start panel lists the recent projects; one that is gone can be removed (DF114)', async ({
+test('the start panel lists the recent projects; one that is gone can be removed (DF114) @shell', async ({
   dfyom,
 }) => {
   const { app, dataDir } = dfyom

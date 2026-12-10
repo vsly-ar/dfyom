@@ -107,7 +107,7 @@ async function library(
   return { machine, stock }
 }
 
-test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit flank and a ball', async ({
+test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit flank and a ball @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(600_000)
@@ -259,7 +259,7 @@ test('DF280: a sloped pocket floor, its plane, the slope finish with a V-bit fla
 
 // slice 2: two overlapping slopes at different angles and a flat pocket over them, from the top
 // setup; each is planned against the stock the earlier ones left (no recut, the flat one in air)
-test('DF280 slice 2: overlapping slopes at 10° and 20°, a flat pocket over them', async ({
+test('DF280 slice 2: overlapping slopes at 10° and 20°, a flat pocket over them @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(600_000)

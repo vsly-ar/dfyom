@@ -53,7 +53,7 @@ async function render(page: Page, name: string, before: () => Promise<void>): Pr
   }
 }
 
-test('facing depth from the reference: Add facing and the Depth field suggest it (DF4)', async ({
+test('facing depth from the reference: Add facing and the Depth field suggest it (DF4) @design', async ({
   dfyom,
 }) => {
   // the renders switch the theme twice around a loaded 50 K triangle ghost

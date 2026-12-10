@@ -39,7 +39,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
 const input = (scope: Locator, label: string) =>
   scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
 
-test('recessed countersink: Add Bolt hole, Recessed countersink, M5, then the plan (H1)', async ({
+test('recessed countersink: Add Bolt hole, Recessed countersink, M5, then the plan (H1) @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)

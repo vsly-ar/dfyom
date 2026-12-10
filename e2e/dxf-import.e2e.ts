@@ -45,7 +45,9 @@ async function newPart(page: Page): Promise<void> {
     .click()
 }
 
-test('IM3: import a DXF, add the suggested operations in one undo step', async ({ dfyom }) => {
+test('IM3: import a DXF, add the suggested operations in one undo step @import @design', async ({
+  dfyom,
+}) => {
   test.setTimeout(150_000)
   await stubOpenDialog(dfyom.app)
   const page = await dfyom.app.firstWindow()

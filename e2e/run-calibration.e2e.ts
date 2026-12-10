@@ -88,7 +88,7 @@ async function blockPlan(page: Page): Promise<string> {
   return planId
 }
 
-test('run: a calibration cut on a free spot, run to its end, readings give suggestions (RV9)', async ({
+test('run: a calibration cut on a free spot, run to its end, readings give suggestions (RV9) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

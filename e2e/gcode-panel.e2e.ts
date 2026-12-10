@@ -178,7 +178,7 @@ async function headerLine(panel: Locator): Promise<number> {
   return Number(((await count.textContent()) ?? '').split(' ')[1]!.replace(/,/g, ''))
 }
 
-test('run: the gCode panel follows the executing line and stops following on a scroll (DF84)', async ({
+test('run: the gCode panel follows the executing line and stops following on a scroll (DF84) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

@@ -36,7 +36,7 @@ async function render(page: Page, name: string): Promise<void> {
   }
 }
 
-test('Run without a project: start panel → Run → connect the emulator → home → jog → disconnect (DF80)', async ({
+test('Run without a project: start panel → Run → connect the emulator → home → jog → disconnect (DF80) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)
@@ -117,7 +117,9 @@ test('Run without a project: start panel → Run → connect the emulator → ho
 // Hardening DF293 (docs/modes/run.md#no-machine-yet-df293): an empty library is no dead end in
 // Run: New machine… adds one and Run chooses it. With DFYOM_UX_SHOTS=<dir>: run-no-machine and
 // run-new-machine (light and dark).
-test('Run with no machine: New machine… adds one and Run chooses it (DF293)', async ({ dfyom }) => {
+test('Run with no machine: New machine… adds one and Run chooses it (DF293) @run @library', async ({
+  dfyom,
+}) => {
   test.setTimeout(90_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

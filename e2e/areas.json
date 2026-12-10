@@ -1,0 +1,12 @@
+{
+  "$comment": "e2e area tags: every Playwright test carries at least one, as @tags at the end of its title. Read by scripts/test-plan.mjs (a renderer change runs its areas' tests) and checked by scripts/e2e-areas.test.mjs. Doc: docs/conventions/testing.md#area-tags",
+  "areas": {
+    "@design": "Design mode: the part, its operations and inspectors, shapes and the Shape Editor, the 3D view in Design",
+    "@plan": "Plan mode: setups, passes, toolpaths, workholding, the drawing and simulation, export",
+    "@run": "Run mode: the machine connection, homing, jog, probing, runs, recovery, Run's simulation",
+    "@library": "the Library window and the library dialogs (New machine, tools, stock, holders, clamps)",
+    "@import": "drawing and model import: SVG, DXF, STEP, the STL reference",
+    "@agent": "connecting an agent (the MCP launcher shown in the app)",
+    "@shell": "the app around the modes: boot, windows, quit and open, help, settings, the mode switch"
+  }
+}

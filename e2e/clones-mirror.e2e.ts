@@ -40,7 +40,9 @@ async function shoot(page: Page, name: string): Promise<void> {
   }
 }
 
-test('clones mirror: a linear row, then Mirror about the stock centre in X', async ({ dfyom }) => {
+test('clones mirror: a linear row, then Mirror about the stock centre in X @design', async ({
+  dfyom,
+}) => {
   test.setTimeout(120_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -76,13 +78,22 @@ test('clones mirror: a linear row, then Mirror about the stock centre in X', asy
   await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
   await expect(inspector.getByText('New Clones')).toBeVisible()
   // the draft starts without rows (DF240 CU3): Add row → Offset puts one clone beside the source
-  await inspector.getByRole('button', { name: 'Add row' }).click()
+  const addRow = inspector.getByRole('button', { name: 'Add row' })
+  // The menu gives the focus back to Add row only after its exit animation; under load that came
+  // after the next field's focus, so the field's Enter reopened the menu (TT6): wait for it.
+  const rowAdded = async () => {
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(addRow).toBeFocused()
+  }
+  await addRow.click()
   await page.getByRole('menuitem', { name: 'Offset' }).click()
+  await rowAdded()
   const readout = inspector.getByText(/instances? ·/).first()
   await expect(readout).toHaveText('1 + 1 clone = 2 instances · 0 skipped')
   await setField(inspector, 'Step X', '15')
-  await inspector.getByRole('button', { name: 'Add row' }).click()
+  await addRow.click()
   await page.getByRole('menuitem', { name: 'Mirror' }).click()
+  await rowAdded()
   await expect(inspector.getByRole('radio', { name: 'u (+X)' })).toHaveAttribute(
     'aria-checked',
     'true',

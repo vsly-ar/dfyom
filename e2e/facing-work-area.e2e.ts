@@ -118,7 +118,7 @@ async function selectFacing(page: Page): Promise<Locator> {
   return dock
 }
 
-test('DF255–DF258: 999 mm overshoot refused, clipped to the work area, stats, 40% stepover', async ({
+test('DF255–DF258: 999 mm overshoot refused, clipped to the work area, stats, 40% stepover @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)
@@ -224,7 +224,7 @@ test('DF255–DF258: 999 mm overshoot refused, clipped to the work area, stats, 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('DF256 (b): a plate wider than the work area, clipped on X: the strip out of reach is named', async ({
+test('DF256 (b): a plate wider than the work area, clipped on X: the strip out of reach is named @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -273,7 +273,7 @@ interface Finding {
 // travel's left end). Now the clip keeps the zero reachable and the run's check agrees: with the
 // zero at the left end (within 0.5 mm) the run starts; off by 0.8 mm the refusal is an error
 // naming X, the overrun and the zero's move.
-test('DF259: a facing clipped to the work area starts with the zero at the left end; off, the refusal says by how much', async ({
+test('DF259: a facing clipped to the work area starts with the zero at the left end; off, the refusal says by how much @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

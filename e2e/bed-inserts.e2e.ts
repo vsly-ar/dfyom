@@ -57,7 +57,7 @@ async function scrollTabTo(panel: Locator, selector: string): Promise<void> {
 
 type Warning = { code: string; severity: string; params: Record<string, unknown> }
 
-test('flush inserts (DF198 BH8): the machine switch; a through profile over a hole warns', async ({
+test('flush inserts (DF198 BH8): the machine switch; a through profile over a hole warns @run @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

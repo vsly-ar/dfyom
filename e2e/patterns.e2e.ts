@@ -19,7 +19,7 @@ async function setField(scope: Locator, label: string, value: string): Promise<v
   await field.blur()
 }
 
-test('patterns: add a pattern, change its lattice and cell', async ({ dfyom }) => {
+test('patterns: add a pattern, change its lattice and cell @design', async ({ dfyom }) => {
   test.setTimeout(120_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

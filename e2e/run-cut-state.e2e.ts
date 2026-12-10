@@ -109,7 +109,7 @@ async function cutPocketPlan(page: Page): Promise<string> {
   return planId
 }
 
-test('run: an already-cut pocket is neither drawn nor streamed; only the chamfer runs (DF137)', async ({
+test('run: an already-cut pocket is neither drawn nor streamed; only the chamfer runs (DF137) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

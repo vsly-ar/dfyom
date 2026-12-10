@@ -149,7 +149,7 @@ async function shoot(page: Page, name: string, reopen: () => Promise<void>): Pro
   }
 }
 
-test('DF245: the adjust popover under Walls › Finishing allowance stays whole and anchored to the input', async ({
+test('DF245: the adjust popover under Walls › Finishing allowance stays whole and anchored to the input @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(150_000)

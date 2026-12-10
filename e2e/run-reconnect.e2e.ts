@@ -21,7 +21,7 @@ async function call(page: Page, name: string, args: object = {}): Promise<CallRe
 
 const FIXTURE = resolve(__dirname, '../src/core/run/__fixtures__/fusion-grbl.nc')
 
-test('a lost connection mid-run reconnects by itself: reconnecting → reconnected, needs homing, record interrupted (DF129 RC4)', async ({
+test('a lost connection mid-run reconnects by itself: reconnecting → reconnected, needs homing, record interrupted (DF129 RC4) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

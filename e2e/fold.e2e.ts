@@ -47,7 +47,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   await theme(null)
 }
 
-test('DF274: Fold a pattern and an engraved pattern over a plane; Connect line ends', async ({
+test('DF274: Fold a pattern and an engraved pattern over a plane; Connect line ends @design', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

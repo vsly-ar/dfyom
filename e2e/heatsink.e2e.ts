@@ -55,7 +55,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   }
 }
 
-test('heatsink: straight fins through the Presets dialog', async ({ dfyom }) => {
+test('heatsink: straight fins through the Presets dialog @design', async ({ dfyom }) => {
   test.setTimeout(150_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -147,7 +147,7 @@ test('heatsink: straight fins through the Presets dialog', async ({ dfyom }) => 
   await expect(inspector.getByText('Flat 2 x 12')).toHaveCount(0)
 })
 
-test('heatsink: square pin fins through the Presets dialog (H2)', async ({ dfyom }) => {
+test('heatsink: square pin fins through the Presets dialog (H2) @design', async ({ dfyom }) => {
   test.setTimeout(150_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -236,7 +236,9 @@ test('heatsink: square pin fins through the Presets dialog (H2)', async ({ dfyom
 const RADIAL =
   'Slots 21 × 2 mm · Fins at hub 1.59 mm · Fins at rim 6.98 mm · Height 8 mm (1:5) · Base 4 mm'
 
-test('heatsink: radial fins on a round part through the Presets dialog (H3)', async ({ dfyom }) => {
+test('heatsink: radial fins on a round part through the Presets dialog (H3) @design', async ({
+  dfyom,
+}) => {
   test.setTimeout(150_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

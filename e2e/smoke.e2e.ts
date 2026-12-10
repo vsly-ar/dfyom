@@ -42,7 +42,7 @@ async function editedProject(page: Page, name: string): Promise<{ partId: string
   })
 }
 
-test('app opens its window, renders without console errors and quits', async ({ dfyom }) => {
+test('app opens its window, renders without console errors and quits @shell', async ({ dfyom }) => {
   const { app, dataDir, rendererErrors } = dfyom
   const page = await app.firstWindow()
 
@@ -105,7 +105,9 @@ test('app opens its window, renders without console errors and quits', async ({ 
   }
 })
 
-test('Help → Open-source licences opens the third-party notices read-only', async ({ dfyom }) => {
+test('Help → Open-source licences opens the third-party notices read-only @shell', async ({
+  dfyom,
+}) => {
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await dfyom.app.evaluate(({ Menu }) => {
@@ -127,7 +129,7 @@ test('Help → Open-source licences opens the third-party notices read-only', as
   ).toContain('Open-source licences')
 })
 
-test('the bundled geometry worker evaluates a part', async ({ dfyom }) => {
+test('the bundled geometry worker evaluates a part @shell @design', async ({ dfyom }) => {
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
@@ -166,7 +168,9 @@ test('the bundled geometry worker evaluates a part', async ({ dfyom }) => {
     .toEqual(['main', 'renderer', 'worker:geometry-1'])
 })
 
-test('the shell switches the three modes and applies the theme setting', async ({ dfyom }) => {
+test('the shell switches the three modes and applies the theme setting @shell @design @plan @run', async ({
+  dfyom,
+}) => {
   const page = await dfyom.app.firstWindow()
   const mode = (name: string) => page.getByRole('radio', { name })
   await expect(mode('Design')).toBeChecked()
@@ -200,7 +204,7 @@ test('the shell switches the three modes and applies the theme setting', async (
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('closing the last window of an edited project asks first', async ({ dfyom }) => {
+test('closing the last window of an edited project asks first @shell', async ({ dfyom }) => {
   const page = await dfyom.app.firstWindow()
   await editedProject(page, 'Bracket')
   // the replica follows the project: title with the edit state
@@ -226,7 +230,7 @@ test('closing the last window of an edited project asks first', async ({ dfyom }
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('quitting with an edited project asks first: Cancel keeps it, Quit without saving quits', async ({
+test('quitting with an edited project asks first: Cancel keeps it, Quit without saving quits @shell', async ({
   dfyom,
 }) => {
   const { app } = dfyom
@@ -258,7 +262,7 @@ test('quitting with an edited project asks first: Cancel keeps it, Quit without 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('quitting with Save all saves an untitled project through the save dialog', async ({
+test('quitting with Save all saves an untitled project through the save dialog @shell', async ({
   dfyom,
 }) => {
   const { app, dataDir } = dfyom
@@ -280,7 +284,7 @@ test('quitting with Save all saves an untitled project through the save dialog',
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('the native title has the version; window bounds and the project folder survive a restart', async ({
+test('the native title has the version; window bounds and the project folder survive a restart @shell', async ({
   dfyom,
 }) => {
   const { app, dataDir } = dfyom
@@ -364,7 +368,7 @@ test('the native title has the version; window bounds and the project folder sur
   }
 })
 
-test('New / Open with a project open use a new window; an open file is not opened twice', async ({
+test('New / Open with a project open use a new window; an open file is not opened twice @shell', async ({
   dfyom,
 }) => {
   const { app, dataDir } = dfyom

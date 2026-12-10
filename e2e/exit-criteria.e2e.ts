@@ -95,7 +95,7 @@ const planRows = (page: Page) =>
     .getByRole('list', { name: 'Plan operations in machining order' })
     .getByRole('button', { name: /^(Facing|Pocket|Drilling|Profile) \d/ })
 
-test('exit criteria through the UI: design, plan, export, run, save, close and reopen', async ({
+test('exit criteria through the UI: design, plan, export, run, save, close and reopen @design @plan @run @library', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

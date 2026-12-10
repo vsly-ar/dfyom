@@ -86,7 +86,7 @@ async function firstPart(page: Page): Promise<void> {
   await call('design.facing.add', { partId, depth: '0.5' })
 }
 
-test('several parts: New part…, switch parts, plan the second part and export it', async ({
+test('several parts: New part…, switch parts, plan the second part and export it @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

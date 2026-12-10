@@ -59,7 +59,7 @@ async function stubExportDialog(app: ElectronApplication, dir: string): Promise<
   }, dir)
 }
 
-test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empty Drawing, plan time, Add pass groups, Export all setups', async ({
+test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empty Drawing, plan time, Add pass groups, Export all setups @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(150_000)

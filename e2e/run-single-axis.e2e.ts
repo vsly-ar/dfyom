@@ -20,7 +20,7 @@ async function call(page: Page, name: string, args: object = {}): Promise<CallRe
   )
 }
 
-test('single-axis homing (DF173 G6): Home X, Y, Z one at a time, homed once all three are', async () => {
+test('single-axis homing (DF173 G6): Home X, Y, Z one at a time, homed once all three are @run', async () => {
   test.setTimeout(120_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   process.env['DFYOM_TEST_VIRTUAL_BUILD'] = 'VMZHL,35,254'

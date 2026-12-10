@@ -30,7 +30,7 @@ async function press(page: Page, input: 'x' | 'y' | 'z' | 'door', pressed: boole
 
 const FIXTURE = resolve(__dirname, '../src/core/run/__fixtures__/fusion-grbl.nc')
 
-test('a hard limit after a completed run: reset, release the switch, home or unlock; G54 kept, no recovery (DF134)', async ({
+test('a hard limit after a completed run: reset, release the switch, home or unlock; G54 kept, no recovery (DF134) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

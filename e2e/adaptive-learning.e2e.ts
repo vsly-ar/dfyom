@@ -104,7 +104,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   await page.setViewportSize(SIZES[0])
 }
 
-test('AC6: an adaptive built-in preset, the optimal load views and the engagement overlay', async ({
+test('AC6: an adaptive built-in preset, the optimal load views and the engagement overlay @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)

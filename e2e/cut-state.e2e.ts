@@ -50,7 +50,7 @@ async function shoot(page: Page, name: string, into = SHOTS): Promise<void> {
   }
 }
 
-test('cut state: mark a pocket already cut in Design, add a pocket in it, export only that', async ({
+test('cut state: mark a pocket already cut in Design, add a pocket in it, export only that @design @plan @library', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

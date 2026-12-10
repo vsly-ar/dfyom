@@ -30,7 +30,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   }
 }
 
-test('HL4: a Run control tooltip is name + line; a Run (i) More › opens its article', async ({
+test('HL4: a Run control tooltip is name + line; a Run (i) More › opens its article @run @shell', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
