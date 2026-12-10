@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ShapeItemDTO } from '../../../../core/design/shape.dto'
 import { qty } from '../../../../core/library/library.fixture'
+import { dragControl } from '../../viewport/bezier-handles'
 import {
   anyFormula,
   definitionNumbers,
@@ -94,6 +95,39 @@ describe('shape model', () => {
     }
     const segs = dragUpdate(path, p, turned, 0.1)['segments'] as Record<string, unknown>[]
     expect(segs[1]).toMatchObject({ radius: '12.5', cw: true })
+  })
+
+  it('DF518: a smooth control drag along its line leaves the opposite control as written', () => {
+    const curves: ShapeItemDTO = {
+      kind: 'path',
+      op: 'add',
+      start: [len('0'), len('0')],
+      closed: false,
+      segments: [
+        {
+          kind: 'bezier',
+          c1: [len('5'), len('5')],
+          c2: [len('12.30'), len('1.70')],
+          to: [len('20'), len('5')],
+        },
+        {
+          kind: 'bezier',
+          c1: [len('27.7'), len('8.3')],
+          c2: [len('35'), len('0')],
+          to: [len('40'), len('0')],
+        },
+      ],
+    }
+    const p = itemNumbers(curves)!
+    if (p.kind !== 'path') throw new Error('path expected')
+    // the join at (20, 5) is smooth (both controls on one line); pull C1 of segment 2 along it
+    // by several lengths: the opposite control turns by float noise only, so its sources stay
+    const d = [20 - 12.3, 5 - 1.7] as const
+    for (const k of [1.1, 1.23, 1.37, 1.5, 1.61, 1.77, 1.9]) {
+      const after = dragControl(p, 1, 'c1', [20 + d[0] * k, 5 + d[1] * k])
+      const segs = dragUpdate(curves, p, after, 0.1)['segments'] as { c2?: string[] }[]
+      expect(segs[0]!.c2).toEqual(['12.30', '1.70'])
+    }
   })
 
   it('never rounds a dragged half circle below half its rounded chord (SCQ12)', () => {

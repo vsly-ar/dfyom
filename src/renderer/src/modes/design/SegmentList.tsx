@@ -457,6 +457,8 @@ export function SegmentList({
     return t.minRadius(lengthText(r, ctx.part.units))
   }
   const closedError = ctx.errors?.byField.get('closed')
+  // DF518: a closed path's start where a Curve meets the closing line: Make smooth / corner there
+  const startJoin = joinEntries(-1).filter((e) => e !== 'separator')
 
   return (
     <InspectorGroup
@@ -472,62 +474,70 @@ export function SegmentList({
     >
       <div className={styles['segList']} data-help-article="shape-editor#segments">
         {/* the Start row: the path's first point; never removed (DF320) */}
-        <div
-          className={styles['segRow']}
-          data-start=""
-          role="group"
-          aria-label={t.startRow}
-          data-invalid={closedError !== undefined ? '' : undefined}
-        >
-          <RowStrip>
-            <span className={styles['segStartMark']} aria-hidden="true" />
-            <span className={styles['segStartName']}>
-              <Prefix tip="start" tipId={tipId}>
-                {t.start}
-              </Prefix>
-              {n === 0 ? null : (
-                // DF514: no Closed switch before there is a segment to close (the pen's first
-                // point made a shown "Closed" flip off by itself)
-                <span className={styles['segClosed']}>
-                  <Prefix tip="closed" tipId={tipId}>
-                    {it.closed}
-                  </Prefix>
-                  <Switch
-                    label={it.closed}
-                    hideLabel
-                    checked={path.closed}
-                    aria-describedby={tipId('closed')}
-                    onCheckedChange={(closed) => ctx.send({ closed })}
-                  />
-                </span>
-              )}
-            </span>
-            <span className={styles['segActions']}>{start?.toggle}</span>
-            <div className={styles['segCoords']}>
-              <Coord
-                ctx={ctx}
-                path={['start', 0]}
-                prefix={t.short.x}
-                label={it.startX}
-                tip="start"
-                tipId={tipId}
-              />
-              <Coord
-                ctx={ctx}
-                path={['start', 1]}
-                prefix={t.short.y}
-                label={it.startY}
-                tip="start"
-                tipId={tipId}
-              />
-            </div>
-            {closedError !== undefined ? (
-              <p className={styles['segError']} role="alert">
-                {closedError}
-              </p>
-            ) : null}
-          </RowStrip>
-        </div>
+        <StartMenu label={t.startActions} items={startJoin}>
+          <div
+            className={styles['segRow']}
+            data-start=""
+            role="group"
+            aria-label={t.startRow}
+            data-invalid={closedError !== undefined ? '' : undefined}
+            onKeyDown={(e) => {
+              // Shift+F10 / the Menu key: the start's menu, at the row (as a segment number's)
+              if (startJoin.length === 0 || !isContextMenuKey(e)) return
+              e.preventDefault()
+              openContextMenu(e.currentTarget)
+            }}
+          >
+            <RowStrip>
+              <span className={styles['segStartMark']} aria-hidden="true" />
+              <span className={styles['segStartName']}>
+                <Prefix tip="start" tipId={tipId}>
+                  {t.start}
+                </Prefix>
+                {n === 0 ? null : (
+                  // DF514: no Closed switch before there is a segment to close (the pen's first
+                  // point made a shown "Closed" flip off by itself)
+                  <span className={styles['segClosed']}>
+                    <Prefix tip="closed" tipId={tipId}>
+                      {it.closed}
+                    </Prefix>
+                    <Switch
+                      label={it.closed}
+                      hideLabel
+                      checked={path.closed}
+                      aria-describedby={tipId('closed')}
+                      onCheckedChange={(closed) => ctx.send({ closed })}
+                    />
+                  </span>
+                )}
+              </span>
+              <span className={styles['segActions']}>{start?.toggle}</span>
+              <div className={styles['segCoords']}>
+                <Coord
+                  ctx={ctx}
+                  path={['start', 0]}
+                  prefix={t.short.x}
+                  label={it.startX}
+                  tip="start"
+                  tipId={tipId}
+                />
+                <Coord
+                  ctx={ctx}
+                  path={['start', 1]}
+                  prefix={t.short.y}
+                  label={it.startY}
+                  tip="start"
+                  tipId={tipId}
+                />
+              </div>
+              {closedError !== undefined ? (
+                <p className={styles['segError']} role="alert">
+                  {closedError}
+                </p>
+              ) : null}
+            </RowStrip>
+          </div>
+        </StartMenu>
         <ol
           ref={attachList}
           className={`${styles['segRows']} ${reorder.listClass}`}
@@ -863,5 +873,24 @@ function Coord({
       </Prefix>
       <ItemQuantity ctx={ctx} path={path} stepKind={stepKind} label={label} compact />
     </span>
+  )
+}
+
+/** DF518: the Start row's context menu, only while it has entries (a closed path's start join). */
+function StartMenu({
+  label,
+  items,
+  children,
+}: {
+  label: string
+  items: MenuEntry[]
+  children: React.ReactElement
+}): React.JSX.Element {
+  return items.length === 0 ? (
+    children
+  ) : (
+    <ContextMenu label={label} items={items}>
+      {children}
+    </ContextMenu>
   )
 }

@@ -333,6 +333,8 @@ export const shapeMessages = {
     remove: (k: number) => `Remove segment ${k}`,
     removed: (k: number) => `Removed segment ${k}`,
     actions: (k: number) => `Actions for segment ${k}`,
+    /** DF518: the Start row's menu (Make smooth / Make corner at a closed path's start). */
+    startActions: 'Actions for the start point',
     moveUp: (k: number) => `Move segment ${k} up`,
     moveDown: (k: number) => `Move segment ${k} down`,
     row: (k: number) => `Segment ${k}`,

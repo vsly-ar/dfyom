@@ -1337,7 +1337,7 @@ describe('shape editor', () => {
 describe('shape curves (DF456, DF458/DF479)', () => {
   type Q = { source: string }
   type Seg = { kind: string; to: Q[]; c1?: Q[]; c2?: Q[]; smooth?: Q }
-  type Path = { segments: Seg[]; fillets?: { vertex: number; radius: Q; smooth?: Q }[] }
+  type Path = { start: Q[]; segments: Seg[]; fillets?: { vertex: number; radius: Q; smooth?: Q }[] }
   const threeLines = async (user: {
     click(el: Element): Promise<void>
     keyboard(text: string): Promise<void>
@@ -1408,6 +1408,35 @@ describe('shape curves (DF456, DF458/DF479)', () => {
     await user.click(within(menu).getByRole('menuitem', { name: 'Make smooth' }))
     // segment 1 runs along +x from the start: C1 lands on that line
     await waitFor(() => expect(Number(item().segments[1]!.c1![1]!.source)).toBe(0))
+  })
+
+  it('DF518: the Start row has Make smooth where a Curve leaves a closed path’s start', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await threeLines(user)
+    const item = () => shape().items[0] as unknown as Path
+    const start = () => within(inspector()).getByRole('group', { name: 'Start point' })
+    // lines only: no join to shape, no menu
+    await user.pointer({ keys: '[MouseRight]', target: start() })
+    expect(screen.queryByRole('menu', { name: 'Actions for the start point' })).toBeNull()
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 1 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Curve' }))
+    await waitFor(() => expect(item().segments[0]!.kind).toBe('bezier'))
+    await retype(user, field('Segment 1 Control 1 Y'), '3{Enter}')
+    await waitFor(() => expect(item().segments[0]!.c1![1]!.source).toBe('3'))
+    await user.pointer({ keys: '[MouseRight]', target: start() })
+    const menu = await screen.findByRole('menu', { name: 'Actions for the start point' })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Make smooth' }))
+    // C1 lands on the closing line's direction through the start
+    await waitFor(() => {
+      const p = item()
+      const s = p.start.map((q) => Number(q.source))
+      const last = p.segments.at(-1)!.to.map((q) => Number(q.source))
+      const c1 = p.segments[0]!.c1!.map((q) => Number(q.source))
+      const d = [s[0]! - last[0]!, s[1]! - last[1]!]
+      const e = [c1[0]! - s[0]!, c1[1]! - s[1]!]
+      expect(Math.abs(d[0]! * e[1]! - d[1]! * e[0]!)).toBeLessThan(1e-2 * Math.hypot(...d))
+    })
   })
 
   it('a fillet at a Curve is refused at the fillet (filletBezier, DF449)', async () => {
