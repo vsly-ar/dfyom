@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -45,10 +46,12 @@ import {
   panBy,
   placedBounds,
   placeElements,
+  placeChip,
   placePoint,
   toScreen,
   toShape,
   unplacePoint,
+  type ScreenRect,
   type ShapePlacement,
 } from './flat-view'
 import { FlatGrid, useElementSize, useFlatViewport } from './FlatCanvas'
@@ -721,12 +724,52 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const axisLen = 28
   const triad: Vec2 = [20, size.height - 20]
   const axisNames = fc?.axes ?? (['x', 'y'] as const)
-  const chipHandle = drag?.started ? drag.handle : keyDrag !== null ? keyDrag.handle : null
+  // DF466: a hovered handle reads its value too (a point its coordinates), when nothing drags
+  const hoverHandle =
+    drag === null && keyDrag === null && !measuring && hovered !== null
+      ? handles.find((h) => h.id === hovered)
+      : undefined
+  const chipHandle = drag?.started
+    ? drag.handle
+    : keyDrag !== null
+      ? keyDrag.handle
+      : (hoverHandle ?? null)
   const chipAt = drag?.started
     ? drag.pointer
     : chipHandle && item
       ? scr(itemHandles(item).find((h) => h.id === chipHandle.id)?.at ?? [0, 0])
       : null
+  const chipText =
+    chipHandle && item
+      ? readoutText(drag?.last ?? keyDrag?.last ?? item, chipHandle, units, true)
+      : null
+  // the chip stays inside the view and off the toolbar (DF466, B17): measured after each change
+  const chipRef = useRef<HTMLDivElement>(null)
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  const [chipBox, setChipBox] = useState<{ width: number; height: number; avoid: ScreenRect[] }>({
+    width: 0,
+    height: 0,
+    avoid: [],
+  })
+  useLayoutEffect(() => {
+    const el = chipRef.current
+    if (el === null) return
+    const root = rootRef.current?.getBoundingClientRect()
+    const bar = toolbarRef.current?.getBoundingClientRect()
+    const avoid: ScreenRect[] =
+      root && bar && bar.width > 0
+        ? [{ x: bar.left - root.left, y: bar.top - root.top, width: bar.width, height: bar.height }]
+        : []
+    const next = { width: el.offsetWidth, height: el.offsetHeight, avoid }
+    setChipBox((b) =>
+      b.width === next.width &&
+      b.height === next.height &&
+      JSON.stringify(b.avoid) === JSON.stringify(next.avoid)
+        ? b
+        : next,
+    )
+  }, [chipText, size.width, size.height, inset])
+  const chipPos = chipAt === null ? null : placeChip(chipAt, chipBox, size, chipBox.avoid)
 
   return (
     <div
@@ -981,6 +1024,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         {props.face === null ? m.chip(null) : m.chip(props.face)}
       </div>
       <div
+        ref={toolbarRef}
         className={styles['toolbar']}
         style={inset > 0 ? { transform: `translateX(${-inset}px)` } : undefined}
       >
@@ -1054,15 +1098,17 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           </div>
         ) : null}
       </div>
-      {chipHandle && chipAt && item ? (
+      {chipText !== null && chipPos !== null ? (
         <div
+          ref={chipRef}
           className={styles['valueChip']}
-          style={{ left: chipAt[0] + 14, top: chipAt[1] + 14 }}
+          style={{ left: chipPos[0], top: chipPos[1] }}
           // DF321: the dragged position always shows; a position the shape cannot take is tinted
-          data-invalid={bad !== null ? '' : undefined}
+          data-invalid={bad !== null && hoverHandle === undefined ? '' : undefined}
+          data-hover={hoverHandle !== undefined ? '' : undefined}
           data-testid="shape-value-chip"
         >
-          {readoutText(drag?.last ?? keyDrag?.last ?? item, chipHandle, units, true)}
+          {chipText}
         </div>
       ) : null}
       {drawing === null ? <p className={styles['empty']}>{m.noOutline}</p> : null}

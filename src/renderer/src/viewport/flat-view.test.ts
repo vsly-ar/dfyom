@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Element } from '../../../core/geometry/2d/model'
 import {
+  placeChip,
   placedBounds,
   placeElements,
   placePoint,
@@ -48,5 +49,25 @@ describe('flat view placement', () => {
     const b = placedBounds(turn(90, false, [5, 5]), [line])!
     expect(b.min[0]).toBeCloseTo(5)
     expect(b.max[1]).toBeCloseTo(15)
+  })
+})
+
+describe('value chip placement (DF466)', () => {
+  const size = { width: 100, height: 20 }
+  const box = { width: 800, height: 600 }
+  it('sits below right of the point, flips near the edges and stays inside', () => {
+    expect(placeChip([100, 100], size, box)).toEqual([114, 114])
+    // near the right edge: to the left of the point
+    expect(placeChip([750, 100], size, box)).toEqual([636, 114])
+    // near the bottom: above it
+    expect(placeChip([100, 590], size, box)).toEqual([114, 556])
+    // a point off the view: clamped inside
+    expect(placeChip([-50, -50], size, box)).toEqual([6, 6])
+  })
+
+  it('moves off the toolbar', () => {
+    const toolbar = { x: 500, y: 8, width: 292, height: 40 }
+    const at = placeChip([600, 10], size, box, [toolbar])
+    expect(at[1]).toBeGreaterThanOrEqual(48)
   })
 })

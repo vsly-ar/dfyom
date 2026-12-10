@@ -143,3 +143,16 @@ describe('release after a drag (DF465)', () => {
     expect(start()).not.toBe(during)
   })
 })
+
+describe('points (DF466)', () => {
+  it('hovering a point reads its coordinates in the value chip', () => {
+    const { container } = setup()
+    expect(screen.queryByTestId('shape-value-chip')).toBeNull()
+    fireEvent.pointerOver(handle(container, 'seg.0.to'))
+    const chip = screen.getByTestId('shape-value-chip')
+    expect(chip).toHaveTextContent('X 40.00 Y 10.00 R 10.00 mm')
+    expect(chip).toHaveAttribute('data-hover', '')
+    fireEvent.pointerOut(handle(container, 'seg.0.to'))
+    expect(screen.queryByTestId('shape-value-chip')).toBeNull()
+  })
+})
