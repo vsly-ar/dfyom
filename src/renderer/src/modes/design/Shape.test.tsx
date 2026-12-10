@@ -21,6 +21,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { cssRule } from '../../test/css'
 import { untipped } from '../../test/help-coverage'
 import { dragTo, gripOf, layOutRows } from '../../test/reorder'
 import { boundsInView } from '../../viewport/FlatCanvas'
@@ -1473,6 +1474,14 @@ describe('shape curves (DF456, DF458/DF479)', () => {
 })
 
 describe('segment list helpers (DF320)', () => {
+  it("DF511: the arc row's R box is as wide as the X box, at least 6rem", () => {
+    expect(
+      cssRule('src/renderer/src/modes/design/Design.module.css', '.segArc > :first-child'),
+    ).toEqual({
+      flex: '0 0 calc(50% - var(--space-1) / 2)',
+      'min-width': '6rem',
+    })
+  })
   it('maps each old segment index to its index after a move', () => {
     expect(movedOrder(4, 2, 0)).toEqual([1, 2, 0, 3])
     expect(movedOrder(4, 0, 3)).toEqual([3, 0, 1, 2])

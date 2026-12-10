@@ -1370,10 +1370,11 @@
   gap: var(--space-1);
 }
 
-/* R takes what the direction and Large arc leave; Large arc wraps below in a very narrow panel */
+/* DF511: R is as wide as the X box above it (it showed "2(" for R 200), never under 6rem; the
+   direction sits beside it and Large arc wraps below when they do not fit */
 .segArc > :first-child {
-  flex: 1 1 3.5rem;
-  min-width: 3.5rem;
+  flex: 0 0 calc(50% - var(--space-1) / 2);
+  min-width: 6rem;
 }
 
 .segFillet {
