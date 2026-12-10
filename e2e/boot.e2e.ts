@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, launchEnv, test } from './app.fixture'
+import { expect, launchEnv, SPAWN_ARGS, test } from './app.fixture'
 
 test('a load failure in a hidden run exits without a dialog, in its own data dir @shell', async () => {
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-boot-')))
@@ -15,8 +15,8 @@ test('a load failure in a hidden run exits without a dialog, in its own data dir
     // the `electron` package's main export is the path of its binary
     const electronBinary = (await import('electron')).default as unknown as string
     const [cmd, args] = packaged
-      ? [packaged, [`--data-dir=${dataDir}`]]
-      : [electronBinary, ['out/main/index.js', `--data-dir=${dataDir}`]]
+      ? [packaged, [...SPAWN_ARGS, `--data-dir=${dataDir}`]]
+      : [electronBinary, [...SPAWN_ARGS, 'out/main/index.js', `--data-dir=${dataDir}`]]
     const env = { ...launchEnv(), DFYOM_HIDE_WINDOWS: '1', DFYOM_TEST_FAIL_LOAD: '1' }
     const child = spawn(cmd, args, { env, stdio: ['ignore', 'ignore', 'pipe'] })
     let stderr = ''

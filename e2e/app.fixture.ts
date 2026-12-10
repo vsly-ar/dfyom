@@ -39,6 +39,15 @@ export function launchEnv(): Record<string, string> {
 }
 
 /**
+ * Arguments a test needs when it spawns the app itself (`spawn`, not `electron.launch`): on Linux
+ * `--no-sandbox`, which `electron.launch` adds there on its own. Without it Chromium aborts at
+ * start (exit by signal, code `null`): Ubuntu 24.04 does not let unprivileged processes create the
+ * user namespaces of its sandbox, and `node_modules/electron/dist/chrome-sandbox` is not setuid
+ * root (hardening DF437, docs/conventions/testing.md#ci-e2e-job).
+ */
+export const SPAWN_ARGS: readonly string[] = process.platform === 'linux' ? ['--no-sandbox'] : []
+
+/**
  * Launches the built app on `dataDir` and collects its windows' console errors. The fixture uses
  * it; a test may launch again on the same data dir to close and reopen the app. `args` follow
  * `--data-dir` (e.g. a project file to open, hardening U5).
@@ -54,7 +63,15 @@ export async function launchApp(
   const app = await electron.launch(
     packaged
       ? { executablePath: packaged, args: [`--data-dir=${dataDir}`, ...args], env }
-      : { args: ['out/main/index.js', `--data-dir=${dataDir}`, ...args], env },
+      : {
+          args: [
+            ...(process.env['DF437_TMP_ARGS']?.split(' ') ?? []),
+            'out/main/index.js',
+            `--data-dir=${dataDir}`,
+            ...args,
+          ],
+          env,
+        },
   )
   const rendererErrors: string[] = []
   const watched = new WeakSet<Page>()

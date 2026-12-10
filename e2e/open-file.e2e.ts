@@ -12,7 +12,7 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import { rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, launchEnv, test } from './app.fixture'
+import { expect, launchApp, launchEnv, SPAWN_ARGS, test } from './app.fixture'
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
 const rendersDir = resolve(__dirname, '../design/features/renders')
@@ -42,7 +42,12 @@ function secondLaunch(dataDir: string, args: readonly string[]): Promise<number 
   const electron =
     packaged ??
     (createRequire(join(process.cwd(), 'package.json'))('electron') as unknown as string)
-  const argv = [...(packaged ? [] : ['out/main/index.js']), `--data-dir=${dataDir}`, ...args]
+  const argv = [
+    ...SPAWN_ARGS,
+    ...(packaged ? [] : ['out/main/index.js']),
+    `--data-dir=${dataDir}`,
+    ...args,
+  ]
   const child = spawn(electron, argv, { env: launchEnv(), stdio: 'ignore' })
   return new Promise((resolve, reject) => {
     child.once('error', reject)

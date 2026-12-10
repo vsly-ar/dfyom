@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cameraDeltaY,
+  cameraWheel,
   classifyWheel,
   mouseNotches,
   NOTCH_PAN_PX,
@@ -182,5 +183,21 @@ describe('wheelAction', () => {
       const scale = Math.pow(0.95, -(d / (mac ? 10 : 30)))
       expect(scale).toBeCloseTo(1 / NOTCH_ZOOM)
     }
+  })
+
+  it('cameraWheel: a pinch dollies by e^(−deltaY / 300) on every platform (DF440)', () => {
+    for (const mac of [true, false]) {
+      const pinch = wheelAction(wheel({ deltaY: -6, ctrlKey: true }), 'pinch', mac)
+      const sent = cameraWheel(pinch, mac)
+      // camera-controls: the distance times 0.95^(−deltaY / 10) on macOS, / 30 elsewhere
+      const scale = Math.pow(0.95, -sent.deltaY / (mac ? 10 : 30))
+      expect(scale).toBeCloseTo(Math.exp(-6 / 300))
+      expect(sent.deltaMode).toBe(0)
+    }
+    expect(cameraWheel({ kind: 'pan', dx: 60, dy: 0 }, false)).toEqual({
+      deltaX: 60,
+      deltaY: 0,
+      deltaMode: 0,
+    })
   })
 })

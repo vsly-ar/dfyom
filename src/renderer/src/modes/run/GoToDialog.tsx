@@ -139,6 +139,39 @@ export function currentStep(
   return found
 }
 
+/** What a status report means for a Go to under way (`followGoTo`). */
+export type GoToFollow =
+  | { readonly kind: 'arrived' }
+  | { readonly kind: 'stopped' }
+  | { readonly kind: 'moving'; readonly current: number; readonly sawJog: boolean }
+
+/**
+ * Follows the steps of a Go to under way from one status report: Idle at the last end = arrived;
+ * Idle at the end of an earlier step = between steps (the store sends the steps one jog at a time,
+ * and a slow window may send the next one only after the machine finished the last, hardening
+ * DF439); Idle elsewhere after jogging, or any other state = stopped (the jog cancel, a refusal, an
+ * alarm).
+ */
+export function followGoTo(
+  state: string,
+  at: Vec3,
+  move: { readonly from: Vec3; readonly steps: readonly GoToStep[]; readonly current: number },
+  sawJog: boolean,
+): GoToFollow {
+  const { steps } = move
+  if (state === 'Idle' && near(at, steps[steps.length - 1]!.to)) return { kind: 'arrived' }
+  if (state.startsWith('Jog'))
+    return { kind: 'moving', current: currentStep(at, move.from, steps, move.current), sawJog: true }
+  if (state !== 'Idle') return { kind: 'stopped' }
+  if (sawJog) {
+    const done = steps.findIndex((st, k) => k >= move.current && near(at, st.to))
+    return done < 0 || done === steps.length - 1
+      ? { kind: 'stopped' }
+      : { kind: 'moving', current: done + 1, sawJog }
+  }
+  return { kind: 'moving', current: currentStep(at, move.from, steps, move.current), sawJog }
+}
+
 /** The Go to dialog, mounted with the run dialogs; open while the run store's `goTo` is set. */
 export function GoToDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element | null {
   const goTo = useRun((s) => s.goTo)
@@ -308,8 +341,7 @@ function GoToOpen({
   const canGo =
     !moving && why === null && steps !== undefined && steps.length > 0 && mayGo(guard, anyway)
 
-  // follow the steps: Idle at the last end = arrived (the dialog closes); Idle short of it after
-  // jogging, or any other state = stopped (the jog cancel, a refusal, an alarm)
+  // follow the steps (`followGoTo`): arrived closes the dialog
   const phaseRef = useRef(phase)
   useEffect(() => {
     phaseRef.current = phase
@@ -322,17 +354,18 @@ function GoToOpen({
       if (st.status === prev.status || p.kind !== 'moving') return
       const s = st.status
       const at: Vec3 = [s.mpos[0], s.mpos[1], s.mpos[2]]
-      if (s.state === 'Idle' && near(at, p.steps[p.steps.length - 1]!.to)) {
-        store.getState().closeGoTo()
-        return
+      const next = followGoTo(s.state, at, p, sawJog)
+      if (next.kind === 'arrived') store.getState().closeGoTo()
+      else if (next.kind === 'stopped') setPhase({ kind: 'stopped', at })
+      else {
+        sawJog = next.sawJog
+        // the ref at once: the next report may come before the render
+        if (next.current !== p.current) {
+          const moved = { ...p, current: next.current }
+          phaseRef.current = moved
+          setPhase(moved)
+        }
       }
-      if (s.state.startsWith('Jog')) sawJog = true
-      else if (s.state !== 'Idle' || sawJog) {
-        setPhase({ kind: 'stopped', at })
-        return
-      }
-      const current = currentStep(at, p.from, p.steps, p.current)
-      if (current !== p.current) setPhase({ ...p, current })
     })
   }, [moving, store])
 

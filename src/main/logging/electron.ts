@@ -14,6 +14,7 @@ import {
 } from '../../shared/logging'
 import { createForwardReceiver, type ForwardReceiver } from './forward'
 import { createMainLogging, createStderrLogging, installCrashHandlers } from './logger'
+import { APP_VERSION } from '../version'
 
 export interface AppLogging {
   readonly log: Logger
@@ -40,7 +41,7 @@ export async function startLogging(): Promise<AppLogging> {
     isDev,
   })
   const instance = randomUUID()
-  const common = { level, instance, app: app.getVersion(), proc: 'main' }
+  const common = { level, instance, app: APP_VERSION, proc: 'main' }
 
   let extraStream: pino.DestinationStream | undefined
   if (isDev) extraStream = await prettyStream().catch(() => undefined)

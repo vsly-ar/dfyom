@@ -100,7 +100,7 @@ import {
   type RoleGroup,
 } from './toolpath-lines'
 import { ToolpathLegend } from './ToolpathLegend'
-import { cameraDeltaY, classifyWheel, IS_MAC_WHEEL, wheelAction, type WheelHistory } from './wheel'
+import { cameraWheel, classifyWheel, IS_MAC_WHEEL, wheelAction, type WheelHistory } from './wheel'
 import { useCanvasZoom, ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from './canvas-zoom'
 import { useTokens } from './useTokens'
 import type { ConstructionOverlay } from './ConstructionLayer'
@@ -801,9 +801,9 @@ export function Viewport({
   // wheel notch or a pinch dollies to the cursor, Shift + mouse wheel pans sideways. Classified in
   // the capture phase, before camera-controls' own listener on the canvas reads `mouseButtons.wheel`.
   // Mouse and pinch events are re-sent without `ctrlKey` (camera-controls turns a `ctrlKey` wheel
-  // into a field-of-view zoom, which Fit does not undo); a mouse event with the pixel `deltaY` that
-  // dollies one notch's step (camera-controls would dolly a macOS notch of 4 px by 2 % only), or
-  // with Shift the sideways pan's `deltaX`.
+  // into a field-of-view zoom, which Fit does not undo) with the pixel `deltaY` that dollies by the
+  // classified zoom (`cameraWheel`: camera-controls would dolly a macOS notch of 4 px by 2 % only,
+  // and a pinch 3× less off macOS, DF440), or with Shift the sideways pan's `deltaX`.
   const wheelHistory = useRef<WheelHistory | null>(null)
   useEffect(() => {
     const region = regionRef.current
@@ -820,7 +820,6 @@ export function Viewport({
       if (source === 'trackpad' || !e.target) return
       e.preventDefault()
       e.stopPropagation()
-      const mouse = source === 'mouse'
       const copy = new WheelEvent('wheel', {
         bubbles: true,
         cancelable: true,
@@ -828,13 +827,7 @@ export function Viewport({
         clientY: e.clientY,
         screenX: e.screenX,
         screenY: e.screenY,
-        deltaX: !mouse ? e.deltaX : action.kind === 'pan' ? action.dx : 0,
-        deltaY: !mouse
-          ? e.deltaY
-          : action.kind === 'pan'
-            ? action.dy
-            : cameraDeltaY(action.log, IS_MAC_WHEEL),
-        deltaMode: mouse ? 0 : e.deltaMode,
+        ...cameraWheel(action, IS_MAC_WHEEL),
       })
       resent.add(copy)
       e.target.dispatchEvent(copy)

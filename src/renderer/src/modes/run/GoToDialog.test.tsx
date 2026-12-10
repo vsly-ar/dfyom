@@ -15,7 +15,7 @@ import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { runMessages } from '../../messages/run'
-import { currentStep, parseGoToField } from './GoToDialog'
+import { currentStep, followGoTo, parseGoToField } from './GoToDialog'
 import { runStoreOf } from './run-store'
 
 const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
@@ -636,5 +636,41 @@ describe('Go to helpers', () => {
     expect(currentStep([50, 0, 4], [0, 0, 0], steps, 0)).toBe(2)
     // never back
     expect(currentStep([0, 0, 5], [0, 0, 0], steps, 2)).toBe(2)
+  })
+
+  it('follows the steps: arrived, between steps, stopped (DF439)', () => {
+    const move = {
+      from: [0, 0, 0] as const,
+      steps: [
+        { to: [0, 0, 10] as const, axis: 'z' as const },
+        { to: [50, 0, 10] as const, axis: 'xy' as const },
+      ],
+      current: 0,
+    }
+    expect(followGoTo('Jog', [0, 0, 5], move, false)).toEqual({
+      kind: 'moving',
+      current: 0,
+      sawJog: true,
+    })
+    // Idle at the lift's end before the next jog was sent (a slow window): between steps
+    expect(followGoTo('Idle', [0, 0, 10], move, true)).toEqual({
+      kind: 'moving',
+      current: 1,
+      sawJog: true,
+    })
+    expect(followGoTo('Idle', [50, 0, 10], { ...move, current: 1 }, true)).toEqual({
+      kind: 'arrived',
+    })
+    // Idle short of a step's end after jogging: the jog cancel
+    expect(followGoTo('Idle', [20, 0, 10], { ...move, current: 1 }, true)).toEqual({
+      kind: 'stopped',
+    })
+    expect(followGoTo('Alarm', [0, 0, 5], move, true)).toEqual({ kind: 'stopped' })
+    // Idle before the first jog is reported: still waiting
+    expect(followGoTo('Idle', [0, 0, 0], move, false)).toEqual({
+      kind: 'moving',
+      current: 0,
+      sawJog: false,
+    })
   })
 })

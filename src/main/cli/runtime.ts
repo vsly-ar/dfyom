@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import pino from 'pino'
-import { version } from '../../../package.json'
+import { APP_VERSION } from '../version'
 import {
   createLogReporter,
   flagValue,
@@ -39,7 +39,7 @@ import { loadHostRegion2d } from '../region2d/node'
 import { createScriptSandbox } from '../script/node'
 import { createNodeWorkerPool } from '../workers/node'
 
-export const APP_VERSION: string = version
+export { APP_VERSION }
 
 /**
  * Bundled entry files of the workers (`?modulePath` in the build, temp bundles in tests) and the

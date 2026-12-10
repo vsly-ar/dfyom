@@ -124,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]  # DF437-TEMP
+        shard: [1]  # DF437-TEMP
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -140,13 +140,16 @@ jobs:
       # `npm run e2e` builds (electron-vite) and runs Playwright under a virtual display, larger
       # than xvfb's default 1280×1024 so the 1440 × 900 window fits and new windows cascade.
       # Each shard runs the skip guard over its own tests (docs/conventions/testing.md#ci).
-      - run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run e2e -- --shard=${{ matrix.shard }}/8  # DF437-TEMP
-      - if: failure() || cancelled()  # DF437-TEMP
+      - run: (while true; do date; top -b -n1 -w 250 -c | head -30; sleep 5; done) > top.log 2>&1 &  # DF437-TEMP
+      - run: nproc; free -m; xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run e2e -- e2e/df437-probe.e2e.ts  # DF437-TEMP
+      - if: always()  # DF437-TEMP
         uses: actions/upload-artifact@v7
         with:
           name: playwright-e2e-${{ matrix.shard }}
           path: |
             node_modules/.cache/playwright
             playwright-report
+            node_modules/.cache/df437-probe
+            top.log
           retention-days: 7
           if-no-files-found: ignore

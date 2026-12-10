@@ -115,6 +115,38 @@ describe('Tabs overflow', () => {
       client.mockRestore()
     }
   })
+
+  it("keeps room for the strip end's controls when the tabs squeeze the end to nothing (DF441)", () => {
+    // four 70 px tabs fill a 280 px strip exactly; the end (flex 1 1 0) has no width left, its
+    // 40 px button would lie over the tabs
+    const width = vi
+      .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.getAttribute('role') === 'tab') return 70
+        return this.dataset['testid'] === 'end-button' ? 40 : 0
+      })
+    const client = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockImplementation(() => 280)
+    try {
+      renderUi(
+        <Tabs
+          label="Tool panels"
+          items={FOUR}
+          variant="dock"
+          stripEnd={
+            <button type="button" data-testid="end-button">
+              Show beside
+            </button>
+          }
+        />,
+      )
+      expect(screen.getByRole('button', { name: 'More tabs' })).toBeInTheDocument()
+    } finally {
+      width.mockRestore()
+      client.mockRestore()
+    }
+  })
 })
 
 // Inspector tabs (DF110, docs/conventions/inspector-layout.md#tabs)
