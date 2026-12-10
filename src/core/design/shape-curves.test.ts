@@ -424,4 +424,21 @@ describe('DTO and commands', () => {
     // the fillet's smooth stays
     expect(dto.items[0]!.kind === 'path' && dto.items[0]!.fillets![0]!.smooth?.source).toBe('50 %')
   })
+
+  it('item.update sets a rectangle’s and a polygon’s cornerSmooth (the Shape Editor field, DF458)', async () => {
+    const s = await designSetup({ services: { region2d: port } })
+    await s.run('design.shape.add', { partId: s.partId, items })
+    for (const index of [1, 2])
+      await s.run('design.shape.item.update', {
+        partId: s.partId,
+        shapeId: 'shape1',
+        index,
+        cornerSmooth: '30%',
+      })
+    const dto = s.part().shapes![0]!
+    for (const index of [1, 2]) {
+      const it = dto.items[index]!
+      expect('cornerSmooth' in it && it.cornerSmooth?.source).toBe('30%')
+    }
+  })
 })

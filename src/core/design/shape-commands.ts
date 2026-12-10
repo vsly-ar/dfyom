@@ -390,10 +390,10 @@ const shapeUpdate = defineCommand({
 
 /** Parameters of `design.shape.item.update` by item kind (besides `op`). */
 const ITEM_FIELDS: Record<ShapeItem<unknown>['kind'], readonly string[]> = {
-  rectangle: ['center', 'length', 'width', 'cornerRadius', 'round', 'rotation'],
+  rectangle: ['center', 'length', 'width', 'cornerRadius', 'cornerSmooth', 'round', 'rotation'],
   circle: ['center', 'diameter'],
   obround: ['center', 'length', 'width', 'rotation'],
-  polygon: ['center', 'sides', 'diameter', 'across', 'cornerRadius', 'rotation'],
+  polygon: ['center', 'sides', 'diameter', 'across', 'cornerRadius', 'cornerSmooth', 'rotation'],
   path: ['start', 'segments', 'closed', 'fillets'],
   // the source shape is changed by design.shape.update (`shapeId` names the edited shape here)
   offset: ['distance', 'direction'],

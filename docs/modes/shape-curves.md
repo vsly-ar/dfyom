@@ -165,8 +165,18 @@ Done 2026-12-10 (core and agent API; the fields and handles are DF456).
 - **Rectangles:** `cornerSmooth` with room from `min(length, width) / 2`; a `round` rectangle has no straight left on its short sides, so its effective smoothing is 0 and its outline is byte-identical. Absent or 0 smoothing keeps every outline byte-identical (tested).
 - **Agent API:** `bezier { c1, c2, to }` with no field descriptions, `smooth` on `arc`, `tangentArc` and fillets, `cornerSmooth` on rectangle and polygon (scalars), one primer line. `tools/list` 119 427 → 119 782 chars (+355: `design_shape_add` +322, `design_shape_item_update` +33) of the 120 000 budget.
 - **Measured** (`shape.perf.ts`, a busy machine): a 500-Bézier path resolves to 4 000 elements (8 per cubic) in ≈ 126 ms cold; after one handle moves, the memo keeps 499 fits and the resolve is ≈ 17 ms (the crossing test of 4 000 elements dominates). A smooth corner fits in ≈ 0.1 ms.
-- **Shape Editor until DF456:** a `bezier` row reads "Curve" and shows its end point only: the type select and Add segment do not offer Curve, a Curve row has no size entry, and its end directions (for the next row's angle and a tangent arc) are its control legs (`segmentGeometry`).
+- **Shape Editor:** a Curve row has no size entry; its end directions (for the next row's angle and a tangent arc) are its control legs (`segmentGeometry`). The fields and handles came with DF456/DF479 ([below](#implementation-df456-df478-df479)).
 - **Tests:** `bezier.test.ts`, `clothoid.test.ts` (Fresnel against Simpson, the extents above, the curvature oracle, fit within 0.01 mm, G1 joins, no arc below r − 1 µm), `shape-curves.test.ts` (resolve, invariants with paths, room, DTO round trip, commands), `plan/shape-curves-toolpaths.test.ts` (profile and pocket generate, export G2/G3 and stream).
+
+### Implementation (DF456, DF478, DF479)
+
+Done 2026-12-10 (renderer only; the agent API is unchanged except that `design.shape.item.update` now takes the `cornerSmooth` it already listed).
+
+- **Code:** `viewport/bezier-handles.ts` (pure: shown control points, joins and their smooth/corner state within 0.1°, a control drag that keeps a smooth join, `makeSmooth`, vertex drags carrying their controls, tangent lines), `viewport/corner-marks.ts` (Make corner: a session mark per vertex position, cleared once the join is no longer smooth), `viewport/BezierTangents.tsx`; `shape-handles.ts` and `ShapeView.tsx` only hook them in (handle kind `control`, `seg.<k>.c1`/`c2`). Rows: `modes/design/curve-model.ts` (conversions), `SegmentList.tsx`; Smoothing: `modes/design/SmoothingField.tsx`.
+- **Corner marks are not stored** (SCQ2: the geometry is the state): Make corner lasts for the session; `Ctrl`/`Cmd` while dragging is the same break for one drag.
+- **Fillets beside a Curve:** a Curve added or converted next to a filleted vertex drops that fillet in the same edit (one Undo step) instead of being refused; a fillet switched on beside a Curve is refused at the fillet (`filletBezier`, the DF449 contract).
+- **Smoothing fields:** values are stored as typed (`50%`); a bare number gets `%`. The echo "Smoothing 60 % → 35 % fits" comes from `smoothingOf`. On arc and tangent-arc rows the field sits on its own line under the arc's fields (not after Large arc: the row was too wide), with "min R" (the radius the smoothed arc reaches, `smoothArcRadius`) beside it; `filletSmoothArc` refusals at the arc's end vertices show there too.
+- **Tests:** `bezier-handles.test.ts`, `BezierHandles.canvas.test.tsx`, `curve-model.test.ts`, `Shape.test.tsx` (`shape curves`), `shape-curves.test.ts` (`cornerSmooth` through `item.update`); hidden e2e `e2e/shape-curves.e2e.ts` (a closed path with a Curve, Make smooth, a smoothed fillet, a profile that generates).
 
 ### Implementation (DF457)
 

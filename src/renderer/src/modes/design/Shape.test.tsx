@@ -1259,6 +1259,151 @@ describe('shape editor', () => {
   })
 })
 
+describe('shape curves (DF456, DF458/DF479)', () => {
+  type Q = { source: string }
+  type Seg = { kind: string; to: Q[]; c1?: Q[]; c2?: Q[]; smooth?: Q }
+  type Path = { segments: Seg[]; fillets?: { vertex: number; radius: Q; smooth?: Q }[] }
+  const threeLines = async (user: {
+    click(el: Element): Promise<void>
+    keyboard(text: string): Promise<void>
+  }) => {
+    for (let k = 0; k < 3; k++) await addSegment(user)
+  }
+
+  it('adds a Curve with its C1/C2 fields; Line ↔ Curve keeps the end point', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await threeLines(user)
+    const segs = () => (shape().items[0] as unknown as Path).segments
+    await addSegment(user, 'Curve')
+    await waitFor(() =>
+      expect(segs().map((x) => x.kind)).toEqual(['line', 'line', 'line', 'bezier']),
+    )
+    const curve = segs()[3]!
+    // a new Curve is the line it replaces: control points at its thirds
+    const from = segs()[2]!.to.map((q) => Number(q.source))
+    const to = curve.to.map((q) => Number(q.source))
+    expect(curve.c1!.map((q) => Number(q.source))).toEqual([
+      +(from[0]! + (to[0]! - from[0]!) / 3).toFixed(3),
+      +(from[1]! + (to[1]! - from[1]!) / 3).toFixed(3),
+    ])
+    expect(field('Segment 4 Control 1 X')).toBeInTheDocument()
+    await retype(user, field('Segment 4 Control 2 Y'), '25{Enter}')
+    await waitFor(() => expect(segs()[3]!.c2![1]!.source).toBe('25'))
+    // no size entry for a Curve
+    expect(within(inspector()).queryByRole('button', { name: 'Segment 4 by size' })).toBeNull()
+    // the type select: Line → Curve and back keep the end point
+    const end = segs()[1]!.to.map((q) => q.source)
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Curve' }))
+    await waitFor(() => expect(segs()[1]!.kind).toBe('bezier'))
+    expect(segs()[1]!.to.map((q) => q.source)).toEqual(end)
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Line' }))
+    await waitFor(() => expect(segs()[1]).toEqual({ kind: 'line', to: segs()[1]!.to }))
+  })
+
+  it('a Curve beside a filleted corner drops the fillet; Make smooth aligns its handle', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await threeLines(user)
+    const item = () => shape().items[0] as unknown as Path
+    await user.click(
+      within(inspector()).getByRole('button', { name: 'Fillet at the end of Segment 1' }),
+    )
+    const pop = await screen.findByRole('dialog', { name: 'Fillet of Segment 1' })
+    await user.click(within(pop).getByRole('switch', { name: 'Segment 1 Fillet' }))
+    await waitFor(() => expect(item().fillets).toHaveLength(1))
+    await user.keyboard('{Escape}')
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Curve' }))
+    await waitFor(() => expect(item().segments[1]!.kind).toBe('bezier'))
+    expect(item().fillets ?? []).toEqual([])
+    // bend C1 off the line before it: the corner reads as one; Make smooth puts it back on it
+    await retype(user, field('Segment 2 Control 1 Y'), '3{Enter}')
+    await waitFor(() => expect(item().segments[1]!.c1![1]!.source).toBe('3'))
+    const list = within(inspector()).getByRole('list', { name: /Segments of Path 1/ })
+    const rows = () => within(list).getAllByRole('listitem', { hidden: true })
+    await user.pointer({ keys: '[MouseRight]', target: rows()[0]! })
+    const menu = await screen.findByRole('menu', { name: 'Actions for segment 1' })
+    expect(within(menu).getByRole('menuitem', { name: 'Make corner' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await user.click(within(menu).getByRole('menuitem', { name: 'Make smooth' }))
+    // segment 1 runs along +x from the start: C1 lands on that line
+    await waitFor(() => expect(Number(item().segments[1]!.c1![1]!.source)).toBe(0))
+  })
+
+  it('a fillet at a Curve is refused at the fillet (filletBezier, DF449)', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await threeLines(user)
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Curve' }))
+    await waitFor(() =>
+      expect((shape().items[0] as unknown as Path).segments[1]!.kind).toBe('bezier'),
+    )
+    await user.click(
+      within(inspector()).getByRole('button', { name: 'Fillet at the end of Segment 1' }),
+    )
+    const pop = await screen.findByRole('dialog', { name: 'Fillet of Segment 1' })
+    await user.click(within(pop).getByRole('switch', { name: 'Segment 1 Fillet' }))
+    expect(
+      await within(pop).findByText('A corner next to a curve has no fillet'),
+    ).toBeInTheDocument()
+    expect((shape().items[0] as unknown as Path).fillets ?? []).toEqual([])
+  })
+
+  it('a fillet’s Smoothing in %, with its echo when lowered to fit', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await threeLines(user)
+    const item = () => shape().items[0] as unknown as Path
+    await user.click(
+      within(inspector()).getByRole('button', { name: 'Fillet at the end of Segment 1' }),
+    )
+    const pop = await screen.findByRole('dialog', { name: 'Fillet of Segment 1' })
+    await user.click(within(pop).getByRole('switch', { name: 'Segment 1 Fillet' }))
+    const smooth = await within(pop).findByLabelText('Segment 1 Fillet smoothing', {
+      selector: 'input',
+    })
+    expect(within(pop).getByRole('slider', { name: 'Segment 1 Fillet smoothing' })).toBeVisible()
+    await retype(user, smooth, '60{Enter}')
+    await waitFor(() => expect(item().fillets![0]!.smooth?.source).toBe('60%'))
+    // a radius that takes most of the 10 mm edges leaves room for less smoothing
+    await retype(
+      user,
+      within(pop).getByLabelText('Segment 1 Fillet', { selector: 'input' }),
+      '7{Enter}',
+    )
+    await waitFor(() =>
+      expect(within(pop).getByText(/^Smoothing 60 % → \d+(\.\d+)? % fits$/)).toBeInTheDocument(),
+    )
+  })
+
+  it('an arc row’s Smoothing shows its min R; rectangles take Corner smoothing', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await threeLines(user)
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Arc' }))
+    const smooth = await within(inspector()).findByLabelText('Segment 2 Smoothing', {
+      selector: 'input',
+    })
+    await retype(user, smooth, '50{Enter}')
+    await waitFor(() =>
+      expect((shape().items[0] as unknown as Path).segments[1]!.smooth?.source).toBe('50%'),
+    )
+    expect(await within(inspector()).findByText(/^min R \d+\.\d\d mm$/)).toBeInTheDocument()
+    await addShape('Rectangle')
+    await retype(user, field('Corner smoothing'), '30{Enter}')
+    await waitFor(() =>
+      expect((shape(1).items[0] as { cornerSmooth?: Q }).cornerSmooth?.source).toBe('30%'),
+    )
+  })
+})
+
 describe('segment list helpers (DF320)', () => {
   it('maps each old segment index to its index after a move', () => {
     expect(movedOrder(4, 2, 0)).toEqual([1, 2, 0, 3])
