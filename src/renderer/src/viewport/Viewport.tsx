@@ -103,6 +103,7 @@ import { ToolpathLegend } from './ToolpathLegend'
 import { cameraWheel, classifyWheel, IS_MAC_WHEEL, wheelAction, type WheelHistory } from './wheel'
 import { useCanvasZoom, ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from './canvas-zoom'
 import { useTokens } from './useTokens'
+import { canvasSettings, softwareWebGl } from './software-gl'
 import type { ConstructionOverlay } from './ConstructionLayer'
 import type { PlaneView } from './PlaneLayer'
 import styles from './Viewport.module.css'
@@ -392,6 +393,8 @@ export function Viewport({
   }
   const tokens = useTokens(regionRef, TOKEN_NAMES)
   const palette = useMemo(() => paletteFrom(tokens), [tokens])
+  // DF446: a software renderer draws without multisampling, at 1 ×
+  const canvas = useMemo(() => canvasSettings(softwareWebGl()), [])
   const cube = useMemo(() => cubeColours(tokens), [tokens])
   const axisColours = useMemo(
     () => ({ x: palette.axisX, y: palette.axisY, z: palette.axisZ }),
@@ -973,7 +976,8 @@ export function Viewport({
         data-testid="viewport-canvas"
         frameloop={paused ? 'never' : 'demand'}
         flat
-        dpr={[1, 2]}
+        gl={{ antialias: canvas.antialias }}
+        dpr={[...canvas.dpr]}
         camera={{ fov: FOV_DEG, near: 0.5, far: 50000, up: [0, 0, 1], position: [200, -200, 200] }}
         onPointerMissed={(e) => {
           if (!pick && !measureOn && isClick(down.current, { x: e.clientX, y: e.clientY }))

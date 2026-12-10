@@ -1,6 +1,6 @@
-// Auto-apply (DF28): due after the setting's seconds without an edit, restarted by every change
-// of the pending answer, never while Off, sending, running or failed, and postponed by a modal
-// dialog. Doc: docs/architecture/apply.md#auto-apply-df28
+// Auto-apply (DF28): due after the setting's seconds without an edit, restarted by every edit
+// and change of the pending answer, never while Off, sending, running or failed, and postponed by
+// a modal dialog or a held pointer (DF445). Doc: docs/architecture/apply.md#auto-apply-df28
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PendingState } from '../state/pending'
@@ -47,7 +47,7 @@ describe('auto-apply', () => {
 
   it('applies after the delay without edits; each edit restarts the wait', () => {
     const apply = vi.fn()
-    const { result, rerender } = renderHook(({ p }) => useAutoApply(p, 10, apply), {
+    const { result, rerender } = renderHook(({ p }) => useAutoApply(p, 10, apply, 1), {
       initialProps: { p: pending() },
     })
     expect(result.current?.durationMs).toBe(10_000)
@@ -66,9 +66,44 @@ describe('auto-apply', () => {
     expect(result.current).toBeNull()
   })
 
+  // DF445: a slow drag's steps keep the same pending answer ("Split part"); the Apply came in the
+  // middle of the drag and split it into two undo steps
+  it('restarts the wait with every edit, even when the pending answer stays the same', () => {
+    const apply = vi.fn()
+    const { rerender } = renderHook(({ rev }) => useAutoApply(pending(), 10, apply, rev), {
+      initialProps: { rev: 1 },
+    })
+    for (let rev = 2; rev <= 4; rev++) {
+      act(() => {
+        vi.advanceTimersByTime(8000)
+      })
+      rerender({ rev })
+    }
+    expect(apply).not.toHaveBeenCalled()
+    act(() => {
+      vi.advanceTimersByTime(10_000)
+    })
+    expect(apply).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits again while a pointer button is held (a drag in progress)', () => {
+    const apply = vi.fn()
+    renderHook(() => useAutoApply(pending(), 3, apply, 1))
+    act(() => {
+      window.dispatchEvent(new Event('pointerdown'))
+      vi.advanceTimersByTime(3000)
+    })
+    expect(apply).not.toHaveBeenCalled()
+    act(() => {
+      window.dispatchEvent(new Event('pointerup'))
+      vi.advanceTimersByTime(3000)
+    })
+    expect(apply).toHaveBeenCalledTimes(1)
+  })
+
   it('does nothing while Off and stops waiting when nothing is pending', () => {
     const apply = vi.fn()
-    const { result, rerender } = renderHook(({ p, s }) => useAutoApply(p, s, apply), {
+    const { result, rerender } = renderHook(({ p, s }) => useAutoApply(p, s, apply, 1), {
       initialProps: { p: pending(), s: 0 },
     })
     expect(result.current).toBeNull()
@@ -92,7 +127,7 @@ describe('auto-apply', () => {
     const modal = document.createElement('div')
     modal.setAttribute('data-modal-dialog', '')
     document.body.append(modal)
-    renderHook(() => useAutoApply(pending(), 3, apply))
+    renderHook(() => useAutoApply(pending(), 3, apply, 1))
     act(() => {
       vi.advanceTimersByTime(3000)
     })

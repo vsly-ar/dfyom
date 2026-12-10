@@ -7,7 +7,7 @@ import { pendingList } from '../messages/apply'
 import type { PendingState } from '../state/pending'
 import { ApplyButton, type ApplyButtonState, type JobView } from '../ui'
 import { useJobs } from './hooks'
-import { usePending, useSettings, useShell } from './ShellContext'
+import { usePending, useReplica, useSettings, useShell } from './ShellContext'
 import { APPLY_KEY_SHORTCUTS, APPLY_SHORTCUT } from './shortcuts'
 import { useAutoApply } from './useAutoApply'
 
@@ -42,7 +42,8 @@ export function ApplyControl(): React.JSX.Element {
   const progress = applyProgress(jobs, state.applying)
   const delay = useSettings((s) => s.settings.autoApplyDelay)
   const apply = useCallback(() => void pending.apply(), [pending])
-  const due = useAutoApply(state, delay, apply)
+  const replica = useReplica()
+  const due = useAutoApply(state, delay, apply, replica.status === 'open' ? replica.revision : -1)
   return (
     <ApplyButton
       state={applyButtonState(state, progress)}

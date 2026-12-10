@@ -62,6 +62,7 @@ import {
   wallGeometry,
   type SimSurfaceData,
 } from './sim-surface'
+import { rendererName } from './software-gl'
 import type { SimTilesHeader } from '../../../core/run/sim/tiles'
 import {
   SIM_DEVIATION_FULL,
@@ -325,6 +326,7 @@ const FRAGMENT_COLOUR = /* glsl */ `
   float pRawR = simSurface.x;
   float pCutR = simSurface.y;
   float pWall = 1.0 - smoothstep(0.35, 0.7, abs(vSimUp));
+#ifndef SIM_PLAIN
   if (simPattern > 0.5 && simPattern < 2.5) {
     // wood, after cnc-code: growth rings round an axis along X below the board, warped by
     // noise, fibres along X; raw darker, blotchy and greyed by age (plywood: sanded, less so)
@@ -375,9 +377,15 @@ const FRAGMENT_COLOUR = /* glsl */ `
     pRawR += 0.25 * (blotch - 0.5);
     pCutR += 0.14 * (swirl - 0.5);
   }
+#endif
   diffuseColor.rgb = mix(pRawC, pCutC, pM) * vSimAo;
   simRough = clamp(mix(pRawR, pCutR, pM), 0.04, 1.0);
+#ifdef SIM_PLAIN
+  // no room to reflect: metal would render black
+  simMetal = 0.0;
+#else
   simMetal = mix(simSurface.z, simSurface.w, pM);
+#endif
   // SM7: Deviation and Tool colours over the look (matte, so the colours read under any light)
   if (simMode > 0.5) {
     vec3 pC = vec3(-1.0);
@@ -418,12 +426,17 @@ interface SimUniforms {
   simThickness: { value: number }
 }
 
-/** A standard (lit) material whose vertices the height texture displaces. */
+/**
+ * A standard (lit) material whose vertices the height texture displaces. `plain` (a software
+ * renderer, `env` null): no material pattern and no reflections, so a fragment costs a fraction
+ * (hardening DF446).
+ */
 function simMaterial(
   variant: Variant,
   uniforms: SimUniforms,
   env: Texture | null,
   reflect: number,
+  plain = false,
 ): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ roughness: 0.85, metalness: 0 })
   m.side = variant === 'bottom' ? BackSide : FrontSide
@@ -434,7 +447,10 @@ function simMaterial(
   m.polygonOffset = true
   m.polygonOffsetFactor = 1
   m.polygonOffsetUnits = 2
-  m.defines = variant === 'bottom' ? { SIM_BOTTOM: '' } : variant === 'wall' ? { SIM_WALL: '' } : {}
+  m.defines = {
+    ...(variant === 'bottom' ? { SIM_BOTTOM: '' } : variant === 'wall' ? { SIM_WALL: '' } : {}),
+    ...(plain ? { SIM_PLAIN: '' } : {}),
+  }
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
@@ -453,7 +469,7 @@ function simMaterial(
         '#include <metalnessmap_fragment>\nmetalnessFactor = simMetal;',
       )
   }
-  m.customProgramCacheKey = () => `dfyom-sim-stock-sm7-${variant}`
+  m.customProgramCacheKey = () => `dfyom-sim-stock-sm7-${variant}${plain ? '-plain' : ''}`
   return m
 }
 
@@ -475,13 +491,7 @@ export function SimStockLayer({
 }): React.JSX.Element | null {
   const invalidate = useThree((s) => s.invalidate)
   const gl = useThree((s) => s.gl)
-  const software = useMemo(() => {
-    const c = gl.getContext()
-    const info = c.getExtension('WEBGL_debug_renderer_info')
-    return isSoftwareRenderer(
-      info === null ? undefined : String(c.getParameter(info.UNMASKED_RENDERER_WEBGL)),
-    )
-  }, [gl])
+  const software = useMemo(() => isSoftwareRenderer(rendererName(gl.getContext())), [gl])
   const { source } = stock
   // React re-renders on a new grid only; tiles go straight to the GPU
   const [data, setData] = useState<SimSurfaceData | undefined>(() => source.get())
@@ -557,15 +567,17 @@ export function SimStockLayer({
   // SM4b: the stock's Material look (`sim-looks.ts`) and a neutral room to reflect
   const lookKey = simLookKey(stock.material)
   const look = useMemo(() => simLook(lookKey, palette), [lookKey, palette])
+  // DF446: a software renderer gets no reflections (the room's lookups cost most of a fragment)
   const env = useMemo(() => {
+    if (software) return null
     const pmrem = new PMREMGenerator(gl)
     const room = new RoomEnvironment()
     const t = pmrem.fromScene(room, 0.04).texture
     room.dispose()
     pmrem.dispose()
     return t
-  }, [gl])
-  useEffect(() => () => env.dispose(), [env])
+  }, [gl, software])
+  useEffect(() => () => env?.dispose(), [env])
   const uniforms = useMemo(() => {
     const u = (): SimUniforms => ({
       simMap: { value: null },
@@ -597,11 +609,11 @@ export function SimStockLayer({
   }, [look, palette])
   const materials = useMemo(
     () => ({
-      top: simMaterial('top', uniforms.top, env, look.reflect),
-      bottom: simMaterial('bottom', uniforms.bottom, env, look.reflect),
-      wall: simMaterial('wall', uniforms.wall, env, look.reflect),
+      top: simMaterial('top', uniforms.top, env, look.reflect, software),
+      bottom: simMaterial('bottom', uniforms.bottom, env, look.reflect, software),
+      wall: simMaterial('wall', uniforms.wall, env, look.reflect, software),
     }),
-    [uniforms, env, look.reflect],
+    [uniforms, env, look.reflect, software],
   )
   useEffect(
     () => () => {
