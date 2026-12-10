@@ -70,6 +70,17 @@ export interface FieldDrafts {
 }
 
 /** The Shape Editor's per-window state (task U1): the selected item of the selected shape. */
+/**
+ * DF472: how the Shape Editor's segment rows take their end (per window, never saved): each row's
+ * mode by `shapeId/item/segment`, the last mode chosen (a new row starts in it) and the angle
+ * reference of a line's angle.
+ */
+export interface SegmentEntry {
+  readonly rows: Readonly<Record<string, 'coords' | 'size'>>
+  readonly last: 'coords' | 'size'
+  readonly angle: 'absolute' | 'relative'
+}
+
 export interface ShapeEditorState {
   readonly shapeId: string
   /** The selected item's index (its fields, handles and dashed outline). */
@@ -211,6 +222,8 @@ export interface UiState {
   /** Shape Editor (task U1): selected item and segment, null outside the editor. */
   readonly shapeEditor: ShapeEditorState | null
   selectShapeItem(shapeId: string, item: number, segment?: number | null): void
+  readonly segmentEntry: SegmentEntry
+  setSegmentEntry(entry: SegmentEntry): void
   /** "Show items": every item's outline drawn thinly (per window, no command). */
   readonly showShapeItems: boolean
   setShowShapeItems(show: boolean): void
@@ -515,6 +528,8 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     shapeEditor: null,
     selectShapeItem: (shapeId, item, segment = null) =>
       set({ shapeEditor: { shapeId, item, segment } }),
+    segmentEntry: { rows: {}, last: 'coords', angle: 'absolute' },
+    setSegmentEntry: (segmentEntry) => set({ segmentEntry }),
     showShapeItems: false,
     setShowShapeItems: (showShapeItems) => set({ showShapeItems }),
     shapePreview: null,

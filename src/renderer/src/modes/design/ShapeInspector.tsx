@@ -8,7 +8,7 @@
 // docs/modes/design-v0.3.md#shape-definition
 import { Quantity } from '../../../../core/quantity/quantity'
 import { onlyIncomplete } from '../../../../core/design/shape'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ShapeDTO, ShapeItemDTO, ShapeOp } from '../../../../core/design/shape.dto'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { QuantityKind } from '../../../../core/quantity/units'
@@ -59,6 +59,7 @@ import {
   itemSources,
   liveSource,
   newItemArgs,
+  newItemPlace,
   numberAtPath,
   type DrawnItemKind,
 } from './shape-model'
@@ -228,8 +229,12 @@ export function ShapeInspector({
     ;(list[0] as { op: ShapeOp }).op = 'add'
     return sendItems(list, Math.max(0, Math.min(index, list.length - 1)))
   }
-  const addItem = (kind: DrawnItemKind) =>
-    void sendItems([...sources(), newItemArgs(kind, part.units)], shape.items.length)
+  // DF477: beside what is there, not on the path's start at the origin
+  const addItem = (kind: DrawnItemKind) => {
+    const numbers = shape.items.flatMap((i) => itemNumbers(i) ?? [])
+    const at = newItemPlace(numbers, kind, part.units)
+    void sendItems([...sources(), newItemArgs(kind, part.units, at)], shape.items.length)
+  }
   // "Add item" → "Offset…" (U3): the dialog picks the source, distance and direction
   const [offsetOpen, setOffsetOpen] = useState(false)
   const addEntries: MenuEntry[] = [
@@ -569,6 +574,12 @@ function tipOf(key: string): (typeof t.tips)[keyof typeof t.tips] | undefined {
   return key in t.tips ? t.tips[key as keyof typeof t.tips] : undefined
 }
 
+/**
+ * DF471: the segment row's strip where its cells' support areas render (errors, the echo, Not
+ * applied), the row's width; null until mounted. Outside a row (undefined) they stay under the box.
+ */
+export const CellSupportHost = createContext<HTMLElement | null | undefined>(undefined)
+
 /** One quantity field of the selected item (`path` inside the item: `center.0`, `length`). */
 export function ItemQuantity({
   ctx,
@@ -579,6 +590,7 @@ export function ItemQuantity({
   optional = false,
   compact = false,
   derived = false,
+  adjust = 'popover',
 }: {
   ctx: ItemEditContext
   path: readonly (string | number)[]
@@ -588,10 +600,15 @@ export function ItemQuantity({
   icon?: FieldIconName
   /** Absent means 0 (rotation, polygon corner radius): an emptied field commits 0. */
   optional?: boolean
-  /** A segment table cell: no illustration, the label for screen readers only. */
+  /**
+   * A segment row cell: no illustration, the label for screen readers only, its support area in
+   * the row's strip (DF471); the unit and the adjust panel as any field (DF470).
+   */
   compact?: boolean
   /** The value follows other fields (a Round corner radius, DF120): shown read-only. */
   derived?: boolean
+  /** DF475: the adjust panel in the flow (a field inside a popover). */
+  adjust?: 'popover' | 'inline'
 }): React.JSX.Element {
   const key = path.join('.')
   let q: unknown = ctx.dto
@@ -608,6 +625,7 @@ export function ItemQuantity({
   // DF482: a command error is about the refused text; once the field's own text does not read,
   // its own error replaces it instead of stacking under it
   const [ownError, setOwnError] = useState(false)
+  const host = useContext(CellSupportHost)
   const error = ownError ? undefined : ctx.errors?.byField.get(key)
   const messages: FieldMessage[] = error
     ? [{ id: `error:${key}`, severity: 'error', text: error }]
@@ -633,8 +651,12 @@ export function ItemQuantity({
     messages,
     ...(ctx.part.table ? { resolver: ctx.part.table.resolver(0) } : {}),
     ...(icon && !compact ? { illustration: <FieldIcon name={icon} /> } : {}),
-    ...(compact ? { className: styles['cellInput'], dense: true } : {}),
+    // DF470: a cell keeps the unit and the adjust panel; DF471: its messages span the row
+    ...(compact
+      ? { className: styles['cellInput'], ...(host !== undefined ? { supportHost: host } : {}) }
+      : {}),
     ...(derived ? { readOnly: true } : {}),
+    adjust,
     // DF117/DF449: a refused text stays as "Not applied"; back to the stored value ends the refusal
     ...(ctx.refused?.key === key ? { pending: ctx.refused.source } : {}),
     onRevert: ctx.revert,

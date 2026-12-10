@@ -267,12 +267,32 @@ export const shapeMessages = {
     direction: 'Direction',
     large: 'Large arc',
     fillet: 'Fillet',
+    /** DF472, DF473: a segment entered by its size. */
+    length: 'Length',
+    angle: 'Angle',
+    sweep: 'Sweep',
+    arcLength: 'Arc length',
     /** The short labels in front of a segment's fields (DF320); the long ones name the fields. */
-    short: { x: 'X', y: 'Y', radius: 'R' },
+    short: { x: 'X', y: 'Y', radius: 'R', length: 'L', angle: 'A', turn: 'Δ', sweep: 'θ' },
     types: { line: 'Line', arc: 'Arc', tangentArc: 'Tangent arc' },
     cw: 'CW',
     ccw: 'CCW',
     add: 'Add segment',
+    /** DF474: what each Add segment entry adds (its tooltip). */
+    addDescriptions: {
+      line: 'A straight segment to a new point',
+      arc: 'A curve of a set radius to a new point',
+      tangentArc: 'Curves on from the segment before, without a kink',
+    },
+    needsBefore: 'Needs a segment before it',
+    /** DF472: a row's size entry toggle (pressed: Length and Angle instead of End X and Y). */
+    bySize: (k: number) => `Segment ${k} by size`,
+    /** DF472: the angle's reference toggle (pressed: turned from the previous segment). */
+    angleRelative: 'Angle from the previous segment',
+    sweepRange: 'More than 0° and less than 360°',
+    positive: 'Must be greater than 0',
+    /** DF475: the fillet popover of a row's end point (or the start). */
+    filletOf: (row: string) => `Fillet of ${row}`,
     /** The path's first row (DF320): its start point; never removed. */
     start: 'Start',
     startRow: 'Start point',
@@ -314,6 +334,26 @@ export const shapeMessages = {
         what: '[[fillet|Rounds]] the corner at the segment’s end point into the next segment.',
         unset: '0, a sharp corner',
         more: { article: 'shape-editor', anchor: 'fillets' },
+      },
+      length: {
+        what: 'How long the line is; its end point moves along its angle, later points stay.',
+        more: { article: 'shape-editor', anchor: 'by-size' },
+      },
+      angle: {
+        what: 'The line’s direction, counter-clockwise from +X.',
+        more: { article: 'shape-editor', anchor: 'by-size' },
+      },
+      turn: {
+        what: 'The line’s direction, turned counter-clockwise from where the segment before ends.',
+        more: { article: 'shape-editor', anchor: 'by-size' },
+      },
+      sweep: {
+        what: 'How far the arc turns round its centre, from its start; over 180° is the large arc.',
+        more: { article: 'shape-editor', anchor: 'by-size' },
+      },
+      arcLength: {
+        what: 'The length along the arc; changes its sweep at the same radius.',
+        more: { article: 'shape-editor', anchor: 'by-size' },
       },
     } satisfies Record<string, HelpTip>,
   },

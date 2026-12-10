@@ -14,7 +14,7 @@ The flat view shows the shape in its [[shapes#shape-frame|shape frame]], or flat
 
 ## Segments
 
-A path item is a start point and a list of segments, one row each. A new path is its **Start** row only: **Add segment** adds a short line after the selected row, placed where it crosses nothing, and the path draws once it has segments (a closed path needs at least two). The Start row stays; any segment can be removed. Each row has:
+A path item is a start point and a list of segments, one row each. A new path is its **Start** row only: **Add segment** (the + of the Segments group) lists **Line**, **Arc** and **Tangent arc**; the chosen segment goes after the selected row, short and placed where it crosses nothing, and the path draws once it has segments (a closed path needs at least two). The Start row stays; any segment can be removed. Each row has:
 
 - **Type**: a **Line** goes straight to its end point; an **Arc** curves to it with a radius; a **Tangent arc** curves on in the direction of the segment before, so the joint has no kink ([[tangent-arc]]).
 - **End X**, **End Y**: where the segment ends, in the shape frame. The next segment starts there.
@@ -22,11 +22,21 @@ A path item is a start point and a list of segments, one row each. A new path is
 - **Direction**: whether the arc turns clockwise (CW) or counter-clockwise (CCW) from its start to its end.
 - **Large arc**: two arcs of one radius join the same two ends, a short one and a long one; this takes the long one.
 
-Only an arc shows Radius, Direction and Large arc. Point at a short label (X, Y, R) for its meaning. In a narrow inspector the end point takes a second line; wider, it sits beside the type. Drag a row by its grip to reorder.
+Only an arc shows Radius, Direction and Large arc. Point at a short label (X, Y, R) for its meaning. Each value has its unit and, while it has focus, a panel with − and + and the step size. A message about a value runs under the whole row. In a narrow inspector the end point takes a second line; wider, it sits beside the type. Drag a row by its grip to reorder.
+
+## By size
+
+The ruler button of a row switches it between its end point and its size:
+
+- **Line**: **L**, its length, and its angle. **A** is the angle counter-clockwise from +X; click it for **Δ**, the turn from the direction the segment before ends in (90 is a left turn, −90 a right turn).
+- **Arc**: **θ**, its sweep, how far it turns round its centre (over 180° is the large arc), and **L**, its length along the arc. R keeps the sweep.
+- **Tangent arc**: **R** and **θ**.
+
+A size moves the segment's end point; the start and the direction the segment leaves it stay. Later points keep their coordinates, so the next segment changes instead. A new segment starts the way you last chose.
 
 ## Fillets
 
-A fillet rounds the corner at a segment's end point into the next segment with an arc of the given radius ([[fillet]]); 0 keeps the corner sharp. A row's fillet button shows its fillet field. **Fillet at start** rounds the corner where a closed path's closing line meets the first segment.
+A fillet rounds the corner at a segment's end point into the next segment with an arc of the given radius ([[fillet]]); 0 keeps the corner sharp. A row's fillet button opens its fillet: switch it on for a radius that fits the corner, or type a radius. The selected segment's fillet shows in the view next to the corner it rounds. **Fillet at start** rounds the corner where a closed path's closing line meets the first segment.
 
 Fillets are how a path gets the inside corners a tool can cut: an end mill cannot cut an inside corner tighter than its radius ([[inside-corner-radius]]). Use at least 1.6 mm for a 1/8″ (3.175 mm) end mill and 3.2 mm for a 1/4″ one; a little more than the tool radius lets the tool turn without slowing at every corner.
 

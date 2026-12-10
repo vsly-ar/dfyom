@@ -16,6 +16,7 @@ import {
   itemNumbers,
   liveSource,
   newItemArgs,
+  newItemPlace,
   newSegment,
   niceStep,
   numberAtPath,
@@ -107,6 +108,19 @@ describe('shape model', () => {
       segments: [],
       closed: true,
     })
+  })
+
+  it('places a new item beside the items there, not on the path start (DF477)', () => {
+    // nothing yet: the origin
+    expect(newItemPlace([], 'circle', 'mm')).toEqual([0, 0])
+    // a 40 × 20 path from the origin whose arc reaches x 50: a circle (Ø 20) right of it, a
+    // grid step's gap, at mid-height
+    const p = itemNumbers(path)!
+    expect(newItemPlace([p], 'circle', 'mm')).toEqual([70, 10])
+    // a new path starts at the bottom right
+    expect(newItemPlace([p], 'path', 'mm')).toEqual([60, 0])
+    // the args carry it, in the project unit
+    expect(newItemArgs('circle', 'inch', [25.4, 12.7])).toMatchObject({ center: ['1', '0.5'] })
   })
 
   it('gives a dragged field the number under the pointer (DF321)', () => {

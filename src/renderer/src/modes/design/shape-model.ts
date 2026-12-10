@@ -17,6 +17,7 @@ import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { UNITS } from '../../../../core/quantity/units'
 import type { Issue } from '../../../../shared/errors/app-error'
 import { isFormula, quantityOf } from './model'
+import { segmentGeometry } from './segment-size'
 
 export type ItemNumbers = ShapeItem<number>
 export type ItemSources = ShapeItem<string>
@@ -185,11 +186,18 @@ const len = (mm: number, units: UnitSystem): string =>
 /** The kinds drawn from scratch (an offset item needs a source shape: "Offset…", task U3). */
 export type DrawnItemKind = Exclude<ShapeItemKind, 'offset'>
 
-/** Items a new shape (or a new item of a shape) starts with, as command args (a path: empty, DF320). */
-export function newItemArgs(kind: DrawnItemKind, units: UnitSystem): Record<string, unknown> {
+/**
+ * Items a new shape (or a new item of a shape) starts with, as command args (a path: empty, DF320).
+ * `at`: where its centre (a path: its start) goes, in mm; the origin by default.
+ */
+export function newItemArgs(
+  kind: DrawnItemKind,
+  units: UnitSystem,
+  at: readonly [number, number] = [0, 0],
+): Record<string, unknown> {
   const l = (mm: number) => len(mm, units)
   const inch = units === 'inch'
-  const centre = ['0', '0']
+  const centre = [l(at[0]), l(at[1])]
   switch (kind) {
     case 'rectangle':
       return {
@@ -206,8 +214,75 @@ export function newItemArgs(kind: DrawnItemKind, units: UnitSystem): Record<stri
       return { kind, center: centre, sides: '6', diameter: inch ? '1.25' : l(30) }
     case 'path':
       // DF320: a new path is its start point only; "Add segment" draws it segment by segment
-      return { kind, start: ['0', '0'], segments: [], closed: true }
+      return { kind, start: centre, segments: [], closed: true }
   }
+}
+
+/** Half the width (X) of a new item of `kind` as `newItemArgs` makes it (mm; a path: 0). */
+function newItemHalfWidth(kind: DrawnItemKind, units: UnitSystem): number {
+  const inch = units === 'inch'
+  switch (kind) {
+    case 'rectangle':
+    case 'obround':
+      return inch ? 0.75 * 25.4 : 20
+    case 'circle':
+      return inch ? 0.375 * 25.4 : 10
+    case 'polygon':
+      return inch ? 0.625 * 25.4 : 15
+    case 'path':
+      return 0
+  }
+}
+
+/** The points that bound an item (mm), roughly: centres ± their reach, a path's points. */
+function itemReach(item: ItemNumbers): P2[] {
+  const box = (c: readonly [number, number], r: number): P2[] => [
+    [c[0] - r, c[1] - r],
+    [c[0] + r, c[1] + r],
+  ]
+  switch (item.kind) {
+    case 'rectangle':
+    case 'obround':
+      return box(item.center, Math.hypot(item.length, item.width) / 2)
+    case 'circle':
+    case 'polygon':
+      return box(item.center, item.diameter / 2)
+    case 'path':
+      // an arc reaches as far as its circle (a rough bound is enough here)
+      return [
+        item.start,
+        ...segmentGeometry(item).flatMap((g) =>
+          g.circle === undefined ? [g.to] : [g.to, ...box(g.circle.centre, g.circle.radius)],
+        ),
+      ]
+    case 'offset':
+      return []
+  }
+}
+
+/**
+ * Where a new item goes (hardening DF477, UX research 2026-12-10 B9: new items landed at the
+ * origin, on the path's start and its handles): beside the shape's items, to their right with a
+ * grid step's gap, centred on their height (a path: its start at their bottom right); the origin
+ * when there is nothing yet. Rounded to the grid step (10 mm, 1/2″). mm.
+ */
+export function newItemPlace(
+  items: readonly ItemNumbers[],
+  kind: DrawnItemKind,
+  units: UnitSystem,
+): [number, number] {
+  const points = items.flatMap(itemReach)
+  if (points.length === 0) return [0, 0]
+  const xs = points.map((p) => p[0])
+  const ys = points.map((p) => p[1])
+  const step = units === 'mm' ? 10 : 12.7
+  const snap = (v: number) => Math.ceil(v / step - 1e-9) * step
+  const half = newItemHalfWidth(kind, units)
+  const right = snap(Math.max(...xs) + step)
+  const x = kind === 'path' ? right : right + half
+  const mid = (Math.min(...ys) + Math.max(...ys)) / 2
+  const y = kind === 'path' ? Math.min(...ys) : Math.round(mid / step) * step
+  return [+x.toFixed(6), +y.toFixed(6)]
 }
 
 type P2 = readonly [number, number]
@@ -253,6 +328,23 @@ export function newSegment(
   after: number,
   units: UnitSystem,
 ): ShapeSegment<string> {
+  const at = Math.max(-1, Math.min(after, path.segments.length - 1))
+  const pick = newSegmentEnd(path, after, units)
+  const source = (k: number, axis: 0 | 1, mm: number) =>
+    dragSource(
+      k < 0 ? dto.start[axis] : (dto.segments[k]?.to[axis] ?? dto.start[axis]),
+      mm,
+      units === 'mm' ? 0.01 : 0.0254,
+    )
+  return { kind: 'line', to: [source(at, 0, pick[0]), source(at, 1, pick[1])] }
+}
+
+/** Where `newSegment` ends (mm). */
+export function newSegmentEnd(
+  path: Extract<ItemNumbers, { kind: 'path' }>,
+  after: number,
+  units: UnitSystem,
+): P2 {
   const n = path.segments.length
   const at = Math.max(-1, Math.min(after, n - 1))
   const end = (k: number): P2 => (k < 0 ? path.start : (path.segments[k]?.to ?? path.start))
@@ -301,13 +393,7 @@ export function newSegment(
     next !== undefined && far(p, next)
       ? [(p[0] + next[0]) / 2, (p[1] + next[1]) / 2]
       : [p[0] - ay * step, p[1] + ax * step]
-  const source = (k: number, axis: 0 | 1, mm: number) =>
-    dragSource(
-      k < 0 ? dto.start[axis] : (dto.segments[k]?.to[axis] ?? dto.start[axis]),
-      mm,
-      units === 'mm' ? 0.01 : 0.0254,
-    )
-  return { kind: 'line', to: [source(at, 0, pick[0]), source(at, 1, pick[1])] }
+  return pick
 }
 
 /** A segment of another type with the same end point (an arc's radius: the chord, so it is valid). */

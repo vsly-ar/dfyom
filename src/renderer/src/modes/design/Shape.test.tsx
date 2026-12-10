@@ -153,6 +153,15 @@ async function pressKey(
 }
 
 const inspector = () => within(editorWindow).getByRole('complementary', { name: 'Inspector' })
+
+/** "Add segment" ▾ `kind` (DF474: a menu of the segment types). */
+async function addSegment(
+  user: { keyboard(text: string): Promise<void>; click(el: Element): Promise<void> },
+  kind = 'Line',
+): Promise<void> {
+  await pressKey(user, within(inspector()).getByRole('button', { name: 'Add segment' }))
+  await user.click(await screen.findByRole('menuitem', { name: kind }))
+}
 /** The Shape Editor window's shape list. */
 const shapesList = () => within(editorWindow).getByRole('navigation', { name: 'Shapes' })
 const editor = () => screen.getByRole('region', { name: 'Shape Editor' })
@@ -504,9 +513,11 @@ describe('shape editor', () => {
   })
 
   /** A new path (empty, DF320) with three segments added by "Add segment". */
-  async function pathOfThree(user: { click(el: Element): Promise<void> }) {
-    const add = within(inspector()).getByRole('button', { name: 'Add segment' })
-    for (let k = 0; k < 3; k++) await user.click(add)
+  async function pathOfThree(user: {
+    click(el: Element): Promise<void>
+    keyboard(text: string): Promise<void>
+  }) {
+    for (let k = 0; k < 3; k++) await addSegment(user)
     return within(inspector()).getByRole('list', { name: /Segments of Path 1/ })
   }
 
@@ -537,10 +548,9 @@ describe('shape editor', () => {
   it('Add segment on a closed square adds a real segment every time (DF353)', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Path')
-    const add = within(inspector()).getByRole('button', { name: 'Add segment' })
     const segs = () => (shape().items[0] as { segments: unknown[] }).segments
     for (let k = 1; k <= 6; k++) {
-      await user.click(add)
+      await addSegment(user)
       await waitFor(() => expect(segs()).toHaveLength(k))
     }
     expect(within(inspector()).queryByText('Does not resolve')).toBeNull()
@@ -560,6 +570,160 @@ describe('shape editor', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(within(editor()).queryByTestId('shape-invalid')).toBeNull())
     expect(within(inspector()).queryByText('The closed path crosses itself')).toBeNull()
+  })
+
+  it('segment cells have the unit and the adjust panel; their errors span the row (DF470, DF471)', async () => {
+    const { user, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Arc' }))
+    const r = await within(inspector()).findByLabelText('Segment 2 Radius', { selector: 'input' })
+    // focus opens the adjust panel, as on any value field; the box shows its unit
+    act(() => r.focus())
+    expect(await screen.findByRole('dialog', { name: 'Adjust Segment 2 Radius' })).toBeVisible()
+    expect(r.closest('[class*="wrap"]')).toHaveTextContent('mm')
+    // a radius below half the chord: the message in the row's strip, not under the narrow box
+    await retype(user, r, '1{Enter}')
+    const message = await within(inspector()).findByText('Must be at least half the chord')
+    const strip = message.closest('[data-hosted]')
+    expect(strip).not.toBeNull()
+    expect(strip!.parentElement!.closest('li')).toBe(r.closest('li'))
+    expect(r.closest('[data-kind="value"]')!.contains(message)).toBe(false)
+    await user.keyboard('{Escape}{Escape}')
+  })
+
+  it('"Add segment" is a menu of the segment types; a tangent arc needs one before it (DF474)', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await pressKey(user, within(inspector()).getByRole('button', { name: 'Add segment' }))
+    const menu = await screen.findByRole('menu', { name: 'Add segment' })
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((i) => i.getAttribute('aria-disabled') === 'true'),
+    ).toEqual([false, false, true])
+    expect(within(menu).getByRole('menuitem', { name: /^Tangent arc/ })).toHaveTextContent(
+      'Needs a segment before it',
+    )
+    await user.click(within(menu).getByRole('menuitem', { name: /^Arc/ }))
+    await waitFor(() =>
+      expect((shape().items[0] as { segments: { kind: string }[] }).segments).toEqual([
+        expect.objectContaining({ kind: 'arc', cw: false }),
+      ]),
+    )
+    await addSegment(user, 'Tangent arc')
+    await waitFor(() =>
+      expect(
+        (shape().items[0] as { segments: { kind: string }[] }).segments.map((x) => x.kind),
+      ).toEqual(['arc', 'tangentArc']),
+    )
+  })
+
+  it('takes a line by length and angle, an arc by sweep; later points stay (DF472, DF473)', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    type Seg = { kind: string; to: { source: string }[]; large?: boolean }
+    const segs = () => (shape().items[0] as { segments: Seg[] }).segments
+    const to = (k: number) => segs()[k]!.to.map((q) => Number(q.source))
+    await waitFor(() => expect(to(2)).toEqual([0, 10]))
+    const size = within(inspector()).getByRole('button', { name: 'Segment 1 by size' })
+    await user.click(size)
+    expect(size).toHaveAttribute('aria-pressed', 'true')
+    expect(field('Segment 1 Length')).toHaveValue('10')
+    expect(field('Segment 1 Angle')).toHaveValue('0')
+    expect(
+      within(inspector()).queryByLabelText('Segment 1 End X', { selector: 'input' }),
+    ).toBeNull()
+    await retype(user, field('Segment 1 Length'), '25{Enter}')
+    await waitFor(() => expect(to(0)).toEqual([25, 0]))
+    // later points keep their coordinates
+    expect(to(1)).toEqual([10, 10])
+    await retype(user, field('Segment 1 Angle'), '-30{Enter}')
+    await waitFor(() => expect(to(0)[1]).toBe(-12.5))
+    expect(to(0)[0]).toBeCloseTo(25 * Math.cos(Math.PI / 6), 3)
+    // the angle turned from the segment before (segment 2: from (0, 25) to (10, 10))
+    await user.click(within(inspector()).getByRole('button', { name: 'Segment 2 by size' }))
+    const turn = within(inspector()).getAllByRole('button', {
+      name: 'Angle from the previous segment',
+    })[1]!
+    await user.click(turn)
+    expect(turn).toHaveAttribute('aria-pressed', 'true')
+    expect(turn).toHaveTextContent('Δ')
+    const turned = Number((field('Segment 2 Angle') as HTMLInputElement).value)
+    // heading −30°, then from the end of segment 1 to (10, 10)
+    const heading = (Math.atan2(10 + 12.5, 10 - to(0)[0]!) * 180) / Math.PI
+    expect(turned).toBeCloseTo(heading + 30, 2)
+    // segment 3 becomes an arc (R its chord, 10: a 60° sweep) and is entered by sweep
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 3 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Arc' }))
+    await waitFor(() => expect(segs()[2]!.kind).toBe('arc'))
+    await user.click(within(inspector()).getByRole('button', { name: 'Segment 3 by size' }))
+    expect(field('Segment 3 Sweep')).toBeVisible()
+    expect(within(inspector()).queryByRole('checkbox', { name: 'Segment 3 Large arc' })).toBeNull()
+    expect(Number((field('Segment 3 Sweep') as HTMLInputElement).value)).toBeCloseTo(60, 3)
+    await retype(user, field('Segment 3 Sweep'), '90{Enter}')
+    // round its centre (5, 10 − 5√3) by 90° from (10, 10); not the large arc
+    await waitFor(() => expect(to(2)[0]).toBeCloseTo(5 - 5 * Math.sqrt(3), 3))
+    expect(to(2)[1]).toBeCloseTo(10 - 5 * Math.sqrt(3) + 5, 3)
+    expect(segs()[2]!.large).toBe(false)
+    // a new row starts in the mode last chosen (by size)
+    await addSegment(user)
+    await waitFor(() => expect(segs()).toHaveLength(4))
+    expect(within(inspector()).getByRole('button', { name: 'Segment 4 by size' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it("opens a row's fillet in a popover: on, a radius with inline steps, off (DF475)", async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    type Path = { fillets?: { vertex: number; radius: { source: string } }[] }
+    const fillets = () => (shape().items[0] as Path).fillets ?? []
+    const button = within(inspector()).getByRole('button', {
+      name: 'Fillet at the end of Segment 1',
+    })
+    await user.click(button)
+    const pop = await screen.findByRole('dialog', { name: 'Fillet of Segment 1' })
+    // no row expansion: nothing new in the inspector
+    expect(
+      within(inspector()).queryByLabelText('Segment 1 Fillet', { selector: 'input' }),
+    ).toBeNull()
+    await user.click(within(pop).getByRole('switch', { name: 'Segment 1 Fillet' }))
+    await waitFor(() =>
+      expect(fillets()).toEqual([
+        { vertex: 1, radius: expect.objectContaining({ source: '1.6' }) },
+      ]),
+    )
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+    // the radius's adjust steps sit in the popover, not in a popover of their own
+    const radius = within(pop).getByLabelText('Segment 1 Fillet', { selector: 'input' })
+    expect(within(pop).getByRole('group', { name: 'Adjust Segment 1 Fillet' })).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: 'Adjust Segment 1 Fillet' })).toBeNull()
+    await retype(user, radius, '2.5{Enter}')
+    await waitFor(() => expect(fillets()[0]!.radius.source).toBe('2.5'))
+    await user.click(within(pop).getByRole('button', { name: 'Increase' }))
+    await waitFor(() => expect(Number(fillets()[0]!.radius.source)).toBeGreaterThan(2.5))
+    await user.click(within(pop).getByRole('switch', { name: 'Segment 1 Fillet' }))
+    await waitFor(() => expect(fillets()).toEqual([]))
+  })
+
+  it('adds a new item beside the shape, not on the path start at the origin (DF477)', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    await waitFor(() =>
+      expect((shape().items[0] as { segments: unknown[] }).segments).toHaveLength(3),
+    )
+    await pressKey(user, within(inspector()).getByRole('button', { name: 'Add item' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Circle' }))
+    await waitFor(() => expect(shape().items).toHaveLength(2))
+    const centre = (shape().items[1] as { center: { source: string }[] }).center
+    // the 10 mm square: right of it with a 10 mm gap, Ø 20, at mid-height
+    expect(centre.map((q) => Number(q.source))).toEqual([30, 10])
   })
 
   it('moves a segment with Alt+arrows and removes it with Delete on its number', async () => {
@@ -750,8 +914,7 @@ describe('shape editor', () => {
       'true',
     )
     await user.keyboard('{Escape}')
-    for (let k = 0; k < 2; k++)
-      await user.click(within(inspector()).getByRole('button', { name: 'Add segment' }))
+    for (let k = 0; k < 2; k++) await addSegment(user)
     await waitFor(() =>
       expect((shape(1).items[0] as { segments: unknown[] }).segments).toHaveLength(2),
     )

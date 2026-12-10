@@ -76,11 +76,15 @@ test('shape editor: an empty path built segment by segment; rows reorder; the in
   await shots(win, 'empty')
 
   // ── Add segment three times: a closed loop of lines ──────────────────────────────────────
-  const add = inspector.getByRole('button', { name: 'Add segment' })
-  await add.click()
+  // DF474: Add segment is a menu of the segment types
+  const add = async () => {
+    await inspector.getByRole('button', { name: 'Add segment' }).click()
+    await win.getByRole('menuitem', { name: /^Line/ }).click()
+  }
+  await add()
   await expect(rows).toHaveCount(1)
-  await add.click()
-  await add.click()
+  await add()
+  await add()
   await expect(rows).toHaveCount(3)
   await setField(inspector, 'Segment 1 End X', '40')
   await setField(inspector, 'Segment 2 End X', '40')
@@ -149,11 +153,14 @@ test('shape editor: an empty path built segment by segment; rows reorder; the in
   await inspector.getByRole('switch', { name: 'Closed' }).click()
   await expect(inspector.getByRole('switch', { name: 'Closed' })).toBeChecked()
 
-  // ── the fillet at the start is revealed on demand ────────────────────────────────────────
+  // ── the fillet at the start opens in a popover by its button (DF475) ──────────────────────
   await expect(input(start, 'Fillet at start')).toHaveCount(0)
   await start.getByRole('button', { name: 'Fillet at start' }).click()
-  await setField(start, 'Fillet at start', '2')
-  await expect(input(start, 'Fillet at start')).toHaveValue(/^2/)
+  const pop = win.getByRole('dialog', { name: 'Fillet of Start point' })
+  await setField(pop, 'Fillet at start', '2')
+  await expect(input(pop, 'Fillet at start')).toHaveValue(/^2/)
+  await win.keyboard.press('Escape')
+  await expect(pop).toHaveCount(0)
   await expect(inspector.getByText('Does not resolve', { exact: true })).toHaveCount(0)
 
   // ── the inspector resizes by its handle; a double-click resets it ────────────────────────
