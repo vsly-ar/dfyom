@@ -219,7 +219,20 @@ export function ShapeEditorWindow(): React.JSX.Element {
             />
           </Toolbar>
           {shown === undefined ? null : (
-            <span className={styles['part']}>{w.part(shown.dto.name)}</span>
+            // DF495: part › shape, so the toolbar says what is being edited
+            <p className={styles['crumbs']} data-testid="shape-editor-crumbs">
+              <span className={styles['srOnly']}>{w.crumbPart} </span>
+              <span className={styles['part']}>{shown.dto.name}</span>
+              {shape === undefined ? null : (
+                <>
+                  <span className={styles['crumbSep']} aria-hidden="true">
+                    ›
+                  </span>
+                  <span className={styles['srOnly']}>, {w.crumbShape} </span>
+                  <span className={styles['shapeName']}>{shape.name}</span>
+                </>
+              )}
+            </p>
           )}
           <span className={styles['spacer']} />
           <div className={styles['machine']}>

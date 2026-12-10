@@ -62,7 +62,9 @@ export const shapeMessages = {
     title: (project: string | null) => (project === null ? 'Shapes' : `Shapes · ${project}`),
     toolbar: 'Shape Editor toolbar',
     edit: 'Edit',
-    part: (name: string) => `Part: ${name}`,
+    /** DF495: the toolbar's "Lid › Knob" (part › shape), read as "Part Lid, shape Knob". */
+    crumbPart: 'Part',
+    crumbShape: 'shape',
     list: 'Shapes',
     view: 'Shape view',
     noShape: 'No shape chosen',

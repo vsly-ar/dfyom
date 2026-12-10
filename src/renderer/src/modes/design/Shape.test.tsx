@@ -1037,6 +1037,18 @@ describe('shape editor', () => {
     await waitFor(() => expect(field('Length')).toHaveValue('60'))
   })
 
+  it('names the part and the edited shape in its toolbar (DF495)', async () => {
+    const { part, addShape } = await renderShapes()
+    await addShape('Rectangle')
+    const toolbar = within(editorWindow).getByRole('banner', { name: 'Shape Editor toolbar' })
+    const crumbs = await within(toolbar).findByTestId('shape-editor-crumbs')
+    await waitFor(() =>
+      expect(crumbs).toHaveTextContent(`Part ${part().name}›, shape Shape 1`, {
+        normalizeWhitespace: true,
+      }),
+    )
+  })
+
   it('tints the operations using the edited shape in the project window until it closes (DF94)', async () => {
     const { d, part, bridge, project } = await renderShapes()
     const partId = part().id

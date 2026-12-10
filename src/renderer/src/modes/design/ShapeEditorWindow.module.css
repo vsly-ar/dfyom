@@ -23,11 +23,46 @@
   min-height: calc(var(--control-md) + var(--space-2) * 2);
 }
 
-.part {
+/* DF495: "Part › Shape": the part muted, the edited shape in the text colour; each name gives
+   way with an ellipsis, the shape's last */
+.crumbs {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.part,
+.shapeName {
   min-width: 0;
   overflow: hidden;
-  color: var(--text-muted);
   text-overflow: ellipsis;
+}
+
+.part {
+  flex: 0 3 auto;
+  color: var(--text-muted);
+}
+
+.crumbSep {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.shapeName {
+  flex: 0 1 auto;
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
