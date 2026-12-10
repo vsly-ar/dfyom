@@ -106,11 +106,33 @@ async function measure(page: Page, label: string, ms: number): Promise<void> {
       proto['__df437'] = true
       for (const name of ['clear', 'drawElements', 'drawArrays', 'drawElementsInstanced']) {
         const orig = proto[name] as (...a: unknown[]) => unknown
-        proto[name] = function (this: unknown, ...a: unknown[]) {
+        const ids = new WeakMap<object, number>()
+        let nextId = 0
+        proto[name] = function (this: Record<string, unknown>, ...a: unknown[]) {
           const c = (g['__probe'] as { gl: { clears: number; draws: number } }).gl
           if (name === 'clear') c.clears++
           else c.draws++
-          return orig.apply(this, a)
+          const timing = g['__df437Timing'] as Map<string, number[]> | undefined
+          if (timing === undefined) return orig.apply(this, a)
+          const finish = () => (this['finish'] as () => void).call(this)
+          const getParameter = this['getParameter'] as (p: number) => unknown
+          finish()
+          const t = performance.now()
+          const r = orig.apply(this, a)
+          finish()
+          const dt = performance.now() - t
+          const prog = getParameter.call(this, 0x8b8d) as object | null
+          let id = prog === null ? -1 : ids.get(prog)
+          if (prog !== null && id === undefined) ids.set(prog, (id = nextId++))
+          const n = name === 'drawArrays' ? a[2] : name === 'clear' ? 0 : a[1]
+          const w = (this['drawingBufferWidth'] as number) ?? 0
+          const h = (this['drawingBufferHeight'] as number) ?? 0
+          const key = `${name} prog${id} n${String(n)} ${w}x${h}`
+          const e = timing.get(key) ?? [0, 0]
+          e[0]! += 1
+          e[1]! += dt
+          timing.set(key, e)
+          return r
         }
       }
     }
@@ -225,4 +247,17 @@ test('DF437 probe: renderer load during a simulated run @run', async ({ dfyom })
   await measure(page, '5-jogging', 10_000)
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 120_000 })
   await measure(page, '6-idle-after-jog', 5000)
+  // every draw timed with gl.finish() around it: where SwiftShader spends a frame
+  await page.evaluate(() => {
+    ;(globalThis as unknown as Record<string, unknown>)['__df437Timing'] = new Map()
+  })
+  await bridgeCall(page, 'run.machine.jog', { to: [-300, -300, -40], feed: 1000 })
+  await measure(page, '7-jogging-timed', 10_000)
+  const timing = await page.evaluate(() =>
+    [...((globalThis as unknown as Record<string, unknown>)['__df437Timing'] as Map<string, number[]>)]
+      .map(([k, v]) => ({ k, n: v[0]!, ms: Math.round(v[1]!) }))
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, 40),
+  )
+  console.log(`DF437 timing ${JSON.stringify(timing, null, 1)}`)
 })
