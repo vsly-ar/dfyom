@@ -9,7 +9,10 @@ import { toolProfile } from '../../../core/toolpath/tool-profile'
 import { endMill } from '../../../core/toolpath/testing/fixtures'
 import {
   applySimTiles,
+  isSoftwareRenderer,
   patchGeometry,
+  patchStride,
+  SOFTWARE_SURFACE_VERTICES,
   simStockBox,
   simStockMatrix,
   takePending,
@@ -79,6 +82,26 @@ describe('simulated stock surface data (DF227 SM4)', () => {
     const e = applySimTiles(d, other.take(true))
     expect(e).not.toBe(d)
     expect(e.header.id).toBe(2)
+  })
+
+  it('a software renderer draws a coarser patch, within its vertex budget (DF444)', () => {
+    expect(isSoftwareRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))')).toBe(
+      true,
+    )
+    expect(isSoftwareRenderer('llvmpipe (LLVM 19.1.1, 256 bits)')).toBe(true)
+    expect(isSoftwareRenderer('ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro)')).toBe(false)
+    expect(isSoftwareRenderer(undefined)).toBe(false)
+    expect(patchStride({ nu: 4000, nv: 250 }, false)).toBe(1)
+    expect(patchStride({ nu: 100, nv: 100 }, true)).toBe(1)
+    const s = patchStride({ nu: 1000, nv: 1000 }, true)
+    expect(s).toBe(8)
+    expect((1000 / s) ** 2).toBeLessThanOrEqual(SOFTWARE_SURFACE_VERTICES)
+    // the coarse patch spans the same tile: its corners at 0 and 64, its quads `stride` wide
+    const p = patchGeometry(s)
+    expect(p.positions).toHaveLength(9 * 9 * 3)
+    expect(p.index).toHaveLength(8 * 8 * 6)
+    expect(Math.max(...p.positions)).toBe(64)
+    expect([p.positions[3], p.positions[4]]).toEqual([8, 0])
   })
 
   it('the patch is (64 + 1)² vertices and two triangles a cell; tiles are instanced by origin', () => {

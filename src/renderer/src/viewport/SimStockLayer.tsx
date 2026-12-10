@@ -53,7 +53,9 @@ import type { SimStockSource } from '../modes/run/sim-stock-store'
 import { simLook, simLookKey, type SimMaterialRef } from './sim-looks'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import {
+  isSoftwareRenderer,
   patchGeometry,
+  patchStride,
   simStockMatrix,
   takePending,
   tileOrigins,
@@ -473,6 +475,13 @@ export function SimStockLayer({
 }): React.JSX.Element | null {
   const invalidate = useThree((s) => s.invalidate)
   const gl = useThree((s) => s.gl)
+  const software = useMemo(() => {
+    const c = gl.getContext()
+    const info = c.getExtension('WEBGL_debug_renderer_info')
+    return isSoftwareRenderer(
+      info === null ? undefined : String(c.getParameter(info.UNMASKED_RENDERER_WEBGL)),
+    )
+  }, [gl])
   const { source } = stock
   // React re-renders on a new grid only; tiles go straight to the GPU
   const [data, setData] = useState<SimSurfaceData | undefined>(() => source.get())
@@ -630,7 +639,7 @@ export function SimStockLayer({
 
   const patch = useMemo(() => {
     if (nu === undefined || nv === undefined) return undefined
-    const p = patchGeometry()
+    const p = patchGeometry(patchStride({ nu, nv }, software))
     const g = new InstancedBufferGeometry()
     g.setAttribute('position', new BufferAttribute(p.positions, 3))
     g.setIndex(new BufferAttribute(p.index, 1))
@@ -638,7 +647,7 @@ export function SimStockLayer({
     g.setAttribute('simTile', new InstancedBufferAttribute(origins, 2))
     g.instanceCount = origins.length / 2
     return g
-  }, [nu, nv])
+  }, [nu, nv, software])
   const walls = useMemo(() => {
     if (nu === undefined || nv === undefined) return undefined
     const w = wallGeometry({ nu, nv })

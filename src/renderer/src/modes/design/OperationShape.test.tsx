@@ -418,7 +418,7 @@ describe('operation inspector for shapes', () => {
     bridge.handle('design.profile.update', async (args) => {
       await held
       const r = await d.dispatch('design.profile.update', args as never, src)
-      return r.isOk() ? { ok: true, ...r.unwrap() } : { ok: false, code: 'x', message: 'x' }
+      return { ok: true as const, ...r.unwrap() }
     })
     const updates = () => bridge.calls.filter((c) => c.name === 'design.profile.update')
     const before = updates().length
