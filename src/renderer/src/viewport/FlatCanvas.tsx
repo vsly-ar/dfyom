@@ -84,7 +84,8 @@ export function useFlatViewport(opts: {
   margin?: number
   /**
    * DF320: until the user pans or zooms, fit again when the bounds grow out of the view (a path
-   * drawn segment by segment); false while a handle is dragged, so the view holds still.
+   * drawn segment by segment); false while a handle is dragged, so the view holds still. DF465:
+   * bounds within those the drag reached never refit after it (no jump on mouse-up); F does.
    */
   fitOnOverflow?: boolean
 }): FlatViewport {
@@ -99,8 +100,12 @@ export function useFlatViewport(opts: {
     (w: number, h: number): FlatView => fitView(bounds, Math.max(w - inset, w / 3), h, opts.margin),
     [bounds, inset, opts.margin],
   )
+  // DF465: the bounds a drag reached while the view held still; a release inside them never
+  // refits (the drawing jumped under the pointer on mouse-up)
+  const held = useRef<Bounds2 | null>(null)
   const fit = useCallback(() => {
     touched.current = false
+    held.current = null
     setView(fitted(size.width, size.height))
   }, [fitted, size.width, size.height])
   // a new drawing fits again, whatever the user did with the last one
@@ -118,7 +123,11 @@ export function useFlatViewport(opts: {
   // DF320: bounds that left the (untouched) view fit again
   const overflowFit = opts.fitOnOverflow ?? false
   useEffect(() => {
+    if (!overflowFit && bounds !== undefined) held.current = unionBounds(held.current, bounds)
+  }, [bounds, overflowFit])
+  useEffect(() => {
     if (!overflowFit || touched.current || !fitWhen || view === null || bounds === undefined) return
+    if (held.current !== null && boundsWithin(bounds, held.current, 2 / view.scale)) return
     // the view is fitted to the new bounds once, like the size effect above (a guarded refit,
     // not a render cascade: the next run finds the bounds in view)
     if (!boundsInView(bounds, view, Math.max(size.width - inset, size.width / 3), size.height))
@@ -212,6 +221,25 @@ export function FlatGrid({
         <path key={i} d={l.d} data-major={l.major ? '' : undefined} />
       ))}
     </g>
+  )
+}
+
+/** The bounds around `a` (if any) and `b`. */
+export function unionBounds(a: Bounds2 | null, b: Bounds2): Bounds2 {
+  if (a === null) return b
+  return {
+    min: [Math.min(a.min[0], b.min[0]), Math.min(a.min[1], b.min[1])],
+    max: [Math.max(a.max[0], b.max[0]), Math.max(a.max[1], b.max[1])],
+  }
+}
+
+/** Whether `b` lies within `outer` grown by `tol` on every side. */
+export function boundsWithin(b: Bounds2, outer: Bounds2, tol: number): boolean {
+  return (
+    b.min[0] >= outer.min[0] - tol &&
+    b.min[1] >= outer.min[1] - tol &&
+    b.max[0] <= outer.max[0] + tol &&
+    b.max[1] <= outer.max[1] + tol
   )
 }
 

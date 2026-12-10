@@ -4,9 +4,11 @@
 // deselects; Delete in the view removes the selected segment or item; the dimensions overlay.
 // Doc: docs/conventions/ui.md#shape-editor, docs/modes/shape-curves.md#3-flexible-arc-editing
 import { fireEvent, screen } from '@testing-library/react'
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ShapeItem } from '../../../core/design/shape.dto'
 import { renderUi } from '../test/render'
+import type { Bounds2 } from '../../../core/geometry/2d/model'
 import { fitView, toScreen, toShape } from './flat-view'
 import { ShapeView, type ShapeDragEvent, type ShapeViewProps } from './ShapeView'
 
@@ -90,5 +92,54 @@ describe('arc centre (DF464)', () => {
     unmount()
     setup({ segment: 0 })
     expect(screen.queryByTestId('shape-arc-centre')).toBeNull()
+  })
+})
+
+describe('release after a drag (DF465)', () => {
+  /** The parent's part: the drawing's bounds follow the dragged item, as the live outline does. */
+  function Harness() {
+    const [item, setItem] = useState<Item>(path)
+    const ends = item.kind === 'path' ? [item.start, ...item.segments.map((s) => s.to)] : []
+    const bounds: Bounds2 = {
+      min: [Math.min(...ends.map((p) => p[0])), Math.min(...ends.map((p) => p[1]))],
+      max: [Math.max(...ends.map((p) => p[0])) + 10, Math.max(...ends.map((p) => p[1]))],
+    }
+    return (
+      <ShapeView
+        name="Shape 1"
+        face={null}
+        drawing={{ loops: [], bounds }}
+        items={[item]}
+        selected={0}
+        segment={null}
+        showItems={false}
+        onShowItems={() => {}}
+        isLocked={() => false}
+        bad={null}
+        units="mm"
+        onDrag={(e) => {
+          if (e.phase === 'move' || e.phase === 'end') setItem(e.item)
+        }}
+        summary="Shape 1."
+      />
+    )
+  }
+
+  it('keeps the view where it is on mouse-up, even where the drag left the view', () => {
+    const { container } = renderUi(<Harness />)
+    const root = container.firstElementChild as HTMLElement
+    const start = () => handle(container, 'start').getAttribute('transform')
+    const h = handle(container, 'seg.0.to')
+    const at = h.getAttribute('transform')!.match(/translate\(([-\d.]+) ([-\d.]+)\)/)!
+    const [x, y] = [Number(at[1]), Number(at[2])]
+    fireEvent.pointerDown(h, { button: 0, pointerId: 1, clientX: x, clientY: y })
+    // far right, out of the view (800 px wide)
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: x + 600, clientY: y, altKey: true })
+    const during = start()
+    fireEvent.pointerUp(root, { pointerId: 1 })
+    expect(start()).toBe(during)
+    // F still fits it all
+    fireEvent.keyDown(root, { key: 'f' })
+    expect(start()).not.toBe(during)
   })
 })
