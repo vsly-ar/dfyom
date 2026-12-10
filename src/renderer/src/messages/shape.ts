@@ -148,6 +148,11 @@ export const shapeMessages = {
     width: 'Width',
     diameter: 'Diameter',
     cornerRadius: 'Corner radius',
+    /** DF458: the corners' smoothing (rectangle, polygon). */
+    cornerSmooth: 'Corner smoothing',
+    /** DF458: the echo of a smoothing lowered to fit ("Smoothing 60 % → 35 % fits"). */
+    smoothingFits: (requested: string, effective: string) =>
+      `Smoothing ${requested} % → ${effective} % fits`,
     rotation: 'Rotation',
     sides: 'Sides',
     across: 'Diameter across',
@@ -273,7 +278,27 @@ export const shapeMessages = {
     sweep: 'Sweep',
     arcLength: 'Arc length',
     /** The short labels in front of a segment's fields (DF320); the long ones name the fields. */
-    short: { x: 'X', y: 'Y', radius: 'R', length: 'L', angle: 'A', turn: 'Δ', sweep: 'θ' },
+    short: {
+      x: 'X',
+      y: 'Y',
+      radius: 'R',
+      length: 'L',
+      angle: 'A',
+      turn: 'Δ',
+      sweep: 'θ',
+      c1: 'C1',
+      c2: 'C2',
+    },
+    /** DF456: a Curve's control points ("Segment 2 Control 1 X"). */
+    control: (which: 'c1' | 'c2', axis: 'X' | 'Y') => `Control ${which === 'c1' ? 1 : 2} ${axis}`,
+    /** DF456 (SCQ2): the row menu's smooth and corner point actions, at the row's end point. */
+    makeSmooth: 'Make smooth',
+    makeCorner: 'Make corner',
+    /** DF458/DF479: smoothing (fillets, arcs), in % with its slider. */
+    smoothing: 'Smoothing',
+    smoothingOf: (field: string) => `${field} smoothing`,
+    /** The middle radius a smoothed arc shrinks to (shape-curves.md § 2). */
+    minRadius: (text: string) => `min R ${text}`,
     types: { line: 'Line', arc: 'Arc', tangentArc: 'Tangent arc', bezier: 'Curve' },
     cw: 'CW',
     ccw: 'CCW',
@@ -283,6 +308,7 @@ export const shapeMessages = {
       line: 'A straight segment to a new point',
       arc: 'A curve of a set radius to a new point',
       tangentArc: 'Curves on from the segment before, without a kink',
+      bezier: 'A free curve to a new point, shaped by two control points',
     },
     needsBefore: 'Needs a segment before it',
     /** DF472: a row's size entry toggle (pressed: Length and Angle instead of End X and Y). */
@@ -329,6 +355,15 @@ export const shapeMessages = {
       large: {
         what: 'Takes the longer of the two arcs with this radius and these ends.',
         more: { article: 'shape-editor', anchor: 'segments' },
+      },
+      control: {
+        what: 'A control point of the curve: the curve leaves its end point towards it; farther pulls harder.',
+        more: { article: 'shape-editor', anchor: 'curves' },
+      },
+      smoothing: {
+        what: 'Eases the curve in and out of the straight instead of meeting it with a kink.',
+        unset: '0 %, a plain round corner',
+        more: { article: 'shape-editor', anchor: 'smoothing' },
       },
       fillet: {
         what: '[[fillet|Rounds]] the corner at the segment’s end point into the next segment.',
@@ -390,6 +425,8 @@ export const shapeMessages = {
       start: 'Start point',
       end: (k: number) => `Segment ${k} end point`,
       radius: (k: number) => `Segment ${k} radius`,
+      control: (k: number, which: 'c1' | 'c2') =>
+        `Segment ${k} control point ${which === 'c1' ? 1 : 2}`,
       size: {
         length: 'Length',
         width: 'Width',

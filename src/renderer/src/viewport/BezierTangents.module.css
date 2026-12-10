@@ -1,0 +1,7 @@
+/* Shape curves DF456: a Curve's tangent lines (control point to vertex), docs/conventions/ui.md#shape-editor */
+.tangent {
+  fill: none;
+  stroke: var(--vp-edge);
+  stroke-width: 1px;
+  pointer-events: none;
+}

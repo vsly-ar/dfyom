@@ -7,13 +7,14 @@ import { itemChain } from '../../../core/design/shape-items'
 import type { ShapeItem } from '../../../core/design/shape.dto'
 import { line, type Element } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
+import { carryControls, controlPoints, dragControlHandle, shownControlIds } from './bezier-handles'
 
 type Item = ShapeItem<number>
 type PathItem = Extract<Item, { kind: 'path' }>
 type PathSegment = PathItem['segments'][number]
 type ParamPath = readonly (string | number)[]
 
-export type HandleKind = 'point' | 'size' | 'centre'
+export type HandleKind = 'point' | 'size' | 'centre' | 'control'
 
 /** What a handle edits, for its chip and name. */
 export type HandleRole =
@@ -21,6 +22,8 @@ export type HandleRole =
   | { readonly kind: 'start' }
   | { readonly kind: 'end'; readonly segment: number }
   | { readonly kind: 'radius'; readonly segment: number }
+  /** A Curve's control point (DF456, bezier-handles.ts). */
+  | { readonly kind: 'control'; readonly segment: number; readonly which: 'c1' | 'c2' }
   | { readonly kind: 'size'; readonly field: 'length' | 'width' | 'diameter' | 'cornerRadius' }
 
 export interface ShapeHandle {
@@ -178,6 +181,18 @@ export function itemHandles(item: Item): ShapeHandle[] {
             paths: [['segments', k, 'radius']],
           })
       })
+      // DF456: a Curve's control points (shown with the selected segment only, `shownHandles`)
+      for (const c of controlPoints(item))
+        out.push({
+          id: c.id,
+          kind: 'control',
+          role: { kind: 'control', segment: c.segment, which: c.which },
+          at: c.at,
+          paths: [
+            ['segments', c.segment, c.which, 0],
+            ['segments', c.segment, c.which, 1],
+          ],
+        })
       return out
     }
   }
@@ -202,14 +217,18 @@ export function shownHandles(
   handles: readonly ShapeHandle[],
   segment: number | null,
 ): readonly ShapeHandle[] {
-  if (!hasManySegments(item)) return handles
+  // DF456: control points show with the selected segment and its neighbours' ends only
+  const controls = item.kind === 'path' ? shownControlIds(item, segment) : new Set<string>()
+  const visible = handles.filter((h) => h.kind !== 'control' || controls.has(h.id))
+  if (!hasManySegments(item)) return visible
   if (segment === null) return []
   const ids = new Set([
+    ...controls,
     segment === 0 ? 'start' : `seg.${segment - 1}.to`,
     `seg.${segment}.to`,
     `seg.${segment}.radius`,
   ])
-  return handles.filter((h) => ids.has(h.id))
+  return visible.filter((h) => ids.has(h.id))
 }
 
 /**
@@ -248,7 +267,10 @@ export interface DragOptions {
   readonly shift?: boolean
   /** Where the handle was when the drag began (the origin of a constrained centre move). */
   readonly from?: Vec2
-  /** Ctrl/Cmd: a moved point keeps the radius of its arcs (clamped at the half circle, SCQ12). */
+  /**
+   * Ctrl/Cmd: a moved point keeps the radius of its arcs (clamped at the half circle, SCQ12); a
+   * dragged control point breaks its smooth vertex (SCQ2, DF456).
+   */
   readonly keepRadius?: boolean
 }
 
@@ -286,6 +308,8 @@ function moveVertex(item: PathItem, k: number, p: Vec2, keepRadius = false): Pat
   const starting = segments[k + 1]
   if (starting !== undefined)
     segments[k + 1] = refitSegment(starting, old, starting.to, p, starting.to, keepRadius)
+  // DF456: the control points attached to the vertex move with it
+  carryControls(segments, k, sub(p, old))
   // the closing segment (last end → start) is a line: it only follows
   return k < 0 ? { ...item, start: [p[0], p[1]], segments } : { ...item, segments }
 }
@@ -327,6 +351,9 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
         ? { ...item, diameter: Math.max(MIN_SIZE, 2 * dist(p, item.center)) }
         : item
     case 'path': {
+      // DF456: a Curve's control point (smooth joins, bezier-handles.ts)
+      const control = dragControlHandle(item, id, p, { shift, corner: keepRadius })
+      if (control !== undefined) return control
       if (id === 'start') {
         const to = shift && item.segments[0] ? constrain15(item.segments[0].to, p) : p
         return moveVertex(item, -1, [to[0], to[1]], keepRadius)

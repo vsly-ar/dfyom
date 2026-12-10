@@ -70,6 +70,7 @@ import {
   type ShapeHandle,
 } from './shape-handles'
 import { Dimension2d, MeasureChip, measureBetween } from './MeasureTool'
+import { BezierTangents } from './BezierTangents'
 import { SnapGlyph } from './SnapGlyph'
 import {
   isExactSnap,
@@ -243,6 +244,8 @@ const handleName = (h: ShapeHandle): string => {
       return m.handle.end(r.segment + 1)
     case 'radius':
       return m.handle.radius(r.segment + 1)
+    case 'control':
+      return m.handle.control(r.segment + 1, r.which)
     case 'size':
       return m.handle.size[r.field]
   }
@@ -405,7 +408,8 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     if (e.button !== 0 || item === undefined || measuring) return
     // DF467: a press on a path point (or an arc's radius) selects the segment whose row edits it,
     // the one ending there; locked handles too (their row holds the formula)
-    if (h.role.kind === 'end' || h.role.kind === 'radius') props.onSelectSegment?.(h.role.segment)
+    if (h.role.kind === 'end' || h.role.kind === 'radius' || h.role.kind === 'control')
+      props.onSelectSegment?.(h.role.segment)
     if (props.isLocked(index, h)) return
     e.stopPropagation()
     e.preventDefault()
@@ -1003,6 +1007,9 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
               )
             })()
           : null}
+        {item?.kind === 'path' && !measuring ? (
+          <BezierTangents item={item} handles={handles} toScreen={scr} />
+        ) : null}
         {selected !== null && item !== undefined ? (
           <g className={styles['handles']} key={selected}>
             {handles.map((h) => {
@@ -1045,6 +1052,8 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
                   <rect className={styles['hit']} x={-12} y={-12} width={24} height={24} />
                   {h.kind === 'point' ? (
                     <rect className={styles['mark']} x={-3.5} y={-3.5} width={7} height={7} />
+                  ) : h.kind === 'control' ? (
+                    <circle className={styles['mark']} r={3.5} />
                   ) : h.kind === 'size' ? (
                     <path className={styles['mark']} d="M0 -4.5L4.5 0L0 4.5L-4.5 0Z" />
                   ) : (
