@@ -86,7 +86,7 @@ export async function launchApp(
   app.on('window', watch)
   app.windows().forEach(watch)
   await stubMessageBoxes(app)
-  if (TRACE) await app.context().tracing.start({ screenshots: true, snapshots: true })
+  if (TRACE) await app.context().tracing.start({ screenshots: process.env['DF437_SHOTS'] !== '0', snapshots: true }) // DF437-TEMP
   return { app, rendererErrors }
 }
 

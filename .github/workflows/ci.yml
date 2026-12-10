@@ -125,7 +125,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1]  # DF437-TEMP
-        v: ['--df437-baseline', '--use-gl=angle --use-angle=gl', '--use-gl=angle --use-angle=swiftshader', '--disable-gpu --enable-unsafe-swiftshader', '--disable-gpu']  # DF437-TEMP
+        v: ['baseline', 'notrace', 'noshots']  # DF437-TEMP
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -142,9 +142,8 @@ jobs:
       # than xvfb's default 1280×1024 so the 1440 × 900 window fits and new windows cascade.
       # Each shard runs the skip guard over its own tests (docs/conventions/testing.md#ci).
       - run: (while true; do date; top -b -n1 -w 250 -c | head -30; sleep 5; done) > top.log 2>&1 &  # DF437-TEMP
-      - run: dpkg -l | grep -iE "mesa|libgl1|vulkan" || true; ls /usr/lib/x86_64-linux-gnu/dri | head || true  # DF437-TEMP
       - run: npx electron-vite build  # DF437-TEMP
-      - run: echo "V=${{ matrix.v }}"; DF437_TMP_ARGS="${{ matrix.v }}" xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test e2e/run-xy-zero.e2e.ts e2e/run-workholding.e2e.ts e2e/run-jog.e2e.ts --reporter=list  # DF437-TEMP
+      - run: echo "V=${{ matrix.v }}"; if [ "${{ matrix.v }}" = notrace ]; then export CI=; fi; if [ "${{ matrix.v }}" = noshots ]; then export DF437_SHOTS=0; fi; xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test e2e/run-xy-zero.e2e.ts e2e/run-workholding.e2e.ts e2e/bed-holes.e2e.ts --reporter=list  # DF437-TEMP
       - if: always()  # DF437-TEMP
         uses: actions/upload-artifact@v7
         with:
