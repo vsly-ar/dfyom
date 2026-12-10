@@ -19,6 +19,8 @@ import {
   newSegment,
   niceStep,
   numberAtPath,
+  withoutItem,
+  withoutSegment,
 } from './shape-model'
 
 const len = (s: string) => qty('length', s)
@@ -78,6 +80,37 @@ describe('shape model', () => {
       segments: p.segments.map((s, k) => (k === 0 ? { ...s, to: [45, 0] as [number, number] } : s)),
     }
     expect(Object.keys(dragUpdate(path, p, moved, 0.1))).toEqual(['segments'])
+    // SCQ11: a radius drag across the chord writes the arc's new direction
+    const turned = {
+      ...p,
+      segments: p.segments.map((s, k) =>
+        k === 1 && s.kind === 'arc' ? { ...s, radius: 12.5, cw: true } : s,
+      ),
+    }
+    const segs = dragUpdate(path, p, turned, 0.1)['segments'] as Record<string, unknown>[]
+    expect(segs[1]).toMatchObject({ radius: '12.5', cw: true })
+  })
+
+  it('never rounds a dragged half circle below half its rounded chord (SCQ12)', () => {
+    const p = itemNumbers(path)!
+    if (p.kind !== 'path') throw new Error('path expected')
+    // seg 1's start moved to [40.06, 0.04]: a half circle has R 9.98 mm on the exact chord, which
+    // rounds to 10.0, but the end rounds to [40.1, 0] (step 0.1) and half that chord is 10.000125
+    const half = Math.hypot(0.06, 19.96) / 2
+    const moved = {
+      ...p,
+      segments: p.segments.map((s, k) =>
+        k === 0
+          ? { ...s, to: [40.06, 0.04] as [number, number] }
+          : k === 1 && s.kind === 'arc'
+            ? { ...s, radius: half }
+            : s,
+      ),
+    }
+    const segs = dragUpdate(path, p, moved, 0.1)['segments'] as { to: string[]; radius?: string }[]
+    expect(segs[0]!.to).toEqual(['40.1', '0'])
+    expect(Number(segs[1]!.radius)).toBeGreaterThanOrEqual(Math.hypot(0.1, 20) / 2)
+    expect(Number(segs[1]!.radius)).toBeLessThan(10.001)
   })
 
   it('places an issue at its field of the item', () => {
@@ -162,5 +195,29 @@ describe('newSegment (DF353)', () => {
         segments: [...dto.segments, { kind: 'line', to: [len(seg.to[0]), len(seg.to[1])] }],
       }
     }
+  })
+})
+
+describe('removal from the view (DF468)', () => {
+  it('drops a segment with its fillet, the later fillets one vertex down', () => {
+    const withFillets = {
+      ...path,
+      fillets: [
+        { vertex: 1, radius: len('2') },
+        { vertex: 3, radius: len('1') },
+      ],
+    } as ShapeItemDTO
+    const r = withoutSegment(withFillets, 0)!
+    expect(r.segments).toHaveLength(2)
+    expect(r.fillets).toEqual([{ vertex: 2, radius: '1' }])
+    expect(withoutSegment(rect, 0)).toBeUndefined()
+  })
+
+  it('drops an item, the first always adding; the last item stays', () => {
+    const sub = { ...rect, op: 'subtract' } as ShapeItemDTO
+    const list = withoutItem([rect, sub], 0)!
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ kind: 'rectangle', op: 'add' })
+    expect(withoutItem([rect], 0)).toBeUndefined()
   })
 })

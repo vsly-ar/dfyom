@@ -1,0 +1,257 @@
+// The Shape Editor's canvas gestures (hardening DF463–DF469, UX report 2026-12-10): an arc's
+// radius handle takes no point snaps; hovering a point reads its coordinates; a press on a point
+// selects the segment ending there; a click on another item's outline selects it, on empty space
+// deselects; Delete in the view removes the selected segment or item; the dimensions overlay.
+// Doc: docs/conventions/ui.md#shape-editor, docs/modes/shape-curves.md#3-flexible-arc-editing
+import { fireEvent, screen } from '@testing-library/react'
+import { useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import type { ShapeItem } from '../../../core/design/shape.dto'
+import { renderUi } from '../test/render'
+import type { Bounds2 } from '../../../core/geometry/2d/model'
+import { fitView, toScreen, toShape } from './flat-view'
+import { ShapeView, type ShapeDragEvent, type ShapeViewProps } from './ShapeView'
+
+type Item = ShapeItem<number>
+// jsdom has no layout: the view fits the 100 × 50 stock in the default 800 × 600 px
+const view = fitView({ min: [0, 0], max: [100, 50] }, 800, 600)
+
+/** A closed path: a line, then a CCW half circle bulging right, then a line back. */
+const path: Item = {
+  kind: 'path',
+  op: 'add',
+  start: [10, 10],
+  closed: true,
+  segments: [
+    { kind: 'line', to: [40, 10] },
+    { kind: 'arc', to: [40, 30], radius: 10, cw: false },
+    { kind: 'line', to: [10, 30] },
+  ],
+}
+const circle: Item = { kind: 'circle', op: 'subtract', center: [80, 25], diameter: 10 }
+
+function setup(over: Partial<ShapeViewProps> = {}) {
+  const onDrag = vi.fn<(e: ShapeDragEvent) => void>()
+  const props: ShapeViewProps = {
+    name: 'Shape 1',
+    face: 'Top face',
+    drawing: { loops: [], bounds: undefined },
+    items: [path, circle],
+    selected: 0,
+    segment: null,
+    showItems: false,
+    onShowItems: () => {},
+    isLocked: () => false,
+    bad: null,
+    units: 'mm',
+    onDrag,
+    summary: 'Shape 1.',
+    context: {
+      placement: { cos: 1, sin: 0, mirror: false, offset: [0, 0] },
+      stock: { length: 100, width: 50 },
+      axes: ['x', 'y'],
+    },
+    snap: { grid: 10, on: true, onToggle: () => {} },
+    ...over,
+  }
+  const r = renderUi(<ShapeView {...props} />)
+  const root = r.container.firstElementChild as HTMLElement
+  return { ...r, root, onDrag, props }
+}
+
+const handle = (container: HTMLElement, id: string) =>
+  container.querySelector(`[data-handle="${id}"]`)!
+
+describe('arc radius handle (DF463)', () => {
+  it('takes no grid snap: the radius follows the pointer', () => {
+    const { container, root, onDrag } = setup()
+    const h = handle(container, 'seg.1.radius')
+    const at = toScreen(view, [50, 20])
+    fireEvent.pointerDown(h, { button: 0, pointerId: 1, clientX: at[0], clientY: at[1] })
+    // 2 px off the grid point [60, 20]: a point handle would snap there
+    const to = toScreen(view, [60, 20])
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: to[0] - 2, clientY: to[1] })
+    expect(screen.queryByTestId('snap-glyph')).toBeNull()
+    const move = onDrag.mock.calls.map((c) => c[0]).find((e) => e.phase === 'move')!
+    const seg = move.item.kind === 'path' ? move.item.segments[1] : undefined
+    const sagitta = toShape(view, [to[0] - 2, to[1]])[0] - 40
+    expect(seg?.kind === 'arc' && seg.radius).toBeCloseTo((sagitta ** 2 + 100) / (2 * sagitta), 6)
+    fireEvent.pointerUp(root, { pointerId: 1 })
+  })
+})
+
+describe('arc centre (DF464)', () => {
+  it('shows the selected arc segment centre as a cross, not a handle', () => {
+    const { container, unmount } = setup({ segment: 1 })
+    const centre = screen.getByTestId('shape-arc-centre')
+    const c = toScreen(view, [40, 20])
+    expect(centre.querySelector('path:last-child')!.getAttribute('d')).toBe(
+      `M${c[0] - 5} ${c[1]}h10M${c[0]} ${c[1] - 5}v10`,
+    )
+    expect(container.querySelector('[data-handle="center"]')).toBeNull()
+    unmount()
+    setup({ segment: 0 })
+    expect(screen.queryByTestId('shape-arc-centre')).toBeNull()
+  })
+})
+
+describe('release after a drag (DF465)', () => {
+  /** The parent's part: the drawing's bounds follow the dragged item, as the live outline does. */
+  function Harness() {
+    const [item, setItem] = useState<Item>(path)
+    const ends = item.kind === 'path' ? [item.start, ...item.segments.map((s) => s.to)] : []
+    const bounds: Bounds2 = {
+      min: [Math.min(...ends.map((p) => p[0])), Math.min(...ends.map((p) => p[1]))],
+      max: [Math.max(...ends.map((p) => p[0])) + 10, Math.max(...ends.map((p) => p[1]))],
+    }
+    return (
+      <ShapeView
+        name="Shape 1"
+        face={null}
+        drawing={{ loops: [], bounds }}
+        items={[item]}
+        selected={0}
+        segment={null}
+        showItems={false}
+        onShowItems={() => {}}
+        isLocked={() => false}
+        bad={null}
+        units="mm"
+        onDrag={(e) => {
+          if (e.phase === 'move' || e.phase === 'end') setItem(e.item)
+        }}
+        summary="Shape 1."
+      />
+    )
+  }
+
+  it('keeps the view where it is on mouse-up, even where the drag left the view', () => {
+    const { container } = renderUi(<Harness />)
+    const root = container.firstElementChild as HTMLElement
+    const start = () => handle(container, 'start').getAttribute('transform')
+    const h = handle(container, 'seg.0.to')
+    const at = h.getAttribute('transform')!.match(/translate\(([-\d.]+) ([-\d.]+)\)/)!
+    const [x, y] = [Number(at[1]), Number(at[2])]
+    fireEvent.pointerDown(h, { button: 0, pointerId: 1, clientX: x, clientY: y })
+    // far right, out of the view (800 px wide)
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: x + 600, clientY: y, altKey: true })
+    const during = start()
+    fireEvent.pointerUp(root, { pointerId: 1 })
+    expect(start()).toBe(during)
+    // F still fits it all
+    fireEvent.keyDown(root, { key: 'f' })
+    expect(start()).not.toBe(during)
+  })
+})
+
+describe('points (DF466, DF467)', () => {
+  it('hovering a point reads its coordinates in the value chip', () => {
+    const { container } = setup()
+    expect(screen.queryByTestId('shape-value-chip')).toBeNull()
+    fireEvent.pointerOver(handle(container, 'seg.0.to'))
+    const chip = screen.getByTestId('shape-value-chip')
+    expect(chip).toHaveTextContent('X 40.00 Y 10.00 R 10.00 mm')
+    expect(chip).toHaveAttribute('data-hover', '')
+    fireEvent.pointerOut(handle(container, 'seg.0.to'))
+    expect(screen.queryByTestId('shape-value-chip')).toBeNull()
+  })
+
+  it('a press on a point selects the segment ending there', () => {
+    const onSelectSegment = vi.fn()
+    const { container, root } = setup({ onSelectSegment })
+    for (const [id, k] of [
+      ['seg.2.to', 2],
+      ['seg.1.radius', 1],
+    ] as const) {
+      fireEvent.pointerDown(handle(container, id), { button: 0, pointerId: 1 })
+      fireEvent.pointerUp(root, { pointerId: 1 })
+      expect(onSelectSegment).toHaveBeenLastCalledWith(k)
+    }
+    // the start point is the Start row's, not a segment's
+    onSelectSegment.mockClear()
+    fireEvent.pointerDown(handle(container, 'start'), { button: 0, pointerId: 1 })
+    expect(onSelectSegment).not.toHaveBeenCalled()
+  })
+})
+
+describe('canvas selection and Delete (DF468)', () => {
+  it("a click on another item's outline selects it; on empty space clears the segment", () => {
+    const onSelectItem = vi.fn()
+    const onClearSegment = vi.fn()
+    const { container, root } = setup({ onSelectItem, onClearSegment, segment: 1 })
+    const hit = container.querySelector('[data-item="1"]')!
+    fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+    fireEvent.pointerUp(root, { pointerId: 1, clientX: 10, clientY: 10 })
+    expect(onSelectItem).toHaveBeenCalledWith(1)
+    expect(onClearSegment).not.toHaveBeenCalled()
+    // the selected item has no item target of its own (its segments are)
+    expect(container.querySelector('[data-item="0"]')).toBeNull()
+    const bg = container.querySelector('rect')!
+    fireEvent.pointerDown(bg, { button: 0, pointerId: 1, clientX: 5, clientY: 5 })
+    fireEvent.pointerUp(root, { pointerId: 1, clientX: 6, clientY: 5 })
+    expect(onClearSegment).toHaveBeenCalledOnce()
+    // a pan from empty space is not a click
+    fireEvent.pointerDown(bg, { button: 0, pointerId: 1, clientX: 5, clientY: 5 })
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: 60, clientY: 5 })
+    fireEvent.pointerUp(root, { pointerId: 1, clientX: 60, clientY: 5 })
+    expect(onClearSegment).toHaveBeenCalledOnce()
+  })
+
+  it('Delete or Backspace in the view removes the selection', () => {
+    const onDelete = vi.fn()
+    const { container, root } = setup({ onDelete, segment: 1 })
+    fireEvent.keyDown(root, { key: 'Delete' })
+    expect(onDelete).toHaveBeenCalledOnce()
+    fireEvent.keyDown(handle(container, 'seg.0.to'), { key: 'Backspace' })
+    expect(onDelete).toHaveBeenCalledTimes(2)
+    // not while measuring
+    fireEvent.keyDown(root, { key: 'd' })
+    fireEvent.keyDown(root, { key: 'Delete' })
+    expect(onDelete).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('dimensions overlay (DF469)', () => {
+  const drawing = {
+    loops: [],
+    bounds: { min: [10, 10] as [number, number], max: [50, 30] as [number, number] },
+  }
+
+  it('the toolbar toggle shows the overall width and height outside the outline', () => {
+    const onShowDimensions = vi.fn()
+    // in its own frame: the view fits the drawing
+    const own = { context: null, drawing }
+    const fitted = fitView(drawing.bounds, 800, 600)
+    const { unmount } = setup({ ...own, showDimensions: false, onShowDimensions })
+    const toggle = screen.getByRole('button', { name: 'Dimensions' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByTestId('shape-dimensions')).toBeNull()
+    fireEvent.click(toggle)
+    expect(onShowDimensions).toHaveBeenCalledWith(true)
+    unmount()
+    const { container } = setup({ ...own, showDimensions: true, onShowDimensions })
+    expect(screen.getByRole('button', { name: 'Dimensions' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByTestId('shape-dimension-x')).toHaveTextContent('40.00 mm')
+    expect(screen.getByTestId('shape-dimension-y')).toHaveTextContent('20.00 mm')
+    const top = toScreen(fitted, [0, 30])[1]
+    const right = toScreen(fitted, [50, 0])[0]
+    const x = container.querySelector('[data-axis="x"]')!
+    const y = container.querySelector('[data-axis="y"]')!
+    expect(x.getAttribute('data-side')).toBe('above')
+    expect(y.getAttribute('data-side')).toBe('right')
+    // the lines stay off the outline
+    const xLine = /^M[-\d.]+ ([-\d.]+)/.exec(x.getAttribute('d')!)!
+    expect(Number(xLine[1])).toBeLessThan(top - 10)
+    const yLine = /^M([-\d.]+) /.exec(y.getAttribute('d')!)!
+    expect(Number(yLine[1])).toBeGreaterThan(right + 10)
+    expect(container).toHaveTextContent('Width 40.00 mm, height 20.00 mm.')
+  })
+
+  it('has no toggle without the setting', () => {
+    setup({ drawing })
+    expect(screen.queryByRole('button', { name: 'Dimensions' })).toBeNull()
+  })
+})

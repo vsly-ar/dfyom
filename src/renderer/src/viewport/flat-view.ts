@@ -193,3 +193,150 @@ export const placedBounds = (
   t: ShapePlacement,
   elements: readonly Element[],
 ): Bounds2 | undefined => chainBounds(placeElements(t, elements))
+
+/** A screen rectangle (px, y down). */
+export interface ScreenRect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** The gap between the pointer or handle and the value chip, and the chip's margin at the edges. */
+const CHIP_GAP = 14
+const CHIP_MARGIN = 6
+
+const overlaps = (a: ScreenRect, b: ScreenRect): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+/**
+ * Where the value chip of `size` goes beside the point `at` (DF466, UX report B17: it was clipped
+ * at the view's right edge and ran under the canvas toolbar): below right of it, flipped left or
+ * up where it would leave the `width` × `height` view, moved off the `avoid` rectangles (the
+ * toolbar) to the other side, and finally kept inside the edges.
+ */
+export function placeChip(
+  at: Vec2,
+  size: { readonly width: number; readonly height: number },
+  view: { readonly width: number; readonly height: number },
+  avoid: readonly ScreenRect[] = [],
+): Vec2 {
+  const right = at[0] + CHIP_GAP
+  const left = at[0] - CHIP_GAP - size.width
+  const below = at[1] + CHIP_GAP
+  const above = at[1] - CHIP_GAP - size.height
+  const fitsX = (x: number) => x >= CHIP_MARGIN && x + size.width <= view.width - CHIP_MARGIN
+  const fitsY = (y: number) => y >= CHIP_MARGIN && y + size.height <= view.height - CHIP_MARGIN
+  const xs = fitsX(right) || !fitsX(left) ? [right, left] : [left, right]
+  const ys = fitsY(below) || !fitsY(above) ? [below, above] : [above, below]
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+  const inside = (x: number, y: number): Vec2 => [
+    clamp(x, CHIP_MARGIN, Math.max(CHIP_MARGIN, view.width - CHIP_MARGIN - size.width)),
+    clamp(y, CHIP_MARGIN, Math.max(CHIP_MARGIN, view.height - CHIP_MARGIN - size.height)),
+  ]
+  // the preferred corner first, then the others; the first clear of `avoid` wins
+  for (const y of ys)
+    for (const x of xs) {
+      const c = inside(x, y)
+      if (!avoid.some((r) => overlaps({ x: c[0], y: c[1], ...size }, r))) return c
+    }
+  // no corner is clear (a point under the toolbar): just under what it would cover
+  let c = inside(xs[0]!, ys[0]!)
+  for (const r of avoid)
+    if (overlaps({ x: c[0], y: c[1], ...size }, r)) c = inside(c[0], r.y + r.height + CHIP_MARGIN)
+  return c
+}
+
+/** One overall dimension of the overlay (DF469), in screen px. */
+export interface OverallDimension {
+  readonly axis: 'x' | 'y'
+  /** The dimension line's ends. */
+  readonly a: Vec2
+  readonly b: Vec2
+  /** The extension lines, from near the drawing out past the dimension line. */
+  readonly extensions: readonly (readonly [Vec2, Vec2])[]
+  /** The measured length (mm). */
+  readonly length: number
+  /** Which side of the drawing the line is on. */
+  readonly side: 'above' | 'below' | 'left' | 'right'
+}
+
+/** The gap between the drawing and an extension line, the line's offset and its overshoot (px). */
+const DIM_GAP = 6
+const DIM_OFFSET = 22
+const DIM_OVERSHOOT = 5
+/** Room kept for the chip on the dimension line (px). */
+const DIM_ROOM = DIM_OFFSET + 14
+
+/**
+ * The overall width and height of `bounds` (mm, the view's frame) as dimensions drawn outside the
+ * drawing (DF469): the width above the drawing, or below where the view has no room above (the
+ * canvas toolbar's `top` px count as taken), the height right of it, or left where there is no
+ * room right of `right`. The lines sit `DIM_OFFSET` px off the bounds, so they never touch the
+ * drawing. A zero extent has no dimension.
+ */
+export function overallDimensions(
+  v: FlatView,
+  bounds: Bounds2,
+  box: {
+    readonly width: number
+    readonly height: number
+    readonly top?: number
+    readonly right?: number
+  },
+): OverallDimension[] {
+  const lo = toScreen(v, [bounds.min[0], bounds.max[1]]) // top left on screen
+  const hi = toScreen(v, [bounds.max[0], bounds.min[1]]) // bottom right
+  const out: OverallDimension[] = []
+  const top = box.top ?? 0
+  const right = box.right ?? box.width
+  const w = bounds.max[0] - bounds.min[0]
+  const h = bounds.max[1] - bounds.min[1]
+  if (w > 1e-9) {
+    const above = lo[1] - DIM_ROOM >= top || hi[1] + DIM_ROOM > box.height
+    const y = above ? lo[1] - DIM_OFFSET : hi[1] + DIM_OFFSET
+    const from = above ? lo[1] - DIM_GAP : hi[1] + DIM_GAP
+    const past = above ? y - DIM_OVERSHOOT : y + DIM_OVERSHOOT
+    out.push({
+      axis: 'x',
+      a: [lo[0], y],
+      b: [hi[0], y],
+      extensions: [
+        [
+          [lo[0], from],
+          [lo[0], past],
+        ],
+        [
+          [hi[0], from],
+          [hi[0], past],
+        ],
+      ],
+      length: w,
+      side: above ? 'above' : 'below',
+    })
+  }
+  if (h > 1e-9) {
+    const onRight = hi[0] + DIM_ROOM <= right || lo[0] - DIM_ROOM < 0
+    const x = onRight ? hi[0] + DIM_OFFSET : lo[0] - DIM_OFFSET
+    const from = onRight ? hi[0] + DIM_GAP : lo[0] - DIM_GAP
+    const past = onRight ? x + DIM_OVERSHOOT : x - DIM_OVERSHOOT
+    out.push({
+      axis: 'y',
+      a: [x, lo[1]],
+      b: [x, hi[1]],
+      extensions: [
+        [
+          [from, lo[1]],
+          [past, lo[1]],
+        ],
+        [
+          [from, hi[1]],
+          [past, hi[1]],
+        ],
+      ],
+      length: h,
+      side: onRight ? 'right' : 'left',
+    })
+  }
+  return out
+}

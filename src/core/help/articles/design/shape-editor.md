@@ -10,7 +10,7 @@ The Shape Editor draws and edits a shape's segments in a window of its own.
 
 The Shape Editor opens from a shape's row in the navigator, or with Edit on an operation's [[shapes|shape]]. It has the part's shapes on the left, a flat view of the chosen shape in the middle and its items and fields on the right. Drag the line between two panels to widen one; double-click it to go back to the default width. The widths are remembered. Every change is one undo step and shows at once in the project window, on every operation that uses the shape.
 
-The flat view shows the shape in its [[shapes#shape-frame|shape frame]], or flat on the face an operation places it on. **Show items** draws each item's own outline, so a subtracted circle is visible as a circle and not only as a hole.
+The flat view shows the shape in its [[shapes#shape-frame|shape frame]], or flat on the face an operation places it on. **Show items** draws each item's own outline, so a subtracted circle is visible as a circle and not only as a hole. **Dimensions** shows the shape's overall width and height beside it, and they follow every change.
 
 ## Segments
 
@@ -32,7 +32,11 @@ Fillets are how a path gets the inside corners a tool can cut: an end mill canno
 
 ## Handles and keys
 
-The view has handles for each item: the centre, the size, the corner radius, and for a path its start point, every segment's end point and every arc's radius. Drag a handle, or Tab to it and press the arrow keys: 1 mm a step, Alt for 0.1 mm, Shift for 10 mm. While dragging, the value beside the pointer and the fields show where the point is; the value turns red where the shape cannot go. Escape cancels a drag. A field with a formula has a locked handle: remove the formula to drag it. A path with more than 20 segments shows the handles of the selected segment only.
+The view has handles for each item: the centre, the size, the corner radius, and for a path its start point, every segment's end point and every arc's radius. Point at a handle to see its value, such as a point's coordinates; click a point to select the segment that ends there. Drag a handle, or Tab to it and press the arrow keys: 1 mm a step, Alt for 0.1 mm, Shift for 10 mm. While dragging, the value beside the pointer and the fields show where the point is; the value turns red where the shape cannot go. Escape cancels a drag. A field with a formula has a locked handle: remove the formula to drag it. A path with more than 20 segments shows the handles of the selected segment only.
+
+An arc's radius handle sits on the middle of the arc: drag it across the straight line between the arc's ends and the arc turns the other way (its Direction changes); it never becomes a straight line. Dragging a point keeps the shape of the arcs that meet there: their radius grows or shrinks with the distance between their ends. Hold Ctrl (⌘ on a Mac) to keep the radius instead; an arc that can no longer reach becomes a half circle. The value beside the pointer shows the arc's radius (R) too. A selected arc shows its centre as a small cross. Typed values are kept as typed.
+
+In the view, click another item's outline to select it, and click empty space to clear the segment selection. Delete removes the selected segment, or the selected item when no segment is selected (with undo).
 
 In the segment list, on a segment's number: Alt+↑ or Alt+↓ moves the segment, and Delete removes it (with undo). Right-click a row, or press Shift+F10 on its number, for its menu.
 

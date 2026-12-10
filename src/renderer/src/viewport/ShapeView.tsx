@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,7 +28,7 @@ import type { Bounds2, Element as Element2 } from '../../../core/geometry/2d/mod
 import type { Vec2 } from '../../../core/geometry/model'
 import type { UnitSystem } from '../../../core/project/document'
 import type { Quantity } from '../../../core/quantity/quantity'
-import { shapeMessages } from '../messages/shape'
+import { lengthText, shapeMessages } from '../messages/shape'
 import { snapMessages } from '../messages/snap'
 import { viewportMessages } from '../messages/viewport'
 import { ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from './canvas-zoom'
@@ -45,14 +46,18 @@ import {
   panBy,
   placedBounds,
   placeElements,
+  overallDimensions,
+  placeChip,
   placePoint,
   toScreen,
   toShape,
   unplacePoint,
+  type ScreenRect,
   type ShapePlacement,
 } from './flat-view'
 import { FlatGrid, useElementSize, useFlatViewport } from './FlatCanvas'
 import {
+  arcGeometry,
   dragHandle,
   handleReadout,
   hasManySegments,
@@ -74,6 +79,7 @@ import {
   type Snap,
   type SnapTargets,
 } from './snap'
+import snapStyles from './SnapGlyph.module.css'
 import styles from './ShapeView.module.css'
 
 const sm = snapMessages
@@ -143,8 +149,19 @@ export interface ShapeViewProps {
   readonly segment: number | null
   /** A click on a segment of the selected path item selects its row. */
   onSelectSegment?(segment: number): void
+  /**
+   * DF468: a click on another item's outline selects that item; a click on empty space clears the
+   * segment selection (an item always stays selected: the inspector shows its fields).
+   */
+  onSelectItem?(index: number): void
+  onClearSegment?(): void
+  /** DF468: Delete or Backspace in the view removes the selected segment, else the item. */
+  onDelete?(): void
   readonly showItems: boolean
   onShowItems(show: boolean): void
+  /** DF469: the overall dimensions overlay and its toolbar toggle (absent: no toggle). */
+  readonly showDimensions?: boolean
+  onShowDimensions?(show: boolean): void
   /** Whether a handle edits a formula (drawn disabled, tooltip "Remove the formula to drag."). */
   isLocked(index: number, handle: ShapeHandle): boolean
   /** The invalid state: the offending item and where on it, or null. */
@@ -228,7 +245,8 @@ const handleName = (h: ShapeHandle): string => {
 
 function readoutText(item: Item, h: ShapeHandle, units: UnitSystem, chip: boolean): string {
   const r = handleReadout(item, h)
-  if (r.kind === 'point') return chip ? m.chipPoint(r.x, r.y, units) : m.point(r.x, r.y, units)
+  if (r.kind === 'point')
+    return chip ? m.chipPoint(r.x, r.y, units, r.arcRadius) : m.point(r.x, r.y, units)
   return m.chipLength(r.field, r.mm, units)
 }
 
@@ -347,6 +365,17 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     () => (item?.kind === 'path' ? segmentElements(item) : null),
     [item],
   )
+  // SCQ14 (DF464): the selected arc segment's centre and ends, drawn as a cross with radius lines
+  const arcCentre = useMemo(() => {
+    if (item?.kind !== 'path' || segment === null) return null
+    const s = item.segments[segment]
+    if (s?.kind !== 'arc') return null
+    const from = segment === 0 ? item.start : item.segments[segment - 1]!.to
+    const g = arcGeometry(from, s.to, s.radius, s.cw, Boolean(s.large))
+    // an arc too short for its chord has no centre to show (it is drawn red instead)
+    if (g === undefined || s.radius < (g.chord / 2) * (1 - 1e-9)) return null
+    return { centre: g.centre, a: from, b: s.to }
+  }, [item, segment])
 
   // ── pointer ──────────────────────────────────────────────────────────────────────────────
   const local = (e: { clientX: number; clientY: number }): Vec2 => {
@@ -368,7 +397,11 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       })
   }
   const onHandleDown = (e: PointerEvent, index: number, h: ShapeHandle) => {
-    if (e.button !== 0 || item === undefined || props.isLocked(index, h) || measuring) return
+    if (e.button !== 0 || item === undefined || measuring) return
+    // DF467: a press on a path point (or an arc's radius) selects the segment whose row edits it,
+    // the one ending there; locked handles too (their row holds the formula)
+    if (h.role.kind === 'end' || h.role.kind === 'radius') props.onSelectSegment?.(h.role.segment)
+    if (props.isLocked(index, h)) return
     e.stopPropagation()
     e.preventDefault()
     ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
@@ -410,14 +443,21 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       }
       const p = toItem(at)
       let target: Vec2 = [p[0] + d.offset[0], p[1] + d.offset[1]]
-      // snapping (U3): the handle's point snaps in the view frame; Shift's 15° steps win over it
-      const s = e.shiftKey ? null : snapAt(toView(target), e, d.targets, d.startView)
+      // snapping (U3): the handle's point snaps in the view frame; Shift's 15° steps win over it.
+      // DF463: an arc's radius handle takes no point snaps (a grid point gave R 3400 mm): its
+      // position is a sagitta, not a point of the drawing
+      const s =
+        e.shiftKey || d.handle.role.kind === 'radius'
+          ? null
+          : snapAt(toView(target), e, d.targets, d.startView)
       if (s !== null) target = fromView(s.at)
       d.snapped = s !== null && isExactSnap(s.kind)
       setSnapShown(s)
       const next = dragHandle(d.base, d.handle.id, target, {
         shift: e.shiftKey,
         from: d.handle.at,
+        // SCQ12: Ctrl (Cmd on macOS) keeps the radius of the point's arcs
+        keepRadius: e.metaKey || e.ctrlKey,
       })
       d.last = next
       d.pointer = at
@@ -433,12 +473,22 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     }
     flat.movePan(local(e))
   }
-  const onPointerUp = () => {
+  const onPointerUp = (e: PointerEvent) => {
     if (dragRef.current !== null) finish('end')
     flat.endPan()
+    const press = bgPress.current
+    bgPress.current = null
+    if (press?.clear === true) {
+      const at = local(e)
+      if (Math.hypot(at[0] - press.at[0], at[1] - press.at[1]) < CLICK_PX) props.onClearSegment?.()
+    }
   }
-  const onBackgroundDown = (e: PointerEvent) => {
-    flat.startPan(local(e))
+  // DF468: a press on empty space that does not pan is a click there
+  const bgPress = useRef<{ at: Vec2; clear: boolean } | null>(null)
+  const onBackgroundDown = (e: PointerEvent, clear = false) => {
+    const at = local(e)
+    flat.startPan(at)
+    bgPress.current = e.button === 0 ? { at, clear } : null
     ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
   }
 
@@ -538,6 +588,20 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       toggleMeasure()
       return
     }
+    // DF468: Delete in the view removes the selected segment or item, as the inspector does
+    if (
+      (e.key === 'Delete' || e.key === 'Backspace') &&
+      dragRef.current === null &&
+      keyRun.current === null &&
+      !measuring &&
+      (e.target === e.currentTarget ||
+        (e.target instanceof Element && e.target.hasAttribute('data-handle')))
+    ) {
+      if (props.onDelete === undefined) return
+      e.preventDefault()
+      props.onDelete()
+      return
+    }
     if (
       (e.key === 'f' || e.key === 'F') &&
       e.target === e.currentTarget &&
@@ -634,13 +698,12 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     .filter((l) => l.closed)
     .map((l) => path(l.elements, true))
     .join('')
-  const others = props.showItems
-    ? items.flatMap((it, n) => {
-        if (n === selected) return []
-        const ch = itemElements(it, n)
-        return ch ? [{ n, d: path(ch.elements, ch.closed) }] : []
-      })
-    : []
+  const otherOutlines = items.flatMap((it, n) => {
+    if (n === selected) return []
+    const ch = itemElements(it, n)
+    return ch ? [{ n, d: path(ch.elements, ch.closed) }] : []
+  })
+  const others = props.showItems ? otherOutlines : []
   const selectedChain = selected === null ? undefined : itemElements(item, selected)
 
   const badDraw = useMemo(() => {
@@ -695,18 +758,90 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       ? sm.measure.summary(measured.distance, measureParts, units)
       : ''
 
+  // DF469: the floating toolbar's bottom edge (px from the view's top), measured after layout
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  const [toolbarBottom, setToolbarBottom] = useState(0)
+  useLayoutEffect(() => {
+    const bar = toolbarRef.current?.getBoundingClientRect()
+    const root = rootRef.current?.getBoundingClientRect()
+    setToolbarBottom(bar && root && bar.height > 0 ? bar.bottom - root.top : 0)
+  }, [size.width, size.height, inset, props.section])
+  // DF469: the overall dimensions of the outline as drawn (the face frame on a face), live
+  const dimBounds = useMemo(
+    () =>
+      drawing?.bounds === undefined
+        ? undefined
+        : fc === null
+          ? drawing.bounds
+          : placedBounds(
+              fc.placement,
+              drawing.loops.flatMap((l) => l.elements),
+            ),
+    [drawing, fc],
+  )
+  const dims =
+    props.showDimensions === true && dimBounds !== undefined
+      ? overallDimensions(v, dimBounds, {
+          width: size.width,
+          height: size.height,
+          // the floating toolbar covers the top right: the width line goes below when it would
+          // run under it; the inspector overlay covers the right
+          top: toolbarBottom,
+          right: size.width - inset,
+        })
+      : []
+
   const origin = toScreen(v, [0, 0])
   // the axis triad sits in the lower-left corner, off the drawing (U1 review: it covered a path's
   // start corner at the origin); the origin keeps a small cross
   const axisLen = 28
   const triad: Vec2 = [20, size.height - 20]
   const axisNames = fc?.axes ?? (['x', 'y'] as const)
-  const chipHandle = drag?.started ? drag.handle : keyDrag !== null ? keyDrag.handle : null
+  // DF466: a hovered handle reads its value too (a point its coordinates), when nothing drags
+  const hoverHandle =
+    drag === null && keyDrag === null && !measuring && hovered !== null
+      ? handles.find((h) => h.id === hovered)
+      : undefined
+  const chipHandle = drag?.started
+    ? drag.handle
+    : keyDrag !== null
+      ? keyDrag.handle
+      : (hoverHandle ?? null)
   const chipAt = drag?.started
     ? drag.pointer
     : chipHandle && item
       ? scr(itemHandles(item).find((h) => h.id === chipHandle.id)?.at ?? [0, 0])
       : null
+  const chipText =
+    chipHandle && item
+      ? readoutText(drag?.last ?? keyDrag?.last ?? item, chipHandle, units, true)
+      : null
+  // the chip stays inside the view and off the toolbar (DF466, B17): measured after each change
+  const chipRef = useRef<HTMLDivElement>(null)
+  const [chipBox, setChipBox] = useState<{ width: number; height: number; avoid: ScreenRect[] }>({
+    width: 0,
+    height: 0,
+    avoid: [],
+  })
+  useLayoutEffect(() => {
+    const el = chipRef.current
+    if (el === null) return
+    const root = rootRef.current?.getBoundingClientRect()
+    const bar = toolbarRef.current?.getBoundingClientRect()
+    const avoid: ScreenRect[] =
+      root && bar && bar.width > 0
+        ? [{ x: bar.left - root.left, y: bar.top - root.top, width: bar.width, height: bar.height }]
+        : []
+    const next = { width: el.offsetWidth, height: el.offsetHeight, avoid }
+    setChipBox((b) =>
+      b.width === next.width &&
+      b.height === next.height &&
+      JSON.stringify(b.avoid) === JSON.stringify(next.avoid)
+        ? b
+        : next,
+    )
+  }, [chipText, size.width, size.height, inset])
+  const chipPos = chipAt === null ? null : placeChip(chipAt, chipBox, size, chipBox.avoid)
 
   return (
     <div
@@ -736,7 +871,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           className={styles['background']}
           width={size.width}
           height={size.height}
-          onPointerDown={onBackgroundDown}
+          onPointerDown={(e) => onBackgroundDown(e, true)}
         />
         <FlatGrid view={v} size={size} units={units} className={styles['grid']} />
         {fc !== null ? (
@@ -787,6 +922,21 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         {others.map((o) => (
           <path key={o.n} className={styles['itemOutline']} d={o.d} />
         ))}
+        {props.onSelectItem && !measuring
+          ? otherOutlines.map((o) => (
+              <path
+                key={o.n}
+                className={styles['itemHit']}
+                d={o.d}
+                data-item={o.n}
+                onPointerDown={(e) => {
+                  if (e.button === 0) props.onSelectItem?.(o.n)
+                  // a drag from the outline still pans, as from the background
+                  onBackgroundDown(e)
+                }}
+              />
+            ))
+          : null}
         {selectedChain ? (
           <path
             className={styles['selectedOutline']}
@@ -832,6 +982,22 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
               : null}
           </g>
         ) : null}
+        {arcCentre !== null && !measuring
+          ? (() => {
+              const c = scr(arcCentre.centre)
+              const a = scr(arcCentre.a)
+              const b = scr(arcCentre.b)
+              return (
+                <g className={styles['arcCentre']} data-testid="shape-arc-centre">
+                  <path
+                    className={styles['arcRadii']}
+                    d={`M${a[0]} ${a[1]}L${c[0]} ${c[1]}L${b[0]} ${b[1]}`}
+                  />
+                  <path d={`M${c[0] - 5} ${c[1]}h10M${c[0]} ${c[1] - 5}v10`} />
+                </g>
+              )
+            })()
+          : null}
         {selected !== null && item !== undefined ? (
           <g className={styles['handles']} key={selected}>
             {handles.map((h) => {
@@ -899,6 +1065,26 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           />
         ) : null}
         {mA !== null ? <Dimension2d a={toScreen(v, mA)} b={mB ? toScreen(v, mB) : null} /> : null}
+        {dims.length > 0 ? (
+          <g className={snapStyles['dimension']} data-testid="shape-dimensions">
+            {dims.map((d) => {
+              const tick = 4
+              // oblique ticks: the extension lines already cross the line's ends
+              const ticks = [d.a, d.b]
+                .map((q) => `M${q[0] - tick} ${q[1] + tick}L${q[0] + tick} ${q[1] - tick}`)
+                .join('')
+              const ext = d.extensions.map(([s, e]) => `M${s[0]} ${s[1]}L${e[0]} ${e[1]}`).join('')
+              return (
+                <path
+                  key={d.axis}
+                  data-axis={d.axis}
+                  data-side={d.side}
+                  d={`M${d.a[0]} ${d.a[1]}L${d.b[0]} ${d.b[1]}${ticks}${ext}`}
+                />
+              )
+            })}
+          </g>
+        ) : null}
       </svg>
       {measured && mA && mB && measured.distance > 0 ? (
         <MeasureChip
@@ -918,6 +1104,19 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           units={units}
         />
       ) : null}
+      {dims.map((d) => (
+        <span
+          key={d.axis}
+          className={snapStyles['dimensionChip']}
+          style={{
+            transform: `translate(${(d.a[0] + d.b[0]) / 2}px, ${(d.a[1] + d.b[1]) / 2}px) translate(-50%, -50%)`,
+          }}
+          data-testid={`shape-dimension-${d.axis}`}
+          aria-hidden="true"
+        >
+          {lengthText(d.length, units)}
+        </span>
+      ))}
       {snapShown !== null ? (
         <SnapGlyph
           key={
@@ -945,6 +1144,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         {props.face === null ? m.chip(null) : m.chip(props.face)}
       </div>
       <div
+        ref={toolbarRef}
         className={styles['toolbar']}
         style={inset > 0 ? { transform: `translateX(${-inset}px)` } : undefined}
       >
@@ -974,6 +1174,15 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             tooltipSide="bottom"
             onClick={() => props.onShowItems(!props.showItems)}
           />
+          {props.onShowDimensions ? (
+            <ToolbarButton
+              label={m.dimensions}
+              icon={<Icon name="dimensions" />}
+              pressed={props.showDimensions === true}
+              tooltipSide="bottom"
+              onClick={() => props.onShowDimensions?.(props.showDimensions !== true)}
+            />
+          ) : null}
           <ToolbarButton
             label={viewportMessages.zoomIn}
             shortcut={ZOOM_IN_SHORTCUT}
@@ -1018,15 +1227,17 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           </div>
         ) : null}
       </div>
-      {chipHandle && chipAt && item ? (
+      {chipText !== null && chipPos !== null ? (
         <div
+          ref={chipRef}
           className={styles['valueChip']}
-          style={{ left: chipAt[0] + 14, top: chipAt[1] + 14 }}
+          style={{ left: chipPos[0], top: chipPos[1] }}
           // DF321: the dragged position always shows; a position the shape cannot take is tinted
-          data-invalid={bad !== null ? '' : undefined}
+          data-invalid={bad !== null && hoverHandle === undefined ? '' : undefined}
+          data-hover={hoverHandle !== undefined ? '' : undefined}
           data-testid="shape-value-chip"
         >
-          {readoutText(drag?.last ?? keyDrag?.last ?? item, chipHandle, units, true)}
+          {chipText}
         </div>
       ) : null}
       {drawing === null ? <p className={styles['empty']}>{m.noOutline}</p> : null}
@@ -1041,6 +1252,13 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       <p className={styles['srOnly']} aria-live="polite">
         {props.summary}
         {measureSummary ? ` ${measureSummary}` : ''}
+        {dims.length > 0 && dimBounds
+          ? ` ${m.dimensionsSummary(
+              dimBounds.max[0] - dimBounds.min[0],
+              dimBounds.max[1] - dimBounds.min[1],
+              units,
+            )}`
+          : ''}
       </p>
     </div>
   )

@@ -962,6 +962,13 @@ export const ICON_SET = {
       { d: 'M6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11', a: true },
     ],
   },
+  // DF469: the Shape Editor's dimensions overlay (a part with its overall width dimensioned)
+  dimensions: {
+    label: 'Dimensions',
+    group: 'view',
+    src: 'b22',
+    parts: [{ rect: [3, 7.5, 10, 6, 1] }, { d: 'M3 4.5h10M3 3v3M13 3v3', a: true }],
+  },
   eye: {
     label: 'Show',
     group: 'view',

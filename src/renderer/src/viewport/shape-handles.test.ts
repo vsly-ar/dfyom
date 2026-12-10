@@ -40,8 +40,10 @@ describe('shape handles', () => {
     const h = itemHandles(path).find((x) => x.id === 'seg.0.to')!
     // a crossing position (the line ends past the arc) is still what the readout says
     const moved = dragHandle(path, 'seg.0.to', [55.5, 30.25])
-    expect(handleReadout(moved, h)).toEqual({ kind: 'point', x: 55.5, y: 30.25 })
-    expect(handleReadout(path, h)).toEqual({ kind: 'point', x: 40, y: 0 })
+    expect(handleReadout(moved, h)).toMatchObject({ kind: 'point', x: 55.5, y: 30.25 })
+    // the point's arc reads its radius too (the chip's "R", SCQ12)
+    expect(handleReadout(path, h)).toEqual({ kind: 'point', x: 40, y: 0, arcRadius: 10 })
+    expect(handleReadout(path, itemHandles(path)[0]!)).toEqual({ kind: 'point', x: 0, y: 0 })
   })
 
   it('gives each item kind its handles', () => {
@@ -84,6 +86,74 @@ describe('shape handles', () => {
     const far = dragHandle(path, 'seg.1.radius', [60, 10])
     if (far.kind !== 'path' || far.segments[1]!.kind !== 'arc') throw new Error('arc expected')
     expect(far.segments[1]!.large).toBe(true)
+  })
+
+  it('flips the arc past its chord, keeps its side within the dead band (SCQ11)', () => {
+    // seg 1: CCW half circle from [40, 0] to [40, 20], bulging right (+x)
+    const arcOf = (it: Item) => {
+      if (it.kind !== 'path' || it.segments[1]!.kind !== 'arc') throw new Error('arc expected')
+      return it.segments[1]!
+    }
+    const flipped = arcOf(dragHandle(path, 'seg.1.radius', [35, 10]))
+    expect(flipped.cw).toBe(true)
+    expect(flipped.radius).toBeCloseTo((25 + 100) / 10) // sagitta 5 on a chord of 20
+    expect(flipped.large).toBe(false)
+    // the bulge is now on the pointer's side: the handle sits where the pointer is
+    const h = itemHandles(dragHandle(path, 'seg.1.radius', [35, 10])).find(
+      (x) => x.id === 'seg.1.radius',
+    )!
+    expect(h.at[0]).toBeCloseTo(35)
+    expect(h.at[1]).toBeCloseTo(10)
+    // within the dead band (chord · 1e-3 = 0.02) it keeps its side, never a line
+    const near = arcOf(dragHandle(path, 'seg.1.radius', [39.99, 10]))
+    expect(near.cw).toBe(false)
+    expect(near.radius).toBeGreaterThan(10)
+    expect(Number.isFinite(near.radius)).toBe(true)
+    // far across: the large arc on the other side
+    const farOver = arcOf(dragHandle(path, 'seg.1.radius', [20, 10]))
+    expect(farOver).toMatchObject({ cw: true, large: true })
+  })
+
+  it('keeps the sweep of every arc at a dragged point, so it never turns invalid (SCQ12)', () => {
+    // a quarter arc (90°) from [0, 0] to [10, 10], then a half circle on to [30, 10]
+    const two: Item = {
+      kind: 'path',
+      op: 'add',
+      start: [0, 0],
+      closed: false,
+      segments: [
+        { kind: 'arc', to: [10, 10], radius: 10, cw: true },
+        { kind: 'arc', to: [30, 10], radius: 10, cw: false },
+      ],
+    }
+    const sweep = (r: number, chord: number) => 2 * Math.asin(Math.min(1, chord / (2 * r)))
+    const moved = dragHandle(two, 'seg.0.to', [20, 20])
+    if (moved.kind !== 'path') throw new Error('path expected')
+    const [a, b] = moved.segments
+    if (a?.kind !== 'arc' || b?.kind !== 'arc') throw new Error('arcs expected')
+    // the arc ending there: chord ×2, radius ×2, still 90°
+    expect(a.radius).toBeCloseTo(20)
+    expect(sweep(a.radius, Math.hypot(20, 20))).toBeCloseTo(Math.PI / 2)
+    // the arc starting there: still a half circle on its new chord
+    expect(b.radius).toBeCloseTo(Math.hypot(10, 10) / 2)
+    expect(sweep(b.radius, Math.hypot(10, 10))).toBeCloseTo(Math.PI)
+    expect([a.cw, b.cw]).toEqual([true, false])
+    // the start point drags the first arc the same way
+    const fromStart = dragHandle(two, 'start', [-10, -10])
+    if (fromStart.kind !== 'path' || fromStart.segments[0]!.kind !== 'arc')
+      throw new Error('arc expected')
+    expect(fromStart.start).toEqual([-10, -10])
+    expect(fromStart.segments[0]!.radius).toBeCloseTo(20)
+    // Ctrl/Cmd keeps the radius, down to the half circle
+    const kept = dragHandle(two, 'seg.0.to', [12, 10], { keepRadius: true })
+    if (kept.kind !== 'path' || kept.segments[0]!.kind !== 'arc') throw new Error('arc expected')
+    expect(kept.segments[0]!.radius).toBe(10)
+    const clamped = dragHandle(two, 'seg.0.to', [30, 0], { keepRadius: true })
+    if (clamped.kind !== 'path') throw new Error('path expected')
+    const [c0, c1] = clamped.segments
+    if (c0?.kind !== 'arc' || c1?.kind !== 'arc') throw new Error('arcs expected')
+    expect(c0.radius).toBe(15) // chord 30: the half circle
+    expect(c1.radius).toBe(10) // chord 10: R 10 fits as it is
   })
 
   it('shows only the selected segment handles above 20 segments (L3-7)', () => {

@@ -62,6 +62,33 @@ export function itemSources(dto: ShapeItemDTO): ItemSources {
   return mapItem(dto, (q: QuantityDTO) => q.source)
 }
 
+/**
+ * The fields of path `dto` without segment `k` (as the segment list's Remove does, DF468 for the
+ * view's Delete): its fillet dropped, the later fillets one vertex down. Undefined: not a path.
+ */
+export function withoutSegment(
+  dto: ShapeItemDTO,
+  k: number,
+): { segments: unknown[]; fillets: unknown[] } | undefined {
+  const src = itemSources(dto)
+  if (src.kind !== 'path' || k < 0 || k >= src.segments.length) return undefined
+  const fillets = (src.fillets ?? []).flatMap((f) =>
+    f.vertex === k + 1 ? [] : [{ ...f, vertex: f.vertex > k + 1 ? f.vertex - 1 : f.vertex }],
+  )
+  return { segments: src.segments.filter((_, i) => i !== k), fillets }
+}
+
+/**
+ * The shape's items as command args without item `n` (the item list's Remove, DF468 for the view's
+ * Delete): the first item always adds. Undefined: the last item, which stays.
+ */
+export function withoutItem(items: readonly ShapeItemDTO[], n: number): unknown[] | undefined {
+  if (items.length <= 1 || n < 0 || n >= items.length) return undefined
+  const list = items.filter((_, i) => i !== n).map((i) => ({ ...itemSources(i) }))
+  list[0] = { ...list[0]!, op: 'add' }
+  return list
+}
+
 /** The DTO quantity at a parameter path (`center.0`, `segments.2.radius`). */
 export function quantityAtPath(dto: ShapeItemDTO, path: ParamPath): QuantityDTO | undefined {
   let v: unknown = dto
@@ -106,7 +133,22 @@ export function fieldUpdate(
  * bare), rounded to `stepMm` (converted to that unit, 1-2-5 rounded): the field's unit and
  * tolerance stay as typed (ui.md § Shapes: snapping and dragging never change the unit).
  */
-export function dragSource(dto: QuantityDTO | undefined, mm: number, stepMm: number): string {
+export function dragSource(
+  dto: QuantityDTO | undefined,
+  mm: number,
+  stepMm: number,
+  up = false,
+): string {
+  return dragRounding(dto, mm, stepMm, up).source
+}
+
+/** `dragSource` and the number it writes, in mm; `up` rounds up instead of to the nearest step. */
+function dragRounding(
+  dto: QuantityDTO | undefined,
+  mm: number,
+  stepMm: number,
+  up = false,
+): { source: string; mm: number } {
   const kind = dto?.kind ?? 'length'
   const defaultUnit = dto?.defaultUnit ?? 'mm'
   const literal = dto === undefined ? undefined : parseLiteral(dto.source, { kind, defaultUnit })
@@ -115,9 +157,14 @@ export function dragSource(dto: QuantityDTO | undefined, mm: number, stepMm: num
   const factor = UNITS[unit].factor.toNumber()
   const step = niceStep(stepMm / factor)
   const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9))
-  const text = String(+(Math.round(mm / factor / step) * step).toFixed(digits))
-  if (dto === undefined || nominal === undefined) return text
-  return dto.source.slice(0, nominal.start) + text + dto.source.slice(nominal.end)
+  const steps = mm / factor / step
+  const value = +((up ? Math.ceil(steps - 1e-9) : Math.round(steps)) * step).toFixed(digits)
+  const text = String(value)
+  const source =
+    dto === undefined || nominal === undefined
+      ? text
+      : dto.source.slice(0, nominal.start) + text + dto.source.slice(nominal.end)
+  return { source, mm: value * factor }
 }
 
 /** The number at a parameter path of an item's numbers (`segments.2.to.0`), if any. */
@@ -149,6 +196,9 @@ const sameNumber = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9
  * written unit (`dragSource`), and the flags that changed (an arc's `large`) are copied; fields
  * that did not change are left out (one point → its pair, a segment → the segment list).
  */
+/** The step of a radius rounded up to its half circle (0.1 µm, as an exact snap). */
+const SNAP_ROUNDING_MM = 1e-4
+
 export function dragUpdate(
   dto: ShapeItemDTO,
   before: ItemNumbers,
@@ -159,19 +209,49 @@ export function dragUpdate(
   const changed = new Set<string>()
   const old = itemQuantities(before)
   const next = itemQuantities(after)
+  // the numbers as written (mm), for the half-circle guard below
+  const written = new Map<string, number>()
   next.forEach(({ path, value }, i) => {
     const prev = old[i]
     if (prev !== undefined && sameNumber(prev.value, value)) return
     const q = quantityAtPath(dto, path)
     const isAngle = q?.kind === 'angle' || path[0] === 'rotation'
-    setAt(sources, path, dragSource(q, value, isAngle ? 0.1 : stepMm))
+    const r = dragRounding(q, value, isAngle ? 0.1 : stepMm)
+    setAt(sources, path, r.source)
+    written.set(path.join('.'), r.mm)
     changed.add(String(path[0]))
   })
+  // SCQ12: an arc dragged to (near) its half circle is never rounded below half its rounded chord
+  if (after.kind === 'path') {
+    const at = (path: ParamPath, v: number) => written.get(path.join('.')) ?? v
+    const point = (k: number): [number, number] => {
+      const base = k < 0 ? ['start'] : ['segments', k, 'to']
+      const v = k < 0 ? after.start : after.segments[k]!.to
+      return [at([...base, 0], v[0]), at([...base, 1], v[1])]
+    }
+    after.segments.forEach((s, k) => {
+      if (s.kind !== 'arc') return
+      const a = point(k - 1)
+      const b = point(k)
+      const half = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2
+      const rPath = ['segments', k, 'radius']
+      if (at(rPath, s.radius) >= half) return
+      const q = quantityAtPath(dto, rPath)
+      setAt(sources, rPath, dragRounding(q, half, SNAP_ROUNDING_MM, true).source)
+      changed.add('segments')
+    })
+  }
   if (after.kind === 'path' && before.kind === 'path')
     after.segments.forEach((s, k) => {
       const b = before.segments[k]
-      if (s.kind === 'arc' && b?.kind === 'arc' && Boolean(s.large) !== Boolean(b.large)) {
+      if (s.kind !== 'arc' || b?.kind !== 'arc') return
+      if (Boolean(s.large) !== Boolean(b.large)) {
         setAt(sources, ['segments', k, 'large'], Boolean(s.large))
+        changed.add('segments')
+      }
+      // SCQ11: the radius handle across the chord turns the arc (shape-curves.md § 3)
+      if (s.cw !== b.cw) {
+        setAt(sources, ['segments', k, 'cw'], s.cw)
         changed.add('segments')
       }
     })
