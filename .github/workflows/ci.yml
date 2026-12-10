@@ -113,15 +113,16 @@ jobs:
       - run: npx vitest run --merge-reports
 
   # Playwright-for-Electron tests of the built app: docs/conventions/testing.md#ci-e2e-job
-  # e2e runs in 4 shards of one worker each (Playwright splits by file): one runner took over 20 min
-  # for the whole suite (45 min on the Mac), and two workers on one machine raced under load (TT6).
+  # e2e runs in 5 shards of one worker each (Playwright splits by file): one runner took over 20 min
+  # for the whole suite (45 min on the Mac), and two workers on one machine raced under load (TT6);
+  # with 4, shard 3 took 24–28.6 min of its 30 (DF437), so a fifth leaves headroom.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -137,7 +138,7 @@ jobs:
       # `npm run e2e` builds (electron-vite) and runs Playwright under a virtual display, larger
       # than xvfb's default 1280×1024 so the 1440 × 900 window fits and new windows cascade.
       # Each shard runs the skip guard over its own tests (docs/conventions/testing.md#ci).
-      - run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run e2e -- --shard=${{ matrix.shard }}/4
+      - run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
