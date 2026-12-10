@@ -296,6 +296,8 @@ function OptionsStep(props: ImportReportDialogProps): React.JSX.Element {
       modal={props.modal ?? true}
       title={dxf ? t.optionsTitleDxf : t.optionsTitle}
       description={dxf ? t.optionsDescriptionDxf : t.optionsDescription}
+      // DF516 (UX report C21): the sentence behind the title's (i), not on screen
+      about={{ label: t.optionsAbout, more: { article: 'import', anchor: 'svg-and-dxf-options' } }}
       footer={
         <>
           <Button onClick={() => props.onOpenChange(false)}>{t.cancel}</Button>

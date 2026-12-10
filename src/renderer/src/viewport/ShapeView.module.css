@@ -4,6 +4,8 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* DF516: the view chip moves under the toolbar when they would meet (narrow windows) */
+  container: shape-view / inline-size;
   background: var(--bg-viewport);
   outline-offset: -2px;
   touch-action: none;
@@ -389,6 +391,14 @@
   top: var(--space-2);
   left: var(--space-2);
   color: var(--text-muted);
+}
+
+/* DF516 (UX report C20): at 900 px the toolbar (≈ 17rem) covered "Shape · Top face"; a view
+   narrower than toolbar and chip side by side puts the chip under the toolbar's row */
+@container shape-view (max-width: 32rem) {
+  .chip {
+    top: calc(var(--space-2) + 2.5rem);
+  }
 }
 
 /* DF321: the dragged value of a position the shape cannot take */

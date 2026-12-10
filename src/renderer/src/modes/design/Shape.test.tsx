@@ -1512,6 +1512,18 @@ describe('shape curves (DF456, DF458/DF479)', () => {
 })
 
 describe('segment list helpers (DF320)', () => {
+  it('DF516: the view chip moves under a narrow view toolbar; Used by on the name line', () => {
+    const view = String(fs.readFileSync('src/renderer/src/viewport/ShapeView.module.css'))
+    expect(view).toMatch(
+      /@container shape-view \(max-width: 32rem\) \{\s*\.chip \{\s*top: calc\(var\(--space-2\) \+ 2\.5rem\);/,
+    )
+    const list = 'src/renderer/src/modes/design/ShapeList.module.css'
+    expect(cssRule(list, '.select')['grid-template-areas']).toBe(
+      "'tile name status' 'tile readout readout'",
+    )
+    expect(cssRule(list, '.text')).toEqual({ display: 'contents' })
+  })
+
   it("DF511: the arc row's R box is as wide as the X box, at least 6rem", () => {
     expect(
       cssRule('src/renderer/src/modes/design/Design.module.css', '.segArc > :first-child'),

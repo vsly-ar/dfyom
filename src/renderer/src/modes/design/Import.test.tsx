@@ -184,6 +184,10 @@ describe('File › Import… and drops (IM9)', () => {
     expect(screen.queryByTestId('drop-overlay')).not.toBeInTheDocument()
     const options = await screen.findByRole('dialog', { name: 'Import SVG' })
     expect(within(options).getByText('plate.svg')).toBeVisible()
+    // DF516: the dialog's sentence is behind the title's (i), still its accessible description
+    expect(within(options).getByText(/^Closed loops become shapes/)).not.toBeVisible()
+    expect(within(options).getByRole('button', { name: 'About importing drawings' })).toBeVisible()
+    expect(options).toHaveAccessibleDescription(/Closed loops become shapes with holes/)
     await user.click(within(options).getByRole('button', { name: 'Cancel' }))
 
     drag('dragenter')
