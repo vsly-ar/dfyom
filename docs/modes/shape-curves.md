@@ -1,6 +1,6 @@
 # Shape curves: Bézier segments, smooth corners and flexible arc editing
 
-Status: draft (2026-12-10, user request; D-se-1 and D-se-2 decided by the user, the rest **not confirmed, do not implement yet**; open questions [SCQ1–SCQ15](#open-questions)) · Shape model: [design-v0.3.md § Shape definition](design-v0.3.md#shape-definition) · 2D layer and fitting: [shapes.md § Resolving a shape](../architecture/shapes.md#resolving-a-shape), [§ Arc fitting](../architecture/shapes.md#arc-fitting), spike [research/s5-biarc-fitting.md](../research/s5-biarc-fitting.md) · Shape Editor UI: [ui.md § Shape Editor](../conventions/ui.md#shape-editor) · Imports: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [import.md § Curves, chaining and arc fitting](import.md#curves-chaining-and-arc-fitting) · Plan rows: [hardening.md](../plans/hardening.md) DF455–DF459 · Terms: [glossary.md](../glossary.md)
+Status: accepted (2026-12-10, user request; D-se-1 and D-se-2 decided by the user; SCQ1–15 recs taken 2026-12-10 (D-scq), see [Decided questions](#open-questions)) · Shape model: [design-v0.3.md § Shape definition](design-v0.3.md#shape-definition) · 2D layer and fitting: [shapes.md § Resolving a shape](../architecture/shapes.md#resolving-a-shape), [§ Arc fitting](../architecture/shapes.md#arc-fitting), spike [research/s5-biarc-fitting.md](../research/s5-biarc-fitting.md) · Shape Editor UI: [ui.md § Shape Editor](../conventions/ui.md#shape-editor) · Imports: [shapes.md § SVG import](../architecture/shapes.md#svg-import), [import.md § Curves, chaining and arc fitting](import.md#curves-chaining-and-arc-fitting) · Plan rows: [hardening.md](../plans/hardening.md) DF455–DF459 · Terms: [glossary.md](../glossary.md)
 
 Three extensions of the shape definition and the Shape Editor:
 
@@ -16,6 +16,7 @@ Everything not said here stays as in [design-v0.3.md](design-v0.3.md) and [shape
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
 | D-se-1 | `path` items gain a cubic **`bezier { c1, c2, to }`** segment, control points in the shape frame, stored exactly; resolved to arcs and lines by biarc fitting within the chord tolerance. | [Bézier segment](#1-bézier-segment) |
 | D-se-2 | Arcs and corner fillets gain a **smoothness option** producing a curvature-continuous ("squircle") blend, also resolved by biarc fitting.                                                 | [Smooth corners](#2-smooth-corners) |
+| D-scq  | SCQ1–SCQ15 settled as recommended (user did not object, 2026-12-10).                                                                                                                      | [Open questions](#open-questions)   |
 
 ## 1. Bézier segment
 
@@ -153,7 +154,7 @@ Tests per slice follow [testing.md](../conventions/testing.md): resolver units a
 
 ## Open questions
 
-Each with a recommendation; "SCQ ok" takes them all.
+All settled on the recommendation ([D-scq](#decisions), 2026-12-10); the column keeps its name so links stay valid.
 
 | Id    | Question                                              | Recommendation                                                                                                                                                                                           |
 | ----- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
