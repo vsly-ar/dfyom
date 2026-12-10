@@ -10,6 +10,7 @@ import type { Vec2 } from '../../../core/geometry/model'
 
 type Item = ShapeItem<number>
 type PathItem = Extract<Item, { kind: 'path' }>
+type PathSegment = PathItem['segments'][number]
 type ParamPath = readonly (string | number)[]
 
 export type HandleKind = 'point' | 'size' | 'centre'
@@ -250,9 +251,38 @@ export interface DragOptions {
 }
 
 /**
+ * Arc `seg`, once running from `a0` to `b0`, refitted to run from `a` to `b` (shape-curves.md § 3,
+ * SCQ12): it keeps its sweep, so the radius scales with the chord and the arc keeps its shape and
+ * never becomes invalid (at least the half circle). Other segments only take the new end.
+ */
+function refitSegment(seg: PathSegment, a0: Vec2, b0: Vec2, a: Vec2, b: Vec2): PathSegment {
+  const to: [number, number] = [b[0], b[1]]
+  if (seg.kind !== 'arc') return { ...seg, to }
+  const c0 = dist(a0, b0)
+  const c = dist(a, b)
+  if (c0 < 1e-9) return { ...seg, to }
+  return { ...seg, to, radius: Math.max(seg.radius * (c / c0), c / 2) }
+}
+
+/** Path `item` with vertex `k` (−1: the start) at `p`; every arc touching it keeps its sweep. */
+function moveVertex(item: PathItem, k: number, p: Vec2): PathItem {
+  const old = vertex(item, k)
+  const segments = [...item.segments]
+  const ending = segments[k]
+  if (ending !== undefined)
+    segments[k] = refitSegment(ending, vertex(item, k - 1), old, vertex(item, k - 1), p)
+  const starting = segments[k + 1]
+  if (starting !== undefined)
+    segments[k + 1] = refitSegment(starting, old, starting.to, p, starting.to)
+  // the closing segment (last end → start) is a line: it only follows
+  return k < 0 ? { ...item, start: [p[0], p[1]], segments } : { ...item, segments }
+}
+
+/**
  * The item with handle `id` dragged to `p` (shape frame). Sizes follow the pointer's projection on
  * their axis (symmetric about the centre); an arc's radius follows its sagitta, flipping to the
- * large arc past a half circle and to the other direction past the chord (SCQ11). Unknown ids
+ * large arc past a half circle and to the other direction past the chord (SCQ11); a moved point
+ * keeps the sweep of every arc touching it (SCQ12). Unknown ids
  * leave the item unchanged. Doc: docs/modes/shape-curves.md#3-flexible-arc-editing
  */
 export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = {}): Item {
@@ -286,7 +316,7 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
     case 'path': {
       if (id === 'start') {
         const to = shift && item.segments[0] ? constrain15(item.segments[0].to, p) : p
-        return { ...item, start: [to[0], to[1]] }
+        return moveVertex(item, -1, [to[0], to[1]])
       }
       const m = /^seg\.(\d+)\.(to|radius)$/.exec(id)
       const k = m ? Number(m[1]) : -1
@@ -295,8 +325,7 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
       const segments = [...item.segments]
       if (m[2] === 'to') {
         const to = shift ? constrain15(vertex(item, k - 1), p) : p
-        segments[k] = { ...seg, to: [to[0], to[1]] }
-        return { ...item, segments }
+        return moveVertex(item, k, [to[0], to[1]])
       }
       if (seg.kind !== 'arc') return item
       const g = arcGeometry(vertex(item, k - 1), seg.to, seg.radius, seg.cw, Boolean(seg.large))

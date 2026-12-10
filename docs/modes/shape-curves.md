@@ -139,7 +139,7 @@ Today (`dragHandle` in `src/renderer/src/viewport/shape-handles.ts`): the arc's 
 4. **Fields and agents stay literal:** a field commit of an end's X or Y and every `design.shape.item.update` store exactly what was given (the radius is not re-scaled); only drags apply rule 2.
 5. **Centre:** while an arc segment is selected its centre shows as a cross with thin radius lines to its ends, not draggable ([SCQ14](#open-questions)).
 
-**Implementation** (hardening DF460–DF464, 2026-12-10, on the recommendations; each rule its own commit so a different answer is one revert): rule 1 (DF460) in `dragHandle` (`ARC_DEAD_BAND`), with `dragUpdate` writing the flipped `cw`. Not yet: rules 2, 3 and 5.
+**Implementation** (hardening DF460–DF464, 2026-12-10, on the recommendations; each rule its own commit so a different answer is one revert): rule 1 (DF460) in `dragHandle` (`ARC_DEAD_BAND`), with `dragUpdate` writing the flipped `cw`; rule 2's sweep (DF461) in `moveVertex` (every arc at the vertex, `r = max(r · c/c₀, c/2)`), and `dragUpdate` never rounds a dragged radius below half its rounded chord (rounded up to 0.1 µm there). Not yet: rule 2's `Ctrl`/`Cmd`, rules 3 and 5.
 
 ## Slices
 

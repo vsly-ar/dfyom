@@ -112,6 +112,38 @@ describe('shape handles', () => {
     expect(farOver).toMatchObject({ cw: true, large: true })
   })
 
+  it('keeps the sweep of every arc at a dragged point, so it never turns invalid (SCQ12)', () => {
+    // a quarter arc (90°) from [0, 0] to [10, 10], then a half circle on to [30, 10]
+    const two: Item = {
+      kind: 'path',
+      op: 'add',
+      start: [0, 0],
+      closed: false,
+      segments: [
+        { kind: 'arc', to: [10, 10], radius: 10, cw: true },
+        { kind: 'arc', to: [30, 10], radius: 10, cw: false },
+      ],
+    }
+    const sweep = (r: number, chord: number) => 2 * Math.asin(Math.min(1, chord / (2 * r)))
+    const moved = dragHandle(two, 'seg.0.to', [20, 20])
+    if (moved.kind !== 'path') throw new Error('path expected')
+    const [a, b] = moved.segments
+    if (a?.kind !== 'arc' || b?.kind !== 'arc') throw new Error('arcs expected')
+    // the arc ending there: chord ×2, radius ×2, still 90°
+    expect(a.radius).toBeCloseTo(20)
+    expect(sweep(a.radius, Math.hypot(20, 20))).toBeCloseTo(Math.PI / 2)
+    // the arc starting there: still a half circle on its new chord
+    expect(b.radius).toBeCloseTo(Math.hypot(10, 10) / 2)
+    expect(sweep(b.radius, Math.hypot(10, 10))).toBeCloseTo(Math.PI)
+    expect([a.cw, b.cw]).toEqual([true, false])
+    // the start point drags the first arc the same way
+    const fromStart = dragHandle(two, 'start', [-10, -10])
+    if (fromStart.kind !== 'path' || fromStart.segments[0]!.kind !== 'arc')
+      throw new Error('arc expected')
+    expect(fromStart.start).toEqual([-10, -10])
+    expect(fromStart.segments[0]!.radius).toBeCloseTo(20)
+  })
+
   it('shows only the selected segment handles above 20 segments (L3-7)', () => {
     // a closed 24-gon of lines with one arc at segment 5
     const many: Item = {

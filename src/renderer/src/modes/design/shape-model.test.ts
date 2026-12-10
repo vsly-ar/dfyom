@@ -89,6 +89,28 @@ describe('shape model', () => {
     expect(segs[1]).toMatchObject({ radius: '12.5', cw: true })
   })
 
+  it('never rounds a dragged half circle below half its rounded chord (SCQ12)', () => {
+    const p = itemNumbers(path)!
+    if (p.kind !== 'path') throw new Error('path expected')
+    // seg 1's start moved to [40.06, 0.04]: a half circle has R 9.98 mm on the exact chord, which
+    // rounds to 10.0, but the end rounds to [40.1, 0] (step 0.1) and half that chord is 10.000125
+    const half = Math.hypot(0.06, 19.96) / 2
+    const moved = {
+      ...p,
+      segments: p.segments.map((s, k) =>
+        k === 0
+          ? { ...s, to: [40.06, 0.04] as [number, number] }
+          : k === 1 && s.kind === 'arc'
+            ? { ...s, radius: half }
+            : s,
+      ),
+    }
+    const segs = dragUpdate(path, p, moved, 0.1)['segments'] as { to: string[]; radius?: string }[]
+    expect(segs[0]!.to).toEqual(['40.1', '0'])
+    expect(Number(segs[1]!.radius)).toBeGreaterThanOrEqual(Math.hypot(0.1, 20) / 2)
+    expect(Number(segs[1]!.radius)).toBeLessThan(10.001)
+  })
+
   it('places an issue at its field of the item', () => {
     const issue = { path: ['items', 2, 'segments', 1, 'radius'] }
     expect(issueItem(issue)).toBe(2)
