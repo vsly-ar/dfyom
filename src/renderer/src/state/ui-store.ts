@@ -93,6 +93,8 @@ export interface ShapePreview {
 export interface ShapeIssues {
   readonly shapeId: string
   readonly issues: readonly Issue[]
+  /** A refused inspector edit (not a drag state): Undo discards it first (DF481). */
+  readonly refused?: boolean
 }
 
 export interface UiState {

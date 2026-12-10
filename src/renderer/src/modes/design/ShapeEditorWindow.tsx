@@ -159,7 +159,7 @@ function useShapeEditorKeys(onUndo: () => void, onRedo: () => void): void {
 }
 
 export function ShapeEditorWindow(): React.JSX.Element {
-  const { pending, bridge } = useShell()
+  const { pending, bridge, ui } = useShell()
   const replica = useReplica()
   const part = useDesignPart()
   const [selected] = useDesignSelection()
@@ -169,11 +169,16 @@ export function ShapeEditorWindow(): React.JSX.Element {
   const setRemovedToast = useUi((s) => s.setRemovedToast)
   const partId = useUi((s) => s.designPart)
   const { layout, onLayoutChanged } = useShapeEditorLayout()
+  // DF481: a refused edit is not in the history; Undo first discards it (the field, its error
+  // and the view's marker go back to the stored state) instead of undoing the edit before it
+  const refused = useUi((s) => s.shapeIssues?.refused === true)
+  const undo = () => {
+    const s = ui.getState()
+    if (s.shapeIssues?.refused === true) s.setShapeIssues(null)
+    else history.step('undo')
+  }
   useShapeEditorTarget()
-  useShapeEditorKeys(
-    () => history.step('undo'),
-    () => history.step('redo'),
-  )
+  useShapeEditorKeys(undo, () => history.step('redo'))
   const project = replica.status === 'open' ? replica.doc.name : null
   useEffect(() => {
     document.title = w.title(project)
@@ -205,9 +210,9 @@ export function ShapeEditorWindow(): React.JSX.Element {
         <header className={styles['toolbar']} aria-label={w.toolbar} {...region}>
           <Toolbar label={w.edit}>
             <UndoRedo
-              undo={history.undo}
+              undo={refused ? w.refusedStep : history.undo}
               redo={history.redo}
-              onUndo={() => history.step('undo')}
+              onUndo={undo}
               onRedo={() => history.step('redo')}
               undoShortcut={shortcutLabel('Z')}
               redoShortcut={shortcutLabel('Z', { shift: true })}
