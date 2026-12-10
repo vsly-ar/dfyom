@@ -6,7 +6,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { Placement, ReferenceWarning } from '../../../core/design/reference'
 import type { ShapeItem } from '../../../core/design/shape.dto'
-import type { Issue } from '../../../shared/errors/app-error'
+import type { AppErrorData, Issue } from '../../../shared/errors/app-error'
 import type { ShapeEditorShown, SharedImport } from '../../../shared/preload-api'
 import type { AppMode } from '../../../core/modes'
 import type { CloneRowKind } from '../../../core/design/clones/clones'
@@ -104,8 +104,20 @@ export interface ShapePreview {
 export interface ShapeIssues {
   readonly shapeId: string
   readonly issues: readonly Issue[]
-  /** A refused inspector edit (not a drag state): Undo discards it first (DF481). */
+  /** A refused edit (not a drag state): Undo discards it first (DF481). */
   readonly refused?: boolean
+  /**
+   * The refused edit (DF449, DF488), wherever it was made (an inspector field, a Remove, the flat
+   * view's Delete or fillet note): the command's error, the item it was for, the field whose text
+   * it kept as "Not applied" and the items (JSON) it was refused against; it holds only while the
+   * items are those. `useShapeEdits.ts`; Doc: docs/conventions/ui.md#shape-editor
+   */
+  readonly refusal?: {
+    readonly error: AppErrorData
+    readonly index: number
+    readonly field?: { readonly key: string; readonly source: string }
+    readonly items: string
+  }
 }
 
 export interface UiState {

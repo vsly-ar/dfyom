@@ -168,6 +168,8 @@ export const shapeMessages = {
     inward: 'Inward',
     startFillet: 'Fillet at start',
     noneZero: '0',
+    /** SCQ13 (DF487): the fix of an arc radius below half the chord: its half circle. */
+    useMinRadius: (source: string, units: UnitSystem) => `Use R ${source} ${unitLabel(units)}`,
     summary: 'Shape',
     area: 'Area',
     size: 'Size',
@@ -433,6 +435,7 @@ export const shapeMessages = {
         diameter: 'Diameter',
         cornerRadius: 'Corner radius',
       },
+      fillet: 'Fillet radius',
     },
     handleName: (name: string, value: string) => `${name}, ${value}`,
     point: (x: number, y: number, units: UnitSystem) => `X ${num(x, units)}, Y ${num(y, units)}`,

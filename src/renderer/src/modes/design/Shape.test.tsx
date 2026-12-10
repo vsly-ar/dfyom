@@ -572,6 +572,30 @@ describe('shape editor', () => {
     expect(within(inspector()).queryByText('The closed path crosses itself')).toBeNull()
   })
 
+  it('a typed arc radius below half the chord keeps its error and offers "Use R <min>" (SCQ13, DF487)', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 2 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Arc' }))
+    type Seg = { kind: string; radius?: { source: string } }
+    const seg = () => (shape().items[0] as { segments: Seg[] }).segments[1]!
+    await waitFor(() => expect(seg().kind).toBe('arc'))
+    const stored = seg().radius!.source
+    await retype(user, field('Segment 2 Radius'), '1{Enter}')
+    expect(await within(inspector()).findByText('Must be at least half the chord')).toBeVisible()
+    // never a silent clamp: the typed value is refused and kept as Not applied
+    expect(seg().radius!.source).toBe(stored)
+    expect(field('Segment 2 Radius')).toHaveValue('1')
+    // the chord (10, 0) → (10, 10) is 10 mm: the half circle is R 5
+    await user.click(within(inspector()).getByRole('button', { name: 'Use R 5 mm' }))
+    await waitFor(() => expect(seg().radius!.source).toBe('5'))
+    await waitFor(() =>
+      expect(within(inspector()).queryByText('Must be at least half the chord')).toBeNull(),
+    )
+    expect(within(editor()).queryByTestId('shape-invalid')).toBeNull()
+  })
+
   it('segment cells have the unit and the adjust panel; their errors span the row (DF470, DF471)', async () => {
     const { user, addShape } = await renderShapes()
     await addShape('Path')
@@ -655,7 +679,10 @@ describe('shape editor', () => {
     const turned = Number((field('Segment 2 Angle') as HTMLInputElement).value)
     // heading −30°, then from the end of segment 1 to (10, 10)
     const heading = (Math.atan2(10 + 12.5, 10 - to(0)[0]!) * 180) / Math.PI
-    expect(turned).toBeCloseTo(heading + 30, 2)
+    expect(turned).toBeCloseTo(heading + 30, 1)
+    // DF486: shown at the unit's display precision (2 decimals in degrees), not 4
+    expect((field('Segment 2 Angle') as HTMLInputElement).value).toMatch(/^-?\d+(\.\d{1,2})?$/)
+    expect((field('Segment 2 Length') as HTMLInputElement).value).toMatch(/^\d+(\.\d{1,3})?$/)
     // segment 3 becomes an arc (R its chord, 10: a 60° sweep) and is entered by sweep
     await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 3 Type' }))
     await user.click(await screen.findByRole('option', { name: 'Arc' }))
@@ -713,10 +740,11 @@ describe('shape editor', () => {
     await waitFor(() => expect(fillets()).toEqual([]))
   })
 
-  it("shows the selected segment's fillet beside its corner in the view (DF476)", async () => {
-    const { user, addShape } = await renderShapes()
-    await addShape('Path')
-    await pathOfThree(user)
+  /** Segment 1's fillet switched on in its popover (1.6 mm), the popover closed again. */
+  async function filletOnSegment1(user: {
+    click(el: Element): Promise<void>
+    keyboard(text: string): Promise<void>
+  }) {
     await user.click(
       within(inspector()).getByRole('button', { name: 'Fillet at the end of Segment 1' }),
     )
@@ -726,10 +754,190 @@ describe('shape editor', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Fillet of Segment 1' })).toBeNull(),
     )
+  }
+  type Filleted = { fillets?: { vertex: number; radius: { source: string } }[] }
+
+  it("shows the selected segment's fillet beside its corner in the view (DF476)", async () => {
+    const { user, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    await filletOnSegment1(user)
     // its row is selected: the radius beside the corner; another row: none
     expect(await within(editor()).findByTestId('shape-pin')).toHaveTextContent(/^R 1\.6/)
     await user.click(within(inspector()).getByRole('button', { name: /^Segment 2:/ }))
     await waitFor(() => expect(within(editor()).queryByTestId('shape-pin')).toBeNull())
+  })
+
+  it('edits the fillet note in place: Enter one undo step, Escape nothing, a refusal Not applied (DF484)', async () => {
+    const { user, bridge, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    await filletOnSegment1(user)
+    const radius = () => (shape().items[0] as Filleted).fillets?.[0]?.radius.source
+    await waitFor(() => expect(radius()).toBe('1.6'))
+    const note = await within(editor()).findByRole('button', {
+      name: 'Segment 1 Fillet, R 1.60 mm',
+    })
+    const input = () => within(editor()).getByLabelText('Segment 1 Fillet', { selector: 'input' })
+    // a click opens a compact field with the value selected; Enter sends one edit
+    await user.click(note)
+    await waitFor(() => expect(input()).toHaveFocus())
+    expect(input()).toHaveValue('1.6')
+    const sent = itemUpdates(bridge).length
+    await user.keyboard('2.5{Enter}')
+    await waitFor(() => expect(radius()).toBe('2.5'))
+    expect(itemUpdates(bridge)).toHaveLength(sent + 1)
+    expect(
+      await within(editor()).findByRole('button', { name: 'Segment 1 Fillet, R 2.50 mm' }),
+    ).toBeVisible()
+    await user.click(within(editorWindow).getByRole('button', { name: /^Undo/ }))
+    await waitFor(() => expect(radius()).toBe('1.6'))
+    // Escape closes it unchanged
+    await user.click(within(editor()).getByTestId('shape-pin'))
+    await waitFor(() => expect(input()).toHaveFocus())
+    await user.keyboard('9{Escape}')
+    await waitFor(() => expect(within(editor()).queryByTestId('shape-pin-edit')).toBeNull())
+    expect(itemUpdates(bridge)).toHaveLength(sent + 1)
+    expect(radius()).toBe('1.6')
+    // a refused value stays as Not applied with its error until Escape drops it (DF117, DF449)
+    await user.click(within(editor()).getByTestId('shape-pin'))
+    await waitFor(() => expect(input()).toHaveFocus())
+    await user.keyboard('100{Enter}')
+    expect(
+      await within(editor()).findByText('Is too large for the neighbouring segments'),
+    ).toBeVisible()
+    expect(input()).toHaveValue('100')
+    expect(within(editor()).getByText(/^Not applied/)).toBeVisible()
+    expect(within(editor()).getByTestId('shape-invalid')).toBeInTheDocument()
+    expect(radius()).toBe('1.6')
+    input().focus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(within(editor()).queryByTestId('shape-invalid')).toBeNull())
+    expect(within(editor()).queryByTestId('shape-pin-edit')).toBeNull()
+    expect(within(editor()).getByTestId('shape-pin')).toHaveTextContent(/^R 1\.60/)
+  })
+
+  it('drags the fillet handle on its arc: one gesture, clamped to the corner (DF484)', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    await filletOnSegment1(user)
+    const radius = () => Number((shape().items[0] as Filleted).fillets?.[0]?.radius.source)
+    await waitFor(() => expect(radius()).toBe(1.6))
+    await waitFor(() => expect(handle('fillet.1')).not.toBeNull())
+    // outward from the corner along its diagonal: the radius grows
+    const [cx, cy] = at(handle('seg.0.to'))
+    const [mx, my] = at(handle('fillet.1'))
+    const ux = (mx - cx) / Math.hypot(mx - cx, my - cy)
+    const uy = (my - cy) / Math.hypot(mx - cx, my - cy)
+    expect(handle('fillet.1').getAttribute('aria-label')).toMatch(/^Fillet radius, R 1\.60 mm/)
+    drag('fillet.1', [
+      [ux * 10, uy * 10],
+      [ux * 20, uy * 20],
+    ])
+    await waitFor(() => expect(radius()).toBeGreaterThan(1.6))
+    const grown = radius()
+    await user.click(within(editorWindow).getByRole('button', { name: /^Undo/ }))
+    await waitFor(() => expect(radius()).toBe(1.6))
+    expect(grown).toBeGreaterThan(1.6)
+    // far past what the corner takes (10 mm, the whole side): clamped, never invalid
+    drag('fillet.1', [[ux * 2000, uy * 2000]])
+    await waitFor(() => expect(radius()).toBeGreaterThan(5))
+    expect(radius()).toBeLessThanOrEqual(10)
+    expect(within(editor()).queryByTestId('shape-invalid')).toBeNull()
+  })
+
+  it("shows a closed path's fillet at its start too (DF485)", async () => {
+    const { user, bridge, part, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    const update = (args: Record<string, unknown>) =>
+      bridge.call('design.shape.item.update', {
+        partId: part().id,
+        shapeId: shape().id,
+        index: 0,
+        ...args,
+      })
+    const square = [
+      ['10', '0'],
+      ['10', '10'],
+      ['0', '10'],
+    ].map((to) => ({ kind: 'line', to }))
+    // closed by its last segment ending at the start: that segment rounds vertex 0
+    await update({
+      start: ['0', '0'],
+      closed: true,
+      segments: [...square, { kind: 'line', to: ['0', '0'] }],
+      fillets: [{ vertex: 0, radius: '2' }],
+    })
+    await user.click(await within(inspector()).findByRole('button', { name: /^Segment 4:/ }))
+    expect(
+      await within(editor()).findByRole('button', { name: 'Segment 4 Fillet, R 2.00 mm' }),
+    ).toBeVisible()
+    // closed by a closing line: "Fillet at start" (the Start row's) beside the first segment
+    await update({ segments: square, fillets: [{ vertex: 0, radius: '3' }] })
+    await user.click(await within(inspector()).findByRole('button', { name: /^Segment 1:/ }))
+    expect(
+      await within(editor()).findByRole('button', { name: 'Fillet at start, R 3.00 mm' }),
+    ).toBeVisible()
+    await user.click(within(inspector()).getByRole('button', { name: /^Segment 2:/ }))
+    await waitFor(() => expect(within(editor()).queryByTestId('shape-pin')).toBeNull())
+  })
+
+  it("a refused Delete in the view is the inspector's refusal: Undo or an edit elsewhere ends it (DF488, DF489)", async () => {
+    const { user, bridge, part, shape, addShape } = await renderShapes()
+    await addShape('Path')
+    // a U with a slot from the top: without segment 1 the closing diagonal crosses the slot
+    const pts = [
+      [10, 0],
+      [10, 10],
+      [6, 10],
+      [6, 2],
+      [4, 2],
+      [4, 10],
+      [0, 10],
+    ]
+    const update = (extra: Record<string, unknown> = {}) =>
+      bridge.call('design.shape.item.update', {
+        partId: part().id,
+        shapeId: shape().id,
+        index: 0,
+        start: ['0', '0'],
+        segments: pts.map(([x, y]) => ({ kind: 'line', to: [String(x), String(y)] })),
+        closed: true,
+        ...extra,
+      })
+    await update()
+    const items = () => JSON.stringify(shape().items)
+    const invalid = () => within(editor()).queryByTestId('shape-invalid')
+    const refuseDelete = async () => {
+      const kept = items()
+      await user.click(await within(inspector()).findByRole('button', { name: /^Segment 1:/ }))
+      editor().focus()
+      await user.keyboard('{Delete}')
+      await waitFor(() => expect(invalid()).toBeInTheDocument())
+      expect(within(inspector()).getByText('Edit not made')).toBeVisible()
+      expect(items()).toBe(kept)
+    }
+    await refuseDelete()
+    // DF481: Undo discards the refusal, not the edit before it
+    await user.click(within(editorWindow).getByRole('button', { name: /^Undo not applied value/ }))
+    await waitFor(() => expect(invalid()).toBeNull())
+    expect(within(inspector()).queryByText('Edit not made')).toBeNull()
+    expect((shape().items[0] as { segments: unknown[] }).segments).toHaveLength(7)
+    // an edit from elsewhere (an agent) ends it too: never a marker over a valid stored shape
+    await refuseDelete()
+    await update({ start: ['0', '0.5'] })
+    await waitFor(() => expect(invalid()).toBeNull())
+    expect(within(inspector()).queryByText('Edit not made')).toBeNull()
+    // a taken Delete: the segment goes, one undo step, the toast
+    await user.click(within(inspector()).getByRole('button', { name: /^Segment 7:/ }))
+    editor().focus()
+    await user.keyboard('{Delete}')
+    await waitFor(() =>
+      expect((shape().items[0] as { segments: unknown[] }).segments).toHaveLength(6),
+    )
+    expect(await screen.findByText('Removed segment 7')).toBeInTheDocument()
+    expect(invalid()).toBeNull()
   })
 
   it('adds a new item beside the shape, not on the path start at the origin (DF477)', async () => {

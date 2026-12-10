@@ -11,6 +11,7 @@ import { fail, Ok, type AppResult } from '../../../../shared/result'
 import { shapeMessages } from '../../messages/shape'
 import { useUi } from '../../shell/ShellContext'
 import { HelpTipView, QuantityInput, Tooltip, type FieldMessage, type StepKind } from '../../ui'
+import { defaultPrecision } from '../../ui/QuantityInput/reading'
 import styles from './Design.module.css'
 import { defaultUnit } from './model'
 import { CellSupportHost, type ItemEditContext } from './ShapeInspector'
@@ -288,16 +289,20 @@ export type SizeTip = 'length' | 'angle' | 'turn' | 'sweep' | 'arcLength' | 'rad
 /** A size field's refusal key (DF117 "Not applied" at it): not a stored path. */
 export const sizeKey = (k: number, name: SizeKey): string => `segments.${k}.size.${name}`
 
-/** The value as a quantity in the project's unit (lengths) or degrees, to 0.0001. */
-function quantityFor(
+/**
+ * The value as a quantity in the project's unit (lengths) or degrees, at the unit's display
+ * precision (3 decimals in mm, 4 in inches, 2 in degrees, trailing zeros dropped: DF486), as any
+ * other field shows a value. Only the text is rounded: a typed size is written from the geometry
+ * at full precision, and an unchanged field sends nothing.
+ */
+export function quantityFor(
   value: number,
   kind: 'length' | 'angle',
   units: ItemEditContext['part']['units'],
 ): Quantity | undefined {
   const unit = defaultUnit(kind, units)
   const v = kind === 'length' && units === 'inch' ? value / 25.4 : value
-  const digits = kind === 'length' && units === 'inch' ? 5 : 4
-  const text = String(+v.toFixed(digits))
+  const text = String(+v.toFixed(defaultPrecision(unit)))
   const q = Quantity.parse(text === '-0' ? '0' : text, { kind, defaultUnit: unit })
   return q.isOk() ? q.unwrap() : undefined
 }

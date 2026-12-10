@@ -385,16 +385,75 @@
   border: 0;
 }
 
-/* DF476: the selected segment's fillet beside the corner it rounds */
-.pin {
+/* DF476, DF484: the selected segment's fillet beside the corner it rounds; a click edits it */
+.pinBox {
   position: absolute;
+  z-index: var(--z-toolbar);
+}
+
+.pin {
+  display: block;
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   border: 1px solid var(--accent);
   background: color-mix(in oklab, var(--bg-raised) 92%, transparent);
   box-shadow: var(--shadow-1);
   color: var(--text);
-  font: var(--weight-medium) var(--text-xs) / var(--lh-sm) var(--font-ui);
+  font: var(--weight-medium) var(--text-xs) / var(--lh-sm) var(--font-mono);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  pointer-events: none;
+  cursor: text;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.pin:hover {
+  background: var(--bg-raised);
+  border-color: var(--accent-hover);
+}
+
+.pin:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* its own container: the field lays out for its box, not the view (no label column) */
+.pinEdit {
+  container-type: inline-size;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-2);
+  width: 10rem;
+}
+
+.pinPrefix {
+  color: var(--text-muted);
+  font: var(--weight-medium) var(--text-xs) / 1.75rem var(--font-ui);
+}
+
+.pinField {
+  flex: 1;
+  min-width: 0;
+}
+
+/* the field's name is for screen readers: the R in front says what it is */
+.pinField label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pin {
+    transition: none;
+  }
 }

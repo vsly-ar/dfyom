@@ -18,7 +18,7 @@ A path item is a start point and a list of segments, one row each. A new path is
 
 - **Type**: a **Line** goes straight to its end point; an **Arc** curves to it with a radius; a **Tangent arc** curves on in the direction of the segment before, so the joint has no kink ([[tangent-arc]]).
 - **End X**, **End Y**: where the segment ends, in the shape frame. The next segment starts there.
-- **Radius**: the arc's radius. It must be at least half the distance between the arc's ends; exactly half is a half circle.
+- **Radius**: the arc's radius. It must be at least half the distance between the arc's ends; exactly half is a half circle. A smaller radius is not applied: the message under it offers **Use R …**, the half circle.
 - **Direction**: whether the arc turns clockwise (CW) or counter-clockwise (CCW) from its start to its end.
 - **Large arc**: two arcs of one radius join the same two ends, a short one and a long one; this takes the long one.
 
@@ -36,7 +36,7 @@ A size moves the segment's end point; the start and the direction the segment le
 
 ## Fillets
 
-A fillet rounds the corner at a segment's end point into the next segment with an arc of the given radius ([[fillet]]); 0 keeps the corner sharp. A row's fillet button opens its fillet: switch it on for a radius that fits the corner, or type a radius. The selected segment's fillet shows in the view next to the corner it rounds. **Fillet at start** rounds the corner where a closed path's closing line meets the first segment.
+A fillet rounds the corner at a segment's end point into the next segment with an arc of the given radius ([[fillet]]); 0 keeps the corner sharp. A row's fillet button opens its fillet: switch it on for a radius that fits the corner, or type a radius. The selected segment's fillet shows in the view next to the corner it rounds: click its value to type a new radius (Enter applies, Escape cancels), or drag the small diamond on the rounded corner; it stops at the largest radius that fits. **Fillet at start** rounds the corner where a closed path's closing line meets the first segment; it shows in the view while the first segment is selected.
 
 Fillets are how a path gets the inside corners a tool can cut: an end mill cannot cut an inside corner tighter than its radius ([[inside-corner-radius]]). Use at least 1.6 mm for a 1/8″ (3.175 mm) end mill and 3.2 mm for a 1/4″ one; a little more than the tool radius lets the tool turn without slowing at every corner.
 
