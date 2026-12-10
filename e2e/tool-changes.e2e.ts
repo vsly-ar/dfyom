@@ -144,7 +144,7 @@ async function twoToolPlan(
   return planId
 }
 
-test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF65)', async ({
+test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF65) @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)
@@ -213,7 +213,7 @@ test('setup inspector: tool changes listed, a run reordered as a block (DF66, DF
 })
 
 // DF132 H3: docs/modes/tool-holder.md#minimum-stickout-gains-the-clamp-term
-test('setup inspector: a clamp under the holder decides a run’s stickout; the holder ghost (DF132 H3, H5)', async ({
+test('setup inspector: a clamp under the holder decides a run’s stickout; the holder ghost (DF132 H3, H5) @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)
@@ -278,7 +278,7 @@ test('setup inspector: a clamp under the holder decides a run’s stickout; the 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('setup inspector: a later run touches off on the faced floor, chosen in its menu (DF69)', async ({
+test('setup inspector: a later run touches off on the faced floor, chosen in its menu (DF69) @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)
@@ -315,7 +315,7 @@ test('setup inspector: a later run touches off on the faced floor, chosen in its
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('plan viewport: the run touches off on the faced floor; its spot drags, the inspector follows (DF69)', async ({
+test('plan viewport: the run touches off on the faced floor; its spot drags, the inspector follows (DF69) @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)
@@ -368,7 +368,7 @@ test('plan viewport: the run touches off on the faced floor; its spot drags, the
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('run: the later tool touches off on the faced floor, moves to its spot and probes there (DF69, M4)', async ({
+test('run: the later tool touches off on the faced floor, moves to its spot and probes there (DF69, M4) @run @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

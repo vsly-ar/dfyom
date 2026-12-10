@@ -17,7 +17,7 @@ async function setField(scope: Locator, label: string, value: string): Promise<v
 const input = (scope: Locator, label: string) =>
   scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
 
-test('snap a handle to a stock edge, then measure two points', async ({ dfyom }) => {
+test('snap a handle to a stock edge, then measure two points @design', async ({ dfyom }) => {
   test.setTimeout(120_000)
   let page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

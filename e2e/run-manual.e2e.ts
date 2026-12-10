@@ -57,7 +57,7 @@ const machineValues = (name: string, homingCorner: string) => ({
   softLimits: true,
 })
 
-test('manual control without a plan: home top right, jog to the travel end, zero (DF31–DF35)', async ({
+test('manual control without a plan: home top right, jog to the travel end, zero (DF31–DF35) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)

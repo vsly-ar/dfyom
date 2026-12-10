@@ -88,7 +88,7 @@ async function lidProject(page: Page, dir: string): Promise<string> {
   return file
 }
 
-test('a project file opens in the mode and plan it was left in, after a relaunch (DF362)', async () => {
+test('a project file opens in the mode and plan it was left in, after a relaunch (DF362) @shell @plan', async () => {
   test.setTimeout(120_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   try {

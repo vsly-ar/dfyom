@@ -49,7 +49,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   await theme(null)
 }
 
-test('UX audit batch 3: Library first run, engraving, plane names, undo toast, strategy time', async ({
+test('UX audit batch 3: Library first run, engraving, plane names, undo toast, strategy time @library @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)

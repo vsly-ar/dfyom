@@ -32,7 +32,7 @@ interface PlanView {
   plan: { setups: { id: string; placement?: { x?: number; y?: number } }[] }
 }
 
-test('stock placement (DF198 SP4): typed in Plan, measured and saved from Run', async ({
+test('stock placement (DF198 SP4): typed in Plan, measured and saved from Run @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

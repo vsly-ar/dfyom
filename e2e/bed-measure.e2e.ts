@@ -87,7 +87,7 @@ async function shots(page: Page, dock: Locator, panel: Locator, state: string): 
   await dock.getByRole('tab', { name: 'Machine settings' }).click()
 }
 
-test('bed holes measured in Run (DF198 BH7): first hole, pitch fit, skew; refused unhomed', async ({
+test('bed holes measured in Run (DF198 BH7): first hole, pitch fit, skew; refused unhomed @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

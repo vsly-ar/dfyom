@@ -107,7 +107,7 @@ async function plan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('run: the active (i) views open (DF228 RL5)', async () => {
+test('run: the active (i) views open (DF228 RL5) @run', async () => {
   test.setTimeout(300_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   const { app, rendererErrors } = await launchApp(dataDir)

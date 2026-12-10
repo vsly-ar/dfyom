@@ -116,7 +116,7 @@ async function pocketPlan(page: Page): Promise<string> {
   return planId
 }
 
-test('run: start a plan at a pass start, with the lead-in and its tool wait (DF129 RC3)', async ({
+test('run: start a plan at a pass start, with the lead-in and its tool wait (DF129 RC3) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

@@ -41,7 +41,9 @@ async function helpWindow(app: ElectronApplication, open: () => Promise<void>): 
   return help
 }
 
-test('help window: F1, crosslinks, back and forward, $N search, term links', async ({ dfyom }) => {
+test('help window: F1, crosslinks, back and forward, $N search, term links @shell', async ({
+  dfyom,
+}) => {
   test.setTimeout(90_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -106,7 +108,7 @@ test('help window: F1, crosslinks, back and forward, $N search, term links', asy
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('a term link in a rich help tip opens its article (dev gallery)', async ({ dfyom }) => {
+test('a term link in a rich help tip opens its article (dev gallery) @shell', async ({ dfyom }) => {
   test.setTimeout(60_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

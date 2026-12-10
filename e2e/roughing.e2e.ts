@@ -63,7 +63,9 @@ async function shoot(page: Page, name: string, to = SHOTS): Promise<void> {
   }
 }
 
-test('roughing: a Plan pass of the pocket, its own tool and stock, export', async ({ dfyom }) => {
+test('roughing: a Plan pass of the pocket, its own tool and stock, export @plan @library', async ({
+  dfyom,
+}) => {
   test.setTimeout(180_000)
   await dfyom.app.evaluate(({ dialog }, dir) => {
     dialog.showSaveDialog = ((...args: unknown[]) => {

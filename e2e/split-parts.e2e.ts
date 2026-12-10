@@ -139,7 +139,7 @@ async function planAndRun(page: Page, dir: string, partId: string, machine: stri
   await call('run.connection.close')
 }
 
-test('split parts: split the enclosure in the UI; every piece plans and runs', async ({
+test('split parts: split the enclosure in the UI; every piece plans and runs @design @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -395,7 +395,7 @@ test('split parts: split the enclosure in the UI; every piece plans and runs', a
 
 // Edge chamfers E2 (docs/modes/edge-chamfers.md#implementation-e2): the enclosure's outline (an
 // outside profile) gets Chamfer from its row menu, 1.5 × 45°; planned, its toolpath generated.
-test('edge chamfer: Chamfer on the enclosure outline from its row menu, planned with a toolpath', async ({
+test('edge chamfer: Chamfer on the enclosure outline from its row menu, planned with a toolpath @design @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

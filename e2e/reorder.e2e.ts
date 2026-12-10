@@ -35,7 +35,7 @@ async function render(page: Page, name: string): Promise<void> {
   }
 }
 
-test('reorder (D45): drag operation rows by their grip; a refused drop says why', async ({
+test('reorder (D45): drag operation rows by their grip; a refused drop says why @design', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)

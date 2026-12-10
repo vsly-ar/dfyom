@@ -47,7 +47,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   await theme(null)
 }
 
-test('UX audit batch 2: dialog (i)s, a modest pattern, starter tools, Generate skips errors, the Presets tab', async ({
+test('UX audit batch 2: dialog (i)s, a modest pattern, starter tools, Generate skips errors, the Presets tab @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

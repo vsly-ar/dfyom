@@ -106,7 +106,7 @@ async function clonedHolePlan(page: Page): Promise<string> {
   return planId
 }
 
-test('clone groups: one plan row × 4, one tool change reaches every instance', async ({
+test('clone groups: one plan row × 4, one tool change reaches every instance @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)

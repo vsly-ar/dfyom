@@ -131,7 +131,7 @@ const rowsOf = (page: Page): Locator =>
     .getByRole('list', { name: 'Plan operations in machining order' })
     .locator(':scope > li > button')
 
-test('PW16: explain overlay, pass views, field sketches, Show why', async ({ dfyom }) => {
+test('PW16: explain overlay, pass views, field sketches, Show why @plan', async ({ dfyom }) => {
   test.setTimeout(240_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

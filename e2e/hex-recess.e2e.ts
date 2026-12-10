@@ -62,7 +62,7 @@ interface Plan {
 }
 type Move = { kind: string; to?: [number, number, number] }
 
-test('hex nut recess: M5 bolt hole, 1/4" main tool, 1/16" only in the corners (DF180)', async ({
+test('hex nut recess: M5 bolt hole, 1/4" main tool, 1/16" only in the corners (DF180) @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -189,7 +189,9 @@ test('hex nut recess: M5 bolt hole, 1/4" main tool, 1/16" only in the corners (D
 
 // DF182: the developer's cloned M5 nut traps with a 1/16" whose 5 mm flutes are too short: the
 // Clones inspector's Findings show the flute warning once for the group, its instances on request
-test('cloned hex recesses: one grouped finding for the clone group (DF182)', async ({ dfyom }) => {
+test('cloned hex recesses: one grouped finding for the clone group (DF182) @design @plan', async ({
+  dfyom,
+}) => {
   test.setTimeout(60_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

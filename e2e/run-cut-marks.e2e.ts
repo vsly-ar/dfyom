@@ -153,7 +153,7 @@ async function runToTheEnd(page: Page) {
   return { inspector, navigator }
 }
 
-test('run: a run to the end marks its operations already cut, by run; an edit shows Changed (DF135 C2)', async () => {
+test('run: a run to the end marks its operations already cut, by run; an edit shows Changed (DF135 C2) @run', async () => {
   test.setTimeout(240_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   // only this launch: the virtual machine's runs count as real for the marks (the test seam)
@@ -212,7 +212,7 @@ test('run: a run to the end marks its operations already cut, by run; an edit sh
   }
 })
 
-test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (DF226 RO6)', async () => {
+test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (DF226 RO6) @run', async () => {
   test.setTimeout(300_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   process.env['DFYOM_TEST_VIRTUAL_CUT_MARKS'] = '1'
@@ -314,7 +314,7 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
   }
 })
 
-test('run: by default a run to the end marks nothing; Mark cut marks its operations by run (DF248)', async () => {
+test('run: by default a run to the end marks nothing; Mark cut marks its operations by run (DF248) @run', async () => {
   test.setTimeout(240_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   process.env['DFYOM_TEST_VIRTUAL_CUT_MARKS'] = '1'

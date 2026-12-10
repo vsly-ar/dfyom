@@ -14,6 +14,20 @@ import { expect, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_DF240_DIR']
 
+/**
+ * Adds an Offset row. The Add row menu gives the focus back to its trigger only once its exit
+ * animation ends; under load that came after the next field's focus, so the field's Enter reached
+ * the trigger and reopened the menu, hiding the navigator (TT6, 2 workers). Wait for the focus
+ * to come back before typing.
+ */
+async function addOffsetRow(page: Page, inspector: Locator): Promise<void> {
+  const addRow = inspector.getByRole('button', { name: 'Add row' })
+  await addRow.click()
+  await page.getByRole('menuitem', { name: 'Offset' }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(addRow).toBeFocused()
+}
+
 async function setField(scope: Locator, label: string, value: string): Promise<void> {
   const field = scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
   await field.fill(value)
@@ -51,7 +65,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   }
 }
 
-test('clones UX: an empty draft made on leaving, source-named rows with its icon, source tabs', async ({
+test('clones UX: an empty draft made on leaving, source-named rows with its icon, source tabs @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -95,8 +109,7 @@ test('clones UX: an empty draft made on leaving, source-named rows with its icon
   await expect(inspector.getByText('New Clones')).toBeVisible()
   await expect(inspector.getByRole('button', { name: /^Row 1: / })).toHaveCount(0)
   await expect(inspector.getByRole('button', { name: 'Make clones' })).toBeDisabled()
-  await inspector.getByRole('button', { name: 'Add row' }).click()
-  await page.getByRole('menuitem', { name: 'Offset' }).click()
+  await addOffsetRow(page, inspector)
   await setField(inspector, 'Count', '3')
   await setField(inspector, 'Step X', '20')
   const readout = inspector.getByText(/instances? ·/).first()
@@ -118,8 +131,7 @@ test('clones UX: an empty draft made on leaving, source-named rows with its icon
   await navigator.getByRole('button', { name: /^Pocket 2/ }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
   await expect(inspector.getByText('New Clones')).toBeVisible()
-  await inspector.getByRole('button', { name: 'Add row' }).click()
-  await page.getByRole('menuitem', { name: 'Offset' }).click()
+  await addOffsetRow(page, inspector)
   await setField(inspector, 'Count', '3')
   await setField(inspector, 'Step X', '20')
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 skipped')

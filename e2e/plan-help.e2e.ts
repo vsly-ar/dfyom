@@ -100,7 +100,7 @@ async function pocketPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('HL5: a pass field (i) More › opens its article; the Feeds tab has its tips', async ({
+test('HL5: a pass field (i) More › opens its article; the Feeds tab has its tips @plan @shell', async ({
   dfyom,
 }) => {
   test.setTimeout(150_000)

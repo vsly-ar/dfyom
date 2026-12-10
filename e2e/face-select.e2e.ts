@@ -39,7 +39,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-test('face selection: a click on the stock top selects it, Add puts a drilling there', async ({
+test('face selection: a click on the stock top selects it, Add puts a drilling there @design', async ({
   dfyom,
 }) => {
   const page = await dfyom.app.firstWindow()

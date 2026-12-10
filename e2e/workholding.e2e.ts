@@ -104,7 +104,7 @@ async function hardwoodPlan(
   return call<{ planId: string }>('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('setup inspector: toe clamps added and edited, the facing clears around them', async ({
+test('setup inspector: toe clamps added and edited, the facing clears around them @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)
@@ -178,7 +178,7 @@ test('setup inspector: toe clamps added and edited, the facing clears around the
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('held pieces (W5): an outline without tabs comes loose under clamps, tape holds it, a screw in the part warns', async ({
+test('held pieces (W5): an outline without tabs comes loose under clamps, tape holds it, a screw in the part warns @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)
@@ -241,7 +241,7 @@ test('held pieces (W5): an outline without tabs comes loose under clamps, tape h
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('arrange automatically (W6): four toe clamps in the waste, clear of the toolpaths', async ({
+test('arrange automatically (W6): four toe clamps in the waste, clear of the toolpaths @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -379,7 +379,7 @@ test('arrange automatically (W6): four toe clamps in the waste, clear of the too
 // path: one `plan.workholding.set` on release, the collision found at once (a profile's cuts do
 // not depend on the clamps, DF90), the clamp drawn red; one undo puts it back. With
 // DFYOM_X26_SHOTS=<dir> a dark capture of the red clamp goes there.
-test('toe clamp dragged in the viewport onto the profile: the collision in red, one undo (X2-6)', async ({
+test('toe clamp dragged in the viewport onto the profile: the collision in red, one undo (X2-6) @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -529,7 +529,7 @@ test('toe clamp dragged in the viewport onto the profile: the collision in red, 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('workholding library in the setup inspector (WL4): the default clamp, detach and undo, update from library', async ({
+test('workholding library in the setup inspector (WL4): the default clamp, detach and undo, update from library @plan @library', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)
@@ -621,7 +621,7 @@ test('workholding library in the setup inspector (WL4): the default clamp, detac
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('measured from (DF125): a clamp entered from the work zero and the stock bottom, stored in the setup frame', async ({
+test('measured from (DF125): a clamp entered from the work zero and the stock bottom, stored in the setup frame @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)

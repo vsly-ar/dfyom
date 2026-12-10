@@ -182,7 +182,7 @@ interface Box {
   readonly toolbar: number
 }
 
-test('run: the main toolbar stays one row and Stop never moves in any machine state (DF340)', async ({
+test('run: the main toolbar stays one row and Stop never moves in any machine state (DF340) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)
@@ -327,7 +327,7 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
     })
 })
 
-test('run: findings on screen, the stock kept across a lost connection, one card per cause, homing said once, the planned speed (DF341–DF345)', async ({
+test('run: findings on screen, the stock kept across a lost connection, one card per cause, homing said once, the planned speed (DF341–DF345) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

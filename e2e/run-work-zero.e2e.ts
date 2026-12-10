@@ -27,7 +27,7 @@ async function status(page: Page): Promise<Status> {
 
 const FIXTURE = resolve(__dirname, '../src/core/run/__fixtures__/fusion-grbl.nc')
 
-test('the work zero survives a reconnect, shows before homing, and Go to work zero returns to it (DF167)', async ({
+test('the work zero survives a reconnect, shows before homing, and Go to work zero returns to it (DF167) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

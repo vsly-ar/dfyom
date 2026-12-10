@@ -48,7 +48,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-test('construction surfaces: the cut-away floor is noted at On, outlined and pickable (DF118)', async ({
+test('construction surfaces: the cut-away floor is noted at On, outlined and pickable (DF118) @design', async ({
   dfyom,
 }) => {
   const page = await dfyom.app.firstWindow()
@@ -210,7 +210,9 @@ test('construction surfaces: the cut-away floor is noted at On, outlined and pic
   await expect(viewport.getByRole('status')).toHaveCount(0)
 })
 
-test('edge chamfers E3: finding rings, the Chamfered by link, pick by edge', async ({ dfyom }) => {
+test('edge chamfers E3: finding rings, the Chamfered by link, pick by edge @design', async ({
+  dfyom,
+}) => {
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1280, height: 800 })

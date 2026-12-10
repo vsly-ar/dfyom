@@ -27,7 +27,7 @@ const TOOLBAR = 38
 const HALF = 28
 const FACE = HALF * (1 - 0.36)
 
-test('view cube: keys, a click on an edge, the Views menu, a drag', async ({ dfyom }) => {
+test('view cube: keys, a click on an edge, the Views menu, a drag @design', async ({ dfyom }) => {
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   const stock = await bridgeCall<{ id: string }>(page, 'library.stock.add', {

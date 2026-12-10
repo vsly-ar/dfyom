@@ -128,7 +128,7 @@ async function plannedBlock(page: Page, stl: string): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('deviation panel (U4): compare the plan with the reference, regions, a region selects its operation', async ({
+test('deviation panel (U4): compare the plan with the reference, regions, a region selects its operation @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

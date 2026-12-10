@@ -88,7 +88,7 @@ async function setField(scope: Locator, label: string, value: string): Promise<v
 const input = (scope: Locator, label: string) =>
   scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
 
-test('reference model: the Reference panel imports the enclosure STL, ghost, visibility, turn, fit, save and reopen', async ({
+test('reference model: the Reference panel imports the enclosure STL, ghost, visibility, turn, fit, save and reopen @import @design @library', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -217,7 +217,7 @@ test('reference model: the Reference panel imports the enclosure STL, ghost, vis
   }
 })
 
-test('reference tools (DF60): levels from both sides, a level sets the section, Create shape', async ({
+test('reference tools (DF60): levels from both sides, a level sets the section, Create shape @import @design @library', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -282,7 +282,7 @@ test('reference tools (DF60): levels from both sides, a level sets the section, 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('reference holes (DF60 P3): the foot holes from the bottom, Add as Bolt hole with Clones', async ({
+test('reference holes (DF60 P3): the foot holes from the bottom, Add as Bolt hole with Clones @import @design @library', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -376,7 +376,7 @@ test('reference holes (DF60 P3): the foot holes from the bottom, Add as Bolt hol
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('reference compare (DF60 P5): the overlay on the part, regions, a region frames the view, Hide', async ({
+test('reference compare (DF60 P5): the overlay on the part, regions, a region frames the view, Hide @import @design @library', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

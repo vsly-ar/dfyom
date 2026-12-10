@@ -157,7 +157,7 @@ async function nameMismatches(page: Page): Promise<string[]> {
   })
 }
 
-test('settings: one row layout, fields with room (DF380, DF386)', async ({ dfyom }) => {
+test('settings: one row layout, fields with room (DF380, DF386) @shell', async ({ dfyom }) => {
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -187,7 +187,7 @@ test('settings: one row layout, fields with room (DF380, DF386)', async ({ dfyom
   await dialog.getByRole('button', { name: 'Done' }).click()
 })
 
-test('design: the designed root font; a Tab walk has no invisible stop, never scrolls (DF382, DF384, DF393)', async ({
+test('design: the designed root font; a Tab walk has no invisible stop, never scrolls (DF382, DF384, DF393) @design', async ({
   dfyom,
 }) => {
   const page = await dfyom.app.firstWindow()
@@ -214,7 +214,7 @@ test('design: the designed root font; a Tab walk has no invisible stop, never sc
   expect(await nameMismatches(page)).toEqual([])
 })
 
-test('run: Stop stays put through a Tab walk, 44 px targets, (i)s on their rows (DF382, DF383, DF385)', async ({
+test('run: Stop stays put through a Tab walk, 44 px targets, (i)s on their rows (DF382, DF383, DF385) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

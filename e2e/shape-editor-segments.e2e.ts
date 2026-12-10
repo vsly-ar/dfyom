@@ -38,7 +38,7 @@ async function setField(scope: Locator, label: string, value: string): Promise<v
   await field.blur()
 }
 
-test('shape editor: an empty path built segment by segment; rows reorder; the inspector resizes (DF320)', async ({
+test('shape editor: an empty path built segment by segment; rows reorder; the inspector resizes (DF320) @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

@@ -44,7 +44,7 @@ async function toOldShape(file: string, planId: string): Promise<void> {
   ).unwrap()
 }
 
-test('a plan of an earlier version resets alone after confirmation; the design stays', async ({
+test('a plan of an earlier version resets alone after confirmation; the design stays @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)

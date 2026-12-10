@@ -88,7 +88,7 @@ async function planWithMachine(page: Page): Promise<void> {
   await expect(start).toBeHidden()
 }
 
-test('line: add a Line in Design, see it in Plan', async ({ dfyom }) => {
+test('line: add a Line in Design, see it in Plan @design @plan @library', async ({ dfyom }) => {
   test.setTimeout(120_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -125,7 +125,7 @@ test('line: add a Line in Design, see it in Plan', async ({ dfyom }) => {
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('line: a Straight line by two points cut in Plan; New shape… from the Path picker (DF147)', async ({
+test('line: a Straight line by two points cut in Plan; New shape… from the Path picker (DF147) @design @plan @library', async ({
   dfyom,
 }) => {
   test.setTimeout(150_000)
@@ -188,7 +188,9 @@ test('line: a Straight line by two points cut in Plan; New shape… from the Pat
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('line: depth from SVG levels, varying depth in the Plan program (E2)', async ({ dfyom }) => {
+test('line: depth from SVG levels, varying depth in the Plan program (E2) @design @plan @library', async ({
+  dfyom,
+}) => {
   test.setTimeout(150_000)
   const svg = join(dfyom.dataDir, 'fade.svg')
   writeFileSync(
@@ -296,7 +298,7 @@ const FLAT = {
 
 const V_BIT_90 = { ...V_BIT, name: 'V-bit 90 × 6', angle: '90' }
 
-test('line: Depth → Through cuts the part off in Plan, with the cut-off warning; a one-sided chamfer on the side that stays (DF147 SL3/SL4)', async ({
+test('line: Depth → Through cuts the part off in Plan, with the cut-off warning; a one-sided chamfer on the side that stays (DF147 SL3/SL4) @design @plan @library', async ({
   dfyom,
 }) => {
   test.setTimeout(150_000)

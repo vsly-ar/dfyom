@@ -173,7 +173,7 @@ async function paneNames(dock: Locator): Promise<string[]> {
     .evaluateAll((lists) => lists.map((l) => l.getAttribute('aria-label') ?? ''))
 }
 
-test('run: dock panes side by side, split, close, fold and unfold (DF228 RL6)', async () => {
+test('run: dock panes side by side, split, close, fold and unfold (DF228 RL6) @run', async () => {
   test.setTimeout(300_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   const { app, rendererErrors } = await launchApp(dataDir)
@@ -371,7 +371,7 @@ async function paneTabs(dock: Locator): Promise<string[][]> {
     )
 }
 
-test('run: drag tabs between panes and to an edge; a refused drop springs back (DF228 RL7)', async () => {
+test('run: drag tabs between panes and to an edge; a refused drop springs back (DF228 RL7) @run', async () => {
   test.setTimeout(240_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   const { app, rendererErrors } = await launchApp(dataDir)

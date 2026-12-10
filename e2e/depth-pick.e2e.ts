@@ -17,7 +17,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-test('depth pick: the picked floor becomes a depth formula that replaces the value (DF115)', async ({
+test('depth pick: the picked floor becomes a depth formula that replaces the value (DF115) @design', async ({
   dfyom,
 }) => {
   const page = await dfyom.app.firstWindow()

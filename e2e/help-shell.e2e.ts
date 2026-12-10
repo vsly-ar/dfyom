@@ -33,7 +33,7 @@ async function shoot(page: Page, name: string, reopen: () => Promise<void>): Pro
   }
 }
 
-test('HL7: a Settings row explains itself behind its (i), with More › to its article', async ({
+test('HL7: a Settings row explains itself behind its (i), with More › to its article @shell', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)
@@ -66,7 +66,7 @@ test('HL7: a Settings row explains itself behind its (i), with More › to its a
   await expect(dialog).toBeVisible()
 })
 
-test('HL7: a name cut short shows in full in the shared tooltip, on hover and keyboard focus', async ({
+test('HL7: a name cut short shows in full in the shared tooltip, on hover and keyboard focus @shell', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

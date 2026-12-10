@@ -26,7 +26,7 @@ async function dark(page: Page): Promise<void> {
   await expect(settings).toBeHidden()
 }
 
-test('engraving: add an engraved pattern, pick a preset, see it in Plan (E3)', async ({
+test('engraving: add an engraved pattern, pick a preset, see it in Plan (E3) @design @plan @library', async ({
   dfyom,
 }) => {
   test.setTimeout(150_000)

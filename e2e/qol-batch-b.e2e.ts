@@ -54,7 +54,7 @@ interface Op {
   shape?: { length?: { source: string }; center: { source: string }[] }
 }
 
-test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, Apply and generate', async ({
+test('QoL batch B: stock memory, Add from the last, Duplicate, Replace tool, Apply and generate @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)

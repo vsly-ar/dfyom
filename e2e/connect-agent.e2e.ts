@@ -20,7 +20,7 @@ async function theme(page: Page, name: 'light' | 'dark'): Promise<void> {
   await expect(settings).toBeHidden()
 }
 
-test('Help → Connect an agent… shows the claude mcp add lines with the real launcher', async ({
+test('Help → Connect an agent… shows the claude mcp add lines with the real launcher @agent @shell', async ({
   dfyom,
 }) => {
   const { app } = dfyom

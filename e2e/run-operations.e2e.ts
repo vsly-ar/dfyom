@@ -277,7 +277,7 @@ async function captureDock(page: Page, state: string, tab: RegExp): Promise<void
   await page.setViewportSize({ width: 1280, height: 800 })
 }
 
-test('run: the navigator shows the operations, the current one as a card (DF226 RO2, DF228 RL3)', async ({
+test('run: the navigator shows the operations, the current one as a card (DF226 RO2, DF228 RL3) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -371,7 +371,14 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
       { timeout: 180_000 },
     )
     .toContain('Pass 2 of 2')
-  await expect(list.getByRole('button', { name: /, Done/ })).toHaveCount(1)
+  // the tool change's wait can open after the card changed, and its modal dialog hides the list
+  // (TT6, 2 workers under load): keep continuing waits while the row turns Done
+  await expect
+    .poll(async () => {
+      await continueWait()
+      return list.getByRole('button', { name: /, Done/ }).count()
+    })
+    .toBe(1)
   await expect(card.locator('strong[data-tool-name]')).toHaveText(/^Chamfer 6/)
   expect(await opsHeight()).toBe(opsAt)
 
@@ -390,7 +397,7 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('run: a stopped operation keeps its percentage and stop line in the list (DF226 RO3)', async ({
+test('run: a stopped operation keeps its percentage and stop line in the list (DF226 RO3) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -460,7 +467,7 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('run: Stop and start next stops the operation and starts the next one (DF226 RO4)', async ({
+test('run: Stop and start next stops the operation and starts the next one (DF226 RO4) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -540,7 +547,7 @@ test('run: Stop and start next stops the operation and starts the next one (DF22
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('run: a stopped operation resumes from where it stopped and stops after it (DF226 RO5)', async ({
+test('run: a stopped operation resumes from where it stopped and stops after it (DF226 RO5) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(420_000)
@@ -609,7 +616,7 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 RL2)', async ({
+test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 RL2) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -715,7 +722,7 @@ test('run: the tool panels are tabs of the dock; the jog pad never moves (DF228 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a stop keeps the pass (PW7)', async ({
+test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a stop keeps the pass (PW7) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -760,7 +767,7 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('plan: the setup’s pass order lists the passes; the chamfer never before the walls it bevels (PW7)', async ({
+test('plan: the setup’s pass order lists the passes; the chamfer never before the walls it bevels (PW7) @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

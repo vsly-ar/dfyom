@@ -59,7 +59,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-test('serial port (M1): pick the port, connect, settings warning, Home asks first', async () => {
+test('serial port (M1): pick the port, connect, settings warning, Home asks first @run', async () => {
   test.setTimeout(90_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   // only this launch: the machine host offers the loopback port instead of the OS's ports
@@ -137,7 +137,7 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
   }
 })
 
-test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pre-flight', async () => {
+test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pre-flight @run', async () => {
   test.setTimeout(120_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   process.env['DFYOM_LOOPBACK_SERIAL'] = '1'
@@ -250,7 +250,7 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
   }
 })
 
-test('touch plate and overrides (M4, M6): a probe from the top of Z that touches (DF170), a probe that misses, unlock', async () => {
+test('touch plate and overrides (M4, M6): a probe from the top of Z that touches (DF170), a probe that misses, unlock @run', async () => {
   test.setTimeout(120_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   process.env['DFYOM_LOOPBACK_SERIAL'] = '1'
@@ -405,7 +405,7 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
 // Hardening DF231: a serial connect keeps the controller's $$ on the library machine; the Library
 // window's Controller tab shows it after disconnecting (offline). With DFYOM_RENDERS=1 it renders
 // df231-controller-{empty,settings}-{light,dark}.png at 1280 × 800.
-test('DF231: the $$ read on a serial connect is kept and shown in the Library offline', async () => {
+test('DF231: the $$ read on a serial connect is kept and shown in the Library offline @run @library', async () => {
   test.setTimeout(90_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   process.env['DFYOM_LOOPBACK_SERIAL'] = '1'
@@ -481,7 +481,7 @@ test('DF231: the $$ read on a serial connect is kept and shown in the Library of
   }
 })
 
-test('DF363: the port and baud a library machine was last connected on are chosen again after a relaunch', async () => {
+test('DF363: the port and baud a library machine was last connected on are chosen again after a relaunch @run', async () => {
   test.setTimeout(90_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   const launch = async () => {

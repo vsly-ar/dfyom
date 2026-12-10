@@ -114,7 +114,7 @@ async function clonedPocketPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('run: a clone group’s passes cut in turns, the card follows the executing line (DF247)', async ({
+test('run: a clone group’s passes cut in turns, the card follows the executing line (DF247) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)

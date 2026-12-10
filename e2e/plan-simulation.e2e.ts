@@ -138,7 +138,7 @@ const rowsOf = (page: Page) =>
     .getByRole('list', { name: 'Plan operations in machining order' })
     .locator(':scope > li > button')
 
-test('PW10: the pocket simulated on the faced stock – scrub, play, pass scope; the split extra wide', async ({
+test('PW10: the pocket simulated on the faced stock – scrub, play, pass scope; the split extra wide @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

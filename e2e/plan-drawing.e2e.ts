@@ -158,7 +158,7 @@ type Plan = {
   }[]
 }
 
-test('PW9: the pocket drawing – plan and section, dimensions, a drag kept through undo and reopen', async ({
+test('PW9: the pocket drawing – plan and section, dimensions, a drag kept through undo and reopen @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)
@@ -248,7 +248,7 @@ test('PW9: the pocket drawing – plan and section, dimensions, a drag kept thro
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('PW9: a shared drilling pass draws the other target faint', async ({ dfyom }) => {
+test('PW9: a shared drilling pass draws the other target faint @plan', async ({ dfyom }) => {
   test.setTimeout(180_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -284,7 +284,7 @@ test('PW9: a shared drilling pass draws the other target faint', async ({ dfyom 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('PW9: a deep drilling – the peck schedule dimensioned, the section fits', async ({
+test('PW9: a deep drilling – the peck schedule dimensioned, the section fits @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

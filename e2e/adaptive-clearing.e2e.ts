@@ -91,7 +91,7 @@ async function adaptivePlan(page: Page): Promise<string> {
   return planId
 }
 
-test('AC1: Strategy › Adaptive on the pocket’s clearing pass; generated, drawn and simulated', async ({
+test('AC1: Strategy › Adaptive on the pocket’s clearing pass; generated, drawn and simulated @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

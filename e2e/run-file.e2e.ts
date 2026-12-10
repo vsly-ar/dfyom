@@ -21,7 +21,7 @@ async function call(page: Page, name: string, args: object = {}): Promise<CallRe
 
 const FIXTURE = resolve(__dirname, '../src/core/run/__fixtures__/fusion-grbl.nc')
 
-test('Run a gCode file without a project: open → preview and lines → pre-flight → run on the virtual machine (DF93)', async ({
+test('Run a gCode file without a project: open → preview and lines → pre-flight → run on the virtual machine (DF93) @run', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -107,7 +107,7 @@ test('Run a gCode file without a project: open → preview and lines → pre-fli
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('Run a gCode file from a window with a project: a new window without one shows it (DF93)', async ({
+test('Run a gCode file from a window with a project: a new window without one shows it (DF93) @run', async ({
   dfyom,
 }) => {
   const page = await dfyom.app.firstWindow()

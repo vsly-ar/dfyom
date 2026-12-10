@@ -31,7 +31,7 @@ async function theme(page: Page, t: 'light' | 'dark'): Promise<void> {
   }, t)
 }
 
-test('multi-select: two pockets marked already cut at once, the plan skips both, one Undo restores', async ({
+test('multi-select: two pockets marked already cut at once, the plan skips both, one Undo restores @design @plan @library', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -119,6 +119,13 @@ test('multi-select: two pockets marked already cut at once, the plan skips both,
   await expect(planRow(1)).toBeVisible({ timeout: 30_000 })
   await expect(planRow(1)).not.toContainText('Cut')
 
+  // Auto-apply off: its Apply is its own undo step (apply.md § Auto-apply), so with the default
+  // 10 s it landed above the mark whenever the steps below took that long (under load, TT6) and
+  // the one Undo undid the Apply instead of the mark.
+  await page.evaluate(() =>
+    (globalThis as unknown as { dfyom: PreloadApi }).dfyom.settings.update({ autoApplyDelay: 0 }),
+  )
+
   // ── Design: Pocket 1 and Pocket 3 selected, Mark 2 as already cut ──────────────────────────
   await page.keyboard.press('ControlOrMeta+1')
   const row = (n: number) => navigator.getByRole('button', { name: new RegExp(`^Pocket ${n}`) })
@@ -156,15 +163,29 @@ test('multi-select: two pockets marked already cut at once, the plan skips both,
   // the selection stays, the inspector offers the opposite
   await expect(inspector.getByRole('button', { name: 'Mark 2 as not cut' })).toBeVisible()
 
-  // ── Plan skips both ────────────────────────────────────────────────────────────────────────
+  // the undo stack's top command (`history.list`)
+  const undoTop = async () => {
+    const r = await page.evaluate(() =>
+      (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call('history.list', {}),
+    )
+    return r.ok ? (r.value as { undo: { command: string }[] }).undo[0]?.command : undefined
+  }
+  // ── Plan skips both, after Apply (Cmd/Ctrl+Enter) ─────────────────────────────────────────
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await expect.poll(undoTop).toBe('project.apply')
   await page.keyboard.press('ControlOrMeta+2')
   await expect(planRow(1)).toContainText('Cut', { timeout: 30_000 })
   await expect(planRow(3)).toContainText('Cut')
   await expect(planRow(2)).not.toContainText('Cut')
 
-  // ── one Undo restores both ─────────────────────────────────────────────────────────────────
+  // ── one Undo of the mark restores both ─────────────────────────────────────────────────────
   await page.keyboard.press('ControlOrMeta+1')
+  await expect(page.getByRole('radio', { name: 'Design' })).toBeChecked()
   await page.keyboard.press('Escape')
+  // the Apply is its own undo step and keeps the edits pending (apply.md, point 2): undo it first
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(undoTop).toBe('design.part.update')
+  await expect(row(1)).toContainText('Cut')
   await page.keyboard.press('ControlOrMeta+z')
   await expect(row(1)).not.toContainText('Cut')
   await expect(row(3)).not.toContainText('Cut')

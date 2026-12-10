@@ -128,6 +128,16 @@ async function stubFileDialogs(
 const input = (scope: Locator, label: string) =>
   scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
 
+/**
+ * After an Add row menu item: the menu gives the focus back to Add row only after its exit
+ * animation, and under load that came after the next field's focus, so the field's Enter reopened
+ * the menu (TT6, `clones-ux`, `clones-mirror`). Wait for it before typing.
+ */
+async function menuClosed(page: Page, inspector: Locator): Promise<void> {
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(inspector.getByRole('button', { name: 'Add row' })).toBeFocused()
+}
+
 /** Types a value and commits it with Enter (commit + Apply, apply.md#ui), then leaves the field. */
 async function setField(scope: Locator, label: string, value: string): Promise<void> {
   const field = input(scope, label)
@@ -249,7 +259,7 @@ const sections = (gcode: string) =>
     // the Clones instance comments (DF240: named after their source) are checked on their own
     .filter((s) => s !== undefined && !/ clones #\d+$/.test(s))
 
-test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers, one setup, reopen', async ({
+test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers, one setup, reopen @design @plan @run @library', async ({
   dfyom,
 }) => {
   // a long multi-step UI flow: library, design with features, plan, export and run, a relaunch
@@ -378,6 +388,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await expect(inspector.getByText('New Clones')).toBeVisible()
   await inspector.getByRole('button', { name: 'Add row' }).click()
   await page.getByRole('menuitem', { name: 'Grid' }).click()
+  await menuClosed(page, inspector)
   await expect(inspector.getByRole('button', { name: /^Row 1: Grid/ })).toBeVisible()
   await setField(inspector, 'Columns', `${SCREWS.grid.columns}`)
   await setField(inspector, 'Rows', `${SCREWS.grid.rows}`)
@@ -436,6 +447,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await expect(inspector.getByText('New Clones')).toBeVisible()
   await inspector.getByRole('button', { name: 'Add row' }).click()
   await page.getByRole('menuitem', { name: 'Arc' }).click()
+  await menuClosed(page, inspector)
   await expect(inspector.getByRole('button', { name: /^Row 1: Arc/ })).toBeVisible()
   await setField(inspector, 'Radius', `${BOLT_CIRCLE.arc.radius}`)
   await setField(inspector, 'Centre angle', `${BOLT_CIRCLE.arc.angle}`)
@@ -488,6 +500,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   // the draft starts without rows (DF240 CU3)
   await inspector.getByRole('button', { name: 'Add row' }).click()
   await page.getByRole('menuitem', { name: 'Offset' }).click()
+  await menuClosed(page, inspector)
   await expect(inspector.getByRole('button', { name: /^Row 1: Offset/ })).toBeVisible()
   await setField(inspector, 'Count', `${VENTS.offset.count}`)
   await setField(inspector, 'Step X', `${VENTS.offset.step[0]}`)

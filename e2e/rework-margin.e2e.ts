@@ -98,7 +98,7 @@ async function clonedPocketPlan(page: Page): Promise<{ partId: string; planId: s
   return { partId, planId }
 }
 
-test('a run-cut pocket widened: the clearing reworks only the margin above the old floor', async ({
+test('a run-cut pocket widened: the clearing reworks only the margin above the old floor @design @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

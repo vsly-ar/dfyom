@@ -100,7 +100,7 @@ async function onePane(page: Page, dock: Locator): Promise<void> {
   }
 }
 
-test('RV2, DF228 RL8: the Machine settings tab saves the library machine and shows the controller $$', async ({
+test('RV2, DF228 RL8: the Machine settings tab saves the library machine and shows the controller $$ @run @library', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

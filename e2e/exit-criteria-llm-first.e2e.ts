@@ -200,7 +200,7 @@ async function libraryTool(lib: Page, tool: ToolSpec): Promise<void> {
 /** The middle of a band between two levels, as X1 computes it (mm, 0.001). */
 const mid = (a: number, b: number) => Math.round(((a + b) / 2) * 1000) / 1000
 
-test('v0.4-llm-first exit criteria through the UI: the enclosure base from its STL, toe clamps, X1’s programs', async ({
+test('v0.4-llm-first exit criteria through the UI: the enclosure base from its STL, toe clamps, X1’s programs @import @design @plan @library', async ({
   dfyom,
 }) => {
   // a long UI flow: library, reference, sections, five operations and a hole grid, two setups

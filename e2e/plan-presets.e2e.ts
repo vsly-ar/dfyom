@@ -100,7 +100,7 @@ async function presetsOf(page: Page, n: number): Promise<Locator> {
   return tab
 }
 
-test('PW12: save a pass as a preset, apply it in another operation, Update after an edit', async ({
+test('PW12: save a pass as a preset, apply it in another operation, Update after an edit @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(200_000)

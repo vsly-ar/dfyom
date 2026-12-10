@@ -103,7 +103,9 @@ async function oneToolPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('setup inspector: link time, clamp height and full retraction (DF64)', async ({ dfyom }) => {
+test('setup inspector: link time, clamp height and full retraction (DF64) @plan', async ({
+  dfyom,
+}) => {
   test.setTimeout(90_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

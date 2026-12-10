@@ -4,7 +4,7 @@
 // this runs it in Chromium. Doc: docs/conventions/ui.md#keyboard-and-focus
 import { expect, test } from './app.fixture'
 
-test('Stock dialog: Tab from the first field reaches Width; the typed width is applied', async ({
+test('Stock dialog: Tab from the first field reaches Width; the typed width is applied @design', async ({
   dfyom,
 }) => {
   const page = await dfyom.app.firstWindow()

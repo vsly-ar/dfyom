@@ -147,12 +147,12 @@ async function runTest(scatter: string | undefined, shotName: string | undefined
   }
 }
 
-test('homing repeatability (v0.5 RV8): a scattered homing fails with its spread', async () => {
+test('homing repeatability (v0.5 RV8): a scattered homing fails with its spread @run', async () => {
   test.setTimeout(240_000)
   await runTest('0.1', 'rv8-repeatability-fail')
 })
 
-test('homing repeatability (v0.5 RV8): exact homing passes', async () => {
+test('homing repeatability (v0.5 RV8): exact homing passes @run', async () => {
   test.setTimeout(240_000)
   await runTest(undefined, undefined)
 })

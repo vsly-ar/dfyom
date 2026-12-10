@@ -110,7 +110,7 @@ async function notHomedTexts(page: Page): Promise<string[]> {
     .allInnerTexts()
 }
 
-test('run: Not homed shows once, in the Homing section (DF238)', async ({ dfyom }) => {
+test('run: Not homed shows once, in the Homing section (DF238) @run', async ({ dfyom }) => {
   test.setTimeout(180_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

@@ -142,7 +142,7 @@ async function library(page: Page): Promise<{ partId: string; machineId: string 
   return { partId, machineId: machine.id }
 }
 
-test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after it, the header', async ({
+test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after it, the header @design @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)
@@ -305,7 +305,7 @@ test('SM-10e: a plane in Design, its pocket in a tilted setup, the stock after i
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it live and cuts it', async ({
+test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it live and cuts it @design @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(300_000)
@@ -463,7 +463,7 @@ test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it l
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('STQ10: the tilted playback cuts with its rapids; the plan’s own rapids leave no ring', async ({
+test('STQ10: the tilted playback cuts with its rapids; the plan’s own rapids leave no ring @design @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

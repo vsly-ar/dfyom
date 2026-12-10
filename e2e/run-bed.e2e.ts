@@ -128,7 +128,9 @@ async function settingsTab(page: Page) {
   return dock.getByRole('tabpanel', { name: 'Machine settings' })
 }
 
-test('run: map the bed, relaunch, compensate a thin sheet with it (RV11)', async ({ dfyom }) => {
+test('run: map the bed, relaunch, compensate a thin sheet with it (RV11) @run', async ({
+  dfyom,
+}) => {
   test.setTimeout(300_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

@@ -170,7 +170,7 @@ async function twoSidedPlan(page: Page): Promise<string> {
   return planId
 }
 
-test('alignment phase 1: aids for the flipped setup, picking, the alignment step and both runs', async ({
+test('alignment phase 1: aids for the flipped setup, picking, the alignment step and both runs @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

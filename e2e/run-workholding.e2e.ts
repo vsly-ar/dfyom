@@ -50,7 +50,7 @@ async function render(page: Page, name: string): Promise<void> {
   }
 }
 
-test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go to, the chip, the switch', async ({
+test('run scene workholding (DF133 RW1–RW6): trust states, guarded jogs and Go to, the chip, the switch @run', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

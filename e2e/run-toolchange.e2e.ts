@@ -89,7 +89,7 @@ async function twoToolPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('run: a tool change waits at the machine tool-change Z and says so (DF169)', async () => {
+test('run: a tool change waits at the machine tool-change Z and says so (DF169) @run', async () => {
   test.setTimeout(240_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   const { app, rendererErrors } = await launchApp(dataDir)

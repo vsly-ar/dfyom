@@ -100,7 +100,7 @@ async function newPart(page: Page): Promise<{ navigator: Locator; inspector: Loc
   return { navigator, inspector }
 }
 
-test('shape editor: add a shape, drag a handle, edit a field, undo', async ({ dfyom }) => {
+test('shape editor: add a shape, drag a handle, edit a field, undo @design', async ({ dfyom }) => {
   test.setTimeout(120_000)
   const page = await dfyom.app.firstWindow()
   const { inspector } = await newPart(page)
@@ -182,7 +182,7 @@ test('shape editor: add a shape, drag a handle, edit a field, undo', async ({ df
   expect(await shapeEditorWindows(dfyom.app)).toHaveLength(0)
 })
 
-test('shape editor: a segment row opens its actions by right-click and Shift+F10 (DF70)', async ({
+test('shape editor: a segment row opens its actions by right-click and Shift+F10 (DF70) @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -226,7 +226,7 @@ test('shape editor: a segment row opens its actions by right-click and Shift+F10
   await expect(list.locator(':scope > li')).toHaveCount(2)
 })
 
-test('shapes dialog: a shape row opens its actions by right-click and Shift+F10 (DF70)', async ({
+test('shapes dialog: a shape row opens its actions by right-click and Shift+F10 (DF70) @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -266,7 +266,7 @@ test('shapes dialog: a shape row opens its actions by right-click and Shift+F10 
   await expect(row('Shape 1')).toBeVisible()
 })
 
-test('shapes dialog: "Offset…" on a row → the offset item in the Shape Editor → used by a pocket (U3)', async ({
+test('shapes dialog: "Offset…" on a row → the offset item in the Shape Editor → used by a pocket (U3) @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -343,7 +343,7 @@ async function shotLight(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${DF94_SHOTS}/df94-${name}-light.png` })
 }
 
-test('shape editor: reopens a project-window import report; tints the shape’s operations (DF94)', async ({
+test('shape editor: reopens a project-window import report; tints the shape’s operations (DF94) @design @import', async ({
   dfyom,
 }) => {
   test.setTimeout(150_000)

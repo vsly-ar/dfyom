@@ -38,7 +38,7 @@ async function setField(scope: Locator, label: string, value: string): Promise<v
   await field.blur()
 }
 
-test('DF45: undo toast over the view, Plan start machine, next-step primary, setup rotation', async ({
+test('DF45: undo toast over the view, Plan start machine, next-step primary, setup rotation @plan @library', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

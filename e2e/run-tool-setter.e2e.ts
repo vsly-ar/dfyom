@@ -117,7 +117,7 @@ async function twoToolPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2)', async () => {
+test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2) @run', async () => {
   test.setTimeout(300_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   const { app, rendererErrors } = await launchApp(dataDir)

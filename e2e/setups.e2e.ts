@@ -116,7 +116,7 @@ async function bottomAndTopPlan(page: Page): Promise<void> {
   await call('plan.create', { partId, machineLibraryItemId: machine.id })
 }
 
-test('setup panel: setups in machining order, reorder, rotation and one program per setup', async ({
+test('setup panel: setups in machining order, reorder, rotation and one program per setup @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)
@@ -247,7 +247,7 @@ test('setup panel: setups in machining order, reorder, rotation and one program 
 // renders go to design/features/renders/df78-alignment-*.png (with a toe clamp and the links, the
 // whole setup inspector in a tall window).
 // Doc: docs/modes/alignment.md#setup-work-zero-q61, docs/conventions/ui.md#design-and-plan-controls-v02
-test('setup work zero and alignment points: inspector, viewport marker, program header', async ({
+test('setup work zero and alignment points: inspector, viewport marker, program header @plan', async ({
   dfyom,
 }) => {
   test.setTimeout(90_000)

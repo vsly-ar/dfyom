@@ -29,7 +29,7 @@ interface Box {
   text: { left: number; right: number; top: number; bottom: number }
 }
 
-test('hole type cards: labels never overlap or clip at the minimum inspector width (DF181)', async ({
+test('hole type cards: labels never overlap or clip at the minimum inspector width (DF181) @design', async ({
   dfyom,
 }) => {
   test.setTimeout(60_000)

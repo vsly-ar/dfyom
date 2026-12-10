@@ -105,7 +105,7 @@ async function camera(view: Locator): Promise<{ distance: number; target: number
 
 const moved = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]!))
 
-test('3D view and Shape Editor: mouse wheel zooms, trackpad pans, zoom buttons and keys', async ({
+test('3D view and Shape Editor: mouse wheel zooms, trackpad pans, zoom buttons and keys @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

@@ -1,10 +1,30 @@
 // The change → tiers map of scripts/test-plan.mjs (docs/conventions/testing.md#when-each-tier-runs).
 import { describe, expect, it } from 'vitest'
-import { classify, parseArgs, plan, versionOnlyChange, whyNot } from './test-plan.mjs'
+import { AREAS } from './e2e-areas.mjs'
+import {
+  classify,
+  commandLine,
+  format,
+  importGraph,
+  parseArgs,
+  plan,
+  rendererAreas,
+  rendererImporters,
+  versionOnlyChange,
+  whyNot,
+} from './test-plan.mjs'
 
 /** The step ids of the plan for `paths`. */
 const ids = (paths, opts) => plan(paths, opts).steps.map((s) => s.id)
 const FULL = ['t1', 't2', 't3', 'e2e']
+const R = 'src/renderer/src/'
+/** A small renderer import graph: file → the files importing it. */
+const GRAPH = new Map([
+  [`${R}modes/design/model.ts`, [`${R}modes/design/Design.tsx`, `${R}modes/plan/model.ts`]],
+  [`${R}modes/design/Design.tsx`, [`${R}modes/ModePanels.tsx`]],
+  [`${R}modes/run/JogPad.tsx`, [`${R}modes/run/RunDialogs.tsx`]],
+  [`${R}ui/Button/Button.tsx`, [`${R}modes/design/Design.tsx`]],
+])
 
 describe('test-plan map (one case per row of the table)', () => {
   it('docs only: format:check and the docs lint test', () => {
@@ -31,8 +51,19 @@ describe('test-plan map (one case per row of the table)', () => {
     expect(ids(['electron-builder.config.mjs'])).toEqual(FULL)
   })
 
-  it('src/renderer: T1, T2 → T3 and T4 (in full until the TT6 area tags)', () => {
-    expect(ids(['src/renderer/src/modes/design/Inspector.tsx'])).toEqual(FULL)
+  it('src/renderer: T1 → T3 and T4 for the touched areas; shared files a full T4', () => {
+    const p = plan([`${R}modes/design/FaceInspector.tsx`], { importers: GRAPH })
+    expect(p.steps.map((s) => s.id)).toEqual(['t1', 't2', 't3', 'e2e-areas'])
+    expect(p.steps[3].command).toEqual(['npm', 'run', '-s', 'e2e', '--', '--grep', '@design'])
+    // two areas (a Design file Plan imports, and a Run file): one alternation, in AREAS order
+    expect(
+      plan([`${R}modes/run/JogPad.tsx`, `${R}modes/design/model.ts`], { importers: GRAPH }).steps[3]
+        .command,
+    ).toEqual(['npm', 'run', '-s', 'e2e', '--', '--grep', '@design|@plan|@run'])
+    expect(ids([`${R}ui/Button/Button.tsx`], { importers: GRAPH })).toEqual(FULL)
+    expect(ids([`${R}modes/plan/x.ts`, `${R}state/ui-store.ts`], { importers: GRAPH })).toEqual(
+      FULL,
+    )
   })
 
   it('e2e specs only: just the touched files; a removed one has nothing to run', () => {
@@ -168,5 +199,95 @@ describe('test-plan helpers', () => {
   it('says in one line why a step is not needed', () => {
     expect(whyNot(plan(['docs/a.md', 'docs/b.md']), 't1')).toBe('skip t1: only docs (2 files)')
     expect(whyNot(plan([]), 't1')).toBe('skip t1: no changes')
+  })
+})
+
+/** A file of each area, for a graph that reaches them all. */
+const AREA_FILE = {
+  '@design': 'modes/design/a.ts',
+  '@plan': 'modes/plan/a.ts',
+  '@run': 'modes/run/a.ts',
+  '@library': 'library/a.ts',
+  '@import': 'modes/design/ImportHost.tsx',
+  '@agent': 'shell/AgentIndicator.tsx',
+  '@shell': 'help/a.ts',
+}
+
+describe('test-plan e2e areas of a renderer change', () => {
+  it('a file’s own area, plus the areas of the files importing it, up to a mount', () => {
+    expect(rendererAreas([`${R}modes/design/Design.tsx`], GRAPH)).toEqual(['@design'])
+    expect(rendererAreas([`${R}modes/design/model.ts`], GRAPH)).toEqual(['@design', '@plan'])
+    expect(rendererAreas([`${R}modes/design/ImportHost.tsx`], GRAPH)).toEqual([
+      '@design',
+      '@import',
+    ])
+    expect(rendererAreas([`${R}library/LibraryWindow.tsx`], GRAPH)).toEqual(['@library'])
+    expect(rendererAreas([`${R}help/HelpWindow.tsx`], GRAPH)).toEqual(['@shell'])
+    expect(rendererAreas([`${R}shell/ConnectAgentDialog.tsx`], GRAPH)).toEqual(['@agent'])
+  })
+
+  it('shared files, a mount itself, or every area: null (a full T4)', () => {
+    for (const p of [
+      'ui/Button/Button.tsx',
+      'viewport/Scene.tsx',
+      'shell/AppShell.tsx',
+      'App.tsx',
+    ]) {
+      expect(rendererAreas([R + p], GRAPH), p).toBeNull()
+    }
+    const all = new Map([[`${R}modes/run/x.ts`, AREAS.map((a) => `${R}${AREA_FILE[a]}`)]])
+    expect(rendererAreas([`${R}modes/run/x.ts`], all)).toBeNull()
+  })
+
+  it('resolves imports, re-exports and named imports through a barrel', () => {
+    const sources = new Map([
+      [
+        `${R}modes/run/index.ts`,
+        "export { MachineToolbar } from './MachineToolbar'\nexport { RunNavigator } from './RunNavigator'",
+      ],
+      [
+        `${R}modes/run/MachineToolbar.tsx`,
+        "import { JogPad } from './JogPad'\nimport s from './MachineToolbar.module.css'",
+      ],
+      [`${R}modes/run/RunNavigator.tsx`, ''],
+      [`${R}modes/run/JogPad.tsx`, ''],
+      [`${R}modes/run/MachineToolbar.module.css`, ''],
+      [`${R}help/HelpWindow.tsx`, "import { MachineToolbar } from '../modes/run'"],
+      [
+        `${R}App.tsx`,
+        "import * as run from './modes/run'\nconst g = lazy(() => import('./gallery/Gallery'))",
+      ],
+      [`${R}gallery/Gallery.tsx`, ''],
+    ])
+    const g = importGraph(sources)
+    expect(g.get(`${R}modes/run/MachineToolbar.tsx`)?.sort()).toEqual([
+      `${R}help/HelpWindow.tsx`,
+      `${R}modes/run/index.ts`,
+    ])
+    expect(g.get(`${R}modes/run/index.ts`)).toEqual([`${R}App.tsx`])
+    expect(g.get(`${R}modes/run/JogPad.tsx`)).toEqual([`${R}modes/run/MachineToolbar.tsx`])
+    expect(g.get(`${R}modes/run/MachineToolbar.module.css`)).toEqual([
+      `${R}modes/run/MachineToolbar.tsx`,
+    ])
+    expect(g.get(`${R}gallery/Gallery.tsx`)).toEqual([`${R}App.tsx`])
+    // the toolbar shows in the Help window; the navigator only in Run
+    expect(rendererAreas([`${R}modes/run/JogPad.tsx`], g)).toEqual(['@run', '@shell'])
+    expect(rendererAreas([`${R}modes/run/RunNavigator.tsx`], g)).toEqual(['@run'])
+  })
+
+  it('on the repo: a Design-only file runs the @design tests, a ui file all of them', () => {
+    const graph = rendererImporters()
+    expect(graph.size).toBeGreaterThan(300)
+    const p = plan([`${R}modes/design/FaceInspector.tsx`], { importers: graph })
+    expect(p.steps.at(-1)?.command.at(-1)).toBe('@design')
+    expect(ids([`${R}ui/Button/Button.tsx`], { importers: graph })).toEqual(FULL)
+  })
+
+  it('prints the grep quoted for a shell', () => {
+    expect(commandLine(['npm', 'run', '-s', 'e2e', '--', '--grep', '@design|@plan'])).toBe(
+      "npm run -s e2e -- --grep '@design|@plan'",
+    )
+    const p = plan([`${R}modes/plan/x.ts`], { importers: GRAPH })
+    expect(format(p, 'given paths')).toContain('4. npm run -s e2e -- --grep @plan')
   })
 })

@@ -34,7 +34,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
-test('set X/Y zero (v0.5 RV4/RV5): corner probe with the bit, →0 on the corner, undo, touch-off', async ({
+test('set X/Y zero (v0.5 RV4/RV5): corner probe with the bit, →0 on the corner, undo, touch-off @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)

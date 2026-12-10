@@ -121,7 +121,7 @@ async function longPlan(page: Page): Promise<string> {
   return planId
 }
 
-test('tiling: a stock longer than the travel cut in two tiles, exported and run', async ({
+test('tiling: a stock longer than the travel cut in two tiles, exported and run @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(240_000)

@@ -16,7 +16,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   return (r as Extract<CallReply, { ok: true }>).value as T
 }
 
-test('layer joint: Add → Layer joint makes a ridge; Groove makes the V-bit Line (DF185)', async ({
+test('layer joint: Add → Layer joint makes a ridge; Groove makes the V-bit Line (DF185) @design', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)

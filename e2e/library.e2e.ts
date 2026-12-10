@@ -106,7 +106,9 @@ async function setField(scope: Locator, label: string, value: string): Promise<v
   await field.blur()
 }
 
-test('library window: add and edit a tool, see it in the design tool field', async ({ dfyom }) => {
+test('library window: add and edit a tool, see it in the design tool field @library', async ({
+  dfyom,
+}) => {
   test.setTimeout(120_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
@@ -196,7 +198,7 @@ test('library window: add and edit a tool, see it in the design tool field', asy
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('library window: a new chamfer mill with its angle, tip and drawing (U4)', async ({
+test('library window: a new chamfer mill with its angle, tip and drawing (U4) @library', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -263,7 +265,7 @@ test('library window: a new chamfer mill with its angle, tip and drawing (U4)', 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('library window: a new tapered ball end mill, 1/8″ shank, R0.25 at 3.6° per side (DF124 T3)', async ({
+test('library window: a new tapered ball end mill, 1/8″ shank, R0.25 at 3.6° per side (DF124 T3) @library', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -357,7 +359,7 @@ test('library window: a new tapered ball end mill, 1/8″ shank, R0.25 at 3.6° 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('library window: a new machine in the tabs Machine / Motion / Spindle (DF110 S6)', async ({
+test('library window: a new machine in the tabs Machine / Motion / Spindle (DF110 S6) @library', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -450,7 +452,7 @@ test('library window: a new machine in the tabs Machine / Motion / Spindle (DF11
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('library window: an ER11 holder on a machine, edited, kept after reopening the window (DF132 H1)', async ({
+test('library window: an ER11 holder on a machine, edited, kept after reopening the window (DF132 H1) @library', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -506,7 +508,7 @@ test('library window: an ER11 holder on a machine, edited, kept after reopening 
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('library window: duplicate the built-in toe clamp, change a size, make it the default (WL3)', async ({
+test('library window: duplicate the built-in toe clamp, change a size, make it the default (WL3) @library', async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
@@ -552,7 +554,7 @@ test('library window: duplicate the built-in toe clamp, change a size, make it t
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('quitting with no part and an unsaved draft asks in the Library window, then quits (B1)', async ({
+test('quitting with no part and an unsaved draft asks in the Library window, then quits (B1) @library', async ({
   dfyom,
 }) => {
   const page = await dfyom.app.firstWindow()

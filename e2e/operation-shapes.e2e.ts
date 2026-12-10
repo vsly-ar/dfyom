@@ -68,7 +68,7 @@ async function setField(scope: Locator, label: string, value: string): Promise<v
 const input = (scope: Locator, label: string) =>
   scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
 
-test('shapes on operations: import SVG, pick a named shape, drag a tab, undo', async ({
+test('shapes on operations: import SVG, pick a named shape, drag a tab, undo @import @design', async ({
   dfyom,
 }) => {
   test.setTimeout(150_000)
@@ -128,7 +128,7 @@ test('shapes on operations: import SVG, pick a named shape, drag a tab, undo', a
   await expect(input(inspector, 'Tab count')).toHaveValue('2')
 })
 
-test("DF49: Import drawing… from a profile's shape field uses the first shape, one undo", async ({
+test("DF49: Import drawing… from a profile's shape field uses the first shape, one undo @import @design", async ({
   dfyom,
 }) => {
   test.setTimeout(120_000)
