@@ -71,6 +71,29 @@ describe('Select', () => {
     await expectNoAxeViolations()
   })
 
+  it('sets options without a group after the groups apart, with no heading (DF492)', async () => {
+    const options = [
+      { value: 'rect', label: 'Rectangle', group: 'Inline' },
+      { value: 'named:a', label: 'Lid', group: 'Shapes' },
+      { value: 'new', label: 'New shape…' },
+      { value: 'import', label: 'Import drawing…' },
+    ]
+    const { user } = renderUi(<Select aria-label="Shape" options={options} defaultValue="rect" />)
+    await user.tab()
+    await user.keyboard('{Enter}')
+    const list = await screen.findByRole('listbox')
+    const groups = within(list).getAllByRole('group')
+    expect(groups).toHaveLength(3)
+    expect(
+      within(groups[2]!)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['New shape…', 'Import drawing…'])
+    // the actions' group has no heading: its rule sets it apart
+    expect(groups[2]!.textContent).toBe('New shape…Import drawing…')
+    await expectNoAxeViolations()
+  })
+
   it('shows an option description in the list only, as its accessible description', async () => {
     const options = [
       { value: 'g', label: '6 mm flat end mill' },

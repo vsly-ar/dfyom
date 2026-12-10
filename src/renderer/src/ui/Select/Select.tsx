@@ -189,8 +189,14 @@ export function Select<V extends string>({
         <RadixSelect.Content className={styles['content']} position="popper" sideOffset={4}>
           <RadixSelect.Viewport className={styles['viewport']}>
             {groupOptions(options).map((g, i) =>
-              g.group === undefined ? (
+              g.group === undefined && i === 0 ? (
                 g.options.map(item)
+              ) : g.group === undefined ? (
+                // DF492: ungrouped options after a group (actions such as "New shape…") sit
+                // apart under a rule, with no heading
+                <RadixSelect.Group key={`${i}:`} className={styles['group']}>
+                  {g.options.map(item)}
+                </RadixSelect.Group>
               ) : (
                 <RadixSelect.Group key={`${i}:${g.group}`} className={styles['group']}>
                   <RadixSelect.Label className={styles['label']}>{g.group}</RadixSelect.Label>

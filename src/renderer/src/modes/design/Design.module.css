@@ -1595,6 +1595,13 @@
   white-space: nowrap;
 }
 
+/* DF492: the shape picker's action entries: their icon centred in a preview's width (28 px) */
+.pickerActionIcon {
+  display: inline-flex;
+  justify-content: center;
+  width: 28px;
+}
+
 .pickerActions {
   display: flex;
   gap: var(--space-1);

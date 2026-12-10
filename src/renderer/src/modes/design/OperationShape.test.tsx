@@ -160,11 +160,21 @@ describe('operation inspector for shapes', () => {
     await user.keyboard('{Enter}')
     const list = await screen.findByRole('listbox')
     const groups = within(list).getAllByRole('group')
-    expect(groups.map((g) => g.firstElementChild?.textContent)).toEqual(['Inline', 'Shapes'])
+    // DF492: the actions sit apart after the shapes, in a group with no heading
+    expect(groups.map((g) => g.firstElementChild?.textContent)).toEqual([
+      'Inline',
+      'Shapes',
+      'New shape…',
+    ])
     expect(within(groups[1]!).getByRole('option', { name: /Shape 1/ })).toHaveTextContent(
       'Not used',
     )
-    expect(within(groups[1]!).getByRole('option', { name: 'New shape…' })).toBeInTheDocument()
+    expect(within(groups[1]!).queryByRole('option', { name: 'New shape…' })).toBeNull()
+    expect(
+      within(groups[2]!)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['New shape…', 'Import drawing…'])
     const before = bridge.calls.length
     await user.click(within(groups[1]!).getByRole('option', { name: /Shape 1/ }))
     await waitFor(() =>
