@@ -411,8 +411,13 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       }
       const p = toItem(at)
       let target: Vec2 = [p[0] + d.offset[0], p[1] + d.offset[1]]
-      // snapping (U3): the handle's point snaps in the view frame; Shift's 15° steps win over it
-      const s = e.shiftKey ? null : snapAt(toView(target), e, d.targets, d.startView)
+      // snapping (U3): the handle's point snaps in the view frame; Shift's 15° steps win over it.
+      // DF463: an arc's radius handle takes no point snaps (a grid point gave R 3400 mm): its
+      // position is a sagitta, not a point of the drawing
+      const s =
+        e.shiftKey || d.handle.role.kind === 'radius'
+          ? null
+          : snapAt(toView(target), e, d.targets, d.startView)
       if (s !== null) target = fromView(s.at)
       d.snapped = s !== null && isExactSnap(s.kind)
       setSnapShown(s)
