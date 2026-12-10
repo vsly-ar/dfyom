@@ -1,7 +1,8 @@
 // The Shape Editor's pen in the built app (hardening DF498; windows hidden, app.fixture.ts): Draw
 // on a new (empty) path places its start, a Line with a click and a Curve with a drag, the start
 // rings as a close target and a click there closes the path and ends Draw; each point is one undo
-// step. With DFYOM_SE_SHOTS=<dir> the window is captured as `after-pen-{band,curve,close,closed}.png`
+// step; Draw again on the open path goes on from its end and closes on its start (DF500). With
+// DFYOM_SE_SHOTS=<dir> the window is captured as `after-pen-{band,curve,close,closed}.png`
 // and `after-scale-cue.png` (DF491's scale bar).
 // Doc: docs/conventions/ui.md#shape-editor (Draw (pen tool))
 import type { Locator, Page } from '@playwright/test'
@@ -116,11 +117,25 @@ test('shape editor pen: click a Line, drag a Curve, close on the start, one undo
   await editor.focus()
   await win.keyboard.press('p')
   await expect(draw).toHaveAttribute('aria-pressed', 'true')
+  // DF500: resumed at once: the rubber band from the path's end, before any click
+  await expect(editor.getByTestId('pen-prompt')).not.toHaveText('Click the first point')
+  await win.mouse.move(cx - 60, cy - 40, { steps: 4 })
+  await expect(editor.getByTestId('pen-preview')).toHaveAttribute('data-kind', 'line')
   await win.mouse.click(cx - 60, cy - 40)
   await expect(rows).toHaveCount(2)
   await win.keyboard.press('Enter')
   await expect(draw).toHaveAttribute('aria-pressed', 'false')
   await expect(start.getByRole('switch', { name: 'Closed' })).not.toBeChecked()
+
+  // ── DF500: P again on the open path: the start rings at once and a click there closes it ──
+  await editor.focus()
+  await win.keyboard.press('p')
+  await win.mouse.move(a[0] + 3, a[1] - 2, { steps: 6 })
+  await expect(editor.getByTestId('pen-close')).toBeVisible()
+  await win.mouse.click(a[0] + 3, a[1] - 2)
+  await expect(start.getByRole('switch', { name: 'Closed' })).toBeChecked()
+  await expect(rows).toHaveCount(2)
+  await expect(draw).toHaveAttribute('aria-pressed', 'false')
 
   // DF491: the scale bar beside the axes, in the project unit
   await expect(editor.getByTestId('shape-scale-bar')).toContainText(/\d+ mm/)

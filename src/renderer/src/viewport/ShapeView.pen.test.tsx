@@ -161,6 +161,34 @@ describe('pen (DF498)', () => {
     expect(screen.queryByTestId('pen-catcher')).toBeNull()
   })
 
+  it('P on an open path goes on from its end: band and close ring at once, a click on the start closes (DF500)', async () => {
+    const open: Item = {
+      kind: 'path',
+      op: 'add',
+      start: [10, 10],
+      segments: [
+        { kind: 'line', to: [40, 10] },
+        { kind: 'line', to: [40, 30] },
+      ],
+      closed: false,
+    }
+    const log: PenEvent[] = []
+    const { container } = renderUi(<Harness initial={[open]} selected={0} log={log} />)
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    expect(screen.getByTestId('pen-prompt')).not.toHaveTextContent('Click the first point')
+    // the rubber band from the path's end, before any click
+    fireEvent.pointerMove(catcher(), at([20, 40]))
+    expect(screen.getByTestId('pen-preview')).toHaveAttribute('data-kind', 'line')
+    // the start rings as the close target; a click there closes, adding no segment
+    fireEvent.pointerMove(catcher(), at([10, 10], { clientX: toScreen(view, [10, 10])[0] + 3 }))
+    expect(screen.getByTestId('pen-close')).toBeInTheDocument()
+    await click([10, 10])
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatchObject({ index: 0, item: { closed: true } })
+    expect(last(log).segments).toHaveLength(2)
+    expect(screen.queryByTestId('pen-catcher')).toBeNull()
+  })
+
   it('beside other items the first click adds a new closed path, selected', async () => {
     const log: PenEvent[] = []
     const { container } = renderUi(<Harness initial={[rect]} selected={0} log={log} />)

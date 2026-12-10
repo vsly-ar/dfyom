@@ -695,6 +695,14 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     // the view holds still while drawing (the first outline or a point outside it would refit it
     // under the pointer, as DF465 for drags); F fits
     flat.setUserView(v)
+    // DF500: an open path with segments (after an undone close, or Draw turned off and on) is
+    // resumed at once: the rubber band runs from its end and its start rings as the close target
+    const t = penTarget(items, selected)
+    const it = t.kind === 'path' ? items[t.index] : undefined
+    if (t.kind === 'path' && it?.kind === 'path' && it.segments.length > 0) {
+      setPen({ index: t.index, open: !it.closed, handle: null, count: it.segments.length })
+      return
+    }
     setPen({ index: null, open: false, handle: null, count: 0 })
   }
   /** The point the pen places under the pointer: on 15° steps (Shift), snapped, or where it is. */
