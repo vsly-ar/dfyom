@@ -109,6 +109,8 @@ type ParamPath = readonly (string | number)[]
 /** Field kind of an item quantity by its parameter path. */
 function kindOf(path: ParamPath): FieldKind {
   const key = path[0]
+  // smoothing (shape curves DF458): `cornerSmooth`, a segment's or a fillet's `smooth`
+  if (key === 'cornerSmooth' || path[path.length - 1] === 'smooth') return 'scalar'
   return key === 'rotation' ? 'angle' : key === 'sides' ? 'scalar' : 'length'
 }
 

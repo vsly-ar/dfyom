@@ -310,10 +310,13 @@ export function newSegment(
   return { kind: 'line', to: [source(at, 0, pick[0]), source(at, 1, pick[1])] }
 }
 
-/** A segment of another type with the same end point (an arc's radius: the chord, so it is valid). */
+/**
+ * A segment of another type with the same end point (an arc's radius: the chord, so it is valid).
+ * Curves (`bezier`) are not offered here yet (Shape Editor curves, hardening DF456).
+ */
 export function retypeSegment(
   seg: ShapeSegment<string>,
-  kind: ShapeSegment<string>['kind'],
+  kind: Exclude<ShapeSegment<string>['kind'], 'bezier'>,
   chordMm: number,
   units: UnitSystem,
 ): ShapeSegment<string> {

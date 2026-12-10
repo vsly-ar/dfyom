@@ -264,7 +264,7 @@ export const shapeMessages = {
     fillet: 'Fillet',
     /** The short labels in front of a segment's fields (DF320); the long ones name the fields. */
     short: { x: 'X', y: 'Y', radius: 'R' },
-    types: { line: 'Line', arc: 'Arc', tangentArc: 'Tangent arc' },
+    types: { line: 'Line', arc: 'Arc', tangentArc: 'Tangent arc', bezier: 'Curve' },
     cw: 'CW',
     ccw: 'CCW',
     add: 'Add segment',

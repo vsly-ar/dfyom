@@ -152,6 +152,18 @@ Today (`dragHandle` in `src/renderer/src/viewport/shape-handles.ts`): the arc's 
 
 Tests per slice follow [testing.md](../conventions/testing.md): resolver units against an independent sampled oracle (S5's, extended with curvature for DF458), handle maths in `shape-handles.test.ts`, one hidden e2e per Shape Editor slice.
 
+### Implementation (DF455, DF458 core)
+
+Done 2026-12-10 (core and agent API; the fields and handles are DF456).
+
+- **Code:** `src/core/geometry/2d/bezier.ts` (cubic point, derivative, tangents, `bezierEndTangents`, `bezierDegenerate`, `controlPolygonLength`, `fitBezier` with its 4096-entry memo of frozen results) and `clothoid.ts` (`fresnel`, `smoothCornerExtent`, `smoothArcRadius`, `largestSmoothing`, `smoothCornerParts` for the exact curve, `smoothCornerElements` for its fit); both are pure and documented for the Shape Editor. `shape-items.ts` resolves them; `smoothingOf(item)` lists each smoothing's requested and effective value (the field echo "60 % → 35 % fits").
+- **Rules beyond the tables above:** `smoothRange` (a smoothing outside 0–1, at the field's path); `filletSmoothArc` (a fillet at a vertex next to a smoothed arc: the arc's ends are no longer circular, so the fillet trim would be wrong; refused like `filletBezier`); `shapeElementsMax` counts the whole shape (all items), reported on the first item that passes the limit.
+- **Room on a short edge:** each smoothed corner may grow into half of what the edge leaves after both corners' circular fillets (`fairShare`); a corner whose neighbour is not smoothed may take all of it. The radius check itself is the circular fillet's (`filletTooLarge` unchanged).
+- **Rectangles:** `cornerSmooth` with room from `min(length, width) / 2`; a `round` rectangle has no straight left on its short sides, so its effective smoothing is 0 and its outline is byte-identical. Absent or 0 smoothing keeps every outline byte-identical (tested).
+- **Agent API:** `bezier { c1, c2, to }` with no field descriptions, `smooth` on `arc`, `tangentArc` and fillets, `cornerSmooth` on rectangle and polygon (scalars), one primer line. `tools/list` 119 427 → 119 782 chars (+355: `design_shape_add` +322, `design_shape_item_update` +33) of the 120 000 budget.
+- **Measured** (`shape.perf.ts`, a busy machine): a 500-Bézier path resolves to 4 000 elements (8 per cubic) in ≈ 126 ms cold; after one handle moves, the memo keeps 499 fits and the resolve is ≈ 17 ms (the crossing test of 4 000 elements dominates). A smooth corner fits in ≈ 0.1 ms.
+- **Tests:** `bezier.test.ts`, `clothoid.test.ts` (Fresnel against Simpson, the extents above, the curvature oracle, fit within 0.01 mm, G1 joins, no arc below r − 1 µm), `shape-curves.test.ts` (resolve, invariants with paths, room, DTO round trip, commands), `plan/shape-curves-toolpaths.test.ts` (profile and pocket generate, export G2/G3 and stream).
+
 ## Open questions
 
 All settled on the recommendation ([D-scq](#decisions), 2026-12-10); the column keeps its name so links stay valid.

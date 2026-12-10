@@ -409,7 +409,8 @@ export function SegmentList({
                       }))}
                       value={s.kind}
                       onValueChange={(kind) => {
-                        if (kind === s.kind) return
+                        // a Curve row shows its type until the editor offers curves (DF456)
+                        if (kind === s.kind || kind === 'bezier') return
                         const next = [...segments]
                         next[k] = retypeSegment(s, kind, chord, ctx.part.units)
                         sendSegments(next)
