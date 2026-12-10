@@ -9,6 +9,9 @@
 // v0.7 PW16: with `views` the (i) is an active (i) (a param sketch, info-tips.md#active-i): a
 // button after the label, its inline views in a slot above the row (Field renders it); the
 // control is then named by the label's text alone (`aria-labelledby`).
+// DF471: a table cell's support area may render in a host element of its row (`supportHost`),
+// so its message spans the row instead of wrapping word by word under a narrow box.
+import { createPortal } from 'react-dom'
 import { Icon } from '../icons/Icon'
 import {
   cloneElement,
@@ -186,6 +189,12 @@ export interface FieldProps {
   layout?: 'row' | 'full'
   /** Layout only; appended to the wrapper's class. */
   className?: string | undefined
+  /**
+   * DF471: where the support area renders instead of under the control (a portal): a table
+   * cell's row-wide strip (the Shape Editor's segment rows). `null`: the host is not mounted
+   * yet, nothing renders; absent: under the control, as usual.
+   */
+  supportHost?: HTMLElement | null | undefined
 }
 
 export function Field({
@@ -206,6 +215,7 @@ export function Field({
   pending,
   layout = 'row',
   className,
+  supportHost,
 }: FieldProps): React.JSX.Element {
   const base = useId()
   const readOnlyReason = useContext(ReadOnlyReasonContext)
@@ -356,6 +366,8 @@ export function Field({
       })
     : children
 
+  const hosted = (support: ReactElement): ReactNode =>
+    supportHost === undefined || supportHost === null ? support : createPortal(support, supportHost)
   const hasOthers = primary !== undefined || dismissedCount > 0 || rest.length > 0 || lockDisabled
   const hasSupport = shown !== undefined || hasOthers
 
@@ -485,119 +497,126 @@ export function Field({
           {/* PW11: the provenance tag inside the input box (FieldInput), not on the title row */}
           <FieldTagContext.Provider value={tag}>{control}</FieldTagContext.Provider>
         </div>
-        {hasSupport ? (
-          <div ref={supportRef} className={styles['support']} data-tier={tier}>
-            {shown !== undefined ? (
-              <div ref={echoRef} id={echoId} className={styles['item']} data-severity="echo">
-                <span />
-                <span>{shown}</span>
-                <span />
-              </div>
-            ) : null}
-            {primary ? (
-              <div className={styles['item']} data-severity={primary.severity}>
-                {primary.icon ?? ICON[primary.severity]}
-                <MessageText id={statusId} message={primary} />
-                <span className={styles['actions']}>
-                  {primary.fix ? (
-                    // a warning's fix is the suggested action (primary); an error's fix is a plain
-                    // correction of the typed text, as on the design system page
-                    primary.severity === 'error' || primary.fix.plain === true ? (
-                      <Button size="sm" onClick={primary.fix.onApply}>
-                        {primary.fix.label}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon={primary.fix.icon ?? <Icon name="check" />}
-                        onClick={primary.fix.onApply}
-                      >
-                        {primary.fix.label}
-                      </Button>
-                    )
-                  ) : null}
-                  {primary.fix && primary.alternative && primary.severity !== 'error' ? (
-                    <Button
-                      size="sm"
-                      {...(primary.alternative.icon ? { icon: primary.alternative.icon } : {})}
-                      onClick={primary.alternative.onApply}
-                    >
-                      {primary.alternative.label}
-                    </Button>
-                  ) : null}
-                  {primary.severity === 'soft' ? (
-                    <Tooltip content="Dismiss">
-                      <button
-                        ref={dismissRef}
-                        type="button"
-                        className={styles['quick']}
-                        aria-label="Dismiss warning"
-                        onClick={() => {
-                          focusNext.current = 'show'
-                          setDismissed((d) => new Set(d).add(primary.id))
-                        }}
-                      >
-                        <Icon name="close" />
-                      </button>
-                    </Tooltip>
-                  ) : null}
-                </span>
-              </div>
-            ) : null}
-            {second ? (
-              <div className={styles['item']} data-severity={second.severity}>
-                {second.icon ?? ICON[second.severity]}
-                <MessageText id={secondId} message={second} />
-                <span />
-              </div>
-            ) : null}
-            {lock?.disabledReason !== undefined ? (
-              <div className={styles['item']} data-severity="note">
-                <Icon name="lock" />
-                <span id={lockReasonId}>{lock.disabledReason}</span>
-                <span />
-              </div>
-            ) : null}
-            {dismissedCount > 0 ? (
-              <button
-                ref={showRef}
-                type="button"
-                className={styles['more']}
-                onClick={() => {
-                  focusNext.current = 'dismiss'
-                  setDismissed(new Set())
-                }}
+        {hasSupport && supportHost !== null
+          ? hosted(
+              <div
+                ref={supportRef}
+                className={styles['support']}
+                data-tier={tier}
+                data-hosted={supportHost !== undefined || undefined}
               >
-                <Icon name="warning" />
-                {dismissedCount} dismissed · Show
-              </button>
-            ) : null}
-            {rest.length > 0 ? (
-              <>
-                <button
-                  type="button"
-                  className={styles['more']}
-                  aria-expanded={expanded}
-                  aria-controls={moreId}
-                  onClick={() => setExpanded((e) => !e)}
-                >
-                  {expanded ? 'Fewer' : `${rest.length} more`}
-                  <Icon name="chevron-down" className={styles['chevron']} />
-                </button>
-                <div id={moreId} className={styles['extra']} hidden={!expanded}>
-                  {rest.map((m) => (
-                    <div key={m.id} className={styles['item']} data-severity={m.severity}>
-                      {m.icon ?? ICON[m.severity]}
-                      <MessageText message={m} />
-                      <span />
+                {shown !== undefined ? (
+                  <div ref={echoRef} id={echoId} className={styles['item']} data-severity="echo">
+                    <span />
+                    <span>{shown}</span>
+                    <span />
+                  </div>
+                ) : null}
+                {primary ? (
+                  <div className={styles['item']} data-severity={primary.severity}>
+                    {primary.icon ?? ICON[primary.severity]}
+                    <MessageText id={statusId} message={primary} />
+                    <span className={styles['actions']}>
+                      {primary.fix ? (
+                        // a warning's fix is the suggested action (primary); an error's fix is a plain
+                        // correction of the typed text, as on the design system page
+                        primary.severity === 'error' || primary.fix.plain === true ? (
+                          <Button size="sm" onClick={primary.fix.onApply}>
+                            {primary.fix.label}
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            icon={primary.fix.icon ?? <Icon name="check" />}
+                            onClick={primary.fix.onApply}
+                          >
+                            {primary.fix.label}
+                          </Button>
+                        )
+                      ) : null}
+                      {primary.fix && primary.alternative && primary.severity !== 'error' ? (
+                        <Button
+                          size="sm"
+                          {...(primary.alternative.icon ? { icon: primary.alternative.icon } : {})}
+                          onClick={primary.alternative.onApply}
+                        >
+                          {primary.alternative.label}
+                        </Button>
+                      ) : null}
+                      {primary.severity === 'soft' ? (
+                        <Tooltip content="Dismiss">
+                          <button
+                            ref={dismissRef}
+                            type="button"
+                            className={styles['quick']}
+                            aria-label="Dismiss warning"
+                            onClick={() => {
+                              focusNext.current = 'show'
+                              setDismissed((d) => new Set(d).add(primary.id))
+                            }}
+                          >
+                            <Icon name="close" />
+                          </button>
+                        </Tooltip>
+                      ) : null}
+                    </span>
+                  </div>
+                ) : null}
+                {second ? (
+                  <div className={styles['item']} data-severity={second.severity}>
+                    {second.icon ?? ICON[second.severity]}
+                    <MessageText id={secondId} message={second} />
+                    <span />
+                  </div>
+                ) : null}
+                {lock?.disabledReason !== undefined ? (
+                  <div className={styles['item']} data-severity="note">
+                    <Icon name="lock" />
+                    <span id={lockReasonId}>{lock.disabledReason}</span>
+                    <span />
+                  </div>
+                ) : null}
+                {dismissedCount > 0 ? (
+                  <button
+                    ref={showRef}
+                    type="button"
+                    className={styles['more']}
+                    onClick={() => {
+                      focusNext.current = 'dismiss'
+                      setDismissed(new Set())
+                    }}
+                  >
+                    <Icon name="warning" />
+                    {dismissedCount} dismissed · Show
+                  </button>
+                ) : null}
+                {rest.length > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      className={styles['more']}
+                      aria-expanded={expanded}
+                      aria-controls={moreId}
+                      onClick={() => setExpanded((e) => !e)}
+                    >
+                      {expanded ? 'Fewer' : `${rest.length} more`}
+                      <Icon name="chevron-down" className={styles['chevron']} />
+                    </button>
+                    <div id={moreId} className={styles['extra']} hidden={!expanded}>
+                      {rest.map((m) => (
+                        <div key={m.id} className={styles['item']} data-severity={m.severity}>
+                          {m.icon ?? ICON[m.severity]}
+                          <MessageText message={m} />
+                          <span />
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </>
-            ) : null}
-          </div>
-        ) : null}
+                  </>
+                ) : null}
+              </div>,
+            )
+          : null}
       </div>
     </>
   )
