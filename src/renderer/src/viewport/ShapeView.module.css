@@ -196,6 +196,18 @@
   pointer-events: none;
 }
 
+/* DF493: the selected closed path's implied closing line: the selection colour, dotted and a
+   little lighter than the drawn segments' dashes, so the line no row draws reads apart */
+.closingEdge {
+  fill: none;
+  stroke: var(--vp-selected);
+  stroke-width: 1.5;
+  stroke-dasharray: 1 3;
+  stroke-linecap: round;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
 .selectedSegment {
   fill: none;
   stroke: var(--vp-selected);

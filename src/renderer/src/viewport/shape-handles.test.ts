@@ -7,7 +7,9 @@ import { chainPath, fitView, toScreen, toShape, zoomAt } from './flat-view'
 import {
   arcGeometry,
   badMark,
+  closingLine,
   constrain15,
+  openChain,
   dragHandle,
   filletGeometry,
   filletHandles,
@@ -277,5 +279,41 @@ describe('fillet handles (DF484)', () => {
     // the other fillet stays
     const other = dragHandle(square, 'fillet.2', at(5))
     expect(other.kind === 'path' && other.fillets?.find((f) => f.vertex === 0)?.radius).toBe(3)
+  })
+})
+
+describe('closing line (DF493)', () => {
+  const square: ShapeItem<number> = {
+    kind: 'path',
+    op: 'add',
+    start: [0, 0],
+    closed: true,
+    segments: [
+      { kind: 'line', to: [10, 0] },
+      { kind: 'line', to: [10, 10] },
+      { kind: 'line', to: [0, 10] },
+    ],
+    fillets: [
+      { vertex: 0, radius: 1 },
+      { vertex: 2, radius: 1 },
+      { vertex: 3, radius: 1 },
+    ],
+  }
+  it('is the last end back to the start of a closed path with an outline', () => {
+    expect(closingLine(square)).toEqual([
+      [0, 10],
+      [0, 0],
+    ])
+    expect(closingLine({ ...square, closed: false } as ShapeItem<number>)).toBeUndefined()
+    // one line closed back on itself has no outline yet
+    const one = { ...square, segments: [{ kind: 'line', to: [10, 0] }] } as ShapeItem<number>
+    expect(closingLine(one)).toBeUndefined()
+  })
+  it('the open chain keeps the inner fillets and drops those of the closing corners', () => {
+    const els = openChain(square, 0)!
+    // three lines and the fillet at vertex 2; vertices 0 and 3 belong to the closing line
+    expect(els.map((e) => e.kind)).toEqual(['line', 'line', 'arc', 'line'])
+    expect(els[0]!.a).toEqual([0, 0])
+    expect(els.at(-1)!.b).toEqual([0, 10])
   })
 })

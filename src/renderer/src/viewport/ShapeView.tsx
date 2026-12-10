@@ -61,12 +61,14 @@ import {
 import { FlatGrid, useElementSize, useFlatViewport } from './FlatCanvas'
 import {
   arcGeometry,
+  closingLine,
   dragHandle,
   filletHandles,
   handleReadout,
   hasManySegments,
   itemHandles,
   nudgeStep,
+  openChain,
   segmentElements,
   segmentEnds,
   shownHandles,
@@ -778,6 +780,12 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   })
   const others = props.showItems ? otherOutlines : []
   const selectedChain = selected === null ? undefined : itemElements(item, selected)
+  // DF493: a selected closed path shows its implied closing line apart (dotted, not dashed)
+  const closing = closingLine(item)
+  const selectedOpen = useMemo(
+    () => (selected === null ? undefined : openChain(item, selected)),
+    [item, selected],
+  )
 
   const badDraw = useMemo(() => {
     if (bad === null) return null
@@ -1030,8 +1038,24 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         {selectedChain ? (
           <path
             className={styles['selectedOutline']}
-            d={path(selectedChain.elements, selectedChain.closed)}
+            d={
+              selectedOpen !== undefined
+                ? path(selectedOpen, false)
+                : path(selectedChain.elements, selectedChain.closed)
+            }
             data-testid="shape-selected-item"
+          />
+        ) : null}
+        {selectedChain && selectedOpen !== undefined && closing !== undefined ? (
+          // DF493: a closed path's implied closing line, dotted, apart from the drawn segments
+          <path
+            className={styles['closingEdge']}
+            d={(() => {
+              const a = scr(closing[0])
+              const b = scr(closing[1])
+              return `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`
+            })()}
+            data-testid="shape-closing-edge"
           />
         ) : null}
         {badDraw ? (

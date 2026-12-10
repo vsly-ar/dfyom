@@ -276,6 +276,35 @@ describe('scale bar (DF491)', () => {
   })
 })
 
+describe('closing line (DF493)', () => {
+  it('marks a selected closed path’s implied closing line apart, dotted', () => {
+    const { container } = setup()
+    const edge = screen.getByTestId('shape-closing-edge')
+    const a = toScreen(view, [10, 30])
+    const b = toScreen(view, [10, 10])
+    expect(edge.getAttribute('d')).toBe(`M${a[0]} ${a[1]}L${b[0]} ${b[1]}`)
+    // the dashed selection outline is the drawn segments only: open, no Z
+    const outline = container.querySelector('[data-testid="shape-selected-item"]')!
+    expect(outline.getAttribute('d')).not.toMatch(/Z$/)
+  })
+
+  it('shows none on an open path, one ending at its start, or another item', () => {
+    const open: Item = { ...path, closed: false } as Item
+    const { unmount } = setup({ items: [open, circle] })
+    expect(screen.queryByTestId('shape-closing-edge')).toBeNull()
+    unmount()
+    const ends: Item =
+      path.kind === 'path'
+        ? { ...path, segments: [...path.segments, { kind: 'line', to: [10, 10] }] }
+        : path
+    const r2 = setup({ items: [ends, circle] })
+    expect(screen.queryByTestId('shape-closing-edge')).toBeNull()
+    r2.unmount()
+    setup({ selected: 1 })
+    expect(screen.queryByTestId('shape-closing-edge')).toBeNull()
+  })
+})
+
 describe('holes (DF490)', () => {
   it('a subtracted hole is cut out of the fill (even-odd) and keeps its own edge', () => {
     // a 40 × 20 region with a Ø 8 hole, as the 2D port resolves a Circle Subtract inside it
