@@ -184,9 +184,11 @@ export async function prepareFile(
     })
   // `layer` reads as `element` for an SVG (an editor's layers are its top-level groups)
   const split = args.split === 'layer' ? 'element' : args.split
+  // Keep curves on by default (shape-curves.md D-se-5; a fillet beside a kept Bézier works)
+  const keepCurves = args.keepCurves ?? true
   const r = await ctx.services.workers.run(
     svgImportTask,
-    { path, unit: args.unit, split, fitPolylines: args.fitPolylines, keepCurves: args.keepCurves },
+    { path, unit: args.unit, split, fitPolylines: args.fitPolylines, keepCurves },
     noSignal,
   )
   if (r.isErr()) return Err(r.unwrapErr().withContext(where, { path }))
@@ -199,7 +201,7 @@ export async function prepareFile(
       unit: args.unit,
       split,
       fitPolylines: args.fitPolylines,
-      keepCurves: args.keepCurves ?? false,
+      keepCurves,
     }),
   )
   return Ok({ kind: 'svg' as const, svg: r.unwrap(), link })

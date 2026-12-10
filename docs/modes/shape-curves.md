@@ -176,7 +176,8 @@ The fillet **consumes the smoothed arc's transition at that end**: the arc keeps
 ### Editor and imports
 
 - **Converting to Curve keeps the fillets** at the segment's ends (C9 is moot); the fillet switch beside a Curve or a smoothed arc works like any other. **Make smooth** at a filleted join removes that fillet in the same edit: a smooth join has no corner (`filletNoCorner`). (DF523)
-- **Keep curves on by default** again ([SCQ4](#open-questions)): the enclosure drawing's sharp cavity corners (D32) are filleted with its curves kept (v0.3 exit flow, `golden-path-v0.3` e2e).
+- **Keep curves on by default** again ([SCQ4](#open-questions); DF524): `design.shape.import` and the SVG options dialog. Proof: the enclosure drawing's two sharp cavity step corners (D32) take fillets with its curves kept, the same corners X1 fillets in the fitted drawing; with the curves kept both take up to ≈ 1.65 mm (the fitted drawing held one to 0.25 mm, beside a 0.33 mm fitted arc) (`shape-import.test.ts`, "D32 with curves kept").
+- **The exit flows stay fitted:** the v0.3 and v0.4 exit fixtures and the `golden-path-v0.3`/`-v0.4` e2e import with Keep curves **off** (explicit arg; the e2e unchecks the box), so X1's vertex numbers and goldens are unchanged. Re-recording them with curves kept would change the cavity's fillets (1 mm at both corners instead of 1 and 0.25), hence its tool and every downstream program: a change to the reference of the real lid cut, left to the developer.
 
 ## Slices
 
@@ -220,7 +221,7 @@ Done 2026-12-10: `keepCurves` on `importSvg` and `design.shape.import` and the S
 - **Kept only when exact:** besides fill-repaired loops and polyline refits, a chain where the importer merged tiny pieces or micro corners, an open path split at `data-level` stops, and a subpath with a Bézier the shape would refuse (`segmentTooShort`, `bezierDegenerate`) keep their fitted elements. The kept outline resolves through the same fitter, so it matches the fitted import within the chord tolerance (tested on the enclosure drawing).
 - **Report:** `beziersFitted` counts only the curves fitted at import; `beziersKept` (absent when 0) the kept ones; the dialog shows "Curves kept".
 - **Fillets:** a corner between a kept Bézier and a line took no fillet (`filletBezier`, SCQ3) until D-se-5. The enclosure drawing's two sharp cavity corners (X1, D32) are such corners, hence the old default. Re-imports repeat the recorded option (always recorded); a record without it fits.
-- **Goldens:** unchanged (the default fits as before).
+- **Goldens:** unchanged (the default fitted then; since DF524 the exit flows pass `keepCurves: false`).
 - **Agent API:** `keepCurves` arg with a short description (`tools/list` 119 782 → 119 873 chars; budget 120 000).
 - **Done by D-se-5:** a fillet beside a Bézier (into the curve's fitted chain), then Keep curves on by default ([§ 4](#4-fillets-beside-curves-and-smoothed-arcs)).
 
