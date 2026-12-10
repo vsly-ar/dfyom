@@ -51,6 +51,7 @@ import {
   overallDimensions,
   placeChip,
   placePoint,
+  scaleBar,
   toScreen,
   toShape,
   unplacePoint,
@@ -869,6 +870,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const axisLen = 28
   const triad: Vec2 = [20, size.height - 20]
   const axisNames = fc?.axes ?? (['x', 'y'] as const)
+  const bar = scaleBar(v.scale, units)
   // DF466: a hovered handle reads its value too (a point its coordinates), when nothing drags
   const hoverHandle =
     drag === null && keyDrag === null && !measuring && hovered !== null
@@ -982,6 +984,18 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           </text>
           <text className={styles['axisLabel']} x={triad[0] - 3} y={triad[1] - axisLen - 5}>
             {axisNames[1]}
+          </text>
+        </g>
+        {/* DF491: the scale bar beside the triad, so size reads without the dimensions */}
+        <g
+          className={styles['scaleBar']}
+          data-testid="shape-scale-bar"
+          data-mm={bar.mm}
+          transform={`translate(${triad[0] + axisLen + 24} ${triad[1]})`}
+        >
+          <path d={`M0 -4V0H${bar.px.toFixed(1)}V-4`} />
+          <text x={bar.px / 2} y={-7}>
+            {m.scaleBar(bar.value, units)}
           </text>
         </g>
         <g className={styles['drawing']} data-testid="shape-outline">

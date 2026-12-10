@@ -65,6 +65,27 @@
   font: var(--weight-medium) var(--text-xs) / 1 var(--font-ui);
 }
 
+/* DF491: the scale bar beside the axis triad: a hairline bracket and its length, muted like the
+   axis names (no accent, no box) */
+.scaleBar {
+  pointer-events: none;
+}
+
+.scaleBar path {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.scaleBar text {
+  fill: var(--text-muted);
+  stroke: none;
+  text-anchor: middle;
+  font: var(--weight-medium) var(--text-xs) / 1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
 .drawing {
   pointer-events: none;
 }

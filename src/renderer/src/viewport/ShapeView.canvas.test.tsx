@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ShapeItem } from '../../../core/design/shape.dto'
 import { renderUi } from '../test/render'
 import type { Bounds2 } from '../../../core/geometry/2d/model'
-import { fitView, toScreen, toShape } from './flat-view'
+import { fitView, scaleBar, toScreen, toShape } from './flat-view'
 import { ShapeView, type ShapeDragEvent, type ShapeViewProps } from './ShapeView'
 
 type Item = ShapeItem<number>
@@ -253,6 +253,26 @@ describe('dimensions overlay (DF469)', () => {
   it('has no toggle without the setting', () => {
     setup({ drawing })
     expect(screen.queryByRole('button', { name: 'Dimensions' })).toBeNull()
+  })
+})
+
+describe('scale bar (DF491)', () => {
+  it('shows a 1-2-5 length beside the axes that follows the zoom', () => {
+    const { container } = setup()
+    const bar = screen.getByTestId('shape-scale-bar')
+    // the fitted view: 100 × 50 stock in 800 × 600 px
+    const expected = scaleBar(view.scale, 'mm')
+    expect(bar).toHaveTextContent(`${expected.value} mm`)
+    expect(Number(bar.getAttribute('data-mm'))).toBe(expected.mm)
+    expect(bar.querySelector('path')!.getAttribute('d')).toBe(
+      `M0 -4V0H${expected.px.toFixed(1)}V-4`,
+    )
+    // a zoom step in: a shorter length (the bar stays at most 120 px)
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    const zoomed = Number(
+      container.querySelector('[data-testid="shape-scale-bar"]')!.getAttribute('data-mm'),
+    )
+    expect(zoomed).toBeLessThanOrEqual(expected.mm)
   })
 })
 

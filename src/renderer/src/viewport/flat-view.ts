@@ -112,6 +112,24 @@ export function gridSteps(scale: number, units: UnitSystem): { minor: number; ma
 }
 
 /**
+ * The scale bar of the flat view (hardening DF491, UX report B11: the grid had no scale, so a 10 mm
+ * square and a 100 mm part looked alike once fitted): the longest 1-2-5 length in the project unit
+ * (`value`, in that unit) that is at most `maxPx` long; `mm` and `px` its length.
+ */
+export function scaleBar(
+  scale: number,
+  units: UnitSystem,
+  maxPx = 120,
+): { value: number; mm: number; px: number } {
+  const unit = units === 'mm' ? 1 : 25.4
+  const target = maxPx / scale / unit
+  const e = 10 ** Math.floor(Math.log10(target))
+  const m = target / e
+  const value = +((m >= 5 ? 5 : m >= 2 ? 2 : 1) * e).toPrecision(6)
+  return { value, mm: value * unit, px: value * unit * scale }
+}
+
+/**
  * The grid's lines over a `size` px canvas (screen-space path data), each marked major or minor;
  * none when there would be more than 600 (a zoom too far out to draw a grid).
  */

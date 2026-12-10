@@ -419,6 +419,8 @@ export const shapeMessages = {
     dimensionsSummary: (w: number, h: number, units: UnitSystem) =>
       `Width ${lengthText(w, units)}, height ${lengthText(h, units)}.`,
     fit: 'Fit',
+    /** DF491: the scale bar's label, a 1-2-5 length in the project unit ("10 mm", "0.5 in"). */
+    scaleBar: (value: number, units: UnitSystem) => `${value} ${unitLabel(units)}`,
     close: 'Back to the part',
     keys: 'Tab moves between handles; arrows move the focused handle by 1 mm (Alt 0.1 mm, Shift 10 mm); Delete removes the selected segment or item; Escape cancels a drag or leaves the editor.',
     locked: 'Remove the formula to drag.',
