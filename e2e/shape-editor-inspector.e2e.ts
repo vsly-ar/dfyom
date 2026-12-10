@@ -114,6 +114,9 @@ test('shape editor: add segment menu, cells with adjust panel, size entry, fille
   await expect(
     inspector.getByRole('button', { name: 'Fillet at the end of Segment 1' }),
   ).toHaveAttribute('aria-pressed', 'true')
+  // DF476: the selected segment's fillet beside its corner in the view
+  await expect(win.getByTestId('shape-pin')).toHaveText(/^R 1\.6/)
+  await shot(win, 'fillet-pin')
 
   // ── DF477: a new item beside the path ────────────────────────────────────────────────────
   await inspector.getByRole('button', { name: 'Add item' }).click()
