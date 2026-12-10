@@ -61,12 +61,19 @@ test('shape editor canvas: hover readout, point selects its segment, arc flip an
   await expect(inspector.getByRole('heading', { name: 'Shape 1' })).toBeVisible()
 
   // a 40 × 20 loop whose right side is a half circle (R 10, bulging right)
-  const add = inspector.getByRole('button', { name: 'Add segment' })
+  // DF474: Add segment is a menu of the segment types
+  const add = async (): Promise<void> => {
+    await inspector.getByRole('button', { name: 'Add segment' }).click()
+    await win
+      .getByRole('menu', { name: 'Add segment' })
+      .getByRole('menuitem', { name: /^Line/ })
+      .click()
+  }
   const rows = inspector.getByRole('list', { name: 'Segments of Path 1' }).getByRole('listitem')
-  await add.click()
+  await add()
   await expect(rows).toHaveCount(1)
-  await add.click()
-  await add.click()
+  await add()
+  await add()
   await expect(rows).toHaveCount(3)
   await setField(inspector, 'Segment 1 End X', '40')
   await setField(inspector, 'Segment 2 End X', '40')

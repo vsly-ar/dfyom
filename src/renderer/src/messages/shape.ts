@@ -276,7 +276,7 @@ export const shapeMessages = {
     arcLength: 'Arc length',
     /** The short labels in front of a segment's fields (DF320); the long ones name the fields. */
     short: { x: 'X', y: 'Y', radius: 'R', length: 'L', angle: 'A', turn: 'Δ', sweep: 'θ' },
-    types: { line: 'Line', arc: 'Arc', tangentArc: 'Tangent arc' },
+    types: { line: 'Line', arc: 'Arc', tangentArc: 'Tangent arc', bezier: 'Curve' },
     cw: 'CW',
     ccw: 'CCW',
     add: 'Add segment',
@@ -461,6 +461,8 @@ export const shapeMessages = {
     optionsDescriptionDxf:
       'Layers become shapes with holes; faceted curves are refitted with arcs within 0.01 mm.',
     fitPolylines: 'Fit arcs to dense polylines',
+    /** DF457: an SVG's Béziers stored as curves. */
+    keepCurves: 'Keep curves',
     optionsDescription:
       'Closed loops become shapes with holes; curves are fitted with arcs within 0.01 mm.',
     refused: 'The file could not be imported',
@@ -507,6 +509,7 @@ export const shapeMessages = {
     imported: 'Elements imported',
     skipped: 'Elements skipped',
     fitted: 'Curves fitted with arcs',
+    kept: 'Curves kept',
     fittedValue: (n: number, dev: number) => (n === 0 ? '0' : `${n}, ≤ ${dev.toFixed(3)} mm`),
     cusps: 'Corners kept at cusps',
     micro: 'Micro corners merged',

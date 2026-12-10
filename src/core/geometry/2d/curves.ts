@@ -1,11 +1,17 @@
 /**
- * Source curves for arc fitting: a segment (in mm) as a parametric curve on t ∈ [0, 1] with first
+ * Source curves for arc fitting: a curve (in mm) as a parametric curve on t ∈ [0, 1] with first
  * and second derivatives, its cusps (no tangent: the fit leaves a true corner) and its break points
- * (inflections, ellipse vertices: G1 joins). Ported from spike S5 (spikes/biarc/curves.ts).
- * Doc: docs/architecture/shapes.md#arc-fitting
+ * (inflections, ellipse vertices: G1 joins). Ported from spike S5 (spikes/biarc/curves.ts); moved
+ * from import/common (shape curves DF455): shapes fit Béziers and clothoids too. The importers'
+ * segments become curves in import/common/seg.ts (`curveOf`).
+ * Doc: docs/architecture/shapes.md#arc-fitting, docs/modes/shape-curves.md#resolving
  */
-import type { Seg } from './seg'
-import type { Pt } from './affine'
+
+/** A point or vector of the fitter (mm); the 2D model's `Vec2` is a tuple. */
+export interface Pt {
+  readonly x: number
+  readonly y: number
+}
 
 export const add = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y })
 export const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y })
@@ -25,11 +31,11 @@ export const rot = (a: Pt, ang: number): Pt => {
 }
 
 /**
- * A segment ready to fit. `line` and `arc` (circular, exact `bulge`) are not fitted; `cubic` and
- * `ellipse` are.
+ * A segment ready to fit. `line` and `arc` (circular, exact `bulge`) are not fitted; `cubic`,
+ * `ellipse` and `spiral` (a clothoid transition of a smooth corner, clothoid.ts) are.
  */
 export interface Curve {
-  readonly kind: 'line' | 'arc' | 'cubic' | 'ellipse'
+  readonly kind: 'line' | 'arc' | 'cubic' | 'ellipse' | 'spiral'
   readonly p: (t: number) => Pt
   readonly d: (t: number) => Pt
   readonly dd: (t: number) => Pt
@@ -199,16 +205,4 @@ function canonicalEllipse(
   return circular
     ? { ...base, kind: 'arc', bulge: Math.tan(dth / 4) }
     : { ...base, kind: 'ellipse' }
-}
-
-/** The curve of a segment (already in mm). */
-export function curveOf(s: Seg): Curve {
-  switch (s.kind) {
-    case 'line':
-      return lineCurve(s.a, s.b)
-    case 'cubic':
-      return cubicCurve(s.p0, s.c1, s.c2, s.p3)
-    case 'ellipse':
-      return ellipseCurve(s.c, s.u, s.v, s.t0, s.dt)
-  }
 }

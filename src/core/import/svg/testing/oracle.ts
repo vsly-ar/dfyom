@@ -7,7 +7,8 @@ import type { Vec2 } from '../../../geometry/model'
 import { elementClosest, elementPointAt } from '../../../geometry/2d/measure'
 import type { Element } from '../../../geometry/2d/model'
 import { segmentGrid } from '../../../geometry/2d/testing/oracles'
-import { curveOf, type Curve } from '../../common/curves'
+import type { Curve } from '../../../geometry/2d/curves'
+import { curveOf } from '../../common/seg'
 import type { Seg } from '../path-data'
 
 /** Curve points on [0, 1], adaptive until every chord is within `tol` of the curve. */

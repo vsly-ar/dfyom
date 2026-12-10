@@ -15,6 +15,17 @@ const ElementSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('arc'), a: Vec, b: Vec, centre: Vec, ccw: z.boolean() }),
 ])
 const ChainSchema = z.object({ elements: z.array(ElementSchema) })
+// DF457: a loop or path kept with its Béziers
+const CurvesSchema = z.object({
+  start: Vec,
+  steps: z.array(
+    z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('element'), element: ElementSchema }),
+      z.object({ kind: z.literal('bezier'), c1: Vec, c2: Vec, to: Vec }),
+    ]),
+  ),
+  beziers: z.number(),
+})
 const Counts = z.record(z.string(), z.number())
 
 export const SvgImportReportSchema = z.object({
@@ -25,6 +36,7 @@ export const SvgImportReportSchema = z.object({
   imported: Counts,
   skipped: Counts,
   beziersFitted: z.number(),
+  beziersKept: z.number().optional(),
   ellipticalArcsFitted: z.number(),
   maxDeviation: z.number(),
   cornersAtCusps: z.number(),
@@ -63,11 +75,13 @@ const SvgImportSchema = z.object({
             op: z.enum(['add', 'subtract']),
             loop: ChainSchema,
             level: z.number().optional(),
+            curves: CurvesSchema.optional(),
           }),
           z.object({
             kind: z.literal('path'),
             path: ChainSchema,
             levels: z.union([z.number(), z.array(z.number())]).optional(),
+            curves: CurvesSchema.optional(),
           }),
         ]),
       ),
@@ -81,6 +95,7 @@ export interface SvgImportInput {
   readonly unit?: 'mm' | 'in' | 'px96' | 'px72' | undefined
   readonly split?: 'file' | 'element' | 'loop' | undefined
   readonly fitPolylines?: boolean | undefined
+  readonly keepCurves?: boolean | undefined
 }
 
 export const svgImportTask: WorkerTask<SvgImportInput, SvgImport> = {
@@ -91,10 +106,11 @@ export const svgImportTask: WorkerTask<SvgImportInput, SvgImport> = {
     unit: z.enum(['mm', 'in', 'px96', 'px72']).optional(),
     split: z.enum(['file', 'element', 'loop']).optional(),
     fitPolylines: z.boolean().optional(),
+    keepCurves: z.boolean().optional(),
   }),
   output: SvgImportSchema,
   timeoutMs: 30_000,
-  async run({ path, unit, split, fitPolylines }, ctl) {
+  async run({ path, unit, split, fitPolylines, keepCurves }, ctl) {
     const opened = await ctl.files.open(path)
     if (opened.isErr()) return opened
     const { size, chunks } = opened.unwrap()
@@ -127,6 +143,7 @@ export const svgImportTask: WorkerTask<SvgImportInput, SvgImport> = {
       ...(unit === undefined ? {} : { unit }),
       ...(split === undefined ? {} : { split }),
       ...(fitPolylines === undefined ? {} : { fitPolylines }),
+      ...(keepCurves === undefined ? {} : { keepCurves }),
     })
   },
 }

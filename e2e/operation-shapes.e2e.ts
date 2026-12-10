@@ -142,7 +142,7 @@ test("DF49: Import drawing… from a profile's shape field uses the first shape,
 
   // the Shapes dialog's empty state offers the import beside Add shape
   const shapes = await openPartSetup(page, 'Shapes')
-  await expect(shapes.getByText(/import an SVG or DXF drawing/)).toBeVisible()
+  await expect(shapes.getByText('No shapes yet')).toBeVisible() // DF453: its sentence is under (i)
   await expect(shapes.getByRole('button', { name: 'Import drawing…' })).toBeVisible()
   await render(page, 'shapes-empty')
   await closeDialog(shapes)
@@ -173,6 +173,6 @@ test("DF49: Import drawing… from a profile's shape field uses the first shape,
   await page.keyboard.press('ControlOrMeta+z')
   await expect(field).toContainText('Rectangle')
   const again = await openPartSetup(page, 'Shapes')
-  await expect(again.getByText(/import an SVG or DXF drawing/)).toBeVisible()
+  await expect(again.getByText('No shapes yet')).toBeVisible()
   await closeDialog(again)
 })

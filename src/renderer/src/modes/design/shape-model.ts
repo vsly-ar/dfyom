@@ -342,12 +342,13 @@ function itemReach(item: ItemNumbers): P2[] {
     case 'polygon':
       return box(item.center, item.diameter / 2)
     case 'path':
-      // an arc reaches as far as its circle (a rough bound is enough here)
+      // an arc reaches as far as its circle, a Bézier its control points (rough bounds will do)
       return [
         item.start,
         ...segmentGeometry(item).flatMap((g) =>
           g.circle === undefined ? [g.to] : [g.to, ...box(g.circle.centre, g.circle.radius)],
         ),
+        ...item.segments.flatMap((sg) => (sg.kind === 'bezier' ? [sg.c1, sg.c2] : [])),
       ]
     case 'offset':
       return []
@@ -490,10 +491,13 @@ export function newSegmentEnd(
   return pick
 }
 
-/** A segment of another type with the same end point (an arc's radius: the chord, so it is valid). */
+/**
+ * A segment of another type with the same end point (an arc's radius: the chord, so it is valid).
+ * Curves (`bezier`) are not offered here yet (Shape Editor curves, hardening DF456).
+ */
 export function retypeSegment(
   seg: ShapeSegment<string>,
-  kind: ShapeSegment<string>['kind'],
+  kind: Exclude<ShapeSegment<string>['kind'], 'bezier'>,
   chordMm: number,
   units: UnitSystem,
 ): ShapeSegment<string> {

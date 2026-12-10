@@ -62,7 +62,10 @@ function circular(from: P2, to: P2, centre: P2, radius: number, ccw: boolean): S
   }
 }
 
-/** Every segment's geometry, in order (a tangent arc with no segment before it reads as a line). */
+/**
+ * Every segment's geometry, in order (a tangent arc with no segment before it reads as a line; a
+ * Bézier: its end directions, no size of its own).
+ */
 export function segmentGeometry(path: Path): SegmentGeometry[] {
   const out: SegmentGeometry[] = []
   let p: P2 = path.start
@@ -87,6 +90,16 @@ export function segmentGeometry(path: Path): SegmentGeometry[] {
         const rs = (chord * chord) / (2 * dn)
         out.push(circular(p, to, [p[0] + nl[0] * rs, p[1] + nl[1] * rs], Math.abs(rs), rs > 0))
       }
+    } else if (seg.kind === 'bezier') {
+      // a cubic (DF455): its end directions are its control legs (a zero leg: the next point)
+      const other = (a: P2, pts: readonly P2[]): P2 =>
+        pts.find((q) => Math.hypot(q[0] - a[0], q[1] - a[1]) > 1e-12) ?? a
+      const c1: P2 = [seg.c1[0], seg.c1[1]]
+      const c2: P2 = [seg.c2[0], seg.c2[1]]
+      const a = other(p, [c1, c2, to])
+      const b = other(to, [c2, c1, p])
+      const startDir = Math.atan2(a[1] - p[1], a[0] - p[0])
+      out.push({ from: p, to, startDir, endDir: Math.atan2(to[1] - b[1], to[0] - b[0]) })
     } else out.push(line())
     p = to
   }

@@ -5,11 +5,24 @@
  * subdivide at the parameter midpoint while the 24-sample estimate (with a 10 % length guard)
  * exceeds the tolerance. Lines only for degenerate arcs (sagitta ≤ 0.1 µm and half sweep
  * ≤ 0.1 mrad), arcs over 180° split in two, collinear lines merged.
- * Doc: docs/architecture/shapes.md#arc-fitting
+ * Moved from import/common (shape curves DF455): shape Béziers and smooth corners fit here too.
+ * Doc: docs/architecture/shapes.md#arc-fitting, docs/modes/shape-curves.md#resolving
  */
-import { CHORD_TOLERANCE } from '../../geometry/model'
-import { add, cross, dist, dot, len, mul, rot, sub, tangent, unit, type Curve } from './curves'
-import type { Pt } from './affine'
+import { CHORD_TOLERANCE } from '../model'
+import {
+  add,
+  cross,
+  dist,
+  dot,
+  len,
+  mul,
+  rot,
+  sub,
+  tangent,
+  unit,
+  type Curve,
+  type Pt,
+} from './curves'
 
 /**
  * A line (bulge 0) or arc from a to b; bulge = tan(sweep / 4), positive counter-clockwise.

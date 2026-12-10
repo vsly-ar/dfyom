@@ -23,6 +23,7 @@ const WRAPPED: Readonly<Record<string, readonly string[]>> = {
   // (spacer)
   // shapes and reference
   'TipCheckbox.tsx': ['tip'], // its `tip` prop is typed HelpTip
+  'SegmentList.tsx': ["TIPS[row < 0 ? 'startFillet' : 'fillet']"], // TIPS is Record<TipKey, HelpTip>
 }
 
 /** The text of a balanced `{…}` starting at `from` (the `{`). */

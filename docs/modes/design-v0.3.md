@@ -35,13 +35,13 @@ Settled with the user when this doc was accepted (D29, 2026-11-22: every recomme
 
 An ordered list of **items**. Each item is a primitive or a path, combined with what came before by its `op`:
 
-| Item        | Parameters (quantities in the shape frame)                                                                                                                         |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `rectangle` | `center`, `length`, `width`, `cornerRadius` (as v0.1; `round` since [DF120](hole-slots-and-round-corners.md#round-corners-df120)), `rotation`                      |
-| `circle`    | `center`, `diameter`                                                                                                                                               |
-| `obround`   | `center`, `length`, `width`, `rotation` (a slot shape: two half circles joined by straight sides)                                                                  |
-| `polygon`   | `center`, `sides` (3–64), `diameter` across corners or across flats, `cornerRadius`, `rotation` (regular polygon)                                                  |
-| `path`      | `start: [x, y]`, `segments[]`, `closed`, optional `fillets[] { vertex, radius }`; segment = `line { to }`, `arc { to, radius, cw, large? }` or `tangentArc { to }` |
+| Item        | Parameters (quantities in the shape frame)                                                                                                                                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `rectangle` | `center`, `length`, `width`, `cornerRadius` (as v0.1; `round` since [DF120](hole-slots-and-round-corners.md#round-corners-df120)), `rotation`                                                                                                                                  |
+| `circle`    | `center`, `diameter`                                                                                                                                                                                                                                                           |
+| `obround`   | `center`, `length`, `width`, `rotation` (a slot shape: two half circles joined by straight sides)                                                                                                                                                                              |
+| `polygon`   | `center`, `sides` (3–64), `diameter` across corners or across flats, `cornerRadius`, `rotation` (regular polygon)                                                                                                                                                              |
+| `path`      | `start: [x, y]`, `segments[]`, `closed`, optional `fillets[] { vertex, radius, smooth? }`; segment = `line { to }`, `arc { to, radius, cw, large?, smooth? }`, `tangentArc { to, smooth? }` or `bezier { c1, c2, to }` (since DF455/DF458, [shape-curves.md](shape-curves.md)) |
 
 Since the v0.4 follow-up (LF1) a shape may also hold an `offset` item: another shape of the part grown or shrunk by a distance, following its edits ([design-llm-first.md § Offset item](design-llm-first.md#offset-item)).
 
@@ -51,7 +51,7 @@ Since the v0.4 follow-up (LF1) a shape may also hold an `offset` item: another s
 - **Invariants** (`model.invariant`, path `shapes.<id>.items.<n>.<param>`): sizes > 0; an `arc` radius ≥ half its chord (`arcRadius`); segments longer than ε (`segmentTooShort`); a closed path that crosses itself (`shapeSelfIntersects`, [shapes.md](../architecture/shapes.md#validity)); a result with no area (`shapeEmpty`).
 - **Later:** mirror, ellipse as a primitive, text, a shape library across projects.
 - **Entering a segment by size** (hardening DF472, DF473): the Shape Editor can take a line's length and angle, an arc's sweep or arc length, a tangent arc's radius and sweep instead of the end point; this is entry only: the stored segment keeps its end point (`to`), so later points keep their coordinates ([ui.md § Shape Editor](../conventions/ui.md#shape-editor)). Dimensions that move later points with them need relative segments in the model (later, with constraints).
-- **Proposed** (draft, 2026-12-10): a cubic `bezier` path segment, smooth (curvature-continuous) corners and flexible arc handles: [shape-curves.md](shape-curves.md).
+- **Shape curves** (accepted 2026-12-10; core DF455/DF458 done): a cubic `bezier` path segment, smooth (curvature-continuous) corners (`smooth`, rectangle/polygon `cornerSmooth`) and flexible arc handles: [shape-curves.md](shape-curves.md).
 
 ### Constraints
 

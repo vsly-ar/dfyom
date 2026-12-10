@@ -3,6 +3,7 @@
  * Béziers and elliptical arcs in an affine-closed form, so transforms apply exactly before fitting.
  * Doc: docs/architecture/shapes.md#svg-import, docs/modes/import.md#dxf-import
  */
+import { cubicCurve, ellipseCurve, lineCurve, type Curve } from '../../geometry/2d/curves'
 import { apply, applyLinear, type Affine, type Pt } from './affine'
 
 /**
@@ -76,5 +77,17 @@ export function reverseSeg(s: Seg): Seg {
       return { kind: 'cubic', p0: s.p3, c1: s.c2, c2: s.c1, p3: s.p0, quad: s.quad }
     case 'ellipse':
       return { ...s, t0: s.t0 + s.dt, dt: -s.dt, a: s.b, b: s.a }
+  }
+}
+
+/** The curve of a segment (already in mm), for the fitter (geometry/2d/fit.ts). */
+export function curveOf(s: Seg): Curve {
+  switch (s.kind) {
+    case 'line':
+      return lineCurve(s.a, s.b)
+    case 'cubic':
+      return cubicCurve(s.p0, s.c1, s.c2, s.p3)
+    case 'ellipse':
+      return ellipseCurve(s.c, s.u, s.v, s.t0, s.dt)
   }
 }

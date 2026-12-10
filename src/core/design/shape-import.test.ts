@@ -8,6 +8,7 @@ import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { designSetup, type DesignSetup } from './design.fixture'
 import { ENCLOSURE_SECTIONS_SVG } from './enclosure-sections.testing'
+import { updateArgs } from './shape-source-update'
 import type { ShapeDTO } from './shape.dto'
 
 interface NodeProcess {
@@ -57,6 +58,7 @@ interface Imported {
     imported: Record<string, number>
     skipped: Record<string, number>
     beziersFitted: number
+    beziersKept?: number
     maxDeviation: number
     loops: number
     openPaths: number
@@ -215,5 +217,55 @@ describe('design.shape.import', () => {
       'internal.unexpected',
     )
     expect(e.message).toBeTruthy()
+  })
+})
+
+describe('Keep curves (DF457)', () => {
+  it('off by default (D-se-3): fitted, the option recorded', async () => {
+    const s = await setup()
+    await importSvg(s, { path: ENCLOSURE })
+    const cavity = shapes(s)[1]!.items[0]!
+    expect(cavity.kind === 'path' && cavity.segments.some((g) => g.kind === 'bezier')).toBe(false)
+    expect(shapes(s)[1]!.source?.options).toMatchObject({ keepCurves: false })
+  })
+
+  it('on: stores the Béziers as bezier segments, records the option; fillets beside them are refused', async () => {
+    const s = await setup()
+    await importSvg(s, { path: ENCLOSURE, keepCurves: true })
+    const cavity = shapes(s)[1]!.items[0]!
+    if (cavity.kind !== 'path') throw new Error('path expected')
+    const kinds = cavity.segments.map((g) => g.kind)
+    expect(kinds.filter((k) => k === 'bezier').length).toBeGreaterThan(0)
+    expect(kinds.filter((k) => k === 'arc')).toEqual([])
+    expect(shapes(s)[1]!.source?.options).toMatchObject({ keepCurves: true })
+    // the same outline as the fitted import, to the chord tolerance
+    const fitted = await importSvg(s, { path: ENCLOSURE })
+    const a = get(s, 'shape2').resolved!
+    const b = get(s, fitted.shapeIds[1]!).resolved!
+    expect(Math.abs(a.area - b.area)).toBeLessThan(0.01 * 600)
+    for (const k of [0, 1] as const) {
+      expect(a.bounds.min[k]!).toBeCloseTo(b.bounds.min[k]!, 1)
+      expect(a.bounds.max[k]!).toBeCloseTo(b.bounds.max[k]!, 1)
+    }
+    // vertex 0 joins the closing curve and a line: shaped with the handles, not a fillet
+    const e = await s.fail(
+      'design.shape.item.update',
+      { partId: s.partId, shapeId: 'shape2', index: 0, fillets: [{ vertex: 0, radius: '0.25' }] },
+      'model.invariant',
+    )
+    expect(e.issues.map((i) => i.rule)).toContain('filletBezier')
+  })
+
+  it('an update repeats the option; a record without it fits', async () => {
+    const s = await setup()
+    await importSvg(s, { path: ENCLOSURE, keepCurves: true })
+    const doc = structuredClone(s.d.doc)
+    const read = (d: typeof doc) =>
+      expectOk(updateArgs(d, { partId: s.partId, update: { shapeIds: ['shape1'] } }, 'test'))
+    expect(read(doc).keepCurves).toBe(true)
+    const old = structuredClone(doc)
+    const src = old.parts[s.partId]!.shapes![0]!.source as { options?: Record<string, unknown> }
+    delete src.options!['keepCurves']
+    expect(read(old).keepCurves).toBe(false)
   })
 })

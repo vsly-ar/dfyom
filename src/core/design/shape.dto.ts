@@ -47,15 +47,30 @@ export const PATH_SEGMENTS_MAX = 20_000
 
 export type ShapePoint<Q> = [Q, Q]
 
+/**
+ * A path segment from the previous vertex to `to`. `smooth` (0–1, absent = 0): a smoothed arc
+ * keeps its ends and end tangents with clothoid transitions (docs/modes/shape-curves.md#2-smooth-corners);
+ * `bezier`: a cubic via the control points `c1`, `c2` (docs/modes/shape-curves.md#1-bézier-segment).
+ */
 export type ShapeSegment<Q> =
   | { kind: 'line'; to: ShapePoint<Q> }
-  | { kind: 'arc'; to: ShapePoint<Q>; radius: Q; cw: boolean; large?: boolean | undefined }
-  | { kind: 'tangentArc'; to: ShapePoint<Q> }
+  | {
+      kind: 'arc'
+      to: ShapePoint<Q>
+      radius: Q
+      cw: boolean
+      large?: boolean | undefined
+      smooth?: Q | undefined
+    }
+  | { kind: 'tangentArc'; to: ShapePoint<Q>; smooth?: Q | undefined }
+  | { kind: 'bezier'; c1: ShapePoint<Q>; c2: ShapePoint<Q>; to: ShapePoint<Q> }
 
 export interface ShapeFillet<Q> {
   /** Vertex 0 is `start`, vertex i the end of segment i − 1 (a closed path's ends: vertex 0). */
   vertex: number
   radius: Q
+  /** Smoothing 0–1 (absent = 0): clothoid transitions, the radius kept (shape-curves.md § 2). */
+  smooth?: Q | undefined
 }
 
 /**
@@ -74,6 +89,8 @@ export type ShapeItem<Q> =
       /** DF120 Round: `cornerRadius` is half the narrowest side (kept by the commands). */
       round?: true | undefined
       rotation?: Q | undefined
+      /** Smoothing 0–1 of the rounded corners (absent = 0; shape-curves.md § 2). */
+      cornerSmooth?: Q | undefined
     }
   | { kind: 'circle'; op: ShapeOp; center: ShapePoint<Q>; diameter: Q }
   | {
@@ -93,6 +110,8 @@ export type ShapeItem<Q> =
       across?: PolygonAcross | undefined
       cornerRadius?: Q | undefined
       rotation?: Q | undefined
+      /** Smoothing 0–1 of the rounded corners (absent = 0; shape-curves.md § 2). */
+      cornerSmooth?: Q | undefined
     }
   | {
       kind: 'path'
@@ -155,6 +174,10 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
   const dflt = <T extends z.ZodType>(s: T) => (mode === 'dto' ? s : s.optional())
   const op = dflt(z.enum(SHAPE_OPS)).describe('With items before; default add (first item adds)')
   const rotation = q('angle').optional().describe('Counter-clockwise about center, default 0')
+  // shape curves (DF455/DF458): no field descriptions, the primer explains them once (tools/list
+  // budget); control points share the bare point schema
+  const smooth = () => q('scalar').optional()
+  const control = () => z.tuple([len(), len()])
   const segment = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('line'), to: point('end') }),
     z.object({
@@ -163,11 +186,14 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       radius: len().describe('≥ half the chord'),
       cw: dflt(z.boolean()).describe('Clockwise; default false'),
       large: z.boolean().optional().describe('Arc over 180°; default false'),
+      smooth: smooth(),
     }),
     z.object({
       kind: z.literal('tangentArc'),
       to: point('end').describe('[x, y] end; tangent to previous segment'),
+      smooth: smooth(),
     }),
+    z.object({ kind: z.literal('bezier'), c1: control(), c2: control(), to: point('end') }),
   ])
   return z.discriminatedUnion('kind', [
     z.object({
@@ -181,6 +207,7 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       ),
       round: mode === 'dto' ? z.literal(true).optional() : z.boolean().optional(),
       rotation,
+      cornerSmooth: smooth(),
     }),
     z.object({ kind: z.literal('circle'), op, center: point('centre'), diameter: len() }),
     z.object({
@@ -200,6 +227,7 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
       across: z.enum(POLYGON_ACROSS).optional().describe('diameter across corners (default)'),
       cornerRadius: len().optional().describe('Default 0'),
       rotation: q('angle').optional().describe('Counter-clockwise; at 0 a flat side is at bottom'),
+      cornerSmooth: smooth(),
     }),
     z.object({
       kind: z.literal('path'),
@@ -214,6 +242,7 @@ function itemSchema(q: (kind: QuantityField) => z.ZodType, mode: 'dto' | 'args')
           z.object({
             vertex: z.number().int().min(0).describe('0 = start, i = end of segment i-1'),
             radius: len(),
+            smooth: smooth(),
           }),
         )
         .optional()

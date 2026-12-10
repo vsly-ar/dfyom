@@ -140,7 +140,7 @@ export function useSvgImport(
       if (path !== null) setState({ kind: 'options', path })
     })()
   const run = async (path: string, options: ImportOptions) => {
-    const { unit, split, fitPolylines, face, seenFrom, place, parts } = options
+    const { unit, split, fitPolylines, keepCurves, face, seenFrom, place, parts } = options
     const gesture = newGestureId()
     const r = await call(
       'design.shape.import',
@@ -150,6 +150,7 @@ export function useSvgImport(
         unit,
         split,
         ...(fitPolylines === undefined ? {} : { fitPolylines }),
+        ...(keepCurves === undefined ? {} : { keepCurves }),
         // IM4: defaults are left out (the stored options stay short)
         ...(face === undefined || face === 'stock.top' ? {} : { face }),
         ...(seenFrom === undefined || seenFrom === 'top' ? {} : { seenFrom }),
