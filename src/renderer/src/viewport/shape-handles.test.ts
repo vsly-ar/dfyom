@@ -13,6 +13,7 @@ import {
   dragHandle,
   filletGeometry,
   filletHandles,
+  handleKeys,
   handleReadout,
   itemHandles,
   segmentElements,
@@ -279,6 +280,51 @@ describe('fillet handles (DF484)', () => {
     // the other fillet stays
     const other = dragHandle(square, 'fillet.2', at(5))
     expect(other.kind === 'path' && other.fillets?.find((f) => f.vertex === 0)?.radius).toBe(3)
+  })
+})
+
+describe('handle keys (DF494)', () => {
+  const p: ShapeItem<number> = {
+    kind: 'path',
+    op: 'add',
+    start: [0, 0],
+    closed: true,
+    segments: [
+      { kind: 'line', to: [10, 0] },
+      { kind: 'arc', to: [10, 10], radius: 5, cw: false },
+      { kind: 'bezier', c1: [8, 12], c2: [2, 12], to: [0, 10] },
+    ],
+  }
+  const keys = (id: string, o = { snap: true, segment: null as number | null }) =>
+    handleKeys(
+      p,
+      itemHandles(p).find((h) => h.id === id)!,
+      o,
+    )
+  it('a point: 15° and no snap; Keep R beside an arc; Remove on the selected segment’s end', () => {
+    expect(keys('start')).toEqual(['angle', 'free'])
+    expect(keys('seg.0.to')).toEqual(['angle', 'free', 'keepRadius'])
+    expect(keys('seg.0.to', { snap: true, segment: 0 })).toEqual([
+      'angle',
+      'free',
+      'keepRadius',
+      'remove',
+    ])
+    expect(keys('seg.0.to', { snap: false, segment: null })).toEqual(['angle', 'keepRadius'])
+  })
+  it('a control breaks its join; a radius takes no keys; a size only Alt', () => {
+    expect(keys('seg.2.c1', { snap: true, segment: 2 })).toEqual(['angle', 'free', 'breakJoin'])
+    expect(keys('seg.1.radius')).toEqual([])
+    const rect: ShapeItem<number> = {
+      kind: 'rectangle',
+      op: 'add',
+      center: [0, 0],
+      length: 40,
+      width: 20,
+      cornerRadius: 0,
+    }
+    const size = itemHandles(rect).find((h) => h.id === 'length')!
+    expect(handleKeys(rect, size, { snap: true, segment: null })).toEqual(['free'])
   })
 })
 

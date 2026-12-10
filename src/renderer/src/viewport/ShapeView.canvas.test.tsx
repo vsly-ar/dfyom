@@ -276,6 +276,31 @@ describe('scale bar (DF491)', () => {
   })
 })
 
+describe('key hints (DF494)', () => {
+  it('a hovered point lists its keys under its value; a drag shows only the value', () => {
+    const { container, root } = setup({ segment: 0 })
+    const h = handle(container, 'seg.0.to')
+    fireEvent.pointerEnter(h)
+    const keys = screen.getByTestId('shape-handle-keys')
+    // jsdom is not macOS: the key names spelled out
+    expect(keys).toHaveTextContent('Shift 15°')
+    expect(keys).toHaveTextContent('Alt No snap')
+    expect(keys).toHaveTextContent('Ctrl Keep R')
+    expect(keys).toHaveTextContent('Del Remove')
+    const at = toScreen(view, [40, 10])
+    fireEvent.pointerDown(h, { button: 0, pointerId: 1, clientX: at[0], clientY: at[1] })
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: at[0] + 20, clientY: at[1] })
+    expect(screen.queryByTestId('shape-handle-keys')).toBeNull()
+    fireEvent.pointerUp(root, { pointerId: 1 })
+  })
+
+  it('the Snap toggle’s tooltip says what Alt does', async () => {
+    const { user } = setup()
+    await user.hover(screen.getByRole('button', { name: 'Snap' }))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Alt while dragging places freely')
+  })
+})
+
 describe('closing line (DF493)', () => {
   it('marks a selected closed path’s implied closing line apart, dotted', () => {
     const { container } = setup()

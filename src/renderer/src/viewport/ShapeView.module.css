@@ -364,6 +364,22 @@
   color: var(--danger-text);
 }
 
+/* DF494: a hovered handle's keys under its value: muted, in the UI font, key caps in mono */
+.chipKeys {
+  display: flex;
+  gap: var(--space-2);
+  padding-bottom: 1px;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-weight: var(--weight-regular);
+}
+
+.chipKey kbd {
+  font: inherit;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
 .valueChip {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

@@ -422,7 +422,7 @@ export const shapeMessages = {
     /** DF491: the scale bar's label, a 1-2-5 length in the project unit ("10 mm", "0.5 in"). */
     scaleBar: (value: number, units: UnitSystem) => `${value} ${unitLabel(units)}`,
     close: 'Back to the part',
-    keys: 'Tab moves between handles; arrows move the focused handle by 1 mm (Alt 0.1 mm, Shift 10 mm); Delete removes the selected segment or item; Escape cancels a drag or leaves the editor.',
+    keys: 'Tab moves between handles; arrows move the focused handle by 1 mm (Alt 0.1 mm, Shift 10 mm); Delete removes the selected segment or item; while dragging, Shift steps 15°, Alt places freely and Ctrl or Cmd keeps an arc’s radius; Escape cancels a drag or leaves the editor.',
     locked: 'Remove the formula to drag.',
     handle: {
       centre: 'Centre',
@@ -440,6 +440,21 @@ export const shapeMessages = {
       fillet: 'Fillet radius',
     },
     handleName: (name: string, value: string) => `${name}, ${value}`,
+    /** DF494: a hovered handle's keys, under its value in the chip (the key, then what it does). */
+    handleKeys: {
+      angle: '15°',
+      free: 'No snap',
+      keepRadius: 'Keep R',
+      breakJoin: 'Corner',
+      remove: 'Remove',
+    },
+    /** DF494: the key caps of the hints ("⇧" on macOS, "Shift" elsewhere). */
+    keyCaps: (mac: boolean) =>
+      mac
+        ? { angle: '⇧', free: '⌥', keepRadius: '⌘', breakJoin: '⌘', remove: '⌫' }
+        : { angle: 'Shift', free: 'Alt', keepRadius: 'Ctrl', breakJoin: 'Ctrl', remove: 'Del' },
+    /** DF494: the Snap toggle's tooltip line. */
+    snapLine: (mac: boolean) => `${mac ? '⌥' : 'Alt'} while dragging places freely`,
     point: (x: number, y: number, units: UnitSystem) => `X ${num(x, units)}, Y ${num(y, units)}`,
     chipPoint: (x: number, y: number, units: UnitSystem, arcRadius?: number) =>
       `X ${num(x, units)}  Y ${num(y, units)}${

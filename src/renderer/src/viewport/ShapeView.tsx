@@ -34,6 +34,7 @@ import { lengthText, shapeMessages } from '../messages/shape'
 import { snapMessages } from '../messages/snap'
 import { viewportMessages } from '../messages/viewport'
 import { ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from './canvas-zoom'
+import { IS_MAC_WHEEL } from './wheel'
 import {
   Icon,
   QuantityInput,
@@ -64,6 +65,7 @@ import {
   closingLine,
   dragHandle,
   filletHandles,
+  handleKeys,
   handleReadout,
   hasManySegments,
   itemHandles,
@@ -898,6 +900,14 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           )?.at ?? [0, 0],
         )
       : null
+  // DF494: a hovered handle's keys (Shift 15°, Alt no snap, Ctrl/Cmd keep R or corner, Delete)
+  const hoverKeys =
+    hoverHandle !== undefined &&
+    item !== undefined &&
+    !(selected !== null && props.isLocked(selected, hoverHandle))
+      ? handleKeys(item, hoverHandle, { snap: snapActive, segment })
+      : []
+  const caps = m.keyCaps(IS_MAC_WHEEL)
   const chipText =
     chipHandle && item
       ? readoutText(drag?.last ?? keyDrag?.last ?? item, chipHandle, units, true)
@@ -1272,6 +1282,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             <ToolbarButton
               label={sm.toggle}
               icon={<Icon name="snap" />}
+              line={m.snapLine(IS_MAC_WHEEL)}
               pressed={snap.on}
               tooltipSide="bottom"
               onClick={() => snap.onToggle(!snap.on)}
@@ -1357,6 +1368,16 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           data-testid="shape-value-chip"
         >
           {chipText}
+          {hoverKeys.length > 0 ? (
+            // DF494: what the keys do on this handle, under its value (hover only)
+            <span className={styles['chipKeys']} data-testid="shape-handle-keys">
+              {hoverKeys.map((k) => (
+                <span key={k} className={styles['chipKey']}>
+                  <kbd>{caps[k]}</kbd> {m.handleKeys[k]}
+                </span>
+              ))}
+            </span>
+          ) : null}
         </div>
       ) : null}
       {!drag?.started && keyDrag === null

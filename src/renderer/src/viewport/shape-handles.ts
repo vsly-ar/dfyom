@@ -559,6 +559,53 @@ export function openChain(item: ShapeItem<number> | undefined, n: number): Eleme
   return chain === undefined ? undefined : [...chain.loop.elements]
 }
 
+/** A key that changes a handle drag, or acts on the handle's segment (DF494's hover hints). */
+export type HandleKey = 'angle' | 'free' | 'keepRadius' | 'breakJoin' | 'remove'
+
+/**
+ * The keys that do something on handle `h` of `item` (DF494, UX report B19: they worked unseen):
+ * Shift steps a point or control 15°, Alt places it without snapping (`snap`: snapping is on and
+ * the handle takes snaps), Ctrl/Cmd keeps the radius of a point's arcs (SCQ12) or breaks a smooth
+ * join at a control (SCQ2), Delete removes the selected segment its end point belongs to. A
+ * radius, fillet or size handle takes none of the angle keys (no point snaps on the radii).
+ */
+export function handleKeys(
+  item: ShapeItem<number>,
+  h: ShapeHandle,
+  o: { readonly snap: boolean; readonly segment: number | null },
+): HandleKey[] {
+  const r = h.role
+  const free: HandleKey[] = o.snap ? ['free'] : []
+  switch (r.kind) {
+    case 'centre':
+      return ['angle', ...free]
+    case 'start':
+    case 'end': {
+      if (item.kind !== 'path') return ['angle', ...free]
+      const v = r.kind === 'start' ? 0 : r.segment + 1
+      const n = item.segments.length
+      const touching = [item.segments[v - 1], item.segments[v]]
+      if (v === 0 && item.closed) touching.push(item.segments[n - 1])
+      if (v === n && item.closed) touching.push(item.segments[0])
+      const arc = touching.some((s) => s?.kind === 'arc')
+      const remove = r.kind === 'end' && o.segment === r.segment
+      return [
+        'angle',
+        ...free,
+        ...(arc ? (['keepRadius'] as const) : []),
+        ...(remove ? (['remove'] as const) : []),
+      ]
+    }
+    case 'control':
+      return ['angle', ...free, 'breakJoin']
+    case 'size':
+      return free
+    case 'radius':
+    case 'fillet':
+      return []
+  }
+}
+
 /** A keyboard nudge (arrows): 1 mm, 0.1 mm with Alt, 10 mm with Shift (ui.md § Accessibility). */
 export function nudgeStep(e: { altKey: boolean; shiftKey: boolean }): number {
   return e.altKey ? 0.1 : e.shiftKey ? 10 : 1
