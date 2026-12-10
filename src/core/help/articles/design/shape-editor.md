@@ -10,7 +10,7 @@ The Shape Editor draws and edits a shape's segments in a window of its own.
 
 The Shape Editor opens from a shape's row in the navigator, or with Edit on an operation's [[shapes|shape]]. It has the part's shapes on the left, a flat view of the chosen shape in the middle and its items and fields on the right. Drag the line between two panels to widen one; double-click it to go back to the default width. The widths are remembered. Every change is one undo step and shows at once in the project window, on every operation that uses the shape.
 
-The flat view shows the shape in its [[shapes#shape-frame|shape frame]], or flat on the face an operation places it on. **Show items** draws each item's own outline, so a subtracted circle is visible as a circle and not only as a hole.
+The flat view shows the shape in its [[shapes#shape-frame|shape frame]], or flat on the face an operation places it on. **Show items** draws each item's own outline, so a subtracted circle is visible as a circle and not only as a hole. **Dimensions** shows the shape's overall width and height beside it, and they follow every change.
 
 ## Segments
 

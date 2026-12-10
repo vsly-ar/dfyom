@@ -246,3 +246,97 @@ export function placeChip(
     if (overlaps({ x: c[0], y: c[1], ...size }, r)) c = inside(c[0], r.y + r.height + CHIP_MARGIN)
   return c
 }
+
+/** One overall dimension of the overlay (DF469), in screen px. */
+export interface OverallDimension {
+  readonly axis: 'x' | 'y'
+  /** The dimension line's ends. */
+  readonly a: Vec2
+  readonly b: Vec2
+  /** The extension lines, from near the drawing out past the dimension line. */
+  readonly extensions: readonly (readonly [Vec2, Vec2])[]
+  /** The measured length (mm). */
+  readonly length: number
+  /** Which side of the drawing the line is on. */
+  readonly side: 'above' | 'below' | 'left' | 'right'
+}
+
+/** The gap between the drawing and an extension line, the line's offset and its overshoot (px). */
+const DIM_GAP = 6
+const DIM_OFFSET = 22
+const DIM_OVERSHOOT = 5
+/** Room kept for the chip on the dimension line (px). */
+const DIM_ROOM = DIM_OFFSET + 14
+
+/**
+ * The overall width and height of `bounds` (mm, the view's frame) as dimensions drawn outside the
+ * drawing (DF469): the width above the drawing, or below where the view has no room above (the
+ * canvas toolbar's `top` px count as taken), the height right of it, or left where there is no
+ * room right of `right`. The lines sit `DIM_OFFSET` px off the bounds, so they never touch the
+ * drawing. A zero extent has no dimension.
+ */
+export function overallDimensions(
+  v: FlatView,
+  bounds: Bounds2,
+  box: {
+    readonly width: number
+    readonly height: number
+    readonly top?: number
+    readonly right?: number
+  },
+): OverallDimension[] {
+  const lo = toScreen(v, [bounds.min[0], bounds.max[1]]) // top left on screen
+  const hi = toScreen(v, [bounds.max[0], bounds.min[1]]) // bottom right
+  const out: OverallDimension[] = []
+  const top = box.top ?? 0
+  const right = box.right ?? box.width
+  const w = bounds.max[0] - bounds.min[0]
+  const h = bounds.max[1] - bounds.min[1]
+  if (w > 1e-9) {
+    const above = lo[1] - DIM_ROOM >= top || hi[1] + DIM_ROOM > box.height
+    const y = above ? lo[1] - DIM_OFFSET : hi[1] + DIM_OFFSET
+    const from = above ? lo[1] - DIM_GAP : hi[1] + DIM_GAP
+    const past = above ? y - DIM_OVERSHOOT : y + DIM_OVERSHOOT
+    out.push({
+      axis: 'x',
+      a: [lo[0], y],
+      b: [hi[0], y],
+      extensions: [
+        [
+          [lo[0], from],
+          [lo[0], past],
+        ],
+        [
+          [hi[0], from],
+          [hi[0], past],
+        ],
+      ],
+      length: w,
+      side: above ? 'above' : 'below',
+    })
+  }
+  if (h > 1e-9) {
+    const onRight = hi[0] + DIM_ROOM <= right || lo[0] - DIM_ROOM < 0
+    const x = onRight ? hi[0] + DIM_OFFSET : lo[0] - DIM_OFFSET
+    const from = onRight ? hi[0] + DIM_GAP : lo[0] - DIM_GAP
+    const past = onRight ? x + DIM_OVERSHOOT : x - DIM_OVERSHOOT
+    out.push({
+      axis: 'y',
+      a: [x, lo[1]],
+      b: [x, hi[1]],
+      extensions: [
+        [
+          [from, lo[1]],
+          [past, lo[1]],
+        ],
+        [
+          [from, hi[1]],
+          [past, hi[1]],
+        ],
+      ],
+      length: h,
+      side: onRight ? 'right' : 'left',
+    })
+  }
+  return out
+}

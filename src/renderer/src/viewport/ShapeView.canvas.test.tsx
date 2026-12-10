@@ -210,3 +210,48 @@ describe('canvas selection and Delete (DF468)', () => {
     expect(onDelete).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('dimensions overlay (DF469)', () => {
+  const drawing = {
+    loops: [],
+    bounds: { min: [10, 10] as [number, number], max: [50, 30] as [number, number] },
+  }
+
+  it('the toolbar toggle shows the overall width and height outside the outline', () => {
+    const onShowDimensions = vi.fn()
+    // in its own frame: the view fits the drawing
+    const own = { context: null, drawing }
+    const fitted = fitView(drawing.bounds, 800, 600)
+    const { unmount } = setup({ ...own, showDimensions: false, onShowDimensions })
+    const toggle = screen.getByRole('button', { name: 'Dimensions' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByTestId('shape-dimensions')).toBeNull()
+    fireEvent.click(toggle)
+    expect(onShowDimensions).toHaveBeenCalledWith(true)
+    unmount()
+    const { container } = setup({ ...own, showDimensions: true, onShowDimensions })
+    expect(screen.getByRole('button', { name: 'Dimensions' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByTestId('shape-dimension-x')).toHaveTextContent('40.00 mm')
+    expect(screen.getByTestId('shape-dimension-y')).toHaveTextContent('20.00 mm')
+    const top = toScreen(fitted, [0, 30])[1]
+    const right = toScreen(fitted, [50, 0])[0]
+    const x = container.querySelector('[data-axis="x"]')!
+    const y = container.querySelector('[data-axis="y"]')!
+    expect(x.getAttribute('data-side')).toBe('above')
+    expect(y.getAttribute('data-side')).toBe('right')
+    // the lines stay off the outline
+    const xLine = /^M[-\d.]+ ([-\d.]+)/.exec(x.getAttribute('d')!)!
+    expect(Number(xLine[1])).toBeLessThan(top - 10)
+    const yLine = /^M([-\d.]+) /.exec(y.getAttribute('d')!)!
+    expect(Number(yLine[1])).toBeGreaterThan(right + 10)
+    expect(container).toHaveTextContent('Width 40.00 mm, height 20.00 mm.')
+  })
+
+  it('has no toggle without the setting', () => {
+    setup({ drawing })
+    expect(screen.queryByRole('button', { name: 'Dimensions' })).toBeNull()
+  })
+})

@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Element } from '../../../core/geometry/2d/model'
 import {
+  fitView,
+  overallDimensions,
   placeChip,
   placedBounds,
   placeElements,
@@ -69,5 +71,38 @@ describe('value chip placement (DF466)', () => {
     const toolbar = { x: 500, y: 8, width: 292, height: 40 }
     const at = placeChip([600, 10], size, box, [toolbar])
     expect(at[1]).toBeGreaterThanOrEqual(48)
+  })
+})
+
+describe('dimensions overlay (DF469)', () => {
+  const box = { width: 800, height: 600 }
+  const bounds = { min: [0, 0] as [number, number], max: [100, 50] as [number, number] }
+
+  it('dimensions width above and height right, off the drawing', () => {
+    const v = fitView(bounds, 800, 600)
+    const [w, h] = overallDimensions(v, bounds, box)
+    expect(w).toMatchObject({ axis: 'x', length: 100, side: 'above' })
+    expect(h).toMatchObject({ axis: 'y', length: 50, side: 'right' })
+    // the width line is above the top edge, the height line right of the right edge
+    const top = v.oy - 50 * v.scale
+    const right = v.ox + 100 * v.scale
+    expect(w!.a[1]).toBeLessThan(top - 10)
+    expect(h!.a[0]).toBeGreaterThan(right + 10)
+    // extension lines start a gap off the drawing
+    expect(w!.extensions[0]![0][1]).toBeLessThan(top)
+  })
+
+  it('goes below and left where the view has no room above or right', () => {
+    // the drawing fills the view to its top and right edges
+    const v = { scale: 6, ox: 100, oy: 300 }
+    const [w, h] = overallDimensions(v, bounds, { ...box, right: 700 })
+    expect(w!.side).toBe('below')
+    expect(h!.side).toBe('left')
+  })
+
+  it('has no dimension for a zero extent', () => {
+    const v = fitView(bounds, 800, 600)
+    const line = { min: [0, 10] as [number, number], max: [100, 10] as [number, number] }
+    expect(overallDimensions(v, line, box).map((d) => d.axis)).toEqual(['x'])
   })
 })

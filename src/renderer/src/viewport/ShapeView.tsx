@@ -28,7 +28,7 @@ import type { Bounds2, Element as Element2 } from '../../../core/geometry/2d/mod
 import type { Vec2 } from '../../../core/geometry/model'
 import type { UnitSystem } from '../../../core/project/document'
 import type { Quantity } from '../../../core/quantity/quantity'
-import { shapeMessages } from '../messages/shape'
+import { lengthText, shapeMessages } from '../messages/shape'
 import { snapMessages } from '../messages/snap'
 import { viewportMessages } from '../messages/viewport'
 import { ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from './canvas-zoom'
@@ -46,6 +46,7 @@ import {
   panBy,
   placedBounds,
   placeElements,
+  overallDimensions,
   placeChip,
   placePoint,
   toScreen,
@@ -78,6 +79,7 @@ import {
   type Snap,
   type SnapTargets,
 } from './snap'
+import snapStyles from './SnapGlyph.module.css'
 import styles from './ShapeView.module.css'
 
 const sm = snapMessages
@@ -157,6 +159,9 @@ export interface ShapeViewProps {
   onDelete?(): void
   readonly showItems: boolean
   onShowItems(show: boolean): void
+  /** DF469: the overall dimensions overlay and its toolbar toggle (absent: no toggle). */
+  readonly showDimensions?: boolean
+  onShowDimensions?(show: boolean): void
   /** Whether a handle edits a formula (drawn disabled, tooltip "Remove the formula to drag."). */
   isLocked(index: number, handle: ShapeHandle): boolean
   /** The invalid state: the offending item and where on it, or null. */
@@ -753,6 +758,39 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       ? sm.measure.summary(measured.distance, measureParts, units)
       : ''
 
+  // DF469: the floating toolbar's bottom edge (px from the view's top), measured after layout
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  const [toolbarBottom, setToolbarBottom] = useState(0)
+  useLayoutEffect(() => {
+    const bar = toolbarRef.current?.getBoundingClientRect()
+    const root = rootRef.current?.getBoundingClientRect()
+    setToolbarBottom(bar && root && bar.height > 0 ? bar.bottom - root.top : 0)
+  }, [size.width, size.height, inset, props.section])
+  // DF469: the overall dimensions of the outline as drawn (the face frame on a face), live
+  const dimBounds = useMemo(
+    () =>
+      drawing?.bounds === undefined
+        ? undefined
+        : fc === null
+          ? drawing.bounds
+          : placedBounds(
+              fc.placement,
+              drawing.loops.flatMap((l) => l.elements),
+            ),
+    [drawing, fc],
+  )
+  const dims =
+    props.showDimensions === true && dimBounds !== undefined
+      ? overallDimensions(v, dimBounds, {
+          width: size.width,
+          height: size.height,
+          // the floating toolbar covers the top right: the width line goes below when it would
+          // run under it; the inspector overlay covers the right
+          top: toolbarBottom,
+          right: size.width - inset,
+        })
+      : []
+
   const origin = toScreen(v, [0, 0])
   // the axis triad sits in the lower-left corner, off the drawing (U1 review: it covered a path's
   // start corner at the origin); the origin keeps a small cross
@@ -780,7 +818,6 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       : null
   // the chip stays inside the view and off the toolbar (DF466, B17): measured after each change
   const chipRef = useRef<HTMLDivElement>(null)
-  const toolbarRef = useRef<HTMLDivElement>(null)
   const [chipBox, setChipBox] = useState<{ width: number; height: number; avoid: ScreenRect[] }>({
     width: 0,
     height: 0,
@@ -1028,6 +1065,26 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           />
         ) : null}
         {mA !== null ? <Dimension2d a={toScreen(v, mA)} b={mB ? toScreen(v, mB) : null} /> : null}
+        {dims.length > 0 ? (
+          <g className={snapStyles['dimension']} data-testid="shape-dimensions">
+            {dims.map((d) => {
+              const tick = 4
+              // oblique ticks: the extension lines already cross the line's ends
+              const ticks = [d.a, d.b]
+                .map((q) => `M${q[0] - tick} ${q[1] + tick}L${q[0] + tick} ${q[1] - tick}`)
+                .join('')
+              const ext = d.extensions.map(([s, e]) => `M${s[0]} ${s[1]}L${e[0]} ${e[1]}`).join('')
+              return (
+                <path
+                  key={d.axis}
+                  data-axis={d.axis}
+                  data-side={d.side}
+                  d={`M${d.a[0]} ${d.a[1]}L${d.b[0]} ${d.b[1]}${ticks}${ext}`}
+                />
+              )
+            })}
+          </g>
+        ) : null}
       </svg>
       {measured && mA && mB && measured.distance > 0 ? (
         <MeasureChip
@@ -1047,6 +1104,19 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           units={units}
         />
       ) : null}
+      {dims.map((d) => (
+        <span
+          key={d.axis}
+          className={snapStyles['dimensionChip']}
+          style={{
+            transform: `translate(${(d.a[0] + d.b[0]) / 2}px, ${(d.a[1] + d.b[1]) / 2}px) translate(-50%, -50%)`,
+          }}
+          data-testid={`shape-dimension-${d.axis}`}
+          aria-hidden="true"
+        >
+          {lengthText(d.length, units)}
+        </span>
+      ))}
       {snapShown !== null ? (
         <SnapGlyph
           key={
@@ -1104,6 +1174,15 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             tooltipSide="bottom"
             onClick={() => props.onShowItems(!props.showItems)}
           />
+          {props.onShowDimensions ? (
+            <ToolbarButton
+              label={m.dimensions}
+              icon={<Icon name="dimensions" />}
+              pressed={props.showDimensions === true}
+              tooltipSide="bottom"
+              onClick={() => props.onShowDimensions?.(props.showDimensions !== true)}
+            />
+          ) : null}
           <ToolbarButton
             label={viewportMessages.zoomIn}
             shortcut={ZOOM_IN_SHORTCUT}
@@ -1173,6 +1252,13 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       <p className={styles['srOnly']} aria-live="polite">
         {props.summary}
         {measureSummary ? ` ${measureSummary}` : ''}
+        {dims.length > 0 && dimBounds
+          ? ` ${m.dimensionsSummary(
+              dimBounds.max[0] - dimBounds.min[0],
+              dimBounds.max[1] - dimBounds.min[1],
+              units,
+            )}`
+          : ''}
       </p>
     </div>
   )

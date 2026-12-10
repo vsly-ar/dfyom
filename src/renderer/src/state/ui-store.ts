@@ -212,6 +212,9 @@ export interface UiState {
   /** "Show items": every item's outline drawn thinly (per window, no command). */
   readonly showShapeItems: boolean
   setShowShapeItems(show: boolean): void
+  /** DF469: the Shape Editor's dimensions overlay (per window, like Show items). */
+  readonly showShapeDimensions: boolean
+  setShowShapeDimensions(show: boolean): void
   readonly shapePreview: ShapePreview | null
   setShapePreview(preview: ShapePreview | null): void
   readonly shapeIssues: ShapeIssues | null
@@ -515,6 +518,8 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
       set({ shapeEditor: { shapeId, item, segment } }),
     showShapeItems: false,
     setShowShapeItems: (showShapeItems) => set({ showShapeItems }),
+    showShapeDimensions: false,
+    setShowShapeDimensions: (showShapeDimensions) => set({ showShapeDimensions }),
     shapePreview: null,
     setShapePreview: (shapePreview) => set({ shapePreview }),
     shapeIssues: null,

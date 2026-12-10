@@ -332,6 +332,10 @@ export const shapeMessages = {
     /** A path with more than 20 segments shows the handles of the selected segment only (L3-7). */
     pickSegment: 'Click a segment or a segment row for its handles',
     showItems: 'Show items',
+    dimensions: 'Dimensions',
+    /** DF469: the overlay's summary for screen readers ("Width 40.00 mm, height 20.00 mm."). */
+    dimensionsSummary: (w: number, h: number, units: UnitSystem) =>
+      `Width ${lengthText(w, units)}, height ${lengthText(h, units)}.`,
     fit: 'Fit',
     close: 'Back to the part',
     keys: 'Tab moves between handles; arrows move the focused handle by 1 mm (Alt 0.1 mm, Shift 10 mm); Delete removes the selected segment or item; Escape cancels a drag or leaves the editor.',

@@ -133,6 +133,8 @@ function ShapeEditorView({
   const stored = useUi((s) => s.shapeIssues)
   const showItems = useUi((s) => s.showShapeItems)
   const setShowItems = useUi((s) => s.setShowShapeItems)
+  const showDimensions = useUi((s) => s.showShapeDimensions)
+  const setShowDimensions = useUi((s) => s.setShowShapeDimensions)
   const selectShapeItem = useUi((s) => s.selectShapeItem)
   const onDrag = useShapeDrag(part?.dto.id ?? '', shape, port, part?.dto.shapes)
   const onDelete = useShapeViewDelete(part?.dto.id ?? '', shape)
@@ -213,6 +215,8 @@ function ShapeEditorView({
       onDelete={() => onDelete(sel, editor?.shapeId === shapeId ? editor.segment : null)}
       showItems={showItems}
       onShowItems={setShowItems}
+      showDimensions={showDimensions}
+      onShowDimensions={setShowDimensions}
       isLocked={(n: number, h: ShapeHandle) => {
         const dto = shape.items[n]
         return dto !== undefined && anyFormula(dto, h.paths)
