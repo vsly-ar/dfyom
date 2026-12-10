@@ -204,6 +204,8 @@ SVG Béziers and elliptical arcs become **biarcs** (two tangent arcs per piece, 
 3. **Lines** only for degenerate arcs: sagitta ≤ 0.1 µm **and** half sweep (the kink left) ≤ 0.1 mrad; the fit runs at 0.01 mm − 0.1 µm to pay for it. There is no radius rule: a 225 m arc over 300 mm is 0.05 mm off its chord. Collinear lines merge.
 4. **Clean up:** micro corners (lines shorter than 1·10⁻⁴ mm left at near-cusps) are merged into their neighbours before the shape reaches the [2D port](#2d-port), so `segmentTooShort` never fires for imports; arcs over 180° are split in two (bulge ≤ 1), so a circular SVG arc or full circle gives 1–2 elements. Merging consecutive arcs with a common centre (within tolerance) is optional.
 
+The same fitter is proposed for shapes themselves (draft): stored `bezier` path segments and smooth-corner clothoid transitions resolved to biarcs ([shape-curves.md](../modes/shape-curves.md)).
+
 Each fitted curve gives ≥ 2 elements (B: ≈ 7–8 per cubic, 27–33 µs per cubic). Corners kept at cusps and micro corners merged are counted in the [import report](../modes/design-v0.3.md#svg-import). The spike's independent oracle (two-sided sampled deviation, kink angles) and corpus become I1's tests; production code relies on the in-fit estimate and keeps no two-sided check ([Decisions](#decisions-d29)).
 
 ## SVG import

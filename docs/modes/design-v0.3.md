@@ -50,6 +50,7 @@ Since the v0.4 follow-up (LF1) a shape may also hold an `offset` item: another s
 - **Paths built segment by segment** (DF320, 2026-12-08): a `path` may have no segments yet, and a closed path with one line is not a loop yet; such an item is incomplete (`pathIncomplete`, `isIncompletePath`): it is skipped when the shape resolves, and a shape of incomplete paths only does not resolve (issue `pathIncomplete` at `items.<n>.segments`) but is stored (commands accept it), so the Shape Editor can start a path at its start point. An operation using such a shape sees an unresolved shape as for any other.
 - **Invariants** (`model.invariant`, path `shapes.<id>.items.<n>.<param>`): sizes > 0; an `arc` radius ≥ half its chord (`arcRadius`); segments longer than ε (`segmentTooShort`); a closed path that crosses itself (`shapeSelfIntersects`, [shapes.md](../architecture/shapes.md#validity)); a result with no area (`shapeEmpty`).
 - **Later:** mirror, ellipse as a primitive, text, a shape library across projects.
+- **Proposed** (draft, 2026-12-10): a cubic `bezier` path segment, smooth (curvature-continuous) corners and flexible arc handles: [shape-curves.md](shape-curves.md).
 
 ### Constraints
 
