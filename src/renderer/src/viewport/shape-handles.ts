@@ -351,6 +351,62 @@ export function filletGeometry(item: PathItem, v: number): FilletGeometry | unde
 }
 
 /**
+ * DF506: the sharp corner of path `item` at `vertex` (0: the start) as a fillet there would round
+ * it: the corner, the unit bisector into the corner (where the fillet arc's midpoint goes) and
+ * that midpoint's distance per mm of radius (`1/sin(θ/2) − 1`, exact between two lines; near
+ * enough beside arcs). Undefined without a sharp corner there (an open path's end, a straight
+ * join, a fillet already there, a path that does not resolve).
+ */
+export function cornerGeometry(item: PathItem, vertex: number): FilletGeometry | undefined {
+  const corner = vertex === 0 ? item.start : item.segments[vertex - 1]?.to
+  if (corner === undefined) return undefined
+  const chain = itemChain(item, 0, [])
+  if (chain === undefined) return undefined
+  const els = chain.loop.elements
+  const arriving = els.find((e) => dist(e.b, corner) < 1e-6)
+  const leaving = els.find((e) => dist(e.a, corner) < 1e-6)
+  if (arriving === undefined || leaving === undefined) return undefined
+  // unit directions leaving the corner along each side
+  const u1 = mul(tangentAt(arriving, arriving.b), -1)
+  const u2 = tangentAt(leaving, leaving.a)
+  const bis = add(u1, u2)
+  const l = Math.hypot(bis[0], bis[1])
+  const cos = Math.max(-1, Math.min(1, dot(u1, u2)))
+  if (l < 1e-9 || cos < -1 + 1e-9) return undefined
+  const half = Math.acos(cos) / 2
+  const dir = mul(bis, 1 / l)
+  return { mid: corner, corner, dir, perRadius: 1 / Math.sin(half) - 1 }
+}
+
+/** The unit tangent of element `e` at its point `p`, in its own direction. */
+function tangentAt(e: Element, p: Vec2): Vec2 {
+  if (e.kind === 'line') {
+    const d = sub(e.b, e.a)
+    return mul(d, 1 / Math.hypot(d[0], d[1]))
+  }
+  const r = sub(p, e.centre)
+  const t: Vec2 = e.ccw ? [-r[1], r[0]] : [r[1], -r[0]]
+  return mul(t, 1 / Math.hypot(t[0], t[1]))
+}
+
+/**
+ * DF506: the "add fillet" handle at a sharp corner of path `item`: a fillet handle whose drag
+ * starts at radius 0 (`at` is the corner; the mark is drawn inside the corner, `ShapeView`).
+ */
+export function addFilletHandle(item: Item, vertex: number): ShapeHandle | undefined {
+  if (item.kind !== 'path' || item.fillets?.some((f) => f.vertex === vertex)) return undefined
+  const g = cornerGeometry(item, vertex)
+  if (g === undefined) return undefined
+  return {
+    id: `fillet.${vertex}`,
+    kind: 'size',
+    role: { kind: 'fillet', vertex },
+    at: g.corner,
+    paths: [['fillets', item.fillets?.length ?? 0, 'radius']],
+  }
+}
+
+/**
  * The fillet handles of path `item` at `vertices` (the selected segment's, DF484): a size handle
  * on each fillet arc's midpoint, editing its radius.
  */
@@ -476,8 +532,14 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
       if (fm) {
         const v = Number(fm[1])
         const g = filletGeometry(item, v)
-        if (g === undefined) return item
         const max = opts.filletMax ?? Infinity
+        if (g === undefined) {
+          // DF506: a sharp corner's "add fillet" handle: the fillet starts at 0 and is appended
+          const c = cornerGeometry(item, v)
+          if (c === undefined) return item
+          const r = Math.min(max, Math.max(MIN_SIZE, dot(sub(p, c.corner), c.dir) / c.perRadius))
+          return { ...item, fillets: [...(item.fillets ?? []), { vertex: v, radius: r }] }
+        }
         const r = Math.min(max, Math.max(MIN_SIZE, dot(sub(p, g.corner), g.dir) / g.perRadius))
         const fillets = (item.fillets ?? []).map((f) => (f.vertex === v ? { ...f, radius: r } : f))
         return { ...item, fillets }

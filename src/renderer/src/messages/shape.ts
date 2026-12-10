@@ -440,6 +440,8 @@ export const shapeMessages = {
         cornerRadius: 'Corner radius',
       },
       fillet: 'Fillet radius',
+      /** DF506: the ghost handle on a sharp corner of the selected segment. */
+      addFillet: 'Add fillet',
     },
     handleName: (name: string, value: string) => `${name}, ${value}`,
     /** DF494: a hovered handle's keys, under its value in the chip (the key, then what it does). */

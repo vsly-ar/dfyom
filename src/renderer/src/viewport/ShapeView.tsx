@@ -63,9 +63,12 @@ import {
 } from './flat-view'
 import { FlatGrid, useElementSize, useFlatViewport } from './FlatCanvas'
 import {
+  addFilletHandle,
   arcGeometry,
   closingLine,
   constrain15,
+  cornerGeometry,
+  filletGeometry,
   dragHandle,
   filletHandles,
   handleKeys,
@@ -233,6 +236,13 @@ export interface ShapeViewProps {
   /** A refused fillet value dropped (Escape, Revert): the refusal ends (DF449). */
   onFilletRevert?(): void
   /**
+   * DF506: the selected segment's sharp corner that takes a fillet (its vertex), shown as a ghost
+   * "add fillet" diamond inside the corner: a drag from it rounds the corner from 0, a click adds
+   * the default fillet (`onFilletAdd`). Absent or null: none.
+   */
+  readonly addFillet?: { readonly vertex: number } | null
+  onFilletAdd?(vertex: number): void
+  /**
    * DF498: a point the pen placed (Draw mode; absent: no Draw toggle). One command, one undo step;
    * resolves false when it was refused.
    */
@@ -317,6 +327,9 @@ export interface FaceContext {
   readonly axes: readonly [string, string]
 }
 
+/** DF506: how far inside a sharp corner the "add fillet" diamond sits (px). */
+const GHOST_PX = 16
+
 /** A press that moves less than this (px) is a click and commits nothing (ui.md). */
 const CLICK_PX = 4
 /** A run of arrow keys ends this long after the last key (one gesture per run). */
@@ -339,6 +352,8 @@ interface Drag {
   snapped: boolean
   /** A fillet handle's largest radius, found once at the press (DF484). */
   readonly filletMax?: number | undefined
+  /** DF506: the drag adds a fillet from the "add fillet" diamond (its mark follows the arc). */
+  readonly adding?: boolean
 }
 
 interface Measure {
@@ -541,6 +556,17 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     return { centre: g.centre, a: from, b: s.to, smoothed: false }
   }, [item, segment, segmentChains])
 
+  // DF506: the "add fillet" ghost on the selected segment's sharp corner (from the stored item, so
+  // it stays put while its own drag adds the fillet)
+  const stored = selected === null ? undefined : items[selected]
+  const ghostVertex = props.addFillet?.vertex
+  const ghost = useMemo(() => {
+    if (stored === undefined || ghostVertex === undefined) return null
+    const handle = addFilletHandle(stored, ghostVertex)
+    if (handle === undefined || handle.role.kind !== 'fillet') return null
+    return { handle, vertex: ghostVertex }
+  }, [stored, ghostVertex])
+
   // ── pointer ──────────────────────────────────────────────────────────────────────────────
   const local = (e: { clientX: number; clientY: number }): Vec2 => {
     const r = rootRef.current?.getBoundingClientRect()
@@ -596,6 +622,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       startView: toView(h.at),
       snapped: false,
       ...(h.role.kind === 'fillet' ? { filletMax: filletMaxOf(item, h) } : {}),
+      ...(h === ghost?.handle ? { adding: true } : {}),
     }
     dragRef.current = d
     setDrag(d)
@@ -652,6 +679,15 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     flat.movePan(local(e))
   }
   const onPointerUp = (e: PointerEvent) => {
+    // DF506: a click (no drag) on the "add fillet" diamond adds the default fillet
+    const pressed = dragRef.current
+    if (
+      pressed !== null &&
+      !pressed.started &&
+      pressed.handle.id === ghost?.handle.id &&
+      pressed.handle.role.kind === 'fillet'
+    )
+      props.onFilletAdd?.(pressed.handle.role.vertex)
     if (dragRef.current !== null) finish('end')
     flat.endPan()
     const press = bgPress.current
@@ -1554,6 +1590,57 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             })}
           </g>
         ) : null}
+        {selected !== null && !measuring && pen === null
+          ? (() => {
+              // DF506: the "add fillet" diamond inside the selected segment's sharp corner; while
+              // its drag runs, on the new fillet arc's midpoint
+              let at: Vec2 | null = null
+              let h: ShapeHandle | null = null
+              if (drag?.adding === true) {
+                h = drag.handle
+                const v = h.role.kind === 'fillet' ? h.role.vertex : -1
+                const g = drag.last.kind === 'path' ? filletGeometry(drag.last, v) : undefined
+                at = scr(g?.mid ?? h.at)
+              } else if (ghost !== null && drag === null && keyDrag === null) {
+                h = ghost.handle
+                const c = scr(h.at)
+                const g = item?.kind === 'path' ? cornerGeometry(item, ghost.vertex) : undefined
+                if (g === undefined) return null
+                const d = scr([h.at[0] + g.dir[0], h.at[1] + g.dir[1]])
+                const l = Math.hypot(d[0] - c[0], d[1] - c[1])
+                if (!(l > 0)) return null
+                at = [c[0] + ((d[0] - c[0]) / l) * GHOST_PX, c[1] + ((d[1] - c[1]) / l) * GHOST_PX]
+              }
+              if (at === null || h === null) return null
+              const handle = h
+              return (
+                <g
+                  className={styles['handle']}
+                  transform={`translate(${at[0]} ${at[1]})`}
+                  data-kind="size"
+                  data-ghost=""
+                  data-handle={handle.id}
+                  data-testid="shape-add-fillet"
+                  data-state={
+                    drag?.adding === true && drag.started
+                      ? 'dragged'
+                      : hovered === 'add-fillet'
+                        ? 'hovered'
+                        : undefined
+                  }
+                  role="button"
+                  aria-label={m.handle.addFillet}
+                  onPointerEnter={() => setHovered('add-fillet')}
+                  onPointerLeave={() => setHovered((x) => (x === 'add-fillet' ? null : x))}
+                  onPointerDown={(e) => onHandleDown(e, selected, handle)}
+                >
+                  <title>{m.handle.addFillet}</title>
+                  <rect className={styles['hit']} x={-10} y={-10} width={20} height={20} />
+                  <path className={styles['mark']} d="M0 -4.5L4.5 0L0 4.5L-4.5 0Z" />
+                </g>
+              )
+            })()
+          : null}
         {measuring ? (
           <rect
             className={styles['measureCatcher']}

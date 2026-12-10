@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest'
 import type { ShapeItem } from '../../../core/design/shape.dto'
 import { chainPath, fitView, toScreen, toShape, zoomAt } from './flat-view'
 import {
+  addFilletHandle,
   arcGeometry,
   badMark,
+  cornerGeometry,
   closingLine,
   constrain15,
   openChain,
@@ -409,5 +411,52 @@ describe('a smoothed arc on the canvas (DF504)', () => {
       mid.radius,
       9,
     )
+  })
+})
+
+describe('add a fillet on the canvas (DF506)', () => {
+  // a closed 40 × 20 rectangle as a path: four square corners
+  const box: Item = {
+    kind: 'path',
+    op: 'add',
+    start: [0, 0],
+    closed: true,
+    segments: [
+      { kind: 'line', to: [40, 0] },
+      { kind: 'line', to: [40, 20] },
+      { kind: 'line', to: [0, 20] },
+    ],
+  }
+  it('a square corner: the bisector inside it and √2 − 1 of midpoint per mm of radius', () => {
+    const g = cornerGeometry(box as Extract<Item, { kind: 'path' }>, 1)!
+    expect(g.corner).toEqual([40, 0])
+    expect(g.dir[0]).toBeCloseTo(-Math.SQRT1_2, 9)
+    expect(g.dir[1]).toBeCloseTo(Math.SQRT1_2, 9)
+    expect(g.perRadius).toBeCloseTo(Math.SQRT2 - 1, 9)
+    // the closing line's corner at the start too
+    expect(cornerGeometry(box as Extract<Item, { kind: 'path' }>, 0)!.dir[0]).toBeCloseTo(
+      Math.SQRT1_2,
+      9,
+    )
+  })
+  it('a drag from the corner rounds it from 0: the fillet is appended', () => {
+    const h = addFilletHandle(box, 1)!
+    expect(h).toMatchObject({ id: 'fillet.1', at: [40, 0], paths: [['fillets', 0, 'radius']] })
+    // 2 mm in along the bisector: R 2 / (√2 − 1)
+    const p: [number, number] = [40 - Math.SQRT2, Math.SQRT2]
+    const moved = dragHandle(box, h.id, p, { filletMax: 100 })
+    expect(moved.kind === 'path' && moved.fillets).toEqual([
+      { vertex: 1, radius: expect.closeTo(2 / (Math.SQRT2 - 1), 9) },
+    ])
+    // clamped at the corner's largest
+    const far = dragHandle(box, h.id, [20, 20], { filletMax: 5 })
+    expect(far.kind === 'path' && far.fillets?.[0]?.radius).toBe(5)
+  })
+  it('no "add fillet" where a fillet is, or at an open path’s end', () => {
+    expect(
+      addFilletHandle({ ...box, fillets: [{ vertex: 1, radius: 2 }] } as Item, 1),
+    ).toBeUndefined()
+    expect(addFilletHandle(path, 2)).toBeUndefined()
+    expect(addFilletHandle(path, 0)).toBeUndefined()
   })
 })

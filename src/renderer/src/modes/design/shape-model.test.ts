@@ -191,6 +191,20 @@ describe('drag rounding of a refitted radius (DF503)', () => {
   })
 })
 
+describe('a drag that adds a fillet (DF506)', () => {
+  it('appends the fillet, written like the start', () => {
+    const before = itemNumbers(path)!
+    if (before.kind !== 'path') throw new Error('path')
+    const after = { ...before, fillets: [...(before.fillets ?? []), { vertex: 3, radius: 2.4 }] }
+    const u = dragUpdate(path, before, after, 0.1)
+    expect(Object.keys(u)).toEqual(['fillets'])
+    expect(u['fillets']).toEqual([
+      { vertex: 1, radius: '2' },
+      { vertex: 3, radius: '2.4' },
+    ])
+  })
+})
+
 describe('typed points carry Curve controls (DF502)', () => {
   const curves: ShapeItemDTO = {
     kind: 'path',

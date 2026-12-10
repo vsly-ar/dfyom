@@ -1,7 +1,8 @@
 // The Shape Editor's pen in the built app (hardening DF498; windows hidden, app.fixture.ts): Draw
 // on a new (empty) path places its start, a Line with a click and a Curve with a drag, the start
 // rings as a close target and a click there closes the path and ends Draw; each point is one undo
-// step; Draw again on the open path goes on from its end and closes on its start (DF500). With
+// step; Draw again on the open path goes on from its end and closes on its start (DF500); a
+// sharp corner's "add fillet" diamond rounds it (DF506). With
 // DFYOM_SE_SHOTS=<dir> the window is captured as `after-pen-{band,curve,close,closed}.png`
 // and `after-scale-cue.png` (DF491's scale bar).
 // Doc: docs/conventions/ui.md#shape-editor (Draw (pen tool))
@@ -136,6 +137,17 @@ test('shape editor pen: click a Line, drag a Curve, close on the start, one undo
   await expect(start.getByRole('switch', { name: 'Closed' })).toBeChecked()
   await expect(rows).toHaveCount(2)
   await expect(draw).toHaveAttribute('aria-pressed', 'false')
+
+  // ── DF506: the selected segment's sharp corner offers a fillet on the canvas ─────────────
+  await inspector.getByRole('button', { name: 'Segment 1: Line' }).click()
+  const ghost = editor.getByTestId('shape-add-fillet')
+  await expect(ghost).toBeVisible()
+  await ghost.click()
+  await expect(
+    inspector.getByRole('button', { name: 'Fillet at the end of Segment 1' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(ghost).toHaveCount(0)
+  await expect(inspector.getByText('Does not resolve', { exact: true })).toHaveCount(0)
 
   // DF491: the scale bar beside the axes, in the project unit
   await expect(editor.getByTestId('shape-scale-bar')).toContainText(/\d+ mm/)

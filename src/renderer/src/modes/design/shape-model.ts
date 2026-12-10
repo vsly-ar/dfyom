@@ -280,6 +280,19 @@ export function dragUpdate(
 ): Record<string, unknown> {
   const sources = structuredClone(itemSources(dto)) as unknown as Record<string, unknown>
   const changed = new Set<string>()
+  // DF506: a fillet the drag added (the "add fillet" handle) gets its entry, written like the start
+  const tpl = quantityAtPath(dto, ['start', 0])
+  if (after.kind === 'path' && dto.kind === 'path') {
+    const have = (sources['fillets'] as unknown[] | undefined) ?? []
+    const want = after.fillets ?? []
+    if (want.length > have.length) {
+      sources['fillets'] = [
+        ...have,
+        ...want.slice(have.length).map((f) => ({ vertex: f.vertex, radius: '0' })),
+      ]
+      changed.add('fillets')
+    }
+  }
   const old = itemQuantities(before)
   const next = itemQuantities(after)
   // the numbers as written (mm), for the half-circle guard below
@@ -287,7 +300,7 @@ export function dragUpdate(
   next.forEach(({ path, value }, i) => {
     const prev = old[i]
     if (prev !== undefined && sameNumber(prev.value, value)) return
-    const q = quantityAtPath(dto, path)
+    const q = quantityAtPath(dto, path) ?? (path[0] === 'fillets' ? tpl : undefined)
     const isAngle = q?.kind === 'angle' || path[0] === 'rotation'
     const step = isAngle ? 0.1 : path.at(-1) === 'radius' ? Math.max(stepMm, radiusStepMm) : stepMm
     const r = dragRounding(q, value, step)

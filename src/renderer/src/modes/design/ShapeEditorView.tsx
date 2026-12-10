@@ -7,6 +7,7 @@
 // "Snap" toggle and the snap grid setting) and the reference section on that face.
 // Doc: docs/conventions/ui.md#shape-editor, #shape-editor-window-df94, docs/architecture/shapes.md#where-the-2d-layer-runs
 import { useMemo, useState } from 'react'
+import { maxCornerRadius } from '../../../../core/design/shape-items'
 import type { UnitSystem } from '../../../../core/project/document'
 import {
   onlyIncomplete,
@@ -50,6 +51,7 @@ import { useCommand, useDesignPart, useDesignSelection } from './useDesign'
 import { useShapeDrag } from './useShapeDrag'
 import { useShapeEdits, useShapeRefusal, type ShapeRefusal } from './useShapeEdits'
 import { isShapeId, useShapeInfo } from './useShapes'
+import { newFilletRadius } from './SegmentList'
 
 const m = shapeMessages
 
@@ -210,6 +212,7 @@ function ShapeEditorView({
   const selItem = shape.items[sel]
   const segment = editor?.shapeId === shapeId ? editor.segment : null
   const fillets = canvasFillets(items[sel], selItem, segment, part.units, sel, refusal)
+  const addFillet = addFilletCorner(items[sel], segment)
   const loops = drawing?.loops.length ?? 0
   const elements = drawing?.loops.reduce((s, l) => s + l.elements.length, 0) ?? 0
   const summary = m.view.summary({
@@ -240,6 +243,22 @@ function ShapeEditorView({
         })
       }}
       onFilletRevert={edits.revert}
+      addFillet={addFillet}
+      onFilletAdd={(vertex) => {
+        // DF506: a click on the "add fillet" diamond: the default fillet, as the popover's switch
+        const item = items[sel]
+        if (selItem?.kind !== 'path' || item === undefined) return
+        const radius = newFilletRadius(maxCornerRadius(item, vertex), part.units)
+        const src = itemSources(selItem) as Extract<
+          ReturnType<typeof itemSources>,
+          { kind: 'path' }
+        >
+        const list = src.fillets ?? []
+        void edits.sendItem(sel, { fillets: [...list, { vertex, radius }] }, undefined, {
+          key: `fillets.${list.length}.radius`,
+          source: radius,
+        })
+      }}
       onPen={async (e) => {
         // DF498: one command per placed point, one undo step
         if (e.index === null) {
@@ -282,6 +301,29 @@ function ShapeEditorView({
     />
   )
 }
+
+/**
+ * DF506: the selected segment's sharp corner that takes a fillet (the vertex it ends at, with no
+ * fillet yet and room for one: core `maxCornerRadius` above 0), for the canvas's "add fillet"
+ * diamond; null otherwise (no segment, an open path's end, a straight join, a corner beside a
+ * Curve or a smoothed arc, which take no fillet).
+ * Doc: docs/conventions/ui.md#shape-editor
+ */
+export function addFilletCorner(
+  item: ItemNumbers | undefined,
+  segment: number | null,
+): { vertex: number } | null {
+  if (item?.kind !== 'path' || segment === null || item.segments[segment] === undefined) return null
+  const vertex = endVertex(item, segment)
+  if (item.fillets?.some((f) => f.vertex === vertex)) return null
+  // the bisection runs once per item state and vertex, not on every render of a drag
+  let byVertex = cornerRoom.get(item)
+  if (byVertex === undefined) cornerRoom.set(item, (byVertex = new Map()))
+  let max = byVertex.get(vertex)
+  if (!byVertex.has(vertex)) byVertex.set(vertex, (max = maxCornerRadius(item, vertex)))
+  return max !== undefined && max > 0 ? { vertex } : null
+}
+const cornerRoom = new WeakMap<object, Map<number, number | undefined>>()
 
 /** The index in item `dto`'s fillets of the one at `vertex`, or −1. */
 function filletIndex(dto: ShapeItemDTO | undefined, vertex: number): number {

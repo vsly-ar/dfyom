@@ -10,6 +10,7 @@ import type { ShapeItem } from '../../../core/design/shape.dto'
 import { renderUi } from '../test/render'
 import type { Bounds2 } from '../../../core/geometry/2d/model'
 import { fitView, scaleBar, toScreen, toShape } from './flat-view'
+import { addFilletCorner } from '../modes/design/ShapeEditorView'
 import { itemHandles } from './shape-handles'
 import { ShapeView, type ShapeDragEvent, type ShapeViewProps } from './ShapeView'
 
@@ -120,6 +121,73 @@ describe('a smoothed arc (DF504)', () => {
     const radii = centre.querySelector('path')!.getAttribute('d')!
     expect(radii.match(/L/g)).toHaveLength(1)
     expect(radii.startsWith(`M${at[0]} ${at[1]}L`)).toBe(true)
+  })
+})
+
+describe('add a fillet on the canvas (DF506)', () => {
+  it('a ghost diamond inside the selected segment’s corner: a click adds, a drag rounds from 0', () => {
+    const onFilletAdd = vi.fn()
+    const { container, root, onDrag } = setup({
+      segment: 2,
+      addFillet: { vertex: 3 },
+      onFilletAdd,
+    })
+    const ghost = screen.getByTestId('shape-add-fillet')
+    expect(ghost).toHaveAccessibleName('Add fillet')
+    // 16 px inside the corner (10, 30), the closing line's: on its bisector, right and down
+    const c = toScreen(view, [10, 30])
+    const m = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(ghost.getAttribute('transform')!)!
+    expect(Math.hypot(Number(m[1]) - c[0], Number(m[2]) - c[1])).toBeCloseTo(16, 6)
+    // a click: the default fillet, through the parent
+    fireEvent.pointerDown(ghost, {
+      button: 0,
+      pointerId: 1,
+      clientX: Number(m[1]),
+      clientY: Number(m[2]),
+    })
+    fireEvent.pointerUp(root, { pointerId: 1, clientX: Number(m[1]), clientY: Number(m[2]) })
+    expect(onFilletAdd).toHaveBeenCalledWith(3)
+    expect(onDrag).not.toHaveBeenCalled()
+    // a drag: the radius from 0, the fillet appended
+    const g = screen.getByTestId('shape-add-fillet')
+    fireEvent.pointerDown(g, {
+      button: 0,
+      pointerId: 1,
+      clientX: Number(m[1]),
+      clientY: Number(m[2]),
+    })
+    fireEvent.pointerMove(root, {
+      pointerId: 1,
+      clientX: Number(m[1]) + 20,
+      clientY: Number(m[2]) + 20,
+    })
+    const move = onDrag.mock.calls.map((x) => x[0]).find((e) => e.phase === 'move')!
+    expect(move.handle).toBe('fillet.3')
+    const f = move.item.kind === 'path' ? move.item.fillets?.[0] : undefined
+    expect(f?.vertex).toBe(3)
+    // the press is the radius 0: 20 px right and down is 20√2 px along the bisector
+    const mm = (20 * Math.SQRT2) / view.scale
+    expect(f?.radius).toBeCloseTo(mm / (Math.SQRT2 - 1), 3)
+    expect(screen.getByTestId('shape-add-fillet')).toHaveAttribute('data-state', 'dragged')
+    fireEvent.pointerUp(root, { pointerId: 1 })
+    expect(onFilletAdd).toHaveBeenCalledTimes(1)
+    void container
+  })
+
+  it('the editor offers it on the selected segment’s sharp corner only', () => {
+    // segment 2 ends at (10, 30), where the closing line turns down: a right angle
+    expect(addFilletCorner(path, 2)).toEqual({ vertex: 3 })
+    // the half circle joins both its lines tangentially: no corner at its ends
+    expect(addFilletCorner(path, 0)).toBeNull()
+    expect(addFilletCorner(path, 1)).toBeNull()
+    expect(addFilletCorner(path, null)).toBeNull()
+    const filleted = { ...path, fillets: [{ vertex: 3, radius: 1 }] } as Item
+    expect(addFilletCorner(filleted, 2)).toBeNull()
+  })
+
+  it('no ghost without a corner to round', () => {
+    setup({ segment: 1, addFillet: null })
+    expect(screen.queryByTestId('shape-add-fillet')).toBeNull()
   })
 })
 
