@@ -18,6 +18,7 @@ import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { ReferenceDTO } from '../../../../core/design/reference.dto'
 import type { FittedLoop } from '../../../../core/design/reference-section'
+import type { ShapeDTO } from '../../../../core/design/shape.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { lengthSource as displayLength } from '../../messages/dfm'
 import { designTip } from '../../messages/design-help'
@@ -39,6 +40,7 @@ import {
   TruncatedText,
 } from '../../ui'
 import styles from './Design.module.css'
+import { ShapePreview } from './ShapePreview'
 import { defaultUnit, surfaceLabel, type DesignPart } from './model'
 import { keepLoop, type ReferenceOverlayState } from './reference-overlay'
 import {
@@ -609,6 +611,7 @@ export function ReferenceTools({
         )}
         <InsetFrom
           shapes={shapeRows}
+          dtos={part.dto.shapes ?? []}
           value={insetShape}
           onValueChange={(id) => {
             setInsetShape(id)
@@ -884,6 +887,7 @@ function HoleRow({
  */
 function InsetFrom({
   shapes,
+  dtos,
   value,
   onValueChange,
   loops,
@@ -891,6 +895,8 @@ function InsetFrom({
   onOffset,
 }: {
   shapes: readonly ShapeRow[]
+  /** The part's shape records: the previews' geometry (DF450). */
+  dtos: readonly ShapeDTO[]
   value: string | undefined
   onValueChange: (id: string) => void
   loops: readonly FoundLoop[] | undefined
@@ -913,7 +919,11 @@ function InsetFrom({
       <Field label={t.insetFrom} kind="toggle" info={t.tips.insetFrom}>
         <Select
           placeholder={t.insetChoose}
-          options={closed.map((r) => ({ value: r.id, label: r.name }))}
+          options={closed.map((r) => ({
+            value: r.id,
+            label: r.name,
+            icon: <ShapePreview shapeId={r.id} shapes={dtos} />,
+          }))}
           {...(shape === undefined ? {} : { value: shape.id })}
           onValueChange={onValueChange}
         />

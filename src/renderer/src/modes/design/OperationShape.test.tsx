@@ -518,8 +518,11 @@ describe('operation inspector for shapes', () => {
     const tools = screen.getByRole('toolbar', { name: 'Part setup' })
     act(() => within(tools).getByRole('button', { name: 'Shapes' }).click())
     const shapes = await screen.findByRole('dialog', { name: 'Shapes' })
-    // no shapes yet: the explanation, then "Add shape" and "Import drawing…" (DF49)
-    expect(within(shapes).getByText(/import an SVG or DXF drawing/)).toBeVisible()
+    // no shapes yet: the empty state (its sentence behind the (i), DF453), then "Add shape" and
+    // "Import drawing…" (DF49); the dialog's own sentence is behind "About shapes" (DF453)
+    expect(within(shapes).getByRole('heading', { name: 'No shapes yet' })).toBeVisible()
+    expect(within(shapes).getByRole('button', { name: 'About No shapes yet' })).toBeVisible()
+    expect(within(shapes).getByRole('button', { name: 'About shapes' })).toBeVisible()
     // "Choose one to edit it." only once there is one (DF48)
     expect(shapes).toHaveAccessibleDescription('Outlines that pockets and profiles can cut.')
     await expectNoAxeViolations(shapes)
@@ -547,10 +550,12 @@ describe('operation inspector for shapes', () => {
     // the options and report stack over the Shapes dialog; Close leaves it open
     expect(shapes).toBeInTheDocument()
     await user.click(within(report).getByRole('button', { name: 'Close' }))
-    // rows: the kind's icon and a read-out "Path · 250 × 178"-like (DF48)
-    expect(
-      within(shapes).getByRole('button', { name: /^outline,\s?Path · 249\.5 × 177\.1$/ }),
-    ).toBeVisible()
+    // rows: the shape's preview and a read-out "Path · 250 × 178"-like (DF48, DF450)
+    const outline = within(shapes).getByRole('button', {
+      name: /^outline\s?,\s?Path · 249\.5 × 177\.1$/,
+    })
+    expect(outline).toBeVisible()
+    expect(outline.querySelector('svg[data-shape-preview][data-preview="region"]')).not.toBeNull()
     expect(shapes).toHaveAccessibleDescription(
       'Outlines that pockets and profiles can cut. Choose one to edit it.',
     )

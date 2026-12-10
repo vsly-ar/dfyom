@@ -20,7 +20,7 @@
 // ("49 pins 3 mm · 8 mm high (1:2.7) · base 6 mm"); the dialog's current heatsink card starts its
 // step from the pattern's sizes. H3: the Radial lattice (Count and Radius in place of the spacing);
 // radial fins read out as "21 slots 2 mm · fins 1.59 mm at the hub · 8 mm high (1:5) · base 4 mm".
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import {
   pinsReadout,
@@ -64,7 +64,8 @@ import styles from './Design.module.css'
 import { operationUnits, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
-import { MiniOutline, shapeLoops } from './ShapePicker'
+import { MiniOutline } from './ShapePicker'
+import { ShapePreview } from './ShapePreview'
 import {
   PatternPresetsDialog,
   PIN_CARD,
@@ -323,17 +324,10 @@ export function PatternInspector({
   )
   const facts =
     port === undefined ? undefined : patternFacts(feature.id, part.dto.shapes ?? [], port)
-  const shapesKey = JSON.stringify(closedShapes)
-  const outlines = useMemo(
-    () => new Map(closedShapes.map((s) => [s.id, shapeLoops(port, s)])),
-    // the shapes' records, not the filtered array (new every render)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [port, shapesKey],
-  )
   const shapeOptions = closedShapes.map((s) => ({
     value: s.id,
     label: s.name,
-    icon: <MiniOutline loops={outlines.get(s.id) ?? []} />,
+    icon: <ShapePreview shapeId={s.id} shapes={part.dto.shapes ?? []} />,
   }))
   const boundary = feature['boundary'] as
     { shapeId: string; center: [QuantityDTO, QuantityDTO]; rotation: QuantityDTO } | undefined

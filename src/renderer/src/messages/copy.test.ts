@@ -307,7 +307,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.planes.summary': SR_SUMMARY,
   'designMessages.planes.describe':
     'the Add menu item’s tooltip and description (as designMessages.describe): hidden text',
-  'shapeMessages.navigator.empty': 'the Shapes dialog and the Shape Editor window’s list',
+  'shapeMessages.navigator.emptyInfo': 'the empty list title’s (i) (DF453)',
   'shapeMessages.navigator.offsetOpen': 'a menu entry’s disabled reason',
   'shapeMessages.navigator.offsetFailed': 'a menu entry’s disabled reason',
   'shapeMessages.navigator.offsetEmpty': 'a menu entry’s disabled reason',

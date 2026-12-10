@@ -31,6 +31,7 @@ import {
 } from '../../ui'
 import { lengthSource } from '../../messages/dfm'
 import styles from './Design.module.css'
+import { LoopsPreview, ShapePreview } from './ShapePreview'
 import { DepthLegend } from './DepthLegend'
 import {
   arcPoints,
@@ -452,11 +453,14 @@ function PathFields({
   const id = 'shapeId' in path ? path.shapeId : ''
   const actions = ctx.readOnly ? undefined : ctx.lineShapeActions
   const known = shapes.some((s) => s.id === id)
-  const options: { value: string; label: string; group?: string }[] = shapes.map((s) => ({
-    value: s.id,
-    label: s.name,
-  }))
-  if (!known) options.push({ value: id, label: t.shapeMissing })
+  const all = ctx.part.dto.shapes ?? []
+  const options: { value: string; label: string; group?: string; icon?: React.ReactNode }[] =
+    shapes.map((s) => ({
+      value: s.id,
+      label: s.name,
+      icon: <ShapePreview shapeId={s.id} shapes={all} />,
+    }))
+  if (!known) options.push({ value: id, label: t.shapeMissing, icon: <LoopsPreview loops={[]} /> })
   // DF147 SL1: the Shape Editor from the picker (engraved-patterns.md § Simple Line)
   if (actions !== undefined) {
     options.push({ value: NEW_SHAPE, label: t.newShape, group: t.editor })
