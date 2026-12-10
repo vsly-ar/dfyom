@@ -315,6 +315,8 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'shapeMessages.segments.keys': 'the segment list’s description (visually hidden)',
   'shapeMessages.view.keys': 'the flat view’s description (visually hidden)',
   'shapeMessages.view.locked': 'a locked handle’s accessible name and tooltip',
+  'shapeMessages.view.dimensionsSummary':
+    'the dimensions overlay in the live region (visually hidden)',
   'chamferMessages.noEdge': 'the Edge choice’s refusal reason',
   'chamferMessages.sectionLabel': 'the section sketch’s accessible name',
   'chamferMessages.wallSectionLabel': 'the section sketch’s accessible name',
