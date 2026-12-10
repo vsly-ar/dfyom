@@ -34,6 +34,11 @@ export interface ShapeHandle {
   readonly kind: HandleKind
   readonly role: HandleRole
   readonly at: Vec2
+  /**
+   * Where the mark is drawn when not at `at` (DF504: a smoothed arc's radius handle sits on the
+   * smoothed curve's middle; `at`, the circular arc's, still drives the drag).
+   */
+  readonly shown?: Vec2
   /** The quantities it edits (a formula among them locks the handle). */
   readonly paths: readonly ParamPath[]
 }
@@ -149,6 +154,9 @@ export function itemHandles(item: Item): ShapeHandle[] {
       // no handles: the item follows its source shape (design-llm-first.md § Offset item)
       return []
     case 'path': {
+      // DF504: the resolved segments, only when an arc is smoothed (its handle sits on the curve)
+      const smoothed = item.segments.some((s) => s.kind === 'arc' && (s.smooth ?? 0) > 0)
+      const resolved = smoothed ? segmentElements(item) : null
       const out: ShapeHandle[] = [
         {
           id: 'start',
@@ -174,12 +182,17 @@ export function itemHandles(item: Item): ShapeHandle[] {
         })
         if (s.kind !== 'arc') return
         const g = arcGeometry(vertex(item, k - 1), s.to, s.radius, s.cw, Boolean(s.large))
+        const apex =
+          g !== undefined && resolved !== null && (s.smooth ?? 0) > 0
+            ? smoothArcMiddle(resolved[k] ?? [], g)
+            : undefined
         if (g !== undefined)
           out.push({
             id: `seg.${k}.radius`,
             kind: 'size',
             role: { kind: 'radius', segment: k },
             at: g.mid,
+            ...(apex !== undefined ? { shown: apex.at } : {}),
             paths: [['segments', k, 'radius']],
           })
       })
@@ -253,6 +266,40 @@ export function segmentElements(item: PathItem): Element[][] {
     out.push(mine.length > 0 ? mine : [line(vertex(item, k - 1), s.to)])
   })
   return out
+}
+
+/**
+ * DF504: the middle of a smoothed arc segment (shape-curves.md § 2: its ends and end tangents
+ * stay, the middle tightens to "min R"): the point of its resolved `elements` farthest from the
+ * chord on the bulge side (the symmetric curve's middle), and the centre and radius of the middle
+ * arc there (min R). Undefined when no arc element holds the middle.
+ */
+export function smoothArcMiddle(
+  elements: readonly Element[],
+  g: { readonly chordMid: Vec2; readonly bulge: Vec2 },
+): { at: Vec2; centre: Vec2; radius: number } | undefined {
+  let best: { at: Vec2; centre: Vec2; radius: number } | undefined
+  let far = -Infinity
+  for (const e of elements) {
+    if (e.kind !== 'arc') continue
+    const r = arcRadius(e)
+    // the arc's farthest point along the bulge, if its sweep holds it
+    const top: Vec2 = add(e.centre, mul(g.bulge, r))
+    const a0 = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0])
+    const at = Math.atan2(top[1] - e.centre[1], top[0] - e.centre[0])
+    const sweep = arcSweep(e)
+    let t = (at - a0) / sweep
+    // the angle from the start, the arc's way round, as a fraction of the sweep
+    const turn = (2 * Math.PI) / Math.abs(sweep)
+    t = ((t % turn) + turn) % turn
+    if (t > 1 + 1e-9) continue
+    const d = dot(sub(top, g.chordMid), g.bulge)
+    if (d > far) {
+      far = d
+      best = { at: top, centre: e.centre, radius: r }
+    }
+  }
+  return best
 }
 
 /** `p` constrained to 15° steps around `origin` (Shift), keeping its distance. */

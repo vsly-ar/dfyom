@@ -77,6 +77,7 @@ import {
   segmentElements,
   segmentEnds,
   shownHandles,
+  smoothArcMiddle,
   type BadMark,
   type ShapeHandle,
 } from './shape-handles'
@@ -532,8 +533,13 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     const g = arcGeometry(from, s.to, s.radius, s.cw, Boolean(s.large))
     // an arc too short for its chord has no centre to show (it is drawn red instead)
     if (g === undefined || s.radius < (g.chord / 2) * (1 - 1e-9)) return null
-    return { centre: g.centre, a: from, b: s.to }
-  }, [item, segment])
+    // DF504: a smoothed arc shows its middle arc's centre (min R) and one radius to its middle
+    if ((s.smooth ?? 0) > 0) {
+      const mid = segmentChains ? smoothArcMiddle(segmentChains[segment] ?? [], g) : undefined
+      if (mid !== undefined) return { centre: mid.centre, a: mid.at, b: null, smoothed: true }
+    }
+    return { centre: g.centre, a: from, b: s.to, smoothed: false }
+  }, [item, segment, segmentChains])
 
   // ── pointer ──────────────────────────────────────────────────────────────────────────────
   const local = (e: { clientX: number; clientY: number }): Vec2 => {
@@ -1245,9 +1251,12 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         ? drag.pointer
         : chipHandle && item
           ? scr(
-              [...itemHandles(item), ...filletHandles(item, filletVertices)].find(
-                (h) => h.id === chipHandle.id,
-              )?.at ?? [0, 0],
+              (() => {
+                const h = [...itemHandles(item), ...filletHandles(item, filletVertices)].find(
+                  (x) => x.id === chipHandle.id,
+                )
+                return h?.shown ?? h?.at ?? [0, 0]
+              })(),
             )
           : null
   // DF494: a hovered handle's keys (Shift 15°, Alt no snap, Ctrl/Cmd keep R or corner, Delete)
@@ -1468,12 +1477,20 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           ? (() => {
               const c = scr(arcCentre.centre)
               const a = scr(arcCentre.a)
-              const b = scr(arcCentre.b)
+              const b = arcCentre.b === null ? null : scr(arcCentre.b)
               return (
-                <g className={styles['arcCentre']} data-testid="shape-arc-centre">
+                <g
+                  className={styles['arcCentre']}
+                  data-testid="shape-arc-centre"
+                  data-smoothed={arcCentre.smoothed ? '' : undefined}
+                >
                   <path
                     className={styles['arcRadii']}
-                    d={`M${a[0]} ${a[1]}L${c[0]} ${c[1]}L${b[0]} ${b[1]}`}
+                    d={
+                      b === null
+                        ? `M${a[0]} ${a[1]}L${c[0]} ${c[1]}`
+                        : `M${a[0]} ${a[1]}L${c[0]} ${c[1]}L${b[0]} ${b[1]}`
+                    }
                   />
                   <path d={`M${c[0] - 5} ${c[1]}h10M${c[0]} ${c[1] - 5}v10`} />
                 </g>
@@ -1486,7 +1503,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         {selected !== null && item !== undefined ? (
           <g className={styles['handles']} key={selected}>
             {handles.map((h) => {
-              const at = scr(h.at)
+              const at = scr(h.shown ?? h.at)
               const locked = props.isLocked(selected, h)
               const active = drag?.handle.id === h.id && drag.started
               const segmentHit =

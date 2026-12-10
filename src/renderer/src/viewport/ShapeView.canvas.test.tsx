@@ -10,6 +10,7 @@ import type { ShapeItem } from '../../../core/design/shape.dto'
 import { renderUi } from '../test/render'
 import type { Bounds2 } from '../../../core/geometry/2d/model'
 import { fitView, scaleBar, toScreen, toShape } from './flat-view'
+import { itemHandles } from './shape-handles'
 import { ShapeView, type ShapeDragEvent, type ShapeViewProps } from './ShapeView'
 
 type Item = ShapeItem<number>
@@ -92,6 +93,33 @@ describe('arc centre (DF464)', () => {
     unmount()
     setup({ segment: 0 })
     expect(screen.queryByTestId('shape-arc-centre')).toBeNull()
+  })
+})
+
+describe('a smoothed arc (DF504)', () => {
+  // a quarter arc R 20 from (10, 10) to (30, 30), 50 % smoothed
+  const quarter: Item = {
+    kind: 'path',
+    op: 'add',
+    start: [10, 10],
+    closed: true,
+    segments: [
+      { kind: 'arc', to: [30, 30], radius: 20, cw: false, smooth: 0.5 },
+      { kind: 'line', to: [10, 30] },
+    ],
+  }
+  it('draws its radius handle on the curve and one radius to its middle arc’s centre', () => {
+    const { container } = setup({ items: [quarter], segment: 0 })
+    const h = itemHandles(quarter).find((x) => x.id === 'seg.0.radius')!
+    const at = toScreen(view, h.shown!)
+    expect(handle(container, 'seg.0.radius').getAttribute('transform')).toBe(
+      `translate(${at[0]} ${at[1]})`,
+    )
+    const centre = screen.getByTestId('shape-arc-centre')
+    expect(centre).toHaveAttribute('data-smoothed')
+    const radii = centre.querySelector('path')!.getAttribute('d')!
+    expect(radii.match(/L/g)).toHaveLength(1)
+    expect(radii.startsWith(`M${at[0]} ${at[1]}L`)).toBe(true)
   })
 })
 

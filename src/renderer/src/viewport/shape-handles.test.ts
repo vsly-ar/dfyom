@@ -18,7 +18,9 @@ import {
   itemHandles,
   segmentElements,
   shownHandles,
+  smoothArcMiddle,
 } from './shape-handles'
+import { smoothArcRadius } from '../../../core/geometry/2d/clothoid'
 
 type Item = ShapeItem<number>
 const rect: Item = {
@@ -361,5 +363,51 @@ describe('closing line (DF493)', () => {
     expect(els.map((e) => e.kind)).toEqual(['line', 'line', 'arc', 'line'])
     expect(els[0]!.a).toEqual([0, 0])
     expect(els.at(-1)!.b).toEqual([0, 10])
+  })
+})
+
+describe('a smoothed arc on the canvas (DF504)', () => {
+  // a quarter arc R 20 from (0, 0) to (20, 20), counter-clockwise (bulging right, below the chord)
+  const arcPath = (smooth?: number): Item => ({
+    kind: 'path',
+    op: 'add',
+    start: [0, 0],
+    segments: [
+      { kind: 'arc', to: [20, 20], radius: 20, cw: false, ...(smooth ? { smooth } : {}) },
+      { kind: 'line', to: [0, 20] },
+    ],
+    closed: true,
+  })
+  it('the radius handle is drawn on the smoothed curve’s middle; the drag keeps the circular one', () => {
+    const plain = itemHandles(arcPath()).find((h) => h.id === 'seg.0.radius')!
+    expect(plain.shown).toBeUndefined()
+    const h = itemHandles(arcPath(0.5)).find((x) => x.id === 'seg.0.radius')!
+    expect(h.at).toEqual(plain.at)
+    expect(h.shown).toBeDefined()
+    // on the resolved curve
+    const els = segmentElements(arcPath(0.5) as Extract<Item, { kind: 'path' }>)[0]!
+    const onCurve = els.some(
+      (e) =>
+        e.kind === 'arc' &&
+        Math.abs(
+          Math.hypot(h.shown![0] - e.centre[0], h.shown![1] - e.centre[1]) -
+            Math.hypot(e.a[0] - e.centre[0], e.a[1] - e.centre[1]),
+        ) < 1e-6,
+    )
+    expect(onCurve).toBe(true)
+    // the curve's middle is not the circle's
+    expect(Math.hypot(h.shown![0] - h.at[0], h.shown![1] - h.at[1])).toBeGreaterThan(0.1)
+  })
+  it('its middle arc is min R: the centre lines run to that centre', () => {
+    const item = arcPath(0.5) as Extract<Item, { kind: 'path' }>
+    const g = arcGeometry([0, 0], [20, 20], 20, false, false)!
+    const mid = smoothArcMiddle(segmentElements(item)[0]!, g)!
+    const theta = Math.PI / 2
+    expect(mid.radius).toBeCloseTo(smoothArcRadius(theta, 0.5, 20 * Math.tan(theta / 2)), 3)
+    expect(mid.radius).toBeLessThan(20)
+    expect(Math.hypot(mid.at[0] - mid.centre[0], mid.at[1] - mid.centre[1])).toBeCloseTo(
+      mid.radius,
+      9,
+    )
   })
 })
