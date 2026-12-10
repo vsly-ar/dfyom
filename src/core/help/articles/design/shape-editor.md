@@ -36,6 +36,8 @@ The view has handles for each item: the centre, the size, the corner radius, and
 
 An arc's radius handle sits on the middle of the arc: drag it across the straight line between the arc's ends and the arc turns the other way (its Direction changes); it never becomes a straight line. Dragging a point keeps the shape of the arcs that meet there: their radius grows or shrinks with the distance between their ends. Hold Ctrl (⌘ on a Mac) to keep the radius instead; an arc that can no longer reach becomes a half circle. The value beside the pointer shows the arc's radius (R) too. A selected arc shows its centre as a small cross. Typed values are kept as typed.
 
+In the view, click another item's outline to select it, and click empty space to clear the segment selection. Delete removes the selected segment, or the selected item when no segment is selected (with undo).
+
 In the segment list, on a segment's number: Alt+↑ or Alt+↓ moves the segment, and Delete removes it (with undo). Right-click a row, or press Shift+F10 on its number, for its menu.
 
 ## Importing a drawing

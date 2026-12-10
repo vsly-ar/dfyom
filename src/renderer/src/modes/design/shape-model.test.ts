@@ -19,6 +19,8 @@ import {
   newSegment,
   niceStep,
   numberAtPath,
+  withoutItem,
+  withoutSegment,
 } from './shape-model'
 
 const len = (s: string) => qty('length', s)
@@ -193,5 +195,29 @@ describe('newSegment (DF353)', () => {
         segments: [...dto.segments, { kind: 'line', to: [len(seg.to[0]), len(seg.to[1])] }],
       }
     }
+  })
+})
+
+describe('removal from the view (DF468)', () => {
+  it('drops a segment with its fillet, the later fillets one vertex down', () => {
+    const withFillets = {
+      ...path,
+      fillets: [
+        { vertex: 1, radius: len('2') },
+        { vertex: 3, radius: len('1') },
+      ],
+    } as ShapeItemDTO
+    const r = withoutSegment(withFillets, 0)!
+    expect(r.segments).toHaveLength(2)
+    expect(r.fillets).toEqual([{ vertex: 2, radius: '1' }])
+    expect(withoutSegment(rect, 0)).toBeUndefined()
+  })
+
+  it('drops an item, the first always adding; the last item stays', () => {
+    const sub = { ...rect, op: 'subtract' } as ShapeItemDTO
+    const list = withoutItem([rect, sub], 0)!
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ kind: 'rectangle', op: 'add' })
+    expect(withoutItem([rect], 0)).toBeUndefined()
   })
 })

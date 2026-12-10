@@ -198,6 +198,14 @@
   opacity: 0.7;
 }
 
+/* DF468: invisible, wide click targets on the other items' outlines (they select the item) */
+.itemHit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  cursor: pointer;
+}
+
 /* invisible, wide click targets on the selected path item's segments (they select the row) */
 .segmentHit {
   fill: none;

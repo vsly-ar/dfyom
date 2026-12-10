@@ -147,6 +147,14 @@ export interface ShapeViewProps {
   readonly segment: number | null
   /** A click on a segment of the selected path item selects its row. */
   onSelectSegment?(segment: number): void
+  /**
+   * DF468: a click on another item's outline selects that item; a click on empty space clears the
+   * segment selection (an item always stays selected: the inspector shows its fields).
+   */
+  onSelectItem?(index: number): void
+  onClearSegment?(): void
+  /** DF468: Delete or Backspace in the view removes the selected segment, else the item. */
+  onDelete?(): void
   readonly showItems: boolean
   onShowItems(show: boolean): void
   /** Whether a handle edits a formula (drawn disabled, tooltip "Remove the formula to drag."). */
@@ -460,12 +468,22 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     }
     flat.movePan(local(e))
   }
-  const onPointerUp = () => {
+  const onPointerUp = (e: PointerEvent) => {
     if (dragRef.current !== null) finish('end')
     flat.endPan()
+    const press = bgPress.current
+    bgPress.current = null
+    if (press?.clear === true) {
+      const at = local(e)
+      if (Math.hypot(at[0] - press.at[0], at[1] - press.at[1]) < CLICK_PX) props.onClearSegment?.()
+    }
   }
-  const onBackgroundDown = (e: PointerEvent) => {
-    flat.startPan(local(e))
+  // DF468: a press on empty space that does not pan is a click there
+  const bgPress = useRef<{ at: Vec2; clear: boolean } | null>(null)
+  const onBackgroundDown = (e: PointerEvent, clear = false) => {
+    const at = local(e)
+    flat.startPan(at)
+    bgPress.current = e.button === 0 ? { at, clear } : null
     ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
   }
 
@@ -565,6 +583,20 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       toggleMeasure()
       return
     }
+    // DF468: Delete in the view removes the selected segment or item, as the inspector does
+    if (
+      (e.key === 'Delete' || e.key === 'Backspace') &&
+      dragRef.current === null &&
+      keyRun.current === null &&
+      !measuring &&
+      (e.target === e.currentTarget ||
+        (e.target instanceof Element && e.target.hasAttribute('data-handle')))
+    ) {
+      if (props.onDelete === undefined) return
+      e.preventDefault()
+      props.onDelete()
+      return
+    }
     if (
       (e.key === 'f' || e.key === 'F') &&
       e.target === e.currentTarget &&
@@ -661,13 +693,12 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     .filter((l) => l.closed)
     .map((l) => path(l.elements, true))
     .join('')
-  const others = props.showItems
-    ? items.flatMap((it, n) => {
-        if (n === selected) return []
-        const ch = itemElements(it, n)
-        return ch ? [{ n, d: path(ch.elements, ch.closed) }] : []
-      })
-    : []
+  const otherOutlines = items.flatMap((it, n) => {
+    if (n === selected) return []
+    const ch = itemElements(it, n)
+    return ch ? [{ n, d: path(ch.elements, ch.closed) }] : []
+  })
+  const others = props.showItems ? otherOutlines : []
   const selectedChain = selected === null ? undefined : itemElements(item, selected)
 
   const badDraw = useMemo(() => {
@@ -803,7 +834,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           className={styles['background']}
           width={size.width}
           height={size.height}
-          onPointerDown={onBackgroundDown}
+          onPointerDown={(e) => onBackgroundDown(e, true)}
         />
         <FlatGrid view={v} size={size} units={units} className={styles['grid']} />
         {fc !== null ? (
@@ -854,6 +885,21 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         {others.map((o) => (
           <path key={o.n} className={styles['itemOutline']} d={o.d} />
         ))}
+        {props.onSelectItem && !measuring
+          ? otherOutlines.map((o) => (
+              <path
+                key={o.n}
+                className={styles['itemHit']}
+                d={o.d}
+                data-item={o.n}
+                onPointerDown={(e) => {
+                  if (e.button === 0) props.onSelectItem?.(o.n)
+                  // a drag from the outline still pans, as from the background
+                  onBackgroundDown(e)
+                }}
+              />
+            ))
+          : null}
         {selectedChain ? (
           <path
             className={styles['selectedOutline']}

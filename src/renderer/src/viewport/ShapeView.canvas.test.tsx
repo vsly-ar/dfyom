@@ -173,3 +173,40 @@ describe('points (DF466, DF467)', () => {
     expect(onSelectSegment).not.toHaveBeenCalled()
   })
 })
+
+describe('canvas selection and Delete (DF468)', () => {
+  it("a click on another item's outline selects it; on empty space clears the segment", () => {
+    const onSelectItem = vi.fn()
+    const onClearSegment = vi.fn()
+    const { container, root } = setup({ onSelectItem, onClearSegment, segment: 1 })
+    const hit = container.querySelector('[data-item="1"]')!
+    fireEvent.pointerDown(hit, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+    fireEvent.pointerUp(root, { pointerId: 1, clientX: 10, clientY: 10 })
+    expect(onSelectItem).toHaveBeenCalledWith(1)
+    expect(onClearSegment).not.toHaveBeenCalled()
+    // the selected item has no item target of its own (its segments are)
+    expect(container.querySelector('[data-item="0"]')).toBeNull()
+    const bg = container.querySelector('rect')!
+    fireEvent.pointerDown(bg, { button: 0, pointerId: 1, clientX: 5, clientY: 5 })
+    fireEvent.pointerUp(root, { pointerId: 1, clientX: 6, clientY: 5 })
+    expect(onClearSegment).toHaveBeenCalledOnce()
+    // a pan from empty space is not a click
+    fireEvent.pointerDown(bg, { button: 0, pointerId: 1, clientX: 5, clientY: 5 })
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: 60, clientY: 5 })
+    fireEvent.pointerUp(root, { pointerId: 1, clientX: 60, clientY: 5 })
+    expect(onClearSegment).toHaveBeenCalledOnce()
+  })
+
+  it('Delete or Backspace in the view removes the selection', () => {
+    const onDelete = vi.fn()
+    const { container, root } = setup({ onDelete, segment: 1 })
+    fireEvent.keyDown(root, { key: 'Delete' })
+    expect(onDelete).toHaveBeenCalledOnce()
+    fireEvent.keyDown(handle(container, 'seg.0.to'), { key: 'Backspace' })
+    expect(onDelete).toHaveBeenCalledTimes(2)
+    // not while measuring
+    fireEvent.keyDown(root, { key: 'd' })
+    fireEvent.keyDown(root, { key: 'Delete' })
+    expect(onDelete).toHaveBeenCalledTimes(2)
+  })
+})

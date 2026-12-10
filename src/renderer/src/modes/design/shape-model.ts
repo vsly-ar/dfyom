@@ -62,6 +62,33 @@ export function itemSources(dto: ShapeItemDTO): ItemSources {
   return mapItem(dto, (q: QuantityDTO) => q.source)
 }
 
+/**
+ * The fields of path `dto` without segment `k` (as the segment list's Remove does, DF468 for the
+ * view's Delete): its fillet dropped, the later fillets one vertex down. Undefined: not a path.
+ */
+export function withoutSegment(
+  dto: ShapeItemDTO,
+  k: number,
+): { segments: unknown[]; fillets: unknown[] } | undefined {
+  const src = itemSources(dto)
+  if (src.kind !== 'path' || k < 0 || k >= src.segments.length) return undefined
+  const fillets = (src.fillets ?? []).flatMap((f) =>
+    f.vertex === k + 1 ? [] : [{ ...f, vertex: f.vertex > k + 1 ? f.vertex - 1 : f.vertex }],
+  )
+  return { segments: src.segments.filter((_, i) => i !== k), fillets }
+}
+
+/**
+ * The shape's items as command args without item `n` (the item list's Remove, DF468 for the view's
+ * Delete): the first item always adds. Undefined: the last item, which stays.
+ */
+export function withoutItem(items: readonly ShapeItemDTO[], n: number): unknown[] | undefined {
+  if (items.length <= 1 || n < 0 || n >= items.length) return undefined
+  const list = items.filter((_, i) => i !== n).map((i) => ({ ...itemSources(i) }))
+  list[0] = { ...list[0]!, op: 'add' }
+  return list
+}
+
 /** The DTO quantity at a parameter path (`center.0`, `segments.2.radius`). */
 export function quantityAtPath(dto: ShapeItemDTO, path: ParamPath): QuantityDTO | undefined {
   let v: unknown = dto

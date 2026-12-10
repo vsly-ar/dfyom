@@ -334,7 +334,7 @@ export const shapeMessages = {
     showItems: 'Show items',
     fit: 'Fit',
     close: 'Back to the part',
-    keys: 'Tab moves between handles; arrows move the focused handle by 1 mm (Alt 0.1 mm, Shift 10 mm); Escape cancels a drag or leaves the editor.',
+    keys: 'Tab moves between handles; arrows move the focused handle by 1 mm (Alt 0.1 mm, Shift 10 mm); Delete removes the selected segment or item; Escape cancels a drag or leaves the editor.',
     locked: 'Remove the formula to drag.',
     handle: {
       centre: 'Centre',

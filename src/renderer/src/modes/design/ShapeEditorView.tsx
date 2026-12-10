@@ -36,6 +36,7 @@ import {
 } from './shape-model'
 import { useDesignPart, useDesignSelection } from './useDesign'
 import { useShapeDrag } from './useShapeDrag'
+import { useShapeViewDelete } from './useShapeViewDelete'
 import { isShapeId, useShapeInfo } from './useShapes'
 
 const m = shapeMessages
@@ -134,6 +135,7 @@ function ShapeEditorView({
   const setShowItems = useUi((s) => s.setShowShapeItems)
   const selectShapeItem = useUi((s) => s.selectShapeItem)
   const onDrag = useShapeDrag(part?.dto.id ?? '', shape, port, part?.dto.shapes)
+  const onDelete = useShapeViewDelete(part?.dto.id ?? '', shape)
   // the last valid outline, kept while the current state does not resolve
   const [lastGood, setLastGood] = useState<FlatDrawing | null>(null)
 
@@ -206,6 +208,9 @@ function ShapeEditorView({
       selected={sel}
       segment={editor?.shapeId === shapeId ? editor.segment : null}
       onSelectSegment={(k) => selectShapeItem(shapeId, sel, k)}
+      onSelectItem={(n) => selectShapeItem(shapeId, n)}
+      onClearSegment={() => selectShapeItem(shapeId, sel)}
+      onDelete={() => onDelete(sel, editor?.shapeId === shapeId ? editor.segment : null)}
       showItems={showItems}
       onShowItems={setShowItems}
       isLocked={(n: number, h: ShapeHandle) => {
