@@ -19,7 +19,8 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { PartDTO } from '../src/core/design/part.dto'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, test, zeroXyz } from './app.fixture'
+import { expect, jogToStart, launchApp, test, zeroXyz } from './app.fixture'
+import { atProgress, untilFired } from './run-pace'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -123,23 +124,15 @@ async function runToTheEnd(page: Page) {
   await expect(machine.getByText('Simulation · 10×')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
-  await navigator.getByRole('radio', { name: '100 mm' }).click()
-  for (const name of ['Jog X−', 'Jog Y−'])
-    for (let i = 0; i < 4; i++) {
-      await navigator.getByRole('button', { name }).click()
-      await expect(machine.getByText('Idle')).toBeVisible()
-    }
-  await navigator.getByRole('radio', { name: '10 mm' }).click()
-  for (let i = 0; i < 5; i++) {
-    await navigator.getByRole('button', { name: 'Jog Z−' }).click()
-    await expect(machine.getByText('Idle')).toBeVisible()
-  }
+  await jogToStart(page)
   await zeroXyz(page)
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await page
     .getByRole('dialog', { name: 'Start run?' })
     .getByRole('button', { name: 'Start simulation' })
     .click()
+  // nothing is read mid-run: the run at 100× (DF437, the shard's time on a software renderer)
+  await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   const complete = page.getByText(/^Run complete: \d+ lines in/)
   for (;;) {
@@ -240,67 +233,40 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
     await expect(machine.getByText('Simulation · 10×')).toBeVisible()
     await navigator.getByRole('button', { name: 'Home' }).click()
     await expect(machine.getByText('Idle')).toBeVisible()
-    await navigator.getByRole('radio', { name: '100 mm' }).click()
-    for (const name of ['Jog X−', 'Jog Y−'])
-      for (let i = 0; i < 4; i++) {
-        await navigator.getByRole('button', { name }).click()
-        await expect(machine.getByText('Idle')).toBeVisible()
-      }
-    await navigator.getByRole('radio', { name: '10 mm' }).click()
-    for (let i = 0; i < 5; i++) {
-      await navigator.getByRole('button', { name: 'Jog Z−' }).click()
-      await expect(machine.getByText('Idle')).toBeVisible()
-    }
+    await jogToStart(page)
     await zeroXyz(page)
+    // ── the pocket's last pass (PW7: its walls, the roughing done) held past 92 %, then Stop ────
+    // DF437: polled from the test, the pass's last 8 % ran out between a read and the click on a
+    // software renderer; held from the status pushes instead. The roughing (≈ 440 s) at 100×, its
+    // end at 10× and the walls (≈ 22 s) at real time: the time scale changes how fast the passes
+    // go, not what they cut
+    const card = navigator.getByRole('region', { name: 'Current operation' })
+    const resume = machine.getByRole('button', { name: 'Resume', exact: true })
+    const scale = (s: number) => ({ name: 'run.timeScale.set', args: { scale: s } })
+    await atProgress(page, 'Pocket 1 · Clearing', 0.8, [scale(10)])
+    await atProgress(page, 'Pocket 1 · Clearing', 0.97, [scale(1)])
+    const held = await atProgress(page, 'Pocket 1 · Walls', 0.93, [
+      { name: 'job.pause', args: 'job' },
+    ])
     await inspector.getByRole('button', { name: 'Start run' }).click()
     await page
       .getByRole('dialog', { name: 'Start run?' })
       .getByRole('button', { name: 'Start simulation' })
       .click()
-
-    // ── the pocket cuts past 92 %, then Stop ──────────────────────────────────────────────────
-    // read under a Feed hold: on a slow window the pass's last 8 % ran out between reading 92 %
-    // and the Stop click (DF437, RO6); held, the percentage read is the one Stop sees
-    const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
-    const card = navigator.getByRole('region', { name: 'Current operation' })
-    const resume = machine.getByRole('button', { name: 'Resume', exact: true })
-    let slowed = false
-    const percent = async () =>
-      Number(
-        (
-          (await card
-            .getByText(/^\d+ %$/)
-            .first()
-            .textContent()) ?? '0'
-        ).split(' ')[0],
-      )
-    await expect
-      .poll(
-        async () => {
-          if (await waits().isVisible())
-            await waits().getByRole('button', { name: 'Continue' }).click()
-          if (!(await card.isVisible()) || (await card.getAttribute('data-cutting')) === null)
-            return 0
-          // PW7: the pocket's last pass (its roughing done)
-          if (!((await card.textContent()) ?? '').includes('Pocket 1 · Walls')) return 0
-          if ((await percent()) < 85) return 0
-          await page.getByRole('button', { name: 'Feed hold', exact: true }).click()
-          await expect(resume).toBeEnabled()
-          const held = (await card.textContent())?.includes('Pocket 1 · Walls')
-            ? await percent()
-            : 0
-          if (held <= 91) {
-            // the last 8 % at a tenth of the feed: on a slow window it ran out between two reads
-            // (DF437); the override changes how fast the pass goes, not what it cuts
-            if (!slowed) await bridgeCall(page, 'run.override.set', { feed: 10 })
-            slowed = true
-            await resume.click()
-          }
-          return held
-        },
-        { timeout: 180_000, intervals: [50] },
-      )
-      .toBeGreaterThan(91)
+    await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
+    await untilFired(page, held, 240_000)
+    await expect(resume).toBeEnabled()
+    await expect(card).toContainText('Pocket 1 · Walls')
+    const percent = Number(
+      (
+        (await card
+          .getByText(/^\d+ %$/)
+          .first()
+          .textContent()) ?? '0'
+      ).split(' ')[0],
+    )
+    expect(percent).toBeGreaterThan(91)
+    expect(percent).toBeLessThan(100)
     await machine.getByRole('button', { name: 'Stop' }).click()
     const list = navigator.getByRole('list', { name: 'Passes' })
     await expect(

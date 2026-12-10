@@ -88,15 +88,20 @@ async function newPart(page: Page): Promise<void> {
     .click()
 }
 
-/** The 3D camera once it has stopped moving: distance and target. */
+/**
+ * The 3D camera once it has stopped moving: distance and target, unchanged for 600 ms. Two equal
+ * reads 100 ms apart are not enough on a software renderer (a few frames a second): the new part's
+ * fit was still closing in, read as settled, and the wheel's dolly out compared with it (DF437).
+ */
 async function camera(view: Locator): Promise<{ distance: number; target: number[] }> {
   let last = ''
+  let since = 0
   await expect
     .poll(async () => {
       const now = `${await view.getAttribute('data-camera-distance')}|${await view.getAttribute('data-camera-target')}`
-      const same = now === last && !now.includes('null')
+      if (now !== last || now.includes('null')) since = Date.now()
       last = now
-      return same
+      return Date.now() - since >= 600
     }, SETTLE)
     .toBe(true)
   const [d, t] = last.split('|')

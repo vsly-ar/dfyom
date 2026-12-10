@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, test, zeroXyz } from './app.fixture'
+import { expect, jogToStart, launchApp, test, zeroXyz } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_SHOTS']
 
@@ -154,17 +154,7 @@ test('run: the active (i) views open (DF228 RL5) @run', async () => {
     await expect(page.locator('[data-info-highlight]')).toHaveCount(0)
 
     // over the stock, zeroed, then away: Go to work zero's path
-    await navigator.getByRole('radio', { name: '100 mm' }).click()
-    for (const name of ['Jog X−', 'Jog Y−'])
-      for (let i = 0; i < 4; i++) {
-        await navigator.getByRole('button', { name }).click()
-        await expect(machine.getByText('Idle')).toBeVisible()
-      }
-    await navigator.getByRole('radio', { name: '10 mm' }).click()
-    for (let i = 0; i < 5; i++) {
-      await navigator.getByRole('button', { name: 'Jog Z−' }).click()
-      await expect(machine.getByText('Idle')).toBeVisible()
-    }
+    await jogToStart(page)
     await zeroXyz(page)
     await navigator.getByRole('radio', { name: '100 mm' }).click()
     await navigator.getByRole('button', { name: 'Jog X+' }).click()

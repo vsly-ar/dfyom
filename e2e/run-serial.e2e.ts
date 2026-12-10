@@ -349,10 +349,15 @@ test('touch plate and overrides (M4, M6): a probe from the top of Z that touches
       await expect(confirm.getByText('Touch seen: the probe works.')).toBeVisible({
         timeout: 15_000,
       })
-      // the Position table is behind the modal dialog: the status says where Z is
+      // the Position table is behind the modal dialog: the status says where Z is, and Idle: the
+      // last report of a jog can carry its end position while it still reads Jog, and a Probe
+      // clicked then did not move on CI (run 48561922098; DF437)
       await expect
-        .poll(async () => (await bridgeCall<{ mpos: number[] }>(page, 'run.status.get')).mpos[2])
-        .toBeCloseTo(from, 3)
+        .poll(async () => {
+          const s = await bridgeCall<{ state: string; mpos: number[] }>(page, 'run.status.get')
+          return s.state === 'Idle' && Math.abs(s.mpos[2]! - from) < 0.001
+        })
+        .toBe(true)
     }
     await touchInDialog(-1)
     await render(page, 'm4-probe-confirm')

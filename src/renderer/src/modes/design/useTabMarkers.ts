@@ -78,6 +78,27 @@ function sameSources(a: readonly string[] | undefined, b: readonly string[]): bo
   return a !== undefined && a.length === b.length && a.every((x, i) => x === b[i])
 }
 
+/** The entered tab positions `op` shows (undefined: count-spaced, or not a profile). */
+function shownSources(op: OperationDTO | undefined): readonly string[] | undefined {
+  return op?.kind === 'profile' ? op.tabs.positions?.map((q) => q.source) : undefined
+}
+
+type Shown = readonly string[] | undefined
+
+/**
+ * Whether a key run's tail is past: the operation shows its positions (landed), or none of the
+ * earlier ones it may still show, the ones before the run and before the runs it built on
+ * (changed by something else: an undo, an agent). Still an earlier one: not landed yet, keep
+ * building on the tail (DF447).
+ */
+export function tailPast(
+  tail: { readonly sources: readonly string[]; readonly before: readonly Shown[] },
+  shown: Shown,
+): boolean {
+  if (sameSources(shown, tail.sources)) return true
+  return !tail.before.some((b) => (b === undefined ? shown === undefined : sameSources(shown, b)))
+}
+
 interface Gesture {
   readonly id: string
   readonly index: number
@@ -94,6 +115,11 @@ interface Gesture {
   lastSources: readonly string[] | undefined
   timer: ReturnType<typeof setTimeout> | undefined
   chain: Promise<void>
+  /**
+   * What the operation may show before the gesture's last step lands: the positions at its start,
+   * those an unlanded run it built on may still show, and each step's (DF447).
+   */
+  readonly before: Shown[]
 }
 
 export function useTabMarkers(
@@ -121,15 +147,15 @@ export function useTabMarkers(
   )
   // the positions an ended key run left, until `op` shows them (or a step fails): a run that
   // starts meanwhile builds on them, not on the stale operation (a slow renderer ends runs between
-  // keys, hardening DF442)
+  // keys, hardening DF442). Judged by the positions `op` shows, never by its identity: the run's
+  // reply can come before the project event that shows it, and an unrelated change meanwhile (an
+  // evaluation, another field) is a new `op` with the old positions (DF447)
   const runTail = useRef<{
     centres: readonly number[]
     sources: readonly string[]
-    /** `op` when the run's replies were in: a later one is past the run. */
-    settled?: OperationDTO | undefined
+    /** What `op` may show until the run lands (`Gesture.before`). */
+    before: readonly Shown[]
   } | null>(null)
-  const opRef = useRef(op)
-  opRef.current = op
 
   const loadedOp =
     op?.kind === 'profile' ? part?.loaded?.part.operations.find((o) => o.id === op.id) : undefined
@@ -153,6 +179,7 @@ export function useTabMarkers(
       g.lastSent = performance.now()
       const sources = [...g.sources]
       sources[g.index] = lengthSource(s, part.units)
+      g.before.push(sources)
       g.chain = g.chain.then(async () => {
         const r = await call(
           'design.profile.update',
@@ -171,10 +198,8 @@ export function useTabMarkers(
   const begin = useCallback(
     (index: number): Gesture | undefined => {
       if (tabs === undefined || part === undefined) return undefined
-      const shown = op?.kind === 'profile' ? op.tabs.positions?.map((q) => q.source) : undefined
-      const t = runTail.current
-      if (t !== null && (sameSources(shown, t.sources) || ('settled' in t && t.settled !== op)))
-        runTail.current = null
+      const shown = shownSources(op)
+      if (runTail.current !== null && tailPast(runTail.current, shown)) runTail.current = null
       const tail = runTail.current
       const entered =
         tail !== null
@@ -194,6 +219,7 @@ export function useTabMarkers(
         lastSources: undefined,
         timer: undefined,
         chain: Promise.resolve(),
+        before: tail === null ? [shown] : [...tail.before, shown],
       }
     },
     [tabs, part, op],
@@ -220,12 +246,11 @@ export function useTabMarkers(
       centres[g.index] = run.at
       const sources = [...g.sources]
       sources[g.index] = lengthSource(run.at, part.units)
-      const tail: NonNullable<typeof runTail.current> = { centres, sources }
+      const tail: NonNullable<typeof runTail.current> = { centres, sources, before: g.before }
       runTail.current = tail
       void g.chain.then(() => {
-        if (runTail.current !== tail) return
-        if (sameSources(g.lastSources, sources)) tail.settled = opRef.current
-        else runTail.current = null
+        // a step that failed left the operation as it was: nothing to build on
+        if (runTail.current === tail && !sameSources(g.lastSources, sources)) runTail.current = null
       })
     }
     void run.g.chain.then(() => setPreview(null))
@@ -322,6 +347,11 @@ export function useTabMarkers(
   useEffect(() => {
     latest.current = { flush, endKeyRun, settleKeyRun }
   }, [flush, endKeyRun, settleKeyRun])
+  // the tail goes once `op` shows it, or shows something else (an undo, an agent's edit)
+  useEffect(() => {
+    if (runTail.current !== null && tailPast(runTail.current, shownSources(op)))
+      runTail.current = null
+  }, [op])
   const profileId = op?.kind === 'profile' ? op.id : undefined
   useEffect(
     () =>

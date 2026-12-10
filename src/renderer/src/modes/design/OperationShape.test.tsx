@@ -432,6 +432,46 @@ describe('operation inspector for shapes', () => {
     release()
   })
 
+  it('a key run answered before the operation shows it, then an unrelated edit: the next run still builds on it (DF447)', async () => {
+    const { user, part, bridge, d } = await renderOps()
+    await user.click(await within(navigator()).findByRole('button', { name: 'Add profile' }))
+    await within(inspector()).findByRole('heading', { name: 'Profile 1' })
+    await user.click(within(inspector()).getByRole('button', { name: 'More (Tab positions)' }))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Add tab' }))
+    await waitFor(() => expect(scene.tabs?.markers.length).toBeGreaterThan(1))
+    const op = part().operations[0]!
+    if (op.kind !== 'profile') throw new Error('expected a profile')
+    const start = parseFloat(op.tabs.positions![0]!.source)
+    // the reply comes at once, the project change that shows the step later
+    const later: (() => Promise<unknown>)[] = []
+    bridge.handle('design.profile.update', (args) => {
+      later.push(() => d.dispatch('design.profile.update', args as never, src))
+      return { ok: true as const, value: {}, revision: d.revision + 1 }
+    })
+    const updates = () => bridge.calls.filter((c) => c.name === 'design.profile.update')
+    const before = updates().length
+    act(() => scene.tabs!.onNudge(0, 1))
+    // the run ends (500 ms after its key) with its reply in
+    await new Promise((r) => setTimeout(r, 700))
+    // meanwhile something else changes the profile: a new operation, the old positions
+    await act(async () => {
+      await d.dispatch(
+        'design.profile.update',
+        { partId: part().id, operationId: op.id, slotWidth: '7' } as never,
+        src,
+      )
+    })
+    await waitFor(() => {
+      const o = part().operations[0]!
+      expect(o.kind === 'profile' && o.slotWidth.source).toBe('7')
+    })
+    act(() => scene.tabs!.onNudge(0, 1))
+    await waitFor(() => expect(updates().length).toBeGreaterThanOrEqual(before + 2))
+    const last = updates().at(-1)!.args as { tabs: { positions: string[] } }
+    expect(parseFloat(last.tabs.positions[0]!)).toBeCloseTo(start + 2, 6)
+    for (const step of later) await act(step)
+  })
+
   it('a typed tab position ends an open key run of the markers first (X2)', async () => {
     const { user, part, bridge } = await renderOps()
     await user.click(await within(navigator()).findByRole('button', { name: 'Add profile' }))

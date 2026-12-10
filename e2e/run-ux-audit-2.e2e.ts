@@ -18,7 +18,7 @@
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, softwareRenderer, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -155,6 +155,13 @@ async function walkPart(page: Page): Promise<{ planId: string; partId: string }>
 }
 
 const WIDTHS = [1024, 1100, 1280, 1440, 1920] as const
+/**
+ * On a software renderer (Linux CI) the tight widths and the default only: each width waits for
+ * the toolbar to settle over frames that come a few a second there, and 6 states × 5 widths ran
+ * past the test's budget (DF437). The layout is the same at any frame rate; a GPU run (macOS)
+ * checks all five.
+ */
+const SOFTWARE_WIDTHS = [1024, 1100, 1440] as const
 
 /** QoL audit Part A: the longest chip seen, a CH340's macOS path in full. */
 const LONG_CHIP = 'Serial · /dev/cu.wchusbserial14220'
@@ -185,7 +192,8 @@ interface Box {
 test('run: the main toolbar stays one row and Stop never moves in any machine state (DF340) @run', async ({
   dfyom,
 }) => {
-  test.setTimeout(240_000)
+  // 360 s: on a slow Linux runner each read of the held run took about 2 s (CI run 48568902619)
+  test.setTimeout(360_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await page.setViewportSize({ width: 1440, height: 860 })
@@ -209,12 +217,13 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
   const more = page.getByRole('button', { name: 'More tools' })
   const header = page.locator('header[aria-label="Main toolbar"]')
   const status = () => bridgeCall<RunStatus>(page, 'run.status.get')
+  const widths: readonly number[] = (await softwareRenderer(page)) ? SOFTWARE_WIDTHS : WIDTHS
 
   const boxes = new Map<string, Box[]>()
   const measure = async (state: string): Promise<void> => {
     const at: Box[] = []
     await longChip(page)
-    for (const width of WIDTHS) {
+    for (const width of widths) {
       await page.setViewportSize({ width, height: 860 })
       // the toolbar settles over a few frames (its columns measured): read until two reads agree
       // (DF437: at the software renderer's few frames a second a fixed wait read it mid-way)
@@ -335,7 +344,7 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
   for (const [state, at] of boxes)
     at.forEach((b, i) => {
       const want = base[i]!
-      const where = `${state} at ${WIDTHS[i]} px`
+      const where = `${state} at ${widths[i]} px`
       expect(Math.abs(b.x - want.x), `${where}: Stop's x`).toBeLessThan(0.5)
       expect(Math.abs(b.y - want.y), `${where}: Stop's y`).toBeLessThan(0.5)
       expect(Math.abs(b.width - want.width), `${where}: Stop's width`).toBeLessThan(0.5)
@@ -458,6 +467,9 @@ test('run: findings on screen, the stock kept across a lost connection, one card
       { timeout: 90_000 },
     )
     .toBe(true)
+  // the rest at real time: at 10× the run ended before the lost connection on a software
+  // renderer (DF437)
+  await bridgeCall(page, 'run.timeScale.set', { scale: 1 })
   // a wait that opens from here on is continued as it comes: its modal sheet hides the dock from
   // role queries (DF437: at the software renderer's pace the next tool change came before a click)
   await page.addLocatorHandler(waits(), (sheet) =>

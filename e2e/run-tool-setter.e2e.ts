@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
+import { expect, jogToStart, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -160,17 +160,7 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2) @
     await dock.getByRole('tab', { name: 'Probing' }).click()
 
     // over the stock, Z zeroed on its top
-    await navigator.getByRole('radio', { name: '100 mm' }).click()
-    for (const name of ['Jog X−', 'Jog Y−'])
-      for (let i = 0; i < 4; i++) {
-        await navigator.getByRole('button', { name }).click()
-        await expect(machine.getByText('Idle')).toBeVisible()
-      }
-    await navigator.getByRole('radio', { name: '10 mm' }).click()
-    for (let i = 0; i < 5; i++) {
-      await navigator.getByRole('button', { name: 'Jog Z−' }).click()
-      await expect(machine.getByText('Idle')).toBeVisible()
-    }
+    await jogToStart(page)
     await zeroXyz(page)
     const zeroed = await bridgeCall<{ workZero: number[] }>(page, 'run.status.get')
 
@@ -201,9 +191,12 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2) @
       .getByRole('dialog', { name: 'Start run?' })
       .getByRole('button', { name: 'Start simulation' })
       .click()
+    // the cuts at 100× (DF437, a shard's 30 min); the setter's probing at the user's 10×
+    await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
 
     const change = page.getByRole('dialog', { name: /^Tool change \d+$/ })
     await expect(change).toBeVisible({ timeout: 120_000 })
+    await bridgeCall(page, 'run.timeScale.set', { scale: 10 })
     await expect(change.getByRole('list', { name: 'Steps' }).last()).toContainText(
       'Re-zero the new tool on the tool setter',
     )
@@ -223,6 +216,7 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2) @
     )
     expect(rezeroed.workZero[2]).toBeCloseTo(zeroed.workZero[2]!, 2)
     expect(rezeroed.mpos[2]).toBeCloseTo(-5, 3)
+    await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
     await change.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByText(/^Run complete: \d+ lines in/)).toBeVisible({ timeout: 120_000 })
     await navigator.getByRole('button', { name: 'Stop simulation' }).click()

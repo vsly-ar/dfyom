@@ -11,7 +11,8 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test, zeroXyz } from './app.fixture'
+import { expect, jogToStart, test, zeroXyz } from './app.fixture'
+import { atProgress, untilFired } from './run-pace'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -144,18 +145,13 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   await expect(machine.getByText('Simulation · 10×')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
-  await navigator.getByRole('radio', { name: '100 mm' }).click()
-  for (const name of ['Jog X−', 'Jog Y−'])
-    for (let i = 0; i < 4; i++) {
-      await navigator.getByRole('button', { name }).click()
-      await expect(machine.getByText('Idle')).toBeVisible()
-    }
-  await navigator.getByRole('radio', { name: '10 mm' }).click()
-  for (let i = 0; i < 5; i++) {
-    await navigator.getByRole('button', { name: 'Jog Z−' }).click()
-    await expect(machine.getByText('Idle')).toBeVisible()
-  }
+  await jogToStart(page)
   await zeroXyz(page)
+  // the first pocket's walls held as they start, from the status pushes: polled from the test,
+  // the list was read after the run had moved on, on a software renderer (DF437)
+  const wallsHeld = await atProgress(page, 'Pocket 1 × 2 · Walls', 0, [
+    { name: 'job.pause', args: 'job' },
+  ])
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await page
     .getByRole('dialog', { name: 'Start run?' })
@@ -209,19 +205,14 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   await render(page, 'df248-run-levels')
   // the first pocket's walls: pass 2 of 2; the clearing started, so never pending nor "Up next"
   const seen: string[] = []
-  await expect
-    .poll(
-      async () => {
-        const text = await cardText()
-        seen.push(text)
-        return text.includes('Pocket 1 × 2 · Walls')
-      },
-      { timeout: 180_000, intervals: [200] },
-    )
-    .toBe(true)
+  await untilFired(page, wallsHeld)
+  await expect(machine.getByRole('button', { name: 'Resume', exact: true })).toBeEnabled()
+  await expect(card).toContainText('Pocket 1 × 2 · Walls')
+  seen.push(await cardText())
   await expect(
     list.getByRole('button', { name: /^Pocket 1 × 2 · Clearing, Running/ }),
   ).toBeVisible()
+  await machine.getByRole('button', { name: 'Resume', exact: true }).click()
   // the second pocket's clearing: pass 1 of 2 again
   await expect
     .poll(

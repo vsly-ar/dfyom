@@ -1101,6 +1101,16 @@ p.endNote {
   max-width: calc(16ch + 18px);
 }
 
+/* DF448: under 1100 px a feed hold's Resume and Spindle off beside a pending Apply left no room
+   with a wider UI font (Linux's DejaVu): the header grew past the window and Stop moved 20 px. The
+   chips end in "…" earlier there (the whole text in their tooltip) */
+@media (max-width: 1099.98px) {
+  .serialChip,
+  .virtualChip {
+    max-width: calc(9ch + 18px);
+  }
+}
+
 .serialChip {
   display: inline-flex;
   align-items: center;

@@ -29,7 +29,8 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test, zeroXyz } from './app.fixture'
+import { expect, jogToStart, test, zeroXyz } from './app.fixture'
+import { atProgress, untilFired } from './run-pace'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -219,17 +220,7 @@ async function startRun(
   await expect(machine.getByText('Simulation · 10×')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
-  await navigator.getByRole('radio', { name: '100 mm' }).click()
-  for (const name of ['Jog X−', 'Jog Y−'])
-    for (let i = 0; i < 4; i++) {
-      await navigator.getByRole('button', { name }).click()
-      await expect(machine.getByText('Idle')).toBeVisible()
-    }
-  await navigator.getByRole('radio', { name: '10 mm' }).click()
-  for (let i = 0; i < 5; i++) {
-    await navigator.getByRole('button', { name: 'Jog Z−' }).click()
-    await expect(machine.getByText('Idle')).toBeVisible()
-  }
+  await jogToStart(page)
   await zeroXyz(page)
   if (beforeStart !== undefined) await beforeStart()
   await inspector.getByRole('button', { name: 'Start run' }).click()
@@ -360,27 +351,32 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
   await expect(panel.locator('[data-revealed]')).toBeInViewport()
   await next.click()
   await expect(next).toHaveAttribute('aria-pressed', 'false')
+  // the first operation's rest at 100× (DF437, a shard's 30 min); the chamfer at 10× and a 10 %
+  // feed from its tool change: at 10× and 100 % it could end before one row read Done on CI (a
+  // hold from the status pushes fired in the tool change's wait, where a hold is refused; at 1×
+  // its spin-up and lead-in outlasted the Done check)
+  await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
 
   // in the second operation (after its tool change) the first one is done
   await expect
     .poll(
       async () => {
-        await continueWait()
+        // one look: the wait can open between two, and continued unslowed (CI run 48561922098)
+        if (await waits().isVisible()) {
+          await bridgeCall(page, 'run.timeScale.set', { scale: 10 })
+          await bridgeCall(page, 'run.override.set', { feed: 10 })
+          await continueWait()
+        }
         return card.textContent().catch(() => '')
       },
       { timeout: 180_000 },
     )
     .toContain('Pass 2 of 2')
-  // the tool change's wait can open after the card changed, and its modal dialog hides the list
-  // (TT6, 2 workers under load): keep continuing waits while the row turns Done
-  await expect
-    .poll(async () => {
-      await continueWait()
-      return list.getByRole('button', { name: /, Done/ }).count()
-    })
-    .toBe(1)
+  await expect(list.getByRole('button', { name: /, Done/ })).toHaveCount(1, { timeout: 60_000 })
   await expect(card.locator('strong[data-tool-name]')).toHaveText(/^Chamfer 6/)
   expect(await opsHeight()).toBe(opsAt)
+  await bridgeCall(page, 'run.override.set', { feed: 100 })
+  await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
 
   const complete = page.getByText(/^Run complete: \d+ lines in/)
   for (;;) {
@@ -514,6 +510,10 @@ test('run: Stop and start next stops the operation and starts the next one (DF22
   await expect(waits()).toBeVisible({ timeout: 60_000 })
   await expect(waits()).toContainText('Chamfer 6')
   await expect(dialog).toBeHidden()
+  // the last operation at real time and a tenth of the feed, so it still runs while its card is
+  // read: at 10× it ended first on a software renderer (DF437); the Stop below ends it
+  await bridgeCall(page, 'run.timeScale.set', { scale: 1 })
+  await bridgeCall(page, 'run.override.set', { feed: 10 })
   await waits().getByRole('button', { name: 'Continue' }).click()
   await expect
     .poll(
@@ -541,12 +541,7 @@ test('run: Stop and start next stops the operation and starts the next one (DF22
     (e as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }),
   )
   await capture(page, 'ro4-list-after-skip', false)
-  // Stop, unless the last operation already ran out (DF437: a slow window got there first; Stop
-  // is disabled then): either way the card comes to rest
-  await page
-    .getByRole('group', { name: 'Machine' })
-    .getByRole('button', { name: 'Stop' })
-    .click({ force: true })
+  await page.getByRole('group', { name: 'Machine' }).getByRole('button', { name: 'Stop' }).click()
   await expect(card).toHaveAttribute('data-phase', 'rest', { timeout: 30_000 })
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
@@ -606,6 +601,8 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   await expect(start).toBeEnabled({ timeout: 60_000 })
   await capture(page, 'ro5-stop-after', false)
   await start.click()
+  // the resumed pocket at 100× (DF437, a shard's 30 min)
+  await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
   // the lead-in waits at the pocket's tool; the pocket runs to its end, then the lead-out
   const complete = page.getByText(/^Run complete: \d+ lines in/)
   for (;;) {
@@ -732,8 +729,22 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
 }) => {
   test.setTimeout(300_000)
   const page = await dfyom.app.firstWindow()
-  const { navigator, machine } = await startRun(page, undefined, undefined, true)
-  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  // DF437: polled from the test, the walls pass (≈ 2 s at 10×) ran out before the Stop on a
+  // software renderer; held as it starts from the status pushes instead, the roughing at 100× and
+  // its end at real time
+  const scale = (s: number) => ({ name: 'run.timeScale.set', args: { scale: s } })
+  let held: () => Promise<boolean> = async () => false
+  const { navigator, machine } = await startRun(
+    page,
+    undefined,
+    async () => {
+      await atProgress(page, 'Pocket 1 · Clearing', 0, [scale(100)])
+      await atProgress(page, 'Pocket 1 · Clearing', 0.8, [scale(10)])
+      await atProgress(page, 'Pocket 1 · Clearing', 0.97, [scale(1)])
+      held = await atProgress(page, 'Pocket 1 · Walls', 0, [{ name: 'job.pause', args: 'job' }])
+    },
+    true,
+  )
   const list = navigator.getByRole('list', { name: 'Passes' })
   const card = navigator.getByRole('region', { name: 'Current operation' })
   await expect(list.getByRole('button')).toHaveCount(3)
@@ -750,17 +761,10 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
   await expect(list.getByRole('button').nth(2)).not.toHaveAttribute('data-pass-row', '')
   for (const el of await list.locator('[data-op-pass], [class*="opLabel"]').all())
     expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
-  // into the walls pass: the roughing done
-  await expect
-    .poll(
-      async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
-        return (await card.textContent().catch(() => '')) ?? ''
-      },
-      { timeout: 180_000, intervals: [100] },
-    )
-    .toContain('Pass 2 of 3')
+  // into the walls pass, held: the roughing done
+  await untilFired(page, held)
+  await expect(machine.getByRole('button', { name: 'Resume', exact: true })).toBeEnabled()
+  await expect(card).toContainText('Pass 2 of 3')
   await expect(list.getByRole('button', { name: /^Pocket 1 · Clearing, Done/ })).toBeVisible()
   await capture(page, 'pw7-passes-running', false)
   await machine.getByRole('button', { name: 'Stop' }).click()

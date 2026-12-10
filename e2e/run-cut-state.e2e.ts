@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test, zeroXyz } from './app.fixture'
+import { expect, jogToStart, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -163,17 +163,7 @@ test('run: an already-cut pocket is neither drawn nor streamed; only the chamfer
   await expect(machine.getByText('Simulation · 10×')).toBeVisible()
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
-  await navigator.getByRole('radio', { name: '100 mm' }).click()
-  for (const name of ['Jog X−', 'Jog Y−'])
-    for (let i = 0; i < 4; i++) {
-      await navigator.getByRole('button', { name }).click()
-      await expect(machine.getByText('Idle')).toBeVisible()
-    }
-  await navigator.getByRole('radio', { name: '10 mm' }).click()
-  for (let i = 0; i < 5; i++) {
-    await navigator.getByRole('button', { name: 'Jog Z−' }).click()
-    await expect(machine.getByText('Idle')).toBeVisible()
-  }
+  await jogToStart(page)
   await zeroXyz(page)
   // the pre-flight's program (Start at, the gCode panel before the start) is the export's
   const checked = await bridgeCall<{

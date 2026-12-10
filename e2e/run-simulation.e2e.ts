@@ -525,6 +525,8 @@ for (const look of [
       await captureStock(page, `sm4b-${look.name}`, 'mid')
       await machine.getByRole('button', { name: 'Resume', exact: true }).click()
     }
+    // the rest at 100×: the frames above were measured at the user's 10× (DF437, a shard's 30 min)
+    await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
     await expect
       .poll(
         async () => {

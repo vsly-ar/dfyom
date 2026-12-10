@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, launchApp, test, zeroXyz } from './app.fixture'
+import { expect, jogToStart, launchApp, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -189,17 +189,7 @@ test('run: trace the outline from the pre-flight, then run (DF172 OT2) @run', as
     await expect(machineGroup.getByText('Idle')).toBeVisible()
 
     // over the stock, zeroed on its top
-    await navigator.getByRole('radio', { name: '100 mm' }).click()
-    for (const name of ['Jog X−', 'Jog Y−'])
-      for (let i = 0; i < 4; i++) {
-        await navigator.getByRole('button', { name }).click()
-        await expect(machineGroup.getByText('Idle')).toBeVisible()
-      }
-    await navigator.getByRole('radio', { name: '10 mm' }).click()
-    for (let i = 0; i < 5; i++) {
-      await navigator.getByRole('button', { name: 'Jog Z−' }).click()
-      await expect(machineGroup.getByText('Idle')).toBeVisible()
-    }
+    await jogToStart(page)
     await zeroXyz(page)
 
     // the Probing tab's entry is enabled now (a plan setup, a work zero)

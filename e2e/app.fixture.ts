@@ -360,6 +360,34 @@ export async function idleActivity(page: Page, ms = 2000): Promise<IdleActivity>
   }, ms)
 }
 
+/**
+ * Whether the window's WebGL is a software renderer (SwiftShader on Linux CI): the app's own test
+ * (`isSoftwareRenderer` in sim-surface.ts) of a throwaway context's renderer name. A test that
+ * repeats a check over many window states may check fewer there (DF437), at a few frames a second.
+ */
+export async function softwareRenderer(page: Page): Promise<boolean> {
+  // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
+  return page.evaluate(() => {
+    interface Gl {
+      getExtension(n: string): unknown
+      getParameter(p: number): unknown
+    }
+    const doc = (
+      globalThis as unknown as {
+        document: { createElement(t: string): { getContext(k: string): Gl | null } }
+      }
+    ).document
+    const gl = doc.createElement('canvas').getContext('webgl2')
+    if (gl === null) return false
+    const info = gl.getExtension('WEBGL_debug_renderer_info') as {
+      UNMASKED_RENDERER_WEBGL: number
+    } | null
+    const name = info === null ? '' : String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+    ;(gl.getExtension('WEBGL_lose_context') as { loseContext(): void } | null)?.loseContext()
+    return /swiftshader|llvmpipe|softpipe|software/i.test(name)
+  })
+}
+
 /** Closes an open dialog by its "Done" (or `button`) and waits until it is gone. */
 export async function closeDialog(dialog: Locator, button = 'Done'): Promise<void> {
   await dialog.getByRole('button', { name: button }).click()
@@ -401,6 +429,46 @@ export async function zeroXyz(page: Page): Promise<void> {
       page.evaluate(() => (globalThis as unknown as { dfyomZeroEvents: number }).dfyomZeroEvents),
     )
     .toBe(before + 3)
+}
+
+/**
+ * The homed virtual machine to where the Run flows set their work zero: 400 mm X− and Y−, then
+ * 50 mm Z−, as eight 100 mm and five 10 mm jog-pad clicks did, as two jogs through the bridge
+ * (DF437: thirteen clicks, each waiting for Idle, cost 15–25 s a test on a software renderer; the
+ * jog pad has its own tests, run-jog and run-manual). Waits for Idle after each.
+ */
+export async function jogToStart(page: Page): Promise<void> {
+  // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
+  const call = (name: string, args: object) =>
+    page.evaluate(
+      ([n, a]) =>
+        (
+          globalThis as unknown as {
+            dfyom: {
+              call(n: string, a: object): Promise<{ ok: boolean; value?: unknown }>
+            }
+          }
+        ).dfyom.call(n, a),
+      [name, args] as const,
+    )
+  type Status = { state: string; mpos: number[] }
+  const status = async () => (await call('run.status.get', {})).value as Status
+  for (const by of [
+    [-400, -400, 0],
+    [0, 0, -50],
+  ]) {
+    const from = (await status()).mpos
+    const to = from.map((v, i) => v + by[i]!)
+    const r = await call('run.machine.jog', { by, feed: 3000 })
+    expect(r.ok, `run.machine.jog ${JSON.stringify(r)}`).toBe(true)
+    // there and Idle: the reply comes once GRBL took the jog, before it moved
+    await expect
+      .poll(async () => {
+        const s = await status()
+        return s.state === 'Idle' && s.mpos.every((v, i) => Math.abs(v - to[i]!) < 0.01)
+      })
+      .toBe(true)
+  }
 }
 
 /**

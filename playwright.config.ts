@@ -17,8 +17,8 @@ export default defineConfig({
   forbidOnly: !!process.env['CI'],
   // CI also writes the HTML report (playwright-report/), uploaded with the traces when the job fails,
   // and runs the skip guard: a spec skipped for a reason not on CI_ALLOWED fails the run
-  // (docs/conventions/testing.md#skips).
+  // (docs/conventions/testing.md#skips). `list` logs every test with its time (a shard's 30 min).
   reporter: process.env['CI']
-    ? [['github'], ['html', { open: 'never' }], ['./e2e/skip-guard.reporter.ts']]
+    ? [['list'], ['github'], ['html', { open: 'never' }], ['./e2e/skip-guard.reporter.ts']]
     : 'list',
 })
