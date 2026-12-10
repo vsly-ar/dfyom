@@ -259,8 +259,20 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
       .click()
 
     // ── the pocket cuts past 92 %, then Stop ──────────────────────────────────────────────────
+    // read under a Feed hold: on a slow window the pass's last 8 % ran out between reading 92 %
+    // and the Stop click (DF437, RO6); held, the percentage read is the one Stop sees
     const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
     const card = navigator.getByRole('region', { name: 'Current operation' })
+    const resume = machine.getByRole('button', { name: 'Resume', exact: true })
+    const percent = async () =>
+      Number(
+        (
+          (await card
+            .getByText(/^\d+ %$/)
+            .first()
+            .textContent()) ?? '0'
+        ).split(' ')[0],
+      )
     await expect
       .poll(
         async () => {
@@ -270,12 +282,14 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
             return 0
           // PW7: the pocket's last pass (its roughing done)
           if (!((await card.textContent()) ?? '').includes('Pocket 1 · Walls')) return 0
-          const text =
-            (await card
-              .getByText(/^\d+ %$/)
-              .first()
-              .textContent()) ?? '0'
-          return Number(text.split(' ')[0])
+          if ((await percent()) < 85) return 0
+          await page.getByRole('button', { name: 'Feed hold', exact: true }).click()
+          await expect(resume).toBeEnabled()
+          const held = (await card.textContent())?.includes('Pocket 1 · Walls')
+            ? await percent()
+            : 0
+          if (held <= 91) await resume.click()
+          return held
         },
         { timeout: 180_000, intervals: [50] },
       )

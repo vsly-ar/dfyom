@@ -77,7 +77,7 @@
 }
 
 /* a long value wraps (at most 60 % of the row) instead of squeezing its label to nothing: with
-   wider system fonts (Linux) "792 segments → 26 elements, ≤ 0.000 mm" took the whole row (DF441) */
+   wider system fonts (Linux) "792 segments → 26 elements, ≤ 0.000 mm" took the whole row (DF443) */
 .fact {
   display: grid;
   grid-template-columns: minmax(min-content, 1fr) fit-content(60%);

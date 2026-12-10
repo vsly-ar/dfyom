@@ -65,7 +65,7 @@ export async function launchApp(
       ? { executablePath: packaged, args: [`--data-dir=${dataDir}`, ...args], env }
       : {
           args: [
-            ...(process.env['DF437_TMP_ARGS']?.split(' ') ?? []),
+            ...(process.env['DF437_TMP_ARGS']?.split(' ') ?? []), // DF437-TEMP
             'out/main/index.js',
             `--data-dir=${dataDir}`,
             ...args,
