@@ -631,6 +631,9 @@ test('run: the setup change turns the simulated stock; setup 2 finishes the pock
           // Until the new job starts, the status still shows the last one done and Idle: under
           // load setup 2 was read as ended before it began (TT6, 2 workers beside ten `yes`).
           if (s.job !== undefined && !ended.has(s.job.jobId)) mine = s.job.jobId
+          // a job that ran its whole course between two polls is seen only as the last run (DF437)
+          else if (s.job === undefined && s.lastRun !== undefined && !ended.has(s.lastRun.jobId))
+            mine = s.lastRun.jobId
           if (mine === undefined) return 'not started'
           const over = s.job === undefined || s.job.jobId !== mine || s.job.phase === 'done'
           if (!over) return 'running'

@@ -264,6 +264,7 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
     const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
     const card = navigator.getByRole('region', { name: 'Current operation' })
     const resume = machine.getByRole('button', { name: 'Resume', exact: true })
+    let slowed = false
     const percent = async () =>
       Number(
         (
@@ -288,7 +289,13 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
           const held = (await card.textContent())?.includes('Pocket 1 · Walls')
             ? await percent()
             : 0
-          if (held <= 91) await resume.click()
+          if (held <= 91) {
+            // the last 8 % at a tenth of the feed: on a slow window it ran out between two reads
+            // (DF437); the override changes how fast the pass goes, not what it cuts
+            if (!slowed) await bridgeCall(page, 'run.override.set', { feed: 10 })
+            slowed = true
+            await resume.click()
+          }
           return held
         },
         { timeout: 180_000, intervals: [50] },

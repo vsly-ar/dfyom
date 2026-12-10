@@ -541,7 +541,12 @@ test('run: Stop and start next stops the operation and starts the next one (DF22
     (e as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }),
   )
   await capture(page, 'ro4-list-after-skip', false)
-  await page.getByRole('group', { name: 'Machine' }).getByRole('button', { name: 'Stop' }).click()
+  // Stop, unless the last operation already ran out (DF437: a slow window got there first; Stop
+  // is disabled then): either way the card comes to rest
+  await page
+    .getByRole('group', { name: 'Machine' })
+    .getByRole('button', { name: 'Stop' })
+    .click({ force: true })
   await expect(card).toHaveAttribute('data-phase', 'rest', { timeout: 30_000 })
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])

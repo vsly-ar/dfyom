@@ -216,7 +216,24 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
     await longChip(page)
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 860 })
-      await page.waitForTimeout(250)
+      // the toolbar settles over a few frames (its columns measured): read until two reads agree
+      // (DF437: at the software renderer's few frames a second a fixed wait read it mid-way)
+      let last = ''
+      await expect
+        .poll(async () => {
+          // two frames apart: a layout the last frame started has been drawn
+          await page.evaluate(() => {
+            const g = globalThis as unknown as { requestAnimationFrame(f: () => void): number }
+            return new Promise<void>((r) =>
+              g.requestAnimationFrame(() => g.requestAnimationFrame(() => r())),
+            )
+          })
+          const now = JSON.stringify([await stop.boundingBox(), await header.boundingBox()])
+          const same = now === last
+          last = now
+          return same
+        })
+        .toBe(true)
       const b = (await stop.boundingBox())!
       const h = (await header.boundingBox())!
       // nothing scrolls sideways: the end column fits (DF360)
@@ -441,6 +458,11 @@ test('run: findings on screen, the stock kept across a lost connection, one card
       { timeout: 90_000 },
     )
     .toBe(true)
+  // a wait that opens from here on is continued as it comes: its modal sheet hides the dock from
+  // role queries (DF437: at the software renderer's pace the next tool change came before a click)
+  await page.addLocatorHandler(waits(), (sheet) =>
+    sheet.getByRole('button', { name: 'Continue' }).click(),
+  )
   await dock.getByRole('tab', { name: /^Spindle/ }).click()
   await expect(presets.getByRole('button', { name: '12000 rpm' })).toHaveAttribute(
     'aria-pressed',
