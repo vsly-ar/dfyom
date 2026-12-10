@@ -350,8 +350,10 @@ export const shapeMessages = {
     },
     handleName: (name: string, value: string) => `${name}, ${value}`,
     point: (x: number, y: number, units: UnitSystem) => `X ${num(x, units)}, Y ${num(y, units)}`,
-    chipPoint: (x: number, y: number, units: UnitSystem) =>
-      `X ${num(x, units)}  Y ${num(y, units)}`,
+    chipPoint: (x: number, y: number, units: UnitSystem, arcRadius?: number) =>
+      `X ${num(x, units)}  Y ${num(y, units)}${
+        arcRadius === undefined ? '' : `  R ${lengthText(arcRadius, units)}`
+      }`,
     chipLength: (
       field: 'length' | 'width' | 'diameter' | 'cornerRadius' | 'radius',
       mm: number,

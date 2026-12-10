@@ -228,7 +228,8 @@ const handleName = (h: ShapeHandle): string => {
 
 function readoutText(item: Item, h: ShapeHandle, units: UnitSystem, chip: boolean): string {
   const r = handleReadout(item, h)
-  if (r.kind === 'point') return chip ? m.chipPoint(r.x, r.y, units) : m.point(r.x, r.y, units)
+  if (r.kind === 'point')
+    return chip ? m.chipPoint(r.x, r.y, units, r.arcRadius) : m.point(r.x, r.y, units)
   return m.chipLength(r.field, r.mm, units)
 }
 
@@ -418,6 +419,8 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       const next = dragHandle(d.base, d.handle.id, target, {
         shift: e.shiftKey,
         from: d.handle.at,
+        // SCQ12: Ctrl (Cmd on macOS) keeps the radius of the point's arcs
+        keepRadius: e.metaKey || e.ctrlKey,
       })
       d.last = next
       d.pointer = at

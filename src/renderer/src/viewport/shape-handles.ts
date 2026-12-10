@@ -248,16 +248,28 @@ export interface DragOptions {
   readonly shift?: boolean
   /** Where the handle was when the drag began (the origin of a constrained centre move). */
   readonly from?: Vec2
+  /** Ctrl/Cmd: a moved point keeps the radius of its arcs (clamped at the half circle, SCQ12). */
+  readonly keepRadius?: boolean
 }
 
 /**
  * Arc `seg`, once running from `a0` to `b0`, refitted to run from `a` to `b` (shape-curves.md § 3,
  * SCQ12): it keeps its sweep, so the radius scales with the chord and the arc keeps its shape and
- * never becomes invalid (at least the half circle). Other segments only take the new end.
+ * never becomes invalid (at least the half circle); `keepRadius` (Ctrl/Cmd) keeps the radius
+ * instead, clamped at the half circle. Other segments only take the new end.
  */
-function refitSegment(seg: PathSegment, a0: Vec2, b0: Vec2, a: Vec2, b: Vec2): PathSegment {
+function refitSegment(
+  seg: PathSegment,
+  a0: Vec2,
+  b0: Vec2,
+  a: Vec2,
+  b: Vec2,
+  keepRadius: boolean,
+): PathSegment {
   const to: [number, number] = [b[0], b[1]]
   if (seg.kind !== 'arc') return { ...seg, to }
+  // Ctrl/Cmd: the radius stays, clamped at the half circle rather than invalid
+  if (keepRadius) return { ...seg, to, radius: Math.max(seg.radius, dist(a, b) / 2) }
   const c0 = dist(a0, b0)
   const c = dist(a, b)
   if (c0 < 1e-9) return { ...seg, to }
@@ -265,15 +277,15 @@ function refitSegment(seg: PathSegment, a0: Vec2, b0: Vec2, a: Vec2, b: Vec2): P
 }
 
 /** Path `item` with vertex `k` (−1: the start) at `p`; every arc touching it keeps its sweep. */
-function moveVertex(item: PathItem, k: number, p: Vec2): PathItem {
+function moveVertex(item: PathItem, k: number, p: Vec2, keepRadius = false): PathItem {
   const old = vertex(item, k)
   const segments = [...item.segments]
   const ending = segments[k]
   if (ending !== undefined)
-    segments[k] = refitSegment(ending, vertex(item, k - 1), old, vertex(item, k - 1), p)
+    segments[k] = refitSegment(ending, vertex(item, k - 1), old, vertex(item, k - 1), p, keepRadius)
   const starting = segments[k + 1]
   if (starting !== undefined)
-    segments[k + 1] = refitSegment(starting, old, starting.to, p, starting.to)
+    segments[k + 1] = refitSegment(starting, old, starting.to, p, starting.to, keepRadius)
   // the closing segment (last end → start) is a line: it only follows
   return k < 0 ? { ...item, start: [p[0], p[1]], segments } : { ...item, segments }
 }
@@ -287,6 +299,7 @@ function moveVertex(item: PathItem, k: number, p: Vec2): PathItem {
  */
 export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = {}): Item {
   const shift = opts.shift ?? false
+  const keepRadius = opts.keepRadius ?? false
   if (item.kind === 'offset') return item
   if (id === 'center' && item.kind !== 'path') {
     const to = shift && opts.from ? constrain15(opts.from, p) : p
@@ -316,7 +329,7 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
     case 'path': {
       if (id === 'start') {
         const to = shift && item.segments[0] ? constrain15(item.segments[0].to, p) : p
-        return moveVertex(item, -1, [to[0], to[1]])
+        return moveVertex(item, -1, [to[0], to[1]], keepRadius)
       }
       const m = /^seg\.(\d+)\.(to|radius)$/.exec(id)
       const k = m ? Number(m[1]) : -1
@@ -325,7 +338,7 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
       const segments = [...item.segments]
       if (m[2] === 'to') {
         const to = shift ? constrain15(vertex(item, k - 1), p) : p
-        return moveVertex(item, k, [to[0], to[1]])
+        return moveVertex(item, k, [to[0], to[1]], keepRadius)
       }
       if (seg.kind !== 'arc') return item
       const g = arcGeometry(vertex(item, k - 1), seg.to, seg.radius, seg.cw, Boolean(seg.large))
@@ -346,7 +359,13 @@ export function dragHandle(item: Item, id: string, p: Vec2, opts: DragOptions = 
 
 /** What the value chip and the handle's name read: a point's coordinates or one size in mm. */
 export type HandleReadout =
-  | { readonly kind: 'point'; readonly x: number; readonly y: number }
+  | {
+      readonly kind: 'point'
+      readonly x: number
+      readonly y: number
+      /** A path point's arc (the one ending there, else starting there): its radius (SCQ12). */
+      readonly arcRadius?: number
+    }
   | {
       readonly kind: 'length'
       readonly field: 'length' | 'width' | 'diameter' | 'cornerRadius' | 'radius'
@@ -366,6 +385,11 @@ export function handleReadout(item: Item, handle: ShapeHandle): HandleReadout {
   // DF321: the point where `item` has it now (the dragged position, valid or not), not where the
   // handle was when the drag started
   const at = itemHandles(item).find((h) => h.id === handle.id)?.at ?? handle.at
+  if (item.kind === 'path' && (role.kind === 'start' || role.kind === 'end')) {
+    const k = role.kind === 'start' ? -1 : role.segment
+    const arc = [item.segments[k], item.segments[k + 1]].find((s) => s?.kind === 'arc')
+    if (arc?.kind === 'arc') return { kind: 'point', x: at[0], y: at[1], arcRadius: arc.radius }
+  }
   return { kind: 'point', x: at[0], y: at[1] }
 }
 

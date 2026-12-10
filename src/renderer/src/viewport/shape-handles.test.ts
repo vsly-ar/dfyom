@@ -40,8 +40,10 @@ describe('shape handles', () => {
     const h = itemHandles(path).find((x) => x.id === 'seg.0.to')!
     // a crossing position (the line ends past the arc) is still what the readout says
     const moved = dragHandle(path, 'seg.0.to', [55.5, 30.25])
-    expect(handleReadout(moved, h)).toEqual({ kind: 'point', x: 55.5, y: 30.25 })
-    expect(handleReadout(path, h)).toEqual({ kind: 'point', x: 40, y: 0 })
+    expect(handleReadout(moved, h)).toMatchObject({ kind: 'point', x: 55.5, y: 30.25 })
+    // the point's arc reads its radius too (the chip's "R", SCQ12)
+    expect(handleReadout(path, h)).toEqual({ kind: 'point', x: 40, y: 0, arcRadius: 10 })
+    expect(handleReadout(path, itemHandles(path)[0]!)).toEqual({ kind: 'point', x: 0, y: 0 })
   })
 
   it('gives each item kind its handles', () => {
@@ -142,6 +144,16 @@ describe('shape handles', () => {
       throw new Error('arc expected')
     expect(fromStart.start).toEqual([-10, -10])
     expect(fromStart.segments[0]!.radius).toBeCloseTo(20)
+    // Ctrl/Cmd keeps the radius, down to the half circle
+    const kept = dragHandle(two, 'seg.0.to', [12, 10], { keepRadius: true })
+    if (kept.kind !== 'path' || kept.segments[0]!.kind !== 'arc') throw new Error('arc expected')
+    expect(kept.segments[0]!.radius).toBe(10)
+    const clamped = dragHandle(two, 'seg.0.to', [30, 0], { keepRadius: true })
+    if (clamped.kind !== 'path') throw new Error('path expected')
+    const [c0, c1] = clamped.segments
+    if (c0?.kind !== 'arc' || c1?.kind !== 'arc') throw new Error('arcs expected')
+    expect(c0.radius).toBe(15) // chord 30: the half circle
+    expect(c1.radius).toBe(10) // chord 10: R 10 fits as it is
   })
 
   it('shows only the selected segment handles above 20 segments (L3-7)', () => {
