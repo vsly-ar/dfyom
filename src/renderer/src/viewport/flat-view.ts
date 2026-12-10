@@ -62,7 +62,10 @@ const f = (n: number): string => (Math.round(n * 100) / 100).toString()
 
 /**
  * SVG path data of a chain in screen space (`M` once, then `L` / `A`; `Z` when closed). The view
- * flips y, so a counter-clockwise arc is drawn with sweep flag 0; a full circle is two halves.
+ * flips y, so a counter-clockwise arc is drawn with sweep flag 0. An arc over a half turn (a full
+ * circle too) is drawn as two halves through its middle (hardening DF499): SVG drops an arc whose
+ * ends coincide, and a near-full arc's ends meet once rounded to 0.01 px, so it vanished (a hole
+ * then lost its outline and its clear inside).
  */
 export function chainPath(v: FlatView, elements: readonly Element[], closed: boolean): string {
   if (elements.length === 0) return ''
@@ -75,21 +78,23 @@ export function chainPath(v: FlatView, elements: readonly Element[], closed: boo
       parts.push(`L${f(b[0])} ${f(b[1])}`)
       continue
     }
-    const r = Math.hypot(e.a[0] - e.centre[0], e.a[1] - e.centre[1]) * v.scale
+    const rMm = Math.hypot(e.a[0] - e.centre[0], e.a[1] - e.centre[1])
+    const r = rMm * v.scale
     const sweep = e.ccw ? 0 : 1
+    const a0 = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0])
+    const a1 = Math.atan2(e.b[1] - e.centre[1], e.b[0] - e.centre[0])
     const full = e.a[0] === e.b[0] && e.a[1] === e.b[1]
-    if (full) {
-      const opp = toScreen(v, [2 * e.centre[0] - e.a[0], 2 * e.centre[1] - e.a[1]])
-      parts.push(`A${f(r)} ${f(r)} 0 0 ${sweep} ${f(opp[0])} ${f(opp[1])}`)
+    let sweepAngle = full ? 2 * Math.PI : e.ccw ? a1 - a0 : a0 - a1
+    while (sweepAngle <= 0) sweepAngle += 2 * Math.PI
+    if (sweepAngle > Math.PI) {
+      // two halves (each at most a half turn): the middle point, then the end
+      const am = a0 + (e.ccw ? 1 : -1) * (sweepAngle / 2)
+      const mid = toScreen(v, [e.centre[0] + rMm * Math.cos(am), e.centre[1] + rMm * Math.sin(am)])
+      parts.push(`A${f(r)} ${f(r)} 0 0 ${sweep} ${f(mid[0])} ${f(mid[1])}`)
       parts.push(`A${f(r)} ${f(r)} 0 0 ${sweep} ${f(b[0])} ${f(b[1])}`)
       continue
     }
-    const a0 = Math.atan2(e.a[1] - e.centre[1], e.a[0] - e.centre[0])
-    const a1 = Math.atan2(e.b[1] - e.centre[1], e.b[0] - e.centre[0])
-    let sweepAngle = e.ccw ? a1 - a0 : a0 - a1
-    while (sweepAngle <= 0) sweepAngle += 2 * Math.PI
-    const large = sweepAngle > Math.PI ? 1 : 0
-    parts.push(`A${f(r)} ${f(r)} 0 ${large} ${sweep} ${f(b[0])} ${f(b[1])}`)
+    parts.push(`A${f(r)} ${f(r)} 0 0 ${sweep} ${f(b[0])} ${f(b[1])}`)
   }
   if (closed) parts.push('Z')
   return parts.join('')

@@ -255,3 +255,33 @@ describe('dimensions overlay (DF469)', () => {
     expect(screen.queryByRole('button', { name: 'Dimensions' })).toBeNull()
   })
 })
+
+describe('holes (DF490)', () => {
+  it('a subtracted hole is cut out of the fill (even-odd) and keeps its own edge', () => {
+    // a 40 × 20 region with a Ø 8 hole, as the 2D port resolves a Circle Subtract inside it
+    const outer = [
+      { kind: 'line' as const, a: [0, 0] as [number, number], b: [40, 0] as [number, number] },
+      { kind: 'line' as const, a: [40, 0] as [number, number], b: [40, 20] as [number, number] },
+      { kind: 'line' as const, a: [40, 20] as [number, number], b: [0, 20] as [number, number] },
+      { kind: 'line' as const, a: [0, 20] as [number, number], b: [0, 0] as [number, number] },
+    ]
+    const hole = [
+      { kind: 'arc' as const, a: [20, 6] as [number, number], b: [20, 6] as [number, number] },
+    ].map((e) => ({ ...e, centre: [20, 10] as [number, number], ccw: false }))
+    const { container } = setup({
+      drawing: {
+        loops: [
+          { elements: outer, closed: true, hole: false },
+          { elements: hole, closed: true, hole: true },
+        ],
+        bounds: { min: [0, 0], max: [40, 20] },
+      },
+    })
+    const fill = container.querySelector('[data-testid="shape-outline"] path[fill-rule]')!
+    expect(fill.getAttribute('fill-rule')).toBe('evenodd')
+    // the hole is a second subpath of the one fill path: even-odd leaves it clear
+    expect(fill.getAttribute('d')!.match(/M/g)).toHaveLength(2)
+    expect(fill.getAttribute('d')!.match(/A/g)).toHaveLength(2)
+    expect(container.querySelector('[data-testid="shape-outline"] path[data-hole]')).not.toBeNull()
+  })
+})
