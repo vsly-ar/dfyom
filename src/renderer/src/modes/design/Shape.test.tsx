@@ -320,6 +320,88 @@ describe('shape editor', () => {
     expect(shape().items[0]).toEqual(before)
   })
 
+  it('leaves the error state when a refused value is set back to the stored one (DF449)', async () => {
+    const { user, bridge, part, shape, addShape } = await renderShapes()
+    await addShape('Rectangle')
+    const before = shape().items[0]
+    const invalid = () => within(editor()).queryByTestId('shape-invalid')
+    const refuse = async () => {
+      await retype(user, field('Length'), '-5{Enter}')
+      await waitFor(() => expect(invalid()).toBeInTheDocument())
+      expect(field('Length')).toHaveValue('-5')
+      // DF117: the refused text is marked "Not applied" at its field
+      expect(within(inspector()).getByText('Not applied: the part still uses 40')).toBeVisible()
+    }
+    await refuse()
+    // typed back to the stored value: nothing to send, and the error state ends
+    const sent = itemUpdates(bridge).length
+    await retype(user, field('Length'), '40{Enter}')
+    await waitFor(() => expect(invalid()).toBeNull())
+    expect(within(inspector()).queryByText(/Not applied/)).toBeNull()
+    expect(within(inspector()).queryByRole('alert')).toBeNull()
+    expect(itemUpdates(bridge)).toHaveLength(sent)
+    expect(shape().items[0]).toEqual(before)
+    // Escape on the refused text goes back to the stored value too
+    await refuse()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(invalid()).toBeNull())
+    expect(field('Length')).toHaveValue('40')
+    // an edit from elsewhere (a drag, undo, an agent) ends it as well
+    await refuse()
+    await bridge.call('design.shape.item.update', {
+      partId: part().id,
+      shapeId: shape().id,
+      index: 0,
+      width: '30',
+    })
+    await waitFor(() => expect(invalid()).toBeNull())
+    // DF480: the refused text goes with it: the field shows the stored value
+    await waitFor(() => expect(field('Length')).toHaveValue('40'))
+    expect(within(inspector()).queryByText(/Not applied/)).toBeNull()
+  })
+
+  it('Undo after a refused edit discards it, not the edit before it (DF481)', async () => {
+    const { user, shape, addShape } = await renderShapes()
+    await addShape('Rectangle')
+    await retype(user, field('Width'), '30{Enter}')
+    await waitFor(() => expect(shape().items[0]).toMatchObject({ width: { source: '30' } }))
+    await retype(user, field('Length'), '-5{Enter}')
+    await waitFor(() => expect(within(editor()).queryByTestId('shape-invalid')).not.toBeNull())
+    const undo = within(editorWindow).getByRole('button', { name: /^Undo not applied value/ })
+    await user.click(undo)
+    await waitFor(() => expect(within(editor()).queryByTestId('shape-invalid')).toBeNull())
+    expect(field('Length')).toHaveValue('40')
+    expect(within(inspector()).queryByText('Must be greater than 0')).toBeNull()
+    // the edit before it stays; the next Undo takes it back
+    expect(shape().items[0]).toMatchObject({ width: { source: '30' } })
+    await user.click(within(editorWindow).getByRole('button', { name: /^Undo/ }))
+    await waitFor(() => expect(shape().items[0]).toMatchObject({ width: { source: '20' } }))
+  })
+
+  it("a field's own error replaces the refused edit's, never under it (DF482)", async () => {
+    const { user, addShape } = await renderShapes()
+    await addShape('Rectangle')
+    await retype(user, field('Length'), '-5{Enter}')
+    expect(await within(inspector()).findByText('Must be greater than 0')).toBeVisible()
+    await retype(user, field('Length'), 'abc{Enter}')
+    await waitFor(() =>
+      expect(within(inspector()).queryByText('Must be greater than 0')).toBeNull(),
+    )
+    expect(within(inspector()).getAllByText(/abc/).length).toBeGreaterThan(0)
+  })
+
+  it('leaves the error state of an optional field emptied back to no value (DF449)', async () => {
+    const { user, addShape } = await renderShapes()
+    await addShape('Polygon')
+    const invalid = () => within(editor()).queryByTestId('shape-invalid')
+    await retype(user, field('Corner radius'), '100{Enter}')
+    await waitFor(() => expect(invalid()).toBeInTheDocument())
+    await user.clear(field('Corner radius'))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(invalid()).toBeNull())
+    expect(within(inspector()).queryByText(/Not applied/)).toBeNull()
+  })
+
   it('applies a radius above half the narrowest side as Round (DF120 R1)', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Rectangle')
@@ -463,6 +545,21 @@ describe('shape editor', () => {
     }
     expect(within(inspector()).queryByText('Does not resolve')).toBeNull()
     expect(shape().items[0]).toMatchObject({ closed: true })
+  })
+
+  it('a crossing from a field edit shows at that field, not as a banner (DF483)', async () => {
+    const { user, addShape } = await renderShapes()
+    await addShape('Path')
+    await pathOfThree(user)
+    const y = () => within(inspector()).getByLabelText('Segment 1 End Y', { selector: 'input' })
+    await waitFor(() => expect(y()).toBeVisible())
+    await retype(user, y(), '40{Enter}')
+    expect(await within(inspector()).findByText('The closed path crosses itself')).toBeVisible()
+    expect(within(inspector()).queryByText('Edit not made')).toBeNull()
+    expect(within(editor()).getByTestId('shape-invalid')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(within(editor()).queryByTestId('shape-invalid')).toBeNull())
+    expect(within(inspector()).queryByText('The closed path crosses itself')).toBeNull()
   })
 
   it('moves a segment with Alt+arrows and removes it with Delete on its number', async () => {
