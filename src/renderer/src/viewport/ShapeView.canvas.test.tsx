@@ -11,7 +11,7 @@ import { renderUi } from '../test/render'
 import type { Bounds2 } from '../../../core/geometry/2d/model'
 import { fitView, scaleBar, toScreen, toShape } from './flat-view'
 import { addFilletCorner } from '../modes/design/ShapeEditorView'
-import { itemHandles } from './shape-handles'
+import { addFilletHandle, itemHandles } from './shape-handles'
 import { ShapeView, type ShapeDragEvent, type ShapeViewProps } from './ShapeView'
 
 type Item = ShapeItem<number>
@@ -183,6 +183,22 @@ describe('add a fillet on the canvas (DF506)', () => {
     expect(addFilletCorner(path, null)).toBeNull()
     const filleted = { ...path, fillets: [{ vertex: 3, radius: 1 }] } as Item
     expect(addFilletCorner(filleted, 2)).toBeNull()
+  })
+
+  it('a corner beside a Curve offers one too (DF521)', () => {
+    const curvy: Item = {
+      kind: 'path',
+      op: 'add',
+      start: [10, 10],
+      closed: true,
+      segments: [
+        { kind: 'line', to: [40, 10] },
+        { kind: 'bezier', c1: [50, 15], c2: [50, 25], to: [40, 30] },
+        { kind: 'line', to: [10, 30] },
+      ],
+    }
+    expect(addFilletCorner(curvy, 0)).toEqual({ vertex: 1 })
+    expect(addFilletHandle(curvy, 1)).toBeDefined()
   })
 
   it('no ghost without a corner to round', () => {

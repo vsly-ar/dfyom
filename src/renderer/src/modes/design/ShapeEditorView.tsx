@@ -305,8 +305,8 @@ function ShapeEditorView({
 /**
  * DF506: the selected segment's sharp corner that takes a fillet (the vertex it ends at, with no
  * fillet yet and room for one: core `maxCornerRadius` above 0), for the canvas's "add fillet"
- * diamond; null otherwise (no segment, an open path's end, a straight join, a corner beside a
- * Curve or a smoothed arc, which take no fillet).
+ * diamond; null otherwise (no segment, an open path's end, a straight join). Corners beside a
+ * Curve or a smoothed arc take one too (DF521, DF522).
  * Doc: docs/conventions/ui.md#shape-editor
  */
 export function addFilletCorner(
