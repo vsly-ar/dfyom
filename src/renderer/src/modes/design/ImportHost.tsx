@@ -17,8 +17,8 @@ import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppSettings } from '../../../../shared/settings'
 import { DEFAULT_STOCK_MATERIAL } from '../../library/form'
 import { importMessages } from '../../messages/import'
-import { useShell, useUi } from '../../shell/ShellContext'
-import { Button, Dialog, ErrorMessage, Icon } from '../../ui'
+import { useReplica, useShell, useUi } from '../../shell/ShellContext'
+import { Button, Dialog, ErrorMessage, Icon, newGestureId } from '../../ui'
 import { fileStem, importKindOf } from './import-kind'
 import styles from './ImportHost.module.css'
 import { fileName, useModelImport } from './ModelImportDialog'
@@ -61,6 +61,8 @@ interface Routed {
   readonly path: string
   readonly at: number
   readonly fresh?: boolean
+  /** DF593: the gesture that made the fresh part; a cancelled import cancels it (no trace). */
+  readonly gesture?: string
 }
 
 export function ImportHost({ doc }: { doc: ProjectDoc }): React.JSX.Element {
@@ -73,6 +75,9 @@ export function ImportHost({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const setDialog = useUi((s) => s.setDesignDialog)
   const setDesignPart = useUi((s) => s.setDesignPart)
   const designDialog = useUi((s) => s.designDialog)
+  const markStockOffered = useUi((s) => s.markStockOffered)
+  const replica = useReplica()
+  const key = replica.status === 'open' ? replica.key : null
   const [path, setPath] = useState<Routed | null>(null)
   // a drawing without a part: the Stock dialog first, then this (H1)
   const [pending, setPending] = useState<Routed | null>(null)
@@ -103,14 +108,18 @@ export function ImportHost({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         setMode('design')
         return setDialog('stock')
       }
-      // H1: a model makes its own part; the model dialog sizes the stock to it
+      // H1: a model makes its own part; the model dialog sizes the stock to it. DF593: the
+      // Stock dialog does not offer itself meanwhile, and the part is a gesture a cancel undoes
+      if (key !== null) markStockOffered(key)
+      const gesture = newGestureId()
       const made = await call(
         'design.part.add',
         freshPartArgs(chosen, doc.unitSystem, settings.getState().settings.lastStock),
+        { gesture },
       )
       if (!made.ok) return setFailed({ path: chosen, error: made.error })
       setDesignPart((made.value as { partId: string }).partId)
-      setPath({ path: chosen, at: request.at, fresh: true })
+      setPath({ path: chosen, at: request.at, fresh: true, gesture })
     })()
   }, [
     request,
@@ -123,6 +132,8 @@ export function ImportHost({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     setDesignPart,
     setMode,
     setDialog,
+    key,
+    markStockOffered,
   ])
 
   // the pending drawing goes on once the Stock dialog made the part; closing it drops it
@@ -181,7 +192,11 @@ function PartImports({
     if (request === null || started.current === request.at) return
     started.current = request.at
     if (importKindOf(request.path) === 'drawing') drawing.startWith(request.path)
-    else model.start(request.path, { fresh: request.fresh === true })
+    else
+      model.start(request.path, {
+        fresh: request.fresh === true,
+        ...(request.gesture === undefined ? {} : { gesture: request.gesture }),
+      })
     onDone()
   })
   return (

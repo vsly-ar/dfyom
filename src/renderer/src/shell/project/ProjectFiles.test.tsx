@@ -85,7 +85,10 @@ describe('project files', () => {
     bridge.handle('design.reference.import', () =>
       ok({ sourceUnit: 'mm', bodies: [{ name: 'tray', triangles: 12, size: [100, 60, 20] }] }),
     )
-    const { user } = renderApp(bridge)
+    const { user, shell } = renderApp(bridge)
+    // DF593: the Stock dialog never offers itself while the import makes the part
+    const dialogs: unknown[] = []
+    shell.ui.subscribe((st) => dialogs.push(st.designDialog))
     // cancelled: nothing
     await user.click(await screen.findByRole('button', { name: 'Import model…' }))
     expect(bridge.calls.map((c) => c.name)).not.toContain('project.create')
@@ -102,6 +105,21 @@ describe('project files', () => {
     })
     expect(await screen.findByText('Stock 120 × 80 × 20 mm')).toBeVisible()
     expect(screen.queryByRole('dialog', { name: 'Stock' })).not.toBeInTheDocument()
+    expect(dialogs).not.toContain('stock')
+    // DF593: Cancel leaves no trace: the part is undone and cannot be redone
+    const made = bridge.calls.find((c) => c.name === 'design.part.add')!
+    expect(made.gesture).toEqual(expect.any(String))
+    const dialog = screen.getByRole('dialog', { name: 'Import tray.step' })
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() =>
+      expect(bridge.calls.find((c) => c.name === 'history.undo')?.args).toEqual({
+        gesture: made.gesture,
+      }),
+    )
+    const parts = await bridge.call('design.part.list', {})
+    expect(parts.ok && (parts.value as { parts: unknown[] }).parts).toEqual([])
+    const history = await bridge.call('history.list', {})
+    expect(history.ok && (history.value as { redo: unknown[] }).redo).toEqual([])
   })
 
   it('File › Import… without a project asks for the file and starts its project (H1)', async () => {

@@ -12,7 +12,7 @@
 // is no "Imported" step.
 // Doc: docs/modes/import.md#bodies-parts-and-orientation, docs/modes/reference-model.md#stock-to-model,
 // docs/conventions/ui.md#import-files-v06-im9
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   centredFit,
   MODEL_MARGIN_NO_TOOL_MM,
@@ -28,6 +28,7 @@ import {
 import { UNIT_MM, type ReferenceWarning, type StockSize } from '../../../../core/design/reference'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { importMessages } from '../../messages/import'
+import { useCancelGesture } from '../../shell/hooks'
 import { useUi } from '../../shell/ShellContext'
 import { infoMessages } from '../../messages/info'
 import {
@@ -210,8 +211,11 @@ interface ImportReply {
 
 /** The model import flow of `part` (File › Import…, a drop, the Reference panel). */
 export function useModelImport(part: DesignPart): {
-  /** `fresh`: the part was made for this file (reference-first start, UX audit 3 H1). */
-  start: (path: string, opts?: { readonly fresh?: boolean }) => void
+  /**
+   * `fresh`: the part was made for this file (reference-first start, UX audit 3 H1); `gesture`
+   * made it, and a cancel before the import undoes it (DF593).
+   */
+  start: (path: string, opts?: { readonly fresh?: boolean; readonly gesture?: string }) => void
   /** Recreate operations… of an existing reference (the Reference panel). */
   recreate: (ref: ImportedReference) => void
   dialog: React.JSX.Element | null
@@ -223,6 +227,15 @@ export function useModelImport(part: DesignPart): {
   const focus = useUi((s) => s.focusViewport)
   const [state, setState] = useState<State>({ kind: 'closed' })
   const close = () => setState({ kind: 'closed' })
+  // DF593: the fresh part's gesture until the import keeps the part; a cancel undoes it
+  const cancelGesture = useCancelGesture()
+  const madePart = useRef<string | undefined>(undefined)
+  const cancel = () => {
+    const gesture = madePart.current
+    madePart.current = undefined
+    close()
+    if (gesture !== undefined) void cancelGesture(gesture)
+  }
 
   /**
    * Shows the first new reference in the panel (in its new part) and frames the view on it and
@@ -243,9 +256,13 @@ export function useModelImport(part: DesignPart): {
     openPanel(first.referenceId)
   }
 
-  const start = (path: string, opts: { readonly fresh?: boolean } = {}) =>
+  const start = (
+    path: string,
+    opts: { readonly fresh?: boolean; readonly gesture?: string } = {},
+  ) =>
     void (async () => {
       const fresh = opts.fresh === true
+      madePart.current = opts.gesture
       if (!isStepFile(path) && !fresh) {
         // an STL: at once, as the Reference panel's import
         setState({ kind: 'reading', path })
@@ -298,6 +315,8 @@ export function useModelImport(part: DesignPart): {
     setState({ kind: 'importing', path, preview })
     const r = await call('design.reference.import', modelImportArgs(part.dto.id, path, preview, o))
     if (!r.ok) return setState({ kind: 'refused', path, error: r.error })
+    // the import keeps the fresh part (one undo step after it)
+    madePart.current = undefined
     const v = r.value as ImportReply
     const single = preview.stl || preview.bodies.length === 1
     const refs = preview.stl
@@ -341,7 +360,7 @@ export function useModelImport(part: DesignPart): {
     dialog = (
       <ModelImportDialog
         step={state}
-        onClose={close}
+        onClose={cancel}
         onImport={(o, recreate) => {
           if (state.kind === 'options') void run(state.path, state.preview, o, recreate)
         }}
