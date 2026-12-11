@@ -25,6 +25,7 @@
 import { useId, useRef, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { runMessages, runTip, runTips } from '../../messages/run'
+import { simulationMessages } from '../../messages/simulation'
 import {
   Button,
   ConfirmDialog,
@@ -52,6 +53,7 @@ import { CutMarksNote } from './CutMarks'
 import { clockTime, RecoveryPanel } from './RecoveryPanel'
 import { RunFileSection } from './RunFile'
 import { StockCornerLine } from './StockCorner'
+import { useZeroAtStockCorner } from './sim-zero'
 import {
   activeJob,
   goToGate,
@@ -167,7 +169,7 @@ function PowerLostOption({ onPowerLost }: { onPowerLost: () => void }): React.JS
  * place of "No run yet. Connect, home, set the work zero, then start the run." (Start run's
  * description now) (docs/modes/run-layout.md#42-run-inventory).
  */
-function Readiness({
+export function Readiness({
   connected,
   homed,
   workZero,
@@ -177,6 +179,10 @@ function Readiness({
   workZero: boolean
 }): React.JSX.Element {
   const r = m.ready
+  // DF584 (UX audit 3 L16): in a simulation a zero off the laid stock is no tick but a warning,
+  // with "Zero at stock corner" beside it (as the Simulation tab and the pre-flight offer it)
+  const zero = useZeroAtStockCorner()
+  const offStock = workZero && zero.offStock
   const chip = (done: boolean, label: string) => (
     <StatusChip tone={done ? 'success' : 'neutral'}>
       {label}
@@ -187,7 +193,31 @@ function Readiness({
     <ul className={styles['readiness']} aria-label={r.label} data-readiness="">
       <li data-done={connected || undefined}>{chip(connected, r.connected)}</li>
       <li data-done={homed || undefined}>{chip(homed, r.homed)}</li>
-      <li data-done={workZero || undefined}>{chip(workZero, r.workZero)}</li>
+      {offStock ? (
+        <li data-off-stock="">
+          <StatusChip tone="warning">
+            {r.workZero}
+            <span className={styles['srOnly']}>: {r.offStock}</span>
+          </StatusChip>
+          <Tooltip
+            content={simulationMessages.zeroAtCorner}
+            line={zero.gate ?? runMessages.controlTips.zeroAtCorner}
+            side="top"
+          >
+            <Button
+              size="sm"
+              icon={<Icon name="work-zero" />}
+              onClick={() => void zero.run()}
+              disabled={zero.busy || zero.gate !== null}
+              data-sim-zero=""
+            >
+              {simulationMessages.zeroAtCorner}
+            </Button>
+          </Tooltip>
+        </li>
+      ) : (
+        <li data-done={workZero || undefined}>{chip(workZero, r.workZero)}</li>
+      )}
     </ul>
   )
 }
