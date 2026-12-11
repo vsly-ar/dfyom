@@ -2105,8 +2105,6 @@ export const planMessages = {
     operations: {
       subject: (names: readonly string[]) =>
         names.length <= 2 ? names.join(', ') : `${names.length} operations`,
-      show: (n: number) => `Show the ${n} operations`,
-      hide: 'Hide the operations',
       list: (title: string) => `Operations with ${title}`,
     },
     /** DF300: one-click fixes (one command per operation, one undo step). */
