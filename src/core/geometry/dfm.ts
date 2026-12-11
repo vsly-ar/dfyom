@@ -1223,9 +1223,24 @@ function profile(
   if (op.side === 'outside') out.push(...slotStock(op, margins(op, stock)))
   else out.push(...corners(op, lib, undefined, waste))
   out.push(...slotTool(op, lib))
-  out.push(...tabRules(op, op.tabs.count, covers, () => narrowest(op), unitSystem, stock.thickness))
+  out.push(
+    ...withoutTabsNone(
+      out,
+      tabRules(op, op.tabs.count, covers, () => narrowest(op), unitSystem, stock.thickness),
+    ),
+  )
   if (!covers && op.tabs.count > 0) out.push(...tabHold(op, stock, out))
   return out
+}
+
+/**
+ * DF545: `tabs` without `dfm.tabsNone` when `before` has `dfm.slotLeavesStock`: no frame is left
+ * for tabs to hold on to, so "No tabs" would suggest tabs that hold nothing.
+ */
+function withoutTabsNone(before: readonly DfmWarning[], tabs: DfmWarning[]): DfmWarning[] {
+  return before.some((w) => w.code === 'dfm.slotLeavesStock')
+    ? tabs.filter((w) => w.code !== 'dfm.tabsNone')
+    : tabs
 }
 
 /** `dfm.slotLeavesStock` / `dfm.slotOpensStock` of an outside profile from its stock margins. */
@@ -1235,16 +1250,27 @@ function slotStock(op: Op<'profile'>, all: readonly [string, number][]): DfmWarn
   const margin = Math.min(...all.map(([, m]) => m))
   const sides = short.map(([s]) => s)
   if (short.length === all.length)
-    // the frame falls apart: nothing is left for the tabs to hold on to
+    // the frame falls apart: nothing is left for the tabs to hold on to. DF545: without tabs it
+    // is a plan for the setup's hold (tape, vacuum, glue or screws from below), so info
     out.push(
-      warning(
-        'dfm.slotLeavesStock',
-        op,
-        'shape',
-        `the slot leaves the stock on every side (stock margin ${mm(margin)} < slot width ` +
-          `${mm(op.slotWidth)}), so the tabs hold nothing`,
-        { margin, slotWidth: op.slotWidth, sides },
-      ),
+      op.tabs.count === 0
+        ? warning(
+            'dfm.slotLeavesStock',
+            op,
+            'shape',
+            `the slot cuts the stock away on every side (stock margin ${mm(margin)} < slot ` +
+              `width ${mm(op.slotWidth)}); hold the part from below`,
+            { margin, slotWidth: op.slotWidth, sides, tabs: 0 },
+            { severity: 'info' },
+          )
+        : warning(
+            'dfm.slotLeavesStock',
+            op,
+            'shape',
+            `the slot leaves the stock on every side (stock margin ${mm(margin)} < slot width ` +
+              `${mm(op.slotWidth)}), so the tabs hold nothing`,
+            { margin, slotWidth: op.slotWidth, sides },
+          ),
     )
   else if (short.length > 0)
     out.push(
@@ -1612,7 +1638,10 @@ function shapeProfile(
       m !== undefined && op.side === 'inside' && !m.fits(op.slotWidth + CHORD_TOLERANCE)
     const count = op.tabs.positions?.length ?? op.tabs.count
     out.push(
-      ...tabRules(op, count, covers, () => m?.narrowest() ?? Infinity, unitSystem, stock.thickness),
+      ...withoutTabsNone(
+        out,
+        tabRules(op, count, covers, () => m?.narrowest() ?? Infinity, unitSystem, stock.thickness),
+      ),
     )
     if (!covers && count > 0) out.push(...tabHold(op, stock, out))
   }

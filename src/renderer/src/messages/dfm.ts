@@ -142,7 +142,10 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.holeDeep': (p, L) =>
     `The hole is ${L(p['depth'])} deep at Ø${L(p['diameter'])}. It needs pecking or a long drill.`,
   'dfm.slotLeavesStock': (p, L) =>
-    `The slot leaves the stock on every side (stock margin ${L(p['margin'])}, slot width ${L(p['slotWidth'])}), so the tabs hold nothing.`,
+    // DF545: without tabs, the setup holds the part from below
+    p['tabs'] === 0
+      ? `The slot cuts the stock away on every side (stock margin ${L(p['margin'])}, slot width ${L(p['slotWidth'])}). Hold the part from below: tape, vacuum, glue or screws.`
+      : `The slot leaves the stock on every side (stock margin ${L(p['margin'])}, slot width ${L(p['slotWidth'])}), so the tabs hold nothing.`,
   'dfm.slotOpensStock': (p, L) =>
     `The slot runs out of the stock at the ${list(((p['sides'] as readonly string[] | undefined) ?? []).map((s) => SIDE[s] ?? s))} (stock margin ${L(p['margin'])}). The frame still holds the tabs on the other sides.`,
   'dfm.slotNoTool': (p, L) =>
@@ -620,6 +623,8 @@ export const dfmMessages = {
    */
   title: (w: DfmWarning): string =>
     (w.code === 'design.split' ? splitTitle(w.params) : undefined) ??
+    // DF545: no tabs and no frame: the part is held from below
+    (w.code === 'dfm.slotLeavesStock' && w.params['tabs'] === 0 ? 'Held from below' : undefined) ??
     // DF544: the offcuts a profile leaves loose, counted
     (w.code === 'dfm.loosePiece' && typeof w.params['count'] === 'number' && w.params['count'] > 1
       ? `${w.params['count']} offcuts come loose`

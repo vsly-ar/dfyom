@@ -199,6 +199,19 @@ describe('parameterChecks', () => {
     ])
   })
 
+  it('profile without tabs, no frame left: held from below, info, no "No tabs" (DF545)', () => {
+    const tabless = { count: 0, width: 8, thickness: 3 }
+    expect(run(profile({ shape: rect(94, 54, 5), tabs: tabless }))).toEqual([
+      expect.objectContaining({
+        code: 'dfm.slotLeavesStock',
+        severity: 'info',
+        params: expect.objectContaining({ margin: 3, tabs: 0 }),
+      }),
+    ])
+    // with a frame, no tabs still says the piece comes loose
+    expect(codes(run(profile({ tabs: tabless })))).toEqual(['dfm.tabsNone'])
+  })
+
   it('profile: the slot leaves the stock on some sides only – the frame still holds', () => {
     // 60 × 56 in 100 × 60: front and back margins 2, left and right 20 (evaluates to 1 piece)
     expect(run(profile({ shape: rect(60, 56, 5) }))).toEqual([

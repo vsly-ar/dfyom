@@ -112,6 +112,7 @@ import { dropUnusedToolSnapshot, ToolArg, toolFromArg, type ToolArgs } from './t
 import { designToolToDTO, type DesignTool } from './tool'
 import { defaultSlotWidth, lengthSourceUp, lineCutter, resolveDesignTool } from './tool-choice'
 import { toGeometryInput } from './geometry-input'
+import { parameterChecks } from '../geometry/dfm'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { Tool } from '../library/tool'
 import { reanchor, shapeCentre, type Extents } from './anchor'
@@ -1388,6 +1389,40 @@ function librarySlotWidth(
   })
 }
 
+/**
+ * Hardening DF545 (UX audit 3 H3): the outside profile `id` cuts its slot through the stock margin
+ * on every side (`dfm.slotLeavesStock`): no frame is left, so its tabs would hold nothing. False
+ * when it has no tabs or the geometry input does not build.
+ * Doc: docs/modes/design-v0.2.md#tool-choice-fixes
+ */
+function framelessProfile(
+  loaded: LoadedPart,
+  ops: readonly Operation[],
+  id: string,
+  region2d: Region2dPort | undefined,
+): boolean {
+  const op = ops.find((o) => o.id === id)
+  if (op?.kind !== 'profile' || op.side !== 'outside' || op.tabs.count.canonical === 0) return false
+  const shapes = shapesOf(ops, loaded.dto)
+  if (shapes.isErr()) return false
+  const part = {
+    ...loaded.part,
+    operations: ops,
+    ...(shapes.unwrap().size === 0 ? {} : { shapes: shapes.unwrap() }),
+  }
+  const input = toGeometryInput(part, loaded.stock, region2d)
+  if (input.isErr()) return false
+  const g = input.unwrap()
+  return parameterChecks(
+    { ...g, operations: g.operations.filter((o) => o.id === id) },
+    {
+      tools: [],
+      unitSystem: loaded.units === 'inch' ? 'inch' : 'metric',
+      ...(region2d !== undefined && { region2d }),
+    },
+  ).some((w) => w.code === 'dfm.slotLeavesStock')
+}
+
 /** The add tools' `tool` arg in tools/list (llm-api.md#schemas, listed sketches). */
 const TOOL_LISTED = listedAs('object', 'design.operation.tool.set tool')
 
@@ -1497,6 +1532,22 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
         if (q.isSome() && q.unwrap().isOk()) {
           const widened = { ...op, slotWidth: q.unwrap().unwrap() } as O
           const again = settle([...ops, widened], stock, id, false, where, env, ops)
+          if (again.isOk()) settled = again
+        }
+      }
+      // DF545 (UX audit 3 H3): an outside profile added without tabs args on a stock whose margin
+      // is narrower than the slot on every side gets no tabs (no frame is left to hold them)
+      if (
+        spec.kind === 'profile' &&
+        (args as { tabs?: unknown }).tabs === undefined &&
+        framelessProfile(loaded.unwrap(), settled.unwrap(), id, ctx.services.region2d)
+      ) {
+        const cur = settled.unwrap().find((o) => o.id === id) as Operation & { kind: 'profile' }
+        const zero = Quantity.parse('0', fieldContext('scalar', units))
+        if (zero.isOk()) {
+          const tabless = { ...cur, tabs: { ...cur.tabs, count: zero.unwrap() } } as unknown as O
+          const ops2 = settled.unwrap().map((o) => (o.id === id ? tabless : o))
+          const again = settle(ops2, stock, id, false, where, env, ops)
           if (again.isOk()) settled = again
         }
       }

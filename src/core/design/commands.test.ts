@@ -372,6 +372,21 @@ describe('operations: add with defaults, update, undo/redo', () => {
     })
   })
 
+  it('profile: no frame left (every margin under the slot) adds no tabs (DF545)', async () => {
+    const s = await designSetup() // 100 × 60 stock: a 94 × 54 outline leaves 3 mm, slot 6 mm
+    await expectUndoRedo(s, 'design.profile.add', { partId: s.partId, shape: rect('94', '54') })
+    expect(s.op('profile1')).toMatchObject({ tabs: { count: { source: '0' } } })
+    // a frame on one side keeps the default; given tabs are kept
+    await s.run('design.profile.add', { partId: s.partId, shape: rect('60', '54') })
+    expect(s.op('profile2')).toMatchObject({ tabs: { count: { source: '4' } } })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: rect('94', '54'),
+      tabs: { count: '2' },
+    })
+    expect(s.op('profile3')).toMatchObject({ tabs: { count: { source: '2' } } })
+  })
+
   it('ids count per kind; removing the last one frees its number', async () => {
     const s = await designSetup()
     for (let i = 0; i < 2; i++) await s.run('design.facing.add', { partId: s.partId })
