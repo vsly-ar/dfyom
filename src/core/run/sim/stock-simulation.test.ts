@@ -434,6 +434,47 @@ describe('StockSimulation: setup changes carry the stock (DF227 SM6, run-simulat
     expect(s.lay(bottom())).toBe(false)
   })
 
+  // Hardening DF551 (UX audit 3 M6, verified): after setup 1 (bottom up) faced 2 mm off the whole
+  // up face, the stock turned for the top setup has its top, the face the plan's Z0 is on, where
+  // the laid work zero is: the faced side lies down, so the top is uncut and Z0 on it is right.
+  it('faced 2 mm from below, then turned: the top is where the work zero is (M6)', () => {
+    const down = new StockSimulation(setup({ setupId: 'bottom', direction: '-z' }))
+    const c = down.setup.corner
+    // face the whole up face (the stock's bottom) 2 mm deep, rows 5 mm apart with the Ø6 tool
+    down.segment(segAt(c, [-4, -3, 5], [-4, -3, -2]), c)
+    for (let y = -3; y <= 63; y += 5) {
+      down.segment(segAt(c, [-4, y, -2], [104, y, -2]), c)
+      down.segment(segAt(c, [104, y, -2], [104, y + 5, -2]), c)
+      down.segment(segAt(c, [104, y + 5, -2], [-4, y + 5, -2]), c)
+    }
+    // the up face is 2 mm lower everywhere
+    expect(down.surfaceUnder([c[0] + 50, c[1] + 30, c[2] + 5], 3)).toBeCloseTo(c[2] - 2, 4)
+    expect(down.surfaceUnder([c[0] + 1, c[1] + 1, c[2] + 5], 0.5)).toBeCloseTo(c[2] - 2, 4)
+    const top: SimulationLayout = {
+      setupId: 'top',
+      direction: '+z',
+      rotation: 0,
+      // the plan lays every flat setup with its up face at the same machine Z
+      corner: c,
+      tools: [{ n: 1, tool: endMill(6) }],
+      spindle: 1,
+      workZero: c,
+    }
+    expect(down.lay(top)).toBe(true)
+    const z0 = down.setup.workZero![2]
+    // the top is uncut and at Z0, over the whole stock (the facing is underneath now)
+    for (const [x, y] of [
+      [50, 30],
+      [1, 1],
+      [99, 59],
+    ] as const)
+      expect(down.surfaceUnder([c[0] + x, c[1] + y, z0 + 5], 0.5)).toBeCloseTo(z0, 4)
+    // 10 mm of material under it, not 12: the nominal box still spans 12 (the bed under it)
+    const k = cellAt(down, 50, 30)
+    expect(down.map.top[k]! - down.map.bot(k)).toBeCloseTo(10, 4)
+    expect(down.box().max[2] - down.box().min[2]).toBe(12)
+  })
+
   it('a placed setup lies at its placement; a quarter turn in place keeps the centre', () => {
     const s = new StockSimulation(setup({ setupId: 'top' }))
     expect(s.lay(bottom({ placed: true, corner: [-400, -300, -32] }))).toBe(true)
