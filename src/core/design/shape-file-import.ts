@@ -236,6 +236,20 @@ const stockOf = (l: LoadedPart) => ({
 })
 
 /**
+ * `base`, else with the first free " (2)", " (3)" … when another shape of the part has it, so two
+ * imports of one drawing never give two shapes one name (DF517, shapes.md § SVG import); within
+ * NAME_MAX.
+ */
+export function uniqueShapeName(base: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(base)) return base
+  for (let k = 2; ; k++) {
+    const suffix = ` (${k})`
+    const name = `${base.slice(0, NAME_MAX - suffix.length)}${suffix}`
+    if (!taken.has(name)) return name
+  }
+}
+
+/**
  * Writes the drawing's shapes as named shapes of the part (`shape<n>` on), in order; each
  * shape's `source` (`sources[i]`, IM5) links it to the file and the group it came from.
  */
@@ -251,13 +265,16 @@ export function writeShapes(
   const shapes = draft.parts[partId]!.shapes ?? []
   let n = nextShapeNumber(shapes)
   const added: ShapeDTO[] = []
+  const taken = new Set(shapes.map((s) => s.name))
   for (const [i, s] of drawn.entries()) {
     const dtos = drawnItems(port, units, s, [...shapes, ...added], `shape${n}`, where)
     if (dtos.isErr()) return dtos
-    const name = s.name.trim().slice(0, NAME_MAX)
+    const own = s.name.trim().slice(0, NAME_MAX)
+    const name = uniqueShapeName(own.length > 0 ? own : shapeName(n), taken)
+    taken.add(name)
     added.push({
       id: `shape${n}`,
-      name: name.length > 0 ? name : shapeName(n),
+      name,
       items: dtos.unwrap(),
       ...(sources[i] === undefined ? {} : { source: sources[i] }),
     })

@@ -786,7 +786,7 @@ class ProjectDispatcher implements Dispatcher {
     // Everything that can fail is computed before the commit: after it, nothing may throw.
     const prepared = tryCatch(
       () => ({
-        title: def.title(args),
+        title: def.title(args, { before: this.current, after: ran.next }),
         size: entrySize({ args, patches: ran.patches, inversePatches: ran.inversePatches }),
       }),
       'internal.unexpected',

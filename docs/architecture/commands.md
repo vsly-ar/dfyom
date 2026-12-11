@@ -40,7 +40,7 @@ type CommandKind = 'document' | 'effect' | 'job'
 interface CommandMeta<A> {
   readonly name: string // naming convention above
   readonly summary: string // agent/tool description; imperative, one sentence
-  readonly title: (args: A) => string // UI label, undo menu text ("Add pocket")
+  readonly title: (args: A, docs?: { before; after }) => string // UI label, undo menu text ("Add pocket"); a document command's also sees the document before and after its run ("Change Segment 2 radius")
   readonly machine: boolean // affects a real machine → permission check
   readonly agentTool?: false // v0.5 RV1: not listed as an agent tool (UI-only controls)
 }

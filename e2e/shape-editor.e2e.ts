@@ -152,7 +152,7 @@ test('shape editor: add a shape, drag a handle, edit a field, undo @design', asy
   await expect(shapeInspector.getByText('60.00 × 20.00 mm')).toBeVisible()
   await page
     .getByRole('banner', { name: 'Main toolbar' })
-    .getByRole('button', { name: /^Undo Edit shape item/ })
+    .getByRole('button', { name: /^Undo Change Rectangle length/ })
     .click()
   await expect(input(shapeInspector, 'Length')).toHaveValue('40')
   await expect(shapeInspector.getByText('40.00 × 20.00 mm')).toBeVisible()

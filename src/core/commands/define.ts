@@ -19,8 +19,11 @@ interface CommandMeta<A> {
   readonly name: string
   /** Agent/tool description; imperative, one sentence. */
   readonly summary: string
-  /** UI label and undo menu text ("Add pocket"). */
-  title(args: A): string
+  /**
+   * UI label and undo menu text ("Add pocket"). A document command's gets the document before and
+   * after its run, so it can name what changed ("Change Segment 2 radius"); nothing else.
+   */
+  title(args: A, docs?: TitleDocs): string
   /** Affects a real machine → permission check. */
   readonly machine: boolean
   /**
@@ -50,6 +53,12 @@ interface CommandMeta<A> {
    * Doc: docs/architecture/commands.md#command-definition
    */
   readonly agentTool?: false
+}
+
+/** The document before and after a document command's run (`CommandMeta.title`). */
+export interface TitleDocs {
+  readonly before: ProjectDoc
+  readonly after: ProjectDoc
 }
 
 /** Top-level arg name → its sketch in `tools/list` (`CommandMeta.listedArgs`). */

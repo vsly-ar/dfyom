@@ -337,7 +337,9 @@ describe('shape editor', () => {
       'project.apply',
     )
     // the editor's Undo names the edit and undoes it with the Apply on top in one click
-    const undo = await within(editorWindow).findByRole('button', { name: /^Undo Edit shape/ })
+    const undo = await within(editorWindow).findByRole('button', {
+      name: /^Undo Change Rectangle length/,
+    })
     await user.click(undo)
     await waitFor(() => expect(shape().items[0]).toMatchObject({ length: { source: '40' } }))
   })
@@ -1101,7 +1103,9 @@ describe('shape editor', () => {
     await waitFor(() => expect(shape().items[0]).toMatchObject({ length: { source: '60' } }))
     // the project window's Undo names the editor window's step and reverts it
     const projectWindow = screen.getByRole('banner', { name: 'Main toolbar' })
-    const undo = await within(projectWindow).findByRole('button', { name: /^Undo Edit shape item/ })
+    const undo = await within(projectWindow).findByRole('button', {
+      name: /^Undo Change Rectangle length/,
+    })
     await user.click(undo)
     await waitFor(() => expect(field('Length')).toHaveValue('40'))
     // the editor window's Redo (its own toolbar) brings it back

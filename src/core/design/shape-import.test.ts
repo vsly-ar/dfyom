@@ -231,6 +231,24 @@ describe('design.shape.import', () => {
     expect(area).toBeCloseTo(80 * 40 - (4 - Math.PI) * 25 - Math.PI * 100, 3)
   })
 
+  it('DF517: a second import of one drawing gives its shapes unique names', async () => {
+    const s = await setup()
+    await importSvg(s, { path: PLATE })
+    await importSvg(s, { path: PLATE })
+    await importSvg(s, { path: PLATE })
+    expect(shapes(s).map((x) => x.name)).toEqual([
+      'plate',
+      'bore',
+      'Path 3',
+      'plate (2)',
+      'bore (2)',
+      'Path 3 (2)',
+      'plate (3)',
+      'bore (3)',
+      'Path 3 (3)',
+    ])
+  })
+
   it('writes mm sources in an inch project', async () => {
     const s = await setup('inch')
     const r = await importSvg(s, { path: PLATE, split: 'file' })

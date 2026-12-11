@@ -63,6 +63,7 @@ import { featuresUsingShape, operationsUsingShape, shapesOffsetting } from './sh
 import { SurfaceTable } from './surfaces'
 import { AdjustedSchema, ROUND, settleRound, type Adjusted } from './round'
 import { sectionShapeItems } from './shape-import'
+import { itemEditTitle } from './shape-edit-title'
 import { draftShapes, nextShapeNumber, settleItems } from './shape-store'
 import { runUpdate, SourceDiffSchema, updateArgs } from './shape-source-update'
 import {
@@ -414,7 +415,12 @@ const itemUpdate = defineCommand({
   kind: 'document',
   name: 'design.shape.item.update',
   summary: 'Change fields of one shape item; fields of another item kind are refused.',
-  title: () => 'Edit shape item',
+  // DF517: named from the item before and after ("Change Segment 2 radius"); history only
+  title: (a, docs) => {
+    const item = (d: ProjectDoc | undefined) =>
+      d?.parts[a.partId]?.shapes?.find((s) => s.id === a.shapeId)?.items[a.index]
+    return itemEditTitle(item(docs?.before), item(docs?.after))
+  },
   machine: false,
   args: z.object({
     ...ShapeArg,
