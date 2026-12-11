@@ -352,7 +352,16 @@ test('plan viewport: the run touches off on the faced floor; its spot drags, the
   // the spot in the viewport: hover shows its coordinates, a drag moves it on the faced floor
   const spot = page.locator('[data-zref-spot]')
   await expect(spot).toBeAttached()
-  const at = (await spot.boundingBox())!
+  // (DF560: the view may still be framing after the switch to 3D: wait until the spot holds still)
+  let at = (await spot.boundingBox())!
+  await expect
+    .poll(async () => {
+      const now = (await spot.boundingBox())!
+      const still = Math.abs(now.x - at.x) < 0.5 && Math.abs(now.y - at.y) < 0.5
+      at = now
+      return still
+    })
+    .toBe(true)
   await page.mouse.move(at.x, at.y)
   await expect(spot).toContainText(`X ${before[0]}`)
   await page.mouse.down()
