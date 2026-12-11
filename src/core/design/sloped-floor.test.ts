@@ -12,6 +12,7 @@ import type { SolidKernel } from '../geometry/solid-port'
 import { designSetup, type DesignSetup } from './design.fixture'
 import { toGeometryInput } from './geometry-input'
 import { loadPart } from './load'
+import { fittingSlopeAngle, NEW_SLOPE_ANGLE } from './slope-depth'
 import { SurfaceTable } from './surfaces'
 
 let kernel: SolidKernel
@@ -128,4 +129,46 @@ const rect = () => ({
   length: '30',
   width: '16',
   cornerRadius: '0',
+})
+
+describe('a new plane for a sloped floor fits the stock (DF572)', () => {
+  /** What the Design UI does on Floor › Sloped: a front-hinged plane at the fitting angle. */
+  async function turnSloped(s: DesignSetup, opId: string, kind: 'pocket' | 'facing') {
+    const loaded = expectOk(loadPart(s.d.doc, s.partId, 'test'))
+    const table = SurfaceTable.build(
+      loaded.part.operations,
+      loaded.stock,
+      undefined,
+      loaded.part.planes,
+    )
+    const op = loaded.part.operations.find((o) => o.id === opId)!
+    if (op.kind !== 'pocket' && op.kind !== 'facing') throw new Error('not sloping')
+    const angle = fittingSlopeAngle(op, table, loaded.stock, 'vMin')
+    const { planeId } = (await s.run('design.plane.set', {
+      partId: s.partId,
+      hinge: 'vMin',
+      angle: `${angle}°`,
+    })) as { planeId: string }
+    await s.run(`design.${kind}.update`, { partId: s.partId, operationId: opId, slope: planeId })
+    return angle
+  }
+
+  it('a whole-face facing on a 6 mm stock: a shallow plane, the update accepted', async () => {
+    const s = await designSetup({ thickness: '6' })
+    await s.run('design.facing.add', { partId: s.partId, depth: '0.5' })
+    // half the 5.5 mm left across the 60 mm face: atan(2.75 / 60) = 2.6°
+    expect(await turnSloped(s, 'facing1', 'facing')).toBe(2)
+    expect(s.op('facing1')).toHaveProperty('slope', 'plane1')
+  })
+
+  it('a pocket on a 6 mm stock: steeper over its short span, never past 15°', async () => {
+    const s = await designSetup({ thickness: '6' })
+    await pocket(s, { slope: undefined })
+    // half the 4 mm left across 16 mm: atan(2 / 16) = 7.1°
+    expect(await turnSloped(s, 'pocket1', 'pocket')).toBe(7)
+    expect(s.op('pocket1')).toHaveProperty('slope', 'plane1')
+    const thick = await designSetup({ thickness: '30' })
+    await pocket(thick, { slope: undefined })
+    expect(await turnSloped(thick, 'pocket1', 'pocket')).toBe(NEW_SLOPE_ANGLE)
+  })
 })

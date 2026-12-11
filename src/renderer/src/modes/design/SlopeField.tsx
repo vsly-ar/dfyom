@@ -1,37 +1,71 @@
 // DF280: a pocket's or facing's Floor, Flat | Sloped, in its Depth group: Sloped shows the Plane
-// (the part's planes on the operation's face) and New plane (the front edge, 15°, made by
-// `design.plane.set`); each choice is one update (`slope`), help under (i).
+// (the part's planes on the operation's face), New plane (the front edge, made by
+// `design.plane.set`) and Edit plane (selects it: the plane inspector); each choice is one update
+// (`slope`), help under (i). DF572: a new plane's angle fits the operation (`fittingSlopeAngle`),
+// and a refused slope keeps the plane chosen on screen so its angle or hinge can be fixed.
 // Doc: docs/modes/sloped-floor.md#drawing-simulation-and-design
+import { useState } from 'react'
+import { fittingSlopeAngle, NEW_SLOPE_ANGLE } from '../../../../core/design/slope-depth'
 import { STOCK_FACE } from '../../../../core/geometry/face'
 import { designMessages } from '../../messages/design'
 import { Button, Field, SegmentedControl, Select, type FieldMessage } from '../../ui'
 import type { OperationFieldsContext } from './OperationFields'
 import { surfaceDirection } from './model'
 import { planeReadout } from './plane-view'
-import { useCommand } from './useDesign'
+import { useCommand, useDesignSelection } from './useDesign'
 
 const p = designMessages.planes
 
 export function SlopeField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element | null {
   const call = useCommand()
+  const [, select] = useDesignSelection()
+  // DF572: the plane the user chose while the operation is still flat (its slope was refused)
+  const [chosen, setChosen] = useState<{ readonly opId: string; readonly planeId: string }>()
   const op = ctx.op
   if (op.kind !== 'pocket' && op.kind !== 'facing') return null
   if (op.kind === 'pocket' && op.through === true) return null
-  const slope = (op as { readonly slope?: string }).slope
+  const stored = (op as { readonly slope?: string }).slope
   const on = op.on ?? STOCK_FACE['+z']
   const face = ctx.part.table === undefined ? '+z' : surfaceDirection(ctx.part.table, on)
   const planes = (ctx.part.dto.planes ?? []).filter((x) => x.face === face)
+  const pending =
+    stored === undefined && chosen?.opId === op.id && planes.some((x) => x.id === chosen.planeId)
+      ? chosen.planeId
+      : undefined
+  const slope = stored ?? pending
+  const slopeOn = (planeId: string) => {
+    setChosen({ opId: op.id, planeId })
+    ctx.send({ slope: planeId }, 'slope')
+  }
   const messages: FieldMessage[] = ctx.errors
     .filter((e) => e.path === 'slope')
     .map((e, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: e.text }))
   const create = async () => {
-    const r = await call('design.plane.set', { partId: ctx.part.dto.id, face, hinge: 'vMin' })
-    if (r.ok) ctx.send({ slope: (r.value as { planeId: string }).planeId }, 'slope')
+    // DF572: steep enough to see, shallow enough that the floor stays in the stock
+    const loaded = ctx.part.loaded
+    const core = loaded?.part.operations.find((o) => o.id === op.id)
+    const angle =
+      loaded !== undefined &&
+      ctx.part.table !== undefined &&
+      (core?.kind === 'pocket' || core?.kind === 'facing')
+        ? fittingSlopeAngle(core, ctx.part.table, loaded.stock, 'vMin')
+        : NEW_SLOPE_ANGLE
+    const r = await call('design.plane.set', {
+      partId: ctx.part.dto.id,
+      face,
+      hinge: 'vMin',
+      angle: `${angle}°`,
+    })
+    if (r.ok) slopeOn((r.value as { planeId: string }).planeId)
   }
   const choose = (kind: 'flat' | 'sloped') => {
-    if (kind === 'flat') return ctx.send({ slope: null }, 'slope')
-    const first = planes[0]
-    if (first !== undefined) ctx.send({ slope: first.id }, 'slope')
+    if (kind === 'flat') {
+      setChosen(undefined)
+      if (stored !== undefined) ctx.send({ slope: null }, 'slope')
+      return
+    }
+    const first = pending ?? planes[0]?.id
+    if (first !== undefined) slopeOn(first)
     else void create()
   }
   return (
@@ -64,10 +98,13 @@ export function SlopeField({ ctx }: { ctx: OperationFieldsContext }): React.JSX.
               }))}
               value={slope}
               disabled={ctx.readOnly}
-              onValueChange={(id) => ctx.send({ slope: id }, 'slope')}
+              onValueChange={slopeOn}
             />
             <Button size="sm" disabled={ctx.readOnly} onClick={() => void create()}>
               {p.newPlane}
+            </Button>
+            <Button size="sm" disabled={ctx.readOnly} onClick={() => select(slope)}>
+              {p.editPlane}
             </Button>
           </div>
         </Field>

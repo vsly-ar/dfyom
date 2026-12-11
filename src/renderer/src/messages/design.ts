@@ -2334,6 +2334,7 @@ export const designMessages = {
     sloped: 'Sloped',
     slopePlane: 'Plane',
     newPlane: 'New plane',
+    editPlane: 'Edit plane',
     /** The viewport's text summary. */
     summary: (name: string, face: string, angle: string, edge: string) =>
       `${name}: the ${face} tilted ${angle} about its ${edge.toLowerCase()}, shown translucent.`,

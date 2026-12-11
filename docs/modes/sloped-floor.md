@@ -82,7 +82,7 @@ Between two neighbouring passes the cusp is computed numerically from the profil
 
 ## Drawing, simulation and Design
 
-- **Design** draws the sloped floor as the removal's floor (the plane drawn as today). The inspector's Depth group gets **Floor** Flat \| Sloped; Sloped shows the **Plane** (the part's planes on this face) with **New plane** (a plane on the face, front hinge, 15°, made by `design.plane.set`) and the plane's angle; help under (i).
+- **Design** draws the sloped floor as the removal's floor (the plane drawn as today). The inspector's Depth group gets **Floor** Flat \| Sloped; Sloped shows the **Plane** (the part's planes on this face) with **New plane** (a plane on the face, front hinge, made by `design.plane.set`), **Edit plane** (selects it: the plane inspector's hinge and angle) and the plane's angle; help under (i). **DF572:** a new plane's angle fits the operation (`core/design/slope-depth.ts` `fittingSlopeAngle`): the floor falls by half the material left under its shallowest point across its region, in whole degrees from 1° to 15° (15° when the region is not known in design: a rotated or named shape); Sloped with no plane on the face makes one so. A refused update (the floor still does not fit) keeps the chosen plane on screen, so its angle or hinge can be changed and the choice sent again; Flat forgets it.
 - **Plan:** the slope pass in the Passes tab (tool, Scallop, Direction Across \| Along, Stock to leave, each with (i)); the drawing draws its toolpath; the simulation draws the slope from the truth (the tri-dexel's mesh reads inclined surfaces). A finished sloped floor is drawn without its clearing's lines ([slice 3](#implementation-notes-df280-slice-3)).
 
 ## Verification
