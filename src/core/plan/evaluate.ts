@@ -580,10 +580,6 @@ export function evaluateOperation(
     if (f !== undefined) push(f, 'plan.holder.shankTooLarge', 'warning')
   })
   for (const w of feeds.warnings) {
-    // PW15b: a decorative cut is shallow, so its contact Ø is small and the calculator always
-    // wants more than the spindle's max; it runs at the max with the chip load kept (the Why
-    // shows the clamp): expected for a finish, not a finding
-    if (decor !== undefined && w.code === 'feeds.rpmAboveMachine') continue
     findings.push({
       code: w.code,
       severity: w.severity,

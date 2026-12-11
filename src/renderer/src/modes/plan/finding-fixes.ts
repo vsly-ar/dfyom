@@ -3,6 +3,8 @@
 // tests share them):
 // - `plan.machine` `spindleRange`: the spindle speed clamped to the machine's range ("Use 12000 rpm");
 // - `feeds.rubbing` on the feed rate (auto mode): the recommended feed, when it is higher;
+// - `feeds.rubbing` `finishRubbing` with a spindle speed that makes a real chip (auto mode, DF571):
+//   that speed, locked, so the roughing feed follows it and keeps its chip load;
 // - `plan.check` `slopeSteps`: a slope finish (its automatic tool, `plan.operation.update`).
 // A group's fix sends one command per operation as one gesture (one undo step).
 // Doc: docs/conventions/ui.md#warnings-and-dfm, docs/modes/sloped-floor.md#finishing-the-slope-pass
@@ -22,6 +24,8 @@ export type FindingEdit =
   | {
       readonly planOperationId: string
       readonly overrides: NonNullable<FlatEdit['overrides']>
+      /** Auto mode locks set with the overrides (DF571: a spindle speed the feed follows). */
+      readonly locks?: NonNullable<FlatEdit['locks']>
       readonly passType?: string
     }
   | { readonly planOperationId: string; readonly passes: readonly PassArg[] }
@@ -63,6 +67,24 @@ export function findingFix(
           planOperationId: id,
           overrides: { spindleSpeed: q.source },
           ...(pass === undefined ? {} : { passType: pass }),
+        },
+      ],
+    }
+  }
+  if (w.code === 'feeds.rubbing' && w.rule === 'finishRubbing') {
+    const rpm = p['spindleSpeedForMinimum']
+    const op = ops?.find((o) => o.id === id)
+    if (typeof rpm !== 'number' || op?.auto !== 'on') return undefined
+    const q = feedQuantity('spindleSpeed', rpm, units)
+    if (q === undefined) return undefined
+    return {
+      label: f.spindle(q.source),
+      kind: 'spindle',
+      edits: [
+        {
+          planOperationId: id,
+          overrides: { spindleSpeed: q.source },
+          locks: { spindleSpeed: true },
         },
       ],
     }

@@ -33,7 +33,10 @@ export function useFindingFixes(
           } else if ('overrides' in e) {
             const kind = operationKindOf(plan, op)
             if (kind === undefined) continue
-            passes = passArgsFor(plan, op, kind, { overrides: e.overrides })
+            passes = passArgsFor(plan, op, kind, {
+              overrides: e.overrides,
+              ...(e.locks === undefined ? {} : { locks: e.locks }),
+            })
           }
           if (passes === undefined || passes.length === 0) continue
           const r = await call(

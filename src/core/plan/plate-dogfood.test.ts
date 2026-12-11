@@ -163,15 +163,16 @@ describe("the user's plate job (dogfood TG #492)", () => {
       ['chamfer1', 1],
       ['line1', 1],
     ])
-    // DF157: with automatic feeds the only feeds finding is the line chamfer's spindle clamp (De 2
-    // mm wants 48,500 rpm): no `manyFlutes` on the open-sided facing or the V-bit, no `rubbing` on
-    // the countersinks (F6 meets one DF142 level of 1.21 mm, not the whole 3.62 mm cone)
+    // DF157: with automatic feeds no feeds finding: no `manyFlutes` on the open-sided facing or the
+    // V-bit, no `rubbing` on the countersinks (F6 meets one DF142 level of 1.21 mm, not the whole
+    // 3.62 mm cone); DF571: the line chamfer's spindle clamp (De 2 mm wants 48,500 rpm) is no
+    // finding either, its derivation shows it
     const auto = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
     expect(
       auto
         .filter((w) => w.code.startsWith('feeds.'))
         .map((w) => [w.code, ops.find((o) => o.id === w.planOperationId)?.designOperationIds[0]]),
-    ).toEqual([['feeds.rpmAboveMachine', 'chamfer1']])
+    ).toEqual([])
     for (const op of ops)
       await s.run('plan.operation.update', {
         planId,

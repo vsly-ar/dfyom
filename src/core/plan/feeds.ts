@@ -1331,7 +1331,8 @@ const num = (v: number, digits: number): string => String(Number(v.toFixed(digit
  * `feeds.rubbing` rule `finishRubbing` (DF74): the machine's feed limit holds the finishing feed
  * below the one that keeps the chip load, and the finishing chip falls below the data minimum.
  * The message names the fixes that work at the values used: a larger allowance, a lower locked
- * spindle speed, fewer flutes at this speed.
+ * spindle speed, fewer flutes at this speed. Without any (DF571) it is a note naming the X/Y feed
+ * limit that would make a real chip.
  * Doc: docs/architecture/feeds-speeds.md#finishing-pass-feed-hardening-df74
  */
 function finishRubbing(
@@ -1374,14 +1375,19 @@ function finishRubbing(
     fixes.length <= 1
       ? (fixes[0] ?? '')
       : `${fixes.slice(0, -1).join(', ')} or ${fixes[fixes.length - 1]!}`
+  // DF571 (UX audit 2026-12-10 3 § C): with no setting that helps, the rub is the most this tool
+  // and machine can do: a note naming what would help (a faster X/Y feed), not a standing warning
+  const need = Math.ceil((n * z * f.chipThinning * f.minimum) / 100) * 100
+  if (fixes.length === 0) params['feedRateForMinimum'] = need
   const fix =
     list.length > 0
       ? ` ${list[0]!.toUpperCase()}${list.slice(1)} makes a real chip.`
-      : ' No setting of this tool on this machine makes a real chip.'
+      : ` Nothing better with this tool on this machine: an X/Y feed limit of ${need} mm/min ` +
+        `would make a real chip at this spindle speed.`
   return {
     code: 'feeds.rubbing',
     rule: 'finishRubbing',
-    severity: 'warning',
+    severity: fixes.length === 0 ? 'info' : 'warning',
     field: 'spindleSpeed',
     message:
       `Finishing pass rubs: radial chip thinning at the ${num(f.allowance, 3)} mm finishing ` +

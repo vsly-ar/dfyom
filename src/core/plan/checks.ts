@@ -79,7 +79,6 @@ export const PLAN_WARNING_CODES = [
   // DF132 H2: docs/modes/tool-holder.md#findings
   'plan.holder.unknown',
   'plan.holder.shankTooLarge',
-  'feeds.rpmAboveMachine',
   'feeds.rpmBelowMachine',
   'feeds.feedClamped',
   'feeds.rubbing',

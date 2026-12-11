@@ -63,6 +63,8 @@ function suggest(over: Partial<CuttingInput> = {}): CuttingSuggestion {
 const value = (f: Option<{ value: number }>): number => f.unwrap().value
 const codes = (s: CuttingSuggestion) => s.warnings.map((w) => w.code)
 const clamped = (s: CuttingSuggestion) => s.warnings.find((w) => w.code === 'feeds.feedClamped')!
+/** The derivation step ids of a suggested field (DF571: a machine clamp shows there). */
+const steps = (f: CuttingSuggestion['feedRate']) => f.unwrap().derivation.map((d) => d.step)
 
 describe('suggestCutting: data lookup', () => {
   it('flat 6 mm 2F carbide in aluminum, lowest rigidity: n from vc.min, vf from fz.min, ap = apSlot·D·0.3', () => {
@@ -540,10 +542,9 @@ describe('suggestCutting: engagement and chip thinning', () => {
     })
     expect(value(s.feedRate)).toBe(50)
     expect(value(s.spindleSpeed)).toBeCloseTo(50 / 0.05, 6)
-    expect(clamped(s).message).toBe(
-      'Drilling feed limited to the machine maximum (Z); spindle speed lowered with it, so the feed per revolution stays.',
-    )
-    expect(clamped(s).params['chipLoad']).toBeCloseTo(0.05, 9)
+    // DF571: the feed per revolution kept: no finding, the derivation shows the clamp
+    expect(codes(s)).not.toContain('feeds.feedClamped')
+    expect(steps(s.feedRate)).toContain('feedClamp')
   })
 
   it('drill engagement with an end mill (or the reverse) has no data', () => {
@@ -676,9 +677,9 @@ describe('suggestCutting: machine clamps', () => {
     expect(value(s.spindleSpeed)).toBe(24_000)
     expect(value(s.feedRate)).toBeCloseTo(24_000 * 2 * 0.03, 6)
     expect(s.display.unwrap().vc).toBeCloseTo((Math.PI * 3 * 24_000) / 1000, 6)
-    expect(codes(s)).toEqual(['feeds.rpmAboveMachine', 'feeds.powerSkipped'])
-    // DF351: compensated, so a note
-    expect(s.warnings[0]!.severity).toBe('info')
+    // DF571: the suggestion starts at the spindle's max: no finding, the derivation shows it
+    expect(codes(s)).toEqual(['feeds.powerSkipped'])
+    expect(steps(s.spindleSpeed)).toContain('rpmClamp')
   })
 
   it('rpm below the machine (router floor): n = min, fz kept, actual vc too high', () => {
@@ -693,20 +694,10 @@ describe('suggestCutting: machine clamps', () => {
     expect(value(s.feedRate)).toBe(100)
     expect(value(s.spindleSpeed)).toBeCloseTo(100 / (2 * 0.02), 6)
     expect(s.display.unwrap().fz).toBeCloseTo(0.02, 9)
-    expect(codes(s)).toContain('feeds.feedClamped')
     expect(codes(s)).not.toContain('feeds.rubbing')
-    // DF56: the warning says the speed came down and the chip load stayed
-    const w = clamped(s)
-    expect(w.message).toBe(
-      'Feed rate limited to the machine maximum (X/Y); spindle speed lowered with it, so the chip load stays.',
-    )
-    expect(w.params['spindleSpeed']).toBeCloseTo(100 / (2 * 0.02), 6)
-    expect(w.params['suggestedSpindleSpeed']).toBeGreaterThan(w.params['spindleSpeed'] as number)
-    expect(w.params['chipLoad']).toBeCloseTo(0.02, 9)
-    expect(w.params['suggestedChipLoad']).toBeCloseTo(0.02, 9)
-    expect(w.params['chipLoadDrop']).toBe(0)
-    // DF351: the chip load kept: a note
-    expect(w.severity).toBe('info')
+    // DF571: the speed came down and the chip load stayed: no finding, the derivation shows it
+    expect(codes(s)).not.toContain('feeds.feedClamped')
+    expect(steps(s.feedRate)).toContain('feedClamp')
   })
 
   it('feed clamped below the rpm floor: fz drops and the tool rubs', () => {
@@ -730,7 +721,9 @@ describe('suggestCutting: machine clamps', () => {
   it('plunge rate is clamped to the Z maximum', () => {
     const s = suggest({ machine: limits({ maxFeedZ: 50 }) })
     expect(value(s.plungeRate)).toBe(50)
-    expect(codes(s)).toContain('feeds.feedClamped')
+    // DF571: a slower plunge compromises nothing: no finding
+    expect(codes(s)).not.toContain('feeds.feedClamped')
+    expect(steps(s.plungeRate)).toContain('feedClamp')
   })
 
   it('property: n within the machine range and vf ≤ max feed for many inputs', () => {

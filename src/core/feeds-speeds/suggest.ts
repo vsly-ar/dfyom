@@ -236,7 +236,6 @@ export interface Suggested {
 }
 
 export type CuttingWarningCode =
-  | 'feeds.rpmAboveMachine'
   | 'feeds.rpmBelowMachine'
   | 'feeds.feedClamped'
   | 'feeds.rubbing'
@@ -985,7 +984,7 @@ function millAt(
         })
       }
       warnings.push(
-        feedClampedWarning('Feed rate limited to the machine maximum (X/Y)', false, {
+        ...feedClampedWarning('Feed rate limited to the machine maximum (X/Y)', false, {
           vf0,
           vf,
           max: m.maxFeedXY,
@@ -1060,7 +1059,7 @@ function millAt(
       unit: 'mm/min',
     },
   ]
-  let pr = clampZ(pr0, machine, prSteps, warnings)
+  let pr = clampZ(pr0, machine, prSteps)
   let plungeReduced = false
   if (edge !== undefined) {
     ;({ Q, pc } = plungePowerAt(pr))
@@ -1214,7 +1213,7 @@ function drill(c: Ctx): CuttingSuggestion {
         })
       }
       warnings.push(
-        feedClampedWarning('Drilling feed limited to the machine maximum (Z)', true, {
+        ...feedClampedWarning('Drilling feed limited to the machine maximum (Z)', true, {
           vf0,
           vf,
           max: m.maxFeedZ,
@@ -1618,15 +1617,9 @@ function clampRpm(
   if (machine.isNone()) return n0
   const { minSpeed, maxSpeed } = machine.unwrap()
   if (n0 > maxSpeed) {
+    // DF571: the spindle's maximum is where the suggestion starts (the chip load at the rpm the
+    // machine has; only the surface speed is lower): the step shows it, no finding
     steps.push(clampStep('rpmClamp', 'n ≤ spindle.maxSpeed', { n: n0, maxSpeed }, maxSpeed, 'rpm'))
-    // DF351: compensated (the chip load kept, only the surface speed lower): a note, not a warning
-    warnings.push(
-      note(
-        'feeds.rpmAboveMachine',
-        'Spindle speed above the machine maximum: runs at the maximum with the same chip load (lower surface speed).',
-        { suggested: n0, maxSpeed },
-      ),
-    )
     return maxSpeed
   }
   if (n0 < minSpeed) {
@@ -1643,24 +1636,13 @@ function clampRpm(
   return n0
 }
 
-function clampZ(
-  v: number,
-  machine: Option<MachineLimits>,
-  steps: DerivationStep[],
-  warnings: CuttingWarning[],
-): number {
+function clampZ(v: number, machine: Option<MachineLimits>, steps: DerivationStep[]): number {
   if (machine.isNone() || v <= machine.unwrap().maxFeedZ) return v
   const { maxFeedZ } = machine.unwrap()
   steps.push(
     clampStep('feedClamp', 'plungeRate ≤ maxFeedRate.z', { v, maxFeedZ }, maxFeedZ, 'mm/min'),
   )
-  // DF351: a slower plunge compromises nothing: a note
-  warnings.push(
-    note('feeds.feedClamped', 'Plunge rate limited to the machine maximum (Z).', {
-      suggested: v,
-      maxFeedRate: maxFeedZ,
-    }),
-  )
+  // DF571: a slower plunge compromises nothing: the step shows it, no finding
   return maxFeedZ
 }
 
@@ -1717,7 +1699,7 @@ function feedClampedWarning(
     readonly perRev: number
     readonly locked: boolean
   },
-): CuttingWarning {
+): CuttingWarning[] {
   const before = c.vf0 / (c.n0 * c.perRev)
   const after = c.vf / (c.n * c.perRev)
   const drop = Math.max(0, (1 - after / before) * 100)
@@ -1728,17 +1710,20 @@ function feedClampedWarning(
     : c.locked
       ? `the spindle speed is locked, so the ${what} drops by ${Math.round(drop)} %`
       : `the spindle speed stops at the machine minimum, so the ${what} drops by ${Math.round(drop)} %`
-  // DF351: the chip load kept is compensated (a note); a dropped one is a warning (feeds.rubbing
-  // follows when it falls below the data range)
-  return (kept ? note : warn)('feeds.feedClamped', `${lead}; ${ending}.`, {
-    suggested: c.vf0,
-    maxFeedRate: c.max,
-    spindleSpeed: c.n,
-    suggestedSpindleSpeed: c.n0,
-    chipLoad: after,
-    suggestedChipLoad: before,
-    chipLoadDrop: kept ? 0 : drop,
-  })
+  // DF571: the chip load kept is working within the machine (the steps show it): no finding; a
+  // dropped one is a warning (feeds.rubbing follows when it falls below the data range)
+  if (kept) return []
+  return [
+    warn('feeds.feedClamped', `${lead}; ${ending}.`, {
+      suggested: c.vf0,
+      maxFeedRate: c.max,
+      spindleSpeed: c.n,
+      suggestedSpindleSpeed: c.n0,
+      chipLoad: after,
+      suggestedChipLoad: before,
+      chipLoadDrop: drop,
+    }),
+  ]
 }
 
 const warn = (
@@ -1746,18 +1731,6 @@ const warn = (
   message: string,
   params: Record<string, number | string>,
 ): CuttingWarning => ({ code, severity: 'warning', message, params })
-
-/**
- * Hardening DF351 (UX audit 2026-12-08 2 #5): a limit the calculator already worked within (the
- * spindle at its max with the chip load kept, a feed capped with the speed lowered with it) is a
- * note: shown under the Why, dismissible, never counted as a warning.
- * Doc: docs/architecture/feeds-speeds.md#compensated-limits-are-notes-hardening-df351
- */
-const note = (
-  code: CuttingWarningCode,
-  message: string,
-  params: Record<string, number | string>,
-): CuttingWarning => ({ code, severity: 'info', message, params })
 
 function noData(reason: string, params: Record<string, number | string>): CuttingSuggestion {
   return {

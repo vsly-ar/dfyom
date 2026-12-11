@@ -213,7 +213,13 @@ describe('decorative passes 2 (PW15)', () => {
       // the fixture machine's spindle tops out at 30000 rpm
       expect(row.feeds['spindleSpeed']!.value).toBeLessThanOrEqual(30000)
     }
-    expect(warnings().filter((w) => w.code === 'feeds.rpmAboveMachine')).toEqual([])
+    // DF571: the spindle's max is no finding at all (the Why shows the clamp)
+    const decorIds = (['spiral', 'flute'] as const).map((t) => decorPlanOperationId(pocket.id, t))
+    expect(
+      warnings().filter(
+        (w) => decorIds.includes(w.planOperationId ?? '') && w.message.includes('maximum'),
+      ),
+    ).toEqual([])
   })
 
   it('a spiral refuses a flat end mill; a fluting built-in preset sets its size and feeds', async () => {

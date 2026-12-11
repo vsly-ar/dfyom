@@ -2559,7 +2559,6 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.holder.unknown': { default: 'Collet nut size not set' },
   'plan.holder.shankTooLarge': { default: 'Shank too large for the holder' },
-  'feeds.rpmAboveMachine': { default: 'Spindle speed above the max' },
   'feeds.rpmBelowMachine': { default: 'Spindle speed below the min' },
   'feeds.feedClamped': { default: 'Feed limited to the machine max' },
   'feeds.rubbing': { default: 'Tool rubs' },
