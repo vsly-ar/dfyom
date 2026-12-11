@@ -95,7 +95,10 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     p['cutOff'] === true
       ? `This line cuts ${p['kept'] === true ? 'the offcut' : 'a piece'} off the part: it comes loose on the last pass. Hold both sides of the line.`
       : p['offcut'] === true
-        ? 'An offcut is not held and comes loose. Add tabs or make them thicker.'
+        ? // DF544: one finding for all the offcuts a profile leaves loose
+          typeof p['count'] === 'number' && p['count'] > 1
+          ? `${p['count']} offcuts are not held and come loose. Add tabs or make them thicker.`
+          : 'An offcut is not held and comes loose. Add tabs or make them thicker.'
         : `A piece of the part is not held and comes loose${cutFree(p['operations'], name)}. Check the cut that separates it.`,
   // D4: what remains of lowered tabs and which operation to change (design-llm-first.md § DFM in waste)
   'dfm.retainedRemoved': (p, L, name) => {
@@ -139,7 +142,10 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.holeDeep': (p, L) =>
     `The hole is ${L(p['depth'])} deep at Ø${L(p['diameter'])}. It needs pecking or a long drill.`,
   'dfm.slotLeavesStock': (p, L) =>
-    `The slot leaves the stock on every side (stock margin ${L(p['margin'])}, slot width ${L(p['slotWidth'])}), so the tabs hold nothing.`,
+    // DF545: without tabs, the setup holds the part from below
+    p['tabs'] === 0
+      ? `The slot cuts the stock away on every side (stock margin ${L(p['margin'])}, slot width ${L(p['slotWidth'])}). Hold the part from below: tape, vacuum, glue or screws.`
+      : `The slot leaves the stock on every side (stock margin ${L(p['margin'])}, slot width ${L(p['slotWidth'])}), so the tabs hold nothing.`,
   'dfm.slotOpensStock': (p, L) =>
     `The slot runs out of the stock at the ${list(((p['sides'] as readonly string[] | undefined) ?? []).map((s) => SIDE[s] ?? s))} (stock margin ${L(p['margin'])}). The frame still holds the tabs on the other sides.`,
   'dfm.slotNoTool': (p, L) =>
@@ -617,6 +623,12 @@ export const dfmMessages = {
    */
   title: (w: DfmWarning): string =>
     (w.code === 'design.split' ? splitTitle(w.params) : undefined) ??
+    // DF545: no tabs and no frame: the part is held from below
+    (w.code === 'dfm.slotLeavesStock' && w.params['tabs'] === 0 ? 'Held from below' : undefined) ??
+    // DF544: the offcuts a profile leaves loose, counted
+    (w.code === 'dfm.loosePiece' && typeof w.params['count'] === 'number' && w.params['count'] > 1
+      ? `${w.params['count']} offcuts come loose`
+      : undefined) ??
     (DFM_TITLES as Readonly<Record<string, string | undefined>>)[w.code] ??
     UNKNOWN_DFM_TITLE,
   tier: (w: DfmWarning): 'soft' | 'hard' => (w.severity === 'info' ? 'soft' : 'hard'),

@@ -111,6 +111,9 @@ export interface ToolPrefill {
   readonly cornerRadius?: QDto<'length'> | undefined
   /** A chamfer mill's included angle (v0.4 U4). */
   readonly angle?: QDto<'angle'> | undefined
+  /** DF541: a longer tool than the library has (the plan's `noFittingTool` fix). */
+  readonly fluteLength?: QDto<'length'> | undefined
+  readonly overallLength?: QDto<'length'> | undefined
 }
 
 /**
@@ -140,8 +143,10 @@ export function defaultToolValues(
     type,
     diameter,
     cornerRadius: prefill?.cornerRadius ?? qdto('length', re, units),
-    fluteLength: chamfer ? slantLength(diameter, angle, units) : qdto('length', lcf, units),
-    overallLength: qdto('length', oal, units),
+    fluteLength:
+      prefill?.fluteLength ??
+      (chamfer ? slantLength(diameter, angle, units) : qdto('length', lcf, units)),
+    overallLength: prefill?.overallLength ?? qdto('length', oal, units),
     fluteCount: qdto('scalar', '2', units),
     pointAngle: qdto('angle', '118', units),
     angle,

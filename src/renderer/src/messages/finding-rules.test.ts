@@ -31,7 +31,6 @@ const SOURCES = [
 const OWN_CODE: Readonly<Record<string, string>> = {
   roughingWallThin: 'plan.roughingWallThin',
   pointedVBit: 'plan.aid',
-  unresolved: 'plan.toolUnresolved',
   engagement: 'plan.travel.engagement',
   clampHeightUnknown: 'plan.links.clampHeightUnknown',
   holderStock: 'plan.workholding.collision',

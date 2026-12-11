@@ -24,4 +24,4 @@ How far the tool sticks out of the collet and which holder it sits in matter for
 
 ## Starter tools
 
-With an empty tool library no operation has a tool, and the plan shows **No tools**. **Add starter tools** adds a common first set to the Library: a 6 mm and a 3 mm two-flute flat end mill, a 6 mm drill and a 12 mm 90° V-bit (inch projects: ¼″, ⅛″, ¼″ and ½″). The plan is then rebuilt and picks its tools from them; a plan with plan-only edits keeps them, and you choose the tools in the inspector. Edit the tools in the Library to match the ones you own.
+With an empty tool library no operation has a tool, and the plan shows **No tools**. **Add starter tools** adds a common first set to the Library: a 6 mm and a 3 mm two-flute flat end mill, a 6 mm drill and a 12 mm 90° V-bit (inch projects: ¼″, ⅛″, ¼″ and ½″). The drill comes with feeds for softwood, hardwood, plywood and MDF, and plastic (the calculator has no drill data). The plan is then rebuilt and picks its tools from them; a plan with plan-only edits keeps them, and you choose the tools in the inspector. Edit the tools in the Library to match the ones you own.

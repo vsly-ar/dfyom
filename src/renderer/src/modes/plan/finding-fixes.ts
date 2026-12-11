@@ -9,6 +9,7 @@
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { FlatEdit, PassArg } from '../../../../core/plan/passes/edit'
 import type { UnitSystem } from '../../../../core/project/document'
+import { qdto, type ToolPrefill } from '../../library/form'
 import { planMessages } from '../../messages/plan'
 import { feedQuantity, type PlanOperationView } from './model'
 
@@ -108,4 +109,51 @@ export function groupFix(fixes: readonly (FindingFix | undefined)[]): FindingFix
       return true
     })
   return { ...first, edits }
+}
+
+/**
+ * Hardening DF541 (UX audit 3 H4b): the new tool that cures a `plan.toolUnresolved`
+ * `noFittingTool` finding short of a depth (flute or stickout): the closest tool's type and Ø with
+ * a flute of at least the depth needed, rounded up to 5 mm (¼″), the common catalogue steps, and
+ * an overall length that keeps three shank Ø in the collet (10 mm more, at least the closest
+ * tool's). Undefined for other findings.
+ * Doc: docs/modes/plan-v0.2.md#tool-resolution-from-the-design-tool-field
+ */
+export function longerToolPrefill(
+  w: PlanWarning,
+  units: UnitSystem,
+): { readonly prefill: ToolPrefill; readonly flute: string } | undefined {
+  if (w.code !== 'plan.toolUnresolved' || w.rule !== 'noFittingTool') return undefined
+  const p = w.params as Readonly<Record<string, unknown>>
+  const [needed, type, d, oal] = [
+    p['needed'],
+    p['closestType'],
+    p['closestDiameter'],
+    p['closestOverallLength'],
+  ]
+  if (
+    typeof needed !== 'number' ||
+    typeof type !== 'string' ||
+    typeof d !== 'number' ||
+    typeof oal !== 'number'
+  )
+    return undefined
+  const mm = units === 'mm'
+  const step = mm ? 5 : 6.35
+  const up = (v: number) => Math.ceil(v / step - 1e-9) * step
+  const flute = up(needed)
+  const overall = Math.max(oal, up(flute + 3 * d + 10))
+  const text = (v: number) => (mm ? String(Math.round(v)) : String(Math.round((v / 25.4) * 4) / 4))
+  const dText = mm
+    ? String(Math.round(d * 1000) / 1000)
+    : String(Math.round((d / 25.4) * 10000) / 10000)
+  return {
+    flute: `${text(flute)} ${mm ? 'mm' : 'in'}`,
+    prefill: {
+      type: type as ToolPrefill['type'],
+      diameter: qdto('length', dText, units),
+      fluteLength: qdto('length', text(flute), units),
+      overallLength: qdto('length', text(overall), units),
+    },
+  }
 }

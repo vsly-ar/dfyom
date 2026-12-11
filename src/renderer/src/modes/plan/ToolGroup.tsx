@@ -14,9 +14,10 @@ import { NewToolDialog } from '../../library/NewToolDialog'
 import { factLabel, planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
 import { useReplica, useShell } from '../../shell/ShellContext'
-import { Field, InspectorGroup, Select, type FieldMessage } from '../../ui'
+import { Button, Field, Icon, InspectorGroup, Select, type FieldMessage } from '../../ui'
 import { Slot } from './field-slot'
 import { fieldMessages } from './fieldMessages'
+import { longerToolPrefill } from './finding-fixes'
 import { defaultPresetName, findingNames, lengthText, type PlanOperationView } from './model'
 import styles from './Plan.module.css'
 import { toolValues } from './snapshot-values'
@@ -89,6 +90,8 @@ export function ToolGroup({
   if (current !== null && !toolOptions.some((o) => o.value === current.libraryItemId))
     toolOptions.push({ value: current.libraryItemId, label: t.otherTool(current.name) })
   const chosen = suggestions?.find((s) => s.toolLibraryItemId === current?.libraryItemId)
+  // DF541: no tool reaches the depth: New tool… opens pre-filled with a long enough flute
+  const longer = findings.map((w) => longerToolPrefill(w, units)).find((x) => x !== undefined)
   const toolMessages: FieldMessage[] = [
     ...fieldMessages(findings, 'tool', units, findingNames(plan), plan.design.part),
     // RL10: short notes; their sentences are the field's (i)
@@ -132,7 +135,23 @@ export function ToolGroup({
         {current !== null ? (
           <LibraryLink target={{ kind: 'tool', itemId: current.libraryItemId }} />
         ) : null}
-        {!readOnly ? <NewToolDialog units={units} operationKind={kind} onAdded={onAdded} /> : null}
+        {!readOnly ? (
+          <NewToolDialog
+            units={units}
+            operationKind={kind}
+            onAdded={onAdded}
+            {...(longer === undefined
+              ? {}
+              : {
+                  prefill: longer.prefill,
+                  trigger: (
+                    <Button size="sm" icon={<Icon name="add" />}>
+                      {t.newLongerTool(longer.flute)}
+                    </Button>
+                  ),
+                })}
+          />
+        ) : null}
       </div>
       {chosen !== undefined && chosen.reasons.length > 0 ? (
         <ul className={styles['reasons']} aria-label={t.reasons}>
