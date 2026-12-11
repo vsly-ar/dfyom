@@ -17,12 +17,15 @@ import {
   FieldInput,
   SegmentedControl,
 } from '../../ui'
-import { useShell } from '../ShellContext'
+import { useReplica, useShell } from '../ShellContext'
+import { startFromFile } from './start-from-file'
 import styles from './Project.module.css'
 
 export function ProjectDialogs(): React.JSX.Element | null {
-  const { files } = useShell()
+  const shell = useShell()
+  const { files } = shell
   const dialog = useStore(files, (s) => s.dialog)
+  const hasProject = useReplica().status === 'open'
   const closeDialog = useStore(files, (s) => s.closeDialog)
   // only the dialog that closes: a confirmation's action may already have opened the next one
   const onOpenChange = (open: boolean) => {
@@ -73,18 +76,56 @@ export function ProjectDialogs(): React.JSX.Element | null {
         <Dialog
           open
           onOpenChange={onOpenChange}
-          title={m.failed[dialog.title]}
+          title={
+            dialog.file === undefined
+              ? m.failed[dialog.title]
+              : m.failed.openFile(nameOf(dialog.file))
+          }
           footer={
             <DialogClose>
-              <Button>{m.failed.close}</Button>
+              <Button>{hasProject ? m.failed.close : m.failed.closeNone}</Button>
             </DialogClose>
           }
         >
           <ErrorMessage error={dialog.error} />
         </Dialog>
       )
+    case 'notProject':
+      return (
+        <Dialog
+          open
+          onOpenChange={onOpenChange}
+          title={m.notProject.title(nameOf(dialog.file))}
+          description={m.notProject.about}
+          about={{ label: m.notProject.info, more: { article: 'import' } }}
+          footer={
+            <>
+              <DialogClose>
+                <Button>{m.notProject.close}</Button>
+              </DialogClose>
+              <Button
+                variant="primary"
+                icon={<Icon name="import" />}
+                onClick={() => {
+                  const path = dialog.file
+                  closeDialog()
+                  if (!hasProject) return void startFromFile(shell, path)
+                  const ui = shell.ui.getState()
+                  ui.setMode('design')
+                  ui.requestImport({ path })
+                }}
+              >
+                {m.notProject.import[dialog.fileKind]}
+              </Button>
+            </>
+          }
+        />
+      )
   }
 }
+
+/** The file's name without its folder. */
+const nameOf = (file: string) => file.split(/[\\/]/).pop() ?? file
 
 function NewProjectDialog({
   onOpenChange,

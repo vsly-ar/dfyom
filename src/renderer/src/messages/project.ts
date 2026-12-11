@@ -135,7 +135,20 @@ export const projectMessages = {
     open: 'The project could not be opened',
     save: 'The project could not be saved',
     create: 'The project could not be created',
+    /** UX audit 3 M10: the file named. */
+    openFile: (name: string) => `${name} could not be opened`,
     close: 'Back to the project',
+    /** With no project open there is none to go back to. */
+    closeNone: 'Close',
+  },
+  /** UX audit 3 M10: Open project on a model or drawing (docs/conventions/ui.md#project-files). */
+  notProject: {
+    title: (name: string) => `${name} is not a project`,
+    info: 'About importing',
+    about:
+      'A model or drawing is imported into a project: as a reference model, or as shapes. Without a project open, a new one is started from the file.',
+    import: { model: 'Import as reference…', drawing: 'Import drawing…' },
+    close: 'Close',
   },
   shortcuts: {
     title: 'Keyboard shortcuts',

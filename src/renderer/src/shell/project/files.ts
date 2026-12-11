@@ -12,6 +12,7 @@ import { isIncompatibleProject } from '../../../../core/project/layout'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { CallReply, PreloadApi, RecentProjectView } from '../../../../shared/preload-api'
 import type { ReplicaState } from '../../state/replica'
+import { importKindOf } from '../../modes/design/import-kind'
 
 /** A lock of another computer's instance can be taken over after this long (persistence.md#lock). */
 export const LOCK_RETRY_MS = 2 * 60 * 1000
@@ -43,7 +44,11 @@ export type FilesDialog =
       readonly kind: 'error'
       readonly title: 'open' | 'save' | 'create'
       readonly error: AppErrorData
+      /** The file that did not open (UX audit 3 M10: named in the title). */
+      readonly file?: string
     }
+  /** UX audit 3 M10: Open project on a model or drawing offers to import it instead. */
+  | { readonly kind: 'notProject'; readonly file: string; readonly fileKind: 'model' | 'drawing' }
 
 export interface RecoverableView {
   readonly key: string
@@ -161,7 +166,14 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
         set({ dialog: { kind: 'incompatible', file, error: e } })
         return false
       }
-      set({ dialog: { kind: 'error', title: kind === 'recover' ? 'open' : kind, error: e } })
+      set({
+        dialog: {
+          kind: 'error',
+          title: kind === 'recover' ? 'open' : kind,
+          error: e,
+          ...(kind === 'open' && file !== null ? { file } : {}),
+        },
+      })
       return false
     }
 
@@ -201,6 +213,11 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
         await get().openFile(file)
       },
       async openFile(file) {
+        const fileKind = importKindOf(file)
+        if (fileKind === 'model' || fileKind === 'drawing') {
+          set({ dialog: { kind: 'notProject', file, fileKind } })
+          return
+        }
         await opening('open', file, () => bridge.window.openProject('project.open', { file }))
       },
       async save() {

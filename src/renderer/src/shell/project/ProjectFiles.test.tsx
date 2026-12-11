@@ -367,6 +367,66 @@ describe('project files', () => {
     expect(document.title).toBe('Bracket — Edited')
   })
 
+  // UX audit 3 M10 (docs/conventions/ui.md#project-files)
+  it('Open project on a model offers to import it: with no project it starts one from the file', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('project.recovery.list', () => ok({ projects: [] }))
+    bridge.handle('project.create', async (args) => {
+      bridge.bind(await designDispatcher((args as { name: string }).name, 'mm'), 'p2')
+      return ok({ key: 'p2', revision: 0 })
+    })
+    bridge.handle('design.reference.import', () =>
+      ok({ sourceUnit: 'mm', bodies: [{ name: 'tray', triangles: 12, size: [100, 60, 20] }] }),
+    )
+    const openProject = vi.spyOn(bridge.window, 'openProject')
+    const { user } = renderApp(bridge)
+    await screen.findByRole('button', { name: 'Import model…' })
+    bridge.setFileChoice({ open: '/jobs/tray.stl' })
+    act(() => bridge.emitMenu('project.open'))
+    const dialog = await screen.findByRole('dialog', { name: 'tray.stl is not a project' })
+    expect(openProject).not.toHaveBeenCalledWith('project.open', expect.anything())
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: 'Import as reference…' }))
+    expect(await screen.findByRole('dialog', { name: 'Import tray.stl' })).toBeVisible()
+    expect(bridge.calls.find((c) => c.name === 'project.create')?.args).toEqual({
+      name: 'tray',
+      unitSystem: 'mm',
+    })
+  })
+
+  it('Open project on a drawing with a project open imports it there; a failed open names the file (M10)', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('project.recovery.list', () => ok({ projects: [] }))
+    bridge.handle('project.open', () =>
+      errorReply({
+        code: 'input.malformed',
+        message: 'not a project file',
+        issues: [],
+        frames: [],
+      }),
+    )
+    const { user, shell } = renderApp(bridge)
+    await screen.findByRole('button', { name: 'Import model…' })
+    // no project: the error names the file, and there is no project to go back to
+    bridge.setFileChoice({ open: '/p/lid.dfyom' })
+    act(() => bridge.emitMenu('project.open'))
+    const failed = await screen.findByRole('dialog', { name: 'lid.dfyom could not be opened' })
+    await user.click(within(failed).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(failed).not.toBeInTheDocument())
+    // a project open: a drawing goes to its import
+    bridge.bind(fixtureDispatcher('Bracket'), 'p1', { file: '/p/b.dfyom' })
+    await screen.findByRole('dialog', { name: 'Stock' })
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    bridge.setFileChoice({ open: '/p/plate.dxf' })
+    act(() => bridge.emitMenu('project.open'))
+    const offer = await screen.findByRole('dialog', { name: 'plate.dxf is not a project' })
+    await user.click(within(offer).getByRole('button', { name: 'Import drawing…' }))
+    // the partless project: the drawing waits for the Stock dialog (H1)
+    expect(await screen.findByRole('dialog', { name: 'Stock' })).toBeVisible()
+    expect(shell.ui.getState().mode).toBe('design')
+  })
+
   it('lists the keyboard shortcuts (Help menu and ?)', async () => {
     const bridge = createFakeBridge()
     bridge.handle('project.recovery.list', () => ok({ projects: [] }))
