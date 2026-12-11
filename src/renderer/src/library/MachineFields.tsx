@@ -1,7 +1,8 @@
 // The machine form, shared by the Library window's editor (`full`: adds acceleration, motion
 // planning `$11`/`$12`, steps per mm and notes, in three tabs Machine / Motion / Spindle, DF110)
 // and the quick "New machine…" dialog (`quick`: the v0.1 fields, the Z height of DF68 and, since
-// DF562, the acceleration with DF570's assumed value as its placeholder; no tabs).
+// DF562, the acceleration with DF570's assumed value as its placeholder; no tabs); Run's Machine
+// settings (`run`: what Run uses, the acceleration too since DF581).
 // The Spindle tab ends with the holder (collet nut and body, DF132 H1), in the full form only.
 // GRBL controller and manual tool change are fixed values (library.md#machine).
 // Docs: docs/conventions/ui-library-window.md#layout, L4;
@@ -759,6 +760,8 @@ export function MachineFields({
         {toolChangeGroup}
         {toolSetterGroup}
         {maxFeed}
+        {/* DF581: what the virtual machine and the estimate use, the assumed value when empty */}
+        {acceleration}
         {spindleGroup}
       </>
     )
