@@ -367,6 +367,12 @@ test('DF560: a Bottom setup is shown bottom up, with its chip @plan', async ({ d
     await page.screenshot({ path: `${shots}/m7-bottom.png` })
   }
 
+  // DF580: Escape in the 3D view clears the selected setup (ux "Also seen": it kept it)
+  await expect(setupRow(/^2\. Bottom/)).toHaveAttribute('aria-pressed', 'true')
+  await viewport.focus()
+  await page.keyboard.press('Escape')
+  await expect(setupRow(/^2\. Bottom/)).toHaveAttribute('aria-pressed', 'false')
+
   await pick(/^1\. Top/)
   await expect(viewport).not.toHaveAttribute('data-posed', '')
   await expect(chip).toHaveCount(0)

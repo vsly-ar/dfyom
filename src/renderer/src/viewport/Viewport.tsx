@@ -889,8 +889,10 @@ export function Viewport({
     if (key.kind === 'escape') {
       if (pick) return // handled by the document listener
       if (measureOn) return // handled by the document listener (DF21)
+      // DF580: a mode without a selection handler (plan) clears its selection on the window
+      if (!onSelect) return
       e.preventDefault()
-      onSelect?.(null)
+      onSelect(null)
       return
     }
     const c = controls.current

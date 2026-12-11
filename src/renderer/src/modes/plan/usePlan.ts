@@ -6,6 +6,7 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { useLibraryVersion, useShell, useUi } from '../../shell/ShellContext'
+import { escapeTakenOnlyByTooltip } from '../../ui'
 import { activeJob } from '../run/machine-state'
 import { useRunStore } from '../run/run-store'
 import { chosenPlan, currentSetup } from './model'
@@ -51,6 +52,43 @@ export function usePlanSelection(): [string | null, (id: string | null) => void]
       [select, store],
     ),
   ]
+}
+
+/** An open layer that owns Escape (a dialog, menu or list), as the Clones draft's Escape skips. */
+const ESCAPE_LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+
+/**
+ * DF580: `Escape` clears the plan selection (operation or setup) wherever focus is, as the design
+ * navigator's and the viewport's Escape do (ui.md § Selection and picking): not in a text field,
+ * not while a dialog, menu or list is open, and not when another handler took the key first (a
+ * drag, a pick, the measure tool, a field's adjust panel). The window's setup stays (`remember`).
+ */
+export function usePlanEscape(): void {
+  const selected = useUi((s) => s.selection.plan)
+  const [, select] = usePlanSelection()
+  const store = usePlanStore()
+  useEffect(() => {
+    if (selected === null) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || (e.defaultPrevented && !escapeTakenOnlyByTooltip(e))) return
+      // a pick in the setup inspector (alignment point, bed hole) ends first, on its own listener
+      const picks = store.getState()
+      if (picks.pickingAlignment !== undefined || picks.bedHolePick !== undefined) return
+      const t = e.target
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLTextAreaElement ||
+        t instanceof HTMLSelectElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      )
+        return
+      if (document.querySelector(ESCAPE_LAYER) !== null) return
+      e.preventDefault()
+      select(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selected, select, store])
 }
 
 /** The setup the window previews and exports (`currentSetup`). */

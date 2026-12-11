@@ -64,12 +64,14 @@ import styles from './Plan.module.css'
 import { NavigatorSection } from './NavigatorSection'
 import { SetupList } from './SetupList'
 import { planTotals } from './ToolChanges'
-import { useChosenPlan, useCurrentSetup, useLibraryItems } from './usePlan'
+import { useChosenPlan, useCurrentSetup, useLibraryItems, usePlanEscape } from './usePlan'
 
 const m = planMessages
 
 export function PlanNavigator({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const [plan, choose] = useChosenPlan(doc)
+  // DF580: Escape clears the plan selection (an operation or a setup)
+  usePlanEscape()
   const call = usePlanCommand()
   const machines = useLibraryItems('machine')
 

@@ -156,6 +156,31 @@ describe('Setup panel', () => {
     await expectNoAxeViolations()
   })
 
+  it('Escape clears the selected setup or operation, after an open menu (DF580)', async () => {
+    const t = await renderSetups()
+    // a setup: Escape on its row clears it; the window keeps showing Top
+    await t.user.click(t.setupRows()[1]!)
+    await within(t.inspector()).findByRole('heading', { name: 'Setup' })
+    await t.user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(within(t.inspector()).queryByRole('heading', { name: 'Setup' })).toBeNull(),
+    )
+    expect(t.setupRows()[1]).toHaveTextContent('Shown in the viewport and exported')
+    // an operation: an open menu takes the first Escape, the second clears the selection
+    const op = within(t.opsOf('Top')).getAllByRole('button', { name: /^Profile/ })[0]!
+    await t.user.click(op)
+    await waitFor(() => expect(op).toHaveAttribute('aria-pressed', 'true'))
+    await openMenu(t, op)
+    await screen.findByRole('menu')
+    await t.user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(op).toHaveAttribute('aria-pressed', 'true')
+    // with focus away from the navigator (the body), Escape still clears
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await t.user.keyboard('{Escape}')
+    await waitFor(() => expect(op).toHaveAttribute('aria-pressed', 'false'))
+  })
+
   it('reorders setups from their menu and with Alt+↑/↓; ↑/↓ move the focus over every row', async () => {
     const t = await renderSetups()
     const [bottom, top] = t.plan().setups
@@ -935,6 +960,8 @@ describe('Alignment aids and picking points', () => {
     )
     await t.user.keyboard('{Escape}')
     await waitFor(() => expect(probe.scene?.alignmentTargets).toBeUndefined())
+    // DF580: that Escape ended the pick only; the setup stays selected
+    expect(within(t.inspector()).getByRole('heading', { name: 'Setup' })).toBeInTheDocument()
   })
 })
 

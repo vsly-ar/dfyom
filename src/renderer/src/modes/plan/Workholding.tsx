@@ -1250,7 +1250,9 @@ function BedBoltHole({
   useEffect(() => {
     if (!picking) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') store.getState().pickBedHole(undefined)
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      store.getState().pickBedHole(undefined)
     }
     window.addEventListener('keydown', onKey)
     return () => {
