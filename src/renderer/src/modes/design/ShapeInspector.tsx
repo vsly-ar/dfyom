@@ -531,11 +531,14 @@ export function ItemQuantity({
   for (const seg of path) q = (q as Record<string | number, unknown> | undefined)?.[seg]
   const dto = q as QuantityDTO | undefined
   // DF321: while a handle drags this value, the field shows where it is now, valid or not
-  const preview = useUi((s) => s.shapePreview)
-  const dragged =
-    preview?.shapeId === ctx.shape.id && preview.index === ctx.index
+  // DF519: the field reads its own number out of the preview, so a drag frame re-renders only the
+  // fields whose number moved (a 160-segment path's whole list took ≈ 270 ms a frame)
+  const dragged = useUi((s) => {
+    const preview = s.shapePreview
+    return preview?.shapeId === ctx.shape.id && preview.index === ctx.index
       ? numberAtPath(preview.item, path)
       : undefined
+  })
   const kind = KIND_OF[String(path[0])] ?? 'length'
   const unitKind = kind === 'angle' ? 'angle' : kind === 'scalar' ? 'scalar' : 'length'
   // DF482: a command error is about the refused text; once the field's own text does not read,

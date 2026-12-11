@@ -1435,6 +1435,58 @@ describe('shape curves (DF456, DF458/DF479)', () => {
     expect(item().fillets ?? []).toEqual([])
   })
 
+  it('DF519: a memoised row acts on the path as it is now, not as it last rendered', async () => {
+    const { user, shape, addShape, project, part } = await renderShapes()
+    await addShape('Path')
+    await threeLines(user)
+    await addSegment(user)
+    const item = () => shape().items[0] as unknown as Path
+    // row 4 selected; segment 1's end changes from outside the list (an agent, another window):
+    // row 4 shows what it did, so it is not rendered again
+    await user.click(within(inspector()).getByRole('button', { name: /^Segment 4: / }))
+    const segments = () =>
+      item().segments.map((x, k) => ({
+        kind: x.kind,
+        to: k === 0 ? ['33', x.to[1]!.source] : x.to.map((q) => q.source),
+      }))
+    await project.call('design.shape.item.update', {
+      partId: part().id,
+      shapeId: shape().id,
+      index: 0,
+      segments: segments(),
+    })
+    await waitFor(() => expect(field('Segment 1 End X')).toHaveValue('33'))
+    // row 4's type, then its menu: each keeps segment 1's new end
+    await pressKey(user, within(inspector()).getByRole('combobox', { name: 'Segment 4 Type' }))
+    await user.click(await screen.findByRole('option', { name: 'Arc' }))
+    await waitFor(() => expect(item().segments[3]!.kind).toBe('arc'))
+    expect(item().segments[0]!.to[0]!.source).toBe('33')
+    await project.call('design.shape.item.update', {
+      partId: part().id,
+      shapeId: shape().id,
+      index: 0,
+      segments: item().segments.map((x, k) =>
+        k === 0
+          ? { kind: x.kind, to: ['34', x.to[1]!.source] }
+          : {
+              ...x,
+              to: x.to.map((q) => q.source),
+              ...('radius' in x ? { radius: (x as { radius: Q }).radius.source } : {}),
+            },
+      ),
+    })
+    await waitFor(() => expect(field('Segment 1 End X')).toHaveValue('34'))
+    const list = within(inspector()).getByRole('list', { name: /Segments of Path 1/ })
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(list).getAllByRole('listitem', { hidden: true })[3]!,
+    })
+    const menu = await screen.findByRole('menu', { name: 'Actions for segment 4' })
+    await user.click(within(menu).getByRole('menuitem', { name: /^Remove segment 4/ }))
+    await waitFor(() => expect(item().segments).toHaveLength(3))
+    expect(item().segments[0]!.to[0]!.source).toBe('34')
+  })
+
   it('DF518: the Start row has Make smooth where a Curve leaves a closed path’s start', async () => {
     const { user, shape, addShape } = await renderShapes()
     await addShape('Path')

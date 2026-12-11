@@ -6,10 +6,11 @@
 // Doc: docs/conventions/ui.md#shape-editor, docs/modes/design-v0.3.md#shape-definition
 import { useContext, useState } from 'react'
 import { Quantity } from '../../../../core/quantity/quantity'
-import type { ShapeSegment } from '../../../../core/design/shape.dto'
+import type { ShapeItem, ShapeItemDTO, ShapeSegment } from '../../../../core/design/shape.dto'
 import { fail, Ok, type AppResult } from '../../../../shared/result'
 import { shapeMessages } from '../../messages/shape'
-import { useUi } from '../../shell/ShellContext'
+import { useShell, useUi } from '../../shell/ShellContext'
+import type { ShapePreview } from '../../state/ui-store'
 import { HelpTipView, QuantityInput, Tooltip, type FieldMessage, type StepKind } from '../../ui'
 import { defaultPrecision } from '../../ui/QuantityInput/reading'
 import styles from './Design.module.css'
@@ -22,6 +23,7 @@ import {
   segmentGeometry,
   sweepInRange,
   type AngleReference,
+  type SegmentGeometry,
 } from './segment-size'
 import { carryControlSources, dragSource, itemNumbers, itemSources } from './shape-model'
 
@@ -42,6 +44,35 @@ const sweep = (q: Quantity): AppResult<Quantity> =>
     : fail('model.invariant', 'out of range', {
         issues: [{ path: ['exact'], rule: 'sweepRange', message: t.sweepRange }],
       })
+
+type PathNumbers = Extract<ShapeItem<number>, { kind: 'path' }>
+
+/** DF519: each path's segment geometry, computed once for all its rows. */
+const geometries = new WeakMap<PathNumbers, SegmentGeometry[]>()
+function geometryOf(path: PathNumbers): SegmentGeometry[] {
+  let g = geometries.get(path)
+  if (g === undefined) geometries.set(path, (g = segmentGeometry(path)))
+  return g
+}
+/** DF519: a stored item's numbers, read once for all its rows. */
+const numbers = new WeakMap<ShapeItemDTO, ReturnType<typeof itemNumbers>>()
+function pathNumbers(dto: ShapeItemDTO): ReturnType<typeof itemNumbers> {
+  if (!numbers.has(dto)) numbers.set(dto, itemNumbers(dto))
+  return numbers.get(dto)
+}
+/** The dragged path of this item, while a handle drags it. */
+function draggedPath(preview: ShapePreview | null, ctx: ItemEditContext): PathNumbers | undefined {
+  return preview?.shapeId === ctx.shape.id &&
+    preview.index === ctx.index &&
+    preview.item.kind === 'path'
+    ? preview.item
+    : undefined
+}
+/** What row `k`'s sizes read: its segment, its geometry and the geometry before it (a turn). */
+function rowKey(path: PathNumbers, k: number): string {
+  const g = geometryOf(path)
+  return JSON.stringify([path.segments[k], g[k - 1], g[k]])
+}
 
 /** What one typed size changes: the segment's end point, radius (source as typed) and Large arc. */
 interface SizeEdit {
@@ -69,20 +100,28 @@ export function SegmentSizeFields({
   tipId(tip: SizeTip): string
 }): React.JSX.Element | null {
   const dto = ctx.dto
-  // DF321: while a handle drags, the sizes follow the dragged item
-  const preview = useUi((s) => s.shapePreview)
-  const dragged =
-    preview?.shapeId === ctx.shape.id && preview.index === ctx.index ? preview.item : undefined
-  const path = dragged ?? itemNumbers(dto)
+  const { ui } = useShell()
+  // DF321: while a handle drags, the sizes follow the dragged item. DF519: the row subscribes to
+  // what its sizes read (its segment and the one before, for a turn), so a drag frame re-renders
+  // only the rows next to the moved point; the path's geometry is computed once a frame, not per row
+  const draggedRow = useUi((s) => {
+    const item = draggedPath(s.shapePreview, ctx)
+    return item === undefined ? undefined : rowKey(item, k)
+  })
+  const path =
+    (draggedRow === undefined ? undefined : draggedPath(ui.getState().shapePreview, ctx)) ??
+    pathNumbers(dto)
   if (dto.kind !== 'path' || path?.kind !== 'path') return null
   const seg = path.segments[k]
   if (seg === undefined) return null
-  const geometry = segmentGeometry(path)
+  const geometry = geometryOf(path)
   const g = geometry[k]!
   const num = k + 1
 
   /** The segment list with segment `k` changed by `edit` (its end point in its written unit). */
   const send = (edit: SizeEdit, key: string, source: string, gesture?: string) => {
+    // DF519: the stored item as it is now (a memoised row may have rendered before the last edit)
+    const dto = ctx.dto as Extract<ShapeItemDTO, { kind: 'path' }>
     const sources = structuredClone(itemSources(dto)) as Extract<
       ReturnType<typeof itemSources>,
       { kind: 'path' }

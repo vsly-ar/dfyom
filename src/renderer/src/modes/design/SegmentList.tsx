@@ -12,7 +12,16 @@
 // queries): narrow, X and Y go under the type; a cell's messages span the row (DF471). Every
 // commit is one `design.shape.item.update` of the segment (or fillet) list.
 // Doc: docs/conventions/ui.md#shape-editor, docs/modes/design-v0.3.md#shape-definition
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
 import type { ShapeSegment } from '../../../../core/design/shape.dto'
 import { maxCornerRadius, smoothingOf } from '../../../../core/design/shape-items'
 import { smoothArcRadius, SMOOTH_SWEEP_MAX_DEG } from '../../../../core/geometry/2d/clothoid'
@@ -20,6 +29,7 @@ import { lengthText } from '../../messages/shape'
 import { joinAt, joinState, makeSmooth } from '../../viewport/bezier-handles'
 import { isMarkedCorner, markCorner } from '../../viewport/corner-marks'
 import { designMessages } from '../../messages/design'
+import type { SegmentEntry } from '../../state/ui-store'
 import { shapeMessages } from '../../messages/shape'
 import { useShell, useUi } from '../../shell/ShellContext'
 import {
@@ -150,6 +160,12 @@ export function SegmentList({
     onMove: (from, to) => moveRow(from, to),
   })
   const { attachList } = reorder
+  // DF519: rows are memoised on what they show (`rowSig`); a row kept from an earlier render acts
+  // through the latest render's context and actions, never through what it closed over then
+  // (a holder of the component's own, not a ref: the render writes it before its rows render)
+  const [latest] = useState(() => new Latest())
+  const live = useMemo(() => liveContext(() => latest.get().ctx), [latest])
+  const L = (): RowApi => latest.get().api
   if (dto.kind !== 'path' || path?.kind !== 'path' || src?.kind !== 'path') return null
   const fillets: Fillet[] = (src.fillets ?? []).map((f) => ({ ...f }))
   const label = it.itemLabel('path', ctx.index + 1)
@@ -291,18 +307,7 @@ export function SegmentList({
       {
         label: t.makeSmooth,
         disabled: smooth,
-        onSelect: () => {
-          const after = makeSmooth(path, k)
-          if (after === undefined) return
-          // a smooth join has no corner: its fillet goes in the same edit (filletNoCorner)
-          const v = endVertex(path, k)
-          const update = dragUpdate(dto, path, after, CONTROL_STEP_MM)
-          ctx.send(
-            fillets.some((f) => f.vertex === v)
-              ? { ...update, fillets: remapFillets((x) => (x === v ? undefined : x)) }
-              : update,
-          )
-        },
+        onSelect: () => L().makeSmoothAt(k),
       },
       {
         label: t.makeCorner,
@@ -312,20 +317,42 @@ export function SegmentList({
       'separator',
     ]
   }
+  const makeSmoothAt = (k: number) => {
+    const after = makeSmooth(path, k)
+    if (after === undefined) return
+    // a smooth join has no corner: its fillet goes in the same edit (filletNoCorner)
+    const v = endVertex(path, k)
+    const update = dragUpdate(dto, path, after, CONTROL_STEP_MM)
+    ctx.send(
+      fillets.some((f) => f.vertex === v)
+        ? { ...update, fillets: remapFillets((x) => (x === v ? undefined : x)) }
+        : update,
+    )
+  }
   /** Row `k`'s context menu (DF70): move up / down, remove. */
   const rowMenu = (k: number): MenuEntry[] => {
     const num = k + 1
     return [
       ...joinEntries(k),
-      { label: t.moveUp(num), shortcut: 'Alt+↑', disabled: k === 0, onSelect: () => step(k, -1) },
+      {
+        label: t.moveUp(num),
+        shortcut: 'Alt+↑',
+        disabled: k === 0,
+        onSelect: () => L().step(k, -1),
+      },
       {
         label: t.moveDown(num),
         shortcut: 'Alt+↓',
         disabled: k === n - 1,
-        onSelect: () => step(k, 1),
+        onSelect: () => L().step(k, 1),
       },
       'separator',
-      { label: t.remove(num), shortcut: 'Delete', danger: true, onSelect: () => removeRow(k) },
+      {
+        label: t.remove(num),
+        shortcut: 'Delete',
+        danger: true,
+        onSelect: () => L().removeRow(k),
+      },
     ]
   }
   const onNumberKey = (e: KeyboardEvent<HTMLButtonElement>, k: number) => {
@@ -366,11 +393,6 @@ export function SegmentList({
         ctx.errors?.byField.get(`fillets.${at}.radius`) ??
         vertexError)
     const fieldLabel = row < 0 ? it.startFillet : t.cell(row + 1, t.fillet)
-    const turnOn = () => {
-      const item = itemNumbers(dto)
-      const max = item === undefined ? undefined : maxCornerRadius(item, vertex)
-      setFillet(vertex, newFilletRadius(max, ctx.part.units))
-    }
     const content = (
       <div className={styles['filletPopover']} data-help-article="shape-editor#fillets">
         <span className={styles['filletSwitch']}>
@@ -379,12 +401,14 @@ export function SegmentList({
             label={fieldLabel}
             hideLabel
             checked={on}
-            onCheckedChange={(v) => (v ? turnOn() : setFillet(vertex, undefined))}
+            onCheckedChange={(v) =>
+              v ? L().turnOnFillet(vertex) : L().setFillet(vertex, undefined)
+            }
           />
         </span>
         {on ? (
           <ItemQuantity
-            ctx={ctx}
+            ctx={live}
             path={['fillets', fi, 'radius']}
             stepKind="small"
             label={fieldLabel}
@@ -408,9 +432,9 @@ export function SegmentList({
             illustration={<FieldIcon name="corner" />}
             messages={error ? [{ id: 'error:fillet', severity: 'error', text: error }] : []}
             {...(ctx.refused?.key === newFilletKey(vertex) ? { pending: ctx.refused.source } : {})}
-            onRevert={ctx.revert}
+            onRevert={live.revert}
             onCommit={(v) => {
-              if (v !== undefined) setFillet(vertex, v.source)
+              if (v !== undefined) L().setFillet(vertex, v.source)
             }}
           />
         )}
@@ -422,7 +446,7 @@ export function SegmentList({
         {on ? (
           // DF479: Smoothing under the radius (smooth corners, shape-curves.md § 2)
           <SmoothingField
-            ctx={ctx}
+            ctx={live}
             path={['fillets', fi, 'smooth']}
             label={t.smoothingOf(fieldLabel)}
             shownLabel={t.smoothing}
@@ -460,6 +484,296 @@ export function SegmentList({
       return undefined
     const r = smoothArcRadius(circle.sweep, s, circle.radius * Math.tan(circle.sweep / 2))
     return t.minRadius(lengthText(r, ctx.part.units))
+  }
+
+  /** Row `k` (DF519: rendered only when its `rowSig` changed; its actions go through `L()`). */
+  const renderRow = (k: number): React.JSX.Element => {
+    const s = segments[k]!
+    const num = k + 1
+    const name = t.row(num)
+    const vertex = endVertex(path, k)
+    // an open path has no fillet at its end; vertex 0 is the start row's with a closing line
+    const filletable = (path.closed || k < n - 1) && !(vertex === 0 && closingLine)
+    const f = filletable ? fillet(k, vertex, name) : null
+    const bad =
+      ctx.errors !== undefined &&
+      [...ctx.errors.byField.keys()].some((p) => p.startsWith(`segments.${k}.`))
+    // a Curve row (DF456) has no size: its end point and control points
+    const curve = s.kind === 'bezier'
+    const bySize = !curve && modeOf(k) === 'size'
+    const sizeFields = bySize ? (
+      <SegmentSizeFields
+        ctx={live}
+        k={k}
+        angle={entry.angle}
+        onAngleChange={(angle) => L().setEntry({ angle })}
+        prefix={(tip, text) => (
+          <Prefix tip={tip} tipId={tipId}>
+            {text}
+          </Prefix>
+        )}
+        tipId={(tip) => tipId(tip)}
+      />
+    ) : null
+    return (
+      <ContextMenu
+        key={k}
+        label={t.actions(num)}
+        items={rowMenu(k)}
+        onCloseAutoFocus={(e) => {
+          // back to the row's number (a removal or a move focuses its own)
+          e.preventDefault()
+          numbers.current.get(Math.min(k, L().count - 1))?.focus()
+        }}
+      >
+        <li
+          ref={(el) => {
+            if (el) rows.current.set(k, el)
+            else rows.current.delete(k)
+          }}
+          {...reorder.itemProps(k)}
+          className={styles['segRow']}
+          data-kind={s.kind}
+          data-mode={modeOf(k)}
+          data-selected={selected === k ? '' : undefined}
+          data-invalid={bad ? '' : undefined}
+          onFocus={() => {
+            if (selected === k) return
+            focusSelected.current = k
+            L().onSelect(k)
+          }}
+          onContextMenu={() => {
+            if (selected !== k) L().onSelect(k)
+          }}
+        >
+          <RowStrip>
+            <DragGrip
+              title={designMessages.reorder.grip}
+              className={styles['segGrip']}
+              onPointerDown={(e) => L().grip(k, e)}
+            />
+            <button
+              type="button"
+              ref={(el) => {
+                if (el) numbers.current.set(k, el)
+                else numbers.current.delete(k)
+              }}
+              className={styles['segNumber']}
+              aria-label={`${name}: ${t.types[s.kind]}`}
+              aria-pressed={selected === k}
+              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete Shift+F10"
+              onClick={() => L().onSelect(k)}
+              onKeyDown={(e) => L().onNumberKey(e, k)}
+            >
+              {num}
+            </button>
+            <span className={styles['segType']}>
+              <Select
+                aria-label={t.cell(num, t.type)}
+                aria-describedby={tipId('type')}
+                options={SEGMENT_KINDS.map((v) => ({
+                  value: v,
+                  label: t.types[v],
+                }))}
+                value={s.kind}
+                onValueChange={(kind) => L().retype(k, kind)}
+              />
+            </span>
+            <span className={styles['segActions']}>
+              {curve ? null : (
+                <IconButton
+                  label={t.bySize(num)}
+                  icon={<Icon name="measure" />}
+                  pressed={bySize}
+                  onClick={() => L().setMode(k, bySize ? 'coords' : 'size')}
+                />
+              )}
+              {f?.toggle}
+              <IconButton
+                label={t.remove(num)}
+                icon={<Icon name="delete" />}
+                onClick={() => L().removeRow(k)}
+              />
+            </span>
+            {sizeFields ?? (
+              <div className={styles['segCoords']}>
+                <Coord
+                  ctx={live}
+                  path={['segments', k, 'to', 0]}
+                  prefix={t.short.x}
+                  label={t.cell(num, t.x)}
+                  tip="end"
+                  tipId={tipId}
+                />
+                <Coord
+                  ctx={live}
+                  path={['segments', k, 'to', 1]}
+                  prefix={t.short.y}
+                  label={t.cell(num, t.y)}
+                  tip="end"
+                  tipId={tipId}
+                />
+              </div>
+            )}
+            {s.kind === 'arc' ? (
+              <div className={styles['segArc']}>
+                {bySize ? (
+                  // DF473: by size, R keeps the sweep (the end point follows)
+                  <span className={styles['segField']} aria-describedby={tipId('radius')}>
+                    <Prefix tip="radius" tipId={tipId}>
+                      {t.short.radius}
+                    </Prefix>
+                    <ArcRadiusBySize ctx={live} k={k} label={t.cell(num, t.radius)} />
+                  </span>
+                ) : (
+                  <Coord
+                    ctx={live}
+                    path={['segments', k, 'radius']}
+                    prefix={t.short.radius}
+                    label={t.cell(num, t.radius)}
+                    tip="radius"
+                    tipId={tipId}
+                    stepKind="small"
+                  />
+                )}
+                <SegmentedControl
+                  label={t.cell(num, t.direction)}
+                  aria-describedby={tipId('direction')}
+                  size="sm"
+                  options={[
+                    { value: 'ccw', label: t.ccw },
+                    { value: 'cw', label: t.cw },
+                  ]}
+                  value={s.cw ? 'cw' : 'ccw'}
+                  onValueChange={(v) =>
+                    live.send(fieldUpdate(live.dto, ['segments', k, 'cw'], v === 'cw'))
+                  }
+                />
+                {bySize ? null : (
+                  <span className={styles['segLarge']}>
+                    <Checkbox
+                      id={`${base}-large-${k}`}
+                      label={t.cell(num, t.large)}
+                      hideLabel
+                      aria-describedby={tipId('large')}
+                      checked={Boolean(s.large)}
+                      onCheckedChange={(v) =>
+                        live.send(fieldUpdate(live.dto, ['segments', k, 'large'], v === true))
+                      }
+                    />
+                    <Prefix tip="large" tipId={tipId}>
+                      <label htmlFor={`${base}-large-${k}`}>{t.large}</label>
+                    </Prefix>
+                  </span>
+                )}
+              </div>
+            ) : null}
+            {s.kind === 'arc' || s.kind === 'tangentArc' ? (
+              // DF458: Smoothing after Large arc; a smoothed arc keeps its ends, so its
+              // middle radius shrinks ("min R")
+              <div className={styles['segSmooth']}>
+                {/* DF514: a short word as X/Y/R have, not the fillet button's glyph */}
+                <Prefix tip="smoothing" tipId={tipId}>
+                  {t.short.smooth}
+                </Prefix>
+                <SmoothingField
+                  ctx={live}
+                  path={['segments', k, 'smooth']}
+                  label={t.cell(num, t.smoothing)}
+                  compact
+                  note={minRadius(k)}
+                />
+              </div>
+            ) : null}
+            {s.kind === 'bezier' ? (
+              // DF456: the control points C1 and C2 (each X and Y)
+              <div className={styles['segCurve']}>
+                {(['c1', 'c2'] as const).map((which) => (
+                  <span key={which} className={styles['segControl']}>
+                    <Prefix tip="control" tipId={tipId}>
+                      {t.short[which]}
+                    </Prefix>
+                    {([0, 1] as const).map((axis) => (
+                      <ItemQuantity
+                        key={axis}
+                        ctx={live}
+                        path={['segments', k, which, axis]}
+                        stepKind="xy"
+                        label={t.cell(num, t.control(which, axis === 0 ? 'X' : 'Y'))}
+                        compact
+                      />
+                    ))}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </RowStrip>
+        </li>
+      </ContextMenu>
+    )
+  }
+
+  const retype = (k: number, kind: ShapeSegment<string>['kind']) => {
+    if (kind === segments[k]!.kind) return
+    // DF456: the closest geometry of the new type, end point kept
+    const r = retypeWithCurves(path, segments, dto.segments, k, kind, ctx.part.units)
+    const next = [...segments]
+    next[k] = r.segment
+    // D-se-5: the fillets at its ends stay (C9)
+    sendSegments(next)
+  }
+  const turnOnFillet = (vertex: number) => {
+    const item = itemNumbers(dto)
+    const max = item === undefined ? undefined : maxCornerRadius(item, vertex)
+    setFillet(vertex, newFilletRadius(max, ctx.part.units))
+  }
+  // the actions reach refs only when a row calls them (an event), never during this render
+  // eslint-disable-next-line react-hooks/refs
+  latest.set({
+    ctx,
+    api: {
+      count: n,
+      onSelect,
+      step,
+      removeRow,
+      setMode,
+      setEntry,
+      retype,
+      setFillet,
+      turnOnFillet,
+      makeSmoothAt,
+      onNumberKey,
+      grip: (k, e) => reorder.gripProps(k).onPointerDown(e),
+    },
+  })
+  /** What row `k` shows (DF519): it re-renders only when this changes. */
+  const rowSig = (k: number): string => {
+    const vertex = endVertex(path, k)
+    const fi = fillets.findIndex((f) => f.vertex === vertex)
+    const join = joinState(path, k)
+    return JSON.stringify([
+      segments[k],
+      geometry[k - 1],
+      geometry[k],
+      n,
+      path.closed,
+      closingLine,
+      vertex,
+      fi,
+      fillets[fi],
+      fillets.filter((x) => x.vertex < vertex).length,
+      join,
+      join === undefined ? undefined : isMarkedCorner(joinAt(path, k)!.at),
+      minRadius(k),
+      selected === k,
+      modeOf(k),
+      entry.angle,
+      ctx.part.units,
+      ctx.index,
+      objectId(ctx.errors),
+      objectId(ctx.refused),
+      reorder.itemProps(k),
+    ])
   }
   const closedError = ctx.errors?.byField.get('closed')
   // DF518: a closed path's start where a Curve meets the closing line: Make smooth / corner there
@@ -519,7 +833,7 @@ export function SegmentList({
               <span className={styles['segActions']}>{start?.toggle}</span>
               <div className={styles['segCoords']}>
                 <Coord
-                  ctx={ctx}
+                  ctx={live}
                   path={['start', 0]}
                   prefix={t.short.x}
                   label={it.startX}
@@ -527,7 +841,7 @@ export function SegmentList({
                   tipId={tipId}
                 />
                 <Coord
-                  ctx={ctx}
+                  ctx={live}
                   path={['start', 1]}
                   prefix={t.short.y}
                   label={it.startY}
@@ -550,245 +864,9 @@ export function SegmentList({
           aria-describedby={`${base}-keys`}
           {...reorder.listProps}
         >
-          {segments.map((s, k) => {
-            const num = k + 1
-            const name = t.row(num)
-            const vertex = endVertex(path, k)
-            // an open path has no fillet at its end; vertex 0 is the start row's with a closing line
-            const filletable = (path.closed || k < n - 1) && !(vertex === 0 && closingLine)
-            const f = filletable ? fillet(k, vertex, name) : null
-            const bad =
-              ctx.errors !== undefined &&
-              [...ctx.errors.byField.keys()].some((p) => p.startsWith(`segments.${k}.`))
-            // a Curve row (DF456) has no size: its end point and control points
-            const curve = s.kind === 'bezier'
-            const bySize = !curve && modeOf(k) === 'size'
-            const sizeFields = bySize ? (
-              <SegmentSizeFields
-                ctx={ctx}
-                k={k}
-                angle={entry.angle}
-                onAngleChange={(angle) => setEntry({ angle })}
-                prefix={(tip, text) => (
-                  <Prefix tip={tip} tipId={tipId}>
-                    {text}
-                  </Prefix>
-                )}
-                tipId={(tip) => tipId(tip)}
-              />
-            ) : null
-            return (
-              <ContextMenu
-                key={k}
-                label={t.actions(num)}
-                items={rowMenu(k)}
-                onCloseAutoFocus={(e) => {
-                  // back to the row's number (a removal or a move focuses its own)
-                  e.preventDefault()
-                  numbers.current.get(Math.min(k, segments.length - 1))?.focus()
-                }}
-              >
-                <li
-                  ref={(el) => {
-                    if (el) rows.current.set(k, el)
-                    else rows.current.delete(k)
-                  }}
-                  {...reorder.itemProps(k)}
-                  className={styles['segRow']}
-                  data-kind={s.kind}
-                  data-mode={modeOf(k)}
-                  data-selected={selected === k ? '' : undefined}
-                  data-invalid={bad ? '' : undefined}
-                  onFocus={() => {
-                    if (selected === k) return
-                    focusSelected.current = k
-                    onSelect(k)
-                  }}
-                  onContextMenu={() => {
-                    if (selected !== k) onSelect(k)
-                  }}
-                >
-                  <RowStrip>
-                    <DragGrip
-                      title={designMessages.reorder.grip}
-                      className={styles['segGrip']}
-                      {...reorder.gripProps(k)}
-                    />
-                    <button
-                      type="button"
-                      ref={(el) => {
-                        if (el) numbers.current.set(k, el)
-                        else numbers.current.delete(k)
-                      }}
-                      className={styles['segNumber']}
-                      aria-label={`${name}: ${t.types[s.kind]}`}
-                      aria-pressed={selected === k}
-                      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete Shift+F10"
-                      onClick={() => onSelect(k)}
-                      onKeyDown={(e) => onNumberKey(e, k)}
-                    >
-                      {num}
-                    </button>
-                    <span className={styles['segType']}>
-                      <Select
-                        aria-label={t.cell(num, t.type)}
-                        aria-describedby={tipId('type')}
-                        options={SEGMENT_KINDS.map((v) => ({
-                          value: v,
-                          label: t.types[v],
-                        }))}
-                        value={s.kind}
-                        onValueChange={(kind) => {
-                          if (kind === s.kind) return
-                          // DF456: the closest geometry of the new type, end point kept
-                          const r = retypeWithCurves(
-                            path,
-                            segments,
-                            dto.segments,
-                            k,
-                            kind,
-                            ctx.part.units,
-                          )
-                          const next = [...segments]
-                          next[k] = r.segment
-                          // D-se-5: the fillets at its ends stay (C9)
-                          sendSegments(next)
-                        }}
-                      />
-                    </span>
-                    <span className={styles['segActions']}>
-                      {curve ? null : (
-                        <IconButton
-                          label={t.bySize(num)}
-                          icon={<Icon name="measure" />}
-                          pressed={bySize}
-                          onClick={() => setMode(k, bySize ? 'coords' : 'size')}
-                        />
-                      )}
-                      {f?.toggle}
-                      <IconButton
-                        label={t.remove(num)}
-                        icon={<Icon name="delete" />}
-                        onClick={() => removeRow(k)}
-                      />
-                    </span>
-                    {sizeFields ?? (
-                      <div className={styles['segCoords']}>
-                        <Coord
-                          ctx={ctx}
-                          path={['segments', k, 'to', 0]}
-                          prefix={t.short.x}
-                          label={t.cell(num, t.x)}
-                          tip="end"
-                          tipId={tipId}
-                        />
-                        <Coord
-                          ctx={ctx}
-                          path={['segments', k, 'to', 1]}
-                          prefix={t.short.y}
-                          label={t.cell(num, t.y)}
-                          tip="end"
-                          tipId={tipId}
-                        />
-                      </div>
-                    )}
-                    {s.kind === 'arc' ? (
-                      <div className={styles['segArc']}>
-                        {bySize ? (
-                          // DF473: by size, R keeps the sweep (the end point follows)
-                          <span className={styles['segField']} aria-describedby={tipId('radius')}>
-                            <Prefix tip="radius" tipId={tipId}>
-                              {t.short.radius}
-                            </Prefix>
-                            <ArcRadiusBySize ctx={ctx} k={k} label={t.cell(num, t.radius)} />
-                          </span>
-                        ) : (
-                          <Coord
-                            ctx={ctx}
-                            path={['segments', k, 'radius']}
-                            prefix={t.short.radius}
-                            label={t.cell(num, t.radius)}
-                            tip="radius"
-                            tipId={tipId}
-                            stepKind="small"
-                          />
-                        )}
-                        <SegmentedControl
-                          label={t.cell(num, t.direction)}
-                          aria-describedby={tipId('direction')}
-                          size="sm"
-                          options={[
-                            { value: 'ccw', label: t.ccw },
-                            { value: 'cw', label: t.cw },
-                          ]}
-                          value={s.cw ? 'cw' : 'ccw'}
-                          onValueChange={(v) =>
-                            ctx.send(fieldUpdate(dto, ['segments', k, 'cw'], v === 'cw'))
-                          }
-                        />
-                        {bySize ? null : (
-                          <span className={styles['segLarge']}>
-                            <Checkbox
-                              id={`${base}-large-${k}`}
-                              label={t.cell(num, t.large)}
-                              hideLabel
-                              aria-describedby={tipId('large')}
-                              checked={Boolean(s.large)}
-                              onCheckedChange={(v) =>
-                                ctx.send(fieldUpdate(dto, ['segments', k, 'large'], v === true))
-                              }
-                            />
-                            <Prefix tip="large" tipId={tipId}>
-                              <label htmlFor={`${base}-large-${k}`}>{t.large}</label>
-                            </Prefix>
-                          </span>
-                        )}
-                      </div>
-                    ) : null}
-                    {s.kind === 'arc' || s.kind === 'tangentArc' ? (
-                      // DF458: Smoothing after Large arc; a smoothed arc keeps its ends, so its
-                      // middle radius shrinks ("min R")
-                      <div className={styles['segSmooth']}>
-                        {/* DF514: a short word as X/Y/R have, not the fillet button's glyph */}
-                        <Prefix tip="smoothing" tipId={tipId}>
-                          {t.short.smooth}
-                        </Prefix>
-                        <SmoothingField
-                          ctx={ctx}
-                          path={['segments', k, 'smooth']}
-                          label={t.cell(num, t.smoothing)}
-                          compact
-                          note={minRadius(k)}
-                        />
-                      </div>
-                    ) : null}
-                    {s.kind === 'bezier' ? (
-                      // DF456: the control points C1 and C2 (each X and Y)
-                      <div className={styles['segCurve']}>
-                        {(['c1', 'c2'] as const).map((which) => (
-                          <span key={which} className={styles['segControl']}>
-                            <Prefix tip="control" tipId={tipId}>
-                              {t.short[which]}
-                            </Prefix>
-                            {([0, 1] as const).map((axis) => (
-                              <ItemQuantity
-                                key={axis}
-                                ctx={ctx}
-                                path={['segments', k, which, axis]}
-                                stepKind="xy"
-                                label={t.cell(num, t.control(which, axis === 0 ? 'X' : 'Y'))}
-                                compact
-                              />
-                            ))}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </RowStrip>
-                </li>
-              </ContextMenu>
-            )
-          })}
+          {segments.map((_, k) => (
+            <SegmentRow key={k} k={k} sig={rowSig(k)} render={renderRow} />
+          ))}
         </ol>
       </div>
       <ReorderStatus refusal={undefined} announcement={announcement} />
@@ -889,4 +967,91 @@ function StartMenu({
       {children}
     </ContextMenu>
   )
+}
+
+/** The actions a memoised row takes, always the latest render's (DF519). */
+interface RowApi {
+  readonly count: number
+  onSelect(k: number): void
+  step(k: number, by: -1 | 1): void
+  removeRow(k: number): void
+  setMode(k: number, mode: SegmentEntryMode): void
+  setEntry(next: Partial<SegmentEntry>): void
+  retype(k: number, kind: ShapeSegment<string>['kind']): void
+  setFillet(vertex: number, radius: string | undefined): void
+  turnOnFillet(vertex: number): void
+  makeSmoothAt(k: number): void
+  onNumberKey(e: KeyboardEvent<HTMLButtonElement>, k: number): void
+  grip(k: number, e: ReactPointerEvent): void
+}
+
+/**
+ * DF519: one row, rendered again only when its signature changes (a drag's commit on a
+ * 160-segment path re-rendered every row: ≈ 270 ms a move in the app).
+ */
+const SegmentRow = memo(
+  function SegmentRow({
+    k,
+    render,
+  }: {
+    k: number
+    sig: string
+    render(k: number): React.JSX.Element
+  }): React.JSX.Element {
+    return render(k)
+  },
+  (a, b) => a.k === b.k && a.sig === b.sig,
+)
+
+/**
+ * DF519: an item context that always reads the latest render's (a memoised row's fields commit
+ * against the stored item as it is now, not as it was when the row last rendered).
+ */
+function liveContext(get: () => ItemEditContext): ItemEditContext {
+  return {
+    get part() {
+      return get().part
+    },
+    get shape() {
+      return get().shape
+    },
+    get index() {
+      return get().index
+    },
+    get dto() {
+      return get().dto
+    },
+    get errors() {
+      return get().errors
+    },
+    get refused() {
+      return get().refused
+    },
+    send: (...a) => get().send(...a),
+    revert: () => get().revert(),
+    trySend: (...a) => get().trySend(...a),
+    removeSegment: (k) => get().removeSegment(k),
+    cancelGesture: (g) => get().cancelGesture(g),
+  }
+}
+
+/** A number per object (errors, a refused field): its identity in a row's signature. */
+const ids = new WeakMap<object, number>()
+let nextId = 1
+function objectId(o: object | undefined): number {
+  if (o === undefined) return 0
+  let id = ids.get(o)
+  if (id === undefined) ids.set(o, (id = nextId++))
+  return id
+}
+
+/** DF519: the latest render's context and row actions (written by each render, read by rows). */
+class Latest {
+  private value: { ctx: ItemEditContext; api: RowApi } | undefined
+  set(value: { ctx: ItemEditContext; api: RowApi }): void {
+    this.value = value
+  }
+  get(): { ctx: ItemEditContext; api: RowApi } {
+    return this.value!
+  }
 }
