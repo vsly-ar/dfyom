@@ -294,7 +294,19 @@ export function dragUpdate(
       changed.add('fillets')
     }
   }
-  const old = itemQuantities(before)
+  // DF526: a fillet the drag dropped (a control dragged smooth) leaves the list; the others are
+  // compared with themselves
+  let from = before
+  if (after.kind === 'path' && dto.kind === 'path' && before.kind === 'path') {
+    const kept = new Set((after.fillets ?? []).map((f) => f.vertex))
+    const have = (sources['fillets'] as { vertex: number }[] | undefined) ?? []
+    if (have.some((f) => !kept.has(f.vertex))) {
+      sources['fillets'] = have.filter((f) => kept.has(f.vertex))
+      from = { ...before, fillets: (before.fillets ?? []).filter((f) => kept.has(f.vertex)) }
+      changed.add('fillets')
+    }
+  }
+  const old = itemQuantities(from)
   const next = itemQuantities(after)
   // the numbers as written (mm), for the half-circle guard below
   const written = new Map<string, number>()

@@ -290,7 +290,33 @@ export function dragControlHandle(
     if (joinStateOf(j) !== 'smooth') clearCornerMark(j.at)
     else if (isMarkedCorner(j.at)) corner = true
   }
-  return dragControl(item, c.segment, c.which, q, corner)
+  return withoutSmoothFillet(item, dragControl(item, c.segment, c.which, q, corner), c, corner)
+}
+
+/**
+ * DF526: a control drag that leaves its join smooth drops the join's fillet in the same step, as
+ * "Make smooth" does (a smooth join has no corner to round: `filletNoCorner` refused the drag),
+ * the controls brought exactly onto one line; Ctrl/Cmd (`corner`) leaves the fillet. The fillet
+ * comes back while the drag turns the join into a corner again (each step starts from `before`).
+ */
+function withoutSmoothFillet(
+  before: PathItem,
+  after: PathItem,
+  c: { readonly segment: number; readonly which: ControlWhich },
+  corner: boolean,
+): PathItem {
+  if (corner || (before.fillets ?? []).length === 0) return after
+  const n = after.segments.length
+  const closes = closesAtStart(after)
+  const k = c.segment
+  // the join's segment index (−1: a closed path's start) and its vertex number
+  const at = c.which === 'c2' ? k : k > 0 ? k - 1 : closes ? n - 1 : -1
+  const vertex = c.which === 'c2' ? (k === n - 1 && closes ? 0 : k + 1) : k
+  if (!(before.fillets ?? []).some((f) => f.vertex === vertex)) return after
+  const j = joinAt(after, at)
+  if (j === undefined || joinStateOf(j) !== 'smooth') return after
+  const aligned = makeSmooth(after, at) ?? after
+  return { ...aligned, fillets: (before.fillets ?? []).filter((f) => f.vertex !== vertex) }
 }
 
 /** `p` turned to the nearest 15° step about `origin`, its distance kept. */

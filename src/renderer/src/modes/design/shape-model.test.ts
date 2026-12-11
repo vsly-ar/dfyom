@@ -97,6 +97,19 @@ describe('shape model', () => {
     expect(segs[1]).toMatchObject({ radius: '12.5', cw: true })
   })
 
+  it('DF526: a drag that drops a fillet sends the list without it', () => {
+    const p = itemNumbers(path)!
+    if (p.kind !== 'path') throw new Error('path expected')
+    const moved = {
+      ...p,
+      segments: p.segments.map((s, k) => (k === 0 ? { ...s, to: [41, 0] as [number, number] } : s)),
+      fillets: [],
+    }
+    const u = dragUpdate(path, p, moved, 0.1)
+    expect(u['fillets']).toEqual([])
+    expect((u['segments'] as { to: string[] }[])[0]!.to).toEqual(['41', '0'])
+  })
+
   it('DF518: a smooth control drag along its line leaves the opposite control as written', () => {
     const curves: ShapeItemDTO = {
       kind: 'path',

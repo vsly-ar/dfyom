@@ -189,6 +189,37 @@ describe('smooth and corner points (SCQ2)', () => {
   })
 })
 
+describe('a control dragged smooth drops the corner fillet (DF526)', () => {
+  // a join smooth within 0.1° (0.04°) that still has a corner, filleted
+  const filleted = (): PathItem => ({
+    ...path([curve([0, 5], [6, 0], [10, 0]), curve([14, 0.003], [20, 5], [20, 10])]),
+    fillets: [{ vertex: 1, radius: 2 }],
+  })
+
+  it('a smooth drag drops the fillet with the controls on one line', () => {
+    const next = dragControlHandle(filleted(), 'seg.0.c2', [5, -1])!
+    expect(next.fillets).toEqual([])
+    const a = dir(seg(next, 0).c2, [10, 0])
+    const b = dir([10, 0], seg(next, 1).c1)
+    expect(angle(a, b)).toBeLessThan(1e-9)
+    // the other side's c1 works the same way
+    expect(dragControlHandle(filleted(), 'seg.1.c1', [15, 1])!.fillets).toEqual([])
+  })
+
+  it('Ctrl/Cmd (corner) and a corner join keep it', () => {
+    expect(dragControlHandle(filleted(), 'seg.0.c2', [5, -1], { corner: true })!.fillets).toEqual([
+      { vertex: 1, radius: 2 },
+    ])
+    const corner: PathItem = {
+      ...path([curve([0, 5], [6, 2], [10, 0]), curve([14, 0], [20, 5], [20, 10])]),
+      fillets: [{ vertex: 1, radius: 2 }],
+    }
+    expect(dragControlHandle(corner, 'seg.0.c2', [6, 4])!.fillets).toEqual([
+      { vertex: 1, radius: 2 },
+    ])
+  })
+})
+
 describe('vertex drags carry their control points', () => {
   it('moves the c2 ending and the c1 starting at the dragged point', () => {
     const p = twoCurves()
