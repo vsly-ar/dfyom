@@ -183,8 +183,11 @@ test('IM9: a dropped STEP opens the model dialog; Recreate operations adds the t
   await expect(ops.getByRole('checkbox', { name: '2 · Holes' })).toBeChecked()
   await expect(list.getByRole('region', { name: 'Not recreated (not 2.5D)' })).toHaveCount(0)
   await list.getByRole('button', { name: 'Add 4 operations' }).click()
-  await expect(list.getByText(/Added 4 operations/)).toBeVisible({ timeout: 60_000 })
-  await list.getByRole('button', { name: 'Close' }).first().click()
+  // DF546 (UX audit 3 M9): a done state: the count, the new operations' findings, Done
+  await expect(list.getByText('4 operations added')).toBeVisible({ timeout: 60_000 })
+  await expect(list.getByRole('region', { name: 'Findings' })).toBeVisible()
+  await expect(list.getByRole('region', { name: 'Suggested operations' })).toHaveCount(0)
+  await list.getByRole('button', { name: 'Done' }).click()
   await expect(list).toHaveCount(0)
 
   await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toBeVisible()

@@ -5,18 +5,28 @@
 // warning token and no checkbox. "Add n operations" sends the checked rows as an agent is told to
 // (`recreateOperations`: the shape from the section first, then the operation) in one gesture,
 // so one undo removes them all; a refusal takes back what was added. A row that builds on
-// another (an edge chamfer on the outline) is only offered with it.
+// another (an edge chamfer on the outline) is only offered with it. Hardening DF546 (UX audit 3
+// H3, M9): once added, the dialog is done: Compare is on, the list gives way to the count, the
+// design findings of the added operations and, with an empty library, "Add starter tools"; the
+// one button left is Done.
 // Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
 import { useEffect, useState } from 'react'
+import type { DfmWarning } from '../../../../core/geometry/model'
+import { starterTools } from '../../../../core/library/starter-tools'
 import type { Finding, RecognisedOperation } from '../../../../core/design/reference-operations'
 import { recreateOperations, rowNeeds } from '../../../../core/design/reference-suggest'
 import { AppError, type AppErrorData } from '../../../../shared/errors/app-error'
 import { Err, Ok } from '../../../../shared/result'
+import { dfmMessages } from '../../messages/dfm'
 import { importMessages } from '../../messages/import'
+import { recreateMessages as d } from '../../messages/recreate'
 import { useCancelGesture } from '../../shell/hooks'
-import { useShell } from '../../shell/ShellContext'
-import { Button, Checkbox, Dialog, ErrorMessage, Icon, newGestureId } from '../../ui'
+import { useReplica, useShell, useUi } from '../../shell/ShellContext'
+import { Button, Checkbox, Dialog, ErrorMessage, Icon, LabelInfo, newGestureId } from '../../ui'
+import { useLibraryItems } from '../plan/usePlan'
 import styles from './ImportReportDialog.module.css'
+import { designPart } from './model'
+import { COMPARE_THRESHOLD_MM } from './reference-compare-state'
 import { useCommand } from './useDesign'
 
 const t = importMessages.recreate
@@ -36,7 +46,12 @@ type Read =
 type Adding =
   | { readonly kind: 'idle' }
   | { readonly kind: 'adding' }
-  | { readonly kind: 'added'; readonly n: number }
+  | {
+      readonly kind: 'added'
+      readonly n: number
+      /** DF546: the design findings of the operations just added (with their names). */
+      readonly findings: readonly { readonly w: DfmWarning; readonly name: string }[]
+    }
   | { readonly kind: 'failed'; readonly error: AppErrorData }
 
 /** The rows checked at the start: all of them (each builds only on earlier rows). */
@@ -85,6 +100,9 @@ export function RecreateOperationsDialog({
     initial === undefined ? new Set() : allRows(initial),
   )
   const [adding, setAdding] = useState<Adding>({ kind: 'idle' })
+  const replica = useReplica()
+  const doc = replica.status === 'open' ? replica.doc : undefined
+  const setCompare = useUi((s) => s.setReferenceCompare)
   useEffect(() => {
     if (initial !== undefined) return
     let live = true
@@ -107,12 +125,34 @@ export function RecreateOperationsDialog({
   const done = adding.kind === 'added' || adding.kind === 'adding'
   const add = async () => {
     setAdding({ kind: 'adding' })
+    const before = new Set(
+      (doc === undefined ? undefined : designPart(doc, partId))?.dto.operations.map((o) => o.id),
+    )
     const gesture = newGestureId()
     const r = await recreateOperations(rows, chosen, partId, async (command, args) => {
       const reply = await call(command, args, { gesture })
       return reply.ok ? Ok(reply.value) : Err(AppError.fromJSON(reply.error))
     })
-    if (r.isOk()) return setAdding({ kind: 'added', n: r.unwrap() })
+    if (r.isOk()) {
+      // DF546: Compare shows what is left; the new operations' findings stay in view
+      setCompare({ partId, referenceId, threshold: COMPARE_THRESHOLD_MM })
+      const listed = await bridge.call('design.warning.list', { partId })
+      const ops = listed.ok
+        ? (listed.value as { warnings: readonly DfmWarning[] }).warnings.filter(
+            (w) => !before.has(w.operation),
+          )
+        : []
+      const list = await bridge.call('design.operation.list', { partId })
+      const named = list.ok
+        ? (list.value as { operations: readonly { id: string; name: string }[] }).operations
+        : []
+      const nameOf = (id: string) => named.find((o) => o.id === id)?.name ?? id
+      return setAdding({
+        kind: 'added',
+        n: r.unwrap(),
+        findings: ops.map((w) => ({ w, name: nameOf(w.operation) })),
+      })
+    }
     // all or nothing: what was added before the refusal goes again
     await cancelGesture(gesture)
     setAdding({ kind: 'failed', error: r.unwrapErr().toJSON() })
@@ -135,22 +175,30 @@ export function RecreateOperationsDialog({
       description={t.description}
       size="lg"
       footer={
-        <>
-          <Button onClick={onClose}>{t.close}</Button>
-          {read.kind === 'ready' && rows.length > 0 ? (
-            <Button
-              variant="primary"
-              icon={<Icon name="add" />}
-              disabled={done || chosen.size === 0}
-              onClick={() => void add()}
-            >
-              {adding.kind === 'adding' ? t.adding : t.add(chosen.size)}
-            </Button>
-          ) : null}
-        </>
+        adding.kind === 'added' ? (
+          <Button variant="primary" icon={<Icon name="check" />} onClick={onClose}>
+            {d.done}
+          </Button>
+        ) : (
+          <>
+            <Button onClick={onClose}>{t.close}</Button>
+            {read.kind === 'ready' && rows.length > 0 ? (
+              <Button
+                variant="primary"
+                icon={<Icon name="add" />}
+                disabled={done || chosen.size === 0}
+                onClick={() => void add()}
+              >
+                {adding.kind === 'adding' ? t.adding : t.add(chosen.size)}
+              </Button>
+            ) : null}
+          </>
+        )
       }
     >
-      {read.kind === 'reading' ? (
+      {adding.kind === 'added' ? (
+        <Added n={adding.n} findings={adding.findings} units={doc?.unitSystem ?? 'mm'} />
+      ) : read.kind === 'reading' ? (
         <p className={styles['note']} role="status">
           {t.reading}
         </p>
@@ -238,15 +286,94 @@ export function RecreateOperationsDialog({
               </ul>
             </section>
           ) : null}
-          {adding.kind === 'added' ? (
-            <p className={styles['note']} role="status">
-              {t.added(adding.n)}
-            </p>
-          ) : adding.kind === 'failed' ? (
+          {adding.kind === 'failed' ? (
             <ErrorMessage error={adding.error} message={t.addFailed} />
           ) : null}
         </>
       )}
     </Dialog>
+  )
+}
+
+/**
+ * DF546: the done state: the count, the design findings of the added operations (title and
+ * operation; the sentence under (i)), and "Add starter tools" while the library has no tools.
+ */
+function Added({
+  n,
+  findings,
+  units,
+}: {
+  n: number
+  findings: readonly { readonly w: DfmWarning; readonly name: string }[]
+  units: 'mm' | 'inch'
+}): React.JSX.Element {
+  const { bridge } = useShell()
+  const [refresh, setRefresh] = useState(0)
+  const tools = useLibraryItems('tool', refresh)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<AppErrorData | undefined>(undefined)
+  const addTools = async () => {
+    setBusy(true)
+    for (const s of starterTools(units)) {
+      const r = await bridge.call('library.tool.add', { values: s.values, units })
+      if (!r.ok) {
+        setError(r.error)
+        break
+      }
+    }
+    setRefresh((x) => x + 1)
+    setBusy(false)
+  }
+  const names = { item: (id: string) => findings.find((f) => f.w.operation === id)?.name ?? id }
+  return (
+    <>
+      <p className={styles['note']} role="status">
+        {d.added(n)}
+      </p>
+      <section aria-label={d.findings}>
+        <h3 className={styles['heading']}>
+          <LabelInfo as="span" label={d.findings} info={d.findingsHint}>
+            {d.findings}
+          </LabelInfo>
+        </h3>
+        {findings.length === 0 ? (
+          <p className={styles['source']}>{d.noFindings}</p>
+        ) : (
+          <ul className={styles['findings']}>
+            {findings.map(({ w, name }, i) => (
+              <li key={i}>
+                <Icon name={w.severity === 'info' ? 'info' : 'warning'} />
+                <LabelInfo
+                  as="span"
+                  label={dfmMessages.title(w)}
+                  info={dfmMessages.text(w, units, { ...names, surface: names.item })}
+                >
+                  <strong>{dfmMessages.title(w)}</strong> · {name}
+                </LabelInfo>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {tools !== undefined && tools.length === 0 ? (
+        <p className={styles['note']}>
+          {d.noTools}{' '}
+          <Button
+            size="sm"
+            icon={<Icon name="add" />}
+            disabled={busy}
+            onClick={() => void addTools()}
+          >
+            {d.addStarterTools}
+          </Button>
+        </p>
+      ) : refresh > 0 && error === undefined ? (
+        <p className={styles['source']} role="status">
+          {d.starterAdded}
+        </p>
+      ) : null}
+      {error !== undefined ? <ErrorMessage error={error} message={t.addFailed} /> : null}
+    </>
   )
 }

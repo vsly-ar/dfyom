@@ -353,6 +353,30 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     }))
     for (const c of ['design.profile.add', 'design.pocket.add', 'design.chamfer.add'])
       bridge.handle(c, () => ({ ok: true, value: { operationId: `op-${c}` }, revision: 4 }))
+    // DF546: the done state reads the new operations' findings and the tool library
+    bridge.handle('design.warning.list', () => ({
+      ok: true,
+      value: {
+        warnings: [
+          {
+            code: 'dfm.slotLeavesStock',
+            severity: 'info',
+            message: '',
+            operation: 'op-design.profile.add',
+            params: { margin: 5, slotWidth: 6, sides: [], tabs: 0 },
+          },
+        ],
+        evaluation: 'pending',
+      },
+      revision: 4,
+    }))
+    bridge.handle('design.operation.list', () => ({
+      ok: true,
+      value: { operations: [{ id: 'op-design.profile.add', name: 'Profile 1' }] },
+      revision: 4,
+    }))
+    bridge.handle('library.tool.list', () => ({ ok: true, value: { items: [] }, revision: 4 }))
+    bridge.handle('library.tool.add', () => ({ ok: true, value: { id: 't' }, revision: 4 }))
     bridge.setFileChoice({ import: STEP })
     act(() => bridge.emitMenu('file.import'))
     await screen.findByRole('region', { name: 'Bodies' })
@@ -379,7 +403,19 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     expect(within(ops).getByText(/Needs row 1/)).toBeVisible()
     await user.click(within(ops).getByRole('checkbox', { name: '1 · Outline profile' }))
     await user.click(within(list).getByRole('button', { name: 'Add 3 operations' }))
-    expect(await within(list).findByText(/Added 3 operations/)).toBeVisible()
+    // DF546 (UX audit 3 M9): done: Compare on, the count, the findings, starter tools, Done
+    expect(await within(list).findByText('3 operations added')).toBeVisible()
+    const found = within(list).getByRole('region', { name: 'Findings' })
+    expect(within(found).getByText('Held from below')).toBeVisible()
+    expect(within(found).getByText(/Profile 1/)).toBeVisible()
+    expect(within(list).queryByRole('region', { name: 'Suggested operations' })).toBeNull()
+    await expectNoAxeViolations()
+    await user.click(within(list).getByRole('button', { name: 'Add starter tools' }))
+    await waitFor(() =>
+      expect(bridge.calls.filter((c) => c.name === 'library.tool.add')).toHaveLength(4),
+    )
+    await user.click(within(list).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Recreate/ })).toBeNull())
 
     const sent = bridge.calls.filter((c) =>
       /^design\.(shape\.import|profile\.add|pocket\.add|chamfer\.add)$/.test(c.name),
