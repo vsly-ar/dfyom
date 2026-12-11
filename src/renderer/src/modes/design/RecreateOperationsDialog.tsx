@@ -17,6 +17,7 @@ import type { Finding, RecognisedOperation } from '../../../../core/design/refer
 import { recreateOperations, rowNeeds } from '../../../../core/design/reference-suggest'
 import { AppError, type AppErrorData } from '../../../../shared/errors/app-error'
 import { Err, Ok } from '../../../../shared/result'
+import { designTip } from '../../messages/design-help'
 import { dfmMessages } from '../../messages/dfm'
 import { importMessages } from '../../messages/import'
 import { recreateMessages as d } from '../../messages/recreate'
@@ -333,7 +334,7 @@ function Added({
       </p>
       <section aria-label={d.findings}>
         <h3 className={styles['heading']}>
-          <LabelInfo as="span" label={d.findings} info={d.findingsHint}>
+          <LabelInfo as="span" label={d.findings} info={designTip('import', d.findingsHint)}>
             {d.findings}
           </LabelInfo>
         </h3>
@@ -347,7 +348,10 @@ function Added({
                 <LabelInfo
                   as="span"
                   label={dfmMessages.title(w)}
-                  info={dfmMessages.text(w, units, { ...names, surface: names.item })}
+                  info={designTip(
+                    'import',
+                    dfmMessages.text(w, units, { ...names, surface: names.item }),
+                  )}
                 >
                   <strong>{dfmMessages.title(w)}</strong> · {name}
                 </LabelInfo>
