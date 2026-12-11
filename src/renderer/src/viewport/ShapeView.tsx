@@ -1387,6 +1387,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           units={units}
           className={styles['grid']}
           origin={shapeGridOrigin(fc?.placement ?? null)}
+          placement={fc?.placement ?? null}
         />
         {fc !== null ? (
           <path

@@ -16,7 +16,16 @@ import {
 import type { Bounds2 } from '../../../core/geometry/2d/model'
 import type { Vec2 } from '../../../core/geometry/model'
 import type { UnitSystem } from '../../../core/project/document'
-import { fitView, gridLines, panBy, zoomAt, type FlatView } from './flat-view'
+import {
+  fitView,
+  gridLines,
+  keepsGridAxes,
+  panBy,
+  placedGridLines,
+  zoomAt,
+  type FlatView,
+  type ShapePlacement,
+} from './flat-view'
 import { classifyWheel, IS_MAC_WHEEL, wheelAction, type WheelHistory } from './wheel'
 import { useCanvasZoom } from './canvas-zoom'
 
@@ -209,6 +218,7 @@ export function FlatGrid({
   units,
   className,
   origin,
+  placement,
 }: {
   view: FlatView
   size: Size
@@ -216,10 +226,24 @@ export function FlatGrid({
   className?: string | undefined
   /** The point (view frame) a line pair runs through (DF503: a shape's origin on its face). */
   origin?: readonly [number, number] | undefined
+  /**
+   * DF529: a shape's placement on its face: one that turns (not a quarter turn) or scales the
+   * shape draws the shape frame's grid, turned with it (`placedGridLines`), the grid snaps use.
+   */
+  placement?: ShapePlacement | null | undefined
 }): React.JSX.Element {
   const ox = origin?.[0] ?? 0
   const oy = origin?.[1] ?? 0
-  const lines = useMemo(() => gridLines(view, size, units, [ox, oy]), [view, size, units, ox, oy])
+  const turned = placement != null && !keepsGridAxes(placement) ? placement : null
+  // the placement by value (a parent may build it each render)
+  const key = turned === null ? '' : JSON.stringify(turned)
+  const lines = useMemo(
+    () =>
+      key === ''
+        ? gridLines(view, size, units, [ox, oy])
+        : placedGridLines(view, size, units, JSON.parse(key) as ShapePlacement),
+    [view, size, units, ox, oy, key],
+  )
   return (
     <g className={className}>
       {lines.map((l, i) => (

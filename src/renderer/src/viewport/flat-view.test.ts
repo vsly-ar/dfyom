@@ -12,11 +12,15 @@ import {
   overallDimensions,
   placeChip,
   placedBounds,
+  placedGridLines,
+  gridSteps,
+  keepsGridAxes,
   placeElements,
   placePoint,
   scaleBar,
   shapeGridOrigin,
   shapeGridPoint,
+  toShape,
   unplacePoint,
   type ShapePlacement,
 } from './flat-view'
@@ -225,5 +229,42 @@ describe('arcCentreMarks (DF528)', () => {
       expect(Math.hypot(x1! - x0!, y1! - y0!)).toBeCloseTo(CENTRE_STUB_PX, 9)
       expect(y1!).toBeGreaterThan(y0!)
     }
+  })
+})
+
+describe('placedGridLines (DF529)', () => {
+  const size = { width: 800, height: 600 }
+  const v = fitView({ min: [0, 0], max: [100, 50] }, 800, 600)
+  const deg = 30
+  const t = {
+    cos: Math.cos((deg * Math.PI) / 180),
+    sin: Math.sin((deg * Math.PI) / 180),
+    mirror: false,
+    offset: [23.5656, 7.25] as [number, number],
+  }
+  it('draws the shape frame grid turned with the shape: the grid snap lands on its crossings', () => {
+    expect(keepsGridAxes(t)).toBe(false)
+    expect(keepsGridAxes({ ...t, cos: 0, sin: 1 })).toBe(true)
+    const lines = placedGridLines(v, size, 'mm', t)
+    expect(lines.length).toBeGreaterThan(4)
+    const { minor } = gridSteps(v.scale, 'mm')
+    // every line is one shape-frame x or y on a multiple of the step
+    for (const l of lines) {
+      const [x0, y0, x1, y1] = l.d.match(/[-\d.e]+/g)!.map(Number) as [
+        number,
+        number,
+        number,
+        number,
+      ]
+      const a = unplacePoint(t, toShape(v, [x0, y0]))
+      const b = unplacePoint(t, toShape(v, [x1, y1]))
+      const along = Math.abs(a[0] - b[0]) < 1e-6 ? a[0] : b[1]
+      expect(Math.abs(a[0] - b[0]) < 1e-6 || Math.abs(a[1] - b[1]) < 1e-6).toBe(true)
+      expect(Math.abs(along / minor - Math.round(along / minor))).toBeLessThan(1e-6)
+    }
+    // a grid snap (shape frame step = the drawn step here) is a drawn crossing
+    const snapped = unplacePoint(t, shapeGridPoint(t, [40, 20], minor))
+    expect(Math.abs(snapped[0] / minor - Math.round(snapped[0] / minor))).toBeLessThan(1e-6)
+    expect(Math.abs(snapped[1] / minor - Math.round(snapped[1] / minor))).toBeLessThan(1e-6)
   })
 })

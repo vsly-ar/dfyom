@@ -164,9 +164,52 @@ export function gridLines(
  */
 export function shapeGridOrigin(t: ShapePlacement | null): readonly [number, number] {
   if (t === null) return [0, 0]
-  const k = t.scale ?? 1
-  const quarter = Math.abs(t.cos * t.sin) < 1e-9
-  return quarter && Math.abs(k - 1) < 1e-9 ? [t.offset[0], t.offset[1]] : [0, 0]
+  return keepsGridAxes(t) ? [t.offset[0], t.offset[1]] : [0, 0]
+}
+
+/** Whether placement `t` keeps the grid's axes and step: a quarter-turn rotation, no scale. */
+export function keepsGridAxes(t: ShapePlacement): boolean {
+  return Math.abs(t.cos * t.sin) < 1e-9 && Math.abs((t.scale ?? 1) - 1) < 1e-9
+}
+
+/**
+ * DF529: the grid lines of the **shape frame** drawn on a face under placement `t` (turned and
+ * scaled with the shape), for a placement that does not keep the grid's axes: the points a grid
+ * snap writes (`shapeGridPoint`) are then the drawn crossings, not the face grid's. Steps as
+ * `gridLines` at the shape's own zoom (px per shape mm); none past 600 lines.
+ */
+export function placedGridLines(
+  v: FlatView,
+  size: { readonly width: number; readonly height: number },
+  units: UnitSystem,
+  t: ShapePlacement,
+): { d: string; major: boolean }[] {
+  const { minor, major } = gridSteps(v.scale * (t.scale ?? 1), units)
+  const corners = (
+    [
+      [0, 0],
+      [size.width, 0],
+      [0, size.height],
+      [size.width, size.height],
+    ] as const
+  ).map((s) => unplacePoint(t, toShape(v, [s[0], s[1]])))
+  const xs = corners.map((c) => c[0])
+  const ys = corners.map((c) => c[1])
+  const lo: Vec2 = [Math.min(...xs), Math.min(...ys)]
+  const hi: Vec2 = [Math.max(...xs), Math.max(...ys)]
+  const lines: { d: string; major: boolean }[] = []
+  if ((hi[0] - lo[0]) / minor + (hi[1] - lo[1]) / minor > 600) return lines
+  const isMajor = (u: number) => Math.abs(u / major - Math.round(u / major)) < 1e-6
+  const seg = (a: Vec2, b: Vec2) => {
+    const p = toScreen(v, placePoint(t, a))
+    const q = toScreen(v, placePoint(t, b))
+    return `M${p[0]} ${p[1]}L${q[0]} ${q[1]}`
+  }
+  for (let x = Math.ceil(lo[0] / minor) * minor; x <= hi[0]; x += minor)
+    lines.push({ d: seg([x, lo[1]], [x, hi[1]]), major: isMajor(x) })
+  for (let y = Math.ceil(lo[1] / minor) * minor; y <= hi[1]; y += minor)
+    lines.push({ d: seg([lo[0], y], [hi[0], y]), major: isMajor(y) })
+  return lines
 }
 
 /**
