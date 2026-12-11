@@ -268,7 +268,10 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   const changed = page.locator('[data-cut-marker="run"][data-tone="warning"]')
   await expect(changed).toContainText('Changed')
   await changed.hover()
-  await expect(page.getByRole('tooltip')).toContainText('plans cut only the difference')
+  // (under load an earlier tooltip may still be fading out: match by text)
+  await expect(
+    page.getByRole('tooltip').filter({ hasText: 'plans cut only the difference' }),
+  ).toBeVisible()
   await page.mouse.move(0, 0)
   // Plan: Pocket 1 is in the program again, from its old floor down only
   await page.keyboard.press('ControlOrMeta+2')
