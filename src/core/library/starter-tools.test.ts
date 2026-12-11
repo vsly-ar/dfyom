@@ -91,6 +91,22 @@ describe('starterTools (DF310)', () => {
       expect(warnings.map((w) => w.code)).not.toContain('feeds.noData')
     })
 
+  it('DF542: the starter Flat 6 cuts a 20 mm part out (outline through), its nut clear', async () => {
+    const s = await designSetup({ stock: { ...plywood, thickness: '20' } })
+    await buildTestPart(s)
+    const planId = await starterPlan(s, 'mm')
+    const profile = s.d.doc.plans[planId]!.setups.flatMap((x) => x.operations).find((o) =>
+      o.designOperationIds.includes('profile1'),
+    )!
+    expect(profile.tool, 'the outline has a tool').toBeDefined()
+    const { warnings } = expectOk(s.d.query('plan.warning.list', { planId }, uiSource())).value as {
+      warnings: { severity: string; code: string; rule?: string; planOperationId?: string }[]
+    }
+    const own = warnings.filter((w) => w.planOperationId === profile.id)
+    expect(own.filter((w) => w.severity === 'error')).toEqual([])
+    expect(own.map((w) => w.rule)).not.toContain('shortStickout')
+  })
+
   it('DF540: the drill presets are per material class, in the unit system', () => {
     const drill = (units: 'mm' | 'inch') =>
       starterTools(units).find((t) => t.values['type'] === 'drill')!.values['presets'] as {

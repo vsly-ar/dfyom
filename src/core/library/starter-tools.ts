@@ -15,12 +15,13 @@ export interface StarterTool {
   readonly values: Readonly<Record<string, unknown>>
 }
 
-const flat = (name: string, d: string, lcf: string, oal: string) => ({
+const flat = (name: string, d: string, lcf: string, oal: string, stickout?: string) => ({
   name,
   type: 'flatEndMill',
   diameter: d,
   fluteLength: lcf,
   overallLength: oal,
+  ...(stickout === undefined ? {} : { stickout }),
   fluteCount: '2',
   toolMaterial: 'carbide',
   presets: [],
@@ -58,7 +59,15 @@ const drillPresets = (mm: boolean) =>
 export function starterTools(units: UnitSystem): readonly StarterTool[] {
   const mm = units === 'mm'
   return [
-    { values: mm ? flat('Flat 6', '6', '20', '50') : flat('Flat 1/4', '1/4', '3/4', '2') },
+    // DF542 (UX audit 3 H4c): a 25 mm (1″) flute cuts a 20 mm (¾″) board through with its
+    // breakthrough; a 6 × 25 × 60 two-flute end mill is a common hobby size, and its 6 mm shank fits
+    // an ER11 collet. Chucked 30 mm (1¼″) out: the collet nut clears the stock top by 5 mm at
+    // the full flute depth (shortStickout), with 30 mm (3 × shank) still in the collet
+    {
+      values: mm
+        ? flat('Flat 6', '6', '25', '60', '30')
+        : flat('Flat 1/4', '1/4', '1', '2 1/2', '1 1/4'),
+    },
     { values: mm ? flat('Flat 3', '3', '12', '38') : flat('Flat 1/8', '1/8', '1/2', '1 1/2') },
     {
       values: {
