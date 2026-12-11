@@ -72,6 +72,23 @@ describe('dfm messages', () => {
     expect(dfmMessages.text(offcuts(1), 'mm', names)).toMatch(/^An offcut is not held/)
   })
 
+  it('offcuts where the slot leaves no frame do not say "add tabs" (DF590)', () => {
+    const offcuts = (noFrame: boolean) =>
+      dfmMessages.text(
+        w({
+          code: 'dfm.loosePiece',
+          params: { volume: 9, offcut: true, count: 4, operations: [], noFrame },
+        }),
+        'mm',
+        names,
+      )
+    expect(offcuts(true)).toBe(
+      '4 offcuts are not held and come loose. The slot leaves no frame for tabs: screw or clamp them down, or widen the stock margin past the slot.',
+    )
+    expect(offcuts(true)).not.toMatch(/Add tabs/)
+    expect(offcuts(false)).toMatch(/Add tabs or make them thicker\.$/)
+  })
+
   it('a loose piece names the cuts that cut it free, four at most (DF182)', () => {
     const loose = (operations: string[]) =>
       dfmMessages.text(

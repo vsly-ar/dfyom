@@ -11,7 +11,7 @@ import { deg, flatEndMillValues, len, libraryInput, stockValues } from '../libra
 import { createMemoryLibraryStorage } from '../library/memory-storage'
 import type { ToolType } from '../library/tool.dto'
 import { designSetup, type DesignSetup } from './design.fixture'
-import { DfmWarningSchema, libraryTools, namedMessages } from './warnings'
+import { DfmWarningSchema, framelessOffcuts, libraryTools, namedMessages } from './warnings'
 
 const ui = uiSource()
 
@@ -259,5 +259,41 @@ describe('namedMessages (D4: messages name operations by name and id)', () => {
     expect(namedMessages(ops, [unknown])[0]!.message).toMatch(
       /^Profile 1 \(profile1\): pocket2 lowers/,
     )
+  })
+})
+
+describe('framelessOffcuts (DF590: no "add tabs" where the slot leaves no frame)', () => {
+  const loose = (operation: string, params: Record<string, unknown> = {}): DfmWarning => ({
+    code: 'dfm.loosePiece',
+    severity: 'warning',
+    message: `${operation}: 4 offcuts (9 mm³ in all) are not held and come loose; add tabs or make them thicker`,
+    operation,
+    parameter: 'tabs',
+    params: { volume: 9, offcut: true, count: 4, operations: [operation], ...params },
+  })
+  const leaves: DfmWarning = {
+    code: 'dfm.slotLeavesStock',
+    severity: 'info',
+    message: 'profile1: held from below',
+    operation: 'profile1',
+    parameter: 'tabs',
+    params: { margin: 5, slotWidth: 6, sides: [], tabs: 0 },
+  }
+
+  it('marks the offcuts of a frameless profile and drops the tab advice', () => {
+    const [w] = framelessOffcuts([leaves], [loose('profile1')])
+    expect(w!.params['noFrame']).toBe(true)
+    expect(w!.message).toBe(
+      'profile1: 4 offcuts are not held and come loose; the slot leaves no frame for tabs to hold, so screw or clamp the offcuts down or widen the stock margin past the slot',
+    )
+  })
+
+  it('leaves other profiles, cut-offs and pieces of the part alone', () => {
+    const others = [
+      loose('profile2'),
+      loose('profile1', { cutOff: true }),
+      loose('profile1', { offcut: false }),
+    ]
+    expect(framelessOffcuts([leaves], others)).toEqual(others)
   })
 })

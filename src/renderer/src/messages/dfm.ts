@@ -95,10 +95,14 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     p['cutOff'] === true
       ? `This line cuts ${p['kept'] === true ? 'the offcut' : 'a piece'} off the part: it comes loose on the last pass. Hold both sides of the line.`
       : p['offcut'] === true
-        ? // DF544: one finding for all the offcuts a profile leaves loose
-          typeof p['count'] === 'number' && p['count'] > 1
-          ? `${p['count']} offcuts are not held and come loose. Add tabs or make them thicker.`
-          : 'An offcut is not held and comes loose. Add tabs or make them thicker.'
+        ? // DF544: one finding for all the offcuts a profile leaves loose; DF590: no frame
+          // for tabs to hold (the slot leaves the stock), so no "add tabs"
+          (typeof p['count'] === 'number' && p['count'] > 1
+            ? `${p['count']} offcuts are not held and come loose.`
+            : 'An offcut is not held and comes loose.') +
+          (p['noFrame'] === true
+            ? ' The slot leaves no frame for tabs: screw or clamp them down, or widen the stock margin past the slot.'
+            : ' Add tabs or make them thicker.')
         : `A piece of the part is not held and comes loose${cutFree(p['operations'], name)}. Check the cut that separates it.`,
   // D4: what remains of lowered tabs and which operation to change (design-llm-first.md § DFM in waste)
   'dfm.retainedRemoved': (p, L, name) => {
