@@ -275,12 +275,16 @@ interface PenSession {
   readonly count: number
   /**
    * DF501: the material the other items made when the pen started this new path (shape frame),
-   * and the operation the pen last gave it; null: the op is left alone (not a new path beside
-   * other items, or its op was changed by hand).
+   * and the operation the pen gave it at each state of the path (`penStateKey`: an undo goes back
+   * to a state the pen wrote, so it keeps deciding, DF527); null: the op is left alone (not a new
+   * path beside other items, or its op was changed by hand).
    */
   readonly material?: readonly Loop2[] | null
-  readonly autoOp?: 'add' | 'subtract' | null
+  readonly autoOps?: Readonly<Record<string, 'add' | 'subtract'>> | null
 }
+
+/** DF527: a pen path's state as `PenSession.autoOps` keys it (its segment count, closed or not). */
+const penStateKey = (p: PenPath): string => `${p.segments.length}${p.closed ? 'c' : ''}`
 
 interface PenPress {
   /** Screen point of the press. */
@@ -876,12 +880,17 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     s: PenSession,
     before: PenPath,
     item: PenPath,
-  ): { item: PenPath; auto: Pick<PenSession, 'material' | 'autoOp'> } => {
+  ): { item: PenPath; auto: Pick<PenSession, 'material' | 'autoOps'> } => {
     const material = s.material ?? null
-    if (material === null || s.autoOp == null || before.op !== s.autoOp)
-      return { item, auto: { material: null, autoOp: null } }
+    const ops = s.autoOps ?? null
+    // the op as the pen wrote it for this state of the path (an undone step comes back to one)
+    if (material === null || ops === null || before.op !== ops[penStateKey(before)])
+      return { item, auto: { material: null, autoOps: null } }
     const op = penOp(item, material)
-    return { item: { ...item, op }, auto: { material, autoOp: op } }
+    return {
+      item: { ...item, op },
+      auto: { material, autoOps: { ...ops, [penStateKey(item)]: op } },
+    }
   }
   const onPenUp = () => {
     const press = penPress.current
@@ -939,7 +948,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           handle: pull,
           count: 0,
           material: material.length > 0 ? material : null,
-          autoOp: material.length > 0 ? op : null,
+          autoOps: material.length > 0 ? { [penStateKey(fresh)]: op } : null,
         },
       )
       return

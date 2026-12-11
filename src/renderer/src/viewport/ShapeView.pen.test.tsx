@@ -253,6 +253,46 @@ describe('pen (DF498)', () => {
     expect(last(log).op).toBe('add')
   })
 
+  it('an undone step leaves the op to the pen (DF527)', async () => {
+    const sq = [
+      line([15, 15], [25, 15]),
+      line([25, 15], [25, 25]),
+      line([25, 25], [15, 25]),
+      line([15, 25], [15, 15]),
+    ]
+    const drawing = {
+      loops: [{ elements: sq, closed: true, hole: false }],
+      bounds: { min: [15, 15] as [number, number], max: [25, 25] as [number, number] },
+    }
+    const log: PenEvent[] = []
+    let edit: ((f: (xs: Item[]) => Item[]) => void) | undefined
+    const { container } = renderUi(
+      <Harness
+        initial={[rect]}
+        selected={0}
+        log={log}
+        over={{ drawing }}
+        onEdit={(f) => (edit = f)}
+      />,
+    )
+    fireEvent.keyDown(container.firstElementChild!, { key: 'p' })
+    await click([17, 17])
+    await click([23, 17])
+    await click([23, 23])
+    const inside = last(log)
+    expect(inside.op).toBe('subtract')
+    await click([40, 23])
+    expect(last(log).op).toBe('add')
+    // Undo: the path as it was before the point outside, Subtract again
+    act(() => edit!((xs) => xs.map((x, i) => (i === 1 ? inside : x))))
+    // the pen still decides: a point outside makes it Add, one inside keeps it Subtract
+    await click([40, 23])
+    expect(last(log).op).toBe('add')
+    act(() => edit!((xs) => xs.map((x, i) => (i === 1 ? inside : x))))
+    await click([17, 23])
+    expect(last(log).op).toBe('subtract')
+  })
+
   it('the pen leaves an op changed by hand alone (DF501)', async () => {
     const drawing = {
       loops: [
