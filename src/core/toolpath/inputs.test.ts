@@ -14,6 +14,11 @@ import {
   type GeneratorRequest,
   type SingleRequest,
 } from './request'
+import {
+  ASSUMED_ACCELERATION,
+  DEFAULT_ARC_TOLERANCE,
+  DEFAULT_JUNCTION_DEVIATION,
+} from './motion-time'
 import { toolpathStats } from './stats'
 
 /** The test part's plan with every input resolvable (the 6 mm drill has no data: overrides). */
@@ -164,7 +169,13 @@ describe('toGeneratorInputs', () => {
       t.passes.map((p) => ({ ...p, operationId: holes[i]!.operation.id })),
     )
     expect(joined.passes).toEqual(passes)
-    expect(joined.stats).toEqual(toolpathStats(passes, [5000, 5000, 1000]))
+    // M11: the fixture machine has no acceleration, so it is timed at the assumed one
+    const planner = {
+      acceleration: ASSUMED_ACCELERATION,
+      junctionDeviation: DEFAULT_JUNCTION_DEVIATION,
+      arcTolerance: DEFAULT_ARC_TOLERANCE,
+    }
+    expect(joined.stats).toEqual(toolpathStats(passes, [5000, 5000, 1000], planner))
     expect(joined).toMatchObject({
       planOperationId: holes[0]!.planOperationId,
       tool: holes[0]!.tool.id,

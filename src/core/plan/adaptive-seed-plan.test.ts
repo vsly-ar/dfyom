@@ -246,7 +246,9 @@ describe('SM-8 adaptive seeding through the plan', () => {
     // the air feed (measured: 660 of 1,130 mm fed against P3's 1,115 of 1,648 mm, the same
     // 886 mm³ removed; at cutting feed 30 mm against P3's 29, the rest stay-down links: DF261's
     // trimming made the loop's 214 mm along the Ø 8's walls links; 244 mm before it) and the time
-    // (24.8 s against 62 s; 26 s before DF261, 28.5 s before AC5)
+    // (24.8 s against 62 s; 26 s before DF261, 28.5 s before AC5; M11: 42.0 s against 65.2 s
+    // since a machine without acceleration is timed at ASSUMED_ACCELERATION, where the seeded
+    // rest's short moves cost more than the offset rings')
     const air = airOf(roughs, endMill(3), after.rest)
     const p3 = airOf(roughs, endMill(3), before.rest)
     const show = (a: AirFeed, tp: Toolpath) =>
@@ -258,7 +260,7 @@ describe('SM-8 adaptive seeding through the plan', () => {
     expect(air.removed).toBeCloseTo(p3.removed, 0)
     expect(air.air).toBeLessThan(0.65 * p3.air)
     expect(cuttingAir(air)).toBeLessThan(1.25 * cuttingAir(p3))
-    expect(after.rest.stats.estimatedSeconds).toBeLessThan(0.5 * before.rest.stats.estimatedSeconds)
+    expect(after.rest.stats.estimatedSeconds).toBeLessThan(0.7 * before.rest.stats.estimatedSeconds)
   }, 300_000) // two plans, an oracle on a 10 M cell raster
 
   it('early cutoff: an edit outside the rest’s region of interest keeps its toolpath', async () => {

@@ -12,7 +12,7 @@ With an operation selected in Plan, **Simulation** in the canvas control cuts a 
 
 ## Time and playback
 
-The time is the plan's estimate of the machine's time, with its [[acceleration]] when the machine has it. **Play** runs it at the **Speed** chosen; drag the time to see the stock at any point, or step it with the arrow keys. The ticks on the time mark where each pass starts.
+The time is the plan's estimate of the machine's time, with its [[acceleration]] (an assumed one when the machine has none). **Play** runs it at the **Speed** chosen; drag the time to see the stock at any point, or step it with the arrow keys. The ticks on the time mark where each pass starts.
 
 ## Limits
 

@@ -140,7 +140,9 @@ describe('hex recess DF180 exit', () => {
     // the removed material: the corner rest is 6 × 0.0538 (R² − r²) ≈ 3.0 mm² of the hexagon's
     // 61.3 mm² (5 %); per level the 1/16" traces the six corners and the links between them
     expect(ofAlone).toBeLessThan(0.3)
-    expect(cornerTp.stats.estimatedSeconds).toBeLessThan(0.4 * aloneTp.stats.estimatedSeconds)
+    // M11: 0.44 with the assumed acceleration (the corner tool's short moves cost more), < 0.4
+    // before, without acceleration
+    expect(cornerTp.stats.estimatedSeconds).toBeLessThan(0.5 * aloneTp.stats.estimatedSeconds)
     const levels = new Set(cutPoints(cornerTp).map((p) => p[2].toFixed(3))).size
     expect(cornerTp.stats.cutLength / levels).toBeLessThan(25)
     // every small-tool cut lies in a corner: within 2 mm of one of the six hexagon corners

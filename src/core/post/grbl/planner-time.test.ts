@@ -7,7 +7,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../../shared/testing/result'
-import { len } from '../../library/library.fixture'
+import { len, num } from '../../library/library.fixture'
+import { ASSUMED_ACCELERATION } from '../../toolpath/motion-time'
 import { tipAtHome } from '../../plan/z-headroom'
 import { exportProgram } from '../export'
 import { OPTS, testMachine, testPartExport } from '../post.fixture'
@@ -61,15 +62,25 @@ describe('planner-time harness', () => {
   // the post fixture's machine: 5000/5000/1000 mm/min, 400/400/200 mm/s², $11 0.01, $12 0.002
   const machine = testMachine()
 
-  it("replays the export's estimate without acceleration and the virtual machine takes longer", async () => {
+  // M11 (UX audit 2026-12-10 3): a machine without acceleration (the New machine dialog's) is
+  // estimated and simulated at ASSUMED_ACCELERATION. Before, the estimate ignored acceleration
+  // while the virtual machine ran GRBL's 10 mm/s² default: 2 min 51 s planned, 5 min 38 s run.
+  it('a machine without acceleration: the estimate and the virtual machine agree (M11)', async () => {
     const flat = testMachine({ acceleration: undefined })
     const e = expectOk(exportProgram(testPartExport(flat), OPTS))
-    const t = await plannerTime(e.lines, machine)
-    // within 0.1 %: the replay chords the arcs
-    expect(Math.abs(t.seconds / e.stats.estimatedSeconds - 1)).toBeLessThan(0.001)
-    expect(t.dwellSeconds).toBeCloseTo(e.stats.dwellSeconds, 6)
-    expect(t.skippedSeconds).toBeGreaterThan(0)
-    expect(t.plannerSeconds).toBeGreaterThan(t.seconds + t.skippedSeconds)
+    const t = await plannerTime(e.lines, flat)
+    // the replay on the text within 0.1 %, the virtual machine 0–1 % over it (the G53 retracts)
+    expect(Math.abs((t.modelSeconds ?? Number.NaN) / e.stats.estimatedSeconds - 1)).toBeLessThan(
+      0.001,
+    )
+    expect(t.plannerSeconds / e.stats.estimatedSeconds - 1).toBeGreaterThan(0)
+    expect(t.plannerSeconds / e.stats.estimatedSeconds - 1).toBeLessThan(0.01)
+    // the same as a machine with ASSUMED_ACCELERATION entered
+    const [ax, ay, az] = ASSUMED_ACCELERATION.map((a) => num(String(a)))
+    const entered = testMachine({ acceleration: { x: ax!, y: ay!, z: az! } })
+    expect(expectOk(exportProgram(testPartExport(entered), OPTS)).stats.estimatedSeconds).toBe(
+      e.stats.estimatedSeconds,
+    )
   })
 
   it("replays the export's planner-based estimate (DF220 A7), within 1 % of the virtual machine", async () => {
