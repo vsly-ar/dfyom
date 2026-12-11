@@ -17,6 +17,8 @@
 //   (useDecorOverlays.ts); PW15b: a decorated floor without its clearing lines while its
 //   decorative pass is shown or cut (plan-scene-toolpaths.ts `decoratedFloors`); DF280 slice 3:
 //   a finished sloped floor without its walls' level rings either (`slopedFloors`).
+// - DF306/DF560: a setup other than an unrotated top one posed as it sits on the machine, with
+//   its chip: plan-scene-pose.ts;
 // - v0.7 PW5: with a plan operation selected, its toolpath at full strength and the others faded
 //   (`focused`); a click on a drawn toolpath selects its operation (`onToolpathClick`); the
 //   framing is workbench/usePlanFocus.ts.
@@ -39,6 +41,7 @@ import { usePlanSelection } from './usePlan'
 import { usePlanCommand, usePlanData, usePlanState, usePlanStore } from './plan-store'
 import { holderOverlay } from './plan-scene-holder'
 import { placementOverlays } from './plan-scene-placement'
+import { setupPose } from './plan-scene-pose'
 import {
   decoratedFloors,
   sceneToolpaths,
@@ -206,6 +209,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     const stockSize = planStockSize(doc, plan)
     const fixture =
       stockSize === undefined ? undefined : fixtureGlyph(setup, plan.design.part.planes, stockSize)
+    const posed = setupPose(plan, setup, stockSize)
     return {
       lines: toolpaths.length === 0 ? null : toolpathLines(toolpaths),
       done: 0,
@@ -223,8 +227,9 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       ...(rest === undefined ? {} : { rest: { patch: rest.patch, level: rest.level } }),
       ...(ghost === undefined ? {} : { holder: ghost }),
       ...(fixture === undefined ? {} : { fixture }),
-      // DF306: a tilted setup is shown as it lies on its fixture (the scene in its WCS)
-      ...(fixture === undefined || placement.frame === undefined ? {} : { pose: placement.frame }),
+      // DF306: a tilted setup is shown as it lies on its fixture (the scene in its WCS); DF560:
+      // so is a bottom, side or turned setup, with its chip
+      ...(posed === undefined ? {} : { pose: posed.pose, poseLabel: posed.label }),
       ...(simMesh !== undefined
         ? { inProcessStock: { mesh: simMesh, operations: 1, solid: true } }
         : inProcessStock === undefined

@@ -553,6 +553,18 @@ export const planMessages = {
       'Marks: how far each line runs inside the edge (4 mm). Holes: the wall to the stock edge (3 mm). Empty: the default.',
     /** SM-10e: a tilted setup's tilt, fixture and fixture height. */
     tilt: 'Tilt',
+    /**
+     * DF560 (UX audit 3 M7): the 3D view's chip while the scene shows a setup as it sits on the
+     * machine: "Setup 2 · Bottom up", "Setup 1 · Top up · 90°", "Setup 3 · Front · 20°".
+     */
+    poseChip: (index: number, face: string, turn: { rotation?: number; tilt?: string }) =>
+      [
+        `Setup ${index}`,
+        turn.tilt === undefined ? `${capital(face)} up` : capital(face),
+        turn.tilt ?? (turn.rotation ? `${turn.rotation}°` : undefined),
+      ]
+        .filter((x) => x !== undefined)
+        .join(' · '),
     /** DF306: the face named first ("Front · 20° · Top edge · Wedge"). */
     tiltMeta: (face: string, angle: string, edge: string, fixture: string) =>
       `${capital(face)} · ${angle} · ${edge} · ${fixture}`,

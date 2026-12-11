@@ -325,3 +325,50 @@ test('setup work zero and alignment points: inspector, viewport marker, program 
   expect(program).toContain('(Align 1: Top back-right corner at X 120 Y 60)')
   expect(dfyom.rendererErrors).toEqual([])
 })
+
+// DF560 (UX audit 3 M7): the setup as it sits on the machine. The two-sided part with Bottom moved
+// to setup 2: setup 1 (Top) is drawn as in Design; selecting setup 2 poses the scene bottom up
+// (the part's −z up) with its chip, and setup 1 again unposes it. With DFYOM_M7_SHOTS=<dir> it
+// writes captures of both (light).
+// Doc: docs/modes/plan-v0.2.md#the-setup-as-it-sits-on-the-machine-df560
+test('DF560: a Bottom setup is shown bottom up, with its chip @plan', async ({ dfyom }) => {
+  test.setTimeout(90_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const shots = process.env['DFYOM_M7_SHOTS']
+  if (shots !== undefined) await page.setViewportSize({ width: 1280, height: 800 })
+  await bottomAndTopPlan(page)
+
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const setups = navigator.getByRole('list', { name: 'Setups in machining order' })
+  const setupRow = (name: RegExp) => setups.getByRole('button', { name })
+  const pick = (name: RegExp) => setupRow(name).click({ position: { x: 24, y: 12 } })
+  await setupRow(/^1\. Bottom/).focus()
+  await page.keyboard.press('Alt+ArrowDown')
+  await expect(setupRow(/^2\. Bottom/)).toBeFocused()
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 30_000 })
+
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  const chip = viewport.getByTestId('pose-chip')
+  await pick(/^1\. Top/)
+  await expect(viewport).not.toHaveAttribute('data-posed', '')
+  await expect(chip).toHaveCount(0)
+  if (shots !== undefined) await page.screenshot({ path: `${shots}/m7-top.png` })
+
+  await pick(/^2\. Bottom/)
+  await expect(viewport).toHaveAttribute('data-posed', '')
+  await expect(viewport).toHaveAttribute('data-pose-up', '-z')
+  await expect(chip).toHaveText('Setup 2 · Bottom up')
+  if (shots !== undefined) {
+    await page.mouse.move(1, 1)
+    await page.waitForTimeout(800)
+    await page.screenshot({ path: `${shots}/m7-bottom.png` })
+  }
+
+  await pick(/^1\. Top/)
+  await expect(viewport).not.toHaveAttribute('data-posed', '')
+  await expect(chip).toHaveCount(0)
+  expect(dfyom.rendererErrors).toEqual([])
+})

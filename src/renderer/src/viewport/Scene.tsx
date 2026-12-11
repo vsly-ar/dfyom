@@ -12,10 +12,11 @@ import {
   Matrix4,
   SRGBColorSpace,
   type DirectionalLight,
+  type Group,
 } from 'three'
 import type { Placement } from '../../../core/geometry/model'
 import { boxCenter, fitPose, FOV_DEG } from './camera'
-import { poseMatrix } from './pose'
+import { easeInOut, POSE_TURN_MS, poseMatrix, poseStep } from './pose'
 import { presetDirection } from './view-cube'
 import { isOutlined, vertexColours, type Palette, type Rgb, type SurfaceState } from './colours'
 import {
@@ -114,29 +115,78 @@ export interface SceneProps {
    * setup's WCS, so the stock lies on its fixture. The floor and axes stay level.
    */
   pose?: Placement | null
+  /** DF560: the part point the scene turns about into a new pose (the part's centre). */
+  pivot?: readonly [number, number, number]
   onHover: (target: SurfaceTarget | undefined) => void
   onClick: (target: SurfaceTarget, event: ThreeEvent<MouseEvent>) => void
 }
 
 const noRaycast = (): void => {}
 
-/** DF306: the part-frame layers drawn in `pose`'s frame (none: as they are). */
+const IDENTITY: readonly number[] = new Matrix4().toArray()
+
+/**
+ * DF306: the part-frame layers drawn in `pose`'s frame (none: as they are). DF560: a new pose is
+ * turned into over `POSE_TURN_MS`, eased, about `pivot` (from what is drawn, so a turn cut short
+ * goes on from where it is); at once with reduced motion.
+ */
 function PoseGroup({
   pose,
+  pivot,
+  reducedMotion,
   children,
 }: {
   pose: Placement | null | undefined
+  pivot: readonly [number, number, number] | undefined
+  reducedMotion: boolean
   children: React.ReactNode
 }): React.JSX.Element {
-  const matrix = useMemo(
-    () => (pose ? new Matrix4().fromArray(poseMatrix(pose)) : new Matrix4()),
-    [pose],
-  )
+  const target = useMemo(() => (pose ? poseMatrix(pose) : IDENTITY), [pose])
+  const group = useRef<Group>(null)
+  const invalidate = useThree((s) => s.invalidate)
+  const shown = useRef<readonly number[]>(target)
+  const turn = useRef<{ from: readonly number[]; start: number } | null>(null)
+  const pivotRef = useRef(pivot)
+  useLayoutEffect(() => {
+    pivotRef.current = pivot
+  }, [pivot])
+  const apply = useCallback((m: readonly number[]) => {
+    shown.current = m
+    const g = group.current
+    if (!g) return
+    g.matrix.fromArray(m)
+    g.matrixWorldNeedsUpdate = true
+  }, [])
+  useLayoutEffect(() => {
+    if (sameMatrix(shown.current, target)) {
+      turn.current = null
+      apply(target)
+      return
+    }
+    if (reducedMotion) {
+      turn.current = null
+      apply(target)
+    } else turn.current = { from: shown.current, start: performance.now() }
+    invalidate()
+  }, [target, reducedMotion, apply, invalidate])
+  useFrame(() => {
+    const t = turn.current
+    if (t === null) return
+    const k = Math.min(1, (performance.now() - t.start) / POSE_TURN_MS)
+    apply(poseStep(t.from, target, pivotRef.current ?? [0, 0, 0], easeInOut(k)))
+    if (k >= 1) turn.current = null
+    else invalidate()
+  })
   return (
-    <group matrix={matrix} matrixAutoUpdate={false}>
+    <group ref={group} matrixAutoUpdate={false}>
       {children}
     </group>
   )
+}
+
+function sameMatrix(a: readonly number[], b: readonly number[]): boolean {
+  for (let i = 0; i < 16; i++) if (Math.abs(a[i]! - b[i]!) > 1e-9) return false
+  return true
 }
 
 /** An edge pick's candidates and the operation under the pointer. */
@@ -169,7 +219,7 @@ export function Scene(props: SceneProps): React.JSX.Element {
       />
       <FrameOnce bounds={bounds} />
       <Lights bounds={bounds} />
-      <PoseGroup pose={props.pose}>
+      <PoseGroup pose={props.pose} pivot={props.pivot} reducedMotion={props.reducedMotion ?? false}>
         {props.split ? (
           <SplitLayer
             split={props.split}

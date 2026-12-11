@@ -10,6 +10,8 @@ A setup is one way the stock sits on the machine: one face up, clamped once, zer
 
 The up face is the stock face that looks at the spindle. A plan makes one setup per direction the design cuts from (top, bottom, a side); the operations of that direction go into it. Z0 is on the up face.
 
+With a setup or one of its operations selected, the 3D view shows the stock as it sits on the machine for that setup: bottom up, on its side or turned, with its toolpaths and work zero on top. The chip at the bottom right names it ("Setup 2 · Bottom up"). A top setup that is not turned is shown as in Design.
+
 ## Tilted setups
 
 A [[face-target#planes|plane]]'s operations get a setup of their own, named after the plane: the stock sits tilted so the plane looks at the spindle, Z0 on the plane. With the setup or one of its operations selected, the scene shows the stock as it lies on the machine: tilted on its **fixture**, the plane level. The setup row and the plane read the face first: "Front · 20° · Top edge".

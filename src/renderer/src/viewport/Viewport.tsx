@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { Placement, SurfaceId } from '../../../core/geometry/model'
 import type { EvaluationStatus } from '../../../core/design/evaluation'
-import { poseBox, pointsBox } from './pose'
+import { poseBox, posePlacement, poseUp, pointsBox } from './pose'
 import type { UnitSystem } from '../../../core/project/document'
 import { snapMessages } from '../messages/snap'
 import { viewportMessages as msg } from '../messages/viewport'
@@ -469,6 +469,18 @@ export function Viewport({
           ),
     [mesh, stock, runLines, runFrame, runEnvelope, ghosts, simBox],
   )
+  // DF560: the posed scene turns about the part's centre (part frame)
+  const pivot = useMemo(
+    (): [number, number, number] =>
+      partBounds === undefined
+        ? [0, 0, 0]
+        : ([0, 1, 2].map((i) => (partBounds.min[i]! + partBounds.max[i]!) / 2) as [
+            number,
+            number,
+            number,
+          ]),
+    [partBounds],
+  )
   // DF306: a posed scene is framed (and floored) in its pose, the fixture included
   const bounds = useMemo(() => {
     if (pose === null || partBounds === undefined) return partBounds
@@ -593,12 +605,18 @@ export function Viewport({
     const pos = c.getPosition(new Vector3(), true)
     const tgt = c.getTarget(new Vector3(), true)
     const dir = normalize([pos.x - tgt.x, pos.y - tgt.y, pos.z - tgt.z])
-    const { position: p, target: t } = fitPose(dir, f.box, camera.aspect || 1, FOV_DEG)
+    // DF560: a part-frame box framed where the posed scene draws it
+    const box = pose === null ? f.box : poseBox(f.box, pose)
+    const { position: p, target: t } = fitPose(dir, box, camera.aspect || 1, FOV_DEG)
     void c.setLookAt(p[0], p[1], p[2], t[0], t[1], t[2], animate)
-  }, [focus, animate])
+  }, [focus, animate, pose])
 
   // --- view cube: the setup (Plan, Run), the view shown, hover and clicks ---
-  const setupFrame: Placement | null = run?.frame ?? null
+  // DF560: in a posed scene the setup's frame as drawn (its up face is the cube's Top)
+  const setupFrame: Placement | null = useMemo(
+    () => (runFrame === undefined ? null : pose ? posePlacement(runFrame, pose) : runFrame),
+    [runFrame, pose],
+  )
   const setup = useMemo(() => (setupFrame ? setupView(setupFrame) : null), [setupFrame])
   const setupFace = useMemo(
     () => (setupFrame ? (faceRegionOf(setupFrame.n) ?? null) : null),
@@ -940,6 +958,8 @@ export function Viewport({
       data-measuring={measureOn ? '' : undefined}
       data-hover={hovered && (!pick || pick.eligible.has(hovered.surface)) ? '' : undefined}
       data-posed={pose ? '' : undefined}
+      // DF560: the part direction that points up in the posed scene ("-z" for a bottom setup)
+      data-pose-up={pose ? poseUp(pose) : undefined}
       // the run scene for tests (DF129 RC6): segments drawn, how many dimmed as done, the ghost
       data-toolpath-segments={run?.lines?.segments}
       data-toolpath-done={run?.lines ? run.done : undefined}
@@ -1000,6 +1020,7 @@ export function Viewport({
         <Scene
           paused={paused}
           pose={pose}
+          pivot={pivot}
           mesh={mesh}
           stock={stock}
           bounds={bounds}
@@ -1141,6 +1162,17 @@ export function Viewport({
           )}
         </Toolbar>
       </div>
+      {/* DF560: which setup the posed scene shows, as it sits on the machine */}
+      {pose && run?.poseLabel ? (
+        <div
+          key={run.poseLabel}
+          className={styles['poseChip']}
+          data-testid="pose-chip"
+          style={insetRight ? { transform: `translateX(${-insetRight}px)` } : undefined}
+        >
+          {run.poseLabel}
+        </div>
+      ) : null}
       {run?.lines && run.lines.segments > 0 ? (
         <ToolpathLegend hidden={hiddenGroups} onToggle={toggleGroup} />
       ) : null}

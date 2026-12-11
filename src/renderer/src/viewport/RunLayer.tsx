@@ -193,11 +193,17 @@ export interface RunScene {
   /** SM-10e: a tilted setup's fixture under the stock (part frame); absent: none. */
   readonly fixture?: FixtureView | undefined
   /**
-   * DF306: the whole scene drawn in this frame (part frame; a tilted setup's WCS, its axes become
+   * DF306: the whole scene drawn in this frame (part frame; a tilted setup's WCS, DF560 any setup
+   * but an unrotated top one at its default zero; its axes become
    * the world's), so the stock lies on its fixture as on the machine; the floor stays level and
    * the camera frames it again when it changes. Absent: the part frame.
    */
   readonly pose?: Placement | undefined
+  /**
+   * DF560: the chip naming the posed setup ("Setup 2 · Bottom up"), so Design's features stay
+   * recognisable while the stock is turned; absent: none.
+   */
+  readonly poseLabel?: string | undefined
   /**
    * Hardening DF227 SM4: the simulated stock as cut, laid at its pose (work coordinates through
    * the offset), drawn instead of the part (docs/modes/run-simulation.md#implementation-sm4);
