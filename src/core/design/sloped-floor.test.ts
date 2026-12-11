@@ -12,6 +12,7 @@ import type { SolidKernel } from '../geometry/solid-port'
 import { designSetup, type DesignSetup } from './design.fixture'
 import { toGeometryInput } from './geometry-input'
 import { loadPart } from './load'
+import { neededStickout, STICKOUT_CLEARANCE } from '../plan/checks'
 import { fittingSlopeAngle, NEW_SLOPE_ANGLE } from './slope-depth'
 import { SurfaceTable } from './surfaces'
 
@@ -108,10 +109,17 @@ describe('sloped floors (DF280)', () => {
       { partId: s.partId, shape: rect(), depth: '2', floorRadius: '1', slope: 'plane1' },
       'model.invariant',
     )
-    // 16 tan 15 = 4.29 deeper at the far side: 26 + 4.29 is past a 30 mm block, 25 is not
+    // DF572 (SF8, breakout): 16 tan 15 = 4.29 deeper at the far side, so 26 runs out through a
+    // 30 mm block's bottom (allowed); a floor wholly below the bottom is a through pocket (refused)
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: rect(),
+      depth: '26',
+      slope: 'plane1',
+    })
     await s.fail(
       'design.pocket.add',
-      { partId: s.partId, shape: rect(), depth: '26', slope: 'plane1' },
+      { partId: s.partId, shape: rect(), depth: '30', slope: 'plane1' },
       'model.invariant',
     )
     await s.run('design.plane.set', { partId: s.partId, face: '-z', hinge: 'vMin' })
@@ -129,6 +137,38 @@ const rect = () => ({
   length: '30',
   width: '16',
   cornerRadius: '0',
+})
+
+describe('breakout: a sloped floor through the stock bottom (DF572, SF8)', () => {
+  it('a 45° corner bevel: the removal is the analytic prism, clipped by the bottom', async () => {
+    const s = await designSetup({ thickness: '10' })
+    await s.run('design.plane.set', { partId: s.partId, hinge: 'vMin', angle: '45°' })
+    // 30 × 16 at the back edge (v 44 … 60), 2 deep at v = 44, falling 1 mm per mm: the floor
+    // meets the 10 mm bottom at v = 52, from there to the back edge it runs out below
+    await pocket(s, {
+      shape: {
+        kind: 'rectangle',
+        center: ['50', '52'],
+        length: '30',
+        width: '16',
+        cornerRadius: '0',
+      },
+      slope: 'plane1',
+    })
+    const { e } = evaluate(s)
+    // per mm along u: the trapezoid 2 … 10 over 8 mm, then the full 10 mm over 8 mm
+    const removed = 30 * (((2 + 10) / 2) * 8 + 10 * 8)
+    expect(e.volume).toBeCloseTo(100 * 60 * 10 - removed, 1)
+    expect(e.pieces).toBe(1)
+    // the reach reads the deepest cut: the bottom + the breakout allowance, not the plane's 18 mm
+    expect(reach(s) - STICKOUT_CLEARANCE).toBeCloseTo(10.5, 9)
+  })
+
+  it('the reach of a sloped floor inside the stock: its deepest point', async () => {
+    const s = await setup()
+    await pocket(s)
+    expect(reach(s) - STICKOUT_CLEARANCE).toBeCloseTo(2 + 16 * T15, 9)
+  })
 })
 
 describe('a new plane for a sloped floor fits the stock (DF572)', () => {
@@ -172,3 +212,16 @@ describe('a new plane for a sloped floor fits the stock (DF572)', () => {
     expect(await turnSloped(thick, 'pocket1', 'pocket')).toBe(NEW_SLOPE_ANGLE)
   })
 })
+
+/** The plan's minimum stickout for the part's first operation (DF130: its deepest cut + 5 mm). */
+function reach(s: DesignSetup): number {
+  const { part, stock } = expectOk(loadPart(s.d.doc, s.partId, 'test'))
+  return neededStickout({
+    ops: [part.operations[0]!],
+    part,
+    stock,
+    tool: {} as never,
+    stickout: 30,
+    strategy: { kind: 'pocket' } as never,
+  })
+}

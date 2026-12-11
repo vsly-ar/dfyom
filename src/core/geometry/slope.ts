@@ -10,6 +10,14 @@ import type { Element, Region } from './2d/model'
 import type { PlaneHinge } from './plane'
 import type { Contour, Vec2 } from './model'
 
+/**
+ * DF572 (SF8, breakout): how far below the stock bottom a sloped floor's cut goes where its plane
+ * runs out through the bottom (mm): the through cuts' default breakthrough. The clearing's levels
+ * and the slope finish's tool tip stop there.
+ * Doc: docs/modes/sloped-floor.md#model
+ */
+export const SLOPE_BREAKOUT = 0.5
+
 /** A sloped floor in the face frame: z = z0 + gradient · (u, v). */
 export interface SlopeFloor {
   readonly gradient: Vec2

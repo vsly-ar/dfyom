@@ -12,11 +12,13 @@ import type { Region2dPort } from '../../geometry/2d/port'
 import type { OperationGeometry, Vec2 } from '../../geometry/model'
 import { openRegion, opensStock } from '../../geometry/open-sides'
 import { pocketRegion } from '../../geometry/outline'
-import { regionRange, slopeUphill, type SlopeFloor } from '../../geometry/slope'
+import { regionRange, SLOPE_BREAKOUT, slopeUphill, type SlopeFloor } from '../../geometry/slope'
 import type { DerivedPass, PassOfType, WallsParams } from '../../plan/passes/model'
 import { levels } from '../common'
 import { facingRegion, keepOutRegion, regionFacingArea, type Unmachined } from '../keep-out'
+import { restOffset } from '../slope-finish'
 import { AIR_EPS, materialIn, truthTop } from '../slope-truth'
+import { toolProfile } from '../tool-profile'
 import type { GeneratorRequest } from '../request'
 import type { RegionPocketInput } from '../region-pocket'
 import { cutting, milling, WHERE, type RequestContext } from './context'
@@ -64,6 +66,9 @@ function slopeRegion(
       : regionFacingArea(port, op.region, ctx.stock, overshoot)
   return area.map((region) => ({ region, onZ: 0 }))
 }
+
+/** DF572: the lowest Z a sloped floor's cut goes to: `SLOPE_BREAKOUT` below the stock bottom. */
+const breakoutZ = (ctx: RequestContext): number => -ctx.stock.thickness - SLOPE_BREAKOUT
 
 /** A pocket strategy without adaptive clearing (offset rings). */
 function offsetOnly<S extends { readonly clearing?: 'adaptive' }>(s: S): Omit<S, 'clearing'> {
@@ -123,7 +128,9 @@ export function slopeRoughRequest(
   const [lo, hi] = regionRange(region, up)
   const zAt = (d: number) => op.slope.z0 + g * d
   const shallow = Math.min(onZ, zAt(hi) + leave)
-  const deep = zAt(lo) + leave
+  // DF572 (SF8, breakout): where the plane runs out through the stock bottom the levels stop
+  // `SLOPE_BREAKOUT` below it (the last level cuts through there)
+  const deep = Math.max(zAt(lo) + leave, breakoutZ(ctx))
   return milling(pass, passes, ctx.id, ctx.tool).andThen((c): AppResult<GeneratorRequest> => {
     const pocket = op.kind === 'pocket' ? paramsOf(pass, 'pocket', ctx.id) : undefined
     if (pocket?.isErr()) return Err(pocket.unwrapErr())
@@ -296,22 +303,32 @@ export function slopeRequest(
   // slice 3 (WH-D): the tool keeps out of the workholding that reaches down to the slope (its
   // keep-out zones grown by the tool's radius); the clearing reports what is left there
   const keepOut = ctx.input.keepOut
-  const deepest =
-    op.slope.z0 + slopeUphill(op.slope).g * regionRange(region, slopeUphill(op.slope).up)[0]
+  const { g, up } = slopeUphill(op.slope)
+  const deepest = op.slope.z0 + g * regionRange(region, up)[0]
   const whole =
     keepOut === undefined
       ? centre
       : centre.andThen((c) =>
-          keepOutRegion(port, region, keepOut, deepest, ctx.wcs).andThen((k) =>
-            k === undefined
-              ? Ok(c)
-              : port
-                  .difference(region, k.region)
-                  .andThen((blocked) => port.offset(blocked, -tool.diameter / 2))
-                  .andThen((grown) => port.difference(c, grown)),
+          keepOutRegion(port, region, keepOut, Math.max(deepest, breakoutZ(ctx)), ctx.wcs).andThen(
+            (k) =>
+              k === undefined
+                ? Ok(c)
+                : port
+                    .difference(region, k.region)
+                    .andThen((blocked) => port.offset(blocked, -tool.diameter / 2))
+                    .andThen((grown) => port.difference(c, grown)),
           ),
         )
   if (whole.isErr()) return Err(whole.unwrapErr())
+  // DF572 (SF8, breakout): the tool's tip stops `SLOPE_BREAKOUT` below the stock bottom: where the
+  // plane runs out lower the pass leaves out the axis positions whose tip would rest below that
+  // (what lies there was cut through by the clearing)
+  const lowest = breakoutZ(ctx) - restOffset(toolProfile(tool), g)
+  const kept =
+    deepest >= lowest - 1e-9
+      ? whole
+      : whole.andThen((w) => port.difference(w, below(op.slope, lowest)))
+  if (kept.isErr()) return Err(kept.unwrapErr())
   // slice 2: only where the truth before the pass holds material above the slope (grown by the
   // tool's radius: a ball touches uphill of its axis); a floor earlier operations finished or cut
   // below the plane gets no pass
@@ -319,7 +336,7 @@ export function slopeRequest(
   const slope = op.slope
   const area =
     truth === undefined
-      ? whole
+      ? kept
       : materialIn(
           port,
           truth,
@@ -328,7 +345,7 @@ export function slopeRequest(
           tool.diameter / 2 + 2 * truth.sample.cell,
           // within the scallop of the plane: finished
           (s.scallop ?? 0.02) + AIR_EPS,
-        ).andThen((m) => (m.pieces.length === 0 ? Ok(m) : port.intersect(m, whole.unwrap())))
+        ).andThen((m) => (m.pieces.length === 0 ? Ok(m) : port.intersect(m, kept.unwrap())))
   if (area.isErr()) return Err(area.unwrapErr())
   return cutting(pass.feeds, ['spindleSpeed', 'feedRate', 'plungeRate'], ctx.id).map(
     (c): GeneratorRequest => ({

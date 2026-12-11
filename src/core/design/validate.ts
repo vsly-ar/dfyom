@@ -15,7 +15,6 @@ import { Rational } from '../quantity/rational'
 import {
   bottomEdgeFace,
   chamferEdgeKind,
-  isGeneralShape,
   isInlinePath,
   type Point,
   type Operation,
@@ -23,8 +22,7 @@ import {
   type RoughingMargins,
   type Shape,
 } from './operation'
-import { anchorOffset, shapeCentre } from './anchor'
-import { contourRange, hingeDistance, slopeFloor } from '../geometry/slope'
+import { anchorOffset } from './anchor'
 import { planeRefusal } from './plane'
 import { roundRadiusHolds } from './round'
 import { circleThrough, INLINE_MIN_LENGTH } from './line-inline'
@@ -199,9 +197,9 @@ function footprintExtent(
 
 /**
  * DF280: a sloped floor's plane is a user plane of the operation's face (the operation itself on
- * an axis face, `slopePlane`); a plain blind pocket (floor radius 0) or a facing (`slopeKind`); the
- * floor's deepest point in the region must end above the material below `on`
- * (`aboveStockBottom`; a rotated or named shape's region is not known here: the geometry reads it).
+ * an axis face, `slopePlane`); a plain blind pocket (floor radius 0) or a facing (`slopeKind`).
+ * DF572 (SF8, breakout): the floor may run out through the stock bottom; only its shallowest point
+ * (the depth) must end above it, which the pocket's and the facing's own depth rules check.
  * Doc: docs/modes/sloped-floor.md#model
  */
 function checkSlope(
@@ -209,8 +207,6 @@ function checkSlope(
   op: Extract<Operation, { kind: 'pocket' | 'facing' }>,
   on: SurfaceEntry | undefined,
   table: SurfaceTable,
-  stock: Stock,
-  T: { readonly exact: Rational; readonly canonical: number },
 ): void {
   const plane = table.get(op.slope!).unwrapOr(undefined as unknown as SurfaceEntry)
   const tilt = table.planeTilt(op.slope!)
@@ -236,66 +232,6 @@ function checkSlope(
     'slopeKind',
     'a sloped floor is for a blind pocket with floor radius 0 or a facing',
   )
-  if (!ok || !kindOk) return
-  const d = DIRECTION[on.direction]
-  const face = { length: stock[d.uSize].canonical, width: stock[d.vSize].canonical }
-  const { dir } = hingeDistance(tilt.hinge, face)
-  let range: [number, number] | undefined
-  const whole: [number, number] = [
-    Math.min(0, dir[0] * face.length + dir[1] * face.width),
-    Math.max(0, dir[0] * face.length + dir[1] * face.width),
-  ]
-  if (op.kind === 'facing') {
-    const r = op.region
-    if (r === undefined) range = whole
-    else if (r.kind === 'band') {
-      const w = r.width.canonical
-      const box: [number, number, number, number] =
-        r.edge === 'front'
-          ? [0, face.length, 0, w]
-          : r.edge === 'back'
-            ? [0, face.length, face.width - w, face.width]
-            : r.edge === 'left'
-              ? [0, w, 0, face.width]
-              : [face.length - w, face.length, 0, face.width]
-      const centre: Vec2 = [(box[0] + box[1]) / 2, (box[2] + box[3]) / 2]
-      range = contourRange(
-        centre,
-        { kind: 'rectangle', length: box[1] - box[0], width: box[3] - box[2], cornerRadius: 0 },
-        dir,
-      )
-    } else if (!isGeneralShape(r.shape)) range = analyticRange(r.shape, dir)
-  } else if (!isGeneralShape(op.shape)) range = analyticRange(op.shape, dir)
-  if (range === undefined) return
-  const onZ = on.faceZ.toNumber()
-  const { deepest } = slopeFloor(tilt.hinge, tilt.angle, face, onZ, op.depth.canonical, range)
-  const max = T.canonical + (op.kind === 'facing' ? 0 : onZ)
-  c.check(
-    deepest < max - 1e-9,
-    'depth',
-    'aboveStockBottom',
-    'the sloped floor must end above the stock bottom at its deepest point',
-    { max: +(max - (deepest - op.depth.canonical)).toFixed(4), actual: op.depth.canonical },
-  )
-}
-
-/** The hinge-distance range of an axis-aligned rectangle or a circle (its geometric centre). */
-function analyticRange(s: Shape, dir: Vec2): [number, number] {
-  const [cu, cv] = shapeCentre(s)
-  return s.kind === 'circle'
-    ? contourRange([cu, cv], { kind: 'circle', radius: s.diameter.canonical / 2 }, dir)
-    : s.kind === 'rectangle'
-      ? contourRange(
-          [cu, cv],
-          {
-            kind: 'rectangle',
-            length: s.length.canonical,
-            width: s.width.canonical,
-            cornerRadius: 0,
-          },
-          dir,
-        )
-      : [cu, cv]
 }
 
 function nonNegative(c: Checker, q: Quantity, path: string): boolean {
@@ -861,7 +797,7 @@ export function operationIssues(
   }
   // DF280: a sloped floor (docs/modes/sloped-floor.md#model)
   if ((op.kind === 'pocket' || op.kind === 'facing') && op.slope !== undefined)
-    checkSlope(c, op, on, table, stock, T)
+    checkSlope(c, op, on, table)
   return c.issues
 }
 

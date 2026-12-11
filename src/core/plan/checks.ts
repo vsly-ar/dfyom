@@ -6,7 +6,9 @@
  */
 import { z } from 'zod'
 import { effectiveTolerance, lineDeepest, type Operation, type Part } from '../design/operation'
+import { materialUnder, slopeDeepest } from '../design/slope-depth'
 import { operationBox, planeAbove, SurfaceTable } from '../design/surfaces'
+import { SLOPE_BREAKOUT } from '../geometry/slope'
 import type { Machine } from '../library/machine'
 import type { Stock } from '../library/stock'
 import type { ToolType } from '../library/tool.dto'
@@ -286,7 +288,9 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
         } else if (tool.type !== 'flatEndMill')
           add('tool', 'floorRadius', 'a sharp floor needs a flat end mill', { floorRadius })
         const depth =
-          aboveOf(op, part, table) + pocketFloor(op, i, table) + pocketBreakthrough(op, i)
+          aboveOf(op, part, table) +
+          (slopedBelowTop(op, table, stock) ?? pocketFloor(op, i, table)) +
+          pocketBreakthrough(op, i)
         if (depth > i.stickout + EPS)
           add('stickout', 'reach', 'pocket depth must be at most the stickout', {
             depth,
@@ -504,6 +508,21 @@ const pocketBreakthrough = (op: Operation, i: ToolCheckInput): number =>
     : 0
 
 /**
+ * DF280/DF572: a sloped floor's deepest cut below the stock face (mm): its plane's deepest point
+ * over the region, at most the material below `on` + `SLOPE_BREAKOUT` where the plane runs out
+ * through the bottom (SF8, as the clearing cuts it); undefined when flat or not known here.
+ * Doc: docs/modes/sloped-floor.md#model
+ */
+function slopedBelowTop(op: Operation, table: SurfaceTable, stock: Stock): number | undefined {
+  if ((op.kind !== 'pocket' && op.kind !== 'facing') || op.slope === undefined) return undefined
+  const deepest = slopeDeepest(op, table, stock)
+  const on = table.get(op.on)
+  if (deepest === undefined || on.isNone()) return undefined
+  const below = Math.min(deepest, materialUnder(op, on.unwrap(), stock) + SLOPE_BREAKOUT)
+  return belowTop(table, op.on) + below
+}
+
+/**
  * A pocket's floor below the stock face (mm): a through pocket's the material an earlier setup
  * left under it (`throughDepths`, DF50), else its floor surface.
  */
@@ -519,9 +538,13 @@ function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): numb
   const { part, stock, tool } = i
   switch (op.kind) {
     case 'facing':
-      return belowTop(table, op.on) + op.depth.canonical
+      return slopedBelowTop(op, table, stock) ?? belowTop(table, op.on) + op.depth.canonical
     case 'pocket':
-      return aboveOf(op, part, table) + pocketFloor(op, i, table) + pocketBreakthrough(op, i)
+      return (
+        aboveOf(op, part, table) +
+        (slopedBelowTop(op, table, stock) ?? pocketFloor(op, i, table)) +
+        pocketBreakthrough(op, i)
+      )
     case 'drilling': {
       const through = op.bottom === 'through'
       const left = through ? i.throughDepths?.get(op.id) : undefined
