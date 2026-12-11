@@ -6,9 +6,10 @@
 // stock (UX audit 3 H1: kept, or sized to the model with a margin; new parts always are) and its
 // thickness, and imports them in one undo step. A reference-first start (`fresh`: the part was
 // made for this file) asks the same once for an STL too (its unit instead of the orientation),
-// the stock sized to the model by default. The last step lists the references with "Recreate
-// operations…" (RecreateOperationsDialog). The Reference panel shows the first new reference (in
-// its new part).
+// the stock sized to the model by default. "Import and recreate…" (primary, UX audit 3 M9) goes on
+// to Recreate operations… (RecreateOperationsDialog) of the first new reference; "Import" only
+// imports. Either way the Reference panel shows the first new reference (in its new part); there
+// is no "Imported" step.
 // Doc: docs/modes/import.md#bodies-parts-and-orientation, docs/modes/reference-model.md#stock-to-model,
 // docs/conventions/ui.md#import-files-v06-im9
 import { useState } from 'react'
@@ -86,7 +87,7 @@ export interface ModelPreview {
   readonly empty: boolean
 }
 
-/** One imported reference: where it went (the done step and Recreate operations…). */
+/** One imported reference: where it went (the panel and Recreate operations…). */
 export interface ImportedReference {
   readonly referenceId: string
   readonly partId: string
@@ -192,13 +193,7 @@ type State =
   | { readonly kind: 'options'; readonly path: string; readonly preview: ModelPreview }
   | { readonly kind: 'importing'; readonly path: string; readonly preview: ModelPreview }
   | { readonly kind: 'refused'; readonly path: string; readonly error: AppErrorData }
-  | { readonly kind: 'done'; readonly path: string; readonly refs: readonly ImportedReference[] }
-  | {
-      readonly kind: 'recreate'
-      readonly path: string
-      readonly refs: readonly ImportedReference[]
-      readonly ref: ImportedReference
-    }
+  | { readonly kind: 'recreate'; readonly ref: ImportedReference }
 
 interface ImportReply {
   readonly referenceId?: string
@@ -298,39 +293,37 @@ export function useModelImport(part: DesignPart): {
       })
     })()
 
-  const run = async (path: string, preview: ModelPreview, o: ModelOptions) => {
+  /** Imports; with `recreate` (the primary "Import and recreate…", M9) Recreate follows. */
+  const run = async (path: string, preview: ModelPreview, o: ModelOptions, recreate: boolean) => {
     setState({ kind: 'importing', path, preview })
     const r = await call('design.reference.import', modelImportArgs(part.dto.id, path, preview, o))
     if (!r.ok) return setState({ kind: 'refused', path, error: r.error })
     const v = r.value as ImportReply
-    if (preview.stl) {
-      close()
-      return show(
-        [
+    const single = preview.stl || preview.bodies.length === 1
+    const refs = preview.stl
+      ? [
           {
             referenceId: v.referenceId!,
             partId: part.dto.id,
             name: stem(path),
             partName: part.dto.name,
           },
-        ],
-        v,
-      )
-    }
-    const bodies = preview.bodies
-    const single = bodies.length === 1
-    const named = (v.bodies ?? []).filter((b) => b.referenceId !== undefined)
-    const refs = named.map((b, i): ImportedReference => {
-      const partId = v.partIds?.[i] ?? part.dto.id
-      return {
-        referenceId: b.referenceId!,
-        partId,
-        name: single ? stem(path) : b.name,
-        // a body's own part, also when it is the open part renamed (empty before, DF223)
-        partName: v.partIds?.[i] === undefined ? part.dto.name : single ? stem(path) : b.name,
-      }
-    })
-    setState({ kind: 'done', path, refs })
+        ]
+      : (v.bodies ?? [])
+          .filter((b) => b.referenceId !== undefined)
+          .map((b, i): ImportedReference => {
+            const partId = v.partIds?.[i] ?? part.dto.id
+            return {
+              referenceId: b.referenceId!,
+              partId,
+              name: single ? stem(path) : b.name,
+              // a body's own part, also when it is the open part renamed (empty before, DF223)
+              partName: v.partIds?.[i] === undefined ? part.dto.name : single ? stem(path) : b.name,
+            }
+          })
+    const first = refs[0]
+    if (recreate && first !== undefined) setState({ kind: 'recreate', ref: first })
+    else close()
     show(refs, v)
   }
 
@@ -341,7 +334,7 @@ export function useModelImport(part: DesignPart): {
         partId={state.ref.partId}
         referenceId={state.ref.referenceId}
         name={state.ref.name}
-        onClose={() => (state.refs.length > 1 ? setState({ ...state, kind: 'done' }) : close())}
+        onClose={close}
       />
     )
   else if (state.kind !== 'closed')
@@ -349,18 +342,14 @@ export function useModelImport(part: DesignPart): {
       <ModelImportDialog
         step={state}
         onClose={close}
-        onImport={(o) => {
-          if (state.kind === 'options') void run(state.path, state.preview, o)
-        }}
-        onRecreate={(ref) => {
-          if (state.kind === 'done')
-            setState({ kind: 'recreate', path: state.path, refs: state.refs, ref })
+        onImport={(o, recreate) => {
+          if (state.kind === 'options') void run(state.path, state.preview, o, recreate)
         }}
       />
     )
   return {
     start,
-    recreate: (ref) => setState({ kind: 'recreate', path: '', refs: [ref], ref }),
+    recreate: (ref) => setState({ kind: 'recreate', ref }),
     dialog,
   }
 }
@@ -372,13 +361,12 @@ export function ModelImportDialog({
   step,
   onClose,
   onImport,
-  onRecreate,
   modal = true,
 }: {
   step: ModelImportStep
   onClose: () => void
-  onImport: (o: ModelOptions) => void
-  onRecreate: (ref: ImportedReference) => void
+  /** `recreate`: "Import and recreate…" (Recreate operations… follows). */
+  onImport: (o: ModelOptions, recreate: boolean) => void
   /** The gallery shows the dialog inline. */
   modal?: boolean
 }): React.JSX.Element {
@@ -412,43 +400,6 @@ export function ModelImportDialog({
         <ErrorMessage error={step.error} message={t.refused} />
       </Dialog>
     )
-  if (step.kind === 'done')
-    return (
-      <Dialog
-        {...common}
-        title={t.done(step.refs.length)}
-        description={t.doneDescription}
-        footer={
-          <>
-            <Button onClick={onClose}>{t.close}</Button>
-            {step.refs.length === 1 ? (
-              <Button
-                variant="primary"
-                icon={<Icon name="add" />}
-                onClick={() => onRecreate(step.refs[0]!)}
-              >
-                {t.recreate}
-              </Button>
-            ) : null}
-          </>
-        }
-      >
-        <ul className={styles['bodies']}>
-          {step.refs.map((r) => (
-            <li key={r.referenceId}>
-              <Icon name="reference" />
-              <span>{r.name}</span>
-              <span className={styles['source']}>{t.inPart(r.partName)}</span>
-              {step.refs.length > 1 ? (
-                <Button size="sm" onClick={() => onRecreate(r)}>
-                  {t.recreateOf(r.name)}
-                </Button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </Dialog>
-    )
   return (
     <OptionsStep step={step} common={common} name={name} onClose={onClose} onImport={onImport} />
   )
@@ -465,7 +416,7 @@ function OptionsStep({
   common: { open: boolean; modal: boolean; onOpenChange: (o: boolean) => void }
   name: string
   onClose: () => void
-  onImport: (o: ModelOptions) => void
+  onImport: (o: ModelOptions, recreate: boolean) => void
 }): React.JSX.Element {
   const { preview } = step
   const [chosen, setChosen] = useState<ReadonlySet<string>>(
@@ -526,17 +477,25 @@ function OptionsStep({
       {...common}
       title={t.title(name)}
       description={t.description}
+      about={{ label: t.about, more: { article: 'import', anchor: 'models' } }}
       footer={
         <>
           {chosen.size === 0 ? <span className={styles['source']}>{t.noBody}</span> : null}
           <Button onClick={onClose}>{t.cancel}</Button>
           <Button
-            variant="primary"
             icon={<Icon name="import" />}
             disabled={busy || chosen.size === 0}
-            onClick={() => onImport(options)}
+            onClick={() => onImport(options, false)}
           >
-            {busy ? t.importing : t.import}
+            {t.import}
+          </Button>
+          <Button
+            variant="primary"
+            icon={<Icon name="add" />}
+            disabled={busy || chosen.size === 0}
+            onClick={() => onImport(options, true)}
+          >
+            {busy ? t.importing : t.importRecreate}
           </Button>
         </>
       }

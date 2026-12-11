@@ -187,7 +187,7 @@ test('H1: File › Import… with no project starts one from the STEP, its stock
   await expect(model.getByRole('combobox', { name: 'Stock' })).toHaveText(/Size to model/)
   await expect(model.getByLabel('Margin', { exact: true })).toHaveValue('10')
   await expect(model.getByRole('status')).toHaveText('Stock 120 × 80 × 20 mm')
-  await model.getByRole('button', { name: 'Import' }).click()
+  await model.getByRole('button', { name: 'Import', exact: true }).click()
   await expect(model).toHaveCount(0, { timeout: 60_000 })
 
   // the project and its part are named after the file; the stock holds the model on its bottom
@@ -225,10 +225,8 @@ test('IM9: a dropped STEP opens the model dialog; Recreate operations adds the t
   await expect(bodies).toBeVisible({ timeout: 60_000 })
   await expect(bodies.getByRole('checkbox')).toHaveCount(1)
   await expect(bodies.getByText(/100 × 60 × 20 mm/)).toBeVisible()
-  await model.getByRole('button', { name: 'Import' }).click()
-  const done = page.getByRole('dialog', { name: 'Imported 1 reference' })
-  await expect(done).toBeVisible({ timeout: 60_000 })
-  await done.getByRole('button', { name: 'Recreate operations…' }).click()
+  // UX audit 3 M9: the primary imports and goes straight on to Recreate operations
+  await model.getByRole('button', { name: 'Import and recreate…' }).click()
 
   const list = page.getByRole('dialog', { name: 'Recreate operations · tray' })
   const ops = list.getByRole('region', { name: 'Suggested operations' })

@@ -464,9 +464,10 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     const dialog = screen.getByRole('dialog', { name: 'Import two-bodies.step' })
     // one body: into this part
     expect(within(dialog).queryByLabelText('Stock thickness')).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Import' }))
-    const done = await screen.findByRole('dialog', { name: 'Imported 1 reference' })
-    await user.click(within(done).getByRole('button', { name: 'Recreate operations…' }))
+    // UX audit 3 M9: the primary imports and goes on to Recreate, no "Imported" step; the
+    // description sits behind the title's (i)
+    expect(within(dialog).queryByText(/Each body becomes a reference model/)).not.toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: 'Import and recreate…' }))
 
     const list = await screen.findByRole('dialog', { name: 'Recreate operations · two-bodies' })
     const ops = within(list).getByRole('region', { name: 'Suggested operations' })

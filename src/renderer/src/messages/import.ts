@@ -123,8 +123,10 @@ export const importMessages = {
     reading: 'Reading the model…',
     importing: 'Importing…',
     refused: 'The model could not be imported.',
+    /** M9: behind the title's (i). */
     description:
-      'Each body becomes a reference model. It shows on the stock as a ghost and never changes the part.',
+      'Each body becomes a reference model. It shows on the stock as a ghost and never changes the part. Import and recreate goes on to suggest the operations that cut it.',
+    about: 'About importing models',
     bodies: 'Bodies',
     body: (name: string) => name,
     bodySize: (size: readonly number[], triangles: number) =>
@@ -168,15 +170,12 @@ export const importMessages = {
         .join(', ')} mm`,
     thickness: 'Stock thickness',
     import: 'Import',
+    /** UX audit 3 M9: the primary, Recreate operations… follows. */
+    importRecreate: 'Import and recreate…',
     cancel: 'Cancel',
     close: 'Close',
     noBody: 'Choose at least one body.',
-    done: (n: number) => (n === 1 ? 'Imported 1 reference' : `Imported ${n} references`),
-    doneDescription:
-      'Recreate operations reads the model from both faces and suggests the operations that cut it.',
-    inPart: (part: string) => `in ${part}`,
     recreate: 'Recreate operations…',
-    recreateOf: (name: string) => `Recreate operations of ${name}…`,
   },
 
   recreate: {
