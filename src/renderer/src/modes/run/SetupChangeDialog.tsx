@@ -16,6 +16,9 @@
 // docs/modes/run-workholding.md#implementation-rw6 (the guard's line until the new zero is set),
 // docs/modes/run-simulation.md#implementation-sm6 (in a simulation: the stock turned, its zero),
 // docs/modes/bed-hole-pattern.md#implementation-notes-bh5 (the bed bolts by hole)
+// Hardening DF550 (UX audit 3 H5): the setup's own plan errors disable Start with their reason and
+// are listed in the last card (its program can't be made: the run would fail at once).
+// Doc: docs/modes/run.md#plan-checks-before-a-run-df292
 import { useId, useMemo } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
@@ -46,6 +49,7 @@ import { RunDialogFooter } from './RunStop'
 import { pointerAt, stepOf } from './AlignmentStep'
 import { useRunWorkholding } from './useRunWorkholding'
 import { SimSetupNote } from './SimSetupNote'
+import { PlanErrorsList, setupErrors, usePlanFindings } from './PlanChecks'
 import { withToolName } from './ToolName'
 import styles from './Run.module.css'
 
@@ -83,6 +87,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   // DF133 RW6: the new setup's items are outlined and jogs unchecked until its zero is set
   const wh = useRunWorkholding()
   const plan = planId === undefined ? undefined : doc.plans[planId]
+  // DF550: the setup's open plan errors (read while the prompt is open)
+  const allFindings = usePlanFindings(plan?.id, open && setupId !== undefined)
   // DF291: the export's header for the setup (faces, corner, zero, tilt) and a tilted pose
   const instructions = useMemo(
     () =>
@@ -109,7 +115,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const points = plan.setups.find((s) => s.id === info.setup.id)?.alignment?.length ?? 0
   const aligned =
     points === 0 || stepOf(status.alignment, planId, info.setup.id)?.confirmed === true
-  const startGate = gates.start ?? (aligned ? null : m.align.pending)
+  // DF550: errors refuse the setup's program; while they are read Start stays as it is
+  const errors = allFindings === undefined ? [] : setupErrors(allFindings, plan, info.setup.id)
+  const startGate =
+    gates.start ??
+    (errors.length > 0 ? m.planErrors(n, errors.length) : null) ??
+    (aligned ? null : m.align.pending)
   // DF78 (N7), DF291: the zero to set as the export's header says it (its numbers as written)
   const tilt = header?.tilt
   const words =
@@ -317,6 +328,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                   {startGate}
                 </p>
               )}
+              <PlanErrorsList
+                plan={plan}
+                findings={errors}
+                units={units}
+                label={m.planErrorsList(n)}
+              />
             </>
           }
         />

@@ -6,6 +6,12 @@
 // nearest part-frame axis with a dashed guide in that axis colour (DF20); a click that hits nothing
 // reports `null`, so the Viewport can clear two set points (DF21). The reference ghost is not pickable for selection, so this
 // raycasts the meshes tagged `userData.measure` itself.
+// Hardening DF552 (UX audit 3 M8): circle centres (a hole's rim, a counterbore's step) and the
+// midpoints of straight edges are targets too, read off each measured mesh's feature edges
+// (`userData.measureEdges`, `edgeSnapFeatures`, once per mesh and pose), and the stock box's edge
+// midpoints. A circle centre within reach wins over vertices (a hole pitch reads centre to centre,
+// not rim to rim); among coaxial centres the nearest the camera. Targets behind the surface under
+// the pointer are left out.
 // Doc: docs/conventions/ui.md#snap-and-measure
 import { Html, Line } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
@@ -27,7 +33,8 @@ import type { Palette } from './colours'
 import { MeasureChip, measureBetween } from './MeasureTool'
 import { AXES, closestOnAxis, lockAxis, projectOnAxis, type AxisName } from './measure-axis'
 import type { Box, Vec3 } from './mesh'
-import { snapPoint, type SnapKind, type SnapPoint } from './snap'
+import { SNAP_PX, snapPoint, type SnapKind, type SnapPoint } from './snap'
+import { edgeSnapFeatures, type EdgeSnapFeatures } from '../../../core/geometry/snap-features'
 import { SnapGlyph } from './SnapGlyph'
 import styles from './Viewport.module.css'
 
@@ -40,6 +47,25 @@ export interface MeasurePoints {
 const CLICK_PX = 4
 
 const noRaycast = (): void => {}
+
+/** DF552: midpoints of a box's 12 edges. */
+function edgeMidpoints(b: Box): Vec3[] {
+  const out: Vec3[] = []
+  const mid = [0, 1, 2].map((i) => (b.min[i]! + b.max[i]!) / 2)
+  for (let axis = 0; axis < 3; axis++)
+    for (const p of [b.min[(axis + 1) % 3]!, b.max[(axis + 1) % 3]!])
+      for (const q of [b.min[(axis + 2) % 3]!, b.max[(axis + 2) % 3]!]) {
+        const v: number[] = [0, 0, 0]
+        v[axis] = mid[axis]!
+        v[(axis + 1) % 3] = p
+        v[(axis + 2) % 3] = q
+        out.push([v[0]!, v[1]!, v[2]!])
+      }
+  return out
+}
+
+/** Pixels within which coaxial circle centres count as one place: the nearest the camera wins. */
+const CENTRE_TIE_PX = 2
 
 /** Corners of a box. */
 function corners(b: Box): Vec3[] {
@@ -99,6 +125,26 @@ export function Measure3d({
   useEffect(() => {
     const el = gl.domElement
     const raycaster = new Raycaster()
+    // DF552: each mesh's edge features in the world, kept while its edges and pose stay
+    const features = new WeakMap<object, { key: string; f: EdgeSnapFeatures }>()
+    const featuresOf = (o: Mesh): EdgeSnapFeatures | undefined => {
+      const edges = o.userData['measureEdges'] as ArrayLike<number> | undefined
+      if (edges === undefined || typeof edges !== 'object') return undefined
+      const key = o.matrixWorld.elements.join(',')
+      const known = features.get(edges)
+      if (known?.key === key) return known.f
+      const world = new Float64Array(edges.length)
+      const v = new Vector3()
+      for (let i = 0; i + 2 < edges.length; i += 3) {
+        v.set(edges[i]!, edges[i + 1]!, edges[i + 2]!).applyMatrix4(o.matrixWorld)
+        world[i] = v.x
+        world[i + 1] = v.y
+        world[i + 2] = v.z
+      }
+      const f = edgeSnapFeatures(world)
+      features.set(edges, { key, f })
+      return f
+    }
     const pointAt = (e: PointerState): Hover | null => {
       const free = pointFree(e)
       const { a, b } = latest.current.points
@@ -132,9 +178,12 @@ export function Measure3d({
         camera,
       )
       const hits: Intersection[] = []
+      const measured: Mesh[] = []
       scene.traverse((o: Object3D) => {
-        if (o instanceof Mesh && o.userData['measure'] !== undefined && o.visible)
+        if (o instanceof Mesh && o.userData['measure'] !== undefined && o.visible) {
+          measured.push(o)
           Mesh.prototype.raycast.call(o, raycaster, hits)
+        }
       })
       hits.sort((p, q) => p.distance - q.distance)
       const hit = hits[0]
@@ -152,6 +201,39 @@ export function Measure3d({
       const toPx = (p: Vec3): [number, number] => {
         const v = new Vector3(...p).project(camera)
         return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height]
+      }
+      if (snapOn && !e.altKey) {
+        // DF552: circle centres and edge midpoints, those not behind the surface under the pointer
+        const origin = raycaster.ray.origin
+        const dir = raycaster.ray.direction
+        const depth = (p: Vec3): number =>
+          (p[0] - origin.x) * dir.x + (p[1] - origin.y) * dir.y + (p[2] - origin.z) * dir.z
+        const seen = (p: Vec3): boolean =>
+          hit === undefined || depth(p) <= hit.distance + Math.max(0.5, 0.02 * hit.distance)
+        const centres: Vec3[] = []
+        for (const m of measured) {
+          const f = featuresOf(m)
+          if (f === undefined) continue
+          for (const c of f.circles) if (seen(c.centre)) centres.push(c.centre)
+          for (const p of f.midpoints) if (seen(p)) candidates.push({ at: p, kind: 'midpoint' })
+        }
+        if (box)
+          for (const p of edgeMidpoints(box))
+            if (seen(p)) candidates.push({ at: p, kind: 'midpoint' })
+        // a circle centre within reach first, over the rim's vertices; coaxial ones: the nearest
+        const near = centres
+          .map((at) => {
+            const s = toPx(at)
+            return { at, d: Math.hypot(s[0] - px[0], s[1] - px[1]), z: depth(at) }
+          })
+          .filter((c) => c.d <= SNAP_PX)
+        if (near.length > 0) {
+          const best = Math.min(...near.map((c) => c.d))
+          const centre = near
+            .filter((c) => c.d <= best + CENTRE_TIE_PX)
+            .reduce((a, c) => (c.z < a.z ? c : a))
+          return { at: centre.at, kind: 'centre' }
+        }
       }
       if (snapOn && !e.altKey && candidates.length > 0) {
         const onScreen = candidates.map((c) => ({ kind: c.kind, at: toPx(c.at) }))
@@ -293,7 +375,13 @@ export function Measure3d({
               kind={hover.kind}
               x={0}
               y={0}
-              label={hover.kind === 'end' ? snapMessages.vertex : snapMessages.target[hover.kind]}
+              label={
+                hover.kind === 'end'
+                  ? snapMessages.vertex
+                  : hover.kind === 'centre'
+                    ? snapMessages.circleCentre
+                    : snapMessages.target[hover.kind]
+              }
             />
           </div>
         </Html>

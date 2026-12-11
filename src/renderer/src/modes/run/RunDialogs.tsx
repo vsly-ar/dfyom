@@ -8,6 +8,7 @@
 // Doc: docs/conventions/ui.md#confirmations, #run-mode-safety-ui,
 // docs/modes/run-workholding.md#recovery-and-the-tool-change-dialog
 import { useEffect, useId, useMemo, useRef } from 'react'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { planMessages } from '../../messages/plan'
@@ -72,7 +73,18 @@ import { surfaceRange } from './SurfaceHeatMap'
 import { bedFollowArg, useBedMap } from './useBedMap'
 import { StartAtSection, usePreflightStart } from './StartAt'
 import { FilePreflightDialog } from './RunFile'
-import { PlanChecksList, PlanChecksRow, setupFindings, usePlanFindings } from './PlanChecks'
+import {
+  LaterSetupChecks,
+  LaterSetupsRow,
+  laterSetupErrors,
+  PlanChecksList,
+  PlanChecksRow,
+  PlanErrorsList,
+  setupErrors,
+  setupFindings,
+  usePlanFindings,
+  useShowInPlan,
+} from './PlanChecks'
 import { SimCrashNotice } from './SimFindings'
 import { useFinalizeAndStart } from './finalize-start'
 import { AllCutOffer, useRunCutMarks } from './CutMarks'
@@ -198,6 +210,12 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       ? undefined
       : setupFindings(allFindings, plan, info.setup.id)
   const hardFindings = findings?.some((w) => w.severity === 'error') === true
+  // DF550 (UX audit 3 H5): the later setups' errors, known before this setup is cut
+  const later =
+    allFindings === undefined || plan === undefined || info === undefined
+      ? undefined
+      : laterSetupErrors(allFindings, plan, info.setup.id)
+  const severalSetups = info !== undefined && info.setups.length > 1
   // resume mode (M5): the setup's operation starts, the stopped one preselected
   const points = plan !== undefined && resumeFrom !== undefined ? resumePoints(plan, setupId) : []
   const resume = points.length > 0
@@ -499,6 +517,10 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       {hardFindings && plan !== undefined ? (
         <PlanChecksList plan={plan} findings={findings!} units={units} />
       ) : null}
+      {/* DF550: errors that will refuse a later setup, above the facts too */}
+      {later !== undefined && plan !== undefined ? (
+        <LaterSetupChecks plan={plan} groups={later} units={units} />
+      ) : null}
       <dl className={styles['facts']}>
         <dt>{m.plan}</dt>
         <dd>{info?.name ?? '–'}</dd>
@@ -547,6 +569,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         </dd>
         {plan === undefined || info === undefined ? null : (
           <PlanChecksRow plan={plan} setupId={info.setup.id} findings={findings} />
+        )}
+        {plan === undefined || !severalSetups ? null : (
+          <LaterSetupsRow plan={plan} groups={later} />
         )}
         <dt>{m.softLimits}</dt>
         <dd aria-live="polite">
@@ -1047,15 +1072,33 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
   // a real connection lost mid-run: the machine may still move (run-machine.md#lost-connection-m2)
   const lost = error.code === 'machine.connection' && status.connection.lost?.target === 'serial'
   const lostPosition = alarm || !status.homed
+  // DF550 (UX audit 3 H5): refused for a plan error: nothing moved, the setup's errors named
+  const planError = error.code.startsWith('plan.') && plan !== undefined && doc !== undefined
+  const failedSetup = setupId ?? plan?.setups[0]?.id
+  const setupNo =
+    plan !== undefined && plan.setups.length > 1
+      ? plan.setups.findIndex((s) => s.id === failedSetup) + 1 || undefined
+      : undefined
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => {
         if (!o) store.getState().closeFailure()
       }}
-      title={alarm ? m.alarmTitle(data.code) : lost ? m.lostTitle : m.title}
+      title={
+        alarm
+          ? m.alarmTitle(data.code)
+          : lost
+            ? m.lostTitle
+            : planError
+              ? m.planTitle(setupNo)
+              : m.title
+      }
       footer={
         <RunDialogFooter>
+          {planError && failedSetup !== undefined ? (
+            <ShowInPlanButton planId={plan.id} id={failedSetup} />
+          ) : null}
           {resumable ? (
             <Button
               onClick={() => {
@@ -1075,12 +1118,66 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
       <div role="alert" className={styles['failure']}>
         {lost ? <p>{m.lostText}</p> : null}
         {data.text ? <p>{data.text}</p> : null}
-        <ErrorMessage error={error} />
+        {planError && failedSetup !== undefined ? (
+          <PlanFailure
+            open={open}
+            plan={plan}
+            setupId={failedSetup}
+            error={error}
+            units={doc.unitSystem}
+          />
+        ) : (
+          <ErrorMessage error={error} />
+        )}
         {data.line === undefined ? null : <p>{m.line(data.line)}</p>}
         {error.code === 'machine.error' || alarm ? <p>{m.didHold}</p> : null}
-        <p>{lost ? m.lostNext : lostPosition ? m.nextHome : m.nextCheck}</p>
+        <p>
+          {lost ? m.lostNext : planError ? m.nextPlan : lostPosition ? m.nextHome : m.nextCheck}
+        </p>
       </div>
     </Dialog>
+  )
+}
+
+/** DF550: "Show in Plan" with the setup (or operation) `id` selected; the failure closes. */
+function ShowInPlanButton({ planId, id }: { planId: string; id: string }): React.JSX.Element {
+  const show = useShowInPlan(planId)
+  return (
+    <Button icon={<Icon name="arrow-right" />} onClick={() => show(id)}>
+      {runMessages.failure.showInPlan}
+    </Button>
+  )
+}
+
+/**
+ * DF550 (UX audit 3 H5): a run refused for a plan error (`plan.check`, `plan.order`, …) lists the
+ * setup's open errors by operation and title, as Plan does (the error's own sentence was generic
+ * and named no operation); with none open (the plan was fixed meanwhile, or the cause is not a
+ * finding) the error itself, with its Details.
+ */
+function PlanFailure({
+  open,
+  plan,
+  setupId,
+  error,
+  units,
+}: {
+  open: boolean
+  plan: PlanDTO
+  setupId: string
+  error: AppErrorData
+  units: UnitSystem
+}): React.JSX.Element {
+  const all = usePlanFindings(plan.id, open)
+  const errors = all === undefined ? [] : setupErrors(all, plan, setupId)
+  if (errors.length === 0) return <ErrorMessage error={error} />
+  return (
+    <PlanErrorsList
+      plan={plan}
+      findings={errors}
+      units={units}
+      label={runMessages.failure.planErrorsList}
+    />
   )
 }
 

@@ -4,6 +4,10 @@
 // subject opens Plan with its operation selected, "Show in Plan" with the setup selected.
 // Notes (info) are left out: they never warn. DF343: one card per cause (Plan's DF300 grouping). The run is not refused here: the soft-limit check
 // and the export's own refusals stay the gates.
+// Hardening DF550 (UX audit 3 H5): the errors of the setups after the one about to run, each
+// setup's by its number and name (`laterSetupErrors`, `LaterSetupChecks`), so a plan that can't
+// finish is known before setup 1 is cut; the setup change gates its Start on its own errors, and
+// a run refused for a plan error lists them (`PlanErrorsList`).
 // Doc: docs/modes/run.md#plan-checks-before-a-run-df292
 import { useEffect, useState } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
@@ -18,6 +22,48 @@ import { useRunStore } from './run-store'
 import styles from './Run.module.css'
 
 const m = runMessages.preflight
+
+/** One later setup's errors (DF550): its number in the plan (1-based) and its findings. */
+export interface LaterSetupErrors {
+  readonly setupId: string
+  readonly n: number
+  readonly name: string
+  readonly findings: readonly PlanWarning[]
+}
+
+/**
+ * DF550: the error findings of each setup after `setupId` (plan order), only those about that
+ * setup or one of its operations (the plan-wide ones are in the current setup's list already).
+ * Setups without errors are left out.
+ */
+export function laterSetupErrors(
+  warnings: readonly PlanWarning[],
+  plan: PlanDTO,
+  setupId: string,
+): LaterSetupErrors[] {
+  const at = plan.setups.findIndex((s) => s.id === setupId)
+  if (at < 0) return []
+  return plan.setups.slice(at + 1).flatMap((s, i): LaterSetupErrors[] => {
+    const ops = new Set(s.operations.map((o) => o.id))
+    const findings = warnings.filter(
+      (w) =>
+        w.severity === 'error' &&
+        (w.planOperationId !== undefined
+          ? ops.has(w.planOperationId)
+          : w.params['setupId'] === s.id),
+    )
+    return findings.length === 0 ? [] : [{ setupId: s.id, n: at + i + 2, name: s.name, findings }]
+  })
+}
+
+/** DF550: a setup's error findings only (what refuses its program). */
+export function setupErrors(
+  warnings: readonly PlanWarning[],
+  plan: PlanDTO,
+  setupId: string,
+): PlanWarning[] {
+  return setupFindings(warnings, plan, setupId).filter((w) => w.severity === 'error')
+}
 
 /**
  * The setup's errors and warnings, errors first: about one of its operations, about the setup
@@ -64,13 +110,19 @@ export function usePlanFindings(
   return read?.key === key ? read.warnings : undefined
 }
 
-/** Opens Plan on the run's plan with `id` (an operation or the setup) selected. */
-function useShowInPlan(planId: string): (id: string) => void {
+/**
+ * Opens Plan on the run's plan with `id` (an operation or the setup) selected; the run dialog it
+ * was asked from closes (Start run?, the setup change: "start later", the failure).
+ */
+export function useShowInPlan(planId: string): (id: string) => void {
   const { ui } = useShell()
   const plan = usePlanStore()
   const run = useRunStore()
   return (id) => {
-    run.getState().setPreflightOpen(false)
+    const r = run.getState()
+    r.setPreflightOpen(false)
+    if (r.setupChangeOpen) r.setSetupChangeOpen(false)
+    if (r.failureOpen) r.closeFailure()
     if (plan.getState().planId !== planId) plan.getState().choose(planId)
     ui.getState().select('plan', id)
     plan.getState().remember(id)
@@ -141,6 +193,110 @@ export function PlanChecksList({
       aria-label={m.planChecksList}
       data-plan-checks-list=""
     >
+      <WarningList
+        labels={planWarningLabels}
+        items={planWarningViews(findings, plan, { onSelect: (id) => show(id), units })}
+      />
+    </section>
+  )
+}
+
+/**
+ * DF550: the later setups' errors, one group per setup ("Setup 2 · Top" over its findings); a
+ * subject opens Plan with its operation selected. Above the facts: they refuse that setup's run.
+ */
+export function LaterSetupChecks({
+  plan,
+  groups,
+  units,
+}: {
+  plan: PlanDTO
+  groups: readonly LaterSetupErrors[]
+  units: UnitSystem
+}): React.JSX.Element | null {
+  const show = useShowInPlan(plan.id)
+  if (groups.length === 0) return null
+  return (
+    <section
+      className={styles['planChecksList']}
+      aria-label={m.laterSetupsList}
+      data-later-setup-checks=""
+    >
+      {groups.map((g) => (
+        <div key={g.setupId} data-later-setup={g.setupId}>
+          <h3 className={styles['laterSetup']}>
+            <Icon name="error" /> {m.laterSetup(g.n, g.name)}
+          </h3>
+          <WarningList
+            labels={planWarningLabels}
+            items={planWarningViews(g.findings, plan, { onSelect: (id) => show(id), units })}
+          />
+        </div>
+      ))}
+    </section>
+  )
+}
+
+/** DF550: the facts row of the later setups' errors ("Setup 2: 2 errors") with Show in Plan. */
+export function LaterSetupsRow({
+  plan,
+  groups,
+}: {
+  plan: PlanDTO
+  groups: readonly LaterSetupErrors[] | undefined
+}): React.JSX.Element {
+  const show = useShowInPlan(plan.id)
+  const first = groups?.[0]
+  return (
+    <>
+      <dt>{m.laterSetups}</dt>
+      <dd data-later-setups={groups === undefined ? 'reading' : String(groups.length)}>
+        <span className={styles['planChecks']}>
+          {groups === undefined ? (
+            <span className={styles['hint']}>{m.planChecksReading}</span>
+          ) : first === undefined ? (
+            m.laterSetupsNone
+          ) : (
+            <>
+              <span data-tone="error">
+                <Icon name="error" />{' '}
+                {groups.map((g) => m.laterSetupCount(g.n, g.findings.length)).join(' · ')}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Icon name="arrow-right" />}
+                onClick={() => show(first.setupId)}
+              >
+                {m.showInPlan}
+              </Button>
+            </>
+          )}
+        </span>
+      </dd>
+    </>
+  )
+}
+
+/**
+ * DF550: a setup's errors in a dialog they refuse (the setup change's Start, a run that failed on
+ * a plan error): by title, a subject opening Plan on its operation.
+ */
+export function PlanErrorsList({
+  plan,
+  findings,
+  units,
+  label,
+}: {
+  plan: PlanDTO
+  findings: readonly PlanWarning[]
+  units: UnitSystem
+  label: string
+}): React.JSX.Element | null {
+  const show = useShowInPlan(plan.id)
+  if (findings.length === 0) return null
+  return (
+    <section className={styles['planChecksList']} aria-label={label} data-plan-errors="">
       <WarningList
         labels={planWarningLabels}
         items={planWarningViews(findings, plan, { onSelect: (id) => show(id), units })}

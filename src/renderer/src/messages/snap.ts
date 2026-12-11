@@ -17,6 +17,8 @@ export const snapMessages = {
   } satisfies Record<SnapKind, string>,
   /** In the 3D viewport, a corner or end can be any mesh vertex, not only the stock's. */
   vertex: 'Vertex',
+  /** Hardening DF552: in the 3D viewport, the centre of a round edge (a hole's rim). */
+  circleCentre: 'Circle centre',
   toggle: 'Snap',
   toggleHint: 'Hold Alt while dragging to place freely.',
   sectionDepth: 'Section depth',
