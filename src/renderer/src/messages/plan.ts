@@ -2414,6 +2414,9 @@ export const FINDING_TITLES: Readonly<
       throughFloor: 'No floor to finish',
       plungeSize: 'Tool narrower than the chamfer',
       plungeDepth: 'Plunge below the edge',
+      // DF540 (UX audit 3 H4): a feed field with no entered, preset or calculator value; the
+      // card's subtitle names the field
+      unresolved: 'Value not set',
     },
   },
   'plan.order': {
