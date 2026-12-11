@@ -22,6 +22,7 @@ describe('design.reference.import of a STEP', () => {
         triangles: expect.any(Number),
         size: [100, 60, 20],
         flatSize: [100, 60, 20],
+        flatBase: [100, 60, 20],
         referenceId: r.referenceId,
       },
     ])
@@ -80,12 +81,34 @@ describe('design.reference.import of a STEP', () => {
     ])
     expect(r.bodies![1]!.size[0]).toBeCloseTo(20, 3)
     expect(s.d.doc).toBe(before)
-    const stl = await s.fail(
+    // UX audit 3 H1: the default margin of a stock sized to the model (no flat end mill: 10 mm)
+    expect((r as { margin?: number }).margin).toBe(10)
+  })
+
+  it("sizeStock: the part's stock holds the bodies + margin, each on the bottom (UX audit 3 H1)", async () => {
+    const s = await stepSetup()
+    const r = await importStep(s, 'tray', { sizeStock: true, fit: { margin: '5' } })
+    const doc = s.d.doc
+    const v = doc.snapshots[doc.parts[s.partId]!.stock]!.values as unknown as Record<
+      string,
+      { source: string }
+    >
+    expect(['length', 'width', 'thickness'].map((k) => v[k]!.source)).toEqual([
+      '110 mm',
+      '70 mm',
+      '20 mm',
+    ])
+    expect(r.partIds).toBeUndefined()
+    expect((r as { stock?: unknown }).stock).toEqual({ length: 110, width: 70, thickness: 20 })
+    const p = (r as unknown as { placed: { min: { x: number; z: number } } }).placed
+    expect([p.min.x, p.min.z]).toEqual([5, -20])
+    expect(r.warnings).toEqual([])
+    const both = await s.fail(
       'design.reference.import',
-      { partId: s.partId, path: '/models/x.stl', preview: true },
+      { partId: s.partId, path: stepPath('tray'), sizeStock: true, asParts: true },
       'input.malformed',
     )
-    expect(stl.issues[0]?.rule).toBe('stepOnly')
+    expect(both.issues[0]?.rule).toBe('notWithAsParts')
   })
 
   it('refuses an unknown body, bodies for an STL, and a non-STEP file named .step', async () => {

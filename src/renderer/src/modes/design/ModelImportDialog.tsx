@@ -2,19 +2,25 @@
 // reference (fitted centre + top, as the Reference panel always did); a STEP opens the model
 // dialog. It reads the file's bodies first (`design.reference.import { preview: true }`, nothing
 // written), then offers which bodies, the orientation (as in the file, lay flat, an axis up), a
-// turn about Z, "this part" or "new parts, one per body" (default with several bodies) and the
-// new parts' stock thickness, and imports them in one undo step. The last step lists the
-// references with "Recreate operations…" (RecreateOperationsDialog). The Reference panel shows
-// the first new reference (in its new part).
-// Doc: docs/modes/import.md#bodies-parts-and-orientation, docs/conventions/ui.md#import-files-v06-im9
+// turn about Z, "this part" or "new parts, one per body" (default with several bodies), the
+// stock (UX audit 3 H1: kept, or sized to the model with a margin; new parts always are) and its
+// thickness, and imports them in one undo step. A reference-first start (`fresh`: the part was
+// made for this file) asks the same once for an STL too (its unit instead of the orientation),
+// the stock sized to the model by default. The last step lists the references with "Recreate
+// operations…" (RecreateOperationsDialog). The Reference panel shows the first new reference (in
+// its new part).
+// Doc: docs/modes/import.md#bodies-parts-and-orientation, docs/modes/reference-model.md#stock-to-model,
+// docs/conventions/ui.md#import-files-v06-im9
 import { useState } from 'react'
+import { MODEL_MARGIN_NO_TOOL_MM, stockForModel } from '../../../../core/design/model-stock'
 import {
+  orientedSize,
   ORIENTATIONS,
   Z_TURNS,
   type Orientation,
   type ZTurn,
 } from '../../../../core/design/reference-orient'
-import type { ReferenceWarning } from '../../../../core/design/reference'
+import { UNIT_MM, type ReferenceWarning, type StockSize } from '../../../../core/design/reference'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { importMessages } from '../../messages/import'
 import { useUi } from '../../shell/ShellContext'
@@ -33,6 +39,7 @@ import {
 import styles from './ImportReportDialog.module.css'
 import type { DesignPart } from './model'
 import { RecreateOperationsDialog } from './RecreateOperationsDialog'
+import { stockSizeOf } from './reference-view'
 import { useCommand } from './useDesign'
 
 const t = importMessages.model
@@ -49,8 +56,27 @@ const stem = (path: string) => fileName(path).replace(/\.[^.]+$/, '')
 export interface BodyRow {
   readonly name: string
   readonly triangles: number
+  /** mm as in the file (an STL: its own numbers, read in `ModelOptions.unit`). */
   readonly size: readonly number[]
+  /** Laid flat (X the longer side), and before the automatic quarter turn. */
+  readonly flatSize?: readonly number[]
+  readonly flatBase?: readonly number[]
   readonly referenceId?: string
+}
+
+/** What the model dialog reads first (`preview`). */
+export interface ModelPreview {
+  readonly bodies: readonly BodyRow[]
+  /** An STL (the reference-first start): one body, a unit instead of the orientation. */
+  readonly stl: boolean
+  /** The part was made for this file (reference-first start): stock to model by default. */
+  readonly fresh: boolean
+  /** The default margin per side of a stock sized to the model (mm). */
+  readonly margin: number
+  /** An STL: the unit `preview` guessed. */
+  readonly unit: 'mm' | 'inch'
+  /** The part's stock (mm), if it loads. */
+  readonly stock: StockSize | undefined
 }
 
 /** One imported reference: where it went (the done step and Recreate operations…). */
@@ -67,40 +93,97 @@ export interface ModelOptions {
   readonly orientation: Orientation
   readonly turnZ: ZTurn | 'auto'
   readonly into: 'part' | 'parts'
+  /** This part's stock: kept, or sized to the model (new parts always are). */
+  readonly stock: 'keep' | 'model'
+  /** As typed; empty or the default = the default margin. */
+  readonly margin: string
   /** As typed; empty = the body's height. */
   readonly thickness: string
+  /** An STL's unit. */
+  readonly unit?: 'mm' | 'inch'
 }
+
+/** A bare number is mm; anything else goes as typed (a unit, a formula). */
+const lengthArg = (typed: string) => (/^\d+(\.\d+)?$/.test(typed) ? `${typed} mm` : typed)
+
+/** Whether the choices size a stock to the model (new parts, or this part's "Size to model"). */
+export const sizesStock = (o: Pick<ModelOptions, 'into' | 'stock'>): boolean =>
+  o.into === 'parts' || o.stock === 'model'
 
 /** The import's arguments for the choices (defaults left out, so the stored options stay short). */
 export function modelImportArgs(
   partId: string,
   path: string,
-  all: readonly BodyRow[],
+  preview: Pick<ModelPreview, 'bodies' | 'stl' | 'margin' | 'unit'>,
   o: ModelOptions,
 ): Record<string, unknown> {
   const thickness = o.thickness.trim()
+  const margin = o.margin.trim()
+  const sizing = sizesStock(o)
   return {
     partId,
     path,
-    ...(o.bodies.length === all.length ? {} : { bodies: o.bodies }),
-    ...(o.orientation === 'file' ? {} : { orientation: o.orientation }),
-    ...(o.turnZ === 'auto' ? {} : { turnZ: o.turnZ }),
-    ...(o.into === 'parts' ? { asParts: true } : {}),
-    ...(o.into === 'parts' && thickness.length > 0
-      ? { thickness: /^\d+(\.\d+)?$/.test(thickness) ? `${thickness} mm` : thickness }
+    ...(preview.stl
+      ? { sourceUnit: o.unit ?? preview.unit }
+      : {
+          ...(o.bodies.length === preview.bodies.length ? {} : { bodies: o.bodies }),
+          ...(o.orientation === 'file' ? {} : { orientation: o.orientation }),
+          ...(o.turnZ === 'auto' ? {} : { turnZ: o.turnZ }),
+          ...(o.into === 'parts' ? { asParts: true } : {}),
+        }),
+    ...(o.into === 'part' && o.stock === 'model' ? { sizeStock: true } : {}),
+    ...(sizing && margin.length > 0 && Number(margin) !== preview.margin
+      ? { fit: { margin: lengthArg(margin) } }
       : {}),
+    ...(sizing && thickness.length > 0 ? { thickness: lengthArg(thickness) } : {}),
   }
+}
+
+/**
+ * The chosen bodies' size on the stock (mm, the largest per axis), for the stock read-out;
+ * `undefined` when it cannot be told before the import (lay flat on a preview without its sizes).
+ */
+export function modelExtent(
+  preview: Pick<ModelPreview, 'bodies' | 'stl'>,
+  o: Pick<ModelOptions, 'bodies' | 'orientation' | 'turnZ' | 'unit'>,
+): { x: number; y: number; z: number } | undefined {
+  const k = preview.stl ? UNIT_MM[o.unit ?? 'mm'] : 1
+  let e: { x: number; y: number; z: number } | undefined
+  for (const b of preview.bodies) {
+    if (!o.bodies.includes(b.name)) continue
+    const v = preview.stl
+      ? b.size
+      : orientedSize(b, o.orientation, o.turnZ === 'auto' ? undefined : o.turnZ)
+    if (v === undefined) return undefined
+    const [x = 0, y = 0, z = 0] = v
+    e = {
+      x: Math.max(e?.x ?? 0, x * k),
+      y: Math.max(e?.y ?? 0, y * k),
+      z: Math.max(e?.z ?? 0, z * k),
+    }
+  }
+  return e
+}
+
+/** The stock a "Size to model" makes (mm), or undefined while the inputs are not numbers. */
+export function modelStock(
+  extent: { x: number; y: number; z: number } | undefined,
+  margin: string,
+  thickness: string,
+  defaultMargin: number,
+): StockSize | undefined {
+  if (extent === undefined) return undefined
+  const m = margin.trim() === '' ? defaultMargin : Number(margin)
+  const t = thickness.trim() === '' ? undefined : Number(thickness)
+  if (!Number.isFinite(m) || m < 0 || (t !== undefined && !(t > 0))) return undefined
+  return stockForModel(extent, m, t)
 }
 
 type State =
   | { readonly kind: 'closed' }
   | { readonly kind: 'reading'; readonly path: string }
-  | { readonly kind: 'options'; readonly path: string; readonly bodies: readonly BodyRow[] }
-  | {
-      readonly kind: 'importing'
-      readonly path: string
-      readonly bodies: readonly BodyRow[]
-    }
+  | { readonly kind: 'options'; readonly path: string; readonly preview: ModelPreview }
+  | { readonly kind: 'importing'; readonly path: string; readonly preview: ModelPreview }
   | { readonly kind: 'refused'; readonly path: string; readonly error: AppErrorData }
   | { readonly kind: 'done'; readonly path: string; readonly refs: readonly ImportedReference[] }
   | {
@@ -115,12 +198,15 @@ interface ImportReply {
   readonly referenceIds?: readonly string[]
   readonly partIds?: readonly string[]
   readonly bodies?: readonly BodyRow[]
+  readonly sourceUnit?: 'mm' | 'inch'
+  readonly margin?: number
   readonly warnings?: readonly ReferenceWarning[]
 }
 
 /** The model import flow of `part` (File › Import…, a drop, the Reference panel). */
 export function useModelImport(part: DesignPart): {
-  start: (path: string) => void
+  /** `fresh`: the part was made for this file (reference-first start, UX audit 3 H1). */
+  start: (path: string, opts?: { readonly fresh?: boolean }) => void
   /** Recreate operations… of an existing reference (the Reference panel). */
   recreate: (ref: ImportedReference) => void
   dialog: React.JSX.Element | null
@@ -145,9 +231,10 @@ export function useModelImport(part: DesignPart): {
     openPanel(first.referenceId)
   }
 
-  const start = (path: string) =>
+  const start = (path: string, opts: { readonly fresh?: boolean } = {}) =>
     void (async () => {
-      if (!isStepFile(path)) {
+      const fresh = opts.fresh === true
+      if (!isStepFile(path) && !fresh) {
         // an STL: at once, as the Reference panel's import
         setState({ kind: 'reading', path })
         const r = await call('design.reference.import', { partId: part.dto.id, path })
@@ -174,14 +261,42 @@ export function useModelImport(part: DesignPart): {
         preview: true,
       })
       if (!r.ok) return setState({ kind: 'refused', path, error: r.error })
-      setState({ kind: 'options', path, bodies: (r.value as ImportReply).bodies ?? [] })
+      const v = r.value as ImportReply
+      setState({
+        kind: 'options',
+        path,
+        preview: {
+          bodies: v.bodies ?? [],
+          stl: !isStepFile(path),
+          fresh,
+          margin: v.margin ?? MODEL_MARGIN_NO_TOOL_MM,
+          // a fresh part's stock says nothing about the file's unit
+          unit: fresh ? 'mm' : (v.sourceUnit ?? 'mm'),
+          stock: stockSizeOf(part),
+        },
+      })
     })()
 
-  const run = async (path: string, bodies: readonly BodyRow[], o: ModelOptions) => {
-    setState({ kind: 'importing', path, bodies })
-    const r = await call('design.reference.import', modelImportArgs(part.dto.id, path, bodies, o))
+  const run = async (path: string, preview: ModelPreview, o: ModelOptions) => {
+    setState({ kind: 'importing', path, preview })
+    const r = await call('design.reference.import', modelImportArgs(part.dto.id, path, preview, o))
     if (!r.ok) return setState({ kind: 'refused', path, error: r.error })
     const v = r.value as ImportReply
+    if (preview.stl) {
+      close()
+      return show(
+        [
+          {
+            referenceId: v.referenceId!,
+            partId: part.dto.id,
+            name: stem(path),
+            partName: part.dto.name,
+          },
+        ],
+        v.warnings ?? [],
+      )
+    }
+    const bodies = preview.bodies
     const single = bodies.length === 1
     const named = (v.bodies ?? []).filter((b) => b.referenceId !== undefined)
     const refs = named.map((b, i): ImportedReference => {
@@ -214,7 +329,7 @@ export function useModelImport(part: DesignPart): {
         step={state}
         onClose={close}
         onImport={(o) => {
-          if (state.kind === 'options') void run(state.path, state.bodies, o)
+          if (state.kind === 'options') void run(state.path, state.preview, o)
         }}
         onRecreate={(ref) => {
           if (state.kind === 'done')
@@ -331,13 +446,19 @@ function OptionsStep({
   onClose: () => void
   onImport: (o: ModelOptions) => void
 }): React.JSX.Element {
+  const { preview } = step
   const [chosen, setChosen] = useState<ReadonlySet<string>>(
-    () => new Set(step.bodies.map((b) => b.name)),
+    () => new Set(preview.bodies.map((b) => b.name)),
   )
   const [orientation, setOrientation] = useState<Orientation>('file')
   const [turnZ, setTurnZ] = useState<ZTurn | 'auto'>('auto')
-  const [into, setInto] = useState<'part' | 'parts'>(step.bodies.length > 1 ? 'parts' : 'part')
+  const [into, setInto] = useState<'part' | 'parts'>(
+    !preview.stl && preview.bodies.length > 1 ? 'parts' : 'part',
+  )
+  const [stock, setStock] = useState<'keep' | 'model'>(preview.fresh ? 'model' : 'keep')
+  const [margin, setMargin] = useState(String(preview.margin))
   const [thickness, setThickness] = useState('')
+  const [unit, setUnit] = useState<'mm' | 'inch'>(preview.unit)
   const busy = step.kind === 'importing'
   const toggle = (body: string, on: boolean) =>
     setChosen((s) => {
@@ -346,6 +467,23 @@ function OptionsStep({
       else n.delete(body)
       return n
     })
+  const options: ModelOptions = {
+    bodies: preview.bodies.map((b) => b.name).filter((b) => chosen.has(b)),
+    orientation,
+    turnZ,
+    into,
+    stock,
+    margin,
+    thickness,
+    ...(preview.stl ? { unit } : {}),
+  }
+  const sizing = sizesStock(options)
+  const extent = modelExtent(preview, options)
+  // one stock to show: this part's (several bodies as new parts each get their own)
+  const sized =
+    sizing && (into === 'part' || options.bodies.length === 1)
+      ? modelStock(extent, margin, thickness, preview.margin)
+      : undefined
   return (
     <Dialog
       {...common}
@@ -359,15 +497,7 @@ function OptionsStep({
             variant="primary"
             icon={<Icon name="import" />}
             disabled={busy || chosen.size === 0}
-            onClick={() =>
-              onImport({
-                bodies: step.bodies.map((b) => b.name).filter((b) => chosen.has(b)),
-                orientation,
-                turnZ,
-                into,
-                thickness,
-              })
-            }
+            onClick={() => onImport(options)}
           >
             {busy ? t.importing : t.import}
           </Button>
@@ -383,58 +513,110 @@ function OptionsStep({
             </Info>
           </h3>
           <ul className={styles['bodies']}>
-            {step.bodies.map((b, i) => (
+            {preview.bodies.map((b, i) => (
               <li key={b.name}>
                 <Checkbox
                   id={`model-body-${i}`}
                   label={t.body(b.name)}
                   checked={chosen.has(b.name)}
-                  disabled={busy}
+                  disabled={busy || preview.stl}
                   onCheckedChange={(c) => toggle(b.name, c === true)}
                 />
-                <span className={styles['source']}>{t.bodySize(b.size, b.triangles)}</span>
+                <span className={styles['source']}>
+                  {preview.stl
+                    ? t.bodySizeIn(b.size, unit, b.triangles)
+                    : t.bodySize(b.size, b.triangles)}
+                </span>
               </li>
             ))}
           </ul>
         </section>
-        <Field label={t.orientation} info={tips.orientation}>
-          <Select
-            id="model-orientation"
-            options={ORIENTATIONS.map((o) => ({ value: o, label: t.orientations[o] }))}
-            value={orientation}
-            onValueChange={setOrientation}
-          />
-        </Field>
-        <Field label={t.turnZ} info={tips.turnZ}>
-          <Select
-            id="model-turn"
-            options={[
-              { value: 'auto', label: t.turnAuto },
-              ...Z_TURNS.map((z) => ({ value: String(z), label: t.turns(z) })),
-            ]}
-            value={String(turnZ)}
-            onValueChange={(v) => setTurnZ(v === 'auto' ? 'auto' : (Number(v) as ZTurn))}
-          />
-        </Field>
-        <Field label={t.into} info={tips.into}>
-          <Select
-            id="model-into"
-            options={(['part', 'parts'] as const).map((p) => ({ value: p, label: t.intos[p] }))}
-            value={into}
-            onValueChange={setInto}
-          />
-        </Field>
-        {into === 'parts' ? (
-          <Field label={t.thickness} info={tips.thickness}>
-            <FieldInput
-              id="model-thickness"
-              value={thickness}
-              unit="mm"
-              placeholder="–"
-              onChange={(e) => setThickness(e.target.value)}
+        {preview.stl ? (
+          <Field label={t.unit} info={tips.modelUnit}>
+            <Select
+              id="model-unit"
+              options={(['mm', 'inch'] as const).map((u) => ({ value: u, label: t.units[u] }))}
+              value={unit}
+              onValueChange={setUnit}
+            />
+          </Field>
+        ) : (
+          <>
+            <Field label={t.orientation} info={tips.orientation}>
+              <Select
+                id="model-orientation"
+                options={ORIENTATIONS.map((o) => ({ value: o, label: t.orientations[o] }))}
+                value={orientation}
+                onValueChange={setOrientation}
+              />
+            </Field>
+            <Field label={t.turnZ} info={tips.turnZ}>
+              <Select
+                id="model-turn"
+                options={[
+                  { value: 'auto', label: t.turnAuto },
+                  ...Z_TURNS.map((z) => ({ value: String(z), label: t.turns(z) })),
+                ]}
+                value={String(turnZ)}
+                onValueChange={(v) => setTurnZ(v === 'auto' ? 'auto' : (Number(v) as ZTurn))}
+              />
+            </Field>
+            <Field label={t.into} info={tips.into}>
+              <Select
+                id="model-into"
+                options={(['part', 'parts'] as const).map((p) => ({
+                  value: p,
+                  label: t.intos[p],
+                }))}
+                value={into}
+                onValueChange={setInto}
+              />
+            </Field>
+          </>
+        )}
+        {into === 'part' ? (
+          <Field label={t.stock} info={tips.stock}>
+            <Select
+              id="model-stock"
+              options={[
+                { value: 'model', label: t.stocks.model },
+                {
+                  value: 'keep',
+                  label:
+                    preview.stock === undefined ? t.stocks.keepAny : t.stocks.keep(preview.stock),
+                },
+              ]}
+              value={stock}
+              onValueChange={setStock}
             />
           </Field>
         ) : null}
+        {sizing ? (
+          <>
+            <Field label={t.margin} info={tips.margin}>
+              <FieldInput
+                id="model-margin"
+                value={margin}
+                unit="mm"
+                onChange={(e) => setMargin(e.target.value)}
+              />
+            </Field>
+            <Field label={t.thickness} info={tips.thickness}>
+              <FieldInput
+                id="model-thickness"
+                value={thickness}
+                unit="mm"
+                placeholder="–"
+                onChange={(e) => setThickness(e.target.value)}
+              />
+            </Field>
+          </>
+        ) : null}
+        {sized === undefined ? null : (
+          <p className={styles['source']} role="status" data-testid="model-stock-readout">
+            {t.sizedStock(sized)}
+          </p>
+        )}
       </div>
     </Dialog>
   )

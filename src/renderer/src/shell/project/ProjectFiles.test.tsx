@@ -69,6 +69,55 @@ describe('project files', () => {
     expect(screen.queryByRole('dialog', { name: 'New project' })).not.toBeInTheDocument()
   })
 
+  // UX audit 3 H1: the reference-first start (docs/modes/import.md#ui)
+  it('Import model… and File › Import… without a project start one named after the model', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('project.recovery.list', () => ok({ projects: [] }))
+    bridge.handle('project.create', async (args) => {
+      bridge.bind(await designDispatcher((args as { name: string }).name, 'mm'), 'p2')
+      return ok({ key: 'p2', revision: 0 })
+    })
+    bridge.handle('design.reference.import', () =>
+      ok({ sourceUnit: 'mm', bodies: [{ name: 'tray', triangles: 12, size: [100, 60, 20] }] }),
+    )
+    const { user } = renderApp(bridge)
+    // cancelled: nothing
+    await user.click(await screen.findByRole('button', { name: 'Import model…' }))
+    expect(bridge.calls.map((c) => c.name)).not.toContain('project.create')
+    bridge.setFileChoice({ import: '/jobs/tray.step' })
+    await user.click(screen.getByRole('button', { name: 'Import model…' }))
+    expect(await screen.findByRole('dialog', { name: 'Import tray.step' })).toBeVisible()
+    expect(bridge.calls.find((c) => c.name === 'project.create')?.args).toEqual({
+      name: 'tray',
+      unitSystem: 'mm',
+    })
+    // its part is named after the file, the model dialog sizes the stock to it (no Stock dialog)
+    expect(bridge.calls.find((c) => c.name === 'design.part.add')?.args).toMatchObject({
+      name: 'tray',
+    })
+    expect(await screen.findByText('Stock 120 × 80 × 20 mm')).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: 'Stock' })).not.toBeInTheDocument()
+  })
+
+  it('File › Import… without a project asks for the file and starts its project (H1)', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('project.recovery.list', () => ok({ projects: [] }))
+    bridge.handle('project.create', async (args) => {
+      bridge.bind(await designDispatcher((args as { name: string }).name, 'mm'), 'p2')
+      return ok({ key: 'p2', revision: 0 })
+    })
+    renderApp(bridge)
+    await screen.findByRole('button', { name: 'Import model…' })
+    bridge.setFileChoice({ import: '/jobs/lid.step' })
+    act(() => bridge.emitMenu('file.import'))
+    await waitFor(() =>
+      expect(bridge.calls.find((c) => c.name === 'project.create')?.args).toEqual({
+        name: 'lid',
+        unitSystem: 'mm',
+      }),
+    )
+  })
+
   it('lists recent projects above the unsaved changes: open, missing greyed and removable (DF114)', async () => {
     const bridge = createFakeBridge()
     bridge.handle('project.recovery.list', () =>

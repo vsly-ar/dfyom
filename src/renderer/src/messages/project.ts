@@ -29,7 +29,7 @@ export const projectMessages = {
     tips: {
       start: {
         what: 'A project holds the parts, their stock and the plans that cut them, in one file.',
-        why: 'New project starts an untitled one; Open project reads a project file.',
+        why: 'New starts empty, Open reads a file, Import model starts from a model.',
         more: { article: 'projects' },
       },
       recent: {
@@ -50,6 +50,8 @@ export const projectMessages = {
     } satisfies Record<string, HelpTip>,
     new: 'New project',
     open: 'Open project',
+    /** UX audit 3 H1: the reference-first start (docs/modes/import.md#ui). */
+    importModel: 'Import model…',
     /** DF114: above the unsaved changes. */
     recentTitle: 'Recent projects',
     recentOpen: (name: string, folder: string) => `Open ${name} from ${folder}`,

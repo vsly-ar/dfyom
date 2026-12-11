@@ -1,0 +1,50 @@
+// The stock sized to a model (UX audit 3 H1, H2): the default margin, the size, the centred fit.
+// Spec: docs/modes/reference-model.md#stock-to-model
+import { describe, expect, it } from 'vitest'
+import { centredFit, fitZFor, modelStockMargin, placedMargin, stockForModel } from './model-stock'
+
+describe('stock to model', () => {
+  it('margin: the smallest flat end mill Ø + 4 mm rounded up to 1 mm, else 10 mm', () => {
+    expect(modelStockMargin(undefined)).toBe(10)
+    expect(modelStockMargin(6)).toBe(10)
+    expect(modelStockMargin(3.175)).toBe(8)
+    expect(modelStockMargin(6.35)).toBe(11)
+    expect(modelStockMargin(0)).toBe(10)
+  })
+
+  it('size: the box + 2 × margin up to 0.1 mm; the model height unless a board is given', () => {
+    expect(stockForModel({ x: 100, y: 60, z: 20 }, 10)).toEqual({
+      length: 120,
+      width: 80,
+      thickness: 20,
+    })
+    expect(stockForModel({ x: 249.53, y: 177.1, z: 39 }, 5, 40)).toEqual({
+      length: 259.6,
+      width: 187.1,
+      thickness: 40,
+    })
+  })
+
+  it('a model exactly the stock size fits with margin 0; a larger one sticks out per axis', () => {
+    const stock = { length: 100, width: 60, thickness: 20 }
+    expect(centredFit({ x: 100, y: 60, z: 20 }, stock)).toEqual({
+      fits: true,
+      margin: 0,
+      over: { x: 0, y: 0, z: 0 },
+    })
+    expect(centredFit({ x: 80, y: 50, z: 10 }, stock)).toMatchObject({ fits: true, margin: 5 })
+    const out = centredFit({ x: 249.5, y: 50, z: 39 }, stock)
+    expect(out.fits).toBe(false)
+    expect(out.over).toEqual({ x: 149.5, y: 0, z: 19 })
+  })
+
+  it('the free side of a placed box; the fitted height', () => {
+    const stock = { length: 100, width: 60, thickness: 20 }
+    expect(placedMargin({ min: { x: 0, y: 0, z: -20 }, max: { x: 100, y: 60, z: 0 } }, stock)).toBe(
+      0,
+    )
+    expect(placedMargin({ min: { x: 5, y: 8, z: -5 }, max: { x: 90, y: 50, z: 0 } }, stock)).toBe(5)
+    expect(fitZFor(20, 20)).toBe('bottom')
+    expect(fitZFor(22, 20)).toBe('top')
+  })
+})

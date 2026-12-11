@@ -57,7 +57,8 @@ import { useCommand } from './useDesign'
 
 const m = designMessages.stock
 
-const DEFAULT_SIZE: Record<UnitSystem, [string, string, string]> = {
+/** The size a new part starts from without a remembered stock (also a reference-first start's placeholder). */
+export const DEFAULT_SIZE: Record<UnitSystem, [string, string, string]> = {
   mm: ['100', '60', '20'],
   inch: ['4', '2 1/2', '3/4'],
 }

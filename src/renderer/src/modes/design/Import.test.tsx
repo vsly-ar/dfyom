@@ -199,17 +199,61 @@ describe('File › Import… and drops (IM9)', () => {
     expect(bridge.calls.filter((c) => c.name.endsWith('.import'))).toEqual([])
   })
 
-  it('without a part it asks to set up the stock first', async () => {
-    const { bridge, user } = await renderWindow({ part: false })
+  // UX audit 3 H1: the reference-first start (docs/modes/reference-model.md#stock-to-model)
+  it('without a part a model makes one named after it, its stock sized to the model in one ask', async () => {
+    const { bridge, d, user } = await renderWindow({ part: false })
     // a new project opens the Stock dialog by itself: close it first
     const stock = screen.queryByRole('dialog', { name: 'Stock' })
     if (stock !== null) await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     bridge.setFileChoice({ import: BOX })
     act(() => bridge.emitMenu('file.import'))
-    const dialog = await screen.findByRole('dialog', { name: 'Set up the stock first' })
-    await user.click(within(dialog).getByRole('button', { name: 'Set up stock…' }))
-    expect(await screen.findByRole('dialog', { name: 'Stock' })).toBeVisible()
+    expect(await screen.findByText('20 × 10 × 5 mm · 12 triangles')).toBeVisible()
+    const dialog = screen.getByRole('dialog', { name: 'Import box.stl' })
+    expect(within(dialog).getByRole('combobox', { name: 'Stock' })).toHaveTextContent(
+      'Size to model',
+    )
+    expect(within(dialog).getByRole('combobox', { name: 'Unit' })).toHaveTextContent('mm')
+    expect(within(dialog).getByLabelText('Margin')).toHaveValue('10')
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 40 × 30 × 5 mm')
+    await user.clear(within(dialog).getByLabelText('Stock thickness'))
+    await user.type(within(dialog).getByLabelText('Stock thickness'), '6')
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 40 × 30 × 6 mm')
+    await expectNoAxeViolations()
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(importCalls(bridge).at(-1)).toEqual({
+      partId: expect.any(String),
+      path: BOX,
+      sourceUnit: 'mm',
+      sizeStock: true,
+      thickness: '6 mm',
+    })
+    const doc = d.doc
+    const parts = Object.values(doc.parts)
+    expect(parts.map((p) => p.name)).toEqual(['box'])
+    const v = doc.snapshots[parts[0]!.stock]!.values as unknown as Record<
+      string,
+      { source: string }
+    >
+    expect(['length', 'width', 'thickness'].map((k) => v[k]!.source)).toEqual([
+      '40 mm',
+      '30 mm',
+      '6 mm',
+    ])
+  })
+
+  it('without a part a drawing opens the Stock dialog and goes on once the part is made', async () => {
+    const { bridge, user } = await renderWindow({ part: false })
+    const stock = screen.queryByRole('dialog', { name: 'Stock' })
+    if (stock !== null) await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    bridge.setFileChoice({ import: '/drawings/tray-top.dxf' })
+    act(() => bridge.emitMenu('file.import'))
+    const setup = await screen.findByRole('dialog', { name: 'Stock' })
+    await user.click(within(setup).getByRole('button', { name: 'Create part' }))
+    const options = await screen.findByRole('dialog', { name: 'Import DXF' })
+    expect(within(options).getByText('tray-top.dxf')).toBeVisible()
   })
 })
 
