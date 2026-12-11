@@ -97,6 +97,29 @@ describe('arc centre (DF464)', () => {
   })
 })
 
+describe('an arc whose centre is off the view (DF528)', () => {
+  it('keeps short stubs of its radius lines, no cross', () => {
+    const flat: Item = {
+      kind: 'path',
+      op: 'add',
+      start: [10, 10],
+      closed: true,
+      segments: [
+        { kind: 'arc', to: [90, 10], radius: 2000, cw: true },
+        { kind: 'line', to: [50, 40] },
+      ],
+    }
+    setup({ items: [flat], segment: 0 })
+    const centre = screen.getByTestId('shape-arc-centre')
+    expect(centre).toHaveAttribute('data-off-view')
+    expect(centre.querySelectorAll('path')).toHaveLength(1)
+    const d = centre.querySelector('path')!.getAttribute('d')!
+    const a = toScreen(view, [10, 10])
+    expect(d.startsWith(`M${a[0]} ${a[1]}L`)).toBe(true)
+    expect(d.match(/M/g)).toHaveLength(2)
+  })
+})
+
 describe('a smoothed arc (DF504)', () => {
   // a quarter arc R 20 from (10, 10) to (30, 30), 50 % smoothed
   const quarter: Item = {

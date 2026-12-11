@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Element } from '../../../core/geometry/2d/model'
 import {
+  arcCentreMarks,
+  CENTRE_STUB_PX,
   chainPath,
   fitView,
   gridLines,
@@ -184,5 +186,44 @@ describe('the shape frame grid on a face (DF503)', () => {
     // vertical lines at x = 0.5 + k (screen 5 + 10k), horizontal at y = 0.25 + k
     expect(lines[0]!.d).toBe('M5 0V100')
     expect(lines.find((l) => l.d.startsWith('M0 '))!.d).toBe('M0 97.5H100')
+  })
+})
+
+describe('arcCentreMarks (DF528)', () => {
+  const size = { width: 800, height: 600 }
+  it('a centre in the view: radius lines through it and the cross', () => {
+    const m = arcCentreMarks(
+      [400, 300],
+      [
+        [100, 300],
+        [400, 100],
+      ],
+      size,
+    )
+    expect(m).toEqual({
+      radii: 'M100 300L400 300L400 100',
+      cross: 'M395 300h10M400 295v10',
+      offView: false,
+    })
+  })
+  it('a centre off the view: stubs toward it from each end, no cross', () => {
+    const m = arcCentreMarks(
+      [400, 30000],
+      [
+        [100, 300],
+        [700, 300],
+      ],
+      size,
+    )
+    expect(m.cross).toBeNull()
+    expect(m.offView).toBe(true)
+    const stubs = [...m.radii.matchAll(/M([-\d.]+) ([-\d.]+)L([-\d.]+) ([-\d.]+)/g)].map((x) =>
+      x.slice(1).map(Number),
+    )
+    expect(stubs).toHaveLength(2)
+    for (const [x0, y0, x1, y1] of stubs) {
+      expect(Math.hypot(x1! - x0!, y1! - y0!)).toBeCloseTo(CENTRE_STUB_PX, 9)
+      expect(y1!).toBeGreaterThan(y0!)
+    }
   })
 })

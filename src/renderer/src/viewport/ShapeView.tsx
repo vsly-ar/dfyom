@@ -53,6 +53,7 @@ import {
   placeChip,
   placePoint,
   scaleBar,
+  arcCentreMarks,
   shapeGridOrigin,
   shapeGridPoint,
   toScreen,
@@ -1525,24 +1526,18 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         ) : null}
         {arcCentre !== null && !measuring
           ? (() => {
-              const c = scr(arcCentre.centre)
-              const a = scr(arcCentre.a)
-              const b = arcCentre.b === null ? null : scr(arcCentre.b)
+              const ends = [arcCentre.a, ...(arcCentre.b === null ? [] : [arcCentre.b])]
+              // DF528: a centre off the view keeps only stubs of its radius lines, no cross
+              const mark = arcCentreMarks(scr(arcCentre.centre), ends.map(scr), size)
               return (
                 <g
                   className={styles['arcCentre']}
                   data-testid="shape-arc-centre"
                   data-smoothed={arcCentre.smoothed ? '' : undefined}
+                  data-off-view={mark.offView ? '' : undefined}
                 >
-                  <path
-                    className={styles['arcRadii']}
-                    d={
-                      b === null
-                        ? `M${a[0]} ${a[1]}L${c[0]} ${c[1]}`
-                        : `M${a[0]} ${a[1]}L${c[0]} ${c[1]}L${b[0]} ${b[1]}`
-                    }
-                  />
-                  <path d={`M${c[0] - 5} ${c[1]}h10M${c[0]} ${c[1] - 5}v10`} />
+                  <path className={styles['arcRadii']} d={mark.radii} />
+                  {mark.cross === null ? null : <path d={mark.cross} />}
                 </g>
               )
             })()

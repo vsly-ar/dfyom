@@ -390,3 +390,36 @@ export function overallDimensions(
   }
   return out
 }
+
+/** DF528: the length of a radius line's stub toward a centre off the view (px). */
+export const CENTRE_STUB_PX = 28
+
+/**
+ * DF528: how the selected arc's centre is drawn (screen px): its radius lines from the ends `ends`
+ * to the centre `c` and the cross at `c` while `c` lies in the `size` view; else no cross and each
+ * radius line shortened to a stub of `CENTRE_STUB_PX` from its end toward the centre (a large
+ * radius's lines ran off the view, through the drawing), `offView` set.
+ */
+export function arcCentreMarks(
+  c: Vec2,
+  ends: readonly Vec2[],
+  size: { readonly width: number; readonly height: number },
+): { readonly radii: string; readonly cross: string | null; readonly offView: boolean } {
+  const inView = c[0] >= 0 && c[0] <= size.width && c[1] >= 0 && c[1] <= size.height
+  if (inView) {
+    const [a, ...rest] = ends
+    const radii =
+      a === undefined
+        ? ''
+        : `M${a[0]} ${a[1]}L${c[0]} ${c[1]}` + rest.map((b) => `L${b[0]} ${b[1]}`).join('')
+    return { radii, cross: `M${c[0] - 5} ${c[1]}h10M${c[0]} ${c[1] - 5}v10`, offView: false }
+  }
+  const radii = ends
+    .map((e) => {
+      const d = Math.hypot(c[0] - e[0], c[1] - e[1])
+      const t = d > CENTRE_STUB_PX ? CENTRE_STUB_PX / d : 1
+      return `M${e[0]} ${e[1]}L${e[0] + (c[0] - e[0]) * t} ${e[1] + (c[1] - e[1]) * t}`
+    })
+    .join('')
+  return { radii, cross: null, offView: true }
+}
