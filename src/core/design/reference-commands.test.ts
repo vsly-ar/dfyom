@@ -252,6 +252,98 @@ describe('design.reference.import', () => {
   })
 })
 
+// UX audit 3 H1: the reference-first start sizes the stock to the model (reference-model.md § Stock to model)
+describe('design.reference.import { sizeStock } and the STL preview', () => {
+  const stockOf = (s: DesignSetup) => {
+    const doc = s.d.doc
+    const v = doc.snapshots[doc.parts[s.partId]!.stock]!.values as unknown as Record<
+      string,
+      { source: string }
+    >
+    return ['length', 'width', 'thickness'].map((k) => v[k]!.source)
+  }
+
+  it('previews an STL: one body in its own numbers, the unit guess and the margin; nothing written', async () => {
+    const { s } = await setup()
+    const before = s.d.doc
+    const r = (await s.run('design.reference.import', {
+      partId: s.partId,
+      path: BOX,
+      preview: true,
+    })) as { bodies: unknown[]; margin: number; sourceUnit: string }
+    expect(r.bodies).toEqual([{ name: 'box', triangles: 12, size: [20, 10, 5] }])
+    expect(r.margin).toBe(10)
+    expect(r.sourceUnit).toBe('mm')
+    expect(s.d.doc).toEqual(before)
+  })
+
+  it('sizes the stock to the model + 10 mm per side, the model on the stock bottom; one undo step', async () => {
+    const { s } = await setup()
+    const before = s.d.doc
+    const r = (await s.run('design.reference.import', {
+      partId: s.partId,
+      path: BOX,
+      sizeStock: true,
+    })) as Imported & { stock: unknown }
+    expect(stockOf(s)).toEqual(['40 mm', '30 mm', '5 mm'])
+    expect(r.stock).toEqual({ length: 40, width: 30, thickness: 5 })
+    expect(sources(ref(s, r.referenceId)).position).toEqual(['10 mm', '10 mm', '-5 mm'])
+    expect(r.warnings.map((w) => w.code)).toEqual(['reference.unitGuessed'])
+    expect(s.d.doc.parts[s.partId]!.name).toBe(before.parts[s.partId]!.name)
+    await s.undo()
+    expect(s.d.doc).toEqual(before)
+  })
+
+  it('takes the margin from the smallest flat end mill (Ø + 4 mm), a given margin and thickness', async () => {
+    const { s } = await setup()
+    for (const d of ['6', '3.175'])
+      await s.run('library.tool.add', {
+        values: {
+          name: `Flat ${d}`,
+          type: 'flatEndMill',
+          diameter: d,
+          fluteLength: '20',
+          overallLength: '50',
+          fluteCount: '2',
+        },
+      })
+    const preview = (await s.run('design.reference.import', {
+      partId: s.partId,
+      path: BOX,
+      preview: true,
+    })) as { margin: number }
+    expect(preview.margin).toBe(8)
+    await s.run('design.reference.import', { partId: s.partId, path: BOX, sizeStock: true })
+    expect(stockOf(s)).toEqual(['36 mm', '26 mm', '5 mm'])
+    const r = (await s.run('design.reference.import', {
+      partId: s.partId,
+      path: BOX,
+      sizeStock: true,
+      thickness: '8',
+      fit: { margin: '2.5' },
+    })) as Imported
+    expect(stockOf(s)).toEqual(['25 mm', '15 mm', '8 mm'])
+    // thicker than the model: its top at the stock top
+    expect(sources(ref(s, r.referenceId)).position).toEqual(['2.5 mm', '2.5 mm', '-5 mm'])
+  })
+
+  it('refuses thickness without sizeStock or asParts, and a negative margin', async () => {
+    const { s } = await setup()
+    const t = await s.fail(
+      'design.reference.import',
+      { partId: s.partId, path: BOX, thickness: '6' },
+      'input.malformed',
+    )
+    expect(t.issues[0]).toMatchObject({ path: ['thickness'], rule: 'asPartsOnly' })
+    const m = await s.fail(
+      'design.reference.import',
+      { partId: s.partId, path: BOX, sizeStock: true, fit: { margin: '-1' } },
+      'input.malformed',
+    )
+    expect(m.issues[0]?.rule).toBe('nonNegative')
+  })
+})
+
 describe('design.reference.update / remove / list', () => {
   async function imported() {
     const t = await setup()

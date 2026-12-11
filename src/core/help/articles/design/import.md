@@ -30,7 +30,9 @@ CAM drawings often name what to cut in the layer: `PROF_17_00` is a pocket 17 mm
 
 ## Models
 
-A STEP file may hold several **bodies** (the parts of an assembly); each checked one becomes a reference. **Orientation** says which way it lies: as in the file, one axis up, or Lay flat (largest flat face down). **Turn about Z** turns it on the stock; Automatic lays its longer side along X. **Into** puts the bodies into this part, or each into a new part with its own stock; the **stock thickness** of new parts is the body's height unless you enter the board's measured thickness.
+A STEP file may hold several **bodies** (the parts of an assembly); each checked one becomes a reference. **Orientation** says which way it lies: as in the file, one axis up, or Lay flat (largest flat face down). **Turn about Z** turns it on the stock; Automatic lays its longer side along X. **Into** puts the bodies into this part, or each into a new part with its own stock. **Stock** keeps this part's stock or sizes it to the model: the model's size plus the **margin** on every side in X and Y (by default the smallest flat end mill plus 4 mm, so the outline cut fits; 10 mm without one); new parts are always sized that way. The **stock thickness** is the model's height unless you enter the board's measured thickness.
+
+To start from a model, choose File › Import… or **Import model…** with no project open: DFYOM starts a project and a part named after the file, and the same dialog sizes the stock to the model. An STL asks for its **unit** there, since the file does not say.
 
 ## Recreate operations
 

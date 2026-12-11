@@ -12,6 +12,7 @@ import { isIncompatibleProject } from '../../../../core/project/layout'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import type { CallReply, PreloadApi, RecentProjectView } from '../../../../shared/preload-api'
 import type { ReplicaState } from '../../state/replica'
+import { importKindOf } from '../../modes/design/import-kind'
 
 /** A lock of another computer's instance can be taken over after this long (persistence.md#lock). */
 export const LOCK_RETRY_MS = 2 * 60 * 1000
@@ -43,7 +44,11 @@ export type FilesDialog =
       readonly kind: 'error'
       readonly title: 'open' | 'save' | 'create'
       readonly error: AppErrorData
+      /** The file that did not open (UX audit 3 M10: named in the title). */
+      readonly file?: string
     }
+  /** UX audit 3 M10: Open project on a model or drawing offers to import it instead. */
+  | { readonly kind: 'notProject'; readonly file: string; readonly fileKind: 'model' | 'drawing' }
 
 export interface RecoverableView {
   readonly key: string
@@ -62,7 +67,8 @@ export interface FilesState {
   closeDialog(): void
   /** "New project…": the new-project dialog. */
   newProject(): void
-  create(name: string, unitSystem: UnitSystem): Promise<void>
+  /** True when the project opened (UX audit 3 H1: a reference-first start goes on then). */
+  create(name: string, unitSystem: UnitSystem): Promise<boolean>
   /** "Open project…": the native dialog, then `openFile`. */
   open(): Promise<void>
   openFile(file: string): Promise<void>
@@ -108,7 +114,7 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
       kind: 'open' | 'create' | 'recover',
       file: string | null,
       call: () => Promise<CallReply>,
-    ) => {
+    ): Promise<boolean> => {
       set({ busy: true })
       const r = await call()
       set({ busy: false })
@@ -134,19 +140,19 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
                 },
         })
         void get().refreshRecoverable()
-        return
+        return true
       }
       const e = r.error
       if (e.code === 'persist.recovery') {
         const key = frameData(e, 'key')
         if (typeof key === 'string') {
           set({ dialog: { kind: 'recovery', key, file } })
-          return
+          return false
         }
       }
       if (e.code === 'persist.locked' && file !== null) {
         set({ dialog: { kind: 'locked', file, error: e } })
-        return
+        return false
       }
       const plans = frameData(e, 'plans')
       if (kind !== 'create' && file !== null && e.code === 'plan.incompatible') {
@@ -154,13 +160,21 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
           ? plans.map((p) => String((p as { name?: unknown }).name ?? ''))
           : []
         set({ dialog: { kind: 'incompatiblePlans', file, plans: names } })
-        return
+        return false
       }
       if (kind !== 'create' && file !== null && isIncompatibleProject(e)) {
         set({ dialog: { kind: 'incompatible', file, error: e } })
-        return
+        return false
       }
-      set({ dialog: { kind: 'error', title: kind === 'recover' ? 'open' : kind, error: e } })
+      set({
+        dialog: {
+          kind: 'error',
+          title: kind === 'recover' ? 'open' : kind,
+          error: e,
+          ...(kind === 'open' && file !== null ? { file } : {}),
+        },
+      })
+      return false
     }
 
     const saveTo = async (target: string | undefined): Promise<boolean> => {
@@ -198,8 +212,13 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
         if (file === null) return
         await get().openFile(file)
       },
-      openFile(file) {
-        return opening('open', file, () => bridge.window.openProject('project.open', { file }))
+      async openFile(file) {
+        const fileKind = importKindOf(file)
+        if (fileKind === 'model' || fileKind === 'drawing') {
+          set({ dialog: { kind: 'notProject', file, fileKind } })
+          return
+        }
+        await opening('open', file, () => bridge.window.openProject('project.open', { file }))
       },
       async save() {
         const r = replica.getState()
@@ -214,10 +233,10 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
         if (target === null) return false
         return saveTo(target)
       },
-      recover(key, action) {
+      async recover(key, action) {
         const d = get().dialog
         const file = d?.kind === 'recovery' ? d.file : null
-        return opening('recover', file, () =>
+        await opening('recover', file, () =>
           bridge.window.openProject('project.recovery.resolve', {
             key,
             action,
@@ -225,8 +244,8 @@ export function createProjectFiles({ bridge, replica, now = Date.now }: Deps): P
           }),
         )
       },
-      resetFile(file) {
-        return opening('open', file, () =>
+      async resetFile(file) {
+        await opening('open', file, () =>
           bridge.window.openProject('project.open', { file, reset: true }),
         )
       },

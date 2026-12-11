@@ -212,7 +212,8 @@ describe('orientation', () => {
 })
 
 describe('design.reference.import of STEP bodies as parts', () => {
-  it('two bodies → two new parts, each stock = bounds + 5 mm and the body height, on the bottom', async () => {
+  // UX audit 3 H2: the margin of a stock sized to a model, 10 mm per side without a flat end mill
+  it('two bodies → two new parts, each stock = bounds + 10 mm and the body height, on the bottom', async () => {
     const s = await stepSetup()
     const r = await importStep(s, 'two-bodies', { asParts: true })
     expect(r.partIds).toHaveLength(2)
@@ -225,8 +226,8 @@ describe('design.reference.import of STEP bodies as parts', () => {
       return ['length', 'width', 'thickness'].map((k) => v[k]!.source)
     })
     expect(stocks).toEqual([
-      ['50 mm', '40 mm', '10 mm'],
-      ['30 mm', '30 mm', '10 mm'],
+      ['60 mm', '50 mm', '10 mm'],
+      ['40 mm', '40 mm', '10 mm'],
     ])
     expect(r.partIds!.map((id) => doc.parts[id]!.name)).toEqual(['Body 1', 'Body 2'])
     const refs = r.referenceIds!.map((id) => doc.references[id] as ReferenceDTO)
@@ -268,8 +269,8 @@ describe('design.reference.import of STEP bodies as parts', () => {
       { source: string }
     >
     expect([v['length']!.source, v['width']!.source, v['thickness']!.source]).toEqual([
-      '110 mm',
-      '50 mm',
+      '120 mm',
+      '60 mm',
       '6 mm',
     ])
     expect(r.warnings).toEqual([])

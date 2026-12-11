@@ -29,7 +29,7 @@ export const projectMessages = {
     tips: {
       start: {
         what: 'A project holds the parts, their stock and the plans that cut them, in one file.',
-        why: 'New project starts an untitled one; Open project reads a project file.',
+        why: 'New starts empty, Open reads a file, Import model starts from a model.',
         more: { article: 'projects' },
       },
       recent: {
@@ -50,6 +50,8 @@ export const projectMessages = {
     } satisfies Record<string, HelpTip>,
     new: 'New project',
     open: 'Open project',
+    /** UX audit 3 H1: the reference-first start (docs/modes/import.md#ui). */
+    importModel: 'Import model…',
     /** DF114: above the unsaved changes. */
     recentTitle: 'Recent projects',
     recentOpen: (name: string, folder: string) => `Open ${name} from ${folder}`,
@@ -133,7 +135,20 @@ export const projectMessages = {
     open: 'The project could not be opened',
     save: 'The project could not be saved',
     create: 'The project could not be created',
+    /** UX audit 3 M10: the file named. */
+    openFile: (name: string) => `${name} could not be opened`,
     close: 'Back to the project',
+    /** With no project open there is none to go back to. */
+    closeNone: 'Close',
+  },
+  /** UX audit 3 M10: Open project on a model or drawing (docs/conventions/ui.md#project-files). */
+  notProject: {
+    title: (name: string) => `${name} is not a project`,
+    info: 'About importing',
+    about:
+      'A model or drawing is imported into a project: as a reference model, or as shapes. Without a project open, a new one is started from the file.',
+    import: { model: 'Import as reference…', drawing: 'Import drawing…' },
+    close: 'Close',
   },
   shortcuts: {
     title: 'Keyboard shortcuts',

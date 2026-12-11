@@ -126,7 +126,7 @@ test('reference model: the Reference panel imports the enclosure STL, ghost, vis
   await expect(panel.getByText(/Unit guess: Read as mm/)).toBeVisible()
   // fitted centre + top: the model's top at the stock top
   await expect(input(panel, 'Position Z')).toHaveValue('-39 mm')
-  await expect(panel.getByText('Fits inside the stock', { exact: true })).toBeVisible()
+  await expect(panel.getByText(/^Fits · margin \d/)).toBeVisible()
   await expect(panel.getByRole('checkbox', { name: 'See through stock' })).toBeChecked()
   // the ghost is drawn once its triangles arrived from the worker
   await expect(viewport).toHaveAccessibleDescription(

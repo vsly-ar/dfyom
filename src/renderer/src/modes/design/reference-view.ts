@@ -79,6 +79,31 @@ export function referenceBox(ref: ReferenceDTO): Box | undefined {
   return p === undefined ? undefined : placedBox(ref.asset.bounds, p)
 }
 
+/**
+ * The view to frame after an import (UX audit 3 H2): the stock and the placed model together
+ * (viewport box, part frame, mm); the model alone without a stock.
+ */
+export function importFrame(
+  stock: StockSize | undefined,
+  placed: Box | undefined,
+): { min: [number, number, number]; max: [number, number, number] } | undefined {
+  const boxes = [
+    ...(stock === undefined
+      ? []
+      : [
+          {
+            min: { x: 0, y: 0, z: -stock.thickness },
+            max: { x: stock.length, y: stock.width, z: 0 },
+          },
+        ]),
+    ...(placed === undefined ? [] : [placed]),
+  ]
+  if (boxes.length === 0) return undefined
+  const lo = (a: 'x' | 'y' | 'z') => Math.min(...boxes.map((b) => b.min[a]))
+  const hi = (a: 'x' | 'y' | 'z') => Math.max(...boxes.map((b) => b.max[a]))
+  return { min: [lo('x'), lo('y'), lo('z')], max: [hi('x'), hi('y'), hi('z')] }
+}
+
 /** `reference.exceedsStock` now (as the list query reports it), if any. */
 export function liveWarnings(ref: ReferenceDTO, stock: StockSize | undefined): ReferenceWarning[] {
   const box = referenceBox(ref)

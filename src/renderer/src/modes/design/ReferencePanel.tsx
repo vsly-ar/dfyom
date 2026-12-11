@@ -18,14 +18,17 @@ import {
   type FitZ,
   type ReferenceWarning,
   type SourceUnit,
+  type StockSize,
 } from '../../../../core/design/reference'
+import type { Box } from '../../../../core/design/stl'
 import type { ReferenceDTO } from '../../../../core/design/reference.dto'
+import { modelStockMargin, placedMargin, stockToPlaced } from '../../../../core/design/model-stock'
 import { fieldContext } from '../../../../core/design/operation'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
-import { dfmMessages } from '../../messages/dfm'
+import { dfmMessages, lengthSource as displayLength } from '../../messages/dfm'
 import { importMessages } from '../../messages/import'
 import { referenceMessages } from '../../messages/reference'
 import { infoMessages } from '../../messages/info'
@@ -42,6 +45,7 @@ import {
   Info,
   InspectorGroup,
   LabelInfo,
+  newGestureId,
   PanelHeader,
   QuantityInput,
   SegmentedControl,
@@ -57,12 +61,15 @@ import styles from './Design.module.css'
 import { defaultUnit, quantityOf, type DesignPart } from './model'
 import { placeErrors, type FieldError } from './OperationFields'
 import { isStepFile, useModelImport } from './ModelImportDialog'
+import { useFlatEndMills } from './PatternPresetsDialog'
 import { ReferenceTools } from './ReferenceTools'
 import { TipCheckbox } from './TipCheckbox'
 import {
   fitPreview,
+  importFrame,
   lengthSource,
   liveWarnings,
+  referenceBox,
   referencePlacement,
   scaleAbout,
   sizeText,
@@ -92,7 +99,7 @@ const warningLabels = {
   about: infoMessages.about,
 }
 
-const warningView = (w: ReferenceWarning): WarningView => ({
+const warningView = (w: ReferenceWarning, sizeStock?: () => void): WarningView => ({
   // a scale change can put several hole sizes below the smallest tool (P3): one row each
   id: `${w.code}:${w.referenceId}${w.code === 'reference.featureBelowTool' ? `:${String(w.params['diameter'])}` : ''}`,
   tier: w.severity === 'info' ? 'soft' : 'hard',
@@ -100,6 +107,10 @@ const warningView = (w: ReferenceWarning): WarningView => ({
   title:
     (t.warningTitles as Readonly<Record<string, string | undefined>>)[w.code] ?? t.warningTitle,
   text: w.message,
+  // UX audit 3 H2: a model larger than the stock sizes the stock to it in one click
+  ...(sizeStock !== undefined && w.code === 'reference.exceedsStock'
+    ? { fix: { label: m.panel.sizeStock, onApply: sizeStock } }
+    : {}),
 })
 
 const note = (id: string, text: string): FieldMessage => ({ id, severity: 'note', text })
@@ -107,6 +118,8 @@ const note = (id: string, text: string): FieldMessage => ({ id, severity: 'note'
 interface Imported {
   readonly referenceId: string
   readonly warnings: readonly ReferenceWarning[]
+  readonly stock?: StockSize
+  readonly placed?: Box
 }
 
 /** The right sidebar's Reference panel (design mode, `referencePanel` in the UI store). */
@@ -145,6 +158,7 @@ function PanelBody({ part }: { part: DesignPart }): React.JSX.Element {
   const openPanel = useUi((s) => s.openReferencePanel)
   const setNotes = useUi((s) => s.setReferenceNotes)
   const setRemovedToast = useUi((s) => s.setRemovedToast)
+  const focus = useUi((s) => s.focusViewport)
   const [busy, setBusy] = useState<'importing' | 'replacing' | null>(null)
   const [error, setError] = useState<{ error: AppErrorData; replace: boolean } | undefined>()
   const model = useModelImport(part)
@@ -170,8 +184,11 @@ function PanelBody({ part }: { part: DesignPart }): React.JSX.Element {
     setBusy(null)
     setError(r.ok ? undefined : { error: r.error, replace: replace !== undefined })
     if (!r.ok) return
-    const { referenceId, warnings } = r.value as Imported
+    const { referenceId, warnings, stock: sized, placed } = r.value as Imported
     setNotes(referenceId, warnings)
+    // UX audit 3 H2: the view framed on the model and its stock
+    const frame = importFrame(sized, placed)
+    if (frame !== undefined) focus(frame)
     openPanel(referenceId)
   }
   const remove = async (ref: ReferenceDTO) => {
@@ -285,6 +302,8 @@ function ReferenceBody({
     wasFitting.current = fitting
   }, [fitting])
   const stock = stockSizeOf(part)
+  const box = referenceBox(ref)
+  const mills = useFlatEndMills()
   const guess = unitGuessOf(ref, stock)
   const placement = referencePlacement(ref)
   const resolver = part.table?.resolver(0)
@@ -314,6 +333,38 @@ function ReferenceBody({
     setSummary(placed?.summary)
     return r.ok
   }
+  /**
+   * Size stock to model (UX audit 3 H2, reference-model.md § Stock to model): the stock to the
+   * placed model + the default margin (a thicker board kept), then the model fitted centred; one
+   * undo step (a compound gesture).
+   */
+  const sizeStock =
+    box === undefined || stock === undefined
+      ? undefined
+      : () =>
+          void (async () => {
+            const to = stockToPlaced(box, modelStockMargin(mills[0]?.diameter), stock.thickness)
+            const len = (mm: number) => displayLength(mm, part.units, 'up')
+            const gesture = newGestureId()
+            const r = await call(
+              'design.part.update',
+              {
+                partId: part.dto.id,
+                stock: {
+                  length: len(to.stock.length),
+                  width: len(to.stock.width),
+                  thickness: len(to.stock.thickness),
+                },
+              },
+              { gesture },
+            )
+            if (!r.ok) return setSummary(r.error)
+            await send(
+              { fit: { anchor: { u: 'centre', v: 'centre' }, z: to.z } },
+              undefined,
+              gesture,
+            )
+          })()
   const messagesAt = (path: string): FieldMessage[] =>
     errors
       .filter((e) => e.path === path)
@@ -321,9 +372,13 @@ function ReferenceBody({
 
   const warnings = [
     ...liveWarnings(ref, stock),
-    // the import's notes, except the unit guess (shown at the source unit)
-    ...(notes ?? []).filter((w) => w.code !== 'reference.unitGuessed'),
+    // the import's notes, except the unit guess (shown at the source unit) and the overhang at
+    // import (the live one above is current; UX audit 3 H2: it showed twice)
+    ...(notes ?? []).filter(
+      (w) => w.code !== 'reference.unitGuessed' && w.code !== 'reference.exceedsStock',
+    ),
   ]
+  const margin = box === undefined || stock === undefined ? undefined : placedMargin(box, stock)
   const anchorField = (
     <Field label={t.anchor} kind="toggle" info={m.tips.anchor}>
       <AnchorPicker
@@ -435,6 +490,14 @@ function ReferenceBody({
               }}
             >
               {m.panel.fitOpen}
+            </Button>
+            <Button
+              size="sm"
+              icon={<Icon name="stock" />}
+              disabled={sizeStock === undefined}
+              onClick={sizeStock}
+            >
+              {m.panel.sizeStock}
             </Button>
             <Button size="sm" icon={<Icon name="add" />} onClick={onRecreate}>
               {importMessages.model.recreate}
@@ -554,8 +617,12 @@ function ReferenceBody({
           <InspectorGroup title={t.warnings}>
             <WarningList
               labels={warningLabels}
-              items={warnings.map(warningView)}
-              empty={t.noWarnings}
+              items={warnings.map((w) => warningView(w, sizeStock))}
+              empty={
+                margin === undefined
+                  ? t.noWarnings
+                  : t.fits(displayLength(Math.max(0, margin), part.units))
+              }
             />
           </InspectorGroup>
         </>

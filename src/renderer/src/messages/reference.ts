@@ -96,6 +96,8 @@ export const referenceMessages = {
     source: 'File',
     sourceSize: (size: string, unit: SourceUnit) => `${size} ${unit === 'mm' ? 'mm' : 'in'}`,
     fitOpen: 'Fit to stock…',
+    /** UX audit 3 H2: the stock to the model + margin (reference-model.md § Stock to model). */
+    sizeStock: 'Size stock to model',
   },
 
   fit: {
@@ -144,6 +146,8 @@ export const referenceMessages = {
     aboutFit: 'About fitting',
     warnings: 'Reference warnings',
     noWarnings: 'Fits inside the stock',
+    /** UX audit 3 H2: the smaller free side in X and Y (0 when the model is the stock's size). */
+    fits: (margin: string) => `Fits · margin ${margin}`,
     /**
      * DF228 RL10: a reference warning card's title; the core's message sits behind its (i). A
      * newer core's code reads `warningTitle`'s fallback.

@@ -154,7 +154,7 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
   // the board is faced by 1 mm: the reference sits on the stock bottom, its top on the faced top
   await fitReference(references, { scale: false, height: 'Bottom' })
   await expect(input(inspector, 'Position Z')).toHaveValue('-40 mm')
-  await expect(inspector.getByText('Fits inside the stock', { exact: true })).toBeVisible()
+  await expect(inspector.getByText(/^Fits · margin \d/)).toBeVisible()
   await expect(viewport).toHaveAccessibleDescription(
     /Reference enclosure-wood-base shown as a ghost\./,
     { timeout: 30_000 },

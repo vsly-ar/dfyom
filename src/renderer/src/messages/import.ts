@@ -1,6 +1,7 @@
 // User-facing strings of File › Import…, the drop target, the model dialog (STEP) and
 // "Recreate operations…" (v0.6 IM9). Terms from docs/glossary.md.
 // Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
+import type { StockSize } from '../../../core/design/reference'
 import type { Orientation, ZTurn } from '../../../core/design/reference-orient'
 
 const count = (n: number) => n.toLocaleString('en-US').replaceAll(',', ' ')
@@ -74,9 +75,23 @@ const importTips = {
     more: MORE('models'),
   },
   thickness: {
-    what: 'Thickness of the new parts’ stock, as measured on the board.',
-    unset: 'the body’s height',
+    what: 'Thickness of the stock sized to the model, as measured on the board.',
+    unset: 'the model’s height',
     typical: '18 mm plywood is often 17.5–18.3 mm',
+    more: MORE('models'),
+  },
+  // UX audit 3 H1 (docs/modes/reference-model.md#stock-to-model)
+  stock: {
+    what: 'Keeps the part’s stock, or sizes it to the model plus the margin on every side.',
+    more: MORE('models'),
+  },
+  margin: {
+    what: 'Stock left round the model on each side in X and Y, room for the outline cut.',
+    typical: 'the smallest flat end mill Ø + 4 mm; 10 mm without one',
+    more: MORE('models'),
+  },
+  modelUnit: {
+    what: 'The unit of the [[stl|STL]]’s numbers; an STL does not say.',
     more: MORE('models'),
   },
 }
@@ -95,12 +110,6 @@ export const importMessages = {
   hint: (shortcut: string) =>
     `Import a drawing or model with File › Import… (${shortcut}) or drop an SVG, DXF, STL or STEP on the window.`,
 
-  noPart: {
-    title: 'Set up the stock first',
-    description: 'A drawing or model is imported into a part. Set up its stock, then import again.',
-    setUp: 'Set up stock…',
-    cancel: 'Cancel',
-  },
   unsupported: {
     title: 'This file cannot be imported',
     dwg: (name: string) =>
@@ -114,8 +123,10 @@ export const importMessages = {
     reading: 'Reading the model…',
     importing: 'Importing…',
     refused: 'The model could not be imported.',
+    /** M9: behind the title's (i). */
     description:
-      'Each body becomes a reference model. It shows on the stock as a ghost and never changes the part.',
+      'Each body becomes a reference model. It shows on the stock as a ghost and never changes the part. Import and recreate goes on to suggest the operations that cut it.',
+    about: 'About importing models',
     bodies: 'Bodies',
     body: (name: string) => name,
     bodySize: (size: readonly number[], triangles: number) =>
@@ -136,17 +147,35 @@ export const importMessages = {
     turns: (t: ZTurn) => `${t}°`,
     into: 'Into',
     intos: { part: 'This part', parts: 'New parts, one per body' },
+    /** UX audit 3 H1: this part's stock, kept or sized to the model. */
+    stock: 'Stock',
+    stocks: {
+      model: 'Size to model',
+      keep: (s: StockSize) => `Keep ${mm(s.length)} × ${mm(s.width)} × ${mm(s.thickness)}`,
+      keepAny: 'Keep',
+    },
+    margin: 'Margin',
+    unit: 'Unit',
+    units: { mm: 'mm', inch: 'inch' },
+    bodySizeIn: (size: readonly number[], unit: 'mm' | 'inch', triangles: number) =>
+      `${size.map(mm).join(' × ')} ${unit === 'mm' ? 'mm' : 'in'} · ${count(triangles)} triangles`,
+    /** The stock "Size to model" makes. */
+    sizedStock: (s: StockSize) => `Stock ${mm(s.length)} × ${mm(s.width)} × ${mm(s.thickness)} mm`,
+    /** Keep (UX audit 3 H2): the model centred on this part's stock. */
+    fits: (margin: number) => `Fits · margin ${mm(margin)} mm`,
+    sticksOut: (over: { x: number; y: number; z: number }) =>
+      `Sticks out ${(['x', 'y', 'z'] as const)
+        .filter((a) => over[a] > 1e-3)
+        .map((a) => `${a.toUpperCase()} ${mm(over[a])}`)
+        .join(', ')} mm`,
     thickness: 'Stock thickness',
     import: 'Import',
+    /** UX audit 3 M9: the primary, Recreate operations… follows. */
+    importRecreate: 'Import and recreate…',
     cancel: 'Cancel',
     close: 'Close',
     noBody: 'Choose at least one body.',
-    done: (n: number) => (n === 1 ? 'Imported 1 reference' : `Imported ${n} references`),
-    doneDescription:
-      'Recreate operations reads the model from both faces and suggests the operations that cut it.',
-    inPart: (part: string) => `in ${part}`,
     recreate: 'Recreate operations…',
-    recreateOf: (name: string) => `Recreate operations of ${name}…`,
   },
 
   recreate: {

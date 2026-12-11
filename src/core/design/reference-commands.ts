@@ -113,6 +113,15 @@ import { fingerprint, fingerprintFields, type FileFingerprint } from './import-s
 import type { ImportSource } from './import-source.dto'
 import { recogniseOperations } from './reference-operations'
 import {
+  extentOfBox,
+  fitZFor,
+  modelStockMargin,
+  smallestFlatEndMill,
+  stockForModel,
+  type Extent,
+} from './model-stock'
+import {
+  flatBaseSize,
   flatSize,
   orient,
   ORIENTATIONS,
@@ -149,6 +158,7 @@ const FitArg = z.object({
 })
 
 const Warnings = z.array(ReferenceWarningSchema)
+const StockSizeSchema = z.object({ length: z.number(), width: z.number(), thickness: z.number() })
 
 const BoxSchema = z.object({
   min: z.object({ x: z.number(), y: z.number(), z: z.number() }),
@@ -420,16 +430,24 @@ interface Imported {
   readonly kind: 'stl'
   readonly asset: AssetRef
   readonly mesh: StlSummary
+  /** The file's base name (an STL preview's one body). */
+  readonly name: string
 }
 
 const BodySchema = z.object({
   name: z.string(),
   triangles: z.number().int(),
-  size: z.tuple([z.number(), z.number(), z.number()]).describe('mm, as in the file'),
+  size: z
+    .tuple([z.number(), z.number(), z.number()])
+    .describe('mm as in the file (STL: source units)'),
   flatSize: z
     .tuple([z.number(), z.number(), z.number()])
     .optional()
     .describe('mm, laid flat (X the longer side): the stock a new part needs'),
+  flatBase: z
+    .tuple([z.number(), z.number(), z.number()])
+    .optional()
+    .describe('mm, laid flat, turnZ 0'),
   referenceId: ReferenceIdSchema.optional().describe('When imported'),
 })
 
@@ -539,16 +557,18 @@ const referenceImport = defineCommand({
       .boolean()
       .optional()
       .describe(
-        "STEP: a part per body, own stock = bounds + margin (fit.margin, 5 mm), this part's material",
+        "STEP: a part per body, own stock = bounds + 2 × fit.margin (default smallest flat end mill Ø + 4 mm, else 10 mm), this part's material",
       ),
-    thickness: Src.optional().describe('STEP asParts: stock thickness (default body height)'),
+    // UX audit 3 H1/H2 (reference-model.md § Stock to model)
+    sizeStock: z.boolean().optional().describe("Size this part's stock to the model + fit.margin"),
+    thickness: Src.optional().describe('Stock thickness (asParts, sizeStock)'),
     // IM5 (import.md § Change detection and update)
     update: z
       .object({ referenceId: ReferenceIdSchema })
       .optional()
       .describe('Re-read the file into this reference, placement kept'),
     // IM9: the model dialog's bodies list (import.md § UI)
-    preview: z.boolean().optional().describe('STEP: list bodies only'),
+    preview: z.boolean().optional().describe('List bodies only'),
   }),
   result: z.object({
     referenceId: ReferenceIdSchema.optional().describe('Absent with preview'),
@@ -559,6 +579,8 @@ const referenceImport = defineCommand({
     bodies: z.array(BodySchema).optional().describe("STEP: the file's bodies"),
     fileUnit: z.string().optional().describe('STEP: the unit the file declares (read as mm)'),
     changed: z.boolean().optional().describe('update: the mesh changed'),
+    margin: z.number().optional().describe('preview: default fit.margin, mm'),
+    stock: StockSizeSchema.optional().describe("The first reference's part stock, mm"),
     ...z.object(PlacedFields).partial().shape,
     warnings: Warnings,
   }),
@@ -572,7 +594,7 @@ const referenceImport = defineCommand({
   run(draft, args, ctx, prepared: LinkedImport) {
     const where = 'design.reference.import'
     if (args.update !== undefined) return updateReference(draft, args, prepared, where)
-    if (args.preview === true) return Ok(bodiesPreview(prepared as PreparedStep))
+    if (args.preview === true) return bodiesPreview(draft as ProjectDoc, args.partId, prepared, ctx)
     const r = runImport(draft, args, ctx, prepared)
     const made = r as AppResult<{ referenceId: string; referenceIds?: string[] | undefined }>
     if (made.isErr()) return r
@@ -690,16 +712,50 @@ const bodyRows = (prepared: PreparedStep, ids?: ReadonlyMap<number, string>) =>
 const flatSizeOf = (body: PreparedStep['bodies'][number] | undefined) =>
   body === undefined
     ? {}
-    : { flatSize: flatSize(body).map(r3) as unknown as [number, number, number] }
+    : {
+        flatSize: flatSize(body).map(r3) as unknown as [number, number, number],
+        flatBase: flatBaseSize(body).map(r3) as unknown as [number, number, number],
+      }
 
 /** `preview` (IM9): the bodies and the file's unit; nothing written, no undo step. */
-function bodiesPreview(prepared: PreparedStep) {
-  return {
-    sourceUnit: 'mm' as const,
-    bodies: bodyRows(prepared),
-    ...(prepared.fileUnit === undefined ? {} : { fileUnit: prepared.fileUnit }),
+function bodiesPreview(
+  doc: ProjectDoc,
+  partId: string,
+  prepared: Imported | PreparedStep,
+  ctx: CommandContext,
+) {
+  // UX audit 3 H1/H2: the margin "Size to model" and new parts take by default
+  const margin = modelStockMargin(smallestFlatEndMill(ctx))
+  if (prepared.kind === 'step')
+    return Ok({
+      sourceUnit: 'mm' as const,
+      bodies: bodyRows(prepared),
+      ...(prepared.fileUnit === undefined ? {} : { fileUnit: prepared.fileUnit }),
+      margin,
+      warnings: [],
+    })
+  // an STL (the reference-first start's dialog): one body, its size in the file's own numbers
+  const loaded = loadPart(doc, partId, 'design.reference.import')
+  if (loaded.isErr()) return loaded
+  const b = prepared.mesh.bounds
+  const guess = guessUnit(b, stockSize(loaded.unwrap()))
+  return Ok({
+    sourceUnit: guess.unit,
+    guess,
+    bodies: [
+      {
+        name: prepared.name,
+        triangles: prepared.mesh.triangles,
+        size: [r3(b.max.x - b.min.x), r3(b.max.y - b.min.y), r3(b.max.z - b.min.z)] as [
+          number,
+          number,
+          number,
+        ],
+      },
+    ],
+    margin,
     warnings: [],
-  }
+  })
 }
 
 async function prepareImport(
@@ -721,9 +777,9 @@ async function prepareImport(
         where,
       })
     if (isStepPath(args.path)) return prepareStep(args.path, args.bodies, ctx, where)
-    const stepOnly = (
-      ['bodies', 'orientation', 'turnZ', 'asParts', 'thickness', 'preview'] as const
-    ).find((k) => args[k] !== undefined)
+    const stepOnly = (['bodies', 'orientation', 'turnZ', 'asParts'] as const).find(
+      (k) => args[k] !== undefined,
+    )
     if (stepOnly !== undefined)
       return fail('input.malformed', `${stepOnly}: only for a STEP file`, {
         issues: [{ path: [stepOnly], rule: 'stepOnly', message: 'only for a STEP file' }],
@@ -743,7 +799,7 @@ async function prepareImport(
       { signal: new AbortController().signal, progress: () => undefined },
     )
     if (mesh.isErr()) return Err(mesh.unwrapErr().withContext(where, { path: args.path }))
-    return Ok({ kind: 'stl' as const, asset, mesh: mesh.unwrap() })
+    return Ok({ kind: 'stl' as const, asset, mesh: mesh.unwrap(), name: baseName(args.path) })
   }
 }
 
@@ -757,11 +813,27 @@ function runImport(
     const where = 'design.reference.import'
     const loaded = loadPart(draft as ProjectDoc, args.partId, where)
     if (loaded.isErr()) return loaded
-    const l = loaded.unwrap()
-    if (prepared.kind === 'step') return importStep(draft, args, l, prepared, ctx, where)
+    const sized = stockToModelArgs(args, loaded.unwrap(), ctx, where)
+    if (sized.isErr()) return sized
+    const toModel = sized.unwrap()
+    if (prepared.kind === 'step')
+      return importStep(draft, args, loaded.unwrap(), prepared, toModel, ctx, where)
     const { asset, mesh } = prepared
-    const guess = guessUnit(mesh.bounds, stockSize(l))
+    let l = loaded.unwrap()
+    // a stock sized to the model says nothing about the unit: read as mm unless told
+    const guess = guessUnit(
+      mesh.bounds,
+      toModel === undefined ? stockSize(l) : stockForModel(extentOfBox(mesh.bounds), 0),
+    )
     const sourceUnit = args.sourceUnit ?? guess.unit
+    let fit = args.fit ?? {}
+    if (toModel !== undefined) {
+      const e = placedExtent(mesh.bounds, { sourceUnit, scale: 1, rotation: NO_TURN })
+      const resized = resizeToModel(draft, l, args.partId, e, toModel, ctx, where)
+      if (resized.isErr()) return resized
+      l = resized.unwrap()
+      fit = { ...fit, z: fit.z ?? fitZFor(l.stock.thickness.canonical, e.z) }
+    }
     const added = addReference(
       draft,
       args.partId,
@@ -777,7 +849,7 @@ function runImport(
         },
         sourceUnit,
       },
-      args.fit ?? {},
+      fit,
       ctx,
       where,
     )
@@ -809,7 +881,7 @@ function runImport(
         params: { triangles: mesh.triangles, limit: STL_LIMITS.warnTriangles },
       })
     warnings.push(...added.unwrap().warnings)
-    return Ok({ referenceId: id, sourceUnit, guess, ...fields, warnings })
+    return Ok({ referenceId: id, sourceUnit, guess, ...fields, stock: stockSize(l), warnings })
   }
 }
 
@@ -821,19 +893,89 @@ interface ImportArgs {
   readonly orientation?: Orientation | undefined
   readonly turnZ?: ZTurn | undefined
   readonly asParts?: boolean | undefined
+  readonly sizeStock?: boolean | undefined
   readonly thickness?: string | undefined
 }
 
-/** The stock margin on each side in X and Y of a part made from a body (import.md). */
-const PART_MARGIN_MM = 5
+const NO_TURN = { x: 0, y: 0, z: 0 }
 
-const up = (mm: number) => Math.ceil(mm * 10 - 1e-6) / 10
+/** A stock sized to the model (reference-model.md § Stock to model): margin per side, thickness. */
+interface ToModel {
+  readonly margin: number
+  /** The board's real thickness; undefined: the model's height. */
+  readonly thickness: number | undefined
+}
+
+/**
+ * `asParts` / `sizeStock` with `fit.margin` (default `modelStockMargin`) and `thickness`; checked
+ * once for an STL and a STEP. `undefined` when neither sizes a stock.
+ */
+function stockToModelArgs(
+  args: ImportArgs,
+  l: LoadedPart,
+  ctx: CommandContext,
+  where: string,
+): AppResult<ToModel | undefined> {
+  if (args.sizeStock === true && args.asParts === true)
+    return invalid(
+      'sizeStock',
+      'notWithAsParts',
+      'new parts are sized to their body already',
+      where,
+    )
+  const sizing = args.sizeStock === true || args.asParts === true
+  if (!sizing) {
+    if (args.thickness !== undefined)
+      return invalid('thickness', 'asPartsOnly', 'only with asParts or sizeStock', where)
+    return Ok(undefined)
+  }
+  let margin = modelStockMargin(smallestFlatEndMill(ctx))
+  if (args.fit?.margin !== undefined) {
+    const m = lengthArg(args.fit.margin, l, ['fit', 'margin'], where)
+    if (m.isErr()) return m
+    margin = m.unwrap()
+    if (margin < 0) return invalid('fit', 'nonNegative', 'margin: must be 0 or more', where)
+  }
+  let thickness: number | undefined
+  if (args.thickness !== undefined) {
+    const t = lengthArg(args.thickness, l, ['thickness'], where)
+    if (t.isErr()) return t
+    thickness = t.unwrap()
+    if (!(thickness > 0)) return invalid('thickness', 'positive', 'must be positive', where)
+  }
+  return Ok({ margin, thickness })
+}
+
+/** The part's own stock replaced by one sized to `extent` (its name kept); the part reloaded. */
+function resizeToModel(
+  draft: Draft<ProjectDoc>,
+  l: LoadedPart,
+  partId: string,
+  extent: Extent,
+  toModel: ToModel,
+  ctx: CommandContext,
+  where: string,
+): AppResult<LoadedPart> {
+  return partForBody(
+    draft,
+    l,
+    partId,
+    draft.parts[partId]!.name,
+    extent,
+    toModel.margin,
+    toModel.thickness ?? extent.z,
+    ctx,
+    where,
+    partId,
+  ).map((made) => made.l)
+}
 
 /**
  * A new part for a body (IM7): its own block of the target part's stock values (material, name)
- * with length and width = the oriented body + 2 × margin (up to 0.1 mm) and the given or the
- * body's thickness. With `into` (an empty part, `isEmptyPart`) that part becomes it instead: renamed,
- * its stock replaced (DF190: a DXF's parts leave no empty host behind).
+ * sized to the body (`stockForModel`: the oriented body + 2 × margin, up to 0.1 mm, and the given
+ * or the body's thickness). With `into` (an empty part, `isEmptyPart`; or the part itself for
+ * `sizeStock`, renamed to its own name) that part becomes it instead: renamed, its stock replaced
+ * (DF190: a DXF's parts leave no empty host behind).
  */
 export function partForBody(
   draft: Draft<ProjectDoc>,
@@ -851,9 +993,9 @@ export function partForBody(
   const snapshot = doc.snapshots[doc.parts[targetPartId]!.stock]
   if (snapshot === undefined || snapshot.kind !== 'stock')
     return fail('internal.unexpected', 'the part has no stock snapshot', { where })
+  const size = stockForModel(extent, margin, thickness)
   const dims = collect(
-    // length and width rounded up to 0.1 mm (a meshed round side reads a few µm short)
-    [up(extent.x + 2 * margin), up(extent.y + 2 * margin), thickness].map((mm) =>
+    [size.length, size.width, size.thickness].map((mm) =>
       literal(lengthSource(mm, target.units), 'length', target.units),
     ),
   )
@@ -912,6 +1054,7 @@ function importStep(
   args: ImportArgs,
   l: LoadedPart,
   prepared: PreparedStep,
+  toModel: ToModel | undefined,
   ctx: CommandContext,
   where: string,
 ) {
@@ -920,32 +1063,34 @@ function importStep(
   const partIds: string[] = []
   const warnings: ReferenceWarning[] = []
   let first: ReturnType<typeof placedFields> | undefined
+  let firstStock: StockSize | undefined
   const single = prepared.all.length === 1
-  let margin = PART_MARGIN_MM
-  let thickness: number | undefined
-  if (args.asParts === true && args.fit?.margin !== undefined) {
-    const m = lengthArg(args.fit.margin, l, ['fit', 'margin'], where)
-    if (m.isErr()) return m
-    margin = m.unwrap()
-    if (margin < 0) return invalid('fit', 'nonNegative', 'margin: must be 0 or more', where)
-  }
-  if (args.thickness !== undefined) {
-    if (args.asParts !== true)
-      return invalid('thickness', 'asPartsOnly', 'only with asParts', where)
-    const t = lengthArg(args.thickness, l, ['thickness'], where)
-    if (t.isErr()) return t
-    thickness = t.unwrap()
-    if (!(thickness > 0)) return invalid('thickness', 'positive', 'must be positive', where)
-  }
+  const margin = toModel?.margin ?? 0
+  const thickness = toModel?.thickness
   // DF223: the empty open part becomes the first body's part (as a DXF's parts, DF190), checked
   // before any is made, so no empty host is left behind
   const reuse = args.asParts === true && isEmptyPart(draft as ProjectDoc, args.partId)
-  for (const b of prepared.bodies) {
-    const o = orient(args.orientation ?? 'file', args.turnZ, b)
+  // H1/H2 sizeStock: this part's stock holds every chosen body (the largest extent per axis)
+  const turned = prepared.bodies.map((b) => orient(args.orientation ?? 'file', args.turnZ, b))
+  const extents = prepared.bodies.map((b, i) =>
+    placedExtent(b.bounds, { sourceUnit: 'mm', scale: 1, rotation: turned[i]!.rotation }),
+  )
+  if (args.sizeStock === true && toModel !== undefined) {
+    const e = extents.reduce((a, x) => ({
+      x: Math.max(a.x, x.x),
+      y: Math.max(a.y, x.y),
+      z: Math.max(a.z, x.z),
+    }))
+    const resized = resizeToModel(draft, l, args.partId, e, toModel, ctx, where)
+    if (resized.isErr()) return resized
+    l = resized.unwrap()
+  }
+  for (const [i, b] of prepared.bodies.entries()) {
+    const o = turned[i]!
+    const e = extents[i]!
     let into = { partId: args.partId, l }
     let fit = args.fit ?? {}
     if (args.asParts === true) {
-      const e = placedExtent(b.bounds, { sourceUnit: 'mm', scale: 1, rotation: o.rotation })
       const t = thickness ?? e.z
       const made = partForBody(
         draft,
@@ -963,8 +1108,10 @@ function importStep(
       into = made.unwrap()
       partIds.push(into.partId)
       // the body on the stock bottom when the stock is its height, else at the top (import.md)
-      fit = { ...fit, z: fit.z ?? (Math.abs(t - e.z) < 1e-6 ? 'bottom' : 'top') }
-    }
+      fit = { ...fit, z: fit.z ?? fitZFor(t, e.z) }
+    } else if (args.sizeStock === true)
+      fit = { ...fit, z: fit.z ?? fitZFor(l.stock.thickness.canonical, e.z) }
+    firstStock ??= stockSize(into.l)
     const added = addReference(
       draft,
       into.partId,
@@ -1021,6 +1168,7 @@ function importStep(
     bodies: bodyRows(prepared, ids),
     ...(prepared.fileUnit === undefined ? {} : { fileUnit: prepared.fileUnit }),
     ...first!,
+    stock: firstStock!,
     warnings,
   })
 }

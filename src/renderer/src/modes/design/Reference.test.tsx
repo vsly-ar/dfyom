@@ -230,6 +230,51 @@ describe('reference model UI', () => {
     await waitFor(() => expect(ui().selection.design).toBe(refs()[0]!.id))
   })
 
+  // UX audit 3 H2 (reference-model.md § Stock to model)
+  it('Size stock to model: the margin when it fits, one card when it sticks out, one undo step', async () => {
+    const { user, bridge, d, refs, ui, importBox } = await renderReference()
+    await importBox()
+    const ref = () => refs()[0]!
+    // 20 × 10 × 5 centred on 100 × 60: 25 mm free in Y
+    expect(within(inspector()).getByText('Fits · margin 25 mm')).toBeVisible()
+    await retype(user, field('Scale'), '6{Enter}')
+    await waitFor(() => expect(ref().scale.source).toBe('6'))
+    // the import's overhang note and the live one: shown once
+    act(() =>
+      ui().setReferenceNotes(ref().id, [
+        {
+          code: 'reference.exceedsStock',
+          severity: 'warning',
+          message: 'The reference sticks out of the stock by X 20 mm',
+          referenceId: ref().id,
+          params: { x: 20, y: 0, z: 10 },
+        },
+      ]),
+    )
+    expect(within(inspector()).getAllByText('Sticks out of the stock')).toHaveLength(1)
+    const undoable = d.history.undoable.length
+    const sizes = within(inspector()).getAllByRole('button', { name: 'Size stock to model' })
+    // the panel's action and the card's fix
+    expect(sizes).toHaveLength(2)
+    await user.click(sizes.at(-1)!)
+    await waitFor(() => expect(within(inspector()).getByText(/^Fits · margin/)).toBeVisible())
+    const stock = bridge.calls.filter((c) => c.name === 'design.part.update').at(-1)!.args as {
+      stock: { length: string; width: string; thickness: string }
+    }
+    const margin = (parseFloat(stock.stock.length) - 120) / 2
+    expect(margin).toBeGreaterThan(0)
+    // 120 × 60 × 30 + the margin a side; the 20 mm board was too thin: the model's height
+    expect(stock.stock).toEqual({
+      length: `${120 + 2 * margin} mm`,
+      width: `${60 + 2 * margin} mm`,
+      thickness: '30 mm',
+    })
+    expect(within(inspector()).getByText(`Fits · margin ${margin} mm`)).toBeVisible()
+    // centred, on the stock bottom (the stock is the model's height)
+    expect(field('Position Z')).toHaveValue('-30 mm')
+    expect(d.history.undoable).toHaveLength(undoable + 1)
+  })
+
   it('the eye and See through stock are window state only: no command, no undo step', async () => {
     const { user, bridge, d, ui, importBox } = await renderReference()
     await importBox()

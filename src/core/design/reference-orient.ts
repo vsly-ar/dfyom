@@ -278,3 +278,39 @@ export function orient(
 export function flatSize(body: Parameters<typeof orient>[2]): Vec {
   return extentOf(body.bounds, orient('layFlat', undefined, body).rotation)
 }
+
+/** UX audit 3 H2: a body's size laid flat before the automatic quarter turn (`turnZ` 0). */
+export function flatBaseSize(body: Parameters<typeof orient>[2]): Vec {
+  return extentOf(body.bounds, orient('layFlat', 0, body).rotation)
+}
+
+/**
+ * UX audit 3 H2: a body's size (mm) on the stock for the model dialog's choices, from the sizes
+ * `preview` lists (`size` as in the file, `flatSize` and `flatBase` laid flat): what its stock
+ * read-out and "Size to model" use before anything is imported. `undefined` for lay flat
+ * without the flat sizes (an STL).
+ */
+export function orientedSize(
+  row: {
+    readonly size: readonly number[]
+    readonly flatSize?: readonly number[] | undefined
+    readonly flatBase?: readonly number[] | undefined
+  },
+  orientation: Orientation,
+  turnZ: ZTurn | undefined,
+): Vec | undefined {
+  const [sx = 0, sy = 0, sz = 0] = row.size
+  if (orientation === 'layFlat') {
+    if (turnZ === undefined) return row.flatSize as Vec | undefined
+    const b = row.flatBase
+    if (b === undefined) return undefined
+    return turnZ % 180 === 0 ? [b[0]!, b[1]!, b[2]!] : [b[1]!, b[0]!, b[2]!]
+  }
+  const bounds = { min: { x: 0, y: 0, z: 0 }, max: { x: sx, y: sy, z: sz } }
+  const none = {
+    positions: new Float32Array(),
+    indices: new Uint32Array(),
+    faces: new Uint32Array(),
+  }
+  return extentOf(bounds, orient(orientation, turnZ, { ...none, bounds }).rotation)
+}

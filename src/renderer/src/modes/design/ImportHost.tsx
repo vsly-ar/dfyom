@@ -4,31 +4,49 @@
 // its path over. Both switch to Design mode and land here as the UI store's `importRequest`;
 // the extension decides the flow: a drawing (SVG, DXF) opens the drawing import's options step
 // (`useSvgImport`, the Shapes dialog's flow), a model (STL, STEP) the model import
-// (`useModelImport`). The import goes into the part Design shows; without a part it asks to set
-// up the stock first. A DWG or another file is refused with what to do instead. The file's own
-// bytes are checked by the import commands (a DXF that is not one, a STEP without its header).
-// Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
+// (`useModelImport`). The import goes into the part Design shows. Without a part (UX audit 3 H1,
+// the reference-first start) a model makes the part, named after the file with the last stock's
+// material, and the model dialog sizes its stock to the model; a drawing opens the Stock dialog
+// and goes on once the part is made. A DWG or another file is refused with what to do instead.
+// The file's own bytes are checked by the import commands (a DXF that is not one, a STEP without
+// its header).
+// Doc: docs/modes/import.md#ui, docs/modes/reference-model.md#stock-to-model,
+// docs/conventions/ui.md#import-files-v06-im9
 import { useEffect, useRef, useState } from 'react'
-import type { ProjectDoc } from '../../../../core/project/document'
+import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
+import type { AppSettings } from '../../../../shared/settings'
+import { DEFAULT_STOCK_MATERIAL } from '../../library/form'
 import { importMessages } from '../../messages/import'
 import { useShell, useUi } from '../../shell/ShellContext'
-import { Button, Dialog, Icon } from '../../ui'
+import { Button, Dialog, ErrorMessage, Icon } from '../../ui'
+import { fileStem, importKindOf } from './import-kind'
 import styles from './ImportHost.module.css'
 import { fileName, useModelImport } from './ModelImportDialog'
 import type { DesignPart } from './model'
 import { useSvgImport } from './ShapeList'
-import { useDesignPartOf } from './useDesign'
+import { DEFAULT_SIZE } from './StockSetup'
+import { useCommand, useDesignPartOf } from './useDesign'
 
 const t = importMessages
 
-/** What File › Import… does with a path, by its extension. */
-export type ImportKind = 'drawing' | 'model' | 'dwg' | 'other'
+export { importKindOf, type ImportKind } from './import-kind'
 
-export function importKindOf(path: string): ImportKind {
-  const ext = /\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase()
-  if (ext === 'svg' || ext === 'dxf') return 'drawing'
-  if (ext === 'stl' || ext === 'step' || ext === 'stp') return 'model'
-  return ext === 'dwg' ? 'dwg' : 'other'
+/**
+ * The part a reference-first start makes (UX audit 3 H1): named after the file, the last stock's
+ * material (QoL DF366) on a placeholder block that the model dialog sizes to the model.
+ */
+export function freshPartArgs(
+  path: string,
+  units: UnitSystem,
+  last: AppSettings['lastStock'],
+): Record<string, unknown> {
+  const material = last?.material ?? DEFAULT_STOCK_MATERIAL
+  const [length, width, thickness] =
+    last !== null && last.units === units ? last.size : DEFAULT_SIZE[units]
+  return {
+    name: fileStem(path),
+    stock: { name: material.name, shape: 'block', length, width, thickness, material },
+  }
 }
 
 /** A drag that carries files (not text or a link). */
@@ -38,17 +56,31 @@ const carriesFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') =
  * The window's import host: mounted with a project (ModeDialogs), whichever mode is shown, so a
  * drop works from Plan and Run too.
  */
+/** A routed import: the file, its request, and whether its part was made for it (H1). */
+interface Routed {
+  readonly path: string
+  readonly at: number
+  readonly fresh?: boolean
+}
+
 export function ImportHost({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const part = useDesignPartOf(doc)
-  const { bridge } = useShell()
+  const { bridge, settings } = useShell()
+  const call = useCommand()
   const request = useUi((s) => s.importRequest)
   const requestImport = useUi((s) => s.requestImport)
   const setMode = useUi((s) => s.setMode)
   const setDialog = useUi((s) => s.setDesignDialog)
-  const [path, setPath] = useState<{ path: string; at: number } | null>(null)
-  const [refusal, setRefusal] = useState<{ kind: 'noPart' | 'dwg' | 'other'; path: string } | null>(
-    null,
-  )
+  const setDesignPart = useUi((s) => s.setDesignPart)
+  const designDialog = useUi((s) => s.designDialog)
+  const [path, setPath] = useState<Routed | null>(null)
+  // a drawing without a part: the Stock dialog first, then this (H1)
+  const [pending, setPending] = useState<Routed | null>(null)
+  const [refusal, setRefusal] = useState<{ kind: 'dwg' | 'other'; path: string } | null>(null)
+  const [failed, setFailed] = useState<{
+    path: string
+    error: Parameters<typeof ErrorMessage>[0]['error']
+  } | null>(null)
   const dragging = useDropTarget((file) => {
     setMode('design')
     requestImport({ path: file })
@@ -65,10 +97,42 @@ export function ImportHost({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       if (chosen === null) return
       const kind = importKindOf(chosen)
       if (kind === 'dwg' || kind === 'other') return setRefusal({ kind, path: chosen })
-      if (part === undefined) return setRefusal({ kind: 'noPart', path: chosen })
-      setPath({ path: chosen, at: request.at })
+      if (part !== undefined) return setPath({ path: chosen, at: request.at })
+      if (kind === 'drawing') {
+        setPending({ path: chosen, at: request.at })
+        setMode('design')
+        return setDialog('stock')
+      }
+      // H1: a model makes its own part; the model dialog sizes the stock to it
+      const made = await call(
+        'design.part.add',
+        freshPartArgs(chosen, doc.unitSystem, settings.getState().settings.lastStock),
+      )
+      if (!made.ok) return setFailed({ path: chosen, error: made.error })
+      setDesignPart((made.value as { partId: string }).partId)
+      setPath({ path: chosen, at: request.at, fresh: true })
     })()
-  }, [request, requestImport, bridge, part])
+  }, [
+    request,
+    requestImport,
+    bridge,
+    part,
+    call,
+    doc.unitSystem,
+    settings,
+    setDesignPart,
+    setMode,
+    setDialog,
+  ])
+
+  // the pending drawing goes on once the Stock dialog made the part; closing it drops it
+  // (state adjusted while rendering, https://react.dev/learn/you-might-not-need-an-effect)
+  if (pending !== null) {
+    if (part !== undefined) {
+      setPath(pending)
+      setPending(null)
+    } else if (designDialog === null) setPending(null)
+  }
 
   return (
     <>
@@ -82,12 +146,19 @@ export function ImportHost({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           kind={refusal.kind}
           name={fileName(refusal.path)}
           onClose={() => setRefusal(null)}
-          onSetUp={() => {
-            setRefusal(null)
-            setMode('design')
-            setDialog('stock')
-          }}
         />
+      )}
+      {failed === null ? null : (
+        <Dialog
+          open
+          onOpenChange={(o) => {
+            if (!o) setFailed(null)
+          }}
+          title={t.model.title(fileName(failed.path))}
+          footer={<Button onClick={() => setFailed(null)}>{t.unsupported.close}</Button>}
+        >
+          <ErrorMessage error={failed.error} message={t.model.refused} />
+        </Dialog>
       )}
     </>
   )
@@ -100,7 +171,7 @@ function PartImports({
   onDone,
 }: {
   part: DesignPart
-  request: { path: string; at: number } | null
+  request: Routed | null
   onDone: () => void
 }): React.JSX.Element {
   const drawing = useSvgImport(part)
@@ -110,7 +181,7 @@ function PartImports({
     if (request === null || started.current === request.at) return
     started.current = request.at
     if (importKindOf(request.path) === 'drawing') drawing.startWith(request.path)
-    else model.start(request.path)
+    else model.start(request.path, { fresh: request.fresh === true })
     onDone()
   })
   return (
@@ -194,40 +265,20 @@ function Refusal({
   kind,
   name,
   onClose,
-  onSetUp,
 }: {
-  kind: 'noPart' | 'dwg' | 'other'
+  kind: 'dwg' | 'other'
   name: string
   onClose: () => void
-  onSetUp: () => void
 }): React.JSX.Element {
-  const noPart = kind === 'noPart'
   return (
     <Dialog
       open
       onOpenChange={(o) => {
         if (!o) onClose()
       }}
-      title={noPart ? t.noPart.title : t.unsupported.title}
-      description={
-        noPart
-          ? t.noPart.description
-          : kind === 'dwg'
-            ? t.unsupported.dwg(name)
-            : t.unsupported.other(name)
-      }
-      footer={
-        noPart ? (
-          <>
-            <Button onClick={onClose}>{t.noPart.cancel}</Button>
-            <Button variant="primary" icon={<Icon name="stock" />} onClick={onSetUp}>
-              {t.noPart.setUp}
-            </Button>
-          </>
-        ) : (
-          <Button onClick={onClose}>{t.unsupported.close}</Button>
-        )
-      }
+      title={t.unsupported.title}
+      description={kind === 'dwg' ? t.unsupported.dwg(name) : t.unsupported.other(name)}
+      footer={<Button onClick={onClose}>{t.unsupported.close}</Button>}
     />
   )
 }

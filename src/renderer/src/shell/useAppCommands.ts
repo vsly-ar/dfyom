@@ -1,5 +1,5 @@
 // The window's app commands from the native menu and the keyboard (task 3.6): New / Open / Save /
-// Save as (Ctrl/Cmd+N, O, S, Shift+S), File › Import… (Ctrl/Cmd+I, v0.6 IM9), undo/redo, modes, panel toggles, the shortcut list (`?`)
+// Save as (Ctrl/Cmd+N, O, S, Shift+S), File › Import… (Ctrl/Cmd+I, v0.6 IM9; without a project the reference-first start, UX audit 3 H1), undo/redo, modes, panel toggles, the shortcut list (`?`)
 // Apply (Ctrl/Cmd+Enter, task P3), Settings (Ctrl/Cmd+,), Help → Connect an agent… (A4), Window →
 // Shape Editor (DF94: the project's Shape Editor window on the shown part), View › Dock and
 // Maximise dock (Ctrl/Cmd+J, Ctrl/Cmd+Shift+J; DF228 RL1, docs/modes/run-layout.md) and files
@@ -14,6 +14,7 @@ import { modalDialogOpen } from '../ui'
 import { designPart } from '../modes/design/model'
 import { useShell } from './ShellContext'
 import { runStoreOf } from '../modes/run/run-store'
+import { startFromFile } from './project/start-from-file'
 import { IS_MAC, isEditableTarget } from './shortcuts'
 
 export interface AppCommandHandlers {
@@ -27,7 +28,7 @@ export interface AppCommandHandlers {
 }
 
 export function useAppCommands(handlers: AppCommandHandlers): void {
-  const { bridge, files, ui, replica } = useShell()
+  const { bridge, files, ui, replica, settings } = useShell()
   const latest = useRef(handlers)
   useEffect(() => {
     latest.current = handlers
@@ -47,8 +48,11 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
         case 'project.saveAs':
           return void f.saveAs()
         case 'file.import':
+          if (modalDialogOpen()) return
+          // UX audit 3 H1: no project: the reference-first start (a project from the file)
+          if (replica.getState().status !== 'open')
+            return void startFromFile({ bridge, files, ui, settings })
           // v0.6 IM9: Design mode's import host asks for the file (docs/modes/import.md#ui)
-          if (replica.getState().status !== 'open' || modalDialogOpen()) return
           h.onMode('design')
           return ui.getState().requestImport({})
         case 'edit.undo':
@@ -207,5 +211,5 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
       offRecovery()
       window.removeEventListener('keydown', onKey)
     }
-  }, [bridge, files, ui, replica])
+  }, [bridge, files, ui, replica, settings])
 }

@@ -319,7 +319,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   ).toBeVisible({ timeout: 30_000 })
   await fitReference(references, { scale: false, height: 'Bottom' })
   await expect(input(inspector, 'Position Z')).toHaveValue('-40 mm')
-  await expect(inspector.getByText('Fits inside the stock', { exact: true })).toBeVisible()
+  await expect(inspector.getByText(/^Fits · margin \d/)).toBeVisible()
   await expect(viewport).toHaveAccessibleDescription(
     /Reference enclosure-wood-base shown as a ghost\./,
     { timeout: 30_000 },

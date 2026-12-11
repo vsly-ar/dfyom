@@ -9,6 +9,7 @@
 import { resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { DIALOG_TITLES } from '../src/main/dialog-titles'
+import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
 const TRAY_TOP = resolve('src/core/import/dxf/__fixtures__/tray-top.dxf')
@@ -155,6 +156,60 @@ test('IM9: File › Import… and a drop open the drawing import of a DXF @impor
   expect(dfyom.rendererErrors).toEqual([])
 })
 
+/** A command through the renderer's bridge, as the window sends it. */
+async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
+  // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
+  const r = await page.evaluate(
+    ([n, a]) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.call(n, a),
+    [name, args] as const,
+  )
+  expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
+  return (r as Extract<CallReply, { ok: true }>).value as T
+}
+
+// UX audit 3 H1 (docs/modes/reference-model.md#stock-to-model)
+test('H1: File › Import… with no project starts one from the STEP, its stock sized to the model @import @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await expect(navigator.getByRole('button', { name: 'Import model…' })).toBeVisible()
+
+  await stubImportDialog(dfyom.app, TRAY_STEP)
+  await menuImport(dfyom.app)
+  const model = page.getByRole('dialog', { name: 'Import tray.step' })
+  const bodies = model.getByRole('region', { name: 'Bodies' })
+  await expect(bodies).toBeVisible({ timeout: 60_000 })
+  // no Stock dialog: the model dialog asks once, the stock sized to the model + 10 mm a side
+  await expect(page.getByRole('dialog', { name: 'Stock' })).toHaveCount(0)
+  await expect(model.getByRole('combobox', { name: 'Stock' })).toHaveText(/Size to model/)
+  await expect(model.getByLabel('Margin', { exact: true })).toHaveValue('10')
+  await expect(model.getByRole('status')).toHaveText('Stock 120 × 80 × 20 mm')
+  await model.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(model).toHaveCount(0, { timeout: 60_000 })
+
+  // the project and its part are named after the file; the stock holds the model on its bottom
+  await expect.poll(() => page.title()).toMatch(/^tray/)
+  const listed = await bridgeCall<{
+    parts: { id: string; name: string }[]
+  }>(page, 'design.part.list', {})
+  expect(listed.parts.map((p) => p.name)).toEqual(['tray'])
+  const partId = listed.parts[0]!.id
+  const refs = await bridgeCall<{
+    references: { placed: { min: { x: number; y: number; z: number } }; warnings: unknown[] }[]
+  }>(page, 'design.reference.list', { partId })
+  expect(refs.references).toHaveLength(1)
+  expect(refs.references[0]!.placed.min).toEqual({
+    x: expect.closeTo(10, 3),
+    y: expect.closeTo(10, 3),
+    z: expect.closeTo(-20, 3),
+  })
+  expect(refs.references[0]!.warnings).toEqual([])
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
 test('IM9: a dropped STEP opens the model dialog; Recreate operations adds the tray’s in one undo step @import @design', async ({
   dfyom,
 }) => {
@@ -170,10 +225,8 @@ test('IM9: a dropped STEP opens the model dialog; Recreate operations adds the t
   await expect(bodies).toBeVisible({ timeout: 60_000 })
   await expect(bodies.getByRole('checkbox')).toHaveCount(1)
   await expect(bodies.getByText(/100 × 60 × 20 mm/)).toBeVisible()
-  await model.getByRole('button', { name: 'Import' }).click()
-  const done = page.getByRole('dialog', { name: 'Imported 1 reference' })
-  await expect(done).toBeVisible({ timeout: 60_000 })
-  await done.getByRole('button', { name: 'Recreate operations…' }).click()
+  // UX audit 3 M9: the primary imports and goes straight on to Recreate operations
+  await model.getByRole('button', { name: 'Import and recreate…' }).click()
 
   const list = page.getByRole('dialog', { name: 'Recreate operations · tray' })
   const ops = list.getByRole('region', { name: 'Suggested operations' })

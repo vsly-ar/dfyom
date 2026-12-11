@@ -1,4 +1,5 @@
-// The navigator without a project (Design, Plan): New project, Open project, the recent projects
+// The navigator without a project (Design, Plan): New project, Open project, Import model… (UX
+// audit 3 H1: the reference-first start, a project from an STL or STEP), the recent projects
 // (DF114: click opens, a file that is gone is greyed with "Remove from list"), the projects with
 // unsaved changes from an earlier session (restore or discard, persistence.md#crash-recovery), and
 // "Go to Run": the machine needs no project (DF80, docs/modes/run.md#run-without-a-project-df80).
@@ -22,11 +23,13 @@ import {
 } from '../../ui'
 import { useShell, useUi } from '../ShellContext'
 import styles from './Project.module.css'
+import { startFromFile } from './start-from-file'
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path
 
 export function StartPanel(): React.JSX.Element {
-  const { files } = useShell()
+  const shell = useShell()
+  const { files } = shell
   const recoverable = useStore(files, (s) => s.recoverable)
   const recent = useStore(files, (s) => s.recent)
   const recentAt = useStore(files, (s) => s.recentAt)
@@ -54,6 +57,13 @@ export function StartPanel(): React.JSX.Element {
         </Button>
         <Button icon={<Icon name="open" />} onClick={() => void files.getState().open()}>
           {m.start.open}
+        </Button>
+        <Button
+          icon={<Icon name="import" />}
+          disabled={busy}
+          onClick={() => void startFromFile(shell)}
+        >
+          {m.start.importModel}
         </Button>
       </div>
       {recent.length > 0 ? (
