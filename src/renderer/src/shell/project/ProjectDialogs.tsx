@@ -176,6 +176,8 @@ function NewProjectDialog({
             onChange={(e) => setName(e.target.value)}
             placeholder={m.newDialog.defaultName}
             autoFocus
+            // UX audit 3 M12: the prefilled "Untitled" is selected, so typing replaces it
+            onFocus={(e) => e.currentTarget.select()}
           />
         </Field>
         <div className={styles['row']}>

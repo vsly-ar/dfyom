@@ -54,7 +54,12 @@ describe('project files', () => {
     await user.click(await screen.findByRole('button', { name: 'New project' }))
     const dialog = await screen.findByRole('dialog', { name: 'New project' })
     const name = within(dialog).getByRole('textbox', { name: 'Project name' })
-    await user.clear(name)
+    // UX audit 3 M12: the prefilled name is selected, typing replaces it
+    await waitFor(() => expect(name).toHaveFocus())
+    expect([
+      (name as HTMLInputElement).selectionStart,
+      (name as HTMLInputElement).selectionEnd,
+    ]).toEqual([0, 'Untitled'.length])
     await user.type(name, 'Bracket', { skipClick: true })
     await user.click(within(dialog).getByRole('radio', { name: 'Inches' }))
     await expectNoAxeViolations()
