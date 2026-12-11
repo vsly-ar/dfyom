@@ -218,6 +218,10 @@ describe('Viewport', () => {
     act(() => measure.axis?.(null))
     act(() => measure.pick?.([3, 4, 12]))
     expect(region).toHaveTextContent('Distance 13.00 mm (ΔX 3.00 mm, ΔY 4.00 mm, ΔZ 12.00 mm).')
+    // DF552 (UX audit 3 M8): in the viewport's description too, not only announced
+    expect(region).toHaveAccessibleDescription(
+      /Distance 13\.00 mm \(ΔX 3\.00 mm, ΔY 4\.00 mm, ΔZ 12\.00 mm\)\./,
+    )
     expect(screen.getByRole('status')).toHaveTextContent('Click or press Esc to clear')
     // with two points, Escape clears them and keeps the tool (DF21)
     fireEvent.keyDown(region, { key: 'Escape' })

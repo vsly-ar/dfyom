@@ -91,7 +91,8 @@ export function ReferenceGhost({
         geometry={geometry}
         raycast={noRaycast}
         renderOrder={4}
-        userData={{ measure: 'reference' }}
+        // DF552: the measure tool snaps to the centres and midpoints of the feature edges
+        userData={{ measure: 'reference', measureEdges: edgePositions }}
       >
         <meshStandardMaterial
           ref={faces}

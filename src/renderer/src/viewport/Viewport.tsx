@@ -899,6 +899,22 @@ export function Viewport({
   }
 
   const operations = mesh ? meshOperations(mesh).filter((o) => o !== 'stock').length : 0
+  const measured =
+    measurePoints.a !== null && measurePoints.b !== null
+      ? measureBetween(measurePoints.a, measurePoints.b)
+      : null
+  // DF552 (UX audit 3 M8): the measured distance in the summary too, not only announced once
+  const measuredText = measured
+    ? snapMessages.measure.summary(
+        measured.distance,
+        [
+          ['x', measured.deltas[0]!],
+          ['y', measured.deltas[1]!],
+          ['z', measured.deltas[2]!],
+        ],
+        units,
+      )
+    : undefined
   const text = [
     summary ?? msg.summary({ operations, status: mesh ? status : 'empty' }),
     regionMarker?.label,
@@ -907,13 +923,10 @@ export function Viewport({
       ? msg.inProcessStock(run.inProcessStock.operations)
       : undefined,
     run?.simStock ? msg.simStock : undefined,
+    measuredText,
   ]
     .filter(Boolean)
     .join(' ')
-  const measured =
-    measurePoints.a !== null && measurePoints.b !== null
-      ? measureBetween(measurePoints.a, measurePoints.b)
-      : null
 
   return (
     <div
@@ -1162,17 +1175,7 @@ export function Viewport({
       </p>
       <p className={styles['srOnly']} aria-live="polite">
         {msg.shownView(shownName)}
-        {measured
-          ? ` ${snapMessages.measure.summary(
-              measured.distance,
-              [
-                ['x', measured.deltas[0]!],
-                ['y', measured.deltas[1]!],
-                ['z', measured.deltas[2]!],
-              ],
-              units,
-            )}`
-          : ''}
+        {measuredText === undefined ? '' : ` ${measuredText}`}
       </p>
       <p className={styles['srOnly']} aria-live="polite">
         {announcement ?? ''}

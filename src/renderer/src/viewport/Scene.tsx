@@ -422,7 +422,8 @@ function PartMesh({
     <group>
       <mesh
         geometry={geometry}
-        userData={{ measure: 'part' }}
+        // DF552: the measure tool snaps to the centres and midpoints of the feature edges
+        userData={{ measure: 'part', measureEdges: edges.getAttribute('position').array }}
         onPointerMove={(e) => {
           const target = surfaceAtFace(mesh, e.faceIndex)
           // pick mode: a dimmed surface lets the pointer through to a construction surface's
