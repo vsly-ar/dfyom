@@ -1194,6 +1194,8 @@ export const planMessages = {
     toolPlaceholder: 'Choose a tool',
     /** RL10: the Tool field's short notes; the `…Hint` sentences join its (i). */
     noSuggestion: 'No fitting tool',
+    /** DF541: New tool… pre-filled with a flute long enough for the depth no library tool reaches. */
+    newLongerTool: (flute: string) => `New tool · flute ${flute}…`,
     noSuggestionHint:
       'No library tool can make this operation. Add a fitting one with “New tool…”.',
     designToolChanged: 'Design tool changed',
@@ -2208,8 +2210,15 @@ export function findingText(
     case 'plan.designToolFailed':
       return `The design’s locked tool, the ${tool}, ${check}. ${fitting(p['alternatives'])} ${FIXES}`
     case 'plan.toolUnresolved':
-      if (w.rule === 'noFittingTool')
+      if (w.rule === 'noFittingTool') {
+        // DF541: a depth no tool reaches names the closest tool and the lengths
+        const [needed, has] = [p['needed'], p['has']]
+        if (typeof needed === 'number' && typeof has === 'number') {
+          const what = p['check'] === 'reach' ? 'stickout' : 'flute'
+          return `No library tool passes the plan checks: the closest, ${String(p['closest'])}, ${check} (${what} ${lengthText(has, units)}, needs ${lengthText(needed, units)}). Add a tool with a longer ${what === 'flute' ? 'flute' : 'reach'} to the library, or change the design.`
+        }
         return `No library tool passes the plan checks: the smallest, ${String(p['closest'])}, ${check}. Add a tool that fits to the library, or change the design.`
+      }
       return `No library tool that matches the design’s locked ${tool} passes the plan checks. ${fitting(p['alternatives'])} Add a matching tool to the library, or assign another tool here.`
     case 'plan.stepoverClamped': {
       // ui.md#info-notes: the effective value in project units; the core's text says which limit

@@ -55,6 +55,9 @@ export function resolveTool(
   return match === undefined ? { kind: 'none' } : item(match)
 }
 
+/** "20.5 mm": a length in the core's messages (agents read mm). */
+const mmText = (v: number) => `${Math.round(v * 100) / 100} mm`
+
 const FIXES =
   'assign another tool in the plan, change the machine, extend the stickout, or change the design'
 
@@ -148,12 +151,32 @@ export function designToolFindings(
   return out
 }
 
+/** Checks a longer tool cures: a flute or stickout shorter than the depth (DF541). */
+const LENGTH_CHECKS = new Set(['fluteLength', 'reach'])
+
+/**
+ * DF541 (UX audit 3 H4b): how much a tool is short of a length check (mm): the depth (with a
+ * drill's tip) less the flute length or the stickout; undefined for other checks.
+ */
+function shortfall(failed: PlanWarning): { needed: number; has: number } | undefined {
+  if (failed.rule === undefined || !LENGTH_CHECKS.has(failed.rule)) return undefined
+  const p = (failed.params ?? {}) as Readonly<Record<string, unknown>>
+  const n = (k: string) => (typeof p[k] === 'number' ? (p[k] as number) : undefined)
+  const depth = n('depth')
+  const has = failed.rule === 'reach' ? n('stickout') : n('fluteLength')
+  if (depth === undefined || has === undefined) return undefined
+  return { needed: depth + (n('tip') ?? 0), has }
+}
+
 /**
  * `plan.toolUnresolved`, rule `noFittingTool`: no library tool passes the plan checks of an
- * operation left without a tool. The limit named is the first check the smallest library tool of
- * the right type fails (the likeliest to fit a corner, slot or pocket; any tool when none has it), e.g. "the corner radius 1 mm is smaller
- * than the tool radius 2 mm". Undefined when a tool passes (resolution kept none for another
- * reason) or the library has no tools.
+ * operation left without a tool. The limit named is the first check the **closest** library tool
+ * of the right type fails (any tool when none has it): the smallest, the likeliest to fit a
+ * corner, slot or pocket, e.g. "the corner radius 1 mm is smaller than the tool radius 2 mm";
+ * DF541: when the smallest is short of the depth (flute or stickout), the one short by the least
+ * (a through profile in 20 mm: Flat 6, flute 20 mm, needs 20.5 mm, not Flat 3), with `needed`,
+ * `has` and the closest tool's type, Ø and overall length for the new-tool fix. Undefined when a
+ * tool passes (resolution kept none for another reason) or the library has no tools.
  */
 function noFittingTool(
   plan: LoadedPlan,
@@ -173,21 +196,44 @@ function noFittingTool(
     judged.push({ tool, failed })
   }
   // the smallest of the right type; a drill or chamfer mill smaller than every end mill says less
-  const pick = judged.find((j) => j.failed.rule !== 'toolType') ?? judged[0]
-  if (pick === undefined) return undefined
+  const right = judged.filter((j) => j.failed.rule !== 'toolType')
+  const smallest = right[0] ?? judged[0]
+  if (smallest === undefined) return undefined
+  // DF541: a depth no small tool reaches names the tool short by the least
+  let pick = smallest
+  if (shortfall(smallest.failed) !== undefined)
+    for (const j of right) {
+      const s = shortfall(j.failed)
+      const best = shortfall(pick.failed)!
+      if (s !== undefined && s.needed - s.has < best.needed - best.has - 1e-9) pick = j
+    }
   const { tool: closest, failed } = pick
+  const short = shortfall(failed)
+  const lengths =
+    short === undefined
+      ? ''
+      : ` (${failed.rule === 'reach' ? 'stickout' : 'flute'} ${mmText(short.has)}, needs ${mmText(short.needed)})`
   return {
     planOperationId: op.id,
     field: 'tool',
     code: 'plan.toolUnresolved',
     severity: 'error',
-    message: `no library tool passes the plan checks; the smallest, ${closest.name}, fails: ${failed.message}; add a tool that fits to the library or change the design`,
+    message: `no library tool passes the plan checks; the ${pick === smallest ? 'smallest' : 'closest'}, ${closest.name}, fails: ${failed.message}${lengths}; add a tool that fits to the library or change the design`,
     rule: 'noFittingTool',
     params: {
       ...failed.params,
       check: failed.rule ?? '',
       checkField: failed.field ?? 'tool',
       closest: closest.name,
+      ...(short === undefined
+        ? {}
+        : {
+            needed: short.needed,
+            has: short.has,
+            closestType: closest.type,
+            closestDiameter: closest.diameter.canonical,
+            closestOverallLength: closest.overallLength.canonical,
+          }),
       ...(designTool !== undefined && { designTool }),
       alternatives: '',
       alternativeIds: '',

@@ -3,8 +3,9 @@
 // Doc: docs/modes/plan-v0.2.md#tool-resolution-from-the-design-tool-field
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
-import { fakeIds } from '../commands/testing'
-import { deg, libraryInput } from '../library/library.fixture'
+import { fakeIds, uiSource } from '../commands/testing'
+import { buildTestPart, designSetup } from '../design/design.fixture'
+import { deg, libraryInput, machineValues } from '../library/library.fixture'
 import { rebuildPlan } from './build'
 import type { PlanWarning } from './checks'
 import { drill6, expectUndoRedo, planSetup, stale, type PlanSetup } from './plan.fixture'
@@ -283,5 +284,48 @@ describe('rebuild and toolSource', () => {
     expect(planOp(p, 'drill3').designOperationIds).toEqual(['drill3'])
     expect(planOp(p, 'drill4').designOperationIds).toEqual(['drill4'])
     expect(planOp(p, 'drill4').tool).toBe(designSnapshot(s, 'drill4'))
+  })
+})
+
+describe('noFittingTool names the closest tool (DF541, UX audit 3 H4b)', () => {
+  it('a profile deeper than every flute names the longest flute and the lengths, not the smallest', async () => {
+    const s = await designSetup({ thickness: '30' })
+    await buildTestPart(s)
+    const flat = (name: string, d: string, lcf: string, oal: string) =>
+      s.run('library.tool.add', {
+        values: {
+          name,
+          type: 'flatEndMill',
+          diameter: d,
+          fluteLength: lcf,
+          overallLength: oal,
+          fluteCount: '2',
+          toolMaterial: 'carbide',
+        },
+      })
+    await flat('Flat 3', '3', '12', '38')
+    await flat('Flat 6', '6', '20', '50')
+    const { kind: _, ...m } = machineValues()
+    const machine = (await s.run('library.machine.add', { values: libraryInput(m) })) as {
+      id: string
+    }
+    const { planId } = (await s.run('plan.create', {
+      partId: s.partId,
+      machineLibraryItemId: machine.id,
+    })) as { planId: string }
+    const profile = planOp(s.d.doc.plans[planId]!, 'profile1')
+    const { warnings: w } = expectOk(s.d.query('plan.warning.list', { planId }, uiSource()))
+      .value as { warnings: PlanWarning[] }
+    const unfit = w.find((x) => x.rule === 'noFittingTool' && x.planOperationId === profile.id)
+    expect(unfit?.params).toMatchObject({
+      check: 'fluteLength',
+      closest: 'Flat 6',
+      has: 20,
+      closestType: 'flatEndMill',
+      closestDiameter: 6,
+      closestOverallLength: 50,
+    })
+    expect(unfit!.params['needed']).toBeGreaterThan(30)
+    expect(unfit!.message).toContain('the closest, Flat 6')
   })
 })

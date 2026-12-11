@@ -206,6 +206,18 @@ describe('plan finding texts', () => {
     ).toBe(
       'No library tool passes the plan checks: the smallest, Flat 4, is too wide for the corner radius. Add a tool that fits to the library, or change the design.',
     )
+    // DF541: a depth no tool reaches: the closest tool and the lengths
+    expect(
+      findingText(
+        finding({
+          code: 'plan.toolUnresolved',
+          rule: 'noFittingTool',
+          params: { check: 'fluteLength', closest: 'Flat 6', needed: 20.5, has: 20 },
+        }),
+      ),
+    ).toBe(
+      'No library tool passes the plan checks: the closest, Flat 6, has too short a flute (flute 20.00 mm, needs 20.50 mm). Add a tool with a longer flute to the library, or change the design.',
+    )
     // an unknown check still reads as a sentence
     expect(
       findingText(
