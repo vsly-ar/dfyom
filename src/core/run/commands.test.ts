@@ -127,7 +127,14 @@ describe('run commands', () => {
       ).toEqual({ jobId, ...which, line: job.line })
       await waitFor(() => finished || t.status().job?.phase === 'streaming')
     }
-    const summary = expectOk(await result) as { lines: number; toolChanges: number; pauses: number }
+    const summary = expectOk(await result) as {
+      lines: number
+      toolChanges: number
+      pauses: number
+      estimatedSeconds?: number
+    }
+    // DF563: the plan's estimate of the program, for the end note beside the run's time
+    expect(summary.estimatedSeconds).toBeGreaterThan(0)
     expect(summary.toolChanges).toBe(waits.filter((w) => w === 'toolChange').length)
     expect(summary.pauses).toBe(waits.filter((w) => w === 'programPause').length)
     expect(summary.toolChanges).toBeGreaterThan(0)
@@ -1552,6 +1559,8 @@ describe('run commands', () => {
     })
     expect(plan.toolChanges).toBeGreaterThan(0)
     expect(plan.summary.lines).toBe(check.resume.leadIn.length + full.lines - at + 1)
+    // DF563: no plan estimate after a start at a line (the export timed the whole program)
+    expect(plan.summary).not.toHaveProperty('estimatedSeconds')
     expect(t.status().state).toBe('Idle')
     // a file (Q170): the second tool's operation start
     const fileLines = prepareGcodeFile(text).lines.length

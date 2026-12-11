@@ -77,6 +77,8 @@ export interface RunSummaryView {
   readonly elapsedSeconds: number
   readonly toolChanges: number
   readonly pauses: number
+  /** DF563: the plan's estimate of the program streamed (s), when known. */
+  readonly estimatedSeconds?: number
   /** The plan and setup the run machined, and the setup after it (task E2). */
   readonly planId?: string
   readonly setupId?: string

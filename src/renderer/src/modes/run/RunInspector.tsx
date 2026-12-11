@@ -665,9 +665,15 @@ function CompletedNote({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
 }
 
 function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
+  // DF563: a completed plan run's time beside the plan's estimate
+  const planned = ended.kind === 'done' ? ended.summary.estimatedSeconds : undefined
   const text =
     ended.kind === 'done'
-      ? m.done(ended.summary.lines, m.elapsed(ended.summary.elapsedSeconds))
+      ? m.done(
+          ended.summary.lines,
+          m.elapsed(ended.summary.elapsedSeconds),
+          planned === undefined ? undefined : m.elapsed(planned),
+        )
       : ended.kind === 'stopped'
         ? m.stopped
         : m.failed
@@ -678,6 +684,10 @@ function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
       {ended.kind === 'stopped' ? (
         <Info label={runMessages.about(text)} align="end" testId="end-info">
           {runTip('resume', m.stoppedHint)}
+        </Info>
+      ) : ended.kind === 'done' && planned !== undefined ? (
+        <Info label={runMessages.about(text)} align="end" testId="end-info">
+          {runTip('estimate', m.doneHint(m.elapsed(ended.summary.seconds)))}
         </Info>
       ) : null}
     </p>

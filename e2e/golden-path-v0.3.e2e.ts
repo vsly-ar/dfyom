@@ -788,6 +788,8 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
       await wait.getByRole('button', { name: 'Continue' }).click()
       await expect(page.getByRole('dialog', { name: title })).toBeHidden()
     }
+    // DF563: the run's time beside the plan's estimate
+    await expect(complete).toHaveText(/ · plan \d{2}:\d{2}$/)
     const next = SETUPS[i + 1]
     if (next === undefined) break
     const change = page.getByRole('dialog', { name: `Setup change: setup ${i + 2}, ${next}` })

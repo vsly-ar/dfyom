@@ -534,6 +534,12 @@ const RunJobResult = RunSummarySchema.extend({
   planId: z.string().optional().describe('The plan this run machined'),
   setupId: z.string().optional().describe('The setup this run machined'),
   file: z.string().optional().describe('The gCode file this run streamed (DF93)'),
+  estimatedSeconds: z
+    .number()
+    .optional()
+    .describe(
+      "The plan's estimate of the program streamed, s (no waits; not after a start at a line)",
+    ),
   next: NextSetupSchema.optional().describe(
     'The next setup: re-fixture, set its work zero, then run.job.start with its setupId',
   ),
@@ -954,7 +960,7 @@ async function runJobSteps(
   )
   m.release(ctx.jobId)
   if (started.isErr()) return started
-  const { running, warnings } = started.unwrap()
+  const { running, warnings, estimatedSeconds } = started.unwrap()
   const unbind = bindJobAbort(m, ctx)
   // 5. end
   const ended = await running.ended
@@ -975,6 +981,8 @@ async function runJobSteps(
     warnings,
     planId,
     setupId: setup.id,
+    // DF563: the plan's estimate beside the run's time (docs/modes/run-operations.md#progress-and-time-left)
+    ...(estimatedSeconds === undefined ? {} : { estimatedSeconds }),
     ...(next === undefined
       ? {}
       : { next: nextSetupOf(next, stock, loaded.isOk() ? loaded.unwrap() : undefined) }),
@@ -997,7 +1005,7 @@ async function checkAndStart(
   workZero: readonly [number, number, number],
   machineKey: string,
   pause: RunPause,
-): AsyncAppResult<{ running: RunningJob; warnings: PlanWarning[] }> {
+): AsyncAppResult<{ running: RunningJob; warnings: PlanWarning[]; estimatedSeconds?: number }> {
   const where = 'run.job.start'
   const { planId, setupId, from } = run
   const status = { workZero }
@@ -1123,7 +1131,12 @@ async function checkAndStart(
   )
   pause.started(started.isOk())
   if (started.isErr()) return Err(started.unwrapErr().withContext(where, { planId }))
-  return Ok({ running: started.unwrap(), warnings })
+  return Ok({
+    running: started.unwrap(),
+    warnings,
+    // DF563: the export's estimate is of the whole program: none after a start at a line
+    ...(fromLine === undefined ? { estimatedSeconds: e.stats.estimatedSeconds } : {}),
+  })
 }
 
 /** DF248: the design feature of each plan operation of the setup (`planFeatures`), when any. */

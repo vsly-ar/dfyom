@@ -66,6 +66,7 @@ export const RUN_ARTICLES = {
   traceOutline: { article: 'run-calibration', anchor: 'trace-outline' },
   workArea: { article: 'work-area' },
   safeHeight: { article: 'safe-height' },
+  estimate: { article: 'acceleration' },
 } as const satisfies Readonly<Record<string, NonNullable<HelpTip['more']>>>
 
 export type RunTopic = keyof typeof RUN_ARTICLES
@@ -2245,7 +2246,12 @@ export const runMessages = {
       action: 'Open project',
     },
     startRun: 'Start run',
-    done: (lines: number, time: string) => `Run complete: ${lines} lines in ${time}`,
+    /** DF563: the plan's estimate beside the run's time ("· plan 02:51"), when known. */
+    done: (lines: number, time: string, plan?: string) =>
+      `Run complete: ${lines} lines in ${time}${plan === undefined ? '' : ` · plan ${plan}`}`,
+    /** DF563: the (i) of a run's time against the plan's. */
+    doneHint: (withoutWaits: string) =>
+      `The plan's estimate leaves out the waits at tool changes and pauses. Without them the run took ${withoutWaits}.`,
     stopped: 'Run stopped',
     failed: 'Run failed',
     /** DF228 RL4: the end notes' (i). */
