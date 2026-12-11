@@ -14,6 +14,16 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import { expectNoAxeViolations } from '../../test/render'
 import { ok, TWO_PASSES, renderRun, machineGroup, tabTo, connectAndHome } from './run-mode.fixture'
 
+/**
+ * The fixture plan's top setup has drillings without a plunge rate (plan errors): tests of the
+ * setup change that are not about plan errors read none, so Start is not refused (DF550).
+ */
+function noPlanErrors(t: Awaited<ReturnType<typeof renderRun>>): void {
+  t.bridge.handle('plan.warning.list', () =>
+    ok({ warnings: [], pendingApply: false, zRefs: [], links: [], alignment: [] }),
+  )
+}
+
 describe('Run mode', () => {
   describe('resume a stopped operation (DF226 RO5)', () => {
     /** Two operations: Pocket 1 (two passes, the second on a ramp), then Pocket 2 with tool 2. */
@@ -596,8 +606,138 @@ describe('Run mode', () => {
     expect(t.shell.ui.getState().selection.plan).toBe(bottom!.id)
   })
 
+  // DF550 (UX audit 3 H5): docs/modes/run.md#plan-checks-before-a-run-df292
+  describe('errors in a later setup (DF550)', () => {
+    /** The plan's findings: one error on the top setup's first operation ("No tool"). */
+    const withTopError = (t: Awaited<ReturnType<typeof renderRun>>) => {
+      const top = t.plan().setups[1]!
+      const error: PlanWarning = {
+        code: 'plan.check',
+        severity: 'error',
+        rule: 'noTool',
+        message: 'no tool assigned',
+        planOperationId: top.operations[0]!.id,
+        params: {},
+      }
+      t.bridge.handle('plan.warning.list', () =>
+        ok({ warnings: [error], pendingApply: false, zRefs: [], links: [], alignment: [] }),
+      )
+      return { top, error }
+    }
+    const endSetup1 = (t: Awaited<ReturnType<typeof renderRun>>) => {
+      const [bottom, top] = t.plan().setups
+      t.machine.outcome = {
+        ok: true,
+        value: {
+          lines: 20,
+          seconds: 60,
+          elapsedSeconds: 65,
+          toolChanges: 0,
+          pauses: 0,
+          warnings: [],
+          setupId: bottom!.id,
+          next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+        },
+      }
+      t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+      t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+    }
+
+    it('Start run? for setup 1 lists setup 2’s errors before anything is cut', async () => {
+      const t = await renderRun({ bottom: true })
+      const { top } = withTopError(t)
+      await connectAndHome(t)
+      await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+      const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+      await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+      const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+      const row = await waitFor(() => {
+        const r = preflight.querySelector('[data-later-setups]')!
+        expect(r).toHaveAttribute('data-later-setups', '1')
+        return r
+      })
+      expect(row).toHaveTextContent('Setup 2: 1 error')
+      // the current setup's own checks don't count it
+      expect(preflight.querySelector('[data-plan-checks]')).toHaveAttribute('data-plan-checks', '0')
+      const list = within(preflight).getByRole('region', { name: 'Errors in later setups' })
+      expect(within(list).getByRole('heading', { name: 'Setup 2 · Top' })).toBeInTheDocument()
+      expect(list).toHaveTextContent('No tool')
+      await expectNoAxeViolations()
+      // Show in Plan selects setup 2
+      await t.user.click(within(row as HTMLElement).getByRole('button', { name: 'Show in Plan' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Start run?' })).toBeNull())
+      expect(t.shell.ui.getState().mode).toBe('plan')
+      expect(t.shell.ui.getState().selection.plan).toBe(top.id)
+    })
+
+    it('one setup only: no later-setups row', async () => {
+      const t = await renderRun()
+      await connectAndHome(t)
+      await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+      const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+      await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+      const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+      await waitFor(() =>
+        expect(preflight.querySelector('[data-plan-checks]')).not.toHaveAttribute(
+          'data-plan-checks',
+          'reading',
+        ),
+      )
+      expect(preflight.querySelector('[data-later-setups]')).toBeNull()
+    })
+
+    it('the setup change keeps Start disabled with the reason and lists the errors', async () => {
+      const t = await renderRun({ bottom: true })
+      withTopError(t)
+      await connectAndHome(t)
+      endSetup1(t)
+      const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+      const start = within(prompt).getByRole('button', { name: 'Start cutting setup 2' })
+      await waitFor(() => expect(start).toBeDisabled())
+      expect(start).toHaveAccessibleDescription(
+        'Setup 2 has an error in the plan: fix it in Plan, then start.',
+      )
+      const list = within(prompt).getByRole('region', { name: 'Errors in setup 2' })
+      expect(list).toHaveTextContent('No tool')
+      await expectNoAxeViolations()
+    })
+
+    it('a run refused for a plan error names the setup and its errors, and points to Plan', async () => {
+      const t = await renderRun({ bottom: true })
+      const { top } = withTopError(t)
+      await connectAndHome(t)
+      endSetup1(t)
+      await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+      // started anyway (an agent, or before the errors were read): the export refuses
+      t.machine.outcome = {
+        ok: false,
+        error: {
+          code: 'plan.check',
+          message: 'Pocket 1: no tool assigned',
+          issues: [{ path: [top.operations[0]!.id], rule: 'noTool', message: 'no tool assigned' }],
+          frames: [],
+        },
+      }
+      t.machine.push({ state: 'Run', ...t.machine.job('streaming', { jobId: 'run-2' }) })
+      t.machine.push({ state: 'Idle', ...t.machine.job('failed', { jobId: 'run-2' }) })
+      const dialog = await screen.findByRole('dialog', { name: 'Setup 2 did not start' })
+      const list = await within(dialog).findByRole('region', { name: 'Errors in the plan' })
+      expect(list).toHaveTextContent('No tool')
+      expect(dialog).toHaveTextContent(
+        'Nothing moved. Fix the plan in Plan, then start the run again.',
+      )
+      expect(dialog).not.toHaveTextContent('Check the work zero')
+      await expectNoAxeViolations()
+      await t.user.click(within(dialog).getByRole('button', { name: 'Show in Plan' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(t.shell.ui.getState().mode).toBe('plan')
+      expect(t.shell.ui.getState().selection.plan).toBe(top.id)
+    })
+  })
+
   it('several setups: one run per setup, the setup-change prompt between them (E2)', async () => {
     const t = await renderRun({ bottom: true })
+    noPlanErrors(t)
     const [bottom, top] = t.plan().setups
     expect([bottom?.name, top?.name]).toEqual(['Bottom', 'Top'])
     await connectAndHome(t)
@@ -679,6 +819,7 @@ describe('Run mode', () => {
   // DF208: docs/modes/run.md#tool-and-setup-change-dialogs-df206
   it('a setup change to another tool names both tools and starts the setup at tool change 1', async () => {
     const t = await renderRun({ bottom: true, bottomTool: true })
+    noPlanErrors(t)
     const [bottom, top] = t.plan().setups
     await connectAndHome(t)
     t.machine.outcome = {
@@ -752,6 +893,7 @@ describe('Run mode', () => {
   // the Run inspector, the prompt points to it and keeps its start gate
   it('the alignment step runs in the docked Run panel; the prompt hands over and Start waits', async () => {
     const t = await renderRun({ bottom: true, points: true })
+    noPlanErrors(t)
     const [bottom, top] = t.plan().setups
     await connectAndHome(t)
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))

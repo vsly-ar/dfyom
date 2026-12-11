@@ -2509,6 +2509,13 @@ export const runMessages = {
         .join(' · '),
     showInPlan: 'Show in Plan',
     planChecksList: 'Plan checks of this setup',
+    /** Hardening DF550 (UX audit 3 H5): the later setups' errors, before setup 1 is cut. */
+    laterSetups: 'Later setups',
+    laterSetupsNone: 'No errors',
+    laterSetupCount: (n: number, errors: number) =>
+      `Setup ${n}: ${errors} ${errors === 1 ? 'error' : 'errors'}`,
+    laterSetupsList: 'Errors in later setups',
+    laterSetup: (n: number, name: string) => `Setup ${n} · ${name}`,
     softLimits: 'Soft limits',
     softLimitsChecking: 'Checking…',
     softLimitsOk: 'Inside the travel at this work zero.',
@@ -2877,6 +2884,13 @@ export const runMessages = {
     /** DF208: says what Start does: cut at once, or wait at the first tool's change. */
     start: (n: number, change: boolean) =>
       change ? `Start setup ${n} at tool change 1` : `Start cutting setup ${n}`,
+    /**
+     * Hardening DF550 (UX audit 3 H5): Start's reason while the setup's plan has errors (its
+     * program can't be made), and the list's name.
+     */
+    planErrors: (n: number, errors: number) =>
+      `Setup ${n} has ${errors === 1 ? 'an error' : `${errors} errors`} in the plan: fix ${errors === 1 ? 'it' : 'them'} in Plan, then start.`,
+    planErrorsList: (n: number) => `Errors in setup ${n}`,
     /** Tiling (DF184): the push before a tile, docs/modes/tiling.md#run-t5. */
     push: (tile: number, count: number, distance: string, axis: 'x' | 'y') =>
       `Tile ${tile} of ${count}: push the stock ${distance} ${axis === 'x' ? 'to the left (−X)' : 'towards you (−Y)'}, keep it against the fence, and re-clamp it.`,
@@ -2948,6 +2962,15 @@ export const runMessages = {
     didHold: 'DFYOM held the feed and reset the controller, so no later line ran.',
     nextHome: 'Home the machine again and check the work zero before the next run.',
     nextCheck: 'Check the work zero and the program, then start the run again.',
+    /**
+     * Hardening DF550 (UX audit 3 H5): a run refused for a plan error (`plan.*`): nothing moved,
+     * the setup's errors are listed, the next step is Plan, not the work zero.
+     */
+    planTitle: (n: number | undefined) =>
+      n === undefined ? 'The run did not start' : `Setup ${n} did not start`,
+    planErrorsList: 'Errors in the plan',
+    nextPlan: 'Nothing moved. Fix the plan in Plan, then start the run again.',
+    showInPlan: 'Show in Plan',
     /** A real connection lost during the run (run-machine.md#lost-connection-m2). */
     lostTitle: 'Connection to the machine lost',
     lostText: 'It may still be moving and the spindle may still be on: use the emergency stop.',

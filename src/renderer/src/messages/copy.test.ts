@@ -142,6 +142,7 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
   'setupChange.zeroFact': 'the setup-change dialog (Zero to set)',
   'setupChange.hingeValue': 'the setup-change dialog (Hinge edge)',
   'setupChange.push': 'the setup-change dialog',
+  'setupChange.planErrors': 'the setup-change dialog: Start’s reason (DF550)',
   'setupChange.align.pending': 'a gate: the reason chips’ (i) and descriptions',
   'setupChange.align.handover': 'the setup-change dialog',
   'setupChange.align.handoverDone': 'the setup-change dialog',
