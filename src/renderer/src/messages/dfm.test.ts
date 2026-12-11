@@ -63,6 +63,15 @@ describe('dfm messages', () => {
     expect(cut({ kept: true })).toMatch(/^This line cuts the offcut off the part/)
   })
 
+  it('the offcuts a profile leaves loose are counted in one finding (DF544)', () => {
+    const offcuts = (count: number) =>
+      w({ code: 'dfm.loosePiece', params: { volume: 9, offcut: true, count, operations: [] } })
+    expect(dfmMessages.title(offcuts(4))).toBe('4 offcuts come loose')
+    expect(dfmMessages.text(offcuts(4), 'mm', names)).toMatch(/^4 offcuts are not held/)
+    expect(dfmMessages.title(offcuts(1))).toBe('Piece comes loose')
+    expect(dfmMessages.text(offcuts(1), 'mm', names)).toMatch(/^An offcut is not held/)
+  })
+
   it('a loose piece names the cuts that cut it free, four at most (DF182)', () => {
     const loose = (operations: string[]) =>
       dfmMessages.text(

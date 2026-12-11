@@ -144,12 +144,12 @@ describe('evaluatePart: pieces', () => {
       }),
     )
     expect(e.pieces).toBe(5)
+    // DF544 (UX audit 3 H3): the four corner slivers are one finding with a count
     const loose = only(e, 'dfm.loosePiece')
-    expect(loose).toHaveLength(4)
-    for (const w of loose) {
-      expect(w).toMatchObject({ operation: 'profile1', params: { offcut: true } })
-      expect(w.params['volume'] as number).toBeLessThan(30 * 20) // a corner sliver
-    }
+    expect(loose).toHaveLength(1)
+    expect(loose[0]).toMatchObject({ operation: 'profile1', params: { offcut: true, count: 4 } })
+    expect(loose[0]!.params['volume'] as number).toBeLessThan(4 * 30 * 20) // four corner slivers
+    expect(loose[0]!.message).toContain('4 offcuts')
   })
 
   it('reports a part split into two by an inside cut across the stock', () => {

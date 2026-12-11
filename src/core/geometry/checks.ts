@@ -229,7 +229,46 @@ function loosePieces(
         params: { volume: p.volume, offcut: p.offcut, operations: p.operations },
       }
     })
-  return Ok({ count: pieces.length, warnings })
+  return Ok({ count: pieces.length, warnings: groupOffcuts(warnings) })
+}
+
+/**
+ * Hardening DF544 (UX audit 3 H3): the offcuts one profile leaves loose are one finding with
+ * `count` and the total `volume` (a recreated tray's outline without tabs listed "Piece comes
+ * loose" four times, once per corner sliver). At the first offcut's place; `operations` merged.
+ */
+function groupOffcuts(warnings: DfmWarning[]): DfmWarning[] {
+  const first = new Map<string, DfmWarning>()
+  const out: DfmWarning[] = []
+  for (const w of warnings) {
+    const p = w.params as { volume: number; offcut: boolean; operations: readonly string[] }
+    if (p.offcut !== true || w.params?.['cutOff'] === true) {
+      out.push(w)
+      continue
+    }
+    const seen = first.get(w.operation)
+    if (seen === undefined) {
+      const g = { ...w, params: { ...p, count: 1 } }
+      first.set(w.operation, g)
+      out.push(g)
+      continue
+    }
+    const q = seen.params as { volume: number; count: number; operations: readonly string[] }
+    const merged = {
+      ...q,
+      volume: q.volume + p.volume,
+      count: q.count + 1,
+      operations: [...new Set([...q.operations, ...p.operations])],
+    }
+    const g: DfmWarning = {
+      ...seen,
+      message: `${w.operation}: ${merged.count} offcuts (${mm3(merged.volume)} in all) are not held and come loose; add tabs or make them thicker`,
+      params: merged,
+    }
+    out[out.indexOf(seen)] = g
+    first.set(w.operation, g)
+  }
+  return out
 }
 
 /**

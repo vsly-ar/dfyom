@@ -95,7 +95,10 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     p['cutOff'] === true
       ? `This line cuts ${p['kept'] === true ? 'the offcut' : 'a piece'} off the part: it comes loose on the last pass. Hold both sides of the line.`
       : p['offcut'] === true
-        ? 'An offcut is not held and comes loose. Add tabs or make them thicker.'
+        ? // DF544: one finding for all the offcuts a profile leaves loose
+          typeof p['count'] === 'number' && p['count'] > 1
+          ? `${p['count']} offcuts are not held and come loose. Add tabs or make them thicker.`
+          : 'An offcut is not held and comes loose. Add tabs or make them thicker.'
         : `A piece of the part is not held and comes loose${cutFree(p['operations'], name)}. Check the cut that separates it.`,
   // D4: what remains of lowered tabs and which operation to change (design-llm-first.md § DFM in waste)
   'dfm.retainedRemoved': (p, L, name) => {
@@ -617,6 +620,10 @@ export const dfmMessages = {
    */
   title: (w: DfmWarning): string =>
     (w.code === 'design.split' ? splitTitle(w.params) : undefined) ??
+    // DF544: the offcuts a profile leaves loose, counted
+    (w.code === 'dfm.loosePiece' && typeof w.params['count'] === 'number' && w.params['count'] > 1
+      ? `${w.params['count']} offcuts come loose`
+      : undefined) ??
     (DFM_TITLES as Readonly<Record<string, string | undefined>>)[w.code] ??
     UNKNOWN_DFM_TITLE,
   tier: (w: DfmWarning): 'soft' | 'hard' => (w.severity === 'info' ? 'soft' : 'hard'),
