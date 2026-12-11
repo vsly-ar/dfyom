@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ASSUMED_ACCELERATION } from '../../../toolpath/motion-time'
 import { expectOk } from '../../../../shared/testing/result'
 import { len, machineValues, num, rpm } from '../../../library/library.fixture'
 import { Machine } from '../../../library/machine'
@@ -69,10 +70,11 @@ describe('settings', () => {
     expect(plain[100]).toBeUndefined()
   })
 
-  it('keeps GRBL defaults for acceleration when the machine has none', () => {
+  it('runs a machine without acceleration at the assumed one, not GRBL’s 10 mm/s² (M11)', () => {
     const m = expectOk(Machine.fromDTO(machineValues()))
-    expect(machineSettings(m)[120]).toBeUndefined()
-    expect(expectOk(Settings.create(machineSettings(m), true)).get(120)).toBe(10)
+    const s = machineSettings(m)
+    expect([s[120], s[121], s[122]]).toEqual([...ASSUMED_ACCELERATION])
+    expect(expectOk(Settings.create(s, true)).get(120)).toBe(ASSUMED_ACCELERATION[0])
   })
 
   it('stores booleans as 0/1 and truncates integer settings', () => {

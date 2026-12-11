@@ -6,5 +6,5 @@
   "stepdown": 2.022014454670899,
   "chipLoad": 0.09652000000000001,
   "spindleLoad": 99.9,
-  "warnings": "feeds.feedClamped, feeds.feedClamped, feeds.powerExceeded"
+  "warnings": "feeds.powerExceeded"
 }

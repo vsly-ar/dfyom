@@ -4,6 +4,7 @@
  */
 import type { Machine } from '../../../library/machine'
 import { homingMaskOf } from '../envelope'
+import { machinePlanner } from '../../../toolpath/motion-time'
 import { fail, Ok, type AppResult } from '../../../../shared/result'
 import type { Issue } from '../../../../shared/errors/app-error'
 
@@ -62,7 +63,8 @@ const BOOLEAN = new Set([4, 5, 6, 13, 20, 21, 22, 32])
 export type SettingValues = Readonly<Record<number, number>>
 
 /**
- * `$110–$132`, `$30/$31`, `$20`, `$23`, `$27` and, when set, `$11`, `$12`, `$100–$102` from a
+ * `$110–$132`, `$30/$31`, `$20`, `$23`, `$27`, `$120–$122` (the machine's, else
+ * `ASSUMED_ACCELERATION`, plan-v0.1.md#time-estimate) and, when set, `$11`, `$12`, `$100–$102` from a
  * machine snapshot (library.md#machine; homing: grbl.md#homing-and-machine-coordinates).
  */
 export function machineSettings(m: Machine): SettingValues {
@@ -80,12 +82,11 @@ export function machineSettings(m: Machine): SettingValues {
   }
   // `$20=1` is the default and needs homing; only "off" is passed, so `homing: false` still works
   if (!m.softLimits.unwrapOr(true)) out[20] = 0
-  if (m.acceleration.isSome()) {
-    const a = m.acceleration.unwrap()
-    out[120] = a.x.canonical
-    out[121] = a.y.canonical
-    out[122] = a.z.canonical
-  }
+  // without the machine's own, the acceleration the estimate assumes (M11), not GRBL's 10 mm/s²
+  const [ax, ay, az] = machinePlanner(m).acceleration
+  out[120] = ax
+  out[121] = ay
+  out[122] = az
   if (m.junctionDeviation.isSome()) out[11] = m.junctionDeviation.unwrap().canonical
   if (m.arcTolerance.isSome()) out[12] = m.arcTolerance.unwrap().canonical
   if (m.stepsPerMm.isSome()) {

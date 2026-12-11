@@ -1,5 +1,5 @@
 toolpath planOp-20 tool snapshot-9 S18000
-stats cut 2045.1358 rapid 18.5 s 154.7211
+stats cut 2045.1358 rapid 18.5 s 155.209
 pass rough
   rapid 58 98.4019 10
   rapid 58 98.4019 2
@@ -50,7 +50,7 @@ pass rough
   rapid 2 98.4019 10
 
 toolpath planOp-21 tool snapshot-9 S18000
-stats cut 400.3303 rapid 35.8278 s 35.9655
+stats cut 400.3303 rapid 35.8278 s 39.2019
 pass rough
   rapid 30 43.2 10
   rapid 30 43.2 1.5

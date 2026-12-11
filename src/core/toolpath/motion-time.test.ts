@@ -7,7 +7,13 @@ import { describe, expect, it } from 'vitest'
 import { plannerTime } from '../post/grbl/planner-time.fixture'
 import { testMachine } from '../post/post.fixture'
 import type { Pass, Vec3 } from './model'
-import { machinePlanner, PlannerTimer, rapidPathSeconds, type PlannerSettings } from './motion-time'
+import {
+  ASSUMED_ACCELERATION,
+  machinePlanner,
+  PlannerTimer,
+  rapidPathSeconds,
+  type PlannerSettings,
+} from './motion-time'
 import { toolpathStats } from './stats'
 
 const RATES: Vec3 = [5000, 5000, 1000]
@@ -100,9 +106,12 @@ describe('PlannerTimer', () => {
     expect(helix).toBeCloseTo((circle * Math.hypot(2 * Math.PI * 20, 2)) / (2 * Math.PI * 20), 2)
   })
 
-  it('takes the machine copy settings, or none without acceleration', () => {
+  it('takes the machine copy settings, or the assumed acceleration without them (M11)', () => {
     expect(machinePlanner(testMachine())).toEqual(SETTINGS)
-    expect(machinePlanner(testMachine({ acceleration: undefined }))).toBeUndefined()
+    expect(machinePlanner(testMachine({ acceleration: undefined }))).toEqual({
+      ...SETTINGS,
+      acceleration: ASSUMED_ACCELERATION,
+    })
   })
 
   it('times a rapid path from rest to rest, or at the max rates without settings', () => {

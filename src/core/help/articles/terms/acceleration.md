@@ -9,7 +9,7 @@ Acceleration is how quickly an axis speeds up and slows down, in mm/s². A machi
 
 ## In DFYOM
 
-With your values, DFYOM estimates run times the way GRBL plans its moves; without them, estimates are rough. Set all three axes or none. GRBL's settings are [[grbl-120|$120]] to [[grbl-122|$122]].
+DFYOM estimates run times the way GRBL plans its moves, with your values or, without them, 200 mm/s² on X and Y and 100 mm/s² on Z (the virtual machine runs the same, so a simulated run matches the estimate). Your own values make the estimate match your machine. Set all three axes or none. GRBL's settings are [[grbl-120|$120]] to [[grbl-122|$122]].
 
 ## Typical values
 

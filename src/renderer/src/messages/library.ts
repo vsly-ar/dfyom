@@ -225,7 +225,7 @@ const machineTips: Readonly<Record<string, HelpTip>> = {
     what: `How quickly ${a} speeds up and slows down.`,
     why: 'Run-time estimates follow it the way GRBL plans moves. All three axes or none.',
     typical: '100–500 mm/s², Z often lower · GRBL’s 10 mm/s² is a placeholder',
-    unset: 'rough run-time estimates',
+    unset: '200 mm/s² (Z 100) assumed',
   })),
   junctionDeviation: {
     what: 'How far GRBL may round the corner between two moves to keep its speed.',

@@ -25,15 +25,25 @@ export const DEFAULT_JUNCTION_DEVIATION = 0.01
 /** GRBL's default `$12` (mm). */
 export const DEFAULT_ARC_TOLERANCE = 0.002
 /**
- * The planner settings of a machine copy, or undefined without `$120–$122` (the estimate then
- * keeps the formula without acceleration); `$11` and `$12` default to GRBL's, as the machine
- * record and the virtual machine take them.
+ * The acceleration (`$120–$122`, mm/s²) a machine copy without one is timed and simulated with
+ * (UX audit 2026-12-10 3 M11): the middle of a hobby router's 100–500 mm/s² on X and Y, Z lower.
+ * GRBL's own default, 10 mm/s², is a placeholder no router runs with; the virtual machine took it,
+ * and ran a plan about 1.7–2 × the estimate made without acceleration. Both now take this.
+ * Doc: docs/modes/plan-v0.1.md#time-estimate
  */
-export function machinePlanner(m: Machine): PlannerSettings | undefined {
-  if (m.acceleration.isNone()) return undefined
-  const a = m.acceleration.unwrap()
+export const ASSUMED_ACCELERATION: Vec3 = [200, 200, 100]
+/**
+ * The planner settings of a machine copy: its `$120–$122`, else `ASSUMED_ACCELERATION`; `$11`
+ * and `$12` default to GRBL's, as the machine record and the virtual machine take them.
+ */
+export function machinePlanner(m: Machine): PlannerSettings {
+  const acceleration = m.acceleration.mapOr<Vec3>(ASSUMED_ACCELERATION, (a) => [
+    a.x.canonical,
+    a.y.canonical,
+    a.z.canonical,
+  ])
   return {
-    acceleration: [a.x.canonical, a.y.canonical, a.z.canonical],
+    acceleration,
     junctionDeviation: m.junctionDeviation.mapOr(DEFAULT_JUNCTION_DEVIATION, (q) => q.canonical),
     arcTolerance: m.arcTolerance.mapOr(DEFAULT_ARC_TOLERANCE, (q) => q.canonical),
   }

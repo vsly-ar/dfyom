@@ -230,6 +230,26 @@ describe('the first hardwood cut (DF73–DF76, DF130)', () => {
       `Pocket 1 (${rub[0]!.planOperationId}): ` +
         "Finishing pass rubs: radial chip thinning at the 0.2 mm finishing allowance leaves 0.055 mm chips, under the 0.127 mm minimum, and the machine's 3000 mm/min feed limit (X/Y) stops a faster finishing feed. A finishing allowance of at least 1.3 mm or a tool with 1 flute at this spindle speed makes a real chip.",
     )
+
+    // DF571: with the speed locked at 29000 rpm the roughing chip is already under the minimum, so
+    // no allowance, no speed above the 6200 rpm minimum and no fewer flutes helps: a note naming
+    // the X/Y feed limit that would
+    await c.s.run('plan.operation.update', {
+      planId: c.planId,
+      planOperationId: c.cavity,
+      passes: [{ feeds: { overrides: { spindleSpeed: '29000' }, locks: { spindleSpeed: true } } }],
+    })
+    const none = findings(c, c.cavity).filter((w) => w.rule === 'finishRubbing')
+    expect(none).toHaveLength(1)
+    expect(none[0]!.severity).toBe('info')
+    const p = none[0]!.params
+    expect(p['allowanceForMinimum']).toBeUndefined()
+    expect(p['spindleSpeedForMinimum']).toBeUndefined()
+    expect(p['flutesForMinimum']).toBeUndefined()
+    expect(p['feedRateForMinimum']).toBeGreaterThan(3000)
+    expect(none[0]!.message).toContain(
+      `Nothing better with this tool on this machine: an X/Y feed limit of ${p['feedRateForMinimum']} mm/min would make a real chip at this spindle speed.`,
+    )
   })
 
   it('DF74: the finishing passes of the generated toolpath run at the finishing feed', async () => {

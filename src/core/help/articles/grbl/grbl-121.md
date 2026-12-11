@@ -25,7 +25,7 @@ Raise it while jogging short moves back and forth until the motors skip or the m
 
 ## In DFYOM
 
-The library machine's [[acceleration|Acceleration]] mirrors it (all three axes or none). With it, run-time estimates follow the way GRBL plans its moves; without it, they are rough.
+The library machine's [[acceleration|Acceleration]] mirrors it (all three axes or none). Run-time estimates follow the way GRBL plans its moves with it; without it, they and the virtual machine assume 200 mm/s² on X and Y and 100 mm/s² on Z.
 
 ## Reading and changing it
 

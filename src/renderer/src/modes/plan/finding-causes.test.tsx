@@ -181,4 +181,26 @@ describe('plan findings of one cause (DF300)', () => {
     expect(groupFix([a, b])).toBeUndefined()
     expect(groupFix([a, undefined])).toBeUndefined()
   })
+
+  it('DF571: a rubbing finishing pass locks the spindle speed that makes a real chip (auto mode)', () => {
+    const finish = {
+      ...rubs('op1', 'spindleSpeed', 0.046),
+      params: { chipLoad: 0.046, minimum: 0.127, spindleSpeedForMinimum: 4240 },
+    }
+    const auto = { id: 'op1', auto: 'on', feeds: {} } as unknown as PlanOperationView
+    expect(findingFix(finish, [auto], 'mm')).toEqual({
+      label: 'Use 4240 rpm',
+      kind: 'spindle',
+      edits: [
+        {
+          planOperationId: 'op1',
+          overrides: { spindleSpeed: '4240 rpm' },
+          locks: { spindleSpeed: true },
+        },
+      ],
+    })
+    // on a preset the feed would not follow a lock: no fix; none without the speed
+    expect(findingFix(finish, [{ ...auto, auto: 'off' }], 'mm')).toBeUndefined()
+    expect(findingFix(rubs('op1', 'spindleSpeed', 0.046), [auto], 'mm')).toBeUndefined()
+  })
 })

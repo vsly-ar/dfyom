@@ -181,10 +181,15 @@ export async function exitCriteriaAlignmentFlow(call: Call, dir: string): Promis
   // ── both setups on the virtual machine; the Bottom's alignment step first ─────────────────
   await ok('run.connection.open', { target: 'virtual', planId, timeScale: 'max', prepare: true })
   const status = async () => (await ok<RunStatus>('run.status.get')).value
-  const settle = async () => {
+  // Idle at the expected machine position: a short move (the 0.2 mm re-zero, ~45 ms at the
+  // assumed acceleration, DF570) can end before a status report shows it running
+  const settle = async (at?: [number, number]) => {
     for (let i = 0; i < 400; i++) {
       const s = await status()
-      if (s.state === 'Idle') return s
+      const there =
+        at === undefined ||
+        (Math.abs(s.mpos[0]! - at[0]) < 0.005 && Math.abs(s.mpos[1]! - at[1]) < 0.005)
+      if (s.state === 'Idle' && there) return s
       await new Promise((r) => setTimeout(r, 25))
     }
     throw new Error('the machine did not settle')
@@ -244,7 +249,7 @@ export async function exitCriteriaAlignmentFlow(call: Call, dir: string): Promis
     ).value
     expect(r.target[0]).toBeCloseTo(want[0], 3)
     expect(r.target[1]).toBeCloseTo(want[1], 3)
-    const s = await settle()
+    const s = await settle([g54[0]! + want[0], g54[1]! + want[1]])
     // machine position = G54 + WCS target; at the clearance height above the top
     expect(s.mpos[0]).toBeCloseTo(g54[0]! + want[0], 2)
     expect(s.mpos[1]).toBeCloseTo(g54[1]! + want[1], 2)
