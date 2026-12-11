@@ -12,7 +12,11 @@
 // Doc: docs/modes/import.md#bodies-parts-and-orientation, docs/modes/reference-model.md#stock-to-model,
 // docs/conventions/ui.md#import-files-v06-im9
 import { useState } from 'react'
-import { MODEL_MARGIN_NO_TOOL_MM, stockForModel } from '../../../../core/design/model-stock'
+import {
+  centredFit,
+  MODEL_MARGIN_NO_TOOL_MM,
+  stockForModel,
+} from '../../../../core/design/model-stock'
 import {
   orientedSize,
   ORIENTATIONS,
@@ -39,7 +43,8 @@ import {
 import styles from './ImportReportDialog.module.css'
 import type { DesignPart } from './model'
 import { RecreateOperationsDialog } from './RecreateOperationsDialog'
-import { stockSizeOf } from './reference-view'
+import { importFrame, stockSizeOf } from './reference-view'
+import type { Box } from '../../../../core/design/stl'
 import { useCommand } from './useDesign'
 
 const t = importMessages.model
@@ -77,6 +82,8 @@ export interface ModelPreview {
   readonly unit: 'mm' | 'inch'
   /** The part's stock (mm), if it loads. */
   readonly stock: StockSize | undefined
+  /** The part has no operations, shapes or features: a model it does not fit sizes it (H2). */
+  readonly empty: boolean
 }
 
 /** One imported reference: where it went (the done step and Recreate operations…). */
@@ -200,6 +207,9 @@ interface ImportReply {
   readonly bodies?: readonly BodyRow[]
   readonly sourceUnit?: 'mm' | 'inch'
   readonly margin?: number
+  /** The first reference's part stock and placed box (mm). */
+  readonly stock?: StockSize
+  readonly placed?: Box
   readonly warnings?: readonly ReferenceWarning[]
 }
 
@@ -215,13 +225,20 @@ export function useModelImport(part: DesignPart): {
   const openPanel = useUi((s) => s.openReferencePanel)
   const setNotes = useUi((s) => s.setReferenceNotes)
   const setDesignPart = useUi((s) => s.setDesignPart)
+  const focus = useUi((s) => s.focusViewport)
   const [state, setState] = useState<State>({ kind: 'closed' })
   const close = () => setState({ kind: 'closed' })
 
-  /** Shows the first new reference in the panel (in its new part). */
-  const show = (refs: readonly ImportedReference[], notes: readonly ReferenceWarning[]) => {
+  /**
+   * Shows the first new reference in the panel (in its new part) and frames the view on it and
+   * its stock (UX audit 3 H2).
+   */
+  const show = (refs: readonly ImportedReference[], v: ImportReply) => {
+    const notes = v.warnings ?? []
     const first = refs[0]
     if (first === undefined) return
+    const frame = importFrame(v.stock, v.placed)
+    if (frame !== undefined) focus(frame)
     if (first.partId !== part.dto.id) setDesignPart(first.partId)
     for (const r of refs)
       setNotes(
@@ -250,7 +267,7 @@ export function useModelImport(part: DesignPart): {
               partName: part.dto.name,
             },
           ],
-          v.warnings ?? [],
+          v,
         )
         return
       }
@@ -273,6 +290,10 @@ export function useModelImport(part: DesignPart): {
           // a fresh part's stock says nothing about the file's unit
           unit: fresh ? 'mm' : (v.sourceUnit ?? 'mm'),
           stock: stockSizeOf(part),
+          empty:
+            part.dto.operations.length === 0 &&
+            (part.dto.shapes ?? []).length === 0 &&
+            (part.dto.features ?? []).length === 0,
         },
       })
     })()
@@ -293,7 +314,7 @@ export function useModelImport(part: DesignPart): {
             partName: part.dto.name,
           },
         ],
-        v.warnings ?? [],
+        v,
       )
     }
     const bodies = preview.bodies
@@ -310,7 +331,7 @@ export function useModelImport(part: DesignPart): {
       }
     })
     setState({ kind: 'done', path, refs })
-    show(refs, v.warnings ?? [])
+    show(refs, v)
   }
 
   let dialog: React.JSX.Element | null = null
@@ -455,7 +476,18 @@ function OptionsStep({
   const [into, setInto] = useState<'part' | 'parts'>(
     !preview.stl && preview.bodies.length > 1 ? 'parts' : 'part',
   )
-  const [stock, setStock] = useState<'keep' | 'model'>(preview.fresh ? 'model' : 'keep')
+  // UX audit 3 H2: an empty part the model does not fit sizes its stock to it by default
+  const [stock, setStock] = useState<'keep' | 'model'>(() => {
+    if (preview.fresh) return 'model'
+    if (!preview.empty || preview.stock === undefined) return 'keep'
+    const e = modelExtent(preview, {
+      bodies: preview.bodies.map((b) => b.name),
+      orientation: 'file',
+      turnZ: 'auto',
+      unit: preview.unit,
+    })
+    return e !== undefined && !centredFit(e, preview.stock).fits ? 'model' : 'keep'
+  })
   const [margin, setMargin] = useState(String(preview.margin))
   const [thickness, setThickness] = useState('')
   const [unit, setUnit] = useState<'mm' | 'inch'>(preview.unit)
@@ -483,6 +515,11 @@ function OptionsStep({
   const sized =
     sizing && (into === 'part' || options.bodies.length === 1)
       ? modelStock(extent, margin, thickness, preview.margin)
+      : undefined
+  // Keep: whether the model fits this part's stock, centred (UX audit 3 H2)
+  const kept =
+    into === 'part' && stock === 'keep' && extent !== undefined && preview.stock !== undefined
+      ? centredFit(extent, preview.stock)
       : undefined
   return (
     <Dialog
@@ -612,9 +649,13 @@ function OptionsStep({
             </Field>
           </>
         ) : null}
-        {sized === undefined ? null : (
+        {sized === undefined && kept === undefined ? null : (
           <p className={styles['source']} role="status" data-testid="model-stock-readout">
-            {t.sizedStock(sized)}
+            {sized !== undefined
+              ? t.sizedStock(sized)
+              : kept!.fits
+                ? t.fits(Math.max(0, kept!.margin))
+                : t.sticksOut(kept!.over)}
           </p>
         )}
       </div>

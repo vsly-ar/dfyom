@@ -159,6 +159,13 @@ export const importMessages = {
       `${size.map(mm).join(' × ')} ${unit === 'mm' ? 'mm' : 'in'} · ${count(triangles)} triangles`,
     /** The stock "Size to model" makes. */
     sizedStock: (s: StockSize) => `Stock ${mm(s.length)} × ${mm(s.width)} × ${mm(s.thickness)} mm`,
+    /** Keep (UX audit 3 H2): the model centred on this part's stock. */
+    fits: (margin: number) => `Fits · margin ${mm(margin)} mm`,
+    sticksOut: (over: { x: number; y: number; z: number }) =>
+      `Sticks out ${(['x', 'y', 'z'] as const)
+        .filter((a) => over[a] > 1e-3)
+        .map((a) => `${a.toUpperCase()} ${mm(over[a])}`)
+        .join(', ')} mm`,
     thickness: 'Stock thickness',
     import: 'Import',
     cancel: 'Cancel',

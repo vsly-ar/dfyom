@@ -92,4 +92,26 @@ export function placedMargin(placed: { min: Extent; max: Extent }, stock: StockS
 
 /** The fitted height: on the stock bottom when the stock is the model's height, else at the top. */
 export const fitZFor = (thickness: number, height: number): 'bottom' | 'top' =>
-  Math.abs(thickness - height) < 1e-6 ? 'bottom' : 'top'
+  Math.abs(thickness - height) < MARGIN_EPS_MM ? 'bottom' : 'top'
+
+/** The extent (mm) of a box. */
+export const extentOfBox = (b: { min: Extent; max: Extent }): Extent => ({
+  x: b.max.x - b.min.x,
+  y: b.max.y - b.min.y,
+  z: b.max.z - b.min.z,
+})
+
+/**
+ * "Size stock to model" for a placed reference (UX audit 3 H2): the stock for its placed box and
+ * how to fit it. The stock's thickness is kept while the model's height fits in it (a measured
+ * board), else it becomes the model's height.
+ */
+export function stockToPlaced(
+  placed: { min: Extent; max: Extent },
+  margin: number,
+  thickness: number,
+): { readonly stock: StockSize; readonly z: 'bottom' | 'top' } {
+  const e = extentOfBox(placed)
+  const t = e.z <= thickness + MARGIN_EPS_MM ? thickness : e.z
+  return { stock: stockForModel(e, margin, t), z: fitZFor(t, e.z) }
+}

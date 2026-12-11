@@ -1,7 +1,14 @@
 // The stock sized to a model (UX audit 3 H1, H2): the default margin, the size, the centred fit.
 // Spec: docs/modes/reference-model.md#stock-to-model
 import { describe, expect, it } from 'vitest'
-import { centredFit, fitZFor, modelStockMargin, placedMargin, stockForModel } from './model-stock'
+import {
+  centredFit,
+  fitZFor,
+  modelStockMargin,
+  placedMargin,
+  stockForModel,
+  stockToPlaced,
+} from './model-stock'
 
 describe('stock to model', () => {
   it('margin: the smallest flat end mill Ø + 4 mm rounded up to 1 mm, else 10 mm', () => {
@@ -36,6 +43,20 @@ describe('stock to model', () => {
     const out = centredFit({ x: 249.5, y: 50, z: 39 }, stock)
     expect(out.fits).toBe(false)
     expect(out.over).toEqual({ x: 149.5, y: 0, z: 19 })
+  })
+
+  it('Size stock to model (H2): the placed box + margin; a thicker board is kept', () => {
+    const placed = { min: { x: -20, y: 5, z: -25 }, max: { x: 229.5, y: 55, z: 0 } }
+    // a 20 mm board is too thin for the 25 mm model: the model's height, on the stock bottom
+    expect(stockToPlaced(placed, 10, 20)).toEqual({
+      stock: { length: 269.5, width: 70, thickness: 25 },
+      z: 'bottom',
+    })
+    // a 30 mm board holds it: kept, the model's top at the stock top
+    expect(stockToPlaced(placed, 0, 30)).toEqual({
+      stock: { length: 249.5, width: 50, thickness: 30 },
+      z: 'top',
+    })
   })
 
   it('the free side of a placed box; the fitted height', () => {

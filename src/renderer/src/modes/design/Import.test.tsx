@@ -370,6 +370,67 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     expect(await screen.findByText('The model could not be imported.')).toBeVisible()
   })
 
+  // UX audit 3 H2 (reference-model.md § Stock to model)
+  it('Keep says whether the model fits; an empty part it does not fit sizes the stock; the view frames both', async () => {
+    const { bridge, user, shell } = await renderWindow()
+    const preview = (size: number[]) => ({
+      ok: true as const,
+      value: { sourceUnit: 'mm', bodies: [{ name: 'Body 1', triangles: 12, size }], margin: 10 },
+      revision: 1,
+    })
+    // exactly the stock's size: fits, margin 0
+    bridge.handle('design.reference.import', () => preview([100, 60, 20]))
+    bridge.setFileChoice({ import: STEP })
+    act(() => bridge.emitMenu('file.import'))
+    await screen.findByRole('region', { name: 'Bodies' })
+    let dialog = screen.getByRole('dialog', { name: 'Import two-bodies.step' })
+    expect(within(dialog).getByRole('combobox', { name: 'Stock' })).toHaveTextContent(
+      'Keep 100 × 60 × 20',
+    )
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Fits · margin 0 mm')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    // larger: Size to model by default; Keep says by how much it sticks out
+    bridge.handle('design.reference.import', (args) =>
+      (args as { preview?: boolean }).preview === true
+        ? preview([120, 60, 20])
+        : {
+            ok: true,
+            value: {
+              referenceId: 'ref-1',
+              referenceIds: ['ref-1'],
+              sourceUnit: 'mm',
+              bodies: [
+                { name: 'Body 1', triangles: 12, size: [120, 60, 20], referenceId: 'ref-1' },
+              ],
+              stock: { length: 140, width: 80, thickness: 20 },
+              placed: { min: { x: 10, y: 10, z: -20 }, max: { x: 130, y: 70, z: 0 } },
+              warnings: [],
+            },
+            revision: 2,
+          },
+    )
+    act(() => bridge.emitMenu('file.import'))
+    await screen.findByRole('region', { name: 'Bodies' })
+    dialog = screen.getByRole('dialog', { name: 'Import two-bodies.step' })
+    const stock = within(dialog).getByRole('combobox', { name: 'Stock' })
+    expect(stock).toHaveTextContent('Size to model')
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Stock 140 × 80 × 20 mm')
+    await user.click(stock)
+    await user.click(await screen.findByRole('option', { name: 'Keep 100 × 60 × 20' }))
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Sticks out X 20 mm')
+    await user.click(stock)
+    await user.click(await screen.findByRole('option', { name: 'Size to model' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }))
+    // the view frames the stock and the model
+    await waitFor(() =>
+      expect(shell.ui.getState().viewportFocus?.box).toEqual({
+        min: [0, 0, -20],
+        max: [140, 80, 0],
+      }),
+    )
+    expect(importCalls(bridge).at(-1)).toMatchObject({ sizeStock: true })
+  })
+
   it('Recreate operations… lists the suggestions and the findings, and adds the checked ones in one gesture', async () => {
     const { bridge, user } = await renderWindow()
     let n = 0

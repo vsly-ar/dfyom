@@ -113,6 +113,7 @@ import { fingerprint, fingerprintFields, type FileFingerprint } from './import-s
 import type { ImportSource } from './import-source.dto'
 import { recogniseOperations } from './reference-operations'
 import {
+  extentOfBox,
   fitZFor,
   modelStockMargin,
   smallestFlatEndMill,
@@ -897,12 +898,6 @@ interface ImportArgs {
 }
 
 const NO_TURN = { x: 0, y: 0, z: 0 }
-
-const extentOfBox = (b: { min: Extent; max: Extent }): Extent => ({
-  x: b.max.x - b.min.x,
-  y: b.max.y - b.min.y,
-  z: b.max.z - b.min.z,
-})
 
 /** A stock sized to the model (reference-model.md § Stock to model): margin per side, thickness. */
 interface ToModel {
