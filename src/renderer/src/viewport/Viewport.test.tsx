@@ -6,6 +6,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import { useState, type ReactNode } from 'react'
 import { Vector3 } from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cssRule } from '../test/css'
 import { expectNoAxeViolations, renderUi } from '../test/render'
 import { sampleMesh, SAMPLE_PICK_ELIGIBLE, SAMPLE_STOCK } from './sample-mesh'
 import { Viewport } from './Viewport'
@@ -505,5 +506,46 @@ describe('Viewport', () => {
   it('DF225 U1: no legend without toolpaths', () => {
     renderUi(<Viewport mesh={mesh} run={{ lines: null, done: 0, tool: null }} />)
     expect(screen.queryByRole('group', { name: 'Toolpath moves' })).toBeNull()
+  })
+
+  it('DF582: the legend and the pose chip share one bottom row that wraps the chip above', () => {
+    const lines = toolpathLines([
+      {
+        planOperationId: 'op1',
+        tool: 't1',
+        spindleSpeed: 10000,
+        passes: [
+          {
+            kind: 'rough',
+            moves: [
+              { kind: 'rapid', to: [0, 0, 5], role: 'traverse' },
+              { kind: 'line', to: [9, 0, -1], feed: 100, role: 'cut' },
+            ],
+          },
+        ],
+        stats: { cutLength: 0, rapidLength: 0, estimatedSeconds: 0, byClass: NO_CLASS_STATS },
+      },
+    ])
+    const pose = { origin: [0, 0, 0], u: [1, 0, 0], v: [0, -1, 0], n: [0, 0, -1] } as const
+    renderUi(
+      <Viewport
+        mesh={mesh}
+        insetRight={300}
+        run={{ lines, done: 0, tool: null, pose, poseLabel: 'Setup 2 · Bottom up' }}
+      />,
+    )
+    const row = screen.getByTestId('view-bottom')
+    // the legend first (left), the chip last (right), in one row clear of the inspector overlay
+    expect(
+      [...row.children].map((c) => c.getAttribute('data-testid') ?? c.getAttribute('role')),
+    ).toEqual(['group', 'pose-chip'])
+    expect(row.style.right).toBe('calc(var(--space-3) + 300px)')
+    const css = 'src/renderer/src/viewport/Viewport.module.css'
+    expect(cssRule(css, `.${row.className}`)).toMatchObject({
+      position: 'absolute',
+      'flex-wrap': 'wrap-reverse',
+    })
+    expect(cssRule(css, '.poseChip')).toMatchObject({ 'margin-left': 'auto' })
+    expect(cssRule(css, '.toolpathLegend')).not.toHaveProperty('position')
   })
 })
