@@ -1137,6 +1137,25 @@ export function maxCornerRadius(item: ShapeItem<number>, vertex?: number): numbe
   return lo
 }
 
+/**
+ * `issue` with the `max` of a path's `filletTooLarge` made the one `maxCornerRadius` gives, so the
+ * refusal and the editor's "Use R" agree: the local bisection (`largestRunFillet`) sees only the
+ * fillets at lower vertices and no self-crossing (hardening DF525). Kept when the corner takes
+ * none with the other fillets as requested (one of them too large too). `items`: the shape's
+ * items the issue's `items.<n>.fillets.<i>.radius` path names. Only for a refusal a user or
+ * agent reads (the commands): it bisects the whole item.
+ */
+export function agreeFilletMax(items: readonly ShapeItem<number>[], issue: Issue): Issue {
+  const p = issue.path
+  if (issue.rule !== 'filletTooLarge' || p.length !== 5) return issue
+  if (p[0] !== 'items' || p[2] !== 'fillets' || p[4] !== 'radius') return issue
+  const item = items[p[1] as number]
+  const f = item?.kind === 'path' ? item.fillets?.[p[3] as number] : undefined
+  if (item === undefined || f === undefined) return issue
+  const max = maxCornerRadius(item, f.vertex)
+  return max === undefined ? issue : { ...issue, params: { ...issue.params, max } }
+}
+
 // ── engraving levels (engraved-patterns.md E2) ──────────────────────────────────────────────
 
 /**

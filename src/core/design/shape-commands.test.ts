@@ -374,3 +374,36 @@ describe('pending keys of shapes', () => {
     expect(pending.map((c) => [c['shapeId'], c['field']])).toEqual([['shape1', 'removed']])
   })
 })
+
+describe('filletTooLarge max (DF525)', () => {
+  it('a refused fillet reports the max that fits with the fillets after it', async () => {
+    const s = await setup()
+    const square = {
+      kind: 'path',
+      start: ['0', '0'],
+      segments: [
+        { kind: 'line', to: ['40', '0'] },
+        { kind: 'line', to: ['40', '20'] },
+        { kind: 'line', to: ['0', '20'] },
+      ],
+      closed: true,
+    }
+    await s.run('design.shape.add', { partId: s.partId, items: [square] })
+    const e = await s.fail(
+      'design.shape.item.update',
+      {
+        partId: s.partId,
+        shapeId: 'shape1',
+        index: 0,
+        fillets: [
+          { vertex: 1, radius: '25' },
+          { vertex: 2, radius: '8' },
+        ],
+      },
+      'model.invariant',
+    )
+    const issue = e.issues.find((i) => i.rule === 'filletTooLarge')!
+    expect(issue.path).toEqual(['items', 0, 'fillets', 0, 'radius'])
+    expect(issue.params!['max']).toBeCloseTo(12, 4)
+  })
+})

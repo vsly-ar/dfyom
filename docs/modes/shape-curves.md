@@ -165,7 +165,7 @@ Today (`dragHandle` in `src/renderer/src/viewport/shape-handles.ts`): the arc's 
 
 ### Refusals
 
-- `filletTooLarge` when no circle of radius r touches the two runs (with the fillets already built at lower vertices in place): the issue carries `radius` and **`max`**, the largest radius that fits there (bisection on the same construction; the editor's "Use R" keeps using `maxCornerRadius`, which also counts the fillets after it and self-crossings).
+- `filletTooLarge` when no circle of radius r touches the two runs (with the fillets already built at lower vertices in place): the issue carries `radius` and **`max`**, the largest radius that fits there: in a command's refusal `maxCornerRadius` (`agreeFilletMax` in `settleItems`) (bisection on the whole item, so the fillets after it and self-crossings count; the same value as the editor's "Use R", hardening DF525), else, when the corner takes none with the other fillets as requested (one of them too large too), the local bisection `largestRunFillet` with only the fillets at lower vertices in place.
 - `filletNoCorner` when the runs are tangent at the vertex (a smooth Curve join), as before.
 - `smoothNeedsLines` unchanged: a fillet's own **Smoothing** still needs lines on both sides (G2 into a curve would need its curvature at the join).
 

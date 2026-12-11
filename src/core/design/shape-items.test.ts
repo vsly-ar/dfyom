@@ -1,7 +1,8 @@
 // maxCornerRadius: the largest corner radius an item takes (the "Round corners" fix rounds a
 // corner as far as it fits, X2 finding). Doc: docs/modes/design-v0.3.md#dfm-checks-for-shapes
 import { describe, expect, it } from 'vitest'
-import { itemChain, maxCornerRadius } from './shape-items'
+import { agreeFilletMax, itemChain, maxCornerRadius } from './shape-items'
+import type { Issue } from '../../shared/errors/app-error'
 import type { ShapeItem } from './shape.dto'
 
 type Item = ShapeItem<number>
@@ -89,5 +90,53 @@ describe('maxCornerRadius', () => {
       maxCornerRadius({ kind: 'circle', op: 'add', center: [0, 0], diameter: 10 }),
     ).toBeUndefined()
     expect(maxCornerRadius(path([0, 0], [L(10, 0), L(10, 10)]))).toBeUndefined()
+  })
+})
+
+describe('filletTooLarge max (DF525)', () => {
+  const tooLarge = (item: Item) => {
+    const issues: Issue[] = []
+    itemChain(item, 0, issues)
+    const i = issues.find((x) => x.rule === 'filletTooLarge')
+    return (
+      i && {
+        local: i.params!['max'] as number,
+        max: agreeFilletMax([item], i).params!['max'] as number,
+        path: i.path,
+      }
+    )
+  }
+
+  it('counts a fillet at a later vertex: the max agrees with maxCornerRadius', () => {
+    // a 40 × 20 rectangle as a path; the right edge (20) is shared by vertices 1 and 2
+    const base = path([0, 0], [L(40, 0), L(40, 20), L(0, 20)])
+    const item = {
+      ...base,
+      fillets: [
+        { vertex: 1, radius: 25 },
+        { vertex: 2, radius: 8 },
+      ],
+    }
+    const i = tooLarge(item)!
+    expect(i.path).toEqual(['items', 0, 'fillets', 0, 'radius'])
+    // the corner alone said the edge (20); with the 8 at vertex 2 only 12 is left
+    expect(i.local).toBeCloseTo(20, 4)
+    expect(i.max).toBeCloseTo(12, 4)
+    expect(i.max).toBe(maxCornerRadius(item, 1))
+    expect(resolves({ ...item, fillets: [{ vertex: 1, radius: 11.99 }, item.fillets[1]!] })).toBe(
+      true,
+    )
+  })
+
+  it('keeps the local max when the other fillet is too large as well', () => {
+    const base = path([0, 0], [L(40, 0), L(40, 20), L(0, 20)])
+    const i = tooLarge({
+      ...base,
+      fillets: [
+        { vertex: 1, radius: 25 },
+        { vertex: 2, radius: 30 },
+      ],
+    })!
+    expect(i.max).toBe(i.local)
   })
 })

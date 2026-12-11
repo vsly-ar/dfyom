@@ -18,6 +18,7 @@ import {
   type ShapeLookup,
 } from './shape'
 import type { ShapeDTO, ShapeItem, ShapeItemDTO } from './shape.dto'
+import { agreeFilletMax } from './shape-items'
 import { shapesOffsetting } from './shape-users'
 
 /** The number of the next `shape<n>` of a part. */
@@ -49,7 +50,13 @@ export function settleItems(
   const r = resolveShape(port, withOffsetSources(mine, lookup, new Set([self])))
   // DF320: a shape whose paths draw nothing yet is kept (built segment by segment)
   if (r.isErr() && !onlyIncomplete(r.unwrapErr().issues))
-    return Err(r.unwrapErr().withContext(where))
+    // DF525: a refused fillet's `max` is the one the editor's "Use R" offers
+    return Err(
+      r
+        .unwrapErr()
+        .mapIssues((i) => agreeFilletMax(mine, i))
+        .withContext(where),
+    )
   for (const id of shapesOffsetting({ shapes }, self)) {
     const def = lookup(id)
     if (def === undefined) continue
