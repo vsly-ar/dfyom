@@ -482,6 +482,16 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     }))
     bridge.handle('library.tool.list', () => ({ ok: true, value: { items: [] }, revision: 4 }))
     bridge.handle('library.tool.add', () => ({ ok: true, value: { id: 't' }, revision: 4 }))
+    // DF591: the preview is a gesture; a change of rows cancels it (discarded) and sends again
+    const undos: string[] = []
+    bridge.handle('history.undo', (args) => {
+      undos.push((args as { gesture: string }).gesture)
+      return { ok: true, value: { entrySeq: undos.length }, revision: 5 }
+    })
+    const adds = () =>
+      bridge.calls.filter((c) =>
+        /^design\.(shape\.import|profile\.add|pocket\.add|chamfer\.add)$/.test(c.name),
+      )
     bridge.setFileChoice({ import: STEP })
     act(() => bridge.emitMenu('file.import'))
     await screen.findByRole('region', { name: 'Bodies' })
@@ -501,13 +511,23 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     const findings = within(list).getByRole('region', { name: 'Not recreated (not 2.5D)' })
     expect(within(findings).getByText(/outer top edge rounded/)).toBeVisible()
     expect(within(findings).queryByRole('checkbox')).not.toBeInTheDocument()
+    // DF591: the checked rows are on the part before Add, with their findings
+    await waitFor(() => expect(adds()).toHaveLength(5))
+    const preview = within(list).getByRole('region', { name: 'Findings' })
+    expect(await within(preview).findByText('Held from below')).toBeVisible()
+    expect(within(list).getByText('Covers 90 %')).toBeVisible()
     await expectNoAxeViolations()
 
     // the chamfer builds on the outline: unchecking the outline takes it out
     await user.click(within(ops).getByRole('checkbox', { name: '1 · Outline profile' }))
     expect(within(ops).getByRole('checkbox', { name: '3 · Edge chamfer' })).toBeDisabled()
     expect(within(ops).getByText(/Needs row 1/)).toBeVisible()
+    // the shown set comes off, the pocket alone goes on
+    await waitFor(() => expect(adds()).toHaveLength(7))
+    expect(undos).toEqual([adds()[0]!.gesture])
     await user.click(within(ops).getByRole('checkbox', { name: '1 · Outline profile' }))
+    await waitFor(() => expect(adds()).toHaveLength(12))
+    expect(undos).toHaveLength(2)
     await user.click(within(list).getByRole('button', { name: 'Add 3 operations' }))
     // DF546 (UX audit 3 M9): done: Compare on, the count, the findings, starter tools, Done
     expect(await within(list).findByText('3 operations added')).toBeVisible()
@@ -522,10 +542,11 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
     )
     await user.click(within(list).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /Recreate/ })).toBeNull())
+    // Add kept the last preview: nothing sent again, nothing cancelled
+    expect(adds()).toHaveLength(12)
+    expect(undos).toHaveLength(2)
 
-    const sent = bridge.calls.filter((c) =>
-      /^design\.(shape\.import|profile\.add|pocket\.add|chamfer\.add)$/.test(c.name),
-    )
+    const sent = adds().slice(7)
     expect(sent.map((c) => c.name)).toEqual([
       'design.shape.import',
       'design.profile.add',
@@ -534,7 +555,73 @@ describe('the model dialog and Recreate operations… (IM9)', () => {
       'design.chamfer.add',
     ])
     expect(new Set(sent.map((c) => c.gesture)).size).toBe(1)
-    expect(sent[3]!.args).toMatchObject({ shape: { shapeId: 'sh2' }, center: ['5', '6'] })
+    expect(sent[3]!.args).toMatchObject({ shape: { shapeId: 'sh5' }, center: ['5', '6'] })
     expect(sent[4]!.args).toMatchObject({ edgeOf: 'op-design.profile.add' })
+  })
+  // DF591: Close takes the preview off the part (the gesture is cancelled, not kept)
+  it('Recreate operations… Close cancels the preview; a refused row shows the error and no Add', async () => {
+    const { bridge, user } = await renderWindow()
+    bridge.handle('design.reference.import', (args) =>
+      (args as { preview?: boolean }).preview === true
+        ? { ok: true, value: { sourceUnit: 'mm', bodies: [BODIES[0]], warnings: [] }, revision: 1 }
+        : {
+            ok: true,
+            value: {
+              referenceId: 'ref-1',
+              referenceIds: ['ref-1'],
+              sourceUnit: 'mm',
+              bodies: [{ ...BODIES[0], referenceId: 'ref-1' }],
+              warnings: [],
+            },
+            revision: 2,
+          },
+    )
+    bridge.handle('design.reference.find', () => ({ ok: true, value: FOUND, revision: 2 }))
+    bridge.handle('design.shape.import', () => ({
+      ok: true,
+      value: { shapeIds: ['sh1'], section: { shapes: [{ placeAt: { center: [5, 6] } }] } },
+      revision: 3,
+    }))
+    bridge.handle('design.profile.add', () => ({
+      ok: true,
+      value: { operationId: 'op-profile' },
+      revision: 4,
+    }))
+    bridge.handle('design.chamfer.add', () => ({
+      ok: true,
+      value: { operationId: 'op-chamfer' },
+      revision: 4,
+    }))
+    bridge.handle('design.pocket.add', () => ({
+      ok: false,
+      error: { code: 'input.malformed', message: 'stub', issues: [], frames: [] },
+      retryable: false,
+    }))
+    const undos: string[] = []
+    bridge.handle('history.undo', (args) => {
+      undos.push((args as { gesture: string }).gesture)
+      return { ok: true, value: { entrySeq: undos.length }, revision: 5 }
+    })
+    bridge.setFileChoice({ import: STEP })
+    act(() => bridge.emitMenu('file.import'))
+    await screen.findByRole('region', { name: 'Bodies' })
+    const dialog = screen.getByRole('dialog', { name: 'Import two-bodies.step' })
+    await user.click(within(dialog).getByRole('button', { name: 'Import and recreate…' }))
+    const list = await screen.findByRole('dialog', { name: 'Recreate operations · two-bodies' })
+    // the pocket is refused: what was sent comes off, Add is off
+    expect(await within(list).findByText('The suggestions could not be previewed.')).toBeVisible()
+    expect(within(list).getByRole('button', { name: 'Add 3 operations' })).toBeDisabled()
+    const gesture = bridge.calls.find((c) => c.name === 'design.profile.add')!.gesture
+    expect(undos).toEqual([gesture])
+    // without the pocket the preview stands; Close takes it off
+    const ops = within(list).getByRole('region', { name: 'Suggested operations' })
+    await user.click(within(ops).getByRole('checkbox', { name: '2 · Pocket' }))
+    await waitFor(() =>
+      expect(bridge.calls.filter((c) => c.name === 'design.chamfer.add')).toHaveLength(1),
+    )
+    const shown = bridge.calls.filter((c) => c.name === 'design.chamfer.add')[0]!.gesture
+    expect(within(list).getByRole('button', { name: 'Add 2 operations' })).toBeEnabled()
+    await user.click(within(list).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(undos).toEqual([gesture, shown]))
   })
 })

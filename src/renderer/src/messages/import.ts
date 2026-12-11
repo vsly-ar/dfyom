@@ -181,7 +181,8 @@ export const importMessages = {
   recreate: {
     title: (name: string) => `Recreate operations · ${name}`,
     description:
-      'Suggested from the model, in cut order. Check the ones to add; they are added in one undo step.',
+      'Suggested from the model, in cut order. The checked ones show on the part; Add keeps them in one undo step, Close takes them off.',
+    about: 'About Recreate operations',
     reading: 'Reading the model from both faces…',
     failed: 'The model could not be read.',
     operations: 'Suggested operations',
@@ -211,14 +212,18 @@ export const importMessages = {
       notch: 'Notch',
       unrecognised: 'Not recognised',
     } as Record<string, string>,
+    /** DF591: a label, its meaning under (i). */
     coverage: (recognised: number, removed: number) =>
-      removed <= 0
-        ? 'Nothing to remove.'
-        : `The suggestions remove ${Math.round((100 * recognised) / removed)} % of the material the model removes.`,
+      removed <= 0 ? 'Nothing to remove' : `Covers ${Math.round((100 * recognised) / removed)} %`,
+    coverageLabel: 'Coverage',
+    coverageHint:
+      'The share of the material the model removes that the suggestions cut, all rows counted.',
     add: (n: number) => (n === 1 ? 'Add 1 operation' : `Add ${n} operations`),
     adding: 'Adding…',
-    added: (n: number) =>
-      `Added ${plural(n, 'operation', 'operations')}. Compare with the reference to see what is left.`,
+    /** DF591: the preview on the part. */
+    previewing: 'Previewing…',
+    previewFailed: 'The suggestions could not be previewed.',
+    previewKept: 'Preview kept · another change came after it',
     addFailed: 'The operations could not be added.',
     close: 'Close',
   },

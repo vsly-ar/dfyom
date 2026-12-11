@@ -12,6 +12,9 @@ export const recreateMessages = {
   /** (i) under the heading: where the findings come from and what to do. */
   findingsHint:
     'Design checks of the operations just added. Fix them in the inspector, or undo the add (one step).',
+  /** (i) under the heading while the checked rows are previewed (DF591). */
+  previewHint:
+    'Design and geometry checks of the checked suggestions, as they sit on the part now. Uncheck a row, or fix it after Add.',
   /** No finding on the added operations. */
   noFindings: 'No findings',
   /** The library has no tools: one action adds the starter set. */
