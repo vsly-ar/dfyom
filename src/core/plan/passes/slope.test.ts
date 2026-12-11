@@ -100,6 +100,39 @@ describe('sloped floors in the plan (DF280)', () => {
     ).toEqual([])
   }, 180_000)
 
+  it('DF572 breakout: a 45° bevel through the bottom stops 0.5 mm below it, finished above it', async () => {
+    // 40 × 16 at the back edge (v 34 … 50), 10 deep at v = 34, 45°: the plane meets the 20 mm
+    // bottom at v = 44 and runs out below it to the back edge
+    const { ops, update, feeds, toolpath, ids, warnings } = await sloped(
+      [{ center: ['40', '42'], length: '40', width: '16', depth: '10', angle: '45°' }],
+      [ball('3')],
+    )
+    const pocket = ops()[0]!
+    await update(pocket.id, { passes: [{ type: 'slope', tool: ids[1], feeds }] })
+    const rough = toolpath(pocket.id)
+    const finish = toolpath(decorPlanOperationId(pocket.id, 'slope'))
+    const lowest = (tp: Toolpath) =>
+      Math.min(...tp.passes.flatMap((p) => p.moves).map((m) => (m.kind === 'drill' ? 0 : m.to[2])))
+    // the clearing's last level is the breakout floor, the finish's tip never below it
+    expect(lowest(rough)).toBeCloseTo(-20.5, 6)
+    expect(lowest(finish)).toBeGreaterThanOrEqual(-20.5 - 1e-6)
+    const f = new Field(0.1, [80, 50])
+    f.sweep(rough, toolOf(rough))
+    f.sweep(finish, toolOf(finish))
+    let gouge = Infinity
+    let through = -Infinity
+    for (let u = 24.05; u < 56; u += 0.1) {
+      for (let v = 34.05; v < 44; v += 0.1) gouge = Math.min(gouge, f.at(u, v) - (-10 - (v - 34)))
+      for (let v = 44.55; v < 50; v += 0.1) through = Math.max(through, f.at(u, v))
+    }
+    // never below the plane; past the breakout line cut through the bottom
+    expect(gouge).toBeGreaterThanOrEqual(-0.01)
+    expect(through).toBeLessThanOrEqual(-20 + 1e-6)
+    expect(
+      warnings().filter((w) => w.planOperationId?.startsWith(pocket.id) && w.severity === 'error'),
+    ).toEqual([])
+  }, 180_000)
+
   it('the tool rules: a flat end mill refused, a V-bit off the slope a warning', async () => {
     const { s, planId, ops, update, feeds, ids, warnings } = await sloped(
       [{ center: ['40', '25'], length: '40', width: '16', depth: '1', angle: '20°' }],
