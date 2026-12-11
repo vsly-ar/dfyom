@@ -25,7 +25,9 @@
 // when to frame it (docs/modes/run-simulation.md#implementation-sm4b). SM7: its colour mode and,
 // for Deviation, the simulated plan's part on its grid (#implementation-sm7). Hardening DF198
 // BH2: the bed's holes in the machine frame (run-bed.ts, docs/modes/bed-hole-pattern.md#2-see-the-bed);
-// BH5: the holes carrying a bolt filled (#implementation-notes-bh5).
+// BH5: the holes carrying a bolt filled (#implementation-notes-bh5). Hardening DF561: the scene
+// posed for the run's setup as it sits on the machine, with its chip, as in Plan (DF560,
+// docs/modes/plan-v0.2.md#the-setup-as-it-sits-on-the-machine-df560).
 // `null` outside run mode. Doc: docs/conventions/ui.md#viewport-task-35 (run scene),
 // docs/modes/run.md#run-an-external-g-code-file-df93
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -60,6 +62,7 @@ import { useInProcessStock } from '../plan/useInProcessStock'
 import { activeJob, isConnected } from './machine-state'
 import { loadPlanDTO } from '../../../../core/plan/plan'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
+import { setupPose } from '../plan/plan-scene-pose'
 import { machineBedHoles, planRunInfo, setupClearance, setupPlacement } from './plan-info'
 import { runBedOverlay } from './run-bed'
 import { boltHoles } from '../../../../core/plan/workholding/bed-bolts'
@@ -441,18 +444,27 @@ export function useRunScene(mode: AppMode): RunScene | null {
   }, [infoShow, envelope, toolSetter])
   // DF135 C5: the material left after the plan's already-cut operations (a file run has no plan)
   const inProcessStock = useInProcessStock(plan, active)
-  // SM-10e: a tilted setup's fixture under the stock
-  const fixture = useMemo(() => {
+  // SM-10e: a tilted setup's fixture under the stock; DF561: the setup as it sits on the machine
+  // (Plan's DF560 pose and chip, plan-scene-pose.ts)
+  const { fixture, posed } = useMemo((): {
+    fixture?: ReturnType<typeof fixtureGlyph>
+    posed?: ReturnType<typeof setupPose>
+  } => {
     const setup = plan && runSetupId ? plan.setups.find((s) => s.id === runSetupId) : undefined
-    if (plan === undefined || setup?.plane === undefined) return undefined
+    if (plan === undefined || setup === undefined) return {}
     const loaded = loadPlanDTO(plan, units, 'run fixture')
-    if (loaded.isErr()) return undefined
+    if (loaded.isErr()) return {}
     const s = loaded.unwrap().stock
-    return fixtureGlyph(setup, plan.design.part.planes, {
+    const size = {
       length: s.length.canonical,
       width: s.width.canonical,
       thickness: s.thickness.canonical,
-    })
+    }
+    return {
+      fixture:
+        setup.plane === undefined ? undefined : fixtureGlyph(setup, plan.design.part.planes, size),
+      posed: setupPose(plan, setup, size),
+    }
   }, [plan, runSetupId, units])
   // DF227 SM4: the simulated stock at its pose and its findings (docs/modes/run-simulation.md#implementation-sm4)
   const simStore = useSimStockStore()
@@ -593,6 +605,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(workholding.ghostInside ? { ghostColliding: true } : {}),
             ...(inProcessStock === undefined ? {} : { inProcessStock }),
             ...(fixture === undefined ? {} : { fixture }),
+            ...(posed === undefined ? {} : { pose: posed.pose, poseLabel: posed.label }),
             ...(simStock === undefined ? {} : { simStock }),
             ...(simFindings === undefined ? {} : { simFindings }),
             ...(simBox === undefined ? {} : { simBox }),
@@ -618,6 +631,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       workholding,
       inProcessStock,
       fixture,
+      posed,
       simStock,
       simFindings,
       simBox,

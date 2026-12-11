@@ -711,6 +711,9 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   // ── Run both setups on the virtual machine at Max, the setup change between ──────────────
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  // DF561: Run's scene shows the Bottom setup as it sits on the machine, as Plan does (DF560)
+  await expect(viewport).toHaveAttribute('data-pose-up', '-z')
+  await expect(viewport.getByTestId('pose-chip')).toHaveText('Setup 1 · Bottom up')
   const machine = page.getByRole('group', { name: 'Machine' })
   // a serial port is the default connection (DF101): choose the virtual machine
   await navigator.getByRole('radio', { name: 'Simulation' }).click()
@@ -805,6 +808,11 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
     startedAtToolChange[i + 1] = /tool change/.test((await start.textContent()) ?? '')
     await start.click()
     await expect(change).toBeHidden()
+    // DF561: the Top setup is drawn as Design draws it, no chip
+    if (next === 'Top') {
+      await expect(viewport).not.toHaveAttribute('data-posed', '')
+      await expect(viewport.getByTestId('pose-chip')).toHaveCount(0)
+    }
   }
   await expect(page.getByRole('dialog', { name: /^Setup change/ })).toHaveCount(0)
   await expect(machine.getByText('Idle')).toBeVisible()
