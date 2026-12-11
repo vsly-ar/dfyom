@@ -223,7 +223,7 @@ const machineTips: Readonly<Record<string, HelpTip>> = {
   })),
   ...axisTips('acceleration', 120, 'acceleration', (a) => ({
     what: `How quickly ${a} speeds up and slows down.`,
-    why: 'Run-time estimates follow it the way GRBL plans moves. All three axes or none.',
+    why: 'Used for time estimates and the virtual machine, the way GRBL plans moves. All three axes or none.',
     typical: '100–500 mm/s², Z often lower · GRBL’s 10 mm/s² is a placeholder',
     unset: '200 mm/s² (Z 100) assumed',
   })),
@@ -1106,6 +1106,8 @@ export const libraryMessages = {
     acceleration: 'Acceleration (mm/s²)',
     accelerationAxis: (axis: string) => `Acceleration ${axis}`,
     accelerationAll: 'Set the acceleration of all three axes, or of none.',
+    /** DF562: an empty acceleration field shows what is assumed (DF570's `ASSUMED_ACCELERATION`). */
+    accelerationAssumed: (value: number) => `Assumed: ${value}`,
     motion: 'Motion planning',
     junctionDeviation: 'Junction deviation',
     arcTolerance: 'Arc tolerance',

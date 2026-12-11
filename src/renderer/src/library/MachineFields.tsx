@@ -1,11 +1,13 @@
 // The machine form, shared by the Library window's editor (`full`: adds acceleration, motion
 // planning `$11`/`$12`, steps per mm and notes, in three tabs Machine / Motion / Spindle, DF110)
-// and the quick "New machine…" dialog (`quick`: the v0.1 fields and the Z height of DF68, no tabs).
+// and the quick "New machine…" dialog (`quick`: the v0.1 fields, the Z height of DF68 and, since
+// DF562, the acceleration with DF570's assumed value as its placeholder; no tabs).
 // The Spindle tab ends with the holder (collet nut and body, DF132 H1), in the full form only.
 // GRBL controller and manual tool change are fixed values (library.md#machine).
 // Docs: docs/conventions/ui-library-window.md#layout, L4;
 // docs/conventions/inspector-layout.md#per-inspector-target-layout
 import { useId } from 'react'
+import { ASSUMED_ACCELERATION } from '../../../core/toolpath/motion-time'
 import {
   HOMING_CORNERS,
   PROBE_KINDS,
@@ -179,7 +181,7 @@ export function MachineFields({
     value: QuantityDTO | undefined,
     icon: FieldIconName,
     onValue: (v: QDto<K> | undefined) => void,
-    opts: { optional?: boolean } = {},
+    opts: { optional?: boolean; placeholder?: string } = {},
   ) => (
     <QuantityField
       key={field}
@@ -194,6 +196,7 @@ export function MachineFields({
       info={tips[field]}
       code={codeOf(field)}
       optional={opts.optional ?? false}
+      placeholder={opts.placeholder}
       onChange={onValue}
     />
   )
@@ -216,11 +219,15 @@ export function MachineFields({
       ),
     )
 
-  /** An optional all-or-none group of three scalar axes (acceleration, steps per mm). */
+  /**
+   * An optional all-or-none group of three scalar axes (acceleration, steps per mm); DF562: an
+   * empty axis shows `placeholder` (acceleration: the value assumed without one).
+   */
   const scalarAxes = (
     field: 'acceleration' | 'stepsPerMm',
     title: string,
     label: (axis: string) => string,
+    placeholder?: (axis: number) => string,
   ) => (
     <InspectorGroup title={title}>
       {AXES.map((a) =>
@@ -232,7 +239,9 @@ export function MachineFields({
           values[field]?.[a],
           AXIS_ICON[a],
           (v) => set({ [field]: { ...values[field], [a]: v } }),
-          { optional: true },
+          placeholder === undefined
+            ? { optional: true }
+            : { optional: true, placeholder: placeholder(AXES.indexOf(a)) },
         ),
       )}
       {messages(field).map((e) => (
@@ -253,6 +262,11 @@ export function MachineFields({
     <InspectorGroup title={m.maxFeed}>
       {axes('maxFeedRate', 'feedRate', m.maxFeedAxis)}
     </InspectorGroup>
+  )
+  // DF562: acceleration in both the editor and the New machine dialog, empty = DF570's assumed
+  // value (the placeholder)
+  const acceleration = scalarAxes('acceleration', m.acceleration, m.accelerationAxis, (i) =>
+    m.accelerationAssumed(ASSUMED_ACCELERATION[i]!),
   )
   // DF68: the Z headroom estimate's distances, in both variants (a safety check)
   const zHeight = (
@@ -756,6 +770,7 @@ export function MachineFields({
         {name}
         {travel}
         {maxFeed}
+        {acceleration}
         {zHeight}
         {spindleGroup}
         {rigidity}
@@ -800,7 +815,7 @@ export function MachineFields({
   const motionTab = (
     <div className={styles['tabBody']}>
       {maxFeed}
-      {scalarAxes('acceleration', m.acceleration, m.accelerationAxis)}
+      {acceleration}
       <InspectorGroup title={m.motion}>
         {q(
           'junctionDeviation',

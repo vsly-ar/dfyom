@@ -88,6 +88,15 @@ describe('New machine', () => {
     ).toHaveAccessibleDescription(/With Z homed, from the collet nut face/)
     await fill(t, dialog, 'Spindle nose to table', '125')
     await fill(t, dialog, 'Spoilboard thickness', '12')
+    // DF562: acceleration, empty with the assumed value shown (DF570), all three axes or none
+    const accel = (a: string) =>
+      within(dialog).getByLabelText(`Acceleration ${a}`, { selector: 'input' })
+    expect(accel('X')).toHaveValue('')
+    expect(accel('X')).toHaveAttribute('placeholder', 'Assumed: 200')
+    expect(accel('Z')).toHaveAttribute('placeholder', 'Assumed: 100')
+    await fill(t, dialog, 'Acceleration X', '300')
+    await fill(t, dialog, 'Acceleration Y', '300')
+    await fill(t, dialog, 'Acceleration Z', '150')
     await t.user.click(within(dialog).getByRole('button', { name: 'Add machine' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New machine' })).toBeNull())
 
@@ -106,6 +115,7 @@ describe('New machine', () => {
       toolChanger: 'none',
       noseToTable: '125',
       spoilboardThickness: '12',
+      acceleration: { x: '300', y: '300', z: '150' },
     })
     await waitFor(() =>
       expect(within(t.start()).queryByText(/The machine library is empty/)).toBeNull(),
