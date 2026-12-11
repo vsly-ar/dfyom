@@ -136,6 +136,8 @@ Findings in `plan.warning.list` (`plan.zRef`, `params.setupId`, `params.planOper
 
 "Cut away before the tool that uses it" is `cutAway`; a surface cut away **after** its tool run is fine (the tool has touched off already).
 
+`none` on an operation that has no tool (`plan.check` `noTool` or `plan.toolUnresolved`) is left out of the list (hardening DF543, UX audit 3 H3): with no tool there is nothing to touch off, and with the cuts before it toolless too no surface exists, so it only repeated the missing tool (a plan made before Add starter tools showed it on the tray's bottom pocket, on a facing's floor). `dropShadowedNoTool` in `tool-resolution.ts`.
+
 ## Agent API (compact)
 
 No new tool (the `tools/list` size budget, [llm-api.md](../architecture/llm-api.md#exposure-commands-and-queries-as-mcp-tools)); one argument on an existing command and one summary field:

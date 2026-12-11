@@ -245,16 +245,27 @@ function noFittingTool(
  * UX audit 2026-12-08 #2 (hardening DF298): one cause, one finding. An operation left without a
  * tool because no library tool fits (or none matches its locked design tool) has
  * `plan.toolUnresolved`, which names the limit; its `plan.check` `noTool` ("no tool assigned")
- * says the same less well and is dropped. In place.
+ * says the same less well and is dropped. DF543: so is its `plan.zRef` `none` ("no surface to
+ * touch off"), which a plan with no tools showed on a pocket on a facing's floor. In place.
  * Doc: docs/modes/plan-v0.2.md#tool-resolution-from-the-design-tool-field
  */
 export function dropShadowedNoTool(findings: PlanWarning[]): void {
   const unresolved = new Set(
     findings.filter((f) => f.code === 'plan.toolUnresolved').map((f) => f.planOperationId),
   )
-  if (unresolved.size === 0) return
+  // DF543 (UX audit 3 H3): an operation without a tool has nothing to touch off with (and the
+  // cuts before it, without tools too, leave no surface): its `plan.zRef` `none` repeats that
+  const toolless = new Set([
+    ...unresolved,
+    ...findings
+      .filter((f) => f.code === 'plan.check' && f.rule === 'noTool')
+      .map((f) => f.planOperationId),
+  ])
+  if (toolless.size === 0) return
   const keep = findings.filter(
-    (f) => !(f.code === 'plan.check' && f.rule === 'noTool' && unresolved.has(f.planOperationId)),
+    (f) =>
+      !(f.code === 'plan.check' && f.rule === 'noTool' && unresolved.has(f.planOperationId)) &&
+      !(f.code === 'plan.zRef' && f.rule === 'none' && toolless.has(f.planOperationId)),
   )
   findings.splice(0, findings.length, ...keep)
 }

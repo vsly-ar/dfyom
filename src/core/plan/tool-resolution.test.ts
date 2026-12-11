@@ -11,6 +11,7 @@ import type { PlanWarning } from './checks'
 import { drill6, expectUndoRedo, planSetup, stale, type PlanSetup } from './plan.fixture'
 import type { PlanDTO, PlanOperationDTO } from './plan.dto'
 import { flatOperation } from './passes/persisted'
+import { dropShadowedNoTool } from './tool-resolution'
 
 const allOps = (p: PlanDTO) => p.setups.flatMap((x) => x.operations)
 const planOp = (p: PlanDTO, designId: string): PlanOperationDTO =>
@@ -327,5 +328,32 @@ describe('noFittingTool names the closest tool (DF541, UX audit 3 H4b)', () => {
     })
     expect(unfit!.params['needed']).toBeGreaterThan(30)
     expect(unfit!.message).toContain('the closest, Flat 6')
+  })
+})
+
+describe('dropShadowedNoTool (DF298, DF543)', () => {
+  const f = (code: PlanWarning['code'], rule: string, op: string): PlanWarning => ({
+    code,
+    rule,
+    severity: 'error',
+    message: '',
+    planOperationId: op,
+    params: {},
+  })
+  it("drops an operation's touch-off finding when it has no tool, not another's", () => {
+    const all = [
+      f('plan.check', 'noTool', 'a'),
+      f('plan.zRef', 'none', 'a'),
+      f('plan.toolUnresolved', 'noFittingTool', 'b'),
+      f('plan.check', 'noTool', 'b'),
+      f('plan.zRef', 'none', 'b'),
+      f('plan.zRef', 'none', 'c'),
+    ]
+    dropShadowedNoTool(all)
+    expect(all.map((x) => `${x.planOperationId} ${x.rule}`)).toEqual([
+      'a noTool',
+      'b noFittingTool',
+      'c none',
+    ])
   })
 })
