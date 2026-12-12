@@ -6,11 +6,11 @@
 // drift names the bed bolts it brings closer to the cut (`driftBolts`, the planned bolts).
 // Doc: docs/modes/stock-placement.md#ui-sketch, #how-it-is-set
 import { useMemo } from 'react'
-import { setupZero } from '../../../../core/plan/alignment'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
 import { driftBolts, placedBedBolts } from '../../../../core/run/run-bed-bolts'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import {
+  cornerZero,
   placementDrift,
   stockCorner,
   type PlacementDrift,
@@ -53,11 +53,12 @@ export function useStockCorner(): RunStockCorner | undefined {
     const loaded = loadedPlanOf(doc, plan)
     if (loaded === undefined) return undefined
     const setup = runSetup(plan, setupId)
-    const zero = setupZero(loaded, setup)
+    // DF620: the corner the placement checks measure to (a tilted setup's posed low side)
+    const zero = cornerZero(loaded, setup)
     const holding = setupWorkholding(setup, loaded)
     return {
       setup,
-      zero: [zero[0], zero[1]] as const,
+      zero,
       bolts: placedBedBolts(holding.items),
       stock: holding.stock,
     }

@@ -1,0 +1,117 @@
+// Hardening DF620/DF621: the stock follows the zero. After this window sets X and/or Y zero for a
+// plan setup (`RunState.zeroed`, any path: Zero buttons, Set X/Y zero and its probing, the
+// alignment step, the setup change, a quick slot, a restore), the setup's stock placement moves to
+// the corner Run measures on the zeroed axes (`plan.setup.placeFromZero`, one undo step "Move
+// stock to the new zero"), then the plan's toolpaths are generated again (`plan.toolpath.generate`,
+// incremental through the cache) so Plan's reach and travel checks (SP3, DF255) read the new
+// placement: a cut past the travel shows in Run's "Stock on the machine" and in Plan right after
+// zeroing, not first at Start. Zeros in quick succession (X, then Y) are one move (debounced).
+// Only where plan.setup.update may edit the placement (draft, settled design; SQ5) and not on a
+// tile copy: elsewhere the stock line's comparison stays as it was. No loop: a placement change
+// never sets a zero; only a zero this window set moves the placement.
+// Doc: docs/modes/stock-placement.md#the-stock-follows-the-zero-df620
+import { useEffect, useRef } from 'react'
+import { PLACE_FROM_ZERO } from '../../../../core/run/place-from-zero'
+import { travelMins } from '../../../../core/run/stock-corner'
+import type { ProjectDoc } from '../../../../core/project/document'
+import type { PreloadApi } from '../../../../shared/preload-api'
+import { useReplica, useShell } from '../../shell/ShellContext'
+import { allows } from '../plan/model'
+import { runSetup } from './plan-info'
+import { useRun, useRunStore, type RunStore, type StockMoved, type ZeroedXY } from './run-store'
+
+/** Zeros within this (ms) of each other move the placement once. */
+export const FOLLOW_DEBOUNCE_MS = 300
+
+/** The plan's toolpaths again (the cache keeps the unchanged ones); a refusal stays in Plan. */
+export async function regenerateToolpaths(bridge: PreloadApi, planId: string): Promise<void> {
+  await bridge.call('plan.toolpath.generate', { planId, skipErrors: true })
+}
+
+/** Moves the zeroed setup's placement to the measured corner; regenerates when it moved. */
+export async function followZero(
+  bridge: PreloadApi,
+  store: RunStore,
+  doc: ProjectDoc | undefined,
+  zeroed: Pick<ZeroedXY, 'planId' | 'setupId' | 'axes' | 'workZero'>,
+): Promise<boolean> {
+  const plan = doc?.plans[zeroed.planId]
+  if (plan === undefined || plan.setups.length === 0) return false
+  const setup = runSetup(plan, zeroed.setupId)
+  if (!allows(plan, PLACE_FROM_ZERO) || (setup.tile?.index ?? 0) > 0) return false
+  const st = store.getState().status
+  // the machine position is known (homed) and the travel's ends reported
+  if (st.connection.state !== 'open' || !st.homed || st.envelope === undefined) return false
+  const r = await bridge.call(PLACE_FROM_ZERO, {
+    planId: plan.id,
+    setupId: setup.id,
+    axes: [...zeroed.axes],
+    workZero: [...zeroed.workZero],
+    travelMin: travelMins(st.envelope),
+  })
+  if (!r.ok) return false
+  const v = r.value as { moved: boolean; before: StockMoved['before'] | null }
+  if (!v.moved) return false
+  store.getState().setStockMoved({
+    planId: plan.id,
+    setupId: setup.id,
+    axes: zeroed.axes,
+    before: v.before ?? undefined,
+  })
+  await regenerateToolpaths(bridge, plan.id)
+  return true
+}
+
+/** The chip's Undo: the placement before the move (absent axes cleared), then the toolpaths. */
+export async function undoStockMove(
+  bridge: PreloadApi,
+  store: RunStore,
+  moved: StockMoved,
+): Promise<boolean> {
+  const b = moved.before
+  const mm = (v: number | undefined) => (v === undefined ? null : `${v} mm`)
+  const r = await bridge.call('plan.setup.update', {
+    planId: moved.planId,
+    setupId: moved.setupId,
+    placement: b === undefined ? null : { x: mm(b.x), y: mm(b.y) },
+  })
+  if (!r.ok) return false
+  store.getState().setStockMoved(undefined)
+  await regenerateToolpaths(bridge, moved.planId)
+  return true
+}
+
+/** Mounted once per Run window (with the run dialogs). */
+export function useStockFollowsZero(): void {
+  const { bridge } = useShell()
+  const store = useRunStore()
+  const replica = useReplica()
+  const doc = useRef<ProjectDoc | undefined>(undefined)
+  doc.current = replica.status === 'open' ? replica.doc : undefined
+  const zeroed = useRun((s) => s.zeroed)
+  const pending = useRef<{ next: ZeroedXY; timer: ReturnType<typeof setTimeout> }>(undefined)
+  useEffect(() => {
+    if (zeroed === undefined) return
+    const p = pending.current
+    let next = zeroed
+    if (p !== undefined) {
+      clearTimeout(p.timer)
+      if (p.next.planId === zeroed.planId && p.next.setupId === zeroed.setupId)
+        // X then Y: one move over both axes, at the latest G54
+        next = { ...zeroed, axes: [...new Set([...p.next.axes, ...zeroed.axes])].sort() }
+      // another setup: the earlier zero moves its own setup now
+      else void followZero(bridge, store, doc.current, p.next)
+    }
+    const timer = setTimeout(() => {
+      pending.current = undefined
+      void followZero(bridge, store, doc.current, next)
+    }, FOLLOW_DEBOUNCE_MS)
+    pending.current = { next, timer }
+  }, [zeroed, bridge, store])
+  useEffect(
+    () => () => {
+      if (pending.current !== undefined) clearTimeout(pending.current.timer)
+    },
+    [],
+  )
+}

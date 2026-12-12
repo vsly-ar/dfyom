@@ -1,9 +1,12 @@
 // Stock placement in the real app (hardening DF198 SP4) on the virtual machine: a 288 mm board on
 // 300 mm of X travel. Plan: the setup inspector's On the machine places it at X 22.8 (the readout
-// says the right 10.8 mm is out of reach). Run: home, set X/Y zero at the stock corner, the
-// Position panel shows the stock corner from the travel's ends with the 7.2 mm difference from the
-// plan, "Save as the setup's placement" stores it: the placement equals G54 − travelMin, as
-// `run.status.get { planId, setupId }.stockCorner` says. Back in Plan, Take from Run is offered.
+// says the right 10.8 mm is out of reach). Run: home, set X/Y zero at the stock corner: the
+// placement follows the zero (DF620, "Stock moved"); Undo brings the typed X 22.8 back and the
+// Position panel shows the 7.2 mm difference from the plan, "Save as the setup's placement" stores
+// it: the placement equals G54 − travelMin, as `run.status.get { planId, setupId }.stockCorner`
+// says. DF621: X zero 10 mm before the travel's right end moves the stock there, the toolpaths are
+// generated again and "Cut past the X reach" shows before Start. Back in Plan, Take from Run is
+// offered.
 // Windows stay hidden (fixture). With DFYOM_SP4_SHOTS=<dir>: screenshots of both there.
 // Doc: docs/modes/stock-placement.md#ui-sketch, #slices
 import type { Page } from '@playwright/test'
@@ -32,7 +35,7 @@ interface PlanView {
   plan: { setups: { id: string; placement?: { x?: number; y?: number } }[] }
 }
 
-test('stock placement (DF198 SP4): typed in Plan, measured and saved from Run @plan @run', async ({
+test('stock placement (DF198 SP4, DF620): typed in Plan, follows the zero in Run @plan @run', async ({
   dfyom,
 }) => {
   test.setTimeout(180_000)
@@ -136,6 +139,12 @@ test('stock placement (DF198 SP4): typed in Plan, measured and saved from Run @p
   const line = runInspector.getByRole('region', { name: 'Stock on the machine' })
   // DF228 RL4: labels and values; what they mean is the (i)
   await expect(line.getByText('Stock corner X 30.000 Y 50.000 mm')).toBeVisible()
+  // DF620: the placement followed the zero (one move over both axes)
+  await expect(line.getByText('Stock moved')).toBeVisible()
+  await expect(line.getByText('Placement matches')).toBeVisible()
+  expect((await plan()).setups[0]!.placement).toEqual({ x: 30, y: 50 })
+  // Undo: the typed X 22.8 again, Y anywhere: the comparison and the save as before
+  await line.getByRole('button', { name: 'Undo' }).click()
   await expect(line.getByText('Planned X 22.800 mm · Y anywhere')).toBeVisible()
   await expect(line.getByRole('status')).toContainText(
     'The stock sits 7.200 mm further right than planned',
@@ -155,6 +164,25 @@ test('stock placement (DF198 SP4): typed in Plan, measured and saved from Run @p
   expect(placed.y).toBeCloseTo(st.workZero[1]! + 300, 3)
   expect(st.stockCorner).toEqual(placed)
   expect(placed).toEqual({ x: 30, y: 50 })
+
+  // ── DF621: X zero far right: the reach finding shows before Start ─────────────────────────
+  await call(page, 'run.machine.jog', { to: [-10, -250, -40], feed: 5000 })
+  await expect
+    .poll(async () => (await call<{ mpos: number[] }>(page, 'run.status.get')).mpos)
+    .toEqual([-10, -250, -40])
+  await idle()
+  await dro.getByRole('button', { name: 'Set X zero' }).click()
+  await expect.poll(async () => (await plan()).setups[0]!.placement).toEqual({ x: 290, y: 50 })
+  await expect(line.getByText('Cut past the X reach')).toBeVisible({ timeout: 30_000 })
+  await shot(page, 'df621-run')
+  // back to the corner for Plan's readout below
+  await call(page, 'run.machine.jog', { to: [-270, -250, -40], feed: 5000 })
+  await expect
+    .poll(async () => (await call<{ mpos: number[] }>(page, 'run.status.get')).mpos)
+    .toEqual([-270, -250, -40])
+  await idle()
+  await dro.getByRole('button', { name: 'Set X zero' }).click()
+  await expect.poll(async () => (await plan()).setups[0]!.placement).toEqual({ x: 30, y: 50 })
 
   // ── Plan: Take from Run is offered for this setup ─────────────────────────────────────────
   await page.getByRole('radio', { name: 'Plan' }).click()
