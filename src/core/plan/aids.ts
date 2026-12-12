@@ -26,6 +26,7 @@ import { setupFrame } from '../toolpath/wcs'
 import { AID, type AidDTO } from './alignment.dto'
 import type { PlanWarning } from './checks'
 import type { LoadedPlan } from './plan'
+import { portMemo } from '../geometry/2d/traps'
 import type { LengthDTO, PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 import { setupDirection, setupRotation } from './setups'
 
@@ -418,16 +419,14 @@ export function nextAidName(plan: PlanDTO, kind: AidDTO['kind'], skip = 0): stri
 
 // ── part outline and findings (S17) ───────────────────────────────────────────────────────────
 
-const geometryMemo = new WeakMap<LoadedPlan, PartGeometryInput | null>()
+// per plan and port; DF631: never a value made through a 2D-library trap
+const geometryMemo = portMemo<LoadedPlan, PartGeometryInput | undefined>()
 
-function geometry(plan: LoadedPlan, port?: Region2dPort): PartGeometryInput | undefined {
-  const hit = geometryMemo.get(plan)
-  if (hit !== undefined) return hit ?? undefined
-  const g = toGeometryInput(plan.part, plan.stock, port)
-  const value = g.isOk() ? g.unwrap() : null
-  geometryMemo.set(plan, value)
-  return value ?? undefined
-}
+const geometry = (plan: LoadedPlan, port?: Region2dPort): PartGeometryInput | undefined =>
+  geometryMemo(plan, port, () => {
+    const g = toGeometryInput(plan.part, plan.stock, port)
+    return g.isOk() ? g.unwrap() : undefined
+  })
 
 /**
  * The part's outline seen in `setup` (setup frame X/Y polygons): the loops of the closed through

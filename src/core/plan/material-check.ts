@@ -18,6 +18,7 @@ import { localStock, oppositeDirection } from '../geometry/face'
 import { chainBounds, type Region } from '../geometry/2d/model'
 import { regionContains } from '../geometry/2d/measure'
 import type { Region2dPort } from '../geometry/2d/port'
+import { keepUnlessTrapped } from '../geometry/2d/traps'
 import { frameMap, REWORK_MARGIN } from '../geometry/through-depth'
 import type { ProjectDoc } from '../project/document'
 import { ensureToolpath, planUpstream } from '../toolpath/generate'
@@ -254,10 +255,16 @@ function planStamps(plan: LoadedPlan, port: Region2dPort): PlanStamps {
   if (byPlan === undefined) stampCache.set(part, (byPlan = new Map()))
   const hit = byPlan.get(id)
   if (hit !== undefined) return hit
-  const stamps = asCutStamps(plan, port)
-  const got = { stamps, key: stamps.length === 0 ? '' : JSON.stringify(stamps), claims: new Map() }
-  byPlan.set(id, got)
-  return got
+  const into = byPlan
+  // DF631: never stamps made through a 2D-library trap
+  return keepUnlessTrapped(
+    port,
+    (): PlanStamps => {
+      const stamps = asCutStamps(plan, port)
+      return { stamps, key: stamps.length === 0 ? '' : JSON.stringify(stamps), claims: new Map() }
+    },
+    (got) => into.set(id, got),
+  )
 }
 
 /** A setup's as-cut claims and their identity (the links' and the finding's cache keys). */
@@ -283,9 +290,11 @@ export function setupClaims(
   const at = JSON.stringify([approachOf(frame), frame.rotation, frame.zero ?? null])
   const hit = cached.claims.get(at)
   if (hit !== undefined) return hit
-  const made = frameClaims(plan, frame, port, cached)
-  cached.claims.set(at, made)
-  return made
+  return keepUnlessTrapped(
+    port,
+    () => frameClaims(plan, frame, port, cached),
+    (made) => cached.claims.set(at, made),
+  )
 }
 
 function frameClaims(

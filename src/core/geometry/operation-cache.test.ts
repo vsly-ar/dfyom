@@ -14,6 +14,8 @@ import type { SolidKernel } from './solid-port'
 import { nodeRegion2d } from './2d/testing/node-wasm'
 import { regionPocket, scallopLoop, starRegion } from './testing/shape-regions'
 import { numberRegion } from './2d/place'
+import { rect } from './2d/testing/fixtures'
+import { trappingRegion2d } from './2d/testing/trapping'
 
 let kernel: SolidKernel
 const region2d = nodeRegion2d()
@@ -176,5 +178,20 @@ describe('OperationCache', () => {
     const tiny = new OperationCache(8)
     tiny.solids(operationKey(op('e'), stock), () => Ok(solids('e')))
     expect(tiny.size).toBe(0)
+    // DF631: an Ok build during which the 2D port trapped (a fallback swallowed it) is not kept
+    const t = trappingRegion2d()
+    const square = t.port.normalise([rect(0, 0, 10, 10, 1)]).unwrap()
+    const swallowing = () => {
+      builds++
+      return Ok(solids(t.port.offset(square, 1).isOk() ? 'f' : 'fallback'))
+    }
+    const keyF = operationKey(op('f'), stock)
+    const kept = new OperationCache()
+    t.trapIf(() => true)
+    expect(kept.solids(keyF, swallowing, t.port).unwrap().id).toBe('fallback')
+    expect(kept.size).toBe(0)
+    t.trapIf(undefined)
+    expect(kept.solids(keyF, swallowing, t.port).unwrap().id).toBe('f')
+    expect(kept.size).toBe(1)
   })
 })

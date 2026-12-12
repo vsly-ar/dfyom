@@ -7,6 +7,7 @@
  * Doc: docs/modes/split-parts.md#dfm-near-a-split, docs/modes/split-parts.md#implementation-4b
  */
 import type { Region2dPort } from '../../geometry/2d/port'
+import { keepable, trapCount } from '../../geometry/2d/traps'
 import { regionArea } from '../../geometry/2d/model'
 import { isLoopChamfer, isWallChamfer, type DfmWarning } from '../../geometry/model'
 import type { Library } from '../../library/library'
@@ -837,12 +838,15 @@ function geometricOf(
   const key = baseOf(loaded.dto)
   const hit = isFrozenRecord(key) ? geometricCache.get(key) : undefined
   if (hit !== undefined && hit.snapshots === loaded.snapshots && hit.port === port) return hit.value
+  const before = trapCount(port)
   const planned = planPieces(loaded, split, port)
   if (planned.isErr()) return undefined
   const value = {
     planned: planned.unwrap(),
     g: geometricDfm(loaded, split, planned.unwrap(), port),
   }
-  if (isFrozenRecord(key)) geometricCache.set(key, { snapshots: loaded.snapshots, port, value })
+  // DF631: never a value made through a 2D-library trap
+  if (isFrozenRecord(key) && keepable(port, before))
+    geometricCache.set(key, { snapshots: loaded.snapshots, port, value })
   return value
 }

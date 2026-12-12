@@ -14,6 +14,7 @@ import { toGeometryInput } from '../design/geometry-input'
 import type { Operation } from '../design/operation'
 import { SurfaceTable } from '../design/surfaces'
 import type { Region2dPort } from '../geometry/2d/port'
+import { keepable, keepUnlessTrapped, trapCount } from '../geometry/2d/traps'
 import type { Direction } from '../geometry/face'
 import type { OperationGeometry } from '../geometry/model'
 import { truthStackSource, type TruthBefore } from '../stock/region-stack'
@@ -47,6 +48,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
   if (byPort === undefined) memo.set(plan, (byPort = new Map()))
   let out = truth === undefined ? byPort.get(port) : undefined
   if (out === undefined) {
+    const before = trapCount(port)
     // the setup of every design operation, and its plan operation's place in the machining order
     // (the setups in order, each in its order)
     const setupOf = new Map<string, number>()
@@ -99,13 +101,18 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         through: visible(throughDepths(ops, input.stock, port, earlier(setupOf), asCut)),
         // openings count from the next setup on (the slug may still sit in its slot in its own)
         bands,
-        waste: (d) => {
-          if (!wastes.has(d)) wastes.set(d, faceWaste(input.operations, d, input.stock, port))
-          return wastes.get(d)
-        },
+        waste: (d) =>
+          wastes.has(d)
+            ? wastes.get(d)
+            : keepUnlessTrapped(
+                port,
+                () => faceWaste(input.operations, d, input.stock, port),
+                (w) => wastes.set(d, w),
+              ),
       }
     })
-    if (truth === undefined) byPort.set(port, out)
+    // DF631: never a value made through a 2D-library trap
+    if (truth === undefined && keepable(port, before)) byPort.set(port, out)
   }
   return out
 }

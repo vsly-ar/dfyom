@@ -26,6 +26,7 @@ import {
 import { ClipBoundary, clipLine } from '../../geometry/2d/clip-lines'
 import { orientRegion, translateRegion } from '../../geometry/2d/place'
 import type { Region2dPort } from '../../geometry/2d/port'
+import { keepUnlessTrapped } from '../../geometry/2d/traps'
 import type { Region } from '../../geometry/2d/model'
 import {
   blendSteps,
@@ -270,16 +271,20 @@ export function resolveEngraving(
   const key = readsKey(rec, shapes)
   const hit = cache.get(key)
   if (hit !== undefined) return hit
-  const r =
-    rec.fold === undefined
-      ? resolveUncached(rec, shapes, port).map((x) => connected(rec, x))
-      : resolveFolded(rec, rec.fold, shapes, port)
-  // a missing port is the caller's, not the record's: not cached
-  if (r.isOk() || port !== undefined) {
-    if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!)
-    cache.set(key, r)
-  }
-  return r
+  // DF631: never a resolution made through a 2D-library trap (nor its error)
+  return keepUnlessTrapped(
+    port,
+    () =>
+      rec.fold === undefined
+        ? resolveUncached(rec, shapes, port).map((x) => connected(rec, x))
+        : resolveFolded(rec, rec.fold, shapes, port),
+    (r) => {
+      // a missing port is the caller's, not the record's: not cached
+      if (r.isErr() && port === undefined) return
+      if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!)
+      cache.set(key, r)
+    },
+  )
 }
 
 function resolveUncached(

@@ -22,6 +22,7 @@ import type { ProjectDoc } from '../../project/document'
 import { Fields, invalid, load, PartArg, settle, shapeEnv, Src } from '../commands'
 import { DfmWarningSchema } from '../warnings'
 import { toGeometryInput } from '../geometry-input'
+import { keepable, trapCount } from '../../geometry/2d/traps'
 import { shapesOf } from '../operation'
 import {
   featureSpan,
@@ -221,6 +222,7 @@ export function followClones(draft: Draft<ProjectDoc>, ctx: CommandContext): App
         isFrozenRecord(record) &&
         key.every((x) => typeof x !== 'object' || Object.isFrozen(x))
       if (cacheable && sameKey(followed.get(record), key)) continue
+      const before = trapCount(ctx.services.region2d)
       const expanded = expandClones(c, {
         units: l.units,
         stock: l.stock,
@@ -238,7 +240,8 @@ export function followClones(draft: Draft<ProjectDoc>, ctx: CommandContext): App
         owned.unwrap().length === prevBlock.length &&
         owned.unwrap().every((o, i) => deepEqual(operationToDTO(o), operationToDTO(prevBlock[i]!)))
       if (same) {
-        if (cacheable) followed.set(record, key)
+        // DF631: never "in line" by an expansion made through a 2D-library trap
+        if (cacheable && keepable(ctx.services.region2d, before)) followed.set(record, key)
         continue
       }
       ops = [...ops.slice(0, span.ownedStart), ...owned.unwrap(), ...ops.slice(span.end)]

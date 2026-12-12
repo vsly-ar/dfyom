@@ -13,6 +13,7 @@ import { localStock } from '../../geometry/face'
 import { chainBounds, reverseLoop, signedArea, type Bounds2 } from '../../geometry/2d/model'
 import { regionContains } from '../../geometry/2d/measure'
 import type { Region2dPort } from '../../geometry/2d/port'
+import { portMemo } from '../../geometry/2d/traps'
 import type { OperationGeometry, PartGeometryInput, Vec2 } from '../../geometry/model'
 import { profileChain, tabCentres } from '../../geometry/outline'
 import { cutOffPieces, polygonContains, type CutOffSide } from '../../geometry/cut-off'
@@ -32,22 +33,17 @@ type Profile = Extract<OperationGeometry, { kind: 'profile' }>
 /** Slack for "the loop reaches the stock edge" (mm). */
 const EDGE = 1e-6
 
-const memo = new WeakMap<LoadedPlan, Map<Region2dPort | undefined, PartGeometryInput | null>>()
+const memo = portMemo<LoadedPlan, PartGeometryInput | null>()
 
-/** The plan's part as geometry input (memoised per plan and port; null when it does not map). */
-export function geometry(
+/**
+ * The plan's part as geometry input (memoised per plan and port, never through a 2D-library trap:
+ * DF631; null when it does not map).
+ */
+export const geometry = (
   plan: LoadedPlan,
   port: Region2dPort | undefined,
-): PartGeometryInput | null {
-  let byPort = memo.get(plan)
-  if (byPort === undefined) memo.set(plan, (byPort = new Map()))
-  if (!byPort.has(port))
-    byPort.set(
-      port,
-      toGeometryInput(plan.part, plan.stock, port).mapOr(null, (g) => g),
-    )
-  return byPort.get(port) ?? null
-}
+): PartGeometryInput | null =>
+  memo(plan, port, () => toGeometryInput(plan.part, plan.stock, port).mapOr(null, (g) => g))
 
 /** The setup's turn of its face frame (no zero: items are entered in the setup frame). */
 export function turnOf(setup: SetupDTO, input: PartGeometryInput): SetupWcs {

@@ -31,6 +31,7 @@ import {
 import type { PlanWarning } from './checks'
 import { planOpLabel } from './labels'
 import type { LoadedPlan } from './plan'
+import { portMemo } from '../geometry/2d/traps'
 import type { SetupDTO } from './plan.dto'
 import { setupCorner } from './setup-header'
 import { setupDirection, setupRotation } from './setups'
@@ -193,16 +194,14 @@ const kindOf = (
   return 'hole' in source ? 'hole' : 'edge' in source ? 'edge' : 'point'
 }
 
-const geometryMemo = new WeakMap<LoadedPlan, PartGeometryInput | null>()
+// per plan and port; DF631: never a value made through a 2D-library trap
+const geometryMemo = portMemo<LoadedPlan, PartGeometryInput | undefined>()
 
-function geometry(plan: LoadedPlan, port?: Region2dPort): PartGeometryInput | undefined {
-  const hit = geometryMemo.get(plan)
-  if (hit !== undefined) return hit ?? undefined
-  const g = toGeometryInput(plan.part, plan.stock, port)
-  const value = g.isOk() ? g.unwrap() : null
-  geometryMemo.set(plan, value)
-  return value ?? undefined
-}
+const geometry = (plan: LoadedPlan, port?: Region2dPort): PartGeometryInput | undefined =>
+  geometryMemo(plan, port, () => {
+    const g = toGeometryInput(plan.part, plan.stock, port)
+    return g.isOk() ? g.unwrap() : undefined
+  })
 
 /** Where the source is in the part frame, or nothing when it is missing. */
 function locate(plan: LoadedPlan, source: AlignmentSourceDTO, port?: Region2dPort): Located {
@@ -320,7 +319,8 @@ function placePoints(
   })
 }
 
-const memo = new WeakMap<LoadedPlan, Map<string, SetupAlignment>>()
+// per plan, port and setup; DF631: never a value made through a 2D-library trap
+const memo = portMemo<LoadedPlan, SetupAlignment>()
 
 /**
  * The setup's zero and its points' expected positions (setup frame and WCS), with the
@@ -332,10 +332,10 @@ export function setupAlignment(
   setup: SetupDTO,
   port?: Region2dPort,
 ): SetupAlignment {
-  let bySetup = memo.get(plan)
-  if (bySetup === undefined) memo.set(plan, (bySetup = new Map()))
-  const hit = bySetup.get(setup.id)
-  if (hit !== undefined) return hit
+  return memo(plan, port, () => alignmentOf(plan, setup, port), setup.id)
+}
+
+function alignmentOf(plan: LoadedPlan, setup: SetupDTO, port?: Region2dPort): SetupAlignment {
   const raw = placePoints(plan, setup, setup.alignment ?? [], port)
   const z: SetupZeroDTO | undefined = setup.zero
   let zero: Vec2 = [0, 0]
@@ -351,14 +351,12 @@ export function setupAlignment(
       ? p
       : { ...p, wcs: [p.frame[0] - zero[0] || 0, p.frame[1] - zero[1] || 0] as Vec2 },
   )
-  const out: SetupAlignment = {
+  return {
     setupId: setup.id,
     zero,
     ...(zeroPoint === undefined ? {} : { zeroPoint }),
     points,
   }
-  bySetup.set(setup.id, out)
-  return out
 }
 
 /** A source the setup may use, with its default name and setup-frame X/Y (mm). */

@@ -6,7 +6,7 @@ import { Ok } from '../../../shared/result'
 import { expectErrCode } from '../../../shared/testing/result'
 import { rect } from './testing/fixtures'
 import { trappingRegion2d } from './testing/trapping'
-import { guardRegion2dTraps, isRegion2dTrap } from './traps'
+import { guardRegion2dTraps, isRegion2dTrap, portMemo } from './traps'
 
 const t = trappingRegion2d()
 const square = () => t.port.normalise([rect(0, 0, 40, 30, 4)]).unwrap()
@@ -55,6 +55,32 @@ describe('2D library traps', () => {
     }
     const err = expectErrCode(guardRegion2dTraps(t.port, swallowing, 'test'), 'geometry.evaluation')
     expect(isRegion2dTrap(err)).toBe(true)
+    t.reset()
+  })
+})
+
+describe('portMemo (DF631)', () => {
+  it('keeps no value computed during a trap: the next read computes it again', () => {
+    t.reset()
+    const r = square()
+    const memo = portMemo<object, string>()
+    const key = {}
+    let computed = 0
+    const area = () => {
+      computed++
+      // a fallback that swallows the trap, as the plan memos' inputs do
+      return t.port.offset(r, 1).isOk() ? 'offset' : 'fallback'
+    }
+    t.trapIf(() => true)
+    expect(memo(key, t.port, area)).toBe('fallback')
+    t.trapIf(undefined)
+    expect(memo(key, t.port, area)).toBe('offset')
+    expect(memo(key, t.port, area)).toBe('offset')
+    expect(computed).toBe(2)
+    // per port and sub-key: no port is another entry, a sub-key too
+    expect(memo(key, undefined, () => 'none')).toBe('none')
+    expect(memo(key, t.port, () => 'other', 'b')).toBe('other')
+    expect(memo(key, t.port, area)).toBe('offset')
     t.reset()
   })
 })
