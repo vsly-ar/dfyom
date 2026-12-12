@@ -179,6 +179,18 @@ export const LoopChamferGeometrySchema = z.object({
       .readonly()
       .exactOptional(),
     pattern: z.literal(true).exactOptional(),
+    // EB3b: a stock face's outline
+    stock: z
+      .object({
+        sides: z.array(z.number().int().min(0).max(3)).readonly().exactOptional(),
+        cuts: z
+          .array(
+            z.object({ by: z.string(), shape: ShapeSchema, gone: z.enum(['inside', 'outside']) }),
+          )
+          .readonly()
+          .exactOptional(),
+      })
+      .exactOptional(),
   }),
   width: z.number(),
   angle: z.number(),

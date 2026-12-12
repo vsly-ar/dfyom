@@ -14,7 +14,13 @@ import type { Issue, IssuePath } from '../../shared/errors/app-error'
 import { parseWith } from '../../shared/parse'
 import { collect, None, Ok, Some, type AppResult, type Option } from '../../shared/result'
 import { loopChamferEdgeLoops } from '../geometry/outline'
-import { isLoopChamfer, type ChamferGeometry, type DfmWarning } from '../geometry/model'
+import {
+  isLoopChamfer,
+  type ChamferGeometry,
+  type DfmWarning,
+  type LoopChamferGeometry,
+} from '../geometry/model'
+import { stockEdgeCutBy, stockEdgeLeft } from '../geometry/stock-edge'
 import { quantityDto, quantityFromDTO } from '../library/item'
 import type { Quantity } from '../quantity/quantity'
 import type {
@@ -25,7 +31,14 @@ import type {
   SpanGeometry,
 } from './feature'
 import { FeatureDtoSchema, type FeatureDTO } from './feature.dto'
-import { chamferEdgeKind, type EdgeSide, type Operation } from './operation'
+import {
+  chamferEdgeKind,
+  chamferEdgeKindOf,
+  isStockEdgeId,
+  STOCK_EDGE_FACES,
+  type EdgeSide,
+  type Operation,
+} from './operation'
 import { OperationIdSchema } from './part.dto'
 import { chamferFaces } from './validate'
 
@@ -35,8 +48,9 @@ export type EdgeBreakForm = (typeof EDGE_BREAK_FORMS)[number]
 
 /**
  * One target edge (EB-D): an earlier operation's edge, narrowed to loops (E4a) or, for a groove,
- * to the wall that stays (DF147). `n` numbers its owned chamfer (`edge<n>`), stable while the
- * target stays, so its plan record and tool lock survive edits to the others.
+ * to the wall that stays (DF147); or (EB3b) a stock face's outline (`edgeOf` `stock.top`,
+ * `stock.bottom`), narrowed to single sides. `n` numbers its owned chamfer (`edge<n>`), stable
+ * while the target stays, so its plan record and tool lock survive edits to the others.
  */
 export interface EdgeBreakTarget {
   readonly n: number
@@ -45,6 +59,8 @@ export interface EdgeBreakTarget {
   readonly loops: Option<readonly number[]>
   /** A groove's side that stays (a Line, a profile `on`); None for any other edge. */
   readonly edgeSide: Option<EdgeSide>
+  /** EB3b: a stock outline's sides (0–3: front, right, back, left); None = the whole outline. */
+  readonly sides: Option<readonly number[]>
 }
 
 export interface EdgeBreak extends FeatureBase {
@@ -61,11 +77,18 @@ export interface EdgeBreak extends FeatureBase {
 
 // ── record ─────────────────────────────────────────────────────────────────────────────────
 
+/** An operation, or (EB3b) a stock face whose outline is the edge. */
+export const EdgeOfSchema = z.union([OperationIdSchema, z.enum(STOCK_EDGE_FACES)])
+
+/** EB3b: a stock outline's sides, each once, ascending. */
+export const SidesSchema = z.array(z.number().int().min(0).max(3)).min(1).max(4)
+
 const TargetDtoSchema = z.object({
   n: z.number().int().min(1).max(9999),
-  edgeOf: OperationIdSchema,
+  edgeOf: EdgeOfSchema,
   loops: z.array(z.number().int().nonnegative()).min(1).optional(),
   edgeSide: z.enum(['left', 'right']).optional(),
+  sides: SidesSchema.optional(),
 })
 
 const EdgeBreakDtoSchema = FeatureDtoSchema.extend({
@@ -96,6 +119,7 @@ function edgeBreakFromDTO(raw: FeatureDTO): AppResult<EdgeBreak> {
         edgeOf: t.edgeOf,
         loops: t.loops === undefined ? None : Some([...t.loops]),
         edgeSide: t.edgeSide === undefined ? None : Some(t.edgeSide),
+        sides: t.sides === undefined ? None : Some([...t.sides]),
       })),
     }),
   )
@@ -116,6 +140,7 @@ function edgeBreakToDTO(e: EdgeBreak): FeatureDTO {
       edgeOf: t.edgeOf,
       ...(t.loops.isSome() ? { loops: [...t.loops.unwrap()] } : {}),
       ...(t.edgeSide.isSome() ? { edgeSide: t.edgeSide.unwrap() } : {}),
+      ...(t.sides.isSome() ? { sides: [...t.sides.unwrap()] } : {}),
     })),
   }
 }
@@ -130,6 +155,8 @@ function edgeBreakInvariants(e: EdgeBreak): Issue[] {
     if (ns.has(t.n))
       out.push({ path: ['targets', i, 'n'], rule: 'unique', message: 'a target number twice' })
     ns.add(t.n)
+    if (t.sides.isSome() && new Set(t.sides.unwrap()).size !== t.sides.unwrap().length)
+      out.push({ path: ['targets', i, 'sides'], rule: 'unique', message: 'a side twice' })
   })
   return out
 }
@@ -144,15 +171,21 @@ export const edgeRole = (n: number): string => `edge${n}`
  * refuse a new target): `missing` (no such operation before the edge break: removed, or moved
  * after it), `notEdge` (an operation without a chamfer edge: a facing, a chamfer), `side` (a
  * groove needs the side that stays, other edges have none), `face` (the edge is not on the edge
- * break's face, EB-C). Undefined: the target is chamfered.
+ * break's face, EB-C). Undefined: the target is chamfered. EB3b: a stock face's outline is on
+ * that face only, without a groove side; its sides only there.
  */
 export type TargetProblem = 'missing' | 'notEdge' | 'side' | 'face'
 
 export function targetProblem(
-  t: Pick<EdgeBreakTarget, 'edgeOf' | 'edgeSide'>,
+  t: Pick<EdgeBreakTarget, 'edgeOf' | 'edgeSide'> & Partial<Pick<EdgeBreakTarget, 'sides'>>,
   on: string,
   before: readonly Operation[],
 ): TargetProblem | undefined {
+  if (isStockEdgeId(t.edgeOf)) {
+    if (t.edgeSide.isSome()) return 'side'
+    return on === t.edgeOf ? undefined : 'face'
+  }
+  if (t.sides?.isSome() === true) return 'side'
   const edge = before.find((o) => o.id === t.edgeOf)
   if (edge === undefined) return 'missing'
   const kind = chamferEdgeKind(edge)
@@ -175,7 +208,7 @@ export function expandEdgeBreak(
   const out: ExpandedOperation[] = []
   for (const t of e.targets) {
     if (targetProblem(t, e.on, before) !== undefined) continue
-    const kind = chamferEdgeKind(before.find((o) => o.id === t.edgeOf))
+    const kind = chamferEdgeKindOf(t.edgeOf, before)
     out.push({
       role: edgeRole(t.n),
       operation: {
@@ -189,10 +222,17 @@ export function expandEdgeBreak(
         loops: kind === 'loop' ? t.loops : None,
         cornerLift: kind === 'loop' && e.cornerLift,
         edgeSide: kind === 'wall' ? t.edgeSide : None,
+        // EB3b: a stock outline's sides; every corner of it is convex (no corner lift)
+        sides: kind === 'stock' ? t.sides : None,
       },
     })
   }
   return out
+}
+
+/** "Stock top" for `stock.top` (EB3b messages); the id for anything else. */
+export function stockFaceName(id: string): string {
+  return id === 'stock.top' ? 'Stock top' : id === 'stock.bottom' ? 'Stock bottom' : id
 }
 
 // ── issues and findings ────────────────────────────────────────────────────────────────────
@@ -204,14 +244,15 @@ function edgeBreakFieldOf(role: string, path: IssuePath, e?: EdgeBreak): IssuePa
   if (head === 'depth') return ['width']
   const i = e?.targets.findIndex((t) => edgeRole(t.n) === role) ?? -1
   if (i < 0) return undefined
-  if (head === 'edgeOf' || head === 'loops' || head === 'edgeSide') return ['targets', i, head]
+  if (head === 'edgeOf' || head === 'loops' || head === 'edgeSide' || head === 'sides')
+    return ['targets', i, head]
   return undefined
 }
 
 const WHY: Readonly<Record<TargetProblem, string>> = {
   missing: 'it is not an earlier operation',
   notEdge: 'it has no edge to chamfer',
-  side: 'pick the side that stays again',
+  side: 'pick the side that stays again (a stock outline has sides, no side that stays)',
   face: 'its edge is not on this face',
 }
 
@@ -244,7 +285,7 @@ function edgeBreakWarnings(
   const out: DfmWarning[] = []
   e.targets.forEach((t, i) => {
     const edge = ops.find((o) => o.id === t.edgeOf)
-    const edgeName = edge?.name ?? t.edgeOf
+    const edgeName = edge?.name ?? stockFaceName(t.edgeOf)
     const problem = targetProblem(t, e.on, before)
     if (problem !== undefined) {
       out.push({
@@ -257,8 +298,33 @@ function edgeBreakWarnings(
       })
       return
     }
-    if (t.loops.isNone()) return
     const g = geometry.operations.find((o) => o.id === `${e.id}_${edgeRole(t.n)}`)
+    // EB3b: a stock outline whose chosen sides survive nowhere in the finished part (an outline
+    // profile cut the part out of it: its edge is in the offcut)
+    if (isStockEdgeId(t.edgeOf)) {
+      if (g?.kind !== 'chamfer' || !isLoopChamfer(g as ChamferGeometry)) return
+      const left = stockEdgeLeft(g as LoopChamferGeometry)
+      if (left.length > 0) return
+      const by = stockEdgeCutBy(g as LoopChamferGeometry)
+      const cutter = by === undefined ? undefined : ops.find((o) => o.id === by)
+      out.push({
+        code: 'dfm.edgeBreakStale',
+        severity: 'warning',
+        message: `${e.name}: ${edgeName}'s outline is in the offcut${cutter === undefined ? '' : ` of ${cutter.name}`}`,
+        operation: e.id,
+        parameter: `targets.${i}`,
+        params: {
+          name: e.name,
+          edgeOf: t.edgeOf,
+          edge: edgeName,
+          offcut: true,
+          ...(cutter === undefined ? {} : { by: cutter.id, cutter: cutter.name }),
+          target: i,
+        },
+      })
+      return
+    }
+    if (t.loops.isNone()) return
     if (g?.kind !== 'chamfer' || !isLoopChamfer(g as ChamferGeometry)) return
     const count = loopChamferEdgeLoops(g as Parameters<typeof loopChamferEdgeLoops>[0]).length
     const gone = t.loops.unwrap().filter((k) => k >= count)

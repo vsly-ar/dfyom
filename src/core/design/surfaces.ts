@@ -34,6 +34,7 @@ import { roundRadius, roundRadiusHolds } from './round'
 import {
   bottomEdgeFace,
   isGeneralShape,
+  isStockEdgeId,
   quantityParams,
   withParam,
   type Operation,
@@ -555,7 +556,12 @@ export function checkReferences(
   const dependants: Dependant[] = []
   for (const [i, op] of ops.entries()) {
     // a chamfer's edge is an operation, not a surface (design-v0.4.md § Chamfer operation, Order)
-    if (op.kind === 'chamfer' && !ops.slice(0, i).some((o) => o.id === op.edgeOf))
+    // EB3b: a stock face's outline is the stock's, always there
+    if (
+      op.kind === 'chamfer' &&
+      !isStockEdgeId(op.edgeOf) &&
+      !ops.slice(0, i).some((o) => o.id === op.edgeOf)
+    )
       dependants.push({ operationId: op.id, param: 'edgeOf', reference: op.edgeOf })
     const refs = operationReferences(op)
     if (refs.isErr()) return Err(refs.unwrapErr())

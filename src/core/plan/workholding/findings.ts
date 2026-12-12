@@ -1,13 +1,15 @@
 /**
  * Plan findings of workholding (WH-A–F): `plan.workholding.none` (info), `.clearanceLow` (error),
  * `.unmachined` (warning, one per operation, needs the 2D port), `.inPart` and `.partLoose` (warnings, W5,
- * `held.ts`), and on a setup's current toolpaths `.collision` (error), `.close` (warning) and
+ * `held.ts`), `.edgeHeld` (warning, EB3b: a stock outline's bevel lifted over an item), and on a
+ * setup's current toolpaths `.collision` (error), `.close` (warning) and
  * `.breakthrough` (error; DF132 H2: kind `holder` for the collet nut or spindle body), and
  * `plan.holder.unknown` (info: items, no holder on the machine and a tool without its own, H6).
  * Errors block `plan.export` and `run.job.start` of their setup (the export guard), never
  * toolpath generation.
  * Doc: docs/modes/workholding.md#collision-check
  */
+import { isStockEdgeId } from '../../design/operation'
 import type { Region2dPort } from '../../geometry/2d/port'
 import type { Toolpath } from '../../toolpath/model'
 import { toGeneratorInputs } from '../../toolpath/inputs'
@@ -619,6 +621,48 @@ export function unmachinedFindings(
 }
 
 /**
+ * `plan.workholding.edgeHeld` (EB3b, proposal-edge-finishes.md § Stock edges: Workholding): per
+ * stock outline bevel and item, the length of the edge the bevel lifts over (it stays sharp
+ * under the clamp): "8 mm of Stock top's edge stays sharp under Toe clamp 2: move the clamp in a
+ * second setup". Needs the 2D port; a mapping failure is left to the toolpath job.
+ */
+export function edgeHeldFindings(
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  port: Region2dPort,
+): PlanWarning[] {
+  const out: PlanWarning[] = []
+  for (const input of inputs) {
+    if (input.keepOut === undefined || input.kind !== 'chamfer') continue
+    const request = toGeneratorInputs(input, port)
+    if (request.isErr()) continue
+    const list = request.unwrap().held
+    if (list === undefined || list.length === 0) continue
+    const setup = plan.setups.find((s) => s.id === input.setup.id)
+    if (setup === undefined) continue
+    const h = setupWorkholding(setup, plan)
+    const edge = input.operations.find((o) => o.kind === 'chamfer' && isStockEdgeId(o.edgeOf))
+    const face =
+      edge?.kind === 'chamfer' && edge.edgeOf === 'stock.bottom' ? 'Stock bottom' : 'Stock top'
+    for (const held of list)
+      out.push({
+        code: 'plan.workholding.edgeHeld',
+        severity: 'warning',
+        message: `${mm(held.length)} mm of ${face}'s edge stays sharp under ${itemName(h, held.itemId)}: move the clamp in a second setup`,
+        planOperationId: input.planOperationId,
+        rule: 'edgeHeld',
+        params: {
+          setupId: input.setup.id,
+          itemId: held.itemId,
+          length: held.length,
+          ...(edge === undefined ? {} : { operationId: edge.id }),
+        },
+      })
+  }
+  return out
+}
+
+/**
  * Every workholding finding of the plan (or one setup): the static ones, `unmachined` with the
  * port, and the move check of each setup whose toolpaths are all current (`current` returns the
  * cached toolpath of an input, or undefined).
@@ -657,6 +701,8 @@ export function checkedWorkholdingFindings(
   if (port !== undefined) {
     const mine = inputs.filter((i) => setupId === undefined || i.setup.id === setupId)
     out.push(...unmachinedFindings(plan, mine, port))
+    // EB3b: a stock outline's bevel lifted over the workholding
+    out.push(...edgeHeldFindings(plan, mine, port))
     // AC7b: a widened adaptive roughing slot cut by its offset passes, and what narrowed it
     out.push(...widenFindings(plan, mine, current, port))
   }

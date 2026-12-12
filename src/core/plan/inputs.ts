@@ -12,6 +12,7 @@ import type { AppError } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import {
   chamferEdgeKind,
+  isStockEdgeId,
   roughingIdOf,
   roughingOwnerId,
   type Operation,
@@ -528,8 +529,11 @@ export function planOperationInputs(
     // AC7b: an adaptive through outside roughing profile widens its slot into the offcut, kept
     // out of the workholding and the aids
     const widening = !tilted && widens(e)
+    // EB3b: a stock outline's bevel lifts over the workholding
+    const stockEdge =
+      e.kind === 'chamfer' && e.ops.some((o) => o.kind === 'chamfer' && isStockEdgeId(o.edgeOf))
     const keepOutOf = (h: typeof holding): KeepOut | undefined =>
-      (e.kind === 'facing' || e.kind === 'pocket' || widening) && h.prisms.length > 0
+      (e.kind === 'facing' || e.kind === 'pocket' || widening || stockEdge) && h.prisms.length > 0
         ? {
             zones: h.prisms.map((p) => ({
               itemId: p.itemId,

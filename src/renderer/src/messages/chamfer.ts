@@ -124,6 +124,13 @@ export const chamferMessages = {
     pickDone: 'Esc to finish',
     pickLoop: (name: string, extra?: string) => (extra === undefined ? name : `${name} · ${extra}`),
     bottom: 'bottom',
+    /** EB3b: a stock face's outline ("Stock top · outline") and its sides ("Stock top · front"). */
+    stockFace: { 'stock.top': 'Stock top', 'stock.bottom': 'Stock bottom' } as Record<
+      string,
+      string
+    >,
+    outline: 'outline',
+    stockSides: ['front', 'right', 'back', 'left'] as readonly string[],
     pickTaken: (label: string, owner: string) => `${label} · ${owner}`,
     /** Screen-reader summary of the pick: how many edges it offers and has. */
     pickSummary: (offered: number, picked: number) =>

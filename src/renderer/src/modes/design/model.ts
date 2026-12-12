@@ -384,6 +384,8 @@ export interface SurfaceChoice {
  */
 export function itemName(part: PartDTO, id: string): string {
   if (id === 'stock') return m.stockName
+  // EB3b: a stock face's outline (an edge break's `edgeOf`)
+  if (id === 'stock.top' || id === 'stock.bottom') return surfaceLabel(part, id)
   return (
     part.operations.find((o) => o.id === id)?.name ??
     part.features?.find((f) => f.id === id)?.name ??

@@ -81,6 +81,7 @@ import {
   featureIcon,
   partOperationIconProps,
 } from './operation-icon'
+import { isStockEdge, stockEdgeLabel } from './edge-break-view'
 
 export { featureIcon, operationIcon } from './operation-icon'
 
@@ -781,6 +782,8 @@ export function withDropped(removed: string, result: unknown): string {
 /** EB2: an edge break's owned chamfer named by the edge it breaks; undefined for other kinds. */
 function edgeOfLabel(part: DesignPart, feature: FeatureDTO, op: OperationDTO): string | undefined {
   if (feature.kind !== 'edgeBreak' || op.kind !== 'chamfer') return undefined
+  // EB3b: "Stock top · front, right"
+  if (isStockEdge(op.edgeOf)) return stockEdgeLabel(op.edgeOf, op.sides)
   const edge = part.dto.operations.find((o) => o.id === op.edgeOf)
   return edge === undefined ? undefined : edgeLabel(edge, part.units)
 }

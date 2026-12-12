@@ -25,6 +25,12 @@ import type { Vec3 } from './mesh'
 import styles from './Viewport.module.css'
 
 /** One loop Pick edges offers. */
+/**
+ * A loop on another face (EBQ2): present but not pickable. Neutral edge colour, thin, half
+ * strength: it reads against the part in every view (EB3b review: at 25% it vanished from Bottom).
+ */
+export const DIMMED_OPACITY = 0.55
+
 export interface PickLoop {
   readonly key: string
   /** Part frame (mm). */
@@ -209,7 +215,7 @@ export function EdgePick3d({
         .filter((l) => l.points.length >= 2)
         .map((l) => {
           const on = l.key === hovered?.key
-          const width = { free: 1.5, picked: 3, dimmed: 1, taken: 1.5 }[l.state] + (on ? 1.5 : 0)
+          const width = { free: 1.5, picked: 3, dimmed: 1.25, taken: 1.5 }[l.state] + (on ? 1.5 : 0)
           return (
             <Line
               key={l.key}
@@ -217,7 +223,9 @@ export function EdgePick3d({
               color={colours[l.state]}
               lineWidth={width}
               transparent
-              opacity={l.state === 'dimmed' ? 0.25 : l.state === 'taken' ? 0.6 : on ? 1 : 0.9}
+              opacity={
+                l.state === 'dimmed' ? DIMMED_OPACITY : l.state === 'taken' ? 0.6 : on ? 1 : 0.9
+              }
               dashed={l.state === 'taken'}
               dashSize={1}
               gapSize={1}

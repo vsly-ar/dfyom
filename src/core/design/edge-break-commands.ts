@@ -2,7 +2,8 @@
  * `design.edgeBreak.add` / `.update` (proposal-edge-finishes.md § Agent API, EB1) and the document
  * hook `design.edgeBreakFollow`. A new or changed target is refused when it cannot be broken: no
  * earlier operation, no chamfer edge, the groove side, the face (rule `edgeBreakFace`, EB-C) or an
- * edge another chamfer already breaks (rule `edgeFinished`). The feature sits after its last
+ * edge another chamfer already breaks (rule `edgeFinished`). EB3b: a stock face (`stock.top`,
+ * `stock.bottom`) is a target too, its outline whole or single `sides`. The feature sits after its last
  * target; a new one at the end. Every target's edge on the feature's face: `on` defaults to the
  * first target's edge face.
  * Doc: docs/plans/proposal-edge-finishes.md#the-edge-break-feature
@@ -25,13 +26,26 @@ import {
   shapeEnv,
   writeOperations,
 } from './commands'
-import { edgeBreakSpec, type EdgeBreak, type EdgeBreakTarget } from './edge-break'
+import {
+  EdgeOfSchema,
+  edgeBreakSpec,
+  SidesSchema,
+  stockFaceName,
+  type EdgeBreak,
+  type EdgeBreakTarget,
+} from './edge-break'
 import { followEdgeBreaks } from './edge-break-follow'
 import { featureBlock, ownerOf, spanUnits, type LoadedFeature } from './feature'
 import { featureKindCommands, type FeatureCommandSpec } from './feature-commands'
 import { baseOf, isFrozenRecord } from './frozen-memo'
 import { loadPart } from './load'
-import { chamferEdgeKind, type Chamfer, type EdgeSide, type Operation } from './operation'
+import {
+  chamferEdgeKind,
+  isStockEdgeId,
+  type Chamfer,
+  type EdgeSide,
+  type Operation,
+} from './operation'
 import { SurfaceIdSchema } from './part.dto'
 import { chamferFaces } from './validate'
 
@@ -44,9 +58,14 @@ const params = {
   targets: z
     .array(
       z.object({
-        edgeOf: chamferParams.edgeOf,
+        edgeOf: EdgeOfSchema.describe(
+          'Earlier drilling, pocket, profile or Line; or stock.top/bottom',
+        ),
         loops: chamferParams.loops.optional(),
         edgeSide: chamferParams.edgeSide.optional(),
+        sides: SidesSchema.optional().describe(
+          'Stock only: 0-3 front, right, back, left; absent all',
+        ),
       }),
     )
     .max(500)
@@ -86,12 +105,16 @@ function targetsOf(
       a.loops === undefined || a.loops === null
         ? None
         : Some([...new Set(a.loops)].sort((x, y) => x - y))
+    // EB3b: a stock outline's sides, each once, ascending; all four = the whole outline
+    const picked = a.sides === undefined ? [] : [...new Set(a.sides)].sort((x, y) => x - y)
+    const sides: Option<readonly number[]> =
+      picked.length === 0 || picked.length === 4 ? None : Some(picked)
     const same = prev.find(
       (p) => !used.has(p.n) && p.edgeOf === a.edgeOf && sameSide(p.edgeSide, edgeSide),
     )
     const n = same?.n ?? next++
     used.add(n)
-    return { n, edgeOf: a.edgeOf, loops, edgeSide }
+    return { n, edgeOf: a.edgeOf, loops, edgeSide, sides }
   })
 }
 
@@ -105,6 +128,8 @@ function edgeFace(
   stock: Parameters<NonNullable<FeatureCommandSpec<typeof params, EdgeBreak>['defaultOn']>>[3],
 ): string | undefined {
   if (t === undefined) return undefined
+  // EB3b: a stock face's outline lies on that face
+  if (isStockEdgeId(t.edgeOf)) return t.edgeOf
   const edge = ops.find((o) => o.id === t.edgeOf)
   if (edge === undefined) return undefined
   const side = 'n' in t ? t.edgeSide : sideOf(t.edgeSide)
@@ -138,10 +163,69 @@ function targetIssues(
       prev?.on === e.on &&
       was.edgeOf === t.edgeOf &&
       sameSide(was.edgeSide, t.edgeSide) &&
-      sameLoops(was.loops, t.loops)
+      sameLoops(was.loops, t.loops) &&
+      sameLoops(was.sides, t.sides)
     )
       return
     const at = (field: string) => ['targets', i, field]
+    // rule edgeFinished: one break per edge (another edge break, a hole's own chamfer, a chamfer);
+    // EB3b: a stock outline's sides overlap as loops do
+    const same = (o: {
+      edgeOf: string
+      edgeSide: Option<EdgeSide>
+      loops: Option<readonly number[]>
+      sides: Option<readonly number[]>
+    }) =>
+      o.edgeOf === t.edgeOf &&
+      sameSide(o.edgeSide, t.edgeSide) &&
+      overlap(o.loops, t.loops) &&
+      overlap(o.sides, t.sides)
+    const finished = (name: string) => {
+      const other = rest.find(
+        (o): o is Chamfer =>
+          o.kind === 'chamfer' && ownerOf(o) !== e.id && o.on === e.on && same(o),
+      )
+      const twin = e.targets.findIndex((u, k) => k < i && same(u))
+      if (other !== undefined || twin >= 0)
+        issues.push({
+          path: at('edgeOf'),
+          rule: 'edgeFinished',
+          message:
+            other !== undefined
+              ? `${name}'s edge is already broken by ${breakerName(other, features)}`
+              : `${name}'s edge is already target ${twin + 1} of this chamfer`,
+          params: { edgeOf: t.edgeOf },
+        })
+    }
+    // EB3b: a stock face's outline: on that face, no groove side, no loops
+    if (isStockEdgeId(t.edgeOf)) {
+      const name = stockFaceName(t.edgeOf)
+      if (t.edgeSide.isSome() || t.loops.isSome())
+        issues.push({
+          path: at(t.edgeSide.isSome() ? 'edgeSide' : 'loops'),
+          rule: t.edgeSide.isSome() ? 'chamferSide' : 'chamferLoops',
+          message: `${name}'s outline has sides (sides 0–3), no loops or side that stays`,
+          params: { edgeOf: t.edgeOf },
+        })
+      else if (e.on !== t.edgeOf)
+        issues.push({
+          path: ['on'],
+          rule: 'edgeBreakFace',
+          message: `${name}'s outline is not on ${e.on}: one face per chamfer`,
+          params: { edgeOf: t.edgeOf, target: i, faces: [t.edgeOf] },
+        })
+      else finished(name)
+      return
+    }
+    if (t.sides.isSome()) {
+      issues.push({
+        path: at('sides'),
+        rule: 'chamferSides',
+        message: 'only a stock outline (stock.top, stock.bottom) has sides',
+        params: { edgeOf: t.edgeOf },
+      })
+      return
+    }
     const edge = rest.find((o) => o.id === t.edgeOf)
     if (edge === undefined) {
       issues.push({
@@ -176,24 +260,7 @@ function targetIssues(
       })
       return
     }
-    // rule edgeFinished: one break per edge (another edge break, a hole's own chamfer, a chamfer)
-    const same = (o: {
-      edgeOf: string
-      edgeSide: Option<EdgeSide>
-      loops: Option<readonly number[]>
-    }) => o.edgeOf === t.edgeOf && sameSide(o.edgeSide, t.edgeSide) && overlap(o.loops, t.loops)
-    const other = rest.find(
-      (o): o is Chamfer => o.kind === 'chamfer' && ownerOf(o) !== e.id && o.on === e.on && same(o),
-    )
-    const twin = e.targets.findIndex((u, k) => k < i && same(u))
-    if (other !== undefined || twin >= 0)
-      refuse(
-        'edgeOf',
-        'edgeFinished',
-        other !== undefined
-          ? `${edge.name}'s edge is already broken by ${breakerName(other, features)}`
-          : `${edge.name}'s edge is already target ${twin + 1} of this chamfer`,
-      )
+    finished(edge.name)
   })
   return issues
 }

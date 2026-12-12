@@ -5,7 +5,8 @@
 // break on a plain chamfer, Add › Chamfer and the toast naming a dropped edge on remove (undoable).
 // EB3: Pick edges (the Scene's loop pick: toggles, the face constraint and its banner, Esc, Alt+P),
 // Add › Chamfer picking at once, a taken loop, the face inspector's Chamfer all edges and a groove's
-// Chamfer. The canvas is stubbed; the Scene's props are captured.
+// Chamfer. EB3b: a stock outline side picked in the view, its row label, the dropdown's outline.
+// The canvas is stubbed; the Scene's props are captured.
 // Doc: docs/conventions/ui.md#edge-break-inspector-eb2, docs/conventions/ui.md#pick-edges-eb3
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -155,7 +156,7 @@ describe('edge breaks (EB2)', () => {
       within(list)
         .getAllByRole('option')
         .map((o) => o.textContent),
-    ).toEqual(['Pocket 2 · rim', 'Pocket 3 · Ø 10 mm'])
+    ).toEqual(['Stock top · outline', 'Pocket 2 · rim', 'Pocket 3 · Ø 10 mm'])
     await user.click(within(list).getByRole('option', { name: 'Pocket 2 · rim' }))
     await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket2']))
     await waitFor(() => expect(within(edges()).getAllByRole('listitem')).toHaveLength(2))
@@ -329,12 +330,37 @@ describe('Pick edges (EB3)', () => {
     await user.keyboard('{Enter}')
     const menu = await screen.findByRole('menu', { name: 'Add' })
     await user.click(within(menu).getByRole('menuitem', { name: /^Chamfer/ }))
-    await waitFor(() => expect(loops()).toHaveLength(3))
+    // three pockets' rims and the stock outline's sides (EB3b), top and bottom
+    await waitFor(() => expect(loops()).toHaveLength(3 + 8))
     toggle(/^Pocket 2/)
     await waitFor(() => expect(targets()).toEqual(['pocket2']))
     expect(edgeBreak()).toMatchObject({ on: 'stock.top' })
     await user.click(within(inspector()).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(picking()).toBeNull())
+  })
+
+  it('EB3b: picks two sides of the stock outline; the row names them; the bottom dimmed', async () => {
+    const { user, edgeBreak, part } = await renderDesign(async (d) => {
+      await pockets(d)
+      ;(await d.dispatch('design.edgeBreak.add', { partId: partId(d), targets: [] }, ui)).unwrap()
+    })
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Pick edges' }))
+    await waitFor(() => expect(loops()).toHaveLength(3 + 8))
+    toggle(/^Stock top · front$/)
+    await waitFor(() =>
+      expect(edgeBreak()!['targets']).toEqual([{ n: 1, edgeOf: 'stock.top', sides: [0] }]),
+    )
+    toggle(/^Stock top · right$/)
+    await waitFor(() =>
+      expect(edgeBreak()!['targets']).toEqual([{ n: 1, edgeOf: 'stock.top', sides: [0, 1] }]),
+    )
+    expect(edgeBreak()).toMatchObject({ on: 'stock.top' })
+    await waitFor(() => expect(loopNamed(/^Stock top · right$/).state).toBe('picked'))
+    expect(loopNamed(/^Stock top · back$/).state).toBe('free')
+    expect(loopNamed(/^Stock bottom · front$/).state).toBe('dimmed')
+    expect(within(edges()).getByText('Stock top · front, right')).toBeVisible()
+    expect(owned(part())).toMatchObject([{ kind: 'chamfer', edgeOf: 'stock.top', sides: [0, 1] }])
   })
 
   it('Alt+P in the inspector starts picking; selecting something else ends it', async () => {
@@ -379,7 +405,7 @@ describe('Pick edges (EB3)', () => {
     act(() => shell.ui.getState().select('design', 'face:stock.top'))
     await user.click(await within(inspector()).findByRole('button', { name: 'Chamfer all edges' }))
     // pocket2 already has a chamfer there: left out
-    await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket3']))
+    await waitFor(() => expect(targets()).toEqual(['stock.top', 'pocket1', 'pocket3']))
     expect(edgeBreak()).toMatchObject({ on: 'stock.top' })
     expect(
       await within(inspector()).findByRole('heading', { name: edgeBreak()!.name }),
@@ -409,7 +435,8 @@ describe('Pick edges (EB3)', () => {
     ).toEqual([])
     expect(within(edges()).getByRole('button', { name: /^Remove Line 1.* · Left$/ })).toBeVisible()
     await user.click(within(inspector()).getByRole('button', { name: 'Pick edges' }))
-    await waitFor(() => expect(loops()).toHaveLength(2))
+    // its two walls and the stock outline's sides (EB3b)
+    await waitFor(() => expect(loops()).toHaveLength(2 + 8))
     expect(loopNamed(/Left$/).state).toBe('picked')
     toggle(/Right$/)
     await waitFor(() =>

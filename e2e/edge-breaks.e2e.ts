@@ -7,15 +7,19 @@
 // in the 3D view shows its chip, clicks pick three edges (the banner then names the face), a second
 // click takes one out, Esc ends it; the clicks aim at the canvas's `data-pick-anchors` (each loop's
 // point nearest the camera); shots eb3-hover-chip.png, eb3-picked-loops.png, eb3-dimmed-face.png.
+// EB3b: on a blank without an outline, a click picks the stock top's front side, then the right
+// (one target, `sides` [0, 1]), the Edges row names them, the stock bottom's sides are dimmed;
+// shots eb3b-hover-side.png, eb3b-picked-sides.png, eb3b-dimmed-bottom.png (DFYOM_EB3B_SHOTS).
 // Selectors are roles and accessible names.
 // Docs: docs/plans/proposal-edge-finishes.md#implementation-eb2,
 // docs/plans/proposal-edge-finishes.md#implementation-eb3, docs/conventions/ui.md#edge-break-inspector-eb2,
-// docs/conventions/ui.md#pick-edges-eb3
+// docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#implementation-eb3b
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_EB2_SHOTS']
+const EB3B_SHOTS = process.env['DFYOM_EB3B_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -38,8 +42,11 @@ const tool = (name: string, diameter: string, fluteLength: string, overallLength
   presets: [],
 })
 
-/** Library items, a 120 × 80 × 12 lid with Pocket 1, Pocket 2 and Profile 1 (the outline). */
-async function lid(page: Page): Promise<void> {
+/**
+ * Library items, a 120 × 80 × 12 lid with Pocket 1, Pocket 2 and Profile 1 (the outline; none
+ * with `outline: false`, a pre-sized blank).
+ */
+async function lid(page: Page, outline = true): Promise<void> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -77,11 +84,12 @@ async function lid(page: Page): Promise<void> {
       depth: '4',
       shape: { kind: 'rectangle', center: [x, '40'], length: '30', width: '40' },
     })
-  await call('design.profile.add', {
-    partId,
-    side: 'outside',
-    shape: { kind: 'rectangle', center: ['60', '40'], length: '110', width: '70' },
-  })
+  if (outline)
+    await call('design.profile.add', {
+      partId,
+      side: 'outside',
+      shape: { kind: 'rectangle', center: ['60', '40'], length: '110', width: '70' },
+    })
 }
 
 test('edge breaks: Add › Chamfer, three edges from the dropdown, one Plan operation @design', async ({
@@ -272,6 +280,86 @@ test('edge breaks EB3: Pick edges by clicking loops in the 3D view @design', asy
     'aria-pressed',
     'false',
   )
+  await expect(canvas).not.toHaveAttribute('data-pick-anchors')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks EB3b: pick sides of the stock outline in the 3D view @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(150_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page, false)
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await expect(navigator.getByRole('button', { name: /^Pocket 2/ })).toBeVisible()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const canvas = viewport.locator('canvas').first()
+  const anchor = async (label: string, state: string) => {
+    let found: Anchor | undefined
+    await expect
+      .poll(async () => {
+        const raw = await canvas.getAttribute('data-pick-anchors')
+        const list = raw === null ? [] : (JSON.parse(raw) as Anchor[])
+        found = list.find((a) => a.label === label && a.state === state)
+        return found !== undefined
+      })
+      .toBe(true)
+    const box = (await canvas.boundingBox())!
+    return { x: box.x + found!.x, y: box.y + found!.y }
+  }
+  const chip = viewport.getByTestId('pick-edge-chip')
+
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /^Chamfer/ })
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+
+  const front = await anchor('Stock top · front', 'free')
+  await page.mouse.move(front.x, front.y)
+  await expect(chip).toHaveText('Stock top · front')
+  if (EB3B_SHOTS !== undefined) await page.screenshot({ path: `${EB3B_SHOTS}/eb3b-hover-side.png` })
+  await page.mouse.click(front.x, front.y)
+  await anchor('Stock top · front', 'picked')
+  const right = await anchor('Stock top · right', 'free')
+  await page.mouse.move(right.x, right.y)
+  await expect(chip).toHaveText('Stock top · right')
+  await page.mouse.click(right.x, right.y)
+  await anchor('Stock top · right', 'picked')
+  const edges = inspector.getByRole('list', { name: 'Edges' })
+  await expect(edges.getByRole('listitem')).toHaveCount(1)
+  await expect(edges.getByText('Stock top · front, right')).toBeVisible()
+  if (EB3B_SHOTS !== undefined) {
+    await page.mouse.move(640, 790)
+    await page.screenshot({ path: `${EB3B_SHOTS}/eb3b-picked-sides.png` })
+    // from below: the stock bottom's sides dimmed (another face), still readable
+    await viewport.focus()
+    await page.keyboard.press('Shift+Digit1')
+    await expect(viewport).toHaveAccessibleDescription(/View: Bottom\./)
+    await page.waitForTimeout(1000) // the camera settles
+    await page.screenshot({ path: `${EB3B_SHOTS}/eb3b-dimmed-bottom.png` })
+    await page.keyboard.press('Digit4')
+  }
+
+  const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!
+    .id
+  const { part } = await bridgeCall<{ part: { features?: object[] } }>(page, 'design.part.get', {
+    partId,
+  })
+  expect(part.features).toEqual([
+    expect.objectContaining({
+      kind: 'edgeBreak',
+      on: 'stock.top',
+      targets: [{ n: 1, edgeOf: 'stock.top', sides: [0, 1] }],
+    }),
+  ])
+  await page.keyboard.press('Escape')
   await expect(canvas).not.toHaveAttribute('data-pick-anchors')
   expect(dfyom.rendererErrors).toEqual([])
 })

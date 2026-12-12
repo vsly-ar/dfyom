@@ -613,6 +613,7 @@ const sinkSpec: FeatureCommandSpec<typeof sinkParams, Sink> = {
           loops: None,
           cornerLift: false,
           edgeSide: None,
+          sides: None,
         },
       },
     ]),

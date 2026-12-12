@@ -67,6 +67,8 @@ export const PLAN_WARNING_CODES = [
   'plan.workholding.collision',
   'plan.workholding.close',
   'plan.workholding.unmachined',
+  // EB3b: docs/plans/proposal-edge-finishes.md#implementation-eb3b
+  'plan.workholding.edgeHeld',
   'plan.workholding.breakthrough',
   'plan.workholding.inPart',
   'plan.workholding.partLoose',

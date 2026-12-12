@@ -26,6 +26,8 @@ export interface TargetDTO {
   readonly edgeOf: string
   readonly loops?: readonly number[]
   readonly edgeSide?: 'left' | 'right'
+  /** EB3b: a stock outline's chosen sides (0–3: front, right, back, left); absent: all. */
+  readonly sides?: readonly number[]
 }
 
 /** The target as `design.edgeBreak.update { targets }` takes it (the list is replaced). */
@@ -40,6 +42,22 @@ export const targetsOf = (f: FeatureDTO): readonly TargetDTO[] =>
 /** The targets as update args, without their numbers (the core keeps them per edge). */
 export const targetArgs = (targets: readonly TargetDTO[]): TargetArg[] =>
   targets.map(({ n: _n, ...t }) => t)
+
+/** EB3b: whether `edgeOf` is a stock face's outline (`stock.top`, `stock.bottom`). */
+export const isStockEdge = (edgeOf: string): boolean =>
+  edgeOf === 'stock.top' || edgeOf === 'stock.bottom'
+
+/** EB3b: "Stock top · outline", "Stock top · front, right". */
+export function stockEdgeLabel(edgeOf: string, sides?: readonly number[]): string {
+  const t = chamferMessages.edgeBreak
+  const face = t.stockFace[edgeOf] ?? edgeOf
+  return t.pickLoop(
+    face,
+    sides === undefined || sides.length === 4
+      ? t.outline
+      : sides.map((k) => t.stockSides[k]).join(', '),
+  )
+}
 
 /** The faces an operation's edge lies on: its own, and a through profile's bottom (E4b). */
 export function edgeFaces(edge: OperationDTO): string[] {
@@ -65,8 +83,9 @@ export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem):
     return {
       n: t.n,
       edgeOf: t.edgeOf,
-      label:
-        edge === undefined
+      label: isStockEdge(t.edgeOf)
+        ? stockEdgeLabel(t.edgeOf, t.sides)
+        : edge === undefined
           ? itemName(part, t.edgeOf)
           : t.edgeSide === undefined
             ? edgeLabel(edge, units)
@@ -103,17 +122,27 @@ export function edgeCandidates(
   part: PartDTO,
   feature: FeatureDTO,
   units: UnitSystem,
+  outlineLeft: (face: string) => boolean = () => true,
 ): { value: string; label: string }[] {
   const targets = targetsOf(feature)
   const taken = new Set(targets.map((t) => t.edgeOf))
-  return part.operations
-    .filter((o) => {
-      if (!isChamferEdge(o) || o.featureId === feature.id || taken.has(o.id)) return false
-      const face = targets.length === 0 ? (o.on ?? STOCK_TOP) : (feature.on ?? STOCK_TOP)
-      if (!edgeFaces(o).includes(face)) return false
-      return !brokenElsewhere(part, o.id, face, feature.id)
-    })
-    .map((o) => ({ value: o.id, label: edgeLabel(o, units) }))
+  // EB3b: first the stock face's outline (whole), when no chamfer breaks any of it yet and the
+  // finished part keeps some of it (`outlineLeft`)
+  const stock = (targets.length === 0 ? ['stock.top', 'stock.bottom'] : [feature.on ?? STOCK_TOP])
+    .filter((face) => isStockEdge(face) && !taken.has(face) && outlineLeft(face))
+    .filter((face) => !brokenElsewhere(part, face, face, feature.id))
+    .map((face) => ({ value: face, label: stockEdgeLabel(face) }))
+  return [
+    ...stock,
+    ...part.operations
+      .filter((o) => {
+        if (!isChamferEdge(o) || o.featureId === feature.id || taken.has(o.id)) return false
+        const face = targets.length === 0 ? (o.on ?? STOCK_TOP) : (feature.on ?? STOCK_TOP)
+        if (!edgeFaces(o).includes(face)) return false
+        return !brokenElsewhere(part, o.id, face, feature.id)
+      })
+      .map((o) => ({ value: o.id, label: edgeLabel(o, units) })),
+  ]
 }
 
 /**
@@ -163,6 +192,7 @@ export function edgeBreakOfChamfer(c: ChamferDTO): Record<string, unknown> {
         edgeOf: c.edgeOf,
         ...(c.loops === undefined ? {} : { loops: [...c.loops] }),
         ...(c.edgeSide === undefined ? {} : { edgeSide: c.edgeSide }),
+        ...(c.sides === undefined ? {} : { sides: [...c.sides] }),
       },
     ],
   }

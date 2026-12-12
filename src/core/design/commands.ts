@@ -1263,6 +1263,8 @@ const chamferSpec: KindSpec<typeof chamferParams, Extract<Operation, { kind: 'ch
       cornerLift: a.cornerLift ?? prev?.cornerLift ?? false,
       // DF147 SL4: null = none
       edgeSide,
+      // EB3b: a stock outline's sides come only from an edge break (its owned chamfer)
+      sides: prev?.sides ?? None,
     }
   },
 }

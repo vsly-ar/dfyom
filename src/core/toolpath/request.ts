@@ -14,7 +14,7 @@ import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
 import { noSteps, type Steps } from '../workers/steps'
 import { generateChamfer } from './chamfer'
-import { generateEdgeChamfer, type EdgeChamferInput } from './edge-chamfer'
+import { generateEdgeChamfer, type EdgeChamferInput, type StockHeld } from './edge-chamfer'
 import { generateMark, type MarkInput } from './mark'
 import { generateLine, type LineInput } from './line'
 import { generateDecor, type DecorInput } from './decorative'
@@ -72,6 +72,8 @@ export interface GroupRequest {
   readonly operationIds: readonly string[]
   /** The parts' unmachined material (WH-D), host side only. */
   readonly unmachined?: readonly Unmachined[]
+  /** EB3b: the parts' stock outline lengths held sharp under workholding, host side only. */
+  readonly held?: readonly StockHeld[]
   /** Tiling: the tile's clip, applied to the joined toolpath (docs/modes/tiling.md). */
   readonly tile?: TileClip
   /**
@@ -109,6 +111,11 @@ export type SingleRequest = (
    * `plan.workholding.unmachined` finding; host side only (the worker ignores it).
    */
   readonly unmachined?: readonly Unmachined[]
+  /**
+   * EB3b: the length of a stock outline's edge per workholding item that its bevel lifts over
+   * (it stays sharp there), for the `dfm.edgeBreakHeld` finding; host side only.
+   */
+  readonly held?: readonly StockHeld[]
   /**
    * AC7b: an adaptive roughing profile's slot widened into the offcut, with what narrowed it, for
    * the `plan.adaptive.widenFallback` finding; host side only (the worker ignores it).

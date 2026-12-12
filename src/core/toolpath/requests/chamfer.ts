@@ -3,10 +3,18 @@
  * SL4), a general edge's loop (edge-chamfers.md E1), else one ring per circular chamfer in
  * nearest-neighbour order (plan-v0.4.md § Chamfer toolpath).
  */
-import { fail, Ok, type AppResult } from '../../../shared/result'
+import { Err, fail, Ok, type AppResult } from '../../../shared/result'
 import { isLoopChamfer, isWallChamfer, type OperationGeometry } from '../../geometry/model'
 import type { PassOfType } from '../../plan/passes/model'
-import type { EdgeChamferOperation, EdgeChamferStrategy } from '../edge-chamfer'
+import {
+  edgeChamferTipZ,
+  stockHeld,
+  type EdgeChamferOperation,
+  type EdgeChamferStrategy,
+  type StockHeld,
+  type StockKeepOut,
+} from '../edge-chamfer'
+import { keepOutZones } from '../keep-out'
 import type { BevelRoughInput } from '../../plan/inputs'
 import type { ChamferInput, ChamferOperation, ChamferStrategy } from '../model'
 import type { GeneratorRequest } from '../request'
@@ -32,6 +40,35 @@ function loopChamferOf(
     where: WHERE,
     data: { planOperationId },
   })
+}
+
+/**
+ * EB3b: a stock outline's keep-out (WH-D): the setup's items whose zone (grown by the margin)
+ * reaches above the bevel's tip, per item in the face frame, and what each keeps sharp
+ * (`dfm.edgeBreakHeld`). Undefined for any other edge, without workholding or without the port.
+ */
+function stockKeepOut(
+  ctx: RequestContext,
+  op: EdgeChamferOperation,
+): AppResult<{ zones: StockKeepOut[]; held: StockHeld[] } | undefined> {
+  const { input, region2d, wcs, tool } = ctx
+  if (op.edge.stock === undefined || input.keepOut === undefined || region2d === undefined)
+    return Ok(undefined)
+  const deepest = edgeChamferTipZ(op)
+  const zones: StockKeepOut[] = []
+  for (const itemId of new Set(input.keepOut.zones.map((z) => z.itemId))) {
+    const r = keepOutZones(
+      region2d,
+      input.keepOut.zones.filter((z) => z.itemId === itemId),
+      input.keepOut.margin,
+      deepest,
+      wcs,
+    )
+    if (r.isErr()) return Err(r.unwrapErr())
+    if (r.unwrap().pieces.length > 0) zones.push({ itemId, region: r.unwrap() })
+  }
+  if (zones.length === 0) return Ok(undefined)
+  return stockHeld(op, zones, tool, region2d).map((held) => ({ zones, held }))
 }
 
 /** DF601: the edge chamfer strategy's roughing field (edge-chamfers.md § Roughing a wide bevel). */
@@ -89,26 +126,34 @@ export function chamferRequest(
   if (targets.some((o) => o.kind === 'chamfer' && isLoopChamfer(o)))
     return single(ctx, 'chamfer').andThen((op) =>
       loopChamferOf(op, id).andThen((operation: EdgeChamferOperation) =>
-        cutting(pass.feeds, SPF, id).map((c): GeneratorRequest => ({
-          kind: 'edgeChamfer',
-          ...turned,
-          inputs: [
-            {
-              ...base,
-              // a recut chamfer's bevel already cut (DF135 C4 follow-up)
-              ...holeBand(input.materials?.get(op.id)),
-              cutting: {
-                spindleSpeed: c.spindleSpeed,
-                feedRate: c.feedRate,
-                plungeRate: c.plungeRate,
+        // EB3b: a stock outline lifts over the setup's workholding (its keep-out, face frame)
+        stockKeepOut(ctx, operation).andThen((keepOut) =>
+          cutting(pass.feeds, SPF, id).map((c): GeneratorRequest => ({
+            kind: 'edgeChamfer',
+            ...turned,
+            ...(keepOut === undefined || keepOut.held.length === 0 ? {} : { held: keepOut.held }),
+            inputs: [
+              {
+                ...base,
+                // a recut chamfer's bevel already cut (DF135 C4 follow-up)
+                ...holeBand(input.materials?.get(op.id)),
+                cutting: {
+                  spindleSpeed: c.spindleSpeed,
+                  feedRate: c.feedRate,
+                  plungeRate: c.plungeRate,
+                },
+                operation,
+                // climb, as the circular chamfer's ring (plan-v0.4.md § Chamfer toolpath); DF601:
+                // a bevel roughing's terraces, or the V-bit after them
+                strategy: {
+                  direction: 'climb',
+                  ...bevelStrategy(input.bevelRough),
+                  ...(keepOut === undefined ? {} : { keepOut: keepOut.zones }),
+                },
               },
-              operation,
-              // climb, as the circular chamfer's ring (plan-v0.4.md § Chamfer toolpath); DF601:
-              // a bevel roughing's terraces, or the V-bit after them
-              strategy: { direction: 'climb', ...bevelStrategy(input.bevelRough) },
-            },
-          ],
-        })),
+            ],
+          })),
+        ),
       ),
     )
   const chamfers = targets.filter(

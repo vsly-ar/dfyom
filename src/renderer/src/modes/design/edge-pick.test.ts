@@ -1,7 +1,8 @@
 // Pick edges (EB3), pure: the loops a selected edge break offers in the 3D view with their chips
 // and states (free, picked, dimmed on another face, taken by another chamfer), a groove's two walls
 // and a through edge's bottom loop, what a click does to the targets, "Chamfer all edges" of a
-// face and the banner. Doc: docs/conventions/ui.md#pick-edges-eb3
+// face and the banner; EB3b: each side of a stock face's outline (hidden in the offcut), toggled in
+// and out of `sides`. Doc: docs/conventions/ui.md#pick-edges-eb3
 import { describe, expect, it } from 'vitest'
 import { designSetup, type DesignSetup } from '../../../../core/design/design.fixture'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
@@ -35,7 +36,19 @@ describe('pickCandidates (EB3)', () => {
   it('an empty edge break: every edge free, a groove as two walls, chips naming them', async () => {
     const s = await part()
     await s.run('design.edgeBreak.add', { partId: s.partId, targets: [] })
-    const c = view(s)
+    const all = view(s)
+    // EB3b: then the stock outline's sides, top and bottom
+    expect(all.slice(3).map((x) => x.label)).toEqual([
+      'Stock top · front',
+      'Stock top · right',
+      'Stock top · back',
+      'Stock top · left',
+      'Stock bottom · front',
+      'Stock bottom · right',
+      'Stock bottom · back',
+      'Stock bottom · left',
+    ])
+    const c = all.slice(0, 3)
     expect(c.map((x) => [x.edgeOf, x.side, x.state])).toEqual([
       ['drill1', undefined, 'free'],
       ['line1', 'left', 'free'],
@@ -166,7 +179,104 @@ describe('faceTargets: Chamfer all edges (EB3, EBQ5 a)', () => {
     await s.run('design.drilling.add', { partId: s.partId, center: ['70', '20'], diameter: '6' })
     await s.run('design.chamfer.add', { partId: s.partId, edgeOf: 'drill2' })
     const p = designPart(s.d.doc)!
-    expect(faceTargets(p, 'stock.top')).toEqual([{ edgeOf: 'drill1' }])
-    expect(faceTargets(p, 'stock.bottom')).toEqual([])
+    // EB3b: the stock outline first
+    expect(faceTargets(p, 'stock.top', region2d)).toEqual([
+      { edgeOf: 'stock.top' },
+      { edgeOf: 'drill1' },
+    ])
+    expect(faceTargets(p, 'stock.bottom', region2d)).toEqual([{ edgeOf: 'stock.bottom' }])
+    // broken already, or all in the offcut: left out
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      targets: [{ edgeOf: 'stock.bottom', sides: [0] }],
+    })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['50', '30'], length: '90', width: '50' },
+      tabs: { count: '0' },
+    })
+    const q = designPart(s.d.doc)!
+    expect(faceTargets(q, 'stock.top', region2d)).not.toContainEqual({ edgeOf: 'stock.top' })
+    expect(faceTargets(q, 'stock.bottom', region2d)).not.toContainEqual({ edgeOf: 'stock.bottom' })
+  })
+})
+
+describe('stock outline sides (EB3b)', () => {
+  it('four open lines per stock face along its edges; picked, dimmed and taken per side', async () => {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      name: 'Front',
+      targets: [{ edgeOf: 'stock.top', sides: [0] }],
+    })
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [] })
+    const p = designPart(s.d.doc)!
+    const front = p.dto.features!.find((f) => f.name === 'Front')!
+    const c = pickCandidates(p, front, region2d).filter((x) => x.edgeOf.startsWith('stock.'))
+    expect(c.map((x) => [x.label, x.state])).toEqual([
+      ['Stock top · front', 'picked'],
+      ['Stock top · right', 'free'],
+      ['Stock top · back', 'free'],
+      ['Stock top · left', 'free'],
+      ['Stock bottom · front', 'dimmed'],
+      ['Stock bottom · right', 'dimmed'],
+      ['Stock bottom · back', 'dimmed'],
+      ['Stock bottom · left', 'dimmed'],
+    ])
+    // the top front edge: y = 0 at the stock top, the full length; the bottom's below it
+    expect(c[0]!.open).toBe(true)
+    // (lifted 0.05 mm into the air so it draws over the faces meeting there)
+    for (const q of c[0]!.points) expect(q[1]).toBeCloseTo(-0.05, 6)
+    expect(Math.abs(c[0]!.points[1]![0] - c[0]!.points[0]![0])).toBeCloseTo(
+      p.loaded!.stock.length.canonical,
+      6,
+    )
+    expect(c[4]!.points[0]![2]).toBeLessThan(c[0]!.points[0]![2])
+    // the other edge break: the front is Front's (taken), the rest free
+    const other = p.dto.features!.find((f) => f.name !== 'Front')!
+    const d = pickCandidates(p, other, region2d).filter((x) => x.edgeOf === 'stock.top')
+    expect(d.map((x) => x.state)).toEqual(['taken', 'free', 'free', 'free'])
+    expect(d[0]!.label).toBe('Stock top · front · Front')
+  })
+
+  it('a rabbet across the front: that side is not offered', async () => {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['50', '2'], length: '200', width: '8' },
+      depth: '3',
+    })
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [] })
+    const top = view(s).filter((x) => x.edgeOf === 'stock.top')
+    expect(top.map((x) => x.label)).toEqual([
+      'Stock top · right',
+      'Stock top · back',
+      'Stock top · left',
+    ])
+  })
+
+  it('a click toggles a side in and out of `sides`; all four store none, the first sets the face', () => {
+    const side = (k: number, face = 'stock.top') => ({
+      key: `${face}${k}`,
+      edgeOf: face,
+      face,
+      loopCount: 1,
+      stockSide: k,
+    })
+    const empty = { id: 'edgeBreak1', kind: 'edgeBreak', name: 'Chamfer 1' } as FeatureDTO
+    expect(toggleArgs(empty, side(1, 'stock.bottom'))).toEqual({
+      on: 'stock.bottom',
+      targets: [{ edgeOf: 'stock.bottom', sides: [1] }],
+    })
+    expect(toggledTargets([{ n: 1, edgeOf: 'stock.top', sides: [2] }], side(0))).toEqual([
+      { edgeOf: 'stock.top', sides: [0, 2] },
+    ])
+    expect(toggledTargets([{ n: 1, edgeOf: 'stock.top', sides: [0, 1, 2] }], side(3))).toEqual([
+      { edgeOf: 'stock.top' },
+    ])
+    expect(toggledTargets([{ n: 1, edgeOf: 'stock.top' }], side(1))).toEqual([
+      { edgeOf: 'stock.top', sides: [0, 2, 3] },
+    ])
+    expect(toggledTargets([{ n: 1, edgeOf: 'stock.top', sides: [1] }], side(1))).toEqual([])
   })
 })
