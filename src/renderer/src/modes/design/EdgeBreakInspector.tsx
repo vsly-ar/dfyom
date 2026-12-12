@@ -18,12 +18,16 @@ import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useCancelGesture } from '../../shell/hooks'
+import { useUi } from '../../shell/ShellContext'
+import { infoMessages } from '../../messages/info'
 import {
+  Button,
   ErrorMessage,
   Field,
   FieldIcon,
   Icon,
   IconButton,
+  Info,
   InspectorGroup,
   PanelHeader,
   QuantityInput,
@@ -46,7 +50,12 @@ import { operationUnits, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
 import { defaultUnit, dfmNames, quantityOf, type DesignPart } from './model'
-import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
+import {
+  useCommand,
+  useDesignEvaluation,
+  useDesignSelection,
+  type DesignWarnings,
+} from './useDesign'
 
 /**
  * An edge row's remove (×): the Field's control, named by its own label ("Remove Pocket 2 ·
@@ -90,6 +99,9 @@ export function EdgeBreakInspector({
   const call = useCommand()
   const [, select] = useDesignSelection()
   const cancelGesture = useCancelGesture()
+  const pick = useUi((x) => x.pick)
+  const setPick = useUi((x) => x.setPick)
+  const evaluation = useDesignEvaluation(part)
   const [summary, setSummary] = useState<AppErrorData | undefined>(undefined)
   const [errors, setErrors] = useState<FieldError[]>([])
   const units = part.units
@@ -190,8 +202,29 @@ export function EdgeBreakInspector({
     if (edge !== undefined) setTargets([...targetArgs(targets), targetOn(edge)], 'targets')
   }
 
+  // EB3 Pick edges: the 3D view toggles edges until Escape or this button again (Alt+P)
+  const picking = pick?.edgeBreak === feature.id
+  const togglePick = () =>
+    picking
+      ? setPick(null)
+      : setPick({
+          owner: `${feature.id}:targets`,
+          field: e.groups.edges,
+          eligible: new Set(evaluation?.mesh?.surfaces ?? []),
+          edgeBreak: feature.id,
+          onPick: () => {},
+        })
+
   return (
-    <div className={styles['inspector']}>
+    <div
+      className={styles['inspector']}
+      onKeyDown={(k) => {
+        if (k.altKey && k.code === 'KeyP' && !k.metaKey && !k.ctrlKey) {
+          k.preventDefault()
+          togglePick()
+        }
+      }}
+    >
       <PanelHeader title={feature.name} itemId={feature.id} />
       <div className={styles['fields']}>
         {summary ? (
@@ -305,6 +338,21 @@ export function EdgeBreakInspector({
               </li>
             ))}
           </ul>
+          <div className={list['pickRow']}>
+            <Button
+              size="sm"
+              icon={<Icon name="pick" />}
+              aria-pressed={picking}
+              aria-keyshortcuts="Alt+P"
+              className={list['pick']}
+              onClick={togglePick}
+            >
+              {picking ? e.pickFinish : e.pickEdges}
+            </Button>
+            <Info label={infoMessages.about(e.pickEdges)} align="end">
+              {t.tips.pickEdges}
+            </Info>
+          </div>
           <Field label={e.addEdge} messages={messagesAt('targets')} info={t.tips.addEdge}>
             <Select
               key={targets.map((x) => x.n).join(',')}

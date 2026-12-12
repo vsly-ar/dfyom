@@ -51,6 +51,7 @@ import { RunLayer, type RunScene, type ToolpathView } from './RunLayer'
 import { SplitLayer, type SplitOverlay } from './SplitLayer'
 import { ConstructionLayer, type ConstructionOverlay } from './ConstructionLayer'
 import { PlaneLayer, type PlaneView } from './PlaneLayer'
+import { EdgePick3d, type LoopPickView } from './EdgePick3d'
 
 export interface SceneProps {
   /** DF228 RL1: the frame loop is paused (Run's maximised dock covers the view). */
@@ -71,6 +72,8 @@ export interface SceneProps {
    * face, the hovered operation's bold.
    */
   pickEdges?: PickEdgesView | null
+  /** EB3 Pick edges: an edge break's loops, snapped and toggled (`EdgePick3d`). */
+  loopPick?: LoopPickView | null
   /** Finding markers: solid `--warning` rings over everything (edge chamfers E3). */
   findings?: readonly OutlineLoop[] | null
   hovered?: string | null
@@ -310,6 +313,7 @@ export function Scene(props: SceneProps): React.JSX.Element {
           />
         ) : null}
         {props.pickEdges ? <PickEdges view={props.pickEdges} colour={palette.selected} /> : null}
+        {props.loopPick ? <EdgePick3d view={props.loopPick} palette={palette} /> : null}
         {props.findings && props.findings.length > 0 ? (
           <FindingRings loops={props.findings} colour={palette.warning} />
         ) : null}

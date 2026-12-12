@@ -637,3 +637,41 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
     transform: translateY(4px);
   }
 }
+
+/* EB3 Pick edges: the chip of the loop under the pointer, above its snapped point; the pointer
+   passes. A loop another chamfer breaks reads muted. */
+.pickChip {
+  position: absolute;
+  bottom: 10px;
+  left: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-xs);
+  background: color-mix(in oklab, var(--bg-raised) 92%, transparent);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  font-size: var(--text-xs);
+  line-height: var(--lh-sm);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: pick-chip-in var(--motion-fast) var(--ease-emphasized);
+}
+
+.pickChip[data-state='taken'] {
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+@keyframes pick-chip-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pickChip {
+    animation: none;
+  }
+}

@@ -106,6 +106,7 @@ import { useTokens } from './useTokens'
 import { canvasSettings, softwareWebGl } from './software-gl'
 import type { ConstructionOverlay } from './ConstructionLayer'
 import type { PlaneView } from './PlaneLayer'
+import type { LoopPickView } from './EdgePick3d'
 import styles from './Viewport.module.css'
 
 /** `--delay-indicator` (tokens.css): the outdated tint of a pending evaluation waits this long. */
@@ -127,6 +128,14 @@ export interface PickRequest {
    * no normal glyphs. A click on any eligible surface still picks it.
    */
   readonly edges?: readonly PickEdge[] | undefined
+  /**
+   * EB3 Pick edges (proposal-edge-finishes.md § Pick edges mode): an edge break's loops, snapped
+   * on screen and toggled by clicks (`EdgePick3d`); pick mode stays on until Escape. Surface
+   * clicks pick nothing; the eligible surfaces are drawn as in an edge pick.
+   */
+  readonly loops?: LoopPickView | undefined
+  /** The banner's text instead of "Pick a surface for …" ("Pick edges for Top chamfers · …"). */
+  readonly banner?: string | undefined
 }
 
 /** One candidate of an edge pick: an operation and its edge loops (part frame). */
@@ -387,7 +396,8 @@ export function Viewport({
     setShownPick(pick)
     if (pick !== null) setPickNote('')
     else if (shownPick !== null) {
-      setPickNote(picked ? '' : msg.pickCancelled)
+      // EB3: Pick edges ends with Escape or its toggle: finished, not cancelled
+      setPickNote(picked || shownPick.loops !== undefined ? '' : msg.pickCancelled)
       setPicked(false)
     }
   }
@@ -422,7 +432,7 @@ export function Viewport({
       stockFaces,
       hovered: hovered?.surface ?? highlight,
       pickEligible: pick?.eligible ?? null,
-      pickByEdge: pick?.edges !== undefined,
+      pickByEdge: pick?.edges !== undefined || pick?.loops !== undefined,
       outdated,
       pulse,
       tinted,
@@ -494,7 +504,7 @@ export function Viewport({
   // pick mode: a normal glyph on every eligible face (ui.md#design-and-plan-controls-v02); an edge
   // pick draws the edges instead (edge-chamfers.md § UI)
   const pickEligible = pick?.eligible
-  const byEdge = pick?.edges !== undefined
+  const byEdge = pick?.edges !== undefined || pick?.loops !== undefined
   const glyphs = useMemo(
     () =>
       mesh && pickEligible && !byEdge
@@ -1044,6 +1054,7 @@ export function Viewport({
                 }
               : null
           }
+          loopPick={pick?.loops ?? null}
           construction={construction}
           planes={planes}
           hovered={
@@ -1073,7 +1084,8 @@ export function Viewport({
             if (!isClick(down.current, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY }))
               return
             if (pick) {
-              if (!pick.eligible.has(target.surface)) return
+              // EB3: Pick edges toggles loops itself (EdgePick3d), never a surface
+              if (pick.loops !== undefined || !pick.eligible.has(target.surface)) return
               setPicked(true)
               onPick?.(target)
             } else onSelect?.(target, { alt: e.nativeEvent.altKey })
@@ -1194,8 +1206,14 @@ export function Viewport({
       ) : null}
       {pick ? (
         <div className={styles['banner']} role="status">
-          {pick.edges ? msg.pickEdgePrompt : msg.pickPrompt(pick.field)}
-          {noneFacing ? ` · ${pick.noneFacing ?? msg.pickNoneFacing}` : ''} · {msg.pickCancel}
+          {pick.banner !== undefined ? (
+            pick.banner
+          ) : (
+            <>
+              {pick.edges ? msg.pickEdgePrompt : msg.pickPrompt(pick.field)}
+              {noneFacing ? ` · ${pick.noneFacing ?? msg.pickNoneFacing}` : ''} · {msg.pickCancel}
+            </>
+          )}
         </div>
       ) : null}
       {measureOn ? (

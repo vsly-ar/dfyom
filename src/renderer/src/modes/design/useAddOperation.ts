@@ -5,13 +5,19 @@
 import type { OperationKind } from '../../../../core/design/part.dto'
 import { engravingAddArgs, patternAddArgs } from '../../../../core/design/pattern/add-defaults'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
-import { useSettings } from '../../shell/ShellContext'
+import { useSettings, useUi } from '../../shell/ShellContext'
+import { chamferMessages } from '../../messages/chamfer'
 import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './face-selection'
 import { facingDepthSuggestion } from './facing-depth'
 import { lineAcross } from './line-geometry'
 import { addArgs, type DesignPart } from './model'
 import { seededAddArgs } from './add-seed'
-import { useCommand, useDesignReferences, useDesignSelection } from './useDesign'
+import {
+  useCommand,
+  useDesignEvaluation,
+  useDesignReferences,
+  useDesignSelection,
+} from './useDesign'
 
 /** The stock's size (mm) new operations are placed in; a default block without a stock. */
 export function stockDims(part: DesignPart): { length: number; width: number; thickness: number } {
@@ -26,7 +32,7 @@ export interface AddOperation {
   readonly face: SelectedFace | undefined
   add(kind: OperationKind): Promise<void>
   addHole(): Promise<void>
-  /** EB2: an edge break without edges on the selected face, else the top; selected. */
+  /** EB2: an edge break without edges on the selected face, else the top; selected, picking (EB3). */
   addChamfer(): Promise<void>
   /** A pattern with the core defaults on the selected face (patterns P1). */
   addPattern(): Promise<void>
@@ -46,6 +52,8 @@ export function useAddOperation(part: DesignPart): AddOperation {
   // a new facing faces down to the reference model when there is one (DF4)
   const references = useDesignReferences(part)
   const face = selectedFace(part, selected)
+  const setPick = useUi((s) => s.setPick)
+  const evaluation = useDesignEvaluation(part)
 
   const add = async (kind: OperationKind) => {
     const target = face === undefined ? undefined : addTarget(face, kind, stockDims(part))
@@ -89,15 +97,24 @@ export function useAddOperation(part: DesignPart): AddOperation {
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
-  // EB2: an edge break with no edges yet (its inspector's Add operation adds them), on the
-  // selected face, else the core's default
+  // EB2: an edge break with no edges yet, on the selected face, else the core's default; EB3:
+  // selected with Pick edges on, so the next clicks in the 3D view pick its edges
   const addChamfer = async () => {
     const r = await call('design.edgeBreak.add', {
       partId: part.dto.id,
       targets: [],
       ...(face !== undefined ? { on: face.id } : {}),
     })
-    if (r.ok) select((r.value as { featureId: string }).featureId)
+    if (!r.ok) return
+    const id = (r.value as { featureId: string }).featureId
+    select(id)
+    setPick({
+      owner: `${id}:targets`,
+      field: chamferMessages.edgeBreak.groups.edges,
+      eligible: new Set(evaluation?.mesh?.surfaces ?? []),
+      edgeBreak: id,
+      onPick: () => {},
+    })
   }
   // a pattern on the selected face (else the top); selected. DF309: a modest start, the face's
   // middle half and at most PATTERN_ADD_CELLS cells (patterns.md § Add defaults)

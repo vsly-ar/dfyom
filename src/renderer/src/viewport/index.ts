@@ -28,6 +28,7 @@ export type { AlignmentMarker, AlignmentTarget, FlipAxisLine } from './Alignment
 export type { AidDragPhase, AidHandle, AidOverlay } from './AidHandles'
 export type { ClampDrag, ClampDragPhase, ClampHandle, WorkholdingOverlay } from './WorkholdingLayer'
 export type { GoToOverlay } from './GoToPath'
+export type { LoopPickView, PickLoop } from './EdgePick3d'
 export type { InfoHighlightOverlay } from './InfoHighlight'
 export type { OutlineOverlay } from './OutlinePath'
 export type { HoverTargetOverlay } from './HoverTarget'

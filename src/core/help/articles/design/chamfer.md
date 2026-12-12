@@ -35,3 +35,9 @@ An edge with several loops (an outline with openings, a rim with [[island|island
 ## Several edges
 
 A chamfer added from **Add › Chamfer** or a row's **Chamfer** item can bevel several edges of one face with one size: name it ("Top chamfers") and add each operation from **Add operation** in its **Edges** list. Plan cuts all of them as one operation with one V-bit. Removing an operation drops its edge from the list; **Undo** brings both back. **Make edge break** turns an older single chamfer into one.
+
+## Pick edges
+
+**Pick edges** in the **Edges** list (or **Add › Chamfer**, which starts it at once) lets you click edges in the 3D view: the edge nearest the pointer lights up with its name, a click adds it, a second click removes it. Each loop is its own edge (a rim, an [[island]], a through outline's top or bottom); a groove offers each wall. Once a chamfer has an edge, edges on other faces are dimmed: one chamfer, one face. An edge another chamfer already breaks shows its name and cannot be picked. **Esc** or **Pick edges** again finishes.
+
+A selected face's **Chamfer all edges** makes one chamfer with every edge on that face now; edges added later are not chamfered by it. Grooves are left out: pick their wall.
