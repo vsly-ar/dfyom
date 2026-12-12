@@ -136,6 +136,59 @@ export function groupFix(fixes: readonly (FindingFix | undefined)[]): FindingFix
 }
 
 /**
+ * Hardening DF653 (QoL 2026-12-12 Q1): the fix of `w` for every operation of the plan with the
+ * same finding (same code and rule: one cause) and the same fix (kind and label, as `groupFix`),
+ * for "All 6" beside the operation's own fix. Undefined unless `w` has a fix and the fix reaches
+ * two or more operations; `operations` counts the distinct operations it edits.
+ * Doc: docs/conventions/ui.md#warnings-and-dfm
+ */
+export function fixForAll(
+  w: PlanWarning,
+  warnings: readonly PlanWarning[],
+  ops: readonly PlanOperationView[] | undefined,
+  units: UnitSystem,
+): { readonly fix: FindingFix; readonly operations: number } | undefined {
+  const own = findingFix(w, ops, units)
+  if (own === undefined) return undefined
+  const fixes = warnings
+    .filter((x) => x.code === w.code && x.rule === w.rule && x.planOperationId !== undefined)
+    .map((x) => findingFix(x, ops, units))
+    .filter((x): x is FindingFix => x?.kind === own.kind && x.label === own.label)
+  const fix = groupFix(fixes)
+  if (fix === undefined) return undefined
+  const operations = new Set(fix.edits.map((e) => e.planOperationId)).size
+  return operations < 2 ? undefined : { fix, operations }
+}
+
+/** DF653: where "Cap preset in library" leads: the tool's library item, its preset, the field. */
+export interface PresetCapTarget {
+  readonly itemId: string
+  readonly preset: string
+  readonly field: 'spindleSpeed'
+}
+
+/**
+ * Hardening DF653 (QoL 2026-12-12 Q1): where "Cap preset in library" leads for a `spindleRange`
+ * finding above the machine's maximum whose speed comes from the cutting pass's library preset
+ * (not an entered value, not the calculator). Undefined otherwise: the fix on the operation is
+ * then the only cure.
+ * Doc: docs/conventions/ui.md#warnings-and-dfm
+ */
+export function presetCapTarget(
+  w: PlanWarning,
+  op: PlanOperationView | undefined,
+): PresetCapTarget | undefined {
+  if (w.code !== 'plan.machine' || w.rule !== 'spindleRange' || w.field !== 'spindleSpeed')
+    return undefined
+  const speed = op?.feeds.spindleSpeed
+  if (op?.tool == null || op.presetName == null || speed?.source !== 'preset') return undefined
+  const max = (w.params as Readonly<Record<string, unknown>>)['max']
+  // a speed under the machine's minimum is no preset to cap
+  if (typeof max !== 'number' || speed.value <= max) return undefined
+  return { itemId: op.tool.libraryItemId, preset: op.presetName, field: 'spindleSpeed' }
+}
+
+/**
  * Hardening DF541 (UX audit 3 H4b): the new tool that cures a `plan.toolUnresolved`
  * `noFittingTool` finding short of a depth (flute or stickout): the closest tool's type and Ø with
  * a flute of at least the depth needed, rounded up to 5 mm (¼″), the common catalogue steps, and

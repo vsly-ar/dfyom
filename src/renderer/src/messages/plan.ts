@@ -2133,6 +2133,12 @@ export const planMessages = {
       spindle: (rpm: string) => `Use ${rpm}`,
       feed: 'Use recommended feed',
       slope: 'Add slope finish',
+      /** DF653 (QoL 2026-12-12 Q1): the fix for every operation with the finding, one undo step. */
+      all: (n: number) => `All ${n}`,
+      allTip: (fix: string, n: number) => `${fix} on ${n} operations`,
+      /** DF653: opens the Library on the tool's preset, its speed focused. */
+      capPreset: 'Cap preset in library',
+      capPresetTip: (preset: string, tool: string) => `${preset} of ${tool}`,
     },
   },
 

@@ -140,10 +140,16 @@ export function planWarningViews(
       ? v
       : { ...v, fix: { label: fix.label, onApply: () => apply(fix.edits) } }
   })
+  // DF654: a repeat group of one finding (one finding about a whole clone group's operation, as
+  // the spindle range) collapses nothing: it joins its cause's card like any operation's finding
+  const repeats = new Map<string, number>()
+  for (const v of views)
+    if (v.group !== undefined) repeats.set(v.group.key, (repeats.get(v.group.key) ?? 0) + 1)
   const byCause = new Map<string, number[]>()
   views.forEach((v, i) => {
     const w = warnings[i]!
-    if (v.group !== undefined || w.planOperationId === undefined) return
+    const repeated = v.group !== undefined && repeats.get(v.group.key)! > 1
+    if (repeated || w.planOperationId === undefined) return
     const key = ['cause', v.tier, w.code, v.title ?? w.rule].join('\u0000')
     byCause.set(key, [...(byCause.get(key) ?? []), i])
   })

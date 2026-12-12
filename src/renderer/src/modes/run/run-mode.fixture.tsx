@@ -240,6 +240,8 @@ export async function renderRun(
     settings?: (machineId: string) => Partial<AppSettings>
     /** DF363: the library machine's last serial port (app state, an earlier launch). */
     lastPort?: RememberedPort
+    /** DF655: the first setup's operations at 50000 rpm, above the machine's spindle. */
+    spindleOver?: boolean
   } = {},
 ) {
   const s = await planSetup()
@@ -269,7 +271,9 @@ export async function renderRun(
         .map((o) => o.id),
     })
   const planId = await s.create(
-    opts.plate === undefined ? {} : { machineLibraryItemId: s.machineId },
+    opts.plate === undefined && opts.spindleOver !== true
+      ? {}
+      : { machineLibraryItemId: s.machineId },
   )
   if (opts.allCut === 'settledDesign')
     await s.run('plan.status.set', { planId, status: 'settledDesign' })
@@ -280,6 +284,15 @@ export async function renderRun(
         planOperationId: op.id,
         toolLibraryItemId: s.tools.flat4,
       })
+  // DF655: every operation of the first setup above the machine's spindle (one cause)
+  if (opts.spindleOver === true)
+    for (const op of s.plan(planId).setups[0]!.operations)
+      if (op.tool !== undefined)
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId: op.id,
+          passes: [{ feeds: { overrides: { spindleSpeed: '50000' } } }],
+        })
   // DF78: an alignment point on the last setup
   if (opts.points === true)
     await s.run('plan.alignment.set', {

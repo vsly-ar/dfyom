@@ -4,8 +4,10 @@
 // machine warnings – or the error. Doc: docs/conventions/ui.md#plan-mode-task-37,
 // docs/architecture/grbl.md#plan-export-command
 import type { PlanWarning } from '../../../../core/plan/checks'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
+import type { UnitSystem } from '../../../../core/project/document'
 import { findingTitle, planMessages, sentence, zHeadroomNote } from '../../messages/plan'
-import { useShell } from '../../shell/ShellContext'
+import { useReplica, useShell } from '../../shell/ShellContext'
 import { IS_MAC } from '../../shell/shortcuts'
 import {
   Button,
@@ -18,9 +20,10 @@ import {
   TruncatedText,
   WarningList,
   type HelpTip,
+  type WarningView,
 } from '../../ui'
 import { planTip } from '../../messages/plan-help'
-import { planWarningLabels } from './plan-warnings'
+import { planWarningLabels, planWarningViews } from './plan-warnings'
 import { usePlanState, usePlanStore } from './plan-store'
 import styles from './Plan.module.css'
 
@@ -72,6 +75,13 @@ function ExportOutcome(): React.JSX.Element | null {
   const store = usePlanStore()
   const { bridge } = useShell()
   const exported = usePlanState((s) => s.exported)
+  // DF654: the exported plan, to group its findings by cause and name their operations
+  const replica = useReplica()
+  const chosen = usePlanState((s) => s.planId)
+  const planId = (exported?.ok === true ? exported.planId : undefined) ?? chosen
+  const doc = replica.status === 'open' ? replica.doc : undefined
+  const plan = planId === undefined ? undefined : doc?.plans[planId]
+  const units = doc?.unitSystem ?? 'mm'
   if (exported === undefined) return null
   const close = (
     <DialogClose>
@@ -127,13 +137,10 @@ function ExportOutcome(): React.JSX.Element | null {
           <WarningList
             labels={{ ...planWarningLabels, list: m.warnings }}
             sentence="visible"
-            items={files.flatMap((f, k) =>
-              f.result.warnings.filter(notZNote).map((w, i) => ({
-                id: `${k}:${w.code}:${w.rule}:${i}`,
-                tier: w.severity === 'info' ? ('soft' as const) : ('hard' as const),
-                title: findingTitle(w),
-                text: sentence(w.message),
-              })),
+            items={exportWarningViews(
+              files.flatMap((f) => f.result.warnings),
+              plan,
+              units,
             )}
             empty={m.noWarnings}
           />
@@ -209,12 +216,7 @@ function ExportOutcome(): React.JSX.Element | null {
           labels={{ ...planWarningLabels, list: m.warnings }}
           // DF228 RL10: a dialog keeps its sentences: each title with its sentence under it
           sentence="visible"
-          items={r.warnings.filter(notZNote).map((w, i) => ({
-            id: `${w.code}:${w.rule}:${i}`,
-            tier: w.severity === 'info' ? 'soft' : 'hard',
-            title: findingTitle(w),
-            text: sentence(w.message),
-          }))}
+          items={exportWarningViews(r.warnings, plan, units)}
           empty={m.noWarnings}
         />
       </section>
@@ -225,6 +227,27 @@ function ExportOutcome(): React.JSX.Element | null {
 /** The file's name without its folder. */
 function fileName(path: string): string {
   return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+}
+
+/**
+ * Hardening DF654 (QoL 2026-12-12 Q1): the export's warnings as the plan's lists show them: one
+ * card per cause over its operations (`planWarningViews`, as Start run?'s plan checks), so one
+ * machine limit on six operations is one "Spindle speed out of range · 6 operations" card, not six
+ * rows; no fixes in the dialog (Plan has them). Without the plan (closed meanwhile), a row each.
+ */
+export function exportWarningViews(
+  warnings: readonly PlanWarning[],
+  plan: PlanDTO | undefined,
+  units: UnitSystem,
+): WarningView[] {
+  const shown = warnings.filter(notZNote)
+  if (plan !== undefined) return planWarningViews(shown, plan, { units })
+  return shown.map((w, i) => ({
+    id: `${w.code}:${w.rule}:${i}`,
+    tier: w.severity === 'info' ? 'soft' : 'hard',
+    title: findingTitle(w),
+    text: sentence(w.message),
+  }))
 }
 
 /** DF68: the `zHeadroomUnknown` note is the Z headroom line, not a warning of the list. */

@@ -9,7 +9,7 @@ import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { WarningList } from '../../ui'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
-import { findingFix, groupFix } from './finding-fixes'
+import { findingFix, fixForAll, groupFix, presetCapTarget } from './finding-fixes'
 import type { PlanOperationView } from './model'
 import { planWarningLabels, planWarningViews } from './plan-warnings'
 
@@ -188,6 +188,50 @@ describe('plan findings of one cause (DF300)', () => {
     )
     expect(groupFix([a, b])).toBeUndefined()
     expect(groupFix([a, undefined])).toBeUndefined()
+  })
+
+  it('DF653: the fix for all operations with the same finding and fix, one edit each', () => {
+    const findings = [
+      spindle('op1'),
+      spindle('op2'),
+      { ...spindle('op2'), field: 'passes.slope.spindleSpeed' },
+      // the minimum passed: another fix, not in "All"
+      { ...spindle('op3'), params: { spindleSpeed: 1, min: 5000, max: 12000 } },
+      rubs('op1', 'feedRate', 0.04),
+    ]
+    const all = fixForAll(spindle('op1'), findings, [], 'mm')!
+    expect(all.operations).toBe(2)
+    expect(all.fix.edits).toEqual([
+      { planOperationId: 'op1', overrides: { spindleSpeed: '12000 rpm' } },
+      { planOperationId: 'op2', overrides: { spindleSpeed: '12000 rpm' } },
+      { planOperationId: 'op2', overrides: { spindleSpeed: '12000 rpm' }, passType: 'slope' },
+    ])
+    // one operation alone, or a finding without a fix: no "All"
+    expect(fixForAll(spindle('op1'), [spindle('op1')], [], 'mm')).toBeUndefined()
+    expect(fixForAll(rubs('op1', 'spindleSpeed', 0.04), findings, [], 'mm')).toBeUndefined()
+  })
+
+  it('DF653: "Cap preset in library" only for a library preset’s speed above the machine', () => {
+    const view = (source: string, value = 18000, presetName: string | null = 'Sheet') =>
+      ({
+        id: 'op1',
+        tool: { snapshotId: 's', libraryItemId: 'tool-1', name: 'Flat 6' },
+        presetName,
+        feeds: { spindleSpeed: { value, unit: 'rpm', source } },
+      }) as unknown as PlanOperationView
+    expect(presetCapTarget(spindle('op1'), view('preset'))).toEqual({
+      itemId: 'tool-1',
+      preset: 'Sheet',
+      field: 'spindleSpeed',
+    })
+    // an entered value, the calculator, no preset, a slope pass's own speed, under the minimum
+    expect(presetCapTarget(spindle('op1'), view('override'))).toBeUndefined()
+    expect(presetCapTarget(spindle('op1'), view('calculator'))).toBeUndefined()
+    expect(presetCapTarget(spindle('op1'), view('preset', 18000, null))).toBeUndefined()
+    expect(
+      presetCapTarget({ ...spindle('op1'), field: 'passes.slope.spindleSpeed' }, view('preset')),
+    ).toBeUndefined()
+    expect(presetCapTarget(spindle('op1'), view('preset', 1000))).toBeUndefined()
   })
 
   it('DF571: a rubbing finishing pass locks the spindle speed that makes a real chip (auto mode)', () => {

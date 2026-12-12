@@ -135,6 +135,23 @@ describe('Run mode', () => {
     await expectNoAxeViolations()
   })
 
+  it('DF655: the Spindle tab shows a speed above the machine once, as one card over its operations', async () => {
+    const t = await renderRun({ spindleOver: true })
+    const dock = within(t.dock())
+    selectTab(dock.getByRole('tab', { name: 'Spindle' }))
+    const panel = within(dock.getByRole('tabpanel', { name: 'Spindle' }))
+    const checks = await panel.findByRole('region', { name: 'Spindle checks of this setup' })
+    const cards = within(checks).getByRole('list', { name: 'Plan checks' })
+    expect(cards.querySelectorAll(':scope > li')).toHaveLength(1)
+    const n = t.plan().setups[0]!.operations.filter((o) => o.tool !== undefined).length
+    expect(n).toBeGreaterThan(2)
+    expect(cards).toHaveTextContent('Spindle speed out of range')
+    expect(within(cards).getByRole('button', { name: `${n} operations` })).toBeInTheDocument()
+    // the plan is changed in Plan: no fix here
+    expect(within(cards).queryByRole('button', { name: /^Use \d+ rpm$/ })).toBeNull()
+    await expectNoAxeViolations()
+  })
+
   it('DF215/DF216: the Spindle tab: the expected tool in bold with its planned speed, presets, the dot while it turns', async () => {
     const t = await renderRun()
     const dock = within(t.dock())

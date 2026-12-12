@@ -104,6 +104,30 @@ export function ItemEditor({
     if (document.activeElement !== invalid) requestAnimationFrame(() => invalid.focus())
   }, [s.failures])
 
+  // Hardening DF653: an open request naming one of the tool's presets ("Cap preset in library")
+  // focuses that preset's field once the item shows, once per request and form (opening the
+  // window may show the item twice: the field of the form that stays is the one focused)
+  const target = s.context.target
+  const draftId = d?.id
+  const formKey = s.formKey
+  const focused = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    const p = target?.preset
+    if (target === null || p === undefined || draftId !== target.itemId) return
+    const key = `${target.seq}:${formKey}`
+    if (focused.current === key) return
+    const row = [...(ref.current?.querySelectorAll<HTMLElement>('[data-preset]') ?? [])].find(
+      (r) => r.dataset['preset'] === p.name,
+    )
+    const input = row?.querySelector<HTMLInputElement>(`[data-preset-field="${p.field}"] input`)
+    if (input === null || input === undefined) return
+    focused.current = key
+    // the Presets group is no accordion: scrolling it into view is enough
+    input.scrollIntoView?.({ block: 'center' })
+    input.focus()
+    input.select()
+  }, [target, draftId, formKey])
+
   if (d === null) {
     // an empty list already says how to create the first item; the editor adds nothing
     const listing = s.lists[s.tab]

@@ -297,6 +297,17 @@ export interface SharedImport {
 export interface LibraryTarget {
   readonly kind?: LibraryTabKind
   readonly itemId?: string
+  /**
+   * Hardening DF653: a field of one of the tool's cutting presets (by name) to focus, as Plan's
+   * "Cap preset in library" opens it; only with `itemId`.
+   */
+  readonly preset?: LibraryPresetField
+}
+
+/** DF653: a cutting preset's field of a library tool (the preset by its name). */
+export interface LibraryPresetField {
+  readonly name: string
+  readonly field: 'spindleSpeed' | 'feedRate'
 }
 
 /** The project of the window that opened the Library window (L5 units, "Used in this project"). */

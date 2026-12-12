@@ -24,7 +24,9 @@ import styles from './Plan.module.css'
 import { PlanCopyGroup } from './PlanCopyGroup'
 import { usePlanCommand, usePlanState, usePlanStore } from './plan-store'
 import { planWarningLabels, planWarningView } from './plan-warnings'
-import { findingFix } from './finding-fixes'
+import { findingFix, fixForAll, presetCapTarget } from './finding-fixes'
+import { useShell } from '../../shell/ShellContext'
+import type { MoreFix } from '../../ui'
 import { useFindingFixes } from './useFindingFixes'
 import { ToolGroup, useSuggestions } from './ToolGroup'
 import { ToolSetupGroup } from './ToolSetupGroup'
@@ -32,6 +34,7 @@ import { useOperationUpdate } from './useOperationUpdate'
 
 const m = planMessages
 const t = m.inspector
+const fixes = m.warnings.fixes
 
 const SEVERITY_ORDER: Record<PlanWarning['severity'], number> = { error: 0, warning: 1, info: 2 }
 
@@ -43,6 +46,8 @@ export function OperationInspector({
   units,
   findings,
   designToolChanged = false,
+  planFindings = findings,
+  operations = view === undefined ? [] : [view],
 }: {
   doc: ProjectDoc
   plan: PlanDTO
@@ -52,7 +57,11 @@ export function OperationInspector({
   findings: readonly PlanWarning[]
   /** The design's tool field differs from the plan's (`plan.stale.list`, E4). */
   designToolChanged?: boolean
+  /** DF653: every finding of the plan and every operation's view, for a fix on all ("All 6"). */
+  planFindings?: readonly PlanWarning[]
+  operations?: readonly PlanOperationView[] | undefined
 }): React.JSX.Element {
+  const { bridge } = useShell()
   const call = usePlanCommand()
   const cancelGesture = useCancelGesture()
   const suggestions = useSuggestions(plan.id, op.id)
@@ -118,9 +127,42 @@ export function OperationInspector({
         readOnly || apply === undefined
           ? undefined
           : findingFix(w, view === undefined ? [] : [view], units)
-      return fix === undefined || apply === undefined
-        ? item
-        : { ...item, fix: { label: fix.label, onApply: () => apply(fix.edits) } }
+      if (fix === undefined || apply === undefined) return item
+      // DF653 (QoL 2026-12-12 Q1): the same fix for every operation with the finding ("All 6",
+      // one undo step), and a preset above the machine capped where it comes from
+      const all = fixForAll(w, planFindings, operations, units)
+      const cap = presetCapTarget(w, view)
+      const more: MoreFix[] = [
+        ...(all === undefined
+          ? []
+          : [
+              {
+                label: fixes.all(all.operations),
+                tip: fixes.allTip(fix.label, all.operations),
+                onApply: () => apply(all.fix.edits),
+              },
+            ]),
+        ...(cap === undefined
+          ? []
+          : [
+              {
+                label: fixes.capPreset,
+                tip: fixes.capPresetTip(cap.preset, view?.tool?.name ?? ''),
+                link: { icon: 'library' as const },
+                onApply: () =>
+                  void bridge.library.open({
+                    kind: 'tool',
+                    itemId: cap.itemId,
+                    preset: { name: cap.preset, field: cap.field },
+                  }),
+              },
+            ]),
+      ]
+      return {
+        ...item,
+        fix: { label: fix.label, onApply: () => apply(fix.edits) },
+        ...(more.length === 0 ? {} : { moreFixes: more }),
+      }
     })
 
   const hasDesign = op.aid === undefined && op.designOperationIds.length > 0

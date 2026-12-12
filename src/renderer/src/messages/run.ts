@@ -1738,6 +1738,8 @@ export const runMessages = {
     tool: 'Tool',
     planned: (rpm: string) => `planned ${rpm} rpm`,
     usePlanned: (rpm: string) => `Use ${rpm} rpm`,
+    /** DF655: the setup's spindle range findings, one card per cause. */
+    checks: 'Spindle checks of this setup',
     notIdle: 'Stop the jog first: the spindle turns on only while the machine is idle.',
     runOwns: 'The run controls the spindle: Stop stops the run and the spindle.',
     manual: 'The spindle speed is set by hand: switch the router on and off at the router.',

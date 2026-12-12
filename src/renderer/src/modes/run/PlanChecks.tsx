@@ -194,19 +194,18 @@ export function PlanChecksList({
   plan,
   findings,
   units,
+  label = m.planChecksList,
 }: {
   plan: PlanDTO
   findings: readonly PlanWarning[]
   units: UnitSystem
+  /** The section's accessible name (DF655: the Spindle tab's own). */
+  label?: string
 }): React.JSX.Element | null {
   const show = useShowInPlan(plan.id)
   if (findings.length === 0) return null
   return (
-    <section
-      className={styles['planChecksList']}
-      aria-label={m.planChecksList}
-      data-plan-checks-list=""
-    >
+    <section className={styles['planChecksList']} aria-label={label} data-plan-checks-list="">
       <WarningList
         labels={planWarningLabels}
         items={planWarningViews(findings, plan, { onSelect: (id) => show(id), units })}

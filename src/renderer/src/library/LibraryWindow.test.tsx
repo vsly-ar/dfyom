@@ -802,6 +802,34 @@ describe('Library window', () => {
     expect(bridge.settingsPatches).toContainEqual({ libraryUnits: 'mm' })
   })
 
+  it('DF653: "Cap preset in library" opens the tool with that preset’s speed focused', async () => {
+    const { editor, add, bridge } = await renderLibrary()
+    const id = await add('tool', {
+      ...TOOL,
+      name: 'Flat 3',
+      diameter: '3',
+      presets: [
+        { name: 'Alu', spindleSpeed: '18000', feedRate: '100', plungeRate: '50' },
+        { name: 'Sheet', spindleSpeed: '18000', feedRate: '1000', plungeRate: '300' },
+      ],
+    })
+    bridge.emitLibraryContext({
+      project: null,
+      target: {
+        kind: 'tool',
+        itemId: id,
+        preset: { name: 'Sheet', field: 'spindleSpeed' },
+        seq: 1,
+      },
+      tab: 'tool',
+    })
+    const speed = await waitFor(() =>
+      within(editor()).getByLabelText('Spindle speed of Sheet', { selector: 'input' }),
+    )
+    await waitFor(() => expect(speed).toHaveFocus())
+    expect((speed as HTMLInputElement).selectionEnd).toBe('18000'.length)
+  })
+
   it('imports GRBL $$ settings into a saved machine: compare, untick, apply only the ticked', async () => {
     const { user, editor, get, add } = await renderLibrary()
     const id = await add('machine', {

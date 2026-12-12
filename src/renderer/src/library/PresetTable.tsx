@@ -244,7 +244,7 @@ export function PresetTable({
             const rowIssues = (key: string) => messages(`presets.${i}.${key}`).length > 0
             const load = chipLoad(p, tool.fluteCount, units)
             return (
-              <li key={i} className={styles['preset']} aria-label={p.name}>
+              <li key={i} className={styles['preset']} aria-label={p.name} data-preset={p.name}>
                 <div className={styles['pcell']} data-wide="">
                   <span className={styles['pcellLabel']} aria-hidden="true">
                     {m.columns.name}
@@ -311,6 +311,8 @@ export function PresetTable({
                     key={c.key}
                     className={styles['pcell']}
                     data-help-article={tips[c.key].more.article}
+                    // DF653: "Cap preset in library" focuses a preset's field (ItemEditor)
+                    data-preset-field={c.key}
                   >
                     <CellLabel text={m.short[c.key]} tip={tips[c.key]} id={tipId(i, c.key)} />
                     <QuantityCell
