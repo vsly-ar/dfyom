@@ -51,6 +51,8 @@ export type FitRule =
   // a chamfer cut in levels (DF142): the shank is wider than the cone, or the edge leaves a core
   | 'shank'
   | 'bore'
+  // EB6: a corner rounding end mill's radius differs from the fillet's
+  | 'radius'
 
 export interface ToolUnfit {
   readonly rule: FitRule
@@ -361,13 +363,27 @@ export function toolFit(
       break
     case 'chamfer': {
       unfit = chamferFit(tool, op) ?? (isWallChamfer(op) ? wallFit(tool, op) : undefined)
+      // EB6: a fillet's ball fits the air beside an inside edge (a circle's or rectangle's)
+      if (
+        unfit === undefined &&
+        isLoopChamfer(op) &&
+        op.radius !== undefined &&
+        tool.type === 'ballEndMill' &&
+        op.edge.side === 'inside' &&
+        (op.edge.shape.contour.kind === 'circle' || op.edge.shape.contour.kind === 'rectangle')
+      )
+        unfit = wider(2 * inradius(op.edge.shape.contour), 'opening at its narrowest', 'opening')
       if (unfit !== undefined || tool.reach === undefined) return unfit
       // plunged (DC covers the chamfer): the tip ends where the tool cone has the chamfer's Ø
       const tip = tool.tipDiameter ?? 0
       const depth =
         !isLoopChamfer(op) && !isWallChamfer(op) && tool.diameter + TOL >= op.diameter
           ? chamferDepth({ ...op, edgeDiameter: tip }) - op.onZ
-          : reachDepth(op, stock)[0]
+          : reachDepth(op, stock)[0] +
+            // EB6: a ball's tip ends its radius below the round's foot
+            (isLoopChamfer(op) && op.radius !== undefined && tool.type === 'ballEndMill'
+              ? tool.diameter / 2
+              : 0)
       return tool.reach + EPSILON >= depth
         ? undefined
         : {
@@ -470,10 +486,13 @@ export type ChamferFitInput =
       /** DF142: the edge leaves material inside it (an inside circle profile): no levels. */
       readonly edgeCore?: boolean
       readonly width?: never
+      readonly radius?: never
     }
   | {
       readonly width: number
       readonly angle: number
+      /** EB6: a fillet (round-over) of this radius; width = radius, angle 90°. */
+      readonly radius?: number
       readonly edgeDiameter?: never
       readonly stepdown?: never
     }
@@ -503,6 +522,34 @@ export function wallFit(
       }
 }
 
+/** EB6: a corner rounding end mill's radius matches a fillet's within this (mm). */
+export const ROUND_RADIUS_FIT = 0.02
+
+/**
+ * EB6: the fit row of a fillet (proposal-edge-finishes.md § Toolpaths and tools): a corner
+ * rounding end mill whose radius (`cornerRadius`) is the fillet's within 0.02 mm (one ring), or a
+ * ball end mill (constant-Z rings, any radius). Whether the pilot or the ball fits the air beside
+ * the edge is the finding's business (`dfm.filletIncomplete`), as a chamfer mill's tip; reach by
+ * `toolFit`.
+ */
+export function filletFit(tool: DfmTool, radius: number): ToolUnfit | undefined {
+  if (tool.type === 'ballEndMill') return undefined
+  if (tool.type !== 'cornerRoundingMill')
+    return {
+      rule: 'type',
+      detail: 'a fillet needs a corner rounding end mill or a ball end mill',
+      values: { needs: 'filletTool' },
+    }
+  const r = tool.cornerRadius ?? 0
+  return Math.abs(r - radius) <= ROUND_RADIUS_FIT + 1e-9
+    ? undefined
+    : {
+        rule: 'radius',
+        detail: `tool radius ${mm(r)} ≠ fillet radius ${mm(radius)}`,
+        values: { toolRadius: r, radius },
+      }
+}
+
 /**
  * The fit row of a circular chamfer (design-v0.4.md § Chamfer operation, Fit): a `chamferMill`
  * whose angle equals the chamfer's within 0.5°, whose tip is smaller than the edge Ø, and that
@@ -514,6 +561,7 @@ export function wallFit(
  * by `toolFit`, which knows the depth below the face.
  */
 export function chamferFit(tool: DfmTool, c: ChamferFitInput): ToolUnfit | undefined {
+  if (c.radius !== undefined) return filletFit(tool, c.radius)
   if (c.edgeDiameter !== undefined && c.stepdown !== undefined) return steppedFit(tool, c)
   if (tool.type !== 'chamferMill' || tool.angle === undefined)
     return {

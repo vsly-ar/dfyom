@@ -18,8 +18,11 @@
 import { Err, Ok, type AppResult } from '../../shared/result'
 import {
   CHAMFER_ANGLE_TOLERANCE,
+  edgeProfile,
   loopChamferDepth,
   loopChamferTabGap,
+  profileBottom,
+  profileReach,
   type LoopChamferGeometry,
   type Vec2,
   type Vec3,
@@ -75,6 +78,54 @@ export interface EdgeChamferStrategy {
    * into one is cut, so the edge stays sharp there (`dfm.edgeBreakHeld`).
    */
   readonly keepOut?: readonly StockKeepOut[]
+  /**
+   * EB6, a fillet cut by a ball end mill: the target scallop between its constant-Z rings, normal
+   * to the round (mm); absent = `FILLET_SCALLOP`.
+   */
+  readonly scallop?: number
+}
+
+/** EB6: a ball end mill's default scallop on a fillet (mm), the slope finish's. */
+export const FILLET_SCALLOP = 0.02
+
+/** EB6: a corner rounding end mill's radius matches the fillet's within this (mm). */
+export const ROUND_RADIUS_TOLERANCE = 0.02
+
+/** EB6: one-ring toolpath of a corner rounding end mill: its pilot's edge on the wall, R deep. */
+export const filletRoundingPasses = (radius: number, tipDiameter: number): EdgeChamferRing[][] => [
+  [{ offset: tipDiameter / 2, depth: radius, bevel: true }],
+]
+
+/**
+ * EB6: a fillet's constant-Z rings for a ball end mill of radius `rb` (proposal-edge-finishes.md
+ * § Toolpaths and tools): the ball's centre on the round's offset arc (radius ρ = R + rb about the
+ * round's centre, R in and R down from the edge), at angles θ_k = k·(π/2)/n from the face (θ = 0)
+ * to the wall (θ = π/2): axis offset into the air ρ·sin θ − R, tip depth ρ·(1 − cos θ). The step
+ * is the largest whose scallop on the round is at most `scallop` (two balls ρ apart on the arc
+ * meet R + h from the centre: cos(Δθ/2) = (ρ² + (R + h)² − rb²) / (2ρ(R + h))). Rings deeper than
+ * `floor` (a blind edge's depth below the face) are left out: the ball would cut the floor. Every
+ * ring touches the round (a `finish` ring).
+ */
+export function filletBallPasses(
+  R: number,
+  rb: number,
+  scallop: number,
+  floor?: number,
+): EdgeChamferRing[][] {
+  if (!(R > 0) || !(rb > 0)) return []
+  const rho = R + rb
+  const h = Math.max(1e-6, scallop)
+  const cos = (rho * rho + (R + h) ** 2 - rb * rb) / (2 * rho * (R + h))
+  const step = 2 * Math.acos(Math.min(1, Math.max(-1, cos)))
+  const n = Math.max(1, Math.ceil(Math.PI / 2 / Math.max(step, 1e-6) - 1e-9))
+  const levels: EdgeChamferRing[][] = []
+  for (let k = 1; k <= n; k++) {
+    const theta = (Math.PI / 2) * (k / n)
+    const depth = rho * (1 - Math.cos(theta))
+    if (floor !== undefined && depth > floor + 1e-9) break
+    levels.push([{ offset: rho * Math.sin(theta) - R, depth, bevel: true }])
+  }
+  return levels
 }
 
 /** EB3b: one workholding item's keep-out zone a stock bevel lifts over (face frame). */
@@ -182,28 +233,29 @@ const LEAST_TERRACE = 0.01
  * split the depth b = h − L / t (below it the bevel lies within the leave of the edge) into n + 1
  * equal steps ≤ `stepdown` (a terrace at b itself reaches nothing; at least one level, at b / 2,
  * when b is within one stepdown); at depth z the tool reaches c = width − z·t − L into the material, which keeps it L off
- * the bevel at every depth above (the bevel only moves out going up). Each level runs rings from
+ * the bevel at every depth above (the bevel only moves out going up). EB6: a fillet's round the
+ * same way through `profileReach` / `profileBottom` (its tool corner kept `leave` off the round). Each level runs rings from
  * the air out, their material side c·j/m (j = 1…m, m = ⌈c / stepover⌉) into the material, so each
  * ring engages at most a stepover; the last touches the terrace's edge. A level whose reach is
  * under `LEAST_TERRACE` is left out.
  * Doc: docs/modes/edge-chamfers.md#roughing-a-wide-bevel-df601
  */
 export function bevelRoughPasses(
-  op: { readonly width: number; readonly angle: number },
+  op: { readonly width: number; readonly angle: number; readonly radius?: number | undefined },
   R: number,
   rough: BevelRough,
 ): EdgeChamferRing[][] {
-  const half = ((op.angle / 2) * Math.PI) / 180
-  const t = Math.tan(half)
-  const L = Math.max(0, rough.leave) / Math.cos(half)
-  const bottom = loopChamferDepth(op) - L / t
+  // EB6: the profile's reach (a bevel's, or a fillet's round), its offset by the leave
+  const profile = edgeProfile(op)
+  const leave = Math.max(0, rough.leave)
+  const bottom = profileBottom(profile, leave)
   if (!(bottom > 0) || !(rough.stepdown > 0) || !(rough.stepover > 0) || !(R > 0)) return []
   // the terrace at `bottom` reaches nothing: n levels splitting it into n + 1 steps ≤ stepdown
   const n = Math.max(1, Math.ceil(bottom / rough.stepdown - 1e-9) - 1)
   const levels: EdgeChamferRing[][] = []
   for (let k = 1; k <= n; k++) {
     const z = (bottom * k) / (n + 1)
-    const c = op.width - z * t - L
+    const c = profileReach(profile, z, leave)
     if (c < LEAST_TERRACE) continue
     const m = Math.max(1, Math.ceil(c / Math.min(rough.stepover, 2 * R) - 1e-9))
     const rings: EdgeChamferRing[] = []
@@ -254,6 +306,8 @@ export function withoutRoughed(
   port: Region2dPort,
 ): AppResult<EdgeChamferRing[][]> {
   if (
+    // EB6: a fillet's rings all touch the round (or it is one ring): nothing to drop
+    op.radius !== undefined ||
     !choosesEveryLoop(op) ||
     op.edge.within !== undefined ||
     (op.edge.tabs ?? []).length > 0 ||
@@ -390,14 +444,37 @@ export function generateEdgeChamfer(
     issues.rule('invariant', 'operation.angle', 'range', 'angle must be in (0°, 180°)', {
       angle: op.angle,
     })
-  // DF601: a flat end mill's terraces; its "tip" is its whole flat bottom
+  // DF601: a flat end mill's terraces; its "tip" is its whole flat bottom. EB6: a fillet's ball
+  // end mill fits the air whole (its ring there is a ball radius into the air)
   const rough = st.rough
-  const tip = rough !== undefined ? tool.diameter : (tool.tipDiameter ?? 0)
+  const fillet = op.radius
+  const ball = fillet !== undefined && rough === undefined && tool.type === 'ballEndMill'
+  const tip = rough !== undefined || ball ? tool.diameter : (tool.tipDiameter ?? 0)
   if (rough !== undefined) {
     if (tool.type !== 'flatEndMill')
       issues.rule('check', 'tool.type', 'toolType', 'a bevel is roughed with a flat end mill')
     for (const k of ['stepdown', 'stepover'] as const)
       issues.positive(`strategy.rough.${k}`, rough[k])
+  } else if (fillet !== undefined) {
+    if (!ball && tool.type !== 'cornerRoundingMill')
+      issues.rule(
+        'check',
+        'tool.type',
+        'toolType',
+        'a fillet needs a corner rounding end mill or a ball end mill',
+      )
+    else if (!ball && !(Math.abs((tool.roundRadius ?? 0) - fillet) <= ROUND_RADIUS_TOLERANCE))
+      issues.rule(
+        'check',
+        'tool.roundRadius',
+        'radius',
+        'the tool radius differs from the fillet',
+        {
+          roundRadius: tool.roundRadius ?? 0,
+          radius: fillet,
+        },
+      )
+    if (st.scallop !== undefined) issues.positive('strategy.scallop', st.scallop)
   } else if (tool.type !== 'chamferMill' || tool.angle === undefined)
     issues.rule('check', 'tool.type', 'toolType', 'a chamfer needs a chamfer mill')
   else {
@@ -425,10 +502,16 @@ export function generateEdgeChamfer(
   const all =
     rough !== undefined
       ? bevelRoughPasses(op, tool.diameter / 2, rough)
-      : edgeChamferPasses(op, { diameter: tool.diameter, tipDiameter: tip })
+      : fillet !== undefined
+        ? ball
+          ? filletBallPasses(fillet, tool.diameter / 2, st.scallop ?? FILLET_SCALLOP, op.edge.depth)
+          : filletRoundingPasses(fillet, tip)
+        : edgeChamferPasses(op, { diameter: tool.diameter, tipDiameter: tip })
   // DF135 C4 follow-up: a recut chamfer drops the rough rings that lie in its as-cut bevel
   const asCut =
-    rough !== undefined ? all : withoutAsCut(all, op, input.material?.top, tip, tool.angle)
+    rough !== undefined || fillet !== undefined
+      ? all
+      : withoutAsCut(all, op, input.material?.top, tip, tool.angle)
   // DF601: after a flat-end-mill roughing, the V-bit's rings that meet nothing it left go
   const filtered =
     rough === undefined && st.roughed !== undefined

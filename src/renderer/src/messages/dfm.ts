@@ -280,6 +280,19 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   },
   'dfm.chamferIncomplete': (p, L, name) =>
     `The ${L(p['tipDiameter'])} tip of the ${String(p['tool'])} does not fit where the air beside ${name.item(String(p['edgeOf']))} is narrower: ${L(p['length'])} of its edge is not chamfered fully.`,
+  // fillets EB6 (proposal-edge-finishes.md § Implementation (EB6))
+  'dfm.filletTooDeep': (p, L, name) =>
+    `The fillet is ${L(p['depth'])} deep, deeper than ${name.item(String(p['edgeOf']))} (${L(p['edgeDepth'])}).`,
+  'dfm.filletNoTool': (p, L) =>
+    `The library has no corner rounding end mill of R${L(p['radius'])} and no ball end mill: a generalized ball end mill cuts it.`,
+  'dfm.filletMeets': (p, L) => {
+    const max = L(p['max'] !== undefined ? num(p['max']) : num(p['wall']) / 2)
+    return p['oneSided'] !== undefined
+      ? `The round crosses the ${L(p['wall'])} wall to an edge it leaves sharp: the wall loses its top. Use a radius of at most ${max}.`
+      : `The rounds meet on a ${L(p['wall'])} wall: its top becomes a ridge. Use a radius of at most ${max}.`
+  },
+  'dfm.filletIncomplete': (p, L, name) =>
+    `The ${L(p['tipDiameter'])} ${String(p['tool'])} does not fit where the air beside ${name.item(String(p['edgeOf']))} is narrower: ${L(p['length'])} of its edge is not rounded fully.`,
   // edge breaks EB1 (proposal-edge-finishes.md § DFM)
   'dfm.edgeBreakEmpty': () => 'No edges yet: pick the edges to break.',
   'dfm.edgeBreakTarget': (p, _L, name) =>
@@ -559,6 +572,10 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.chamferNoTool': 'No chamfer mill fits',
   'dfm.chamferMeets': 'Bevels meet',
   'dfm.chamferIncomplete': 'Chamfer incomplete',
+  'dfm.filletTooDeep': 'Fillet too deep',
+  'dfm.filletNoTool': 'No rounding tool in the library',
+  'dfm.filletMeets': 'Rounds meet',
+  'dfm.filletIncomplete': 'Fillet incomplete',
   'dfm.edgeBreakEmpty': 'No edges',
   'dfm.edgeBreakTarget': 'Edge not chamfered',
   'dfm.edgeBreakStale': 'Loop gone',

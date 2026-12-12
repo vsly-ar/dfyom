@@ -152,6 +152,7 @@ export function ToolFields({
       .join(' · ') || undefined
   const chamfer = values.type === 'chamferMill'
   const tapered = values.type === 'taperedBallEndMill'
+  const rounding = values.type === 'cornerRoundingMill'
   const [focused, setFocused] = useState<ToolDimension | undefined>(undefined)
   // the read-outs beside a tapered ball's fields and the Q153 hint, after the field's own issues
   const notes = taperedNotes(values, units)
@@ -225,9 +226,12 @@ export function ToolFields({
         </Field>
       </Focusable>
       {tapered ? taperedFields : quantity('diameter', 'length', 'diameter')}
-      {values.type === 'bullNoseEndMill' ? quantity('cornerRadius', 'length', 'corner') : null}
+      {values.type === 'bullNoseEndMill' || rounding
+        ? quantity('cornerRadius', 'length', 'corner')
+        : null}
       {chamfer ? quantity('angle', 'angle', 'chamfer') : null}
-      {chamfer
+      {/* EB6: a corner rounding end mill's pilot (its drawing and hints: EB7) */}
+      {chamfer || rounding
         ? quantity('tipDiameter', 'length', 'tipDiameter', {
             optional: true,
             placeholder: m.tipPointed,

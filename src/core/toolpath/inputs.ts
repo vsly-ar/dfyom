@@ -61,6 +61,10 @@ export function toolpathTool(tool: Tool, id: string): ToolpathTool {
     ...(tool.type === 'taperedBallEndMill' && tool.taperAngle.isSome()
       ? { tipDiameter: tool.tipDiameterMm, taperAngle: tool.taperAngle.unwrap().canonical }
       : {}),
+    // EB6: the pilot and the concave radius
+    ...(tool.type === 'cornerRoundingMill' && tool.cornerRadius.isSome()
+      ? { tipDiameter: tool.tipDiameterMm, roundRadius: tool.cornerRadius.unwrap().canonical }
+      : {}),
   }
 }
 

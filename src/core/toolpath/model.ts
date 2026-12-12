@@ -249,7 +249,13 @@ export type AdaptiveFallback = 'narrow' | 'boundary' | 'stalled'
 // ---------------------------------------------------------------- generator inputs
 
 export type ToolpathToolType =
-  'flatEndMill' | 'bullNoseEndMill' | 'ballEndMill' | 'drill' | 'chamferMill' | 'taperedBallEndMill'
+  | 'flatEndMill'
+  | 'bullNoseEndMill'
+  | 'ballEndMill'
+  | 'drill'
+  | 'chamferMill'
+  | 'taperedBallEndMill'
+  | 'cornerRoundingMill'
 
 /** The plan's tool copy, reduced to float64 mm (and degrees for `pointAngle`). */
 export interface ToolpathTool {
@@ -264,10 +270,15 @@ export interface ToolpathTool {
   readonly pointAngle?: number
   /** Chamfer mill only: included angle (degrees) and tip diameter (0 = pointed). */
   readonly angle?: number
-  /** Chamfer mill (0 = pointed) and tapered ball end mill (the ball Ø). */
+  /** Chamfer mill (0 = pointed), tapered ball end mill (the ball Ø), corner rounding (pilot). */
   readonly tipDiameter?: number
   /** Tapered ball end mill only: angle per side, degrees (docs/modes/tapered-ball-nose.md). */
   readonly taperAngle?: number
+  /**
+   * Corner rounding end mill only (EB6): the concave radius it forms (its `tipDiameter` the
+   * pilot below it). Doc: docs/plans/proposal-edge-finishes.md#toolpaths-and-tools
+   */
+  readonly roundRadius?: number
 }
 
 /** Resolved feeds and speeds (override → preset → calculator → strategy fallback). */

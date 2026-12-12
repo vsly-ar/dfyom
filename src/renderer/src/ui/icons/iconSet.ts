@@ -426,6 +426,16 @@ export const ICON_SET = {
       { d: 'M5 5.5L6.9 12.6a1.1 1.1 0 0 0 2.2 0L11 5.5', a: true },
     ],
   },
+  // EB6: a concave quarter round each side of the pilot, under a wide shoulder
+  'corner-rounding-mill': {
+    label: 'Corner rounding end mill',
+    group: 'tool',
+    src: 'b22',
+    parts: [
+      { d: 'M5.5 8V1.5h5V8M2.5 8h11' },
+      { d: 'M2.5 8a3.5 3.5 0 0 1 3.5 3.5v3h4v-3a3.5 3.5 0 0 1 3.5-3.5', a: true },
+    ],
+  },
   // ── drawing tools and shape kinds (top views) ───────────────────────────────────────────────
   select: {
     label: 'Select',

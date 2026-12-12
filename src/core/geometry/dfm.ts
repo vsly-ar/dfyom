@@ -85,11 +85,14 @@ import { faceWaste, type FaceWaste } from './waste'
 export interface DfmTool {
   readonly type: ToolType
   readonly diameter: number
-  /** Bull-nose corner radius (RE); flat = 0 and ball = diameter / 2 are derived. */
+  /**
+   * Bull-nose corner radius (RE); flat = 0 and ball = diameter / 2 are derived; a corner rounding
+   * end mill's concave radius (EB6).
+   */
   readonly cornerRadius?: number
   /** Chamfer mill only: included angle, degrees. */
   readonly angle?: number
-  /** Chamfer mill: tip diameter (0 = pointed); tapered ball end mill: the ball Ø. */
+  /** Chamfer mill: tip diameter (0 = pointed); tapered ball end mill: the ball Ø; corner rounding: its pilot. */
   readonly tipDiameter?: number
   /** Tapered ball end mill only: the angle per side, degrees (docs/modes/tapered-ball-nose.md). */
   readonly taperAngle?: number
@@ -959,7 +962,20 @@ function chamfer(
     (a, b) => (a === undefined || b.width < a.width ? b : a),
     undefined,
   )
-  if (limit !== undefined)
+  // EB6: a fillet's findings under its own codes, on its radius (proposal-edge-finishes.md § DFM)
+  const fillet = isLoopChamfer(op) ? op.radius : undefined
+  if (limit !== undefined && fillet !== undefined)
+    out.push(
+      warning(
+        'dfm.filletTooDeep',
+        op,
+        'radius',
+        `the fillet is ${mm(depth)} deep, ${op.edgeOf} only ${mm(limit.edgeDepth)}`,
+        { depth, edgeDepth: limit.edgeDepth, edgeOf: limit.edgeOf },
+        { suggestion: atMost(limit.width) },
+      ),
+    )
+  else if (limit !== undefined)
     out.push(
       warning(
         'dfm.chamferTooDeep',
@@ -979,7 +995,20 @@ function chamfer(
     )
   if (loop) out.push(...chamferTabFindings(op, own))
   if (loop && port !== undefined) out.push(...loopChamferFindings(op, all, port, own))
-  if (!lib.empty && candidates(op, lib).length === 0 && loop) {
+  if (fillet !== undefined) {
+    // EB6: no library tool cuts it (info: the generalized ball end mill still can)
+    if (!lib.empty && candidates(op, lib).length === 0)
+      out.push(
+        warning(
+          'dfm.filletNoTool',
+          op,
+          'radius',
+          `no corner rounding end mill of R${mm(fillet)} or ball end mill in the library`,
+          { radius: fillet },
+          { severity: 'info' },
+        ),
+      )
+  } else if (!lib.empty && candidates(op, lib).length === 0 && loop) {
     const reason = chamferNoToolReason(op, lib)
     out.push(
       warning(
@@ -1083,12 +1112,14 @@ function loopChamferFindings(
           chamferMeets(op, port),
           ...others.map((o) => chamferMeetsBetween(op, o, port)),
         ])
+  // EB6: a fillet's own codes and wording, on its radius
+  const fillet = op.radius !== undefined
   if (meet !== undefined)
     out.push(
       warning(
-        'dfm.chamferMeets',
+        fillet ? 'dfm.filletMeets' : 'dfm.chamferMeets',
         op,
-        'width',
+        fillet ? 'radius' : 'width',
         meet.oneSided === true
           ? `the bevel crosses the ${mm(meet.wall)} wall near ${point(meet.at)} to a loop it leaves sharp: the wall loses its top`
           : `the bevels ${meet.with === undefined ? '' : `of ${op.id} and ${meet.with} `}meet at the ${mm(meet.wall)} wall near ${point(meet.at)}: its top becomes a ridge`,
@@ -1104,12 +1135,18 @@ function loopChamferFindings(
         { suggestion: atMost(meet.max) },
       ),
     )
-  const tip = own?.tool.type === 'chamferMill' ? (own.tool.tipDiameter ?? 0) : 0
+  // EB6: a corner rounding end mill's pilot, a ball end mill's whole Ø
+  const tip =
+    own?.tool.type === 'chamferMill' || (fillet && own?.tool.type === 'cornerRoundingMill')
+      ? (own.tool.tipDiameter ?? 0)
+      : fillet && own?.tool.type === 'ballEndMill'
+        ? own.tool.diameter
+        : 0
   const miss = own === undefined ? undefined : chamferIncomplete(op, port, tip)
   if (miss !== undefined && own !== undefined)
     out.push(
       warning(
-        'dfm.chamferIncomplete',
+        fillet ? 'dfm.filletIncomplete' : 'dfm.chamferIncomplete',
         op,
         'tool',
         `the ${mm(tip)} tip of the ${own.label} does not reach ${mm(miss.length)} of ${op.edgeOf}'s ` +

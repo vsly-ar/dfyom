@@ -47,6 +47,30 @@ export const chamferMill = (diameter: number, angle = 90, tipDiameter = 0): Tool
   tipDiameter,
 })
 
+/** A ball end mill of Ø `diameter`. */
+export const ballEndMill = (diameter: number): ToolpathTool => ({
+  id: `be${diameter}`,
+  type: 'ballEndMill',
+  diameter,
+  cornerRadius: diameter / 2,
+  fluteLength: 20,
+})
+
+/** EB6: a corner rounding end mill: DC, its concave radius, its pilot Ø. */
+export const cornerRoundingMill = (
+  diameter: number,
+  roundRadius: number,
+  tipDiameter: number,
+): ToolpathTool => ({
+  id: `cr${roundRadius}`,
+  type: 'cornerRoundingMill',
+  diameter,
+  cornerRadius: 0,
+  fluteLength: 10,
+  tipDiameter,
+  roundRadius,
+})
+
 /** A tapered ball end mill (tapered-ball-nose.md): large end DC, ball Ø, angle per side, LCF. */
 export const taperedBall = (
   diameter: number,

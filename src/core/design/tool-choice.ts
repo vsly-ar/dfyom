@@ -42,6 +42,12 @@ import {
   type GeneralizedTool,
 } from './tool'
 
+/**
+ * EB6: the largest generalized ball end mill a fillet takes (mm): a stiff, common size; a larger
+ * ball needs more air beside the edge for few rings saved.
+ */
+export const FILLET_BALL_MAX = 6
+
 /** A library tool reduced to what the DFM and fit rules need (canonical mm). */
 export function dfmTool(tool: Tool): DfmTool {
   return {
@@ -49,7 +55,9 @@ export function dfmTool(tool: Tool): DfmTool {
     diameter: tool.diameter.canonical,
     ...(tool.cornerRadius.isSome() && { cornerRadius: tool.cornerRadius.unwrap().canonical }),
     ...(tool.angle.isSome() && { angle: tool.angle.unwrap().canonical }),
-    ...((tool.type === 'chamferMill' || tool.type === 'taperedBallEndMill') && {
+    ...((tool.type === 'chamferMill' ||
+      tool.type === 'taperedBallEndMill' ||
+      tool.type === 'cornerRoundingMill') && {
       tipDiameter: tool.tipDiameterMm,
     }),
     ...(tool.taperAngle.isSome() && { taperAngle: tool.taperAngle.unwrap().canonical }),
@@ -313,10 +321,16 @@ export function fittingLibraryTools(input: ChoiceInput): LibraryCandidate[] {
   // DF142: a chamfer mill that cuts the chamfer in one pass (plunge or one ring) before one that
   // needs levels (plan-v0.4.md § Chamfers wider than the cutting edge)
   const g = input.geometry
+  // EB6: a fillet's corner rounding end mill (one ring) before a ball end mill (rings in levels)
+  const fillet = g.kind === 'chamfer' && 'radius' in g && g.radius !== undefined
   const levels = (c: LibraryCandidate) =>
-    g.kind === 'chamfer' && g.stepdown === undefined && !chamferInOnePass(dfmTool(c.tool), g)
-      ? 1
-      : 0
+    fillet
+      ? c.tool.type === 'cornerRoundingMill'
+        ? 0
+        : 1
+      : g.kind === 'chamfer' && g.stepdown === undefined && !chamferInOnePass(dfmTool(c.tool), g)
+        ? 1
+        : 0
   return out.sort(
     (a, b) =>
       shaped(a) - shaped(b) ||
@@ -414,6 +428,23 @@ function generalizedCandidates(input: ChoiceInput): GeneralizedTool[] {
   // DF147 SL3: a through Line takes the end mills below; SL4: so does a walled one
   const g = input.geometry
   const straightWalls = g.kind === 'line' && (g.through === true || g.walled === true)
+  // EB6: a fillet's generalized tool is a ball end mill (no generalized corner rounding end
+  // mill: sizes vary by maker, EBQ9), the largest standard size up to FILLET_BALL_MAX that fits
+  if (op.kind === 'chamfer' && op.radius !== undefined) {
+    const sizes = STANDARD_SIZES[units]
+    for (let i = sizes.length - 1; i >= 0; i--) {
+      const diameter = Quantity.parse(sizes[i]!, { kind: 'length', defaultUnit: 'mm' }).unwrap()
+      if (diameter.canonical > FILLET_BALL_MAX + 1e-9) continue
+      out.push({
+        kind: 'generalized',
+        type: 'ballEndMill',
+        diameter,
+        cornerRadius: None,
+        angle: None,
+      })
+    }
+    return out
+  }
   if (op.kind === 'chamfer' || (op.kind === 'line' && !straightWalls)) {
     // a Line's generalized tool is a 60° V-bit (engraved-patterns.md § Tools); a layer joint's
     // groove a V-bit of its angle (DF185)
@@ -469,8 +500,13 @@ export function generalizedChoice(input: ChoiceInput): Option<GeneralizedTool> {
   let fallback: Option<GeneralizedTool> = None
   for (const t of generalizedCandidates(input)) {
     if (fitOf(generalizedDfmTool(t), input) !== undefined) continue
-    // a chamfer mill and a drill: the first that fits
-    if (t.type === 'chamferMill' || t.type === 'drill') return Some(t)
+    // a chamfer mill, a drill and (EB6) a fillet's ball end mill: the first that fits
+    if (
+      t.type === 'chamferMill' ||
+      t.type === 'drill' ||
+      (input.op.kind === 'chamfer' && t.type === 'ballEndMill')
+    )
+      return Some(t)
     if (!leavesRest(generalizedDfmTool(t), input)) return Some(t)
     if (fallback.isNone()) fallback = Some(t)
   }

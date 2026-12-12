@@ -181,6 +181,7 @@ export const ToolpathToolSchema: z.ZodType<ToolpathTool> = z.object({
     'drill',
     'chamferMill',
     'taperedBallEndMill',
+    'cornerRoundingMill',
   ]),
   diameter: z.number(),
   cornerRadius: z.number(),
@@ -189,6 +190,7 @@ export const ToolpathToolSchema: z.ZodType<ToolpathTool> = z.object({
   angle: z.number().exactOptional(),
   tipDiameter: z.number().exactOptional(),
   taperAngle: z.number().exactOptional(),
+  roundRadius: z.number().exactOptional(),
 })
 
 const CuttingSchema = z.object({
@@ -450,6 +452,8 @@ export const EdgeChamferInputSchema: z.ZodType<EdgeChamferInput> = z.object({
       .array(z.object({ itemId: z.string(), region: RegionSchema }))
       .readonly()
       .exactOptional(),
+    // EB6: a fillet's ball end mill's scallop
+    scallop: z.number().exactOptional(),
   }),
 })
 

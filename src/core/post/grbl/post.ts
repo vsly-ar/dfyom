@@ -52,6 +52,7 @@ const TYPE_WORD: Readonly<Record<ProgramTool['type'], string>> = {
   drill: 'drill',
   chamferMill: 'chamfer',
   taperedBallEndMill: 'tapered ball',
+  cornerRoundingMill: 'corner rounding',
 }
 
 const MM_PER_INCH = 25.4

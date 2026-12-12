@@ -93,6 +93,53 @@ export interface ChamferSweep {
   /** Radius at the face. */
   readonly faceRho: number
   readonly faceZ: number
+  /**
+   * EB6, a fillet: the profile's levels from the bottom to the face (the round in chord steps,
+   * `roundLevels`); absent = the cone, straight from `bottom` to the face.
+   */
+  readonly levels?: readonly LoftLevel[]
+}
+
+/**
+ * EB6: the loft levels of a round-over of radius `R` (a fillet's removal), bottom to face: the
+ * geometry tool's radius at height z is ρ = run + reach(depth), reach the round's
+ * R − √(R² − (R − depth)²) (`profileReach`), so the sweep of the path (the edge `run` into the
+ * air) is the material outside the round. The arc in steps whose sagitta is at most the chord
+ * tolerance (φ = 2·acos(1 − tol / R) apart); below the round the tool narrows on into the air
+ * (ρ = run / 2 at run / 2 further down, as the bevel's cone), cut at `stop` (DF183: just above a
+ * blind edge's floor).
+ * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb6
+ */
+export function roundLevels(
+  R: number,
+  onZ: number,
+  run: number,
+  stop: number | undefined,
+): LoftLevel[] {
+  const step = 2 * Math.acos(Math.max(-1, 1 - CHORD_TOLERANCE / R))
+  const n = Math.max(2, Math.ceil(Math.PI / 2 / step - 1e-9))
+  const out: LoftLevel[] = [{ z: onZ - R - run / 2, rho: run / 2 }]
+  for (let k = 0; k <= n; k++) {
+    // φ = 0 at the wall (depth R, reach 0), π/2 at the face (reach R)
+    const phi = (Math.PI / 2) * (k / n)
+    out.push({ z: onZ - R + R * Math.sin(phi), rho: run + R - R * Math.cos(phi) })
+  }
+  if (stop === undefined || !(out[0]!.z < stop)) return out
+  // DF183: cut where the solid would go below the floor
+  const kept: LoftLevel[] = []
+  for (let i = 0; i < out.length; i++) {
+    const lv = out[i]!
+    if (lv.z < stop) {
+      const next = out[i + 1]
+      if (next !== undefined && next.z > stop) {
+        const f = (stop - lv.z) / (next.z - lv.z)
+        kept.push({ z: stop, rho: lv.rho + (next.rho - lv.rho) * f })
+      }
+      continue
+    }
+    kept.push(lv)
+  }
+  return kept
 }
 
 function sweepOf(
@@ -100,6 +147,22 @@ function sweepOf(
   port: Region2dPort,
   tip = 0,
 ): AppResult<ChamferSweep | undefined> {
+  // EB6: a fillet's sweep follows the round (its levels), the bevel's the cone
+  if (op.radius !== undefined) {
+    const stop = op.edge.depth === undefined ? undefined : op.onZ - op.edge.depth + FLOOR_CLEARANCE
+    const levels = roundLevels(op.radius, op.onZ, LOOP_CHAMFER_RUN, stop)
+    return loopChamferAxis(op, port, LOOP_CHAMFER_RUN, true).map((path) =>
+      path.pieces.length === 0 || levels.length < 2
+        ? undefined
+        : {
+            path,
+            bottom: levels[0]!,
+            faceRho: levels.at(-1)!.rho,
+            faceZ: op.onZ,
+            levels,
+          },
+    )
+  }
   const r0 = tip / 2
   const tan = Math.tan(((op.angle / 2) * Math.PI) / 180)
   const tipZ = op.onZ - loopChamferDepth(op) - LOOP_CHAMFER_RUN / tan
@@ -766,13 +829,18 @@ export function loopChamferPieces(
   return pieceMeshes(s, loftLevels(s), 0, ctx, stats).isOk() ? stats.value : undefined
 }
 
-interface LoftLevel {
+export interface LoftLevel {
   readonly z: number
   readonly rho: number
 }
 
-/** Bottom to face in radius steps of at most `LEVEL_STEP`, then the overshoot (vertical). */
+/**
+ * Bottom to face in radius steps of at most `LEVEL_STEP` (EB6: a fillet's `levels`), then the
+ * overshoot (vertical).
+ */
 function loftLevels(s: ChamferSweep): LoftLevel[] {
+  if (s.levels !== undefined)
+    return [...s.levels, { z: Math.max(OVERSHOOT, s.faceZ + OVERSHOOT), rho: s.faceRho }]
   const n = Math.max(1, Math.ceil((s.faceRho - s.bottom.rho) / LEVEL_STEP - 1e-9))
   const out: LoftLevel[] = []
   for (let k = 0; k <= n; k++)
@@ -1154,7 +1222,13 @@ function sweptChords(s: ChamferSweep, label: number): AppResult<LabelledMesh[]> 
         [
           { offset: 0, z: top },
           { offset: 0, z: s.faceZ },
-          { offset: s.faceRho - s.bottom.rho, z: s.bottom.z },
+          // EB6: a fillet's round level by level (top first); the bevel's cone in one band
+          ...(s.levels === undefined
+            ? [{ offset: s.faceRho - s.bottom.rho, z: s.bottom.z }]
+            : s.levels
+                .slice(0, -1)
+                .reverse()
+                .map((lv) => ({ offset: s.faceRho - lv.rho, z: lv.z }))),
         ],
         { band: () => label, top: AIR, bottom: label },
       )

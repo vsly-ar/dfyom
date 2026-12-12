@@ -46,6 +46,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import {
   chamferDiameter,
   chamferEdgeKind,
+  filletEdge,
   circularEdgeDiameter,
   isBottomChamfer,
   isGeneralShape,
@@ -438,6 +439,8 @@ function operationGeometry(
             },
             width: op.width.canonical,
             angle: op.angle.canonical,
+            // EB6: a fillet's radius
+            ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
           }),
         )
       }
@@ -471,8 +474,10 @@ function operationGeometry(
       }
       // a general edge (edge-chamfers.md E1, E2): the bevel follows every loop of its shape; on a
       // split piece the source's edge within the piece's cell (`sourceEdge`)
+      // EB6: a fillet of a circle pocket's or profile's edge too (no cone case)
       if (
-        chamferEdgeKind(edgeOp) === 'loop' &&
+        (chamferEdgeKind(edgeOp) === 'loop' ||
+          (op.radius !== undefined && filletEdge(op.edgeOf, ops.slice(0, index)))) &&
         (edgeOp?.kind === 'pocket' || edgeOp?.kind === 'profile')
       ) {
         const source = op.sourceEdge.isSome() ? op.sourceEdge.unwrap() : undefined
@@ -515,6 +520,7 @@ function operationGeometry(
           width: op.width.canonical,
           angle: op.angle.canonical,
           ...(op.cornerLift ? { cornerLift: true as const } : {}),
+          ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
         }))
       }
       const edge = chamferEdge(ops.slice(0, index), op.edgeOf)

@@ -1,7 +1,8 @@
 /**
  * The tool's lower surface: the one definition every stock model, check and test oracle reads
  * (stock model SM-3, docs/architecture/stock-model.md#primitives). Flat, bull nose, ball, a
- * drill's point, a chamfer mill's cone over its tip diameter, a tapered ball's ball under its cone.
+ * drill's point, a chamfer mill's cone over its tip diameter, a tapered ball's ball under its cone,
+ * a corner rounding end mill's concave round over its pilot (EB6).
  * Pure, headless.
  */
 import type { ToolpathTool } from './model'
@@ -28,6 +29,21 @@ export function toolProfile(tool: ToolpathTool): ToolProfile {
     const tip = (tool.tipDiameter ?? 0) / 2
     const tan = Math.tan(((tool.angle ?? 90) * Math.PI) / 360)
     return { radius: R, flat: false, surface: (rho) => (rho <= tip ? 0 : (rho - tip) / tan) }
+  }
+  if (tool.type === 'cornerRoundingMill') {
+    // EB6: a flat pilot of `tipDiameter`, the concave quarter round of `roundRadius` from its
+    // edge up and out (vertical at the pilot, horizontal at the top), then the flat shoulder
+    const tip = (tool.tipDiameter ?? 0) / 2
+    const r = tool.roundRadius ?? 0
+    return {
+      radius: R,
+      flat: false,
+      surface: (rho) => {
+        if (rho <= tip) return 0
+        const d = rho - tip - r
+        return d >= 0 ? r : Math.sqrt(Math.max(0, r * r - d * d))
+      },
+    }
   }
   if (tool.type === 'drill') {
     const half = ((tool.pointAngle ?? 180) * Math.PI) / 360

@@ -290,6 +290,7 @@ const word = (t: ToolpathToolType): string =>
     ballEndMill: 'ball',
     drill: 'drill',
     chamferMill: 'V-bit',
+    cornerRoundingMill: 'corner rounding end mill',
     taperedBallEndMill: 'tapered ball',
   })[t]
 
