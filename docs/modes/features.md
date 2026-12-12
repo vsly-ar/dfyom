@@ -12,7 +12,7 @@ The user's request (B23): "Features create and combine operations (bolt hole wit
 | Parameters       | Geometry of one cut (`shape`, `depth`, `diameter`, …)                                                              | Intent: hole type and size, fastener, Clones path rows, chamfer size, text and font                          |
 | Makes geometry   | Directly (`part = stock − ∪ removal(op)`, [geometry.md](../architecture/geometry.md))                              | Never directly: it **generates** operations, and only they make geometry                                     |
 | Downstream       | Geometry, DFM, auto tool choice, Plan, surface ids, references                                                     | Unchanged: all of them see the generated operations only                                                     |
-| Examples (kinds) | `facing`, `pocket`, `drilling`, `profile`; later chamfer, engraving, V-carving ([candidates](#candidate-features)) | `hole` (simple, counterbore, countersink), `clones` (path rows), `edgeChamfer`, `text`, … (backlog)          |
+| Examples (kinds) | `facing`, `pocket`, `drilling`, `profile`; later chamfer, engraving, V-carving ([candidates](#candidate-features)) | `hole` (simple, counterbore, countersink), `clones` (path rows), `edgeBreak`, `text`, … (backlog)            |
 
 **Rule:** a feature is a pure function of its parameters, its face target and the part's earlier state to an ordered list of operations (its **expansion**). It adds no geometry, tool or toolpath logic of its own; a feature that needs a new kind of cut first gets that **operation** (e.g. a chamfer operation and a chamfer-mill tool type before countersinks and edge chamfers).
 
@@ -41,6 +41,10 @@ Assumptions A1–A6:
 ## Hole feature
 
 Specified for v0.4 in [design-v0.4.md § Hole feature](design-v0.4.md#hole-feature) (types `simple`, `counterbore`, `countersink`; the built-in fastener table; the expansion per type). Countersinks use the v0.4 [chamfer operation](design-v0.4.md#chamfer-operation-v04-circular-edges) on circular edges.
+
+## Edge break
+
+Kind `edgeBreak` (shown as **Chamfer**): one chamfer size on picked edges of one face, one owned chamfer per edge (`<id>_edge<n>`); a target's operation removed drops that edge. Specified in [proposal-edge-finishes.md § The edge break feature](../plans/proposal-edge-finishes.md#the-edge-break-feature), built in [EB1](../plans/proposal-edge-finishes.md#implementation-eb1).
 
 ## Patterns
 
@@ -230,7 +234,7 @@ One feature command is one undo step, the expansion included: add, update, remov
 
 ## Commands (sketch)
 
-Per-kind, like operations, so each has a typed schema for agents ([commands.md § Naming](../architecture/commands.md#naming)): `design.hole.add` / `.update`, `design.clones.add` / `.update` ([Clones § Commands](#commands-sketch)), later `design.edgeChamfer.*`, `design.text.*`. Shared: `design.feature.remove`, `.move`; queries `design.feature.list`, `design.feature.get`. Results carry `{ featureId, operationIds, warnings }`. MCP and CLI get them from the command layer ([llm-api.md](../architecture/llm-api.md)).
+Per-kind, like operations, so each has a typed schema for agents ([commands.md § Naming](../architecture/commands.md#naming)): `design.hole.add` / `.update`, `design.clones.add` / `.update` ([Clones § Commands](#commands-sketch)), `design.edgeBreak.add` / `.update` ([proposal-edge-finishes.md § Agent API](../plans/proposal-edge-finishes.md#agent-api)), later `design.text.*`. Shared: `design.feature.remove`, `.move`; queries `design.feature.list`, `design.feature.get`. Results carry `{ featureId, operationIds, warnings }`. MCP and CLI get them from the command layer ([llm-api.md](../architecture/llm-api.md)).
 
 ## UI (sketch)
 
