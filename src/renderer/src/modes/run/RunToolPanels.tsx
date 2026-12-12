@@ -22,6 +22,7 @@ import {
   spindleStopGate,
 } from './machine-state'
 import { useTraceOutline } from './OutlineTraceDialog'
+import { PlanChecksList, setupFindings, usePlanFindings } from './PlanChecks'
 import { useMachineOverrideLimits } from './OverridesSection'
 import { runnablePlans } from './plan-info'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
@@ -261,7 +262,18 @@ export function SpindlePanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const machine = useMachineOverrideLimits(doc)
   // DF143: an advanced user starts the spindle without the confirmation
   const advanced = useSettings((s) => s.settings.advancedUser)
-  const expected = useRunWorkholding()?.tool
+  const holding = useRunWorkholding()
+  const expected = holding?.tool
+  const units = useRunUnits(doc)
+  // DF655 (QoL 2026-12-12 Q1): the setup's spindle range findings, one card per cause as Start
+  // run?'s checks (a preset above the machine is one card over its operations, not one per tool)
+  const findings = usePlanFindings(holding?.plan.dto.id, holding !== undefined)
+  const spindleFindings =
+    holding === undefined || findings === undefined
+      ? []
+      : setupFindings(findings, holding.plan.dto, holding.setup.id).filter(
+          (w) => w.code === 'plan.machine' && w.rule === 'spindleRange',
+        )
   const turning = status.spindle > 0
   const { reasons, reasonId } = useReasons([
     turning ? null : spindleStartGate(status),
@@ -282,6 +294,14 @@ export function SpindlePanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
             : { name: expected.tool.name, n: expected.n, rpm: expected.rpm }
         }
       />
+      {holding === undefined ? null : (
+        <PlanChecksList
+          plan={holding.plan.dto}
+          findings={spindleFindings}
+          units={units}
+          label={runMessages.spindle.checks}
+        />
+      )}
     </TabBody>
   )
 }

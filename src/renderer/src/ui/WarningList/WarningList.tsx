@@ -17,6 +17,7 @@ import { Info } from '../info/Info'
 import { useId, useState, type ReactNode } from 'react'
 import { Button } from '../Button/Button'
 import { IconButton } from '../IconButton/IconButton'
+import { Tooltip } from '../Tooltip/Tooltip'
 import styles from './WarningList.module.css'
 
 export type WarningTier = 'soft' | 'hard' | 'error'
@@ -41,7 +42,7 @@ export interface WarningView {
    * Further one-click fixes after `fix` (DF198 BH3: the whole-pitch placement next to the exact
    * one), each one command.
    */
-  moreFixes?: readonly { label: string; onApply: () => void }[]
+  moreFixes?: readonly MoreFix[]
   /**
    * Apply may change it (a check against an unlocked tool with pending changes): clock icon and
    * this note; the caller gives it the soft tier (apply.md#stale-derived-results).
@@ -68,6 +69,19 @@ export interface WarningView {
     /** DF300: the collapsed row's fix, for every member at once (one undo step). */
     fix?: { label: string; onApply: () => void }
   }
+}
+
+/** A further action of a finding (`WarningView.moreFixes`). */
+export interface MoreFix {
+  label: string
+  onApply: () => void
+  /**
+   * DF653: the tooltip naming what a short label does ("All 6": "Use 12000 rpm on 6
+   * operations"), also the button's description.
+   */
+  tip?: string
+  /** DF653: a link-like action that leads elsewhere ("Cap preset in library"): ghost, icon. */
+  link?: { icon: IconName }
 }
 
 /** Words of a collapsed repeat group (DF182). */
@@ -285,16 +299,38 @@ export function WarningItem({
         {item.pendingApply !== undefined ? (
           <span className={styles['pendingNote']}>{item.pendingApply}</span>
         ) : null}
-        {fix ? (
-          <Button size="sm" className={styles['fix']} onClick={fix.onApply}>
-            {fix.label}
-          </Button>
+        {/* DF653: the fixes in one row ("Use 12000 rpm", "All 6"), wrapping when narrow */}
+        {fix !== undefined || (item.moreFixes?.length ?? 0) > 0 ? (
+          <div className={styles['fixes']}>
+            {fix ? (
+              <Button size="sm" className={styles['fix']} onClick={fix.onApply}>
+                {fix.label}
+              </Button>
+            ) : null}
+            {item.moreFixes?.map((f) => {
+              const button = (
+                <Button
+                  key={f.label}
+                  size="sm"
+                  className={styles['fix']}
+                  onClick={f.onApply}
+                  {...(f.link === undefined
+                    ? {}
+                    : { variant: 'ghost' as const, icon: <Icon name={f.link.icon} /> })}
+                >
+                  {f.label}
+                </Button>
+              )
+              return f.tip === undefined ? (
+                button
+              ) : (
+                <Tooltip key={f.label} content={f.tip}>
+                  {button}
+                </Tooltip>
+              )
+            })}
+          </div>
         ) : null}
-        {item.moreFixes?.map((f) => (
-          <Button key={f.label} size="sm" className={styles['fix']} onClick={f.onApply}>
-            {f.label}
-          </Button>
-        ))}
       </div>
       {onDismiss ? (
         <IconButton

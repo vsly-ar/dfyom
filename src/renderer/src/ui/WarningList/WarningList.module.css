@@ -58,6 +58,14 @@
   min-width: 0;
 }
 
+/* DF653: a finding's fixes side by side ("Use 12000 rpm", "All 6", "Cap preset in library") */
+.fixes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .subject {
   padding: 0;
   border: 0;

@@ -6,6 +6,7 @@ import { LIBRARY_TAB_KINDS, type LibraryTabKind } from '../core/library/item'
 import { usedLibraryItemIds } from '../core/library/used'
 import type { ProjectDoc } from '../core/project/document'
 import type {
+  LibraryPresetField,
   LibraryProjectContext,
   LibraryTarget,
   LibraryWindowState,
@@ -26,9 +27,21 @@ export function parseLibraryTarget(raw: unknown): LibraryTarget {
     typeof raw['itemId'] === 'string' && raw['itemId'].length > 0 && raw['itemId'].length <= 200
       ? raw['itemId']
       : undefined
+  // DF653: a preset's field of the item ("Cap preset in library")
+  const p = raw['preset']
+  const preset =
+    itemId !== undefined &&
+    isPlainObject(p) &&
+    typeof p['name'] === 'string' &&
+    p['name'].length > 0 &&
+    p['name'].length <= 200 &&
+    (p['field'] === 'spindleSpeed' || p['field'] === 'feedRate')
+      ? { name: p['name'], field: p['field'] as LibraryPresetField['field'] }
+      : undefined
   return {
     ...(kind === undefined ? {} : { kind }),
     ...(itemId === undefined ? {} : { itemId }),
+    ...(preset === undefined ? {} : { preset }),
   }
 }
 

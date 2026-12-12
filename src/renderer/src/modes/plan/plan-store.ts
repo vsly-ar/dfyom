@@ -369,6 +369,8 @@ export interface PlanState {
     | {
         readonly ok: true
         readonly result: PlanExportResult
+        /** DF654: the exported plan (its findings grouped by cause in the dialog). */
+        readonly planId?: string
         readonly setup?: string
         /** DF303: every setup's file ("Export all setups"), in machining order. */
         readonly files?: readonly { readonly setup: string; readonly result: PlanExportResult }[]
@@ -681,6 +683,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
           ? {
               ok: true,
               result: r.value as PlanExportResult,
+              planId,
               ...(setup === undefined ? {} : { setup: setup.label }),
               ...(all === undefined ? {} : { all }),
             }
@@ -844,7 +847,7 @@ export function createPlanStore(bridge: Pick<PreloadApi, 'call' | 'files'>): Pla
         // exportAll never starts without a setup: the first file is there unless one failed
         failed !== undefined
           ? { ok: false, error: failed }
-          : { ok: true, result: files[0]!.result, files },
+          : { ok: true, result: files[0]!.result, files, planId: w.planId },
     })
     refresh()
   }

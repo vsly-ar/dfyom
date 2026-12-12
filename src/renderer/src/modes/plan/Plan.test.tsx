@@ -421,8 +421,10 @@ describe('Plan mode', () => {
       within(planDock()).getByRole('tab', { name: new RegExp(`^${name}`) })
 
     // no selection: the plan's checks; the drill's missing spindle speed names its operation
-    const subject = await within(insp).findAllByRole('button', { name: /^Drilling 1/ })
+    // (DF654: one card with the two-hole drilling's same finding: its subject lists them)
+    const subject = await within(insp).findAllByRole('button', { name: /^Drilling 1, / })
     await t.user.click(subject[0]!)
+    await t.user.click(within(insp).getByRole('button', { name: 'Drilling 1' }))
     await within(insp).findByRole('heading', { name: /^Drilling 1/ })
     // the field it is about is shown: its tab selected, the field focused
     await waitFor(() => expect(tab('Feeds')).toHaveAttribute('aria-selected', 'true'))
@@ -447,6 +449,52 @@ describe('Plan mode', () => {
         within(planDock()).getByLabelText('Spindle speed', { selector: 'input' }),
       ),
     )
+  })
+
+  it('DF653: one machine limit on several operations: "All N" in an operation’s Checks fixes them all as one gesture', async () => {
+    let fast: string[] = []
+    const t = await renderPlan({
+      setup: async (s) => {
+        const planId = Object.keys(s.d.doc.plans)[0]!
+        const plan = s.d.doc.plans[planId]!
+        const ops = plan.setups[0]!.operations.filter(
+          (o) => plan.snapshots.find((x) => x.id === o.tool)?.values['name'] === 'Flat 6',
+        )
+        expect(ops.length).toBeGreaterThanOrEqual(2)
+        fast = ops.map((o) => o.id)
+        // above the fixture machine's 30000 rpm on every Flat 6 operation
+        for (const op of ops)
+          await s.run('plan.operation.update', {
+            planId,
+            planOperationId: op.id,
+            passes: [{ feeds: { overrides: { spindleSpeed: '40000' } } }],
+          })
+      },
+    })
+    await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
+    // the first operation in machining order is one of them
+    await t.user.click(t.rows()[0] as HTMLElement)
+    const checks = await within(t.inspector()).findByRole('region', { name: 'Checks' })
+    const card = within(checks)
+      .getAllByRole('listitem')
+      .find((li) => li.textContent?.includes('Spindle speed out of range'))!
+    // the operation's own fix, and the same fix for all of them beside it
+    expect(within(card).getByRole('button', { name: 'Use 30000 rpm' })).toBeVisible()
+    const all = within(card).getByRole('button', { name: `All ${fast.length}` })
+    // an entered speed: nothing to cap in the library
+    expect(within(card).queryByRole('button', { name: 'Cap preset in library' })).toBeNull()
+    t.bridge.calls.length = 0
+    await t.user.click(all)
+    await waitFor(() => expect(t.callsOf('plan.operation.update')).toHaveLength(fast.length))
+    const sent = t.bridge.calls.filter((c) => c.name === 'plan.operation.update')
+    expect(sent.map((c) => (c.args as { planOperationId: string }).planOperationId).sort()).toEqual(
+      [...fast].sort(),
+    )
+    // one gesture: one undo step
+    expect(new Set(sent.map((c) => c.gesture)).size).toBe(1)
+    expect(sent[0]!.gesture).toBeDefined()
+    for (const c of t.callsOf('plan.operation.update'))
+      expect(c).toMatchObject({ overrides: { spindleSpeed: '30000 rpm' } })
   })
 
   it('generates toolpaths as a job and exports gCode through the save dialog, with the warnings', async () => {
@@ -519,12 +567,24 @@ describe('Plan mode', () => {
     expect(t.callsOf('plan.toolpath.generate')).toEqual([{ planId: t.planId(), skipErrors: true }])
 
     t.bridge.setFileChoice({ export: '/out/Plan 1.nc' })
+    // DF654: one machine limit on three operations
+    const three = t.s.d.doc.plans[t.planId()]!.setups[0]!.operations.slice(0, 3)
+    expect(three).toHaveLength(3)
     t.bridge.handle('plan.export', () =>
       ok({
         filePath: '/out/Plan 1.nc',
         lines: 1234,
         stats: { estimatedSeconds: 725, toolChanges: 2 },
         warnings: [
+          ...three.map((o) => ({
+            code: 'plan.machine',
+            severity: 'warning',
+            message: 'spindle speed is outside the spindle range (GRBL clamps silently)',
+            planOperationId: o.id,
+            field: 'spindleSpeed',
+            rule: 'spindleRange',
+            params: { spindleSpeed: 40000, min: 0, max: 30000 },
+          })),
           {
             code: 'plan.machine',
             severity: 'warning',
@@ -574,9 +634,24 @@ describe('Plan mode', () => {
     expect(t.bridge.shownInFolder).toEqual(['/out/Plan 1.nc'])
     expect(within(dialog).getByText('1234 lines')).toBeInTheDocument()
     expect(within(dialog).getByText('About 12 min 5 s without tool changes')).toBeInTheDocument()
-    expect(within(dialog).getByRole('list', { name: 'Export warnings' })).toHaveTextContent(
+    const exportWarnings = within(dialog).getByRole('list', { name: 'Export warnings' })
+    expect(exportWarnings).toHaveTextContent(
       'Feed 1200 mm/min exceeds the Z max feed rate 1000 mm/min.',
     )
+    // DF654: the three operations' spindle limit is one card naming them, as Start run?'s checks
+    // (the third a two-hole drilling: its one finding joins the card too)
+    const cards = [...exportWarnings.querySelectorAll(':scope > li')] as HTMLElement[]
+    expect(cards).toHaveLength(2)
+    const spindle = cards.find((c) => c.textContent?.includes('Spindle speed out of range'))!
+    const count = within(spindle).getByRole('button', { name: '3 operations' })
+    await t.user.click(count)
+    expect(
+      within(spindle)
+        .getByRole('list', { name: 'Operations with Spindle speed out of range' })
+        .querySelectorAll('li'),
+    ).toHaveLength(3)
+    // no fix in the dialog: Plan has them
+    expect(within(spindle).queryByRole('button', { name: /^Use / })).toBeNull()
     // DF68: the Z headroom note is a line of its own, not an export warning (DF585: a label, the
     // sentence behind its (i))
     expect(within(dialog).getByText('Z headroom without spoilboard')).toBeVisible()

@@ -88,6 +88,8 @@ function PlanInspectorBody({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       view={view}
       units={doc.unitSystem}
       findings={findingsOf(data?.warnings ?? [], op.id)}
+      planFindings={data?.warnings ?? []}
+      operations={data?.operations}
       designToolChanged={
         data?.stale?.operations.some(
           (s) => s.designToolChanged === true && op.designOperationIds.includes(s.operationId),

@@ -18,6 +18,24 @@ describe('parseLibraryTarget', () => {
     expect(parseLibraryTarget('tool')).toEqual({})
     expect(parseLibraryTarget(undefined)).toEqual({})
   })
+
+  it('DF653: keeps a preset field of the item (Cap preset in library), drops a malformed one', () => {
+    const preset = { name: 'Sheet', field: 'spindleSpeed' }
+    expect(parseLibraryTarget({ kind: 'tool', itemId: 't', preset })).toEqual({
+      kind: 'tool',
+      itemId: 't',
+      preset,
+    })
+    expect(parseLibraryTarget({ kind: 'tool', itemId: 't', preset: { name: 'S' } })).toEqual({
+      kind: 'tool',
+      itemId: 't',
+    })
+    expect(
+      parseLibraryTarget({ kind: 'tool', itemId: 't', preset: { name: '', field: 'feedRate' } }),
+    ).toEqual({ kind: 'tool', itemId: 't' })
+    // no item: no preset
+    expect(parseLibraryTarget({ kind: 'tool', preset })).toEqual({ kind: 'tool' })
+  })
 })
 
 describe('parseLibraryWindowState', () => {
