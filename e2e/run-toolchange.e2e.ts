@@ -1,7 +1,8 @@
 // Hardening DF169 in the built app: a plan with two tools (a pocket and its chamfer) on a machine
 // whose tool-change Z is machine −5 mm, run on the virtual machine. At the tool change the spindle
 // waits at machine Z −5 (the program's G53 lift, whatever the work zero) and the dialog says so;
-// Machine settings › Tool change (DF228 RL8: a dock tab) shows the value. Windows stay hidden (fixture).
+// Machine settings › Tool change (DF228 RL8: a dock tab) shows the value; DF612: the jog keys jog in
+// the tool-change dialog, never while typing in its fields. Windows stay hidden (fixture).
 // Docs: docs/architecture/grbl.md#tool-change-position-hardening-df166
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -139,6 +140,27 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     const status = await bridgeCall<{ mpos: number[]; workZero: number[] }>(page, 'run.status.get')
     expect(status.mpos[2]).toBeCloseTo(-5, 3)
     expect(status.workZero[2]).toBeLessThan(-40)
+    // DF612: the jog keys jog in the dialog (videogame style, the default: D = X+ one step) …
+    const mposOf = async () =>
+      (await bridgeCall<{ mpos: [number, number, number] }>(page, 'run.status.get')).mpos
+    const before = await mposOf()
+    await page.keyboard.press('d')
+    await expect
+      .poll(async () => (await mposOf())[0] - before[0], { timeout: 30_000 })
+      .toBeGreaterThan(0.5)
+    // (the badge reads "Tool change" while it waits: the controller's state)
+    await expect
+      .poll(async () => (await bridgeCall<{ state: string }>(page, 'run.status.get')).state)
+      .toBe('Idle')
+    // … but never while typing in one of its fields
+    const jogged = await mposOf()
+    const custom = change.getByRole('textbox', { name: 'Custom jog step (mm)' })
+    await custom.focus()
+    await page.keyboard.press('w')
+    await expect(custom).toHaveValue('w')
+    await page.waitForTimeout(500)
+    expect((await mposOf())[1]).toBeCloseTo(jogged[1], 3)
+    await custom.fill('')
     await change.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByText(/^Run complete: \d+ lines in/)).toBeVisible({ timeout: 120_000 })
     await navigator.getByRole('button', { name: 'Stop simulation' }).click()

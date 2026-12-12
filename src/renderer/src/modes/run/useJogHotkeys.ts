@@ -1,8 +1,9 @@
 // Jog hotkeys in Run mode (DF88): the chosen style's keys jog like the pad's buttons – a press
 // shorter than the hold delay jogs one step, a key held past it jogs continuously until its
-// keyup (jog cancel) – and Escape stops a jog. Active only while connected, without a run job,
-// with the jog gate open and the Go to dialog closed (DF128); never while typing or in a dialog
-// without a jog pad (`jog-keys.ts`). DF128 GT2: `G` opens the Go to dialog (`useGoToHotkey`).
+// keyup (jog cancel) – and Escape stops a jog. Active only while connected, without a run job or
+// at a run's tool-change wait (DF612: the tool-change dialog's jog pad), with the jog gate open and
+// the Go to dialog closed (DF128); never while typing or in a dialog without a jog pad
+// (`jog-keys.ts`). DF128 GT2: `G` opens the Go to dialog (`useGoToHotkey`).
 // Listens on the window in the capture phase, so a focused control cannot swallow a key.
 // Doc: docs/conventions/ui.md#jog-hotkeys
 import { useEffect, useRef, useState } from 'react'
@@ -69,24 +70,37 @@ export function useGoToHotkey(): void {
   }, [store])
 }
 
-/** Whether jog hotkeys may jog now: connected, no run job, the jog gate open. */
+/**
+ * Whether the run's job lets the machine jog: no job, or a job waiting at a tool change (the host
+ * jogs there, Idle; DF612). Never while streaming, held or at a program pause (`M0`: GRBL is in
+ * Hold and refuses `$J`).
+ */
+export function jobAllowsJog(status: RunStatus): boolean {
+  const job = activeJob(status)
+  return job === undefined || job.phase === 'toolChange'
+}
+
+/**
+ * Whether jog hotkeys may jog now: connected, no run job or at a tool-change wait (DF612), the jog
+ * gate open (Idle or Jog, as the jog pads).
+ */
 export function jogHotkeysActive(status: RunStatus, style: JogKeyStyle): boolean {
   return (
     style !== 'off' &&
     isConnected(status) &&
-    activeJob(status) === undefined &&
+    jobAllowsJog(status) &&
     runGates(status, { planChosen: false }).jog === null
   )
 }
 
 /**
- * The hotkeys over `controls`. `stop` runs on Escape while jogging (no run job); `jogging` says
- * whether the machine jogs now.
+ * The hotkeys over `controls`. `stop` runs on Escape while jogging (no run job, or at a tool-change
+ * wait); `jogging` says whether the machine jogs now.
  */
 export function useJogHotkeyListener(opts: {
   style: JogKeyStyle
   active: boolean
-  /** Connected without a run job: Escape may stop a jog. */
+  /** Connected without a run job or at a tool-change wait: Escape may stop a jog. */
   canStop: boolean
   jogging: boolean
   controls: JogControls
@@ -173,7 +187,7 @@ export function JogHotkeys({ doc }: { doc: ProjectDoc | undefined }): null {
   useJogHotkeyListener({
     style,
     active: !goToOpen && jogHotkeysActive(status, style),
-    canStop: isConnected(status) && activeJob(status) === undefined,
+    canStop: isConnected(status) && jobAllowsJog(status),
     jogging: status.state.startsWith('Jog'),
     controls,
   })

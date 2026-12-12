@@ -161,7 +161,8 @@ const ARROW_CODES = new Set([
  * Whether a jog key may jog with the focus on `target`: never while typing (text fields, number
  * and quantity fields, selects, text boxes), never inside a dialog without a jog pad (a focused
  * confirmation never jogs), arrow/Page keys stay with a widget that uses them, and Space stays
- * with a focused jog pad button.
+ * with a focused jog pad button and a focused Stop (DF612: Space on the tool-change dialog's Stop
+ * stops the run, never jogs Z+).
  */
 export function jogTargetAllowed(target: EventTarget | null, code: string): boolean {
   if (isEditableTarget(target)) return false
@@ -172,5 +173,7 @@ export function jogTargetAllowed(target: EventTarget | null, code: string): bool
   // a focused jog pad button presses itself with Space (JogPad's own click/hold); a button is
   // focused only when reached with the keyboard: a pointer press leaves no focus (DF140)
   if (code === 'Space' && target.closest('[data-jog-pad] button') !== null) return false
+  // a Stop (StopControl) reached with the keyboard always stops: Space presses it (DF612)
+  if (code === 'Space' && target.closest('[data-stop]') !== null) return false
   return true
 }

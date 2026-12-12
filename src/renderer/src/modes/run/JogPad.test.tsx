@@ -419,7 +419,7 @@ describe('jog hotkeys', () => {
     expect(c.log).toEqual(['cancel'])
   })
 
-  it('is active only while connected, idle or jogging, without a run job', () => {
+  it('is active only while connected, idle or jogging, without a run job or at a tool change', () => {
     const open = (patch: Partial<RunStatus>): RunStatus => ({
       ...closedStatus(),
       connection: { state: 'open', target: 'serial', timeScale: 1 },
@@ -431,21 +431,25 @@ describe('jog hotkeys', () => {
     expect(jogHotkeysActive(open({ state: 'Jog' }), 'game')).toBe(true)
     expect(jogHotkeysActive(open({ state: 'Idle' }), 'off')).toBe(false)
     expect(jogHotkeysActive(open({ state: 'Alarm' }), 'game')).toBe(false)
-    expect(
-      jogHotkeysActive(
-        open({
-          state: 'Idle',
-          job: {
-            jobId: 'run-1',
-            phase: 'toolChange',
-            line: 4,
-            startedAt: '2026-11-24T10:00:00Z',
-            elapsedSeconds: 3,
-          },
-        }),
-        'game',
-      ),
-    ).toBe(false)
+    const atPhase = (phase: 'toolChange' | 'programPause' | 'streaming', state: string) =>
+      open({
+        state,
+        job: {
+          jobId: 'run-1',
+          phase,
+          line: 4,
+          startedAt: '2026-11-24T10:00:00Z',
+          elapsedSeconds: 3,
+        },
+      })
+    // DF612: the tool-change wait jogs (Idle or Jog, as its dialog's pad); a pause (GRBL in Hold)
+    // and a streaming program never
+    expect(jogHotkeysActive(atPhase('toolChange', 'Idle'), 'game')).toBe(true)
+    expect(jogHotkeysActive(atPhase('toolChange', 'Jog'), 'game')).toBe(true)
+    expect(jogHotkeysActive(atPhase('toolChange', 'Alarm'), 'game')).toBe(false)
+    expect(jogHotkeysActive(atPhase('programPause', 'Hold:0'), 'game')).toBe(false)
+    expect(jogHotkeysActive(atPhase('programPause', 'Idle'), 'game')).toBe(false)
+    expect(jogHotkeysActive(atPhase('streaming', 'Run'), 'game')).toBe(false)
   })
 })
 
