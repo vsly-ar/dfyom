@@ -1060,6 +1060,7 @@ export function WorkZeroButtons({
   onZero,
   only,
   reasonShown = true,
+  autoFocus = false,
 }: {
   gate: string | null
   /** id of the reason text, for `aria-describedby`. */
@@ -1068,6 +1069,8 @@ export function WorkZeroButtons({
   reasonShown?: boolean
   onZero: (axes: readonly Axis[]) => void
   only?: Axis
+  /** DF660: with `only`, its button takes the focus on mount (the tool-change dialog's first). */
+  autoFocus?: boolean
 }): React.JSX.Element {
   const disabled = gate !== null
   const describe = disabled ? { 'aria-describedby': reasonId } : {}
@@ -1081,6 +1084,7 @@ export function WorkZeroButtons({
             size="lg"
             disabled={disabled}
             {...describe}
+            {...(autoFocus && only !== undefined ? { autoFocus: true } : {})}
             onClick={() => onZero([axis])}
           >
             {only === undefined ? m.zeroAxis(axis.toUpperCase()) : runMessages.toolChange.setZ}

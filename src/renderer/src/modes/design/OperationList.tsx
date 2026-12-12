@@ -14,7 +14,8 @@
 // badges and markers never move on hover, and such rows are described by the list's hint.
 // DF135: top-level rows multi-select – Cmd/Ctrl-click toggles, Shift-click and Shift+↑/↓ select a
 // range from the anchor, Escape clears; a selected row's menu (and Delete) act on all of them
-// (MultiSelection.tsx, ui.md#multi-select-in-the-design-navigator-df135).
+// (MultiSelection.tsx, ui.md#multi-select-in-the-design-navigator-df135). DF658: Home and End go
+// to the first and last row; after Delete the next row (else the previous, else Add) has focus.
 // Doc: docs/conventions/ui.md#feature-rows-and-add, #clones-in-the-navigator,
 // #reordering-lists-d45, #panels-and-inspectors, #confirmations, row menu in #feature-rows-and-add;
 // docs/modes/design.md#ordering-and-composition
@@ -50,6 +51,7 @@ import {
   type Reorder,
 } from '../../ui'
 import styles from './Design.module.css'
+import { focusRowSoon, ROW_ID_ATTR } from './focus-new-item'
 import {
   cloneInstances,
   disclosuresOf,
@@ -102,6 +104,9 @@ interface VisibleRow {
   /** The disclosure this row opens and closes (a feature id, or a Clones instance group). */
   readonly expands?: string | undefined
 }
+
+/** The navigator's Add trigger (it names Cmd/Ctrl+Shift+A), where focus goes from an emptied list. */
+const ADD_TRIGGER = 'button[aria-keyshortcuts$="+Shift+A"]'
 
 /** The visible rows of a unit, depth first. */
 function visibleRows(
@@ -264,18 +269,34 @@ export function OperationList({
     reorder.glide(from, to)
     if (!(await moveTo(unit, to, keep))) reorder.shake(from)
   }
-  const remove = async (unit: OperationUnit) => {
+  /** Removes a unit; true once removed. */
+  const remove = async (unit: OperationUnit): Promise<boolean> => {
     if (unit.kind === 'feature') {
       const r = await call('design.feature.remove', { partId, featureId: unit.id })
-      if (!r.ok) return
+      if (!r.ok) return false
       if (selected === unit.id || unit.ops.some((o) => o.id === selected)) select(null)
       onRemoved(withDropped(f.removed(unit.feature.name, unit.ops.length), r.value))
-      return
+      return true
     }
     const r = await call('design.operation.remove', { partId, operationId: unit.id })
-    if (!r.ok) return
+    if (!r.ok) return false
     if (selected === unit.id) select(null)
     onRemoved(withDropped(m.navigator.removed(unit.op.name), r.value))
+    return true
+  }
+  /**
+   * DF658 (QoL 2026-12-12 Q5): after Delete the focus goes to the next top-level row, else the
+   * previous one, else the navigator's Add (it would drop to the body with the removed row).
+   */
+  const focusAfterRemove = (removed: readonly string[], from: Element) => {
+    const at = top.findIndex((id) => removed.includes(id))
+    const last = top.findLastIndex((id) => removed.includes(id))
+    const after = top.slice(last + 1).find((id) => !removed.includes(id))
+    const before = top.slice(0, Math.max(at, 0)).findLast((id) => !removed.includes(id))
+    const nav = from.closest('nav, [role="navigation"]')
+    focusRowSoon(after ?? before, [from], () =>
+      nav === null ? null : nav.querySelector<HTMLElement>(ADD_TRIGGER),
+    )
   }
 
   const onKey = (e: KeyboardEvent, rowId: string) => {
@@ -312,10 +333,21 @@ export function OperationList({
     // Remove; refused silently while blocked, the reason shows under the row)
     if ((e.key === 'Delete' || e.key === 'Backspace') && row.id === unit.id) {
       e.preventDefault()
+      const from = e.currentTarget
       // DF135: on a row of the multi-selection, Remove N items (one undo step)
-      if (multi?.ids.includes(unit.id) === true) return bulk.remove()
+      if (multi?.ids.includes(unit.id) === true) {
+        const ids = [...multi.ids]
+        return void bulk.remove().then((ok) => ok && focusAfterRemove(ids, from))
+      }
       if (unit.kind === 'feature' && featureRemoveBlocked(part, unit.id) !== undefined) return
-      return void remove(unit)
+      return void remove(unit).then((ok) => ok && focusAfterRemove([unit.id], from))
+    }
+    // DF658: Home and End go to the first and last row
+    if ((e.key === 'Home' || e.key === 'End') && !e.altKey && !e.shiftKey) {
+      e.preventDefault()
+      const to = e.key === 'Home' ? visible[0] : visible.at(-1)
+      if (to !== undefined) focusRow(to.id)
+      return
     }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault()
@@ -368,8 +400,11 @@ export function OperationList({
     key: onKey,
     focus: focusRow,
     rowRef: (id) => (el) => {
-      if (el) rows.current.set(id, el)
-      else rows.current.delete(id)
+      if (el) {
+        rows.current.set(id, el)
+        // DF658: Duplicate and Delete find the row to focus by its id
+        el.setAttribute(ROW_ID_ATTR, id)
+      } else rows.current.delete(id)
     },
     toggleSkip,
     rowMenu: (id) => (readOnly ? [] : rowActions(id)),

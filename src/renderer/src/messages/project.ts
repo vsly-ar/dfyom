@@ -215,6 +215,8 @@ export const projectMessages = {
       commit: 'Commit the value (one undo step) and apply',
       commitOnly: 'Commit the value only (also a click away)',
       revert: 'Revert to the stored value',
+      /** DF656 (QoL 2026-12-12 Q3): a dialog's primary button, after the field commits. */
+      confirmDialog: 'Confirm the dialog (its primary button)',
       step: 'Step the value (Shift ×10, Alt ×0.1)',
       pick: 'Pick a surface in the viewport (again: cancel)',
       adjust: "Move into the field's adjust panel (Esc: back to the field)",

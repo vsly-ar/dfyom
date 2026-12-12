@@ -3,6 +3,7 @@
 // Doc: docs/conventions/ui.md#buttons (decision 19), wrapping pattern: ui.md#radix-wrapping-pattern
 import { Slot } from 'radix-ui'
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
+import { useDialogFooterKey } from '../Dialog/primary-key'
 import styles from './Button.module.css'
 
 export type ButtonVariant = 'default' | 'primary' | 'ghost' | 'danger'
@@ -35,8 +36,12 @@ export function Button({
   ...rest
 }: ButtonProps): React.JSX.Element {
   const Comp = asChild ? Slot.Root : 'button'
+  // a modal dialog's primary names its Cmd/Ctrl+Enter (QoL Q3, DF656; Dialog/primary-key.ts)
+  const footerKey = useDialogFooterKey()
+  const keyShortcuts = variant === 'primary' ? footerKey : undefined
   return (
     <Comp
+      {...(keyShortcuts === undefined ? {} : { 'aria-keyshortcuts': keyShortcuts })}
       {...rest}
       type={asChild ? undefined : type}
       data-variant={variant}

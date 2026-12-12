@@ -4,6 +4,8 @@
 // Dogfood DF18: an item's one-line `description` shows as a tooltip beside it while highlighted. DF16:
 // `ContextMenu` (right-click; same entries and look) and `openContextMenu` (Shift+F10 / Menu key).
 // DF121 WL4: a submenu entry (`MenuSub`, one level: the workholding Add menu's devices per type).
+// DF659 (QoL 2026-12-12 Q9): Enter right after a typeahead letter chooses the item the letter
+// found (`useTypeaheadEnter`), not the one focused before it.
 // Doc: docs/conventions/ui.md#radix-wrapping-pattern, #inventory-v01, #feature-rows-and-add
 import { ContextMenu as RadixContextMenu, DropdownMenu } from 'radix-ui'
 import {
@@ -11,6 +13,7 @@ import {
   useRef,
   useState,
   type ComponentType,
+  type KeyboardEvent,
   type ReactElement,
   type ReactNode,
 } from 'react'
@@ -112,6 +115,7 @@ export function Menu({
   const keys = () => {
     byPointer.current = false
   }
+  const typeaheadEnter = useTypeaheadEnter()
   return (
     <DropdownMenu.Root
       modal={modal}
@@ -125,6 +129,7 @@ export function Menu({
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content
           className={styles['content']}
+          onKeyDownCapture={typeaheadEnter}
           align={align}
           sideOffset={4}
           collisionPadding={8}
@@ -144,6 +149,46 @@ export function Menu({
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   )
+}
+
+/**
+ * DF659 (QoL 2026-12-12 Q9): Radix's typeahead moves the focus to the found item in a timeout, so
+ * Enter typed at once after "p" chose the item focused before (Facing, not Pocket). An Enter
+ * while a letter's move is pending waits for it (one task after Radix's timeout, the same delay
+ * queued later), then goes to the item that has focus.
+ */
+function useTypeaheadEnter(): (e: KeyboardEvent<HTMLElement>) => void {
+  const pending = useRef(0)
+  const held = useRef(0)
+  return (e) => {
+    const menu = e.currentTarget
+    if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      pending.current += 1
+      setTimeout(() =>
+        setTimeout(() => {
+          pending.current -= 1
+          if (pending.current > 0) return
+          for (; held.current > 0; held.current -= 1) {
+            const item = document.activeElement
+            if (item === null || !menu.contains(item)) break
+            item.dispatchEvent(
+              new globalThis.KeyboardEvent('keydown', {
+                key: 'Enter',
+                bubbles: true,
+                cancelable: true,
+              }),
+            )
+          }
+          held.current = 0
+        }, 0),
+      )
+      return
+    }
+    if (e.key !== 'Enter' || pending.current === 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    held.current += 1
+  }
 }
 
 /**
@@ -184,6 +229,7 @@ export function ContextMenu({
   const container = usePortalContainer()
   // R21: in a modal dialog the menu stays inside it and above its footer (flips or shifts up)
   const [avoid, setAvoid] = useState<ReturnType<typeof dialogCollision>>(undefined)
+  const typeaheadEnter = useTypeaheadEnter()
   return (
     <RadixContextMenu.Root>
       <RadixContextMenu.Trigger
@@ -195,6 +241,7 @@ export function ContextMenu({
       <RadixContextMenu.Portal container={container}>
         <RadixContextMenu.Content
           className={`${styles['content']} ${styles['context']}`}
+          onKeyDownCapture={typeaheadEnter}
           collisionPadding={avoid?.padding ?? 8}
           {...(avoid !== undefined ? { collisionBoundary: avoid.boundary } : {})}
           aria-label={label}

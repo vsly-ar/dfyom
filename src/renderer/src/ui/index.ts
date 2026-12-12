@@ -18,6 +18,7 @@ export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '.
 export { Checkbox, type CheckboxProps, type CheckedState } from './Checkbox/Checkbox'
 export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog/ConfirmDialog'
 export { Dialog, DialogClose, DialogTagProvider, type DialogProps } from './Dialog/Dialog'
+export { dialogTookKey } from './Dialog/primary-key'
 export { EmptyState, type EmptyStateProps } from './EmptyState/EmptyState'
 export { ErrorMessage, errorDetails, type ErrorMessageProps } from './ErrorMessage/ErrorMessage'
 export {

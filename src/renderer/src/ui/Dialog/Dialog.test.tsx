@@ -1,8 +1,10 @@
-import { screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { Button } from '../Button/Button'
+import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog'
 import { Dialog, DialogClose } from './Dialog'
 import { dialogCollision } from './modal-stack'
 
@@ -116,5 +118,97 @@ describe('a context menu in a modal dialog (design review R21)', () => {
   it('is free outside a modal dialog', () => {
     renderUi(<button type="button">Shape 1</button>)
     expect(dialogCollision(screen.getByRole('button', { name: 'Shape 1' }))).toBeUndefined()
+  })
+
+  // QoL research 2026-12-12 Q3 (hardening DF656): Cmd/Ctrl+Enter presses the footer's primary
+  describe('Cmd/Ctrl+Enter', () => {
+    /** A field that commits on blur, as the app's fields do, and a primary that reads the value. */
+    function Form({
+      onCreate,
+      enabled = true,
+    }: {
+      onCreate: (v: string) => void
+      enabled?: boolean
+    }): React.JSX.Element {
+      const [value, setValue] = useState('')
+      const [text, setText] = useState('')
+      return (
+        <Dialog
+          title="Stock"
+          defaultOpen
+          footer={
+            <>
+              <DialogClose>
+                <Button>Cancel</Button>
+              </DialogClose>
+              <Button
+                variant="primary"
+                icon={null}
+                disabled={!enabled}
+                onClick={() => onCreate(value)}
+              >
+                Create part
+              </Button>
+            </>
+          }
+        >
+          <label>
+            Length
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onBlur={() => setValue(text)}
+            />
+          </label>
+        </Dialog>
+      )
+    }
+
+    it('commits the focused field, then presses the primary', async () => {
+      const onCreate = vi.fn()
+      const { user } = renderUi(<Form onCreate={onCreate} />)
+      await user.click(screen.getByRole('textbox', { name: 'Length' }))
+      await user.keyboard('120{Control>}{Enter}{/Control}')
+      await waitFor(() => expect(onCreate).toHaveBeenCalledWith('120'))
+      expect(onCreate).toHaveBeenCalledTimes(1)
+    })
+
+    it('names the key on the primary only', () => {
+      renderUi(<Form onCreate={() => undefined} />)
+      expect(screen.getByRole('button', { name: 'Create part' })).toHaveAttribute(
+        'aria-keyshortcuts',
+        'Control+Enter',
+      )
+      expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute(
+        'aria-keyshortcuts',
+      )
+    })
+
+    it('never presses a disabled primary', async () => {
+      const onCreate = vi.fn()
+      const { user } = renderUi(<Form onCreate={onCreate} enabled={false} />)
+      await user.click(screen.getByRole('textbox', { name: 'Length' }))
+      await user.keyboard('{Control>}{Enter}{/Control}')
+      await new Promise((r) => setTimeout(r, 20))
+      expect(onCreate).not.toHaveBeenCalled()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    })
+
+    it('answers no confirmation', async () => {
+      const onConfirm = vi.fn()
+      const { user } = renderUi(
+        <ConfirmDialog
+          title="Remove plan?"
+          description="Its toolpaths are deleted."
+          confirmLabel="Remove plan"
+          onConfirm={onConfirm}
+          defaultOpen
+        />,
+      )
+      await screen.findByRole('alertdialog')
+      await user.keyboard('{Control>}{Enter}{/Control}')
+      await new Promise((r) => setTimeout(r, 20))
+      expect(onConfirm).not.toHaveBeenCalled()
+    })
   })
 })

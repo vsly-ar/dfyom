@@ -857,6 +857,8 @@ function RecoveryGoTo({
   return (
     <Dialog
       open
+      // DF656: the move back is chosen with its button only (Cancel is the first focus)
+      primaryKey={false}
       onOpenChange={(o) => (o ? undefined : onClose())}
       title={g.title(what)}
       description={g.description(xyText, safeText)}

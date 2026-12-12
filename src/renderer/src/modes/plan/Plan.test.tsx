@@ -37,6 +37,8 @@ async function renderPlan(
     setup?: (s: PlanSetup) => Promise<void>
     /** Scripts the bridge and the shell before the first render (DF45: machines, settings). */
     before?: (s: PlanSetup, bridge: FakeBridge, shell: ReturnType<typeof createShell>) => void
+    /** Leave the inspector closed (and the focus where the app put it). */
+    inspector?: false
   } = {},
 ) {
   const s = await planSetup()
@@ -53,7 +55,8 @@ async function renderPlan(
     </ShellProvider>,
   )
   // test windows are narrow: the inspector is an overlay, opened by its toggle
-  await r.user.click(screen.getByRole('button', { name: 'Inspector' }))
+  if (opts.inspector !== false)
+    await r.user.click(screen.getByRole('button', { name: 'Inspector' }))
   const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
   // plan mode without a plan: the Plan start card over the view (DF29)
   const start = () => screen.getByRole('dialog', { name: 'Plan the part' })
@@ -128,6 +131,19 @@ describe('Plan mode', () => {
     await waitFor(() =>
       expect(within(t.nav()).queryByRole('button', { name: 'Add starter tools' })).toBeNull(),
     )
+  })
+
+  // DF657 (QoL 2026-12-12 Q2): the card takes the focus; Enter creates; Escape → mode switcher
+  it('focuses Create plan when the card shows; Escape gives the focus to the mode switcher', async () => {
+    const t = await renderPlan({ plan: false, inspector: false })
+    const card = await screen.findByRole('dialog', { name: 'Plan the part' })
+    const create = within(card).getByRole('button', { name: 'Create plan' })
+    await waitFor(() => expect(create).toHaveFocus())
+    await t.user.keyboard('{Escape}')
+    expect(screen.getByRole('radio', { name: 'Plan' })).toHaveFocus()
+    create.focus()
+    await t.user.keyboard('{Enter}')
+    await waitFor(() => expect(t.rows().length).toBeGreaterThan(0))
   })
 
   it('chooses the machine in the Plan start card: none, several, the last used (DF45)', async () => {
