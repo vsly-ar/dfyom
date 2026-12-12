@@ -26,6 +26,9 @@ const WRAPPED: Readonly<Record<string, readonly string[]>> = {
     'm.info.skip(n.message)',
     'n.message',
     'w.message',
+    // SO6: the Surface row
+    'm.info.followed(f(s.surface.maxDz), f(s.surface.range), unit)',
+    'mapRecord === undefined ? m.info.noMap : m.info.notFollowed',
   ],
   // the controller table's caller passes a help tip (MachineSettingsGroup)
   'ControllerSettingsTable.tsx': ['hint'],

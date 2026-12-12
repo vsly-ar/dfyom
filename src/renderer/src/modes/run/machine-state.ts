@@ -249,6 +249,7 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.quickCuts.info.why.fixFirst, m.quickCuts.reason.fixFirst, 'danger'],
     // SO4: the Scratch outline dialog's own gates (its status chip)
     [m.scratch.why.running, r.running, 'busy'],
+    [m.scratch.why.tracing, r.moving, 'busy'],
     [m.scratch.why.noTool, m.scratch.reason.noTool, 'warning'],
     [m.scratch.why.noStock, m.scratch.reason.noStock, 'warning'],
     [m.scratch.why.invalid, m.scratch.reason.invalid, 'warning'],

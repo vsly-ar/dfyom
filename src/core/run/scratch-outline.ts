@@ -7,6 +7,8 @@
  * meet and clipped to the stock top. Tool-centre paths, counter-clockwise seen from above, each
  * from the point nearest the spindle. `scratchOutlineSpec` turns them into the quick cut of kind
  * `outline` (quick-cuts.ts), `scratchFeeds` caps the calculator's feeds at the tool's preset.
+ * SO6: `scratchTraceMoves`, the dialog's Trace first: Trace outline's jogs along the scratch's
+ * paths at the trace height, spindle off.
  * Pure and headless; mm, work coordinates (G54 X/Y, the setup frame less its work zero).
  * Doc: docs/plans/proposal-scratch-outline.md, docs/modes/run-quick-cuts.md#scratch-an-outline
  */
@@ -38,6 +40,8 @@ import {
   type QuickCutSpecInput,
   type QuickCutTool,
 } from './quick-cuts'
+import { goToMoves, stepsViolation, type MoveLimits, type Vec3 } from './goto'
+import { OUTLINE_TRACE, traceZ, type TraceStep } from './outline-trace'
 import type { PlanStock } from './xy-zero'
 
 /** A point in the work X/Y plane (mm). */
@@ -59,6 +63,8 @@ export const SCRATCH = {
   /** The keep-out split samples each piece at most this far apart (mm), then bisects to `edge`. */
   sample: 0.2,
   edge: 0.005,
+  /** Trace first (SO6): a path's points within this (mm) of a straight jog are left out. */
+  traceTolerance: 0.05,
 } as const
 
 export type ScratchOutlineChoice = 'stock' | 'part' | 'both'
@@ -723,4 +729,118 @@ export function skipKeepOuts(s: ScratchOutline, k: ScratchKeepOuts): AppResult<S
   if (loops.length === 0)
     return refuse(['outline'], 'keepOut', 'the whole line comes within the margin of workholding')
   return Ok({ ...s, loops, notes })
+}
+
+// ── Trace first (SO6) ───────────────────────────────────────────────────────────────────
+
+/** Distance (mm) from `p` to the segment `a → b`. */
+function toSegment(p: XY, a: XY, b: XY): number {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const len2 = dx * dx + dy * dy
+  const t =
+    len2 < 1e-18 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2))
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+}
+
+/**
+ * A polyline with the points within `tol` of the segment between their kept neighbours left out
+ * (Douglas–Peucker); both ends kept.
+ */
+export function simplifyPath(points: readonly XY[], tol: number): XY[] {
+  if (points.length <= 2) return [...points]
+  const keep = points.map((_, i) => i === 0 || i === points.length - 1)
+  const stack: [number, number][] = [[0, points.length - 1]]
+  while (stack.length > 0) {
+    const [a, b] = stack.pop()!
+    let worst = -1
+    let far = 0
+    for (let i = a + 1; i < b; i++) {
+      const d = toSegment(points[i]!, points[a]!, points[b]!)
+      if (d > far) {
+        far = d
+        worst = i
+      }
+    }
+    if (worst >= 0 && far > tol) {
+      keep[worst] = true
+      stack.push([a, worst], [worst, b])
+    }
+  }
+  return points.filter((_, i) => keep[i])
+}
+
+/** What `scratchTraceMoves` needs besides the paths (Trace outline's, `OutlineTraceInput`). */
+export interface ScratchTraceInput {
+  /** The machine position (MPos), mm. */
+  readonly from: Vec3
+  /** MPos − WPos of the last status, mm. */
+  readonly wco: Vec3
+  /** The Z reference surface's level (DF69); the stock top is WCO Z − it. */
+  readonly zeroLevel?: number | undefined
+  /** Above the stock top (mm), at least `OUTLINE_TRACE.minHeight`. */
+  readonly height: number
+  /** The machine top (machine Z, mm): the trace is capped there. */
+  readonly top: number
+  readonly envelope?: MoveLimits | undefined
+}
+
+/**
+ * Trace first (SO6, SOQ12): the scratch's own paths traced with the spindle off, as Trace outline
+ * traces a program's outline: Go to's safe order to the first path's start (the scratch's start
+ * corner, where its plunge lands), then along each path at the trace height (a closed one back to
+ * its start), from one path's end to the next's start at the same height (`link`). Points within
+ * `SCRATCH.traceTolerance` of a straight jog are left out (a rounded part loop's arcs). Absolute
+ * machine targets for `run.machine.jog { to }`, checked against the travel and the work area.
+ * `Err(input.malformed)` without a path (`noCuts`) or below the minimum height (`traceHeight`);
+ * `Err(run.travel)` for the first step outside.
+ */
+export function scratchTraceMoves(
+  paths: readonly { readonly points: readonly XY[]; readonly closed: boolean }[],
+  p: ScratchTraceInput,
+): AppResult<TraceStep[]> {
+  const where = 'scratchTraceMoves'
+  const kept = paths
+    .map((q) => ({ closed: q.closed, points: simplifyPath(q.points, SCRATCH.traceTolerance) }))
+    .filter((q) => q.points.length > 0)
+  if (kept.length === 0)
+    return fail('input.malformed', 'the scratch has no path', {
+      where,
+      issues: [{ path: ['paths'], rule: 'noCuts', message: 'the scratch has no path' }],
+    })
+  if (!(p.height >= OUTLINE_TRACE.minHeight - 1e-9))
+    return fail(
+      'input.malformed',
+      `the trace runs at least ${OUTLINE_TRACE.minHeight} mm above the stock top`,
+      {
+        where,
+        data: { height: p.height, min: OUTLINE_TRACE.minHeight },
+        issues: [{ path: ['height'], rule: 'traceHeight', message: 'too low' }],
+      },
+    )
+  const z = traceZ({ wcoZ: p.wco[2], zeroLevel: p.zeroLevel, height: p.height, top: p.top })
+  const [wx, wy] = p.wco
+  const at = (v: XY): Vec3 => [v[0] + wx, v[1] + wy, z]
+  const s0 = kept[0]!.points[0]!
+  const approach = goToMoves({
+    from: p.from,
+    wco: p.wco,
+    target: at(s0),
+    frame: 'machine',
+    mode: 'absolute',
+    safeZ: z,
+    lift: 'safe',
+    top: p.top,
+    envelope: p.envelope,
+  })
+  if (approach.isErr()) return approach
+  const steps: TraceStep[] = approach.unwrap().map((s) => ({ ...s, leg: 'approach' as const }))
+  kept.forEach((q, i) => {
+    if (i > 0) steps.push({ to: at(q.points[0]!), axis: 'xy', leg: 'link' })
+    for (const v of q.points.slice(1)) steps.push({ to: at(v), axis: 'xy', leg: 'around' })
+    if (q.closed && q.points.length > 1)
+      steps.push({ to: at(q.points[0]!), axis: 'xy', leg: 'around' })
+  })
+  const outside = stepsViolation(p.from, steps, p.envelope, where, 'the trace')
+  return outside === undefined ? Ok(steps) : outside
 }

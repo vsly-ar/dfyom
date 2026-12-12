@@ -9,8 +9,15 @@
 // "Check the zero" card waits for X, Y and Z zeroed, hands over to the scratch dialog (the Top
 // setup's stock, the tool in the spindle), the scratch cuts, Back to setup change shows the
 // "Scratched" note and Start runs setup 2; with DFYOM_SHOTS=<dir>: so5-*.png.
-// Doc: docs/plans/proposal-scratch-outline.md#the-scratch-dialog, #setup-change-dialog
+// SO6: Trace first runs the trace along the scratch loop above the stock (the spindle ends over
+// the start corner at the trace height, nothing cut); with a stock map of the setup (a surface
+// falling 0.3 mm along X, saved in app settings as Map stock surface does) the scratch follows it:
+// on the flat simulated stock the line goes deeper where the map is low, so it removes more than
+// the flat scratch; with DFYOM_SHOTS=<dir>: so6-*.png.
+// Doc: docs/plans/proposal-scratch-outline.md#the-scratch-dialog, #setup-change-dialog,
+// #so6-implementation-notes
 import type { Page } from '@playwright/test'
+import type { PlanDTO } from '../src/core/plan/plan.dto'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, selectDockTab, test } from './app.fixture'
@@ -286,5 +293,105 @@ test('run: the setup change hands over to Scratch outline and back (SO5) @run', 
   await expect
     .poll(async () => (await status()).job?.plan?.setupId, { timeout: 30_000 })
     .toBeDefined()
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+})
+
+test('run: Trace first and the surface map (SO6) @run', async ({ dfyom }) => {
+  test.setTimeout(300_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const planId = await pocketPlan(page)
+  const setupId = (await bridgeCall<{ plan: PlanDTO }>(page, 'plan.get', { planId })).plan
+    .setups[0]!.id
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const dock = page.getByRole('region', { name: 'Dock' })
+  const machine = page.getByRole('group', { name: 'Machine' })
+  const status = () => bridgeCall<RunStatus>(page, 'run.status.get')
+
+  await bridgeCall(page, 'run.connection.open', {
+    target: 'virtual',
+    planId,
+    timeScale: 10,
+    prepare: true,
+  })
+  await expect(machine.getByText('Simulation · 10×')).toBeVisible()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+
+  await selectDockTab(page, 'Probing')
+  await dock.getByRole('button', { name: 'Scratch outline…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Scratch outline' })
+  await expect(dialog.getByText(/^Stock 100\.000 × 60\.000 mm · gap/)).toBeVisible({
+    timeout: 30_000,
+  })
+  // no stock map yet
+  await expect(dialog.locator('[data-surface]')).toHaveAttribute('data-surface', 'none')
+
+  // Trace first: around the scratch loop above the stock, spindle off, nothing cut
+  const trace = dialog.getByRole('button', { name: 'Trace first' })
+  await expect(trace).toBeEnabled()
+  await trace.click()
+  await expect(dialog.getByText('Traced', { exact: true })).toBeVisible({ timeout: 120_000 })
+  const traced = await status()
+  expect(traced.simulation?.removedVolume).toBe(0)
+  expect(traced.spindle).toBe(0)
+  // back over the start corner (the one nearest the spindle: the groove's centre 4 mm inside two
+  // of the stock's edges), above the top
+  const corner = (v: number, far: number) => Math.min(Math.abs(v - 4), Math.abs(v - far))
+  expect(corner(traced.wpos[0], 96)).toBeLessThan(0.01)
+  expect(corner(traced.wpos[1], 56)).toBeLessThan(0.01)
+  expect(traced.wpos[2]).toBeGreaterThanOrEqual(2 - 1e-3)
+  await shot(page, 'traced', 'so6')
+
+  // a stock map of this setup at the live G54: the top falls 0.3 mm along X
+  const g54 = traced.workZero
+  const z = Array.from({ length: 20 }, (_, i) => -0.3 * (((i % 5) * 22.5 + 5) / 100))
+  await page.evaluate(
+    (patch) =>
+      (globalThis as unknown as { dfyom: PreloadApi }).dfyom.settings.update(
+        patch as Parameters<PreloadApi['settings']['update']>[0],
+      ),
+    {
+      surfaceMaps: {
+        [`${planId}/${setupId}`]: {
+          date: new Date().toISOString(),
+          probe: 'touchPlate',
+          margin: 5,
+          setupId,
+          origin: [5, 5],
+          spacing: [22.5, 50 / 3],
+          cols: 5,
+          rows: 4,
+          z,
+          workZero: [g54[0], g54[1]],
+        },
+      },
+    },
+  )
+  const follow = dialog.getByRole('checkbox', { name: 'Follow the surface map' })
+  await expect(follow).toBeChecked()
+  await expect(dialog.locator('[data-surface]')).toHaveAttribute('data-surface', 'followed', {
+    timeout: 30_000,
+  })
+  await expect(dialog.getByText(/^Map ± 0\.2\d\d mm$/)).toBeVisible()
+  const scratch = dialog.getByRole('button', { name: 'Scratch', exact: true })
+  await expect(scratch).toBeEnabled({ timeout: 30_000 })
+  await shot(page, 'mapped', 'so6')
+  if (SHOTS !== undefined) await dialog.screenshot({ path: `${SHOTS}/so6-dialog.png` })
+
+  // the scratch follows the map: deeper where the map is low (the flat line removes ≈ 173 mm³)
+  await scratch.click()
+  await expect(dialog.getByRole('button', { name: 'Scratch again' })).toBeVisible({
+    timeout: 120_000,
+  })
+  const removed = (await status()).simulation?.removedVolume ?? 0
+  expect(removed).toBeGreaterThan(300)
+  expect(removed).toBeLessThan(600)
+  await shot(page, 'after-mapped-scratch', 'so6')
+
+  await dialog.getByRole('button', { name: 'Close' }).click()
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
 })

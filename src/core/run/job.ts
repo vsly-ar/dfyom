@@ -111,11 +111,15 @@ const SurfaceMapSchema = z
   })
   .strict()
 
-/** The map for the export once it parses and belongs to this run (`surfaceMapZero`), or none. */
-function followMap(
+/**
+ * The map for the export once it parses and belongs to this run (`surfaceMapZero`), or none. SO6:
+ * a quick cut (the scratch) has no setup id (the map's own is taken) and its check may have no
+ * live work zero (`undefined`: not checked; its start always has one).
+ */
+export function followMap(
   arg: unknown,
-  setupId: string,
-  workZero: readonly [number, number, number],
+  setupId: string | undefined,
+  workZero: readonly [number, number, number] | undefined,
 ): AppResult<{ heightMap?: NonNullable<PlanExportOptions['heightMap']> }> {
   if (arg === undefined) return Ok({})
   const parsed = SurfaceMapSchema.safeParse(arg)
@@ -129,8 +133,10 @@ function followMap(
       })),
     })
   const map = parsed.data
-  const zero = surfaceMapZero(map, setupId, workZero)
-  if (zero.isErr()) return zero
+  if (workZero !== undefined) {
+    const zero = surfaceMapZero(map, setupId ?? map.setupId ?? '', workZero)
+    if (zero.isErr()) return zero
+  }
   const { maxRange, setupId: _s, ...grid } = map
   return Ok({ heightMap: { map: grid, ...(maxRange === undefined ? {} : { maxRange }) } })
 }

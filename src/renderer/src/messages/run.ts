@@ -3494,6 +3494,14 @@ export const runMessages = {
     close: 'Close',
     /** SO5: opened from the setup-change prompt. */
     back: 'Back to setup change',
+    /** SO6: the dry pass along the scratch's paths, spindle off (SOQ12). */
+    trace: 'Trace first',
+    stopTrace: 'Stop trace',
+    tracing: 'Tracing',
+    traced: 'Traced',
+    traceStopped: 'Trace stopped',
+    /** SO6: with a stock map of the setup (SOQ8). */
+    followMap: 'Follow the surface map',
     progress: 'Scratch',
     running: (done: number, total: number) => `${done} of ${total} lines`,
     done: 'Done',
@@ -3528,6 +3536,11 @@ export const runMessages = {
         inKerf: 'In the kerf',
       } as Readonly<Record<string, string>>,
       skipValue: (item: string) => `Lift at ${item}`,
+      /** SO6: the stock map row. */
+      surface: 'Surface',
+      surfaceValue: (dz: string, unit: string) => `Map ± ${dz} ${unit}`,
+      noMap: 'No map',
+      notFollowed: 'Map not followed',
       travel: 'Travel',
       workholding: 'Workholding',
     },
@@ -3555,6 +3568,13 @@ export const runMessages = {
         `The ${part} comes within the margin of ${item} at X ${x} Y ${y}: raise the safe height or move the item.`,
       guardNone: 'Not checked against workholding (no plan’s setup with items).',
       guardOff: 'Workholding guard off: not checked.',
+      followMap: (date: string, range: string, unit: string) =>
+        `The stock map of ${date} (range ${range} ${unit}): the line follows the measured top, so it keeps its depth where the stock is warped.`,
+      followed: (dz: string, range: string, unit: string) =>
+        `The line follows the stock map: up to ${dz} ${unit} above or below Z0’s level (the map’s range ${range} ${unit}).`,
+      noMap:
+        'No stock map: the line may skip where the top is low. Map stock surface… in the Probing tab measures one.',
+      notFollowed: 'The stock map is not followed: the line may skip where the top is low.',
     },
     why: {
       noTool: 'Choose the tool in the spindle first.',
@@ -3564,6 +3584,9 @@ export const runMessages = {
       checking: 'Checking the scratch…',
       fixFirst: 'Fix what the summary says first.',
       running: 'The scratch is running.',
+      tracing: 'The trace is running.',
+      traceGuard: (item: string) =>
+        `The trace comes within the margin of ${item}: raise the setup's clearance or move the item.`,
     },
     /** The status chip's short reasons (`shortReason`). */
     reason: {

@@ -12,6 +12,11 @@
 // reopen it; while a setup change to the run setup is pending the tool in the spindle is the last
 // tool of the setup before (`setupChangeTools`, DF208), and a scratch done is noted on its start
 // card (`noteScratched`).
+// SO6: **Trace first** jogs along the scratch's own paths at the trace height with the spindle off
+// (`scratchTraceMoves`, Trace outline's moves; guarded, Stop cancels the jog), and with a stock map
+// of the setup **Follow the surface map** (on when the map is complete) sends it with the check and
+// the start (`surfaceMap`), so the line keeps its depth on a warped top; the summary's Surface row
+// says what it followed, or that there is no map.
 // Doc: docs/plans/proposal-scratch-outline.md#the-scratch-dialog, docs/modes/run-quick-cuts.md#scratch-an-outline
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
@@ -19,7 +24,8 @@ import type { Tool } from '../../../../core/library/tool'
 import type { ProjectDoc } from '../../../../core/project/document'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
-import { machineTopZ } from '../../../../core/run/goto'
+import { goToLimits, machineTopZ, type Vec3 } from '../../../../core/run/goto'
+import { defaultTraceHeight } from '../../../../core/run/outline-trace'
 import {
   quickCutGuard,
   quickCutProgram,
@@ -37,6 +43,7 @@ import {
   scratchGrooveEdges,
   scratchOutlineSpec,
   scratchToolOf,
+  scratchTraceMoves,
   skipKeepOuts,
   type ScratchFeeds,
   type ScratchOutline,
@@ -44,14 +51,16 @@ import {
   type ScratchOutlineChoice,
 } from '../../../../core/run/scratch-outline'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
+import type { RunStatus } from '../../../../core/run/service'
 import type { PlanStock, Side } from '../../../../core/run/xy-zero'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { libraryMessages } from '../../messages/library'
 import { formatDuration } from '../../messages/plan'
 import { runMessages, runTip } from '../../messages/run'
-import { useLibraryVersion, useRegion2d, useShell } from '../../shell/ShellContext'
+import { useLibraryVersion, useRegion2d, useSettings, useShell } from '../../shell/ShellContext'
 import {
   Button,
+  Checkbox,
   ConfirmDialog,
   Dialog,
   ErrorMessage,
@@ -63,14 +72,20 @@ import {
   SegmentedControl,
   Select,
 } from '../../ui'
+import { follow } from './CheckAlignmentDialog'
 import { parseGoToField } from './GoToDialog'
+import { useJogControls, useMachineJog } from './JogPad'
+import { useMoveGuard } from './MoveGuardFinding'
+import { traceGate } from './OutlineTraceDialog'
 import { formatLength, isConnected, runGates } from './machine-state'
 import { setupChangeTools, setupClearance, setupPlacement, setupStock } from './plan-info'
 import { Fact } from './QuickCutsPanel'
+import { surfaceRange as mapRange } from './SurfaceHeatMap'
 import { ReasonChip, useReasons } from './ReasonChip'
-import { contactItem, guardActive, type JogGuardSetup } from './run-guard'
+import { contactItem, guardActive, wcoOf, type JogGuardSetup } from './run-guard'
 import { NO_PLAN, useRun, useRunStore, useRunUnits } from './run-store'
 import { RunDialogFooter } from './RunStop'
+import { followArg, surfaceMapKey } from './SurfaceMapDialog'
 import { useRunWorkholding } from './useRunWorkholding'
 import styles from './Run.module.css'
 
@@ -202,6 +217,8 @@ interface Checked {
     readonly lines: number
     readonly seconds: number
     readonly groove?: number
+    /** SO6: the stock map followed. */
+    readonly surface?: { readonly maxDz: number; readonly range: number; readonly split: number }
   }
   readonly warnings: readonly { readonly rule: string; readonly message: string }[]
   readonly findings: readonly unknown[]
@@ -437,6 +454,18 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const top = -(status.zeroLevel ?? 0)
   const clearance = plan === undefined ? undefined : setupClearance(plan, setupId)
   const spindleKey = spindleAt?.join(',') ?? ''
+  // SO6: the setup's stock map (SOQ8), followed while ticked; ticked at first when it is complete
+  const surfaceMaps = useSettings((st) => st.settings.surfaceMaps)
+  const maxRange = useSettings((st) => st.settings.surfaceMapMaxRange)
+  const mapRecord =
+    wh === undefined || planId === undefined || planId === NO_PLAN
+      ? undefined
+      : (surfaceMaps[surfaceMapKey(planId, wh.setup.id)] ?? undefined)
+  const mapComplete =
+    mapRecord !== undefined &&
+    mapRecord.z.every((v, i) => v !== null || mapRecord.skipped?.includes(i) === true)
+  const [followMap, setFollowMap] = useState<boolean | undefined>(undefined)
+  const following = mapRecord !== undefined && (followMap ?? mapComplete)
   // by value: the stock, the tool and the spindle's position as keys
   const stockKey = stock === undefined ? '' : JSON.stringify(stock)
   const toolKey = tool === undefined ? '' : JSON.stringify(tool)
@@ -466,7 +495,11 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const args =
     spec === undefined
       ? undefined
-      : { cut: spec, ...(stockThickness === undefined ? {} : { stockThickness }) }
+      : {
+          cut: spec,
+          ...(stockThickness === undefined ? {} : { stockThickness }),
+          ...(following ? { surfaceMap: followArg(mapRecord, maxRange) } : {}),
+        }
   const key = JSON.stringify(args ?? null)
 
   // ── The check (0.2 s after a change) and the preview in the 3D view ────────────────────────
@@ -573,6 +606,43 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the position does not matter, the zero does
   }, [spec, guardSetup, guardOff, guarded, zeroKey, status.zeroLevel])
 
+  // ── Trace first (SO6, SOQ12): the scratch's paths at the trace height, spindle off ─────────
+  const controls = useJogControls(doc)
+  const machineJog = useMachineJog(doc)
+  const jogFeed = {
+    xy: controls.feed,
+    z: machineJog.maxZ === undefined ? controls.feed : Math.min(controls.feed, machineJog.maxZ),
+  }
+  const traceHeight = defaultTraceHeight(clearance)
+  const traceOf = (st: RunStatus) =>
+    done === undefined
+      ? undefined
+      : scratchTraceMoves(done.loops, {
+          from: [st.mpos[0], st.mpos[1], st.mpos[2]],
+          wco: wcoOf(st),
+          zeroLevel: st.zeroLevel,
+          height: traceHeight,
+          top: machineTopZ(goToLimits(st)),
+          envelope: goToLimits(st),
+        })
+  const [trace, setTrace] = useState<'moving' | 'done' | 'stopped' | undefined>()
+  const tracing = trace === 'moving'
+  const planned = connected && homed ? traceOf(status) : undefined
+  const traceSteps = planned?.isOk() === true ? planned.unwrap() : undefined
+  const here: Vec3 = [status.mpos[0], status.mpos[1], status.mpos[2]]
+  const traceGuard = useMoveGuard(here, tracing ? [] : (traceSteps?.map((st) => st.to) ?? []))
+  const abort = useRef(false)
+  useEffect(
+    () => () => {
+      abort.current = true
+    },
+    [],
+  )
+  // a new scratch (another outline, tool or gap) forgets the last trace
+  const traceKey = JSON.stringify(done?.loops.map((l) => [l.points[0], l.points.length]) ?? null)
+  const [tracedKey, setTracedKey] = useState(traceKey)
+  const traceEnded = tracing || tracedKey === traceKey ? trace : undefined
+
   // ── Gates ───────────────────────────────────────────────────────────────────────────────────
   const gates = runGates(status, { planChosen: true })
   const current = checked?.key === key ? checked.value : undefined
@@ -585,25 +655,42 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const refused = scratch !== undefined && 'err' in scratch ? sentence(scratch.err) : undefined
   const why = busy
     ? m.why.running
-    : tool === undefined
-      ? m.why.noTool
-      : stock === undefined
-        ? m.why.noStock
-        : badText || badFeeds || !feedsOk || gap === undefined || depth === undefined
-          ? m.why.invalid
-          : (refused ??
-            (!connected
-              ? runMessages.why.notConnected
-              : (gates.start ??
-                (status.workZero.every((v) => v === 0)
-                  ? m.why.zeroUnset
-                  : current === undefined
-                    ? m.why.checking
-                    : current.findings.length > 0 || !current.travelChecked || guard.kind === 'hit'
-                      ? m.why.fixFirst
-                      : null))))
+    : tracing
+      ? m.why.tracing
+      : tool === undefined
+        ? m.why.noTool
+        : stock === undefined
+          ? m.why.noStock
+          : badText || badFeeds || !feedsOk || gap === undefined || depth === undefined
+            ? m.why.invalid
+            : (refused ??
+              (!connected
+                ? runMessages.why.notConnected
+                : (gates.start ??
+                  (status.workZero.every((v) => v === 0)
+                    ? m.why.zeroUnset
+                    : current === undefined
+                      ? m.why.checking
+                      : current.findings.length > 0 ||
+                          !current.travelChecked ||
+                          guard.kind === 'hit'
+                        ? m.why.fixFirst
+                        : null))))
   const canStart = why === null && current !== undefined && args !== undefined
+  const traceWhy = busy
+    ? m.why.running
+    : tracing
+      ? null
+      : done === undefined
+        ? (refused ?? (tool === undefined ? m.why.noTool : m.why.invalid))
+        : (traceGate(status) ??
+          (planned?.isErr() === true
+            ? sentence(planned.unwrapErr().message)
+            : traceGuard.finding !== undefined
+              ? m.why.traceGuard(traceGuard.finding.item)
+              : null))
   const { reasons, reasonId } = useReasons([why])
+  const traceReasons = useReasons([traceWhy])
   const serial = connected && status.connection.target === 'serial'
 
   // ── Scratch, Hold/Resume, Stop ──────────────────────────────────────────────────────────────
@@ -612,6 +699,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
     runEpoch.current++
     setError(undefined)
     setEnded(undefined)
+    setTrace(undefined)
     const r = await bridge.call('run.quickCut.start', args)
     if (!r.ok) {
       setError(r.error)
@@ -650,8 +738,32 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const stop = () => {
     if (jobId !== undefined) void bridge.call('job.abort', { jobId })
   }
+  const runTrace = async () => {
+    if (traceWhy !== null) return
+    // from the live position: the machine may have moved since the last render
+    const r = traceOf(store.getState().status)
+    if (r === undefined || r.isErr() || r.unwrap().length === 0) return
+    const todo = r.unwrap()
+    abort.current = false
+    setEnded(undefined)
+    setTracedKey(traceKey)
+    setTrace('moving')
+    const sent = await store
+      .getState()
+      .moveTo(todo.map((x) => ({ to: x.to, feed: x.axis === 'z' ? jogFeed.z : jogFeed.xy })))
+    const arrived = sent && (await follow(store, todo, abort))
+    if (abort.current) return
+    setTrace(arrived ? 'done' : 'stopped')
+  }
+  const stopTrace = () => {
+    void store.getState().jogCancel()
+  }
   const close = () => {
     if (busy) return
+    if (tracing) {
+      abort.current = true
+      void store.getState().jogCancel()
+    }
     if (back) store.getState().backToSetupChange()
     else store.getState().setScratchOpen(false)
   }
@@ -684,6 +796,22 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
           <Button disabled={busy} onClick={close}>
             {back ? m.back : m.close}
           </Button>
+          {busy ? null : tracing ? (
+            <Button variant="danger" onClick={stopTrace}>
+              {m.stopTrace}
+            </Button>
+          ) : (
+            <Button
+              icon={<Icon name="jog" />}
+              disabled={traceWhy !== null}
+              {...(traceWhy === null
+                ? {}
+                : { 'aria-describedby': traceReasons.reasonId(traceWhy) })}
+              onClick={() => void runTrace()}
+            >
+              {m.trace}
+            </Button>
+          )}
           {busy ? (
             <>
               <Button onClick={hold}>{held ? m.resume : m.hold}</Button>
@@ -859,6 +987,26 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
           </div>
         )}
 
+        {mapRecord === undefined ? null : (
+          <div className={styles['buttons']}>
+            <Checkbox
+              label={m.followMap}
+              checked={following}
+              disabled={busy || tracing}
+              onCheckedChange={(c) => setFollowMap(c === true)}
+            />
+            <Info label={runMessages.about(m.followMap)} align="start">
+              {runTip(
+                'quickCuts',
+                m.info.followMap(
+                  new Date(mapRecord.date).toLocaleDateString(),
+                  f(mapRange(mapRecord.z)),
+                  unit,
+                ),
+              )}
+            </Info>
+          </div>
+        )}
         {s === undefined || current === undefined ? null : (
           <dl className={`${styles['facts']} ${styles['quickCutsSummary']}`} data-summary="">
             <Fact label={m.summary.outline}>{outlineValue}</Fact>
@@ -882,6 +1030,25 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
               </Fact>
             )}
             <Fact label={m.summary.safeZ}>{m.summary.length(f(s.safeZ), unit)}</Fact>
+            {wh === undefined ? null : s.surface !== undefined ? (
+              <Fact
+                label={m.summary.surface}
+                tone="success"
+                info={m.info.followed(f(s.surface.maxDz), f(s.surface.range), unit)}
+                data={{ 'data-surface': 'followed' }}
+              >
+                {m.summary.surfaceValue(f(s.surface.maxDz), unit)}
+              </Fact>
+            ) : (
+              <Fact
+                label={m.summary.surface}
+                tone={mapRecord === undefined ? 'neutral' : 'warning'}
+                info={mapRecord === undefined ? m.info.noMap : m.info.notFollowed}
+                data={{ 'data-surface': mapRecord === undefined ? 'none' : 'off' }}
+              >
+                {mapRecord === undefined ? m.summary.noMap : m.summary.notFollowed}
+              </Fact>
+            )}
             {first === undefined ? null : (
               <Fact label={m.summary.start} info={m.info.start}>
                 {m.summary.startValue(f(first[0]), f(first[1]), unit)}
@@ -987,9 +1154,20 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
                 ? { label: m.done, tone: 'success' }
                 : ended === 'stopped'
                   ? { label: m.stopped, tone: 'warning' }
-                  : undefined
+                  : traceEnded === 'moving'
+                    ? { label: m.tracing, tone: 'busy' }
+                    : traceEnded === 'done'
+                      ? { label: m.traced, tone: 'success' }
+                      : traceEnded === 'stopped'
+                        ? { label: m.traceStopped, tone: 'warning' }
+                        : undefined
           }
         />
+        {traceReasons.reasons.map((r) => (
+          <span key={r.id} id={r.id} hidden>
+            {r.text}
+          </span>
+        ))}
         {error === undefined ? null : <ErrorMessage error={error} />}
       </div>
       <ConfirmDialog
