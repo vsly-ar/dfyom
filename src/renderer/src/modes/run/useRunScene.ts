@@ -81,6 +81,7 @@ import {
 import { useLiveClearance } from './useLiveClearance'
 import { useToolSetter } from './ToolSetter'
 import { useRunWorkholding } from './useRunWorkholding'
+import { toolShapeOf } from '../../../../core/library/tool-shape'
 import { itemClearances } from '../../../../core/run/jog-guard'
 import { GAP_TOLERANCE } from '../../../../core/plan/workholding/check'
 import { useSimStock, useSimStockStore } from './sim-stock-store'
@@ -592,6 +593,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(focused < 0 ? {} : { focused }),
             ...(workholding.overlay === undefined ? {} : { workholding: workholding.overlay }),
             ...(workholding.holder === undefined ? {} : { holder: workholding.holder }),
+            ...(workholding.toolShape === undefined ? {} : { toolShape: workholding.toolShape }),
             ...(frame === undefined ? {} : { frame }),
             ...(envelope === undefined ? {} : { envelope }),
             ...(zRef === undefined ? {} : { zRef }),
@@ -652,6 +654,7 @@ function useSceneWorkholding(
 ): {
   overlay: RunScene['workholding']
   holder: RunScene['holder']
+  toolShape: RunScene['toolShape']
   ghostInside: boolean
 } {
   const wh = useRunWorkholding()
@@ -686,9 +689,17 @@ function useSceneWorkholding(
   // the tool the guard assumes (Q189: the store's `spindleTool`, RW3)
   const spindle = wh?.tool
   const known = isConnected(status) && status.homed
+  // DF615: the tool marker is the assumed tool's shape (no nut: the holder ghost draws it)
+  const toolShape = useMemo(
+    () => (spindle === undefined ? undefined : toolShapeOf(spindle.tool, spindle.stickout)),
+    [spindle],
+  )
   const holder = useMemo(() => {
     const h = runHolderGhost(spindle, known ? tool : null, (g) => guardToolLabel(g, units))
-    return h === undefined || !holderRed ? h : { ...h, colliding: true }
+    if (h === undefined) return undefined
+    // the shape is the tool: the ghost keeps its nut, body and chip
+    const parts = h.parts.filter((p) => p.part !== 'tool')
+    return { ...h, parts, ...(holderRed ? { colliding: true } : {}) }
   }, [spindle, known, tool, units, holderRed])
   // RC6 + RW5: the interrupted run's last seen tip inside an item (touching or in): red ghost
   const ghostInside = useMemo(() => {
@@ -698,7 +709,10 @@ function useSceneWorkholding(
       (c) => c.gap <= GAP_TOLERANCE,
     )
   }, [ghost, wh, spindle])
-  return useMemo(() => ({ overlay, holder, ghostInside }), [overlay, holder, ghostInside])
+  return useMemo(
+    () => ({ overlay, holder, toolShape, ghostInside }),
+    [overlay, holder, toolShape, ghostInside],
+  )
 }
 
 const noDrag = (): void => {}

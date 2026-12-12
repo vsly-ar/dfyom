@@ -23,7 +23,8 @@
 //   (`focused`); a click on a drawn toolpath selects its operation (`onToolpathClick`); the
 //   framing is workbench/usePlanFocus.ts.
 // - v0.7 PW10: the workbench's Simulation view: the simulated stock (Run's `SimStockLayer`, fed by
-//   workbench/sim/plan-sim-store.ts) instead of the part, and the tool marker at the playhead.
+//   workbench/sim/plan-sim-store.ts) instead of the part, and the tool marker at the playhead
+//   (DF614: the playhead operation's tool shape, plan-scene-sim-tool.ts).
 // The snapshot scene's part is usePlanPartScene.ts, the deviation marker usePlanDeviationScene.ts.
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/modes/plan-v0.2.md#plan-only-edits-and-the-snapshot-scene,
 // docs/modes/z-reference.md#implementation-notes-df69, docs/modes/workholding.md#ui-summary,
@@ -41,6 +42,7 @@ import { usePlanSelection } from './usePlan'
 import { usePlanCommand, usePlanData, usePlanState, usePlanStore } from './plan-store'
 import { holderOverlay } from './plan-scene-holder'
 import { placementOverlays } from './plan-scene-placement'
+import { operationToolShape, playheadOperation } from './plan-scene-sim-tool'
 import { setupPose } from './plan-scene-pose'
 import {
   decoratedFloors,
@@ -145,10 +147,21 @@ export function usePlanScene(mode: AppMode): RunScene | null {
   }, [sim, simActive, simStockId, simMaterial])
   const simTool =
     simActive && (simStockId !== undefined || simMesh !== undefined) ? (simTip ?? null) : null
+  // DF614: the tool marker is the playhead operation's tool (by id, so a frame of play rebuilds
+  // nothing until the operation changes)
+  const simTime = usePlanSim((s) => s.time)
+  // (a new job comes with a new key: read again)
+  usePlanSim((s) => s.key)
+  const simJob = simTool === null ? undefined : sim.job()
+  const simOp = simJob === undefined ? undefined : playheadOperation(simJob.units, simTime)
+  const simToolShape = useMemo(
+    () =>
+      doc === undefined || plan === undefined ? undefined : operationToolShape(doc, plan, simOp),
+    [doc, plan, simOp],
+  )
   // PW14b: the decorative passes' reliefs: in the Simulation view those cut by the playhead (a
   // tilted job's truth is drawn as it is), in the 3D view every generated one
   const decorAll = useDecorOverlays(doc, plan, setup, data)
-  const simTime = usePlanSim((s) => s.time)
   const simTilted = usePlanSim((s) => s.tilted)
   const decor = useMemo(() => {
     if (!simActive) return decorAll
@@ -214,6 +227,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       lines: toolpaths.length === 0 ? null : toolpathLines(toolpaths),
       done: 0,
       tool: simTool,
+      ...(simTool === null || simToolShape === undefined ? {} : { toolShape: simToolShape }),
       ...(outdated.some(Boolean) ? { outdated } : {}),
       ...(focused < 0 ? {} : { focused }),
       ...(ids.length === 0 ? {} : { onToolpathClick: (i: number) => pickToolpath(ids[i]) }),
@@ -249,6 +263,7 @@ export function usePlanScene(mode: AppMode): RunScene | null {
     simMesh,
     simLayer,
     simTool,
+    simToolShape,
     placementPreview,
     bedPicks,
     bedHolePick,

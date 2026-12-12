@@ -2,7 +2,8 @@
 // role groups (hardening DF225 U1: cuts `--vp-feed`, entries `--vp-plunge`, leads and links
 // `--vp-lead-link`, non-cutting moves `--vp-rapid` dashed; a group the legend hides is not drawn;
 // the segment under the pointer reported for the hover label; the done part and outdated
-// toolpaths dimmed towards the background), the tool marker at the work position (`wpos`)
+// toolpaths dimmed towards the background), the tool marker at the work position (`wpos`; the
+// current tool's shape when known, DF614, ToolMarker.tsx)
 // and the work zero marker at the WCS origin, all in the setup's WCS, placed on the part by the
 // setup's frame (identity for an unrotated top setup; task E2); in the plan scene a tool run's Z
 // reference and touch-off spot (DF69, ZRefLayer.tsx) and the setup's workholding
@@ -21,6 +22,7 @@ import { Line } from '@react-three/drei'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { BufferAttribute, BufferGeometry, Color, Matrix4, SRGBColorSpace, type Group } from 'three'
 import type { Placement } from '../../../core/geometry/model'
+import type { ToolShape } from '../../../core/library/tool-shape'
 import { MIX, mix, toLinear, type Palette, type Rgb } from './colours'
 import type { Box } from './mesh'
 import {
@@ -41,6 +43,7 @@ import {
 import { AidHandles, type AidOverlay } from './AidHandles'
 import { WorkholdingLayer, type WorkholdingOverlay } from './WorkholdingLayer'
 import { ZRefLayer, type ZRefOverlay } from './ZRefLayer'
+import { ToolMarker } from './ToolMarker'
 import { ToolSetterDisc, type ToolSetterOverlay } from './ToolSetterDisc'
 import { DecorLayer, type DecorOverlay } from './DecorLayer'
 import { RestLayer, type RestOverlay } from './RestLayer'
@@ -85,6 +88,12 @@ export interface RunScene {
   readonly onToolpathClick?: ((index: number) => void) | undefined
   /** Tool tip in work coordinates (mm), `null` without a connection. */
   readonly tool: readonly [number, number, number] | null
+  /**
+   * DF614: the current tool's shape, drawn at `tool` (Run: the tool the guard assumes in the
+   * spindle; Plan's Simulation: the playhead operation's tool); absent: unknown, the generic
+   * marker (docs/conventions/ui.md#tool-shape-df614-df615).
+   */
+  readonly toolShape?: ToolShape | undefined
   /**
    * The setup's WCS in the part frame (`setupFrame`, docs/modes/plan-v0.2.md#implementation-task-c3):
    * the layer is drawn through it, so a bottom or side setup lands on the part. Absent = identity.
@@ -434,7 +443,7 @@ export function RunLayer({
     invalidate()
   }, [attrs, geometries, lines, done, outdated, focused, palette, invalidate])
   const groupRef = useRef<Group>(null)
-  useEffect(() => invalidate(), [tool, run.ghost, run.ghostColliding, invalidate])
+  useEffect(() => invalidate(), [tool, run.toolShape, run.ghost, run.ghostColliding, invalidate])
   const travel = useMemo(() => {
     if (envelope === undefined) return null
     const g = new BufferGeometry()
@@ -602,19 +611,7 @@ export function RunLayer({
             </mesh>
           </group>
         ) : null}
-        {tool ? (
-          // tool marker: a cone with its tip at the tool tip, and the shank above it
-          <group position={[tool[0], tool[1], tool[2]]}>
-            <mesh position={[0, 0, 3]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
-              <coneGeometry args={[3, 6, 24]} />
-              <meshStandardMaterial color={toolColour} roughness={0.6} />
-            </mesh>
-            <mesh position={[0, 0, 16]} rotation={[Math.PI / 2, 0, 0]} raycast={noRaycast}>
-              <cylinderGeometry args={[3, 3, 20, 24]} />
-              <meshStandardMaterial color={toolColour} roughness={0.6} transparent opacity={0.6} />
-            </mesh>
-          </group>
-        ) : null}
+        {tool ? <ToolMarker at={tool} shape={run.toolShape} palette={palette} /> : null}
       </group>
     </>
   )

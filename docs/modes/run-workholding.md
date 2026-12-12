@@ -30,7 +30,7 @@ The guard is only as good as what the user placed in Plan. It checks against the
 ## Scene
 
 - **Items:** the Plan viewport's workholding layer (`WorkholdingLayer.tsx`, [ui.md § Workholding](../conventions/ui.md#workholding)) reused in the run scene, read-only (no drag, no selection), the margin shell not drawn. Outlined (no fill, dashed) while the guard cannot vouch for the placement (the table above), solid otherwise.
-- **Holder:** the H5 ghost ([tool-holder.md § Viewport: holder ghost](tool-holder.md#viewport-holder-ghost)) attached to the run scene's tool marker: tool, nut and body, neutral grey, following WPos at the status rate.
+- **Holder:** the H5 ghost ([tool-holder.md § Viewport: holder ghost](tool-holder.md#viewport-holder-ghost)) attached to the run scene's tool marker: tool, nut and body, neutral grey, following WPos at the status rate. Since DF615 the tool marker itself is the assumed tool's shape ([ui.md § Tool shape](../conventions/ui.md#tool-shape-df614-df615)), so the ghost leaves out its tool cylinder there and keeps nut, body and chip.
 - **Hit states:** an item turns amber while the envelope is within 2 × margin of it (the `plan.workholding.close` distance), red at a guarded stop or when the position is inside it (after a crash, an override, a moved zero). The Go to path ([run-goto.md § Preview](run-goto.md#preview)) turns red from the first contact on.
 - **Motion:** the outlined → solid change eases with `--motion-fast`, instant under reduced motion; nothing else animates beyond the marker that already moves.
 
