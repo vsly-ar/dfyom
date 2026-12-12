@@ -1,32 +1,43 @@
 /**
  * Quick cuts (hardening DF219): small operations run straight from Run mode without a plan:
- * surface a rectangle, drill one hole (peck or helical boring), cut one straight line. A spec of a
+ * surface a rectangle, drill one hole (peck or helical boring), cut one straight line, scratch an
+ * outline (SO2: one shallow pass along given paths; `scratch-outline.ts` builds them). A spec of a
  * few fields becomes a `MachiningProgram` for the tool in the spindle, posted by the GRBL post, so
  * the header, modes, spin-up, end retract and `M30` are the plan exports'. `quickCutGuard` checks
  * the program's path against a setup's workholding with the jog guard.
- * Doc: docs/modes/run-quick-cuts.md
+ * Doc: docs/modes/run-quick-cuts.md, docs/plans/proposal-scratch-outline.md (the `outline` kind)
  *
  * Pure and headless; mm and mm/min in work coordinates (G54, Z0 = the surface Z was zeroed on).
  */
 import { z } from 'zod'
 import type { Issue } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult } from '../../shared/result'
+import { grooveWidth } from '../geometry/line'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblLines } from '../post/grbl/post'
 import type { Block, MachiningProgram } from '../post/program'
 import { PECK_CLEARANCE } from '../toolpath/stats'
 import type { FeedRole, RapidRole, Vec3 } from '../toolpath/model'
 import { jogGuard, type JogContact, type JogGuardInput } from './jog-guard'
 
-export const QUICK_CUT_KINDS = ['surface', 'drill', 'line'] as const
+export const QUICK_CUT_KINDS = ['surface', 'drill', 'line', 'outline'] as const
 export type QuickCutKind = (typeof QUICK_CUT_KINDS)[number]
 
-/** The tool types a quick cut takes (a chamfer mill or tapered ball is not offered). */
+/**
+ * The tool types a quick cut takes; a V-bit (chamfer mill) and a tapered ball only for the
+ * `outline` kind (`OUTLINE_ONLY_TOOL_TYPES`, SO2), the other kinds refuse them (`toolType`).
+ */
 export const QUICK_CUT_TOOL_TYPES = [
   'flatEndMill',
   'bullNoseEndMill',
   'ballEndMill',
   'drill',
+  'chamferMill',
+  'taperedBallEndMill',
 ] as const
+export const OUTLINE_ONLY_TOOL_TYPES: readonly (typeof QUICK_CUT_TOOL_TYPES)[number][] = [
+  'chamferMill',
+  'taperedBallEndMill',
+]
 
 /** Default safe height above Z0 (mm). */
 export const QUICK_CUT_SAFE_Z = 5
@@ -45,6 +56,12 @@ export const MAX_LINES = 200_000
 /** Arcs are checked by the guard as chords within this sagitta (mm). */
 export const GUARD_CHORD = 0.05
 
+/** The `outline` kind's depth range (mm, proposal-scratch-outline.md § Depth and Z). */
+export const OUTLINE_DEPTH = { min: 0.02, max: 1 } as const
+/** At most this many paths, and points per path, in an `outline` spec. */
+export const OUTLINE_MAX_PATHS = 200
+export const OUTLINE_MAX_POINTS = 20_000
+
 const Coord = z.number().finite().min(-10_000).max(10_000)
 const Point = z.tuple([Coord, Coord]).readonly()
 const Depth = z.number().finite().positive().max(100)
@@ -56,6 +73,14 @@ export const QuickCutToolSchema = z.object({
   type: z.enum(QUICK_CUT_TOOL_TYPES).optional().describe('Absent: flat end mill'),
   /** Length of cut (mm): a deeper cut is refused. */
   fluteLength: z.number().finite().positive().max(300).optional(),
+  /** Chamfer mill (V-bit): the included angle (degrees). */
+  angle: z.number().finite().min(1).max(179).optional(),
+  /** Chamfer mill: the flat tip's Ø (absent: pointed); tapered ball: the ball's Ø (mm). */
+  tipDiameter: z.number().finite().min(0).max(50).optional(),
+  /** Tapered ball: the angle per side (degrees). */
+  taperAngle: z.number().finite().min(0.1).max(45).optional(),
+  /** Bull nose: the corner radius (mm); absent: counted as a flat end mill. */
+  cornerRadius: z.number().finite().min(0).max(25).optional(),
 })
 export type QuickCutTool = z.output<typeof QuickCutToolSchema>
 
@@ -108,6 +133,22 @@ export const QuickCutSpecSchema = z.discriminatedUnion('kind', [
     stepdown: Depth,
     ramp: z.boolean().optional(),
   }),
+  z.object({
+    kind: z.literal('outline'),
+    ...common,
+    /** Tool-centre paths in work X/Y, cut in order at `depth`; a closed one returns to its start. */
+    paths: z
+      .array(
+        z.object({
+          points: z.array(Point).min(2).max(OUTLINE_MAX_POINTS),
+          closed: z.boolean(),
+        }),
+      )
+      .min(1)
+      .max(OUTLINE_MAX_PATHS),
+    /** One pass this deep below Z0 (mm). */
+    depth: z.number().finite().min(OUTLINE_DEPTH.min).max(OUTLINE_DEPTH.max),
+  }),
 ])
 export type QuickCutSpec = z.output<typeof QuickCutSpecSchema>
 export type QuickCutSpecInput = z.input<typeof QuickCutSpecSchema>
@@ -154,8 +195,10 @@ export interface QuickCutSummary {
   readonly bottom: number
   /** The safe height used (mm above Z0), after the clamp. */
   readonly safeZ: number
-  /** Depth levels (surface, line), pecks (peck drilling) or helix turns (rounded up). */
+  /** Depth levels (surface, line), pecks (peck drilling), helix turns (rounded up), paths (outline). */
   readonly passes: number
+  /** Outline: the groove's width at the face at the depth (mm, `toolGrooveWidth`). */
+  readonly groove?: number
   readonly lines: number
   /** Feeds, rapids (when the max rates are known) and the spin-up dwell. */
   readonly seconds: number
@@ -260,6 +303,67 @@ interface Built {
   readonly extent: QuickCutSummary['extent']
   readonly passes: number
   readonly warnings: QuickCutWarning[]
+  readonly groove?: number
+}
+
+/**
+ * The groove's width at the face a tool cuts `depth` deep (mm): `grooveWidth` of the line cutter
+ * (V-bit `dt + 2d·tan(α/2)`, ball `2√(d(D − d))`, flat `D`, tapered ball), a bull nose its flat
+ * plus the corner's chord `D − 2r + 2√(d(2r − d))` (absent `r`: `D`). A drill cuts no groove
+ * (`notEndMill`); a V-bit needs its angle, a tapered ball its ball Ø and taper (`toolShape`).
+ */
+export function toolGrooveWidth(tool: QuickCutTool, depth: number): AppResult<number> {
+  const D = tool.diameter
+  const shape = (what: string) =>
+    refuse(['tool'], 'toolShape', `the tool's ${what} is needed for the groove's width`)
+  switch (tool.type ?? 'flatEndMill') {
+    case 'drill':
+      return refuse(
+        ['tool', 'type'],
+        'notEndMill',
+        'a drill cannot cut sideways: use an end mill or a V-bit',
+      )
+    case 'flatEndMill':
+      return Ok(grooveWidth({ kind: 'flat', diameter: D }, depth))
+    case 'ballEndMill':
+      return Ok(grooveWidth({ kind: 'ball', diameter: D }, depth))
+    case 'bullNoseEndMill': {
+      const r = Math.min(tool.cornerRadius ?? 0, D / 2)
+      if (r <= 0 || depth >= r) return Ok(D)
+      return Ok(D - 2 * r + 2 * Math.sqrt(depth * (2 * r - depth)))
+    }
+    case 'chamferMill':
+      if (tool.angle === undefined) return shape('angle')
+      return Ok(
+        grooveWidth(
+          { kind: 'vBit', diameter: D, angle: tool.angle, tipDiameter: tool.tipDiameter ?? 0 },
+          depth,
+        ),
+      )
+    case 'taperedBallEndMill':
+      if (tool.tipDiameter === undefined || tool.taperAngle === undefined)
+        return shape('ball Ø and taper angle')
+      return Ok(
+        grooveWidth(
+          {
+            kind: 'taperedBall',
+            diameter: D,
+            tipDiameter: tool.tipDiameter,
+            taperAngle: tool.taperAngle,
+          },
+          depth,
+        ),
+      )
+  }
+}
+
+const TOOL_WORD: Record<NonNullable<QuickCutTool['type']>, string> = {
+  flatEndMill: 'end mill',
+  bullNoseEndMill: 'end mill',
+  ballEndMill: 'end mill',
+  drill: 'drill',
+  chamferMill: 'V-bit',
+  taperedBallEndMill: 'tapered ball',
 }
 
 /**
@@ -290,6 +394,16 @@ export function quickCutProgram(
       'fluteLength',
       `${mmText(spec.depth)} mm is deeper than the tool's flutes (${mmText(tool.fluteLength)} mm)`,
     )
+  if (
+    spec.kind !== 'outline' &&
+    tool.type !== undefined &&
+    OUTLINE_ONLY_TOOL_TYPES.includes(tool.type)
+  )
+    return refuse(
+      ['tool', 'type'],
+      'toolType',
+      'a V-bit or tapered ball only scratches an outline: use an end mill or a drill',
+    )
   const warnings: QuickCutWarning[] = []
   const wanted = spec.safeZ ?? QUICK_CUT_SAFE_Z
   let clear = wanted
@@ -314,10 +428,14 @@ export function quickCutProgram(
     kind: 'toolChange',
     number: 1,
     tool: {
-      name:
-        tool.name ?? `${mmText(tool.diameter)} mm ${tool.type === 'drill' ? 'drill' : 'end mill'}`,
+      name: tool.name ?? `${mmText(tool.diameter)} mm ${TOOL_WORD[tool.type ?? 'flatEndMill']}`,
       diameter: tool.diameter,
       type: tool.type ?? 'flatEndMill',
+      ...(tool.type === 'taperedBallEndMill' &&
+      tool.tipDiameter !== undefined &&
+      tool.taperAngle !== undefined
+        ? { tipDiameter: tool.tipDiameter, taperAngle: tool.taperAngle }
+        : {}),
     },
   })
   path.blocks.push({ kind: 'spindle', rpm: spec.spindleSpeed })
@@ -326,7 +444,9 @@ export function quickCutProgram(
       ? surface(spec, path)
       : spec.kind === 'drill'
         ? drill(spec, path)
-        : line(spec, path)
+        : spec.kind === 'line'
+          ? line(spec, path)
+          : outline(spec, path)
   if (built.isErr()) return built
   const b = built.unwrap()
   warnings.push(...b.warnings)
@@ -369,6 +489,7 @@ export function quickCutProgram(
       bottom: -spec.depth,
       safeZ: clear,
       passes: b.passes,
+      ...(b.groove === undefined ? {} : { groove: b.groove }),
       lines: lines.length,
       seconds: pathSeconds(path.segments, ctx.maxFeedRate) + dwell,
     },
@@ -661,6 +782,59 @@ function line(spec: Extract<QuickCutSpec, { kind: 'line' }>, path: Path): AppRes
     },
     passes: levels.length,
     warnings: [],
+  })
+}
+
+// ── Outline ─────────────────────────────────────────────────────────────────────────────
+
+/** Points of an outline path closer than this (mm) are one. */
+const POINT_EPS = 1e-6
+
+/**
+ * The scratch (SO2): each path from its first point, one pass at the depth: a rapid at the safe
+ * height to above it, down to the retract level, a plunge at the plunge rate, feeds along it (a
+ * closed path back to its start); the next path up to the safe height, over and down again.
+ */
+function outline(spec: Extract<QuickCutSpec, { kind: 'outline' }>, path: Path): AppResult<Built> {
+  const groove = toolGrooveWidth(spec.tool, spec.depth)
+  if (groove.isErr()) return groove
+  const paths = spec.paths.map((p) => ({
+    closed: p.closed,
+    points: p.points.filter(
+      (q, i, all) =>
+        i === 0 || Math.hypot(q[0] - all[i - 1]![0], q[1] - all[i - 1]![1]) > POINT_EPS,
+    ),
+  }))
+  const empty = paths.findIndex((p) => p.points.length < 2)
+  if (empty >= 0) return refuse(['paths', empty], 'zeroLength', `path ${empty + 1} has no length`)
+  if (paths.reduce((n, p) => n + p.points.length + 4, 0) > MAX_LINES) return tooLong()
+  const R = Math.min(QUICK_CUT_RETRACT, path.clear)
+  const z = -spec.depth
+  for (const p of paths) {
+    const [x0, y0] = p.points[0]!
+    path.over(x0, y0, R)
+    path.feed([x0, y0, z], spec.plungeRate, 'plunge')
+    for (const [x, y] of p.points.slice(1)) path.feed([x, y, z], spec.feedRate, 'cut')
+    if (p.closed) path.feed([x0, y0, z], spec.feedRate, 'cut')
+  }
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const p of paths)
+    for (const [x, y] of p.points) {
+      x0 = Math.min(x0, x)
+      y0 = Math.min(y0, y)
+      x1 = Math.max(x1, x)
+      y1 = Math.max(y1, y)
+    }
+  const r = spec.tool.diameter / 2
+  return Ok({
+    title: `outline ${mmText(x1 - x0)} x ${mmText(y1 - y0)} mm, ${mmText(spec.depth)} mm deep`,
+    extent: { x: [x0 - r, x1 + r], y: [y0 - r, y1 + r] },
+    passes: paths.length,
+    warnings: [],
+    groove: groove.unwrap(),
   })
 }
 

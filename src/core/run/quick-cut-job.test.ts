@@ -108,6 +108,24 @@ const CUTS: QuickCutSpecInput[] = [
     pitch: 1,
   },
   { kind: 'line', tool, ...feeds, from: [0, 30], to: [40, 30], depth: 2, stepdown: 1, ramp: true },
+  // scratch outline SO2: a V-bit around a 40 × 30 stock, 0.1 mm deep
+  {
+    kind: 'outline',
+    tool: { diameter: 6, name: 'V-bit 90', type: 'chamferMill', angle: 90 },
+    ...feeds,
+    depth: 0.1,
+    paths: [
+      {
+        points: [
+          [1.1, 1.1],
+          [38.9, 1.1],
+          [38.9, 28.9],
+          [1.1, 28.9],
+        ],
+        closed: true,
+      },
+    ],
+  },
 ]
 
 interface Checked {
