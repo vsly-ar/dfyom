@@ -131,13 +131,18 @@ describe('dfyom CLI', () => {
     expect(existsSync(file)).toBe(true)
   })
 
+  /** The part's name as a one-shot reads it from the saved project. */
+  const partName = async () =>
+    (
+      (await ok(['design.part.get', JSON.stringify({ partId }), '--project', file])) as {
+        part: { name: string }
+      }
+    ).part.name
+
+  // Hardening DF626: each one-shot is a spawned CLI (≈ 1 s at load 60, 20× that at load 200),
+  // so the flow is two tests of 5 and 3 spawns, each within the heavy budget
   it('one-shot on a project: saves on change, --no-save discards', async () => {
-    const get = async () =>
-      (
-        (await ok(['design.part.get', JSON.stringify({ partId }), '--project', file])) as {
-          part: { name: string }
-        }
-      ).part.name
+    const get = partName
     expect(await get()).toBe('Part')
     // opening is a read: the edit needs no query first; the change is saved, said on stderr
     // with the way out (DF196), stdout keeps only the result
@@ -162,6 +167,10 @@ describe('dfyom CLI', () => {
     expect(dropped.code, dropped.stderr).toBe(0)
     expect(dropped.stderr).toBe('')
     expect(await get()).toBe('Kept')
+  })
+
+  it('one-shot on a project: --no-save in the help; a stale --expected-revision is a conflict', async () => {
+    const get = partName
     // the default save and --no-save are in the help (DF196)
     const help = await cli(['batch', '--help'])
     expect(help.stderr).toContain('--no-save discards the changes')

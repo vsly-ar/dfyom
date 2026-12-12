@@ -122,9 +122,8 @@ describe('meshLevels', () => {
     expectOk(p.finish())
     const top = 60.523
     const matrix = [...IDENTITY.slice(0, 12), 0, 0, -top, 1]
-    const t0 = performance.now()
+    // its time: a budget in mesh.perf.ts (hardening DF625, never a timing in `npm run check`)
     const { levels } = expectOk(meshLevels(keep.positions(), matrix, { ...OPTS, extent: top }))
-    const ms = performance.now() - t0
     expect(at(levels, 0, 'face').area).toBeGreaterThan(4000) // the rim
     const floor = at(levels, 56.338, 'face') // the cavity floor (black-box: 56.33)
     expect(floor.area).toBeGreaterThan(32_000)
@@ -133,6 +132,5 @@ describe('meshLevels', () => {
     expect(at(levels, 60.523, 'opposite').depthFromOpposite).toBe(0)
     expect(Math.abs(at(levels, 58.752, 'opposite').depthFromOpposite! - 1.77)).toBeLessThan(0.01)
     expect(Math.abs(at(levels, 56.338, 'opposite').depthFromOpposite! - 4.19)).toBeLessThan(0.01)
-    expect(ms).toBeLessThan(2000) // ≈ 120 ms on the dev machine; generous for CI load
   })
 })

@@ -155,10 +155,6 @@ describe('the exact smooth corner', () => {
       expect(Math.abs(t1[0] * uOut[1] - t1[1] * uOut[0])).toBeLessThan(2e-4)
     })
   }
-
-  it('fits a corner in well under a millisecond on average', () => {
-    const t0 = performance.now()
-    for (let i = 0; i < 300; i++) smoothCornerElements([0, 0], dir(0), dir(90), 5 + i * 1e-3, 0.7)
-    expect((performance.now() - t0) / 300).toBeLessThan(2)
-  })
+  // Hardening DF625: "a corner in well under a millisecond on average" is a budget in
+  // curves.perf.ts, never a timing in `npm run check`
 })

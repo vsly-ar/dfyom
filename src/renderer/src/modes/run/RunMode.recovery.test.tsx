@@ -4,7 +4,7 @@
 // scripted machine). One of the RunMode*.test.tsx files, split by topic so they run in parallel
 // (hardening DF434). Doc: docs/conventions/ui.md#run-mode-safety-ui, #testing
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import { resumePoints, scanProgram } from '../../../../core/run/recovery'
@@ -427,7 +427,40 @@ describe('Recovery panel (DF129 RC5)', () => {
     await within(inspector).findByText(plan.name)
   }
 
+  /** The sheet, then its "Show the steps": the recovery panel in the Inspector. */
+  async function showSteps(t: Awaited<ReturnType<typeof renderRun>>) {
+    const sheet = await screen.findByRole('dialog', { name: 'Run interrupted' })
+    await t.user.click(within(sheet).getByRole('button', { name: 'Show the steps' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const panel = within(inspector).getByRole('region', { name: 'Run interrupted' })
+    return { sheet, inspector, panel, steps: within(panel).getByRole('list', { name: 'Steps' }) }
+  }
+
+  /** Reconnected after the loss: locked, not homed (the status main pushes). */
+  function reconnected(t: Awaited<ReturnType<typeof renderRun>>) {
+    t.machine.push({
+      connection: {
+        state: 'open',
+        target: 'virtual',
+        timeScale: 1,
+        reconnect: { phase: 'reconnected', attempt: 2 },
+      },
+      state: 'Alarm',
+      homed: false,
+    })
+  }
+
+  // Hardening DF623: the countdown is `nextAt` (wall time) less the window's `Date.now()`; on a
+  // loaded machine more than 4 s passed between the push and the check ("next in 0 s"). The
+  // clock stands still here (only `Date`: timers, user-event and waitFor stay real).
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // Hardening DF623: one flow per test, so each fits its budget on a loaded machine (the whole
+  // flow was one 2.6 s test, 60 s under load 100–200); a11y checked on the panel, not the app.
   it('the sheet, then one step at a time: reconnect, check, home, the work zero, resume near where it stopped', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
     const t = await renderRun()
     await connectAndHome(t)
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
@@ -436,9 +469,7 @@ describe('Recovery panel (DF129 RC5)', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Run interrupted' })
     expect(within(sheet).getByText(/23 min into the run/)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /stopped with an error/ })).toBeNull()
-    await t.user.click(within(sheet).getByRole('button', { name: 'Show the steps' }))
-    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
-    const panel = within(inspector).getByRole('region', { name: 'Run interrupted' })
+    const { inspector, panel, steps } = await showSteps(t)
     // no "Start run" while the panel shows, nor "No run yet…" (RC6 screenshots)
     expect(within(inspector).queryByRole('button', { name: 'Start run' })).toBeNull()
     expect(within(inspector).queryByText(/^No run yet/)).toBeNull()
@@ -455,27 +486,31 @@ describe('Recovery panel (DF129 RC5)', () => {
     expect(panel).toHaveTextContent('may have continued up to line 19')
     expect(panel).toHaveTextContent('Estimated from the last status report.')
     // step 1: the safety line and the live reconnect state
-    const steps = within(panel).getByRole('list', { name: 'Steps' })
     expect(within(steps).getByRole('button', { name: /Make it safe/ })).toHaveAttribute(
       'aria-expanded',
       'true',
     )
     expect(panel).toHaveTextContent('May still be moving · spindle may be on')
-    expect(panel).toHaveTextContent(/Reconnecting… attempt 1 failed, next in [1-4] s/)
-    await expectNoAxeViolations()
+    expect(panel).toHaveTextContent('Reconnecting… attempt 1 failed, next in 4 s')
+    await expectNoAxeViolations(panel)
     await t.user.click(within(panel).getByRole('button', { name: 'Reconnect now' }))
     expect(t.bridge.recoveries).toEqual(['reconnectNow'])
     // reconnected: locked, not homed; step 1 ticks itself, step 2 opens
-    t.machine.push({
-      connection: {
-        state: 'open',
-        target: 'virtual',
-        timeScale: 1,
-        reconnect: { phase: 'reconnected', attempt: 2 },
-      },
-      state: 'Alarm',
-      homed: false,
-    })
+    reconnected(t)
+    expect(await within(steps).findByRole('button', { name: /Check the machine/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    expect(panel).toHaveTextContent('Reconnected · spindle output off')
+  })
+
+  it('reconnected, one step at a time: check, home, the work zero, resume near where it stopped', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    await interrupted(t)
+    reconnected(t)
+    const { panel, steps } = await showSteps(t)
     expect(await within(steps).findByRole('button', { name: /Check the machine/ })).toHaveAttribute(
       'aria-expanded',
       'true',
@@ -512,7 +547,7 @@ describe('Recovery panel (DF129 RC5)', () => {
     expect(
       within(panel).getByRole('button', { name: /Resume from the operation’s start/ }),
     ).toHaveTextContent('line 10')
-    await expectNoAxeViolations()
+    await expectNoAxeViolations(panel)
     await t.user.click(near)
     // the RC3 pre-flight at the suggested line, bound to the run's program
     const preflight = await screen.findByRole('dialog', { name: 'Start run?' })

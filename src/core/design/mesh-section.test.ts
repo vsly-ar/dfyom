@@ -132,11 +132,10 @@ describe('featureEdges', () => {
     const bytes = enclosureStl()
     const workers = createInProcessWorkers({ files: memoryFiles(new Map([['/e.stl', bytes]])) })
     const ctl = { signal: new AbortController().signal, progress: () => undefined }
-    const t0 = performance.now()
+    // its time: a budget in mesh.perf.ts (hardening DF625, never a timing in `npm run check`)
     const mesh = expectOk(
       await workers.run(stlMesh, { path: '/e.stl', triangles: ENCLOSURE_TRIANGLES }, ctl),
     )
-    expect(performance.now() - t0).toBeLessThan(5_000)
     expect(mesh.edges.length % 6).toBe(0)
     expect(mesh.edges.length / 6).toBeGreaterThan(100)
     const section = expectOk(

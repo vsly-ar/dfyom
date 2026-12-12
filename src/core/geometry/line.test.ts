@@ -1,7 +1,7 @@
 // Line (engraved-patterns.md E1): the groove's removal solid against the swept-cone integral
 // (the slice's exit: a curved open line fluting 0.2 → 1.5 mm with a 60° V-bit, within 1 %), a
-// closed V-groove, the ball's and flat's grooves, the width read-out, the DFM findings and the
-// solid's cost on ≈ 1 400 mm of line. Doc: docs/modes/engraved-patterns.md#implementation-e1
+// closed V-groove, the ball's and flat's grooves, the width read-out, the DFM findings (the
+// solid's cost on ≈ 1 400 mm of line: line.perf.ts). Doc: docs/modes/engraved-patterns.md#implementation-e1
 import { beforeAll, describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { arc, line } from './2d/model'
@@ -38,13 +38,11 @@ const lineOf = (
   cutter: LineCutter = V60,
 ): LineGeometry => ({ kind: 'line', id: 'line1', onZ: 0, paths, depth: { start, end }, cutter })
 
-function removed(ops: OperationGeometry[]): { volume: number; ms: number } {
+function removed(ops: OperationGeometry[]): { volume: number } {
   const stockVolume = STOCK.length * STOCK.width * STOCK.thickness
-  const t0 = performance.now()
   const e = expectOk(kernel.withSolids((s) => evaluatePart({ stock: STOCK, operations: ops }, s)))
-  const ms = performance.now() - t0
   expect(kernel.liveObjects()).toBe(0)
-  return { volume: stockVolume - e.volume, ms }
+  return { volume: stockVolume - e.volume }
 }
 
 /** A pointed V-groove's volume: ∫ d² tan(α/2) ds and a half cone at each end. */
@@ -154,17 +152,8 @@ describe('removal solid', () => {
     const expected = body + (taperRevolved(0.2) + taperRevolved(1.5)) / 2
     expect(Math.abs(v - expected) / expected).toBeLessThan(0.01)
   })
-
-  it('costs within the evaluation budget on ≈ 1 400 mm of line (measured, E1)', () => {
-    // 20 copies of the curve (71.4 mm each) = 1 428 mm
-    const paths = Array.from({ length: 20 }, (_, i): Shape => ({
-      ...curve,
-      center: [50, 4 + i * 2.6],
-    }))
-    const r = removed([lineOf(paths, 0.2, 1)])
-    // 0.53 s measured (the doc records it); generous for CI and a shared machine
-    expect(r.ms).toBeLessThan(5_000)
-  })
+  // Hardening DF625: the solid's cost on ≈ 1 400 mm of line (0.53 s measured, E1) is a budget in
+  // line.perf.ts, never a timing in `npm run check`
 })
 
 describe('width and depth read-outs', () => {

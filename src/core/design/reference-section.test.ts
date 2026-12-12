@@ -80,9 +80,8 @@ describe('sectionChains + fitSection', () => {
     const section = (z: number) => fitSection(expectOk(sectionChains(positions, IDENTITY, z)), FIT)
 
     it('mid-wall: outline and cavity within the tolerance and S8’s element count', () => {
-      const t0 = performance.now()
+      // its time: a budget in mesh.perf.ts (hardening DF625, never a timing in `npm run check`)
       const loops = section(20)
-      const ms = performance.now() - t0
       expect(loops.map((l) => l.role)).toEqual(['outer', 'hole'])
       const [outline, cavity] = loops as [(typeof loops)[0], (typeof loops)[0]]
       for (const l of loops) {
@@ -98,7 +97,6 @@ describe('sectionChains + fitSection', () => {
       const xs = cavity.sharp.map((s) => Math.round(Math.abs(s[0]) * 100) / 100)
       expect(xs).toEqual([46.68, 46.68])
       for (const s of cavity.sharp) expect(s[1]).toBeCloseTo(78.06, 1)
-      expect(ms).toBeLessThan(2000) // ≈ 6 ms on the dev machine
     })
 
     // S8's feature-rich heights (slots, ribs, the lid lip and the bottom chamfer), which missed

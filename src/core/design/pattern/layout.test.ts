@@ -196,8 +196,8 @@ describe('through resolveDefinition', () => {
     expect(r.frame).toEqual({ min: [0, 0], max: [100, 60] })
   })
 
-  it('2 000 cells resolve in well under a second (no boolean, S8 finding 2)', () => {
-    const t = performance.now()
+  // its time: pattern.perf.ts's 2 000-cell budget (hardening DF625, no timing in `npm run check`)
+  it('2 000 cells resolve (no boolean, S8 finding 2)', () => {
     const r = resolvePattern(
       port,
       def({
@@ -210,6 +210,5 @@ describe('through resolveDefinition', () => {
       (d) => resolveDefinition(port, d),
     ).unwrap()
     expect(r.cells).toBeGreaterThan(1500)
-    expect(performance.now() - t).toBeLessThan(1000)
   })
 })

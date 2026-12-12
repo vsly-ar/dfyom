@@ -1,7 +1,7 @@
 // Fillets beside Curves and smoothed arcs (D-se-5): a tangent circle of the fillet's radius against
 // the neighbours' resolved runs. Radius exact, tangent (G1) to the resolved outline at both ends,
 // within the chord tolerance of the stored curve (point and direction), the kept run part of the
-// unfilleted one, refusals with the largest radius that fits, and no slow path.
+// unfilleted one, refusals with the largest radius that fits, and no slow path (its budgets: the .perf.ts).
 // Spec: docs/modes/shape-curves.md#4-fillets-beside-curves-and-smoothed-arcs
 import { describe, expect, it } from 'vitest'
 import { bezierPoint, bezierTangent, type Cubic } from '../geometry/2d/bezier'
@@ -306,33 +306,29 @@ describe('a fillet beside a smoothed arc (D-se-5)', () => {
   })
 })
 
+// Hardening DF625: the "no slow path" timings (the 200-curve zigzag within 3× its sharp time,
+// the refused fillet's max under 200 ms) are wall-clock budgets: shape-curve-fillets.perf.ts
+// (`npm run perf`, docs/conventions/testing.md#load-stable-tests). What they resolve stays here.
 describe('no slow path', () => {
-  it('a 200-curve zigzag with a fillet at every corner resolves within 3× its sharp time', () => {
-    const segs: Seg[] = []
-    for (let k = 0; k < 200; k++) {
-      const x = (k + 1) * 4
-      const y = k % 2 === 0 ? 6 : 0
-      segs.push(B([x - 3, y + 1], [x - 1, y - 1], [x, y]))
-    }
-    segs.push(L(800, -20), L(0, -20))
-    const open = path([0, 0], segs)
+  it('a 200-curve zigzag with a fillet at every corner resolves', () => {
     const fillets = Array.from({ length: 199 }, (_, k) => ({ vertex: k + 1, radius: 0.3 }))
-    const time = (item: Item) => {
-      const t0 = performance.now()
-      for (let k = 0; k < 3; k++) resolve(item)
-      return (performance.now() - t0) / 3
-    }
-    time(open) // warm the fit memo
-    const sharp = time(open)
-    const filleted = time({ ...open, fillets })
-    expect(resolve({ ...open, fillets }).issues).toEqual([])
-    expect(filleted).toBeLessThan(Math.max(3 * sharp, 50))
+    expect(resolve({ ...zigzag(), fillets }).issues).toEqual([])
   })
 
-  it('a refused fillet beside a long run finds its max quickly', () => {
-    const t0 = performance.now()
+  it('a refused fillet beside a long run says the largest radius that fits', () => {
     const r = resolve(lid([{ vertex: 2, radius: 500 }]))
     expect(r.issues[0]?.rule).toBe('filletTooLarge')
-    expect(performance.now() - t0).toBeLessThan(200)
   })
 })
+
+/** 200 cubics in a zigzag, closed by two lines (the perf budget's shape). */
+function zigzag(): PathItem {
+  const segs: Seg[] = []
+  for (let k = 0; k < 200; k++) {
+    const x = (k + 1) * 4
+    const y = k % 2 === 0 ? 6 : 0
+    segs.push(B([x - 3, y + 1], [x - 1, y - 1], [x, y]))
+  }
+  segs.push(L(800, -20), L(0, -20))
+  return path([0, 0], segs)
+}
