@@ -8,6 +8,7 @@
 // machine, the corner on the hinge's end and Z0 below the highest point.
 // Doc: docs/modes/run.md#tool-and-setup-change-dialogs-df206
 import { describe, expect, it } from 'vitest'
+import { planSetup } from '../../../../core/plan/plan.fixture'
 import { tiltedPlan } from '../../../../core/plan/tilted.fixture'
 import { expectOk } from '../../../../shared/testing/result'
 import { runMessages } from '../../messages/run'
@@ -124,4 +125,21 @@ describe('the setup-change prompt matches the export header (DF291)', () => {
       /^X0 Y0 at X 10\.000 mm, Y 5\.000 mm from the front-left/,
     )
   }, 240_000)
+})
+
+describe('the setup change shows the stock height left (DF586)', () => {
+  it('the top setup after a 2 mm bottom facing: Z is the raw height less 2; a side setup has none', async () => {
+    const s = await planSetup()
+    await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '2' })
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const plan = s.d.doc.plans[planId]!
+    const [first, second] = plan.setups
+    const a = setupInstructions(plan, first!.id, 'mm')!
+    const b = setupInstructions(plan, second!.id, 'mm')!
+    expect(a.heightLeft).toBe(a.header.stock[2])
+    expect(b.heightLeft).toBeCloseTo(b.header.stock[2] - 2, 9)
+    const t = await tiltedPlan({ side: true })
+    const side = t.d.doc.plans[t.planId]!.setups.find((x) => x.direction === '-y')!
+    expect(setupInstructions(t.d.doc.plans[t.planId]!, side.id, 'mm')!.heightLeft).toBeUndefined()
+  })
 })

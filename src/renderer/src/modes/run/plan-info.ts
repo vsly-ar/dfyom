@@ -28,6 +28,7 @@ import { QuantityDtoSchema } from '../../../../core/quantity/quantity.dto'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { PlanDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import { setupFrameOf } from '../../../../core/plan/setup-frame'
+import { stockHeightLeft } from '../../../../core/plan/stock-left'
 import { setupDirection, setupRotation } from '../../../../core/plan/setups'
 import { setupWorkholding } from '../../../../core/plan/workholding/setup'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -322,6 +323,12 @@ export interface SetupInstructions {
   readonly header: SetupHeader
   /** A tilted setup's stock on its fixture; absent for an axis setup (the upright picture). */
   readonly posed?: PosedStock
+  /**
+   * DF586: the stock's height (mm) when a top or bottom setup starts, less the earlier setups'
+   * whole-face facings (`stockHeightLeft`); absent for a side or tilted setup (its Z is the raw
+   * extent).
+   */
+  readonly heightLeft?: number
 }
 
 const BOX_FACES: readonly { readonly loop: readonly number[]; readonly n: Vec3 }[] = [
@@ -354,7 +361,12 @@ export function setupInstructions(
     zero: a.zero,
     ...(zeroOn === undefined ? {} : { zeroOn }),
   })
-  if (setup.plane === undefined || header.tilt === undefined) return { header }
+  if (setup.plane === undefined || header.tilt === undefined) {
+    const d = setupDirection(setup)
+    return d === '+z' || d === '-z'
+      ? { header, heightLeft: stockHeightLeft(lp, setup.id) }
+      : { header }
+  }
   const size = {
     length: lp.stock.length.canonical,
     width: lp.stock.width.canonical,

@@ -255,7 +255,9 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
             <>
               <dt>{m.stockOnMachine}</dt>
               <dd className={styles['mono']}>
+                {/* DF586: Z is the height left after the earlier setups' facings */}
                 {(header?.stock ?? placed.orientation.size)
+                  .map((v, i) => (i === 2 ? (instructions?.heightLeft ?? v) : v))
                   .map((v, i) => `${'XYZ'[i]} ${formatLength(v, units)}`)
                   .join(' × ')}{' '}
                 {runMessages.dro.units[units]}
