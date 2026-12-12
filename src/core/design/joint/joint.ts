@@ -599,6 +599,7 @@ function expandJoint(j: Joint, ctx: ExpansionContext): AppResult<readonly Expand
       cornerLift: false,
       edgeSide: None,
       sides: None,
+      sideCount: None,
     })
     return [
       { role: 'outerStep', operation: step(first!) },

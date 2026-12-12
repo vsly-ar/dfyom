@@ -80,7 +80,8 @@ describe('stock edges (EB3b)', () => {
       (
         await s.fail('design.edgeBreak.add', { partId: s.partId, ...args }, 'model.invariant')
       ).issues!.map((i) => i.rule)
-    expect(await refusal({ targets: [{ edgeOf: 'pocket1', sides: [0] }] })).toContain(
+    // EB3d: a pocket's rim has sides, its elements 0–7 here (rounded corners)
+    expect(await refusal({ targets: [{ edgeOf: 'pocket1', sides: [9] }] })).toContain(
       'chamferSides',
     )
     expect(

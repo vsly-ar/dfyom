@@ -111,7 +111,7 @@ import { splitWarnings } from './split/findings'
 import { dropUnusedToolSnapshot, ToolArg, toolFromArg, type ToolArgs } from './tool-args'
 import { designToolToDTO, type DesignTool } from './tool'
 import { defaultSlotWidth, lengthSourceUp, lineCutter, resolveDesignTool } from './tool-choice'
-import { toGeometryInput } from './geometry-input'
+import { cutEdgeLoops, toGeometryInput } from './geometry-input'
 import { parameterChecks } from '../geometry/dfm'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { Tool } from '../library/tool'
@@ -337,6 +337,17 @@ export class Fields {
     private readonly resolver: ReferenceResolver,
     private readonly env: ShapeEnv = { dto: {} },
   ) {}
+
+  /**
+   * EB3d: the element counts of a pocket's or profile's edge loops (`cutEdgeLoops`, the side ids
+   * of single sides); undefined for another edge or a shape that does not resolve here.
+   */
+  cutLoopCounts(edge: Operation): readonly number[] | undefined {
+    const loops = shapesOf([edge], this.env.dto).andThen((shapes) =>
+      cutEdgeLoops(edge, shapes, this.env.port),
+    )
+    return loops.isOk() ? loops.unwrap()?.map((l) => l.elements.length) : undefined
+  }
 
   /**
    * A rectangle's corner radius and Round flag by the DF120 apply rule (round.ts `settleRound`):
@@ -1265,6 +1276,7 @@ const chamferSpec: KindSpec<typeof chamferParams, Extract<Operation, { kind: 'ch
       edgeSide,
       // EB3b: a stock outline's sides come only from an edge break (its owned chamfer)
       sides: prev?.sides ?? None,
+      sideCount: prev?.sideCount ?? None,
     }
   },
 }

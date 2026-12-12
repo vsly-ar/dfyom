@@ -620,6 +620,7 @@ function chamfers(p: Pattern, ctx: ExpansionContext): ExpandedOperation[] {
       cornerLift: false,
       edgeSide: None,
       sides: None,
+      sideCount: None,
     },
   })
   const out: ExpandedOperation[] = []

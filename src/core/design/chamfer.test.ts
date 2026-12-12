@@ -614,6 +614,7 @@ const sinkSpec: FeatureCommandSpec<typeof sinkParams, Sink> = {
           cornerLift: false,
           edgeSide: None,
           sides: None,
+          sideCount: None,
         },
       },
     ]),

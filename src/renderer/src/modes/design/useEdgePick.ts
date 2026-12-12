@@ -45,12 +45,13 @@ export function useEdgePick(
     const byKey = new Map(candidates.map((c) => [c.key, c]))
     return {
       loops: {
-        loops: candidates.map(({ key, points, open, label, state }) => ({
+        loops: candidates.map(({ key, points, open, label, state, narrow }) => ({
           key,
           points,
           open,
           label,
           state,
+          ...(narrow === true ? { narrow } : {}),
         })),
         onToggle: (key: string) => {
           const c = byKey.get(key)
@@ -62,9 +63,14 @@ export function useEdgePick(
           })
         },
       },
-      banner: pickBanner(feature, (s) => surfaceLabel(part.dto, s)),
+      banner: pickBanner(
+        feature,
+        (s) => surfaceLabel(part.dto, s),
+        candidates.some((c) => c.narrow === true && c.state !== 'dimmed'),
+      ),
       summary: chamferMessages.edgeBreak.pickSummary(
-        candidates.filter((c) => c.state === 'free').length,
+        // EB3d: a cut loop's single sides count as its loop until picked
+        candidates.filter((c) => c.state === 'free' && c.narrow !== true).length,
         candidates.filter((c) => c.state === 'picked').length,
       ),
     }

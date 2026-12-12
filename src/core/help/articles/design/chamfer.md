@@ -40,6 +40,8 @@ A chamfer added from **Add › Chamfer** or a row's **Chamfer** item can bevel s
 
 **Pick edges** in the **Edges** list (or **Add › Chamfer**, which starts it at once) lets you click edges in the 3D view: the edge nearest the pointer lights up with its name, a click adds it, a second click removes it. Each loop is its own edge (a rim, an [[island]], a through outline's top or bottom); a groove offers each wall. Once a chamfer has an edge, edges on other faces are dimmed: one chamfer, one face. An edge another chamfer already breaks shows its name and cannot be picked. **Esc** or **Pick edges** again finishes.
 
+Hold **Alt** to pick one side of a rim or an outline instead of the whole loop ("Profile 1 · outline · side 2"; a rounded corner is a side of its own). Past an outline's corner the bevel runs out into the air; at a pocket's corner it stops and mitres into the next side; into a rounded corner it fades up to the face. Sides are counted along the shape, so an edit that changes the number of sides (rounding a rectangle's corners) asks you to pick them again.
+
 A selected face's **Chamfer all edges** makes one chamfer with every edge on that face now; edges added later are not chamfered by it. Grooves are left out: pick their wall.
 
 ## Select edges

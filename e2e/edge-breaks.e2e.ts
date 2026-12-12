@@ -23,12 +23,18 @@
 // renamed "Top rounds", Radius 2 (the round section, no Width); Plan cuts it with that tool and its
 // toolpath generates; shots eb7-library-form.png, eb7-inspector.png, eb7-3d-round.png,
 // eb7-plan-row.png (DFYOM_EB7_FILLET_SHOTS).
+// EB3d: on the lid, Alt over the outline narrows the hover to one side ("Profile 1 · outline ·
+// side 1"), Alt-click picks it (one target, `sides` [0]), the Edges row names it, without Alt the
+// hover is the whole outline again; Plan generates its toolpath; shots eb3d-hover-whole.png,
+// eb3d-hover-side.png, eb3d-picked-side.png, eb3d-inspector.png, eb3d-plan.png
+// (DFYOM_EB3D_SIDES_SHOTS).
 // Selectors are roles and accessible names.
 // Docs: docs/plans/proposal-edge-finishes.md#implementation-eb2,
 // docs/plans/proposal-edge-finishes.md#implementation-eb3, docs/conventions/ui.md#edge-break-inspector-eb2,
 // docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#implementation-eb3b,
 // docs/plans/proposal-edge-finishes.md#implementation-eb7,
-// docs/plans/proposal-edge-finishes.md#implementation-eb5, docs/conventions/ui.md#select-edges-eb4
+// docs/plans/proposal-edge-finishes.md#implementation-eb5, docs/conventions/ui.md#select-edges-eb4,
+// docs/plans/proposal-edge-finishes.md#implementation-eb3d
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
@@ -38,6 +44,7 @@ const EB3B_SHOTS = process.env['DFYOM_EB3B_SHOTS']
 const EB5_SHOTS = process.env['DFYOM_EB5_SHOTS']
 const EB4_SHOTS = process.env['DFYOM_EB4_SELECT_SHOTS']
 const EB7_SHOTS = process.env['DFYOM_EB7_FILLET_SHOTS']
+const EB3D_SHOTS = process.env['DFYOM_EB3D_SIDES_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -238,7 +245,7 @@ test('edge breaks EB3: Pick edges by clicking loops in the 3D view @design', asy
     'aria-pressed',
     'true',
   )
-  await expect(status).toHaveText('Pick edges for Chamfer 1 · Esc to finish')
+  await expect(status).toHaveText('Pick edges for Chamfer 1 · Alt for one side · Esc to finish')
 
   // ── hover: the chip names the loop; a click picks it ──────────────────────────────────────
   const p1 = await anchor('Pocket 1 · rim', 'free')
@@ -249,7 +256,9 @@ test('edge breaks EB3: Pick edges by clicking loops in the 3D view @design', asy
   const edges = inspector.getByRole('list', { name: 'Edges' })
   await expect(edges.getByRole('listitem')).toHaveCount(1)
   // EBQ2: its face only, named in the banner
-  await expect(status).toHaveText(/^Pick edges for Chamfer 1 · Only edges on .+ · Esc to finish$/)
+  await expect(status).toHaveText(
+    /^Pick edges for Chamfer 1 · Only edges on .+ · Alt for one side · Esc to finish$/,
+  )
   for (const label of ['Pocket 2 · rim', 'Profile 1 · outline']) {
     const p = await anchor(label, 'free')
     await page.mouse.move(p.x, p.y)
@@ -379,6 +388,100 @@ test('edge breaks EB3b: pick sides of the stock outline in the 3D view @design',
   ])
   await page.keyboard.press('Escape')
   await expect(canvas).not.toHaveAttribute('data-pick-anchors')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks EB3d: Alt picks one side of the outline; Plan cuts it @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(150_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page)
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toBeVisible()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const canvas = viewport.locator('canvas').first()
+  const anchor = async (label: string, state: string) => {
+    let found: Anchor | undefined
+    await expect
+      .poll(async () => {
+        const raw = await canvas.getAttribute('data-pick-anchors')
+        const list = raw === null ? [] : (JSON.parse(raw) as Anchor[])
+        found = list.find((a) => a.label === label && a.state === state)
+        return found !== undefined
+      })
+      .toBe(true)
+    const box = (await canvas.boundingBox())!
+    return { x: box.x + found!.x, y: box.y + found!.y }
+  }
+  const chip = viewport.getByTestId('pick-edge-chip')
+
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /^Chamfer/ })
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+
+  // ── the hover is the whole outline; with Alt its one side ─────────────────────────────────
+  const side = await anchor('Profile 1 · outline · side 1', 'free')
+  await page.mouse.move(side.x, side.y)
+  await expect(chip).toHaveText('Profile 1 · outline')
+  if (EB3D_SHOTS !== undefined)
+    await page.screenshot({ path: `${EB3D_SHOTS}/eb3d-hover-whole.png` })
+  await page.keyboard.down('Alt')
+  await page.mouse.move(side.x + 1, side.y)
+  await expect(chip).toHaveText('Profile 1 · outline · side 1')
+  if (EB3D_SHOTS !== undefined) await page.screenshot({ path: `${EB3D_SHOTS}/eb3d-hover-side.png` })
+  await page.mouse.click(side.x + 1, side.y)
+  await page.keyboard.up('Alt')
+  await anchor('Profile 1 · outline · side 1', 'picked')
+  const edges = inspector.getByRole('list', { name: 'Edges' })
+  await expect(edges.getByRole('listitem')).toHaveCount(1)
+  await expect(edges.getByText('Profile 1 · outline · side 1')).toBeVisible()
+  // Alt up: the whole outline again under the pointer
+  await page.mouse.move(side.x, side.y)
+  await expect(chip).toHaveText('Profile 1 · outline')
+  if (EB3D_SHOTS !== undefined) {
+    await page.mouse.move(640, 790)
+    await page.screenshot({ path: `${EB3D_SHOTS}/eb3d-picked-side.png` })
+    await inspector.screenshot({ path: `${EB3D_SHOTS}/eb3d-inspector.png` })
+  }
+
+  const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!
+    .id
+  const { part } = await bridgeCall<{ part: { features?: object[] } }>(page, 'design.part.get', {
+    partId,
+  })
+  expect(part.features).toEqual([
+    expect.objectContaining({
+      kind: 'edgeBreak',
+      on: 'stock.top',
+      // rounded corners: 8 sides, 4 lines and 4 arcs
+      targets: [{ n: 1, edgeOf: 'profile1', loops: [0], sides: [0], sideCount: 8 }],
+    }),
+  ])
+  await page.keyboard.press('Escape')
+  await expect(canvas).not.toHaveAttribute('data-pick-anchors')
+
+  // ── Plan: its toolpath generates ──────────────────────────────────────────────────────────
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const start = page.getByRole('dialog', { name: 'Plan the part' })
+  await start.getByRole('button', { name: 'Create plan' }).click()
+  await expect(start).toBeHidden()
+  const row = navigator.getByRole('button', { name: /Chamfer 1/ })
+  await expect(row).toHaveCount(1)
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+  if (EB3D_SHOTS !== undefined) {
+    await row.click()
+    await page.screenshot({ path: `${EB3D_SHOTS}/eb3d-plan.png` })
+  }
   expect(dfyom.rendererErrors).toEqual([])
 })
 
@@ -538,7 +641,9 @@ test('edge breaks EB4: select edges first, then Chamfer and Add to @design', asy
   await page.keyboard.press('e')
   await expect(filter).toHaveAttribute('aria-pressed', 'true')
   await expect(header).toHaveText('No edges selected')
-  await expect(banner).toHaveText('Select edges · Shift-click adds · Esc to finish')
+  await expect(banner).toHaveText(
+    'Select edges · Shift-click adds · Alt for one side · Esc to finish',
+  )
   await expect(chamfer).toBeDisabled()
 
   // ── a click selects, Shift-click adds ─────────────────────────────────────────────────────
@@ -551,7 +656,9 @@ test('edge breaks EB4: select edges first, then Chamfer and Add to @design', asy
   await shiftClick(await anchor('Pocket 2 · rim', 'free'))
   await expect(header).toHaveText('2 edges selected')
   await anchor('Pocket 1 · rim', 'picked')
-  await expect(banner).toHaveText('2 edges selected · Shift-click adds · Esc clears')
+  await expect(banner).toHaveText(
+    '2 edges selected · Shift-click adds · Alt for one side · Esc clears',
+  )
   if (EB4_SHOTS !== undefined) {
     await page.mouse.move(640, 790)
     await page.screenshot({ path: `${EB4_SHOTS}/eb4-selected.png` })

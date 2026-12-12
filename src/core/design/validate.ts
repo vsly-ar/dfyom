@@ -17,6 +17,7 @@ import {
   chamferEdgeKind,
   chamferEdgeKindOf,
   filletEdge,
+  isBottomChamfer,
   isInlinePath,
   isStockEdgeId,
   type Point,
@@ -689,6 +690,12 @@ export function operationIssues(
         })
         c.check(op.loops.isNone(), 'loops', 'chamferLoops', 'a stock outline has sides, no loops')
         c.check(
+          op.sides.unwrapOr([]).every((k) => k <= 3) && op.sideCount.isNone(),
+          'sides',
+          'chamferSides',
+          'a stock outline has the sides 0–3 (front, right, back, left)',
+        )
+        c.check(
           op.edgeSide.isNone(),
           'edgeSide',
           'chamferSide',
@@ -727,14 +734,52 @@ export function operationIssues(
           )
         break
       }
-      c.check(
-        op.sides.isNone(),
-        'sides',
-        'chamferSides',
-        'only a stock outline (stock.top, stock.bottom) has sides',
-      )
       const edge = ops.slice(0, index).find((o) => o.id === op.edgeOf)
       const edgeKind = chamferEdgeKind(edge)
+      // EB3d: single sides of one cut loop (a pocket's rim, a profile's outline) on its own
+      // face, with the element count they were picked at
+      if (op.sides.isSome() && edgeKind === 'loop') {
+        const loops = op.loops.unwrapOr([])
+        c.check(
+          loops.length === 1,
+          'loops',
+          'chamferSidesLoop',
+          'single sides belong to one loop: give that loop in loops',
+        )
+        c.check(
+          !isBottomChamfer(op, edge),
+          'sides',
+          'chamferSides',
+          'single sides of a bottom edge are not supported yet: break the whole loop',
+        )
+        const count = op.sideCount.unwrapOr(0)
+        c.check(
+          op.sideCount.isSome() && op.sides.unwrap().every((k) => k < count),
+          'sideCount',
+          'chamferSideCount',
+          "the loop's element count, above every side",
+          { sides: [...op.sides.unwrap()], ...(op.sideCount.isSome() ? { sideCount: count } : {}) },
+        )
+        c.check(
+          new Set(op.sides.unwrap()).size === op.sides.unwrap().length,
+          'sides',
+          'unique',
+          'a side twice',
+        )
+      } else {
+        c.check(
+          op.sides.isNone(),
+          'sides',
+          'chamferSides',
+          "only a stock outline or a pocket's or profile's loop has sides",
+        )
+        c.check(
+          op.sideCount.isNone(),
+          'sideCount',
+          'chamferSides',
+          "only a cut loop's sides have a count",
+        )
+      }
       // DF408: on a plane a round edge only, and its mouth open above: the plane itself faced
       // first by a whole-plane facing (a floor on the plane is open)
       // (stock-model.md#features-on-a-plane-df405df408)
