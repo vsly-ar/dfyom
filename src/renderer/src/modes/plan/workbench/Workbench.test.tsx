@@ -31,8 +31,12 @@ vi.mock('../../../viewport/Scene', () => ({
   CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
 }))
 
-async function renderWorkbench(services?: Parameters<typeof planSetup>[0]) {
+async function renderWorkbench(
+  services?: Parameters<typeof planSetup>[0],
+  design?: (s: Awaited<ReturnType<typeof planSetup>>) => Promise<void>,
+) {
   const s = await planSetup(services)
+  if (design !== undefined) await design(s)
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const bridge = createFakeBridge()
   bridge.bind(s.d)
@@ -501,5 +505,31 @@ describe('Plan workbench (v0.7 PW5)', () => {
     // the target's own clearing pass keeps its direction
     const clear = operationPasses(t.s.plan(t.planId), t.pocket()).find((p) => p.type === 'clear')!
     expect(clear.params['direction']).not.toBe('conventional')
+  })
+
+  it('DF601: a loop chamfer adds a Roughing pass: a flat end mill and the stock on the bevel only', async () => {
+    const t = await renderWorkbench(undefined, async (s) => {
+      await s.run('design.chamfer.add', { partId: s.partId, edgeOf: 'pocket1', width: '1' })
+      await s.run('project.apply', {})
+    })
+    await t.select('Chamfer 1')
+    const tab = await openDockTab('Passes')
+    within(tab).getByRole('button', { name: 'Add pass' }).focus()
+    await t.user.keyboard('{Enter}')
+    const menu = await screen.findByRole('menu', { name: 'Add pass' })
+    await t.user.click(within(menu).getByRole('menuitem', { name: 'Roughing' }))
+    const list = within(tab).getByRole('list', { name: 'Passes of the operation' })
+    await t.user.click(await within(list).findByRole('button', { name: /^Roughing\b/ }))
+    const tool = await within(tab).findByRole('combobox', { name: 'Roughing tool' })
+    expect(tool).toBeInTheDocument()
+    expect(within(tab).getByLabelText('Stock to leave, bevel')).toBeInTheDocument()
+    expect(within(tab).queryByLabelText('Stock to leave, walls')).toBeNull()
+    expect(within(tab).queryByRole('region', { name: 'Clearing' })).toBeNull()
+    await expectNoAxeViolations()
+    // the flat end mills only: no bull nose
+    await t.user.click(tool)
+    const options = (await screen.findAllByRole('option')).map((o) => o.textContent)
+    expect(options).toContain('Flat 6')
+    expect(options).not.toContain('Bull 6')
   })
 })

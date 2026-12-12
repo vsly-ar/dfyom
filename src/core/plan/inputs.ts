@@ -210,6 +210,12 @@ export interface PlanOperationInput {
    */
   readonly edgeSlot?: number
   /**
+   * DF601: a loop chamfer's bevel roughing (edge-chamfers.md § Roughing a wide bevel): on the
+   * roughing operation (`role` rough) its terraces' stepdown, stepover and stock to leave; on the
+   * chamfer after it (`finish`) the same with the roughing tool's Ø. Absent otherwise.
+   */
+  readonly bevelRough?: BevelRoughInput
+  /**
    * Tiling: the tile's owned range and reach in its WCS (absent = not tiled, or an aid); the
    * toolpath is clipped to it (docs/modes/tiling.md#ownership-and-clipping).
    */
@@ -576,6 +582,7 @@ export function planOperationInputs(
           )
         : undefined
     const edgeSlot = e.kind === 'chamfer' ? wallSlot(plan, e.ops[0]) : undefined
+    const bevelRough = e.kind === 'chamfer' ? bevelRoughOf(plan, op) : undefined
     const input: PlanOperationInput = {
       planId,
       planOperationId: op.id,
@@ -612,6 +619,7 @@ export function planOperationInputs(
       ...(leave === undefined || leave.floor <= 0 ? {} : { roughingFloor: leave.floor }),
       ...(instances === undefined ? {} : { instances }),
       ...(edgeSlot === undefined ? {} : { edgeSlot }),
+      ...(bevelRough === undefined ? {} : { bevelRough }),
       // tiling (DF184): an aid belongs whole to the tile that cuts it
       ...(own.tile === undefined || isAid(op)
         ? {}
@@ -715,6 +723,47 @@ export function roughingLeave(
  * DF147 SL4: the Ø of the tool of the plan operation that cuts the Line a one-sided chamfer
  * bevels; undefined for any other operation (a profile `on`: its slot width) or an unresolved tool.
  */
+/** DF601: a bevel roughing's terraces as the generator reads them (mm). */
+export interface BevelRoughInput {
+  readonly role: 'rough' | 'finish'
+  readonly stepdown: number
+  readonly stepover: number
+  readonly leave: number
+  /** The roughing tool's Ø. */
+  readonly diameter: number
+}
+
+/**
+ * DF601: the bevel roughing of `op`'s chamfer: the roughing operation's (`<op>_rough`) tool and
+ * resolved stepdown and stepover (absent: half and 0.4 × its Ø), the stock its pass leaves.
+ */
+function bevelRoughOf(plan: LoadedPlan, op: PlanOperationDTO): BevelRoughInput | undefined {
+  const own = settingsOf(plan.dto, op).bevelRough
+  if (own === undefined) return undefined
+  const roughId = own.role === 'rough' ? op.id : `${op.id}_rough`
+  const rough = plan.operations.find((p) => p.id === roughId)
+  if (rough === undefined) return undefined
+  const e = evaluateOperation(plan, rough)
+  if (e.tool.isNone()) return undefined
+  const d = e.tool.unwrap().diameter.canonical
+  const field = (f: 'stepdown' | 'stepover') =>
+    e.feeds.isSome()
+      ? e.feeds
+          .unwrap()
+          .fields[f].map((v) => v.value)
+          .unwrapOr(0)
+      : 0
+  const stepdown = field('stepdown')
+  const stepover = field('stepover')
+  return {
+    role: own.role,
+    stepdown: stepdown > 0 ? stepdown : d / 2,
+    stepover: stepover > 0 ? stepover : 0.4 * d,
+    leave: own.leave,
+    diameter: d,
+  }
+}
+
 function wallSlot(plan: LoadedPlan, op: Operation | undefined): number | undefined {
   if (op?.kind !== 'chamfer') return undefined
   const edge = plan.part.operations.find((o) => o.id === op.edgeOf)

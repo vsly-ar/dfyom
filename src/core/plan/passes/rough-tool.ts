@@ -23,7 +23,8 @@ import { Stock } from '../../library/stock'
 import { Tool } from '../../library/tool'
 import type { UnitSystem } from '../../project/document'
 import type { PlanDTO } from '../plan.dto'
-import { roughable } from './persisted'
+import { Quantity } from '../../quantity/quantity'
+import { bevelRoughable, roughable } from './persisted'
 import { roughingFor } from './roughing'
 
 /** A plan tool copy (its id) or a library tool to copy into the plan. */
@@ -53,6 +54,8 @@ export function roughingTool(
   },
 ): AppResult<RoughTool | undefined> {
   const ops = plan.setups.flatMap((s) => s.operations)
+  const bevel = bevelRoughTool(plan, targets, c.tools)
+  if (bevel !== 'none') return Ok(bevel)
   const parts = [...plan.design.part.operations]
   const roughIds: string[] = []
   const owners: OperationDTO[] = []
@@ -105,4 +108,62 @@ export function roughingTool(
   }
   const found = fittingLibraryTools(inputs[0]!).find((x) => fitsAll(x.tool))
   return Ok(found === undefined ? undefined : { kind: 'library', item: found.item })
+}
+
+/** DF601: a loop chamfer's bevel depth below its face (mm); undefined when unreadable. */
+export function bevelDepth(d: Extract<OperationDTO, { kind: 'chamfer' }>): number | undefined {
+  const w = Quantity.fromDTO(d.width).ok()
+  const a = Quantity.fromDTO(d.angle).ok()
+  if (w.isNone() || a.isNone()) return undefined
+  return w.unwrap().canonical / Math.tan((a.unwrap().canonical * Math.PI) / 360)
+}
+
+/**
+ * DF601 (edge-chamfers.md § Roughing a wide bevel): the flat end mill that roughs loop chamfers
+ * `targets` in terraces: the end mill that cut each chamfer's edge when its flutes reach the
+ * bevel's depth (it fits beside the edge: a pocket's width, a profile's slot), else the largest
+ * library flat end mill reaching it and not wider than those edges' tools; undefined when none
+ * fits; `'none'` when the targets are no loop chamfers (the other operations' rule applies).
+ */
+function bevelRoughTool(
+  plan: PlanDTO,
+  targets: readonly string[],
+  library: readonly LibraryItem[],
+): RoughTool | undefined | 'none' {
+  const ops = plan.setups.flatMap((s) => s.operations)
+  const design = plan.design.part.operations
+  const chamfers = targets.flatMap((t) => {
+    const o = ops.find((x) => x.id === t)
+    const d = design.find((x) => x.id === o?.designOperationIds[0])
+    return o?.designOperationIds.length === 1 && bevelRoughable(d, design) ? [d] : []
+  })
+  if (chamfers.length === 0 || chamfers.length < targets.length) return 'none'
+  let depth = 0
+  let widest = Infinity
+  const edgeTools: string[] = []
+  for (const d of chamfers) {
+    const h = bevelDepth(d)
+    if (h === undefined) return undefined
+    depth = Math.max(depth, h)
+    const cut = ops.find((o) => o.designOperationIds.includes(d.edgeOf))
+    const tool = planTool(plan, cut?.tool)
+    if (tool !== undefined && cut?.tool !== undefined) {
+      widest = Math.min(widest, tool.diameter.canonical)
+      if (tool.type === 'flatEndMill') edgeTools.push(cut.tool)
+    }
+  }
+  const reaches = (t: Tool | undefined) =>
+    t?.type === 'flatEndMill' &&
+    t.fluteLength.canonical >= depth - 1e-9 &&
+    t.diameter.canonical <= widest + 1e-9
+  const own = edgeTools.find((id) => reaches(planTool(plan, id)))
+  if (own !== undefined) return { kind: 'copy', snapshotId: own }
+  let best: { item: LibraryItem; d: number } | undefined
+  for (const item of library) {
+    const t = item.values
+    if (!(t instanceof Tool) || !reaches(t)) continue
+    if (best === undefined || t.diameter.canonical > best.d)
+      best = { item, d: t.diameter.canonical }
+  }
+  return best === undefined ? undefined : { kind: 'library', item: best.item }
 }

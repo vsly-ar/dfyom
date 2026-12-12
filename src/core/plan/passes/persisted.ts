@@ -63,6 +63,31 @@ export interface OperationSettings {
    * and params; absent on every other operation (its decorative passes are their own operations).
    */
   readonly decor?: { readonly type: DecorType; readonly params: StrategyDTO }
+  /**
+   * DF601: a loop chamfer's bevel roughing (edge-chamfers.md § Roughing a wide bevel): `rough` on
+   * the machining-view operation that roughs it with a flat end mill (`<op>_rough`), `finish` on
+   * the chamfer roughed before it; `leave` the stock left normal to the bevel (mm).
+   */
+  readonly bevelRough?: { readonly role: 'rough' | 'finish'; readonly leave: number }
+}
+
+/** DF601: a bevel roughing's default stock to leave, normal to the bevel (BR-C, mm). */
+export const BEVEL_LEAVE = 0.2
+
+/**
+ * DF601: whether `d` is a chamfer along a general edge (edge-chamfers.md E1: a pocket or an inside
+ * or outside profile not a circle), the chamfers a `rough` pass may rough (BR-A); circular mouths
+ * and one-sided wall chamfers keep the V-bit alone.
+ */
+export function bevelRoughable(
+  d: OperationDTO | undefined,
+  ops: readonly OperationDTO[],
+): d is Extract<OperationDTO, { kind: 'chamfer' }> {
+  if (d?.kind !== 'chamfer') return false
+  const edge = ops.find((o) => o.id === d.edgeOf)
+  if (edge?.kind === 'pocket') return edge.shape.kind !== 'circle'
+  if (edge?.kind !== 'profile' || edge.side === 'on') return false
+  return !(edge.side === 'inside' && edge.shape.kind === 'circle')
 }
 
 /** The operation kind a plan operation is evaluated as, from its DTO (an aid's: its cut). */
@@ -116,6 +141,11 @@ export function optionalPassTypes(
 ): readonly PassType[] {
   if (op.aid !== undefined) return []
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  // DF601: a chamfer along a general edge, alone in its operation, may be roughed (BR-A)
+  if (d?.kind === 'chamfer')
+    return op.designOperationIds.length === 1 && bevelRoughable(d, plan.design.part.operations)
+      ? ['rough']
+      : []
   const floors = d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true)
   // DF280: a sloped floor takes the slope finish, not a floor pass or a decoration; slice 3: a
   // sloped pocket a roughing pass of its own tool too (stepping down the slope as the clearing)
@@ -194,6 +224,7 @@ export function roughDefaults(
   op: PlanOperationDTO,
 ): PassDTO['params'] {
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  if (d?.kind === 'chamfer') return { stockAxial: mmLength(BEVEL_LEAVE) }
   return d?.kind === 'pocket' && d.featureRole === 'hex'
     ? { stockRadial: mmLength(0), stockAxial: mmLength(0) }
     : {}
@@ -253,6 +284,7 @@ export function settingsOf(
   const finishPresets: Partial<Record<'walls' | 'floor', OverridesDTO>> = {}
   let decor: OperationSettings['decor']
   let slopeLeave: number | undefined
+  let bevelRough: OperationSettings['bevelRough']
   const passes = operationPasses(plan, op)
   for (const p of passes) {
     // PW8: a roughing pass's values are its roughing operation's (passes/roughing.ts)
@@ -297,6 +329,28 @@ export function settingsOf(
             .ok()
             .mapOr(SLOPE_LEAVE, (q) => q.canonical)
   }
+  // DF601: in the machining view a roughed loop chamfer is cut twice: by `<op>_rough` (the
+  // terraces, its chamfer pass carrying the stock to leave) and by itself after it
+  const design = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
+  if (design?.kind === 'chamfer') {
+    const roughId = id.endsWith('_rough') ? id : `${id}_rough`
+    const pass = (passSetupOf(plan, op)?.passes ?? []).find(
+      (p) => p.type === 'chamfer' && p.targets.some((t) => t.op === roughId),
+    )
+    if (
+      pass !== undefined &&
+      (id === roughId || passSetupOf(plan, op)?.operations.some((o) => o.id === roughId))
+    )
+      bevelRough = {
+        role: id === roughId ? 'rough' : 'finish',
+        leave:
+          pass.params.stockAxial === undefined
+            ? BEVEL_LEAVE
+            : Quantity.fromDTO(pass.params.stockAxial)
+                .ok()
+                .mapOr(BEVEL_LEAVE, (q) => q.canonical),
+      }
+  }
   const f: PassFeedsDTO | undefined = cut?.feeds
   const finishes = defaultPassTypes(plan, op).includes('walls')
   return {
@@ -318,6 +372,7 @@ export function settingsOf(
     ...(Object.keys(finishPresets).length > 0 ? { finishPresets } : {}),
     ...(decor === undefined ? {} : { decor }),
     ...(slopeLeave === undefined ? {} : { slopeLeave }),
+    ...(bevelRough === undefined ? {} : { bevelRough }),
   }
 }
 

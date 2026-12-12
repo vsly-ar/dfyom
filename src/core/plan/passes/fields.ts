@@ -111,7 +111,12 @@ export const PASS_FIELDS: {
   readonly [T in PassType]: Readonly<Partial<Record<OperationKind, readonly StrategyKey[]>>>
 } = {
   // PW8: roughing with a tool of its own before the target's clearing (docs/modes/roughing.md)
-  rough: { pocket: [...STOCK, ...ROUGH_POCKET], profile: [...STOCK, ...CUT_PROFILE] },
+  // DF601: a loop chamfer's bevel roughing leaves stock normal to the bevel (BR-C)
+  rough: {
+    pocket: [...STOCK, ...ROUGH_POCKET],
+    profile: [...STOCK, ...CUT_PROFILE],
+    chamfer: ['stockAxial'],
+  },
   clear: {
     facing: ['direction', 'pattern', 'axis', 'overshoot', 'workAreaClip'],
     pocket: ROUGH_POCKET,

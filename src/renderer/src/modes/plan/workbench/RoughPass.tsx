@@ -5,11 +5,14 @@
 // Clearing pass's field group (StrategyGroup with the Clearing keys), each default resolved for
 // the roughing tool: the machining view's `<op>_rough` row of `plan.operation.list`; its own feeds
 // level (PW11).
+// DF601: a loop chamfer's roughing (a bevel's terraces) takes a flat end mill and leaves stock on
+// the bevel only (`stockAxial`); it has no clearing values.
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
 import type { ComponentProps } from 'react'
 import { FEEDS_LEVELS, type FeedsLevel } from '../../../../../core/library/machine.dto'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
+import { fieldsOf } from '../../../../../core/plan/passes/fields'
 import { roughPlanOperationId } from '../../../../../core/plan/passes/roughing'
 import type { PassDTO, PlanDTO, StrategyDTO } from '../../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
@@ -90,12 +93,15 @@ export function RoughPass({
     strategy: roughPassValues(pass, target) as StrategyDTO,
   }
   const tools = useLibraryItems('tool')
+  const own = fieldsOf('rough', view.kind) as readonly string[]
+  const clearing = roughClearingKeys(view.kind)
+  const mills = view.kind === 'chamfer' ? new Set(['flatEndMill']) : END_MILLS
   const copy = plan.snapshots.find((s) => s.id === pass.tool)
   const current = copy?.kind === 'tool' ? copy.libraryItemId : undefined
   const options = [
     { value: AUTO, label: w.roughAuto },
     ...(tools ?? [])
-      .filter((t) => END_MILLS.has(String(t['type'])))
+      .filter((t) => mills.has(String(t['type'])))
       .map((t) => ({ value: t.id, label: t.name })),
   ]
   const known = current !== undefined && options.some((o) => o.value === current)
@@ -126,8 +132,10 @@ export function RoughPass({
           onValueChange={(v) => onPasses([{ id: pass.id, tool: v === AUTO ? null : v }])}
         />
       </Field>
-      {stock('stockRadial', w.stockRadial)}
-      {stock('stockAxial', w.stockAxial)}
+      {own.includes('stockRadial') ? stock('stockRadial', w.stockRadial) : null}
+      {own.includes('stockAxial')
+        ? stock('stockAxial', view.kind === 'chamfer' ? w.stockBevel : w.stockAxial)
+        : null}
       {/* PW11: the roughing pass's own feeds level (its feeds are its own, `<op>_rough`) */}
       <Field
         label={lv.roughLabel}
@@ -152,27 +160,29 @@ export function RoughPass({
           }
         />
       </Field>
-      <StrategyGroup
-        plan={plan}
-        op={roughOp}
-        view={roughView}
-        units={units}
-        readOnly={readOnly}
-        findings={[]}
-        passKeys={roughClearingKeys(view.kind)}
-        title={title}
-        onUpdate={(args) => {
-          const edits = roughPassArgs(
-            pass,
-            target,
-            (args as { strategy?: Record<string, string | null> }).strategy ?? {},
-          )
-          if (edits.length > 0) onPasses(edits)
-        }}
-        onCancelGesture={onCancelGesture}
-        passInfo={passInfo}
-        paramViews={paramViews}
-      />
+      {clearing.length === 0 ? null : (
+        <StrategyGroup
+          plan={plan}
+          op={roughOp}
+          view={roughView}
+          units={units}
+          readOnly={readOnly}
+          findings={[]}
+          passKeys={clearing}
+          title={title}
+          onUpdate={(args) => {
+            const edits = roughPassArgs(
+              pass,
+              target,
+              (args as { strategy?: Record<string, string | null> }).strategy ?? {},
+            )
+            if (edits.length > 0) onPasses(edits)
+          }}
+          onCancelGesture={onCancelGesture}
+          passInfo={passInfo}
+          paramViews={paramViews}
+        />
+      )}
     </div>
   )
 }

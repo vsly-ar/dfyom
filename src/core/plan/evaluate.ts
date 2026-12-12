@@ -212,6 +212,31 @@ function roughingWall(plan: LoadedPlan, op: Operation | undefined): number | und
  * Evaluates one plan operation with `tool` (its own, or a candidate for `plan.tool.suggest`).
  * With the 2D port the tool checks of general shapes run too (`shapeToolFindings`).
  */
+/**
+ * DF601 (BR-F): `roughSlot` when chamfer `op`'s edge is a profile cut by a tool narrower than the
+ * roughing end mill's Ø `d` (edge-chamfers.md § Roughing a wide bevel).
+ */
+function bevelSlotFinding(
+  plan: LoadedPlan,
+  op: Operation | undefined,
+  d: number,
+): Omit<PlanWarning, 'code' | 'severity' | 'planOperationId'> | undefined {
+  if (op?.kind !== 'chamfer') return undefined
+  const edge = plan.part.operations.find((o) => o.id === op.edgeOf)
+  if (edge?.kind !== 'profile') return undefined
+  const cut = plan.operations.find(
+    (p) => p.designOperationIds.includes(edge.id) && !p.id.endsWith('_rough'),
+  )
+  const slot = cut?.tool === undefined ? undefined : plan.tools.get(cut.tool)?.diameter.canonical
+  if (slot === undefined || d <= slot + 1e-9) return undefined
+  return {
+    field: 'tool',
+    rule: 'roughSlot',
+    message: `the roughing end mill (Ø ${+d.toFixed(4)} mm) is wider than the profile's slot (Ø ${+slot.toFixed(4)} mm): it plunges into the material across the slot`,
+    params: { diameter: d, slotWidth: slot },
+  }
+}
+
 export function evaluateOperation(
   plan: LoadedPlan,
   op: EvaluatedOperation,
@@ -539,6 +564,7 @@ export function evaluateOperation(
     tool: t,
     stickout,
     strategy,
+    ...(settings.bevelRough === undefined ? {} : { bevelRough: settings.bevelRough.role }),
   }
   // SM-9: with the holder's sizes known, a cut past the stickout is the stock's to decide (the
   // nut may dip into a cavity wide enough for it): the plane rule's `reach` waits as a warning
@@ -554,6 +580,12 @@ export function evaluateOperation(
     else if (truthDecides && f.field === 'stickout' && f.rule === 'reach')
       push(reachPendingOf(f), 'plan.check', 'warning')
     else push(f)
+  // DF601 (BR-F): a profile's slot is the air beside its edge; a roughing end mill wider than the
+  // profile's tool plunges partly into the material across the slot (an outside profile's offcut)
+  if (settings.bevelRough?.role === 'rough') {
+    const slot = bevelSlotFinding(plan, ops[0], t.diameter.canonical)
+    if (slot !== undefined) push(slot, 'plan.check', 'warning')
+  }
   if (aid?.kind === 'witnessMark')
     for (const f of markToolFindings(t, stickout, markDepth)) push(f, f.code, 'error')
   // DF75, DF130: warnings, never disqualifying (plan-v0.1.md § Reach and rigidity warnings)

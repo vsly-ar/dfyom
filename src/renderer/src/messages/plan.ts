@@ -1671,8 +1671,8 @@ export const planMessages = {
           more: PLAN_ARTICLES.stockToLeave,
         },
         stockAxial: {
-          what: 'Left on the floor by the roughing tool for the operation’s own tool.',
-          unset: '0 mm; a through profile keeps a 0.5 mm skin',
+          what: 'Left on the floor by the roughing tool for the operation’s own tool; on a chamfer, on the bevel for the V-bit.',
+          unset: '0 mm; a through profile keeps a 0.5 mm skin; a chamfer 0.2 mm',
           more: PLAN_ARTICLES.stockToLeave,
         },
         finishDirection: {
@@ -1940,6 +1940,8 @@ export const planMessages = {
     decorAuto: 'Auto (ball, about Ø 6)',
     stockRadial: 'Stock to leave, walls',
     stockAxial: 'Stock to leave, floor',
+    /** DF601: a chamfer's roughing leaves its stock on the bevel. */
+    stockBevel: 'Stock to leave, bevel',
     separate: 'Separate',
     ownValues: (n: number) => `${n} own ↺`,
     shareWith: 'Share with',
@@ -2036,8 +2038,8 @@ export const planMessages = {
     /** DF229 HL5: the roughing pass's own fields (its clearing fields use `strategy.tips`). */
     tips: {
       roughTool: {
-        what: 'A larger end mill that clears the bulk first; the operation’s own tool then cuts only what it left.',
-        unset: 'Auto: the largest library end mill that fits',
+        what: 'A larger end mill that clears the bulk first; the operation’s own tool cuts only what it left. On a chamfer: a flat end mill, terraces before the V-bit.',
+        unset: 'Auto: the largest library end mill that fits; a chamfer’s: its edge’s end mill',
         more: PLAN_ARTICLES.roughingTool,
       },
       decorTool: {
@@ -2435,6 +2437,9 @@ export const FINDING_TITLES: Readonly<
       throughFloor: 'No floor to finish',
       plungeSize: 'Tool narrower than the chamfer',
       plungeDepth: 'Plunge below the edge',
+      // DF601: a bevel roughing's flat end mill
+      roughAir: 'No air to enter the bevel',
+      roughSlot: 'Roughing wider than the slot',
       // DF540 (UX audit 3 H4): a feed field with no entered, preset or calculator value; the
       // card's subtitle names the field
       unresolved: 'Value not set',
