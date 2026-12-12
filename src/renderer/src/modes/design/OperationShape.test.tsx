@@ -2,11 +2,12 @@
 // The operation inspector for shapes (task U2) against the fake bridge bound to a real dispatcher
 // with the node 2D port: the shape picker (inline kinds, named shapes with "Used by", one update
 // per choice), rotation and mirror, side On set with an open path's pick, the tab positions (Add
-// tab turns the count into positions, Space evenly clears them, typing ends a marker key run), and Import SVG from
+// tab turns the count into positions, Space evenly clears them, typing ends a marker key run; the
+// Place tabs dialog, DF676), and Import SVG from
 // the Shapes dialog, the shape picker (uses the first shape, one undo step) and the Shape Editor
 // window (DF49, DF94; file dialog, options, `design.shape.import`, report). The 3D canvas is stubbed.
 // Doc: docs/conventions/ui.md#shape-in-the-operation-inspector, #tab-markers, #import-report,
-// #import-svg-where-it-is-looked-for-df49
+// #import-svg-where-it-is-looked-for-df49, #place-tabs-dialog-df676
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -395,6 +396,47 @@ describe('operation inspector for shapes', () => {
       expect(op.kind === 'profile' && op.tabs.positions).toBeUndefined()
     })
     expect(within(inspector()).getByLabelText('Tab count', { selector: 'input' })).toBeVisible()
+  })
+
+  it('places tabs per side in a dialog, one update on Apply (DF676)', async () => {
+    const { user, part, bridge } = await renderOps()
+    await user.click(await within(navigator()).findByRole('button', { name: 'Add profile' }))
+    await within(inspector()).findByRole('heading', { name: 'Profile 1' })
+    const updates = () => bridge.calls.filter((c) => c.name === 'design.profile.update').length
+    const before = updates()
+    await user.click(within(inspector()).getByRole('button', { name: 'Place tabs…' }))
+    const dialog = await screen.findByRole('dialog', { name: /^Place tabs · Profile 1/ })
+    await user.click(within(dialog).getByRole('radio', { name: 'Sides' }))
+    // the front and back to begin with, one tab each
+    expect(within(dialog).getByRole('checkbox', { name: /^Front/ })).toBeChecked()
+    expect(within(dialog).getByRole('checkbox', { name: /^Back/ })).toBeChecked()
+    expect(within(dialog).getByRole('checkbox', { name: /^Left/ })).not.toBeChecked()
+    await user.click(within(dialog).getByRole('checkbox', { name: /^Left/ }))
+    expect(within(dialog).getAllByRole('button', { name: /^Tab \d, / })).toHaveLength(3)
+    // a click on a tab removes it: the layout turns Custom
+    await user.click(within(dialog).getAllByRole('button', { name: /^Tab \d, / })[2]!)
+    expect(within(dialog).getByRole('radio', { name: 'Custom' })).toBeChecked()
+    expect(within(dialog).getAllByRole('button', { name: /^Tab \d, / })).toHaveLength(2)
+    await expectNoAxeViolations(dialog)
+    // nothing is sent before Apply
+    expect(updates()).toBe(before)
+    await user.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await waitFor(() => {
+      const op = part().operations[0]!
+      expect(op.kind === 'profile' && op.tabs.positions?.length).toBe(2)
+    })
+    expect(updates()).toBe(before + 1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // back to a count by spacing
+    await user.click(within(inspector()).getByRole('button', { name: 'Place tabs…' }))
+    const again = await screen.findByRole('dialog', { name: /^Place tabs/ })
+    expect(within(again).getByRole('radio', { name: 'Custom' })).toBeChecked()
+    await user.click(within(again).getByRole('radio', { name: 'Spacing' }))
+    await user.click(within(again).getByRole('button', { name: 'Apply' }))
+    await waitFor(() => {
+      const op = part().operations[0]!
+      expect(op.kind === 'profile' && op.tabs.positions).toBeUndefined()
+    })
   })
 
   it('announces a marker moved by keys politely (U2)', async () => {

@@ -18,6 +18,10 @@ An Outside or Inside [[profile]] cut through the stock leaves its tabs standing 
 
 **Add tab** places tabs where you want them instead of by count: each at its distance along the outline from the start, also by dragging its marker in the view. **Space evenly** returns to the count.
 
+## Place tabs
+
+**Place tabs…** in the Tabs group lays out all the tabs at once on a drawing of the outline. **Evenly** spaces a count of tabs; **Spacing** puts one every so many millimetres along the outline; **Sides** puts the same number of tabs on each straight side you tick, or click in the drawing. Click the outline to add a tab, click a tab to remove it, drag it to move it: the layout becomes **Custom**. A tab drawn in orange holds nothing (the slot runs off the stock there). **Apply** makes it one undo step.
+
 ## Typical values
 
 4–6 tabs, 6–10 mm wide and 1–3 mm thick on 6–18 mm sheet; small parts need 2–3.
