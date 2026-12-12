@@ -232,7 +232,8 @@ export const ChamferDtoSchema = z.object({
   kind: z.literal('chamfer'),
   ...common,
   on: SurfaceIdSchema,
-  edgeOf: OperationIdSchema,
+  /** An earlier operation, or (EB3b) a stock face whose outline it breaks (`stock.top`, `stock.bottom`). */
+  edgeOf: z.union([OperationIdSchema, z.enum(['stock.top', 'stock.bottom'])]),
   /** The chamfer's width at the face (D45); diameter = edge Ø + 2 × width. */
   width: length(),
   angle: quantityDto('angle'),
@@ -259,6 +260,11 @@ export const ChamferDtoSchema = z.object({
   cornerLift: z.literal(true).optional(),
   /** DF147 SL4: a through Line's chamfer: the side that stays (of the Line, start to end). */
   edgeSide: z.enum(['left', 'right']).optional(),
+  /**
+   * EB3b: a stock face's outline only: the chosen sides (0–3: front, right, back, left in the
+   * face frame); absent = the whole outline.
+   */
+  sides: z.array(z.number().int().min(0).max(3)).min(1).max(4).optional(),
 })
 
 /** The most placed shapes one Line takes (docs/modes/engraved-patterns.md#line-operation). */

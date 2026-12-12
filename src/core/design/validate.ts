@@ -16,6 +16,7 @@ import {
   bottomEdgeFace,
   chamferEdgeKind,
   isInlinePath,
+  isStockEdgeId,
   type Point,
   type Operation,
   type Part,
@@ -656,6 +657,59 @@ export function operationIssues(
       break
     }
     case 'chamfer': {
+      // EB3b: a stock face's outline (an edge break's owned chamfer): on that face, whole or
+      // single sides, no loops, groove side, corner lift or terraces; never through the stock
+      if (isStockEdgeId(op.edgeOf)) {
+        c.check(op.on === op.edgeOf, 'on', 'chamferOn', `must be ${op.edgeOf}`, {
+          allowed: [op.edgeOf],
+          actual: op.on,
+        })
+        c.check(op.loops.isNone(), 'loops', 'chamferLoops', 'a stock outline has sides, no loops')
+        c.check(
+          op.edgeSide.isNone(),
+          'edgeSide',
+          'chamferSide',
+          'a stock outline has no side that stays',
+        )
+        c.check(
+          !op.cornerLift,
+          'cornerLift',
+          'chamferLift',
+          'every corner of a stock outline is convex',
+        )
+        c.check(
+          op.stepdown.isNone(),
+          'stepdown',
+          'chamferStepped',
+          'a stepped chamfer needs a circular edge',
+        )
+        c.positive(op.width, 'width')
+        c.check(
+          op.angle.exact.compare(MIN_CHAMFER_ANGLE) >= 0 &&
+            op.angle.exact.compare(MAX_CHAMFER_ANGLE) <= 0,
+          'angle',
+          'range',
+          'must be between 60° and 120°',
+          { min: 60, max: 120, actual: op.angle.canonical },
+        )
+        const angle = op.angle.canonical
+        const depth = op.width.canonical / Math.tan(((angle / 2) * Math.PI) / 180)
+        if (angle > 0 && angle < 180)
+          c.check(
+            depth < T.canonical - 1e-6,
+            'width',
+            'chamferTooDeep',
+            `the bevel (${round3(depth)} mm deep) must be shallower than the stock (${round3(T.canonical)} mm)`,
+            { depth: round3(depth), thickness: round3(T.canonical) },
+          )
+        break
+      }
+      c.check(
+        op.sides.isNone(),
+        'sides',
+        'chamferSides',
+        'only a stock outline (stock.top, stock.bottom) has sides',
+      )
       const edge = ops.slice(0, index).find((o) => o.id === op.edgeOf)
       const edgeKind = chamferEdgeKind(edge)
       // DF408: on a plane a round edge only, and its mouth open above: the plane itself faced

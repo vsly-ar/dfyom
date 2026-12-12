@@ -18,7 +18,7 @@ import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useCancelGesture } from '../../shell/hooks'
-import { useUi } from '../../shell/ShellContext'
+import { useRegion2d, useUi } from '../../shell/ShellContext'
 import { infoMessages } from '../../messages/info'
 import {
   Button,
@@ -45,10 +45,18 @@ import styles from './Design.module.css'
 import own from './ChamferInspector.module.css'
 import list from './EdgeBreakInspector.module.css'
 import { CutField } from './CutField'
-import { edgeCandidates, edgeRows, targetArgs, targetOn, targetsOf } from './edge-break-view'
+import {
+  edgeCandidates,
+  edgeRows,
+  isStockEdge,
+  targetArgs,
+  targetOn,
+  targetsOf,
+} from './edge-break-view'
 import { operationUnits, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
+import { stockOutlineLeft } from './edge-pick'
 import { defaultUnit, dfmNames, quantityOf, type DesignPart } from './model'
 import {
   useCommand,
@@ -101,6 +109,7 @@ export function EdgeBreakInspector({
   const cancelGesture = useCancelGesture()
   const pick = useUi((x) => x.pick)
   const setPick = useUi((x) => x.setPick)
+  const port = useRegion2d()
   const evaluation = useDesignEvaluation(part)
   const [summary, setSummary] = useState<AppErrorData | undefined>(undefined)
   const [errors, setErrors] = useState<FieldError[]>([])
@@ -112,7 +121,9 @@ export function EdgeBreakInspector({
   const ownedIds = new Set([feature.id, ...owned.map((o) => o.id)])
   const targets = targetsOf(feature)
   const rows = edgeRows(part.dto, feature, units)
-  const candidates = edgeCandidates(part.dto, feature, units)
+  const candidates = edgeCandidates(part.dto, feature, units, (face) =>
+    stockOutlineLeft(part, face, port),
+  )
   const edgeOps = targets.flatMap((x) => part.dto.operations.filter((o) => o.id === x.edgeOf))
   const general = edgeOps.some(isLoopEdge)
 
@@ -198,6 +209,8 @@ export function EdgeBreakInspector({
       'targets',
     )
   const addTarget = (edgeOf: string) => {
+    // EB3b: a stock face's whole outline
+    if (isStockEdge(edgeOf)) return setTargets([...targetArgs(targets), { edgeOf }], 'targets')
     const edge = part.dto.operations.find((o) => o.id === edgeOf)
     if (edge !== undefined) setTargets([...targetArgs(targets), targetOn(edge)], 'targets')
   }

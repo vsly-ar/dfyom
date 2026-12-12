@@ -34,7 +34,14 @@ import {
   type LiftCorner,
 } from '../geometry/outline'
 import { regionArea, regionLoops, type Region } from '../geometry/2d/model'
-import { closestOnChains } from '../geometry/2d/measure'
+import { closestOnChains, regionContains } from '../geometry/2d/measure'
+import {
+  sidePoint,
+  stockEdgeLeft,
+  stockFaceSize,
+  stockSide,
+  type SideStretch,
+} from '../geometry/stock-edge'
 import type { Region2dPort } from '../geometry/2d/port'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, InputIssues, toolpath } from './common'
@@ -62,6 +69,18 @@ export interface EdgeChamferStrategy {
    * the V-bit drops the inner rings whose cone meets none of what the roughing left.
    */
   readonly roughed?: BevelRough & { readonly diameter: number }
+  /**
+   * EB3b, a stock outline only: the setup's workholding zones (WH-D keep-out, face frame, each
+   * grown by the margin) the bevel lifts over: no stretch of a run whose tool (Ø DC) reaches
+   * into one is cut, so the edge stays sharp there (`dfm.edgeBreakHeld`).
+   */
+  readonly keepOut?: readonly StockKeepOut[]
+}
+
+/** EB3b: one workholding item's keep-out zone a stock bevel lifts over (face frame). */
+export interface StockKeepOut {
+  readonly itemId: string
+  readonly region: Region
 }
 
 /**
@@ -234,7 +253,14 @@ export function withoutRoughed(
   tool: { readonly tipDiameter?: number | undefined; readonly angle?: number | undefined },
   port: Region2dPort,
 ): AppResult<EdgeChamferRing[][]> {
-  if (!choosesEveryLoop(op) || op.edge.within !== undefined || (op.edge.tabs ?? []).length > 0)
+  if (
+    !choosesEveryLoop(op) ||
+    op.edge.within !== undefined ||
+    (op.edge.tabs ?? []).length > 0 ||
+    // EB3b: a stock outline's single sides or cut stretches
+    op.edge.stock?.sides !== undefined ||
+    op.edge.stock?.cuts !== undefined
+  )
     return Ok(levels)
   const R = roughed.diameter / 2
   const rough = bevelRoughPasses(op, R, roughed)
@@ -442,6 +468,16 @@ export function generateEdgeChamfer(
   // where a ring inside the material is entered: the nearest point of its level's first ring,
   // in the air beside the edge (E4b: never a plunge into material)
   const airRings = loops.unwrap().filter((r) => r.length > 0)
+  // EB3b: a stock outline's runs (open past unpicked corners, by `stockRuns`) lift over the
+  // workholding: the stretches whose tool reaches a keep-out zone are not cut
+  const stock = op.edge.stock !== undefined
+  const runOut = stockRunOut(tool.diameter, op.width)
+  const held = stock ? heldSkip(st.keepOut ?? [], tool.diameter / 2, port) : Ok(undefined)
+  if (held.isErr()) return Err(held.unwrapErr())
+  const face = stock ? stockFaceSize(op) : undefined
+  const inAir = (p: Vec2) =>
+    face !== undefined &&
+    (p[0] < -1e-9 || p[1] < -1e-9 || p[0] > face.length + 1e-9 || p[1] > face.width + 1e-9)
 
   const retract = op.onZ + heights.retractHeight
   const at = (p: Vec2, z: number): Vec3 => [p[0], p[1], z]
@@ -451,42 +487,56 @@ export function generateEdgeChamfer(
   // per level the rings from the edge out to the bevel; each ring's loops nearest-neighbour
   const groups: Group[][] = []
   for (const ring of levels.flat()) {
-    const rings = ring.offset === tip / 2 ? loops : edgeChamferRings(op, ring.offset, port)
+    const rings = stock
+      ? Ok([])
+      : ring.offset === tip / 2
+        ? loops
+        : edgeChamferRings(op, ring.offset, port)
     if (rings.isErr()) return Err(rings.unwrapErr())
     const z = op.onZ - ring.depth
     const lifts = ring.bevel ? corners.map((c) => liftAt(c, ring, op.width, tip / 2)) : []
     const group: Group[] = []
-    for (const r of rings.unwrap().filter((x) => x.length > 0))
-      for (const run of runsOf(r, box, keep, skip)) {
-        const segs = st.direction === 'climb' ? run.segs : [...run.segs].reverse().map(segReverse)
-        const items = withLifts(run.closed ? startAtLongest(segs) : segs, lifts)
-        const entry =
-          ring.offset < tip / 2 - 1e-9 ? nearestOn(airRings, itemsStart(items)) : undefined
-        // DF601: a terrace ring steps in from the air beside its own stretch of the edge; air
-        // only far off (another loop, a narrow neck) would drag the end mill through material
-        if (
-          rough !== undefined &&
-          (entry === undefined ||
-            dist(entry, itemsStart(items)) > 1.5 * (tip / 2 - ring.offset) + 0.01)
-        ) {
-          const air = new InputIssues()
-          air.rule(
-            'check',
-            'tool.diameter',
-            'roughAir',
-            "the roughing tool does not fit the air beside the bevel's edge",
-            { diameter: tool.diameter },
-          )
-          const refused = air.result('generateEdgeChamfer', input.planOperationId)
-          if (refused.isErr()) return Err(refused.unwrapErr())
-        }
-        group.push({
-          items,
-          kind: rough !== undefined ? 'rough' : ring.bevel ? 'finish' : 'rough',
-          z,
-          ...(entry === undefined ? {} : { entry }),
-        })
+    const runs = stock
+      ? stockRuns(op, ring.offset, runOut, held.unwrap())
+      : rings
+          .unwrap()
+          .filter((x) => x.length > 0)
+          .flatMap((r) => runsOf(r, box, keep, skip))
+    for (const run of runs) {
+      const segs = st.direction === 'climb' ? run.segs : [...run.segs].reverse().map(segReverse)
+      const items = withLifts(run.closed ? startAtLongest(segs) : segs, lifts)
+      // EB3b: a stock run starting past a corner starts in the air: no step in
+      const airStart = inAir(itemsStart(items))
+      const entry =
+        ring.offset < tip / 2 - 1e-9 && !airStart
+          ? nearestOn(airRings, itemsStart(items))
+          : undefined
+      // DF601: a terrace ring steps in from the air beside its own stretch of the edge; air
+      // only far off (another loop, a narrow neck) would drag the end mill through material
+      if (
+        rough !== undefined &&
+        !airStart &&
+        (entry === undefined ||
+          dist(entry, itemsStart(items)) > 1.5 * (tip / 2 - ring.offset) + 0.01)
+      ) {
+        const air = new InputIssues()
+        air.rule(
+          'check',
+          'tool.diameter',
+          'roughAir',
+          "the roughing tool does not fit the air beside the bevel's edge",
+          { diameter: tool.diameter },
+        )
+        const refused = air.result('generateEdgeChamfer', input.planOperationId)
+        if (refused.isErr()) return Err(refused.unwrapErr())
       }
+      group.push({
+        items,
+        kind: rough !== undefined ? 'rough' : ring.bevel ? 'finish' : 'rough',
+        z,
+        ...(entry === undefined ? {} : { entry }),
+      })
+    }
     groups.push(group)
   }
   const total = groups.reduce((s, g) => s + g.length, 0)
@@ -807,6 +857,150 @@ function runsOf(
     else if (cur.length > 0) {
       runs.push({ segs: cur, closed: false })
       cur = []
+    }
+  }
+  if (cur.length > 0) runs.push({ segs: cur, closed: false })
+  return runs
+}
+
+/** EB3b: a stock outline's edge length one workholding item keeps sharp (mm). */
+export interface StockHeld {
+  readonly itemId: string
+  readonly length: number
+}
+
+/**
+ * EB3b (`dfm.edgeBreakHeld`): per keep-out zone, the length of the chosen, surviving outline
+ * whose bevel ring (the axis `tip / 2` into the air) the tool of Ø `diameter` cannot run along
+ * without reaching the zone: the edge stays sharp there. Sampled every 0.25 mm. Items that hold
+ * nothing are left out.
+ */
+export function stockHeld(
+  op: Pick<EdgeChamferOperation, 'edge'>,
+  zones: readonly StockKeepOut[],
+  tool: { readonly diameter: number; readonly tipDiameter?: number | undefined },
+  port: Region2dPort,
+): AppResult<StockHeld[]> {
+  const { length: L, width: W } = stockFaceSize(op)
+  const left = stockEdgeLeft(op)
+  const out: StockHeld[] = []
+  for (const z of zones) {
+    const g = port.offset(z.region, -tool.diameter / 2)
+    if (g.isErr()) return Err(g.unwrapErr())
+    let length = 0
+    for (const x of left) {
+      const side = stockSide(L, W, x.side)
+      const n = Math.max(1, Math.ceil((x.to - x.from) / 0.25))
+      const step = (x.to - x.from) / n
+      for (let k = 0; k < n; k++) {
+        const p = sidePoint(side, x.from + (k + 0.5) * step, (tool.tipDiameter ?? 0) / 2)
+        if (regionContains(g.unwrap(), p)) length += step
+      }
+    }
+    if (length > 1e-6) out.push({ itemId: z.itemId, length })
+  }
+  return Ok(out)
+}
+
+/** EB3b: how far a stock outline's run continues past an unpicked corner (mm): DC/2 + width + 1. */
+export const stockRunOut = (diameter: number, width: number): number => diameter / 2 + width + 1
+
+/** EB3b: whether the tool (radius `r`) at an axis point reaches a keep-out zone. */
+function heldSkip(
+  zones: readonly StockKeepOut[],
+  r: number,
+  port: Region2dPort,
+): AppResult<((p: Vec2) => boolean) | undefined> {
+  if (zones.length === 0) return Ok(undefined)
+  const grown: Region[] = []
+  for (const z of zones) {
+    // a negative offset grows a region
+    const g = port.offset(z.region, -r)
+    if (g.isErr()) return Err(g.unwrapErr())
+    grown.push(g.unwrap())
+  }
+  return Ok((p: Vec2) => grown.some((g) => regionContains(g, p)))
+}
+
+/**
+ * EB3b: the tool axis runs of a stock outline's ring `o` into the air (negative: into the
+ * material), in the climb sense (air on the left: clockwise round the face): along each chosen
+ * side's stretches where the outline survives (`stockEdgeLeft`). Two stretches meeting at a
+ * corner are one run round it (an arc about the corner, or for o < 0 the sides' trimmed lines:
+ * the sharp mitre); a stretch ending at a corner whose neighbour is not cut runs straight on
+ * past it by `runOut` (the bevel exits through the end face, the tool wholly in the air). The
+ * four whole sides are one closed ring. `held` (the workholding, axis points) splits the runs.
+ */
+export function stockRuns(
+  op: Pick<EdgeChamferOperation, 'edge'>,
+  o: number,
+  runOut: number,
+  held?: (p: Vec2) => boolean,
+): Run[] {
+  const { length: L, width: W } = stockFaceSize(op)
+  const left = stockEdgeLeft(op)
+  const E = 1e-6
+  const atStart = (x: SideStretch) => x.from <= E
+  const atEnd = (x: SideStretch) => x.to >= stockSide(L, W, x.side).length - E
+  // whether stretch x's start meets the previous side's stretch at their corner
+  const joinsPrev = (x: SideStretch) =>
+    atStart(x) && left.some((y) => y.side === (x.side + 3) % 4 && atEnd(y))
+  const closed = left.length === 4 && left.every((x) => atStart(x) && atEnd(x))
+  const chains: SideStretch[][] = []
+  if (closed) chains.push(left)
+  else {
+    const first = left.findIndex((x) => !joinsPrev(x))
+    const order = first < 0 ? left : [...left.slice(first), ...left.slice(0, first)]
+    for (const x of order) {
+      if (chains.length > 0 && joinsPrev(x)) chains.at(-1)!.push(x)
+      else chains.push([x])
+    }
+  }
+  const out: Run[] = []
+  for (const chain of chains) {
+    const segs: Seg[] = []
+    chain.forEach((x, i) => {
+      const side = stockSide(L, W, x.side)
+      const joinedIn = closed || i > 0
+      const joinedOut = closed || i < chain.length - 1
+      const from = joinedIn ? (o < 0 ? -o : 0) : atStart(x) ? -runOut : x.from
+      const to = joinedOut ? side.length + Math.min(o, 0) : atEnd(x) ? side.length + runOut : x.to
+      if (to - from > 1e-9)
+        segs.push({ kind: 'line', from: sidePoint(side, from, o), to: sidePoint(side, to, o) })
+      // round the convex corner to the next side: the tip turns about it
+      if (joinedOut && o > 1e-9)
+        segs.push({
+          kind: 'arc',
+          center: sidePoint(side, side.length),
+          radius: o,
+          start: Math.atan2(side.n[1], side.n[0]),
+          sweep: Math.PI / 2,
+        })
+    })
+    if (segs.length === 0) continue
+    // climb: air on the left
+    const climb = [...segs].reverse().map(segReverse)
+    if (held === undefined) out.push({ segs: climb, closed })
+    else if (closed) out.push(...runsOf(climb, undefined, undefined, held))
+    else out.push(...openRuns(climb, held))
+  }
+  return out
+}
+
+/** The stretches of the open run `segs` where `skip` is false (EB3b: lifted over workholding). */
+function openRuns(segs: readonly Seg[], skip: (p: Vec2) => boolean): Run[] {
+  const runs: Run[] = []
+  let cur: Seg[] = []
+  for (const s of segs) {
+    const us = [0, ...skipChanges(s, skip), 1]
+    for (let i = 0; i + 1 < us.length; i++) {
+      if (us[i + 1]! - us[i]! < 1e-9) continue
+      const piece = us.length === 2 ? s : segSlice(s, us[i]!, us[i + 1]!)
+      if (!skip(segPoint(piece, 0.5))) cur.push(piece)
+      else if (cur.length > 0) {
+        runs.push({ segs: cur, closed: false })
+        cur = []
+      }
     }
   }
   if (cur.length > 0) runs.push({ segs: cur, closed: false })

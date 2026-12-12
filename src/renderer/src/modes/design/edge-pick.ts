@@ -5,7 +5,8 @@
 // state: picked (a target of the edge break), free, dimmed (on another face than the edge break's,
 // EBQ2: not pickable) or taken (another chamfer breaks it: not pickable, the chip names it). A
 // click toggles a loop in or out of the targets (`toggledTargets`). "Chamfer all edges" of a face
-// (EBQ5 a, a snapshot) is `faceTargets`.
+// (EBQ5 a, a snapshot) is `faceTargets`. EB3b: each side of a stock face's outline is a loop of its
+// own ("Stock top · front"), toggled in or out of its target's `sides`.
 // Doc: docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#pick-edges-mode
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO } from '../../../../core/design/part.dto'
@@ -27,7 +28,8 @@ import {
 import { grooveWalls } from './edge-side'
 import { edgeFaces, targetsOf, type TargetArg, type TargetDTO } from './edge-break-view'
 import { disabledOf, type DesignPart } from './model'
-import { bottomEdgeLoops, edgeLoops, type ShapeContext } from './outline'
+import { bottomEdgeLoops, edgeLoops, stockSideLines, type ShapeContext } from './outline'
+import { stockSidesLeft } from '../../../../core/design/geometry-input'
 
 const t = chamferMessages.edgeBreak
 
@@ -43,6 +45,8 @@ export interface EdgeCandidate {
   readonly loopCount: number
   /** A groove's wall (`edgeSide`). */
   readonly side?: 'left' | 'right' | undefined
+  /** EB3b: one side (0–3: front, right, back, left) of a stock face's outline (`sides`). */
+  readonly stockSide?: number | undefined
 }
 
 export interface PickCandidate extends EdgeCandidate {
@@ -55,7 +59,7 @@ export interface PickCandidate extends EdgeCandidate {
 }
 
 const keyOf = (c: Omit<EdgeCandidate, 'key' | 'loopCount'>): string =>
-  [c.edgeOf, c.face, c.loop ?? '-', c.side ?? '-'].join('|')
+  [c.edgeOf, c.face, c.loop ?? '-', c.side ?? '-', c.stockSide ?? '-'].join('|')
 
 /** Whether target `x` covers candidate `c` (same edge and side; its loops include c's loop). */
 const covers = (
@@ -63,12 +67,14 @@ const covers = (
     readonly edgeOf: string
     readonly loops?: readonly number[] | undefined
     readonly edgeSide?: 'left' | 'right' | undefined
+    readonly sides?: readonly number[] | undefined
   },
   c: EdgeCandidate,
 ) =>
   x.edgeOf === c.edgeOf &&
   (x.edgeSide ?? undefined) === c.side &&
-  (c.loop === undefined || x.loops === undefined || x.loops.includes(c.loop))
+  (c.loop === undefined || x.loops === undefined || x.loops.includes(c.loop)) &&
+  (c.stockSide === undefined || x.sides === undefined || x.sides.includes(c.stockSide))
 
 /** The chamfer (by its feature's name, else its own) other than `feature`'s breaking `c`. */
 function takenBy(part: DesignPart, feature: FeatureDTO, c: EdgeCandidate): string | undefined {
@@ -142,8 +148,37 @@ function edgeCandidates(
 }
 
 /**
+ * EB3b: the sides of each stock face's outline (top, bottom) the finished part still has, one
+ * candidate each ("Stock top · front"); a side all in the offcut is not offered.
+ */
+function stockCandidates(
+  part: DesignPart,
+  port: Region2dPort | undefined,
+): (Omit<PickCandidate, 'state' | 'key' | 'owner'> & { key?: never })[] {
+  const loaded = part.loaded
+  if (loaded === undefined || part.table === undefined) return []
+  const off = disabledOf(part)
+  const ops = loaded.part.operations.filter((o) => !isDisabled(off, o.id))
+  return (['stock.top', 'stock.bottom'] as const).flatMap((face) => {
+    const left = stockSidesLeft(face, ops, part.table!, loaded.part.shapes, port, loaded.stock)
+    // a cut the 2D port cannot place: every side stays offered (the core decides)
+    const sides = left.unwrapOr([0, 1, 2, 3])
+    const lines = stockSideLines(face, loaded.stock, part.table!)
+    return sides.map((k) => ({
+      edgeOf: face,
+      face,
+      stockSide: k,
+      loopCount: 1,
+      points: lines[k]!,
+      open: true,
+      label: t.pickLoop(t.stockFace[face]!, t.stockSides[k]),
+    }))
+  })
+}
+
+/**
  * The loops Pick edges offers for edge break `feature`: every chamfer edge of the part (not its
- * own chamfers, not an item that is off) with its state. While it has targets, loops on another
+ * own chamfers, not an item that is off) and every surviving stock outline side, with its state. While it has targets, loops on another
  * face are dimmed (EBQ2); with none, every face's are free and the first pick sets the face.
  */
 export function pickCandidates(
@@ -157,6 +192,7 @@ export function pickCandidates(
   return part.dto.operations
     .filter((o) => isChamferEdge(o) && o.featureId !== feature.id && !isDisabled(off, o.id))
     .flatMap((o) => edgeCandidates(part, o, port))
+    .concat(stockCandidates(part, port))
     .map((c): PickCandidate => {
       const key = keyOf(c)
       const base = { ...c, key }
@@ -177,6 +213,16 @@ export function pickCandidates(
 export function toggledTargets(targets: readonly TargetDTO[], c: EdgeCandidate): TargetArg[] {
   const list = targets.map(({ n: _n, ...x }): TargetArg => x)
   const i = list.findIndex((x) => x.edgeOf === c.edgeOf && (x.edgeSide ?? undefined) === c.side)
+  // EB3b: a stock outline's side in or out of its target's `sides` (all four: no `sides`)
+  if (c.stockSide !== undefined) {
+    const k = c.stockSide
+    if (i < 0) return [...list, { edgeOf: c.edgeOf, sides: [k] }]
+    const had = list[i]!.sides ?? [0, 1, 2, 3]
+    const sides = had.includes(k) ? had.filter((x) => x !== k) : [...had, k].sort((a, b) => a - b)
+    if (sides.length === 0) return list.filter((_, n) => n !== i)
+    const { sides: _old, ...rest } = list[i]!
+    return list.map((x, n) => (n === i ? (sides.length === 4 ? rest : { ...rest, sides }) : x))
+  }
   if (i < 0) {
     const added: TargetArg =
       c.side !== undefined
@@ -209,12 +255,45 @@ export function toggleArgs(feature: FeatureDTO, c: EdgeCandidate): Record<string
 }
 
 /**
- * "Chamfer all edges" of face `face` (EBQ5 a, a snapshot): every whole edge on it no chamfer
- * breaks there yet, in design order; grooves are left out (each needs its side picked).
+ * EB3b: whether stock face `face` (`stock.top`, `stock.bottom`) keeps some of its outline in the
+ * finished part (operations that are off left out); false for any other face. A cut the 2D port
+ * cannot place counts as keeping it (the core decides).
  */
-export function faceTargets(part: DesignPart, face: string): TargetArg[] {
+export function stockOutlineLeft(
+  part: DesignPart,
+  face: string,
+  port: Region2dPort | undefined,
+): boolean {
+  const loaded = part.loaded
+  if ((face !== 'stock.top' && face !== 'stock.bottom') || loaded === undefined) return false
+  if (part.table === undefined) return false
   const off = disabledOf(part)
-  return part.dto.operations
+  return stockSidesLeft(
+    face,
+    loaded.part.operations.filter((o) => !isDisabled(off, o.id)),
+    part.table,
+    loaded.part.shapes,
+    port,
+    loaded.stock,
+  ).mapOr(true, (s) => s.length > 0)
+}
+
+/**
+ * "Chamfer all edges" of face `face` (EBQ5 a, a snapshot): every whole edge on it no chamfer
+ * breaks there yet, in design order; grooves are left out (each needs its side picked). On a
+ * stock face its outline comes first (EB3b), when the finished part keeps some of it and no
+ * chamfer breaks any of it.
+ */
+export function faceTargets(
+  part: DesignPart,
+  face: string,
+  port?: Region2dPort | undefined,
+): TargetArg[] {
+  const off = disabledOf(part)
+  const outline =
+    !part.dto.operations.some((c) => c.kind === 'chamfer' && c.edgeOf === face) &&
+    stockOutlineLeft(part, face, port)
+  const edges = part.dto.operations
     .filter(
       (o) =>
         isChamferEdge(o) &&
@@ -226,6 +305,7 @@ export function faceTargets(part: DesignPart, face: string): TargetArg[] {
         ),
     )
     .map((o) => ({ edgeOf: o.id }))
+  return outline ? [{ edgeOf: face }, ...edges] : edges
 }
 
 /**

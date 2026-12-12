@@ -696,6 +696,7 @@ function expandHole(h: Hole, ctx: ExpansionContext): AppResult<readonly Expanded
               loops: None,
               cornerLift: false,
               edgeSide: None,
+              sides: None,
             },
           },
         ]
@@ -727,6 +728,7 @@ function expandHole(h: Hole, ctx: ExpansionContext): AppResult<readonly Expanded
           loops: None,
           cornerLift: false,
           edgeSide: None,
+          sides: None,
         },
       }))
   if (h.head.type === 'countersink') {

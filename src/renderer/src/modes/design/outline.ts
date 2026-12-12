@@ -18,6 +18,7 @@ import {
   type Shape,
 } from '../../../../core/design/operation'
 import { chamferEdge } from '../../../../core/design/geometry-input'
+import { stockSide } from '../../../../core/geometry/stock-edge'
 import { placeShape } from '../../../../core/design/placement'
 import { inlineBounds, inlineElement } from '../../../../core/design/line-inline'
 import { resolveEngraving } from '../../../../core/design/engraving/resolve'
@@ -468,6 +469,30 @@ export function bottomEdgeLoops(
   if (op.kind !== 'pocket' && op.kind !== 'profile') return []
   const face = operationFace(op, stock, table)
   return place(face, shapeLoops(op.shape, -face.local.thickness, ctx))
+}
+
+/** EB3b: how far a stock side's pick line sits off the block, into the air (mm). */
+const STOCK_LINE_LIFT = 0.05
+
+/**
+ * EB3b Pick edges: the four sides of stock face `face`'s outline (0–3: front, right, back, left
+ * in its face frame), each an open line at the face. Part frame.
+ */
+export function stockSideLines(face: string, stock: Stock, table: SurfaceTable): OutlineLoop[] {
+  const f = surfaceFace(face, stock, table)
+  // on the block's silhouette the line ties in depth with the faces meeting there: lifted a hair
+  // off both (into the air) it draws in front of them
+  const o = STOCK_LINE_LIFT
+  return [0, 1, 2, 3].map((k) => {
+    const s = stockSide(f.local.length, f.local.width, k)
+    const at = (t: number): Vec3 =>
+      toPartFrame(f.frame, [
+        s.a[0] + s.d[0] * t + s.n[0] * o,
+        s.a[1] + s.d[1] * t + s.n[1] * o,
+        f.w + o,
+      ])
+    return Object.assign([at(0), at(s.length)], { open: true as const })
+  })
 }
 
 const place = (face: OperationFace, loops: OutlineLoop[]): OutlineLoop[] =>

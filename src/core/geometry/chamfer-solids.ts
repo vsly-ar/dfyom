@@ -42,6 +42,7 @@ import {
   type LiftCorner,
 } from './outline'
 import { flattenLoop, type Triangulate } from './prism'
+import { sidePoint, stockEdgeLeft, stockFaceSize, stockSide } from './stock-edge'
 import { translateRegion } from './2d/place'
 import {
   chainBounds,
@@ -149,6 +150,16 @@ export function loopChamferSolids(
         where: 'loopChamferSolids',
       })
     const levels = loftLevels(sweep)
+    // EB3b: a stock outline: one straight V-groove per chosen side
+    if (op.edge.stock !== undefined) {
+      const grooves = stockGrooves(op, levels, bevel, ctx.triangulate)
+      if (grooves.isErr()) return Err(grooves.unwrapErr())
+      return Ok(
+        localSolids(op.id, table, {
+          removal: grooves.unwrap().map((mesh): LocalMesh => ({ mesh, at })),
+        }),
+      )
+    }
     const outside = op.edge.side === 'outside'
     const meshes = choosesEveryLoop(op)
       ? sweepMeshes(sweep, levels, bevel, ctx, outside)
@@ -679,6 +690,46 @@ function tabMasks(
       label,
       triangulate,
     )
+    if (m.isErr()) return Err(m.unwrapErr())
+    out.push(m.unwrap())
+  }
+  return Ok(out)
+}
+
+/**
+ * EB3b: the removal of a stock outline's bevel: per chosen side whose outline survives somewhere
+ * (`stockEdgeLeft`), the tool's straight sweep along it (a rectangle ring per loft level, ρ either
+ * side of the axis `r0 + run` into the air), run on past both corners by the radius at the face +
+ * 1 mm: past an unpicked corner the toolpath runs on into the air, and at two picked sides the
+ * two sweeps meet in the mitre the tip turning about the corner cuts (the rounded turn lies in
+ * the air). Stretches the finished part loses (an offcut, a rabbet) are removed by their own
+ * cut, so the sweep is not clipped there. Local frame (the face rectangle's centre).
+ */
+function stockGrooves(
+  op: LoopChamferGeometry,
+  levels: readonly LoftLevel[],
+  label: number,
+  triangulate: Triangulate,
+): AppResult<LabelledMesh[]> {
+  const { length: L, width: W } = stockFaceSize(op)
+  const sides = [...new Set(stockEdgeLeft(op).map((x) => x.side))]
+  const c = LOOP_CHAMFER_RUN
+  const ext = Math.max(...levels.map((l) => l.rho)) + 1
+  const shift: Vec2 = [-L / 2, -W / 2]
+  const out: LabelledMesh[] = []
+  for (const k of sides) {
+    const side = stockSide(L, W, k)
+    const at = (s: number, o: number): Vec2 => add(sidePoint(side, s, o), shift)
+    // counter-clockwise: along the side on the air's side, back on the material's
+    const rings = levels.map((lv) => [
+      [
+        at(-ext, c + lv.rho),
+        at(side.length + ext, c + lv.rho),
+        at(side.length + ext, c - lv.rho),
+        at(-ext, c - lv.rho),
+      ],
+    ])
+    const m = loftMesh(rings, levels, label, triangulate)
     if (m.isErr()) return Err(m.unwrapErr())
     out.push(m.unwrap())
   }

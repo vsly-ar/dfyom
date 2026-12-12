@@ -1,7 +1,7 @@
 // The inspector of a selected face (dogfood DF22): "Face: Stock top", where it faces, its face-frame
 // axes in part-frame terms, and one button per Add item (operations and features, add-items.ts,
 // DF98) that adds it on this face, as Add does while the face is selected; EB3 Chamfer all edges
-// (one edge break with every edge on the face now, EBQ5 a).
+// (one edge break with every edge on the face now, EBQ5 a; on a stock face its outline too, EB3b).
 // Doc: docs/conventions/ui.md#selection-and-picking, docs/conventions/ui.md#add-lists-df98
 import { STOCK_FACE } from '../../../../core/geometry/face'
 import { designMessages } from '../../messages/design'
@@ -9,6 +9,7 @@ import { designTip } from '../../messages/design-help'
 import { Button, Icon, Info, LabelInfo, PanelHeader } from '../../ui'
 import { chamferMessages } from '../../messages/chamfer'
 import { infoMessages } from '../../messages/info'
+import { useRegion2d } from '../../shell/ShellContext'
 import { faceTargets } from './edge-pick'
 import own from './EdgeBreakInspector.module.css'
 import { useCommand, useDesignSelection } from './useDesign'
@@ -31,12 +32,13 @@ export function FaceInspector({
 }): React.JSX.Element {
   const adder = useAddOperation(part)
   const call = useCommand()
+  const port = useRegion2d()
   const [, select] = useDesignSelection()
   // SM-10e: a selected plane has its own inspector
   const plane = isPlaneFace(face) ? part.dto.planes?.find((p) => p.id === face.id) : undefined
   if (plane !== undefined) return <PlaneInspector part={part} plane={plane} adder={adder} />
   const axes = faceAxesText(face.direction)
-  const all = faceTargets(part, face.id)
+  const all = faceTargets(part, face.id, port)
   const chamferAll = async () => {
     const r = await call('design.edgeBreak.add', { partId: part.dto.id, on: face.id, targets: all })
     if (r.ok) select((r.value as { featureId: string }).featureId)

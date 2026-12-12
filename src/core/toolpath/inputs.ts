@@ -149,6 +149,7 @@ function groupRequest(
     parts.push(r)
   }
   const unmachined = parts.flatMap((p) => p.unmachined ?? [])
+  const held = parts.flatMap((p) => p.held ?? [])
   // EB3: an edge break's chamfers in shortest-travel order (nearest-neighbour start points)
   const owner = edgeBreakOf(input.operations[0]!)
   const nearest = owner !== undefined && input.operations.every((o) => edgeBreakOf(o) === owner)
@@ -158,6 +159,7 @@ function groupRequest(
     operationIds: input.operations.map((o) => o.id),
     ...(nearest ? { order: 'nearest' as const } : {}),
     ...(unmachined.length === 0 ? {} : { unmachined }),
+    ...(held.length === 0 ? {} : { held }),
   })
 }
 

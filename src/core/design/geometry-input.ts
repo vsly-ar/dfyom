@@ -21,17 +21,25 @@ import type {
   OperationPlane,
   LoopChamferTab,
   PartGeometryInput,
+  StockEdgeCut,
   Shape as ShapeGeometry,
   SurfaceReference,
 } from '../geometry/model'
 import { OVERSHOOT } from '../geometry/model'
 import { HEX_ROUGHING_SHARE } from '../geometry/tool-fit'
-import { faceToFace, localStock, stockFaceDirection, type Direction } from '../geometry/face'
+import {
+  faceToFace,
+  localStock,
+  oppositeDirection,
+  stockFaceDirection,
+  type Direction,
+} from '../geometry/face'
 import { orientPath, orientRegion } from '../geometry/2d/place'
 import { chainLength, chainPointAt } from '../geometry/2d/measure'
 import { reverseLoop, signedArea } from '../geometry/2d/model'
 import type { ChamferWall } from '../geometry/wall-chamfer'
 import { profileChain, shapeOutline } from '../geometry/outline'
+import { stockEdgeLeft } from '../geometry/stock-edge'
 import { resolveProfileTabs } from '../geometry/tab-hold'
 import type { Stock } from '../library/stock'
 import type { Region2dPort } from '../geometry/2d/port'
@@ -42,6 +50,7 @@ import {
   isBottomChamfer,
   isGeneralShape,
   isInlinePath,
+  isStockEdgeId,
   lineDepths,
   type BandEdge,
   type LinePath,
@@ -400,6 +409,38 @@ function operationGeometry(
         ...(op.roughingOf === undefined ? {} : { roughingOf: op.roughingOf }),
       }))
     case 'chamfer': {
+      // EB3b: a stock face's outline, whole or single sides (an outside edge of the face's
+      // rectangle, open past unpicked corners), where it survives in the finished part
+      if (isStockEdgeId(op.edgeOf)) {
+        const face = localStock(on.direction, stockSize(ctx.stock))
+        return stockEdgeCuts(on.direction, ops, op.id, table, shapes, port, ctx.stock).map(
+          (cuts) => ({
+            kind: 'chamfer',
+            id: op.id,
+            ...direction,
+            onZ: materialTopZ(op.on, on, ops.slice(0, index), table),
+            edgeOf: op.edgeOf,
+            edge: {
+              shape: {
+                center: [face.length / 2, face.width / 2],
+                contour: {
+                  kind: 'rectangle',
+                  length: face.length,
+                  width: face.width,
+                  cornerRadius: 0,
+                },
+              },
+              side: 'outside',
+              stock: {
+                ...(op.sides.isSome() ? { sides: op.sides.unwrap() } : {}),
+                ...(cuts.length > 0 ? { cuts } : {}),
+              },
+            },
+            width: op.width.canonical,
+            angle: op.angle.canonical,
+          }),
+        )
+      }
       const edgeOp = ops.slice(0, index).find((o) => o.id === op.edgeOf)
       // DF147 SL4: one wall of a groove, the side that stays: a through Line's slot, a Line's
       // groove with a depth, a profile `on`'s groove
@@ -682,6 +723,97 @@ function bottomTabs(
     const p = chainPointAt(chain, ((c % length) + length) % length, true)
     return p.isOk() ? [{ at: flipPoint(f, p.unwrap().point), width: g.tabs.width }] : []
   })
+}
+
+/**
+ * EB3b § Cut away later: the part's operations that take material off the outline of the stock
+ * face of `direction`, in its face frame, wherever they are in the design order (the finished
+ * part): on that face (or a floor of its direction) a pocket, an inside profile and a region
+ * facing (`gone: 'inside'`), an outline profile (`'outside'`); from the opposite face the same
+ * when they cut through. Chamfers, Lines, drillings, roughing operations and other faces' cuts
+ * leave it (a side face's cut: later, EB8).
+ */
+function stockEdgeCuts(
+  direction: Direction,
+  ops: readonly Operation[],
+  self: string,
+  table: SurfaceTable,
+  shapes: Part['shapes'],
+  port: Region2dPort | undefined,
+  stock: Stock,
+): AppResult<StockEdgeCut[]> {
+  const out: StockEdgeCut[] = []
+  const face = localStock(direction, stockSize(stock))
+  for (const o of ops) {
+    if (o.id === self) continue
+    const e = table.get(o.on)
+    if (e.isNone() || e.unwrap().plane !== undefined) continue
+    const d = e.unwrap().direction
+    const same = d === direction
+    const opposite = d === oppositeDirection(direction)
+    if (!same && !opposite) continue
+    let gone: StockEdgeCut['gone'] | undefined
+    let shape: Shape | undefined
+    let band: ShapeGeometry | undefined
+    if (o.kind === 'pocket' && o.roughing !== true && (same || o.through === true)) {
+      gone = 'inside'
+      shape = o.shape
+    } else if (
+      o.kind === 'profile' &&
+      o.roughing !== true &&
+      o.side !== 'on' &&
+      (same || o.depth.isNone())
+    ) {
+      gone = o.side === 'outside' ? 'outside' : 'inside'
+      shape = o.shape
+    } else if (o.kind === 'facing' && same && o.region !== undefined) {
+      gone = 'inside'
+      if (o.region.kind === 'shape') shape = o.region.shape
+      else band = bandShape(o.region.edge, o.region.width.canonical, face)
+    }
+    if (gone === undefined) continue
+    const g = band !== undefined ? Ok(band) : shapeGeometry(shape!, shapes, port)
+    if (g.isErr()) return Err(g.unwrapErr())
+    const flip = same ? undefined : faceToFace(d, direction, stockSize(stock))
+    out.push({
+      by: o.id,
+      gone,
+      shape: flip === undefined ? g.unwrap() : flipShape(g.unwrap(), flip),
+    })
+  }
+  return Ok(out)
+}
+
+/**
+ * EB3b (Pick edges, "Chamfer all edges"): the sides 0–3 (front, right, back, left) of stock face
+ * `face`'s outline the finished part still has some of, in order; every side when nothing cuts.
+ */
+export function stockSidesLeft(
+  face: 'stock.top' | 'stock.bottom',
+  ops: readonly Operation[],
+  table: SurfaceTable,
+  shapes: Part['shapes'],
+  port: Region2dPort | undefined,
+  stock: Stock,
+): AppResult<number[]> {
+  const on = table.get(face)
+  if (on.isNone()) return Ok([0, 1, 2, 3])
+  const direction = on.unwrap().direction
+  const size = localStock(direction, stockSize(stock))
+  return stockEdgeCuts(direction, ops, '', table, shapes, port, stock).map((cuts) => [
+    ...new Set(
+      stockEdgeLeft({
+        edge: {
+          shape: {
+            center: [size.length / 2, size.width / 2],
+            contour: { kind: 'rectangle', length: size.length, width: size.width, cornerRadius: 0 },
+          },
+          side: 'outside',
+          stock: cuts.length > 0 ? { cuts } : {},
+        },
+      }).map((x) => x.side),
+    ),
+  ])
 }
 
 /**

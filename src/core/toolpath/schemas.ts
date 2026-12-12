@@ -445,6 +445,11 @@ export const EdgeChamferInputSchema: z.ZodType<EdgeChamferInput> = z.object({
     // DF601: a flat end mill's terraces, or the V-bit after them (edge-chamfers.md)
     rough: BevelRoughSchema.exactOptional(),
     roughed: BevelRoughSchema.extend({ diameter: z.number() }).exactOptional(),
+    // EB3b: a stock outline's bevel lifts over the workholding
+    keepOut: z
+      .array(z.object({ itemId: z.string(), region: RegionSchema }))
+      .readonly()
+      .exactOptional(),
   }),
 })
 

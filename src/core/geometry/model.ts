@@ -468,6 +468,32 @@ export interface LoopChamferEdge {
    * Doc: docs/modes/patterns.md#implementation-p3
    */
   readonly pattern?: true
+  /**
+   * EB3b: the edge is a stock face's outline (the chamfer's `edgeOf` a stock face): `shape` is the
+   * face's rectangle in its face frame, `side` outside. Its runs are open past unpicked corners
+   * (stock-edge.ts); absent for every other edge.
+   * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3b
+   */
+  readonly stock?: StockOutlineEdge
+}
+
+/** EB3b: a stock outline edge's chosen sides and where the finished part leaves it. */
+export interface StockOutlineEdge {
+  /** The chosen sides, 0–3 = front, right, back, left in the face frame; absent = all four. */
+  readonly sides?: readonly number[]
+  /**
+   * The part's operations that take material off the outline (its survival in the finished
+   * part): a stretch of the outline strictly inside a `gone: 'inside'` shape (a pocket, an
+   * inside profile, a region facing) or strictly outside a `gone: 'outside'` one (an outline
+   * profile) is not broken. In the face frame; `by` the operation's id.
+   */
+  readonly cuts?: readonly StockEdgeCut[]
+}
+
+export interface StockEdgeCut {
+  readonly by: string
+  readonly shape: Shape
+  readonly gone: 'inside' | 'outside'
 }
 
 /** A tab a bottom chamfer stops short of (E4b): its centre on the edge and width along it. */

@@ -92,6 +92,21 @@ function zoneRegion(
 }
 
 /**
+ * EB3b: the zones of `zones` whose top + margin lies above `deepest` (Z in the face frame), each
+ * grown by the margin, as one region in the face frame (empty when none reaches that low).
+ */
+export function keepOutZones(
+  port: Region2dPort,
+  zones: readonly KeepOutZone[],
+  margin: number,
+  deepest: number,
+  wcs?: SetupWcs,
+): AppResult<Region> {
+  const low = zones.filter((z) => deepest < z.zMax + margin)
+  return low.length === 0 ? Ok({ pieces: [] }) : zoneRegion(port, low, wcs, margin)
+}
+
+/**
  * The region to cut and the material left per item, for a cut whose deepest level is `deepest`
  * (Z in the face frame): only zones whose top + margin lies above it keep out. Undefined when no
  * zone touches the region (the operation generates as without workholding).

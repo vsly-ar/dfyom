@@ -313,6 +313,13 @@ export interface Chamfer extends Common {
    * Doc: docs/modes/engraved-patterns.md#one-sided-chamfer-along-a-line
    */
   readonly edgeSide: Option<EdgeSide>
+  /**
+   * EB3b: of a stock face's outline (`edgeOf` a stock face, `chamferEdgeKindOf` 'stock'), the
+   * chosen sides, 0–3 = front, right, back, left in the face frame (`STOCK_EDGE_SIDES`); None =
+   * the whole outline. None for any other edge.
+   * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3b
+   */
+  readonly sides: Option<readonly number[]>
 }
 /** The side of a path, from its start to its end (DF147 SL4 `edgeSide`). */
 export type EdgeSide = 'left' | 'right'
@@ -496,12 +503,44 @@ export const isBottomChamfer = (op: Chamfer, edge: Operation | undefined): boole
   edge !== undefined && op.on !== edge.on && op.on === bottomEdgeFace(edge)
 
 /**
+ * EB3b: the stock faces whose outline a chamfer can break (`edgeOf`): the top and the bottom of a
+ * box stock (a side face's horizontal edges from a side setup: later, EB8).
+ * Doc: docs/plans/proposal-edge-finishes.md#stock-edges
+ */
+export const STOCK_EDGE_FACES = ['stock.top', 'stock.bottom'] as const
+export type StockEdgeFace = (typeof STOCK_EDGE_FACES)[number]
+
+/** True when `edgeOf` names a stock face's outline (EB3b), not an operation. */
+export const isStockEdgeId = (edgeOf: string): edgeOf is StockEdgeFace =>
+  (STOCK_EDGE_FACES as readonly string[]).includes(edgeOf)
+
+/**
+ * EB3b: the sides of a stock face's outline in the face frame, by index (stable: the stock always
+ * has four): the lowest `v`, the highest `u`, the highest `v`, the lowest `u` (`adjacentStockFaces`'
+ * order); from the top, front, right, back and left.
+ */
+export const STOCK_EDGE_SIDES = ['front', 'right', 'back', 'left'] as const
+
+/**
+ * `chamferEdgeKind` of a chamfer's `edgeOf` among `ops`, and (EB3b) `stock` for a stock face's
+ * outline.
+ */
+export function chamferEdgeKindOf(
+  edgeOf: string,
+  ops: readonly Operation[],
+): 'circle' | 'loop' | 'wall' | 'stock' | undefined {
+  if (isStockEdgeId(edgeOf)) return 'stock'
+  return chamferEdgeKind(ops.find((o) => o.id === edgeOf))
+}
+
+/**
  * A chamfer along a general edge (edge-chamfers.md E1): its `edgeOf` among `ops` is a `loop` edge,
- * or (DF147 SL4) a through Line's wall: both are contoured along the edge, never plunged.
+ * or (DF147 SL4) a through Line's wall, or (EB3b) a stock face's outline: all are contoured along
+ * the edge, never plunged.
  */
 export const isLoopChamferOp = (op: Chamfer, ops: readonly Operation[]): boolean => {
-  const kind = chamferEdgeKind(ops.find((o) => o.id === op.edgeOf))
-  return kind === 'loop' || kind === 'wall'
+  const kind = chamferEdgeKindOf(op.edgeOf, ops)
+  return kind === 'loop' || kind === 'wall' || kind === 'stock'
 }
 
 /**
@@ -1073,6 +1112,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         loops: dto.loops === undefined ? None : Some([...dto.loops]),
         cornerLift: dto.cornerLift === true,
         edgeSide: dto.edgeSide === undefined ? None : Some(dto.edgeSide),
+        sides: dto.sides === undefined ? None : Some([...dto.sides]),
       }))
     }
     case 'line': {
@@ -1304,6 +1344,7 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.loops.isSome() ? { loops: [...op.loops.unwrap()] } : {}),
         ...(op.cornerLift ? { cornerLift: true } : {}),
         ...(op.edgeSide.isSome() ? { edgeSide: op.edgeSide.unwrap() } : {}),
+        ...(op.sides.isSome() ? { sides: [...op.sides.unwrap()] } : {}),
       } as OperationDTO
     case 'line':
       return {
