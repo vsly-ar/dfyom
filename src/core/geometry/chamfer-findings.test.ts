@@ -326,7 +326,8 @@ describe('dfm.chamferIncomplete (E3)', () => {
 })
 
 describe('the enclosure (E3 budget)', () => {
-  it('cavity rim and outline at 1.5 mm with a 0.2 mm tip: no findings, within the DFM budget', () => {
+  // Hardening DF625: its time (under 400 ms) is a budget in chamfer-findings.perf.ts
+  it('cavity rim and outline at 1.5 mm with a 0.2 mm tip: no findings', () => {
     const proc = (
       globalThis as unknown as {
         process: { getBuiltinModule(id: 'node:fs'): { readFileSync(p: URL, e: 'utf8'): string } }
@@ -342,14 +343,9 @@ describe('the enclosure (E3 budget)', () => {
     const placed = placeLoops([loopOf('outline'), loopOf('cavity')], 12).loops
     const outline = outlineChamfer(regionOf(placed[0]!), 1.5)
     const cavity = pocketChamfer(regionOf(placed[1]!), 1.5).chamfer
-    const t0 = performance.now()
     for (const c of [outline, cavity]) {
       expect(chamferMeets(c, port)).toBeUndefined()
       expect(chamferIncomplete(c, port, 0.2)).toBeUndefined()
     }
-    const ms = performance.now() - t0
-    // S7: the edge's offsets take a few ms each; the pass must stay well inside a design change
-    expect(ms).toBeLessThan(400)
-    console.log(`E3 findings, enclosure outline + cavity: ${ms.toFixed(1)} ms`)
   })
 })

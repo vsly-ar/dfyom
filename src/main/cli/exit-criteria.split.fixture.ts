@@ -137,9 +137,18 @@ function fittedOutlinesReassemble(
   if (gapSeen) expect(missed).toBeGreaterThan(0) // the clearance band and the T-bones are there
 }
 
+/**
+ * The split flow's parts, each its own test file (hardening DF626: the whole flow, 30 pieces
+ * planned, exported and run, took 110 s at load 60 and over its 300 s budget at load 100–200;
+ * a part each spreads it over the workers, each part with the budget):
+ * `enclosure` 4a, 4b-1 (12 pieces), `fit` 4c (8), `panel` 4b-2, 4b-3 (4), `shelf-table` 4d, 4e (6).
+ */
+export type SplitGroup = 'enclosure' | 'fit' | 'panel' | 'shelf-table'
+
 export async function exitCriteriaSplitFlow(
   call: Call,
   dir: string,
+  group: SplitGroup,
 ): Promise<{ pieces: number; setups: number }> {
   const { ok, waitJob } = agentSession(call)
   for (const t of [flat6Long(), flat4()]) await ok('library.tool.add', { values: libraryInput(t) })
@@ -159,30 +168,39 @@ export async function exitCriteriaSplitFlow(
   ).value
   for (const [name, args] of enclosureCommands(partId)) await ok(name, args)
   // split parts 4b-2: the proposal's exit part, a 600 × 400 panel, beside the enclosure
-  const panelId = (
-    await ok<{ partId: string }>('design.part.add', { name: 'Panel', stock: PANEL_STOCK })
-  ).value.partId
-  for (const [name, args] of panelCommands(panelId)) await ok(name, args)
+  let panelId = ''
+  if (group === 'panel') {
+    panelId = (
+      await ok<{ partId: string }>('design.part.add', { name: 'Panel', stock: PANEL_STOCK })
+    ).value.partId
+    for (const [name, args] of panelCommands(panelId)) await ok(name, args)
+  }
   // split parts 4d: a shelf longer than the machine's 800 mm travel
-  const shelfId = (
-    await ok<{ partId: string }>('design.part.add', { name: 'Shelf', stock: LONG_PANEL_STOCK })
-  ).value.partId
-  for (const [name, args] of longPanelCommands(shelfId)) await ok(name, args)
-  // split parts 4e: a round table top Ø 1200, its curved split line a named shape
-  const tableId = (
-    await ok<{ partId: string }>('design.part.add', { name: 'Table', stock: TABLE_STOCK })
-  ).value.partId
+  let shelfId = ''
+  let tableId = ''
   let curve = ''
-  for (const [name, args] of tableCommands(tableId)) {
-    const r = await ok<{ shapeId?: string }>(name, args)
-    if (name === 'design.shape.add') curve = r.value.shapeId!
+  if (group === 'shelf-table') {
+    shelfId = (
+      await ok<{ partId: string }>('design.part.add', { name: 'Shelf', stock: LONG_PANEL_STOCK })
+    ).value.partId
+    for (const [name, args] of longPanelCommands(shelfId)) await ok(name, args)
+    // split parts 4e: a round table top Ø 1200, its curved split line a named shape
+    tableId = (
+      await ok<{ partId: string }>('design.part.add', { name: 'Table', stock: TABLE_STOCK })
+    ).value.partId
+    for (const [name, args] of tableCommands(tableId)) {
+      const r = await ok<{ shapeId?: string }>(name, args)
+      if (name === 'design.shape.add') curve = r.value.shapeId!
+    }
   }
 
   let pieces = 0
   let setups = 0
+  /** The level split's second piece was renamed (its name stays through later splits). */
+  let ring = false
   let shelfPieces: string[] = []
   let tablePieces: string[] = []
-  const splits: [string, object, string?][] = [
+  const all: [string, object, string?][] = [
     ['level', { levels: [ENCLOSURE_LEVEL] }],
     [
       'level-lines',
@@ -208,6 +226,15 @@ export async function exitCriteriaSplitFlow(
     // split parts 4e: the table by the curved line and y = 605, joined by puzzle keys
     ['table-curve', { lines: [{ shape: curve }, TABLE_LINE], joint: 'puzzle' }, tableId],
   ]
+  const groupOf = (label: string): SplitGroup =>
+    label.startsWith('panel-')
+      ? 'panel'
+      : label === 'shelf-finger' || label === 'table-curve'
+        ? 'shelf-table'
+        : label === 'fit'
+          ? 'fit'
+          : 'enclosure'
+  const splits = all.filter(([label]) => groupOf(label) === group)
   for (const [label, split, splitPart = partId] of splits) {
     let source =
       splitPart === panelId
@@ -297,8 +324,10 @@ export async function exitCriteriaSplitFlow(
       shelfPieces = r.pieces.map((p) => p.partId)
     }
     // a renamed piece keeps its number in the header and adds its name (split parts 4a polish)
-    if (label === 'level')
+    if (label === 'level') {
       await ok('design.part.update', { partId: r.pieces[1]!.partId, name: 'Ring' })
+      ring = true
+    }
     for (const piece of r.pieces) {
       const { planId } = (
         await ok<{ planId: string }>('plan.create', {
@@ -333,7 +362,7 @@ export async function exitCriteriaSplitFlow(
         expect(gcode).toContain(`(Stock X ${bl} Y ${bw} Z ${bt} mm`)
         // the header names the piece after the plan (split parts 4a polish; golden for the first)
         // (a non-default name stays with the number through the second split; comments are ASCII)
-        const renamed = piece.index === 2 && source === 'Enclosure' ? ': Ring' : ''
+        const renamed = ring && piece.index === 2 && source === 'Enclosure' ? ': Ring' : ''
         expect(gcode).toContain(
           `(Program: ${plan.name})\n(Piece ${piece.index} of ${r.pieces.length} of ${source.replaceAll(' · ', ' - ')}${renamed})\n`,
         )
@@ -382,6 +411,7 @@ export async function exitCriteriaSplitFlow(
     }
   }
   await ok('project.save', { target: join(dir, 'enclosure-split.dfyom') })
+  if (group !== 'shelf-table') return { pieces, setups }
   // 4d: the shelf's pieces, as saved, reassemble it
   expect(shelfPieces).toHaveLength(2)
   fittedOutlinesReassemble(

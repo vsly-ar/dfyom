@@ -1719,10 +1719,16 @@ describe('run commands', () => {
     for (const s of seen) if (s.state !== 'Hold:0') expect(s.job).toBe('running')
     // job.pause again is a no-op; job.resume is a cycle start
     expectOk(await t.run('job.pause', { jobId }))
+    const held = t.status().mpos.join()
     expectOk(await t.run('job.resume', { jobId }))
     expect(handle.state).toBe('running')
-    expect(await waitFor(() => t.status().job?.phase === 'streaming')).toBe(true)
-    expect(await waitFor(() => t.status().state === 'Run')).toBe(true)
+    // Hardening DF624: the machine moves on from where it held, no longer held. Not "a report in
+    // Run": the program reaches its M0 a moment later (Hold:0 again, programPause), and on a
+    // loaded machine the reports at 200 ms can miss the short Run between.
+    expect(
+      await waitFor(() => t.status().job?.phase !== 'held' && t.status().mpos.join() !== held),
+    ).toBe(true)
+    expect(t.status().job?.phase).toMatch(/^(streaming|programPause)$/)
     expectOk(await t.run('run.timeScale.set', { scale: 'max' }))
     expectOk(await t.run('job.abort', { jobId }))
     expectErrCode(await result, 'op.aborted')

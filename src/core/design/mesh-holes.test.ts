@@ -377,9 +377,8 @@ describe('the enclosure (full body fixture)', () => {
     expectOk(p.finish())
     // the bottom face frame of the STL as it lies (z 0 at the bottom): u = x, v = −y, w = −z
     const bottom = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1]
-    const t0 = performance.now()
+    // its time: a budget in mesh.perf.ts (hardening DF625, never a timing in `npm run check`)
     const r = expectOk(meshHoles(keep.positions(), bottom, OPTIONS))
-    const ms = performance.now() - t0
     const { groups } = holeGroups(r.holes)
     expect(groups).toHaveLength(1)
     const g = groups[0]!
@@ -405,7 +404,6 @@ describe('the enclosure (full body fixture)', () => {
       args: { type: 'countersink', fastener: 'M2', csAngle: '82°' },
       clones: { rows: [{ kind: 'grid', cols: 2, rows: 2 }] },
     })
-    expect(ms).toBeLessThan(5000) // ≈ 0.2 s on the dev machine
   })
 })
 

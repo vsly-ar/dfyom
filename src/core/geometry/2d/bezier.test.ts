@@ -122,18 +122,13 @@ describe('fitBezier memo and speed', () => {
     expect(Object.isFrozen(f.elements)).toBe(true)
   })
 
-  it('fits 500 fresh curves in well under a second; refits from the memo near free', () => {
+  // Hardening DF625: the times (500 fresh fits in under a second, the refits near free) are a
+  // budget in curves.perf.ts; here the refit is the memo's own result, not a new fit
+  it('refits 500 curves from the memo', () => {
     const curves = Array.from({ length: 500 }, (_, k) =>
       cubic([k, 0], [k + 0.3, 0.6 + k * 1e-3], [k + 0.7, -0.4], [k + 1, 0.1]),
     )
-    const t0 = performance.now()
-    for (const c of curves) fitBezier(c)
-    const fresh = performance.now() - t0
-    const t1 = performance.now()
-    for (const c of curves) fitBezier(c)
-    const cached = performance.now() - t1
-    // S5: ≈ 30 µs per cubic; generous for slow CI machines
-    expect(fresh).toBeLessThan(1000)
-    expect(cached).toBeLessThan(Math.max(5, fresh / 5))
+    const fresh = curves.map((c) => fitBezier(c))
+    curves.forEach((c, k) => expect(fitBezier(c)).toBe(fresh[k]))
   })
 })

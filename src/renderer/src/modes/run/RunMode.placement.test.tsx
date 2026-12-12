@@ -19,16 +19,20 @@ describe('Run mode: the stock follows the zero (DF620, DF621)', () => {
     // 10 mm before the right end of the X travel, 10 mm from the front end
     t.machine.push({ envelope: ENVELOPE, mpos: [-10, -790, -50] })
     await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    // Hardening DF627: X, its move landed, then Y: two moves (as two zeros further apart than the
+    // debounce, which a loaded machine made of the e2e's quick X-then-Y), one chip, one Undo
     await t.user.click(screen.getByRole('button', { name: 'Set X zero' }))
+    await waitFor(() => expect(t.plan().setups[0]!.placement).toEqual({ x: 790 }))
+    const stock = await screen.findByRole('region', { name: 'Stock on the machine' })
+    await within(stock).findByText('Stock moved')
     await t.user.click(screen.getByRole('button', { name: 'Set Y zero' }))
-    // one move over both axes (debounced), at the latest G54
     await waitFor(() => expect(t.plan().setups[0]!.placement).toEqual({ x: 790, y: 10 }))
     expect(t.callsOf(PLACE_FROM_ZERO)).toEqual([
-      expect.objectContaining({ axes: ['x', 'y'], workZero: [-10, -790], travelMin: [-800, -800] }),
+      expect.objectContaining({ axes: ['x'], workZero: [-10, -790], travelMin: [-800, -800] }),
+      expect.objectContaining({ axes: ['y'], workZero: [-10, -790], travelMin: [-800, -800] }),
     ])
-    await waitFor(() => expect(t.callsOf('plan.toolpath.generate')).not.toHaveLength(0))
-    const stock = screen.getByRole('region', { name: 'Stock on the machine' })
-    await within(stock).findByText('Stock moved')
+    await waitFor(() => expect(t.callsOf('plan.toolpath.generate')).toHaveLength(2))
+    expect(within(stock).getAllByText('Stock moved')).toHaveLength(1)
     // the cut runs past the X reach there: listed before Start (no Start run? opened)
     const checks = await waitFor(() => {
       const el = stock.querySelector('[data-stock-reach-checks]')
@@ -38,7 +42,7 @@ describe('Run mode: the stock follows the zero (DF620, DF621)', () => {
     expect(checks.textContent).toMatch(/Cut past the X reach/)
     expect(t.callsOf('run.job.check')).toEqual([])
     await expectNoAxeViolations(stock)
-    // Undo: the setup is unplaced again (it was before), the toolpaths regenerate once more
+    // Undo: the setup is unplaced again (it was before both moves), the toolpaths regenerate
     const generated = t.callsOf('plan.toolpath.generate').length
     await t.user.click(within(stock).getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(t.plan().setups[0]!.placement).toBeUndefined())

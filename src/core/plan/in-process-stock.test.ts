@@ -3,12 +3,8 @@
 // toolpaths, in machining order, waiting while one is missing – and its mesh: the faced top and
 // the cut pocket in the material left, the bottom map mirrored, a column cut through empty.
 import { describe, expect, it } from 'vitest'
-import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
-import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import { exportPlan } from '../post/plan-export'
-import { createToolpathCache } from '../toolpath/cache'
 import { simulateHeightmap } from '../toolpath/simulate'
 import { faceSetupFrame } from '../stock/query'
 import { simulateStock } from '../stock/simulate-stock'
@@ -21,53 +17,10 @@ import {
   inProcessStockInput,
   inProcessStockMesh,
   meshVolume,
-  type CutToolpathEntry,
 } from './in-process-stock'
-import { loadPlanDTO } from './plan'
-import { planSetup } from './plan.fixture'
+import { cutPart } from './in-process-stock.fixture'
 
 const region2d = nodeRegion2d()
-
-async function cutPart() {
-  const svc = {
-    region2d,
-    toolpaths: createToolpathCache(),
-    workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
-  }
-  const s = await planSetup({
-    part: false,
-    services: svc,
-    stock: {
-      name: 'Block',
-      shape: 'block' as const,
-      length: '80',
-      width: '50',
-      thickness: '12',
-      material: { name: 'Walnut', class: 'hardwood' as const },
-    },
-  })
-  await s.run('design.facing.add', { partId: s.partId, depth: '0.5' })
-  await s.run('design.pocket.add', {
-    partId: s.partId,
-    on: 'facing1.floor',
-    shape: {
-      kind: 'rectangle',
-      center: ['40', '25'],
-      length: '40',
-      width: '30',
-      cornerRadius: '3',
-    },
-    depth: '6',
-  })
-  await s.run('project.apply', {})
-  const planId = await s.create({ machineLibraryItemId: s.machineId })
-  // the real cut: every toolpath generated (the mark is not in their input hash)
-  expectOk(await exportPlan(s.d.doc, planId, svc as never))
-  const toolpathOf = (planOperationId: string) =>
-    s.query('plan.toolpath.get', { planId, planOperationId }) as CutToolpathEntry
-  const loaded = () => expectOk(loadPlanDTO(s.plan(planId), 'mm', 'test'))
-  return { s, planId, toolpathOf, loaded }
-}
 
 describe('in-process stock (C5): the removed-material input', () => {
   it(
@@ -105,9 +58,8 @@ describe('in-process stock (C5): the removed-material input', () => {
       // the same toolpaths give the same key (the window's cache)
       expect(inProcessStockInput(loaded(), toolpathOf)).toMatchObject({ key: input.key })
 
-      const t0 = performance.now()
+      // its time (under 1 s): a budget in in-process-stock.perf.ts (hardening DF625)
       const mesh = expectOk(inProcessStock(input.simulate, input.stamps))
-      const ms = performance.now() - t0
       const top = expectOk(simulateStock(input.simulate)).model.faceMaps()[0]!
       // SM-5: the same solid as the cut maps drew before, byte for byte
       const old = inProcessStockMesh(
@@ -125,7 +77,6 @@ describe('in-process stock (C5): the removed-material input', () => {
       expect(Math.abs(meshVolume(mesh) - expected) / expected).toBeLessThan(0.01)
       // SM-10f: the truth's surface (≈ 142 k vertices); fast enough to run in the window
       expect(mesh.positions.length / 3).toBeLessThan(160_000)
-      expect(ms).toBeLessThan(1000)
     },
   )
 

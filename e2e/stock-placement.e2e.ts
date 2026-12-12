@@ -139,10 +139,11 @@ test('stock placement (DF198 SP4, DF620): typed in Plan, follows the zero in Run
   const line = runInspector.getByRole('region', { name: 'Stock on the machine' })
   // DF228 RL4: labels and values; what they mean is the (i)
   await expect(line.getByText('Stock corner X 30.000 Y 50.000 mm')).toBeVisible()
-  // DF620: the placement followed the zero (one move over both axes)
+  // DF620: the placement followed the zero (one move over both axes, or two under load: one chip
+  // either way, DF627); both axes moved before Undo, which then goes back before both
+  await expect.poll(async () => (await plan()).setups[0]!.placement).toEqual({ x: 30, y: 50 })
   await expect(line.getByText('Stock moved')).toBeVisible()
   await expect(line.getByText('Placement matches')).toBeVisible()
-  expect((await plan()).setups[0]!.placement).toEqual({ x: 30, y: 50 })
   // Undo: the typed X 22.8 again, Y anywhere: the comparison and the save as before
   await line.getByRole('button', { name: 'Undo' }).click()
   await expect(line.getByText('Planned X 22.800 mm · Y anywhere')).toBeVisible()

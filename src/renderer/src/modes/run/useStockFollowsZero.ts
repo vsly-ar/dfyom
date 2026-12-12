@@ -5,7 +5,11 @@
 // stock to the new zero"), then the plan's toolpaths are generated again (`plan.toolpath.generate`,
 // incremental through the cache) so Plan's reach and travel checks (SP3, DF255) read the new
 // placement: a cut past the travel shows in Run's "Stock on the machine" and in Plan right after
-// zeroing, not first at Start. Zeros in quick succession (X, then Y) are one move (debounced).
+// zeroing, not first at Start. Zeros in quick succession (X, then Y) are one move (debounced);
+// hardening DF627: however far apart they come, the moves run one after the other and a move
+// that starts from the placement the chip's move left joins the chip (one Undo back to before
+// the first), so the outcome does not depend on the click timing (a loaded machine split the
+// e2e's X-then-Y into two moves, and Undo restored only the second's start).
 // Only where plan.setup.update may edit the placement (draft, settled design; SQ5) and not on a
 // tile copy: elsewhere the stock line's comparison stays as it was. No loop: a placement change
 // never sets a zero; only a zero this window set moves the placement.
@@ -50,17 +54,33 @@ export async function followZero(
     travelMin: travelMins(st.envelope),
   })
   if (!r.ok) return false
-  const v = r.value as { moved: boolean; before: StockMoved['before'] | null }
+  const v = r.value as {
+    moved: boolean
+    before: StockMoved['before'] | null
+    placement: StockMoved['after']
+  }
   if (!v.moved) return false
+  const before = v.before ?? undefined
+  const prev = store.getState().stockMoved
+  // DF627: the chip's move was the last change to this setup's placement: one chip, one Undo
+  const joins =
+    prev !== undefined &&
+    prev.planId === plan.id &&
+    prev.setupId === setup.id &&
+    samePlacement(prev.after, before)
   store.getState().setStockMoved({
     planId: plan.id,
     setupId: setup.id,
-    axes: zeroed.axes,
-    before: v.before ?? undefined,
+    axes: joins ? [...new Set([...prev.axes, ...zeroed.axes])].sort() : zeroed.axes,
+    before: joins ? prev.before : before,
+    after: v.placement,
   })
   await regenerateToolpaths(bridge, plan.id)
   return true
 }
+
+const samePlacement = (a: StockMoved['before'], b: StockMoved['before']): boolean =>
+  a?.x === b?.x && a?.y === b?.y
 
 /** The chip's Undo: the placement before the move (absent axes cleared), then the toolpaths. */
 export async function undoStockMove(
@@ -90,8 +110,15 @@ export function useStockFollowsZero(): void {
   doc.current = replica.status === 'open' ? replica.doc : undefined
   const zeroed = useRun((s) => s.zeroed)
   const pending = useRef<{ next: ZeroedXY; timer: ReturnType<typeof setTimeout> }>(undefined)
+  // DF627: one move at a time, in the order of the zeros (a move reads the chip the last one set)
+  const chain = useRef<Promise<unknown>>(Promise.resolve())
   useEffect(() => {
     if (zeroed === undefined) return
+    const follow = (z: ZeroedXY) => {
+      const run = chain.current.then(() => followZero(bridge, store, doc.current, z))
+      // a failed move (the bridge gone with the window) does not stop the next one
+      chain.current = run.catch(() => false)
+    }
     const p = pending.current
     let next = zeroed
     if (p !== undefined) {
@@ -100,11 +127,11 @@ export function useStockFollowsZero(): void {
         // X then Y: one move over both axes, at the latest G54
         next = { ...zeroed, axes: [...new Set([...p.next.axes, ...zeroed.axes])].sort() }
       // another setup: the earlier zero moves its own setup now
-      else void followZero(bridge, store, doc.current, p.next)
+      else follow(p.next)
     }
     const timer = setTimeout(() => {
       pending.current = undefined
-      void followZero(bridge, store, doc.current, next)
+      follow(next)
     }, FOLLOW_DEBOUNCE_MS)
     pending.current = { next, timer }
   }, [zeroed, bridge, store])

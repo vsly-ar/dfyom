@@ -29,7 +29,7 @@ import { exitCriteriaV02Flow } from './exit-criteria.v02.fixture'
 import { exitCriteriaV03Flow, expectEvaluated } from './exit-criteria.v03.fixture'
 import { CALL_BUDGET, exitCriteriaV04Flow } from './exit-criteria.v04.fixture'
 import { exitCriteriaAlignmentFlow } from './exit-criteria.alignment.fixture'
-import { exitCriteriaSplitFlow } from './exit-criteria.split.fixture'
+import { exitCriteriaSplitFlow, type SplitGroup } from './exit-criteria.split.fixture'
 import { EXIT_NUMBERS, exitCriteriaLlmFirstFlow } from './exit-criteria.llm-first.fixture'
 
 interface ToolResult {
@@ -237,7 +237,38 @@ export function exitCriteriaSuites(mode: ToolsMode): void {
 }
 
 /** The later exit flows, run once in code mode, one test file each. */
-export type CodeModeFlow = 'v02' | 'v03' | 'v04' | 'align' | 'split' | 'llm'
+export type CodeModeFlow =
+  | 'v02'
+  | 'v03'
+  | 'v04'
+  | 'align'
+  | 'split-enclosure'
+  | 'split-fit'
+  | 'split-panel'
+  | 'split-shelf-table'
+  | 'llm'
+
+/** Split parts 4a–4e by part (hardening DF626): what each file splits and how many pieces run. */
+const SPLIT_FLOWS: Record<SplitGroup, { readonly title: string; readonly pieces: number }> = {
+  enclosure: {
+    title:
+      'splits the enclosure by a level, the level and two lines, the level with dowels; every piece runs',
+    pieces: 12,
+  },
+  fit: {
+    title: 'splits the enclosure to fit a library board by the suggestion; every piece runs',
+    pieces: 8,
+  },
+  panel: {
+    title: 'splits the 600 × 400 panel with a puzzle key and its Test fit coupon; every piece runs',
+    pieces: 4,
+  },
+  'shelf-table': {
+    title:
+      'splits a shelf longer than the travel with a finger joint and a round table top by a curved line with keys; every piece runs, the pieces reassemble them',
+    pieces: 6,
+  },
+}
 
 /**
  * One later exit flow (v0.2, v0.3, v0.4, alignment, split parts, v0.4-llm-first) through `dfyom
@@ -248,6 +279,23 @@ export type CodeModeFlow = 'v02' | 'v03' | 'v04' | 'align' | 'split' | 'llm'
 export function codeModeFlowSuite(flow: CodeModeFlow): void {
   const mode: ToolsMode = 'code'
   const dir = tempDirs(mode)(flow === 'llm' ? 'llm-first' : flow)
+  const splitSuite = (group: SplitGroup) =>
+    describe(`exit criteria headless: dfyom mcp --tools ${mode}, split parts 4a`, () => {
+      it(
+        SPLIT_FLOWS[group].title,
+        async () => {
+          const { client, call, stderr, scripts } = await connectMcp(dir, mode)
+          await expectReachable(client, mode, REACHED.split)
+          const r = await exitCriteriaSplitFlow(call, dir, group)
+          // code mode made its calls as scripts
+          expect(scripts.count).toBeGreaterThan(0)
+          await client.close()
+          expect(stderr.join('')).toBe('')
+          expect(r.pieces).toBe(SPLIT_FLOWS[group].pieces)
+        },
+        300_000,
+      )
+    })
   const suites: Record<CodeModeFlow, () => void> = {
     v02: () =>
       describe(`exit criteria headless: dfyom mcp --tools ${mode}, v0.2 and v0.3`, () => {
@@ -311,19 +359,10 @@ export function codeModeFlowSuite(flow: CodeModeFlow): void {
       }),
 
     // hardening DF91: docs/modes/split-parts.md#implementation-4a, #implementation-4b (dowels, keys), #implementation-4c (split to fit), #implementation-4d (fingers), #implementation-4e (shape lines)
-    split: () =>
-      describe(`exit criteria headless: dfyom mcp --tools ${mode}, split parts 4a`, () => {
-        it('splits the enclosure by a level, the level and two lines, the level with dowels, the 600 × 400 panel with a puzzle key and its Test fit coupon, the enclosure split to fit a library board, a shelf longer than the travel with a finger joint, a round table top split by a curved line with keys; every piece runs', async () => {
-          const { client, call, stderr, scripts } = await connectMcp(dir, mode)
-          await expectReachable(client, mode, REACHED.split)
-          const r = await exitCriteriaSplitFlow(call, dir)
-          // code mode made its calls as scripts
-          expect(scripts.count).toBeGreaterThan(0)
-          await client.close()
-          expect(stderr.join('')).toBe('')
-          expect(r.pieces).toBe(30)
-        }, 300_000)
-      }),
+    'split-enclosure': () => splitSuite('enclosure'),
+    'split-fit': () => splitSuite('fit'),
+    'split-panel': () => splitSuite('panel'),
+    'split-shelf-table': () => splitSuite('shelf-table'),
 
     // v0.4-llm-first X1: docs/plans/v0.4-llm-first.md#exit-criteria
     llm: () =>
