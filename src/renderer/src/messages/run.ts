@@ -3441,4 +3441,125 @@ export const runMessages = {
       confirm: 'Start on the machine',
     },
   },
+  /**
+   * SO4: the Scratch outline dialog (docs/plans/proposal-scratch-outline.md#the-scratch-dialog).
+   * Labels on screen; the sentences are the (i)s (`info`), the reasons (`why`) and the confirmation.
+   */
+  scratch: {
+    button: 'Scratch outline…',
+    title: 'Scratch outline',
+    description:
+      'Cut a shallow line around the stock or the part with the tool in the spindle, to see where the program thinks it is.',
+    outline: 'Outline',
+    outlines: { stock: 'Stock', part: 'Part', both: 'Both' },
+    length: 'Length',
+    width: 'Width',
+    zeroAt: 'Zero at',
+    gap: 'Gap',
+    depth: 'Depth',
+    tool: 'Tool',
+    chooseTool: 'Choose the tool in the spindle',
+    inSpindle: (name: string) => `${name} · in the spindle`,
+    otherTool: 'Other end mill (type its Ø)',
+    diameter: 'Tool Ø',
+    spindle: 'Spindle (rpm)',
+    feed: 'Feed',
+    plunge: 'Plunge',
+    material: 'Material',
+    suggest: 'Suggest feeds',
+    scratch: 'Scratch',
+    scratchReal: 'Scratch on the machine',
+    again: 'Scratch again',
+    hold: 'Hold',
+    resume: 'Resume',
+    stop: 'Stop',
+    close: 'Close',
+    progress: 'Scratch',
+    running: (done: number, total: number) => `${done} of ${total} lines`,
+    done: 'Done',
+    stopped: 'Stopped',
+    held: 'Held',
+    invalid: 'Not a number',
+    /** The summary's label: value rows. */
+    summary: {
+      outline: 'Outline',
+      stockValue: (l: string, w: string, gap: string, unit: string) =>
+        `Stock ${l} × ${w} ${unit} · gap ${gap}`,
+      partValue: (n: number, gap: string, unit: string) =>
+        `Part · ${n} ${n === 1 ? 'line' : 'lines'} · gap ${gap} ${unit}`,
+      bothValue: (n: number, gap: string, unit: string) =>
+        `Stock and part · ${n} lines · gap ${gap} ${unit}`,
+      groove: 'Groove',
+      length: (v: string, unit: string) => `${v} ${unit}`,
+      program: 'Program',
+      bottom: 'Bottom',
+      bottomValue: (z: string, unit: string) => `Z ${z} ${unit}`,
+      zRef: 'Z0',
+      zBelow: 'Below the top',
+      safeZ: 'Safe Z',
+      start: 'Start',
+      startValue: (x: string, y: string, unit: string) => `X ${x} Y ${y} ${unit}`,
+      note: 'Note',
+      skip: 'Skip',
+      /** A note's chip by its rule (`ScratchNote.rule`); the message is its (i). */
+      notes: {
+        outlineCut: 'Already cut',
+        offStock: 'Off the stock',
+        inKerf: 'In the kerf',
+      } as Readonly<Record<string, string>>,
+      skipValue: (item: string) => `Lift at ${item}`,
+      travel: 'Travel',
+      workholding: 'Workholding',
+    },
+    /** Hidden text: the (i)s, the reasons behind the chip and Scratch's description. */
+    info: {
+      about:
+        'A shallow line cut around the stock (inside its edges by the gap) or the part (outside it by the gap), to check the stock’s position and the zero.',
+      noPart: 'No through outside profile left to cut in this setup: no part outline.',
+      gap: 'The groove’s edge lies this far inside the stock’s edges, or outside the part.',
+      depth: 'One pass this deep below the stock top of the current zero.',
+      tool: 'The offset follows the tool’s groove width at the depth: name the tool really in the spindle.',
+      feeds:
+        'The calculator’s feed at the scratch’s cut, capped at the tool’s preset feed, with its spindle speed and plunge.',
+      groove: (w: string, unit: string) => `The tool cuts a ${w} ${unit} wide line at the depth.`,
+      zBelow: (s: string, z: string, unit: string) =>
+        `Z0 is ${s} ${unit} below the stock top: the line is cut from the top, at Z ${z} ${unit}.`,
+      start: 'The plunge: the corner nearest the spindle (or the work zero).',
+      skip: (message: string) => `${message}: the tool lifts over it and plunges again past it.`,
+      done: 'Look at the line against the edges: an even gap means the stock and the zero are where the program thinks.',
+      travelOk: 'Inside the travel and the work area.',
+      travelNotChecked: 'Connect and home to check the travel.',
+      finding: 'Leaves the travel or the work area at this work zero.',
+      guardOk: 'Clear of the workholding; clamps and bolts on the line are skipped.',
+      guardHit: (item: string, part: string, x: string, y: string) =>
+        `The ${part} comes within the margin of ${item} at X ${x} Y ${y}: raise the safe height or move the item.`,
+      guardNone: 'Not checked against workholding (no plan’s setup with items).',
+      guardOff: 'Workholding guard off: not checked.',
+    },
+    why: {
+      noTool: 'Choose the tool in the spindle first.',
+      noStock: 'Enter the stock’s length and width first.',
+      invalid: 'Fix the fields first.',
+      zeroUnset: 'Set the work zero first: the scratch runs at G54.',
+      checking: 'Checking the scratch…',
+      fixFirst: 'Fix what the summary says first.',
+      running: 'The scratch is running.',
+    },
+    /** The status chip's short reasons (`shortReason`). */
+    reason: {
+      noTool: 'No tool',
+      noStock: 'No stock',
+      invalid: 'Check fields',
+      zeroUnset: 'No work zero',
+      checking: 'Checking',
+      fixFirst: 'Check failed',
+      refused: 'Refused',
+    },
+    confirm: {
+      title: 'Scratch the outline?',
+      description: (rpm: string, depth: string, unit: string, tool: string) =>
+        `The spindle starts at ${rpm} rpm and cuts ${depth} ${unit} deep around the outline: the tool in the spindle must be ${tool}, its Z zero set on the top.`,
+      confirm: 'Scratch on the machine',
+    },
+  },
 }

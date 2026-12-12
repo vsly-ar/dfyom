@@ -247,6 +247,14 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.quickCuts.info.why.preview, m.quickCuts.reason.preview, 'neutral'],
     [m.quickCuts.info.why.zeroUnset, m.quickCuts.reason.zeroUnset, 'warning'],
     [m.quickCuts.info.why.fixFirst, m.quickCuts.reason.fixFirst, 'danger'],
+    // SO4: the Scratch outline dialog's own gates (its status chip)
+    [m.scratch.why.running, r.running, 'busy'],
+    [m.scratch.why.noTool, m.scratch.reason.noTool, 'warning'],
+    [m.scratch.why.noStock, m.scratch.reason.noStock, 'warning'],
+    [m.scratch.why.invalid, m.scratch.reason.invalid, 'warning'],
+    [m.scratch.why.zeroUnset, m.scratch.reason.zeroUnset, 'warning'],
+    [m.scratch.why.checking, m.scratch.reason.checking, 'busy'],
+    [m.scratch.why.fixFirst, m.scratch.reason.fixFirst, 'danger'],
   ]
   const hit = known.find(([sentence]) => sentence === text)
   if (hit !== undefined) return { label: hit[1], tone: hit[2] }

@@ -65,6 +65,7 @@ import { GoToDialog } from './GoToDialog'
 import { SetXyZeroDialog } from './SetXyZeroDialog'
 import { CheckAlignmentDialog } from './CheckAlignmentDialog'
 import { OutlineRow, OutlineTraceDialog } from './OutlineTraceDialog'
+import { ScratchOutlineDialog } from './ScratchOutlineDialog'
 import { WorkAreaDialog } from './WorkAreaDialog'
 import { CalibrationDialog } from './CalibrationDialog'
 import { RepeatabilityDialog } from './RepeatabilityDialog'
@@ -122,6 +123,7 @@ export function RunDialogs(): React.JSX.Element {
       <SetXyZeroDialog doc={doc} />
       <CheckAlignmentDialog doc={doc} />
       <OutlineTraceDialog doc={doc} />
+      <ScratchOutlineDialog doc={doc} />
       <WorkAreaDialog doc={doc} />
       <RepeatabilityDialog doc={doc} />
       <CalibrationDialog doc={doc} />

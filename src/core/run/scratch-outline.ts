@@ -15,6 +15,8 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { line, regionLoops, reverseLoop, signedArea, type Loop } from '../geometry/2d/model'
 import { flattenLoop } from '../geometry/prism'
 import type { Vec2 } from '../geometry/model'
+import type { EnvelopeSegment } from '../plan/workholding/envelope'
+import { segmentDistance, type Prism } from '../plan/workholding/obstacles'
 import { partOutlineLoops } from '../plan/aids'
 import { cutTest } from '../plan/cut'
 import { planOperationLabel } from '../plan/labels'
@@ -41,8 +43,13 @@ export const SCRATCH = {
   depthInch: 0.1016,
   /** The inset stock loop must be at least this long on each side (mm, `tooNarrow`). */
   minSide: 1,
-  /** A run clipped at the stock's edges shorter than this (mm) is dropped. */
+  /** A run clipped at the stock's edges or left between keep-outs, under this (mm): dropped. */
   minRun: 2,
+  /** A loop's start corner begins a straight stretch at least this long (mm). */
+  straight: 1,
+  /** The keep-out split samples each piece at most this far apart (mm), then bisects to `edge`. */
+  sample: 0.2,
+  edge: 0.005,
 } as const
 
 export type ScratchOutlineChoice = 'stock' | 'part' | 'both'
@@ -57,7 +64,7 @@ export interface ScratchLoop {
 
 /** What the scratch leaves out or where its line goes, shown with the summary. */
 export interface ScratchNote {
-  readonly rule: 'outlineCut' | 'offStock' | 'inKerf'
+  readonly rule: 'outlineCut' | 'offStock' | 'inKerf' | 'skipped'
   readonly message: string
   readonly params: Readonly<Record<string, number | string>>
 }
@@ -101,13 +108,21 @@ const dist = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1])
  * (0, 0), then the first. Without a spindle position: nearest the work zero.
  */
 function nearestIndex(points: readonly XY[], spindle: XY | undefined): number {
-  let best = 0
+  return nearestOf(
+    points,
+    points.map((_, i) => i),
+    spindle,
+  )
+}
+
+function nearestOf(points: readonly XY[], candidates: readonly number[], spindle?: XY): number {
+  let best = candidates[0]!
   const key = (p: XY): [number, number] => [
     spindle === undefined ? 0 : dist(p, spindle),
     dist(p, [0, 0]),
   ]
-  let bk = key(points[0]!)
-  for (let i = 1; i < points.length; i++) {
+  let bk = key(points[best]!)
+  for (const i of candidates.slice(1)) {
     const k = key(points[i]!)
     if (k[0] < bk[0] - 1e-6 || (Math.abs(k[0] - bk[0]) <= 1e-6 && k[1] < bk[1] - 1e-6)) {
       best = i
@@ -115,6 +130,20 @@ function nearestIndex(points: readonly XY[], spindle: XY | undefined): number {
     }
   }
   return best
+}
+
+/**
+ * A closed loop's start (SO4): among its **corners**, the vertices that begin a straight stretch
+ * of at least `SCRATCH.straight` (a sharp corner, or where a rounded join ends), the one nearest
+ * the spindle, ties and no spindle to the one nearest the work zero; a loop of short pieces only
+ * (a circle) from any vertex. The plunge lands at a corner the operator can find, not mid-arc.
+ */
+function cornerIndex(ring: readonly XY[], spindle: XY | undefined): number {
+  const n = ring.length
+  const corners = ring
+    .map((p, i) => (dist(p, ring[(i + 1) % n]!) >= SCRATCH.straight - 1e-9 ? i : -1))
+    .filter((i) => i >= 0)
+  return nearestOf(ring, corners.length > 0 ? corners : ring.map((_, i) => i), spindle)
 }
 
 const rotate = <T>(xs: readonly T[], k: number): T[] => [...xs.slice(k), ...xs.slice(0, k)]
@@ -328,7 +357,7 @@ export function partScratchLoops(
     if (runs === undefined) {
       out.push({
         source: 'part',
-        points: rotate(ring, nearestIndex(ring, o.spindle)),
+        points: rotate(ring, cornerIndex(ring, o.spindle)),
         closed: true,
       })
       continue
@@ -372,9 +401,13 @@ export interface ScratchInput {
 /**
  * The scratch's loops (SO1): the groove width of the tool at the depth decides the offsets; the
  * stock loop first, then the part loops (both). Refusals `input.malformed`: `notEndMill`,
- * `toolShape`, `depth`, `gap`, `tooNarrow`, `noPartOutline`, `outlineCut`, `offStock`.
+ * `toolShape`, `depth`, `gap`, `tooNarrow`, `noPartOutline`, `outlineCut`, `offStock`, `noPort`
+ * (a part outline without the 2D port).
  */
-export function scratchLoops(input: ScratchInput, port: Region2dPort): AppResult<ScratchOutline> {
+export function scratchLoops(
+  input: ScratchInput,
+  port: Region2dPort | undefined,
+): AppResult<ScratchOutline> {
   const depth = input.depth ?? SCRATCH.depth
   const gap = input.gap ?? SCRATCH.gap
   if (!(depth >= OUTLINE_DEPTH.min - 1e-12 && depth <= OUTLINE_DEPTH.max + 1e-12))
@@ -396,6 +429,9 @@ export function scratchLoops(input: ScratchInput, port: Region2dPort): AppResult
     loops.push(s.unwrap())
   }
   if (input.outline !== 'stock') {
+    // the stock loop needs no 2D port; the part's offset does (the renderer loads it at start)
+    if (port === undefined)
+      return refuse(['outline'], 'noPort', 'the 2D geometry is not loaded yet')
     const p = partScratchLoops(input.profiles ?? [], input.stock, o, port)
     if (p.isErr()) return p
     loops.push(...p.unwrap().loops)
@@ -441,22 +477,153 @@ export function scratchEngagement(
   return { engagement: { kind: 'slot' }, locked: { stepdown: depth } }
 }
 
-/** The quick cut of kind `outline` that cuts the scratch (SO2). */
+/**
+ * The quick cut of kind `outline` that cuts the scratch (SO2). `safeZ` above the stock top;
+ * `top`: the stock top's work Z (SO4: `−zeroLevel` when Z0 is on a lower surface, so the cut lands
+ * at `−s − depth`); absent: Z0 is the stock top.
+ */
 export function scratchOutlineSpec(
   s: ScratchOutline,
   tool: QuickCutTool,
   feeds: ScratchFeeds,
   safeZ?: number,
+  top?: number,
 ): Extract<QuickCutSpecInput, { kind: 'outline' }> {
   return {
     kind: 'outline',
     tool,
     ...feeds,
     ...(safeZ === undefined ? {} : { safeZ }),
+    ...(top === undefined || top === 0 ? {} : { top }),
     depth: s.depth,
     paths: s.loops.map((l) => ({
       points: l.points.map((p): [number, number] => [p[0], p[1]]),
       closed: l.closed,
     })),
   }
+}
+
+// ── Keep-outs (SO3) ─────────────────────────────────────────────────────────────────────
+
+/** What the scratch keeps clear of: the run setup's workholding as the guard sees it. */
+export interface ScratchKeepOuts {
+  /** The tool's envelope (`toolEnvelope`), its tool part at least the tool's radius. */
+  readonly envelope: readonly EnvelopeSegment[]
+  /** The setup's prisms as Run places them (bed bolts at their hole once homed, BH5). */
+  readonly prisms: readonly Prism[]
+  /** The setup's `workholdingMargin` (mm). */
+  readonly margin: number
+  /** Item names by id ("Toe clamp 2"); absent: the id. */
+  readonly names?: Readonly<Record<string, string>>
+  /** The setup frame less the work coordinates in X/Y: the setup's work zero (mm). */
+  readonly offset: readonly [number, number]
+}
+
+/**
+ * The items whose margin the tool comes within at work X/Y `p` at the cut (the setup frame's Z
+ * `−depth`, Z0 on the stock top): a part of the envelope whose bottom is under the item's top +
+ * margin and whose side is nearer its footprint than the margin (`jogGuard`'s per-move test,
+ * without its tolerance, so every clear point passes the guard).
+ */
+function blockersAt(p: XY, depth: number, k: ScratchKeepOuts): string[] {
+  const q: Vec2 = [p[0] + k.offset[0], p[1] + k.offset[1]]
+  const out: string[] = []
+  for (const prism of k.prisms) {
+    if (out.includes(prism.itemId)) continue
+    for (const e of k.envelope) {
+      if (!(-depth + e.zFrom < prism.zMax + k.margin)) continue
+      const d = segmentDistance(prism.footprint, q, q).distance
+      if (d - e.radius < k.margin) {
+        out.push(prism.itemId)
+        break
+      }
+    }
+  }
+  return out
+}
+
+const lerpXY = (a: XY, b: XY, t: number): XY => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+
+/**
+ * The keep-outs (SO3, proposal § Keep-outs): each path split where the tool at the cut would come
+ * within the margin of a workholding item (a clamp, a screw, a bed bolt placed at its hole); the
+ * stretch between two clear runs becomes a lift to the safe height, a rapid over and a plunge
+ * (the quick cut links paths so); runs under `SCRATCH.minRun` between skips are dropped too. A
+ * closed loop that is split keeps its start: its runs follow it from there. One `skipped` note
+ * per item with the length skipped ("Skips 18 mm at Toe clamp 2"). Nothing left: refused
+ * `keepOut`. Rapids over the gap are left to the guard on the program (`quickCutGuard`).
+ */
+export function skipKeepOuts(s: ScratchOutline, k: ScratchKeepOuts): AppResult<ScratchOutline> {
+  if (k.prisms.length === 0) return Ok(s)
+  const skipped = new Map<string, number>()
+  const add = (id: string, mm: number) => skipped.set(id, (skipped.get(id) ?? 0) + mm)
+  const blocked = (p: XY) => blockersAt(p, s.depth, k)
+  const loops: ScratchLoop[] = []
+  for (const loop of s.loops) {
+    const pts = loop.closed ? [...loop.points, loop.points[0]!] : [...loop.points]
+    const runs: XY[][] = []
+    let run: XY[] | undefined = blocked(pts[0]!).length === 0 ? [pts[0]!] : undefined
+    let split = run === undefined
+    let lastItem: string | undefined
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i]!
+      const b = pts[i + 1]!
+      const len = dist(a, b)
+      const n = Math.max(1, Math.ceil(len / SCRATCH.sample))
+      let prevT = 0
+      let prevClear = run !== undefined
+      for (let j = 1; j <= n; j++) {
+        const t = j / n
+        const clear = blocked(lerpXY(a, b, t)).length === 0
+        const mid = blocked(lerpXY(a, b, (prevT + t) / 2))
+        for (const id of mid) add(id, len * (t - prevT))
+        if (mid.length > 0) lastItem = mid[0]
+        if (clear !== prevClear) {
+          // bisect the change to `SCRATCH.edge`, keeping the clear side
+          let lo = prevT
+          let hi = t
+          while ((hi - lo) * len > SCRATCH.edge) {
+            const m = (lo + hi) / 2
+            if ((blocked(lerpXY(a, b, m)).length === 0) === prevClear) lo = m
+            else hi = m
+          }
+          if (prevClear) {
+            run!.push(lerpXY(a, b, lo))
+            runs.push(run!)
+            run = undefined
+            split = true
+          } else run = [lerpXY(a, b, hi)]
+        }
+        prevT = t
+        prevClear = clear
+      }
+      if (run !== undefined) run.push(b)
+    }
+    if (run !== undefined) runs.push(run)
+    if (!split) {
+      loops.push(loop)
+      continue
+    }
+    for (const r of runs) {
+      const clean = r.filter((p, i) => i === 0 || dist(p, r[i - 1]!) > 1e-9)
+      if (clean.length < 2 || runLength(clean) < SCRATCH.minRun - 1e-9) {
+        // a sliver between two keep-outs: dropped, counted with the item before it
+        if (lastItem !== undefined) add(lastItem, runLength(clean))
+        continue
+      }
+      loops.push({ source: loop.source, points: clean, closed: false })
+    }
+  }
+  const notes: ScratchNote[] = [...s.notes]
+  for (const [id, length] of skipped) {
+    const name = k.names?.[id] ?? id
+    notes.push({
+      rule: 'skipped',
+      message: `Skips ${mmText(Math.max(1, Math.round(length)))} mm at ${name}`,
+      params: { item: name, itemId: id, length },
+    })
+  }
+  if (loops.length === 0)
+    return refuse(['outline'], 'keepOut', 'the whole line comes within the margin of workholding')
+  return Ok({ ...s, loops, notes })
 }

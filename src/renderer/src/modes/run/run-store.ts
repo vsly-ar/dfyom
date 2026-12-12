@@ -645,6 +645,8 @@ export interface RunState {
   readonly xyZeroOpen: boolean
   /** v0.5 RV6: the Check alignment dialog is open (docs/modes/alignment.md#check-alignment-rv6). */
   readonly checkAlignOpen: boolean
+  /** SO4: the Scratch outline dialog is open (docs/plans/proposal-scratch-outline.md). */
+  readonly scratchOpen: boolean
   /** DF172 OT1: the trace dialog, while open (docs/modes/run-tool-setter-outline.md#ui-sketch). */
   readonly outlineTrace: OutlineTraceRequest | undefined
   /** DF172 OT2: the outline drawn in the 3D view (pre-flight, trace dialog), else undefined. */
@@ -890,6 +892,7 @@ export interface RunState {
    */
   showSimFindings(): void
   setCheckAlignOpen(open: boolean): void
+  setScratchOpen(open: boolean): void
   /**
    * DF172 OT1: opens the trace dialog; from the pre-flight it closes the pre-flight but keeps its
    * choices (start line, surface map, resume point) for "Back to Start run?".
@@ -1364,6 +1367,7 @@ export function createRunStore(
       zUnset: false,
       xyZeroOpen: false,
       checkAlignOpen: false,
+      scratchOpen: false,
       outlineTrace: undefined,
       outlinePreview: undefined,
       workAreaOpen: false,
@@ -2024,6 +2028,7 @@ export function createRunStore(
           simFindingsReveal: s.simFindingsReveal + 1,
         })),
       setCheckAlignOpen: (checkAlignOpen) => set({ checkAlignOpen }),
+      setScratchOpen: (scratchOpen) => set({ scratchOpen }),
       openOutlineTrace: (outlineTrace) =>
         set(
           outlineTrace.fromPreflight

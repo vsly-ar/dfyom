@@ -16,6 +16,9 @@ import { systemTimerHost } from './clock'
 import { MachineClient } from './host/client'
 import { inProcessHostFactory } from './host/in-process'
 import type { QuickCutSpecInput } from './quick-cuts'
+import { scratchLoops, scratchOutlineSpec, skipKeepOuts } from './scratch-outline'
+import { toolEnvelope } from '../plan/workholding/envelope'
+import type { Prism } from '../plan/workholding/obstacles'
 import type { RunStatus } from './service'
 
 const ui = uiSource()
@@ -212,5 +215,80 @@ describe('run.quickCut.*', () => {
     expect(c.findings).toEqual([])
     expectOk((await t.cutJob({ cut: CUTS[1] })).result)
     expect(t.status().wpos[2]).toBeCloseTo(3, 2)
+  })
+})
+
+// Scratch outline SO4 on the virtual machine (headless): the dialog's program built in core (the
+// stock loop split at a bolt, SO3; Z0 12 mm below the stock top, so the cut counts from the top,
+// `top`), checked, started, held (`job.pause`: feed hold) and resumed, run to its end.
+// Spec: docs/plans/proposal-scratch-outline.md#the-scratch-dialog
+describe('scratch outline on the virtual machine (SO4)', () => {
+  it('a split scratch at a lower Z0: checked, held, resumed, done at the stock top + safe Z', async () => {
+    const t = await setup()
+    const outline = expectOk(
+      scratchLoops(
+        { outline: 'stock', stock: { length: 60, width: 40, zero: [0, 0] }, tool: { diameter: 3 } },
+        undefined,
+      ),
+    )
+    const bolt: Prism = {
+      itemId: 'wh1',
+      footprint: { kind: 'circle', center: [30, 2.5], radius: 4 },
+      zMin: -Infinity,
+      zMax: 3,
+    }
+    const split = expectOk(
+      skipKeepOuts(outline, {
+        envelope: toolEnvelope({ diameter: 3 }, undefined, undefined),
+        prisms: [bolt],
+        margin: 2,
+        names: { wh1: 'Screw 1' },
+        offset: [0, 0],
+      }),
+    )
+    expect(split.loops.length).toBe(2)
+    expect(split.notes.map((n) => n.message)).toEqual([expect.stringMatching(/at Screw 1$/)])
+    const cut = scratchOutlineSpec(split, { diameter: 3, name: 'Flat 3' }, feeds, 5, 12)
+
+    expectOk(
+      await t.run('run.connection.open', {
+        target: 'virtual',
+        machineId: t.s.machineId,
+        timeScale: 10,
+      }),
+    )
+    expect(await waitFor(() => t.status().connection.state === 'open')).toBe(true)
+    expectOk(await t.job('run.machine.home', {}))
+    expectOk(await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values: [300, 300, 40] }))
+    const checked = expectOk(await t.run('run.quickCut.check', { cut })) as Checked
+    expect(checked.findings).toEqual([])
+    expect(checked.lines).toContain('G1 Z11.9 F400')
+
+    const { jobId } = expectOk(await t.run('run.quickCut.start', { cut })) as { jobId: string }
+    const result = t.d.job(jobId).unwrap().result
+    let done = false
+    void result.then(() => (done = true))
+    // the manual spindle's first pause, then the cut: hold it at the depth, resume
+    expect(await waitFor(() => t.status().job?.phase === 'programPause')).toBe(true)
+    expectOk(await t.run('run.job.continue', { jobId, pause: t.status().job!.pause! }))
+    expect(await waitFor(() => t.status().wpos[2] < 12 && t.status().state === 'Run')).toBe(true)
+    expectOk(await t.run('job.pause', { jobId }))
+    expect(await waitFor(() => t.status().state.startsWith('Hold'))).toBe(true)
+    const heldAt = t.status().wpos
+    // never below the cut (12 − 0.1)
+    expect(heldAt[2]).toBeGreaterThan(11.899)
+    expectOk(await t.run('job.resume', { jobId }))
+    // the end's pause ("Stop the spindle"), then the end
+    for (;;) {
+      expect(await waitFor(() => done || t.status().job?.phase === 'programPause')).toBe(true)
+      if (done) break
+      const j = t.status().job!
+      expectOk(await t.run('run.job.continue', { jobId, pause: j.pause! }))
+      await waitFor(() => done || t.status().job?.line !== j.line)
+    }
+    expect(expectOk(await result)).toMatchObject({ lines: checked.lines.length })
+    expect(t.status().state).toBe('Idle')
+    // the safe height counts from the stock top: 12 + 5
+    expect(t.status().wpos[2]).toBeCloseTo(17, 2)
   })
 })
