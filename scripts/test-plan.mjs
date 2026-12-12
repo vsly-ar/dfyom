@@ -33,6 +33,11 @@ export const STEPS = {
     command: ['npm', 'run', '-s', 'check'],
     what: 'T3: typecheck, lint, format and every test',
   },
+  'e2e-golden': {
+    // an area no golden path walks (@shell, @agent) selects none: not a failure
+    command: ['npm', 'run', '-s', 'e2e', '--', '--pass-with-no-tests', '--grep'],
+    what: 'T4 first: the golden paths and exit criteria of the touched areas (touched specs never replace it)',
+  },
   e2e: { command: ['npm', 'run', '-s', 'e2e'], what: 'T4 e2e in full' },
   'e2e-areas': {
     command: ['npm', 'run', '-s', 'e2e', '--', '--grep'],
@@ -41,6 +46,14 @@ export const STEPS = {
   'e2e-files': { command: ['npm', 'run', '-s', 'e2e', '--'], what: 'T4: the touched e2e files' },
 }
 const ORDER = Object.keys(STEPS)
+
+/**
+ * The golden paths and exit criteria (their titles): the app's main flows end to end, through
+ * every area. Any change asking for T4 runs them first (`e2e-golden`), and the area or full run
+ * after leaves them out (`--grep-invert`). A UI change that a narrow spec follows can still break
+ * one (hardening DF666: EB2's Chamfer in the v0.4 golden path, only the touched specs were run).
+ */
+export const GOLDEN = 'golden path|exit criteria'
 
 /** Steps that `t3` (`npm run check`) already contains. */
 const IN_CHECK = ['format:check', 'docs-lint', 'lint']
@@ -395,14 +408,20 @@ export function plan(paths, opts = {}) {
   const specs = (groups.get('e2e-spec') ?? []).filter((p) => !deleted.has(p))
   if (asked.has('e2e') || specs.length === 0) asked.delete('e2e-files')
   if (asked.has('e2e')) asked.delete('e2e-areas')
+  const t4 = asked.get('e2e') ?? asked.get('e2e-areas')
+  if (t4) asked.set('e2e-golden', t4)
   const steps = ORDER.filter((s) => asked.has(s)).map((id) => {
     const step = STEPS[id]
     const command =
       id === 'e2e-files'
         ? [...step.command, ...specs]
-        : id === 'e2e-areas'
-          ? [...step.command, (areas ?? []).join('|')]
-          : step.command
+        : id === 'e2e-golden'
+          ? [...step.command, areas ? `(${GOLDEN}).*(${areas.join('|')})` : GOLDEN]
+          : id === 'e2e-areas'
+            ? [...step.command, areas.join('|'), '--grep-invert', GOLDEN]
+            : id === 'e2e'
+              ? [...step.command, '--', '--grep-invert', GOLDEN]
+              : step.command
     const also = id === 't3' && covered.length > 0 ? `; covers ${covered.join(', ')}` : ''
     const reason = `${step.what}: ${(asked.get(id) ?? []).join('; ')}${also}`
     return { id, command, reason }
