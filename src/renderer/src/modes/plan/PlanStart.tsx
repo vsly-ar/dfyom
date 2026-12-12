@@ -14,7 +14,7 @@ import { planMessages } from '../../messages/plan'
 import { planTip } from '../../messages/plan-help'
 import { useShell, useSettings, useUi } from '../../shell/ShellContext'
 import { useDesignPartOf } from '../design/useDesign'
-import { Button, ErrorMessage, Field, FieldIcon, Icon, Info, Select } from '../../ui'
+import { Button, ErrorMessage, Field, FieldIcon, Icon, Info, LabelInfo, Select } from '../../ui'
 import { usePlanCommand } from './plan-store'
 import styles from './Plan.module.css'
 import { useChosenPlan, useLibraryItems, type LibraryEntry } from './usePlan'
@@ -141,9 +141,16 @@ function PlanStartCard({
           ) : null}
           {machines === undefined ? null : empty ? (
             <div className={styles['startMachine']}>
-              <p id={whyId} className={styles['why']}>
-                {why}
-              </p>
+              {/* DF585 (UX audit 3 L17): a label on screen, the sentence behind its (i), as the
+                  navigator's Machine section (RL10); still Create plan's description */}
+              <LabelInfo
+                id={whyId}
+                className={styles['why']}
+                label={planMessages.about(planMessages.machine.title)}
+                info={planTip('machine', planMessages.machine.empty)}
+              >
+                {planMessages.machine.none}
+              </LabelInfo>
               {newMachine}
             </div>
           ) : (

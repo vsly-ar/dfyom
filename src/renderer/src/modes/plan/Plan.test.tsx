@@ -548,10 +548,16 @@ describe('Plan mode', () => {
     )
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Export gCode…' }))
     const dialog = await screen.findByRole('dialog', { name: 'gCode exported' })
-    // DF64: links run low: one air pass before the first real cut
+    // DF64: links run low: one air pass before the first real cut; DF585: as a label, the
+    // sentence behind its (i)
+    expect(within(dialog).getByText('Air cut first')).toBeVisible()
     expect(
-      within(dialog).getByText(/run it once in the air with Z0 set 30 mm above/),
-    ).toBeInTheDocument()
+      within(dialog).getByRole('button', { name: 'About Low links' }),
+    ).toHaveAccessibleDescription(/run it once in the air with Z0 set 30 mm above/)
+    expect(within(dialog).getByText('Soft limits at run start')).toBeVisible()
+    expect(
+      within(dialog).getByRole('button', { name: 'About Soft limits' }),
+    ).toHaveAccessibleDescription(/^Soft limits are checked when you start a run/)
     expect(t.bridge.exportDialogNames).toEqual(['bracket']) // short file name (DF62)
     expect(t.callsOf('plan.export')).toEqual([
       { planId: t.planId(), target: '/out/Plan 1.nc', confirm: true },
@@ -571,12 +577,14 @@ describe('Plan mode', () => {
     expect(within(dialog).getByRole('list', { name: 'Export warnings' })).toHaveTextContent(
       'Feed 1200 mm/min exceeds the Z max feed rate 1000 mm/min.',
     )
-    // DF68: the Z headroom note is a line of its own, not an export warning
+    // DF68: the Z headroom note is a line of its own, not an export warning (DF585: a label, the
+    // sentence behind its (i))
+    expect(within(dialog).getByText('Z headroom without spoilboard')).toBeVisible()
     expect(
-      within(dialog).getByText(
-        'Z headroom checked as if there were no spoilboard: enter the spoilboard thickness (0 if none) in the machine.',
-      ),
-    ).toBeInTheDocument()
+      within(dialog).getByRole('button', { name: 'About Z headroom' }),
+    ).toHaveAccessibleDescription(
+      'Z headroom checked as if there were no spoilboard: enter the spoilboard thickness (0 if none) in the machine.',
+    )
     expect(within(dialog).getByRole('list', { name: 'Export warnings' })).not.toHaveTextContent(
       'Z headroom',
     )

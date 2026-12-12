@@ -14,6 +14,7 @@ import {
   DialogClose,
   ErrorMessage,
   Icon,
+  LabelInfo,
   TruncatedText,
   WarningList,
 } from '../../ui'
@@ -180,9 +181,22 @@ function ExportOutcome(): React.JSX.Element | null {
         <li>{m.time(r.stats.estimatedSeconds)}</li>
         <li>{m.toolChanges(r.stats.toolChanges)}</li>
         {r.regenerated.length > 0 ? <li>{m.regenerated(r.regenerated.length)}</li> : null}
-        <li>{r.softLimitChecked ? m.softLimitChecked : m.softLimitNotChecked}</li>
-        <li>{zHeadroomLine(r.warnings)}</li>
-        {r.linksNote !== undefined ? <li>{m.linksNote}</li> : null}
+        {/* DF585 (UX audit 3 L17): the checks as short labels, each sentence behind its (i) */}
+        <li>
+          <Fact
+            label={r.softLimitChecked ? m.facts.softLimitsChecked : m.facts.softLimitsAtRun}
+            about={m.facts.softLimits}
+            info={r.softLimitChecked ? m.softLimitChecked : m.softLimitNotChecked}
+          />
+        </li>
+        <li>
+          <Fact {...zHeadroomFact(r.warnings)} about={m.facts.zHeadroom} />
+        </li>
+        {r.linksNote !== undefined ? (
+          <li>
+            <Fact label={m.facts.airCutFirst} about={m.facts.lowLinks} info={m.linksNote} />
+          </li>
+        ) : null}
       </ul>
       <section aria-label={m.warnings}>
         <WarningList
@@ -210,9 +224,31 @@ function fileName(path: string): string {
 /** DF68: the `zHeadroomUnknown` note is the Z headroom line, not a warning of the list. */
 const notZNote = (w: PlanWarning) => !(w.code === 'plan.machine' && w.rule === 'zHeadroomUnknown')
 
-/** DF68: whether the export checked the Z headroom, and what to enter when it did not. */
-function zHeadroomLine(warnings: readonly PlanWarning[]): string {
+/** DF585: a check's outcome as a label, its sentence behind the (i) named "About {about}". */
+function Fact({
+  label,
+  about,
+  info,
+}: {
+  label: string
+  about: string
+  info: string
+}): React.JSX.Element {
+  return (
+    <LabelInfo as="span" label={planMessages.about(about)} info={info}>
+      {label}
+    </LabelInfo>
+  )
+}
+
+/**
+ * DF68: whether the export checked the Z headroom, and what to enter when it did not (DF585: the
+ * outcome as a label, the sentence its (i)).
+ */
+function zHeadroomFact(warnings: readonly PlanWarning[]): { label: string; info: string } {
   const note = zHeadroomNote(warnings)
-  if (note === undefined) return m.zHeadroomChecked
-  return note.partly ? m.zHeadroomPartly(note.missing) : m.zHeadroomNotChecked(note.missing)
+  if (note === undefined) return { label: m.facts.zHeadroomChecked, info: m.zHeadroomChecked }
+  return note.partly
+    ? { label: m.facts.zHeadroomNoSpoilboard, info: m.zHeadroomPartly(note.missing) }
+    : { label: m.facts.zHeadroomNotChecked, info: m.zHeadroomNotChecked(note.missing) }
 }

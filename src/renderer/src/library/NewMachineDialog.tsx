@@ -47,6 +47,8 @@ export function NewMachineDialog({
       <Dialog
         title={m.title}
         description={m.description}
+        // DF585 (UX audit 3 L17): the summary sentence behind the title's (i) (DF308)
+        about={{ label: m.aboutNew, more: { article: 'library-machine' } }}
         open={f.open}
         onOpenChange={open}
         trigger={
