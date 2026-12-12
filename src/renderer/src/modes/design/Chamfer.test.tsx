@@ -1,6 +1,7 @@
 // @module-tag heavy
 // The chamfer UI in design mode (v0.4 task U4) against the fake bridge bound to a real project
-// runtime: the Add menu's Chamfer (disabled with its reason without an edge; on the selected
+// runtime (EB2: the row menu's Chamfer adds an edge break, EdgeBreak.test.tsx; plain chamfers come
+// from the command here, except a groove's, which the row menu still adds): the Add menu's Chamfer (disabled with its reason without an edge; on the selected
 // drilling, circle pocket or inside circle profile, else the last one), the chamfer inspector (Edge with its options,
 // Width, Depth as the alternative input, Angle, the read-only Diameter (D45), the section
 // illustration with the focused field's part, one update per commit, a new edge keeping the
@@ -82,7 +83,15 @@ async function renderDesign(setup?: (d: Dispatcher) => Promise<void>, port?: Reg
     await r.user.keyboard('{Enter}')
     return screen.findByRole('menu')
   }
-  return { ...r, bridge, d, part, chamfer, openAdd }
+  /**
+   * EB2: the row menu's Chamfer adds an edge break on a drilling, pocket or profile, so a plain
+   * chamfer (still loaded and edited, EBQ8) comes from the command; its row is then selected.
+   */
+  const plainChamfer = async (edgeOf: string) => {
+    ;(await d.dispatch('design.chamfer.add', { partId: partId(d), edgeOf }, ui)).unwrap()
+    await r.user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1/ }))
+  }
+  return { ...r, bridge, d, part, chamfer, openAdd, plainChamfer }
 }
 
 const navigator = () => screen.getByRole('navigation', { name: 'Navigator' })
@@ -114,11 +123,8 @@ const addEdges = async (d: Dispatcher) => {
 
 describe('chamfer UI (U4)', () => {
   it('HL6: every chamfer control has its help tip; More › opens its article', async () => {
-    const { user, bridge } = await renderDesign(addEdges)
-    const drilling = await within(navigator()).findByRole('button', { name: /^Drilling 1/ })
-    await user.pointer({ keys: '[MouseRight]', target: drilling })
-    const menu = await screen.findByRole('menu', { name: 'Actions for Drilling 1' })
-    await user.click(within(menu).getByRole('menuitem', { name: 'Chamfer' }))
+    const { user, bridge, plainChamfer } = await renderDesign(addEdges)
+    await plainChamfer('drill1')
     await within(inspector()).findByRole('heading', { name: 'Chamfer 1' })
     const r = untipped(inspector())
     expect(r.missing).toEqual([])
@@ -133,13 +139,17 @@ describe('chamfer UI (U4)', () => {
     expect(bridge.helpOpens.at(-1)).toBe('chamfer#width-depth-and-angle')
   })
 
-  it('Chamfer is in the row menu of edges only, not in the Add menu (DF16)', async () => {
+  it('Chamfer is in the row menu of edges only (DF16); the Add menu’s adds an edge break (EB2)', async () => {
     const { user, openAdd } = await renderDesign(async (d) => {
       ;(await d.dispatch('design.facing.add', { partId: partId(d), depth: '0.5' }, ui)).unwrap()
       await addEdges(d)
     })
     const add = await openAdd()
-    expect(within(add).queryByRole('menuitem', { name: /Chamfer/ })).toBeNull()
+    expect(
+      within(within(add).getByRole('group', { name: 'Features' })).getByRole('menuitem', {
+        name: /^Chamfer/,
+      }),
+    ).toBeInTheDocument()
     await user.keyboard('{Escape}')
     // a facing: neither Chamfer nor Make Clones…, only Mark as already cut, Disable and Remove
     const facing = await within(navigator()).findByRole('button', { name: /^Facing 1/ })
@@ -183,14 +193,9 @@ describe('chamfer UI (U4)', () => {
     expect(chamferEdgeChoice(part, null)).toEqual({ ok: true, edgeOf: pocket!.id })
   })
 
-  it('adds a chamfer on a drilling from its row menu and edits it in its inspector', async () => {
-    const { user, part, chamfer } = await renderDesign(addEdges)
-    // right-click on the drilling's row (DF16)
-    const drilling = await within(navigator()).findByRole('button', { name: /^Drilling 1/ })
-    await user.pointer({ keys: '[MouseRight]', target: drilling })
-    const menu = await screen.findByRole('menu', { name: 'Actions for Drilling 1' })
-    await expectNoAxeViolations()
-    await user.click(within(menu).getByRole('menuitem', { name: 'Chamfer' }))
+  it('edits a plain chamfer on a drilling in its inspector', async () => {
+    const { user, part, chamfer, plainChamfer } = await renderDesign(addEdges)
+    await plainChamfer('drill1')
 
     await waitFor(() => expect(chamfer()).toBeDefined())
     expect(chamfer().edgeOf).toBe(part().operations[0]!.id)
@@ -426,8 +431,8 @@ describe('chamfer UI (U4)', () => {
     await expectNoAxeViolations()
   })
 
-  it('chamfers a rectangle pocket from its row menu: Edge by name, Depth, no Diameter (edge chamfers E1)', async () => {
-    const { user, part, chamfer } = await renderDesign(async (d) => {
+  it('a plain chamfer of a rectangle pocket: Edge by name, Depth, no Diameter (edge chamfers E1)', async () => {
+    const { user, part, chamfer, plainChamfer } = await renderDesign(async (d) => {
       ;(
         await d.dispatch(
           'design.pocket.add',
@@ -440,13 +445,10 @@ describe('chamfer UI (U4)', () => {
         )
       ).unwrap()
     })
-    const pocket = await within(navigator()).findByRole('button', { name: /^Pocket 1/ })
-    await user.pointer({ keys: '[MouseRight]', target: pocket })
-    const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1' })
-    await user.click(within(menu).getByRole('menuitem', { name: 'Chamfer' }))
+    await plainChamfer('pocket1')
     await waitFor(() => expect(chamfer()).toBeDefined())
     expect(chamfer().edgeOf).toBe(part().operations[0]!.id)
-    const edge = within(inspector()).getByRole('combobox', { name: 'Edge' })
+    const edge = await within(inspector()).findByRole('combobox', { name: 'Edge' })
     // E3: the edge by name and role
     expect(edge).toHaveTextContent(/^Pocket 1 · rim$/)
     expect(input('Width').value).toMatch(/^0\.5/)
@@ -637,7 +639,7 @@ describe('chamfer UI (U4)', () => {
   })
 
   it('shows dfm.chamferNoTool at the tool field with "New tool…" prefilled with a chamfer mill', async () => {
-    const { user, chamfer } = await renderDesign(async (d) => {
+    const { user, chamfer, plainChamfer } = await renderDesign(async (d) => {
       await addEdges(d)
       ;(
         await d.dispatch(
@@ -657,11 +659,7 @@ describe('chamfer UI (U4)', () => {
         )
       ).unwrap()
     })
-    // the Menu key on the focused row (DF16; DF70: rows have no actions (…) button)
-    ;(await within(navigator()).findByRole('button', { name: /^Pocket 1/ })).focus()
-    await user.keyboard('{ContextMenu}')
-    const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1' })
-    await user.click(within(menu).getByRole('menuitem', { name: 'Chamfer' }))
+    await plainChamfer('pocket1')
     await waitFor(() => expect(chamfer()).toBeDefined())
     const tool = await within(inspector()).findByRole('region', { name: 'Tool' })
     // DF228 RL10: the warning's title at the field, its sentence behind the (i)

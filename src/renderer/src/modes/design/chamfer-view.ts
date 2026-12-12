@@ -161,6 +161,18 @@ export interface EdgeOption {
 }
 
 /**
+ * An edge's name and role: "Drilling 2 · Ø 3.4 mm", "Pocket 2 · rim", "Line 1 · groove" (the
+ * Edge field's options, an edge break's Edges list, EB2).
+ */
+export function edgeLabel(o: OperationDTO, units: UnitSystem): string {
+  return isWallEdge(o)
+    ? chamferMessages.edgeLineOption(o.name, wallEdgeRole(o))
+    : isLoopEdge(o)
+      ? chamferMessages.edgeLoopOption(o.name, loopEdgeRole(o))
+      : chamferMessages.edgeOption(o.name, lengthSource(edgeDiameter(o), units))
+}
+
+/**
  * The Edge field's options: the drillings, circle pockets and inside circle profiles before the chamfer in design order,
  * "Drilling 2 · Ø 3.4 mm"; the current edge is listed even when it no longer qualifies, so the
  * field never shows an empty value.
@@ -168,14 +180,9 @@ export interface EdgeOption {
 export function edgeOptions(part: PartDTO, chamfer: ChamferDTO, units: UnitSystem): EdgeOption[] {
   const index = part.operations.findIndex((o) => o.id === chamfer.id)
   const before = index < 0 ? part.operations : part.operations.slice(0, index)
-  const options = before.filter(isChamferEdge).map((o) => ({
-    value: o.id,
-    label: isWallEdge(o)
-      ? chamferMessages.edgeLineOption(o.name, wallEdgeRole(o))
-      : isLoopEdge(o)
-        ? chamferMessages.edgeLoopOption(o.name, loopEdgeRole(o))
-        : chamferMessages.edgeOption(o.name, lengthSource(edgeDiameter(o), units)),
-  }))
+  const options = before
+    .filter(isChamferEdge)
+    .map((o) => ({ value: o.id, label: edgeLabel(o, units) }))
   if (!options.some((o) => o.value === chamfer.edgeOf))
     options.push({
       value: chamfer.edgeOf,
@@ -334,7 +341,11 @@ export interface ChamferedBy {
  * The chamfers whose edge is operation `edgeId`, in design order (edge-chamfers.md § UI: "Chamfered
  * by Chamfer 1 · 0.5 × 45°" in the edge operation's inspector); a bottom edge's (E4b) says so.
  */
-export function chamferedBy(part: PartDTO, edgeId: string, units: UnitSystem): ChamferedBy[] {
+export function chamferedBy(
+  part: Pick<PartDTO, 'operations' | 'features'>,
+  edgeId: string,
+  units: UnitSystem,
+): ChamferedBy[] {
   const edge = part.operations.find((o) => o.id === edgeId)
   const bottom = bottomEdgeFaceDto(edge)
   return part.operations
@@ -342,10 +353,12 @@ export function chamferedBy(part: PartDTO, edgeId: string, units: UnitSystem): C
     .map((c) => {
       const width = quantityOf(c.width)?.canonical
       const angle = quantityOf(c.angle)?.canonical
+      // EB2: an edge break's chamfer is named and selected by its edge break
+      const owner = part.features?.find((f) => f.id === c.featureId && f.kind === 'edgeBreak')
       return {
-        id: c.id,
+        id: owner?.id ?? c.id,
         label: chamferMessages.chamferedByItem({
-          name: c.name,
+          name: owner?.name ?? c.name,
           ...(width === undefined ? {} : { width: lengthSource(width, units) }),
           ...(angle === undefined ? {} : { halfAngle: Math.round((angle / 2) * 100) / 100 }),
           bottom: bottom !== undefined && c.on === bottom,

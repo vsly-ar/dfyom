@@ -88,6 +88,30 @@ export const chamferMessages = {
   sides: { top: 'Top edge', bottom: 'Bottom edge' },
   edgeThrough: 'through',
   edgeDeep: (depth: string) => `${depth} deep`,
+  /**
+   * EB2 (proposal-edge-finishes.md § Inspector and navigator): an edge break, a named Chamfer of
+   * one size on several edges of one face.
+   */
+  edgeBreak: {
+    groups: { edges: 'Edges' },
+    /** The navigator row's read-out and the Edges summary: "3 edges". */
+    edges: (n: number) => (n === 1 ? '1 edge' : `${n} edges`),
+    /** The Edges list's dropdown of eligible operations on the face. */
+    addEdge: 'Add operation',
+    addEdgeNone: 'No other edges on this face',
+    removeEdge: (edge: string) => `Remove ${edge}`,
+    noEdges: 'No edges',
+    /** A target that expands to nothing (its finding says why). */
+    notCut: 'Not chamfered',
+    /** The row menu on an edge operation: add it to an existing edge break on its face. */
+    addTo: 'Add to',
+    addToItem: (name: string) => name,
+    /** The row menu on a plain chamfer: a new edge break with its edge, the chamfer removed. */
+    makeEdgeBreak: 'Make edge break',
+    /** A removal that dropped edge break targets (EBQ4): the undo toast's text. */
+    removedWithDropped: (removed: string, dropped: readonly string[]) =>
+      [removed, ...dropped].join(' · '),
+  },
   /** DF229 HL6: the chamfer inspector's help tips, by field. */
   tips: {
     edge: {
@@ -128,6 +152,14 @@ export const chamferMessages = {
     loops: {
       what: 'The loops of the edge this chamfer bevels; at least one.',
       more: at('loops'),
+    },
+    edges: {
+      what: 'The edges this chamfer bevels, all on one face, with one size.',
+      more: at('several-edges'),
+    },
+    addEdge: {
+      what: 'Adds an earlier operation’s edge on this face.',
+      more: at('several-edges'),
     },
   } satisfies Record<string, HelpTip>,
 } as const

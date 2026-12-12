@@ -9,6 +9,7 @@ import { isDisabled } from '../../../../core/design/disabled'
 import { surfaceOfReference } from '../../../../core/design/surfaces'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { ERROR_CODES } from '../../../../shared/errors/codes'
+import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
 import { useCancelGesture } from '../../shell/hooks'
@@ -97,6 +98,8 @@ export function useBulkActions(
     const gesture = newGestureId()
     const isFeature = featureIds(part)
     let done = 0
+    // EBQ4: edge break targets that went with the removed rows, said in the toast (EB2)
+    const dropped: { featureId: string; message: string }[] = []
     for (const id of plan.removeOrder) {
       const r = isFeature.has(id)
         ? await call('design.feature.remove', { partId, featureId: id }, { gesture })
@@ -108,9 +111,15 @@ export function useBulkActions(
         return
       }
       done += 1
+      dropped.push(...((r.value as { dropped?: typeof dropped } | undefined)?.dropped ?? []))
     }
     select('design', null)
-    setRemovedToast(t.removed(ids.length))
+    setRemovedToast(
+      chamferMessages.edgeBreak.removedWithDropped(
+        t.removed(ids.length),
+        dropped.filter((d) => !ids.includes(d.featureId)).map((d) => d.message),
+      ),
+    )
   }
 
   const items: MenuItem[] = []

@@ -26,6 +26,8 @@ export interface AddOperation {
   readonly face: SelectedFace | undefined
   add(kind: OperationKind): Promise<void>
   addHole(): Promise<void>
+  /** EB2: an edge break without edges on the selected face, else the top; selected. */
+  addChamfer(): Promise<void>
   /** A pattern with the core defaults on the selected face (patterns P1). */
   addPattern(): Promise<void>
   /** An engraved pattern (engraved-patterns.md E3) on the selected face, else the top. */
@@ -87,6 +89,16 @@ export function useAddOperation(part: DesignPart): AddOperation {
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
+  // EB2: an edge break with no edges yet (its inspector's Add operation adds them), on the
+  // selected face, else the core's default
+  const addChamfer = async () => {
+    const r = await call('design.edgeBreak.add', {
+      partId: part.dto.id,
+      targets: [],
+      ...(face !== undefined ? { on: face.id } : {}),
+    })
+    if (r.ok) select((r.value as { featureId: string }).featureId)
+  }
   // a pattern on the selected face (else the top); selected. DF309: a modest start, the face's
   // middle half and at most PATTERN_ADD_CELLS cells (patterns.md § Add defaults)
   const addPattern = async () => {
@@ -124,5 +136,5 @@ export function useAddOperation(part: DesignPart): AddOperation {
     })
     if (r.ok) select(faceSelectionId((r.value as { planeId: string }).planeId))
   }
-  return { face, add, addHole, addPattern, addEngraving, addJoint, addPlane }
+  return { face, add, addHole, addChamfer, addPattern, addEngraving, addJoint, addPlane }
 }

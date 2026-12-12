@@ -68,6 +68,8 @@ import {
 } from './feature-view'
 import { axisNames, disabledOf, surfaceDirection, type DesignPart } from './model'
 import { useCommand } from './useDesign'
+import { edgeLabel } from './chamfer-view'
+import { chamferMessages } from '../../messages/chamfer'
 import { useRowActions } from './row-actions'
 import { useBulkActions, useDesignMulti } from './MultiSelection'
 import { inOrder, rangeOf, toggled } from './multi-select'
@@ -266,13 +268,13 @@ export function OperationList({
       const r = await call('design.feature.remove', { partId, featureId: unit.id })
       if (!r.ok) return
       if (selected === unit.id || unit.ops.some((o) => o.id === selected)) select(null)
-      onRemoved(f.removed(unit.feature.name, unit.ops.length))
+      onRemoved(withDropped(f.removed(unit.feature.name, unit.ops.length), r.value))
       return
     }
     const r = await call('design.operation.remove', { partId, operationId: unit.id })
     if (!r.ok) return
     if (selected === unit.id) select(null)
-    onRemoved(m.navigator.removed(unit.op.name))
+    onRemoved(withDropped(m.navigator.removed(unit.op.name), r.value))
   }
 
   const onKey = (e: KeyboardEvent, rowId: string) => {
@@ -748,7 +750,13 @@ function FeatureRow({
           ) : (
             <ol className={styles['ownedList']} aria-label={feature.name}>
               {unit.ops.map((op) => (
-                <OwnedRow key={op.id} ctx={ctx} op={op} featureName={feature.name} />
+                <OwnedRow
+                  key={op.id}
+                  ctx={ctx}
+                  op={op}
+                  featureName={feature.name}
+                  label={edgeOfLabel(part, feature, op)}
+                />
               ))}
             </ol>
           )}
@@ -756,6 +764,25 @@ function FeatureRow({
       </div>
     </li>
   )
+}
+
+/**
+ * The undo toast's text of a removal (EBQ4, EB2): "Removed Pocket 2 · Top chamfers: Pocket 2's
+ * edge dropped" when edge break targets went with it (one undo step brings both back).
+ */
+export function withDropped(removed: string, result: unknown): string {
+  const dropped = (result as { dropped?: { message: string }[] } | undefined)?.dropped ?? []
+  return chamferMessages.edgeBreak.removedWithDropped(
+    removed,
+    dropped.map((d) => d.message),
+  )
+}
+
+/** EB2: an edge break's owned chamfer named by the edge it breaks; undefined for other kinds. */
+function edgeOfLabel(part: DesignPart, feature: FeatureDTO, op: OperationDTO): string | undefined {
+  if (feature.kind !== 'edgeBreak' || op.kind !== 'chamfer') return undefined
+  const edge = part.dto.operations.find((o) => o.id === op.edgeOf)
+  return edge === undefined ? undefined : edgeLabel(edge, part.units)
 }
 
 /** The chevron is part of the row's toggle (pointer), not a tab stop of its own (→ / ← keys). */
@@ -790,10 +817,13 @@ function OwnedRow({
   ctx,
   op,
   featureName,
+  label,
 }: {
   ctx: ListContext
   op: OperationDTO
   featureName: string
+  /** EB2: an edge break's chamfer reads as its edge ("Pocket 2 · rim"); else its role. */
+  label?: string | undefined
 }): React.JSX.Element {
   const n = rolledUpCount({ kind: 'operation', id: op.id, op, start: 0, end: 1 }, ctx.warnings)
   const menu = ctx.rowMenu(op.id)
@@ -811,14 +841,14 @@ function OwnedRow({
           ref={ctx.rowRef(op.id)}
           className={styles['opSelect']}
           aria-pressed={ctx.isSelected(op.id)}
-          aria-label={`${f.ownedName(op.name, featureName)}${isDisabled(ctx.off, op.id) ? `, ${m.navigator.off}` : ''}`}
+          aria-label={`${f.ownedName(label ?? op.name, featureName)}${isDisabled(ctx.off, op.id) ? `, ${m.navigator.off}` : ''}`}
           {...rowKeys(ctx, 'Alt+ArrowUp Alt+ArrowDown ArrowLeft', menu, false)}
           onClick={(e) => ctx.click(e, op.id)}
           onKeyDown={(e) => ctx.key(e, op.id)}
         >
           <Icon {...partOperationIconProps(ctx.part.dto, op)} />
           <TruncatedText className={styles['opName']}>
-            {roleLabel(featureName, op.name)}
+            {label ?? roleLabel(featureName, op.name)}
           </TruncatedText>
           <OffMarker ctx={ctx} id={op.id} />
           <RowMarkers failed={ctx.failedAt === op.id} count={n} />

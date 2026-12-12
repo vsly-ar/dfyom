@@ -92,8 +92,15 @@ describe('feature UI (U1)', () => {
         .map((i) => i.querySelector('span')?.textContent)
     expect(labels(ops)).toEqual(['Facing', 'Pocket', 'Profile', 'Drilling', 'Line'])
     const features = within(menu).getByRole('group', { name: 'Features' })
-    expect(labels(features)).toEqual(['Bolt hole', 'Pattern', 'Engraved pattern', 'Layer joint'])
-    expect(within(menu).queryByRole('menuitem', { name: /Chamfer|Make Clones/ })).toBeNull()
+    // EB2: Chamfer adds an edge break (its edges from its inspector)
+    expect(labels(features)).toEqual([
+      'Bolt hole',
+      'Chamfer',
+      'Pattern',
+      'Engraved pattern',
+      'Layer joint',
+    ])
+    expect(within(menu).queryByRole('menuitem', { name: /Make Clones/ })).toBeNull()
     // DF18: the focused item's one-line description as a tooltip
     const facing = within(ops).getByRole('menuitem', { name: 'Facing' })
     expect(facing).toHaveFocus()

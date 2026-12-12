@@ -1,0 +1,38 @@
+/* The edge break inspector's Edges list (EB2): one Field row per target edge, its remove (×) as
+   the control at the row's end in every width (as a switch's row), its findings under both.
+   Doc: docs/conventions/ui.md#edge-break-inspector-eb2 */
+.edges {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.edge {
+  min-width: 0;
+}
+
+/* doubled class: above the Field's own narrow-container placement */
+.edgeField.edgeField {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.edgeField.edgeField > :first-child {
+  grid-column: 1;
+  grid-row: 1;
+}
+.edgeField.edgeField > :nth-child(2) {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  justify-content: flex-end;
+}
+.edgeField.edgeField > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+/* a target that is not cut now (its finding says why): its name muted */
+.notCut > :first-child {
+  opacity: 0.6;
+}

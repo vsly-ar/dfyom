@@ -1,0 +1,242 @@
+// @module-tag heavy
+// Edge breaks in design mode (proposal-edge-finishes.md EB2) against the fake bridge bound to a real
+// project runtime: the row menu's Chamfer adds one, the navigator row with its nested edges, the
+// inspector (sizes, the Edges list with remove, Add operation), Add to ▸ on another edge, Make edge
+// break on a plain chamfer, Add › Chamfer and the toast naming a dropped edge on remove (undoable).
+// The canvas is stubbed. Doc: docs/conventions/ui.md#edge-break-inspector-eb2
+import { screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import type { Dispatcher } from '../../../../core/commands/dispatcher'
+import type { FeatureDTO } from '../../../../core/design/feature.dto'
+import type { PartDTO } from '../../../../core/design/part.dto'
+import { App } from '../../App'
+import { createShell, ShellProvider } from '../../shell/ShellContext'
+import { createFakeBridge, designDispatcher } from '../../test/bridge'
+import { untippedFeature } from '../../test/feature-coverage'
+import { expectNoAxeViolations, findToastAction, renderUi } from '../../test/render'
+
+vi.mock('@react-three/fiber', () => ({
+  Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
+    <div data-testid={rest['data-testid']} />
+  ),
+}))
+vi.mock('../../viewport/Scene', () => ({
+  Scene: () => null,
+  CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
+}))
+
+const ui = { kind: 'ui', id: 'test' } as const
+const partId = (d: Dispatcher) => Object.keys(d.doc.parts)[0]!
+
+const rect = (x: string) => ({ kind: 'rectangle', center: [x, '30'], length: '16', width: '12' })
+
+/** Pocket 1, Pocket 2 (rectangles, 4 deep) and Pocket 3 (a circle Ø 10) on the top. */
+async function pockets(d: Dispatcher): Promise<void> {
+  for (const shape of [
+    rect('20'),
+    rect('50'),
+    { kind: 'circle', center: ['80', '30'], diameter: '10' },
+  ])
+    (await d.dispatch('design.pocket.add', { partId: partId(d), shape, depth: '4' }, ui)).unwrap()
+}
+
+/** Pockets, then an edge break with these targets. */
+const withEdgeBreak =
+  (edgeOf: string[], name?: string) =>
+  async (d: Dispatcher): Promise<void> => {
+    await pockets(d)
+    ;(
+      await d.dispatch(
+        'design.edgeBreak.add',
+        {
+          partId: partId(d),
+          ...(name === undefined ? {} : { name }),
+          targets: edgeOf.map((e) => ({ edgeOf: e })),
+        },
+        ui,
+      )
+    ).unwrap()
+  }
+
+async function renderDesign(setup: (d: Dispatcher) => Promise<void> = pockets) {
+  const bridge = createFakeBridge()
+  const d = await designDispatcher()
+  const stock = await d.dispatch(
+    'library.stock.add',
+    {
+      values: {
+        name: 'Block',
+        shape: 'block',
+        length: '100',
+        width: '60',
+        thickness: '20',
+        material: { name: '6061-T6', class: 'aluminum' },
+      },
+    },
+    ui,
+  )
+  await d.dispatch(
+    'design.part.add',
+    { name: 'Lid', stockLibraryItemId: (stock.unwrap().value as { id: string }).id },
+    ui,
+  )
+  await setup(d)
+  bridge.bind(d, 'p1', { file: '/p/lid.dfyom' })
+  const r = renderUi(
+    <ShellProvider shell={createShell(bridge)}>
+      <App />
+    </ShellProvider>,
+  )
+  await r.user.click(screen.getByRole('button', { name: 'Inspector' }))
+  const part = (): PartDTO => Object.values(d.doc.parts)[0]!
+  const edgeBreak = (): FeatureDTO | undefined =>
+    part().features?.find((f) => f.kind === 'edgeBreak')
+  const targets = () =>
+    (edgeBreak()?.['targets'] as { edgeOf: string }[] | undefined)?.map((x) => x.edgeOf)
+  const rowMenu = async (name: string) => {
+    const row = await within(navigator()).findByRole('button', {
+      name: new RegExp(`^${name}(,|$)`),
+    })
+    await r.user.pointer({ keys: '[MouseRight]', target: row })
+    return screen.findByRole('menu', { name: `Actions for ${name}` })
+  }
+  return { ...r, bridge, d, part, edgeBreak, targets, rowMenu }
+}
+
+const navigator = () => screen.getByRole('navigation', { name: 'Navigator' })
+const inspector = () => screen.getByRole('complementary', { name: 'Inspector' })
+const edges = () => within(inspector()).getByRole('list', { name: 'Edges' })
+const owned = (p: PartDTO) => p.operations.filter((o) => o.featureId === 'edgeBreak1')
+
+describe('edge breaks (EB2)', () => {
+  it('the row menu’s Chamfer adds an edge break: its row, nested edges and inspector', async () => {
+    const { user, edgeBreak, targets, rowMenu } = await renderDesign()
+    await user.click(within(await rowMenu('Pocket 1')).getByRole('menuitem', { name: 'Chamfer' }))
+    await waitFor(() => expect(targets()).toEqual(['pocket1']))
+    expect(edgeBreak()).toMatchObject({ name: 'Chamfer 1', on: 'stock.top' })
+    expect(await within(inspector()).findByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+    // the navigator: the edge break row, its chamfer nested and named by its edge
+    expect(within(navigator()).getByRole('button', { name: /^Chamfer 1,/ })).toBeVisible()
+    expect(
+      within(navigator()).getByRole('button', {
+        name: /^Pocket 1 · rim, edited through Chamfer 1/,
+      }),
+    ).toBeVisible()
+    // the inspector: the sizes, one edge row, the other pockets to add
+    expect(within(inspector()).getByLabelText('Width', { selector: 'input' })).toBeVisible()
+    expect(within(inspector()).getByLabelText('Depth', { selector: 'input' })).toBeVisible()
+    expect(within(inspector()).getByLabelText('Angle', { selector: 'input' })).toBeVisible()
+    expect(within(edges()).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(edges()).getByRole('button', { name: 'Remove Pocket 1 · rim' })).toBeVisible()
+    expect(untippedFeature(inspector()).missing).toEqual([])
+    await expectNoAxeViolations()
+  })
+
+  it('adds edges from the Add operation dropdown, edits the width once, removes an edge', async () => {
+    const { user, part, edgeBreak, targets } = await renderDesign(withEdgeBreak(['pocket1']))
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
+    const add = await within(inspector()).findByRole('combobox', { name: 'Add operation' })
+    add.focus()
+    await user.keyboard('{Enter}')
+    const list = await screen.findByRole('listbox')
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Pocket 2 · rim', 'Pocket 3 · Ø 10 mm'])
+    await user.click(within(list).getByRole('option', { name: 'Pocket 2 · rim' }))
+    await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket2']))
+    await waitFor(() => expect(within(edges()).getAllByRole('listitem')).toHaveLength(2))
+    // the width: one update, both chamfers follow
+    const width = within(inspector()).getByLabelText('Width', { selector: 'input' })
+    await user.clear(width)
+    await user.type(width, '1.5{Enter}')
+    await waitFor(() => expect((edgeBreak()!['width'] as { source: string }).source).toBe('1.5'))
+    expect(owned(part()).map((o) => (o as { width: { source: string } }).width.source)).toEqual([
+      '1.5',
+      '1.5',
+    ])
+    // remove the first edge: its chamfer goes, the second keeps its id
+    await user.click(within(edges()).getByRole('button', { name: 'Remove Pocket 1 · rim' }))
+    await waitFor(() => expect(targets()).toEqual(['pocket2']))
+    expect(owned(part()).map((o) => o.id)).toEqual(['edgeBreak1_edge2'])
+    await expectNoAxeViolations()
+  })
+
+  it('Add to ▸ adds another edge to an edge break on its face', async () => {
+    const { user, targets, rowMenu } = await renderDesign(
+      withEdgeBreak(['pocket1'], 'Top chamfers'),
+    )
+    const menu = await rowMenu('Pocket 2')
+    await user.hover(within(menu).getByRole('menuitem', { name: 'Add to' }))
+    await user.keyboard('{ArrowRight}')
+    const sub = await screen.findByRole('menu', { name: 'Add to' })
+    expect(within(sub).getByRole('menuitem', { name: 'Top chamfers' })).toBeVisible()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket2']))
+    await user.keyboard('{Escape}')
+    // an edge already in it offers no Add to
+    const again = await rowMenu('Pocket 1')
+    expect(within(again).queryByRole('menuitem', { name: 'Add to' })).toBeNull()
+  })
+
+  it('Make edge break turns a plain chamfer into an edge break of its edge, in one undo step', async () => {
+    const { user, d, part, edgeBreak, rowMenu } = await renderDesign(async (d) => {
+      await pockets(d)
+      ;(
+        await d.dispatch(
+          'design.chamfer.add',
+          { partId: partId(d), edgeOf: 'pocket2', width: '0.8' },
+          ui,
+        )
+      ).unwrap()
+    })
+    const menu = await rowMenu('Chamfer 1')
+    await user.click(within(menu).getByRole('menuitem', { name: 'Make edge break' }))
+    await waitFor(() => expect(edgeBreak()).toBeDefined())
+    expect(edgeBreak()).toMatchObject({ name: 'Chamfer 1' })
+    expect((edgeBreak()!['width'] as { source: string }).source).toBe('0.8')
+    expect(
+      part()
+        .operations.filter((o) => o.kind === 'chamfer')
+        .map((o) => o.id),
+    ).toEqual(['edgeBreak1_edge1'])
+    ;(await d.dispatch('history.undo', {}, ui)).unwrap()
+    expect(part().features ?? []).toEqual([])
+    expect(part().operations.find((o) => o.kind === 'chamfer')?.id).toBe('chamfer1')
+  })
+
+  it('Add › Chamfer adds an empty edge break; its row stays and the dropdown fills it', async () => {
+    const { user, targets } = await renderDesign()
+    within(navigator()).getByRole('button', { name: 'Add' }).focus()
+    await user.keyboard('{Enter}')
+    const menu = await screen.findByRole('menu', { name: 'Add' })
+    await user.click(within(menu).getByRole('menuitem', { name: /^Chamfer/ }))
+    await waitFor(() => expect(targets()).toEqual([]))
+    expect(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ })).toBeVisible()
+    expect(within(edges()).queryAllByRole('listitem')).toHaveLength(0)
+    const add = await within(inspector()).findByRole('combobox', { name: 'Add operation' })
+    add.focus()
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByRole('option', { name: 'Pocket 1 · rim' }))
+    await waitFor(() => expect(targets()).toEqual(['pocket1']))
+  })
+
+  it('removing an edge’s operation names the dropped edge in the toast; Undo brings both back', async () => {
+    const { user, part, targets } = await renderDesign(
+      withEdgeBreak(['pocket1', 'pocket2'], 'Top chamfers'),
+    )
+    const pocket = await within(navigator()).findByRole('button', { name: 'Pocket 2' })
+    pocket.focus()
+    await user.keyboard('{Delete}')
+    await waitFor(() => expect(targets()).toEqual(['pocket1']))
+    const undo = await findToastAction('Undo')
+    expect(
+      screen.getByText(/^Removed Pocket 2 · Top chamfers: Pocket 2.s edge dropped$/),
+    ).toBeVisible()
+    await user.click(undo)
+    await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket2']))
+    expect(part().operations.some((o) => o.id === 'pocket2')).toBe(true)
+  })
+})

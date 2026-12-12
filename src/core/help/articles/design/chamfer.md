@@ -31,3 +31,7 @@ Sharp inside corners of a straight-sided edge stay round by the V-bit's tip. **C
 ## Loops
 
 An edge with several loops (an outline with openings, a rim with [[island|islands]]) lists them; the chamfer bevels the checked ones, at least one.
+
+## Several edges
+
+A chamfer added from **Add › Chamfer** or a row's **Chamfer** item can bevel several edges of one face with one size: name it ("Top chamfers") and add each operation from **Add operation** in its **Edges** list. Plan cuts all of them as one operation with one V-bit. Removing an operation drops its edge from the list; **Undo** brings both back. **Make edge break** turns an older single chamfer into one.

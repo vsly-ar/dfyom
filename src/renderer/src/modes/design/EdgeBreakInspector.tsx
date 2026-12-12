@@ -1,0 +1,330 @@
+// The edge break inspector (proposal-edge-finishes.md EB2, § Inspector and navigator): name, Cut,
+// then Chamfer (the section illustration of its first edge, Width, Depth, Angle, Corner lift when
+// an edge is a general one) and Edges: one row per target named by its edge ("Pocket 2 · rim")
+// with its findings and a remove (×) button, then the Add operation dropdown of the eligible
+// operations on its face. Every edit is one `design.edgeBreak.update` (one undo step); the target
+// list is sent whole (the core keeps each kept edge's number, so its chamfer keeps its id).
+// Errors and findings at their field, the rest under Findings (inspector-layout.md).
+// Doc: docs/conventions/ui.md#edge-break-inspector-eb2
+import { useState } from 'react'
+import type { FeatureDTO } from '../../../../core/design/feature.dto'
+import type { OperationDTO } from '../../../../core/design/part.dto'
+import { fieldContext } from '../../../../core/design/operation'
+import type { DfmWarning } from '../../../../core/geometry/model'
+import { Quantity } from '../../../../core/quantity/quantity'
+import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
+import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { chamferMessages } from '../../messages/chamfer'
+import { designMessages } from '../../messages/design'
+import { dfmMessages, lengthSource } from '../../messages/dfm'
+import { useCancelGesture } from '../../shell/hooks'
+import {
+  ErrorMessage,
+  Field,
+  FieldIcon,
+  Icon,
+  IconButton,
+  InspectorGroup,
+  PanelHeader,
+  QuantityInput,
+  Select,
+  Switch,
+  WarningList,
+  type FieldControlProps,
+  type FieldMessage,
+} from '../../ui'
+import { chamferSection, wallChamferSection } from '../../viewport/chamfer-section'
+import { SketchView } from '../../viewport/SketchView'
+import { chamferDepthOf, chamferSectionValues, isLoopEdge, wallSectionValues } from './chamfer-view'
+import { warningLabels, warningView } from './DesignInspector'
+import styles from './Design.module.css'
+import own from './ChamferInspector.module.css'
+import list from './EdgeBreakInspector.module.css'
+import { CutField } from './CutField'
+import { edgeCandidates, edgeRows, targetArgs, targetOn, targetsOf } from './edge-break-view'
+import { operationUnits, warningFeatureField } from './feature-view'
+import { NameField } from './NameField'
+import { placeErrors, refusalText, type FieldError } from './OperationFields'
+import { defaultUnit, dfmNames, quantityOf, type DesignPart } from './model'
+import { useCommand, useDesignSelection, type DesignWarnings } from './useDesign'
+
+/**
+ * An edge row's remove (×): the Field's control, named by its own label ("Remove Pocket 2 ·
+ * rim"), not by the row's (the Field's `aria-labelledby` is not passed on).
+ */
+function RemoveEdge({
+  label,
+  onRemove,
+  id,
+  'aria-describedby': describedBy,
+}: FieldControlProps & { label: string; onRemove: () => void }): React.JSX.Element {
+  return (
+    <IconButton
+      id={id}
+      aria-describedby={describedBy}
+      label={label}
+      icon={<Icon name="close" size="sm" />}
+      onClick={onRemove}
+    />
+  )
+}
+
+const t = chamferMessages
+const e = chamferMessages.edgeBreak
+const m = designMessages
+
+type ChamferDTO = Extract<OperationDTO, { kind: 'chamfer' }>
+
+/** The sizes' fields; every other finding goes to its edge's row or under Findings. */
+const SIZE_FIELDS = new Set(['width', 'angle', 'cornerLift'])
+
+export function EdgeBreakInspector({
+  part,
+  feature,
+  warnings,
+}: {
+  part: DesignPart
+  feature: FeatureDTO
+  warnings: DesignWarnings
+}): React.JSX.Element {
+  const call = useCommand()
+  const [, select] = useDesignSelection()
+  const cancelGesture = useCancelGesture()
+  const [summary, setSummary] = useState<AppErrorData | undefined>(undefined)
+  const [errors, setErrors] = useState<FieldError[]>([])
+  const units = part.units
+
+  const q = (k: string) => quantityOf(feature[k] as QuantityDTO)
+  const unit = operationUnits(part).find((u) => u.id === feature.id)
+  const owned = unit?.kind === 'feature' ? unit.ops : []
+  const ownedIds = new Set([feature.id, ...owned.map((o) => o.id)])
+  const targets = targetsOf(feature)
+  const rows = edgeRows(part.dto, feature, units)
+  const candidates = edgeCandidates(part.dto, feature, units)
+  const edgeOps = targets.flatMap((x) => part.dto.operations.filter((o) => o.id === x.edgeOf))
+  const general = edgeOps.some(isLoopEdge)
+
+  const findings = warnings.warnings.filter((w) => ownedIds.has(w.operation))
+  /** The field a finding shows at: a size field, `targets.<i>` (its edge's row) or undefined. */
+  const fieldOf = (w: DfmWarning): string | undefined => {
+    if (w.operation === feature.id) {
+      const i = /^targets\.(\d+)/.exec(w.parameter ?? '')?.[1]
+      return i === undefined ? w.parameter : `targets.${i}`
+    }
+    const op = owned.find((o) => o.id === w.operation)
+    if (op === undefined) return undefined
+    const mapped = w.parameter === undefined ? undefined : warningFeatureField(feature, op, w)
+    if (mapped !== undefined && SIZE_FIELDS.has(mapped)) return mapped
+    // an owned chamfer's other findings (its tool, its reach, corners) at its edge's row
+    const i = targets.findIndex((x) => op.featureRole === `edge${x.n}`)
+    return i < 0 ? undefined : `targets.${i}`
+  }
+  const placed = (w: DfmWarning) => {
+    const f = fieldOf(w)
+    return f !== undefined && (SIZE_FIELDS.has(f) || f.startsWith('targets.'))
+  }
+  const unplaced = findings.filter((w) => !placed(w))
+
+  const update = async (args: Record<string, unknown>, path: string, gesture?: string) => {
+    const r = await call(
+      'design.edgeBreak.update',
+      { partId: part.dto.id, featureId: feature.id, ...args },
+      gesture === undefined ? undefined : { gesture },
+    )
+    if (r.ok) {
+      setErrors([])
+      setSummary(undefined)
+      return
+    }
+    const at = placeErrors(r.error, path)
+    setErrors(at.errors)
+    setSummary(at.summary)
+  }
+
+  const messagesAt = (path: string): FieldMessage[] => [
+    ...errors
+      .filter((x) => x.path === path || x.path.startsWith(`${path}.`))
+      .map((x, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: x.text })),
+    ...findings
+      .filter((w) => fieldOf(w) === path)
+      .map((w): FieldMessage => ({
+        id: `${w.code}:${w.operation}:${path}`,
+        severity: dfmMessages.tier(w),
+        title: dfmMessages.title(w),
+        text: dfmMessages.text(w, units, dfmNames(part.dto)),
+      })),
+  ]
+
+  const width = q('width')?.canonical
+  const angle = q('angle')?.canonical
+  const depthValue = (() => {
+    if (width === undefined || angle === undefined) return undefined
+    const parsed = Quantity.parse(
+      lengthSource(chamferDepthOf(width, angle), units),
+      fieldContext('length', units),
+    )
+    return parsed.isOk() ? parsed.unwrap() : undefined
+  })()
+
+  // the section of its first chamfer: the same bevel on every edge (a round or a wall section)
+  const first = owned.find((o): o is ChamferDTO => o.kind === 'chamfer')
+  const values = first === undefined ? undefined : chamferSectionValues(part, first)
+  const wall =
+    first !== undefined && values === undefined ? wallSectionValues(part, first) : undefined
+  const sketch =
+    values !== undefined
+      ? chamferSection(values, units)
+      : wall !== undefined
+        ? wallChamferSection(wall, units)
+        : undefined
+
+  const setTargets = (next: ReturnType<typeof targetArgs>, path: string) =>
+    void update({ targets: next }, path)
+  const removeTarget = (i: number) =>
+    setTargets(
+      targetArgs(targets).filter((_, k) => k !== i),
+      'targets',
+    )
+  const addTarget = (edgeOf: string) => {
+    const edge = part.dto.operations.find((o) => o.id === edgeOf)
+    if (edge !== undefined) setTargets([...targetArgs(targets), targetOn(edge)], 'targets')
+  }
+
+  return (
+    <div className={styles['inspector']}>
+      <PanelHeader title={feature.name} itemId={feature.id} />
+      <div className={styles['fields']}>
+        {summary ? (
+          <ErrorMessage
+            error={summary}
+            title={m.inspector.commandFailed}
+            message={refusalText(summary, part.dto)}
+          />
+        ) : null}
+        <NameField
+          label={m.inspector.name}
+          name={feature.name}
+          onCommit={(name) => void update({ name }, 'name')}
+        />
+        <CutField part={part} id={feature.id} />
+
+        <InspectorGroup title={t.groups.chamfer}>
+          {sketch !== undefined ? (
+            <div className={own['section']}>
+              <SketchView sketch={sketch} />
+            </div>
+          ) : null}
+          <div data-feature-field="width">
+            <QuantityInput
+              label={t.width}
+              kind="length"
+              defaultUnit={defaultUnit('length', units)}
+              value={q('width')}
+              stepKind="small"
+              stepKey="chamfer.width"
+              info={t.tips.width}
+              illustration={<FieldIcon name="length" />}
+              onCommit={(v: Quantity, gesture?: string) =>
+                void update({ width: v.source }, 'width', gesture)
+              }
+              onCancelGesture={cancelGesture}
+              messages={messagesAt('width')}
+            />
+          </div>
+          <div data-feature-field="depth">
+            <QuantityInput
+              label={t.depth}
+              kind="length"
+              defaultUnit={defaultUnit('length', units)}
+              value={depthValue}
+              stepKind="depth"
+              stepKey="chamfer.depth"
+              info={t.tips.depth}
+              illustration={<FieldIcon name="depth" />}
+              onCommit={(v: Quantity, gesture?: string) =>
+                void update({ depth: v.source }, 'depth', gesture)
+              }
+              onCancelGesture={cancelGesture}
+              messages={messagesAt('depth')}
+            />
+          </div>
+          <div data-feature-field="angle">
+            <QuantityInput
+              label={t.angle}
+              kind="angle"
+              defaultUnit={defaultUnit('angle', units)}
+              value={q('angle')}
+              stepKind="angle"
+              stepKey="chamfer.angle"
+              info={t.tips.angle}
+              illustration={<FieldIcon name="chamfer" />}
+              onCommit={(v: Quantity, gesture?: string) =>
+                void update({ angle: v.source }, 'angle', gesture)
+              }
+              onCancelGesture={cancelGesture}
+              messages={messagesAt('angle')}
+            />
+          </div>
+          {general ? (
+            <div data-feature-field="cornerLift">
+              <Field
+                label={t.cornerLift}
+                kind="toggle"
+                messages={messagesAt('cornerLift')}
+                info={t.tips.cornerLift}
+              >
+                <Switch
+                  label={t.cornerLift}
+                  hideLabel
+                  checked={feature['cornerLift'] === true}
+                  onCheckedChange={(cornerLift) => void update({ cornerLift }, 'cornerLift')}
+                />
+              </Field>
+            </div>
+          ) : null}
+        </InspectorGroup>
+
+        <InspectorGroup
+          title={e.groups.edges}
+          info={t.tips.edges}
+          meta={rows.length === 0 ? undefined : e.edges(rows.length)}
+        >
+          <ul className={list['edges']} aria-label={e.groups.edges} data-feature-field="targets">
+            {rows.map((row, i) => (
+              <li key={row.n} className={list['edge']} data-edge-of={row.edgeOf}>
+                <Field
+                  label={row.label}
+                  kind="toggle"
+                  messages={messagesAt(`targets.${i}`)}
+                  className={[list['edgeField'], row.chamferId === undefined ? list['notCut'] : '']
+                    .join(' ')
+                    .trim()}
+                >
+                  <RemoveEdge label={e.removeEdge(row.label)} onRemove={() => removeTarget(i)} />
+                </Field>
+              </li>
+            ))}
+          </ul>
+          <Field label={e.addEdge} messages={messagesAt('targets')} info={t.tips.addEdge}>
+            <Select
+              key={targets.map((x) => x.n).join(',')}
+              options={candidates}
+              placeholder={candidates.length === 0 ? e.addEdgeNone : e.addEdge}
+              disabled={candidates.length === 0}
+              onValueChange={addTarget}
+            />
+          </Field>
+        </InspectorGroup>
+
+        {unplaced.length > 0 ? (
+          <InspectorGroup title={m.features.findings}>
+            <WarningList
+              labels={warningLabels}
+              items={unplaced.map((w) => warningView(w, part, undefined, select))}
+            />
+          </InspectorGroup>
+        ) : null}
+      </div>
+    </div>
+  )
+}

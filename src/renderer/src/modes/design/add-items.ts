@@ -15,7 +15,7 @@ const f = designMessages.features
 
 /** An operation kind Add makes from the stock (not a chamfer: it needs an edge). */
 export type AddKind = Exclude<OperationKind, 'chamfer'>
-export type AddItemId = AddKind | 'hole' | 'pattern' | 'engraving' | 'joint' | 'plane'
+export type AddItemId = AddKind | 'chamfer' | 'hole' | 'pattern' | 'engraving' | 'joint' | 'plane'
 /** Where Add items are offered. */
 export type AddSurface = 'menu' | 'empty' | 'face'
 
@@ -35,6 +35,8 @@ export const ADD_ITEMS: readonly AddItem[] = [
   { id: 'drilling', group: 'operations', icon: 'drilling', command: 'design.drilling.add' },
   { id: 'line', group: 'operations', icon: 'groove', command: 'design.line.add' },
   { id: 'hole', group: 'features', icon: 'hole-counterbore', command: 'design.hole.add' },
+  // EB2 (proposal-edge-finishes.md § Entry points): an edge break, its edges added in its inspector
+  { id: 'chamfer', group: 'features', icon: 'chamfer', command: 'design.edgeBreak.add' },
   { id: 'pattern', group: 'features', icon: 'pattern', command: 'design.pattern.add' },
   { id: 'engraving', group: 'features', icon: 'engraving', command: 'design.engraving.add' },
   // DF185 (layer-joints.md § UI): one folded tool adds it
@@ -49,7 +51,11 @@ export const ADD_EXCEPTIONS: Readonly<
 > = {
   menu: {},
   // DF185: a layer joint runs along the cut-out profile, which an empty part does not have
-  empty: { joint: 'needs a cut-out profile, which an empty part does not have' },
+  empty: {
+    // EB2: a chamfer breaks edges of earlier operations
+    chamfer: 'breaks edges of operations, which an empty part does not have',
+    joint: 'needs a cut-out profile, which an empty part does not have',
+  },
   // DF185: its face follows the outline (ridge) or is the opposite one (groove), not a selection
   face: { joint: "takes the outline's face or the opposite one, not the selected face" },
 }
@@ -58,8 +64,8 @@ export const ADD_EXCEPTIONS: Readonly<
 export const NOT_ADDED: Readonly<Record<string, string>> = {
   'design.part.add': 'the Stock dialog and the part menu (New part…)',
   'design.shape.add': 'the Shapes dialog and the Shape Editor',
-  'design.chamfer.add': 'needs an edge: the row menu of a drilling, pocket or profile',
-  'design.edgeBreak.add': 'no UI before EB2 (proposal-edge-finishes.md): agents only',
+  'design.chamfer.add':
+    'a single plain chamfer: Chamfer in the row menu of a Clones source; elsewhere the UI adds edge breaks (Add › Chamfer, row menu Chamfer)',
   'design.clones.add': 'repeats a selection: Make Clones… in the row menu',
 }
 
@@ -117,6 +123,7 @@ export function planeRefusal(id: AddItemId, face: SelectedFace | undefined): str
 
 /** Runs the item through `useAddOperation` (on the selected face, if any). */
 export function runAddItem(add: AddOperation, id: AddItemId): Promise<void> {
+  if (id === 'chamfer') return add.addChamfer()
   if (id === 'hole') return add.addHole()
   if (id === 'pattern') return add.addPattern()
   if (id === 'engraving') return add.addEngraving()

@@ -206,7 +206,7 @@ export const designMessages = {
     pocket: 'Clears the area inside a shape down to a depth.',
     drilling: 'Drills round holes, blind or through.',
     profile: 'Cuts along a shape’s outline: around it, inside it or on the line.',
-    chamfer: 'Bevels the top edge of a drilling or round pocket.',
+    chamfer: 'Bevels edges of one face with one size: rims, outlines, holes.',
     line: 'Engraves grooves along shapes with a V-bit, at a constant or changing depth.',
     hole: 'A hole for a screw or bolt: simple, counterbored or countersunk (also in a recess), sized from the fastener.',
     pattern: 'Many copies of a cell laid on a lattice over a face, cut as one pocket.',
@@ -868,7 +868,8 @@ export const designMessages = {
     readOnly: (featureName: string, kindLabel: string) =>
       `Part of ${featureName}: change it in the ${kindLabel.toLowerCase()}.`,
     fixIn: (featureName: string) => `Fix in ${featureName}`,
-    kindLabel: (kind: string) => ({ hole: 'Bolt hole', clones: 'Clones' })[kind] ?? kind,
+    kindLabel: (kind: string) =>
+      ({ hole: 'Bolt hole', clones: 'Clones', edgeBreak: 'Chamfer' })[kind] ?? kind,
     /** The minimal feature inspector until the kind's own (hole: U2). */
     /** RL10: a label over the generic feature's facts; `placeholderHint` is its (i). */
     placeholder: 'Read-only here',

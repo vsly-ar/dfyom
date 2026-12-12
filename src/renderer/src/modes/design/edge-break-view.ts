@@ -1,0 +1,158 @@
+// Pure helpers of the edge break UI (proposal-edge-finishes.md EB2): an edge break's Edges list
+// (one row per target, named by its edge, "Pocket 2 · rim"), the operations its Add operation
+// dropdown offers (eligible edges on its face that no chamfer breaks yet), the edge breaks a row's
+// "Add to ▸" lists, the args that add one more target, and the args that turn a plain chamfer
+// into an edge break (Make edge break).
+// Doc: docs/conventions/ui.md#edge-break-inspector-eb2, docs/plans/proposal-edge-finishes.md#ui
+import type { FeatureDTO } from '../../../../core/design/feature.dto'
+import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
+import type { UnitSystem } from '../../../../core/project/document'
+import { STOCK_TOP } from '../../../../core/design/surfaces'
+import { chamferMessages } from '../../messages/chamfer'
+import { bottomEdgeFaceDto, edgeLabel, isChamferEdge, isWallEdge } from './chamfer-view'
+import { itemName } from './model'
+
+type ChamferDTO = Extract<OperationDTO, { kind: 'chamfer' }>
+
+/** One stored target (`edgeBreak.ts` `EdgeBreakTarget`) as the record holds it. */
+export interface TargetDTO {
+  readonly n: number
+  readonly edgeOf: string
+  readonly loops?: readonly number[]
+  readonly edgeSide?: 'left' | 'right'
+}
+
+/** The target as `design.edgeBreak.update { targets }` takes it (the list is replaced). */
+export type TargetArg = Omit<TargetDTO, 'n'>
+
+export const isEdgeBreak = (f: FeatureDTO | undefined): f is FeatureDTO => f?.kind === 'edgeBreak'
+
+/** The stored targets of an edge break. */
+export const targetsOf = (f: FeatureDTO): readonly TargetDTO[] =>
+  (f['targets'] as TargetDTO[] | undefined) ?? []
+
+/** The targets as update args, without their numbers (the core keeps them per edge). */
+export const targetArgs = (targets: readonly TargetDTO[]): TargetArg[] =>
+  targets.map(({ n: _n, ...t }) => t)
+
+/** The faces an operation's edge lies on: its own, and a through profile's bottom (E4b). */
+export function edgeFaces(edge: OperationDTO): string[] {
+  const bottom = bottomEdgeFaceDto(edge)
+  return [edge.on ?? STOCK_TOP, ...(bottom === undefined ? [] : [bottom])]
+}
+
+/** One row of the Edges list. */
+export interface EdgeRow {
+  readonly n: number
+  readonly edgeOf: string
+  /** "Pocket 2 · rim"; an operation the part no longer has: its last name or "Unknown operation". */
+  readonly label: string
+  /** The owned chamfer cutting it; undefined while the target expands to nothing. */
+  readonly chamferId: string | undefined
+}
+
+/** The Edges list of `feature`, in target order. */
+export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem): EdgeRow[] {
+  return targetsOf(feature).map((t) => {
+    const edge = part.operations.find((o) => o.id === t.edgeOf)
+    const chamferId = `${feature.id}_edge${t.n}`
+    return {
+      n: t.n,
+      edgeOf: t.edgeOf,
+      label: edge === undefined ? itemName(part, t.edgeOf) : edgeLabel(edge, units),
+      chamferId: part.operations.some((o) => o.id === chamferId) ? chamferId : undefined,
+    }
+  })
+}
+
+/** Whether a chamfer other than `feature`'s already breaks `edge` on `face`. */
+function brokenElsewhere(part: PartDTO, edge: string, face: string, feature?: string): boolean {
+  return part.operations.some(
+    (o) =>
+      o.kind === 'chamfer' &&
+      o.edgeOf === edge &&
+      (o.on ?? STOCK_TOP) === face &&
+      (feature === undefined || o.featureId !== feature),
+  )
+}
+
+/**
+ * The operations the Add operation dropdown offers (EB2): every chamfer edge (a drilling, pocket,
+ * outside / inside profile, groove) on the edge break's face, not its own chamfers, not a target
+ * already and not broken by another chamfer there; an edge break without targets takes edges of
+ * any face (its first one sets the face). In design order, labelled as the Edge field does.
+ */
+export function edgeCandidates(
+  part: PartDTO,
+  feature: FeatureDTO,
+  units: UnitSystem,
+): { value: string; label: string }[] {
+  const targets = targetsOf(feature)
+  const taken = new Set(targets.map((t) => t.edgeOf))
+  return part.operations
+    .filter((o) => {
+      if (!isChamferEdge(o) || o.featureId === feature.id || taken.has(o.id)) return false
+      const face = targets.length === 0 ? (o.on ?? STOCK_TOP) : (feature.on ?? STOCK_TOP)
+      if (!edgeFaces(o).includes(face)) return false
+      return !brokenElsewhere(part, o.id, face, feature.id)
+    })
+    .map((o) => ({ value: o.id, label: edgeLabel(o, units) }))
+}
+
+/**
+ * A new target on `edge`: a groove keeps its left side until the user picks (as the row menu's
+ * Chamfer, DF147 SL4).
+ */
+export const targetOn = (edge: OperationDTO): TargetArg =>
+  isWallEdge(edge) ? { edgeOf: edge.id, edgeSide: 'left' } : { edgeOf: edge.id }
+
+/**
+ * The edge breaks a row's "Add to ▸" offers for `edge`: those on a face its edge lies on (or with
+ * no targets yet) that do not break it already, when no other chamfer breaks it there.
+ */
+export function edgeBreaksFor(part: PartDTO, edge: OperationDTO): FeatureDTO[] {
+  const faces = edgeFaces(edge)
+  return (part.features ?? []).filter((f) => {
+    if (!isEdgeBreak(f)) return false
+    const targets = targetsOf(f)
+    if (targets.some((t) => t.edgeOf === edge.id)) return false
+    const face = targets.length === 0 ? (edge.on ?? STOCK_TOP) : (f.on ?? STOCK_TOP)
+    return faces.includes(face) && !brokenElsewhere(part, edge.id, face, f.id)
+  })
+}
+
+/**
+ * "Make edge break" applies to a chamfer of its own (no feature's, no pattern's), not stepped
+ * (F7: an edge break has no stepdown) and not a split piece's (`sourceEdge`).
+ */
+export const isPlainChamfer = (op: OperationDTO): op is ChamferDTO =>
+  op.kind === 'chamfer' &&
+  op.featureId === undefined &&
+  op.stepdown === undefined &&
+  op.sourceEdge === undefined
+
+/**
+ * The `design.edgeBreak.add` args equal to plain chamfer `c` (EBQ8 Make edge break): its sizes
+ * as entered (an expression stays one), corner lift, face and its edge as the one target.
+ */
+export function edgeBreakOfChamfer(c: ChamferDTO): Record<string, unknown> {
+  return {
+    width: c.width.source,
+    angle: c.angle.source,
+    ...(c.cornerLift === true ? { cornerLift: true } : {}),
+    on: c.on ?? STOCK_TOP,
+    targets: [
+      {
+        edgeOf: c.edgeOf,
+        ...(c.loops === undefined ? {} : { loops: [...c.loops] }),
+        ...(c.edgeSide === undefined ? {} : { edgeSide: c.edgeSide }),
+      },
+    ],
+  }
+}
+
+/** The navigator row's read-out: "3 edges"; "No edges" while it has none. */
+export function edgeBreakReadout(feature: FeatureDTO): string {
+  const n = targetsOf(feature).length
+  return n === 0 ? chamferMessages.edgeBreak.noEdges : chamferMessages.edgeBreak.edges(n)
+}

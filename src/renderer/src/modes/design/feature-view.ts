@@ -18,6 +18,7 @@ import { ERROR_CODES } from '../../../../shared/errors/codes'
 import { designMessages } from '../../messages/design'
 import { dfmMessages } from '../../messages/dfm'
 import { itemName, pendingApply, quantityOf, surfaceLabel, type DesignPart } from './model'
+import { edgeBreakReadout } from './edge-break-view'
 
 /** One row of the operation list: a plain operation or a feature with its span. */
 export type OperationUnit = OperationRowUnit | FeatureUnit
@@ -87,6 +88,27 @@ function blockUnits(
  * loaded part (core `featureSpan`); without it (a record that does not load) owned blocks only.
  */
 export function operationUnits(part: Pick<DesignPart, 'dto' | 'loaded'>): OperationUnit[] {
+  const units = spannedUnits(part)
+  // EB2: an edge break without chamfers (no targets, or none eligible) owns no operations: its
+  // row sits at the end of the design order, where its empty block is (core `mayOwnNone`)
+  const listed = new Set(units.map((u) => u.id))
+  const end = part.dto.operations.length
+  for (const feature of part.dto.features ?? [])
+    if (feature.kind === 'edgeBreak' && !listed.has(feature.id))
+      units.push({
+        kind: 'feature',
+        id: feature.id,
+        feature,
+        ops: [],
+        nested: [],
+        start: end,
+        ownedStart: end,
+        end,
+      })
+  return units
+}
+
+function spannedUnits(part: Pick<DesignPart, 'dto' | 'loaded'>): OperationUnit[] {
   const ops = part.dto.operations
   const features = part.dto.features ?? []
   const l = part.loaded
@@ -389,6 +411,8 @@ export function featureReadout(feature: FeatureDTO, instances?: number): string 
     return [String(feature['side']), source(feature['width']), source(feature['angle'])]
       .filter((x) => x !== undefined)
       .join(' · ')
+  // EB2: the edge count ("3 edges")
+  if (feature.kind === 'edgeBreak') return edgeBreakReadout(feature)
   if (feature.kind === 'hole') {
     const type = HOLE_TYPES[String(feature['type'])] ?? String(feature['type'])
     const fastener = typeof feature['fastener'] === 'string' ? feature['fastener'] : undefined

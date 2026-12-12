@@ -57,6 +57,7 @@ import {
 import { draftOpenFor, parseInstanceId } from './clones-view'
 import { clonesItems } from './operation-icon'
 import { HoleInspector } from './HoleInspector'
+import { EdgeBreakInspector } from './EdgeBreakInspector'
 import { PatternInspector } from './PatternInspector'
 import { EngravingInspector } from './EngravingInspector'
 import { JointInspector } from './JointInspector'
@@ -286,6 +287,7 @@ function featureInspector(
   if (feature.kind === 'pattern') return <PatternInspector key={feature.id} {...props} />
   if (feature.kind === 'engraving') return <EngravingInspector key={feature.id} {...props} />
   if (feature.kind === 'joint') return <JointInspector key={feature.id} {...props} />
+  if (feature.kind === 'edgeBreak') return <EdgeBreakInspector key={feature.id} {...props} />
   return <FeatureInspector key={feature.id} {...props} />
 }
 

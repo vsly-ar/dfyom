@@ -47,6 +47,7 @@ export function featureIcon(feature: Pick<FeatureDTO, 'kind'> & Record<string, u
   if (feature.kind === 'pattern') return 'pattern'
   if (feature.kind === 'engraving') return 'engraving'
   if (feature.kind === 'joint') return 'layer-joint'
+  if (feature.kind === 'edgeBreak') return 'chamfer'
   if (feature.kind !== 'hole') return 'design'
   return feature['type'] === 'counterbore'
     ? 'hole-counterbore'
