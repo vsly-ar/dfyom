@@ -687,6 +687,12 @@ export interface RunState {
   closeFile(): void
   refreshRecentFiles(): Promise<void>
   setPlan(planId: string | undefined): void
+  /**
+   * Hardening DF611: the settings check of the open serial connection again (`run.settings.check`),
+   * after the plan's machine copy changed (`plan.libraryItem.update`, a draft plan following the
+   * library on Apply); no-op without a check (docs/modes/run-machine.md#settings-check).
+   */
+  recheckSettings(): void
   /** DF128: opens the Go to dialog on a frame, with that axis' field focused. */
   openGoTo(request: GoToRequest): void
   closeGoTo(): void
@@ -1429,6 +1435,7 @@ export function createRunStore(
           void recheckSettings()
         }
       },
+      recheckSettings: () => void recheckSettings(),
       setMachine: (machineId) => set({ machineId }),
       setSetup: (setupId) =>
         set((s) =>
@@ -2316,11 +2323,14 @@ export function createRunStore(
    * DF87: the settings check again (`run.settings.check`) after a library change, so a machine
    * fixed in the Library clears the warning without reconnecting (docs/modes/run-machine.md#settings-check).
    */
+  let recheckSeq = 0
   const recheckSettings = async (): Promise<void> => {
     const against = checkedAgainst
     if (against === undefined || store.getState().settingsCheck === undefined) return
+    // DF611: a library change and the plan copy's update re-ask back to back; the last one wins
+    const seq = ++recheckSeq
     const r = await bridge.call('run.settings.check', against)
-    if (!r.ok || checkedAgainst !== against) return
+    if (!r.ok || checkedAgainst !== against || seq !== recheckSeq) return
     const check = (r.value as { settingsCheck?: SettingsCheck }).settingsCheck
     if (check !== undefined) store.setState({ settingsCheck: check })
   }
