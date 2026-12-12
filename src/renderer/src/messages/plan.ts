@@ -1578,8 +1578,8 @@ export const planMessages = {
           more: { article: 'pass-strategy', anchor: 'pattern-and-rows' },
         },
         axis: {
-          what: 'The axis facing rows follow; along the long side of the stock means fewer turns.',
-          typical: 'X, along the length (default)',
+          what: 'The machine axis facing rows follow, whatever the setup’s rotation; along the long side of the stock means fewer turns.',
+          typical: 'The axis along the stock’s length (default)',
           more: { article: 'pass-strategy', anchor: 'pattern-and-rows' },
         },
         overshoot: {
@@ -1738,7 +1738,7 @@ export const planMessages = {
           more: PLAN_ARTICLES.decorPitch,
         },
         angle: {
-          what: 'Direction of the rows or strokes from the X axis; a spiral’s start, a radial’s first ray.',
+          what: 'Direction of the rows or strokes from the machine X axis, whatever the setup’s rotation; a spiral’s start, a radial’s first ray.',
           typical: 'Raster 0° · crosshatch 45°',
           more: PLAN_ARTICLES.decorAngle,
         },
@@ -1778,12 +1778,12 @@ export const planMessages = {
           more: PLAN_ARTICLES.decor,
         },
         centreX: {
-          what: 'Where the pattern’s centre lies, along X from the middle of the area.',
+          what: 'Where the pattern’s centre lies, along machine X from the middle of the area.',
           typical: '0 mm (the middle)',
           more: PLAN_ARTICLES.decorCentre,
         },
         centreY: {
-          what: 'Where the pattern’s centre lies, along Y from the middle of the area.',
+          what: 'Where the pattern’s centre lies, along machine Y from the middle of the area.',
           typical: '0 mm (the middle)',
           more: PLAN_ARTICLES.decorCentre,
         },

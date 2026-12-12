@@ -13,6 +13,7 @@ import type { DerivedPass, DecorType, PassOfType } from '../../plan/passes/model
 import { contactRadius } from '../decorative'
 import { facingRegion, keepOutRegion, regionFacingArea } from '../keep-out'
 import type { GeneratorRequest } from '../request'
+import { faceAngleOf, faceVectorOf } from '../wcs'
 import { cutting, WHERE, type RequestContext } from './context'
 
 export function decorRequest(
@@ -64,6 +65,13 @@ export function decorRequest(
   if (kept.isErr()) return Err(kept.unwrapErr())
   const area = port.offset(kept.unwrap()?.region ?? material.unwrap(), inset)
   if (area.isErr()) return Err(area.unwrapErr())
+  // DF671: angles from X and the centre's X/Y offset are the machine's; the generator works in
+  // the face frame, which the setup's turn takes onto the machine
+  const rotation = wcs?.rotation ?? 0
+  const centre =
+    s.centreX === undefined && s.centreY === undefined
+      ? undefined
+      : faceVectorOf([s.centreX ?? 0, s.centreY ?? 0], rotation)
   return cutting(pass.feeds, ['spindleSpeed', 'feedRate', 'plungeRate'], ctx.id).map(
     (c): GeneratorRequest => ({
       kind: 'decor',
@@ -78,15 +86,14 @@ export function decorRequest(
             depthMax: s.depthMax,
             depthMin: s.depthMin,
             pitch: s.pitch,
-            angle: s.angle,
-            ...(s.angle2 === undefined ? {} : { angle2: s.angle2 }),
+            angle: faceAngleOf(s.angle, rotation),
+            ...(s.angle2 === undefined ? {} : { angle2: faceAngleOf(s.angle2, rotation) }),
             ...(s.strokeLength === undefined ? {} : { strokeLength: s.strokeLength }),
             ...(s.strokeMin === undefined ? {} : { strokeMin: s.strokeMin }),
             ...(s.overlap === undefined ? {} : { overlap: s.overlap }),
             ...(s.variation === undefined ? {} : { variation: s.variation }),
             // PW15
-            ...(s.centreX === undefined ? {} : { centreX: s.centreX }),
-            ...(s.centreY === undefined ? {} : { centreY: s.centreY }),
+            ...(centre === undefined ? {} : { centreX: centre[0], centreY: centre[1] }),
             ...(s.waves === undefined ? {} : { waves: s.waves }),
             ...(s.hub === undefined ? {} : { hub: s.hub }),
             ...(s.spot === undefined ? {} : { spot: s.spot }),

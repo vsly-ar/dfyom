@@ -12,6 +12,7 @@ import type { FacingOperation, FacingWindow } from '../model'
 import type { Machine } from '../../library/machine'
 import type { PlanOperationInput } from '../../plan/inputs'
 import { faceWindow, setupSize, setupWindow, type ClipAxes } from '../facing-clip'
+import { faceAxisOf } from '../wcs'
 import { floorCutting, milling, single, type RequestContext } from './context'
 import { floorOf, paramsOf } from './params'
 import { flatAgainstTruth, slopedOf, slopeRoughRequest } from './slope'
@@ -186,7 +187,8 @@ function facingOf(
               operation,
               strategy: {
                 pattern: s.pattern,
-                axis: s.axis,
+                // DF671: the rows' axis is the machine's; the generator works in the face frame
+                axis: faceAxisOf(s.axis, wcs?.rotation ?? 0),
                 overshoot: s.overshoot,
                 direction: s.direction,
                 ...(window === undefined ? {} : { window }),

@@ -45,7 +45,7 @@ import { setupFindings, setupRotation } from './setups'
 import { setupPosedSize } from './posed-size'
 import type { SetupDTO } from './plan.dto'
 import type { Machine } from '../library/machine'
-import { clipShortfall, rowsAlongAxis, setupWindow } from '../toolpath/facing-clip'
+import { clipShortfall, setupWindow } from '../toolpath/facing-clip'
 import { bothAxesFinding, freesProfileInTile, isTileAid, tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
 import { planFaceWaste, planThroughDepths } from './through'
@@ -303,6 +303,8 @@ export function evaluateOperation(
     preset,
     ...(pitchCap.isSome() ? { helixPitchCap: pitchCap.unwrap() } : {}),
     ...(settings.floor === true ? { floor: true } : {}),
+    // DF671: a facing's default rows follow the stock's length on the machine
+    rotation: setupRotation(setup ?? setupOf(plan, op.id)),
   }
   const markDepth =
     aid?.kind === 'witnessMark'
@@ -909,7 +911,8 @@ export function facingClipFindings(
     window,
     sizes,
     { flatRadius, step: Math.min(stepover, 2 * flatRadius) },
-    rowsAlongAxis(st.axis, setupRotation(setup)),
+    // DF671: the resolved axis is already the machine's
+    st.axis,
   ).map((f) => {
     const A = f.axis.toUpperCase()
     const parts = [

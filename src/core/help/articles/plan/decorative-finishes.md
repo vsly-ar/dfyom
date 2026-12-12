@@ -44,7 +44,7 @@ Left empty, the texture follows the tool: rows 1.3 × the half width of the deep
 
 ## Raster and crosshatch
 
-A raster is parallel rows at the **Angle** from the X axis, cut back and forth. A crosshatch adds a second set of rows at the **Second angle** (default: the angle + 90°).
+A raster is parallel rows at the **Angle** from the machine's X axis (whatever the setup's rotation), cut back and forth. A crosshatch adds a second set of rows at the **Second angle** (default: the angle + 90°).
 
 ## Spiral
 
@@ -56,7 +56,7 @@ A radial is a sunburst: straight rays from the centre out past the edge, the fir
 
 ## Centre
 
-A spiral's and a radial's centre is the middle of the area (the middle of its bounds). **Centre X** and **Centre Y** move it from there along the face's X and Y.
+A spiral's and a radial's centre is the middle of the area (the middle of its bounds). **Centre X** and **Centre Y** move it from there along the machine's X and Y.
 
 ## Perlée
 

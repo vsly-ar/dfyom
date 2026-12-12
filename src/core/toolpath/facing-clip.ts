@@ -122,9 +122,3 @@ export function clipShortfall(
   }
   return out
 }
-
-/** The machine axis a facing's rows run along (`axis` is the face frame's; a quarter turn swaps). */
-export function rowsAlongAxis(axis: 'x' | 'y', rotation: WcsRotation): Axis {
-  const quarter = rotation === 90 || rotation === 270
-  return quarter ? (axis === 'x' ? 'y' : 'x') : axis
-}

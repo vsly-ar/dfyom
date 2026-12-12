@@ -14,7 +14,7 @@ Typical: climb.
 
 ## Pattern and rows
 
-On a facing, **Zigzag** cuts in both directions and **One way** cuts in one direction and returns above the stock. **Rows along** sets the axis the rows run along, X or Y.
+On a facing, **Zigzag** cuts in both directions and **One way** cuts in one direction and returns above the stock. **Rows along** sets the machine axis the rows run along, X or Y, whatever the setup's rotation; by default the axis the stock's length lies on.
 
 Typical: zigzag, stepover 0.75 × the tool diameter.
 

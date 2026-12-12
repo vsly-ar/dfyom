@@ -6,7 +6,6 @@ import {
   CLIP_MARGIN,
   clipShortfall,
   faceWindow,
-  rowsAlongAxis,
   setupSize,
   setupWindow,
   type ClipMachine,
@@ -193,11 +192,5 @@ describe('generateFacing with a work-area window', () => {
     const e = extent(tp)
     expect(e.lo[0]).toBeGreaterThanOrEqual(5 - 1e-6)
     expect(e.hi[0]).toBeLessThanOrEqual(95 + 1e-6)
-  })
-
-  it('rowsAlongAxis: a quarter turn swaps the machine axis the rows run along', () => {
-    expect(rowsAlongAxis('x', 0)).toBe('x')
-    expect(rowsAlongAxis('x', 90)).toBe('y')
-    expect(rowsAlongAxis('y', 270)).toBe('x')
   })
 })

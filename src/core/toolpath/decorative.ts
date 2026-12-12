@@ -67,7 +67,10 @@ export interface DecorStrategy {
   readonly depthMin: number
   /** Distance between rows (mm). */
   readonly pitch: number
-  /** Row direction (degrees from +X); crosshatch's second pass at `angle2`. */
+  /**
+   * Row direction (degrees from the face frame's +X; the request turns the user's machine angle,
+   * DF671); crosshatch's second pass at `angle2`.
+   */
   readonly angle: number
   readonly angle2?: number
   /** Texture: the longest stroke (mm) and the shortest as a share of it (0–1). */

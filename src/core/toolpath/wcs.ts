@@ -79,6 +79,37 @@ export function setupWcs(
   return { rotation, size: [face.length, face.width], ...(z === undefined ? {} : { zero: z }) }
 }
 
+/**
+ * Hardening DF671: what the user names X or Y in Plan means the machine's (the setup frame's,
+ * after the turn), while generators work in the face frame. These take such a value back into the
+ * face frame. Doc: docs/modes/plan-v0.2.md#machine-x-and-y-in-plan-df671
+ */
+export function faceAxisOf(axis: 'x' | 'y', rotation: WcsRotation): 'x' | 'y' {
+  return rotation === 90 || rotation === 270 ? (axis === 'x' ? 'y' : 'x') : axis
+}
+
+/** DF671: a direction in degrees from machine +X (counter-clockwise) in the face frame. */
+export function faceAngleOf(degrees: number, rotation: WcsRotation): number {
+  return rotation === 0 ? degrees : (((degrees - rotation) % 360) + 360) % 360
+}
+
+/** DF671: a machine-frame offset `[X, Y]` in the face frame (the turn undone, no shift). */
+export function faceVectorOf(v: Vec2, rotation: WcsRotation): Vec2 {
+  const [x, y] = v
+  switch (rotation) {
+    case 0:
+      return [x, y]
+    case 90:
+      // face (du, dv) → setup (−dv, du)
+      return [y, -x]
+    case 180:
+      return [-x, -y]
+    case 270:
+      // face (du, dv) → setup (dv, −du)
+      return [-y, x]
+  }
+}
+
 /** A face-frame point `[u, v]` in the setup frame (turned, not shifted). */
 function turn(p: Vec2, wcs: SetupWcs): Vec2 {
   const [L, W] = wcs.size

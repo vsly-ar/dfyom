@@ -346,6 +346,7 @@ export type CutDirection = 'climb' | 'conventional'
 
 export interface FacingStrategy {
   readonly pattern: 'zigzag' | 'oneWay'
+  /** The face frame's axis the rows run along (the request turns the user's machine axis, DF671). */
   readonly axis: 'x' | 'y'
   /** Tool edge past the stock edge (mm). */
   readonly overshoot: number

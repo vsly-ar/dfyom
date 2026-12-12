@@ -211,7 +211,7 @@ export const StrategyArgSchema = z
   .object({
     direction: clear(z.enum(DIRECTIONS)).describe('Default climb'),
     pattern: clear(z.enum(FACING_PATTERNS)).describe('Facing; default zigzag'),
-    axis: clear(z.enum(FACING_AXES)).describe('Facing; default x (along length)'),
+    axis: clear(z.enum(FACING_AXES)).describe("Facing: rows' machine axis; default along length"),
     overshoot: clear(Src).describe('Facing: tool edge past the stock edge; default 1 mm / 0.04"'),
     workAreaClip: clear(z.enum(WORK_AREA_CLIPS)).describe(
       'Facing: clip the toolpath to the work area on machine x, y or xy (a placed axis: its reach; else centred on the stock); default off',
@@ -280,7 +280,7 @@ export const StrategyArgSchema = z
       'Raster/crosshatch/spiral/radial: target scallop height, sets the pitch when no pitch; default 50 % (crosshatch, radial 80 %) of max depth. Fillet with a ball end mill: between its rings, default 0.02 mm',
     ),
     angle: clear(Src).describe(
-      'Decorative: row angle from X (spiral: its start, radial: the first ray); default 0°, crosshatch 45°',
+      'Decorative: row angle from machine X (spiral: its start, radial: the first ray); default 0°, crosshatch 45°',
     ),
     angle2: clear(Src).describe('Crosshatch: second angle; default angle + 90°'),
     strokeLength: clear(Src).describe('Texture: longest stroke; default 5 × contact radius'),
@@ -294,8 +294,8 @@ export const StrategyArgSchema = z
       'Decorative: random seed 0–999999; default from the pass id (same seed, same toolpath)',
     ),
     // PW15: spiral, radial, perlée, fluting; described in plan.pass.types only
-    centreX: clear(Src).describe('Spiral/radial: centre X from the area centre; default 0'),
-    centreY: clear(Src).describe('Spiral/radial: centre Y from the area centre; default 0'),
+    centreX: clear(Src).describe('Spiral/radial: centre machine X from the area centre; default 0'),
+    centreY: clear(Src).describe('Spiral/radial: centre machine Y from the area centre; default 0'),
     waves: clear(Src).describe('Spiral: depth waves per turn 0–72; default 0 (none)'),
     hub: clear(Src).describe('Radial: radius the longest rays start at; default 0'),
     spot: clear(Src).describe('Perlée: spot Ø; default 2 × tool Ø'),
@@ -538,6 +538,11 @@ export interface StrategyContext {
   readonly helixPitchCap?: number
   /** PW6: the operation has an enabled floor pass (its `floorAllowance` resolves). */
   readonly floor?: boolean
+  /**
+   * DF671: the setup's turn on the machine (absent: 0): a facing's default rows run along the
+   * machine axis the stock's length lies on.
+   */
+  readonly rotation?: 0 | 90 | 180 | 270
 }
 
 const mm = (
@@ -628,7 +633,8 @@ export function resolveStrategy(
         kind,
         direction,
         pattern: s.pattern ?? 'zigzag',
-        axis: s.axis ?? 'x',
+        // DF671: `axis` is the machine's; by default the rows follow the stock's length
+        axis: s.axis ?? (c.rotation === 90 || c.rotation === 270 ? 'y' : 'x'),
         overshoot: mm(s.overshoot).unwrapOr(DEF.overshoot[u]),
         ...(s.workAreaClip === undefined || s.workAreaClip === 'off'
           ? {}
