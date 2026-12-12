@@ -28,6 +28,10 @@ A through profile's edge has a top and a bottom: **Side** chooses one. The botto
 
 Sharp inside corners of a straight-sided edge stay round by the V-bit's tip. **Corner lift** raises the V-bit into each inside corner, so the bevels meet in a crisp mitre.
 
+## On
+
+**On** sets where the bevel is measured from. **Edge height** (the default) takes each edge's real height: under a facing, on a lower floor or along a slope, the bevel follows the edge. Pick a surface to measure every edge from it instead.
+
 ## Loops
 
 An edge with several loops (an outline with openings, a rim with [[island|islands]]) lists them; the chamfer bevels the checked ones, at least one.
@@ -38,7 +42,7 @@ A chamfer added from **Add › Chamfer** or a row's **Chamfer** item can bevel s
 
 ## Pick edges
 
-**Pick edges** in the **Edges** list (or **Add › Chamfer**, which starts it at once) lets you click edges in the 3D view: the edge nearest the pointer lights up with its name, a click adds it, a second click removes it. Each loop is its own edge (a rim, an [[island]], a through outline's top or bottom); a groove offers each wall. Once a chamfer has an edge, edges on other faces are dimmed: one chamfer, one face. An edge another chamfer already breaks shows its name and cannot be picked. **Esc** or **Pick edges** again finishes.
+**Pick edges** in the **Edges** list (or **Add › Chamfer**, which starts it at once) lets you click edges in the 3D view: the edge nearest the pointer lights up with its name, a click adds it, a second click removes it. Each loop is its own edge (a rim, an [[island]], a through outline's top or bottom); a groove offers each wall. Edges on every face can be picked: an edge cut from below (a through outline's bottom) is bevelled from the bottom setup. An edge another chamfer already breaks shows its name and cannot be picked; a dimmed edge says why when you point at it. **Esc** or **Pick edges** again finishes.
 
 Hold **Alt** to pick one side of a rim or an outline instead of the whole loop ("Profile 1 · outline · side 2"; a rounded corner is a side of its own). Past an outline's corner the bevel runs out into the air; at a pocket's corner it stops and mitres into the next side; into a rounded corner it fades up to the face. Sides are counted along the shape, so an edit that changes the number of sides (rounding a rectangle's corners) asks you to pick them again.
 

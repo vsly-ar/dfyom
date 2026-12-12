@@ -125,7 +125,8 @@ export function EdgePick3d({
           (p[0] - origin.x) * dir.x + (p[1] - origin.y) * dir.y + (p[2] - origin.z) * dir.z
         return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height, depth]
       }
-      const live = latest.current.loops.filter((l) => l.state !== 'dimmed')
+      // DF669: a dimmed loop is hovered too (its chip says why it is not pickable), never toggled
+      const live = latest.current.loops
       const maxDepth =
         hit === undefined ? Infinity : hit.distance + Math.max(0.5, 0.02 * hit.distance)
       const snap = (loops: readonly PickLoop[]) =>

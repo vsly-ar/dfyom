@@ -1,0 +1,174 @@
+/**
+ * The real height of a chamfered edge (hardening DF668): where the material's top meets the
+ * edge's walls, read from the operations before the chamfer, not from the surface the edge
+ * operation or the edge break was started from. Sampled along the chosen loops just inside the
+ * material: the stock face (z = 0 in the chamfer's face frame) lowered by every earlier removal
+ * of the same direction whose region holds the sample (a facing, whole or a region, flat or
+ * sloped; a pocket's floor, flat or sloped; a blind inside profile's floor, a blind outside
+ * profile's step). A sample inside a through cut has no material: it is left out. Level within
+ * `EDGE_LEVEL_TOLERANCE`: one height; else the samples as an `EdgeTop` the bevel follows.
+ * Doc: docs/modes/edge-chamfers.md#edge-height-df668
+ *
+ * Pure, headless.
+ */
+import { elementLength, type Region } from '../geometry/2d/model'
+import { elementPointAt } from '../geometry/2d/measure'
+import { regionContains } from '../geometry/2d/measure'
+import { EDGE_LEVEL_TOLERANCE, type EdgeTop } from '../geometry/edge-top'
+import type { Direction } from '../geometry/face'
+import type { LoopChamferGeometry, OperationGeometry, Vec2 } from '../geometry/model'
+import { loopChamferEdgeLoops, shapeOutline } from '../geometry/outline'
+import { slopeZ } from '../geometry/slope'
+
+/** How far into the material beside the edge the height is read (mm). */
+export const EDGE_HEIGHT_PROBE = 0.01
+
+/** Largest distance between two samples along the edge (mm). */
+export const EDGE_HEIGHT_STEP = 0.5
+
+/** At most this many samples per edge: a longer edge is sampled further apart. */
+const MAX_SAMPLES = 4000
+
+export type EdgeHeight =
+  | { readonly kind: 'level'; readonly z: number }
+  | { readonly kind: 'varying'; readonly top: EdgeTop; readonly min: number; readonly max: number }
+  /** No sample has material beside it (every one in a through cut), or the edge is on a plane. */
+  | { readonly kind: 'unknown' }
+
+/** One earlier removal as seen from the chamfer's face: where, and the floor's z there. */
+interface Floor {
+  readonly contains: (p: Vec2) => boolean
+  /** The floor's z at `p`; undefined: cut through (no material). */
+  readonly z: (p: Vec2) => number | undefined
+}
+
+const directionOf = (o: OperationGeometry): Direction => o.direction ?? '+z'
+
+/** The removals of `built` on the chamfer's face (same direction, no user plane), not `self`. */
+function floorsOf(
+  built: readonly OperationGeometry[],
+  direction: Direction,
+  self: string | undefined,
+  facingsOnly: boolean,
+): Floor[] {
+  const out: Floor[] = []
+  const region = (shape: Parameters<typeof shapeOutline>[0]): Region | undefined => {
+    const o = shapeOutline(shape)
+    return o.kind === 'region' ? o.region : undefined
+  }
+  for (const o of built) {
+    if (o.id === self || o.plane !== undefined || directionOf(o) !== direction) continue
+    if (o.kind === 'facing') {
+      const r = o.region === undefined ? undefined : region(o.region)
+      if (o.region !== undefined && r === undefined) continue
+      const slope = o.slope
+      out.push({
+        contains: (p) => r === undefined || regionContains(r, p),
+        z: (p) => (slope === undefined ? -o.depth : slopeZ(slope, p)),
+      })
+      continue
+    }
+    if (facingsOnly) continue
+    if (o.kind === 'pocket') {
+      if (o.roughing === true) continue
+      const r = region(o.shape)
+      if (r === undefined) continue
+      const slope = o.slope
+      out.push({
+        contains: (p) => regionContains(r, p),
+        z: (p) =>
+          o.through === true ? undefined : slope === undefined ? o.onZ - o.depth : slopeZ(slope, p),
+      })
+      continue
+    }
+    if (o.kind === 'profile' && o.roughing !== true && o.side !== 'on') {
+      const r = region(o.shape)
+      if (r === undefined) continue
+      const depth = o.depth
+      // a through outside profile leaves its offcut standing beside the part: no floor there
+      if (o.side === 'outside' && depth === undefined) continue
+      out.push({
+        contains: (p) => regionContains(r, p) === (o.side === 'inside'),
+        z: () => (depth === undefined ? undefined : -depth),
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * The material's top just inside the material at `p`: the stock face lowered by every floor
+ * holding it; undefined when a through cut holds it.
+ */
+function topAt(floors: readonly Floor[], p: Vec2): number | undefined {
+  let z = 0
+  for (const f of floors) {
+    if (!f.contains(p)) continue
+    const fz = f.z(p)
+    if (fz === undefined) return undefined
+    z = Math.min(z, fz)
+  }
+  return z
+}
+
+const round4 = (x: number): number => Math.round(x * 1e4) / 1e4
+
+/**
+ * The height of chamfer `op`'s edge (its chosen loops, EB3d its chosen sides) in its face frame,
+ * from the earlier operations `built` (geometry inputs, design order) of its direction.
+ * `edgeOf` is left out (its own cut lies on the air side). A stock outline's height (EB3b) reads
+ * facings only: a pocket or profile crossing the outline takes the edge off there (stock-edge.ts).
+ */
+export function edgeHeight(
+  op: Pick<LoopChamferGeometry, 'edge' | 'edgeOf'> & {
+    readonly direction?: Direction
+    readonly plane?: unknown
+  },
+  built: readonly OperationGeometry[],
+): EdgeHeight {
+  if (op.plane !== undefined) return { kind: 'unknown' }
+  const floors = floorsOf(built, op.direction ?? '+z', op.edgeOf, op.edge.stock !== undefined)
+  const loops = loopChamferEdgeLoops(op).filter((l) => l.chosen)
+  const total = loops.reduce(
+    (s, l) => s + l.loop.elements.reduce((t, e) => t + elementLength(e), 0),
+    0,
+  )
+  const step = Math.max(EDGE_HEIGHT_STEP, total / MAX_SAMPLES)
+  const chains: [number, number, number][][] = []
+  let lo = Infinity
+  let hi = -Infinity
+  for (const l of loops) {
+    let chain: [number, number, number][] = []
+    const flush = () => {
+      if (chain.length > 0) chains.push(chain)
+      chain = []
+    }
+    l.loop.elements.forEach((e, k) => {
+      // EB3d: the chosen sides only
+      if (l.elements !== undefined && l.elements[k] !== true) return flush()
+      const n = Math.max(1, Math.ceil(elementLength(e) / step))
+      for (let i = 0; i <= n; i++) {
+        // the start of every element but the chain's first is its predecessor's end
+        if (i === 0 && chain.length > 0) continue
+        const { point, tangent } = elementPointAt(e, i / n)
+        // the air is on the loop's left: the material on its right
+        const probe: Vec2 = [
+          point[0] + tangent[1] * EDGE_HEIGHT_PROBE,
+          point[1] - tangent[0] * EDGE_HEIGHT_PROBE,
+        ]
+        const z = topAt(floors, probe)
+        if (z === undefined) {
+          flush()
+          continue
+        }
+        lo = Math.min(lo, z)
+        hi = Math.max(hi, z)
+        chain.push([round4(point[0]), round4(point[1]), round4(z)])
+      }
+    })
+    flush()
+  }
+  if (chains.length === 0) return { kind: 'unknown' }
+  if (hi - lo <= EDGE_LEVEL_TOLERANCE) return { kind: 'level', z: round4(hi) }
+  return { kind: 'varying', top: { chains }, min: round4(lo), max: round4(hi) }
+}

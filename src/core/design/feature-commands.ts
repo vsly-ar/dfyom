@@ -354,6 +354,8 @@ export interface FeatureBuildContext {
   readonly before: readonly Operation[]
   /** The part's features before the edit (Clones v2 joins a member Clones' source, G2). */
   readonly features: readonly LoadedFeature[]
+  /** The part's stock (DF669: an edge break's target faces). */
+  readonly stock?: Stock
 }
 
 /** A feature kind with its command parameters (`design.<kind>.add` / `.update`). */
@@ -483,6 +485,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
           defaultOn(ops, featureCentre(args, l, f)),
         before: ops,
         features: l.features,
+        stock: l.stock,
       })
       const parsed = f.done()
       if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))
@@ -544,6 +547,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
         on: args.on ?? spec.defaultOn?.(args, prev, l.part.operations, l.stock) ?? prev.on,
         before: l.part.operations.slice(0, start),
         features: l.features,
+        stock: l.stock,
       })
       const parsed = f.done()
       if (parsed.isErr()) return Err(parsed.unwrapErr().withContext(where))

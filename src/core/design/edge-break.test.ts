@@ -129,7 +129,29 @@ describe('design.edgeBreak.add / update (EB1)', () => {
     )
   })
 
-  it('refuses a second face, an edge already broken and a target without an edge', async () => {
+  it('DF669: an edge on another face is cut from its own face (target on)', async () => {
+    const s = await designSetup()
+    await s.run('design.facing.add', { partId: s.partId, depth: '1' })
+    await edges(s)
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      on: 'pocket1.floor',
+      shape: { kind: 'circle', center: ['60', '30'], diameter: '6' },
+      depth: '2',
+    })
+    await breakEdges(s, [{ edgeOf: 'drill1' }, { edgeOf: 'pocket3' }])
+    const f = s.part().features!.find((x) => x.id === 'edgeBreak1')!
+    expect(f).toMatchObject({
+      targets: [
+        { n: 1, edgeOf: 'drill1' },
+        { n: 2, edgeOf: 'pocket3', on: 'pocket1.floor' },
+      ],
+    })
+    expect((f['targets'] as object[])[0]).not.toHaveProperty('on')
+    expect(s.op('edgeBreak1_edge2')).toMatchObject({ on: 'pocket1.floor', edgeOf: 'pocket3' })
+  })
+
+  it('refuses an edge on another face than its own, an edge already broken and a target without an edge', async () => {
     const s = await designSetup()
     await s.run('design.facing.add', { partId: s.partId, depth: '1' })
     await edges(s)
@@ -140,13 +162,14 @@ describe('design.edgeBreak.add / update (EB1)', () => {
       depth: '2',
     })
     // pocket3 sits on pocket1's floor; drill1 on the faced top
+    // a face the edge is not on is refused
     const face = await s.fail(
       'design.edgeBreak.add',
-      { partId: s.partId, targets: [{ edgeOf: 'drill1' }, { edgeOf: 'pocket3' }] },
+      { partId: s.partId, targets: [{ edgeOf: 'drill1', on: 'pocket1.floor' }] },
       'model.invariant',
     )
     expect(face.issues.map((i) => i.rule)).toEqual(['edgeBreakFace'])
-    expect(face.issues[0]!.path).toEqual(['on'])
+    expect(face.issues[0]!.path).toEqual(['targets', 0, 'on'])
 
     const notEdge = await s.fail(
       'design.edgeBreak.add',

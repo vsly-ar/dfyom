@@ -226,6 +226,32 @@ The gain is the V-bit's load and wear (under a third of the material, on its fla
 
 **Tests.** `toolpath/bevel-rough.test.ts` (the core); `plan/bevel-rough-plan.test.ts` (a pocket rim: `<op>_rough` right before the chamfer, generated in terraces, the V-bit's path changed; BR-E on a 4 mm bevel with a Ø 6 V-bit; a V-bit as roughing tool is `toolType`; an outside profile cut with Ø 4 and roughed with Ø 6 gives `roughSlot`); `Workbench.test.tsx` (DF601: Add pass › Roughing on a chamfer, flat end mills only, the bevel's stock, no clearing group, axe). No e2e: the Plan UI test covers the flow headless (an Electron e2e would add a minute for the same assertions).
 
+## Edge height (DF668)
+
+Status: **built** (2026-12-12, hardening [DF668](../plans/hardening.md#intake-user-feedback-goes-here)). User: "depth seems to vary depending on from which surface the feature/operation started … use real Z of the picked edge, because the depth may vary, esp. with slopes."
+
+Before this, a loop chamfer's bevel sat at its `on` face's Z (an edge break's face, else the lowest facing of that face). A pocket started from the stock top under a 1.5 mm facing put the bevel 1.5 mm into the air. A bevel on a pocket floor that a later cut lowered raised `dfm.surfaceCutAway` on the chamfer, though the chamfer measured nothing from that surface.
+
+- **Real height.** The geometry input (`withEdgeHeight` in `design/geometry-input.ts`) reads the material's top along the chosen loops and sides (`design/edge-height.ts`). It samples every 0.5 mm, 0.01 mm into the material beside the edge, against the removals of the same direction before the chamfer: facings (region and sloped), pockets (flat and sloped floors; a through pocket leaves no material), blind inside profiles and blind outside profile steps. The edge's own operation is left out. A stock outline reads facings only.
+  - **Level** (all samples within 0.001 mm): `onZ` is that height.
+  - **Not level** (a slope, a step): `onZ` is the highest point and `edge.top` holds the heights as chains of (u, v, z). The toolpath is draped: every fed move is split into moves of at most 0.5 mm (an arc into chords within 0.005 mm) and lowered by height − `onZ` (`drapePasses`). The removal solid is built at `onZ` and each vertex is moved the same way (`geometry/edge-top.ts` `shiftMesh`).
+  - **Unknown** (a user plane; every sample in a through cut): the earlier rule, `on`'s Z.
+- **A blind edge** keeps its floor where its operation cut it: `edge.depth` becomes the real height minus that floor.
+- **No cut-away warning.** A chamfer measured from its real height is no reference of its `on` surface for `dfm.surfaceCutAway`.
+- **On (override).** An edge break's inspector row **On** (`levelFrom`, default **Edge height**) measures every bevel of its face's direction from one surface instead; the owned chamfers carry it as `levelFrom`, a reference like any other (its cut-away warning is real). Agents: `levelFrom` on `design.edgeBreak.add` / `.update` (`null` clears).
+- **Known gaps.** Circular mouths (drillings, circle edges) and groove walls keep `on`'s Z. A step under an edge reads as a ramp in the 3D view (the mesh is moved per vertex). A not-level edge's blind floor stop, `chamferTooDeep` and the reach check are measured at its highest point.
+- **Tests.** `design/edge-height.test.ts` (a level edge under a facing, an edge on a pocket floor and one started from the stock top inside it, a sloped facing's outline with its volume, a bottom edge under a bottom facing, a bottom edge picked after a top one, On, no `dfm.surfaceCutAway`); `toolpath/edge-chamfer.test.ts` (`drapePasses`).
+
+## Edges on other faces (DF669)
+
+Status: **built** (2026-12-12, hardening [DF669](../plans/hardening.md#intake-user-feedback-goes-here)). User: "can't pick an edge that was cut from below for chamfering." Pick edges dimmed every loop off the edge break's face once it had edges (EBQ2), and a click on a dimmed loop did nothing.
+
+- **A target's face.** An edge break target may carry `on`: the face its chamfer is cut from when the edge does not lie on the edge break's face (a through outline's bottom loop, an edge on another floor). Absent, the core fills it in from the edge's own face (`withFaces` in `design/edge-break-commands.ts`). A face the edge is not on is refused (`edgeBreakFace` at `targets.<i>.on`). The owned chamfer is cut from that face, so a bottom edge goes to the setup that reaches it; the plan groups an edge break's chamfers per direction.
+- **Pick edges** offers every face's loops. A loop off the edge break's face becomes a target with that face; a through edge's top and bottom loops are separate targets. The banner no longer names a face. The Edges row reads "Profile 1 · outline · bottom".
+- **Not pickable, with a reason.** A loop that cannot be broken is drawn dimmed and still hovered; its chip says why ("Drilling 1 · chamfer only" on a fillet, "· Chamfer 2" when another chamfer breaks it). A click does nothing.
+- **Not changed.** Select edges (EB4) and the Add edge dropdown still take edges of one face.
+- **Tests.** `design/edge-break.test.ts`, `design/edge-break-stock.test.ts`, `edge-pick.test.ts`, `EdgeBreak.test.tsx`, `e2e/edge-breaks.e2e.ts` (DF669: a bottom edge picked after a top one).
+
 ## Decided here (not questions)
 
 - **Default width** stays 0.5 mm: the G8 deburr size, and the v0.4 default.

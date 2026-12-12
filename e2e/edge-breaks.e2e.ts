@@ -4,11 +4,12 @@
 // edges, the navigator nests them by edge name, and Plan shows one plan operation "Chamfer 1 · 3
 // edges" whose toolpath generates. With DFYOM_EB2_SHOTS=<dir> it writes the inspector and the plan
 // row (eb2-inspector.png, eb2-plan-row.png). EB3: Add › Chamfer starts Pick edges; hovering a loop
-// in the 3D view shows its chip, clicks pick three edges (the banner then names the face), a second
-// click takes one out, Esc ends it; the clicks aim at the canvas's `data-pick-anchors` (each loop's
-// point nearest the camera); shots eb3-hover-chip.png, eb3-picked-loops.png, eb3-dimmed-face.png.
+// in the 3D view shows its chip, clicks pick three edges, a second click takes one out; DF669: from
+// below, the outline's bottom loop is picked too (a target on the stock bottom); Esc ends it; the
+// clicks aim at the canvas's `data-pick-anchors` (each loop's point nearest the camera); shots
+// eb3-hover-chip.png, eb3-picked-loops.png, eb3-bottom-face.png.
 // EB3b: on a blank without an outline, a click picks the stock top's front side, then the right
-// (one target, `sides` [0, 1]), the Edges row names them, the stock bottom's sides are dimmed;
+// (one target, `sides` [0, 1]), the Edges row names them, the stock bottom's sides stay free;
 // shots eb3b-hover-side.png, eb3b-picked-sides.png, eb3b-dimmed-bottom.png (DFYOM_EB3B_SHOTS).
 // EB5: a counterbored hole cloned four times; one click on a copy's counterbore picks every copy
 // (one target, the Edges row "× 4"), one more copy follows (× 5), Plan shows "Chamfer 1 · 5 edges"
@@ -272,10 +273,8 @@ test('edge breaks EB3: Pick edges by clicking loops in the 3D view @design', asy
   await page.mouse.click(p1.x, p1.y)
   const edges = inspector.getByRole('list', { name: 'Edges' })
   await expect(edges.getByRole('listitem')).toHaveCount(1)
-  // EBQ2: its face only, named in the banner
-  await expect(status).toHaveText(
-    /^Pick edges for Chamfer 1 · Only edges on .+ · Alt for one side · Esc to finish$/,
-  )
+  // DF669: every face stays pickable; the banner names none
+  await expect(status).toHaveText('Pick edges for Chamfer 1 · Alt for one side · Esc to finish')
   for (const label of ['Pocket 2 · rim', 'Profile 1 · outline']) {
     const p = await anchor(label, 'free')
     await page.mouse.move(p.x, p.y)
@@ -288,19 +287,30 @@ test('edge breaks EB3: Pick edges by clicking loops in the 3D view @design', asy
   if (SHOTS !== undefined) {
     await page.mouse.move(640, 790)
     await page.screenshot({ path: `${SHOTS}/eb3-picked-loops.png` })
-    // from below: the outline's bottom loop dimmed (another face)
-    await viewport.focus()
-    await page.keyboard.press('Shift+Digit1')
-    await expect(viewport).toHaveAccessibleDescription(/View: Bottom\./)
-    await page.waitForTimeout(1000) // the camera settles
-    await page.screenshot({ path: `${SHOTS}/eb3-dimmed-face.png` })
-    await page.keyboard.press('Digit4')
-    await expect(viewport).toHaveAccessibleDescription(/View: Top front right corner\./)
   }
   // a second click takes a loop out
   const p2 = await anchor('Pocket 2 · rim', 'picked')
   await page.mouse.click(p2.x, p2.y)
   await expect(edges.getByRole('listitem')).toHaveCount(2)
+
+  // ── DF669: from below, the outline's bottom edge joins it (cut from the bottom face) ──────
+  await viewport.focus()
+  await page.keyboard.press('Shift+Digit1')
+  await expect(viewport).toHaveAccessibleDescription(/View: Bottom\./)
+  const bottom = await anchor('Profile 1 · outline · bottom', 'free')
+  await page.mouse.move(bottom.x, bottom.y)
+  await expect(chip).toHaveText('Profile 1 · outline · bottom')
+  await page.mouse.click(bottom.x, bottom.y)
+  await anchor('Profile 1 · outline · bottom', 'picked')
+  await expect(edges.getByRole('listitem')).toHaveCount(3)
+  await expect(edges.getByText('Profile 1 · outline · bottom')).toBeVisible()
+  if (SHOTS !== undefined) {
+    await page.mouse.move(640, 790)
+    await page.screenshot({ path: `${SHOTS}/eb3-bottom-face.png` })
+  }
+  await viewport.focus()
+  await page.keyboard.press('Digit4')
+  await expect(viewport).toHaveAccessibleDescription(/View: Top front right corner\./)
 
   const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!
     .id
@@ -314,6 +324,7 @@ test('edge breaks EB3: Pick edges by clicking loops in the 3D view @design', asy
       targets: [
         { n: 1, edgeOf: 'pocket1' },
         { n: 3, edgeOf: 'profile1' },
+        { n: 4, edgeOf: 'profile1', on: 'stock.bottom' },
       ],
     }),
   ])
@@ -382,7 +393,7 @@ test('edge breaks EB3b: pick sides of the stock outline in the 3D view @design',
   if (EB3B_SHOTS !== undefined) {
     await page.mouse.move(640, 790)
     await page.screenshot({ path: `${EB3B_SHOTS}/eb3b-picked-sides.png` })
-    // from below: the stock bottom's sides dimmed (another face), still readable
+    // from below: the stock bottom's sides, free (DF669)
     await viewport.focus()
     await page.keyboard.press('Shift+Digit1')
     await expect(viewport).toHaveAccessibleDescription(/View: Bottom\./)

@@ -104,7 +104,7 @@ describe('pickCandidates (EB3)', () => {
     expect(c[0]!.points[0]![2]).toBeGreaterThan(c[1]!.points[0]![2])
   })
 
-  it('with edges: its face only (other faces dimmed), its own picked, another chamfer’s taken', async () => {
+  it('with edges: every face pickable (DF669), its own picked, another chamfer’s taken', async () => {
     const s = await designSetup({ services: { region2d } })
     await s.run('design.drilling.add', { partId: s.partId, center: ['20', '20'], diameter: '6' })
     await s.run('design.drilling.add', { partId: s.partId, center: ['50', '20'], diameter: '6' })
@@ -127,10 +127,43 @@ describe('pickCandidates (EB3)', () => {
     expect(state('drill2')).toBe('taken')
     expect(c.find((x) => x.edgeOf === 'drill2')!.label).toMatch(/Chamfer 1$/)
     expect(state('profile1')).toBe('free')
-    expect(state('profile1', 'stock.bottom')).toBe('dimmed')
-    expect(pickBanner(breakOf(s), (f) => (f === 'stock.top' ? 'Stock top' : f))).toBe(
-      'Pick edges for Top chamfers · Only edges on Stock top · Esc to finish',
-    )
+    // DF669: a bottom edge is free, cut from below
+    expect(state('profile1', 'stock.bottom')).toBe('free')
+    expect(pickBanner(breakOf(s))).toBe('Pick edges for Top chamfers · Esc to finish')
+  })
+
+  it('DF669: a bottom edge picked after a top edge is a target on its face; its top loop stays free', async () => {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.drilling.add', { partId: s.partId, center: ['20', '20'], diameter: '6' })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['40', '30'], length: '70', width: '50' },
+      side: 'outside',
+      tabs: { count: '0' },
+    })
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [{ edgeOf: 'drill1' }] })
+    const bottom = view(s).find((x) => x.edgeOf === 'profile1' && x.face === 'stock.bottom')!
+    const args = toggleArgs(breakOf(s), bottom)
+    expect(args).toEqual({
+      targets: [{ edgeOf: 'drill1' }, { edgeOf: 'profile1', on: 'stock.bottom' }],
+    })
+    await s.run('design.edgeBreak.update', { partId: s.partId, featureId: 'edgeBreak1', ...args })
+    const c = view(s)
+    const state = (face: string) => c.find((x) => x.edgeOf === 'profile1' && x.face === face)?.state
+    expect(state('stock.bottom')).toBe('picked')
+    expect(state('stock.top')).toBe('free')
+    // a second click takes it out again
+    const again = c.find((x) => x.edgeOf === 'profile1' && x.face === 'stock.bottom')!
+    expect(toggleArgs(breakOf(s), again)).toEqual({ targets: [{ edgeOf: 'drill1' }] })
+  })
+
+  it('EB7: a fillet’s drilling mouth is dimmed with the reason on its chip', async () => {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.drilling.add', { partId: s.partId, center: ['20', '20'], diameter: '6' })
+    await s.run('design.edgeBreak.add', { partId: s.partId, form: 'fillet', targets: [] })
+    const d = view(s).find((x) => x.edgeOf === 'drill1')!
+    expect(d.state).toBe('dimmed')
+    expect(d.label).toMatch(/chamfer only$/)
   })
 
   it('leaves out its own chamfers and an item that is off', async () => {
@@ -224,7 +257,7 @@ describe('faceTargets: Chamfer all edges (EB3, EBQ5 a)', () => {
 })
 
 describe('stock outline sides (EB3b)', () => {
-  it('four open lines per stock face along its edges; picked, dimmed and taken per side', async () => {
+  it('four open lines per stock face along its edges; picked, free (DF669: the bottom’s too) and taken per side', async () => {
     const s = await designSetup({ services: { region2d } })
     await s.run('design.edgeBreak.add', {
       partId: s.partId,
@@ -244,10 +277,10 @@ describe('stock outline sides (EB3b)', () => {
       ['Stock · front-right corner', 'free'],
       ['Stock · back-right corner', 'free'],
       ['Stock · back-left corner', 'free'],
-      ['Stock bottom · front', 'dimmed'],
-      ['Stock bottom · right', 'dimmed'],
-      ['Stock bottom · back', 'dimmed'],
-      ['Stock bottom · left', 'dimmed'],
+      ['Stock bottom · front', 'free'],
+      ['Stock bottom · right', 'free'],
+      ['Stock bottom · back', 'free'],
+      ['Stock bottom · left', 'free'],
     ])
     // the top front edge: y = 0 at the stock top, the full length; the bottom's below it
     expect(c[0]!.open).toBe(true)
@@ -666,9 +699,7 @@ describe('single sides of cut loops (EB3d)', () => {
       'free',
       'free',
     ])
-    expect(pickBanner(other, (f) => f, true)).toBe(
-      'Pick edges for Other · Alt for one side · Esc to finish',
-    )
+    expect(pickBanner(other, true)).toBe('Pick edges for Other · Alt for one side · Esc to finish')
   })
 
   it('Select edges: a side selected alone makes a target of that side', async () => {

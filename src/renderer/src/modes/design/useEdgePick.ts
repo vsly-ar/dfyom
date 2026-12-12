@@ -9,7 +9,7 @@ import { chamferMessages } from '../../messages/chamfer'
 import type { LoopPickView } from '../../viewport'
 import { pickBanner, pickCandidates, toggleArgs } from './edge-pick'
 import { isEdgeBreak } from './edge-break-view'
-import { surfaceLabel, type DesignPart } from './model'
+import type { DesignPart } from './model'
 import { useCommand } from './useDesign'
 
 export interface EdgePickScene {
@@ -65,7 +65,6 @@ export function useEdgePick(
       },
       banner: pickBanner(
         feature,
-        (s) => surfaceLabel(part.dto, s),
         candidates.some((c) => c.narrow === true && c.state !== 'dimmed'),
       ),
       summary: chamferMessages.edgeBreak.pickSummary(

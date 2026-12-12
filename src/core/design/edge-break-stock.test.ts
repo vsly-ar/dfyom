@@ -85,7 +85,9 @@ describe('stock edges (EB3b)', () => {
       'chamferSides',
     )
     expect(
-      await refusal({ targets: [{ edgeOf: 'pocket1' }, { edgeOf: 'stock.bottom' }] }),
+      await refusal({
+        targets: [{ edgeOf: 'pocket1' }, { edgeOf: 'stock.bottom', on: 'stock.top' }],
+      }),
     ).toContain('edgeBreakFace')
     await s.run('design.edgeBreak.add', {
       partId: s.partId,

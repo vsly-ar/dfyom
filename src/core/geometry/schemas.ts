@@ -219,6 +219,14 @@ export const LoopChamferGeometrySchema = z.object({
         count: z.number().int().positive(),
       })
       .exactOptional(),
+    // DF668: the material's top along an edge that is not level
+    top: z
+      .object({
+        chains: z
+          .array(z.array(z.tuple([z.number(), z.number(), z.number()]).readonly()).readonly())
+          .readonly(),
+      })
+      .exactOptional(),
   }),
   width: z.number(),
   angle: z.number(),

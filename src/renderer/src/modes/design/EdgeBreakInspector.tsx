@@ -75,7 +75,8 @@ import { operationUnits, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
 import { stockOutlineLeft } from './edge-pick'
-import { defaultUnit, dfmNames, quantityOf, type DesignPart } from './model'
+import { defaultUnit, dfmNames, onChoices, quantityOf, type DesignPart } from './model'
+import { STOCK_TOP } from '../../../../core/design/surfaces'
 import {
   useCommand,
   useDesignEvaluation,
@@ -111,7 +112,10 @@ const m = designMessages
 type ChamferDTO = Extract<OperationDTO, { kind: 'chamfer' }>
 
 /** The sizes' fields; every other finding goes to its edge's row or under Findings. */
-const SIZE_FIELDS = new Set(['width', 'angle', 'cornerLift', 'radius'])
+const SIZE_FIELDS = new Set(['width', 'angle', 'cornerLift', 'radius', 'levelFrom'])
+
+/** DF668: On's default, each edge's real height (no `levelFrom`). */
+const EDGE_HEIGHT = 'edge'
 
 /** EB7: the two forms, in the Form switch's order. */
 const FORMS = ['chamfer', 'fillet'] as const
@@ -154,6 +158,17 @@ export function EdgeBreakInspector({
   const form: Form = feature['form'] === 'fillet' ? 'fillet' : 'chamfer'
   const fillet = form === 'fillet'
   const roundingRadius = fillet ? q('radius')?.canonical : undefined
+  // DF668: the surfaces On offers: those before the edge break on its face's direction
+  const index = Math.max(
+    0,
+    part.dto.operations.findIndex((o) => ownedIds.has(o.id)),
+  )
+  const direction = part.table
+    ?.get(feature.on ?? STOCK_TOP)
+    .mapOr<string | undefined>(undefined, (x) => x.direction)
+  const levels = part.table
+    ? onChoices(part.dto, part.table, index, 'pocket').filter((c) => c.direction === direction)
+    : []
 
   // EB3 Pick edges on this edge break
   const picking = pick?.edgeBreak === feature.id
@@ -437,6 +452,21 @@ export function EdgeBreakInspector({
               </Field>
             </div>
           ) : null}
+          {/* DF668: On, where every bevel is measured from: each edge's real height by default */}
+          <div data-feature-field="levelFrom">
+            <Field label={e.levelFrom} messages={messagesAt('levelFrom')} info={t.tips.levelFrom}>
+              <Select
+                options={[
+                  { value: EDGE_HEIGHT, label: e.edgeHeight },
+                  ...levels.map((c) => ({ value: c.id, label: c.label, group: c.group })),
+                ]}
+                value={(feature['levelFrom'] as string | undefined) ?? EDGE_HEIGHT}
+                onValueChange={(v) =>
+                  void update({ levelFrom: v === EDGE_HEIGHT ? null : v }, 'levelFrom')
+                }
+              />
+            </Field>
+          </div>
         </InspectorGroup>
 
         <InspectorGroup

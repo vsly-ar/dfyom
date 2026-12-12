@@ -49,7 +49,16 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { loopSideEnds, nearestSideEnd, SIDE_RAMP, type SideEnd } from '../geometry/loop-sides'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, InputIssues, toolpath } from './common'
-import type { CutDirection, DrillCuttingParams, GeneratorInput, PassKind, Toolpath } from './model'
+import type {
+  CutDirection,
+  DrillCuttingParams,
+  GeneratorInput,
+  Move,
+  Pass,
+  PassKind,
+  Toolpath,
+} from './model'
+import { EdgeTopIndex, type EdgeTop } from '../geometry/edge-top'
 import {
   flat,
   MoveBuilder,
@@ -728,7 +737,83 @@ export function generateEdgeChamfer(
       done++
     }
   }
-  return Ok(toolpath(input, b.build()))
+  // DF668: an edge that is not level: every fed move follows the edge's height beside it
+  const top = op.edge.top
+  const passes = b.build()
+  return Ok(toolpath(input, top === undefined ? passes : drapePasses(passes, top, op.onZ)))
+}
+
+/** Longest fed move of a draped pass (mm): the edge's height is read this often along it. */
+export const DRAPE_STEP = 0.5
+
+/**
+ * DF668: the passes of a bevel built at its edge's highest point (`onZ`) moved down to the edge's
+ * height beside each point: every fed move (plunge, cut, lead-in, lift) split into moves of at most
+ * `DRAPE_STEP` (an arc into chords within 0.005 mm), each end lowered by height − `onZ`. Rapids stay
+ * (they run above `onZ`).
+ */
+export function drapePasses(passes: readonly Pass[], top: EdgeTop, onZ: number): Pass[] {
+  const index = new EdgeTopIndex(top)
+  const dz = (x: number, y: number) => (index.at([x, y]) ?? onZ) - onZ
+  let at: Vec3 = [0, 0, 0]
+  return passes.map((pass) => {
+    const moves: Move[] = []
+    for (const m of pass.moves) {
+      if (m.kind === 'rapid' || m.kind === 'drill') {
+        moves.push(m)
+        if (m.kind === 'rapid') at = m.to
+        continue
+      }
+      const from = at
+      const pts: Vec3[] = []
+      if (m.kind === 'line') {
+        const n = Math.max(
+          1,
+          Math.ceil(Math.hypot(m.to[0] - from[0], m.to[1] - from[1]) / DRAPE_STEP),
+        )
+        for (let i = 1; i <= n; i++) {
+          const t = i / n
+          pts.push([
+            from[0] + (m.to[0] - from[0]) * t,
+            from[1] + (m.to[1] - from[1]) * t,
+            from[2] + (m.to[2] - from[2]) * t,
+          ])
+        }
+      } else {
+        const c = m.center
+        const r = Math.hypot(from[0] - c[0], from[1] - c[1])
+        const a0 = Math.atan2(from[1] - c[1], from[0] - c[0])
+        let sweep = Math.atan2(m.to[1] - c[1], m.to[0] - c[0]) - a0
+        if (m.cw) while (sweep > 0) sweep -= 2 * Math.PI
+        else while (sweep < 0) sweep += 2 * Math.PI
+        // chords within 0.005 mm of the arc, no longer than the step
+        const chord = r > 0.005 ? 2 * Math.acos(1 - 0.005 / r) : Math.PI
+        const n = Math.max(
+          1,
+          Math.ceil(Math.abs(sweep) / Math.min(chord, r > 0 ? DRAPE_STEP / r : Math.PI)),
+        )
+        for (let i = 1; i <= n; i++) {
+          const t = i / n
+          const a = a0 + sweep * t
+          pts.push(
+            i === n
+              ? m.to
+              : [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a), from[2] + (m.to[2] - from[2]) * t],
+          )
+        }
+      }
+      for (const p of pts)
+        moves.push({
+          kind: 'line',
+          to: [p[0], p[1], p[2] + dz(p[0], p[1])],
+          feed: m.feed,
+          role: m.role,
+          ...(m.engagement === undefined ? {} : { engagement: m.engagement }),
+        })
+      at = m.to
+    }
+    return { ...pass, moves }
+  })
 }
 
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1])

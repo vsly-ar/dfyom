@@ -486,6 +486,9 @@ export function operationReferences(op: Operation): AppResult<OperationReference
   // a facing's or profile's `on` is a stock face: always there, and removed by a facing itself
   if (op.kind === 'pocket' || op.kind === 'drilling' || op.kind === 'chamfer' || op.kind === 'line')
     out.push({ param: 'on', reference: op.on, surface: op.on })
+  // DF668: the surface an edge break's bevel is measured from
+  if (op.kind === 'chamfer' && op.levelFrom !== undefined)
+    out.push({ param: 'levelFrom', reference: op.levelFrom, surface: op.levelFrom })
   for (const p of quantityParams(op)) {
     const refs = referencesOf(p.value)
     if (refs.isErr()) return Err(refs.unwrapErr().withContext('operationReferences', { op: op.id }))
