@@ -12,6 +12,8 @@ import { Ok } from '../../shared/result'
 import { circleLoop, roundedRectLoop } from '../geometry/testing/shape-regions'
 import type { Toolpath, ToolpathTool } from './model'
 import {
+  DRAPE_STEP,
+  drapePasses,
   edgeChamferPasses,
   edgeChamferTipZ,
   generateEdgeChamfer,
@@ -563,5 +565,65 @@ describe('a recut chamfer from its as-cut bevel (DF135 C4 follow-up)', () => {
     expect(asCutLevel({ onZ: -0.5, angle: 90 }, -1.5, 90.5)).toBeGreaterThan(-1.5)
     expect(asCutLevel({ onZ: -0.5, angle: 90 }, -1.5, 89.5)).toBeCloseTo(-1.5, 12)
     expect(asCutLevel({ onZ: -0.5, angle: 90 }, undefined, 90)).toBe(-0.5)
+  })
+})
+
+describe('drapePasses (DF668)', () => {
+  // an edge along v at u = 0, falling 0.1 mm per mm of v
+  const top = {
+    chains: [
+      [
+        [0, 0, 0],
+        [0, 10, -1],
+      ] as [number, number, number][],
+    ],
+  }
+  it('lowers every fed point by the edge height beside it; rapids stay', () => {
+    const passes = drapePasses(
+      [
+        {
+          kind: 'finish',
+          moves: [
+            { kind: 'rapid', to: [0, 0, 5], role: 'approach' },
+            { kind: 'line', to: [0, 0, -1], feed: 100, role: 'plunge' },
+            { kind: 'line', to: [0, 10, -1], feed: 300, role: 'cut' },
+            { kind: 'rapid', to: [0, 10, 5], role: 'retract' },
+          ],
+        },
+      ],
+      top,
+      0,
+    )
+    const moves = passes[0]!.moves
+    expect(moves[0]).toEqual({ kind: 'rapid', to: [0, 0, 5], role: 'approach' })
+    const cut = moves.filter((m) => m.kind === 'line' && m.role === 'cut')
+    expect(cut).toHaveLength(Math.ceil(10 / DRAPE_STEP))
+    for (const m of cut) if (m.kind === 'line') expect(m.to[2]).toBeCloseTo(-1 - 0.1 * m.to[1], 9)
+    expect(moves.at(-1)).toEqual({ kind: 'rapid', to: [0, 10, 5], role: 'retract' })
+  })
+
+  it('an arc becomes chords on the arc, each draped', () => {
+    const passes = drapePasses(
+      [
+        {
+          kind: 'finish',
+          moves: [
+            { kind: 'rapid', to: [5, 5, -1], role: 'approach' },
+            { kind: 'arc', to: [-5, 5, -1], center: [0, 5], cw: false, feed: 300, role: 'cut' },
+          ],
+        },
+      ],
+      top,
+      0,
+    )
+    const chords = passes[0]!.moves.slice(1)
+    expect(chords.length).toBeGreaterThan(20)
+    for (const m of chords) {
+      expect(m.kind).toBe('line')
+      if (m.kind !== 'line') continue
+      expect(Math.hypot(m.to[0], m.to[1] - 5)).toBeCloseTo(5, 9)
+      expect(m.to[1]).toBeGreaterThanOrEqual(5 - 1e-9)
+      expect(m.to[2]).toBeCloseTo(-1 - 0.1 * m.to[1], 9)
+    }
   })
 })

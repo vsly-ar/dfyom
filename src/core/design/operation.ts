@@ -370,6 +370,12 @@ export interface Chamfer extends Common, EdgeRef {
    * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb6
    */
   readonly radius?: Quantity
+  /**
+   * DF668: the surface whose height a general edge's bevel is measured from (an edge break's
+   * **On**); absent = the edge's real height, read from the operations before it (edge-height.ts).
+   * Doc: docs/modes/edge-chamfers.md#edge-height-df668
+   */
+  readonly levelFrom?: string
 }
 /** The side of a path, from its start to its end (DF147 SL4 `edgeSide`). */
 export type EdgeSide = 'left' | 'right'
@@ -1195,6 +1201,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
           sides: dto.sides === undefined ? None : Some([...dto.sides]),
           sideCount: dto.sideCount === undefined ? None : Some(dto.sideCount),
           ...(r === undefined ? {} : { radius: r as Quantity }),
+          ...(dto.levelFrom === undefined ? {} : { levelFrom: dto.levelFrom }),
         }),
       )
     }
@@ -1431,6 +1438,7 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.sides.isSome() ? { sides: [...op.sides.unwrap()] } : {}),
         ...(op.sideCount.isSome() ? { sideCount: op.sideCount.unwrap() } : {}),
         ...(op.radius === undefined ? {} : { radius: op.radius.toDTO() }),
+        ...(op.levelFrom === undefined ? {} : { levelFrom: op.levelFrom }),
       } as OperationDTO
     case 'line':
       return {

@@ -24,6 +24,7 @@
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { AIR, localSolids, Table, type LocalMesh, type LocalSolids } from './local-solids'
 import { offsetLoft, type LabelledMesh } from './loft'
+import { EdgeTopIndex, shiftMesh } from './edge-top'
 import {
   CHORD_TOLERANCE,
   EPSILON,
@@ -199,6 +200,22 @@ export function loopChamferSolids(
   op: LoopChamferGeometry,
   ctx: ChamferSolidsContext,
 ): AppResult<LocalSolids> {
+  const solids = levelSolids(op, ctx)
+  const top = op.edge.top
+  if (top === undefined || solids.isErr()) return solids
+  // DF668: an edge that is not level: the solid built at its highest point (`onZ`), every vertex
+  // moved down to the edge's height beside it
+  const index = new EdgeTopIndex(top)
+  const shift = (m: LocalMesh): LocalMesh => ({
+    ...m,
+    mesh: shiftMesh(m.mesh, m.at, index, op.onZ),
+  })
+  const s = solids.unwrap()
+  return Ok({ ...s, removal: s.removal.map(shift), cut: s.cut.map(shift) })
+}
+
+/** The removal solid of a loop chamfer whose edge is level at `onZ`. */
+function levelSolids(op: LoopChamferGeometry, ctx: ChamferSolidsContext): AppResult<LocalSolids> {
   const table = new Table()
   const bevel = table.add(op.radius === undefined ? 'bevel' : 'round')
   const at = [op.edge.shape.center[0], op.edge.shape.center[1], 0] as const

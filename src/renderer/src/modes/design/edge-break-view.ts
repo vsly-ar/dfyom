@@ -37,7 +37,13 @@ export interface TargetDTO {
   readonly sideCount?: number
   /** EB3c: the vertical stock corners (0–3: front-left, front-right, back-right, back-left). */
   readonly corners?: readonly number[]
+  /** DF669: the face its chamfer is cut from when not the edge break's (a bottom edge). */
+  readonly on?: string
 }
+
+/** DF669: the face target `t` of an edge break on `face` is cut from. */
+export const targetFaceOf = (t: { readonly on?: string | undefined }, face: string): string =>
+  t.on ?? face
 
 /** The target as `design.edgeBreak.update { targets }` takes it (the list is replaced). */
 export type TargetArg = Omit<TargetDTO, 'n'>
@@ -122,7 +128,13 @@ export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem):
             : t.edgeSide === undefined
               ? // EB3d: a cut loop's single sides, "Pocket 1 · rim · side 2"
                 t.sides === undefined
-                ? edgeLabel(edge, units)
+                ? // DF669: a through edge's bottom loop, "Profile 1 · outline · bottom"
+                  t.on !== undefined && t.on === bottomEdgeFaceDto(edge)
+                  ? chamferMessages.edgeBreak.pickLoop(
+                      edgeLabel(edge, units),
+                      chamferMessages.edgeBreak.bottom,
+                    )
+                  : edgeLabel(edge, units)
                 : chamferMessages.edgeBreak.pickLoop(
                     edgeLabel(edge, units),
                     chamferMessages.edgeBreak.cutSides(t.sides),

@@ -4,8 +4,8 @@
  * earlier operation, no chamfer edge, the groove side, the face (rule `edgeBreakFace`, EB-C) or an
  * edge another chamfer already breaks (rule `edgeFinished`). EB3b: a stock face (`stock.top`,
  * `stock.bottom`) is a target too, its outline whole or single `sides`. The feature sits after its last
- * target; a new one at the end. Every target's edge on the feature's face: `on` defaults to the
- * first target's edge face.
+ * target; a new one at the end. `on` defaults to the first target's edge face; DF669: a target
+ * whose edge lies on another face is cut from that face (its `on`, filled in by `withFaces`).
  * Doc: docs/plans/proposal-edge-finishes.md#the-edge-break-feature
  */
 import type { Draft } from 'immer'
@@ -38,6 +38,7 @@ import {
   SideCountSchema,
   SidesSchema,
   stockFaceName,
+  targetFace,
   type EdgeBreak,
   type EdgeBreakForm,
   type EdgeBreakTarget,
@@ -81,10 +82,14 @@ const params = {
         corners: CornersSchema.optional().describe(
           'stock.top: vertical corners 0-3 FL, FR, BR, BL, cut through; no sides',
         ),
+        on: SurfaceIdSchema.optional().describe('Its face if not on (e.g. a bottom edge)'),
       }),
     )
     .max(500)
-    .describe('Edges on one face; replaces the list'),
+    .describe('Edges; replaces the list'),
+  levelFrom: SurfaceIdSchema.nullable()
+    .optional()
+    .describe("Measure from this surface; default each edge's real Z; null clears"),
 }
 
 type Args = Partial<z.output<z.ZodObject<typeof params>>>
@@ -154,7 +159,29 @@ function targetsOf(
           : now === undefined
             ? None
             : Some(now)
-    return { n, edgeOf: a.edgeOf, loops, edgeSide, sides, sideCount, corners }
+    const on: Option<string> = a.on === undefined ? None : Some(a.on)
+    return { n, edgeOf: a.edgeOf, loops, edgeSide, sides, sideCount, corners, on }
+  })
+}
+
+/**
+ * DF669: each target's face: one given stays; else none while the edge lies on the edge break's
+ * face `on`, else the edge's own face (`edgeFace`), so an edge on another face (a bottom edge, a
+ * floor) is cut from there and not refused.
+ */
+function withFaces(
+  targets: readonly EdgeBreakTarget[],
+  on: string,
+  ops: readonly Operation[],
+  stock: Stock | undefined,
+): readonly EdgeBreakTarget[] {
+  return targets.map((t) => {
+    if (t.on.isSome()) return t.on.unwrap() === on ? { ...t, on: None } : t
+    if (isStockEdgeId(t.edgeOf)) return t.edgeOf === on ? t : { ...t, on: Some(t.edgeOf) }
+    const edge = ops.find((o) => o.id === t.edgeOf)
+    if (edge === undefined || chamferFaces(edge, ops).includes(on)) return t
+    const face = stock === undefined ? edge.on : edgeFace(t, ops, stock)
+    return face === undefined || face === on ? t : { ...t, on: Some(face) }
   })
 }
 
@@ -199,9 +226,12 @@ function targetIssues(
   const old = new Map((prev?.targets ?? []).map((t) => [t.n, t]))
   e.targets.forEach((t, i) => {
     const was = old.get(t.n)
+    // DF669: the face this target's chamfer is cut from
+    const face = targetFace(t, e.on)
     if (
       was !== undefined &&
-      prev?.on === e.on &&
+      prev !== undefined &&
+      targetFace(was, prev.on) === face &&
       // EB6: a switch to a fillet checks every target again (it rounds fewer edges)
       prev.form === e.form &&
       was.edgeOf === t.edgeOf &&
@@ -240,7 +270,7 @@ function targetIssues(
       copies.some(
         (c) =>
           c.op.id === o.edgeOf &&
-          o.on === copyFace(e.on, c, t.edgeOf, rest) &&
+          o.on === copyFace(face, c, t.edgeOf, rest) &&
           overlap(o.loops, t.loops),
       )
     const copyOf = (u: EdgeBreakTarget) =>
@@ -248,11 +278,13 @@ function targetIssues(
     const finished = (name: string) => {
       const other = rest.find(
         (o): o is Chamfer =>
-          o.kind === 'chamfer' && ownerOf(o) !== e.id && ((o.on === e.on && same(o)) || onCopy(o)),
+          o.kind === 'chamfer' && ownerOf(o) !== e.id && ((o.on === face && same(o)) || onCopy(o)),
       )
       const copied = (u: EdgeBreakTarget) =>
         copyOf(u) || (copies.some((c) => c.op.id === u.edgeOf) && overlap(u.loops, t.loops))
-      const twin = e.targets.findIndex((u, k) => (k < i && same(u)) || (k !== i && copied(u)))
+      const twin = e.targets.findIndex(
+        (u, k) => (k < i && same(u) && targetFace(u, e.on) === face) || (k !== i && copied(u)),
+      )
       if (other !== undefined || twin >= 0)
         issues.push({
           path: at('edgeOf'),
@@ -281,11 +313,11 @@ function targetIssues(
           message: `${name}'s outline has the sides 0–3 (front, right, back, left)`,
           params: { edgeOf: t.edgeOf },
         })
-      else if (e.on !== t.edgeOf)
+      else if (face !== t.edgeOf)
         issues.push({
-          path: ['on'],
+          path: t.on.isSome() ? at('on') : ['on'],
           rule: 'edgeBreakFace',
-          message: `${name}'s outline is not on ${e.on}: one face per chamfer`,
+          message: `${name}'s outline is not on ${face}`,
           params: { edgeOf: t.edgeOf, target: i, faces: [t.edgeOf] },
         })
       else finished(name)
@@ -326,7 +358,7 @@ function targetIssues(
     if (t.sides.isSome()) {
       if (t.loops.unwrapOr([]).length !== 1)
         return refuse('loops', 'chamferSidesLoop', 'single sides belong to one loop: give it')
-      if (e.on !== edge.on)
+      if (face !== edge.on)
         return refuse(
           'sides',
           'chamferSides',
@@ -345,11 +377,11 @@ function targetIssues(
         'filletEdge',
         `${edge.name}'s edge cannot be rounded yet: a fillet rounds a pocket's, a profile's or a stock face's edge`,
       )
-    if (!chamferFaces(edge, rest).includes(e.on)) {
+    if (!chamferFaces(edge, rest).includes(face)) {
       issues.push({
-        path: ['on'],
+        path: t.on.isSome() ? at('on') : ['on'],
         rule: 'edgeBreakFace',
-        message: `${edge.name}'s edge is not on ${e.on}: one face per chamfer`,
+        message: `${edge.name}'s edge is not on ${face}`,
         params: { edgeOf: t.edgeOf, target: i, faces: chamferFaces(edge, rest) },
       })
       return
@@ -389,12 +421,12 @@ function cornerIssues(
       'edgeBreakCorners',
       'vertical corners are a target of their own: no sides, loops or side that stays',
     )
-  if (e.on !== t.edgeOf)
+  if (targetFace(t, e.on) !== t.edgeOf)
     return [
       {
         path: ['on'],
         rule: 'edgeBreakFace',
-        message: `Stock top's corners are not on ${e.on}: one face per chamfer`,
+        message: `Stock top's corners are not on ${targetFace(t, e.on)}`,
         params: { edgeOf: t.edgeOf, target: i, faces: [t.edgeOf] },
       },
     ]
@@ -485,7 +517,7 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
   },
   defaultName: (args, { features }) => (args.form === 'fillet' ? filletName(features) : undefined),
   /** Fields not given keep their previous value (add: the chamfer's defaults). */
-  build(a: Args, prev, { f, id, name: given, on, features, before }): EdgeBreak {
+  build(a: Args, prev, { f, id, name: given, on, features, before, stock }): EdgeBreak {
     const form = a.form ?? prev?.form ?? 'chamfer'
     const name =
       prev !== undefined && given === prev.name && prev.form !== form
@@ -497,6 +529,7 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
         ? f.pick('radius', 'length', a.radius, prev?.radius, 'filletRadius')
         : undefined
     const angle = f.pick('angle', 'angle', a.angle, prev?.angle, 'chamferAngle')
+    const levelFrom = a.levelFrom === null ? undefined : (a.levelFrom ?? prev?.levelFrom)
     const width = (): Quantity => {
       if (a.width !== undefined && a.depth !== undefined)
         return f.issue('depth', 'notWithWidth', 'give width or depth, not both')
@@ -517,10 +550,17 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
       angle,
       cornerLift: a.cornerLift ?? prev?.cornerLift ?? false,
       ...(radius === undefined ? {} : { radius }),
-      targets: targetsOf(a.targets, prev?.targets ?? [], (edgeOf) => {
-        const edge = before.find((o) => o.id === edgeOf)
-        return edge === undefined ? undefined : f.cutLoopCounts(edge)
-      }),
+      // DF668: On (null clears: each edge's real height)
+      ...(levelFrom === undefined ? {} : { levelFrom }),
+      targets: withFaces(
+        targetsOf(a.targets, prev?.targets ?? [], (edgeOf) => {
+          const edge = before.find((o) => o.id === edgeOf)
+          return edge === undefined ? undefined : f.cutLoopCounts(edge)
+        }),
+        on,
+        before,
+        stock,
+      ),
     }
   },
   /**

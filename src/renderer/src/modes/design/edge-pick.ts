@@ -35,6 +35,7 @@ import { grooveWalls } from './edge-side'
 import {
   edgeFaces,
   isStockEdge,
+  targetFaceOf,
   targetsOf,
   type TargetArg,
   type TargetDTO,
@@ -402,23 +403,23 @@ export function pickCandidates(
   port: Region2dPort | undefined,
 ): PickCandidate[] {
   const targets = targetsOf(feature)
-  const face = targets.length === 0 ? undefined : (feature.on ?? STOCK_TOP)
+  const face = feature.on ?? STOCK_TOP
   const fillet = formOf(feature) === 'fillet'
   const list = keyed(part, partLoops(part, port, feature.id))
   const counts = countByCanon(list)
+  // DF669: a target covers a loop on the face it is cut from (a through edge's top and bottom
+  // loops are two targets)
+  const holds = (x: TargetDTO, c: EdgeCandidate) => covers(x, c) && targetFaceOf(x, face) === c.face
   return list.map(({ canon, ...base }): PickCandidate => {
     const source = base.source
-    if (face !== undefined && base.face !== face && source?.face !== face)
-      return { ...base, state: 'dimmed' }
-    // EB7: a fillet cannot round a drilling's mouth or a groove's wall
-    if (fillet && !roundable(part, base)) return { ...base, state: 'dimmed' }
+    // EB7: a fillet cannot round a drilling's mouth or a groove's wall (hovered, its chip says so)
+    if (fillet && !roundable(part, base))
+      return { ...base, state: 'dimmed', label: t.pickNotRound(base.label) }
     const owner = takenBy(part, feature, base)
     if (owner !== undefined)
       return { ...base, state: 'taken', owner, label: t.pickTaken(base.label, owner) }
     // EB5: a copy is picked with its source (every copy) or as a target of its own
-    const picked =
-      face !== undefined &&
-      targets.some((x) => covers(x, base) || (source !== undefined && covers(x, source)))
+    const picked = targets.some((x) => holds(x, base) || (source !== undefined && holds(x, source)))
     // a copy that is a target of its own toggles that copy only
     const own = source !== undefined && targets.some((x) => x.edgeOf === base.edgeOf)
     const n = own ? 1 : (counts.get(canon) ?? 1)
@@ -620,13 +621,39 @@ export function addToArgs(
  * (a drilling's mouth, an outline, a single loop) in or out; a loop of an edge with several in or
  * out of its target's `loops` (all of them: no `loops`; none left: the target goes).
  */
-export function toggledTargets(targets: readonly TargetDTO[], picked: EdgeCandidate): TargetArg[] {
-  const list = targets.map(({ n: _n, ...x }): TargetArg => x)
+export function toggledTargets(
+  targets: readonly TargetDTO[],
+  picked: EdgeCandidate,
+  face?: string,
+): TargetArg[] {
+  const all = targets.map(({ n: _n, ...x }): TargetArg => x)
   // EB5: a copy's loop toggles its source (every copy), unless the copy is a target of its own
   const c =
-    picked.source !== undefined && !list.some((x) => x.edgeOf === picked.edgeOf)
+    picked.source !== undefined && !all.some((x) => x.edgeOf === picked.edgeOf)
       ? picked.source
       : picked
+  // DF669: on an edge break on `face`, a loop on another face is a target of that face (`on`);
+  // only targets of the loop's face are toggled
+  if (face === undefined || isStockEdge(c.edgeOf) || c.side !== undefined)
+    return toggledOnFace(all, c)
+  const mine = (x: TargetArg) => targetFaceOf(x, face) === c.face
+  const others = all.filter((x) => !mine(x))
+  const toggled = toggledOnFace(all.filter(mine), c).map((x): TargetArg =>
+    c.face === face || x.on !== undefined ? x : { ...x, on: c.face },
+  )
+  // the targets keep their order: the toggled face's where its first was, else at the end
+  const at = all.findIndex(mine)
+  return at < 0
+    ? [...others, ...toggled]
+    : [
+        ...all.slice(0, at).filter((x) => !mine(x)),
+        ...toggled,
+        ...all.slice(at).filter((x) => !mine(x)),
+      ]
+}
+
+/** The targets of one face after a click on `c` (`toggledTargets`). */
+function toggledOnFace(list: readonly TargetArg[], c: EdgeCandidate): TargetArg[] {
   // EB3c: a vertical corner in or out of the corners target (none left: the target goes)
   if (c.stockCorner !== undefined) {
     const k = c.stockCorner
@@ -731,11 +758,11 @@ function toggledSide(
 /** The `design.edgeBreak.update` args of a click on `c` (the first edges also set the face). */
 export function toggleArgs(feature: FeatureDTO, c: EdgeCandidate): Record<string, unknown> {
   const targets = targetsOf(feature)
-  const next = toggledTargets(targets, c)
   // a groove's face is the core's to find (a kept side on a facing floor, DF155)
-  return targets.length === 0 && c.side === undefined
-    ? { on: (c.source ?? c).face, targets: next }
-    : { targets: next }
+  if (targets.length === 0 && c.side === undefined)
+    return { on: (c.source ?? c).face, targets: toggledTargets(targets, c) }
+  // DF669: an edge on another face is cut from its own
+  return { targets: toggledTargets(targets, c, feature.on ?? STOCK_TOP) }
 }
 
 /**
@@ -796,22 +823,12 @@ export function faceTargets(
 }
 
 /**
- * The banner while picking: "Pick edges for Top chamfers · Esc to finish", with "Only edges on
- * Stock top" once it has edges (EBQ2) and "Alt for one side" while a cut loop is offered (EB3d,
- * `sides`).
+ * The banner while picking: "Pick edges for Top chamfers · Esc to finish", with "Alt for one
+ * side" while a cut loop is offered (EB3d, `sides`). DF669: every face's edges are pickable (an
+ * edge on another face is cut from its own), so no face is named.
  */
-export function pickBanner(
-  feature: FeatureDTO,
-  faceLabel: (id: string) => string,
-  sides = false,
-): string {
-  const face = targetsOf(feature).length === 0 ? undefined : (feature.on ?? STOCK_TOP)
-  return [
-    t.pickPrompt(feature.name),
-    face === undefined ? undefined : t.pickOnly(faceLabel(face)),
-    sides ? t.pickSide : undefined,
-    t.pickDone,
-  ]
+export function pickBanner(feature: FeatureDTO, sides = false): string {
+  return [t.pickPrompt(feature.name), sides ? t.pickSide : undefined, t.pickDone]
     .filter((x) => x !== undefined)
     .join(' · ')
 }

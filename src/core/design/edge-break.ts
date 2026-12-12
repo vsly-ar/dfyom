@@ -43,7 +43,7 @@ import {
   type EdgeSide,
   type Operation,
 } from './operation'
-import { OperationIdSchema } from './part.dto'
+import { OperationIdSchema, SurfaceIdSchema } from './part.dto'
 import type { ShapeDTO } from './shape.dto'
 import { SurfaceTable } from './surfaces'
 import type { Stock } from '../library/stock'
@@ -85,7 +85,16 @@ export interface EdgeBreakTarget {
    * `sides` (no outline bevel of its own). None for every other target.
    */
   readonly corners: Option<readonly number[]>
+  /**
+   * DF669: the face its chamfer is cut from when it is not the edge break's `on`: an edge on
+   * another face (a bottom edge, cut from the flipped setup; another floor). None = `on`.
+   * Doc: docs/modes/edge-chamfers.md#edges-on-other-faces-df669
+   */
+  readonly on: Option<string>
 }
+
+/** DF669: the face a target's chamfer is cut from: its own, else the edge break's. */
+export const targetFace = (t: Pick<EdgeBreakTarget, 'on'>, on: string): string => t.on.unwrapOr(on)
 
 export interface EdgeBreak extends FeatureBase {
   readonly kind: 'edgeBreak'
@@ -101,6 +110,12 @@ export interface EdgeBreak extends FeatureBase {
    * switch back and forth keeps both sizes (EB-B).
    */
   readonly radius?: Quantity
+  /**
+   * DF668: On, the surface every bevel is measured from (each target of its direction); absent =
+   * each edge's real height (edge-height.ts).
+   * Doc: docs/modes/edge-chamfers.md#edge-height-df668
+   */
+  readonly levelFrom?: string
   readonly targets: readonly EdgeBreakTarget[]
 }
 
@@ -135,6 +150,7 @@ const TargetDtoSchema = z.object({
   sides: SidesSchema.optional(),
   sideCount: SideCountSchema.optional(),
   corners: CornersSchema.optional(),
+  on: SurfaceIdSchema.optional(),
 })
 
 const EdgeBreakDtoSchema = FeatureDtoSchema.extend({
@@ -144,6 +160,7 @@ const EdgeBreakDtoSchema = FeatureDtoSchema.extend({
   angle: quantityDto('angle'),
   cornerLift: z.literal(true).optional(),
   radius: quantityDto('length').optional(),
+  levelFrom: SurfaceIdSchema.optional(),
   targets: z.array(TargetDtoSchema).max(500),
 })
 
@@ -165,6 +182,7 @@ function edgeBreakFromDTO(raw: FeatureDTO): AppResult<EdgeBreak> {
     angle: angle!,
     cornerLift: d.cornerLift === true,
     ...(radius === undefined ? {} : { radius }),
+    ...(d.levelFrom === undefined ? {} : { levelFrom: d.levelFrom }),
     targets: d.targets.map((t) => ({
       n: t.n,
       edgeOf: t.edgeOf,
@@ -173,6 +191,7 @@ function edgeBreakFromDTO(raw: FeatureDTO): AppResult<EdgeBreak> {
       sides: t.sides === undefined ? None : Some([...t.sides]),
       sideCount: t.sideCount === undefined ? None : Some(t.sideCount),
       corners: t.corners === undefined ? None : Some([...t.corners]),
+      on: t.on === undefined ? None : Some(t.on),
     })),
   }))
 }
@@ -188,6 +207,7 @@ function edgeBreakToDTO(e: EdgeBreak): FeatureDTO {
     angle: e.angle.toDTO(),
     ...(e.cornerLift ? { cornerLift: true } : {}),
     ...(e.radius === undefined ? {} : { radius: e.radius.toDTO() }),
+    ...(e.levelFrom === undefined ? {} : { levelFrom: e.levelFrom }),
     targets: e.targets.map((t) => ({
       n: t.n,
       edgeOf: t.edgeOf,
@@ -196,6 +216,7 @@ function edgeBreakToDTO(e: EdgeBreak): FeatureDTO {
       ...(t.sides.isSome() ? { sides: [...t.sides.unwrap()] } : {}),
       ...(t.sideCount.isSome() ? { sideCount: t.sideCount.unwrap() } : {}),
       ...(t.corners.isSome() ? { corners: [...t.corners.unwrap()] } : {}),
+      ...(t.on.isSome() ? { on: t.on.unwrap() } : {}),
     })),
   }
 }
@@ -346,12 +367,14 @@ export function expandEdgeBreak(
   // EB3c: the corner pockets first, so a bevel along the clipped outline follows them
   if (stock !== undefined)
     for (const t of e.targets) {
-      if (t.corners.isNone() || targetProblem(t, e.on, before, e.form) !== undefined) continue
+      if (t.corners.isNone() || targetProblem(t, targetFace(t, e.on), before, e.form) !== undefined)
+        continue
       out.push(...cornerPockets(e, t, before, stock))
     }
   for (const t of e.targets) {
     if (t.corners.isSome()) continue
-    if (targetProblem(t, e.on, before, e.form) !== undefined) continue
+    const face = targetFace(t, e.on)
+    if (targetProblem(t, face, before, e.form) !== undefined) continue
     const kind = chamferEdgeKindOf(t.edgeOf, before)
     const chamfer = (edgeOf: string, on: string, edgeSide: Option<EdgeSide>) => ({
       kind: 'chamfer' as const,
@@ -369,15 +392,17 @@ export function expandEdgeBreak(
       sides: kind === 'stock' || kind === 'loop' ? t.sides : None,
       sideCount: kind === 'loop' ? t.sideCount : None,
       ...(radius === undefined ? {} : { radius }),
+      // DF668: On, every bevel measured from one surface (else each edge's real height)
+      ...(e.levelFrom === undefined ? {} : { levelFrom: e.levelFrom }),
     })
     const words = targetWords(t, before)
-    out.push({ role: edgeRole(t.n), operation: chamfer(t.edgeOf, e.on, t.edgeSide), words })
+    out.push({ role: edgeRole(t.n), operation: chamfer(t.edgeOf, face, t.edgeSide), words })
     if (kind === 'stock') continue
     for (const copy of cloneCopies(t.edgeOf, before)) {
       // EB3d: a mirror image numbers its loop's elements the other way round: its single sides
       // are not followed there (the source's and the other copies' are)
       if (kind === 'loop' && t.sides.isSome() && copies?.sideFlipped(copy) === true) continue
-      const on = copyFace(e.on, copy, t.edgeOf, before)
+      const on = copyFace(face, copy, t.edgeOf, before)
       const side =
         t.edgeSide.isSome() && copies?.sideFlipped(copy) === true
           ? Some<EdgeSide>(t.edgeSide.unwrap() === 'left' ? 'right' : 'left')
@@ -494,8 +519,9 @@ function cornerPockets(
 ): ExpandedOperation[] {
   const size = cornerSize(e)
   const table = SurfaceTable.of(before, stock)
+  const face = targetFace(t, e.on)
   const below = table
-    .get(e.on)
+    .get(face)
     .mapOr(stock.thickness.exact, (x) => x.faceZ.add(table.extent(x.direction)))
   const L = stock.length.exact
   const W = stock.width.exact
@@ -519,7 +545,7 @@ function cornerPockets(
         role: cornerRole(t.n, k),
         operation: {
           kind: 'pocket',
-          on: e.on,
+          on: face,
           shape: {
             kind: 'named',
             center: [lengthQ(cu.add(du), size), lengthQ(cv.add(dv), size)],
@@ -645,7 +671,7 @@ function edgeBreakWarnings(
   e.targets.forEach((t, i) => {
     const edge = ops.find((o) => o.id === t.edgeOf)
     const edgeName = edge?.name ?? stockFaceName(t.edgeOf)
-    const problem = targetProblem(t, e.on, before, e.form)
+    const problem = targetProblem(t, targetFace(t, e.on), before, e.form)
     if (problem !== undefined) {
       out.push({
         code: 'dfm.edgeBreakTarget',

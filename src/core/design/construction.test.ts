@@ -98,8 +98,8 @@ describe('construction surfaces (DF118)', () => {
     expect(c.surface).toBe('pocket1.floor')
     expect(c.consumedBy).toEqual(['pocket2', 'chamfer1'])
     expect(c.referencedBy).toEqual([
+      // DF668: the chamfer measures from its edge's real height, not from its `on`
       { operationId: 'pocket2', param: 'on' },
-      { operationId: 'chamfer1', param: 'on' },
     ])
     // the recess outline at its level, seen from the bottom face: 2 mm under the 0.3 mm facing
     expect(c.patch.direction).toBe('-z')

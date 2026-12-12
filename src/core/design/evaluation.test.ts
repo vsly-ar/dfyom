@@ -582,8 +582,8 @@ describe('design.warning.list and design.part.evaluate', () => {
         surface: 'pocket1.floor',
         consumedBy: ['pocket2', 'chamfer1'],
         referencedBy: [
+          // DF668: the chamfer measures from its edge's real height, not from its `on`
           { operationId: 'pocket2', param: 'on' },
-          { operationId: 'chamfer1', param: 'on' },
         ],
       },
     ]

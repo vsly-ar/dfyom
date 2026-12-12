@@ -140,7 +140,11 @@ export const chamferMessages = {
     /** The pressed Pick edges button: ends picking (as Escape). */
     pickFinish: 'Done',
     pickPrompt: (name: string) => `Pick edges for ${name}`,
-    pickOnly: (face: string) => `Only edges on ${face}`,
+    /** EB7: a loop a fillet cannot round, hovered in Pick edges (DF669: says why). */
+    /** DF668: the On row: each edge's real height, else one surface. */
+    levelFrom: 'On',
+    edgeHeight: 'Edge height',
+    pickNotRound: (loop: string) => `${loop} · chamfer only`,
     pickDone: 'Esc to finish',
     /** EB3d: Alt narrows the hover from a cut loop to its single side. */
     pickSide: 'Alt for one side',
@@ -241,6 +245,11 @@ export const chamferMessages = {
     cornerLift: {
       what: 'Lifts the V-bit into sharp inside corners, so the bevels meet in a crisp mitre.',
       more: at('corner-lift'),
+    },
+    levelFrom: {
+      what: 'Where the bevel is measured from: each edge’s real height, or one surface for every edge.',
+      why: 'Edge height follows facings, floors and slopes.',
+      more: at('on'),
     },
     loops: {
       what: 'The loops of the edge this chamfer bevels; at least one.',

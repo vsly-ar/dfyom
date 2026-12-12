@@ -19,6 +19,7 @@ import type {
   Vec2,
   OperationGeometry,
   OperationPlane,
+  LoopChamferGeometry,
   LoopChamferTab,
   PartGeometryInput,
   StockClip,
@@ -73,11 +74,14 @@ import {
   planeAbove,
   surfaceDependants,
   SurfaceTable,
+  type SurfaceEntry,
 } from './surfaces'
 import { shapeCentre } from './anchor'
 import { instanceOf, stepOf } from './feature'
 import { userPlaneFrame } from './plane'
 import { contourRange, hingeDistance, slopeFloor, type SlopeFloor } from '../geometry/slope'
+import type { EdgeTop } from '../geometry/edge-top'
+import { edgeHeight } from './edge-height'
 
 const vec2 = (p: Point) => [p[0].canonical, p[1].canonical] as const
 
@@ -144,12 +148,15 @@ export function toGeometryInput(
   )
   // DF280: the planes sloped floors are parallel to (hinge and angle)
   const slopes = new Map((part.planes ?? []).map((p) => [p.id, p]))
+  // DF668: the chamfers measured from their edge's real height (their `on` measures nothing)
+  const realHeight = new Set<string>()
   for (const [i, op] of part.operations.entries()) {
     const g = operationGeometry(op, i, table, part.shapes, port, part.operations, {
       built: operations,
       stock,
       planes,
       slopes,
+      realHeight,
       ...(snapshots === undefined ? {} : { snapshots }),
     })
     if (g.isErr()) return Err(g.unwrapErr())
@@ -162,6 +169,7 @@ export function toGeometryInput(
       const key = `${r.param}\0${r.surface}`
       if (seen.has(key)) continue
       seen.add(key)
+      if (r.param === 'on' && realHeight.has(op.id)) continue
       references.push({ operation: op.id, parameter: r.param, surface: r.surface })
     }
   }
@@ -293,6 +301,8 @@ function operationGeometry(
     readonly planes: ReadonlyMap<string, OperationPlane>
     readonly slopes?: ReadonlyMap<string, NonNullable<Part['planes']>[number]>
     readonly snapshots?: ProjectDoc['snapshots']
+    /** DF668: filled with the chamfers measured from their edge's real height. */
+    readonly realHeight?: Set<string>
   },
 ): AppResult<OperationGeometry> {
   const entry = table.get(op.on)
@@ -428,36 +438,43 @@ function operationGeometry(
       // rectangle, open past unpicked corners), where it survives in the finished part
       if (isStockEdgeId(op.edgeOf)) {
         const face = localStock(on.direction, stockSize(ctx.stock))
-        return stockEdgeCuts(on.direction, ops, op.id, table, shapes, port, ctx.stock).map(
-          (cuts) => ({
-            kind: 'chamfer',
-            id: op.id,
-            ...direction,
-            onZ: materialTopZ(op.on, on, ops.slice(0, index), table),
-            edgeOf: op.edgeOf,
-            edge: {
-              shape: {
-                center: [face.length / 2, face.width / 2],
-                contour: {
-                  kind: 'rectangle',
-                  length: face.length,
-                  width: face.width,
-                  cornerRadius: 0,
+        return stockEdgeCuts(on.direction, ops, op.id, table, shapes, port, ctx.stock).map((cuts) =>
+          withEdgeHeight(
+            op,
+            index,
+            table,
+            ctx,
+            {
+              kind: 'chamfer',
+              id: op.id,
+              ...direction,
+              onZ: materialTopZ(op.on, on, ops.slice(0, index), table),
+              edgeOf: op.edgeOf,
+              edge: {
+                shape: {
+                  center: [face.length / 2, face.width / 2],
+                  contour: {
+                    kind: 'rectangle',
+                    length: face.length,
+                    width: face.width,
+                    cornerRadius: 0,
+                  },
+                },
+                side: 'outside',
+                stock: {
+                  ...(op.sides.isSome() ? { sides: op.sides.unwrap() } : {}),
+                  ...(cuts.length > 0 ? { cuts } : {}),
+                  // EB3c: the corners the part's corner pockets clip (the bevel follows them)
+                  ...withClips(stockClips(on.direction, ops, table, ctx.stock)),
                 },
               },
-              side: 'outside',
-              stock: {
-                ...(op.sides.isSome() ? { sides: op.sides.unwrap() } : {}),
-                ...(cuts.length > 0 ? { cuts } : {}),
-                // EB3c: the corners the part's corner pockets clip (the bevel follows them)
-                ...withClips(stockClips(on.direction, ops, table, ctx.stock)),
-              },
+              width: op.width.canonical,
+              angle: op.angle.canonical,
+              // EB6: a fillet's radius
+              ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
             },
-            width: op.width.canonical,
-            angle: op.angle.canonical,
-            // EB6: a fillet's radius
-            ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
-          }),
+            undefined,
+          ),
         )
       }
       const edgeOp = ops.slice(0, index).find((o) => o.id === op.edgeOf)
@@ -503,45 +520,61 @@ function operationGeometry(
           : undefined
         const tabs =
           flip === undefined ? [] : bottomTabs(ctx.built, edgeOp.id, edgeOp.on, flip, ctx.stock)
-        return shapeGeometry(source?.shape ?? edgeOp.shape, shapes, port).map((s) => ({
-          kind: 'chamfer',
-          id: op.id,
-          ...direction,
-          onZ: materialTopZ(op.on, on, ops.slice(0, index), table),
-          edgeOf: op.edgeOf,
-          edge: {
-            shape: flip === undefined ? s : flipShape(s, flip),
-            side: edgeOp.kind === 'profile' && edgeOp.side === 'outside' ? 'outside' : 'inside',
-            ...(edgeOp.kind === 'pocket'
-              ? edgeOp.through === true
-                ? {}
-                : { depth: edgeOp.depth.canonical }
-              : edgeOp.depth.isSome()
-                ? { depth: edgeOp.depth.unwrap().canonical }
-                : {}),
-            ...(source === undefined
-              ? {}
-              : { within: { min: vec2(source.within.min), max: vec2(source.within.max) } }),
-            // E4a: chosen loops; absent = every loop
-            ...(op.loops.isSome() ? { loops: op.loops.unwrap() } : {}),
-            // EB3d: single sides of the chosen loop, with the count they were picked at
-            ...(op.sides.isSome() && op.sideCount.isSome()
-              ? { sides: { sides: op.sides.unwrap(), count: op.sideCount.unwrap() } }
-              : {}),
-            ...(tabs.length > 0 ? { tabs } : {}),
-            // patterns P3: the cells' bevels meeting is the pattern's finding (its own chamfer;
-            // a separate chamfer on the cells keeps the region-wide check)
-            ...(op.owner.isSome() &&
-            PATTERN_CHAMFER_ROLES.has(op.owner.unwrap().role) &&
-            isPatternShape(source?.shape ?? edgeOp.shape, shapes)
-              ? { pattern: true }
-              : {}),
-          },
-          width: op.width.canonical,
-          angle: op.angle.canonical,
-          ...(op.cornerLift ? { cornerLift: true as const } : {}),
-          ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
-        }))
+        // DF668: the edge operation's own face, where its depth is measured from
+        const edgeOnZ =
+          flip !== undefined
+            ? undefined
+            : edgeOp.kind === 'pocket'
+              ? table.get(edgeOp.on).mapOr<number | undefined>(undefined, (x) => x.faceZ.toNumber())
+              : 0
+        return shapeGeometry(source?.shape ?? edgeOp.shape, shapes, port).map((s) =>
+          withEdgeHeight(
+            op,
+            index,
+            table,
+            ctx,
+            {
+              kind: 'chamfer',
+              id: op.id,
+              ...direction,
+              onZ: materialTopZ(op.on, on, ops.slice(0, index), table),
+              edgeOf: op.edgeOf,
+              edge: {
+                shape: flip === undefined ? s : flipShape(s, flip),
+                side: edgeOp.kind === 'profile' && edgeOp.side === 'outside' ? 'outside' : 'inside',
+                ...(edgeOp.kind === 'pocket'
+                  ? edgeOp.through === true
+                    ? {}
+                    : { depth: edgeOp.depth.canonical }
+                  : edgeOp.depth.isSome()
+                    ? { depth: edgeOp.depth.unwrap().canonical }
+                    : {}),
+                ...(source === undefined
+                  ? {}
+                  : { within: { min: vec2(source.within.min), max: vec2(source.within.max) } }),
+                // E4a: chosen loops; absent = every loop
+                ...(op.loops.isSome() ? { loops: op.loops.unwrap() } : {}),
+                // EB3d: single sides of the chosen loop, with the count they were picked at
+                ...(op.sides.isSome() && op.sideCount.isSome()
+                  ? { sides: { sides: op.sides.unwrap(), count: op.sideCount.unwrap() } }
+                  : {}),
+                ...(tabs.length > 0 ? { tabs } : {}),
+                // patterns P3: the cells' bevels meeting is the pattern's finding (its own chamfer;
+                // a separate chamfer on the cells keeps the region-wide check)
+                ...(op.owner.isSome() &&
+                PATTERN_CHAMFER_ROLES.has(op.owner.unwrap().role) &&
+                isPatternShape(source?.shape ?? edgeOp.shape, shapes)
+                  ? { pattern: true }
+                  : {}),
+              },
+              width: op.width.canonical,
+              angle: op.angle.canonical,
+              ...(op.cornerLift ? { cornerLift: true as const } : {}),
+              ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
+            },
+            edgeOnZ,
+          ),
+        )
       }
       const edge = chamferEdge(ops.slice(0, index), op.edgeOf)
       if (edge === undefined) return bug(op, `edge ${op.edgeOf} is not an earlier round operation`)
@@ -926,6 +959,62 @@ export function stockSidesLeft(
     ),
   ])
 }
+
+/**
+ * DF668: a loop chamfer at its edge's real height. `levelFrom` (an edge break's On) measures the
+ * bevel from that surface; else the material's top along the edge (`edgeHeight`): level, one
+ * height; not level, its highest point with the heights as `edge.top`; unknown (on a user plane,
+ * every sample in a through cut), the face `g` was built at (the earlier rule). A blind edge's
+ * depth (`edge.depth`, below `onZ`) keeps its floor where the edge operation cut it (`edgeOnZ`
+ * minus its depth). A chamfer measured from its real height is added to `ctx.realHeight`: its
+ * `on` measures nothing, so it is no reference of a construction surface.
+ * Doc: docs/modes/edge-chamfers.md#edge-height-df668
+ */
+function withEdgeHeight(
+  op: Extract<Operation, { kind: 'chamfer' }>,
+  index: number,
+  table: SurfaceTable,
+  ctx: { readonly built: readonly OperationGeometry[]; readonly realHeight?: Set<string> },
+  g: LoopChamferGeometry,
+  edgeOnZ: number | undefined,
+): LoopChamferGeometry {
+  let onZ: number | undefined
+  let top: EdgeTop | undefined
+  // On applies to the bevels of its own direction; another face's keep their real height
+  const level =
+    op.levelFrom === undefined
+      ? undefined
+      : table.get(op.levelFrom).mapOr<SurfaceEntry | undefined>(undefined, (x) => x)
+  if (level !== undefined && level.owner < index && level.direction === (g.direction ?? '+z'))
+    onZ = level.faceZ.toNumber()
+  else {
+    // the surface On names measures only bevels of its direction
+    const h = edgeHeight(g, ctx.built)
+    if (h.kind === 'level') onZ = h.z
+    else if (h.kind === 'varying') {
+      onZ = h.max
+      top = h.top
+    }
+  }
+  if (onZ === undefined) return g
+  ctx.realHeight?.add(op.id)
+  const depth = g.edge.depth
+  const floor = depth === undefined || edgeOnZ === undefined ? undefined : edgeOnZ - depth
+  return {
+    ...g,
+    onZ,
+    edge: {
+      ...g.edge,
+      ...(depth === undefined
+        ? {}
+        : { depth: floor === undefined ? depth : Math.max(onZ - floor, MIN_EDGE_DEPTH) }),
+      ...(top === undefined ? {} : { top }),
+    },
+  }
+}
+
+/** DF668: the least wall a blind edge keeps below its real height (mm). */
+const MIN_EDGE_DEPTH = 1e-3
 
 /**
  * Where a loop chamfer's bevel sits (edge-chamfers.md E2): the face of `on`, or, when `on` is a

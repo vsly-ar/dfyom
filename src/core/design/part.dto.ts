@@ -281,6 +281,8 @@ export const ChamferDtoSchema = z.object({
   sideCount: z.number().int().min(1).max(10000).optional(),
   /** EB6: a fillet (round-over) of this radius; width = radius, angle 90°. Absent = a bevel. */
   radius: length().optional(),
+  /** DF668: the surface a general edge's bevel is measured from; absent = the edge's real height. */
+  levelFrom: SurfaceIdSchema.optional(),
 })
 
 /** The most placed shapes one Line takes (docs/modes/engraved-patterns.md#line-operation). */

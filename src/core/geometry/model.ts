@@ -9,6 +9,7 @@
 import type { Direction } from './face'
 import type { Path, Region } from './2d/model'
 import type { ChamferWall } from './wall-chamfer'
+import type { EdgeTop } from './edge-top'
 
 /** Coincidence, collapse and zero-length threshold (mm). */
 export const EPSILON = 1e-6
@@ -497,6 +498,13 @@ export interface LoopChamferEdge {
    * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3d
    */
   readonly sides?: LoopSides
+  /**
+   * DF668: the material's top along an edge that is not level (a slope, a step, another
+   * pocket's floor), in the chamfer's face frame; `onZ` is then its highest point and the bevel
+   * follows it down (`edge-top.ts`). Absent: the edge is level at `onZ`.
+   * Doc: docs/modes/edge-chamfers.md#edge-height-df668
+   */
+  readonly top?: EdgeTop
 }
 
 /** EB3d: a cut loop's chosen elements and its element count when they were picked. */

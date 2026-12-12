@@ -316,8 +316,8 @@ async function withOutline(d: Dispatcher): Promise<void> {
 }
 
 describe('Pick edges (EB3)', () => {
-  it('toggles loops from the 3D view; the face constraint dims and names the face; Esc ends it', async () => {
-    const { user, targets } = await renderDesign(withOutline)
+  it('toggles loops from the 3D view; a bottom edge after top ones is cut from below (DF669); Esc ends it', async () => {
+    const { user, targets, edgeBreak } = await renderDesign(withOutline)
     await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
     const pick = await within(inspector()).findByRole('button', { name: 'Pick edges' })
     expect(pick).toHaveAttribute('aria-pressed', 'false')
@@ -337,11 +337,22 @@ describe('Pick edges (EB3)', () => {
     toggle(/^Pocket 1/)
     await waitFor(() => expect(targets()).toEqual(['pocket1']))
     await waitFor(() => expect(loopNamed(/^Pocket 1/).state).toBe('picked'))
-    // EBQ2: one face; the bottom loop dimmed, the banner names the face
-    expect(loopNamed(/^Profile 1.*bottom$/).state).toBe('dimmed')
+    // DF669: an edge on another face stays pickable: the bottom loop, cut from below
+    expect(loopNamed(/^Profile 1.*bottom$/).state).toBe('free')
     expect(pickBanner()).toHaveTextContent(
-      /^Pick edges for Chamfer 1 · Only edges on .+ · Esc to finish$/,
+      'Pick edges for Chamfer 1 · Alt for one side · Esc to finish',
     )
+    toggle(/^Profile 1.*bottom$/)
+    await waitFor(() => expect(targets()).toEqual(['pocket1', 'profile1']))
+    expect(edgeBreak()).toMatchObject({
+      on: 'stock.top',
+      targets: [{ edgeOf: 'pocket1' }, { edgeOf: 'profile1', on: 'stock.bottom' }],
+    })
+    await waitFor(() => expect(loopNamed(/^Profile 1.*bottom$/).state).toBe('picked'))
+    expect(loopNamed(/^Profile 1(?!.*bottom)/).state).toBe('free')
+    expect(within(edges()).getByText(/^Profile 1.*bottom$/)).toBeVisible()
+    toggle(/^Profile 1.*bottom$/)
+    await waitFor(() => expect(targets()).toEqual(['pocket1']))
     toggle(/^Pocket 3/)
     await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket3']))
     // a click on a picked loop takes it out
@@ -376,7 +387,7 @@ describe('Pick edges (EB3)', () => {
     await waitFor(() => expect(picking()).toBeNull())
   })
 
-  it('EB3b: picks two sides of the stock outline; the row names them; the bottom dimmed', async () => {
+  it('EB3b: picks two sides of the stock outline; the row names them; the bottom stays free', async () => {
     const { user, edgeBreak, part } = await renderDesign(async (d) => {
       await pockets(d)
       ;(await d.dispatch('design.edgeBreak.add', { partId: partId(d), targets: [] }, ui)).unwrap()
@@ -395,7 +406,7 @@ describe('Pick edges (EB3)', () => {
     expect(edgeBreak()).toMatchObject({ on: 'stock.top' })
     await waitFor(() => expect(loopNamed(/^Stock top · right$/).state).toBe('picked'))
     expect(loopNamed(/^Stock top · back$/).state).toBe('free')
-    expect(loopNamed(/^Stock bottom · front$/).state).toBe('dimmed')
+    expect(loopNamed(/^Stock bottom · front$/).state).toBe('free')
     expect(within(edges()).getByText('Stock top · front, right')).toBeVisible()
     expect(owned(part())).toMatchObject([{ kind: 'chamfer', edgeOf: 'stock.top', sides: [0, 1] }])
   })
