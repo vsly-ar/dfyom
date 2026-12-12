@@ -134,6 +134,26 @@ export const chamferMessages = {
     pickTaken: (label: string, owner: string) => `${label} · ${owner}`,
     /** EB5: a Clones source's edge with its copies, all broken ("Hole 1 · counterbore × 4"). */
     withCopies: (label: string, edges: number) => `${label} × ${edges}`,
+    /** EB5 review: a chip whose click picks a Clones source and every copy ("… · all 4"). */
+    allCopies: (label: string, edges: number) => `${label} · all ${edges}`,
+    /**
+     * EB4 (proposal-edge-finishes.md § Entry points, "Select edges first"): the 3D view's Edges
+     * selection filter, its banner and the inspector of the selected edges.
+     */
+    edgeFilter: 'Edges',
+    selectPrompt: 'Select edges',
+    selectExtend: 'Shift-click adds',
+    selectEnd: 'Esc to finish',
+    selectClear: 'Esc clears',
+    selected: (n: number) => (n === 1 ? '1 edge selected' : `${n} edges selected`),
+    noneSelected: 'No edges selected',
+    chamfer: 'Chamfer',
+    fillet: 'Fillet',
+    /** The selected edges lie on several faces: Chamfer and Add to wait (EBQ2). */
+    severalFaces: 'Several faces',
+    /** Screen-reader summary of the filter. */
+    selectSummary: (offered: number, selected: number) =>
+      `Edges filter: ${offered} ${offered === 1 ? 'edge' : 'edges'}, ${selected} selected.`,
     /** Screen-reader summary of the pick: how many edges it offers and has. */
     pickSummary: (offered: number, picked: number) =>
       `Pick edges: ${offered} ${offered === 1 ? 'edge' : 'edges'} to pick, ${picked} picked.`,
@@ -196,6 +216,31 @@ export const chamferMessages = {
     chamferAll: {
       what: 'One chamfer on every edge of this face now; later edges are not added.',
       more: at('pick-edges'),
+    },
+    edgeFilter: {
+      what: 'Clicks in the 3D view select edges instead of operations; Shift-click adds or removes one.',
+      more: at('select-edges'),
+    },
+    selectedEdges: {
+      what: 'Click an edge in the 3D view to select it, Shift-click to add or remove one; Esc clears.',
+      why: 'A Clones copy selects its source and every copy.',
+      more: at('select-edges'),
+    },
+    edgeChamfer: {
+      what: 'One chamfer of one size on the selected edges.',
+      more: at('select-edges'),
+    },
+    edgeChamferFaces: {
+      what: 'A chamfer bevels edges of one face only: select edges on one face.',
+      more: at('select-edges'),
+    },
+    edgeFillet: {
+      what: 'Rounds the selected edges with a corner rounding mill; not built yet.',
+      more: at('select-edges'),
+    },
+    edgeAddTo: {
+      what: 'Adds the selected edges to a chamfer on their face.',
+      more: at('select-edges'),
     },
   } satisfies Record<string, HelpTip>,
 } as const

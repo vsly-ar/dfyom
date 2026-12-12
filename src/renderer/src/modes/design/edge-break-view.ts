@@ -226,7 +226,18 @@ export function edgeBreakReadout(
   feature: FeatureDTO,
   ops: readonly { readonly id: string }[] = [],
 ): string {
-  const copies = ops.filter((o) => o.id.startsWith(`${feature.id}_edge`) && /_edge\d+_/.test(o.id))
-  const n = targetsOf(feature).length + copies.length
+  const n = edgeBreakEdges(feature, ops)
   return n === 0 ? chamferMessages.edgeBreak.noEdges : chamferMessages.edgeBreak.edges(n)
+}
+
+/**
+ * How many edges `feature` breaks: one per target and one per Clones copy (EB5); the navigator's
+ * read-out and the inspector's Edges summary count alike (EB5 review).
+ */
+export function edgeBreakEdges(
+  feature: FeatureDTO,
+  ops: readonly { readonly id: string }[] = [],
+): number {
+  const copies = ops.filter((o) => o.id.startsWith(`${feature.id}_edge`) && /_edge\d+_/.test(o.id))
+  return targetsOf(feature).length + copies.length
 }

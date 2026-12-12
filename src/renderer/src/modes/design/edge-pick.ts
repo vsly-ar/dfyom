@@ -129,12 +129,19 @@ function copyMapper(
   }
 }
 
-/** The chamfer (by its feature's name, else its own) other than `feature`'s breaking `c`. */
-function takenBy(part: DesignPart, feature: FeatureDTO, c: EdgeCandidate): string | undefined {
+/**
+ * The chamfer (by its feature's name, else its own) other than `feature`'s breaking `c` (EB4
+ * without a feature: any chamfer).
+ */
+function takenBy(
+  part: DesignPart,
+  feature: FeatureDTO | undefined,
+  c: EdgeCandidate,
+): string | undefined {
   const other = part.dto.operations.find(
     (o) =>
       o.kind === 'chamfer' &&
-      o.featureId !== feature.id &&
+      (feature === undefined || o.featureId !== feature.id) &&
       (o.on ?? STOCK_TOP) === c.face &&
       covers(o, c),
   )
@@ -229,10 +236,52 @@ function stockCandidates(
   })
 }
 
+/** Every loop either mode offers (not `except`'s own chamfers, not an item that is off). */
+function partLoops(
+  part: DesignPart,
+  port: Region2dPort | undefined,
+  except?: string,
+): (Omit<PickCandidate, 'state' | 'key' | 'owner'> & { key?: never })[] {
+  const off = disabledOf(part)
+  return part.dto.operations
+    .filter(
+      (o) =>
+        isChamferEdge(o) &&
+        (except === undefined || o.featureId !== except) &&
+        !isDisabled(off, o.id),
+    )
+    .flatMap((o) => edgeCandidates(part, o, port))
+    .concat(stockCandidates(part, port))
+}
+
+/** A loop with its key, its canonical key and, for a Clones copy, its source (EB5). */
+type Keyed = Omit<PickCandidate, 'state' | 'owner'> & { readonly canon: string }
+
+function keyed(part: DesignPart, loops: ReturnType<typeof partLoops>): Keyed[] {
+  const toSource = copyMapper(part)
+  return loops.map((c) => {
+    const key = keyOf(c)
+    const source = toSource(c)
+    return { ...c, key, canon: source?.key ?? key, ...(source === undefined ? {} : { source }) }
+  })
+}
+
+/**
+ * EB5 review: how many loops one click picks, by canonical key (a Clones source's edge and its
+ * copies are picked together: "· all 4" on their chips).
+ */
+function countByCanon(list: readonly Keyed[]): Map<string, number> {
+  const n = new Map<string, number>()
+  for (const c of list) n.set(c.canon, (n.get(c.canon) ?? 0) + 1)
+  return n
+}
+
 /**
  * The loops Pick edges offers for edge break `feature`: every chamfer edge of the part (not its
- * own chamfers, not an item that is off) and every surviving stock outline side, with its state. While it has targets, loops on another
- * face are dimmed (EBQ2); with none, every face's are free and the first pick sets the face.
+ * own chamfers, not an item that is off) and every surviving stock outline side, with its state.
+ * While it has targets, loops on another face are dimmed (EBQ2); with none, every face's are free
+ * and the first pick sets the face. A loop whose click picks a Clones source with its copies says
+ * so on its chip ("· all 4").
  */
 export function pickCandidates(
   part: DesignPart,
@@ -241,27 +290,190 @@ export function pickCandidates(
 ): PickCandidate[] {
   const targets = targetsOf(feature)
   const face = targets.length === 0 ? undefined : (feature.on ?? STOCK_TOP)
-  const off = disabledOf(part)
-  const toSource = copyMapper(part)
-  return part.dto.operations
-    .filter((o) => isChamferEdge(o) && o.featureId !== feature.id && !isDisabled(off, o.id))
-    .flatMap((o) => edgeCandidates(part, o, port))
-    .concat(stockCandidates(part, port))
-    .map((c): PickCandidate => {
-      const key = keyOf(c)
-      const source = toSource(c)
-      const base = { ...c, key, ...(source === undefined ? {} : { source }) }
-      if (face !== undefined && c.face !== face && source?.face !== face)
-        return { ...base, state: 'dimmed' }
-      const owner = takenBy(part, feature, base)
-      if (owner !== undefined)
-        return { ...base, state: 'taken', owner, label: t.pickTaken(c.label, owner) }
-      // EB5: a copy is picked with its source (every copy) or as a target of its own
-      const picked =
-        face !== undefined &&
-        targets.some((x) => covers(x, base) || (source !== undefined && covers(x, source)))
-      return { ...base, state: picked ? 'picked' : 'free' }
-    })
+  const list = keyed(part, partLoops(part, port, feature.id))
+  const counts = countByCanon(list)
+  return list.map(({ canon, ...base }): PickCandidate => {
+    const source = base.source
+    if (face !== undefined && base.face !== face && source?.face !== face)
+      return { ...base, state: 'dimmed' }
+    const owner = takenBy(part, feature, base)
+    if (owner !== undefined)
+      return { ...base, state: 'taken', owner, label: t.pickTaken(base.label, owner) }
+    // EB5: a copy is picked with its source (every copy) or as a target of its own
+    const picked =
+      face !== undefined &&
+      targets.some((x) => covers(x, base) || (source !== undefined && covers(x, source)))
+    // a copy that is a target of its own toggles that copy only
+    const own = source !== undefined && targets.some((x) => x.edgeOf === base.edgeOf)
+    const n = own ? 1 : (counts.get(canon) ?? 1)
+    return {
+      ...base,
+      label: n > 1 ? t.allCopies(base.label, n) : base.label,
+      state: picked ? 'picked' : 'free',
+    }
+  })
+}
+
+/** EB4: a loop of the Edges selection filter, with its canonical key (a copy: its source's). */
+export type SelectCandidate = PickCandidate & { readonly canon: string }
+
+/**
+ * EB4 Edges selection filter (proposal-edge-finishes.md § Entry points, "Select edges first"):
+ * every loop of the part with its state for the selection `keys` (canonical keys: a Clones
+ * copy's loop selects its source, so every copy is drawn selected). A loop a chamfer breaks
+ * already is taken (never selected); no face is dimmed (the inspector says when the selected
+ * edges share none).
+ */
+export function selectCandidates(
+  part: DesignPart,
+  keys: readonly string[],
+  port: Region2dPort | undefined,
+): SelectCandidate[] {
+  const chosen = new Set(keys)
+  const list = keyed(part, partLoops(part, port))
+  const counts = countByCanon(list)
+  return list.map((c): SelectCandidate => {
+    const owner = takenBy(part, undefined, c)
+    if (owner !== undefined)
+      return { ...c, state: 'taken', owner, label: t.pickTaken(c.label, owner) }
+    const n = counts.get(c.canon) ?? 1
+    return {
+      ...c,
+      label: n > 1 ? t.allCopies(c.label, n) : c.label,
+      state: chosen.has(c.canon) ? 'picked' : 'free',
+    }
+  })
+}
+
+/**
+ * EB4: the selection after a click on the loop of canonical key `canon` (undefined: on no loop).
+ * `extend` (Shift, Cmd or Ctrl) toggles it in or out; a plain click selects it alone, a plain
+ * click on no loop clears.
+ */
+export function clickedSelection(
+  keys: readonly string[],
+  canon: string | undefined,
+  extend: boolean,
+): readonly string[] {
+  if (canon === undefined) return extend ? keys : []
+  if (!extend) return [canon]
+  return keys.includes(canon) ? keys.filter((k) => k !== canon) : [...keys, canon]
+}
+
+const edgeOnly = (c: EdgeCandidate): EdgeCandidate => ({
+  key: c.key,
+  edgeOf: c.edgeOf,
+  face: c.face,
+  loopCount: c.loopCount,
+  ...(c.loop === undefined ? {} : { loop: c.loop }),
+  ...(c.side === undefined ? {} : { side: c.side }),
+  ...(c.stockSide === undefined ? {} : { stockSide: c.stockSide }),
+})
+
+/** EB4: one selected edge (its source's for a copy) and how many loops it stands for. */
+export interface SelectedEdge {
+  readonly edge: EdgeCandidate
+  /** "Pocket 2 · rim" (a copy's source's name). */
+  readonly label: string
+  /** Its loops: the source and every copy (EB5), else 1. */
+  readonly loops: number
+}
+
+/**
+ * EB4: the selected edges in selection order (keys no loop has any more, or a taken one, left
+ * out), each as its source's for a Clones copy.
+ */
+export function selectedEdges(
+  candidates: readonly SelectCandidate[],
+  keys: readonly string[],
+): SelectedEdge[] {
+  return keys.flatMap((k) => {
+    const all = candidates.filter((c) => c.canon === k && c.state === 'picked')
+    const own = all.find((c) => c.key === k)
+    const first = own ?? all[0]
+    if (first === undefined) return []
+    const edge = edgeOnly(first.source ?? first)
+    // the source's own loop names it; a copy's chip names the copy
+    const label = own === undefined ? first.label : own.label
+    return [{ edge, label: stripAll(label, all.length), loops: all.length }]
+  })
+}
+
+const stripAll = (label: string, n: number): string => {
+  const tail = t.allCopies('', n)
+  return n > 1 && label.endsWith(tail) ? label.slice(0, label.length - tail.length) : label
+}
+
+/**
+ * EB4: the face every selected edge lies on (the one-face rule, EBQ2); undefined when they lie
+ * on several, or none is selected.
+ */
+export function sharedFace(edges: readonly EdgeCandidate[]): string | undefined {
+  const faces = new Set(edges.map((c) => c.face))
+  return faces.size === 1 ? [...faces][0] : undefined
+}
+
+/**
+ * EB4: `targets` with every edge of `edges` added that none covers yet (a loop into its target's
+ * `loops`, a stock side into its `sides`); targets already there stay as they are.
+ */
+export function addedTargets(
+  targets: readonly TargetArg[],
+  edges: readonly EdgeCandidate[],
+): TargetArg[] {
+  return edges.reduce<TargetArg[]>(
+    (list, c) =>
+      list.some((x) => covers(x, c))
+        ? list
+        : toggledTargets(
+            list.map((x, n) => ({ ...x, n })),
+            c,
+          ),
+    [...targets],
+  )
+}
+
+/**
+ * EB4 Chamfer of the selected edges: the `design.edgeBreak.add` args (their face, unless every
+ * edge is a groove's wall: the core finds a groove's face, DF155).
+ */
+export function chamferArgs(edges: readonly EdgeCandidate[]): Record<string, unknown> {
+  const face = sharedFace(edges)
+  return {
+    ...(face === undefined || edges.every((c) => c.side !== undefined) ? {} : { on: face }),
+    targets: addedTargets([], edges),
+  }
+}
+
+/**
+ * EB4 Add to ▸: the edge breaks the selected edges may join: those on their face (or with no
+ * targets yet) that do not break all of them already. None while the edges share no face.
+ */
+export function addToBreaks(part: DesignPart, edges: readonly EdgeCandidate[]): FeatureDTO[] {
+  const face = sharedFace(edges)
+  if (face === undefined) return []
+  return (part.dto.features ?? []).filter((f) => {
+    if (f.kind !== 'edgeBreak') return false
+    const targets = targetsOf(f)
+    if (targets.length > 0 && (f.on ?? STOCK_TOP) !== face) return false
+    return !edges.every((c) => targets.some((x) => covers(x, c)))
+  })
+}
+
+/** EB4: the `design.edgeBreak.update` args adding the selected edges to `feature`. */
+export function addToArgs(
+  feature: FeatureDTO,
+  edges: readonly EdgeCandidate[],
+): Record<string, unknown> {
+  const targets = targetsOf(feature)
+  const next = addedTargets(
+    targets.map(({ n: _n, ...x }) => x),
+    edges,
+  )
+  const face = sharedFace(edges)
+  return targets.length === 0 && face !== undefined && edges.some((c) => c.side === undefined)
+    ? { on: face, targets: next }
+    : { targets: next }
 }
 
 /**

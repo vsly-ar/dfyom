@@ -62,6 +62,8 @@ import { PatternInspector } from './PatternInspector'
 import { EngravingInspector } from './EngravingInspector'
 import { JointInspector } from './JointInspector'
 import { FaceInspector } from './FaceInspector'
+import { EdgeSelectionInspector } from './EdgeSelectionInspector'
+import { useEdgeSelection } from './useEdgeSelect'
 import { selectedFace } from './face-selection'
 import { NameField } from './NameField'
 import { currentTolerancePreset, TOLERANCE_PRESETS } from './tolerance-presets'
@@ -213,6 +215,8 @@ function InspectorFor({ children }: { children: React.ReactNode }): React.JSX.El
 function DesignInspectorBody({ part }: { part: DesignPart | undefined }): React.JSX.Element {
   const [selected] = useDesignSelection()
   const multi = useDesignMulti(part)
+  // EB4: the Edges selection filter's selected edges (undefined while it is off)
+  const edgeSelection = useEdgeSelection(part)
   const warnings = useDesignWarnings(part)
   const draft = useUi((s) => s.clonesDraft)
   const referencePanel = useUi((s) => s.referencePanel)
@@ -238,6 +242,9 @@ function DesignInspectorBody({ part }: { part: DesignPart | undefined }): React.
       </>
     )
   if (draft !== null && !stale) return <ClonesDraft part={part} draft={draft} />
+  // EB4: "N edges selected" while the Edges filter is on
+  if (edgeSelection !== undefined)
+    return <EdgeSelectionInspector part={part} view={edgeSelection} />
   // DF135: several top-level rows selected (ui.md § Multi-select in the Design navigator)
   if (multi !== null) return <MultiInspector part={part} multi={multi} />
   const feature = part.dto.features?.find((f) => f.id === selected)

@@ -41,3 +41,7 @@ A chamfer added from **Add › Chamfer** or a row's **Chamfer** item can bevel s
 **Pick edges** in the **Edges** list (or **Add › Chamfer**, which starts it at once) lets you click edges in the 3D view: the edge nearest the pointer lights up with its name, a click adds it, a second click removes it. Each loop is its own edge (a rim, an [[island]], a through outline's top or bottom); a groove offers each wall. Once a chamfer has an edge, edges on other faces are dimmed: one chamfer, one face. An edge another chamfer already breaks shows its name and cannot be picked. **Esc** or **Pick edges** again finishes.
 
 A selected face's **Chamfer all edges** makes one chamfer with every edge on that face now; edges added later are not chamfered by it. Grooves are left out: pick their wall.
+
+## Select edges
+
+The **Edges** button beside the view cube (key **E**) turns clicks in the 3D view into edge selection, as in other CAD programs: a click selects the edge nearest the pointer, **Shift-click** adds or removes one, a click on nothing clears. The inspector then offers **Chamfer** (one chamfer on the selected edges) and **Add to** (an existing chamfer on their face). A chamfer bevels one face's edges only, so with edges on several faces Chamfer waits until you select edges on one face. A Clones copy's edge selects its source and every copy. **Esc** clears the edges, then ends the filter.

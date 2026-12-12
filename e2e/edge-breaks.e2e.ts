@@ -14,11 +14,16 @@
 // (one target, the Edges row "× 4"), one more copy follows (× 5), Plan shows "Chamfer 1 · 5 edges"
 // with its toolpath; shots eb5-hover-copy.png, eb5-picked-copies.png, eb5-inspector-edges.png,
 // eb5-plan-row.png (DFYOM_EB5_SHOTS).
+// EB4: the Edges selection filter (key E): a click selects Pocket 1's rim, Shift-click adds
+// Pocket 2's and (from below) the outline's bottom loop ("Several faces": Chamfer disabled),
+// Shift-click takes it out again, Chamfer makes one edge break of the two rims and selects it;
+// E again, the outline, Add to ▸ Chamfer 1; shots eb4-hover.png, eb4-selected.png,
+// eb4-inspector.png, eb4-several-faces.png, eb4-add-to.png (DFYOM_EB4_SELECT_SHOTS).
 // Selectors are roles and accessible names.
 // Docs: docs/plans/proposal-edge-finishes.md#implementation-eb2,
 // docs/plans/proposal-edge-finishes.md#implementation-eb3, docs/conventions/ui.md#edge-break-inspector-eb2,
 // docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#implementation-eb3b,
-// docs/plans/proposal-edge-finishes.md#implementation-eb5
+// docs/plans/proposal-edge-finishes.md#implementation-eb5, docs/conventions/ui.md#select-edges-eb4
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
@@ -26,6 +31,7 @@ import { expect, test } from './app.fixture'
 const SHOTS = process.env['DFYOM_EB2_SHOTS']
 const EB3B_SHOTS = process.env['DFYOM_EB3B_SHOTS']
 const EB5_SHOTS = process.env['DFYOM_EB5_SHOTS']
+const EB4_SHOTS = process.env['DFYOM_EB4_SELECT_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -427,7 +433,8 @@ test('edge breaks EB5: a cloned counterbored hole chamfered once, every copy bev
   await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
   const copy = await anchor(/counterbore · 3/, 'free')
   await page.mouse.move(copy.x, copy.y)
-  await expect(chip).toHaveText(/counterbore · 3/)
+  // EB5 review: the chip says one click picks every copy
+  await expect(chip).toHaveText(/counterbore · 3 .* · all 4$/)
   if (EB5_SHOTS !== undefined) await page.screenshot({ path: `${EB5_SHOTS}/eb5-hover-copy.png` })
   await page.mouse.click(copy.x, copy.y)
   // EBQ6: the source's edge, so all four counterbores are picked
@@ -458,6 +465,8 @@ test('edge breaks EB5: a cloned counterbored hole chamfered once, every copy bev
     rows: [{ kind: 'offset', count: 4, du: '25', dv: '0' }],
   })
   await expect(edges.getByText(/counterbore · Ø 8 mm × 5$/)).toBeVisible()
+  // EB5 review: the Edges summary counts the copies, as the navigator does
+  await expect(inspector.getByText('5 edges', { exact: true })).toBeVisible()
   if (EB5_SHOTS !== undefined) {
     await edges.scrollIntoViewIfNeeded()
     await inspector.screenshot({ path: `${EB5_SHOTS}/eb5-inspector-edges.png` })
@@ -477,5 +486,131 @@ test('edge breaks EB5: a cloned counterbored hole chamfered once, every copy bev
     await row.click()
     await page.screenshot({ path: `${EB5_SHOTS}/eb5-plan-row.png` })
   }
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks EB4: select edges first, then Chamfer and Add to @design', async ({ dfyom }) => {
+  test.setTimeout(150_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page)
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toBeVisible()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const canvas = viewport.locator('canvas').first()
+  const anchor = async (label: string, state: string) => {
+    let found: Anchor | undefined
+    await expect
+      .poll(async () => {
+        const raw = await canvas.getAttribute('data-pick-anchors')
+        const list = raw === null ? [] : (JSON.parse(raw) as Anchor[])
+        found = list.find((a) => a.label === label && a.state === state)
+        return found !== undefined
+      })
+      .toBe(true)
+    const box = (await canvas.boundingBox())!
+    return { x: box.x + found!.x, y: box.y + found!.y }
+  }
+  const shiftClick = async (p: { x: number; y: number }) => {
+    await page.keyboard.down('Shift')
+    await page.mouse.click(p.x, p.y)
+    await page.keyboard.up('Shift')
+  }
+  const chip = viewport.getByTestId('pick-edge-chip')
+  const filter = viewport.getByRole('button', { name: 'Select edges' })
+  const header = inspector.getByRole('heading', { level: 2 }).first()
+  const banner = viewport.getByRole('status').filter({ hasText: /Shift-click adds/ })
+  const chamfer = inspector.getByRole('button', { name: 'Chamfer', exact: true })
+
+  // ── E: the Edges filter on, nothing selected ──────────────────────────────────────────────
+  await expect(filter).toHaveAttribute('aria-pressed', 'false')
+  await viewport.focus()
+  await page.keyboard.press('e')
+  await expect(filter).toHaveAttribute('aria-pressed', 'true')
+  await expect(header).toHaveText('No edges selected')
+  await expect(banner).toHaveText('Select edges · Shift-click adds · Esc to finish')
+  await expect(chamfer).toBeDisabled()
+
+  // ── a click selects, Shift-click adds ─────────────────────────────────────────────────────
+  const p1 = await anchor('Pocket 1 · rim', 'free')
+  await page.mouse.move(p1.x, p1.y)
+  await expect(chip).toHaveText('Pocket 1 · rim')
+  if (EB4_SHOTS !== undefined) await page.screenshot({ path: `${EB4_SHOTS}/eb4-hover.png` })
+  await page.mouse.click(p1.x, p1.y)
+  await expect(header).toHaveText('1 edge selected')
+  await shiftClick(await anchor('Pocket 2 · rim', 'free'))
+  await expect(header).toHaveText('2 edges selected')
+  await anchor('Pocket 1 · rim', 'picked')
+  await expect(banner).toHaveText('2 edges selected · Shift-click adds · Esc clears')
+  if (EB4_SHOTS !== undefined) {
+    await page.mouse.move(640, 790)
+    await page.screenshot({ path: `${EB4_SHOTS}/eb4-selected.png` })
+    await inspector.screenshot({ path: `${EB4_SHOTS}/eb4-inspector.png` })
+  }
+
+  // ── from below, the outline's bottom loop: two faces, Chamfer waits ──────────────────────
+  await viewport.focus()
+  await page.keyboard.press('Shift+Digit1')
+  await expect(viewport).toHaveAccessibleDescription(/View: Bottom\./)
+  await page.waitForTimeout(1000) // the camera settles
+  await shiftClick(await anchor('Profile 1 · outline · bottom', 'free'))
+  await expect(header).toHaveText('3 edges selected')
+  await expect(inspector.getByText('Several faces')).toBeVisible()
+  await expect(chamfer).toBeDisabled()
+  if (EB4_SHOTS !== undefined) {
+    await page.mouse.move(640, 790)
+    await page.screenshot({ path: `${EB4_SHOTS}/eb4-several-faces.png` })
+  }
+  await shiftClick(await anchor('Profile 1 · outline · bottom', 'picked'))
+  await expect(header).toHaveText('2 edges selected')
+  await viewport.focus()
+  await page.keyboard.press('Digit4')
+  await expect(viewport).toHaveAccessibleDescription(/View: Top front right corner\./)
+
+  // ── Chamfer: one edge break of the two rims, selected; the filter ends ───────────────────
+  await chamfer.click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+  await expect(filter).toHaveAttribute('aria-pressed', 'false')
+  await expect(canvas).not.toHaveAttribute('data-pick-anchors')
+  await expect(navigator.getByRole('button', { name: /^Chamfer 1, 2 edges/ })).toBeVisible()
+
+  // ── E again: the outline, Add to ▸ Chamfer 1 ─────────────────────────────────────────────
+  await viewport.focus()
+  await page.keyboard.press('e')
+  await expect(header).toHaveText('No edges selected')
+  const outline = await anchor('Profile 1 · outline', 'free')
+  await page.mouse.click(outline.x, outline.y)
+  await expect(header).toHaveText('1 edge selected')
+  await inspector.getByRole('button', { name: 'Add to', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'Add to' })
+  await expect(menu.getByRole('menuitem', { name: 'Chamfer 1' })).toBeVisible()
+  if (EB4_SHOTS !== undefined) {
+    await page.waitForTimeout(400) // the menu's fade-in
+    await page.screenshot({ path: `${EB4_SHOTS}/eb4-add-to.png` })
+  }
+  await menu.getByRole('menuitem', { name: 'Chamfer 1' }).click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+  await expect(navigator.getByRole('button', { name: /^Chamfer 1, 3 edges/ })).toBeVisible()
+
+  const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!
+    .id
+  const { part } = await bridgeCall<{ part: { features?: object[] } }>(page, 'design.part.get', {
+    partId,
+  })
+  expect(part.features).toEqual([
+    expect.objectContaining({
+      kind: 'edgeBreak',
+      on: 'stock.top',
+      targets: [
+        { n: 1, edgeOf: 'pocket1' },
+        { n: 2, edgeOf: 'pocket2' },
+        { n: 3, edgeOf: 'profile1' },
+      ],
+    }),
+  ])
   expect(dfyom.rendererErrors).toEqual([])
 })
