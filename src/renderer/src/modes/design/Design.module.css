@@ -2708,3 +2708,8 @@
 .smoothingSlider {
   min-width: 0;
 }
+
+/* DF594: the inspector's selection marker (`data-inspector-for`), no box of its own */
+.inspectorFor {
+  display: contents;
+}

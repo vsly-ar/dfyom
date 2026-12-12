@@ -16,6 +16,7 @@ import { importMessages } from '../../messages/import'
 import { shortcutLabel } from '../../shell/shortcuts'
 import { undoEdit } from '../../shell/hooks'
 import { usePending, useShell, useUi } from '../../shell/ShellContext'
+import { useAddFocus } from './focus-new-item'
 import {
   Button,
   ConfirmDialog,
@@ -215,7 +216,7 @@ function PartMenu({ part }: { part: DesignPart }): React.JSX.Element {
 }
 
 function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
-  const { bridge } = useShell()
+  const { bridge, ui } = useShell()
   const [selected, select] = useDesignSelection()
   const { warnings } = useDesignWarnings(part)
   const evaluation = useDesignEvaluation(part)
@@ -247,6 +248,15 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
     const target = duplicateTarget(part, selected)
     if (target !== undefined) void duplicate(target)
   }, [request, part, selected, duplicate])
+  // DF594 (UX audit 3 L13): the new item's first inspector field takes the focus, not the trigger
+  const {
+    trigger: addTrigger,
+    run: addAndFocus,
+    onCloseAutoFocus: addMenuClosed,
+  } = useAddFocus(
+    (id: Parameters<typeof runAddItem>[1]) => runAddItem(adder, id),
+    () => ui.getState().selection.design,
+  )
   const addItems: MenuEntry[] = (['operations', 'features', 'planes'] as const).map((group) => ({
     group: f.groups[group],
     // named by the kind alone (DF17), described in a tooltip (DF18); SM-10e: with a plane
@@ -258,7 +268,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
         description: addItemDescription(i.id),
         icon: <Icon name={i.icon} />,
         disabledReason: planeRefusal(i.id, adder.face),
-        onSelect: () => void runAddItem(adder, i.id),
+        onSelect: () => void addAndFocus(i.id, true),
       })),
   }))
 
@@ -324,8 +334,15 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
         }
         actions={
           piece === undefined ? (
-            <Menu label={m.addMenu} items={addItems} open={addOpen} onOpenChange={setAddOpen}>
+            <Menu
+              label={m.addMenu}
+              items={addItems}
+              open={addOpen}
+              onOpenChange={setAddOpen}
+              onCloseAutoFocus={addMenuClosed}
+            >
               <IconButton
+                ref={addTrigger}
                 label={m.addMenu}
                 icon={<Icon name="add" />}
                 aria-keyshortcuts={ADD_KEY_SHORTCUTS}
@@ -357,7 +374,7 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
                 key={i.id}
                 size="sm"
                 icon={<Icon name={i.icon} />}
-                onClick={() => void runAddItem(adder, i.id)}
+                onClick={() => void addAndFocus(i.id)}
               >
                 {addItemLabel(i.id, 'empty')}
               </Button>
