@@ -35,4 +35,9 @@ export interface Region2dPort {
   contains(region: Region, p: Vec2): boolean
   /** Closest boundary point of the chains; undefined when they have no elements. */
   distance(chains: readonly (Loop | Path)[], p: Vec2): Closest | undefined
+  /**
+   * Calls that failed with rule `trap` since load (the library trapped twice on one call,
+   * traps.ts): `guardRegion2dTraps` compares it before and after a run.
+   */
+  traps(): number
 }

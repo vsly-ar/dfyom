@@ -5,8 +5,9 @@ import { Err, fail, Ok } from '../../shared/result'
 import type { AnyWorkerTask, WorkerTask } from '../commands/jobs'
 import { line, regionArea } from '../geometry/2d/model'
 import { nodeCavalierWasm } from '../geometry/2d/testing/node-wasm'
+import { trappingRegion2d } from '../geometry/2d/testing/trapping'
 import { PROTOCOL_VERSION, type Endpoint, type WorkerMessage } from './protocol'
-import { runWorkerLoop } from './worker-loop'
+import { runWorkerLoop, type WorkerLoopOptions } from './worker-loop'
 
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
@@ -111,7 +112,32 @@ const offsetSquare: WorkerTask<null, number> = {
   },
 }
 
-function setup(tasks: AnyWorkerTask[] = [], clock = { t: 0 }) {
+/** As `test.region2d`, but a failed offset falls back to the square itself (a swallowing fallback). */
+const offsetOrKeep: WorkerTask<null, number> = {
+  ...offsetSquare,
+  name: 'test.region2dKeep',
+  run(_input, ctl) {
+    const c: [number, number][] = [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ]
+    const square = { elements: c.map((p, i) => line(p, c[(i + 1) % 4]!)) }
+    return ctl.region2d().andThen((port) =>
+      port.normalise([square]).map((r) => {
+        const o = port.offset(r, 1)
+        return regionArea(o.isOk() ? o.unwrap() : r)
+      }),
+    )
+  },
+}
+
+function setup(
+  tasks: AnyWorkerTask[] = [],
+  clock = { t: 0 },
+  loadRegion2d?: WorkerLoopOptions['loadRegion2d'],
+) {
   const posted: { m: WorkerMessage; transfer: readonly ArrayBuffer[] | undefined }[] = []
   let listener: (m: unknown) => void = () => {}
   const endpoint: Endpoint = {
@@ -119,8 +145,20 @@ function setup(tasks: AnyWorkerTask[] = [], clock = { t: 0 }) {
     onMessage: (l) => (listener = l),
   }
   runWorkerLoop(endpoint, {
-    tasks: [echo, thrower, view, owned, logs, geometryOnly, offsetSquare, looper(clock), ...tasks],
+    tasks: [
+      echo,
+      thrower,
+      view,
+      owned,
+      logs,
+      geometryOnly,
+      offsetSquare,
+      offsetOrKeep,
+      looper(clock),
+      ...tasks,
+    ],
     now: () => clock.t,
+    ...(loadRegion2d === undefined ? {} : { loadRegion2d }),
     loadSolids: async () => fail('geometry.evaluation', 'no wasm in this test'),
   })
   const send = async (m: unknown) => {
@@ -245,6 +283,24 @@ describe('worker loop', () => {
       lane: 'toolpath',
     })
     await w.run('test.region2d', null)
+    expect(w.lastResult().result).toEqual({ ok: true, value: 64 })
+  })
+
+  it('a 2D-library trap a task swallowed fails the run with rule trap (DF629)', async () => {
+    const t = trappingRegion2d()
+    const w = setup([], { t: 0 }, () => Ok(t.port))
+    await w.init()
+    await w.run('test.region2dKeep', null)
+    expect(w.lastResult().result).toEqual({ ok: true, value: 64 })
+    // every call traps: the offset fails twice and the task falls back to the square
+    t.trapIf(() => true)
+    await w.run('test.region2dKeep', null)
+    t.reset()
+    expect(w.lastResult().result).toMatchObject({
+      ok: false,
+      error: { code: 'geometry.evaluation', issues: [{ rule: 'trap' }] },
+    })
+    await w.run('test.region2dKeep', null)
     expect(w.lastResult().result).toEqual({ ok: true, value: 64 })
   })
 

@@ -34,6 +34,7 @@ import {
 } from '../commands/jobs'
 import { loadRegion2dSync } from '../geometry/2d/cavalier'
 import type { Region2dPort } from '../geometry/2d/port'
+import { failIfTrapped } from '../geometry/2d/traps'
 import { loadManifold } from '../geometry/manifold'
 import type { SolidKernel } from '../geometry/solid-port'
 import {
@@ -192,12 +193,21 @@ export function runWorkerLoop(endpoint: Endpoint, opts: WorkerLoopOptions): { lo
       const input = parseWith(task.input, m.input, `${WHERE} ${task.name}`)
       if (input.isErr()) result = input
       else {
+        // a 2D-library trap a fallback in the task swallowed fails the run (D-df629); tasks run
+        // one at a time, so every trap counted meanwhile is this run's
+        const loadedPort = () => (port?.isOk() === true ? port.unwrap() : undefined)
+        const trapsBefore = loadedPort()?.traps() ?? 0
         const ran = await tryAsync(
           async () => task.run(input.unwrap(), control),
           'internal.unexpected',
           `${task.name} threw`,
         )
-        result = ran.isOk() ? ran.unwrap() : Err(ran.unwrapErr())
+        result = failIfTrapped(
+          loadedPort(),
+          trapsBefore,
+          ran.isOk() ? ran.unwrap() : Err(ran.unwrapErr()),
+          `${WHERE} ${task.name}`,
+        )
         if (ran.isErr()) taskLog.error({ err: ran.unwrapErr().toJSON() }, 'task threw')
       }
     }

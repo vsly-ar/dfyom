@@ -12,6 +12,7 @@ import { fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../s
 import type { QueryContext } from '../commands/context'
 import type { WorkerControl, WorkerPort } from '../commands/jobs'
 import type { Region2dPort } from '../geometry/2d/port'
+import { isRegion2dTrap } from '../geometry/2d/traps'
 import type { PlanOperationInput } from '../plan/inputs'
 import { defineCommand, defineQuery } from '../commands/define'
 import { planErrorSplit, planOperationInputs } from '../plan/inputs'
@@ -110,6 +111,12 @@ const RestSchema = z
       .describe('Setup WCS mm (left out of agents’ results)'),
   })
   .describe('What the roughing left for this operation’s tool (DF122)')
+
+/**
+ * Errors of an upstream generation that a fallback must not hide: a cancel, and a 2D-library trap
+ * (a different toolpath without it, D-df629: docs/architecture/shapes.md#traps-of-the-library).
+ */
+const passedOn = (e: AppError): boolean => e.code === 'op.aborted' || isRegion2dTrap(e)
 
 /**
  * The rest region of an operation cut after its roughing (DF122), for the Plan viewport's
@@ -246,7 +253,7 @@ async function withTiltTruth(
   const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
   for (const e of before.unwrap().inputs) {
     const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
-    if (tp.isErr()) return tp.unwrapErr().code === 'op.aborted' ? tp : Ok(input)
+    if (tp.isErr()) return passedOn(tp.unwrapErr()) ? tp : Ok(input)
     earlier.push({ input: e, toolpath: tp.unwrap().toolpath })
   }
   const stock = {
@@ -330,7 +337,7 @@ async function airTrimmed(
   const quiet: WorkerControl = { signal: ctl.signal, progress: () => undefined }
   for (const e of inputs) {
     const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
-    if (tp.isErr()) return tp.unwrapErr().code === 'op.aborted' ? tp : Ok(toolpath)
+    if (tp.isErr()) return passedOn(tp.unwrapErr()) ? tp : Ok(toolpath)
     const t = tp.unwrap().toolpath
     const r = toolpathTool(e.tool, e.toolSnapshotId).diameter / 2
     if (removalTouches(t, r, wcsOf(e, stock), frame, stock, region))
@@ -437,7 +444,7 @@ export async function ensureToolpath(
   // from its assumed rest (P3), as before SM-8
   if (readsTruth(req) && input.setup.tilt === undefined) {
     const got = await seeded(cache, workers, input, req, ctl, region2d, upstream)
-    if (got.isErr() && got.unwrapErr().code === 'op.aborted') return got
+    if (got.isErr() && passedOn(got.unwrapErr())) return got
     if (got.isOk()) {
       req = got.unwrap()
       // the generator's whole input: equal keys, equal toolpaths
