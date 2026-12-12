@@ -5,14 +5,19 @@
 // column map can cut (SMQ2), so the note asks "How did you turn the stock?" with Keep as it is,
 // Turn over (left–right), Turn over (front–back) and Reset to raw. A tilted setup (STQ10) is laid
 // on its fixture as the plan says, with the cuts so far (`lay` too). A dialog, so sentences.
+// Hardening DF633 (UX audit 2026-12-12 H4): the laid note sits behind the title's (i) (DF635, labels
+// not sentences); with `zeroedHere` (the setup change counts the axes zeroed since it opened) a G54
+// still on the corner from the last setup is not "zeroed": the button stays enabled and puts it
+// there again, which counts as this setup's zero (the "Check the zero" card).
 // Doc: docs/modes/run-simulation.md#setup-changes-carry-the-stock, #implementation-sm6
 import { useEffect, useId, useState } from 'react'
 import type { Direction } from '../../../../core/geometry/face'
 import type { SimTurn } from '../../../../core/run/sim/stock-simulation'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { runMessages, runTip } from '../../messages/run'
 import { simulationMessages } from '../../messages/simulation'
 import { useShell } from '../../shell/ShellContext'
-import { Button, ErrorMessage, Icon } from '../../ui'
+import { Button, ErrorMessage, Icon, Info, StatusChip } from '../../ui'
 import { useRun } from './run-store'
 import { useZeroAtStockCorner } from './sim-zero'
 import styles from './Run.module.css'
@@ -27,6 +32,7 @@ export function SimSetupNote({
   setupId,
   direction,
   tilted = false,
+  zeroedHere,
 }: {
   open: boolean
   planId: string
@@ -34,12 +40,18 @@ export function SimSetupNote({
   direction: Direction
   /** SM-10e: the setup stands on a plane: laid on its fixture (STQ10). */
   tilted?: boolean
+  /**
+   * DF633: X, Y and Z were zeroed since the setup change opened; false: a G54 on the corner is the
+   * last setup's (Zero at stock corner stays enabled). Absent: the corner alone counts.
+   */
+  zeroedHere?: boolean
 }): React.JSX.Element | null {
   const { bridge } = useShell()
   const simulating = useRun(
     (s) => s.status.connection.target === 'virtual' && s.status.simulation !== undefined,
   )
   const zero = useZeroAtStockCorner()
+  const zeroed = zero.done && zeroedHere !== false
   const side = !tilted && direction !== '+z' && direction !== '-z'
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   const [busy, setBusy] = useState(false)
@@ -81,6 +93,13 @@ export function SimSetupNote({
     <section className={styles['alignHandover']} aria-label={m.title} data-sim-setup-note="">
       <h3 className={styles['alignTitle']}>
         <Icon name="simulate" /> {m.title}
+        {side ? null : (
+          <span data-sim-laid={tilted ? 'tilted' : 'flat'}>
+            <Info label={runMessages.about(m.title)} align="start">
+              {runTip('simStock', tilted ? m.tilted : m.turned)}
+            </Info>
+          </span>
+        )}
       </h3>
       {side ? (
         <>
@@ -111,28 +130,23 @@ export function SimSetupNote({
         </>
       ) : (
         <>
-          <p className={styles['hint']} data-sim-laid={tilted ? 'tilted' : 'flat'}>
-            {tilted ? m.tilted : m.turned}
-          </p>
           {zero.offered ? (
             <div className={styles['buttons']}>
               <Button
                 icon={<Icon name="work-zero" />}
                 onClick={() => void zero.run()}
-                disabled={zero.busy || zero.gate !== null || zero.done}
+                disabled={zero.busy || zero.gate !== null || zeroed}
                 {...(zero.gate === null ? {} : { 'aria-describedby': ids.zero })}
                 data-sim-zero=""
               >
                 {simulationMessages.zeroAtCorner}
               </Button>
-              {zero.done ? (
-                <span className={styles['hint']} role="status">
-                  {m.zeroed}
-                </span>
-              ) : null}
+              <span role="status" data-sim-zeroed={zeroed || undefined}>
+                {zeroed ? <StatusChip tone="success">{m.zeroed}</StatusChip> : null}
+              </span>
             </div>
           ) : null}
-          {zero.offered && zero.gate !== null && !zero.done ? (
+          {zero.offered && zero.gate !== null && !zeroed ? (
             <p id={ids.zero} className={styles['hint']}>
               {zero.gate}
             </p>

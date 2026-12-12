@@ -17,6 +17,11 @@
 // of the setup **Follow the surface map** (on when the map is complete) sends it with the check and
 // the start (`surfaceMap`), so the line keeps its depth on a warped top; the summary's Surface row
 // says what it followed, or that there is no map.
+// Hardening DF632 (UX audit 2026-12-12 H3): never wider than the dialog: the footer wraps (Stop at
+// the start edge, the primary Scratch last), the return button reads "Back" (its name and tip "Back
+// to setup change"), Spindle · Feed · Plunge share one row, and the dialog stops below the DRO's
+// rows (Dialog's end placement). DF636 (L3): the summary's sizes at their own digits ("100 × 60 mm
+// · gap 1 mm") and its coordinates with the minus sign.
 // Doc: docs/plans/proposal-scratch-outline.md#the-scratch-dialog, docs/modes/run-quick-cuts.md#scratch-an-outline
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
@@ -71,13 +76,14 @@ import {
   Progress,
   SegmentedControl,
   Select,
+  Tooltip,
 } from '../../ui'
 import { follow } from './CheckAlignmentDialog'
 import { parseGoToField } from './GoToDialog'
 import { useJogControls, useMachineJog } from './JogPad'
 import { useMoveGuard } from './MoveGuardFinding'
 import { traceGate } from './OutlineTraceDialog'
-import { formatLength, isConnected, runGates } from './machine-state'
+import { formatLength, isConnected, runGates, withMinus } from './machine-state'
 import { setupChangeTools, setupClearance, setupPlacement, setupStock } from './plan-info'
 import { Fact } from './QuickCutsPanel'
 import { surfaceRange as mapRange } from './SurfaceHeatMap'
@@ -313,6 +319,9 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const f = (mm: number) => formatLength(mm, units)
   const toUnit = (mm: number) => (units === 'inch' ? mm / 25.4 : mm)
   const short = (mm: number) => String(Number(toUnit(mm).toFixed(units === 'inch' ? 4 : 3)))
+  // DF636: a coordinate read-out ("−0.100"); a size at its own digits ("100", "0.5")
+  const coord = (mm: number) => withMinus(f(mm))
+  const size = (mm: number) => withMinus(short(mm))
 
   // ── The stock: the plan setup's, or typed (Check alignment's plan-less fields) ─────────────
   const plan = planId === undefined || planId === NO_PLAN ? undefined : doc?.plans[planId]
@@ -777,10 +786,10 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
     done === undefined || gap === undefined
       ? ''
       : outline === 'stock' && stock !== undefined
-        ? m.summary.stockValue(f(stock.length), f(stock.width), f(gap), unit)
+        ? m.summary.stockValue(size(stock.length), size(stock.width), size(gap), unit)
         : outline === 'part'
-          ? m.summary.partValue(done.loops.length, f(gap), unit)
-          : m.summary.bothValue(done.loops.length, f(gap), unit)
+          ? m.summary.partValue(done.loops.length, size(gap), unit)
+          : m.summary.bothValue(done.loops.length, size(gap), unit)
   const notes = done?.notes ?? []
 
   return (
@@ -793,9 +802,17 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
       hideDescription
       footer={
         <RunDialogFooter>
-          <Button disabled={busy} onClick={close}>
-            {back ? m.back : m.close}
-          </Button>
+          {back ? (
+            <Tooltip content={m.backTo}>
+              <Button disabled={busy} aria-label={m.backTo} onClick={close}>
+                {m.back}
+              </Button>
+            </Tooltip>
+          ) : (
+            <Button disabled={busy} onClick={close}>
+              {m.close}
+            </Button>
+          )}
           {busy ? null : tracing ? (
             <Button variant="danger" onClick={stopTrace}>
               {m.stopTrace}
@@ -924,7 +941,8 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
             onValueChange={chooseTool}
           />
         </Field>
-        <div className={styles['quickCutsGrid']}>
+        {/* DF632: Spindle · Feed · Plunge on one row (a typed Ø: two rows of two) */}
+        <div className={styles['quickCutsGrid']} data-cols={toolId === OTHER ? undefined : 3}>
           {toolId === OTHER ? (
             <div className={styles['quickCutsCell']}>
               <Field label={m.diameter}>
@@ -1011,14 +1029,14 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
           <dl className={`${styles['facts']} ${styles['quickCutsSummary']}`} data-summary="">
             <Fact label={m.summary.outline}>{outlineValue}</Fact>
             {groove === undefined ? null : (
-              <Fact label={m.summary.groove} info={m.info.groove(f(groove), unit)}>
-                {m.summary.length(f(groove), unit)}
+              <Fact label={m.summary.groove} info={m.info.groove(size(groove), unit)}>
+                {m.summary.length(size(groove), unit)}
               </Fact>
             )}
             <Fact label={m.summary.program}>
               {runMessages.quickCuts.summary.programValue(s.lines, formatDuration(s.seconds))}
             </Fact>
-            <Fact label={m.summary.bottom}>{m.summary.bottomValue(f(s.bottom), unit)}</Fact>
+            <Fact label={m.summary.bottom}>{m.summary.bottomValue(coord(s.bottom), unit)}</Fact>
             {Math.abs(top) < 1e-9 ? null : (
               <Fact
                 label={m.summary.zRef}
@@ -1029,7 +1047,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
                 {m.summary.zBelow}
               </Fact>
             )}
-            <Fact label={m.summary.safeZ}>{m.summary.length(f(s.safeZ), unit)}</Fact>
+            <Fact label={m.summary.safeZ}>{m.summary.length(coord(s.safeZ), unit)}</Fact>
             {wh === undefined ? null : s.surface !== undefined ? (
               <Fact
                 label={m.summary.surface}
@@ -1051,7 +1069,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
             )}
             {first === undefined ? null : (
               <Fact label={m.summary.start} info={m.info.start}>
-                {m.summary.startValue(f(first[0]), f(first[1]), unit)}
+                {m.summary.startValue(coord(first[0]), coord(first[1]), unit)}
               </Fact>
             )}
             {notes.map((n, i) =>

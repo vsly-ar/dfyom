@@ -1,9 +1,12 @@
 // Hardening DF206/DF207: the layout of the tool-change dialog and the setup-change prompt: jog and
 // Z zero controls in the left column, the steps as cards on the right (each with its important part
 // bold), the last card also holding what continuing does and a short note (e.g. where DFYOM saved
-// the run). One column below 640 px. Doc: docs/modes/run.md#tool-and-setup-change-dialogs-df206
+// the run). One column below 640 px. Hardening DF635 (UX audit 2026-12-12 L2): a card's sentence
+// (`info`) sits behind an (i) after its title and facts. Doc:
+// docs/modes/run.md#tool-and-setup-change-dialogs-df206
 import type { ReactNode } from 'react'
-import type { StepCard } from '../../messages/run'
+import { runMessages, runTip, type RunTopic, type StepCard } from '../../messages/run'
+import { Info } from '../../ui'
 import styles from './Run.module.css'
 
 export function ChangeLayout({
@@ -42,8 +45,11 @@ export function StepCards({
   label,
   last,
   note,
+  topic = 'toolChange',
 }: {
   cards: readonly StepCardView[]
+  /** DF635: the help article behind the cards' (i)s. */
+  topic?: RunTopic
   label: string
   last?: ReactNode
   note?: ReactNode
@@ -66,6 +72,14 @@ export function StepCards({
               <p>
                 <strong>{c.bold}</strong>
                 {c.rest}
+                {c.info === undefined ? null : (
+                  <>
+                    {' '}
+                    <Info label={runMessages.aboutButton.step(i + 1)} align="start">
+                      {runTip(topic, c.info)}
+                    </Info>
+                  </>
+                )}
               </p>
               {c.extra}
               {isLast ? last : null}

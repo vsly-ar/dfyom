@@ -23,6 +23,10 @@
 // were zeroed since the prompt opened) closes the prompt and opens the scratch dialog, whose Back
 // returns here; after a scratch the start card notes "Scratched 14:02". Never a gate of Start.
 // Doc: docs/plans/proposal-scratch-outline.md#setup-change-dialog
+// Hardening DF633 (UX audit 2026-12-12 H4): the card's chip names the cause ("Last setup's zero")
+// and, in a simulation, Zero at stock corner stays enabled until X, Y and Z were zeroed here (the
+// last setup's G54 may lie on the turned stock's corner already); DF635: the jog pad's hint is its
+// description only (labels, not sentences).
 import { useId, useMemo } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
@@ -235,7 +239,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         controlsLabel={runMessages.toolChange.controls}
         controls={
           <>
-            <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} />
+            <JogPad
+              controls={jog}
+              disabledReason={gates.jog}
+              reasonId={ids.jog}
+              hintShown={false}
+            />
             {wh?.trust === 'zeroStale' ? (
               <p className={styles['hint']} data-setup-change-guard>
                 {runMessages.guard.setupChange}
@@ -267,6 +276,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               setupId={info.setup.id}
               direction={info.setup.direction}
               tilted={tilted !== undefined}
+              zeroedHere={zeroed}
             />
             <dl className={styles['facts']}>
               <dt>{m.workZero}</dt>

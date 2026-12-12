@@ -6,6 +6,8 @@
   display: grid;
   gap: var(--space-1);
   justify-self: stretch;
+  /* DF634: the row's width decides the layout below */
+  container-type: inline-size;
 }
 
 /* caption left, an invalid custom value's reason right: one reserved line */
@@ -58,6 +60,22 @@
     #000 calc(100% - 20px),
     transparent
   );
+}
+
+/* Hardening DF634 (UX audit 2026-12-12 M8): narrower than the whole row (the tool- and setup-change
+   dialogs' jog column, the navigator): the presets keep one row and the custom field takes a row of
+   its own under them, whole, never scrolled out of view behind the fade */
+@container (max-width: 319.98px) {
+  .grid,
+  .grid[data-more] {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    mask-image: none;
+  }
+
+  .custom {
+    flex: 1 0 100%;
+  }
 }
 
 /* the radios sit in the grid's cells like the field */

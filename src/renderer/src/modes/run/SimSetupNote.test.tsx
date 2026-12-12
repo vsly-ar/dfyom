@@ -17,14 +17,17 @@ import { SimSetupNote } from './SimSetupNote'
 const STOCK = { length: 100, width: 60, thickness: 12 }
 const WORK_ZERO: [number, number, number] = [-300, -200, -40]
 
-function status(target: 'virtual' | 'serial' = 'virtual'): RunStatus {
+function status(
+  target: 'virtual' | 'serial' = 'virtual',
+  workZero: readonly [number, number, number] = [0, 0, 0],
+): RunStatus {
   return {
     ...closedStatus(),
     connection: { state: 'open', target, timeScale: 10 },
     state: 'Idle',
     homed: true,
     mpos: [-250, -170, -20],
-    workZero: [0, 0, 0],
+    workZero,
     ...(target === 'virtual'
       ? { simulation: { cell: 0.5, removedVolume: 10, findings: [], revision: 3 } }
       : {}),
@@ -56,6 +59,7 @@ function renderNote(
   direction: Direction = '-z',
   target: 'virtual' | 'serial' = 'virtual',
   tilted = false,
+  opts: { zeroedHere?: boolean; workZero?: readonly [number, number, number] } = {},
 ) {
   const bridge = createFakeBridge()
   bridge.handle('run.simulation.stock', () => ({ ok: true, value: {}, revision: 0 }))
@@ -63,10 +67,17 @@ function renderNote(
   const r = renderUi(
     <ShellProvider shell={createShell(bridge)}>
       <SimStockUser />
-      <SimSetupNote open planId="p1" setupId="s2" direction={direction} tilted={tilted} />
+      <SimSetupNote
+        open
+        planId="p1"
+        setupId="s2"
+        direction={direction}
+        tilted={tilted}
+        {...(opts.zeroedHere === undefined ? {} : { zeroedHere: opts.zeroedHere })}
+      />
     </ShellProvider>,
   )
-  act(() => bridge.emitRunStatus(status(target)))
+  act(() => bridge.emitRunStatus(status(target, opts.workZero)))
   return { ...r, bridge }
 }
 
@@ -91,6 +102,28 @@ describe('Run: the setup change in a simulation (DF227 SM6)', () => {
       ]),
     )
     await expectNoAxeViolations(t.container)
+  })
+
+  it("DF633: G54 on the corner from the last setup is not this setup's zero until set here", async () => {
+    // UX audit 2026-12-12 H4: "The work zero is on the stock corner" beside a disabled button
+    // while the setup change's card said the zero was not set
+    const t = renderNote('-z', 'virtual', false, { zeroedHere: false, workZero: WORK_ZERO })
+    act(() => t.bridge.emitSimTiles(tiles(2, true)))
+    const button = await screen.findByRole('button', { name: 'Zero at stock corner' })
+    expect(button).toBeEnabled()
+    expect(screen.queryByText('Zero on the stock corner')).toBeNull()
+    // the laid note is the title's (i), not a sentence on screen
+    expect(screen.getByRole('button', { name: 'About Simulation' })).toHaveAccessibleDescription(
+      /turned and laid as this setup says/,
+    )
+    await expectNoAxeViolations(t.container)
+  })
+
+  it('DF633: zeroed in the setup change and on the corner: the chip, the button done', async () => {
+    const t = renderNote('-z', 'virtual', false, { zeroedHere: true, workZero: WORK_ZERO })
+    act(() => t.bridge.emitSimTiles(tiles(2, true)))
+    expect(await screen.findByText('Zero on the stock corner')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Zero at stock corner' })).toBeDisabled()
   })
 
   it('a side setup asks how the stock was turned; each choice turns, resets or keeps it', async () => {

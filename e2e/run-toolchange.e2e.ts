@@ -2,7 +2,10 @@
 // whose tool-change Z is machine −5 mm, run on the virtual machine. At the tool change the spindle
 // waits at machine Z −5 (the program's G53 lift, whatever the work zero) and the dialog says so;
 // Machine settings › Tool change (DF228 RL8: a dock tab) shows the value; DF612: the jog keys jog in
-// the tool-change dialog, never while typing in its fields. Windows stay hidden (fixture).
+// the tool-change dialog, never while typing in its fields. Hardening DF634 (UX audit 2026-12-12
+// M8): at 1280 × 800 the jog step row (its Custom field) fits the dialog's jog column; with
+// DFYOM_SHOTS=<dir> the dialog goes to <dir>/toolchange-dialog-{light,dark}.png. Windows stay
+// hidden (fixture).
 // Docs: docs/architecture/grbl.md#tool-change-position-hardening-df166
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -19,6 +22,33 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
   )
   expect(r.ok, `${name}: ${JSON.stringify(r)}`).toBe(true)
   return (r as Extract<CallReply, { ok: true }>).value as T
+}
+
+const SHOTS = process.env['DFYOM_SHOTS']
+
+/** With DFYOM_SHOTS=<dir>: the window in the light and the dark theme. */
+async function shot(page: Page, name: string): Promise<void> {
+  if (SHOTS === undefined) return
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((t) => {
+      const doc = (
+        globalThis as unknown as {
+          document: { documentElement: { setAttribute(n: string, v: string): void } }
+        }
+      ).document
+      doc.documentElement.setAttribute('data-theme', t)
+    }, theme)
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` })
+  }
+  await page.evaluate(() => {
+    const doc = (
+      globalThis as unknown as {
+        document: { documentElement: { setAttribute(n: string, v: string): void } }
+      }
+    ).document
+    doc.documentElement.setAttribute('data-theme', 'light')
+  })
 }
 
 const ALU = {
@@ -97,6 +127,7 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
+    await page.setViewportSize({ width: 1280, height: 800 })
     await twoToolPlan(page)
     const navigator = page.getByRole('navigation', { name: 'Navigator' })
     await page.keyboard.press('ControlOrMeta+3')
@@ -132,14 +163,27 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
 
     const change = page.getByRole('dialog', { name: /^Tool change \d+$/ })
     await expect(change).toBeVisible({ timeout: 120_000 })
-    // DF206: the last card says where it waits and that Continue goes back down
+    // DF206: the last card says where it waits and that Continue goes back down (DF635: as facts)
     await expect(change.getByRole('list', { name: 'Steps' })).toContainText(
-      'goes back down from the tool-change height (machine Z -5.000 mm; Machine settings › Tool change sets it).',
+      'Continue · spindle on, down from machine Z −5.000 mm',
     )
     // the machine waits there (machine Z), not at the clearance height above the work zero
     const status = await bridgeCall<{ mpos: number[]; workZero: number[] }>(page, 'run.status.get')
     expect(status.mpos[2]).toBeCloseTo(-5, 3)
     expect(status.workZero[2]).toBeLessThan(-40)
+    // DF634: the Custom step field is whole inside its row (not scrolled out behind the fade) and
+    // inside the dialog's jog column
+    const customField = change.getByRole('textbox', { name: 'Custom jog step (mm)' })
+    const inRow = await customField.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const row = el.parentElement!.getBoundingClientRect()
+      return r.left >= row.left - 0.5 && r.right <= row.right + 0.5
+    })
+    expect(inRow).toBe(true)
+    const field = (await customField.boundingBox())!
+    const column = (await change.getByRole('region', { name: 'Jog and Z zero' }).boundingBox())!
+    expect(field.x + field.width).toBeLessThanOrEqual(column.x + column.width + 0.5)
+    await shot(page, 'toolchange-dialog')
     // DF612: the jog keys jog in the dialog (videogame style, the default: D = X+ one step) …
     const mposOf = async () =>
       (await bridgeCall<{ mpos: [number, number, number] }>(page, 'run.status.get')).mpos

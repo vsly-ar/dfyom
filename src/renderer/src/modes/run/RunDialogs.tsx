@@ -32,7 +32,7 @@ import type { Interruption } from '../../../../core/run/interruption'
 import type { RunStatus } from '../../../../core/run/service'
 import { reasonText } from './RecoveryPanel'
 import { JogPad, useJogControls } from './JogPad'
-import { activeJob, formatLength, runGates, surfaceName } from './machine-state'
+import { activeJob, formatLength, runGates, surfaceName, withMinus } from './machine-state'
 import {
   canResume,
   planRunInfo,
@@ -90,7 +90,6 @@ import {
 import { SimCrashNotice } from './SimFindings'
 import { useFinalizeAndStart } from './finalize-start'
 import { AllCutOffer, useRunCutMarks } from './CutMarks'
-import { withToolName } from './ToolName'
 import { useZeroAtStockCorner } from './sim-zero'
 import { simulationMessages } from '../../messages/simulation'
 import { useStockFollowsZero } from './useStockFollowsZero'
@@ -883,14 +882,16 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
     const raisedTo =
       tc.raisedTo === undefined
         ? undefined
-        : `${formatLength(tc.raisedTo, units)} ${runMessages.dro.units[units]}`
+        : `${withMinus(formatLength(tc.raisedTo, units))} ${runMessages.dro.units[units]}`
     return (
+      // DF635 (UX audit 2026-12-12 L2): the description behind the title's (i); the cards say it
       <Dialog
         open={open}
         size="xl"
         onOpenChange={(o) => (o ? a.dismissWait(undefined) : later())}
         title={m.title(tc.n)}
-        description={withToolName(m.description(tc.name), tc.name)}
+        description={m.description(tc.name)}
+        about={{ label: m.info, more: { article: 'tool-change' } }}
         footer={
           <RunDialogFooter>
             {/* DF206: outlined, so Continue never reads as the way out */}
@@ -910,7 +911,13 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
           controlsLabel={m.controls}
           controls={
             <>
-              <JogPad controls={jog} disabledReason={gates.jog} reasonId={ids.jog} />
+              {/* DF635: "Click to jog one step; …" stays the pad's description, off screen */}
+              <JogPad
+                controls={jog}
+                disabledReason={gates.jog}
+                reasonId={ids.jog}
+                hintShown={false}
+              />
               <ToolChangeGuardLine units={units} />
               <ChangeZero
                 doc={doc}

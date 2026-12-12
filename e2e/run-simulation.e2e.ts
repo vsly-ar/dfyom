@@ -668,9 +668,11 @@ test('run: the setup change turns the simulated stock; setup 2 finishes the pock
   const note = change.getByRole('region', { name: 'Simulation' })
   await expect(note).toContainText('turned and laid as this setup says')
   // turned in place, unrotated: the top's front-left corner lies where the bottom's did, on the
-  // same Z, so the bottom's G54 is already on it
-  const zeroed = note.getByText('The work zero is on the stock corner.')
-  await expect(zeroed).toBeVisible()
+  // same Z, so the bottom's G54 is already on it; DF633: still the last setup's zero, so no
+  // "zeroed" chip and the button stays enabled (zeroing again counts for this setup)
+  const zeroed = note.getByText('Zero on the stock corner')
+  await expect(zeroed).toHaveCount(0)
+  await expect(note.getByRole('button', { name: 'Zero at stock corner' })).toBeEnabled()
   const g54 = (await status()).workZero
   // a zero set elsewhere: Zero at stock corner in the dialog puts it back
   await bridgeCall(page, 'run.workZero.set', { axes: ['x', 'y', 'z'] })

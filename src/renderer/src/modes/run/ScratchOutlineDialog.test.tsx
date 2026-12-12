@@ -23,6 +23,7 @@ import { expectOk } from '../../../../shared/testing/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
+import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { runStoreOf } from './run-store'
 
@@ -167,7 +168,10 @@ describe('Scratch outline dialog (SO4)', () => {
     // the summary: labels and chips
     expect(await within(d).findByText('Groove')).toBeVisible()
     expect(within(d).getByText(`X ${r.toFixed(3)} Y ${r.toFixed(3)} mm`)).toBeVisible()
-    expect(within(d).getByText(/^Stock 100\.000 × 60\.000 mm · gap/)).toBeVisible()
+    // DF636: sizes at their own digits, the gap with its unit; coordinates with the minus sign
+    expect(within(d).getByText('Stock 100 × 60 mm · gap 1 mm')).toBeVisible()
+    expect(within(d).getByText('6 mm')).toBeVisible()
+    expect(within(d).getByText('Z −0.100 mm')).toBeVisible()
     expect(within(d).queryByText('Below the top')).toBeNull()
     const scratch = within(d).getByRole('button', { name: 'Scratch' })
     await waitFor(() => expect(scratch).toBeEnabled())
@@ -177,6 +181,34 @@ describe('Scratch outline dialog (SO4)', () => {
     expect((t.callsOf('run.quickCut.start')[0] as { cut: Cut }).cut).toEqual(lastCut(t))
     expect(await within(d).findByRole('button', { name: 'Scratch again' })).toBeVisible()
     expect(within(d).getByText('Done')).toBeVisible()
+  })
+
+  it('stays inside its width: the feeds on one row, footers that wrap beside Stop (DF632)', async () => {
+    // UX audit 2026-12-12 H3: the dialog grew past the window; jsdom has no layout, so the
+    // structure and the rules that keep it narrow (the e2e measures it at 1280 × 800)
+    const t = await renderRun()
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Scratch outline…' }))
+    const d = dialog()
+    const row = within(d).getByRole('textbox', { name: 'Spindle (rpm)' }).closest('[data-cols]')
+    expect(row).toHaveAttribute('data-cols', '3')
+    for (const name of ['Feed', 'Plunge'])
+      expect(row).toContainElement(within(d).getByRole('textbox', { name }))
+    // Stop at the start edge, the actions after it, Scratch (the primary) last
+    const stop = within(d).getByRole('button', { name: 'Stop' })
+    const actions = within(d).getByRole('button', { name: 'Scratch' }).parentElement!
+    expect(actions.lastElementChild).toBe(within(d).getByRole('button', { name: 'Scratch' }))
+    expect(actions).toContainElement(within(d).getByRole('button', { name: 'Close' }))
+    expect(stop.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const css = 'src/renderer/src/modes/run/Run.module.css'
+    expect(cssRule(css, '.dialogFooter')).toMatchObject({ 'flex-wrap': 'wrap', 'min-width': '0' })
+    expect(cssRule(css, '.dialogActions')).toMatchObject({
+      flex: '1 1 12rem',
+      'flex-wrap': 'wrap',
+      'justify-content': 'flex-end',
+    })
+    expect(cssRule(css, ".quickCutsGrid[data-cols='3']")).toMatchObject({
+      'grid-template-columns': 'repeat(3, minmax(0, 1fr))',
+    })
   })
 
   it('Z0 on a lower surface: the cut counts from the stock top (Z = −s − depth), a chip says so', async () => {

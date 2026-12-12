@@ -20,7 +20,7 @@ const WRAPPED: Readonly<Record<string, readonly string[]>> = {
   // Fact: `runTip('quickCuts', info)` inside
   'QuickCutsPanel.tsx': ['w.message'],
   'ScratchOutlineDialog.tsx': [
-    'm.info.groove(f(groove), unit)',
+    'm.info.groove(size(groove), unit)',
     'm.info.zBelow(f(top), f(s.bottom), unit)',
     'm.info.start',
     'm.info.skip(n.message)',

@@ -21,6 +21,7 @@ export const RUN_ARTICLES = {
   settings: { article: 'grbl-settings' },
   writeSettings: { article: 'grbl-settings-write' },
   simulation: { article: 'simulation' },
+  toolChange: { article: 'tool-change' },
   simStock: { article: 'simulation', anchor: 'the-simulated-stock' },
   simFindings: { article: 'simulation', anchor: 'findings-and-quality' },
   simPractice: { article: 'simulation', anchor: 'practice' },
@@ -214,6 +215,8 @@ export interface SetupTiltStep {
 export interface StepCard {
   readonly bold: string
   readonly rest: string
+  /** Hardening DF635 (labels, not sentences): the card's sentence, behind an (i) after its words. */
+  readonly info?: string
 }
 
 /** DF225 U1: the executing line's role as the gCode panel's header says it, alone and with its operation. */
@@ -276,6 +279,8 @@ export const runMessages = {
     simulateLost: 'About the practice disconnect',
     skip: 'About skipping an operation',
     probeZ: 'About the touch plate',
+    /** DF635: a step card's (i) (its title may be a button's name: "Continue"). */
+    step: (n: number) => `About step ${n}`,
   },
 
   controls: {
@@ -2696,9 +2701,12 @@ export const runMessages = {
   toolChange: {
     title: (n: number) => `Tool change ${n}`,
     description: (name: string) => `The run waits. Change to ${name}, set Z zero, then continue.`,
+    /** DF635: the (i) the description sits behind (the cards say the steps). */
+    info: 'About tool changes',
     /**
      * DF206: the steps as cards, the important part bold; raising and continuing share the last
      * card when the program raised the spindle (DF169: Machine settings › Tool change sets where).
+     * DF635 (UX audit 2026-12-12 L2): each card a title and facts; its sentence is its (i).
      */
     cards: (
       name: string,
@@ -2716,7 +2724,8 @@ export const runMessages = {
         ? [
             {
               bold: 'Measure the tool in the spindle on the tool setter',
-              rest: ' before you take it out: DFYOM keeps where the setter lies.',
+              rest: ' · before the change',
+              info: 'Measure it before you take it out: DFYOM keeps where the setter lies.',
             },
           ]
         : []),
@@ -2724,35 +2733,36 @@ export const runMessages = {
         ? [
             {
               bold: 'Raise the spindle',
-              rest: ' clear of the part (jog Z+). DFYOM’s own programs rise to the tool-change height set in Machine settings › Tool change.',
+              rest: ' · jog Z+',
+              info: 'Raise it clear of the part. DFYOM’s own programs rise to the tool-change height set in Machine settings › Tool change.',
             },
           ]
         : []),
-      { bold: `Change to ${name}`, rest: '.' },
+      { bold: `Change to ${name}`, rest: '' },
       setter?.mode === 'rezero'
         ? {
             bold: 'Re-zero the new tool on the tool setter',
-            rest: `: DFYOM moves to it, probes and sets Z for ${surface ?? 'the stock top'}. The plate must not have moved since ${setter.since}.${spot === undefined ? '' : ` Or touch off on ${surface ?? 'the stock top'} at ${spot}.`}`,
+            rest: ` · Z for ${surface ?? 'the stock top'}`,
+            info: `DFYOM moves to the setter, probes and sets Z for ${surface ?? 'the stock top'}. The plate must not have moved since ${setter.since}.${spot === undefined ? '' : ` Or touch off on ${surface ?? 'the stock top'} at ${spot}.`}`,
           }
-        : surface === undefined
-          ? {
-              bold: 'Touch off the new tool',
-              rest: `${spot === undefined ? '' : ` on the stock top at ${spot}`} and set Z zero.`,
-            }
-          : {
-              bold: 'Touch off the new tool',
-              rest: ` on ${surface}${spot === undefined ? '' : ` at ${spot}`} and set Z zero there.`,
-            },
+        : {
+            bold: 'Touch off the new tool',
+            rest: ` · ${surface === undefined ? (spot === undefined ? '' : `on the stock top at ${spot} · `) : `on ${surface}${spot === undefined ? '' : ` at ${spot}`} · `}set Z zero`,
+          },
       {
         bold: 'Continue',
         rest:
           raisedTo === undefined
-            ? ` once ${name} is in and Z is set: the spindle starts and the run goes on.`
-            : ` once ${name} is in and Z is set: the spindle starts and goes back down from the tool-change height (machine Z ${raisedTo}; Machine settings › Tool change sets it).`,
+            ? ' · spindle on, the run goes on'
+            : ` · spindle on, down from machine Z ${raisedTo}`,
+        info:
+          raisedTo === undefined
+            ? `Once ${name} is in and Z is set: the spindle starts and the run goes on.`
+            : `Once ${name} is in and Z is set: the spindle starts and goes back down from the tool-change height (machine Z ${raisedTo}; Machine settings › Tool change sets it).`,
       },
     ],
     /** DF204: Continue before Z was set for this tool (inline, in the last card). */
-    zUnset: 'Z is not set for this tool yet: set Z zero or probe Z before you continue.',
+    zUnset: 'Z not set for this tool · set Z zero or probe Z',
     /** DF132 H3: the program's reason line before the marker ("Collet nut must clear Toe clamp 2, holder ER11"). */
     stickoutReason: (reason: string) =>
       `${reason}: chuck the tool with at least the stickout above.`,
@@ -2915,9 +2925,10 @@ export const runMessages = {
       info: {
         about: (depth: string) =>
           `Scratch the stock outline ${depth} deep with the tool in the spindle: the line shows where the program thinks the stock is. An uneven gap to the edges: X/Y is off; no line: Z is high; a deep groove at the start: Z is low.`,
-        why: 'Set X, Y and Z zero for this setup first: a scratch at the last setup’s zero checks nothing.',
+        why: 'Set X, Y and Z zero on the turned stock first (Zero X, Zero Y, Zero Z or Probe Z beside the steps): the zero now is the last setup’s, and a scratch there checks nothing.',
       },
-      reason: 'Zero not set',
+      /** DF633 (UX audit 2026-12-12 H4): names the cause, not "not set" beside a zero that is set. */
+      reason: 'Last setup’s zero',
       /** The start card's note after a scratch ("Scratched 14:02"). */
       scratched: (time: string) => `Scratched ${time}`,
     },
@@ -3504,8 +3515,9 @@ export const runMessages = {
     resume: 'Resume',
     stop: 'Stop',
     close: 'Close',
-    /** SO5: opened from the setup-change prompt. */
-    back: 'Back to setup change',
+    /** SO5: opened from the setup-change prompt; DF632: "Back" on screen, the rest its name and tip. */
+    back: 'Back',
+    backTo: 'Back to setup change',
     /** SO6: the dry pass along the scratch's paths, spindle off (SOQ12). */
     trace: 'Trace first',
     stopTrace: 'Stop trace',
@@ -3524,7 +3536,7 @@ export const runMessages = {
     summary: {
       outline: 'Outline',
       stockValue: (l: string, w: string, gap: string, unit: string) =>
-        `Stock ${l} × ${w} ${unit} · gap ${gap}`,
+        `Stock ${l} × ${w} ${unit} · gap ${gap} ${unit}`,
       partValue: (n: number, gap: string, unit: string) =>
         `Part · ${n} ${n === 1 ? 'line' : 'lines'} · gap ${gap} ${unit}`,
       bothValue: (n: number, gap: string, unit: string) =>

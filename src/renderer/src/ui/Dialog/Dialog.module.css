@@ -27,6 +27,10 @@
   border: 1px solid var(--border);
   box-shadow: var(--shadow-3);
   display: grid;
+  /* hardening DF632 (UX audit 2026-12-12 H3): the one column never grows past the dialog's width
+     for a wide child (a footer of four buttons widened the Scratch outline dialog past the window,
+     with a sideways scroll bar); the child wraps or clips inside it instead */
+  grid-template-columns: minmax(0, 1fr);
   animation: dialog-in var(--motion-slow) var(--ease-emphasized);
 }
 
@@ -84,6 +88,8 @@
   z-index: 1;
   bottom: 0;
   display: flex;
+  /* DF632: more buttons than fit wrap to a second row; the last (primary) one stays at the end */
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding: 10px 16px;
@@ -93,7 +99,9 @@
 }
 
 /* DF128 GT2: at the bottom of the end edge, over the inspector's lower groups, the scrim clear: the
-   3D view (the Go to dialog's path preview) and the Position table above it stay visible */
+   3D view (the Go to dialog's path preview) and the Position table above it stay visible. DF632:
+   a tall one (Scratch outline's summary) stops below the Position table's X, Y and Z rows (about
+   300 px from the window's top) and scrolls under its sticky footer; a short window keeps 360 px */
 .overlay[data-placement='end'] {
   background: transparent;
   animation: none;
@@ -105,7 +113,7 @@
   right: var(--space-3);
   bottom: 40px;
   transform: none;
-  max-height: calc(100% - 64px - 40px);
+  max-height: min(calc(100% - 64px - 40px), max(360px, calc(100% - 300px - 40px)));
   animation: dialog-end-in var(--motion-slow) var(--ease-emphasized);
 }
 
