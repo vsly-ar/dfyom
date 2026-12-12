@@ -22,9 +22,11 @@ export async function startFromFile(deps: StartDeps, path?: string): Promise<voi
   const chosen = path ?? (await deps.bridge.files.chooseImport())
   if (chosen === null) return
   const units = deps.settings.getState().settings.lastStock?.units ?? 'mm'
-  const opened = await deps.files.getState().create(fileStem(chosen), units)
-  if (!opened) return
+  // DF593: the request is in before the project opens, so Design does not offer the Stock
+  // dialog for the moment the new project has no part
   const ui = deps.ui.getState()
   ui.setMode('design')
   ui.requestImport({ path: chosen })
+  const opened = await deps.files.getState().create(fileStem(chosen), units)
+  if (!opened) deps.ui.getState().requestImport(null)
 }

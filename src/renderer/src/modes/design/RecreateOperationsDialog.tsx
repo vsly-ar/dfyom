@@ -2,15 +2,16 @@
 // faces (`design.reference.find { kind: 'operations' }`), lists the suggested operations in cut
 // order as checkbox rows (operation, face, depth, the shape's minimum inside radius) and the
 // findings (round-over, sloped walls, notch, undercuts) as notes in their own group, with the
-// warning token and no checkbox. "Add n operations" sends the checked rows as an agent is told to
-// (`recreateOperations`: the shape from the section first, then the operation) in one gesture,
-// so one undo removes them all; a refusal takes back what was added. A row that builds on
-// another (an edge chamfer on the outline) is only offered with it. Hardening DF546 (UX audit 3
-// H3, M9): once added, the dialog is done: Compare is on, the list gives way to the count, the
-// design findings of the added operations and, with an empty library, "Add starter tools"; the
-// one button left is Done.
+// warning token and no checkbox. A row that builds on another (an edge chamfer on the outline) is
+// only offered with it. Hardening DF591 (UX audit 3 H3): the checked rows are previewed on the
+// part as a live gesture (`useRecreatePreview`: sent as an agent is told to, `recreateOperations`;
+// cancelled and sent again when the rows change, cancelled on Close) and their findings listed;
+// "Add n operations" keeps the gesture as the one undo step. Hardening DF546 (UX audit 3 H3, M9):
+// once added, the dialog is done: Compare is on, the list gives way to the count, the findings of
+// the added operations and, with an empty library, "Add starter tools"; the one button left is
+// Done. The findings are live (DF592): the geometry ones join once the evaluation is done.
 // Doc: docs/modes/import.md#ui, docs/conventions/ui.md#import-files-v06-im9
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import { starterTools } from '../../../../core/library/starter-tools'
 import type { Finding, RecognisedOperation } from '../../../../core/design/reference-operations'
@@ -22,7 +23,7 @@ import { dfmMessages } from '../../messages/dfm'
 import { importMessages } from '../../messages/import'
 import { recreateMessages as d } from '../../messages/recreate'
 import { useCancelGesture } from '../../shell/hooks'
-import { useReplica, useShell, useUi } from '../../shell/ShellContext'
+import { usePartEvaluation, useReplica, useShell, useUi } from '../../shell/ShellContext'
 import { Button, Checkbox, Dialog, ErrorMessage, Icon, LabelInfo, newGestureId } from '../../ui'
 import { useLibraryItems } from '../plan/usePlan'
 import styles from './ImportReportDialog.module.css'
@@ -44,19 +45,8 @@ type Read =
   | { readonly kind: 'failed'; readonly error: AppErrorData }
   | { readonly kind: 'ready'; readonly found: Recognised }
 
-type Adding =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'adding' }
-  | {
-      readonly kind: 'added'
-      readonly n: number
-      /** DF546: the design findings of the operations just added (with their names). */
-      readonly findings: readonly { readonly w: DfmWarning; readonly name: string }[]
-    }
-  | { readonly kind: 'failed'; readonly error: AppErrorData }
-
-/** The rows checked at the start: all of them (each builds only on earlier rows). */
-const allRows = (found: Recognised) => new Set(found.operations.keys())
+/** Quiet time after a checkbox change before the preview is sent again (ui.md § Import files). */
+export const PREVIEW_DELAY_MS = 300
 
 /** `checked` without the rows whose needed rows are unchecked (repeated: chains). */
 export function consistent(
@@ -76,6 +66,100 @@ export function consistent(
   return out
 }
 
+/** The preview's state as the dialog shows it. */
+export type PreviewState =
+  | { readonly kind: 'off' }
+  | { readonly kind: 'running' }
+  | { readonly kind: 'shown'; readonly key: string; readonly n: number }
+  | { readonly kind: 'failed'; readonly key: string; readonly error: AppErrorData }
+  /** A cancel found another commit on top: the preview stays on the part. */
+  | { readonly kind: 'kept' }
+
+const keyOf = (chosen: ReadonlySet<number>) => [...chosen].sort((a, b) => a - b).join(',')
+
+/**
+ * Hardening DF591: the checked rows on the part as one live gesture. `want(chosen)` sends them
+ * (after cancelling what is shown), runs one at a time and skips a superseded set; `keep()` ends
+ * the preview with the set on the part (Add); unmounting otherwise cancels it (Close, Escape).
+ */
+function useRecreatePreview(rows: readonly RecognisedOperation[], partId: string) {
+  const call = useCommand()
+  const cancelGesture = useCancelGesture()
+  const [state, setState] = useState<PreviewState>({ kind: 'off' })
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const live = useRef<{ gesture: string; key: string } | undefined>(undefined)
+  const wanted = useRef<string | undefined>(undefined)
+  const stuck = useRef(false)
+  const kept = useRef(false)
+  const gone = useRef(false)
+  const latest = useRef({ rows, partId, call, cancelGesture })
+  useEffect(() => {
+    latest.current = { rows, partId, call, cancelGesture }
+  })
+
+  /** Takes the shown set off the part; false when another commit came after it. */
+  const takeOff = useCallback(async (): Promise<boolean> => {
+    const shown = live.current
+    if (shown === undefined) return true
+    live.current = undefined
+    if (await latest.current.cancelGesture(shown.gesture)) return true
+    stuck.current = true
+    return false
+  }, [])
+
+  const want = useCallback(
+    (chosen: ReadonlySet<number>): Promise<void> => {
+      const key = keyOf(chosen)
+      wanted.current = key
+      const job = queue.current.then(async () => {
+        if (gone.current || kept.current || stuck.current) return
+        if (wanted.current !== key || live.current?.key === key) return
+        if (!(await takeOff())) return setState({ kind: 'kept' })
+        if (chosen.size === 0) return setState({ kind: 'off' })
+        setState({ kind: 'running' })
+        const { rows: all, partId: part, call: send } = latest.current
+        const gesture = newGestureId()
+        const r = await recreateOperations(all, chosen, part, async (command, args) => {
+          const reply = await send(command, args, { gesture })
+          return reply.ok ? Ok(reply.value) : Err(AppError.fromJSON(reply.error))
+        })
+        live.current = { gesture, key }
+        if (r.isOk()) return setState({ kind: 'shown', key, n: r.unwrap() })
+        // all or nothing: what was sent before the refusal goes again
+        if (!(await takeOff())) return setState({ kind: 'kept' })
+        setState({ kind: 'failed', key, error: r.unwrapErr().toJSON() })
+      })
+      queue.current = job
+      return job
+    },
+    [takeOff],
+  )
+
+  /** Add: the set on the part stays (sent first when it is not); its count, or undefined. */
+  const keep = useCallback(
+    async (chosen: ReadonlySet<number>): Promise<number | undefined> => {
+      await want(chosen)
+      if (stuck.current || live.current?.key !== keyOf(chosen)) return undefined
+      kept.current = true
+      return [...chosen].length
+    },
+    [want],
+  )
+
+  // Close, Escape or the dialog going away for another reason: the preview comes off the part
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+      queue.current = queue.current.then(async () => {
+        if (!kept.current) await takeOff()
+      })
+    }
+  }, [takeOff])
+
+  return { state, want, keep }
+}
+
 export function RecreateOperationsDialog({
   partId,
   referenceId,
@@ -92,18 +176,23 @@ export function RecreateOperationsDialog({
   initial?: Recognised
 }): React.JSX.Element {
   const { bridge } = useShell()
-  const call = useCommand()
-  const cancelGesture = useCancelGesture()
   const [read, setRead] = useState<Read>(
     initial === undefined ? { kind: 'reading' } : { kind: 'ready', found: initial },
   )
   const [checked, setChecked] = useState<ReadonlySet<number>>(() =>
-    initial === undefined ? new Set() : allRows(initial),
+    initial === undefined ? new Set() : new Set(initial.operations.keys()),
   )
-  const [adding, setAdding] = useState<Adding>({ kind: 'idle' })
+  const [added, setAdded] = useState<{ readonly n: number } | 'adding' | undefined>(undefined)
   const replica = useReplica()
   const doc = replica.status === 'open' ? replica.doc : undefined
   const setCompare = useUi((s) => s.setReferenceCompare)
+  // the part's operations before the preview: the findings of the others are the suggestions'
+  const [before] = useState(
+    () =>
+      new Set(
+        (doc === undefined ? undefined : designPart(doc, partId))?.dto.operations.map((o) => o.id),
+      ),
+  )
   useEffect(() => {
     if (initial !== undefined) return
     let live = true
@@ -114,7 +203,7 @@ export function RecreateOperationsDialog({
         if (!r.ok) return setRead({ kind: 'failed', error: r.error })
         const found = r.value as Recognised
         setRead({ kind: 'ready', found })
-        setChecked(allRows(found))
+        setChecked(new Set(found.operations.keys()))
       })
     return () => {
       live = false
@@ -123,40 +212,27 @@ export function RecreateOperationsDialog({
 
   const rows = read.kind === 'ready' ? read.found.operations : []
   const chosen = consistent(rows, checked)
-  const done = adding.kind === 'added' || adding.kind === 'adding'
+  const chosenKey = keyOf(chosen)
+  const preview = useRecreatePreview(rows, partId)
+  const { want } = preview
+  // the first set at once, a changed one after a quiet moment
+  const first = useRef(true)
+  useEffect(() => {
+    if (read.kind !== 'ready' || added !== undefined) return
+    const set = new Set(chosenKey === '' ? [] : chosenKey.split(',').map(Number))
+    const delay = first.current ? 0 : PREVIEW_DELAY_MS
+    first.current = false
+    const timer = setTimeout(() => void want(set), delay)
+    return () => clearTimeout(timer)
+  }, [read.kind, chosenKey, want, added])
+
   const add = async () => {
-    setAdding({ kind: 'adding' })
-    const before = new Set(
-      (doc === undefined ? undefined : designPart(doc, partId))?.dto.operations.map((o) => o.id),
-    )
-    const gesture = newGestureId()
-    const r = await recreateOperations(rows, chosen, partId, async (command, args) => {
-      const reply = await call(command, args, { gesture })
-      return reply.ok ? Ok(reply.value) : Err(AppError.fromJSON(reply.error))
-    })
-    if (r.isOk()) {
-      // DF546: Compare shows what is left; the new operations' findings stay in view
-      setCompare({ partId, referenceId, threshold: COMPARE_THRESHOLD_MM })
-      const listed = await bridge.call('design.warning.list', { partId })
-      const ops = listed.ok
-        ? (listed.value as { warnings: readonly DfmWarning[] }).warnings.filter(
-            (w) => !before.has(w.operation),
-          )
-        : []
-      const list = await bridge.call('design.operation.list', { partId })
-      const named = list.ok
-        ? (list.value as { operations: readonly { id: string; name: string }[] }).operations
-        : []
-      const nameOf = (id: string) => named.find((o) => o.id === id)?.name ?? id
-      return setAdding({
-        kind: 'added',
-        n: r.unwrap(),
-        findings: ops.map((w) => ({ w, name: nameOf(w.operation) })),
-      })
-    }
-    // all or nothing: what was added before the refusal goes again
-    await cancelGesture(gesture)
-    setAdding({ kind: 'failed', error: r.unwrapErr().toJSON() })
+    setAdded('adding')
+    const n = await preview.keep(chosen)
+    if (n === undefined) return setAdded(undefined)
+    // DF546: Compare shows what is left; the new operations' findings stay in view
+    setCompare({ partId, referenceId, threshold: COMPARE_THRESHOLD_MM })
+    setAdded({ n })
   }
   const toggle = (i: number, on: boolean) =>
     setChecked((s) => {
@@ -166,6 +242,10 @@ export function RecreateOperationsDialog({
       return n
     })
 
+  const p = preview.state
+  const done = typeof added === 'object'
+  const kept = p.kind === 'kept'
+  const failed = p.kind === 'failed' && p.key === chosenKey
   return (
     <Dialog
       open
@@ -174,31 +254,34 @@ export function RecreateOperationsDialog({
       }}
       title={t.title(name)}
       description={t.description}
+      about={{ label: t.about, more: { article: 'import', anchor: 'models' } }}
       size="lg"
+      // DF591: the part beside the dialog shows the preview
+      placement="end"
       footer={
-        adding.kind === 'added' ? (
+        done ? (
           <Button variant="primary" icon={<Icon name="check" />} onClick={onClose}>
             {d.done}
           </Button>
         ) : (
           <>
             <Button onClick={onClose}>{t.close}</Button>
-            {read.kind === 'ready' && rows.length > 0 ? (
+            {read.kind === 'ready' && rows.length > 0 && !kept ? (
               <Button
                 variant="primary"
                 icon={<Icon name="add" />}
-                disabled={done || chosen.size === 0}
+                disabled={added === 'adding' || chosen.size === 0 || failed}
                 onClick={() => void add()}
               >
-                {adding.kind === 'adding' ? t.adding : t.add(chosen.size)}
+                {added === 'adding' ? t.adding : t.add(chosen.size)}
               </Button>
             ) : null}
           </>
         )
       }
     >
-      {adding.kind === 'added' ? (
-        <Added n={adding.n} findings={adding.findings} units={doc?.unitSystem ?? 'mm'} />
+      {done ? (
+        <Added n={added.n} partId={partId} before={before} units={doc?.unitSystem ?? 'mm'} />
       ) : read.kind === 'reading' ? (
         <p className={styles['note']} role="status">
           {t.reading}
@@ -232,7 +315,7 @@ export function RecreateOperationsDialog({
                             id={`recreate-row-${i}`}
                             label={label}
                             checked={chosen.has(i)}
-                            disabled={done || missing.length > 0}
+                            disabled={added !== undefined || kept || missing.length > 0}
                             onCheckedChange={(c) => toggle(i, c === true)}
                           />
                           {missing.length > 0 ? (
@@ -261,18 +344,26 @@ export function RecreateOperationsDialog({
               </table>
             )}
             {read.found.coverage !== undefined && rows.length > 0 ? (
-              <p className={styles['source']}>
+              <LabelInfo
+                as="p"
+                className={styles['source']}
+                label={t.coverageLabel}
+                info={designTip('import', t.coverageHint)}
+              >
                 {t.coverage(
                   read.found.coverage.recognisedVolume,
                   read.found.coverage.removedVolume,
                 )}
-              </p>
+              </LabelInfo>
             ) : null}
           </section>
           {read.found.findings.length > 0 ? (
             <section aria-label={t.findings} className={styles['layers']}>
-              <h3 className={styles['heading']}>{t.findings}</h3>
-              <p className={styles['source']}>{t.findingsHint}</p>
+              <h3 className={styles['heading']}>
+                <LabelInfo as="span" label={t.findings} info={designTip('import', t.findingsHint)}>
+                  {t.findings}
+                </LabelInfo>
+              </h3>
               <ul className={styles['findings']}>
                 {read.found.findings.map((f, i) => (
                   <li key={i}>
@@ -287,8 +378,24 @@ export function RecreateOperationsDialog({
               </ul>
             </section>
           ) : null}
-          {adding.kind === 'failed' ? (
-            <ErrorMessage error={adding.error} message={t.addFailed} />
+          {p.kind === 'running' ? (
+            <p className={styles['source']} role="status">
+              {t.previewing}
+            </p>
+          ) : null}
+          {p.kind === 'shown' && p.key === chosenKey ? (
+            <Findings
+              partId={partId}
+              before={before}
+              units={doc?.unitSystem ?? 'mm'}
+              hint={d.previewHint}
+            />
+          ) : null}
+          {failed ? <ErrorMessage error={p.error} message={t.previewFailed} /> : null}
+          {kept ? (
+            <p className={styles['note']} role="status">
+              <Icon name="warning" /> {t.previewKept}
+            </p>
           ) : null}
         </>
       )}
@@ -297,16 +404,107 @@ export function RecreateOperationsDialog({
 }
 
 /**
- * DF546: the done state: the count, the design findings of the added operations (title and
- * operation; the sentence under (i)), and "Add starter tools" while the library has no tools.
+ * The findings of the operations the part has beyond `before` (the preview's or the added ones),
+ * read from `design.warning.list` at each revision and evaluation of the part (DF592: the
+ * geometry findings join once the evaluation is done).
+ */
+function Findings({
+  partId,
+  before,
+  units,
+  hint,
+}: {
+  partId: string
+  before: ReadonlySet<string>
+  units: 'mm' | 'inch'
+  hint: string
+}): React.JSX.Element {
+  const { bridge } = useShell()
+  const replica = useReplica()
+  const evaluation = usePartEvaluation(partId)
+  const revision = replica.status === 'open' ? replica.revision : -1
+  const tag = `${revision}:${evaluation?.status ?? '-'}:${evaluation?.inputHash ?? ''}`
+  const [found, setFound] = useState<
+    | {
+        readonly findings: readonly { readonly w: DfmWarning; readonly name: string }[]
+        readonly pending: boolean
+      }
+    | undefined
+  >(undefined)
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      const listed = await bridge.call('design.warning.list', { partId })
+      const list = await bridge.call('design.operation.list', { partId })
+      if (!live || !listed.ok || !list.ok) return
+      const v = listed.value as { warnings: readonly DfmWarning[]; evaluation?: string }
+      const ops = (list.value as { operations: readonly { id: string; name: string }[] }).operations
+      const added = new Map(ops.filter((o) => !before.has(o.id)).map((o) => [o.id, o.name]))
+      setFound({
+        findings: v.warnings
+          .filter((w) => added.has(w.operation))
+          .map((w) => ({ w, name: added.get(w.operation)! })),
+        pending: v.evaluation !== 'done',
+      })
+    })()
+    return () => {
+      live = false
+    }
+  }, [bridge, partId, before, tag])
+  const findings = found?.findings ?? []
+  const names = { item: (id: string) => findings.find((f) => f.w.operation === id)?.name ?? id }
+  return (
+    <section aria-label={d.findings}>
+      <h3 className={styles['heading']}>
+        <LabelInfo as="span" label={d.findings} info={designTip('import', hint)}>
+          {d.findings}
+        </LabelInfo>
+      </h3>
+      {findings.length === 0 ? (
+        found === undefined || found.pending ? null : (
+          <p className={styles['source']}>{d.noFindings}</p>
+        )
+      ) : (
+        <ul className={styles['findings']}>
+          {findings.map(({ w, name }, i) => (
+            <li key={i}>
+              <Icon name={w.severity === 'info' ? 'info' : 'warning'} />
+              <LabelInfo
+                as="span"
+                label={dfmMessages.title(w)}
+                info={designTip(
+                  'import',
+                  dfmMessages.text(w, units, { ...names, surface: names.item }),
+                )}
+              >
+                <strong>{dfmMessages.title(w)}</strong> · {name}
+              </LabelInfo>
+            </li>
+          ))}
+        </ul>
+      )}
+      {found?.pending === true ? (
+        <p className={styles['source']} role="status">
+          {dfmMessages.checksPending}
+        </p>
+      ) : null}
+    </section>
+  )
+}
+
+/**
+ * DF546: the done state: the count, the findings of the added operations (title and operation;
+ * the sentence under (i)), and "Add starter tools" while the library has no tools.
  */
 function Added({
   n,
-  findings,
+  partId,
+  before,
   units,
 }: {
   n: number
-  findings: readonly { readonly w: DfmWarning; readonly name: string }[]
+  partId: string
+  before: ReadonlySet<string>
   units: 'mm' | 'inch'
 }): React.JSX.Element {
   const { bridge } = useShell()
@@ -326,40 +524,12 @@ function Added({
     setRefresh((x) => x + 1)
     setBusy(false)
   }
-  const names = { item: (id: string) => findings.find((f) => f.w.operation === id)?.name ?? id }
   return (
     <>
       <p className={styles['note']} role="status">
         {d.added(n)}
       </p>
-      <section aria-label={d.findings}>
-        <h3 className={styles['heading']}>
-          <LabelInfo as="span" label={d.findings} info={designTip('import', d.findingsHint)}>
-            {d.findings}
-          </LabelInfo>
-        </h3>
-        {findings.length === 0 ? (
-          <p className={styles['source']}>{d.noFindings}</p>
-        ) : (
-          <ul className={styles['findings']}>
-            {findings.map(({ w, name }, i) => (
-              <li key={i}>
-                <Icon name={w.severity === 'info' ? 'info' : 'warning'} />
-                <LabelInfo
-                  as="span"
-                  label={dfmMessages.title(w)}
-                  info={designTip(
-                    'import',
-                    dfmMessages.text(w, units, { ...names, surface: names.item }),
-                  )}
-                >
-                  <strong>{dfmMessages.title(w)}</strong> · {name}
-                </LabelInfo>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <Findings partId={partId} before={before} units={units} hint={d.findingsHint} />
       {tools !== undefined && tools.length === 0 ? (
         <p className={styles['note']}>
           {d.noTools}{' '}

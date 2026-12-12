@@ -189,8 +189,23 @@ export function warningView(
 export function DesignInspector({ part }: { part: DesignPart | undefined }): React.JSX.Element {
   return (
     <StepScaleProvider scale={stockStepScale(part?.loaded?.stock)}>
-      <DesignInspectorBody part={part} />
+      <InspectorFor>
+        <DesignInspectorBody part={part} />
+      </InspectorFor>
     </StepScaleProvider>
+  )
+}
+
+/**
+ * Hardening DF594 (UX audit 3 L13): names the selection the inspector shows, so Add › item can
+ * move focus to the new item's first field once its inspector is up (`focusNewItem`).
+ */
+function InspectorFor({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const [selected] = useDesignSelection()
+  return (
+    <div className={styles['inspectorFor']} data-inspector-for={selected ?? ''}>
+      {children}
+    </div>
   )
 }
 

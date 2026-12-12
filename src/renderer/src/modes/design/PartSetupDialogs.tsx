@@ -85,6 +85,8 @@ export function PartSetupDialogs({
   const setDialog = useUi((st) => st.setDesignDialog)
   const offeredFor = useUi((st) => st.stockOfferedFor)
   const markOffered = useUi((st) => st.markStockOffered)
+  // DF593: an import on its way (the reference-first start) makes the part itself
+  const importing = useUi((st) => st.importRequest !== null)
   const setRemovedToast = useUi((st) => st.setRemovedToast)
   const setDesignPart = useUi((st) => st.setDesignPart)
   const [, select] = useDesignSelection()
@@ -114,10 +116,10 @@ export function PartSetupDialogs({
   useEffect(() => {
     if (!active || key === null || offeredFor === key) return
     markOffered(key)
-    if (hasPart) return
+    if (hasPart || importing) return
     autoOpened.current = true
     setDialog('stock')
-  }, [active, key, offeredFor, hasPart, markOffered, setDialog])
+  }, [active, key, offeredFor, hasPart, importing, markOffered, setDialog])
   // a part made elsewhere (an agent, another window) closes the self-opened dialog; one the
   // user opened stays (Create part closes it in any case)
   useEffect(() => {

@@ -235,6 +235,8 @@ test('IM9: a dropped STEP opens the model dialog; Recreate operations adds the t
   await expect(ops.getByRole('checkbox', { name: '1 · Outline profile' })).toBeChecked()
   await expect(ops.getByRole('checkbox', { name: '2 · Holes' })).toBeChecked()
   await expect(list.getByRole('region', { name: 'Not recreated (not 2.5D)' })).toHaveCount(0)
+  // DF591: the suggestions are on the part before Add, with their findings
+  await expect(list.getByRole('region', { name: 'Findings' })).toBeVisible({ timeout: 60_000 })
   await list.getByRole('button', { name: 'Add 4 operations' }).click()
   // DF546 (UX audit 3 M9): a done state: the count, the new operations' findings, Done
   await expect(list.getByText('4 operations added')).toBeVisible({ timeout: 60_000 })
@@ -249,5 +251,29 @@ test('IM9: a dropped STEP opens the model dialog; Recreate operations adds the t
   await page.keyboard.press('ControlOrMeta+z')
   await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toHaveCount(0)
   await expect(navigator.getByRole('button', { name: /^Pocket 1/ })).toHaveCount(0)
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('DF591: Recreate previews the suggestions on the part; Close leaves no trace @import @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await newPart(page, ['100', '60', '20'])
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await dragFile(page, TRAY_STEP)
+  const model = page.getByRole('dialog', { name: 'Import tray.step' })
+  await expect(model.getByRole('region', { name: 'Bodies' })).toBeVisible({ timeout: 60_000 })
+  await model.getByRole('button', { name: 'Import and recreate…' }).click()
+  const list = page.getByRole('dialog', { name: 'Recreate operations · tray' })
+  await expect(list.getByRole('region', { name: 'Findings' })).toBeVisible({ timeout: 60_000 })
+  await list.getByRole('button', { name: 'Close' }).click()
+  await expect(list).toHaveCount(0)
+  await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toHaveCount(0)
+  await expect(navigator.getByRole('button', { name: /^Pocket/ })).toHaveCount(0)
+  // the cancelled preview is discarded: Redo brings nothing back
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toHaveCount(0)
   expect(dfyom.rendererErrors).toEqual([])
 })

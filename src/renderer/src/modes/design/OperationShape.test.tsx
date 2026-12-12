@@ -796,7 +796,9 @@ describe('the navigator\'s "Imports" group (IM5)', () => {
       const ids = part().shapes!.map((s) => s.id)
       const group = await within(navigator()).findByRole('region', { name: 'Imports' })
       expect(within(group).getByText('linked.dxf')).toBeVisible()
-      expect(await within(group).findByText('Up to date')).toBeVisible()
+      expect(await within(group).findByRole('img', { name: 'Up to date' })).toBeVisible()
+      // DF595 (UX audit 3 L14): no chip takes the name's room; the tooltip says the state
+      expect(within(group).queryByText('Up to date')).toBeNull()
       await expectNoAxeViolations(group)
       // the cavity 10 mm wider, the flat gone, a new recess
       onDisk.set(
@@ -840,7 +842,7 @@ describe('the navigator\'s "Imports" group (IM5)', () => {
           .shapes!.map((s) => s.id)
           .slice(0, ids.length),
       ).toEqual(ids)
-      expect(await within(group).findByText('Up to date')).toBeVisible()
+      expect(await within(group).findByRole('img', { name: 'Up to date' })).toBeVisible()
     } finally {
       onDisk.set(LINKED, original)
     }

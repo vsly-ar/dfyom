@@ -81,7 +81,8 @@ test('IM3: import a DXF, add the suggested operations in one undo step @import @
   // IM5: the file is linked, fingerprinted by main (stat + sha-256) and up to date
   const imports = navigator.getByRole('region', { name: 'Imports' })
   await expect(imports.getByText('tray-top.dxf')).toBeVisible()
-  await expect(imports.getByText('Up to date')).toBeVisible({ timeout: 15_000 })
+  // DF595: Up to date is an icon named for it
+  await expect(imports.getByRole('img', { name: 'Up to date' })).toBeVisible({ timeout: 15_000 })
   await page.keyboard.press('ControlOrMeta+z')
   await expect(navigator.getByRole('button', { name: /^Pocket 1/ })).toHaveCount(0)
   await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toHaveCount(0)

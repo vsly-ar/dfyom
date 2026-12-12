@@ -72,6 +72,37 @@ export function partWarnings(
 }
 
 /**
+ * Hardening DF590 (UX audit 3 H3): the offcuts a profile leaves loose where its slot leaves no
+ * frame (`dfm.slotLeavesStock` on the same operation, DF545) are not a tab problem: tabs would
+ * hold nothing. Such a `dfm.loosePiece` gets `params.noFrame` and advice to hold the offcuts down
+ * or widen the stock margin, not "add tabs". Doc: docs/modes/design.md#dfm-warnings-task-28-wiring
+ */
+export function framelessOffcuts(
+  parameter: readonly DfmWarning[],
+  geometry: readonly DfmWarning[],
+): DfmWarning[] {
+  const frameless = new Set(
+    parameter.filter((w) => w.code === 'dfm.slotLeavesStock').map((w) => w.operation),
+  )
+  return geometry.map((w) => {
+    if (
+      w.code !== 'dfm.loosePiece' ||
+      w.params['offcut'] !== true ||
+      w.params['cutOff'] === true ||
+      !frameless.has(w.operation)
+    )
+      return w
+    const count = typeof w.params['count'] === 'number' ? w.params['count'] : 1
+    const what = count > 1 ? `${count} offcuts are` : 'an offcut is'
+    return {
+      ...w,
+      message: `${w.operation}: ${what} not held and come${count > 1 ? '' : 's'} loose; the slot leaves no frame for tabs to hold, so screw or clamp the offcuts down or widen the stock margin past the slot`,
+      params: { ...w.params, noFrame: true },
+    }
+  })
+}
+
+/**
  * Messages name their operation by name and id (D4, docs/modes/design-llm-first.md#dfm-in-waste):
  * a message that starts with its operation's id ("pocket1: …", "pocket1.depth: …") starts with
  * "Pocket 1 (pocket1)" instead, and the other operation a finding names in `params.by`

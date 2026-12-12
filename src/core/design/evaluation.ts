@@ -28,7 +28,13 @@ import type { ProjectDoc } from '../project/document'
 import { geometryEvaluate } from '../workers/tasks'
 import { loadEnabledPart, partGeometryInput, unknownPart } from './load'
 import { PartIdSchema } from './part.dto'
-import { DfmWarningSchema, libraryTools, namedMessages, partWarnings } from './warnings'
+import {
+  DfmWarningSchema,
+  framelessOffcuts,
+  libraryTools,
+  namedMessages,
+  partWarnings,
+} from './warnings'
 
 export const EVALUATION_STATUSES = ['done', 'pending', 'failed'] as const
 export type EvaluationStatus = (typeof EVALUATION_STATUSES)[number]
@@ -658,7 +664,7 @@ export function warningsWithEvaluation(
   const ids = operations.map((o) => o.id)
   const geometry = namedMessages(
     operations,
-    state.status === 'done' ? (state.evaluation?.warnings ?? []) : [],
+    framelessOffcuts(parameter, state.status === 'done' ? (state.evaluation?.warnings ?? []) : []),
   )
   const construction =
     state.status === 'done'

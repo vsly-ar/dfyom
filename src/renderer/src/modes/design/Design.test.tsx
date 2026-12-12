@@ -1012,6 +1012,24 @@ describe('design mode', () => {
   })
 })
 
+// Hardening DF594 (UX audit 3 L13): Edit › Add… → item puts the focus in the new item's inspector
+describe('Add › item moves the focus to the new item (DF594)', () => {
+  it('the first field of the new operation has the focus, not the Add trigger', async () => {
+    const { user, shell } = await renderDesign()
+    within(navigator()).getByRole('button', { name: 'Add' }).focus()
+    await user.keyboard('{Enter}')
+    await screen.findByRole('menu', { name: 'Add' })
+    await user.keyboard('{ArrowDown}{Enter}')
+    await waitFor(() => expect(shell.ui.getState().selection.design).not.toBeNull())
+    const id = shell.ui.getState().selection.design!
+    await waitFor(() => {
+      const active = document.activeElement
+      expect(active?.closest(`[data-inspector-for="${id}"]`)).not.toBeNull()
+      expect(active?.matches('input, textarea, button[role="combobox"]')).toBe(true)
+    })
+  })
+})
+
 describe('facing row icons (DF99)', () => {
   it('turns a facing icon to the face it cuts: bottom over, right and left a quarter turn', async () => {
     const { d, part } = await renderDesign()
