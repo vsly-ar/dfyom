@@ -114,6 +114,7 @@ The generated pass strategies are in [plan-v0.3.md](plan-v0.3.md).
 - Positions are distances along the loop from its **start point**: the loop point with the lowest `v` (then lowest `u`) in the face frame, so the first tab is "at the front" as on v0.1 rectangles; the distance runs counter-clockwise seen from outside.
 - `tabs.count` spaces them evenly (default, as v0.1); since v0.4 a counted tab over a side where the slot leaves no stock moves to the nearest side that holds ([design-v0.4.md § Tabs relocate off free sides](design-v0.4.md#tabs-relocate-off-free-sides-tb1)). `tabs.positions?: Quantity[]` places them freely (S-I); given positions replace the count. Each tab must lie on the loop with its width, and tabs must not overlap (`model.invariant`, rules `tabOutside`, `tabsOverlap`).
 - The viewport shows tab markers that drag along the loop (one gesture, [commands.md § Gestures](../architecture/commands.md#gestures-live-edits)).
+- "Place tabs…" lays them out in a dialog: evenly by count, by spacing, or per chosen straight side, with an outline to add, remove and drag tabs ([ui.md § Place tabs dialog](../conventions/ui.md#place-tabs-dialog-df676), DF676). It writes the same `tabs` fields; nothing new is stored.
 
 ### Surfaces
 

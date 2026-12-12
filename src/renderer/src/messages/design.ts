@@ -2070,6 +2070,41 @@ export const designMessages = {
       position: (n: number) => `Tab ${n}`,
       /** The marker's and the field's accessible name. */
       at: (n: number, distance: string) => `Tab ${n}, ${distance} from the start`,
+      /** DF676: the Place tabs dialog (ui.md#place-tabs-dialog-df676). */
+      place: {
+        open: 'Place tabs…',
+        title: (name: string) => `Place tabs · ${name}`,
+        about: 'About placing tabs',
+        description:
+          'Lay out the tabs evenly, by spacing or per side; click the outline to add a tab, a tab to remove it, drag to move it.',
+        layout: 'Layout',
+        evenly: 'Evenly',
+        spacing: 'Spacing',
+        sides: 'Sides',
+        custom: 'Custom',
+        count: 'Count',
+        every: 'Every',
+        perSide: 'Per side',
+        noSides: 'No straight sides long enough',
+        side: (facing: 'front' | 'back' | 'left' | 'right' | 'slanted', n: number | undefined) => {
+          const name = {
+            front: 'Front',
+            back: 'Back',
+            left: 'Left',
+            right: 'Right',
+            slanted: 'Side',
+          }[facing]
+          return n === undefined ? name : `${name} ${n}`
+        },
+        apart: (n: number, distance: string) =>
+          n === 1 ? '1 tab' : `${n} tabs, ${distance} apart`,
+        summary: (n: number, unheld: number) =>
+          `${n === 1 ? '1 tab' : `${n} tabs`}${unheld > 0 ? ` · ${unheld} hold nothing` : ''}`,
+        outline: 'Tab layout',
+        overlap: 'Tabs overlap',
+        apply: 'Apply',
+        cancel: 'Cancel',
+      },
     },
     /**
      * DF229 HL6: the operation fields' help tips (docs/conventions/info-tips.md#copy-rules), by

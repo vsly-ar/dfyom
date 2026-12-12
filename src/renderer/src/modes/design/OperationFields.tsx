@@ -10,7 +10,7 @@
 // Doc: docs/conventions/ui.md#quantity-and-expression-input, #selection-and-picking,
 // #design-and-plan-controls-v02; docs/modes/design.md#operations-v01;
 // docs/conventions/inspector-layout.md#per-inspector-target-layout
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { ConstructionEntry } from '../../../../core/design/evaluation'
 import type { FieldKind } from '../../../../core/design/operation'
 import { partIssueText } from '../../../../core/design/issue-text'
@@ -34,6 +34,7 @@ import type { PickInsert } from '../../ui/QuantityInput/QuantityInput'
 import {
   Icon,
   AnchorPicker,
+  Button,
   Field,
   FieldIcon,
   IconButton,
@@ -54,8 +55,9 @@ import { isOpenNamed } from './operation-shape'
 import { isRotated, ShapePicker, type LineShapeActions, type ShapeActions } from './ShapePicker'
 import { RoundField } from './RoundField'
 import { SlopeField } from './SlopeField'
+import { PlaceTabsDialog } from './PlaceTabsDialog'
 import { TabPositions } from './TabsFields'
-import { profileTabs } from './tabs-model'
+import { profileTabs, type ProfileTabs } from './tabs-model'
 import styles from './Design.module.css'
 import {
   axisNames,
@@ -856,7 +858,8 @@ function TabsGroup({
   const entered = op.tabs.positions
   const problem = problemAt(ctx, ['tabs'])
   // no More row that would open on nothing (a plan copy, a blind profile: no "Add tab")
-  const addable = !ctx.readOnly && profileTabs(ctx.part, op.id, port)?.allowed === true
+  const tabs = profileTabs(ctx.part, op.id, port)
+  const addable = !ctx.readOnly && tabs?.allowed === true
   return (
     <InspectorGroup
       title={t.groups.tabs}
@@ -901,7 +904,29 @@ function TabsGroup({
           <TabPositions ctx={ctx} />
         </InspectorGroup.More>
       ) : null}
+      {addable && tabs !== undefined ? <PlaceTabs ctx={ctx} tabs={tabs} /> : null}
     </InspectorGroup>
+  )
+}
+
+/** DF676: "Place tabs…" and its dialog (ui.md#place-tabs-dialog-df676). */
+function PlaceTabs({
+  ctx,
+  tabs,
+}: {
+  ctx: OperationFieldsContext
+  tabs: ProfileTabs
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <div className={styles['pickerActions']}>
+        <Button size="sm" icon={<Icon name="tabs" />} onClick={() => setOpen(true)}>
+          {t.tabs.place.open}
+        </Button>
+      </div>
+      <PlaceTabsDialog ctx={ctx} tabs={tabs} open={open} onOpenChange={setOpen} />
+    </>
   )
 }
 

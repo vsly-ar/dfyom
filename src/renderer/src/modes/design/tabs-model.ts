@@ -33,7 +33,17 @@ export interface ProfileTabs {
   readonly entered: boolean
   /** Tabs hold this cut: a closed loop cut through. */
   readonly allowed: boolean
+  /**
+   * The centres the cut would use and which hold nothing for other tab settings on the same
+   * loop and stock (DF676, the Place tabs dialog's preview): the count rule with TB1, or entered.
+   */
+  readonly resolve?: (tabs: TabSettings) => { centres: number[]; unheld: number[] }
 }
+
+/** Tab settings to preview: a count (the count rule) or entered positions, and the width. */
+export type TabSettings =
+  | { readonly count: number; readonly width: number }
+  | { readonly positions: readonly number[]; readonly width: number }
 
 const cache = new WeakMap<DesignPart, Map<string, ProfileTabs | null>>()
 
@@ -76,7 +86,21 @@ function tabsOf(g: ProfileGeometry, stock: StockSize): ProfileTabs {
     centres,
     entered,
     allowed: closed && g.depth === undefined,
+    resolve: (tabs) => {
+      const op: ProfileGeometry =
+        'positions' in tabs
+          ? { ...g, tabs: { ...g.tabs, width: tabs.width, positions: [...tabs.positions] } }
+          : { ...g, tabs: { ...omitPositions(g.tabs), width: tabs.width, count: tabs.count } }
+      const r = resolveProfileTabs(op, stock)
+      const fixed = 'positions' in tabs
+      return { centres: r.centres.map((c) => (fixed ? c : mod(c, length))), unheld: [...r.unheld] }
+    },
   }
+}
+
+function omitPositions(t: ProfileGeometry['tabs']): ProfileGeometry['tabs'] {
+  const { positions: _, ...rest } = t
+  return rest
 }
 
 const mod = (x: number, m: number): number => (m > 0 ? ((x % m) + m) % m : 0)
