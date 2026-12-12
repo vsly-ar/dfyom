@@ -46,10 +46,20 @@ import {
   type SideStretch,
 } from '../geometry/stock-edge'
 import type { Region2dPort } from '../geometry/2d/port'
+import { loopSideEnds, nearestSideEnd, SIDE_RAMP, type SideEnd } from '../geometry/loop-sides'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, InputIssues, toolpath } from './common'
 import type { CutDirection, DrillCuttingParams, GeneratorInput, PassKind, Toolpath } from './model'
-import { flat, MoveBuilder, segLength, segPoint, segReverse, segSlice, type Seg } from './path'
+import {
+  flat,
+  MoveBuilder,
+  segLength,
+  segPoint,
+  segReverse,
+  segSlice,
+  type Seg,
+  type Seg3,
+} from './path'
 import { TOOL_FIT_TOLERANCE } from './pocket'
 import { loopRing, ringFrom, ringStart, segClosest } from './region-rings'
 
@@ -400,6 +410,9 @@ interface Group {
   readonly kind: PassKind
   readonly z: number
   readonly entry?: Vec2
+  /** EB3d: a ramp in from the face before the items, and one out after them (Z along each). */
+  readonly pre?: readonly Seg3[]
+  readonly post?: readonly Seg3[]
 }
 
 /** The point of `rings` nearest `p`; undefined without rings. */
@@ -422,6 +435,14 @@ function nearestOn(rings: readonly (readonly Seg[])[], p: Vec2): Vec2 | undefine
 interface Run {
   readonly segs: Seg[]
   readonly closed: boolean
+  /**
+   * EB3d: a ramp in before `segs` and out after them (in the run's direction), and whether it
+   * starts or ends in the air (a run-out past a convex corner).
+   */
+  readonly pre?: readonly Seg3[]
+  readonly post?: readonly Seg3[]
+  readonly airIn?: boolean
+  readonly airOut?: boolean
 }
 
 /** A lift at a corner (E4a): from the ring's point along the bisector to `crease`, up to `top`. */
@@ -558,6 +579,9 @@ export function generateEdgeChamfer(
   const held = stock ? heldSkip(st.keepOut ?? [], tool.diameter / 2, port) : Ok(undefined)
   if (held.isErr()) return Err(held.unwrapErr())
   const face = stock ? stockFaceSize(op) : undefined
+  // EB3d: single sides of a cut loop: open runs along the chosen sides, each end shaped by its
+  // corner (run out, stop, ramp out)
+  const sideEnds = op.edge.sides !== undefined ? loopSideEnds(op) : undefined
   const inAir = (p: Vec2) =>
     face !== undefined &&
     (p[0] < -1e-9 || p[1] < -1e-9 || p[0] > face.length + 1e-9 || p[1] > face.width + 1e-9)
@@ -581,15 +605,32 @@ export function generateEdgeChamfer(
     const group: Group[] = []
     const runs = stock
       ? stockRuns(op, ring.offset, runOut, held.unwrap())
-      : rings
-          .unwrap()
-          .filter((x) => x.length > 0)
-          .flatMap((r) => runsOf(r, box, keep, skip))
+      : sideEnds !== undefined
+        ? rings
+            .unwrap()
+            .filter((x) => x.length > 0)
+            .flatMap((r) =>
+              sideRuns(r, (p) => keepIn(p, box) && keep!(p), sideEnds, {
+                offset: ring.offset,
+                runOut,
+                z,
+                depth: ring.bevel ? ring.depth : 0,
+              }),
+            )
+        : rings
+            .unwrap()
+            .filter((x) => x.length > 0)
+            .flatMap((r) => runsOf(r, box, keep, skip))
     for (const run of runs) {
-      const segs = st.direction === 'climb' ? run.segs : [...run.segs].reverse().map(segReverse)
+      const climb = st.direction === 'climb'
+      const segs = climb ? run.segs : [...run.segs].reverse().map(segReverse)
+      const pre = climb ? run.pre : run.post === undefined ? undefined : reverse3(run.post)
+      const post = climb ? run.post : run.pre === undefined ? undefined : reverse3(run.pre)
       const items = withLifts(run.closed ? startAtLongest(segs) : segs, lifts)
-      // EB3b: a stock run starting past a corner starts in the air: no step in
-      const airStart = inAir(itemsStart(items))
+      // EB3b: a stock run starting past a corner starts in the air: no step in. EB3d: nor does a
+      // run-out past a convex corner or a ramp in from the face
+      const airStart =
+        inAir(itemsStart(items)) || (climb ? run.airIn : run.airOut) === true || pre !== undefined
       const entry =
         ring.offset < tip / 2 - 1e-9 && !airStart
           ? nearestOn(airRings, itemsStart(items))
@@ -618,6 +659,8 @@ export function generateEdgeChamfer(
         kind: rough !== undefined ? 'rough' : ring.bevel ? 'finish' : 'rough',
         z,
         ...(entry === undefined ? {} : { entry }),
+        ...(pre === undefined ? {} : { pre }),
+        ...(post === undefined ? {} : { post }),
       })
     }
     groups.push(group)
@@ -651,11 +694,14 @@ export function generateEdgeChamfer(
       if (k !== kind) b.pass((kind = k))
       const start = itemsStart(ring.items)
       // down in the air beside the edge (the edge's operation cut it), one loop, out; a ring in
-      // the material steps in from the air at its depth (E4b: the cut beside it is cleared)
-      const down = ring.entry ?? start
+      // the material steps in from the air at its depth (E4b: the cut beside it is cleared).
+      // EB3d: a ramp in starts at the face and runs down along the edge to the run
+      const first = ring.pre?.[0]
+      const down = first !== undefined ? segPoint(first.seg, 0) : (ring.entry ?? start)
       b.rapid(at(down, heights.clearanceHeight), 'traverse')
       b.rapid(at(down, retract), 'approach')
-      b.line(at(down, ring.z), cutting.plungeRate, 'plunge')
+      b.line(at(down, first?.z0 ?? ring.z), cutting.plungeRate, 'plunge')
+      for (const s of ring.pre ?? []) b.seg(s, cutting.feedRate, 'cut')
       if (ring.entry !== undefined) b.line(at(start, ring.z), cutting.feedRate, 'leadIn')
       let p = start
       for (const it of ring.items) {
@@ -669,6 +715,11 @@ export function generateEdgeChamfer(
         b.line(at(it.lift.top, op.onZ), cutting.feedRate, 'cut')
         b.line(at(it.lift.crease, ring.z), cutting.feedRate, 'cut')
         b.line(at(p, ring.z), cutting.feedRate, 'cut')
+      }
+      // EB3d: a ramp out along the edge up to the face
+      for (const s of ring.post ?? []) {
+        b.seg(s, cutting.feedRate, 'cut')
+        p = segPoint(s.seg, 1)
       }
       // straight up where the run ends (a closed ring ends at its start)
       b.rapid(at(p, heights.clearanceHeight), 'retract')
@@ -1104,4 +1155,161 @@ function startAtLongest(ring: readonly Seg[]): Seg[] {
     if (better) li = i
   })
   return ringFrom(ring, li, 0.5)
+}
+
+/** EB3d: pieces with their Z the other way round (a ramp run backwards). */
+const reverse3 = (segs: readonly Seg3[]): Seg3[] =>
+  [...segs].reverse().map((x) => ({ seg: segReverse(x.seg), z0: x.z1, z1: x.z0 }))
+
+/** Whether `p` lies in the box (a split piece's cell grown by the reach); true without one. */
+const keepIn = (p: Vec2, box: [Vec2, Vec2] | undefined): boolean =>
+  box === undefined ||
+  (p[0] >= box[0][0] - 1e-9 &&
+    p[0] <= box[1][0] + 1e-9 &&
+    p[1] >= box[0][1] - 1e-9 &&
+    p[1] <= box[1][1] + 1e-9)
+
+/** The unit direction of `s` at fraction `u`, in its own direction. */
+function segTangent(s: Seg, u: number): Vec2 {
+  if (s.kind === 'line') {
+    const d: Vec2 = [s.to[0] - s.from[0], s.to[1] - s.from[1]]
+    const l = Math.hypot(d[0], d[1])
+    return l > 0 ? [d[0] / l, d[1] / l] : [1, 0]
+  }
+  const a = s.start + s.sweep * u
+  const k = s.sweep >= 0 ? 1 : -1
+  return [-Math.sin(a) * k, Math.cos(a) * k]
+}
+
+/** The first `length` mm of the open chain `segs` (all of it when shorter). */
+function walkOpen(segs: readonly Seg[], length: number): Seg[] {
+  const out: Seg[] = []
+  let left = length
+  for (const s of segs) {
+    const l = segLength(s)
+    if (left <= l + 1e-9) {
+      if (left > 1e-9) out.push(segSlice(s, 0, Math.min(1, left / l)))
+      return out
+    }
+    out.push(s)
+    left -= l
+  }
+  return out
+}
+
+/** EB3d: what shapes a run's ends: its ring's offset, the run-out, its Z and depth to ramp. */
+interface SideRunShape {
+  readonly offset: number
+  readonly runOut: number
+  /** The ring's tip Z. */
+  readonly z: number
+  /** The rise of a ramp out (the ring's tip depth below the face); 0: no ramp (a rough ring). */
+  readonly depth: number
+}
+
+/**
+ * EB3d: the runs of ring `ring` (the air on its left) along the chosen sides of a cut loop
+ * (`keep`), each end shaped by the side end it lies at (`loop-sides.ts`): past a convex corner a
+ * straight run-out of `runOut` into the air along the ring's direction there; at a concave corner
+ * the run stops where the ring meets it (the cone mitres into the neighbour); at a tangent one a
+ * ramp along the ring on into the neighbour, rising `depth` over `SIDE_RAMP`·depth (at most half
+ * the stretch left sharp before the next run) up to the face. An end at no side end (a split
+ * piece's cell) just stops. A ring kept whole is one closed run.
+ */
+export function sideRuns(
+  ring: readonly Seg[],
+  keep: (p: Vec2) => boolean,
+  ends: readonly SideEnd[],
+  shape: SideRunShape,
+): Run[] {
+  const pieces: { seg: Seg; keep: boolean }[] = []
+  const drop = (p: Vec2) => !keep(p)
+  for (const s of ring) {
+    const us = [0, ...skipChanges(s, drop), 1]
+    for (let i = 0; i + 1 < us.length; i++) {
+      if (us[i + 1]! - us[i]! < 1e-9) continue
+      const piece = us.length === 2 ? s : segSlice(s, us[i]!, us[i + 1]!)
+      pieces.push({ seg: piece, keep: keep(segPoint(piece, 0.5)) })
+    }
+  }
+  if (pieces.every((p) => p.keep)) return [{ segs: [...ring], closed: true }]
+  if (!pieces.some((p) => p.keep)) return []
+  // groups of kept and dropped pieces from a dropped one, so no run wraps round the ring's start
+  const first = pieces.findIndex((p) => !p.keep)
+  const groups: { keep: boolean; segs: Seg[] }[] = []
+  for (const p of [...pieces.slice(first), ...pieces.slice(0, first)]) {
+    const last = groups.at(-1)
+    if (last !== undefined && last.keep === p.keep) last.segs.push(p.seg)
+    else groups.push({ keep: p.keep, segs: [p.seg] })
+  }
+  // the ring's end and start pieces are one stretch (a sliver dropped at its start included)
+  const tail = groups.at(-1)!
+  if (groups.length > 1 && tail.keep === groups[0]!.keep) {
+    groups[0]!.segs.unshift(...tail.segs)
+    groups.pop()
+  }
+  // how far a run's end may lie from its side end (a sharp concave corner's bisector point)
+  const near = 5 * Math.abs(shape.offset) + 0.01
+  const endAt = (p: Vec2): SideEnd | undefined => {
+    const e = nearestSideEnd(ends, p)
+    return e !== undefined && Math.hypot(e.v[0] - p[0], e.v[1] - p[1]) <= near ? e : undefined
+  }
+  const rise = shape.depth
+  const out: Run[] = []
+  groups.forEach((g, i) => {
+    if (!g.keep) return
+    const before = groups[(i + groups.length - 1) % groups.length]!.segs
+    const after = groups[(i + 1) % groups.length]!.segs
+    const segs = [...g.segs]
+    const a = segPoint(segs[0]!, 0)
+    const b = segPoint(segs.at(-1)!, 1)
+    const startEnd = endAt(a)
+    const finishEnd = endAt(b)
+    let pre: Seg3[] | undefined
+    let post: Seg3[] | undefined
+    let airIn = false
+    let airOut = false
+    if (startEnd?.kind === 'convex') {
+      const d = segTangent(segs[0]!, 0)
+      segs.unshift({ kind: 'line', from: along(a, d, -shape.runOut), to: a })
+      airIn = true
+    } else if (startEnd?.kind === 'tangent' && rise > 0) {
+      // back along the stretch before, then run forward down it
+      const back = [...before].reverse().map(segReverse)
+      const len = Math.min(SIDE_RAMP * rise, segsLen(before) / 2)
+      const walked = walkOpen(back, len)
+      if (walked.length > 0) pre = reverse3(rampUp(walked, shape.z, len / SIDE_RAMP))
+    }
+    if (finishEnd?.kind === 'convex') {
+      const d = segTangent(segs.at(-1)!, 1)
+      segs.push({ kind: 'line', from: b, to: along(b, d, shape.runOut) })
+      airOut = true
+    } else if (finishEnd?.kind === 'tangent' && rise > 0) {
+      const len = Math.min(SIDE_RAMP * rise, segsLen(after) / 2)
+      const walked = walkOpen(after, len)
+      if (walked.length > 0) post = rampUp(walked, shape.z, len / SIDE_RAMP)
+    }
+    out.push({
+      segs,
+      closed: false,
+      ...(pre === undefined ? {} : { pre }),
+      ...(post === undefined ? {} : { post }),
+      ...(airIn ? { airIn } : {}),
+      ...(airOut ? { airOut } : {}),
+    })
+  })
+  return out
+}
+
+const segsLen = (segs: readonly Seg[]): number => segs.reduce((t, x) => t + segLength(x), 0)
+
+/** `segs` rising linearly by `rise` over their length from `z`. */
+function rampUp(segs: readonly Seg[], z: number, rise: number): Seg3[] {
+  const total = segsLen(segs)
+  let acc = 0
+  return segs.map((seg) => {
+    const z0 = z + (rise * acc) / total
+    acc += segLength(seg)
+    return { seg, z0, z1: z + (rise * acc) / total }
+  })
 }

@@ -13,7 +13,8 @@ import { z } from 'zod'
 import type { Issue, IssuePath } from '../../shared/errors/app-error'
 import { parseWith } from '../../shared/parse'
 import { collect, None, Ok, Some, type AppResult, type Option } from '../../shared/result'
-import { loopChamferEdgeLoops } from '../geometry/outline'
+import { regionLoops } from '../geometry/2d/model'
+import { loopChamferRegion } from '../geometry/outline'
 import {
   isLoopChamfer,
   type ChamferGeometry,
@@ -61,8 +62,17 @@ export interface EdgeBreakTarget {
   readonly loops: Option<readonly number[]>
   /** A groove's side that stays (a Line, a profile `on`); None for any other edge. */
   readonly edgeSide: Option<EdgeSide>
-  /** EB3b: a stock outline's sides (0–3: front, right, back, left); None = the whole outline. */
+  /**
+   * EB3b: a stock outline's sides (0–3: front, right, back, left); None = the whole outline.
+   * EB3d: of a cut loop (`loops` one loop), its elements by index from the loop's start point, in
+   * the shape's own order (`wall[i]` within that loop).
+   */
   readonly sides: Option<readonly number[]>
+  /**
+   * EB3d: a cut loop's element count when its sides were picked: a shape edit that changes it
+   * makes the target stale (`dfm.edgeBreakStale`), never re-pointed. None without cut-loop sides.
+   */
+  readonly sideCount: Option<number>
 }
 
 export interface EdgeBreak extends FeatureBase {
@@ -93,8 +103,14 @@ export const ROUND_ANGLE: Quantity = Quantity.parse('90°', {
 /** An operation, or (EB3b) a stock face whose outline is the edge. */
 export const EdgeOfSchema = z.union([OperationIdSchema, z.enum(STOCK_EDGE_FACES)])
 
-/** EB3b: a stock outline's sides, each once, ascending. */
-export const SidesSchema = z.array(z.number().int().min(0).max(3)).min(1).max(4)
+/**
+ * EB3b: a stock outline's sides (0–3), each once; EB3d: a cut loop's elements (indices into the
+ * loop, below its `sideCount`).
+ */
+export const SidesSchema = z.array(z.number().int().min(0).max(9999)).min(1).max(500)
+
+/** EB3d: a cut loop's element count when its sides were picked. */
+export const SideCountSchema = z.number().int().min(1).max(10000)
 
 const TargetDtoSchema = z.object({
   n: z.number().int().min(1).max(9999),
@@ -102,6 +118,7 @@ const TargetDtoSchema = z.object({
   loops: z.array(z.number().int().nonnegative()).min(1).optional(),
   edgeSide: z.enum(['left', 'right']).optional(),
   sides: SidesSchema.optional(),
+  sideCount: SideCountSchema.optional(),
 })
 
 const EdgeBreakDtoSchema = FeatureDtoSchema.extend({
@@ -138,6 +155,7 @@ function edgeBreakFromDTO(raw: FeatureDTO): AppResult<EdgeBreak> {
       loops: t.loops === undefined ? None : Some([...t.loops]),
       edgeSide: t.edgeSide === undefined ? None : Some(t.edgeSide),
       sides: t.sides === undefined ? None : Some([...t.sides]),
+      sideCount: t.sideCount === undefined ? None : Some(t.sideCount),
     })),
   }))
 }
@@ -159,6 +177,7 @@ function edgeBreakToDTO(e: EdgeBreak): FeatureDTO {
       ...(t.loops.isSome() ? { loops: [...t.loops.unwrap()] } : {}),
       ...(t.edgeSide.isSome() ? { edgeSide: t.edgeSide.unwrap() } : {}),
       ...(t.sides.isSome() ? { sides: [...t.sides.unwrap()] } : {}),
+      ...(t.sideCount.isSome() ? { sideCount: t.sideCount.unwrap() } : {}),
     })),
   }
 }
@@ -221,11 +240,12 @@ function edgeProblem(
     if (t.edgeSide.isSome()) return 'side'
     return on === t.edgeOf ? undefined : 'face'
   }
-  if (t.sides?.isSome() === true) return 'side'
   const edge = before.find((o) => o.id === t.edgeOf)
-  if (edge === undefined) return 'missing'
+  if (edge === undefined) return t.sides?.isSome() === true ? 'side' : 'missing'
   const kind = chamferEdgeKind(edge)
   if (kind === undefined) return 'notEdge'
+  // EB3d: single sides of a cut loop (a pocket's rim, a profile's outline) only
+  if (t.sides?.isSome() === true && kind !== 'loop') return 'side'
   if ((kind === 'wall') !== t.edgeSide.isSome()) return 'side'
   if (!chamferFaces(edge, before).includes(on)) return 'face'
   return undefined
@@ -299,13 +319,18 @@ export function expandEdgeBreak(
       loops: kind === 'loop' || (radius !== undefined && kind === 'circle') ? t.loops : None,
       cornerLift: kind === 'loop' && e.cornerLift && radius === undefined,
       edgeSide: kind === 'wall' ? edgeSide : None,
-      // EB3b: a stock outline's sides; every corner of it is convex (no corner lift)
-      sides: kind === 'stock' ? t.sides : None,
+      // EB3b: a stock outline's sides; every corner of it is convex (no corner lift). EB3d: a
+      // cut loop's sides with the element count they were picked at
+      sides: kind === 'stock' || kind === 'loop' ? t.sides : None,
+      sideCount: kind === 'loop' ? t.sideCount : None,
       ...(radius === undefined ? {} : { radius }),
     })
     out.push({ role: edgeRole(t.n), operation: chamfer(t.edgeOf, e.on, t.edgeSide) })
     if (kind === 'stock') continue
     for (const copy of cloneCopies(t.edgeOf, before)) {
+      // EB3d: a mirror image numbers its loop's elements the other way round: its single sides
+      // are not followed there (the source's and the other copies' are)
+      if (kind === 'loop' && t.sides.isSome() && copies?.sideFlipped(copy) === true) continue
       const on = copyFace(e.on, copy, t.edgeOf, before)
       const side =
         t.edgeSide.isSome() && copies?.sideFlipped(copy) === true
@@ -420,8 +445,35 @@ function edgeBreakWarnings(
     }
     if (t.loops.isNone()) return
     if (g?.kind !== 'chamfer' || !isLoopChamfer(g as ChamferGeometry)) return
-    const count = loopChamferEdgeLoops(g as Parameters<typeof loopChamferEdgeLoops>[0]).length
+    const edgeLoops = regionLoops(loopChamferRegion(g as LoopChamferGeometry))
+    const count = edgeLoops.length
     const gone = t.loops.unwrap().filter((k) => k >= count)
+    // EB3d: single sides of a loop whose element count changed since they were picked: never
+    // re-pointed, the loop is not cut
+    const k = t.loops.unwrap()[0] ?? 0
+    const now = edgeLoops[k]?.elements.length
+    if (
+      gone.length === 0 &&
+      t.sides.isSome() &&
+      t.sideCount.isSome() &&
+      now !== t.sideCount.unwrap()
+    )
+      out.push({
+        code: 'dfm.edgeBreakStale',
+        severity: 'warning',
+        message: `${e.name}: ${edgeName}'s loop has ${now ?? 0} sides now (${t.sideCount.unwrap()} when picked): pick its sides again`,
+        operation: e.id,
+        parameter: `targets.${i}.sides`,
+        params: {
+          name: e.name,
+          edgeOf: t.edgeOf,
+          edge: edgeName,
+          sides: [...t.sides.unwrap()],
+          sideCount: t.sideCount.unwrap(),
+          count: now ?? 0,
+          target: i,
+        },
+      })
     if (gone.length > 0)
       out.push({
         code: 'dfm.edgeBreakStale',

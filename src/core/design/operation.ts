@@ -305,10 +305,18 @@ export interface EdgeRef {
   /**
    * EB3b: of a stock face's outline (`edgeOf` a stock face, `chamferEdgeKindOf` 'stock'), the
    * chosen sides, 0–3 = front, right, back, left in the face frame (`STOCK_EDGE_SIDES`); None =
-   * the whole outline. None for any other edge.
-   * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3b
+   * the whole outline. EB3d: of a cut loop (`loops` one loop of a pocket's or profile's edge, not a
+   * bottom edge), its chosen elements by index from the loop's start point. None for any other
+   * edge.
+   * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3b,
+   * docs/plans/proposal-edge-finishes.md#implementation-eb3d
    */
   readonly sides: Option<readonly number[]>
+  /**
+   * EB3d: the cut loop's element count when `sides` were picked; another count now is stale (the
+   * loop is not cut, `dfm.edgeBreakStale`). Some exactly with a cut loop's `sides`.
+   */
+  readonly sideCount: Option<number>
 }
 
 /**
@@ -1164,6 +1172,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
           cornerLift: dto.cornerLift === true,
           edgeSide: dto.edgeSide === undefined ? None : Some(dto.edgeSide),
           sides: dto.sides === undefined ? None : Some([...dto.sides]),
+          sideCount: dto.sideCount === undefined ? None : Some(dto.sideCount),
           ...(r === undefined ? {} : { radius: r as Quantity }),
         }),
       )
@@ -1398,6 +1407,7 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.cornerLift ? { cornerLift: true } : {}),
         ...(op.edgeSide.isSome() ? { edgeSide: op.edgeSide.unwrap() } : {}),
         ...(op.sides.isSome() ? { sides: [...op.sides.unwrap()] } : {}),
+        ...(op.sideCount.isSome() ? { sideCount: op.sideCount.unwrap() } : {}),
         ...(op.radius === undefined ? {} : { radius: op.radius.toDTO() }),
       } as OperationDTO
     case 'line':

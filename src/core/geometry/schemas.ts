@@ -191,6 +191,13 @@ export const LoopChamferGeometrySchema = z.object({
           .exactOptional(),
       })
       .exactOptional(),
+    // EB3d: single sides of a cut loop
+    sides: z
+      .object({
+        sides: z.array(z.number().int().nonnegative()).readonly(),
+        count: z.number().int().positive(),
+      })
+      .exactOptional(),
   }),
   width: z.number(),
   angle: z.number(),

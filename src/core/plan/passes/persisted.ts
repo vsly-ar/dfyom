@@ -77,13 +77,14 @@ export const BEVEL_LEAVE = 0.2
 /**
  * DF601: whether `d` is a chamfer along a general edge (edge-chamfers.md E1: a pocket or an inside
  * or outside profile not a circle), the chamfers a `rough` pass may rough (BR-A); circular mouths
- * and one-sided wall chamfers keep the V-bit alone.
+ * and one-sided wall chamfers keep the V-bit alone, and so do single sides of a loop (EB3d: their
+ * run-outs and ramps are the V-bit's, not yet a terrace's).
  */
 export function bevelRoughable(
   d: OperationDTO | undefined,
   ops: readonly OperationDTO[],
 ): d is Extract<OperationDTO, { kind: 'chamfer' }> {
-  if (d?.kind !== 'chamfer') return false
+  if (d?.kind !== 'chamfer' || d.sides !== undefined) return false
   const edge = ops.find((o) => o.id === d.edgeOf)
   if (edge?.kind === 'pocket') return edge.shape.kind !== 'circle'
   if (edge?.kind !== 'profile' || edge.side === 'on') return false

@@ -4,7 +4,9 @@
 // screen within `SNAP_PX` (`loop-snap.ts`, the measure tool's reach; loops behind the part surface
 // under the pointer left out), which thickens and shows a chip with its name; a click (a press that
 // moves less than 4 px) toggles a free or picked loop. Like the measure tool it listens on the
-// canvas itself; a drag still orbits. Dimmed and taken loops are never toggled.
+// canvas itself; a drag still orbits. Dimmed and taken loops are never toggled. EB3d: a single
+// side of a cut loop (`narrow`) is snapped to only while Alt is held (the whole loop otherwise) and
+// drawn only picked or hovered.
 // Doc: docs/conventions/ui.md#pick-edges-eb3
 import { Html, Line } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
@@ -43,6 +45,11 @@ export interface PickLoop {
    * hover), `taken` (another chamfer breaks it: hover shows its chip, never toggled).
    */
   readonly state: 'free' | 'picked' | 'dimmed' | 'taken'
+  /**
+   * EB3d: one side of a cut loop: the pointer snaps to it only with Alt held (the whole loop
+   * without); drawn only while picked or hovered.
+   */
+  readonly narrow?: boolean
 }
 
 export interface LoopPickView {
@@ -88,7 +95,8 @@ export function EdgePick3d({
     const el = gl.domElement
     const raycaster = new Raycaster()
     let down: { x: number; y: number } | null = null
-    const snapAt = (e: { clientX: number; clientY: number }): Hover | null => {
+    let last: { clientX: number; clientY: number; altKey: boolean } | null = null
+    const snapAt = (e: { clientX: number; clientY: number; altKey: boolean }): Hover | null => {
       const { camera, scene, size } = getState()
       const r = el.getBoundingClientRect()
       const px: [number, number] = [e.clientX - r.left, e.clientY - r.top]
@@ -115,17 +123,25 @@ export function EdgePick3d({
           (p[0] - origin.x) * dir.x + (p[1] - origin.y) * dir.y + (p[2] - origin.z) * dir.z
         return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height, depth]
       }
-      const loops = latest.current.loops.filter((l) => l.state !== 'dimmed')
-      const screen: ScreenLoop[] = loops.map((l) => ({
-        key: l.key,
-        open: l.open,
-        points: l.points.map(onScreen),
-      }))
-      const s = nearestLoop(px, screen, {
-        maxDepth: hit === undefined ? Infinity : hit.distance + Math.max(0.5, 0.02 * hit.distance),
-      })
+      const live = latest.current.loops.filter((l) => l.state !== 'dimmed')
+      const maxDepth =
+        hit === undefined ? Infinity : hit.distance + Math.max(0.5, 0.02 * hit.distance)
+      const snap = (loops: readonly PickLoop[]) =>
+        nearestLoop(
+          px,
+          loops.map((l): ScreenLoop => ({
+            key: l.key,
+            open: l.open,
+            points: l.points.map(onScreen),
+          })),
+          { maxDepth },
+        )
+      // EB3d: with Alt a cut loop's single side first, any other loop where none is near
+      const s =
+        (e.altKey ? snap(live.filter((l) => l.narrow === true)) : null) ??
+        snap(live.filter((l) => l.narrow !== true))
       if (s === null) return null
-      const pts = loops.find((l) => l.key === s.key)!.points
+      const pts = live.find((l) => l.key === s.key)!.points
       const a = pts[s.segment]!
       const b = pts[(s.segment + 1) % pts.length]!
       return {
@@ -140,7 +156,16 @@ export function EdgePick3d({
       el.style.cursor = state === 'free' || state === 'picked' ? 'pointer' : ''
       invalidate()
     }
-    const move = (e: PointerEvent) => show(snapAt(e))
+    const move = (e: PointerEvent) => {
+      last = { clientX: e.clientX, clientY: e.clientY, altKey: e.altKey }
+      show(snapAt(e))
+    }
+    // EB3d: pressing or releasing Alt narrows or widens the hover where the pointer rests
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Alt' || last === null) return
+      last = { ...last, altKey: e.type === 'keydown' }
+      show(snapAt(last))
+    }
     const press = (e: PointerEvent) => {
       if (e.button === 0) down = { x: e.clientX, y: e.clientY }
     }
@@ -155,13 +180,20 @@ export function EdgePick3d({
         latest.current.onToggle(loop.key, extend)
       else if (loop === undefined) latest.current.onMiss?.(extend)
     }
-    const leave = () => show(null)
+    const leave = () => {
+      last = null
+      show(null)
+    }
+    window.addEventListener('keydown', key)
+    window.addEventListener('keyup', key)
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerdown', press)
     el.addEventListener('pointerup', release)
     el.addEventListener('pointerleave', leave)
     return () => {
       el.style.cursor = ''
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('keyup', key)
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerdown', press)
       el.removeEventListener('pointerup', release)
@@ -192,7 +224,13 @@ export function EdgePick3d({
         v.set(...p3(best.p)).project(camera)
         const x = Math.round(((v.x + 1) / 2) * size.width)
         const y = Math.round(((1 - v.y) / 2) * size.height)
-        return { label: l.label, state: l.state, x, y }
+        return {
+          label: l.label,
+          state: l.state,
+          x,
+          y,
+          ...(l.narrow === true ? { narrow: true } : {}),
+        }
       })
       .filter((a) => a !== undefined)
     const key = JSON.stringify(anchors)
@@ -220,7 +258,11 @@ export function EdgePick3d({
   return (
     <group userData={{ pickLoops: true }}>
       {view.loops
-        .filter((l) => l.points.length >= 2)
+        .filter(
+          (l) =>
+            l.points.length >= 2 &&
+            (l.narrow !== true || l.state === 'picked' || l.key === hovered?.key),
+        )
         .map((l) => {
           const on = l.key === hovered?.key
           const width = { free: 1.5, picked: 3, dimmed: 1.25, taken: 1.5 }[l.state] + (on ? 1.5 : 0)

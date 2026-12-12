@@ -64,12 +64,13 @@ export function useEdgeSelect(part: DesignPart | undefined): EdgeSelectScene | u
     const live = view.edges.map((e) => e.edge.key)
     return {
       loops: {
-        loops: view.candidates.map(({ key, points, open, label, state }) => ({
+        loops: view.candidates.map(({ key, points, open, label, state, narrow }) => ({
           key,
           points,
           open,
           label,
           state,
+          ...(narrow === true ? { narrow } : {}),
         })),
         onToggle: (key, extend) => selectEdges(clickedSelection(live, canonOf.get(key), extend)),
         onMiss: (extend) => selectEdges(clickedSelection(live, undefined, extend)),
@@ -77,6 +78,7 @@ export function useEdgeSelect(part: DesignPart | undefined): EdgeSelectScene | u
       banner: [
         view.loops === 0 ? t.selectPrompt : t.selected(view.loops),
         t.selectExtend,
+        ...(view.candidates.some((c) => c.narrow === true) ? [t.pickSide] : []),
         view.loops === 0 ? t.selectEnd : t.selectClear,
       ].join(' · '),
       summary: t.selectSummary(

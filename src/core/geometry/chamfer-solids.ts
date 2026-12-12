@@ -43,6 +43,7 @@ import {
 } from './outline'
 import { flattenLoop, type Triangulate } from './prism'
 import { sidePoint, stockEdgeLeft, stockFaceSize, stockSide } from './stock-edge'
+import { loopSideEnds, nearestSideEnd, SIDE_RAMP, type SideEnd } from './loop-sides'
 import { translateRegion } from './2d/place'
 import {
   chainBounds,
@@ -222,6 +223,26 @@ export function loopChamferSolids(
       return Ok(
         localSolids(op.id, table, {
           removal: grooves.unwrap().map((mesh): LocalMesh => ({ mesh, at })),
+        }),
+      )
+    }
+    // EB3d: single sides of a cut loop: the tool swept along each run (run-outs, mitres, ramps)
+    if (op.edge.sides !== undefined) {
+      const runs = sideSweeps(op, sweep, bevel)
+      if (runs.isErr()) return Err(runs.unwrapErr())
+      const lifts: LabelledMesh[] = []
+      if (op.cornerLift === true)
+        for (const c of loopChamferLiftCorners(op, true)) {
+          const kite = liftKite(c, levels, bevel, ctx.triangulate)
+          if (kite.isErr()) return Err(kite.unwrapErr())
+          lifts.push(kite.unwrap())
+        }
+      const mask = withinMask(op, sweep, levels, bevel, ctx.triangulate)
+      if (mask.isErr()) return Err(mask.unwrapErr())
+      return Ok(
+        localSolids(op.id, table, {
+          removal: [...runs.unwrap(), ...lifts].map((mesh): LocalMesh => ({ mesh, at })),
+          cut: mask.unwrap().map((mesh): LocalMesh => ({ mesh, at })),
         }),
       )
     }
@@ -1216,40 +1237,200 @@ function ringArea(r: readonly Vec2[]): number {
  * an operation's removal meshes in the kernel.
  */
 function sweptChords(s: ChamferSweep, label: number): AppResult<LabelledMesh[]> {
-  const top = Math.max(OVERSHOOT, s.faceZ + OVERSHOOT)
   const out: LabelledMesh[] = []
   for (const loop of regionLoops(s.path)) {
     const { points } = flattenLoop(loop, 'shrink')
     for (let i = 0; i < points.length; i++) {
-      const a = points[i]!
-      const b = points[(i + 1) % points.length]!
-      const L = dist(a, b)
-      if (L <= EPSILON) continue
-      const mesh = offsetLoft(
-        {
-          kind: 'rectangle',
-          length: L + 2 * s.faceRho,
-          width: 2 * s.faceRho,
-          cornerRadius: s.faceRho,
-        },
-        [
-          { offset: 0, z: top },
-          { offset: 0, z: s.faceZ },
-          // EB6: a fillet's round level by level (top first); the bevel's cone in one band
-          ...(s.levels === undefined
-            ? [{ offset: s.faceRho - s.bottom.rho, z: s.bottom.z }]
-            : s.levels
-                .slice(0, -1)
-                .reverse()
-                .map((lv) => ({ offset: s.faceRho - lv.rho, z: lv.z }))),
-        ],
-        { band: () => label, top: AIR, bottom: label },
-      )
-      if (mesh.isErr()) return Err(mesh.unwrapErr())
-      out.push(placeChord(mesh.unwrap(), a, b))
+      const m = chordSweep(s, points[i]!, points[(i + 1) % points.length]!, label)
+      if (m.isErr()) return Err(m.unwrapErr())
+      if (m.unwrap() !== undefined) out.push(m.unwrap()!)
     }
   }
   return Ok(out)
+}
+
+/**
+ * The tool swept along chord a→b (a stadium lofted from the bottom to the face, on vertically to
+ * the overshoot), its tip `raise` above the sweep's (EB3d: a ramp's step); undefined for a chord
+ * of no length.
+ */
+function chordSweep(
+  s: ChamferSweep,
+  a: Vec2,
+  b: Vec2,
+  label: number,
+  raise = 0,
+): AppResult<LabelledMesh | undefined> {
+  const top = Math.max(OVERSHOOT, s.faceZ + OVERSHOOT)
+  const L = dist(a, b)
+  if (L <= EPSILON) return Ok(undefined)
+  return offsetLoft(
+    {
+      kind: 'rectangle',
+      length: L + 2 * s.faceRho,
+      width: 2 * s.faceRho,
+      cornerRadius: s.faceRho,
+    },
+    [
+      { offset: 0, z: top },
+      { offset: 0, z: s.faceZ + raise },
+      // EB6: a fillet's round level by level (top first); the bevel's cone in one band
+      ...(s.levels === undefined
+        ? [{ offset: s.faceRho - s.bottom.rho, z: s.bottom.z + raise }]
+        : s.levels
+            .slice(0, -1)
+            .reverse()
+            .map((lv) => ({ offset: s.faceRho - lv.rho, z: lv.z + raise }))),
+    ],
+    { band: () => label, top: AIR, bottom: label },
+  ).map((mesh) => placeChord(mesh, a, b))
+}
+
+// ── EB3d: single sides of a cut loop ────────────────────────────────────────────────────────
+
+/** Steps a ramp out is drawn in (the solid's fade; the toolpath ramps smoothly). */
+const RAMP_STEPS = 4
+
+/**
+ * EB3d: the removal of a cut loop's single sides: the sweep's path (the edge `run` into the air)
+ * split where its nearest edge element changes from chosen to not (`nearChosenLoop`), each kept
+ * stretch swept chord by chord (`chordSweep`), its ends as the toolpath's (`loop-sides.ts`): past
+ * a convex corner on straight by the face radius + 1 mm (the bevel leaves through the end face),
+ * at a concave one the cone where the tool stops (the mitre into the neighbour), at a tangent one
+ * a ramp along the neighbour up to the face in `RAMP_STEPS` steps. A loop kept whole is swept
+ * whole. Local frame.
+ */
+function sideSweeps(
+  op: LoopChamferGeometry,
+  s: ChamferSweep,
+  label: number,
+): AppResult<LabelledMesh[]> {
+  const edges = loopChamferEdgeLoops(op, true)
+  const ends = loopSideEnds(op, true)
+  const keep = (p: Vec2) => nearChosenLoop(edges, p)
+  const depth = s.faceZ - (s.levels?.[0]?.z ?? s.bottom.z)
+  const out: LabelledMesh[] = []
+  const sweepLine = (pts: readonly Vec2[], raise = 0): AppResult<void> => {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const m = chordSweep(s, pts[i]!, pts[i + 1]!, label, raise)
+      if (m.isErr()) return Err(m.unwrapErr())
+      if (m.unwrap() !== undefined) out.push(m.unwrap()!)
+    }
+    return Ok(undefined)
+  }
+  for (const loop of regionLoops(s.path)) {
+    const ring = refine(flattenLoop(loop, 'shrink').points, keep)
+    const n = ring.length
+    const kept = ring.map((p, i) => keep(mid(p, ring[(i + 1) % n]!)))
+    if (kept.every((k) => k)) {
+      const r = sweepLine([...ring, ring[0]!])
+      if (r.isErr()) return Err(r.unwrapErr())
+      continue
+    }
+    if (!kept.some((k) => k)) continue
+    // stretches of chords from a dropped one: kept runs and the dropped stretches between
+    const first = kept.findIndex((k) => !k)
+    const groups: { keep: boolean; pts: Vec2[] }[] = []
+    for (let j = 0; j < n; j++) {
+      const i = (first + j) % n
+      const last = groups.at(-1)
+      if (last !== undefined && last.keep === kept[i]) last.pts.push(ring[(i + 1) % n]!)
+      else groups.push({ keep: kept[i]!, pts: [ring[i]!, ring[(i + 1) % n]!] })
+    }
+    // the ring's end and start chords are one stretch
+    const tail = groups.at(-1)!
+    if (groups.length > 1 && tail.keep === groups[0]!.keep) {
+      groups[0]!.pts.unshift(...tail.pts.slice(0, -1))
+      groups.pop()
+    }
+    const near = (p: Vec2): SideEnd | undefined => {
+      const e = nearestSideEnd(ends, p)
+      return e !== undefined && dist(e.v, p) <= 5 * LOOP_CHAMFER_RUN + 0.01 ? e : undefined
+    }
+    for (const [g, run] of groups.entries()) {
+      if (!run.keep) continue
+      const pts = [...run.pts]
+      const before = groups[(g + groups.length - 1) % groups.length]!.pts
+      const after = groups[(g + 1) % groups.length]!.pts
+      const a = near(pts[0]!)
+      const b = near(pts.at(-1)!)
+      const ext = s.faceRho + 1
+      if (a?.kind === 'convex') pts.unshift(add(pts[0]!, mul(unit(sub(pts[0]!, pts[1]!)), ext)))
+      if (b?.kind === 'convex') {
+        const e = pts.at(-1)!
+        pts.push(add(e, mul(unit(sub(e, pts.at(-2)!)), ext)))
+      }
+      const r = sweepLine(pts)
+      if (r.isErr()) return Err(r.unwrapErr())
+      const ramps = [
+        ...(a?.kind === 'tangent' ? [[...before].reverse()] : []),
+        ...(b?.kind === 'tangent' ? [after] : []),
+      ]
+      for (const along of ramps) {
+        const length = Math.min(SIDE_RAMP * depth, polyLength(along) / 2)
+        for (let k = 0; k < RAMP_STEPS; k++) {
+          const lo = (length * k) / RAMP_STEPS
+          const hi = (length * (k + 1)) / RAMP_STEPS
+          const step = sweepLine(polySlice(along, lo, hi), (lo + hi) / 2 / SIDE_RAMP)
+          if (step.isErr()) return Err(step.unwrapErr())
+        }
+      }
+    }
+  }
+  return Ok(out)
+}
+
+const mid = (a: Vec2, b: Vec2): Vec2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+
+/** A closed polyline with a point added where `keep` changes along a chord (bisected). */
+function refine(points: readonly Vec2[], keep: (p: Vec2) => boolean): Vec2[] {
+  const out: Vec2[] = []
+  const n = points.length
+  for (let i = 0; i < n; i++) {
+    const a = points[i]!
+    const b = points[(i + 1) % n]!
+    out.push(a)
+    const at = (t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+    // a chord's ends are its neighbours' too: the change is looked for at its quarter points
+    const ks = [0.001, 0.25, 0.5, 0.75, 0.999].map((t) => keep(at(t)))
+    for (let k = 0; k + 1 < ks.length; k++) {
+      if (ks[k] === ks[k + 1]) continue
+      let lo = [0.001, 0.25, 0.5, 0.75, 0.999][k]!
+      let hi = [0.001, 0.25, 0.5, 0.75, 0.999][k + 1]!
+      while (hi - lo > 1e-9) {
+        const m = (lo + hi) / 2
+        if (keep(at(m)) === ks[k]) lo = m
+        else hi = m
+      }
+      out.push(at((lo + hi) / 2))
+    }
+  }
+  return out
+}
+
+function polyLength(pts: readonly Vec2[]): number {
+  let t = 0
+  for (let i = 0; i + 1 < pts.length; i++) t += dist(pts[i]!, pts[i + 1]!)
+  return t
+}
+
+/** The part of an open polyline between lengths `lo` and `hi` along it. */
+function polySlice(pts: readonly Vec2[], lo: number, hi: number): Vec2[] {
+  const out: Vec2[] = []
+  let acc = 0
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i]!
+    const b = pts[i + 1]!
+    const l = dist(a, b)
+    const at = (x: number): Vec2 => add(a, mul(sub(b, a), l > 0 ? (x - acc) / l : 0))
+    if (acc + l >= lo && acc <= hi) {
+      if (out.length === 0) out.push(at(Math.max(lo, acc)))
+      out.push(at(Math.min(hi, acc + l)))
+    }
+    acc += l
+    if (acc > hi) break
+  }
+  return out
 }
 
 /** A mesh built along +x about the origin, turned along a→b and moved to its middle. */

@@ -282,6 +282,7 @@ function sharesLoop(a: MeetOp, b: MeetOp): boolean {
   if (a.edge.side !== b.edge.side) return false
   if (JSON.stringify(a.edge.shape) !== JSON.stringify(b.edge.shape)) return false
   const lb = loopChamferEdgeLoops(b)
+  // EB3d: single sides of one loop count as sharing it (they meet only in a corner's mitre)
   return loopChamferEdgeLoops(a).some((l, i) => l.chosen && lb[i]?.chosen === true)
 }
 

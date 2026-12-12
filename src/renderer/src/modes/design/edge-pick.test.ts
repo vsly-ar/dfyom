@@ -2,7 +2,8 @@
 // and states (free, picked, dimmed on another face, taken by another chamfer), a groove's two walls
 // and a through edge's bottom loop, what a click does to the targets, "Chamfer all edges" of a
 // face and the banner; EB3b: each side of a stock face's outline (hidden in the offcut), toggled in
-// and out of `sides`. Doc: docs/conventions/ui.md#pick-edges-eb3
+// and out of `sides`. EB3d: each side of a cut loop (`narrow`, the 3D view's Alt), in and out of
+// its loop's target's `sides`. Doc: docs/conventions/ui.md#pick-edges-eb3
 import { describe, expect, it } from 'vitest'
 import { designSetup, type DesignSetup } from '../../../../core/design/design.fixture'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
@@ -41,9 +42,10 @@ async function part(): Promise<DesignSetup> {
 const breakOf = (s: DesignSetup): FeatureDTO =>
   designPart(s.d.doc)!.dto.features!.find((f) => f.kind === 'edgeBreak')!
 
+/** The loops offered (EB3d: a cut loop's single sides, `narrow`, in `sideView`). */
 const view = (s: DesignSetup) => {
   const p = designPart(s.d.doc)!
-  return pickCandidates(p, breakOf(s), region2d)
+  return pickCandidates(p, breakOf(s), region2d).filter((c) => c.narrow !== true)
 }
 
 describe('pickCandidates (EB3)', () => {
@@ -544,6 +546,128 @@ describe('Edges selection filter (EB4)', () => {
     expect(addToArgs(empty, edges)).toEqual({
       on: 'stock.top',
       targets: [{ edgeOf: 'stock.top', sides: [1] }],
+    })
+  })
+})
+
+describe('single sides of cut loops (EB3d)', () => {
+  /** A 30 × 20 outside profile (sharp corners: 4 sides) and a 12 × 8 pocket. */
+  async function cut(): Promise<DesignSetup> {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: {
+        kind: 'rectangle',
+        center: ['40', '30'],
+        length: '30',
+        width: '20',
+        cornerRadius: '0',
+      },
+      side: 'outside',
+      tabs: { count: '0' },
+    })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['40', '30'], length: '12', width: '8' },
+      depth: '3',
+    })
+    return s
+  }
+  const sideView = (s: DesignSetup) =>
+    pickCandidates(designPart(s.d.doc)!, breakOf(s), region2d).filter((c) => c.narrow === true)
+
+  it("each side of a loop on its own face: an open line, 'side n', its loop and count", async () => {
+    const s = await cut()
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [] })
+    const sides = sideView(s)
+    const outline = sides.filter((c) => c.edgeOf === 'profile1')
+    expect(outline.map((c) => c.label)).toEqual(
+      [1, 2, 3, 4].map((k) => `Profile 1 · outline · side ${k}`),
+    )
+    expect(outline.every((c) => c.open && c.points.length === 2 && c.face === 'stock.top')).toBe(
+      true,
+    )
+    expect(outline.map((c) => c.cutSide)).toEqual(
+      [0, 1, 2, 3].map((side) => ({ loop: 0, side, count: 4 })),
+    )
+    // the pocket's rounded rim: 8 sides (4 lines, 4 corner arcs)
+    expect(sides.filter((c) => c.edgeOf === 'pocket1')).toHaveLength(8)
+    // the line lies on the loop's own edge: side 1 of the outline along the front (y = 20)
+    const front = outline[0]!.points
+    expect(front.every((p) => Math.abs(p[1] - 20) < 1e-9 && p[2] === 0)).toBe(true)
+  })
+
+  it('a click toggles a side in and out of its loop’s `sides`; all of them: the whole loop', async () => {
+    const s = await cut()
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [] })
+    const side = (k: number) =>
+      sideView(s).find((c) => c.edgeOf === 'profile1' && c.cutSide!.side === k)!
+    expect(toggledTargets([], side(1))).toEqual([
+      { edgeOf: 'profile1', loops: [0], sides: [1], sideCount: 4 },
+    ])
+    expect(toggleArgs(breakOf(s), side(1))).toEqual({
+      on: 'stock.top',
+      targets: [{ edgeOf: 'profile1', loops: [0], sides: [1], sideCount: 4 }],
+    })
+    const one = [{ n: 1, edgeOf: 'profile1', loops: [0], sides: [1], sideCount: 4 }]
+    expect(toggledTargets(one, side(3))).toEqual([
+      { edgeOf: 'profile1', loops: [0], sides: [1, 3], sideCount: 4 },
+    ])
+    expect(toggledTargets(one, side(1))).toEqual([])
+    // the last side in: the whole loop; a side of a whole loop out: the other three
+    const three = [{ n: 1, edgeOf: 'profile1', loops: [0], sides: [0, 1, 2], sideCount: 4 }]
+    expect(toggledTargets(three, side(3))).toEqual([{ edgeOf: 'profile1' }])
+    expect(toggledTargets([{ n: 1, edgeOf: 'profile1' }], side(2))).toEqual([
+      { edgeOf: 'profile1', loops: [0], sides: [0, 1, 3], sideCount: 4 },
+    ])
+    // a click on the whole loop replaces its sides
+    const whole = view(s).find((c) => c.edgeOf === 'profile1' && c.face === 'stock.top')!
+    expect(toggledTargets(one, whole)).toEqual([{ edgeOf: 'profile1' }])
+  })
+
+  it("picked sides draw picked, the whole loop free; another break's sides take the whole loop", async () => {
+    const s = await cut()
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      name: 'Front',
+      targets: [{ edgeOf: 'profile1', sides: [0] }],
+    })
+    await s.run('design.edgeBreak.add', { partId: s.partId, name: 'Other', targets: [] })
+    const p = designPart(s.d.doc)!
+    const front = p.dto.features!.find((f) => f.name === 'Front')!
+    const own = pickCandidates(p, front, region2d).filter((c) => c.edgeOf === 'profile1')
+    expect(own.filter((c) => c.state === 'picked').map((c) => c.label)).toEqual([
+      'Profile 1 · outline · side 1',
+    ])
+    expect(own.find((c) => c.narrow !== true && c.face === 'stock.top')!.state).toBe('free')
+    const other = p.dto.features!.find((f) => f.name === 'Other')!
+    const theirs = pickCandidates(p, other, region2d).filter((c) => c.edgeOf === 'profile1')
+    expect(theirs.find((c) => c.narrow !== true && c.face === 'stock.top')).toMatchObject({
+      state: 'taken',
+      label: 'Profile 1 · outline · Front',
+    })
+    expect(theirs.filter((c) => c.narrow === true).map((c) => c.state)).toEqual([
+      'taken',
+      'free',
+      'free',
+      'free',
+    ])
+    expect(pickBanner(other, (f) => f, true)).toBe(
+      'Pick edges for Other · Alt for one side · Esc to finish',
+    )
+  })
+
+  it('Select edges: a side selected alone makes a target of that side', async () => {
+    const s = await cut()
+    const all = selectCandidates(designPart(s.d.doc)!, [], region2d)
+    const side = all.find((c) => c.edgeOf === 'pocket1' && c.cutSide?.side === 2)!
+    expect(side.label).toBe('Pocket 1 · rim · side 3')
+    const edges = selectedEdges(selectCandidates(designPart(s.d.doc)!, [side.canon], region2d), [
+      side.canon,
+    ])
+    expect(chamferArgs(edges.map((e) => e.edge))).toEqual({
+      on: 'stock.top',
+      targets: [{ edgeOf: 'pocket1', loops: [0], sides: [2], sideCount: 8 }],
     })
   })
 })

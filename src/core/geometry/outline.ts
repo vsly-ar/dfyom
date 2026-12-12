@@ -168,30 +168,69 @@ export function loopChamferAxis(
 export function loopChamferEdgeLoops(
   op: Pick<LoopChamferGeometry, 'edge'>,
   local = false,
-): { readonly loop: Loop; readonly chosen: boolean }[] {
+): EdgeLoop[] {
   const chosen = op.edge.loops
-  return regionLoops(loopChamferRegion(op, local)).map((l, i) => ({
-    loop: op.edge.side === 'outside' ? reverseLoop(l) : l,
-    chosen: chosen === undefined || chosen.includes(i),
-  }))
+  const sides = op.edge.sides
+  // EB3d: single sides of one loop (`loops[0]`, else loop 0)
+  const one = sides === undefined ? undefined : (chosen?.[0] ?? 0)
+  const outside = op.edge.side === 'outside'
+  return regionLoops(loopChamferRegion(op, local)).map((l, i) => {
+    const loop = outside ? reverseLoop(l) : l
+    if (sides === undefined) return { loop, chosen: chosen === undefined || chosen.includes(i) }
+    // a loop whose element count changed since its sides were picked is stale: nothing is cut
+    if (i !== one || l.elements.length !== sides.count) return { loop, chosen: false }
+    const set = new Set(sides.sides)
+    const flags = l.elements.map((_, j) => set.has(j))
+    // the reversed loop runs its elements the other way round
+    return { loop, chosen: flags.some((f) => f), elements: outside ? flags.reverse() : flags }
+  })
 }
 
-/** True when the chamfer bevels every loop of its edge (E4a: no `loops`, or all of them). */
+/**
+ * A loop chamfer's edge loop with the air on its left and whether it is chosen; EB3d: with single
+ * sides, `elements` flags its chosen elements in that loop's order.
+ */
+export interface EdgeLoop {
+  readonly loop: Loop
+  readonly chosen: boolean
+  readonly elements?: readonly boolean[]
+}
+
+/**
+ * True when the chamfer bevels every loop of its edge whole (E4a: no `loops`, or all of them;
+ * EB3d: never with single sides).
+ */
 export function choosesEveryLoop(op: Pick<LoopChamferGeometry, 'edge'>): boolean {
+  if (op.edge.sides !== undefined) return false
   if (op.edge.loops === undefined) return true
   return loopChamferEdgeLoops(op).every((l) => l.chosen)
 }
 
-/** Whether the edge loop nearest `p` is chosen (E4a); true without loops. */
-export function nearChosenLoop(
-  edges: readonly { readonly loop: Loop; readonly chosen: boolean }[],
-  p: Vec2,
-): boolean {
+/** Distance within which a point nearest an element's end is nearest its vertex (mm). */
+const AT_VERTEX = 1e-7
+
+/**
+ * Whether the edge loop nearest `p` is chosen (E4a); true without loops. EB3d: of a loop with
+ * single sides, whether its nearest element is chosen; nearest a vertex (round a corner), both
+ * elements meeting there must be.
+ */
+export function nearChosenLoop(edges: readonly EdgeLoop[], p: Vec2): boolean {
   const c = closestOnChains(
     edges.map((e) => e.loop),
     p,
   )
-  return c === undefined || edges[c.chain]!.chosen
+  if (c === undefined) return true
+  const edge = edges[c.chain]!
+  const flags = edge.elements
+  if (flags === undefined) return edge.chosen
+  const els = edge.loop.elements
+  const n = els.length
+  const e = els[c.element]!
+  if (!flags[c.element]) return false
+  const near = (q: Vec2) => Math.hypot(q[0] - c.point[0], q[1] - c.point[1]) <= AT_VERTEX
+  if (near(e.a)) return flags[(c.element + n - 1) % n]!
+  if (near(e.b)) return flags[(c.element + 1) % n]!
+  return true
 }
 
 /**
@@ -217,12 +256,14 @@ export function loopChamferLiftCorners(
   local = false,
 ): LiftCorner[] {
   const out: LiftCorner[] = []
-  for (const { loop, chosen } of loopChamferEdgeLoops(op, local)) {
+  for (const { loop, chosen, elements } of loopChamferEdgeLoops(op, local)) {
     const els = loop.elements
     if (!chosen || els.length < 3) continue
     els.forEach((e, i) => {
       const f = els[(i + 1) % els.length]!
       if (e.kind !== 'line' || f.kind !== 'line') return
+      // EB3d: only between two chosen sides (an end stops at its corner, it does not lift)
+      if (elements !== undefined && !(elements[i] && elements[(i + 1) % els.length])) return
       const u = unit2([e.b[0] - e.a[0], e.b[1] - e.a[1]])
       const w = unit2([f.b[0] - f.a[0], f.b[1] - f.a[1]])
       const turn = Math.atan2(u[0] * w[1] - u[1] * w[0], u[0] * w[0] + u[1] * w[1])

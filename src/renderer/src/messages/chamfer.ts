@@ -130,6 +130,8 @@ export const chamferMessages = {
     pickPrompt: (name: string) => `Pick edges for ${name}`,
     pickOnly: (face: string) => `Only edges on ${face}`,
     pickDone: 'Esc to finish',
+    /** EB3d: Alt narrows the hover from a cut loop to its single side. */
+    pickSide: 'Alt for one side',
     pickLoop: (name: string, extra?: string) => (extra === undefined ? name : `${name} · ${extra}`),
     bottom: 'bottom',
     /** EB3b: a stock face's outline ("Stock top · outline") and its sides ("Stock top · front"). */
@@ -139,6 +141,9 @@ export const chamferMessages = {
     >,
     outline: 'outline',
     stockSides: ['front', 'right', 'back', 'left'] as readonly string[],
+    /** EB3d: a cut loop's single sides, 1-based ("Profile 1 · outline · side 2", "sides 1, 3"). */
+    cutSides: (sides: readonly number[]) =>
+      sides.length === 1 ? `side ${sides[0]! + 1}` : `sides ${sides.map((k) => k + 1).join(', ')}`,
     pickTaken: (label: string, owner: string) => `${label} · ${owner}`,
     /** EB5: a Clones source's edge with its copies, all broken ("Hole 1 · counterbore × 4"). */
     withCopies: (label: string, edges: number) => `${label} × ${edges}`,

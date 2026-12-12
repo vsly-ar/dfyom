@@ -481,6 +481,21 @@ export interface LoopChamferEdge {
    * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3b
    */
   readonly stock?: StockOutlineEdge
+  /**
+   * EB3d: single sides of the one chosen loop (`loops[0]`, else loop 0): its elements by index
+   * from the loop's start point in the shape's own order, and the loop's element count when they
+   * were picked. A loop whose count differs now is stale: nothing of it is cut. Its runs end at
+   * the unchosen neighbours (`loop-sides.ts`): run out at a convex corner, stop at a concave one,
+   * ramp out at a tangent one. Absent: whole loops.
+   * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3d
+   */
+  readonly sides?: LoopSides
+}
+
+/** EB3d: a cut loop's chosen elements and its element count when they were picked. */
+export interface LoopSides {
+  readonly sides: readonly number[]
+  readonly count: number
 }
 
 /** EB3b: a stock outline edge's chosen sides and where the finished part leaves it. */

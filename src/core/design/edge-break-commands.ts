@@ -32,6 +32,7 @@ import {
   EDGE_BREAK_FORMS,
   EdgeOfSchema,
   edgeBreakSpec,
+  SideCountSchema,
   SidesSchema,
   stockFaceName,
   type EdgeBreak,
@@ -71,8 +72,9 @@ const params = {
         loops: chamferParams.loops.optional(),
         edgeSide: chamferParams.edgeSide.optional(),
         sides: SidesSchema.optional().describe(
-          'Stock only: 0-3 front, right, back, left; absent all',
+          'Stock: 0-3 front, right, back, left; a loop: its element indices. Absent all',
         ),
+        sideCount: SideCountSchema.optional().describe("A loop's sides: its element count"),
       }),
     )
     .max(500)
@@ -96,32 +98,51 @@ const overlap = (a: Option<readonly number[]>, b: Option<readonly number[]>): bo
   a.isNone() || b.isNone() || a.unwrap().some((i) => b.unwrap().includes(i))
 
 /**
- * The targets from args: a target on the same edge (operation and side) as one before keeps its
- * number `n`, so its owned chamfer keeps its id, tool and plan record; others get new numbers.
+ * The targets from args: a target on the same edge (operation and side; EB3d: the same loop of
+ * single sides first) as one before keeps its number `n`, so its owned chamfer keeps its id, tool
+ * and plan record; others get new numbers. EB3d: a cut loop's sides name their loop (loop 0 when
+ * none is given) and the loop's element count: the arg's, else the earlier target's on that loop
+ * (an edit since keeps it stale), else the loop's count now (`counts`).
  */
 function targetsOf(
   args: readonly TargetArg[] | undefined,
   prev: readonly EdgeBreakTarget[],
+  counts: (edgeOf: string) => readonly number[] | undefined = () => undefined,
 ): readonly EdgeBreakTarget[] {
   if (args === undefined) return prev
   let next = prev.reduce((m, t) => Math.max(m, t.n), 0) + 1
   const used = new Set<number>()
   return args.map((a) => {
     const edgeSide = sideOf(a.edgeSide)
-    const loops: Option<readonly number[]> =
-      a.loops === undefined || a.loops === null
-        ? None
-        : Some([...new Set(a.loops)].sort((x, y) => x - y))
+    const stock = isStockEdgeId(a.edgeOf)
     // EB3b: a stock outline's sides, each once, ascending; all four = the whole outline
     const picked = a.sides === undefined ? [] : [...new Set(a.sides)].sort((x, y) => x - y)
+    const cut = !stock && picked.length > 0
     const sides: Option<readonly number[]> =
-      picked.length === 0 || picked.length === 4 ? None : Some(picked)
-    const same = prev.find(
-      (p) => !used.has(p.n) && p.edgeOf === a.edgeOf && sameSide(p.edgeSide, edgeSide),
-    )
+      picked.length === 0 || (stock && picked.length === 4) ? None : Some(picked)
+    const given =
+      a.loops === undefined || a.loops === null ? [] : [...new Set(a.loops)].sort((x, y) => x - y)
+    // EB3d: single sides of loop 0 unless a loop is given
+    const loops: Option<readonly number[]> = given.length > 0 ? Some(given) : cut ? Some([0]) : None
+    const sameLoop = (p: EdgeBreakTarget) =>
+      p.sides.isSome() === cut && (!cut || sameLoops(p.loops, loops))
+    const match = (p: EdgeBreakTarget) =>
+      !used.has(p.n) && p.edgeOf === a.edgeOf && sameSide(p.edgeSide, edgeSide)
+    const same = prev.find((p) => match(p) && sameLoop(p)) ?? prev.find(match)
     const n = same?.n ?? next++
     used.add(n)
-    return { n, edgeOf: a.edgeOf, loops, edgeSide, sides }
+    const loop = loops.unwrapOr([0])[0] ?? 0
+    const now = counts(a.edgeOf)?.[loop]
+    const sideCount: Option<number> = !cut
+      ? None
+      : a.sideCount !== undefined
+        ? Some(a.sideCount)
+        : same !== undefined && same.sideCount.isSome() && sameLoops(same.loops, loops)
+          ? same.sideCount
+          : now === undefined
+            ? None
+            : Some(now)
+    return { n, edgeOf: a.edgeOf, loops, edgeSide, sides, sideCount }
   })
 }
 
@@ -173,7 +194,8 @@ function targetIssues(
       was.edgeOf === t.edgeOf &&
       sameSide(was.edgeSide, t.edgeSide) &&
       sameLoops(was.loops, t.loops) &&
-      sameLoops(was.sides, t.sides)
+      sameLoops(was.sides, t.sides) &&
+      was.sideCount.unwrapOr(0) === t.sideCount.unwrapOr(0)
     )
       return
     const at = (field: string) => ['targets', i, field]
@@ -231,6 +253,13 @@ function targetIssues(
           message: `${name}'s outline has sides (sides 0–3), no loops or side that stays`,
           params: { edgeOf: t.edgeOf },
         })
+      else if (t.sides.unwrapOr([]).some((k) => k > 3) || t.sideCount.isSome())
+        issues.push({
+          path: at(t.sideCount.isSome() ? 'sideCount' : 'sides'),
+          rule: 'chamferSides',
+          message: `${name}'s outline has the sides 0–3 (front, right, back, left)`,
+          params: { edgeOf: t.edgeOf },
+        })
       else if (e.on !== t.edgeOf)
         issues.push({
           path: ['on'],
@@ -239,15 +268,6 @@ function targetIssues(
           params: { edgeOf: t.edgeOf, target: i, faces: [t.edgeOf] },
         })
       else finished(name)
-      return
-    }
-    if (t.sides.isSome()) {
-      issues.push({
-        path: at('sides'),
-        rule: 'chamferSides',
-        message: 'only a stock outline (stock.top, stock.bottom) has sides',
-        params: { edgeOf: t.edgeOf },
-      })
       return
     }
     const edge = rest.find((o) => o.id === t.edgeOf)
@@ -273,8 +293,30 @@ function targetIssues(
       return refuse('edgeSide', 'chamferSide', 'pick the side that stays')
     if (kind !== 'wall' && t.edgeSide.isSome())
       return refuse('edgeSide', 'chamferSide', 'only a groove (a Line, a profile on) has a side')
+    // EB3d: single sides of one cut loop (a pocket's rim, a profile's outline) on its own face
+    if (t.sides.isSome() && kind !== 'loop')
+      return refuse(
+        'sides',
+        'chamferSides',
+        `${edge.name}'s edge has no sides: a stock outline, a pocket's rim or a profile's outline`,
+      )
     if (kind !== 'loop' && t.loops.isSome())
       return refuse('loops', 'chamferLoops', `${edge.name}'s edge has one loop`)
+    if (t.sides.isSome()) {
+      if (t.loops.unwrapOr([]).length !== 1)
+        return refuse('loops', 'chamferSidesLoop', 'single sides belong to one loop: give it')
+      if (e.on !== edge.on)
+        return refuse(
+          'sides',
+          'chamferSides',
+          `single sides of ${edge.name}'s bottom edge are not supported yet: break the whole loop`,
+        )
+      if (t.sideCount.isNone())
+        return refuse('sideCount', 'chamferSideCount', "give the loop's element count")
+      const count = t.sideCount.unwrap()
+      if (t.sides.unwrap().some((k) => k >= count))
+        return refuse('sides', 'chamferSides', `${edge.name}'s loop has the sides 0–${count - 1}`)
+    }
     // EB6: a fillet rounds a pocket's or a profile's edge (not yet a drilling's or a groove's)
     if (e.form === 'fillet' && !filletEdge(t.edgeOf, rest))
       return refuse(
@@ -344,7 +386,7 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
   },
   defaultName: (args, { features }) => (args.form === 'fillet' ? filletName(features) : undefined),
   /** Fields not given keep their previous value (add: the chamfer's defaults). */
-  build(a: Args, prev, { f, id, name: given, on, features }): EdgeBreak {
+  build(a: Args, prev, { f, id, name: given, on, features, before }): EdgeBreak {
     const form = a.form ?? prev?.form ?? 'chamfer'
     const name =
       prev !== undefined && given === prev.name && prev.form !== form
@@ -376,7 +418,10 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
       angle,
       cornerLift: a.cornerLift ?? prev?.cornerLift ?? false,
       ...(radius === undefined ? {} : { radius }),
-      targets: targetsOf(a.targets, prev?.targets ?? []),
+      targets: targetsOf(a.targets, prev?.targets ?? [], (edgeOf) => {
+        const edge = before.find((o) => o.id === edgeOf)
+        return edge === undefined ? undefined : f.cutLoopCounts(edge)
+      }),
     }
   },
   /**

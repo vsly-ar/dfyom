@@ -7,7 +7,9 @@
 // click toggles a loop in or out of the targets (`toggledTargets`). "Chamfer all edges" of a face
 // (EBQ5 a, a snapshot) is `faceTargets`. EB3b: each side of a stock face's outline is a loop of its
 // own ("Stock top · front"), toggled in or out of its target's `sides`. EB5: a Clones copy's loop
-// is picked with its source (a click toggles the source's target, so every copy).
+// is picked with its source (a click toggles the source's target, so every copy). EB3d: each side
+// (element) of a cut loop is a loop of its own too ("Profile 1 · outline · side 2", `narrow`: the
+// 3D view snaps to it with Alt held), toggled in or out of its loop's target's `sides`.
 // Doc: docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#pick-edges-mode
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO } from '../../../../core/design/part.dto'
@@ -28,9 +30,21 @@ import {
   loopLabelsOf,
 } from './chamfer-view'
 import { grooveWalls } from './edge-side'
-import { edgeFaces, targetsOf, type TargetArg, type TargetDTO } from './edge-break-view'
+import {
+  edgeFaces,
+  isStockEdge,
+  targetsOf,
+  type TargetArg,
+  type TargetDTO,
+} from './edge-break-view'
 import { disabledOf, type DesignPart } from './model'
-import { bottomEdgeLoops, edgeLoops, stockSideLines, type ShapeContext } from './outline'
+import {
+  bottomEdgeLoops,
+  cutEdgeSideLines,
+  edgeLoops,
+  stockSideLines,
+  type ShapeContext,
+} from './outline'
 import { stockSidesLeft } from '../../../../core/design/geometry-input'
 import type { Clones } from '../../../../core/design/clones/clones'
 import {
@@ -57,6 +71,12 @@ export interface EdgeCandidate {
   /** EB3b: one side (0–3: front, right, back, left) of a stock face's outline (`sides`). */
   readonly stockSide?: number | undefined
   /**
+   * EB3d: one side of a cut loop: the loop's index (as `loops`), the side's (its element's, from
+   * the loop's start point) and the loop's element count (`sideCount`).
+   */
+  readonly cutSide?:
+    { readonly loop: number; readonly side: number; readonly count: number } | undefined
+  /**
    * EB5: a Clones copy's loop as its source's (`clones1_3_hole1_counterbore` →
    * `hole1_counterbore`, a mirrored copy's groove on the other wall): a click picks the source,
    * so every copy (EBQ6), unless the copy itself is a target (that copy only).
@@ -71,25 +91,62 @@ export interface PickCandidate extends EdgeCandidate {
   readonly state: PickLoop['state']
   /** A taken loop: what breaks it already. */
   readonly owner?: string | undefined
+  /** EB3d: a cut loop's single side (`PickLoop.narrow`). */
+  readonly narrow?: boolean | undefined
 }
 
 const keyOf = (c: Omit<EdgeCandidate, 'key' | 'loopCount'>): string =>
-  [c.edgeOf, c.face, c.loop ?? '-', c.side ?? '-', c.stockSide ?? '-'].join('|')
+  [
+    c.edgeOf,
+    c.face,
+    c.loop ?? '-',
+    c.side ?? '-',
+    c.stockSide ?? '-',
+    ...(c.cutSide === undefined ? [] : [`${c.cutSide.loop}:${c.cutSide.side}`]),
+  ].join('|')
 
-/** Whether target `x` covers candidate `c` (same edge and side; its loops include c's loop). */
-const covers = (
-  x: {
-    readonly edgeOf: string
-    readonly loops?: readonly number[] | undefined
-    readonly edgeSide?: 'left' | 'right' | undefined
-    readonly sides?: readonly number[] | undefined
-  },
-  c: EdgeCandidate,
-) =>
-  x.edgeOf === c.edgeOf &&
-  (x.edgeSide ?? undefined) === c.side &&
-  (c.loop === undefined || x.loops === undefined || x.loops.includes(c.loop)) &&
-  (c.stockSide === undefined || x.sides === undefined || x.sides.includes(c.stockSide))
+interface TargetLike {
+  readonly edgeOf: string
+  readonly loops?: readonly number[] | undefined
+  readonly edgeSide?: 'left' | 'right' | undefined
+  readonly sides?: readonly number[] | undefined
+}
+
+/** EB3d: the loops a target of a cut edge holds (`sides` without `loops`: loop 0). */
+const loopsHeld = (x: TargetLike, count: number): readonly number[] =>
+  x.loops ?? (x.sides !== undefined ? [0] : Array.from({ length: count }, (_, k) => k))
+
+/**
+ * Whether target `x` covers candidate `c` (same edge and side; its loops include c's loop). EB3d:
+ * single sides of a cut loop cover those sides, not the whole loop.
+ */
+const covers = (x: TargetLike, c: EdgeCandidate) => {
+  if (x.edgeOf !== c.edgeOf || (x.edgeSide ?? undefined) !== c.side) return false
+  if (c.stockSide !== undefined) return x.sides === undefined || x.sides.includes(c.stockSide)
+  if (c.cutSide !== undefined)
+    return (
+      loopsHeld(x, c.loopCount).includes(c.cutSide.loop) &&
+      (x.sides === undefined || x.sides.includes(c.cutSide.side))
+    )
+  return (
+    x.sides === undefined &&
+    (c.loop === undefined || x.loops === undefined || x.loops.includes(c.loop))
+  )
+}
+
+/**
+ * Whether target `x` breaks some of candidate `c`: covers it, or (EB3d) holds single sides of its
+ * cut loop (another chamfer's sides take the whole loop).
+ */
+const touches = (x: TargetLike, c: EdgeCandidate) =>
+  covers(x, c) ||
+  (c.stockSide === undefined &&
+    c.cutSide === undefined &&
+    x.sides !== undefined &&
+    x.edgeOf === c.edgeOf &&
+    x.edgeSide === undefined &&
+    c.side === undefined &&
+    loopsHeld(x, c.loopCount).includes(c.loop ?? 0))
 
 /**
  * EB5: a copy's candidate as its source's (`EdgeCandidate.source`), undefined for any other loop
@@ -144,7 +201,7 @@ function takenBy(
       o.kind === 'chamfer' &&
       (feature === undefined || o.featureId !== feature.id) &&
       (o.on ?? STOCK_TOP) === c.face &&
-      covers(o, c),
+      touches(o, c),
   )
   if (other === undefined) return undefined
   const owner = part.dto.features?.find((f) => f.id === other.featureId)
@@ -202,9 +259,32 @@ function edgeCandidates(
         bottom ? t.bottom : undefined,
       ),
     }))
+  // EB3d: each loop's sides on its own face (a bottom edge's are not offered: refused; nor a
+  // Clones copy's: its source's sides are the copy's)
+  const sides =
+    copySource(edge.id) === undefined
+      ? (cutEdgeSideLines(op, loaded.stock, part.table, ctx) ?? [])
+      : []
+  const loopName = (i: number) =>
+    several && labels[i] !== undefined ? `${edge.name} · ${labels[i]!.toLowerCase()}` : name
+  const sideLines = sides.slice(0, shown.length).flatMap((lines, i) =>
+    lines.length < 2
+      ? []
+      : lines.map((points, k) => ({
+          edgeOf: edge.id,
+          face: top,
+          cutSide: { loop: i, side: k, count: lines.length },
+          loopCount: shown.length,
+          points,
+          open: true,
+          narrow: true,
+          label: t.pickLoop(loopName(i), t.cutSides([k])),
+        })),
+  )
   return [
     ...at(top, shown, false),
     ...(bottomFace === undefined ? [] : at(bottomFace, bottoms, true)),
+    ...sideLines,
   ]
 }
 
@@ -372,6 +452,7 @@ const edgeOnly = (c: EdgeCandidate): EdgeCandidate => ({
   ...(c.loop === undefined ? {} : { loop: c.loop }),
   ...(c.side === undefined ? {} : { side: c.side }),
   ...(c.stockSide === undefined ? {} : { stockSide: c.stockSide }),
+  ...(c.cutSide === undefined ? {} : { cutSide: c.cutSide }),
 })
 
 /** EB4: one selected edge (its source's for a copy) and how many loops it stands for. */
@@ -514,6 +595,22 @@ export function toggledTargets(targets: readonly TargetDTO[], picked: EdgeCandid
       ? picked.source
       : picked
   const i = list.findIndex((x) => x.edgeOf === c.edgeOf && (x.edgeSide ?? undefined) === c.side)
+  if (c.cutSide !== undefined) return toggledSide(list, c, c.cutSide)
+  // EB3d: a whole cut loop replaces its single sides
+  if (c.side === undefined && c.stockSide === undefined && !isStockEdge(c.edgeOf)) {
+    const L = c.loop ?? 0
+    const j = list.findIndex(
+      (x) =>
+        x.edgeOf === c.edgeOf &&
+        x.edgeSide === undefined &&
+        x.sides !== undefined &&
+        loopsHeld(x, c.loopCount).includes(L),
+    )
+    if (j >= 0) {
+      const { sides: _s, sideCount: _n, loops: _l, ...rest } = list[j]!
+      return list.map((x, k) => (k === j ? (c.loopCount > 1 ? { ...rest, loops: [L] } : rest) : x))
+    }
+  }
   // EB3b: a stock outline's side in or out of its target's `sides` (all four: no `sides`)
   if (c.stockSide !== undefined) {
     const k = c.stockSide
@@ -543,6 +640,47 @@ export function toggledTargets(targets: readonly TargetDTO[], picked: EdgeCandid
   const { loops: _old, ...rest } = list[i]!
   const next: TargetArg = all.every((k) => loops.includes(k)) ? rest : { ...rest, loops }
   return list.map((x, k) => (k === i ? next : x))
+}
+
+/**
+ * EB3d: the targets after a click on side `s` of a cut loop: in or out of the `sides` of its loop's
+ * target (all of them: the whole loop; none: the target goes); a side of a loop picked whole
+ * keeps the loop's other sides (the loop leaves a target of several loops for one of its own).
+ */
+function toggledSide(
+  list: readonly TargetArg[],
+  c: EdgeCandidate,
+  s: { readonly loop: number; readonly side: number; readonly count: number },
+): TargetArg[] {
+  const all = (n: number) => Array.from({ length: n }, (_, k) => k)
+  const whole: TargetArg =
+    c.loopCount > 1 ? { edgeOf: c.edgeOf, loops: [s.loop] } : { edgeOf: c.edgeOf }
+  const withSides = (sides: number[]): TargetArg =>
+    sides.length === s.count
+      ? whole
+      : { edgeOf: c.edgeOf, loops: [s.loop], sides, sideCount: s.count }
+  const i = list.findIndex(
+    (x) =>
+      x.edgeOf === c.edgeOf &&
+      x.edgeSide === undefined &&
+      loopsHeld(x, c.loopCount).includes(s.loop),
+  )
+  if (i < 0) return [...list, withSides([s.side])]
+  const x = list[i]!
+  if (x.sides !== undefined) {
+    const sides = x.sides.includes(s.side)
+      ? x.sides.filter((k) => k !== s.side)
+      : [...x.sides, s.side].sort((a, b) => a - b)
+    if (sides.length === 0) return list.filter((_, k) => k !== i)
+    return list.map((y, k) => (k === i ? withSides(sides) : y))
+  }
+  // a whole loop: its other sides stay; the edge's other loops keep their target
+  const rest = loopsHeld(x, c.loopCount).filter((k) => k !== s.loop)
+  const others = all(s.count).filter((k) => k !== s.side)
+  const out: TargetArg[] = list.flatMap((y, k) =>
+    k !== i ? [y] : rest.length === 0 ? [] : [{ ...y, loops: rest }],
+  )
+  return others.length === 0 ? out : [...out, withSides(others)]
 }
 
 /** The `design.edgeBreak.update` args of a click on `c` (the first edges also set the face). */
@@ -614,13 +752,19 @@ export function faceTargets(
 
 /**
  * The banner while picking: "Pick edges for Top chamfers · Esc to finish", with "Only edges on
- * Stock top" once it has edges (EBQ2).
+ * Stock top" once it has edges (EBQ2) and "Alt for one side" while a cut loop is offered (EB3d,
+ * `sides`).
  */
-export function pickBanner(feature: FeatureDTO, faceLabel: (id: string) => string): string {
+export function pickBanner(
+  feature: FeatureDTO,
+  faceLabel: (id: string) => string,
+  sides = false,
+): string {
   const face = targetsOf(feature).length === 0 ? undefined : (feature.on ?? STOCK_TOP)
   return [
     t.pickPrompt(feature.name),
     face === undefined ? undefined : t.pickOnly(faceLabel(face)),
+    sides ? t.pickSide : undefined,
     t.pickDone,
   ]
     .filter((x) => x !== undefined)

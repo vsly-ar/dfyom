@@ -17,7 +17,7 @@ import {
   type Part,
   type Shape,
 } from '../../../../core/design/operation'
-import { chamferEdge } from '../../../../core/design/geometry-input'
+import { chamferEdge, cutEdgeLoops } from '../../../../core/design/geometry-input'
 import { stockSide } from '../../../../core/geometry/stock-edge'
 import { placeShape } from '../../../../core/design/placement'
 import { inlineBounds, inlineElement } from '../../../../core/design/line-inline'
@@ -469,6 +469,34 @@ export function bottomEdgeLoops(
   if (op.kind !== 'pocket' && op.kind !== 'profile') return []
   const face = operationFace(op, stock, table)
   return place(face, shapeLoops(op.shape, -face.local.thickness, ctx))
+}
+
+/**
+ * EB3d Pick edges: the sides of each loop of a cut edge (a pocket's rim, an inside or outside
+ * profile's outline: core `cutEdgeLoops`), each element an open line at the edge's face, in the
+ * loop's element order (the side ids). Part frame. Undefined for any other operation and for a
+ * shape the 2D port cannot place.
+ */
+export function cutEdgeSideLines(
+  op: Operation,
+  stock: Stock,
+  table: SurfaceTable,
+  ctx?: ShapeContext,
+): OutlineLoop[][] | undefined {
+  const loops = cutEdgeLoops(op, ctx?.shapes, ctx?.port)
+  if (loops.isErr()) return undefined
+  const list = loops.unwrap()
+  if (list === undefined) return undefined
+  const face = operationFace(op, stock, table)
+  const at = (u: number, v: number): Vec3 => [u, v, face.w]
+  return list.map((loop) =>
+    place(
+      face,
+      loop.elements.map((e) =>
+        Object.assign([...chainPoints([e], at), at(e.b[0], e.b[1])], { open: true as const }),
+      ),
+    ),
+  )
 }
 
 /** EB3b: how far a stock side's pick line sits off the block, into the air (mm). */
