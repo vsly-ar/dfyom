@@ -186,5 +186,23 @@ describe('toolShape (DF614)', () => {
     const b = toolShapeOf(bull, 25)
     expect(b.flutes[1]![0]).toBeCloseTo(2, 9)
     expect(b.length).toBe(25)
+    // DF672: the library's shank Ø reaches the shape; none given stays unknown
+    expect(s.shankRadius).toBe(3)
+    expect(b.shankRadius).toBeUndefined()
+  })
+})
+
+describe('cutting and shank radius (DF672)', () => {
+  it('the cutting radius is DC/2; the shank radius only when a shank Ø is given', () => {
+    const s = toolShape(base)
+    expect(s.cuttingRadius).toBe(3)
+    expect(s.shankRadius).toBeUndefined()
+    expect(toolShape({ ...base, shankDiameter: 8 }).shankRadius).toBe(4)
+    expect(toolShape({ ...base, shankDiameter: 0 }).shankRadius).toBeUndefined()
+  })
+
+  it('a shank inside the collet (flutes up to the nut) still reports its radius', () => {
+    const s = toolShape({ ...base, shankDiameter: 3.175, stickout: 12 })
+    expect(s.shankRadius).toBeCloseTo(1.5875, 9)
   })
 })

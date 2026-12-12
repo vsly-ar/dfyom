@@ -1471,6 +1471,17 @@ The tool marker is the **current tool's shape**, not a stand-in cone, whenever t
 - **Mesh (renderer, `viewport/tool-mesh.ts`):** each part's profile revolved (48 segments; smooth normals along a run, split where the profile turns more than 30°), cached by the shape's key (a few shapes kept, least recently used dropped and disposed), so a move only changes the marker's position; nothing is rebuilt per frame. Colours stay neutral: the shank `--vp-tool` 30 % towards `--bg-viewport` (a steel grey whose shading reads in both themes), the flutes 48 % (a quiet shade off the shank, no accent), the nut `--vp-tool` 45 % towards `--vp-edge`; the generic marker keeps plain `--vp-tool`.
 - **Run holder ghost:** with the shape drawn, the [holder ghost](../modes/tool-holder.md#viewport-holder-ghost)'s translucent tool cylinder is left out at the marker (the shape is the tool); its nut, body and chip stay.
 
+#### Tool projection (DF672)
+
+Status: implemented (hardening DF672) · Code: `viewport/tool-projection.ts` (`projectionRings`, `ringPoints`, `ringDash`), `viewport/ToolMarker.tsx`; the radii from core `toolShape` (`cuttingRadius`, `shankRadius`)
+
+With a known tool (the [tool shape](#tool-shape-df614-df615)), the marker also draws the tool's **projection on the work**: its footprint looking down Z, under the tool tip on the stock top (the setup frame's Z 0, where the outline projection of DF172 lies too), so the operator sees what the tool covers on the part wherever it hangs (user, 2026-12-12: "show the tool projection on the part/work area – both the tool Ø and the shank Ø (if different)"):
+
+- **Rings:** a **solid** ring at the cutting Ø (DC; for a V-bit, chamfer or tapered ball its widest cutting Ø) and a **dashed** ring (32 equal dashes) at the **shank Ø** when the library has one that differs from DC by more than 1 µm. No shank Ø in the library (unknown) or one equal to DC: the solid ring alone. A shank inside the collet (flutes up to the nut) still gets its ring: the projection is of the tool, not of what hangs below the nut. An unknown tool (generic marker, G-code file run, the RC6 ghost) draws no projection.
+- **Look:** thin screen-space lines, no labels; the cutting ring 1.5 px in `--vp-tool` 15 % towards `--bg-viewport`, the shank ring 1 px at 40 %, so the cutting Ø reads first; neutral, no accent. No depth test, so the rings stay visible over the part, in a pocket and under the in-process or simulated stock.
+- **Where:** Run follows the live position (`wpos`, the DRO; in a Run simulation the virtual machine's position), Plan's Simulation view the playhead's; both draw through `RunLayer`'s tool marker, so the projection is wherever the marker is.
+- **Cost:** the ring points are built once per tool shape (memoised on the shape); a move only changes the group's position, as the marker's meshes.
+
 ### Toolpath roles (DF225 U1)
 
 Status: implemented (hardening DF225 U1, [proposal-toolpath-ir.md § Uses of roles](../plans/proposal-toolpath-ir.md#uses-of-roles), MQ9) · Code: `viewport/toolpath-lines.ts` (`segmentGroup`, `nearestSegment`), `viewport/RunLayer.tsx`, `viewport/ToolpathLegend.tsx`

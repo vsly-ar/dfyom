@@ -7,7 +7,7 @@
 // kept for the connection). RW5: the live clearance chip (nearest item and distance, amber and red,
 // a polite status that changes with the item or colour only), the items' and the holder ghost's
 // colours, none with the guard switched off, the interrupted run's ghost red inside an item, and
-// the tool-change dialog's guard line with the Z note.
+// the tool-change dialog's guard line with the Z note. DF672: the tool's projection rings.
 // Doc: docs/modes/run-workholding.md#implementation-rw1, #implementation-rw5
 import { act, screen, waitFor } from '@testing-library/react'
 import { useEffect, type ReactNode } from 'react'
@@ -21,6 +21,7 @@ import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import type { RunScene } from '../../viewport'
+import { projectionRings } from '../../viewport/tool-projection'
 import { usePlanScene } from '../plan/usePlanScene'
 import { runStoreOf } from './run-store'
 import { useRunScene } from './useRunScene'
@@ -132,6 +133,11 @@ describe('Run scene workholding (DF133 RW1)', () => {
     expect(ghost.parts.map((p) => p.part)).toEqual(['nut', 'body'])
     expect(probe.run!.toolShape?.length).toBeGreaterThan(0)
     expect(probe.run!.toolShape?.nut).toBeUndefined()
+    // DF672: the tool's projection under it: the cutting ring alone (no shank Ø in the library)
+    expect(projectionRings(probe.run!.toolShape)).toEqual([
+      { radius: probe.run!.toolShape!.cuttingRadius, kind: 'cutting' },
+    ])
+    expect(probe.run!.toolShape!.cuttingRadius).toBeGreaterThan(0)
     await expectNoAxeViolations()
 
     // Z0 on a surface 3 mm below the top (DF69): the tool 3 mm lower in the setup frame, the
