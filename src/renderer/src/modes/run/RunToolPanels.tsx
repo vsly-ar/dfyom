@@ -15,6 +15,7 @@ import { Button, Icon, Info, StatusChip, Tooltip } from '../../ui'
 import {
   activeJob,
   formatLength,
+  hhmm,
   isConnected,
   runGates,
   spindleStartGate,
@@ -63,6 +64,7 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const status = useRun((s) => s.status)
   const pending = useRun((s) => s.pending)
   const zeroUndo = useRun((s) => s.zeroUndo)
+  const lastScratch = useRun((s) => s.lastScratch)
   const units = useRunUnits(doc)
   const plate = usePlateThickness(doc)
   const manual = useManual(doc)
@@ -157,15 +159,25 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
         ) : null}
         {/* SO4: Scratch outline (proposal-scratch-outline.md#run--probing), Check alignment's
             gate: a work zero set, connected, homed, no run job */}
-        <Button
-          disabled={checkGate !== null}
-          {...(checkGate === null
-            ? {}
-            : { 'aria-describedby': xyZeroGate === null ? ids.check : ids.xyZero })}
-          onClick={() => a.setScratchOpen(true)}
-        >
-          {runMessages.scratch.button}
-        </Button>
+        {/* DF649: the button and its "Scratched" chip wrap as one */}
+        <span className={styles['withChip']}>
+          <Button
+            disabled={checkGate !== null}
+            {...(checkGate === null
+              ? {}
+              : { 'aria-describedby': xyZeroGate === null ? ids.check : ids.xyZero })}
+            onClick={() => a.setScratchOpen(true)}
+          >
+            {runMessages.scratch.button}
+          </Button>
+          {/* DF649: the last scratch, while the work zero is still the one it was cut at */}
+          {lastScratch !== undefined &&
+          lastScratch.workZero.every((v, i) => v === status.workZero[i]) ? (
+            <StatusChip tone="success">
+              {runMessages.scratch.scratched(hhmm(lastScratch.at))}
+            </StatusChip>
+          ) : null}
+        </span>
         {/* v0.5 RV10: Map stock surface (run-surface.md#probing-a-map) */}
         {!manual ? (
           <Button

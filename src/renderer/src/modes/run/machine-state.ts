@@ -451,6 +451,12 @@ export function withMinus(text: string): string {
   return text.replace(/^-/, '−')
 }
 
+/** A time of day as the Run notes show it ("14:02": the scratch, the tool setter's reference). */
+export function hhmm(ms: number): string {
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 /** A feed in mm/min shown in the project's unit system. */
 export function formatFeed(mmPerMin: number, units: UnitSystem): string {
   return units === 'inch' ? (mmPerMin / MM_PER_INCH).toFixed(1) : mmPerMin.toFixed(0)

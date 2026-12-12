@@ -64,7 +64,7 @@ export const RUN_ARTICLES = {
   quickCuts: { article: 'quick-cuts' },
   calibration: { article: 'run-calibration' },
   checkAlignment: { article: 'run-calibration', anchor: 'check-alignment' },
-  traceOutline: { article: 'run-calibration', anchor: 'trace-outline' },
+  traceOutline: { article: 'run-calibration', anchor: 'trace-job-outline' },
   workArea: { article: 'work-area' },
   safeHeight: { article: 'safe-height' },
   estimate: { article: 'acceleration' },
@@ -1259,8 +1259,9 @@ export const runMessages = {
 
   /** DF172 OT1: Trace outline (docs/modes/run-tool-setter-outline.md#r3--trace-outline-in-the-pre-flight). */
   outlineTrace: {
-    button: 'Trace outline…',
-    title: 'Trace outline',
+    /** DF649: "job" tells it from Scratch outline's stock / part outline and its Trace first. */
+    button: 'Trace job outline…',
+    title: 'Trace job outline',
     description:
       'Trace where the job cuts, spindle off, at a height above the stock top, to see where it lands on the stock.',
     shape: 'Shape',
@@ -3493,6 +3494,10 @@ export const runMessages = {
       'Cut a shallow line around the stock or the part with the tool in the spindle, to see where the program thinks it is.',
     outline: 'Outline',
     outlines: { stock: 'Stock', part: 'Part', both: 'Both' },
+    /** DF649: the chip beside Part / Both while they wait (the sentence `info.noPart`). */
+    noPart: 'No part outline',
+    /** DF649: Run › Probing's chip after a scratch done at the current work zero. */
+    scratched: (time: string) => `Scratched ${time}`,
     length: 'Length',
     width: 'Width',
     zeroAt: 'Zero at',

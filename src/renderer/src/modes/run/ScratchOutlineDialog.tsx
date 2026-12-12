@@ -23,7 +23,7 @@
 // rows (Dialog's end placement). DF636 (L3): the summary's sizes at their own digits ("100 × 60 mm
 // · gap 1 mm") and its coordinates with the minus sign.
 // Doc: docs/plans/proposal-scratch-outline.md#the-scratch-dialog, docs/modes/run-quick-cuts.md#scratch-an-outline
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
 import type { Tool } from '../../../../core/library/tool'
 import type { ProjectDoc } from '../../../../core/project/document'
@@ -76,6 +76,7 @@ import {
   Progress,
   SegmentedControl,
   Select,
+  StatusChip,
   Tooltip,
 } from '../../ui'
 import { follow } from './CheckAlignmentDialog'
@@ -351,6 +352,8 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
     [wh, port],
   )
   const hasPart = profiles.some((p) => !p.cut)
+  // DF649: why Part and Both wait, as a chip beside them and the disabled segments' description
+  const noPartId = `${useId()}-no-part`
 
   // ── The fields ──────────────────────────────────────────────────────────────────────────────
   const [outline, setOutline] = useState<ScratchOutlineChoice>('stock')
@@ -726,8 +729,8 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
         : undefined
       if (outcome?.ok === true) {
         setEnded('done')
-        // SO5: the setup change's start card notes it
-        if (wh !== undefined) store.getState().noteScratched(wh.setup.id)
+        // SO5: the setup change's start card notes it; DF649: Run › Probing too
+        store.getState().noteScratched(wh?.setup.id)
       } else if (outcome?.error !== undefined) {
         if (outcome.error.code === 'op.aborted' || outcome.error.code === 'machine.reset')
           setEnded('stopped')
@@ -858,12 +861,20 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
             options={(['stock', 'part', 'both'] as const).map((v) => ({
               value: v,
               label: m.outlines[v],
-              ...(v !== 'stock' && !hasPart ? { disabled: true } : {}),
+              ...(v !== 'stock' && !hasPart ? { disabled: true, describedBy: noPartId } : {}),
             }))}
             value={outline}
             disabled={busy}
             onValueChange={setOutline}
           />
+          {hasPart ? null : (
+            <>
+              <StatusChip tone="neutral">{m.noPart}</StatusChip>
+              <span id={noPartId} hidden>
+                {m.info.noPart}
+              </span>
+            </>
+          )}
           <Info label={runMessages.about(m.title)} align="start" testId="scratch-info">
             {runTip('quickCuts', hasPart ? m.info.about : `${m.info.about} ${m.info.noPart}`)}
           </Info>

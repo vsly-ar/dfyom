@@ -18,6 +18,11 @@ export interface SegmentedOption<V extends string> {
    * accessible name and its native tip.
    */
   fullLabel?: string
+  /**
+   * The id of an element saying why a disabled option waits (a hidden sentence beside a chip; the
+   * scratch's Part without a part outline, DF649): the option's `aria-describedby`.
+   */
+  describedBy?: string
 }
 
 export interface SegmentedControlProps<V extends string> {
@@ -89,6 +94,7 @@ export function SegmentedControl<V extends string>({
             disabled={o.disabled ?? false}
             {...(tabbable ? {} : { tabIndex: -1 })}
             {...(o.fullLabel === undefined ? {} : { 'aria-label': o.fullLabel })}
+            {...(o.describedBy === undefined ? {} : { 'aria-describedby': o.describedBy })}
             className={styles['item']}
           >
             {o.icon !== undefined ? (

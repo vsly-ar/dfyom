@@ -21,6 +21,8 @@
 // (Scratch, Scratch again, Back) inside the window, and the DRO's X, Y and Z rows not covered.
 // DF633 (H4): the "Check the zero" card names the last setup's zero, and the simulation note's
 // Zero at stock corner is enabled while G54 is still that zero.
+// DF649 (L3): a pocket-only plan's Part / Both wait with the "No part outline" chip; after the
+// scratch, Probing shows "Scratched hh:mm".
 import type { Locator, Page } from '@playwright/test'
 import type { PlanDTO } from '../src/core/plan/plan.dto'
 import type { RunStatus } from '../src/core/run/service'
@@ -214,7 +216,13 @@ test('run: scratch the stock outline on the simulated machine (SO4) @run', async
   )
   const scratch = dialog.getByRole('button', { name: 'Scratch', exact: true })
   await expect(scratch).toBeEnabled()
-  await fitsWindow(page, [scratch, dialog.getByRole('button', { name: 'Trace first' })])
+  // DF649: a pocket only: Part and Both wait with a chip saying why, inside the dialog
+  await expect(dialog.getByRole('radio', { name: 'Part' })).toBeDisabled()
+  await fitsWindow(page, [
+    scratch,
+    dialog.getByRole('button', { name: 'Trace first' }),
+    dialog.getByText('No part outline', { exact: true }),
+  ])
   await shot(page, 'dialog-preview')
   if (SHOTS !== undefined) await dialog.screenshot({ path: `${SHOTS}/so4-dialog.png` })
 
@@ -238,6 +246,9 @@ test('run: scratch the stock outline on the simulated machine (SO4) @run', async
 
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(dialog).toHaveCount(0)
+  // DF649: Probing keeps the scratch beside its button while the zero is unchanged
+  await expect(dock.getByText(/^Scratched \d\d:\d\d$/)).toBeVisible()
+  await shot(page, 'probing-scratched')
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
 })
 
