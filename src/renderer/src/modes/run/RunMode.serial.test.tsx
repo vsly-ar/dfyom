@@ -11,6 +11,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { libraryInput, machineValues } from '../../../../core/library/library.fixture'
 import { ok, scriptMachine, renderRun, machineGroup, connectAndHome } from './run-mode.fixture'
 
 // DF227 SM1: docs/modes/run-simulation.md#enter-simulation, #ui-sketch, #safety
@@ -423,6 +424,82 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     t.bridge.emitLibraryChange({ kind: 'machine', id: 'm', change: 'updated', revision: 2 })
     await waitFor(() => expect(nav.queryByRole('alert')).toBeNull())
     expect(t.callsOf('run.settings.check').at(-1)).toMatchObject({ planId: expect.any(String) })
+  })
+
+  // Hardening DF611 (user 2026-12-11): "'Settings differ' didn't go away after updating the machine
+  // in the plan & rebuilding it. Reconnecting did help." The library change re-asked the check while
+  // the plan's copy was still the old one; the copy's update itself (Apply, or the plan's "library
+  // changed" update) asked nothing.
+  it.each([
+    ['a draft plan following the library on Apply', 'apply'],
+    ["the plan's copy updated from the library", 'libraryItem'],
+  ] as const)('DF611: the settings warning is checked again after %s', async (_, how) => {
+    const t = await renderRun()
+    scriptSerial(t, false)
+    await act(async () => {
+      await t.s.run('plan.machine.set', {
+        planId: t.plan().id,
+        machineLibraryItemId: t.s.machineId,
+      })
+    })
+    // the controller's $130 is 810 mm: matches once the plan's machine copy says so
+    const copyTravelX = () => {
+      const p = t.plan()
+      const copy = p.snapshots.find((x) => x.id === p.machine)!
+      return (copy.values as { travel: { x: { source: string } } }).travel.x.source
+    }
+    t.bridge.handle('run.settings.check', () => {
+      const matches = copyTravelX() === '810'
+      return ok({
+        settingsCheck: {
+          against: 'plan',
+          matches,
+          homingEnabled: true,
+          notInMachine: [],
+          differences: matches
+            ? []
+            : [{ setting: '$130', field: 'travel.x', controller: '810 mm', machine: '800 mm' }],
+        },
+      })
+    })
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
+    await t.user.click(nav.getByRole('button', { name: 'Connect' }))
+    expect(await nav.findByRole('alert')).toHaveTextContent('$130')
+    // the user fixes the library machine: the check is asked again, the plan's copy still differs
+    const item = t.s.query('library.machine.get', { id: t.s.machineId }) as { revision: number }
+    const asked = t.callsOf('run.settings.check').length
+    await act(async () => {
+      await t.s.run('library.machine.update', {
+        id: t.s.machineId,
+        revision: item.revision,
+        values: {
+          ...libraryInput(machineValues()),
+          travel: { x: '810', y: '800', z: '100' },
+        },
+      })
+      t.bridge.emitLibraryChange({
+        kind: 'machine',
+        id: t.s.machineId,
+        change: 'updated',
+        revision: item.revision + 1,
+      })
+    })
+    await waitFor(() => expect(t.callsOf('run.settings.check').length).toBeGreaterThan(asked))
+    expect(nav.getByRole('alert')).toHaveTextContent('$130')
+    // then updates the plan's copy (Apply rebuilds a draft plan with the library's machine)
+    await act(async () => {
+      if (how === 'apply') await t.s.run('project.apply', {})
+      else {
+        const p = t.plan()
+        await t.s.run('plan.libraryItem.update', { planId: p.id, snapshotId: p.machine! })
+      }
+    })
+    expect(copyTravelX()).toBe('810')
+    // the warning goes without reconnecting
+    await waitFor(() => expect(nav.queryByRole('alert')).toBeNull())
+    expect(t.callsOf('run.connection.open')).toHaveLength(1)
   })
 
   it('DF178: another plan may be chosen on the open serial connection; its copy is checked', async () => {
