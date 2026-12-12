@@ -111,6 +111,25 @@ export const chamferMessages = {
     /** A removal that dropped edge break targets (EBQ4): the undo toast's text. */
     removedWithDropped: (removed: string, dropped: readonly string[]) =>
       [removed, ...dropped].join(' · '),
+    /**
+     * EB3 Pick edges (proposal-edge-finishes.md § Pick edges mode): the inspector's toggle, the
+     * viewport banner and the hover chip of a loop ("Pocket 2 · Island 1", "Profile 1 · outline ·
+     * bottom", "Line 1 · groove · Left"; a loop another chamfer breaks names it).
+     */
+    pickEdges: 'Pick edges',
+    /** The pressed Pick edges button: ends picking (as Escape). */
+    pickFinish: 'Done',
+    pickPrompt: (name: string) => `Pick edges for ${name}`,
+    pickOnly: (face: string) => `Only edges on ${face}`,
+    pickDone: 'Esc to finish',
+    pickLoop: (name: string, extra?: string) => (extra === undefined ? name : `${name} · ${extra}`),
+    bottom: 'bottom',
+    pickTaken: (label: string, owner: string) => `${label} · ${owner}`,
+    /** Screen-reader summary of the pick: how many edges it offers and has. */
+    pickSummary: (offered: number, picked: number) =>
+      `Pick edges: ${offered} ${offered === 1 ? 'edge' : 'edges'} to pick, ${picked} picked.`,
+    /** The face inspector (EBQ5 a): one edge break with every edge on the face. */
+    chamferAll: 'Chamfer all edges',
   },
   /** DF229 HL6: the chamfer inspector's help tips, by field. */
   tips: {
@@ -160,6 +179,14 @@ export const chamferMessages = {
     addEdge: {
       what: 'Adds an earlier operation’s edge on this face.',
       more: at('several-edges'),
+    },
+    pickEdges: {
+      what: 'Click edges in the 3D view to add or remove them; Esc to finish.',
+      more: at('pick-edges'),
+    },
+    chamferAll: {
+      what: 'One chamfer on every edge of this face now; later edges are not added.',
+      more: at('pick-edges'),
     },
   } satisfies Record<string, HelpTip>,
 } as const

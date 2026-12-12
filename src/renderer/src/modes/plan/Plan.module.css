@@ -450,6 +450,16 @@
   white-space: nowrap;
 }
 
+/* EB3: an edge break's edge count ("3 edges") before the tool, never wrapped or cut */
+.opCount {
+  flex: none;
+  white-space: nowrap;
+}
+
+.opCount + .opTool::before {
+  content: '· ';
+}
+
 .opText {
   display: grid;
   min-width: 0;

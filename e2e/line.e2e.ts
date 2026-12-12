@@ -335,13 +335,22 @@ test('line: Depth → Through cuts the part off in Plan, with the cut-off warnin
   )
   await shootPanel(page, inspector, 'line-through')
 
-  // ── SL4: Chamfer from the Line's row menu; Side that stays: Right ──────────────────────────
-  const line = navigator.getByRole('button', { name: /^Line 1/ })
-  await line.click({ button: 'right' })
-  await page
-    .getByRole('menu', { name: 'Actions for Line 1' })
-    .getByRole('menuitem', { name: 'Chamfer' })
-    .click()
+  // ── SL4: a plain chamfer of the Line (by the command: since EB3 the row menu's Chamfer adds
+  // an edge break, edge-breaks.e2e.ts); Side that stays: Right ────────────────────────────────
+  await page.evaluate(async () => {
+    const api = (
+      globalThis as unknown as {
+        dfyom: { call: (n: string, a: object) => Promise<{ ok: boolean; value?: unknown }> }
+      }
+    ).dfyom
+    const list = (await api.call('design.part.list', {})).value as { parts: { id: string }[] }
+    await api.call('design.chamfer.add', {
+      partId: list.parts[0]!.id,
+      edgeOf: 'line1',
+      edgeSide: 'left',
+    })
+  })
+  await navigator.getByRole('button', { name: /^Chamfer 1/ }).click()
   await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
   const side = inspector.getByRole('radiogroup', { name: 'Side that stays' })
   await expect(side.getByRole('radio', { name: 'Left' })).toHaveAttribute('data-state', 'on')

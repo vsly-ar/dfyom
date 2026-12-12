@@ -54,6 +54,12 @@ export interface PickRequestState {
    * click on any of an operation's surfaces still picks it.
    */
   readonly byEdge?: boolean | undefined
+  /**
+   * EB3 Pick edges (proposal-edge-finishes.md § Pick edges mode): the edge break whose edges the
+   * 3D view toggles, click by click, until Escape or its toggle again (`useEdgePick`); `onPick`
+   * is not called.
+   */
+  readonly edgeBreak?: string | undefined
   /** Called with the picked surface id; pick mode then ends. */
   readonly onPick: (surface: string) => void
 }

@@ -1,0 +1,245 @@
+// Pick edges in the 3D view (proposal-edge-finishes.md EB3, § Pick edges mode): an edge break's
+// pickable loops drawn as lines on their faces (free in `--aid`, picked in `--vp-selected`, other
+// faces' dimmed, a loop another chamfer breaks dashed). The pointer snaps to the nearest loop on
+// screen within `SNAP_PX` (`loop-snap.ts`, the measure tool's reach; loops behind the part surface
+// under the pointer left out), which thickens and shows a chip with its name; a click (a press that
+// moves less than 4 px) toggles a free or picked loop. Like the measure tool it listens on the
+// canvas itself; a drag still orbits. Dimmed and taken loops are never toggled.
+// Doc: docs/conventions/ui.md#pick-edges-eb3
+import { Html, Line } from '@react-three/drei'
+import { useFrame, useThree } from '@react-three/fiber'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  Color,
+  Mesh,
+  Raycaster,
+  SRGBColorSpace,
+  Vector2,
+  Vector3,
+  type Intersection,
+  type Object3D,
+} from 'three'
+import type { Palette, Rgb } from './colours'
+import { nearestLoop, type ScreenLoop, type ScreenPoint } from './loop-snap'
+import type { Vec3 } from './mesh'
+import styles from './Viewport.module.css'
+
+/** One loop Pick edges offers. */
+export interface PickLoop {
+  readonly key: string
+  /** Part frame (mm). */
+  readonly points: readonly Vec3[]
+  readonly open: boolean
+  /** The hover chip: "Pocket 2 · rim". */
+  readonly label: string
+  /**
+   * `picked` (a target), `free`, `dimmed` (another face than the edge break's: not pickable, no
+   * hover), `taken` (another chamfer breaks it: hover shows its chip, never toggled).
+   */
+  readonly state: 'free' | 'picked' | 'dimmed' | 'taken'
+}
+
+export interface LoopPickView {
+  readonly loops: readonly PickLoop[]
+  /** A click on a free or picked loop. */
+  onToggle(key: string): void
+}
+
+/** A press that moves less than this (px) is a click (ui.md). */
+const CLICK_PX = 4
+
+const noRaycast = (): void => {}
+const colour = (c: Rgb): Color => new Color().setRGB(c[0], c[1], c[2], SRGBColorSpace)
+const p3 = (p: Vec3): [number, number, number] => [p[0], p[1], p[2]]
+
+interface Hover {
+  readonly key: string
+  readonly at: Vec3
+}
+
+export function EdgePick3d({
+  view,
+  palette,
+}: {
+  view: LoopPickView
+  palette: Palette
+}): React.JSX.Element {
+  const gl = useThree((s) => s.gl)
+  const getState = useThree((s) => s.get)
+  const invalidate = useThree((s) => s.invalidate)
+  const [hover, setHover] = useState<Hover | null>(null)
+  const latest = useRef(view)
+  useLayoutEffect(() => {
+    latest.current = view
+  })
+
+  useEffect(() => {
+    const el = gl.domElement
+    const raycaster = new Raycaster()
+    let down: { x: number; y: number } | null = null
+    const snapAt = (e: { clientX: number; clientY: number }): Hover | null => {
+      const { camera, scene, size } = getState()
+      const r = el.getBoundingClientRect()
+      const px: [number, number] = [e.clientX - r.left, e.clientY - r.top]
+      raycaster.setFromCamera(
+        new Vector2((px[0] / size.width) * 2 - 1, -(px[1] / size.height) * 2 + 1),
+        camera,
+      )
+      // the part's surface under the pointer hides the loops behind it (the measure tool's rule)
+      const hits: Intersection[] = []
+      scene.traverse((o: Object3D) => {
+        if (o instanceof Mesh && o.userData['measure'] === 'part' && o.visible)
+          Mesh.prototype.raycast.call(o, raycaster, hits)
+      })
+      const hit = hits.reduce<Intersection | undefined>(
+        (a, h) => (a === undefined || h.distance < a.distance ? h : a),
+        undefined,
+      )
+      const origin = raycaster.ray.origin
+      const dir = raycaster.ray.direction
+      const v = new Vector3()
+      const onScreen = (p: Vec3): ScreenPoint => {
+        v.set(p[0], p[1], p[2]).project(camera)
+        const depth =
+          (p[0] - origin.x) * dir.x + (p[1] - origin.y) * dir.y + (p[2] - origin.z) * dir.z
+        return [((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height, depth]
+      }
+      const loops = latest.current.loops.filter((l) => l.state !== 'dimmed')
+      const screen: ScreenLoop[] = loops.map((l) => ({
+        key: l.key,
+        open: l.open,
+        points: l.points.map(onScreen),
+      }))
+      const s = nearestLoop(px, screen, {
+        maxDepth: hit === undefined ? Infinity : hit.distance + Math.max(0.5, 0.02 * hit.distance),
+      })
+      if (s === null) return null
+      const pts = loops.find((l) => l.key === s.key)!.points
+      const a = pts[s.segment]!
+      const b = pts[(s.segment + 1) % pts.length]!
+      return {
+        key: s.key,
+        at: [0, 1, 2].map((i) => a[i]! + s.t * (b[i]! - a[i]!)) as unknown as Vec3,
+      }
+    }
+    const show = (h: Hover | null) => {
+      setHover((prev) => (prev?.key === h?.key && prev?.at === h?.at ? prev : h))
+      const state =
+        h === null ? undefined : latest.current.loops.find((l) => l.key === h.key)?.state
+      el.style.cursor = state === 'free' || state === 'picked' ? 'pointer' : ''
+      invalidate()
+    }
+    const move = (e: PointerEvent) => show(snapAt(e))
+    const press = (e: PointerEvent) => {
+      if (e.button === 0) down = { x: e.clientX, y: e.clientY }
+    }
+    const release = (e: PointerEvent) => {
+      const d = down
+      down = null
+      if (d === null || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= CLICK_PX) return
+      const h = snapAt(e)
+      const loop = h === null ? undefined : latest.current.loops.find((l) => l.key === h.key)
+      if (loop?.state === 'free' || loop?.state === 'picked') latest.current.onToggle(loop.key)
+    }
+    const leave = () => show(null)
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerdown', press)
+    el.addEventListener('pointerup', release)
+    el.addEventListener('pointerleave', leave)
+    return () => {
+      el.style.cursor = ''
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerdown', press)
+      el.removeEventListener('pointerup', release)
+      el.removeEventListener('pointerleave', leave)
+    }
+  }, [gl, getState, invalidate])
+
+  useEffect(() => invalidate(), [view, invalidate])
+  // each pickable loop's anchor on screen (its segment midpoint nearest the camera, canvas px) on
+  // the canvas as `data-pick-anchors`, for the e2e tests' clicks; rewritten as the camera moves
+  const anchorsKey = useRef('')
+  useFrame(({ camera, size, gl: renderer }) => {
+    const v = new Vector3()
+    const eye = camera.position
+    const anchors = view.loops
+      .filter((l) => l.state === 'free' || l.state === 'picked')
+      .map((l) => {
+        const n = l.points.length
+        let best: { d: number; p: Vec3 } | undefined
+        for (let i = 0; i < (l.open ? n - 1 : n); i++) {
+          const a = l.points[i]!
+          const b = l.points[(i + 1) % n]!
+          const m: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]
+          const d = Math.hypot(m[0] - eye.x, m[1] - eye.y, m[2] - eye.z)
+          if (best === undefined || d < best.d) best = { d, p: m }
+        }
+        if (best === undefined) return undefined
+        v.set(...p3(best.p)).project(camera)
+        const x = Math.round(((v.x + 1) / 2) * size.width)
+        const y = Math.round(((1 - v.y) / 2) * size.height)
+        return { label: l.label, state: l.state, x, y }
+      })
+      .filter((a) => a !== undefined)
+    const key = JSON.stringify(anchors)
+    if (key === anchorsKey.current) return
+    anchorsKey.current = key
+    renderer.domElement.dataset['pickAnchors'] = key
+  })
+  useEffect(() => {
+    const el = gl.domElement
+    return () => {
+      delete el.dataset['pickAnchors']
+    }
+  }, [gl])
+  const colours = useMemo(
+    () => ({
+      free: colour(palette.aid),
+      picked: colour(palette.selected),
+      dimmed: colour(palette.edge),
+      taken: colour(palette.edge),
+    }),
+    [palette],
+  )
+  const hovered = hover === null ? undefined : view.loops.find((l) => l.key === hover.key)
+
+  return (
+    <group userData={{ pickLoops: true }}>
+      {view.loops
+        .filter((l) => l.points.length >= 2)
+        .map((l) => {
+          const on = l.key === hovered?.key
+          const width = { free: 1.5, picked: 3, dimmed: 1, taken: 1.5 }[l.state] + (on ? 1.5 : 0)
+          return (
+            <Line
+              key={l.key}
+              points={(l.open ? l.points : [...l.points, l.points[0]!]).map(p3)}
+              color={colours[l.state]}
+              lineWidth={width}
+              transparent
+              opacity={l.state === 'dimmed' ? 0.25 : l.state === 'taken' ? 0.6 : on ? 1 : 0.9}
+              dashed={l.state === 'taken'}
+              dashSize={1}
+              gapSize={1}
+              renderOrder={on ? 5 : l.state === 'picked' ? 4 : 3}
+              raycast={noRaycast}
+            />
+          )
+        })}
+      {hover !== null && hovered !== undefined ? (
+        <Html position={p3(hover.at)} zIndexRange={[30, 20]}>
+          <div className={styles['snapAnchor']}>
+            <div
+              key={hovered.key}
+              className={styles['pickChip']}
+              data-testid="pick-edge-chip"
+              data-state={hovered.state}
+            >
+              {hovered.label}
+            </div>
+          </div>
+        </Html>
+      ) : null}
+    </group>
+  )
+}

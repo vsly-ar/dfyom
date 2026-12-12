@@ -3,7 +3,7 @@
 // arrow at the path's middle from each wall out into its side, and a pick strip along each side
 // of the groove (clicking a side picks it). Part frame, mm.
 // Doc: docs/conventions/ui.md#chamfer-inspector, docs/modes/engraved-patterns.md#implementation-sl3sl4
-import { toGeometryInput } from '../../../../core/design/geometry-input'
+import { grooveWall, toGeometryInput } from '../../../../core/design/geometry-input'
 import { toPartFrame } from '../../../../core/geometry/face'
 import { chainLength, chainPointAt } from '../../../../core/geometry/2d/measure'
 import type { Element } from '../../../../core/geometry/2d/model'
@@ -132,4 +132,61 @@ export function sideGeometry(
     arrows: { left: arrow(1), right: arrow(-1) },
     strips: { left: strip(1), right: strip(-1) },
   }
+}
+
+/** A groove's two walls (EB3 Pick edges): each a line along the groove's top (part frame). */
+export interface GrooveWalls {
+  readonly left: readonly Vec3[]
+  readonly right: readonly Vec3[]
+  readonly closed: boolean
+}
+
+const wallsCache = new WeakMap<DesignPart, Map<string, GrooveWalls | null>>()
+
+/**
+ * The walls of groove `edgeId` (a Line along one Straight / Arc, a profile `on`), sampled about
+ * every `SAMPLE_MM`, offset by its half width each side (left of the path is `left`, as
+ * `edgeSide`); undefined when it is no groove. Pick edges draws them as two pickable lines.
+ */
+export function grooveWalls(
+  part: DesignPart,
+  edgeId: string,
+  port: Region2dPort | undefined,
+): GrooveWalls | undefined {
+  const loaded = part.loaded
+  if (loaded === undefined || part.table === undefined) return undefined
+  let byOp = wallsCache.get(part)
+  if (byOp === undefined) wallsCache.set(part, (byOp = new Map()))
+  const key = `${edgeId}:${port === undefined ? 0 : 1}`
+  const hit = byOp.get(key)
+  if (hit !== undefined) return hit ?? undefined
+  let out: GrooveWalls | undefined
+  const op = loaded.part.operations.find((o) => o.id === edgeId)
+  const input = op === undefined ? undefined : toGeometryInput(loaded.part, loaded.stock, port)
+  const built =
+    input?.isOk() === true ? input.unwrap().operations.find((o) => o.id === edgeId) : undefined
+  const wall = built === undefined ? undefined : grooveWall(built, op, 0)
+  if (wall !== undefined && op !== undefined) {
+    const face = operationFace(op, loaded.stock, part.table)
+    const at = (p: Vec2): Vec3 => toPartFrame(face.frame, [p[0], p[1], face.w])
+    const chain = { elements: wall.elements }
+    const closed = wall.closed === true
+    const length = chainLength(chain)
+    if (length > 0) {
+      const n = Math.max(2, Math.ceil(length / SAMPLE_MM))
+      const left: Vec3[] = []
+      const right: Vec3[] = []
+      for (let k = 0; k <= (closed ? n - 1 : n); k++) {
+        const r = chainPointAt(chain, (length * k) / n, closed)
+        if (r.isErr()) break
+        const { point: p, tangent: t } = r.unwrap()
+        const g = wall.halfWidth
+        left.push(at([p[0] - t[1] * g, p[1] + t[0] * g]))
+        right.push(at([p[0] + t[1] * g, p[1] - t[0] * g]))
+      }
+      out = { left, right, closed }
+    }
+  }
+  byOp.set(key, out ?? null)
+  return out
 }

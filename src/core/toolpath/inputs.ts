@@ -21,6 +21,7 @@ import type { PlanOperationInput } from '../plan/inputs'
 import { derivePasses } from '../plan/passes/derive'
 import type { DerivedPass } from '../plan/passes/model'
 import { generatorOf } from '../plan/passes/registry'
+import { edgeBreakOf } from '../plan/clone-groups'
 import type { OperationKind } from '../design/part.dto'
 import type { AxisRates, ToolpathTool } from './model'
 import type { FacingRows } from './facing'
@@ -148,10 +149,14 @@ function groupRequest(
     parts.push(r)
   }
   const unmachined = parts.flatMap((p) => p.unmachined ?? [])
+  // EB3: an edge break's chamfers in shortest-travel order (nearest-neighbour start points)
+  const owner = edgeBreakOf(input.operations[0]!)
+  const nearest = owner !== undefined && input.operations.every((o) => edgeBreakOf(o) === owner)
   return Ok({
     kind: 'group',
     parts,
     operationIds: input.operations.map((o) => o.id),
+    ...(nearest ? { order: 'nearest' as const } : {}),
     ...(unmachined.length === 0 ? {} : { unmachined }),
   })
 }

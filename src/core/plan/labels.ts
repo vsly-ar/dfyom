@@ -145,6 +145,21 @@ function edgeBreakName(part: PartDTO, ops: readonly (OpDTO | undefined)[]): stri
 }
 
 /**
+ * An edge break's plan operation as its two parts (EB2, EB3): the edge break's name and its edge
+ * count ("Top chamfers", "6 edges"), so a narrow row can show the count as secondary text;
+ * undefined for any other plan operation.
+ */
+export function edgeBreakGroup(
+  part: PartDTO,
+  designOperationIds: readonly string[],
+): { readonly name: string; readonly edges: string } | undefined {
+  const ops = designOperationIds.map((id) => operationOf(part, id))
+  const name = edgeBreakName(part, ops)
+  if (name === undefined) return undefined
+  return { name, edges: `${ops.length} ${ops.length === 1 ? 'edge' : 'edges'}` }
+}
+
+/**
  * A plan operation's label: its design operation's name (owned ones default to "Hole 1 ·
  * counterbore", Clones instances to "Hole 1 · counterbore · 3"); a group repeating one operation
  * (Clones instances and their source) is "Hole 1 · drill × 6", and a group of several repeated
@@ -156,9 +171,8 @@ export function planOperationLabel(part: PartDTO, designOperationIds: readonly s
   // an id the part no longer has reads "Unknown operation", never the id (DF43, ui.md)
   const names = ops.map((o) => o?.name ?? UNKNOWN_OPERATION)
   // EB2: an edge break's group reads "Top chamfers · 6 edges"
-  const edgeBreak = edgeBreakName(part, ops)
-  if (edgeBreak !== undefined)
-    return `${edgeBreak} · ${ops.length} ${ops.length === 1 ? 'edge' : 'edges'}`
+  const group = edgeBreakGroup(part, designOperationIds)
+  if (group !== undefined) return `${group.name} · ${group.edges}`
   if (ops.length < 2 || ops.some((o) => o === undefined)) return names.join(', ')
   const counts = new Map<string, number>()
   for (const o of ops) {

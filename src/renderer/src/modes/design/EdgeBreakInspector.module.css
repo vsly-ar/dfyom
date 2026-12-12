@@ -36,3 +36,19 @@
 .notCut > :first-child {
   opacity: 0.6;
 }
+
+/* EB3 Pick edges: the toggle (Done while picking) and its (i), above Add operation */
+.pickRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pick {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+}
+
+.pick[aria-pressed='true'] {
+  border-color: var(--accent-border);
+}

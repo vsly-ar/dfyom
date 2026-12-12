@@ -455,6 +455,21 @@ export function edgeLoops(
   }
 }
 
+/**
+ * EB3 Pick edges: the bottom edge of a through pocket or profile (E4b, on the opposite face), its
+ * shape loops at the opposite stock face as `operationOutline` draws them. Part frame.
+ */
+export function bottomEdgeLoops(
+  op: Operation,
+  stock: Stock,
+  table: SurfaceTable,
+  ctx?: ShapeContext,
+): OutlineLoop[] {
+  if (op.kind !== 'pocket' && op.kind !== 'profile') return []
+  const face = operationFace(op, stock, table)
+  return place(face, shapeLoops(op.shape, -face.local.thickness, ctx))
+}
+
 const place = (face: OperationFace, loops: OutlineLoop[]): OutlineLoop[] =>
   loops.map((l) => {
     const out = l.map((p) => toPartFrame(face.frame, p))

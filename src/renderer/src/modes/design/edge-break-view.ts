@@ -9,7 +9,13 @@ import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import { chamferMessages } from '../../messages/chamfer'
-import { bottomEdgeFaceDto, edgeLabel, isChamferEdge, isWallEdge } from './chamfer-view'
+import {
+  bottomEdgeFaceDto,
+  edgeLabel,
+  edgeSideNames,
+  isChamferEdge,
+  isWallEdge,
+} from './chamfer-view'
 import { itemName } from './model'
 
 type ChamferDTO = Extract<OperationDTO, { kind: 'chamfer' }>
@@ -59,7 +65,18 @@ export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem):
     return {
       n: t.n,
       edgeOf: t.edgeOf,
-      label: edge === undefined ? itemName(part, t.edgeOf) : edgeLabel(edge, units),
+      label:
+        edge === undefined
+          ? itemName(part, t.edgeOf)
+          : t.edgeSide === undefined
+            ? edgeLabel(edge, units)
+            : // EB3: a groove's wall, "Line 1 · groove · Left"
+              chamferMessages.edgeBreak.pickLoop(
+                edgeLabel(edge, units),
+                (edgeSideNames(part, edge) === 'loop'
+                  ? chamferMessages.edgeSidesLoop
+                  : chamferMessages.edgeSides)[t.edgeSide],
+              ),
       chamferId: part.operations.some((o) => o.id === chamferId) ? chamferId : undefined,
     }
   })
