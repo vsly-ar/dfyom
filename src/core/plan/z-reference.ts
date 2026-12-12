@@ -8,6 +8,7 @@
  */
 import { localStock, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
+import { portMemo } from '../geometry/2d/traps'
 import { line, regionArea, signedArea, type Region } from '../geometry/2d/model'
 import { cutOffPieces, type CutOffPiece } from '../geometry/cut-off'
 import { keptSide } from './workholding/held'
@@ -102,7 +103,8 @@ export interface ZRefOutline {
   readonly grid: number
 }
 
-const memo = new WeakMap<LoadedPlan, Map<Region2dPort, readonly ToolRunZRef[]>>()
+// per plan and port; DF631: never a value made through a 2D-library trap
+const memo = portMemo<LoadedPlan, readonly ToolRunZRef[]>()
 
 /**
  * The Z reference of every tool run of the plan, in machining order. Needs the 2D port (flat
@@ -110,14 +112,7 @@ const memo = new WeakMap<LoadedPlan, Map<Region2dPort, readonly ToolRunZRef[]>>(
  */
 export function planZReferences(plan: LoadedPlan, port?: Region2dPort): readonly ToolRunZRef[] {
   if (port === undefined) return []
-  let byPort = memo.get(plan)
-  if (byPort === undefined) memo.set(plan, (byPort = new Map()))
-  let out = byPort.get(port)
-  if (out === undefined) {
-    out = compute(plan, port)
-    byPort.set(port, out)
-  }
-  return out
+  return memo(plan, port, () => compute(plan, port))
 }
 
 /** The `plan.zRef` findings of every tool run, plus `inert` for stored choices off a run start. */

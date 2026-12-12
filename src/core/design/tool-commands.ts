@@ -20,6 +20,7 @@ import {
   type QueryDef,
 } from '../commands/define'
 import type { Region2dPort } from '../geometry/2d/port'
+import { keepable, trapCount } from '../geometry/2d/traps'
 import type { DfmWarning } from '../geometry/model'
 import type { LibraryItem } from '../library/library-item'
 import { deepEqual, refreshSnapshot, Snapshot } from '../library/snapshot'
@@ -589,10 +590,13 @@ function rechoices(doc: ProjectDoc, services: CommandContext['services']): reado
     })),
   )
   let changes: readonly ToolChange[] = []
+  const before = trapCount(services.region2d)
   if (all.length > 0)
     produce(doc, (draft) => {
       changes = autoChooseTools(draft, all, dryContext(services)).unwrapOr([])
     })
+  // DF631: never a dry run made through a 2D-library trap
+  if (!keepable(services.region2d, before)) return changes
   rechoiceCache.set(doc.parts, {
     snapshots: doc.snapshots,
     library,

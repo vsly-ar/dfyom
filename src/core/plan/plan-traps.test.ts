@@ -15,6 +15,10 @@ import { planOperationInputs, type PlanOperationInput } from './inputs'
 import { roughingTool } from './passes/rough-tool'
 import { loadPlan } from './plan'
 import { opsOf, planSetup } from './plan.fixture'
+import { rect } from '../geometry/2d/testing/fixtures'
+import { planFaceWaste } from './through'
+import { geometry as heldGeometry } from './workholding/held'
+import { planZReferences } from './z-reference'
 
 const region2d = nodeRegion2d()
 
@@ -117,5 +121,41 @@ describe('DF630: plan helpers pass a 2D-library trap on', () => {
     // the library recovered: the findings as before
     t.trapIf(undefined)
     expect(s.query('plan.warning.list', { planId })).toEqual(clean)
+  })
+})
+
+describe('DF631: plan memos keep nothing read through a 2D-library trap', () => {
+  it('the part geometry, Z references and face waste of a loaded plan', async () => {
+    const { s, planId } = await namedShapes()
+    const plan = expectOk(loadPlan(s.d.doc, planId, 'test'))
+    // a fresh port: its shape and part-geometry caches empty, so the memos' values call it
+    const t = trappingRegion2d()
+    // the same plan in its own document (a loaded plan is memoised per record)
+    const other = await namedShapes()
+    const fresh = expectOk(loadPlan(other.s.d.doc, other.planId, 'test'))
+    // inside the through profile's bounds, outside its cross: waste (a boolean with the part)
+    const probe = expectOk(region2d.normalise([rect(12, 6, 6, 6)]))
+    const want = {
+      geometry: heldGeometry(fresh, region2d),
+      zRefs: planZReferences(fresh, region2d).length,
+      waste: planFaceWaste(fresh, '+z', region2d)?.holds(probe),
+    }
+    expect(want.geometry).not.toBeNull()
+    expect(want.zRefs).toBeGreaterThan(0)
+    expect(want.waste).toBe(true)
+    t.trapIf(() => true)
+    expect(heldGeometry(plan, t.port)).toBeNull()
+    expect(planZReferences(plan, t.port)).toEqual([])
+    expect(t.port.traps()).toBeGreaterThan(0)
+    // the library recovered: the same plan reads the values a healthy port gives
+    t.trapIf(undefined)
+    expect(heldGeometry(plan, t.port)).toEqual(want.geometry)
+    expect(planZReferences(plan, t.port).length).toBe(want.zRefs)
+    // the face waste the plan keeps (its part region built on the first `holds`)
+    const waste = planFaceWaste(plan, '+z', t.port)!
+    t.trapIf(() => true)
+    expect(waste.holds(probe)).toBe(false)
+    t.trapIf(undefined)
+    expect(waste.holds(probe)).toBe(true)
   })
 })

@@ -19,7 +19,7 @@ import {
   type Region,
 } from './2d/model'
 import type { Region2dPort } from './2d/port'
-import { keepable, trapCount } from './2d/traps'
+import { keepable, keepUnlessTrapped, trapCount } from './2d/traps'
 import { translateRegion } from './2d/place'
 import { findRestMaterial, type RestPiece } from './2d/rest-material'
 import type { OperationGeometry, StockGeometry, Vec2 } from './model'
@@ -217,20 +217,24 @@ function openMeasure(
     rest(r: number) {
       const known = restMemo.get(r)
       if (known !== undefined) return known
-      // H1 slot rule: slots as wide as the tool are cut along their centre line, nothing left
-      const { region } = slotSplit(pocketRegion(op).region, 2 * (r + FIT_SLACK), 0, face)
-      const pieces = (
-        region.pieces.length === 0
-          ? Ok([])
-          : openRegion(port, region, face, openReach(r, 0)).andThen((open) =>
-              findRestMaterial(port, open, r),
-            )
+      return keepUnlessTrapped(
+        port,
+        () => {
+          // H1 slot rule: slots as wide as the tool are cut along their centre line, nothing left
+          const { region } = slotSplit(pocketRegion(op).region, 2 * (r + FIT_SLACK), 0, face)
+          return (
+            region.pieces.length === 0
+              ? Ok([])
+              : openRegion(port, region, face, openReach(r, 0)).andThen((open) =>
+                  findRestMaterial(port, open, r),
+                )
+          )
+            .unwrapOr([])
+            .filter((p) => inFace(p.at))
+            .map((p): RestPiece => ({ area: p.area, at: [p.at[0] - cu, p.at[1] - cv] }))
+        },
+        (pieces) => restMemo.set(r, pieces),
       )
-        .unwrapOr([])
-        .filter((p) => inFace(p.at))
-        .map((p): RestPiece => ({ area: p.area, at: [p.at[0] - cu, p.at[1] - cv] }))
-      restMemo.set(r, pieces)
-      return pieces
     },
   }
 }
@@ -339,21 +343,31 @@ function grouped(
     smallestCornerRadius: corners.reduce((m, c) => Math.min(m, c.radius), Infinity),
     bounds,
     fits: (r) => measures.some(({ m }) => m.fits(r)),
-    narrowest: () => (narrow ??= Math.max(...measures.map(({ m }) => m.narrowest()))),
+    narrowest: () =>
+      narrow ??
+      keepUnlessTrapped(
+        port,
+        () => Math.max(...measures.map(({ m }) => m.narrowest())),
+        (n) => (narrow = n),
+      ),
     rest(r) {
       const known = restMemo.get(r)
       if (known !== undefined) return known
-      const pieces = measures
-        .flatMap(({ m, at }) =>
-          m
-            .rest(r)
-            .flatMap((p) =>
-              at.map((o): RestPiece => ({ area: p.area, at: [p.at[0] + o[0], p.at[1] + o[1]] })),
-            ),
-        )
-        .sort((x, y) => y.area - x.area)
-      restMemo.set(r, pieces)
-      return pieces
+      return keepUnlessTrapped(
+        port,
+        () =>
+          measures
+            .flatMap(({ m, at }) =>
+              m.rest(r).flatMap((p) =>
+                at.map((o): RestPiece => ({
+                  area: p.area,
+                  at: [p.at[0] + o[0], p.at[1] + o[1]],
+                })),
+              ),
+            )
+            .sort((x, y) => y.area - x.area),
+        (pieces) => restMemo.set(r, pieces),
+      )
     },
   }
 }
@@ -373,9 +387,13 @@ function build(port: Region2dPort, side: CutSide, region: Region): ShapeMeasure 
   let narrow: number | undefined
   /** The region offset inward by r (the tool-centre region), shared by `fits` and `rest`. */
   const inset = (r: number): AppResult<Region> => {
-    let known = insets.get(r)
-    if (known === undefined) insets.set(r, (known = port.offset(region, r)))
-    return known
+    const known = insets.get(r)
+    if (known !== undefined) return known
+    return keepUnlessTrapped(
+      port,
+      () => port.offset(region, r),
+      (inner) => insets.set(r, inner),
+    )
   }
   const fits = (r: number): boolean => {
     if (side === 'outside') return true
@@ -405,24 +423,35 @@ function build(port: Region2dPort, side: CutSide, region: Region): ShapeMeasure 
     narrowest() {
       if (narrow !== undefined) return narrow
       if (side === 'outside') return (narrow = Infinity)
-      // the inradius lies below half the smaller side of the bounds; bisect on `fits`
-      let lo = 0
-      let hi = Math.min(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1]) / 2
-      while (hi - lo > NARROWEST_PRECISION / 2) {
-        const mid = (lo + hi) / 2
-        if (fits(mid)) lo = mid
-        else hi = mid
-      }
-      return (narrow = lo + hi)
+      return keepUnlessTrapped(
+        port,
+        () => {
+          // the inradius lies below half the smaller side of the bounds; bisect on `fits`
+          let lo = 0
+          let hi = Math.min(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1]) / 2
+          while (hi - lo > NARROWEST_PRECISION / 2) {
+            const mid = (lo + hi) / 2
+            if (fits(mid)) lo = mid
+            else hi = mid
+          }
+          return lo + hi
+        },
+        (n) => (narrow = n),
+      )
     },
     rest(r: number) {
       const known = restMemo.get(r)
       if (known !== undefined) return known
-      const pieces = restRegion(r)
-        .andThen((cut) => findRestMaterial(port, cut, r, side === 'outside' ? undefined : inset(r)))
-        .unwrapOr([])
-      restMemo.set(r, pieces)
-      return pieces
+      return keepUnlessTrapped(
+        port,
+        () =>
+          restRegion(r)
+            .andThen((cut) =>
+              findRestMaterial(port, cut, r, side === 'outside' ? undefined : inset(r)),
+            )
+            .unwrapOr([]),
+        (pieces) => restMemo.set(r, pieces),
+      )
     },
   }
 }

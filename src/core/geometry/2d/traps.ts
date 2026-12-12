@@ -31,6 +31,45 @@ export const keepable = (port: Region2dPort | undefined, before: number): boolea
   trapCount(port) === before
 
 /**
+ * `compute()`, handed to `keep` only when the port did not trap during it (`keepable`): how a
+ * memo stores a value whose computation may call the 2D port (DF631). Every memo or cache in
+ * `src/core` whose value the port may have touched stores it through this (or `portMemo`).
+ */
+export function keepUnlessTrapped<V>(
+  port: Region2dPort | undefined,
+  compute: () => V,
+  keep: (value: V) => void,
+): V {
+  const before = trapCount(port)
+  const value = compute()
+  if (keepable(port, before)) keep(value)
+  return value
+}
+
+/**
+ * A memo by an object (held weakly), the port and a string, that keeps no value computed during
+ * a trap of the port (`keepUnlessTrapped`, DF631): `memo(key, port, compute)` answers the kept
+ * value, else `compute()`'s. `sub` splits one object's values (a setup id, a frame).
+ */
+export function portMemo<K extends object, V>(): (
+  key: K,
+  port: Region2dPort | undefined,
+  compute: () => V,
+  sub?: string,
+) => V {
+  const byKey = new WeakMap<K, Map<Region2dPort | undefined, Map<string, V>>>()
+  return (key, port, compute, sub = '') => {
+    let byPort = byKey.get(key)
+    if (byPort === undefined) byKey.set(key, (byPort = new Map()))
+    let bySub = byPort.get(port)
+    if (bySub === undefined) byPort.set(port, (bySub = new Map()))
+    if (bySub.has(sub)) return bySub.get(sub)!
+    const into = bySub
+    return keepUnlessTrapped(port, compute, (v) => into.set(sub, v))
+  }
+}
+
+/**
  * `run`, failed with a `trap` error when the port trapped during it (twice on one call) and the
  * run did not already fail with it: a fallback somewhere swallowed the trap, so the result may
  * differ from the one without it.

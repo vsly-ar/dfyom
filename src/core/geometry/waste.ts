@@ -17,6 +17,7 @@ import { localStock } from './face'
 import { closestOnChains, regionContains } from './2d/measure'
 import { regionArea, reverseLoop, signedArea, type Loop, type Region } from './2d/model'
 import type { Region2dPort } from './2d/port'
+import { keepable, trapCount } from './2d/traps'
 import { Ok, type AppResult } from '../../shared/result'
 import type { OperationGeometry, StockGeometry, Vec2 } from './model'
 import { profileChain } from './outline'
@@ -82,6 +83,7 @@ export function faceWaste(
   const partRegion = (): Region | null => {
     if (part !== undefined) return part
     if (port === undefined) return (part = null)
+    const before = trapCount(port)
     const local = localStock(direction, stock)
     const fold = (
       start: AppResult<Region>,
@@ -102,7 +104,10 @@ export function faceWaste(
       slugs.flatMap((s) => s.nested),
       (a, b) => port.union(a, b),
     )
-    return (part = result.mapOr(null, (r) => r))
+    const out = result.mapOr(null, (r) => r)
+    // DF631: the FaceWaste outlives the run (plan memos): never a region made through a trap
+    if (keepable(port, before)) part = out
+    return out
   }
   return {
     covers: (p, c) => {

@@ -14,6 +14,7 @@ import type { Issue, IssuePath } from '../../../shared/errors/app-error'
 import { parseWith } from '../../../shared/parse'
 import { collect, fail, None, Ok, Some, type AppResult, type Option } from '../../../shared/result'
 import type { Region2dPort } from '../../geometry/2d/port'
+import { keepUnlessTrapped } from '../../geometry/2d/traps'
 import {
   faceToFace,
   localStock,
@@ -912,8 +913,14 @@ const websAt = new WeakMap<WebInput, Map<number, PatternWeb | undefined>>()
 function webAt(port: Region2dPort, input: WebInput, limit: number): PatternWeb | undefined {
   let byLimit = websAt.get(input)
   if (byLimit === undefined) websAt.set(input, (byLimit = new Map()))
-  if (!byLimit.has(limit)) byLimit.set(limit, patternWeb(port, input, limit))
-  return byLimit.get(limit)
+  if (byLimit.has(limit)) return byLimit.get(limit)
+  const into = byLimit
+  // DF631: never a web measured through a 2D-library trap
+  return keepUnlessTrapped(
+    port,
+    () => patternWeb(port, input, limit),
+    (w) => into.set(limit, w),
+  )
 }
 
 /**

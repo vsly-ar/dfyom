@@ -26,6 +26,7 @@ import {
 import type { Solid, SolidMesh, SolidPort } from './solid-port'
 import { noSteps, type Steps } from '../workers/steps'
 import type { Region2dPort } from './2d/port'
+import { keepable, trapCount } from './2d/traps'
 import { operationKey, type OperationCache } from './operation-cache'
 
 /** Plain data, transferable to the renderer (typed-array buffers are transferred). */
@@ -146,10 +147,12 @@ export function evaluatePart(
     if ((op.kind === 'pocket' || op.kind === 'profile') && op.roughing === true) continue
     const fresh = () => operationSolids(op, input.stock, context)
     const key = cache === undefined ? undefined : operationKey(op, input.stock)
-    const r = key === undefined ? fresh() : cache!.solids(key, fresh)
+    const before = trapCount(region2d)
+    const r = key === undefined ? fresh() : cache!.solids(key, fresh, region2d)
     if (r.isErr()) return Err(r.unwrapErr().withContext(WHERE))
     ops.push(r.unwrap())
-    if (key !== undefined) keys.set(r.unwrap(), key)
+    // DF631: a build through a 2D-library trap keys no kept solid either
+    if (key !== undefined && keepable(region2d, before)) keys.set(r.unwrap(), key)
   }
 
   // manifold-3d evaluates booleans lazily: `status()` forces each stage, so the work lands

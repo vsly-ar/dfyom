@@ -8,6 +8,8 @@
 import { Ok, type AppResult } from '../../shared/result'
 import type { OperationGeometry, StockGeometry } from './model'
 import type { OperationSolids, PlacedMesh } from './operations'
+import type { Region2dPort } from './2d/port'
+import { keepUnlessTrapped } from './2d/traps'
 
 /** Numbers held by the cache at most (positions, triangles, faces): ≈ 32 MB. */
 export const OPERATION_CACHE_NUMBERS = 2 ** 22
@@ -36,8 +38,15 @@ export class OperationCache {
 
   constructor(private readonly capacity = OPERATION_CACHE_NUMBERS) {}
 
-  /** The cached solids for `key` (`operationKey`), else `build()`'s result (kept when `Ok`). */
-  solids(key: string, build: () => AppResult<OperationSolids>): AppResult<OperationSolids> {
+  /**
+   * The cached solids for `key` (`operationKey`), else `build()`'s result (kept when `Ok` and
+   * `port`, the 2D port the build reads, did not trap meanwhile: DF631).
+   */
+  solids(
+    key: string,
+    build: () => AppResult<OperationSolids>,
+    port?: Region2dPort,
+  ): AppResult<OperationSolids> {
     const hit = this.entries.get(key)
     if (hit !== undefined) {
       // most recently used last
@@ -45,9 +54,9 @@ export class OperationCache {
       this.entries.set(key, hit)
       return Ok(hit.solids)
     }
-    const built = build()
-    if (built.isOk()) this.keep(key, built.unwrap())
-    return built
+    return keepUnlessTrapped(port, build, (built) => {
+      if (built.isOk()) this.keep(key, built.unwrap())
+    })
   }
 
   /** Entries held (for tests). */
