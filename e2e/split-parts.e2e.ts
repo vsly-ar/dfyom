@@ -445,7 +445,7 @@ test('edge chamfer: Chamfer on the enclosure outline from its row menu, planned 
   const start = page.getByRole('dialog', { name: 'Plan the part' })
   await start.getByRole('button', { name: 'Create plan' }).click()
   await expect(start).toBeHidden()
-  const planned = navigator.getByRole('button', { name: /^Chamfer 1 · 1 edge\s*Chamfer 6/ })
+  const planned = navigator.getByRole('button', { name: /^Chamfer 1 · 1 edge[\s·]*Chamfer 6/ })
   await expect(planned).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
