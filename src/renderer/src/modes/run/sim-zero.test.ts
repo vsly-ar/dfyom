@@ -6,6 +6,7 @@ import {
   ON_STOCK_TOLERANCE,
   atCorner,
   cornerValues,
+  simFrameKey,
   zeroOnStock,
 } from './sim-zero'
 
@@ -20,6 +21,16 @@ describe('Zero at stock corner', () => {
     expect(atCorner([-280 + AT_CORNER_TOLERANCE / 2, -190, -40], c)).toBe(true)
     expect(atCorner([-280, -190, -39.9], c)).toBe(false)
     expect(atCorner([0, 0, 0], c)).toBe(false)
+  })
+
+  it('DF638: the framing key changes with each new zero off the corner, not with float dust', () => {
+    const c = [-280, -190, -40] as const
+    expect(simFrameKey(c, c)).toBe('corner')
+    const a = simFrameKey([-10, -180, -40], c)
+    expect(a).not.toBe('corner')
+    expect(simFrameKey([-270, -180, -40], c)).not.toBe(a)
+    expect(simFrameKey([-10 + 1e-7, -180, -40], c)).toBe(a)
+    expect(simFrameKey([-10, -180, -40], undefined)).toBe(a)
   })
 
   it('DF584: G54 on the laid stock: inside its box, faces included; the home corner is off it', () => {

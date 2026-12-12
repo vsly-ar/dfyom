@@ -1033,7 +1033,7 @@ p.endNote {
 /* Dialog content */
 .facts {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--space-1) var(--space-3);
   margin: 0;
 }
@@ -1044,6 +1044,20 @@ p.endNote {
 
 .facts dd {
   margin: 0;
+}
+
+/* DF639: Start run?'s Placement row: the drift chips and their (i) (wrapping), then the button
+   right-aligned across both columns (the values' column is narrow beside the long labels) */
+.preflightPlacement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.preflightPlacementAction {
+  grid-column: 1 / -1;
+  justify-self: end;
 }
 
 .findings,

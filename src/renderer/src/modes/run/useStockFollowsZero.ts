@@ -12,7 +12,9 @@
 // e2e's X-then-Y into two moves, and Undo restored only the second's start).
 // Only where plan.setup.update may edit the placement (draft, settled design; SQ5) and not on a
 // tile copy: elsewhere the stock line's comparison stays as it was. No loop: a placement change
-// never sets a zero; only a zero this window set moves the placement.
+// never sets a zero; only a zero this window set moves the placement. Hardening DF638: the chip
+// goes once the setup's placement leaves the one its move left by any route (⌘Z, Save, Plan), not
+// only by its own Undo (`chipOutdated`).
 // Doc: docs/modes/stock-placement.md#the-stock-follows-the-zero-df620
 import { useEffect, useRef } from 'react'
 import { PLACE_FROM_ZERO } from '../../../../core/run/place-from-zero'
@@ -82,6 +84,27 @@ export async function followZero(
 const samePlacement = (a: StockMoved['before'], b: StockMoved['before']): boolean =>
   a?.x === b?.x && a?.y === b?.y
 
+/** Within this (mm) a placement read back from the document is the move's. */
+const SAME_MM = 0.0005
+
+/**
+ * DF638: the chip's move against the setup's placement in the document now: `'shown'` while it
+ * is the one the move left, `'other'` once it differs (undone or edited elsewhere), `'gone'` when
+ * the plan or the setup is. A placement not yet the move's right after it may be the document
+ * catching up: the caller drops the chip only after it saw `'shown'` once.
+ */
+export function chipPlacement(
+  moved: StockMoved,
+  doc: ProjectDoc | undefined,
+): 'shown' | 'other' | 'gone' {
+  const setup = doc?.plans[moved.planId]?.setups.find((s) => s.id === moved.setupId)
+  if (setup === undefined) return 'gone'
+  const p = setup.placement
+  const near = (a: number | undefined, b: number | undefined) =>
+    a === undefined || b === undefined ? a === b : Math.abs(a - b) < SAME_MM
+  return near(p?.x, moved.after.x) && near(p?.y, moved.after.y) ? 'shown' : 'other'
+}
+
 /** The chip's Undo: the placement before the move (absent axes cleared), then the toolpaths. */
 export async function undoStockMove(
   bridge: PreloadApi,
@@ -109,13 +132,34 @@ export function useStockFollowsZero(): void {
   const doc = useRef<ProjectDoc | undefined>(undefined)
   doc.current = replica.status === 'open' ? replica.doc : undefined
   const zeroed = useRun((s) => s.zeroed)
+  // DF638: the chip goes once its placement changed by any route (seen as the move's first);
+  // not while a move runs (its own change lands before its chip, which may join this one)
+  const moved = useRun((s) => s.stockMoved)
+  const seen = useRef(new WeakSet<StockMoved>())
+  const moving = useRef(0)
+  const sweep = useRef(() => {})
+  sweep.current = () => {
+    const chip = store.getState().stockMoved
+    if (chip === undefined || moving.current > 0) return
+    const placed = chipPlacement(chip, doc.current)
+    if (placed === 'shown') seen.current.add(chip)
+    else if (placed === 'gone' || seen.current.has(chip)) store.getState().setStockMoved(undefined)
+  }
+  const placed = moved === undefined ? 'gone' : chipPlacement(moved, doc.current)
+  useEffect(() => sweep.current(), [moved, placed])
   const pending = useRef<{ next: ZeroedXY; timer: ReturnType<typeof setTimeout> }>(undefined)
   // DF627: one move at a time, in the order of the zeros (a move reads the chip the last one set)
   const chain = useRef<Promise<unknown>>(Promise.resolve())
   useEffect(() => {
     if (zeroed === undefined) return
     const follow = (z: ZeroedXY) => {
-      const run = chain.current.then(() => followZero(bridge, store, doc.current, z))
+      moving.current++
+      const run = chain.current
+        .then(() => followZero(bridge, store, doc.current, z))
+        .finally(() => {
+          moving.current--
+          sweep.current()
+        })
       // a failed move (the bridge gone with the window) does not stop the next one
       chain.current = run.catch(() => false)
     }

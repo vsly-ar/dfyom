@@ -7,7 +7,7 @@
 // (docs/modes/run-layout.md#42-run-inventory). DF198 BH5: a drift names the bed bolts it brings
 // closer to the cut (docs/modes/bed-hole-pattern.md#4-bolts-on-the-holes-as-obstacles).
 // Hardening DF620/DF621: after X/Y zero moved the placement (useStockFollowsZero), the chip
-// "Stock moved" (its sentence behind (i)) with Undo, and once the stock sits where planned the
+// "Placement moved" (DF638; its sentence behind (i)) with Undo, and once the stock sits where planned the
 // setup's reach and travel findings by title (`plan.machine`: outsideReach, zeroOutsideReach,
 // travel, workArea), so a cut past the travel shows here before Start.
 // Doc: docs/modes/stock-placement.md#ui-sketch, #the-stock-follows-the-zero-df620
@@ -22,7 +22,7 @@ import { Button, ErrorMessage, Icon, Info, LabelInfo, StatusChip, Tooltip } from
 import { formatLength } from './machine-state'
 import { PlanChecksList, setupFindings, usePlanFindings } from './PlanChecks'
 import { useRun, useRunStore } from './run-store'
-import { undoStockMove } from './useStockFollowsZero'
+import { regenerateToolpaths, undoStockMove } from './useStockFollowsZero'
 import { useStockCorner, type RunStockCorner } from './useStockCorner'
 import styles from './Run.module.css'
 
@@ -84,6 +84,64 @@ export function StockCornerLine({ units }: { units: UnitSystem }): React.JSX.Ele
         return r.ok ? undefined : r.error
       }}
     />
+  )
+}
+
+/**
+ * Hardening DF639 (UX audit 2026-12-12 M2): Start run?'s "Placement" row (a `dt`/`dd` pair of its
+ * facts) while the setup's placement and the zero disagree: the drift chips and "Use the current
+ * zero" (the stock line's Save, then the toolpaths again so the plan checks read it); nothing
+ * while they agree, before X/Y zero, or when the plan is not editable (the stock line says so).
+ */
+export function PreflightPlacementRow({ units }: { units: UnitSystem }): React.JSX.Element | null {
+  const sc = useStockCorner()
+  const call = useCall()
+  const { bridge } = useShell()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
+  if (sc === undefined || sc.drift.length === 0) return null
+  const unit = runMessages.dro.units[units]
+  const L = (mm: number) => formatLength(mm, units)
+  const use = async () => {
+    setBusy(true)
+    const r = await call('plan.setup.update', {
+      planId: sc.plan.id,
+      setupId: sc.setup.id,
+      placement: { x: `${sc.corner.x} mm`, y: `${sc.corner.y} mm` },
+    })
+    setFailed(r.ok ? undefined : r.error)
+    if (r.ok) await regenerateToolpaths(bridge, sc.plan.id)
+    setBusy(false)
+  }
+  return (
+    <>
+      <dt>{m.preflightRow}</dt>
+      <dd className={styles['preflightPlacement']} data-preflight-placement="">
+        {sc.drift.map((d) => (
+          <StatusChip key={d.axis} tone="warning">
+            {m.driftShort(d.axis, L(Math.abs(d.by)), unit)}
+          </StatusChip>
+        ))}
+        <Info label={runMessages.about(m.preflightRow)} align="start">
+          {runTip('stockCorner', m.info.preflight)}
+        </Info>
+      </dd>
+      {sc.editable ? (
+        <dd className={styles['preflightPlacementAction']} data-preflight-placement-action="">
+          <Tooltip content={m.useZero} line={m.useZeroLine} side="top">
+            <Button
+              size="sm"
+              icon={<Icon name="work-zero" />}
+              disabled={busy}
+              onClick={() => void use()}
+            >
+              {m.useZero}
+            </Button>
+          </Tooltip>
+          {failed === undefined ? null : <ErrorMessage error={failed} />}
+        </dd>
+      ) : null}
+    </>
   )
 }
 

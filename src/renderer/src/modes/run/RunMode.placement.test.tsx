@@ -24,7 +24,7 @@ describe('Run mode: the stock follows the zero (DF620, DF621)', () => {
     await t.user.click(screen.getByRole('button', { name: 'Set X zero' }))
     await waitFor(() => expect(t.plan().setups[0]!.placement).toEqual({ x: 790 }))
     const stock = await screen.findByRole('region', { name: 'Stock on the machine' })
-    await within(stock).findByText('Stock moved')
+    await within(stock).findByText('Placement moved')
     await t.user.click(screen.getByRole('button', { name: 'Set Y zero' }))
     await waitFor(() => expect(t.plan().setups[0]!.placement).toEqual({ x: 790, y: 10 }))
     expect(t.callsOf(PLACE_FROM_ZERO)).toEqual([
@@ -32,7 +32,7 @@ describe('Run mode: the stock follows the zero (DF620, DF621)', () => {
       expect.objectContaining({ axes: ['y'], workZero: [-10, -790], travelMin: [-800, -800] }),
     ])
     await waitFor(() => expect(t.callsOf('plan.toolpath.generate')).toHaveLength(2))
-    expect(within(stock).getAllByText('Stock moved')).toHaveLength(1)
+    expect(within(stock).getAllByText('Placement moved')).toHaveLength(1)
     // the cut runs past the X reach there: listed before Start (no Start run? opened)
     const checks = await waitFor(() => {
       const el = stock.querySelector('[data-stock-reach-checks]')
@@ -49,7 +49,78 @@ describe('Run mode: the stock follows the zero (DF620, DF621)', () => {
     await waitFor(() =>
       expect(t.callsOf('plan.toolpath.generate').length).toBeGreaterThan(generated),
     )
-    expect(within(stock).queryByText('Stock moved')).toBeNull()
+    expect(within(stock).queryByText('Placement moved')).toBeNull()
+  })
+
+  it('DF638: an undo outside the chip (⌘Z, history.undo) takes the chip away too', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    t.machine.push({ envelope: ENVELOPE, mpos: [-10, -790, -50] })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    await t.user.click(screen.getByRole('button', { name: 'Set X zero' }))
+    await waitFor(() => expect(t.plan().setups[0]!.placement).toEqual({ x: 790 }))
+    const stock = await screen.findByRole('region', { name: 'Stock on the machine' })
+    await within(stock).findByText('Placement moved')
+    await waitFor(() => expect(t.callsOf('plan.toolpath.generate')).toHaveLength(1))
+    await t.s.run('history.undo', {})
+    await waitFor(() => expect(t.plan().setups[0]!.placement).toBeUndefined())
+    await waitFor(() => expect(within(stock).queryByText('Placement moved')).toBeNull())
+    expect(within(stock).queryByRole('button', { name: 'Undo' })).toBeNull()
+  })
+
+  it('DF639: Start run? after a mismatched zero: the cause by title, the outline unknown, "Use the current zero"', async () => {
+    const t = await renderRun({ plate: '10' })
+    await connectAndHome(t)
+    t.machine.push({ envelope: ENVELOPE, mpos: [-10, -790, -50] })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    await t.user.click(screen.getByRole('button', { name: 'Set X zero' }))
+    await waitFor(() => expect(t.plan().setups[0]!.placement).toEqual({ x: 790 }))
+    await waitFor(() => expect(t.callsOf('plan.toolpath.generate')).toHaveLength(1))
+    // the plan placed elsewhere since (Plan, an agent): 690 mm off the corner at this zero
+    await t.s.run('plan.setup.update', {
+      planId: t.plan().id,
+      setupId: t.plan().setups[0]!.id,
+      placement: { x: '100 mm' },
+    })
+    // the export refuses the cut past the reach at the placement (plan-export.ts DF255)
+    t.bridge.handle('run.job.check', () => ({
+      ok: false,
+      error: {
+        code: 'plan.check',
+        message: 'Pocket 1: the cut runs 12 mm past the X reach',
+        issues: [
+          {
+            path: ['op1'],
+            rule: 'outsideReach',
+            message: 'Pocket 1: the cut runs 12 mm past the X reach',
+            params: { axis: 'x' },
+          },
+        ],
+        frames: [],
+      },
+      retryable: false,
+    }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+    expect(await within(preflight).findByText('Cut past the X reach')).toBeInTheDocument()
+    expect(within(preflight).queryByText(/do not fit this operation/)).toBeNull()
+    expect(within(preflight).queryByText(/soft-limit check failed/)).toBeNull()
+    const outline = preflight.querySelector('[data-outline-row]') as HTMLElement
+    expect(outline).toHaveTextContent(/^Unknown/)
+    const row = preflight.querySelector('[data-preflight-placement]') as HTMLElement
+    expect(row).toHaveTextContent('X off by 690.000 mm')
+    await expectNoAxeViolations(preflight)
+    const checks = t.callsOf('run.job.check').length
+    const generated = t.callsOf('plan.toolpath.generate').length
+    await t.user.click(within(preflight).getByRole('button', { name: 'Use the current zero' }))
+    await waitFor(() => expect(t.plan().setups[0]!.placement).toEqual({ x: 790, y: 10 }))
+    await waitFor(() =>
+      expect(t.callsOf('plan.toolpath.generate').length).toBeGreaterThan(generated),
+    )
+    // checked again at the new placement; the row goes once they agree
+    await waitFor(() => expect(t.callsOf('run.job.check').length).toBeGreaterThan(checks))
+    await waitFor(() => expect(preflight.querySelector('[data-preflight-placement]')).toBeNull())
   })
 
   it('a Z zero moves nothing; a finalized plan keeps its placement (comparison only)', async () => {

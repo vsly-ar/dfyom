@@ -621,7 +621,7 @@ export function Viewport({
   )
   useCanvasZoom(regionRef, { zoom: zoomStep, fit })
   // DF227 SM4b: the simulated stock framed when it is laid (from Iso) and when the work zero
-  // moves onto its corner or off it (the stock moves in the work frame; from the current view)
+  // changes (DF638: any new G54; the stock moves in the work frame; from the current view)
   const simFrame = run?.simFrame
   const simFramed = useRef<string | undefined>(undefined)
   useEffect(() => {

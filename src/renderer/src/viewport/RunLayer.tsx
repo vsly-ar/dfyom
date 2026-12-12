@@ -58,6 +58,7 @@ import { ScratchPath, type ScratchOverlay } from './ScratchPath'
 import { HoverTarget, type HoverTargetOverlay } from './HoverTarget'
 import { HolderGhost, type HolderGhostOverlay } from './HolderGhost'
 import { FixtureLayer, type FixtureView } from './FixtureLayer'
+import { coordTargetMesh, runCoordTargets } from './coord-targets'
 import { InProcessStockLayer, type InProcessStockView } from './InProcessStockLayer'
 import {
   SimFindingMarkers,
@@ -230,8 +231,8 @@ export interface RunScene {
    */
   readonly simBox?: Box | undefined
   /**
-   * DF227 SM4b: the view frames `simBox` once each time this changes (a simulation laid, the work
-   * zero set on the stock corner or moved off it); absent: no simulated stock.
+   * DF227 SM4b: the view frames `simBox` once each time this changes (a simulation laid, a new
+   * work zero, DF638 `simFrameKey`); absent: no simulated stock.
    */
   readonly simFrame?: string | undefined
 }
@@ -389,6 +390,27 @@ function lineDistances(lines: ToolpathLines): Float32Array {
 
 const NON_CUTTING = ROLE_GROUPS.indexOf('nonCutting')
 
+/**
+ * DF637: the invisible stand-ins the coordinate and measure tools pick in the run scene (the
+ * simulated stock's box, the bed; `coord-targets.ts`), in the layer's frame.
+ */
+function CoordTargets({ run }: { run: RunScene }): React.JSX.Element {
+  const { simBox, envelope, bed } = run
+  const bedZ = bed?.z
+  const meshes = useMemo(
+    () => runCoordTargets({ simBox, envelope, bedZ }).map(coordTargetMesh),
+    [simBox, envelope, bedZ],
+  )
+  useEffect(() => () => meshes.forEach((m) => m.geometry.dispose()), [meshes])
+  return (
+    <>
+      {meshes.map((m) => (
+        <primitive key={String(m.userData['measure'])} object={m} />
+      ))}
+    </>
+  )
+}
+
 export function RunLayer({
   run,
   palette,
@@ -524,6 +546,7 @@ export function RunLayer({
           </group>
         ) : null}
         {run.simStock ? <SimStockLayer stock={run.simStock} palette={palette} /> : null}
+        <CoordTargets run={run} />
         {run.simFindings && run.simFindings.points.length > 0 ? (
           <SimFindingMarkers findings={run.simFindings} palette={palette} />
         ) : null}

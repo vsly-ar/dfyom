@@ -11,7 +11,8 @@ import { useEffect, useId, useMemo, useRef } from 'react'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
-import { planMessages } from '../../messages/plan'
+import { FINDING_TITLES, findingText, findingTitle, planMessages } from '../../messages/plan'
+import type { PlanWarning } from '../../../../core/plan/checks'
 import { runMessages, runTip } from '../../messages/run'
 import {
   Icon,
@@ -93,6 +94,7 @@ import { withToolName } from './ToolName'
 import { useZeroAtStockCorner } from './sim-zero'
 import { simulationMessages } from '../../messages/simulation'
 import { useStockFollowsZero } from './useStockFollowsZero'
+import { PreflightPlacementRow } from './StockCorner'
 import styles from './Run.module.css'
 
 export function RunDialogs(): React.JSX.Element {
@@ -295,7 +297,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       bedMap === undefined ? undefined : bedFollowArg(bedMap, s.status.workZero, maxRange)
     if (JSON.stringify(next) !== JSON.stringify(s.followSurface)) s.setFollowSurface(next)
   }, [compensating, bedMap, zeroKey, maxRange, store])
-  const checkKey = `${planId ?? ''}|${info?.setup.id ?? ''}|${info?.cut.size ?? 0}|${status.workZero.join(',')}|${followKind === '' ? '' : `${followKind}${maxRange}`}`
+  // DF639: the placement too ("Use the current zero" checks again)
+  const placed = plan?.setups.find((x) => x.id === info?.setup.id)?.placement
+  const checkKey = `${planId ?? ''}|${info?.setup.id ?? ''}|${info?.cut.size ?? 0}|${status.workZero.join(',')}|${placed?.x ?? ''},${placed?.y ?? ''}|${followKind === '' ? '' : `${followKind}${maxRange}`}`
   const setupToCheck = info?.setup.id
   const canCheck = open && plan !== undefined && machineGate === null
   const start = usePreflightStart(checkKey, setupToCheck, canCheck)
@@ -578,6 +582,8 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         {plan === undefined || !severalSetups ? null : (
           <LaterSetupsRow plan={plan} groups={later} />
         )}
+        {/* DF639: the placement against the zero, with the way out, before the check it fails */}
+        {allCut ? null : <PreflightPlacementRow units={units} />}
         <dt>{m.softLimits}</dt>
         <dd aria-live="polite">
           {allCut ? '–' : <SoftLimitResult check={current} units={units} />}
@@ -738,6 +744,35 @@ export function SoftLimitRefusal({
   )
 }
 
+/**
+ * Hardening DF639 (UX audit 2026-12-12 M2): a refused check's own cause, the first issue a plan
+ * finding title names (the X reach, the travel), as a title and its sentence; undefined: none
+ * (the error's own title and text).
+ */
+export function checkFailure(
+  error: AppErrorData,
+  units: UnitSystem,
+): { readonly title: string; readonly message: string } | undefined {
+  const generic = FINDING_TITLES['plan.machine'].default
+  for (const i of error.issues) {
+    const params = Object.fromEntries(
+      Object.entries(i.params ?? {}).filter(
+        (e): e is [string, number | string] => typeof e[1] === 'number' || typeof e[1] === 'string',
+      ),
+    )
+    const w: PlanWarning = {
+      code: 'plan.machine',
+      severity: 'error',
+      message: i.message,
+      rule: i.rule,
+      params,
+    }
+    const title = findingTitle(w)
+    if (title !== generic) return { title, message: findingText(w, units) }
+  }
+  return undefined
+}
+
 /** The pre-flight's soft-limit row: checking, inside the travel, the findings, or the failure. */
 export function SoftLimitResult({
   check,
@@ -749,12 +784,20 @@ export function SoftLimitResult({
   const m = runMessages.preflight
   if (check === undefined || check.state === 'checking')
     return <span className={styles['hint']}>{m.softLimitsChecking}</span>
-  if (check.state === 'failed')
-    return (
-      <>
-        {m.softLimitsFailed} <ErrorMessage error={check.error} />
-      </>
+  if (check.state === 'failed') {
+    // DF639: the cause by title (the sentence under its (i)), not the error code's generic text
+    const cause = checkFailure(check.error, units)
+    return cause === undefined ? (
+      <ErrorMessage error={check.error} sentence="info" />
+    ) : (
+      <ErrorMessage
+        error={check.error}
+        title={cause.title}
+        message={cause.message}
+        sentence="info"
+      />
     )
+  }
   if (check.findings.length === 0) return <>{m.softLimitsOk}</>
   const len = (v: number | string | undefined) => formatLength(Number(v), units)
   return (

@@ -26,6 +26,17 @@ export function atCorner(workZero: Vec3, target: Vec3): boolean {
   return workZero.every((v, i) => Math.abs(v - target[i]!) <= AT_CORNER_TOLERANCE)
 }
 
+/**
+ * DF227 SM4b, hardening DF638: the simulated stock's framing key (`RunScene.simFrame`): the view
+ * frames the stock again each time it changes. On the corner: `'corner'`; else the G54 it is seen
+ * at (µm), so each new zero off the corner (the stock moves in the work frame) frames it again,
+ * as the doc says ("a new G54 fits again"); before, two zeros off the corner kept the old view.
+ */
+export function simFrameKey(workZero: Vec3, target: Vec3 | undefined): string {
+  if (target !== undefined && atCorner(workZero, target)) return 'corner'
+  return `laid ${workZero.map((v) => Math.round(v * 1000)).join(' ')}`
+}
+
 /** How far (mm) G54 may lie outside the laid stock's box and still count as on it (DF584). */
 export const ON_STOCK_TOLERANCE = 0.5
 
