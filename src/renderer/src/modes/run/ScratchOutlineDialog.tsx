@@ -8,6 +8,10 @@
 // a real machine), Hold/Resume and Stop while it runs, Scratch again after. Feeds: the
 // calculator's at the scratch's cut (`scratchEngagement`), capped at the tool's preset
 // (`scratchFeeds`). Labels on screen; the sentences under (i)s.
+// SO5: from the setup-change prompt (`scratchBack`) the footer's Back to setup change (and Esc)
+// reopen it; while a setup change to the run setup is pending the tool in the spindle is the last
+// tool of the setup before (`setupChangeTools`, DF208), and a scratch done is noted on its start
+// card (`noteScratched`).
 // Doc: docs/plans/proposal-scratch-outline.md#the-scratch-dialog, docs/modes/run-quick-cuts.md#scratch-an-outline
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MATERIAL_CLASSES, type MaterialClass } from '../../../../core/library/item'
@@ -25,11 +29,14 @@ import {
 import {
   partScratchProfiles,
   SCRATCH,
+  SCRATCH_TOOL_TYPES,
   scratchDepth,
   scratchEngagement,
   scratchFeeds,
   scratchLoops,
+  scratchGrooveEdges,
   scratchOutlineSpec,
+  scratchToolOf,
   skipKeepOuts,
   type ScratchFeeds,
   type ScratchOutline,
@@ -58,7 +65,7 @@ import {
 } from '../../ui'
 import { parseGoToField } from './GoToDialog'
 import { formatLength, isConnected, runGates } from './machine-state'
-import { setupClearance, setupPlacement, setupStock } from './plan-info'
+import { setupChangeTools, setupClearance, setupPlacement, setupStock } from './plan-info'
 import { Fact } from './QuickCutsPanel'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { contactItem, guardActive, type JogGuardSetup } from './run-guard'
@@ -77,14 +84,6 @@ const ZERO_CORNERS: readonly (readonly [Side, Side])[] = [
   [1, 1],
   [-1, 1],
 ]
-/** The tool types a scratch takes (a drill cannot cut sideways). */
-const SCRATCH_TYPES = [
-  'flatEndMill',
-  'bullNoseEndMill',
-  'ballEndMill',
-  'chamferMill',
-  'taperedBallEndMill',
-] as const
 
 /** A tool the dialog offers: the quick cut's tool, its first preset, its library item. */
 interface ScratchTool {
@@ -134,7 +133,7 @@ function presetOf(
 }
 
 function libraryScratchTool(t: RawTool): ScratchTool | undefined {
-  const type = SCRATCH_TYPES.find((x) => x === t.type)
+  const type = SCRATCH_TOOL_TYPES.find((x) => x === t.type)
   const diameter = canon(t.diameter)
   if (type === undefined || diameter === undefined || !(diameter > 0)) return undefined
   const p = t.presets?.[0]
@@ -165,36 +164,13 @@ function libraryScratchTool(t: RawTool): ScratchTool | undefined {
 
 /** The plan's tool in the spindle as a scratch tool (undefined: a drill or another type). */
 function planScratchTool(t: Tool, libraryId: string | undefined): ScratchTool | undefined {
-  const type = SCRATCH_TYPES.find((x) => x === t.type)
-  if (type === undefined) return undefined
-  const num = (o: { isSome(): boolean; unwrap(): { canonical: number } }) =>
-    o.isSome() ? o.unwrap().canonical : undefined
-  const p = t.presets[0]
-  const preset = presetOf(
-    p && {
-      spindleSpeed: p.spindleSpeed.canonical,
-      feedRate: p.feedRate.canonical,
-      plungeRate: p.plungeRate.canonical,
-    },
-  )
+  const of = scratchToolOf(t)
+  if (of === undefined) return undefined
   return {
     id: SPINDLE,
     name: t.name,
     ...(libraryId === undefined ? {} : { libraryId }),
-    tool: {
-      name: t.name.slice(0, 60),
-      diameter: t.diameter.canonical,
-      type,
-      fluteLength: t.fluteLength.canonical,
-      ...opt('cornerRadius', num(t.cornerRadius)),
-      ...opt('angle', num(t.angle)),
-      ...opt(
-        'tipDiameter',
-        type === 'taperedBallEndMill' || type === 'chamferMill' ? num(t.tipDiameter) : undefined,
-      ),
-      ...opt('taperAngle', num(t.taperAngle)),
-    },
-    ...(preset === undefined ? {} : { preset }),
+    ...of,
   }
 }
 
@@ -307,6 +283,9 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const machineId = useRun((s) => s.machineId)
   const guardSetup = useRun((s) => s.guardSetup)
   const guardOff = useRun((s) => s.guardOff)
+  // SO5: opened from the setup-change prompt, and the setup change still pending
+  const back = useRun((s) => s.scratchBack)
+  const setupChange = useRun((s) => s.setupChange)
   const units = useRunUnits(doc)
   const unit = runMessages.dro.units[units]
   const feedUnit = units === 'inch' ? 'in/min' : 'mm/min'
@@ -357,13 +336,18 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
 
   // the tool in the spindle (Q189: the plan's), the library's, or a typed Ø; none chosen: no
   // default (SOQ5, the offset depends on the Ø)
+  // SO5: at a setup change to this setup, the last tool of the setup before (DF208)
+  const changing = wh !== undefined && setupChange === wh.setup.id
   const spindleTool = useMemo(() => {
-    const g = wh?.tool
-    if (g === undefined || wh === undefined) return undefined
-    const key = [...wh.plan.tools].find(([, t]) => t === g.tool)?.[0]
+    if (wh === undefined) return undefined
+    const key = changing
+      ? setupChangeTools(wh.plan.dto, wh.setup.id).inSpindle?.id
+      : [...wh.plan.tools].find(([, t]) => t === wh.tool?.tool)?.[0]
+    const t = key === undefined ? undefined : wh.plan.tools.get(key)
+    if (t === undefined) return undefined
     const libraryId = wh.plan.dto.snapshots.find((s) => s.id === key)?.libraryItemId
-    return planScratchTool(g.tool, libraryId)
-  }, [wh])
+    return planScratchTool(t, libraryId)
+  }, [wh, changing])
   const tools = useMemo(
     () => [...(spindleTool === undefined ? [] : [spindleTool]), ...library],
     [spindleTool, library],
@@ -494,10 +478,14 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const [confirm, setConfirm] = useState(false)
   const busy = jobId !== undefined
   const runEpoch = useRef(0)
+  const clearPreview = () => {
+    store.getState().setQuickCutPreview(undefined)
+    store.getState().setScratchPreview(undefined)
+  }
   const zeroKey = status.workZero.join(',')
   useEffect(() => {
     if (args === undefined || busy) {
-      if (!busy) store.getState().setQuickCutPreview(undefined)
+      if (!busy) clearPreview()
       return
     }
     let live = true
@@ -508,13 +496,24 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
         if (!r.ok) {
           setCheckError(r.error)
           setChecked(undefined)
-          store.getState().setQuickCutPreview(undefined)
+          clearPreview()
           return
         }
         const value = r.value as Checked
         setCheckError(undefined)
         setChecked({ key, value })
         store.getState().setQuickCutPreview(value.lines)
+        // SO5: the groove's edges and the start on the stock top
+        const paths = args.cut.paths
+        const start = paths[0]?.points[0]
+        store.getState().setScratchPreview(
+          port === undefined || start === undefined || value.summary.groove === undefined
+            ? undefined
+            : {
+                edges: scratchGrooveEdges(paths, value.summary.groove, port),
+                start: [start[0], start[1]],
+              },
+        )
       })
     }, 200)
     return () => {
@@ -522,8 +521,14 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
       clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `args` by value: its key
-  }, [bridge, key, busy, homed, zeroKey, store])
-  useEffect(() => () => store.getState().setQuickCutPreview(undefined), [store])
+  }, [bridge, key, busy, homed, zeroKey, store, port])
+  useEffect(
+    () => () => {
+      store.getState().setQuickCutPreview(undefined)
+      store.getState().setScratchPreview(undefined)
+    },
+    [store],
+  )
 
   // the job's progress while it runs
   useEffect(() => {
@@ -617,8 +622,11 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
       const outcome = w.ok
         ? (w.value as { outcome?: { ok: boolean; error?: AppErrorData } }).outcome
         : undefined
-      if (outcome?.ok === true) setEnded('done')
-      else if (outcome?.error !== undefined) {
+      if (outcome?.ok === true) {
+        setEnded('done')
+        // SO5: the setup change's start card notes it
+        if (wh !== undefined) store.getState().noteScratched(wh.setup.id)
+      } else if (outcome?.error !== undefined) {
         if (outcome.error.code === 'op.aborted' || outcome.error.code === 'machine.reset')
           setEnded('stopped')
         else setError(outcome.error)
@@ -639,7 +647,8 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   }
   const close = () => {
     if (busy) return
-    store.getState().setScratchOpen(false)
+    if (back) store.getState().backToSetupChange()
+    else store.getState().setScratchOpen(false)
   }
 
   // ── Texts ───────────────────────────────────────────────────────────────────────────────────
@@ -668,7 +677,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
       footer={
         <RunDialogFooter>
           <Button disabled={busy} onClick={close}>
-            {m.close}
+            {back ? m.back : m.close}
           </Button>
           {busy ? (
             <>

@@ -557,11 +557,11 @@ Generated from the registries and the session tools at start-up (`src/core/agent
 
 Checked by the host on every call, before the session (`permission.denied`, `where: 'execute'`), so no alias, prototype trick or direct use of the bridge avoids them:
 
-| Rule              | Calls refused                                                                                                                                                   | Instead                         |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| `fromScript`      | Every `machine: true` command; every `run.*` command except the reads (`run.status.get`, `run.job.check`, `run.settings.check`, `run.ports.scan`); `job.resume` | The classic tool, one call each |
-| `confirmInScript` | Any call whose args carry `confirm: true`                                                                                                                       | The `confirm` tool (C7)         |
-| `readOnlyScript`  | In `execute_read`: anything but queries, read-only effects (`readOnly: true`), `job.wait`, `job.get`, `job.list` and `project.log.list`                         | `execute`                       |
+| Rule              | Calls refused                                                                                                                                                                               | Instead                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `fromScript`      | Every `machine: true` command; every `run.*` command except the reads (`run.status.get`, `run.job.check`, `run.settings.check`, `run.scratchOutline.check`, `run.ports.scan`); `job.resume` | The classic tool, one call each |
+| `confirmInScript` | Any call whose args carry `confirm: true`                                                                                                                                                   | The `confirm` tool (C7)         |
+| `readOnlyScript`  | In `execute_read`: anything but queries, read-only effects (`readOnly: true`), `job.wait`, `job.get`, `job.list` and `project.log.list`                                                     | `execute`                       |
 
 A name that is not an API name is `command.unknown`, as for a tool. A refusal is thrown into the script as a `DfyomError` like any failed call.
 

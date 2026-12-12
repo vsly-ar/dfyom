@@ -8,7 +8,7 @@ import { useState } from 'react'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { useShell } from '../../shell/ShellContext'
 import { runGates } from './machine-state'
-import { useRun } from './run-store'
+import { useRun, useRunStore } from './run-store'
 import { useSimStock, useSimStockStore } from './sim-stock-store'
 
 type Vec3 = readonly [number, number, number]
@@ -65,6 +65,7 @@ export interface ZeroAtStockCorner {
 export function useZeroAtStockCorner(): ZeroAtStockCorner {
   const { bridge } = useShell()
   const status = useRun((s) => s.status)
+  const runStore = useRunStore()
   const store = useSimStockStore()
   // re-render on a new laid stock (the header is read from the copy)
   useSimStock((s) => s.id)
@@ -96,6 +97,8 @@ export function useZeroAtStockCorner(): ZeroAtStockCorner {
       })
       setBusy(false)
       if (!r.ok) setError(r.error)
+      // SO5: a zero set again on the same G54 counts for the setup change's scratch card too
+      else runStore.getState().markZeroed(['x', 'y', 'z'])
     },
   }
 }

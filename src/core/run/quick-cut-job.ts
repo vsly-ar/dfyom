@@ -30,7 +30,7 @@ type Args = z.output<typeof Args>
 
 const Range = z.tuple([z.number(), z.number()])
 
-const CheckResult = z.object({
+export const QuickCutCheckResult = z.object({
   lines: z.array(z.string()),
   summary: z.object({
     kind: z.string(),
@@ -110,31 +110,50 @@ export const runQuickCutCheck = defineCommand({
   machine: false,
   agentTool: false,
   args: Args,
-  result: CheckResult,
-  async run(_doc, args, ctx) {
-    const where = 'run.quickCut.check'
-    const live = liveMachine(ctx.services)
-    const built = build(args, ctx.services, live, where)
-    if (built.isErr()) return built
-    const p = built.unwrap()
-    let findings: PlanWarning[] = []
-    if (live !== undefined) {
-      const f = findingsOf(live, p.lines, where)
-      if (f.isErr()) return f
-      findings = f.unwrap()
-    }
-    return Ok({
-      lines: [...p.lines],
-      summary: {
-        ...p.summary,
-        extent: { x: [...p.summary.extent.x], y: [...p.summary.extent.y] },
-      },
-      warnings: p.warnings.map((w) => ({ ...w, params: { ...w.params } })),
-      findings,
-      travelChecked: live !== undefined,
-    })
-  },
+  result: QuickCutCheckResult,
+  run: async (_doc, args, ctx) => checkQuickCut(args, ctx.services, 'run.quickCut.check'),
 })
+
+/**
+ * The check of `run.quickCut.check` (also `run.scratchOutline.check`, SO7): the program, its
+ * summary and warnings, and connected and homed, the findings at the live G54.
+ */
+export function checkQuickCut(
+  args: z.input<typeof Args>,
+  services: Services,
+  where: string,
+): AppResult<z.output<typeof QuickCutCheckResult>> {
+  const parsed = Args.safeParse(args)
+  if (!parsed.success)
+    return fail('input.malformed', 'the quick cut does not read', {
+      where,
+      issues: parsed.error.issues.map((i) => ({
+        path: i.path.map((k) => (typeof k === 'symbol' ? String(k) : k)),
+        rule: i.code,
+        message: i.message,
+      })),
+    })
+  const live = liveMachine(services)
+  const built = build(parsed.data, services, live, where)
+  if (built.isErr()) return built
+  const p = built.unwrap()
+  let findings: PlanWarning[] = []
+  if (live !== undefined) {
+    const f = findingsOf(live, p.lines, where)
+    if (f.isErr()) return f
+    findings = f.unwrap()
+  }
+  return Ok({
+    lines: [...p.lines],
+    summary: {
+      ...p.summary,
+      extent: { x: [...p.summary.extent.x], y: [...p.summary.extent.y] },
+    },
+    warnings: p.warnings.map((w) => ({ ...w, params: { ...w.params } })),
+    findings,
+    travelChecked: live !== undefined,
+  })
+}
 
 export const runQuickCutStart = defineCommand({
   kind: 'job',

@@ -2835,6 +2835,18 @@ p.endNote {
   min-width: 0;
 }
 
+/* SO5: an optional step (Check the zero): its number dashed */
+.stepCard[data-optional] .stepNo {
+  border-style: dashed;
+}
+
+.stepActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .stepBody > p {
   margin: 0;
   line-height: var(--lh-md);
