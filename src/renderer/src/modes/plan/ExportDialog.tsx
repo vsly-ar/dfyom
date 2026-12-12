@@ -48,6 +48,8 @@ function ReplaceExports(): React.JSX.Element | null {
   if (pending === undefined) return null
   return (
     <ConfirmDialog
+      // DF674: it loses work: Cancel is focused first, no key confirms
+      enterKey={false}
       open
       onOpenChange={(open) => {
         if (!open) store.getState().cancelExportReplace()

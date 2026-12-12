@@ -215,6 +215,8 @@ function RepeatabilityOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.
     <Dialog
       open
       placement="end"
+      // DF673: focused on itself, not the jog step: Space jogs Z+, Enter presses the primary
+      initialFocus="dialog"
       onOpenChange={(o) => (o || busy ? undefined : close())}
       title={m.title}
       description={m.description}

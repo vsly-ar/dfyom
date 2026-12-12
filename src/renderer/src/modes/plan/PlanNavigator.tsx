@@ -251,6 +251,8 @@ function PlanView({
       <ToolpathSection doc={doc} plan={plan} data={data} />
 
       <ConfirmDialog
+        // DF674: it loses work: Cancel is focused first, no key confirms
+        enterKey={false}
         open={removeOpen}
         onOpenChange={setRemoveOpen}
         title={m.picker.removeTitle(plan.name)}
@@ -261,6 +263,8 @@ function PlanView({
         onConfirm={() => void send('plan.remove', { confirm: true })}
       />
       <ConfirmDialog
+        // DF674: it loses work: Cancel is focused first, no key confirms
+        enterKey={false}
         open={discard !== null}
         onOpenChange={(open) => {
           if (!open) setDiscard(null)

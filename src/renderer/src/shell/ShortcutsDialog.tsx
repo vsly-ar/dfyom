@@ -103,6 +103,8 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
       ['Esc', m.what.revert],
       // DF656: in a dialog, Cmd/Ctrl+Enter presses its primary (Apply outside dialogs)
       [APPLY_SHORTCUT, m.what.confirmDialog],
+      // DF674: and Enter, with the focus not in a field or on a button
+      ['Enter', m.what.confirmDialogEnter],
       ['↑ ↓', m.what.step],
       [shortcutLabel('↓'), m.what.adjust],
       [`${alt}P`, m.what.pick],

@@ -1,11 +1,13 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { Button } from '../Button/Button'
 import { ConfirmDialog } from '../ConfirmDialog/ConfirmDialog'
-import { Dialog, DialogClose } from './Dialog'
+import { Checkbox } from '../Checkbox/Checkbox'
+import { Dialog, DialogClose, type DialogProps } from './Dialog'
+import { PRIMARY_KEY_ARM_MS } from './primary-key'
 import { dialogCollision } from './modal-stack'
 
 describe('Dialog', () => {
@@ -173,11 +175,11 @@ describe('a context menu in a modal dialog (design review R21)', () => {
       expect(onCreate).toHaveBeenCalledTimes(1)
     })
 
-    it('names the key on the primary only', () => {
+    it('names the keys on the primary only', () => {
       renderUi(<Form onCreate={() => undefined} />)
       expect(screen.getByRole('button', { name: 'Create part' })).toHaveAttribute(
         'aria-keyshortcuts',
-        'Control+Enter',
+        'Enter Control+Enter',
       )
       expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveAttribute(
         'aria-keyshortcuts',
@@ -194,7 +196,7 @@ describe('a context menu in a modal dialog (design review R21)', () => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
 
-    it('answers no confirmation', async () => {
+    it('answers no confirmation that loses work', async () => {
       const onConfirm = vi.fn()
       const { user } = renderUi(
         <ConfirmDialog
@@ -202,6 +204,7 @@ describe('a context menu in a modal dialog (design review R21)', () => {
           description="Its toolpaths are deleted."
           confirmLabel="Remove plan"
           onConfirm={onConfirm}
+          enterKey={false}
           defaultOpen
         />,
       )
@@ -209,6 +212,154 @@ describe('a context menu in a modal dialog (design review R21)', () => {
       await user.keyboard('{Control>}{Enter}{/Control}')
       await new Promise((r) => setTimeout(r, 20))
       expect(onConfirm).not.toHaveBeenCalled()
+    })
+  })
+
+  // hardening DF674: plain Enter presses the primary where Enter means nothing else
+  describe('Enter', () => {
+    function Simple({
+      onGo,
+      enabled = true,
+      primaryKey,
+      initialFocus,
+    }: {
+      onGo: () => void
+      enabled?: boolean
+      primaryKey?: DialogProps['primaryKey']
+      initialFocus?: DialogProps['initialFocus']
+    }): React.JSX.Element {
+      return (
+        <Dialog
+          title="Probe"
+          defaultOpen
+          {...(primaryKey === undefined ? {} : { primaryKey })}
+          {...(initialFocus === undefined ? {} : { initialFocus })}
+          footer={
+            <>
+              <DialogClose>
+                <Button>Cancel</Button>
+              </DialogClose>
+              <Button variant="primary" icon={null} disabled={!enabled} onClick={onGo}>
+                Go
+              </Button>
+            </>
+          }
+        >
+          <label>
+            Length
+            <input />
+          </label>
+          <label>
+            Note
+            <textarea />
+          </label>
+          <Checkbox label="Keep open" />
+          <p>Plain text</p>
+        </Dialog>
+      )
+    }
+    const wait = (ms = 20) => act(() => new Promise((r) => setTimeout(r, ms)))
+
+    it("initialFocus='dialog' focuses the dialog itself; Enter presses the primary once", async () => {
+      const onGo = vi.fn()
+      const { user } = renderUi(<Simple onGo={onGo} initialFocus="dialog" />)
+      const dialog = await screen.findByRole('dialog', { name: 'Probe' })
+      await waitFor(() => expect(dialog).toHaveFocus())
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(onGo).toHaveBeenCalledTimes(1))
+      await wait()
+      expect(onGo).toHaveBeenCalledTimes(1)
+    })
+
+    it('on a checkbox Enter is the dialog’s; Space still ticks it', async () => {
+      const onGo = vi.fn()
+      const { user } = renderUi(<Simple onGo={onGo} />)
+      const box = screen.getByRole('checkbox', { name: 'Keep open' })
+      act(() => box.focus())
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(onGo).toHaveBeenCalledTimes(1))
+      expect(box).not.toBeChecked()
+      await user.keyboard(' ')
+      expect(box).toBeChecked()
+    })
+
+    it('a focused button presses itself, never the primary too', async () => {
+      const onGo = vi.fn()
+      const { user } = renderUi(<Simple onGo={onGo} initialFocus="dialog" />)
+      const cancel = screen.getByRole('button', { name: 'Cancel' })
+      act(() => cancel.focus())
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await wait()
+      expect(onGo).not.toHaveBeenCalled()
+    })
+
+    it('a focused primary presses once', async () => {
+      const onGo = vi.fn()
+      const { user } = renderUi(<Simple onGo={onGo} />)
+      act(() => screen.getByRole('button', { name: 'Go' }).focus())
+      await user.keyboard('{Enter}')
+      await wait()
+      expect(onGo).toHaveBeenCalledTimes(1)
+    })
+
+    it('a text area keeps Enter (a new line); a field commits, never presses the primary', async () => {
+      const onGo = vi.fn()
+      const { user } = renderUi(<Simple onGo={onGo} />)
+      await user.click(screen.getByRole('textbox', { name: 'Note' }))
+      await user.keyboard('a{Enter}b')
+      expect(screen.getByRole('textbox', { name: 'Note' })).toHaveValue('a\nb')
+      await wait()
+      expect(onGo).not.toHaveBeenCalled()
+      // a single-line field: Enter is its commit (apply.md#keyboard)
+      await user.click(screen.getByRole('textbox', { name: 'Length' }))
+      await user.keyboard('5{Enter}')
+      await wait()
+      expect(onGo).not.toHaveBeenCalled()
+    })
+
+    it('never presses a disabled primary', async () => {
+      const onGo = vi.fn()
+      const { user } = renderUi(<Simple onGo={onGo} enabled={false} initialFocus="dialog" />)
+      await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus())
+      await user.keyboard('{Enter}')
+      await wait()
+      expect(onGo).not.toHaveBeenCalled()
+    })
+
+    it('primaryKey={false}: no key presses it, and the primary names none', async () => {
+      const onGo = vi.fn()
+      const { user } = renderUi(<Simple onGo={onGo} primaryKey={false} initialFocus="dialog" />)
+      await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus())
+      await user.keyboard('{Enter}{Control>}{Enter}{/Control}')
+      await wait()
+      expect(onGo).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Go' })).not.toHaveAttribute('aria-keyshortcuts')
+    })
+
+    it("'armed': no key until PRIMARY_KEY_ARM_MS after it opened, then Enter presses it", async () => {
+      const onGo = vi.fn()
+      const now = vi.spyOn(performance, 'now')
+      const start = 1_000_000
+      now.mockReturnValue(start)
+      const { user } = renderUi(<Simple onGo={onGo} primaryKey="armed" initialFocus="dialog" />)
+      await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus())
+      await user.keyboard('{Enter}')
+      await wait()
+      expect(onGo).not.toHaveBeenCalled()
+      now.mockReturnValue(start + PRIMARY_KEY_ARM_MS)
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(onGo).toHaveBeenCalledTimes(1))
+      now.mockRestore()
+    })
+
+    it('ignores an auto-repeated Enter', async () => {
+      const onGo = vi.fn()
+      const { user } = renderUi(<Simple onGo={onGo} initialFocus="dialog" />)
+      await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus())
+      await user.keyboard('{Enter>3/}')
+      await wait()
+      expect(onGo).toHaveBeenCalledTimes(1)
     })
   })
 })

@@ -1,6 +1,9 @@
 // ConfirmDialog: only for what cannot be undone. Names the item and the consequence; the
-// confirming button names the action ("Remove plan", never "OK"); Cancel is focused first.
-// Doc: docs/conventions/ui.md#confirmations (decision 11)
+// confirming button names the action ("Remove plan", never "OK"). DF674: it opens with the focus
+// on itself and Enter (or Cmd/Ctrl+Enter) presses the enabled confirm action, Escape cancels, Tab
+// reaches Cancel first; with `enterKey={false}` (an action that loses the user's work) Cancel is
+// focused first and no key confirms (Apple HIG: a destructive action is never the default).
+// Doc: docs/conventions/ui.md#confirmations (decision 11), #keyboard-and-focus
 import { AlertDialog } from 'radix-ui'
 import { useRef, type ReactElement, type ReactNode } from 'react'
 import { Button } from '../Button/Button'
@@ -10,6 +13,8 @@ import { useFocusMoveGuard } from '../Dialog/focus-guard'
 import { useModalStack } from '../Dialog/modal-stack'
 import { InDialogContext } from '../Dialog/in-dialog'
 import { MODAL_ATTR } from '../ApplyButton/ApplyScope'
+import { focusDialog } from '../Dialog/Dialog'
+import { enabledButton, onDialogPrimaryKey } from '../Dialog/primary-key'
 import { usePortalContainer } from '../UiProvider/UiProvider'
 
 export interface ConfirmDialogProps {
@@ -27,6 +32,12 @@ export interface ConfirmDialogProps {
   destructive?: boolean
   /** The confirming button is disabled (e.g. a finding in `extra` blocks it, DF133 RW4). */
   confirmDisabled?: boolean
+  /**
+   * DF674: Enter confirms (default true; the dialog opens focused on itself). False for an action
+   * that loses the user's work (remove, discard, reset, close without saving): Cancel is focused
+   * first and only the confirm button itself confirms.
+   */
+  enterKey?: boolean
   trigger?: ReactElement
   open?: boolean
   defaultOpen?: boolean
@@ -42,6 +53,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   destructive = true,
   confirmDisabled = false,
+  enterKey = true,
   trigger,
   open,
   defaultOpen,
@@ -50,6 +62,7 @@ export function ConfirmDialog({
   const container = usePortalContainer()
   const [isOpen, setOpen] = useOpenState(open, defaultOpen, onOpenChange)
   const content = useRef<HTMLDivElement>(null)
+  const confirm = useRef<HTMLButtonElement>(null)
   useModalStack(isOpen, content, () => setOpen(false))
   const focusGuard = useFocusMoveGuard()
   return (
@@ -63,6 +76,16 @@ export function ConfirmDialog({
           {...focusGuard}
           data-size="sm"
           {...{ [MODAL_ATTR]: '' }}
+          {...(enterKey
+            ? {
+                // DF674: Enter confirms, so no button holds the focus (Space presses nothing)
+                onOpenAutoFocus: focusDialog,
+                onKeyDown: (e: React.KeyboardEvent) =>
+                  onDialogPrimaryKey(e.nativeEvent, content.current, () =>
+                    enabledButton(confirm.current),
+                  ),
+              }
+            : {})}
         >
           <InDialogContext.Provider value={true}>
             <DialogHead
@@ -73,14 +96,16 @@ export function ConfirmDialog({
             </AlertDialog.Description>
             {extra === undefined ? null : <div className={styles['body']}>{extra}</div>}
             <div className={styles['footer']}>
-              {/* Radix focuses Cancel first: the safe choice */}
+              {/* without the Enter key Radix focuses Cancel first: the safe choice */}
               <AlertDialog.Cancel asChild>
                 <Button>{cancelLabel}</Button>
               </AlertDialog.Cancel>
               <AlertDialog.Action asChild>
                 <Button
+                  ref={confirm}
                   variant={destructive ? 'danger' : 'default'}
                   disabled={confirmDisabled}
+                  {...(enterKey ? { 'aria-keyshortcuts': 'Enter' } : {})}
                   onClick={onConfirm}
                 >
                   {confirmLabel}

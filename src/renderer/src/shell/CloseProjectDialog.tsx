@@ -21,6 +21,8 @@ export function CloseProjectDialog(): React.JSX.Element | null {
   if (request.kind === 'unsavedChanges')
     return (
       <ConfirmDialog
+        // DF674: it loses work: Cancel is focused first, no key confirms
+        enterKey={false}
         open
         onOpenChange={onOpenChange}
         title={m.unsavedTitle(request.name)}

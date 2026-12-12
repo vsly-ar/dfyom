@@ -856,9 +856,9 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   const leadIn = useRun((s) => s.startedLeadIn)
   const ids = { jog: useId(), zero: useId() }
   const setter = useToolSetter(doc)
-  // DF660 (QoL 2026-12-12 Q11): the first focus is the next step: Set Z zero here while Z is not
-  // set for this tool (it moves nothing), else Close (stay paused), as the program pause: never
-  // Continue (no single-key continue) and never the jog step
+  // DF674 (amends DF660): the dialog opens focused on itself, never on the jog step (DF660), so
+  // Space jogs Z+ (DF673) and Enter presses Continue, armed a moment after it opened by itself;
+  // while Z is not set for this tool no key continues (heights may be off by the tool length)
   const zUnset = useRun((s) => s.zUnset)
   const key = waitKey(status)
   const job = activeJob(status)
@@ -892,7 +892,8 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
       <Dialog
         open={open}
         size="xl"
-        primaryKey={false}
+        primaryKey={zUnset ? false : 'armed'}
+        initialFocus="dialog"
         onOpenChange={(o) => (o ? a.dismissWait(undefined) : later())}
         title={m.title(tc.n)}
         description={m.description(tc.name)}
@@ -900,10 +901,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         footer={
           <RunDialogFooter>
             {/* DF206: outlined, so Continue never reads as the way out */}
-            {/* DF660: with Z set, the safe first focus (no single-key continue, decision 11) */}
-            <Button {...(zUnset ? {} : { autoFocus: true })} onClick={later}>
-              {m.later}
-            </Button>
+            <Button onClick={later}>{m.later}</Button>
             <Button
               variant="primary"
               icon={<Icon name="run" />}
@@ -935,7 +933,6 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
                 ids={ids}
                 units={units}
                 probing={pending.includes('run.machine.probeZ')}
-                focusZ={zUnset}
                 onZero={(axes) => void a.setWorkZero(axes)}
                 onProbe={(t) => void a.probeZ(t)}
               />
@@ -988,17 +985,16 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   const message = pauseMessage(progress?.label)
   return (
     <Dialog
-      primaryKey={false}
+      // DF674: Enter continues, armed a moment after the pause opened it by itself
+      primaryKey="armed"
+      initialFocus="dialog"
       open={open}
       onOpenChange={(o) => (o ? a.dismissWait(undefined) : later())}
       title={m.title(job.pause ?? 0)}
       description={m.description(message)}
       footer={
         <RunDialogFooter>
-          {/* the safe first focus: neither Stop nor Continue (no single-key continue) */}
-          <Button autoFocus onClick={later}>
-            {m.later}
-          </Button>
+          <Button onClick={later}>{m.later}</Button>
           <Button
             variant="primary"
             icon={<Icon name="run" />}
@@ -1030,7 +1026,6 @@ function ChangeZero({
   ids,
   units,
   probing,
-  focusZ,
   onZero,
   onProbe,
 }: {
@@ -1041,8 +1036,6 @@ function ChangeZero({
   ids: { readonly jog: string; readonly zero: string }
   units: UnitSystem
   probing: boolean
-  /** DF660: Set Z zero here takes the dialog's first focus. */
-  focusZ: boolean
   onZero: (axes: readonly ('x' | 'y' | 'z')[]) => void
   onProbe: (thickness: number) => void
 }): React.JSX.Element {
@@ -1066,13 +1059,7 @@ function ChangeZero({
       )}
       {/* DF69: back over the surface's touch-off spot after jogging away */}
       <TouchOffButton doc={doc} toolChange={tc} gate={gates.jog} reasonId={ids.jog} />
-      <WorkZeroButtons
-        only="z"
-        gate={gates.workZero}
-        reasonId={ids.zero}
-        onZero={onZero}
-        autoFocus={focusZ}
-      />
+      <WorkZeroButtons only="z" gate={gates.workZero} reasonId={ids.zero} onZero={onZero} />
       {/* DF204: the touch inline, no "Probe Z?" on top of this dialog */}
       <ProbeZButton
         doc={doc}

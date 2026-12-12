@@ -46,6 +46,8 @@ export function ProjectDialogs(): React.JSX.Element | null {
     case 'incompatiblePlans':
       return (
         <ConfirmDialog
+          // DF674: it loses work: Cancel is focused first, no key confirms
+          enterKey={false}
           open
           onOpenChange={onOpenChange}
           title={m.incompatiblePlans.title(dialog.file.split(/[\\/]/).pop() ?? dialog.file)}
@@ -214,6 +216,8 @@ function RecoveryDialog({
   if (confirmDiscard)
     return (
       <ConfirmDialog
+        // DF674: it loses work: Cancel is focused first, no key confirms
+        enterKey={false}
         open
         onOpenChange={(o) => {
           if (!o) setConfirmDiscard(false)
@@ -267,6 +271,8 @@ function IncompatibleDialog({
   if (confirm)
     return (
       <ConfirmDialog
+        // DF674: it loses work: Cancel is focused first, no key confirms
+        enterKey={false}
         open
         onOpenChange={(o) => {
           if (!o) setConfirm(false)

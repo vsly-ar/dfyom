@@ -217,6 +217,8 @@ export const projectMessages = {
       revert: 'Revert to the stored value',
       /** DF656 (QoL 2026-12-12 Q3): a dialog's primary button, after the field commits. */
       confirmDialog: 'Confirm the dialog (its primary button)',
+      /** DF674: plain Enter, with the focus outside a field or button. */
+      confirmDialogEnter: 'Confirm the dialog, focus not in a field or on a button',
       step: 'Step the value (Shift ×10, Alt ×0.1)',
       pick: 'Pick a surface in the viewport (again: cancel)',
       adjust: "Move into the field's adjust panel (Esc: back to the field)",

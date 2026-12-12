@@ -134,6 +134,8 @@ export function StartPanel(): React.JSX.Element {
       </section>
       {discard !== undefined ? (
         <ConfirmDialog
+          // DF674: it loses work: Cancel is focused first, no key confirms
+          enterKey={false}
           open
           onOpenChange={(o) => {
             if (!o) setDiscard(undefined)

@@ -1,13 +1,15 @@
 // Dialog: modal panel over the --bg-overlay scrim with a title, body and a footer of actions
 // (tool change, export). Focus is trapped and returns to the trigger. Confirmations use
 // ConfirmDialog. Enter in a field inside never applies; Cmd/Ctrl+Enter presses the footer's
-// enabled primary instead of applying (QoL Q3, DF656, primary-key.ts; apply.md#keyboard).
+// enabled primary instead of applying (QoL Q3, DF656, primary-key.ts; apply.md#keyboard), and so
+// does Enter with the focus on the dialog or a control without an Enter of its own (DF674).
 // `placement="end"` (DF128 GT2, the Go to dialog) puts it at the bottom of the window's end edge
 // with a clear scrim, so the 3D view stays visible while focus is still held in it. Doc: docs/conventions/ui.md#radix-wrapping-pattern, #elevation
 import { Dialog as RadixDialog, VisuallyHidden } from 'radix-ui'
 import {
   createContext,
   useContext,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -25,7 +27,9 @@ import { DIALOG_FOOTER_ATTR, useModalStack } from './modal-stack'
 import {
   DIALOG_PRIMARY_KEY_SHORTCUTS,
   DialogFooterKeyContext,
+  footerPrimary,
   onDialogPrimaryKey,
+  PRIMARY_KEY_ARM_MS,
 } from './primary-key'
 
 /** Controlled or uncontrolled open state, so a toast's Escape can close the dialog (U1). */
@@ -121,12 +125,19 @@ export interface DialogProps {
    */
   placement?: 'center' | 'end'
   /**
-   * Cmd/Ctrl+Enter presses the footer's primary (DF656, default true). False where the primary
-   * continues a job or the dialog opens by itself mid-run (tool change, program pause, setup
-   * change): continue is never bound to a key (ui.md § Run-mode safety UI), and an Apply meant
-   * for the field under it must not resume the machine.
+   * Enter (focus on the dialog or a control without an Enter of its own, DF674) and Cmd/Ctrl+Enter
+   * (DF656) press the footer's primary (default true). `'armed'`: only from `PRIMARY_KEY_ARM_MS`
+   * after the dialog opened, for a dialog that opens by itself mid-run (tool change, program
+   * pause, setup change), so a key meant for the field under it never continues the machine.
+   * False: no key presses it (ui.md § Run-mode safety UI).
    */
-  primaryKey?: boolean
+  primaryKey?: boolean | 'armed'
+  /**
+   * DF673/DF674: `'dialog'` opens with the focus on the dialog itself, not its first control: Enter
+   * presses the primary, Tab reaches the first control, and in a dialog with a jog pad the jog
+   * keys (Space: Z+) jog instead of pressing a focused control. Default `'first'`.
+   */
+  initialFocus?: 'first' | 'dialog'
 }
 
 /** Keyboard-reachable elements, in document order (Radix's own first-focus choice, roughly). */
@@ -148,6 +159,14 @@ function skipInfoOnOpen(event: Event): void {
   first.focus()
 }
 
+/** DF673/DF674: the dialog itself takes the focus on open (Radix's content has `tabindex=-1`). */
+export function focusDialog(event: Event): void {
+  const root = event.target
+  if (!(root instanceof HTMLElement)) return
+  event.preventDefault()
+  root.focus({ preventScroll: true })
+}
+
 export function Dialog({
   title,
   description,
@@ -164,6 +183,7 @@ export function Dialog({
   size,
   placement = 'center',
   primaryKey = true,
+  initialFocus = 'first',
 }: DialogProps): React.JSX.Element {
   const container = usePortalContainer()
   const [isOpen, setOpen] = useOpenState(open, defaultOpen, onOpenChange)
@@ -173,6 +193,13 @@ export function Dialog({
   const focusGuard = useFocusMoveGuard()
   const infoId = useId()
   const inInfo = about !== undefined && typeof description === 'string'
+  // DF674: when the keys arm (an `'armed'` dialog's open time + the delay)
+  const armedAt = useRef(0)
+  useEffect(() => {
+    if (isOpen)
+      armedAt.current = performance.now() + (primaryKey === 'armed' ? PRIMARY_KEY_ARM_MS : 0)
+  }, [isOpen, primaryKey])
+  const keys = modal && primaryKey !== false
   return (
     <RadixDialog.Root modal={modal} open={isOpen} onOpenChange={setOpen}>
       {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
@@ -191,11 +218,16 @@ export function Dialog({
           {...(inInfo ? { 'aria-describedby': infoId } : {})}
           {...(modal ? { [MODAL_ATTR]: '' } : {})}
           {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
-          onOpenAutoFocus={skipInfoOnOpen}
-          {...(modal && primaryKey
+          onOpenAutoFocus={initialFocus === 'dialog' ? focusDialog : skipInfoOnOpen}
+          {...(keys
             ? {
                 onKeyDown: (e: React.KeyboardEvent) =>
-                  onDialogPrimaryKey(e.nativeEvent, content.current, `[${DIALOG_FOOTER_ATTR}]`),
+                  onDialogPrimaryKey(
+                    e.nativeEvent,
+                    content.current,
+                    (c) => footerPrimary(c, `[${DIALOG_FOOTER_ATTR}]`),
+                    armedAt.current,
+                  ),
               }
             : {})}
         >
@@ -233,7 +265,7 @@ export function Dialog({
               {footer ? (
                 <div className={styles['footer']} {...{ [DIALOG_FOOTER_ATTR]: '' }}>
                   <DialogFooterKeyContext.Provider
-                    value={modal && primaryKey ? DIALOG_PRIMARY_KEY_SHORTCUTS : undefined}
+                    value={keys ? DIALOG_PRIMARY_KEY_SHORTCUTS : undefined}
                   >
                     {footer}
                   </DialogFooterKeyContext.Provider>
