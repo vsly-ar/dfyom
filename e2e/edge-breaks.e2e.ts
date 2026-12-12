@@ -37,6 +37,8 @@
 // round joins (another edge break); Plan shows "Chamfer 1 · 4 corners" before the bevel, generates
 // both and the simulation plays to the end; shots eb3c-3d-corners.png, eb3c-plan.png,
 // eb3c-simulation.png (DFYOM_EB3C_SHOTS).
+// DF665: after Add › Chamfer (focus in the new Name) one Esc ends Pick edges; an edited name
+// reverts first; with the Add edge list open the first Esc closes the list only.
 // Selectors are roles and accessible names.
 // Docs: docs/plans/proposal-edge-finishes.md#implementation-eb2,
 // docs/plans/proposal-edge-finishes.md#implementation-eb3, docs/conventions/ui.md#edge-break-inspector-eb2,
@@ -1048,5 +1050,67 @@ test('edge breaks EB3c: pick the vertical stock corners; Plan cuts them before a
     await page.waitForTimeout(1500) // the stock settles
     await page.screenshot({ path: `${EB3C_SHOTS}/eb3c-simulation.png` })
   }
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks DF665: Esc ends Pick edges with the new Name field focused, a list first @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(150_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page)
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toBeVisible()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const banner = viewport.getByRole('status').filter({ hasText: /^Pick edges/ })
+  const pickButton = (name: string) => inspector.getByRole('button', { name, exact: true })
+  const name = inspector.getByRole('textbox', { name: 'Name', exact: true })
+
+  // ── Add › Chamfer: picking, focus in the new edge break's Name; one Esc ends it ──────────
+  const addChamfer = async () => {
+    await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+    await page
+      .getByRole('menu')
+      .getByRole('menuitem', { name: /^Chamfer/ })
+      .click()
+    await expect(banner).toBeVisible()
+  }
+  await addChamfer()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+  await expect(name).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(banner).toHaveCount(0)
+  await expect(pickButton('Pick edges')).toHaveAttribute('aria-pressed', 'false')
+  await expect(name).toHaveValue('Chamfer 1')
+
+  // ── an edited name: the first Esc reverts it, the next ends picking ──────────────────────
+  await pickButton('Pick edges').click()
+  await expect(banner).toBeVisible()
+  await name.fill('Top')
+  await page.keyboard.press('Escape')
+  await expect(name).toHaveValue('Chamfer 1')
+  await expect(banner).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(banner).toHaveCount(0)
+
+  // ── the Add edge list open: Esc closes the list only (DF643), Esc in Name then ends it ───
+  await addChamfer()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 2' })).toBeVisible()
+  await inspector.getByRole('combobox', { name: 'Add edge' }).click()
+  await expect(page.getByRole('listbox')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await expect(banner).toBeVisible()
+  // the pointer off the control: its (i) help tip, shown while hovered or focused, keeps its
+  // own Escape (WCAG 1.4.13)
+  await page.mouse.move(600, 790)
+  await name.focus()
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(banner).toHaveCount(0)
   expect(dfyom.rendererErrors).toEqual([])
 })

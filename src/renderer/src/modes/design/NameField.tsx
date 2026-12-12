@@ -43,7 +43,9 @@ export function NameField({
             e.preventDefault()
             commit()
             applyOnEnter?.()
-          } else if (e.key === 'Escape') {
+          } else if (e.key === 'Escape' && draft !== name) {
+            // only an edit to revert takes the key: an unedited name leaves Escape to the view
+            // (it ends Pick edges, DF665; QuantityInput does the same)
             e.preventDefault()
             setDraft(name)
           }

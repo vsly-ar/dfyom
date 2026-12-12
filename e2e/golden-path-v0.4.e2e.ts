@@ -6,12 +6,14 @@
 // v0.3 drawing, the cavity removed so the outline stays; the outline profiled outside with six
 // tabs (two relocate, D42); the countersunk M3 hole through "Add › Features › Bolt hole" with the
 // fastener picker and a Make Clones… grid 2 × 2; the Ø 22 cutout as an inside circle profile with
-// a standalone chamfer on its edge (Chamfer in its row menu, X2), the counterbored M3 hole 18 mm right of it
+// a standalone chamfer on its edge (Chamfer in its row menu, X2; since EB2 an edge break of that
+// one edge, its Edges list naming it), the counterbored M3 hole 18 mm right of it
 // and an arc Clones round it; the vent slot drawn as an obround, its inside profile and an offset
 // Clones with instance 4 skipped by clicking its marker; the bolt-circle source M3 → M4 in the
 // hole inspector (the Apply button counts 1 change, all six instances follow; undo restores M3 in
 // one step). Plan: a machine from "New machine…", one setup, toolpaths, the program byte for byte
-// X1's golden (tool by tool, clone position comments); run on the virtual machine at Max; saved,
+// X1's golden (tool by tool, clone position comments; the edge break's plan operation is named
+// "Chamfer 1 · 1 edge", X1's plain chamfer "Chamfer 1": that one comment differs); run on the virtual machine at Max; saved,
 // the app closed and relaunched, the project opened: features, clone rows, skips and instance
 // numbers unchanged, the program exported again equal. Windows stay hidden (app.fixture.ts sets
 // DFYOM_HIDE_WINDOWS=1).
@@ -409,14 +411,17 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await setField(inspector, 'Tab count', '0')
 
   // ── a standalone chamfer on the cutout's edge: Chamfer in the profile row's menu ─────────
+  // (EB2: an edge break of that one edge, its Edges list naming the cutout's cut edge)
   await fromRowMenu(page, /^Profile 2/, 'Chamfer')
   await expect(heading('Chamfer 1')).toBeVisible()
-  await expect(inspector.getByRole('combobox', { name: 'Edge' })).toContainText('Profile 2 · Ø 22')
+  const edges = inspector.getByRole('list', { name: 'Edges' })
+  await expect(edges.getByRole('listitem')).toHaveCount(1)
+  await expect(edges.getByRole('listitem')).toContainText('Profile 2')
   // 1.5 mm × 45° (sized by width, D45): the default 0.5 mm is too shallow for the mill's plywood
-  // feed (X1); the diameter at the face follows, read-only
+  // feed (X1)
   await setField(inspector, 'Width', `${CUTOUT.chamferWidth}`)
   await expect(input(inspector, 'Depth')).toHaveValue(/^1\.5/)
-  await expect(input(inspector, 'Diameter')).toHaveValue(`Ø ${CUTOUT.chamfer} mm`)
+  await expect(input(inspector, 'Angle')).toHaveValue(/^90°/) // included: 45° a side
 
   // ── the counterbored M3 hole 18 mm right of the cutout and its arc Clones ────────────────
   await addFromMenu(page, 'Bolt hole')
@@ -582,7 +587,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
     /^Profile 3 × 6\s*Flat 3/,
     /^Profile 2\s*Flat 6/,
     /^Bolt hole 1 · countersink × 4\s*Chamfer 90 × 12/,
-    /^Chamfer 1\s*Chamfer 90 × 12/,
+    /^Chamfer 1 · 1 edge\s*Chamfer 90 × 12/,
     /^Profile 1\s*Flat 6/,
   ])
   await render(page, 'plan-list')
@@ -614,7 +619,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
     'Profile 3 x 6',
     'Profile 2',
     'Bolt hole 1 - countersink x 4',
-    'Chamfer 1',
+    'Chamfer 1 - 1 edge',
     'Profile 1',
   ])
   expect(program.match(/^\(DFYOM TOOL CHANGE \d+: .*\)$/gm)).toEqual([
@@ -625,8 +630,12 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   ])
   expect(program).toContain('(Profile 3 clones #7)')
   expect(program).not.toContain('(Profile 3 clones #4)')
-  // the same lid as X1's headless flow: the same program
-  expect(withoutAppVersion(program)).toBe(readFileSync(GOLDEN, 'utf8'))
+  // the same lid as X1's headless flow: the same program. X1 adds a plain chamfer by command; the
+  // UI's Chamfer is an edge break (EB2), whose plan operation is named with its edge count: the
+  // one section comment differs, every move is X1's
+  expect(withoutAppVersion(program).replace('(Chamfer 1 - 1 edge)\n', '(Chamfer 1)\n')).toBe(
+    readFileSync(GOLDEN, 'utf8'),
+  )
   expect(program).toMatch(/^\(Generator: DFYOM \d+\.\d+\.\d+[^)]*\)$/m) // app version
   const lineCount = program.trimEnd().split('\n').length
 

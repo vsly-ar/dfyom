@@ -16,7 +16,8 @@ import {
 
 /** The step ids of the plan for `paths`. */
 const ids = (paths, opts) => plan(paths, opts).steps.map((s) => s.id)
-const FULL = ['t1', 't2', 't3', 'e2e']
+const FULL = ['t1', 't2', 't3', 'e2e-golden', 'e2e']
+const NOT_GOLDEN = ['--grep-invert', 'golden path|exit criteria']
 const R = 'src/renderer/src/'
 /** A small renderer import graph: file → the files importing it. */
 const GRAPH = new Map([
@@ -53,13 +54,21 @@ describe('test-plan map (one case per row of the table)', () => {
 
   it('src/renderer: T1 → T3 and T4 for the touched areas; shared files a full T4', () => {
     const p = plan([`${R}modes/design/FaceInspector.tsx`], { importers: GRAPH })
-    expect(p.steps.map((s) => s.id)).toEqual(['t1', 't2', 't3', 'e2e-areas'])
-    expect(p.steps[3].command).toEqual(['npm', 'run', '-s', 'e2e', '--', '--grep', '@design'])
+    expect(p.steps.map((s) => s.id)).toEqual(['t1', 't2', 't3', 'e2e-golden', 'e2e-areas'])
+    // DF666: the areas' golden paths and exit criteria first, then the rest of the areas
+    expect(p.steps[3].command).toEqual([
+      ...['npm', 'run', '-s', 'e2e', '--', '--pass-with-no-tests', '--grep'],
+      '(golden path|exit criteria).*(@design)',
+    ])
+    expect(p.steps[4].command).toEqual([
+      ...['npm', 'run', '-s', 'e2e', '--', '--grep', '@design'],
+      ...NOT_GOLDEN,
+    ])
     // two areas (a Design file Plan imports, and a Run file): one alternation, in AREAS order
     expect(
-      plan([`${R}modes/run/JogPad.tsx`, `${R}modes/design/model.ts`], { importers: GRAPH }).steps[3]
+      plan([`${R}modes/run/JogPad.tsx`, `${R}modes/design/model.ts`], { importers: GRAPH }).steps[4]
         .command,
-    ).toEqual(['npm', 'run', '-s', 'e2e', '--', '--grep', '@design|@plan|@run'])
+    ).toEqual(['npm', 'run', '-s', 'e2e', '--', '--grep', '@design|@plan|@run', ...NOT_GOLDEN])
     expect(ids([`${R}ui/Button/Button.tsx`], { importers: GRAPH })).toEqual(FULL)
     expect(ids([`${R}modes/plan/x.ts`, `${R}state/ui-store.ts`], { importers: GRAPH })).toEqual(
       FULL,
@@ -77,16 +86,30 @@ describe('test-plan map (one case per row of the table)', () => {
   })
 
   it('e2e fixtures, reporter and the Playwright config: a full T4', () => {
-    expect(ids(['e2e/app.fixture.ts'])).toEqual(['e2e'])
-    expect(ids(['e2e/fixtures/a.dfyom'])).toEqual(['e2e'])
-    expect(ids(['playwright.config.ts'])).toEqual(['e2e'])
+    expect(ids(['e2e/app.fixture.ts'])).toEqual(['e2e-golden', 'e2e'])
+    expect(ids(['e2e/fixtures/a.dfyom'])).toEqual(['e2e-golden', 'e2e'])
+    expect(ids(['playwright.config.ts'])).toEqual(['e2e-golden', 'e2e'])
+    // a full T4: every golden path first, then the rest
+    expect(plan(['playwright.config.ts']).steps.map((s) => s.command)).toEqual([
+      [
+        'npm',
+        'run',
+        '-s',
+        'e2e',
+        '--',
+        '--pass-with-no-tests',
+        '--grep',
+        'golden path|exit criteria',
+      ],
+      ['npm', 'run', '-s', 'e2e', '--', ...NOT_GOLDEN],
+    ])
   })
 
   it('scripts and hooks: T1; build and packaging scripts add a full T4', () => {
     expect(ids(['scripts/check.mjs', 'scripts/check.test.mjs'])).toEqual(['t1'])
     expect(ids(['.githooks/pre-commit'])).toEqual(['t1'])
-    expect(ids(['scripts/third-party-notices.mjs'])).toEqual(['t1', 'e2e'])
-    expect(ids(['build/icon.png'])).toEqual(['t1', 'e2e'])
+    expect(ids(['scripts/third-party-notices.mjs'])).toEqual(['t1', 'e2e-golden', 'e2e'])
+    expect(ids(['build/icon.png'])).toEqual(['t1', 'e2e-golden', 'e2e'])
   })
 
   it('vendor: like core (the WASM is the app’s 2D geometry)', () => {
@@ -279,7 +302,7 @@ describe('test-plan e2e areas of a renderer change', () => {
     const graph = rendererImporters()
     expect(graph.size).toBeGreaterThan(300)
     const p = plan([`${R}modes/design/FaceInspector.tsx`], { importers: graph })
-    expect(p.steps.at(-1)?.command.at(-1)).toBe('@design')
+    expect(p.steps.at(-1)?.command.slice(-3)).toEqual(['@design', ...NOT_GOLDEN])
     expect(ids([`${R}ui/Button/Button.tsx`], { importers: graph })).toEqual(FULL)
   })
 
@@ -288,6 +311,8 @@ describe('test-plan e2e areas of a renderer change', () => {
       "npm run -s e2e -- --grep '@design|@plan'",
     )
     const p = plan([`${R}modes/plan/x.ts`], { importers: GRAPH })
-    expect(format(p, 'given paths')).toContain('4. npm run -s e2e -- --grep @plan')
+    expect(format(p, 'given paths')).toContain(
+      "5. npm run -s e2e -- --grep @plan --grep-invert 'golden path|exit criteria'",
+    )
   })
 })
