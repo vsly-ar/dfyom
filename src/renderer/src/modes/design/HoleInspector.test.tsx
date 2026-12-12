@@ -341,9 +341,9 @@ describe('hole inspector (U2)', () => {
     expect(within(sizes).getByLabelText('Overall')).toHaveAttribute('readonly')
     await waitFor(() =>
       expect(
-        within(insp()).getByRole('img', { name: /^Section along the slot:/ }),
+        within(insp()).getByRole('img', { name: /^Section across the slot:/ }),
       ).toHaveAccessibleName(
-        'Section along the slot: Ø 5.5 mm through, slotted: 19.5 mm travel, 25 mm overall; recess Ø 12.6 mm, 2 mm deep; countersink Ø 11.6 mm, 90°; M5 head 2.2 mm below the face.',
+        'Section across the slot: Ø 5.5 mm through, slotted: 19.5 mm travel, 25 mm overall; recess Ø 12.6 mm, 2 mm deep; countersink Ø 11.6 mm, 90°; M5 head 2.2 mm below the face.',
       ),
     )
     // the drill role is the slot's pocket: its tool row says Slot
