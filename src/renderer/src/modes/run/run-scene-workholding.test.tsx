@@ -128,7 +128,10 @@ describe('Run scene workholding (DF133 RW1)', () => {
     expect(ghost.tip).toEqual([10, 20, 5])
     expect(ghost.colliding).toBe(false)
     expect(ghost.label).toMatch(/^T1 Ø\d+(\.\d+)? mm · stickout \d+(\.\d+)? mm · ER11$/)
-    expect(ghost.parts.map((p) => p.part)).toEqual(['tool', 'nut', 'body'])
+    // DF615: the marker is the tool's shape, so the ghost keeps nut and body only
+    expect(ghost.parts.map((p) => p.part)).toEqual(['nut', 'body'])
+    expect(probe.run!.toolShape?.length).toBeGreaterThan(0)
+    expect(probe.run!.toolShape?.nut).toBeUndefined()
     await expectNoAxeViolations()
 
     // Z0 on a surface 3 mm below the top (DF69): the tool 3 mm lower in the setup frame, the
@@ -143,6 +146,7 @@ describe('Run scene workholding (DF133 RW1)', () => {
     act(() => t.shell.ui.getState().setMode('run'))
     t.push({ ...OPEN, state: 'Idle', homed: true, workZero: [-200, -150, -60] })
     await waitFor(() => expect(probe.run?.holder?.label).toMatch(/^T1 /))
+    const first = probe.run!.toolShape!.key
     const job = (phase: NonNullable<RunStatus['job']>['phase'], extra = {}) => ({
       job: {
         jobId: 'run-1',
@@ -155,6 +159,8 @@ describe('Run scene workholding (DF133 RW1)', () => {
     })
     t.push({ ...job('toolChange', { toolChange: { n: 2, name: 'Flat 4' } }) })
     await waitFor(() => expect(probe.run?.holder?.label).toMatch(/^T2 /))
+    // DF615: the marker follows the tool chucked at the wait
+    expect(probe.run!.toolShape!.key).not.toBe(first)
     t.push({ ...job('streaming') })
     // the run ends: the tool chucked at the wait stays the spindle's
     t.push({ ...job('done') })
