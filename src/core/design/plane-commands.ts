@@ -38,8 +38,7 @@ const unknownPlane = (planeId: string, where: string): AppResult<never> =>
 const planeSet = defineCommand({
   kind: 'document',
   name: 'design.plane.set',
-  summary:
-    'Add (no planeId), update or remove a plane: a stock face tilted about an edge; facing, pocket, drilling stand on it (on: planeId).',
+  summary: 'Add (no planeId), update or remove a plane (3+2: a stock face tilted about an edge).',
   title: (a) =>
     a.remove === true ? 'Remove plane' : a.planeId === undefined ? 'Add plane' : 'Edit plane',
   machine: false,

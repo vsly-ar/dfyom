@@ -36,30 +36,36 @@ const params = {
   fastener: z
     .enum(FASTENER_SIZES)
     .nullable()
-    .describe('Table size (design.fastener.list); refills sizes; null = custom'),
-  purpose: z.enum(HOLE_PURPOSES).describe('tapDrill: simple only'),
-  fit: z.enum(FASTENER_FITS).describe('Default normal'),
-  diameter: Src.describe('Default from fastener, else 6 mm'),
+    .describe('Table size (design.fastener.list); with purpose/fit refills sizes; null = custom'),
+  purpose: z.enum(HOLE_PURPOSES).describe('Default clearance; tapDrill: simple only'),
+  fit: z.enum(FASTENER_FITS).describe('ISO 273; default normal'),
+  diameter: Src.describe('Default from fastener, else 6 mm / 1/4"'),
   bottom: z.enum(DRILL_BOTTOMS).describe('Default through'),
   depth: Src.describe('From face; not for through'),
   cbDiameter: Src.describe('counterbore, recess; default from fastener'),
-  cbDepth: Src.describe('counterbore, recess; default from fastener'),
-  csDiameter: Src.describe('countersink; default from fastener'),
+  cbDepth: Src.describe('counterbore, recess; default head height + headSink (recess 2 mm)'),
+  csDiameter: Src.describe('countersink; default head Ø + 2 × headSink'),
   csAngle: Src.describe('countersink; default 90°'),
-  csMethod: z.enum(CS_METHODS).describe("countersink; stepped: hole's end mill"),
-  csStepdown: Src.describe('stepped; default 1 mm'),
-  headSink: Src.describe('Head below face; default 0.2 mm'),
+  csMethod: z
+    .enum(CS_METHODS)
+    .describe("countersink; default chamfer; stepped: the hole's end mill cuts it"),
+  csStepdown: Src.describe('stepped; default 1 mm / 1/32"'),
+  headSink: Src.describe('Head below face, for table defaults; default 0.2 mm'),
   // H2: a slotted hole (hole-slots-and-round-corners.md § Slotted holes); rotation is an angle
   // string as the shapes' (no description: the primer's operation-args line)
   slotLength: Src.describe('Travel; 0 = round'),
   rotation: Src,
   // DF180: the hex nut recess (hex-recess.md § Agent API)
   hexAcrossFlats: Src.describe('hexRecess; default nut s + 0.2 mm'),
-  hexDepth: Src.describe('hexRecess; default from fastener'),
+  hexDepth: Src.describe('hexRecess; default nut height + headSink'),
   hexRotation: Src.describe('hexRecess; 0° = flats along u'),
-  hexCornerRadius: Src.describe('hexRecess; default 0.8 mm'),
+  hexCornerRadius: Src.describe('hexRecess; default 0.8 mm / 1/32" (corner tool)'),
   // DF602: the top-edge chamfer (design-v0.4.md § Top-edge chamfer)
-  chamfer: z.object({ width: Src.optional(), angle: Src.optional() }).strict().nullable(),
+  chamfer: z
+    .object({ width: Src.optional(), angle: Src.optional() })
+    .strict()
+    .nullable()
+    .describe('Top edge (simple, counterbore); default 0.5 mm / 1/64", 90°; null = none'),
 }
 
 type Args = Partial<z.output<z.ZodObject<typeof params>>>

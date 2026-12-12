@@ -45,7 +45,8 @@ describe('tools listings (--tools code|all)', () => {
     expect(listed.find((t) => t.name === EXECUTE_READ)?.annotations).toEqual({
       readOnlyHint: true,
     })
-    expect(listed.find((t) => t.name === CONFIRM)?.annotations).toEqual({ destructiveHint: true })
+    // destructive is the MCP default: an absent hint says it (headroom 6)
+    expect(listed.find((t) => t.name === CONFIRM)).not.toHaveProperty('annotations')
   })
 
   it('code mode reaches every call a script refuses: listed (machine, run, job.resume) or through confirm (C7 M1)', () => {

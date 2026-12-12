@@ -84,7 +84,8 @@ export type ItemMetaDTO = z.output<typeof ItemMetaDtoSchema>
 
 /** `name` and `notes`, shared by all value schemas. */
 export const commonValuesShape = {
-  name: z.string().min(1).max(NAME_MAX).describe('Also in gCode comments'),
+  // no description: the primer's library line (llm-api.md#schemas, headroom 6)
+  name: z.string().min(1).max(NAME_MAX),
   notes: z.string().max(NOTES_MAX).optional(),
 }
 

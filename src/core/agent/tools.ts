@@ -78,6 +78,8 @@ export const ALWAYS_LISTED_AREAS = ['history', 'job'] as const
  * descriptions, sharing only where it pays, equivalent short forms, no hints beside readOnlyHint).
  * Headroom 2: 119.3 → 110.3 K for 150 tools ("Args as <add tool>" on update tools, `enum`
  * without `type`, descriptions the primer says).
+ * Headroom 6: 119,989 → 114,708 for 162 tools (the listing form without implied types, no hints at
+ * the MCP default, descriptions the primer says; DF602's hole texts restored).
  * Raise it deliberately.
  */
 export const TOOLS_LIST_BUDGET_CHARS = 120_000
@@ -107,7 +109,7 @@ export function fromMcpName(mcpName: string): string {
 const KIND_LINES = {
   document: 'Undoable.',
   effect: 'Not undoable (app data).',
-  job: 'Starts a job; wait with job_wait.',
+  job: 'Starts a job.',
 } as const
 
 function describe(def: AnyCommand | AnyQueryDef, kind: AgentTool['kind']): string {
@@ -362,24 +364,79 @@ export function filterAreas(
 
 /**
  * The annotations as listed: beside `readOnlyHint: true` the MCP spec gives `destructiveHint` and
- * `idempotentHint` no meaning, so they are left out (docs: #annotations-and-server-instructions).
+ * `idempotentHint` no meaning, so they are left out; a hint at the spec's default
+ * (`destructiveHint: true`, `openWorldHint: true`) is left out too, an absent hint means it
+ * (headroom 6; docs: #annotations-and-server-instructions).
  */
 export function listedAnnotations(a: ToolAnnotations): ToolAnnotations {
-  if (a.readOnlyHint !== true) return { ...a }
-  const { destructiveHint: _d, idempotentHint: _i, ...rest } = a
-  return rest
+  const { destructiveHint: d, idempotentHint: i, openWorldHint: o, ...rest } = a
+  const out: { -readonly [K in keyof ToolAnnotations]: ToolAnnotations[K] } = { ...rest }
+  if (a.readOnlyHint !== true) {
+    if (d === false) out.destructiveHint = false
+    if (i === true) out.idempotentHint = true
+  }
+  if (o === false) out.openWorldHint = false
+  return out
 }
 
-/** The `tools/list` entries: no `title`, no `outputSchema` (decision 2). */
-export function mcpToolList(tools: readonly AgentTool[]) {
+/** A `tools/list` entry: no `title`, no `outputSchema` (decision 2), no empty `annotations`. */
+export interface McpToolEntry {
+  readonly name: string
+  readonly description: string
+  readonly inputSchema: { type: 'object'; [k: string]: unknown }
+  readonly annotations?: ToolAnnotations
+}
+
+/** One `tools/list` entry: the listed schema in its listing form (`withoutImpliedTypes`). */
+export function mcpToolEntry(
+  name: string,
+  description: string,
+  inputSchema: JsonObject,
+  annotations: ToolAnnotations,
+): McpToolEntry {
+  const hints = listedAnnotations(annotations)
+  return {
+    name,
+    description,
+    inputSchema: withoutImpliedTypes(inputSchema) as McpToolEntry['inputSchema'],
+    ...(Object.keys(hints).length > 0 ? { annotations: hints } : {}),
+  }
+}
+
+/** The `tools/list` entries (docs/architecture/llm-api.md#schemas). */
+export function mcpToolList(tools: readonly AgentTool[]): McpToolEntry[] {
   return tools
     .filter((t) => t.listed !== false)
-    .map((t) => ({
-      name: t.mcpName,
-      description: t.description,
-      inputSchema: t.inputSchema as { type: 'object'; [k: string]: unknown },
-      annotations: listedAnnotations(t.annotations),
-    }))
+    .map((t) => mcpToolEntry(t.mcpName, t.description, t.inputSchema, t.annotations))
+}
+
+/**
+ * The listing form of a schema (headroom 6, docs/architecture/llm-api.md#schemas): below the root
+ * (MCP wants `type: 'object'` there), `type: 'object'` beside `properties` or
+ * `additionalProperties` and `type: 'array'` beside `items` or `prefixItems` are left out, since
+ * those keywords say the type to a reader; `propertyNames: { type: 'string' }` (every property
+ * name is a string) too. Only the listing: the full schemas (`dfyom://schema/{name}`, the typed
+ * API, output schemas) keep every `type`, and the commands validate the args in full.
+ */
+export function withoutImpliedTypes(node: JsonObject, root = true): JsonObject {
+  const rec = (c: JsonObject) => withoutImpliedTypes(c, false)
+  const out = mapChildren(node, rec)
+  const defs = out['$defs']
+  if (isObject(defs))
+    out['$defs'] = Object.fromEntries(
+      Object.entries(defs).map(([k, v]) => [k, isObject(v) ? rec(v) : v]),
+    )
+  const pn = out['propertyNames']
+  if (isObject(pn) && Object.keys(pn).length === 1 && pn['type'] === 'string')
+    delete out['propertyNames']
+  if (root) return out
+  const t = out['type']
+  if (
+    (t === 'object' && ('properties' in out || 'additionalProperties' in out)) ||
+    (t === 'array' && ('items' in out || 'prefixItems' in out))
+  )
+    delete out['type']
+  return out
 }
 
 // ---------------------------------------------------------------------------
@@ -463,14 +520,17 @@ const RECORD_ID_PATTERNS = new Set(
 
 /** Strings at least this long are never hit by a sensible value; the bound is not listed. */
 const LISTED_MAX_LENGTH_BELOW = 120
+/** Lists at least this long are never hit by a sensible call; the bound is not listed. */
+const LISTED_MAX_ITEMS_BELOW = 500
 
 /**
  * Drops keywords that only guard the server, never guide a call (the command validates anyway
  * and names the field, docs/architecture/llm-api.md#implementation-task-310): record-id
  * patterns, `minLength: 1`, `maxLength` from 120 up (names, quantity strings, notes, pasted
- * text) and `additionalProperties: false` beside listed properties (strict objects: the listed
- * keys are the ones to send). Enums, consts, required keys, item counts and short length limits
- * stay.
+ * text), `additionalProperties: false` beside listed properties (strict objects: the listed
+ * keys are the ones to send) and, like the string bounds (headroom 6), `minItems: 1` and
+ * `maxItems` from 500 up unless they fix a tuple's length. Enums, consts, required keys, item
+ * counts and short length limits stay.
  */
 export function withoutValidationOnlyKeywords(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(withoutValidationOnlyKeywords)
@@ -483,6 +543,9 @@ export function withoutValidationOnlyKeywords(node: unknown): unknown {
     if (k === 'pattern' && typeof v === 'string' && RECORD_ID_PATTERNS.has(v)) continue
     if (k === 'minLength' && v === 1) continue
     if (k === 'maxLength' && typeof v === 'number' && v >= LISTED_MAX_LENGTH_BELOW) continue
+    const tuple = node['minItems'] === node['maxItems']
+    if (k === 'minItems' && v === 1 && !tuple) continue
+    if (k === 'maxItems' && typeof v === 'number' && v >= LISTED_MAX_ITEMS_BELOW && !tuple) continue
     out[k] = withoutValidationOnlyKeywords(v)
   }
   return out

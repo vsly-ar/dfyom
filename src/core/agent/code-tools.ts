@@ -15,10 +15,11 @@ import { DEFAULT_SCRIPT_SECONDS, MAX_SCRIPT_SECONDS, type ScriptResult } from '.
 import {
   compactSchema,
   filterAreas,
-  listedAnnotations,
+  mcpToolEntry,
   mcpToolList,
   type AgentTool,
   type JsonObject,
+  type McpToolEntry,
   type ToolAnnotations,
 } from './tools'
 
@@ -270,17 +271,11 @@ export function isCodeCoreTool(t: Pick<AgentTool, 'name' | 'area'>): boolean {
   return CODE_CORE_TOOLS.has(t.name) || CODE_CORE_AREAS.has(t.area)
 }
 
-/** One `tools/list` entry (no `title`, no `outputSchema`: llm-api.md decision 2). */
-export type McpToolEntry = ReturnType<typeof mcpToolList>[number]
+export type { McpToolEntry } from './tools'
 
 function codeToolEntry(def: CodeToolDef): McpToolEntry {
   const input = compactSchema(z.toJSONSchema(def.args, { io: 'input' }) as JsonObject)
-  return {
-    name: def.name,
-    description: def.description,
-    inputSchema: input as McpToolEntry['inputSchema'],
-    annotations: listedAnnotations(def.annotations),
-  }
+  return mcpToolEntry(def.name, def.description, input, def.annotations)
 }
 
 /**
