@@ -467,6 +467,26 @@ describe('agent tools', () => {
     )
   })
 
+  it("design.hole.add lists its defaults' inch values and derivations (headroom 6, after DF602)", () => {
+    const hole = mcpToolList(allTools()).find((t) => t.name === 'design_hole_add')!
+    const text = JSON.stringify(hole.inputSchema)
+    for (const s of [
+      'with purpose/fit refills sizes',
+      'Default clearance',
+      'ISO 273',
+      'else 6 mm / 1/4\\"',
+      'head height + headSink (recess 2 mm)',
+      'head Ø + 2 × headSink',
+      'default chamfer',
+      'default 1 mm / 1/32\\"',
+      'for table defaults',
+      'nut height + headSink',
+      '0.8 mm / 1/32\\" (corner tool)',
+      'null = none',
+    ])
+      expect(text, s).toContain(s)
+  })
+
   it('lists no idempotent or destructive hint beside readOnlyHint (meaningless per MCP)', () => {
     expect(listedAnnotations({ readOnlyHint: true, idempotentHint: true })).toEqual({
       readOnlyHint: true,
