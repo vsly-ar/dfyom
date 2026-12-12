@@ -17,7 +17,9 @@ import {
   LabelInfo,
   TruncatedText,
   WarningList,
+  type HelpTip,
 } from '../../ui'
+import { planTip } from '../../messages/plan-help'
 import { planWarningLabels } from './plan-warnings'
 import { usePlanState, usePlanStore } from './plan-store'
 import styles from './Plan.module.css'
@@ -186,7 +188,7 @@ function ExportOutcome(): React.JSX.Element | null {
           <Fact
             label={r.softLimitChecked ? m.facts.softLimitsChecked : m.facts.softLimitsAtRun}
             about={m.facts.softLimits}
-            info={r.softLimitChecked ? m.softLimitChecked : m.softLimitNotChecked}
+            tip={planTip('export', r.softLimitChecked ? m.softLimitChecked : m.softLimitNotChecked)}
           />
         </li>
         <li>
@@ -194,7 +196,11 @@ function ExportOutcome(): React.JSX.Element | null {
         </li>
         {r.linksNote !== undefined ? (
           <li>
-            <Fact label={m.facts.airCutFirst} about={m.facts.lowLinks} info={m.linksNote} />
+            <Fact
+              label={m.facts.airCutFirst}
+              about={m.facts.lowLinks}
+              tip={planTip('links', m.linksNote)}
+            />
           </li>
         ) : null}
       </ul>
@@ -228,14 +234,14 @@ const notZNote = (w: PlanWarning) => !(w.code === 'plan.machine' && w.rule === '
 function Fact({
   label,
   about,
-  info,
+  tip,
 }: {
   label: string
   about: string
-  info: string
+  tip: HelpTip
 }): React.JSX.Element {
   return (
-    <LabelInfo as="span" label={planMessages.about(about)} info={info}>
+    <LabelInfo as="span" label={planMessages.about(about)} info={tip}>
       {label}
     </LabelInfo>
   )
@@ -245,10 +251,11 @@ function Fact({
  * DF68: whether the export checked the Z headroom, and what to enter when it did not (DF585: the
  * outcome as a label, the sentence its (i)).
  */
-function zHeadroomFact(warnings: readonly PlanWarning[]): { label: string; info: string } {
+function zHeadroomFact(warnings: readonly PlanWarning[]): { label: string; tip: HelpTip } {
   const note = zHeadroomNote(warnings)
-  if (note === undefined) return { label: m.facts.zHeadroomChecked, info: m.zHeadroomChecked }
+  const fact = (label: string, what: string) => ({ label, tip: planTip('zHeadroom', what) })
+  if (note === undefined) return fact(m.facts.zHeadroomChecked, m.zHeadroomChecked)
   return note.partly
-    ? { label: m.facts.zHeadroomNoSpoilboard, info: m.zHeadroomPartly(note.missing) }
-    : { label: m.facts.zHeadroomNotChecked, info: m.zHeadroomNotChecked(note.missing) }
+    ? fact(m.facts.zHeadroomNoSpoilboard, m.zHeadroomPartly(note.missing))
+    : fact(m.facts.zHeadroomNotChecked, m.zHeadroomNotChecked(note.missing))
 }
