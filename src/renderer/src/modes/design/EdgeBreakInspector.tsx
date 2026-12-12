@@ -61,7 +61,7 @@ import own from './ChamferInspector.module.css'
 import list from './EdgeBreakInspector.module.css'
 import { CutField } from './CutField'
 import {
-  edgeBreakEdges,
+  edgeBreakCount,
   edgeCandidates,
   edgeRows,
   isStockEdge,
@@ -437,9 +437,7 @@ export function EdgeBreakInspector({
         <InspectorGroup
           title={e.groups.edges}
           info={t.tips.edges}
-          meta={
-            rows.length === 0 ? undefined : e.edges(edgeBreakEdges(feature, part.dto.operations))
-          }
+          meta={rows.length === 0 ? undefined : edgeBreakCount(feature, part.dto.operations)}
         >
           <ul className={list['edges']} aria-label={e.groups.edges} data-feature-field="targets">
             {rows.map((row, i) => (

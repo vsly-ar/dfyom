@@ -1558,7 +1558,8 @@ function shapePocket(
   waste: FaceWaste | undefined,
 ): DfmWarning[] {
   if (m === undefined) return []
-  const out = outsideFace(op, stock, m.bounds)
+  // EB3c: an edge break's corner pocket is open into the air by design
+  const out = op.stockCorner === undefined ? outsideFace(op, stock, m.bounds) : []
   if (lib.minEndMill !== undefined && !m.fits(lib.minEndMill / 2 - FIT_SLACK)) {
     const size = m.narrowest()
     out.push(

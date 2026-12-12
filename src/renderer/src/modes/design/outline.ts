@@ -530,6 +530,28 @@ const place = (face: OperationFace, loops: OutlineLoop[]): OutlineLoop[] =>
   })
 
 /**
+ * EB3c Pick edges: the four vertical corners of the stock (0–3: front-left, front-right,
+ * back-right, back-left of Stock top's face frame), each an open line from the top face down
+ * the thickness, lifted a hair off both faces meeting there (diagonally into the air). Part frame.
+ */
+export function stockCornerLines(stock: Stock, table: SurfaceTable): OutlineLoop[] {
+  const f = surfaceFace('stock.top', stock, table)
+  const o = STOCK_LINE_LIFT
+  const L = f.local.length
+  const W = f.local.width
+  const t = stock.thickness.canonical
+  return [
+    [0, 0, -1, -1],
+    [L, 0, 1, -1],
+    [L, W, 1, 1],
+    [0, W, -1, 1],
+  ].map(([u, v, du, dv]) => {
+    const at = (z: number): Vec3 => toPartFrame(f.frame, [u! + du! * o, v! + dv! * o, z])
+    return Object.assign([at(f.w + o), at(f.w - t - o)], { open: true as const })
+  })
+}
+
+/**
  * DF145: a selected region facing's open sides (on the stock edges, where the rows run off), in
  * the part frame at its face: the dashed guide beside its solid inner sides.
  */

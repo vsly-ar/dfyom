@@ -186,6 +186,18 @@ export const PocketDtoSchema = z.object({
   leave: RoughingMarginsDtoSchema.optional(),
   /** DF280: a sloped floor parallel to this user plane (absent: flat). Doc: docs/modes/sloped-floor.md#model */
   slope: z.string().optional(),
+  /**
+   * EB3c: an edge break's corner pocket: the vertical stock corner it breaks (0–3: front-left,
+   * front-right, back-right, back-left), the setback in mm and a fillet's `round`.
+   * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3c
+   */
+  stockCorner: z
+    .object({
+      corner: z.number().int().min(0).max(3),
+      size: z.number().positive(),
+      round: z.literal(true).optional(),
+    })
+    .optional(),
 })
 export const DrillingDtoSchema = z.object({
   kind: z.literal('drilling'),

@@ -3,7 +3,8 @@
 // and a through edge's bottom loop, what a click does to the targets, "Chamfer all edges" of a
 // face and the banner; EB3b: each side of a stock face's outline (hidden in the offcut), toggled in
 // and out of `sides`. EB3d: each side of a cut loop (`narrow`, the 3D view's Alt), in and out of
-// its loop's target's `sides`. Doc: docs/conventions/ui.md#pick-edges-eb3
+// its loop's target's `sides`. EB3c: the four vertical stock corners, in and out of the corners
+// target. Doc: docs/conventions/ui.md#pick-edges-eb3
 import { describe, expect, it } from 'vitest'
 import { designSetup, type DesignSetup } from '../../../../core/design/design.fixture'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
@@ -59,6 +60,11 @@ describe('pickCandidates (EB3)', () => {
       'Stock top · right',
       'Stock top · back',
       'Stock top · left',
+      // EB3c: the vertical corners, cut from the top
+      'Stock · front-left corner',
+      'Stock · front-right corner',
+      'Stock · back-right corner',
+      'Stock · back-left corner',
       'Stock bottom · front',
       'Stock bottom · right',
       'Stock bottom · back',
@@ -234,6 +240,10 @@ describe('stock outline sides (EB3b)', () => {
       ['Stock top · right', 'free'],
       ['Stock top · back', 'free'],
       ['Stock top · left', 'free'],
+      ['Stock · front-left corner', 'free'],
+      ['Stock · front-right corner', 'free'],
+      ['Stock · back-right corner', 'free'],
+      ['Stock · back-left corner', 'free'],
       ['Stock bottom · front', 'dimmed'],
       ['Stock bottom · right', 'dimmed'],
       ['Stock bottom · back', 'dimmed'],
@@ -247,11 +257,11 @@ describe('stock outline sides (EB3b)', () => {
       p.loaded!.stock.length.canonical,
       6,
     )
-    expect(c[4]!.points[0]![2]).toBeLessThan(c[0]!.points[0]![2])
+    expect(c[8]!.points[0]![2]).toBeLessThan(c[0]!.points[0]![2])
     // the other edge break: the front is Front's (taken), the rest free
     const other = p.dto.features!.find((f) => f.name !== 'Front')!
     const d = pickCandidates(p, other, region2d).filter((x) => x.edgeOf === 'stock.top')
-    expect(d.map((x) => x.state)).toEqual(['taken', 'free', 'free', 'free'])
+    expect(d.map((x) => x.state)).toEqual(['taken', ...Array(7).fill('free')])
     expect(d[0]!.label).toBe('Stock top · front · Front')
   })
 
@@ -268,6 +278,10 @@ describe('stock outline sides (EB3b)', () => {
       'Stock top · right',
       'Stock top · back',
       'Stock top · left',
+      'Stock · front-left corner',
+      'Stock · front-right corner',
+      'Stock · back-right corner',
+      'Stock · back-left corner',
     ])
   })
 
@@ -668,6 +682,96 @@ describe('single sides of cut loops (EB3d)', () => {
     expect(chamferArgs(edges.map((e) => e.edge))).toEqual({
       on: 'stock.top',
       targets: [{ edgeOf: 'pocket1', loops: [0], sides: [2], sideCount: 8 }],
+    })
+  })
+})
+
+describe('vertical stock corners (EB3c)', () => {
+  const corner = (k: number) => ({
+    key: `corner${k}`,
+    edgeOf: 'stock.top',
+    face: 'stock.top',
+    loopCount: 1,
+    stockCorner: k,
+  })
+
+  it('four vertical lines down the stock corners; picked, taken by another break, not the sides', async () => {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      name: 'Corners',
+      width: '2',
+      targets: [{ edgeOf: 'stock.top', corners: [0, 2] }],
+    })
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [] })
+    const p = designPart(s.d.doc)!
+    const mine = p.dto.features!.find((f) => f.name === 'Corners')!
+    const top = pickCandidates(p, mine, region2d).filter((x) => x.edgeOf === 'stock.top')
+    expect(top.map((x) => [x.label, x.state])).toEqual([
+      ['Stock top · front', 'free'],
+      ['Stock top · right', 'free'],
+      ['Stock top · back', 'free'],
+      ['Stock top · left', 'free'],
+      ['Stock · front-left corner', 'picked'],
+      ['Stock · front-right corner', 'free'],
+      ['Stock · back-right corner', 'picked'],
+      ['Stock · back-left corner', 'free'],
+    ])
+    // the front-left corner: x = y = 0 (lifted 0.05 into the air), from the top down the thickness
+    const fl = top[4]!
+    expect(fl.open).toBe(true)
+    for (const q of fl.points) {
+      expect(q[0]).toBeCloseTo(-0.05, 6)
+      expect(q[1]).toBeCloseTo(-0.05, 6)
+    }
+    expect(fl.points[0]![2] - fl.points[1]![2]).toBeCloseTo(
+      p.loaded!.stock.thickness.canonical + 0.1,
+      6,
+    )
+    // the corner pockets offer no rim of their own
+    expect(pickCandidates(p, mine, region2d).some((x) => x.edgeOf.includes('_edge'))).toBe(false)
+    // the other edge break: Corners' corners are taken
+    const other = p.dto.features!.find((f) => f.name !== 'Corners')!
+    const d = pickCandidates(p, other, region2d).filter((x) => x.stockCorner !== undefined)
+    expect(d.map((x) => x.state)).toEqual(['taken', 'free', 'taken', 'free'])
+    expect(d[0]!.label).toBe('Stock · front-left corner · Corners')
+  })
+
+  it('a click toggles a corner in and out of the corners target; the sides stay apart', () => {
+    const empty = { id: 'edgeBreak1', kind: 'edgeBreak', name: 'Chamfer 1' } as FeatureDTO
+    expect(toggleArgs(empty, corner(2))).toEqual({
+      on: 'stock.top',
+      targets: [{ edgeOf: 'stock.top', corners: [2] }],
+    })
+    expect(toggledTargets([{ n: 1, edgeOf: 'stock.top', corners: [2] }], corner(0))).toEqual([
+      { edgeOf: 'stock.top', corners: [0, 2] },
+    ])
+    expect(toggledTargets([{ n: 1, edgeOf: 'stock.top', corners: [2] }], corner(2))).toEqual([])
+    // the outline and the corners are two targets of Stock top
+    const both = toggledTargets([{ n: 1, edgeOf: 'stock.top', corners: [1] }], {
+      key: 'side0',
+      edgeOf: 'stock.top',
+      face: 'stock.top',
+      loopCount: 1,
+      stockSide: 0,
+    })
+    expect(both).toEqual([
+      { edgeOf: 'stock.top', corners: [1] },
+      { edgeOf: 'stock.top', sides: [0] },
+    ])
+    expect(
+      toggledTargets(
+        [
+          { n: 1, edgeOf: 'stock.top' },
+          { n: 2, edgeOf: 'stock.top', corners: [1] },
+        ],
+        corner(3),
+      ),
+    ).toEqual([{ edgeOf: 'stock.top' }, { edgeOf: 'stock.top', corners: [1, 3] }])
+    // Chamfer of selected corners: one add on Stock top
+    expect(chamferArgs([corner(3), corner(0)])).toEqual({
+      on: 'stock.top',
+      targets: [{ edgeOf: 'stock.top', corners: [0, 3] }],
     })
   })
 })

@@ -86,6 +86,13 @@ const plane = z
  */
 const slope = z.object({ gradient: Vec2Schema, z0: z.number() }).exactOptional()
 
+/** EB3b: what takes a stock outline off (a pocket, an outline profile, a facing region). */
+const StockEdgeCutSchema = z.object({
+  by: z.string(),
+  shape: ShapeSchema,
+  gone: z.enum(['inside', 'outside']),
+})
+
 export const FacingGeometrySchema = z.object({
   kind: z.literal('facing'),
   id: z.string(),
@@ -107,6 +114,14 @@ export const PocketGeometrySchema = z.object({
   through: z.literal(true).exactOptional(),
   throughDepth: z.number().exactOptional(),
   slope,
+  // EB3c: an edge break's vertical stock corner
+  stockCorner: z
+    .object({
+      corner: z.number().int().min(0).max(3),
+      probe: Vec2Schema,
+      cuts: z.array(StockEdgeCutSchema).readonly().exactOptional(),
+    })
+    .exactOptional(),
 })
 export const DrillingGeometrySchema = z.object({
   kind: z.literal('drilling'),
@@ -183,9 +198,15 @@ export const LoopChamferGeometrySchema = z.object({
     stock: z
       .object({
         sides: z.array(z.number().int().min(0).max(3)).readonly().exactOptional(),
-        cuts: z
+        cuts: z.array(StockEdgeCutSchema).readonly().exactOptional(),
+        // EB3c: the vertical corners corner pockets clip
+        clips: z
           .array(
-            z.object({ by: z.string(), shape: ShapeSchema, gone: z.enum(['inside', 'outside']) }),
+            z.object({
+              corner: z.number().int().min(0).max(3),
+              size: z.number().positive(),
+              round: z.literal(true).exactOptional(),
+            }),
           )
           .readonly()
           .exactOptional(),

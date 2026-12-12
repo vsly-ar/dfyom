@@ -21,7 +21,7 @@ import {
   type DfmWarning,
   type LoopChamferGeometry,
 } from '../geometry/model'
-import { stockEdgeCutBy, stockEdgeLeft } from '../geometry/stock-edge'
+import { stockEdgeCutBy, stockEdgeLeft, stockPointCutBy } from '../geometry/stock-edge'
 import { cloneCopies, type CloneCopy } from './clones/copies'
 import { quantityDto, quantityFromDTO } from '../library/item'
 import { Quantity } from '../quantity/quantity'
@@ -34,6 +34,7 @@ import type {
 } from './feature'
 import { FeatureDtoSchema, type FeatureDTO } from './feature.dto'
 import {
+  CENTRE_ANCHOR,
   chamferEdgeKind,
   chamferEdgeKindOf,
   filletEdge,
@@ -43,6 +44,11 @@ import {
   type Operation,
 } from './operation'
 import { OperationIdSchema } from './part.dto'
+import type { ShapeDTO } from './shape.dto'
+import { SurfaceTable } from './surfaces'
+import type { Stock } from '../library/stock'
+import type { QuantityDTO } from '../quantity/quantity.dto'
+import { Rational } from '../quantity/rational'
 import { chamferFaces } from './validate'
 
 /** EB-B: the profile of the break: a bevel (EB1) or a round-over (EB6). */
@@ -73,6 +79,12 @@ export interface EdgeBreakTarget {
    * makes the target stale (`dfm.edgeBreakStale`), never re-pointed. None without cut-loop sides.
    */
   readonly sideCount: Option<number>
+  /**
+   * EB3c: the vertical stock corners (0–3: front-left, front-right, back-right, back-left) of a
+   * `stock.top` target, each cut from the top by a through corner pocket; such a target has no
+   * `sides` (no outline bevel of its own). None for every other target.
+   */
+  readonly corners: Option<readonly number[]>
 }
 
 export interface EdgeBreak extends FeatureBase {
@@ -112,6 +124,9 @@ export const SidesSchema = z.array(z.number().int().min(0).max(9999)).min(1).max
 /** EB3d: a cut loop's element count when its sides were picked. */
 export const SideCountSchema = z.number().int().min(1).max(10000)
 
+/** EB3c: vertical stock corners 0–3 (front-left, front-right, back-right, back-left). */
+export const CornersSchema = z.array(z.number().int().min(0).max(3)).min(1).max(4)
+
 const TargetDtoSchema = z.object({
   n: z.number().int().min(1).max(9999),
   edgeOf: EdgeOfSchema,
@@ -119,6 +134,7 @@ const TargetDtoSchema = z.object({
   edgeSide: z.enum(['left', 'right']).optional(),
   sides: SidesSchema.optional(),
   sideCount: SideCountSchema.optional(),
+  corners: CornersSchema.optional(),
 })
 
 const EdgeBreakDtoSchema = FeatureDtoSchema.extend({
@@ -156,6 +172,7 @@ function edgeBreakFromDTO(raw: FeatureDTO): AppResult<EdgeBreak> {
       edgeSide: t.edgeSide === undefined ? None : Some(t.edgeSide),
       sides: t.sides === undefined ? None : Some([...t.sides]),
       sideCount: t.sideCount === undefined ? None : Some(t.sideCount),
+      corners: t.corners === undefined ? None : Some([...t.corners]),
     })),
   }))
 }
@@ -178,6 +195,7 @@ function edgeBreakToDTO(e: EdgeBreak): FeatureDTO {
       ...(t.edgeSide.isSome() ? { edgeSide: t.edgeSide.unwrap() } : {}),
       ...(t.sides.isSome() ? { sides: [...t.sides.unwrap()] } : {}),
       ...(t.sideCount.isSome() ? { sideCount: t.sideCount.unwrap() } : {}),
+      ...(t.corners.isSome() ? { corners: [...t.corners.unwrap()] } : {}),
     })),
   }
 }
@@ -199,6 +217,17 @@ function edgeBreakInvariants(e: EdgeBreak): Issue[] {
     ns.add(t.n)
     if (t.sides.isSome() && new Set(t.sides.unwrap()).size !== t.sides.unwrap().length)
       out.push({ path: ['targets', i, 'sides'], rule: 'unique', message: 'a side twice' })
+    if (t.corners.isSome()) {
+      if (new Set(t.corners.unwrap()).size !== t.corners.unwrap().length)
+        out.push({ path: ['targets', i, 'corners'], rule: 'unique', message: 'a corner twice' })
+      // EB3c: a corners target is the corners alone, of the stock top
+      if (t.edgeOf !== 'stock.top' || t.sides.isSome() || t.loops.isSome() || t.edgeSide.isSome())
+        out.push({
+          path: ['targets', i, 'corners'],
+          rule: 'edgeBreakCorners',
+          message: 'vertical corners are a target of their own, on Stock top',
+        })
+    }
   })
   return out
 }
@@ -217,14 +246,22 @@ export const edgeRole = (n: number): string => `edge${n}`
  * yet). Undefined: the target is broken. EB3b: a stock face's outline is on that face only,
  * without a groove side; its sides only there.
  */
-export type TargetProblem = 'missing' | 'notEdge' | 'side' | 'face' | 'round'
+export type TargetProblem = 'missing' | 'notEdge' | 'side' | 'face' | 'round' | 'corner'
 
 export function targetProblem(
-  t: Pick<EdgeBreakTarget, 'edgeOf' | 'edgeSide'> & Partial<Pick<EdgeBreakTarget, 'sides'>>,
+  t: Pick<EdgeBreakTarget, 'edgeOf' | 'edgeSide'> &
+    Partial<Pick<EdgeBreakTarget, 'sides' | 'corners'>>,
   on: string,
   before: readonly Operation[],
   form: EdgeBreakForm = 'chamfer',
 ): TargetProblem | undefined {
+  // EB3c: vertical corners are cut from the stock top (a through pocket each), either form
+  if (t.corners?.isSome() === true)
+    return t.edgeOf !== 'stock.top' || t.edgeSide.isSome() || t.sides?.isSome() === true
+      ? 'corner'
+      : on === t.edgeOf
+        ? undefined
+        : 'face'
   const problem = edgeProblem(t, on, before)
   // EB6: a fillet rounds a pocket's, a profile's or a stock face's edge (`filletEdge`)
   if (problem === undefined && form === 'fillet' && !filletEdge(t.edgeOf, before)) return 'round'
@@ -301,11 +338,19 @@ export function expandEdgeBreak(
   e: EdgeBreak,
   before: readonly Operation[],
   copies?: CopyContext,
+  stock?: Stock,
 ): readonly ExpandedOperation[] {
   const out: ExpandedOperation[] = []
   // EB6: a fillet is a chamfer with its radius over its bounding bevel (width R at 90°)
   const radius = e.form === 'fillet' ? e.radius : undefined
+  // EB3c: the corner pockets first, so a bevel along the clipped outline follows them
+  if (stock !== undefined)
+    for (const t of e.targets) {
+      if (t.corners.isNone() || targetProblem(t, e.on, before, e.form) !== undefined) continue
+      out.push(...cornerPockets(e, t, before, stock))
+    }
   for (const t of e.targets) {
+    if (t.corners.isSome()) continue
     if (targetProblem(t, e.on, before, e.form) !== undefined) continue
     const kind = chamferEdgeKindOf(t.edgeOf, before)
     const chamfer = (edgeOf: string, on: string, edgeSide: Option<EdgeSide>) => ({
@@ -351,6 +396,152 @@ export function expandEdgeBreak(
 
 const STOCK_SIDE_NAMES = ['front', 'right', 'back', 'left'] as const
 
+/** EB3c: the vertical stock corners' names (0–3), and their owned pockets' role words. */
+export const STOCK_CORNER_NAMES = ['front-left', 'front-right', 'back-right', 'back-left'] as const
+const CORNER_ROLES = ['frontLeft', 'frontRight', 'backRight', 'backLeft'] as const
+
+/** EB3c: the role of a corners target's pocket of corner `k`: `edge2_frontLeft`. */
+export const cornerRole = (n: number, k: number): string => `${edgeRole(n)}_${CORNER_ROLES[k]}`
+
+/**
+ * EB3c: how far a corner pocket's region reaches into the air beyond the corner (mm): room for an
+ * end mill up to Ø 10 mm round the corner (its outer corners rounded by half of it).
+ */
+export const CORNER_AIR = 10
+
+/** EB3c: the edge break's owned shape of the corner wedge (`<id>_corner`, one for every corner). */
+export const cornerShapeId = (featureId: string): string => `${featureId}_corner`
+
+/** The setback of the edge break's corners: its width, a fillet's radius. */
+const cornerSize = (e: EdgeBreak): Quantity =>
+  e.form === 'fillet' && e.radius !== undefined ? e.radius : e.width
+
+const lengthQ = (mm: Rational, like: Quantity): Quantity =>
+  Quantity.create({
+    kind: 'length',
+    source: like.defaultUnit === 'in' ? `${mm.toNumber() / 25.4}"` : `${mm.toFixed(4)} mm`,
+    defaultUnit: like.defaultUnit,
+    exact: mm,
+    tolerance: None,
+  }).unwrap()
+
+const angleQ = (deg: number): Quantity =>
+  Quantity.create({
+    kind: 'angle',
+    source: `${deg}°`,
+    defaultUnit: 'deg',
+    exact: Rational.int(BigInt(deg)),
+    tolerance: None,
+  }).unwrap()
+
+/**
+ * EB3c: the owned shape of the corner wedge in the corner's own frame (the corner at the origin,
+ * its two sides along +u and +v, the air at negative u or v): the wedge (a 45° cut of the setback
+ * s, or a fillet's quarter arc of radius s) grown `CORNER_AIR` (A) into the air beyond the corner
+ * and run on A along both stock faces, so the pocket's end mill clears the cut or arc to its ends
+ * and only grazes the faces past them; its outer corners rounded A/2. Each corner pocket places it
+ * turned to its corner. None without a corners target.
+ */
+function edgeBreakShapes(e: EdgeBreak): AppResult<readonly ShapeDTO[]> {
+  if (!e.targets.some((t) => t.corners.isSome())) return Ok([])
+  const size = cornerSize(e)
+  const s = size.exact
+  const A = Rational.int(BigInt(CORNER_AIR))
+  const zero = Rational.ZERO
+  const q = (x: Rational) => lengthQ(x, size).toDTO()
+  const pt = (u: Rational, v: Rational): [QuantityDTO, QuantityDTO] => [q(u), q(v)]
+  const far = s.add(A)
+  const half = lengthQ(Rational.create(BigInt(CORNER_AIR), 2n).unwrap(), size).toDTO()
+  return Ok([
+    {
+      id: cornerShapeId(e.id),
+      name: `${e.name} · corner`,
+      owner: e.id,
+      items: [
+        {
+          kind: 'path',
+          op: 'add',
+          start: pt(far, zero),
+          segments: [
+            { kind: 'line', to: pt(far, A.neg()) },
+            { kind: 'line', to: pt(A.neg(), A.neg()) },
+            { kind: 'line', to: pt(A.neg(), far) },
+            { kind: 'line', to: pt(zero, far) },
+            { kind: 'line', to: pt(zero, s) },
+            e.form === 'fillet'
+              ? { kind: 'arc', to: pt(s, zero), radius: q(s), cw: false }
+              : { kind: 'line', to: pt(s, zero) },
+          ],
+          closed: true,
+          fillets: [0, 1, 2, 3, 4].map((vertex) => ({ vertex, radius: half })),
+        },
+      ],
+    },
+  ])
+}
+
+/**
+ * EB3c: a corners target's owned pockets, one per corner (`cornerRole`): through pockets on the
+ * stock top placing the corner shape turned 90° × k with its box's centre at the corner + the
+ * turned (s/2, s/2), so its origin lies on the corner. `stockCorner` names the corner for the
+ * geometry (a bevel follows the clip). Pure: reads the stock's size.
+ */
+function cornerPockets(
+  e: EdgeBreak,
+  t: EdgeBreakTarget,
+  before: readonly Operation[],
+  stock: Stock,
+): ExpandedOperation[] {
+  const size = cornerSize(e)
+  const table = SurfaceTable.of(before, stock)
+  const below = table
+    .get(e.on)
+    .mapOr(stock.thickness.exact, (x) => x.faceZ.add(table.extent(x.direction)))
+  const L = stock.length.exact
+  const W = stock.width.exact
+  const half = size.exact.mul(Rational.create(1n, 2n).unwrap())
+  const zero = Rational.ZERO
+  // the corner and the box centre's offset from it, turned 90° × k (corner k starts side k)
+  const at: readonly [Rational, Rational][] = [
+    [zero, zero],
+    [L, zero],
+    [L, W],
+    [zero, W],
+  ]
+  const turn = (k: number, u: Rational, v: Rational): [Rational, Rational] =>
+    k === 0 ? [u, v] : k === 1 ? [v.neg(), u] : k === 2 ? [u.neg(), v.neg()] : [v, u.neg()]
+  return [...new Set(t.corners.unwrap())]
+    .sort((a, b) => a - b)
+    .map((k): ExpandedOperation => {
+      const [du, dv] = turn(k, half, half)
+      const [cu, cv] = at[k]!
+      return {
+        role: cornerRole(t.n, k),
+        operation: {
+          kind: 'pocket',
+          on: e.on,
+          shape: {
+            kind: 'named',
+            center: [lengthQ(cu.add(du), size), lengthQ(cv.add(dv), size)],
+            anchor: CENTRE_ANCHOR,
+            shapeId: cornerShapeId(e.id),
+            rotation: k === 0 ? None : Some(angleQ(90 * k)),
+            mirror: false,
+          },
+          depth: lengthQ(below, size),
+          floorRadius: lengthQ(zero, size),
+          through: true,
+          stockCorner: {
+            corner: k,
+            size: size.canonical,
+            ...(e.form === 'fillet' ? { round: true as const } : {}),
+          },
+        },
+        words: `Stock · ${STOCK_CORNER_NAMES[k]} corner`,
+      }
+    })
+}
+
 /**
  * DF641 (UX audit 2026-12-12 H1): the words a target's owned chamfer adds to the edge break's
  * name, the edge as the Edges list names it, never the role (`edge1`): "Pocket 1 · rim",
@@ -360,9 +551,16 @@ const STOCK_SIDE_NAMES = ['front', 'right', 'back', 'left'] as const
  * Doc: docs/plans/proposal-edge-finishes.md#clones (Roles and names)
  */
 export function targetWords(
-  t: Pick<EdgeBreakTarget, 'edgeOf' | 'sides'>,
+  t: Pick<EdgeBreakTarget, 'edgeOf' | 'sides'> & Partial<Pick<EdgeBreakTarget, 'corners'>>,
   before: readonly Operation[],
 ): string {
+  // EB3c: "Stock · front-left corner", "Stock · front-left, back-right corners", "Stock · 4 corners"
+  if (t.corners?.isSome() === true) {
+    const ks = [...t.corners.unwrap()].sort((a, b) => a - b)
+    if (ks.length === 4) return 'Stock · 4 corners'
+    const names = ks.map((k) => STOCK_CORNER_NAMES[k] ?? `corner ${k + 1}`).join(', ')
+    return `Stock · ${names} ${ks.length === 1 ? 'corner' : 'corners'}`
+  }
   const sides = t.sides.isSome() ? t.sides.unwrap() : undefined
   if (isStockEdgeId(t.edgeOf))
     return `${stockFaceName(t.edgeOf)} · ${
@@ -403,6 +601,8 @@ function edgeBreakFieldOf(role: string, path: IssuePath, e?: EdgeBreak): IssuePa
   if (i < 0) return undefined
   if (head === 'edgeOf' || head === 'loops' || head === 'edgeSide' || head === 'sides')
     return ['targets', i, head]
+  // EB3c: a corner pocket's own findings (its tool, its reach) are its corners'
+  if (e?.targets[i]?.corners.isSome() === true) return ['targets', i, 'corners']
   return undefined
 }
 
@@ -412,6 +612,7 @@ const WHY: Readonly<Record<TargetProblem, string>> = {
   side: 'pick the side that stays again (a stock outline has sides, no side that stays)',
   face: 'its edge is not on this face',
   round: "a fillet rounds a pocket's, a profile's or a stock face's edge",
+  corner: 'vertical corners are cut from Stock top, as a target of their own',
 }
 
 /**
@@ -454,6 +655,34 @@ function edgeBreakWarnings(
         parameter: `targets.${i}`,
         params: { name: e.name, edgeOf: t.edgeOf, edge: edgeName, reason: problem, target: i },
       })
+      return
+    }
+    // EB3c: a corner the finished part cuts off otherwise (an outline profile's offcut, a pocket)
+    if (t.corners.isSome()) {
+      for (const k of t.corners.unwrap()) {
+        const p = geometry.operations.find((o) => o.id === `${e.id}_${cornerRole(t.n, k)}`)
+        if (p?.kind !== 'pocket' || p.stockCorner === undefined) continue
+        const by = stockPointCutBy(p.stockCorner.cuts ?? [], p.stockCorner.probe)
+        if (by === undefined) continue
+        const cutter = ops.find((o) => o.id === by)
+        const corner = STOCK_CORNER_NAMES[k] ?? `corner ${k + 1}`
+        out.push({
+          code: 'dfm.edgeBreakStale',
+          severity: 'warning',
+          message: `${e.name}: Stock top's ${corner} corner is cut away by ${cutter?.name ?? by}`,
+          operation: e.id,
+          parameter: `targets.${i}.corners`,
+          params: {
+            name: e.name,
+            edgeOf: t.edgeOf,
+            edge: 'Stock top',
+            corner: k,
+            by,
+            cutter: cutter?.name ?? by,
+            target: i,
+          },
+        })
+      }
       return
     }
     const g = geometry.operations.find((o) => o.id === `${e.id}_${edgeRole(t.n)}`)
@@ -552,7 +781,10 @@ export const edgeBreakSpec: FeatureKindSpec<EdgeBreak> = {
   fromDTO: edgeBreakFromDTO,
   toDTO: edgeBreakToDTO,
   invariants: edgeBreakInvariants,
-  expand: (e: EdgeBreak, ctx: ExpansionContext) => Ok(expandEdgeBreak(e, ctx.before)),
+  expand: (e: EdgeBreak, ctx: ExpansionContext) =>
+    Ok(expandEdgeBreak(e, ctx.before, undefined, ctx.stock)),
+  ownedShapes: edgeBreakShapes,
+  shapesOptional: true,
   reevaluate: reevaluateEdgeBreak,
   fieldOf: edgeBreakFieldOf,
   spanWarnings: edgeBreakWarnings,

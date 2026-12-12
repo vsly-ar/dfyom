@@ -40,10 +40,10 @@ import { regionArea, regionLoops, type Region } from '../geometry/2d/model'
 import { closestOnChains, regionContains } from '../geometry/2d/measure'
 import {
   sidePoint,
+  stockChains,
   stockEdgeLeft,
   stockFaceSize,
   stockSide,
-  type SideStretch,
 } from '../geometry/stock-edge'
 import type { Region2dPort } from '../geometry/2d/port'
 import { loopSideEnds, nearestSideEnd, SIDE_RAMP, type SideEnd } from '../geometry/loop-sides'
@@ -321,9 +321,10 @@ export function withoutRoughed(
     !choosesEveryLoop(op) ||
     op.edge.within !== undefined ||
     (op.edge.tabs ?? []).length > 0 ||
-    // EB3b: a stock outline's single sides or cut stretches
+    // EB3b: a stock outline's single sides or cut stretches; EB3c: its clipped corners
     op.edge.stock?.sides !== undefined ||
-    op.edge.stock?.cuts !== undefined
+    op.edge.stock?.cuts !== undefined ||
+    op.edge.stock?.clips !== undefined
   )
     return Ok(levels)
   const R = roughed.diameter / 2
@@ -1058,12 +1059,10 @@ function heldSkip(
 
 /**
  * EB3b: the tool axis runs of a stock outline's ring `o` into the air (negative: into the
- * material), in the climb sense (air on the left: clockwise round the face): along each chosen
- * side's stretches where the outline survives (`stockEdgeLeft`). Two stretches meeting at a
- * corner are one run round it (an arc about the corner, or for o < 0 the sides' trimmed lines:
- * the sharp mitre); a stretch ending at a corner whose neighbour is not cut runs straight on
- * past it by `runOut` (the bevel exits through the end face, the tool wholly in the air). The
- * four whole sides are one closed ring. `held` (the workholding, axis points) splits the runs.
+ * material), in the climb sense (air on the left: clockwise round the face): the chains of
+ * `stockChains` (runs open past unpicked corners, joined round picked ones; EB3c across clipped
+ * corners), reversed. The four whole sides are one closed ring. `held` (the workholding, axis
+ * points) splits the runs.
  */
 export function stockRuns(
   op: Pick<EdgeChamferOperation, 'edge'>,
@@ -1071,51 +1070,12 @@ export function stockRuns(
   runOut: number,
   held?: (p: Vec2) => boolean,
 ): Run[] {
-  const { length: L, width: W } = stockFaceSize(op)
-  const left = stockEdgeLeft(op)
-  const E = 1e-6
-  const atStart = (x: SideStretch) => x.from <= E
-  const atEnd = (x: SideStretch) => x.to >= stockSide(L, W, x.side).length - E
-  // whether stretch x's start meets the previous side's stretch at their corner
-  const joinsPrev = (x: SideStretch) =>
-    atStart(x) && left.some((y) => y.side === (x.side + 3) % 4 && atEnd(y))
-  const closed = left.length === 4 && left.every((x) => atStart(x) && atEnd(x))
-  const chains: SideStretch[][] = []
-  if (closed) chains.push(left)
-  else {
-    const first = left.findIndex((x) => !joinsPrev(x))
-    const order = first < 0 ? left : [...left.slice(first), ...left.slice(0, first)]
-    for (const x of order) {
-      if (chains.length > 0 && joinsPrev(x)) chains.at(-1)!.push(x)
-      else chains.push([x])
-    }
-  }
   const out: Run[] = []
-  for (const chain of chains) {
-    const segs: Seg[] = []
-    chain.forEach((x, i) => {
-      const side = stockSide(L, W, x.side)
-      const joinedIn = closed || i > 0
-      const joinedOut = closed || i < chain.length - 1
-      const from = joinedIn ? (o < 0 ? -o : 0) : atStart(x) ? -runOut : x.from
-      const to = joinedOut ? side.length + Math.min(o, 0) : atEnd(x) ? side.length + runOut : x.to
-      if (to - from > 1e-9)
-        segs.push({ kind: 'line', from: sidePoint(side, from, o), to: sidePoint(side, to, o) })
-      // round the convex corner to the next side: the tip turns about it
-      if (joinedOut && o > 1e-9)
-        segs.push({
-          kind: 'arc',
-          center: sidePoint(side, side.length),
-          radius: o,
-          start: Math.atan2(side.n[1], side.n[0]),
-          sweep: Math.PI / 2,
-        })
-    })
-    if (segs.length === 0) continue
+  for (const chain of stockChains(op, o, runOut)) {
     // climb: air on the left
-    const climb = [...segs].reverse().map(segReverse)
-    if (held === undefined) out.push({ segs: climb, closed })
-    else if (closed) out.push(...runsOf(climb, undefined, undefined, held))
+    const climb = [...chain.segs].reverse().map(segReverse)
+    if (held === undefined) out.push({ segs: climb, closed: chain.closed })
+    else if (chain.closed) out.push(...runsOf(climb, undefined, undefined, held))
     else out.push(...openRuns(climb, held))
   }
   return out

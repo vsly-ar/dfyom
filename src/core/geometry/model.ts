@@ -240,6 +240,13 @@ export type OperationGeometry = FacePlacement &
         readonly throughDepth?: number
         /** DF280: a sloped floor (as a facing's). Doc: docs/modes/sloped-floor.md#model */
         readonly slope?: SlopeFloor
+        /**
+         * EB3c: an edge break's corner pocket (open-sided into the air by design: no
+         * `dfm.shapeOutsideFace`): the vertical stock corner it breaks and where the finished
+         * part takes the corner off already (`cuts`, as a stock outline's: the stale finding).
+         * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3c
+         */
+        readonly stockCorner?: StockCornerPocket
       }
     | {
         readonly kind: 'drilling'
@@ -509,6 +516,30 @@ export interface StockOutlineEdge {
    * profile) is not broken. In the face frame; `by` the operation's id.
    */
   readonly cuts?: readonly StockEdgeCut[]
+  /**
+   * EB3c: the vertical corners the part's corner pockets clip (any edge break's): the outline
+   * runs across each (a cut or an arc) and the bevel follows it. Absent: none.
+   */
+  readonly clips?: readonly StockClip[]
+}
+
+/** EB3c: a corner pocket's corner (0–3) and the cuts that take the stock's outline off. */
+export interface StockCornerPocket {
+  readonly corner: number
+  /** A point of the corner's material just inside the corner (face frame): the stale probe. */
+  readonly probe: Vec2
+  readonly cuts?: readonly StockEdgeCut[]
+}
+
+/**
+ * EB3c: a vertical stock corner clipped by a corner pocket, which a stock outline's bevel follows:
+ * `corner` 0–3 (front-left, front-right, back-right, back-left: corner k starts side k), `size` the
+ * setback along both sides (mm), `round` a fillet's quarter arc (absent: a straight 45° cut).
+ */
+export interface StockClip {
+  readonly corner: number
+  readonly size: number
+  readonly round?: true
 }
 
 export interface StockEdgeCut {

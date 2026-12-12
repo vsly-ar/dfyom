@@ -146,7 +146,7 @@ function edgeBreakName(part: PartDTO, ops: readonly (OpDTO | undefined)[]): stri
 
 /**
  * An edge break's plan operation as its two parts (EB2, EB3): the edge break's name and its edge
- * count ("Top chamfers", "6 edges"), so a narrow row can show the count as secondary text;
+ * count ("Top chamfers", "6 edges"; EB3c: its corner pockets "4 corners"), so a narrow row can show the count as secondary text;
  * undefined for any other plan operation.
  */
 export function edgeBreakGroup(
@@ -156,7 +156,9 @@ export function edgeBreakGroup(
   const ops = designOperationIds.map((id) => operationOf(part, id))
   const name = edgeBreakName(part, ops)
   if (name === undefined) return undefined
-  return { name, edges: `${ops.length} ${ops.length === 1 ? 'edge' : 'edges'}` }
+  // EB3c: its vertical stock corners' pockets: "Top chamfers · 4 corners"
+  const unit = ops.every((o) => o?.kind === 'pocket') ? 'corner' : 'edge'
+  return { name, edges: `${ops.length} ${ops.length === 1 ? unit : `${unit}s`}` }
 }
 
 /**

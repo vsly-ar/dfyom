@@ -5,6 +5,10 @@ import { DESIGN_ARTICLES } from './design-help'
 
 const at = (anchor: string) => ({ ...DESIGN_ARTICLES.chamfer, anchor })
 
+/** EB3c: the vertical stock corners' names, 0–3 (core `STOCK_CORNER_NAMES`). */
+const cornerName = (k: number): string =>
+  ['front-left', 'front-right', 'back-right', 'back-left'][k] ?? `corner ${k + 1}`
+
 export const chamferMessages = {
   groups: { edge: 'Edge', chamfer: 'Chamfer', fillet: 'Fillet' },
   edge: 'Edge',
@@ -104,6 +108,8 @@ export const chamferMessages = {
     groups: { edges: 'Edges' },
     /** The navigator row's read-out and the Edges summary: "3 edges". */
     edges: (n: number) => (n === 1 ? '1 edge' : `${n} edges`),
+    /** EB3c: its vertical stock corners ("4 corners"), beside its edges ("2 edges · 4 corners"). */
+    corners: (n: number) => (n === 1 ? '1 corner' : `${n} corners`),
     /** The Edges list's dropdown of eligible operations on the face. */
     addEdge: 'Add edge',
     addEdgeNone: 'No other edges',
@@ -143,6 +149,15 @@ export const chamferMessages = {
     >,
     outline: 'outline',
     stockSides: ['front', 'right', 'back', 'left'] as readonly string[],
+    /** EB3c: a vertical stock corner ("Stock · front-left corner"), 0–3 as the core's. */
+    stockCorner: (k: number) => `Stock · ${cornerName(k)} corner`,
+    /** EB3c: a corners target ("Stock · 4 corners", "Stock · front-left, back-right corners"). */
+    stockCorners: (ks: readonly number[]) =>
+      ks.length === 4
+        ? 'Stock · 4 corners'
+        : ks.length === 1
+          ? `Stock · ${cornerName(ks[0]!)} corner`
+          : `Stock · ${ks.map(cornerName).join(', ')} corners`,
     /** EB3d: a cut loop's single sides, 1-based ("Profile 1 · outline · side 2", "sides 1, 3"). */
     cutSides: (sides: readonly number[]) =>
       sides.length === 1 ? `side ${sides[0]! + 1}` : `sides ${sides.map((k) => k + 1).join(', ')}`,

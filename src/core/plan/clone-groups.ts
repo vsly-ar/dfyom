@@ -2,7 +2,7 @@
  * Clone groups (hardening DF146): the one piece of Clones knowledge Plan has. A Clones instance
  * names the operation it repeats by `stepOf` of its role; the source operation and all its
  * instances share one plan operation. Edge break groups (EB2): an edge break's owned chamfers
- * share one plan operation, by their owner's id.
+ * share one plan operation, by their owner's id; EB3c: its corner pockets another one.
  * Doc: docs/modes/features.md#clone-groups-in-plan-hardening-df146,
  * docs/plans/proposal-edge-finishes.md#plan-passes
  */
@@ -15,6 +15,16 @@ const EDGE_BREAK_ID = /^edgeBreak[1-9]\d*$/
 /** The edge break owning a chamfer (EB2: one plan operation per edge break); else undefined. */
 export function edgeBreakOf(op: Operation): string | undefined {
   if (op.kind !== 'chamfer' || op.owner.isNone()) return undefined
+  const { featureId } = op.owner.unwrap()
+  return EDGE_BREAK_ID.test(featureId) ? featureId : undefined
+}
+
+/**
+ * EB3c: the edge break owning a corner pocket (its vertical stock corners share one plan operation,
+ * apart from its chamfers: a flat end mill, not a chamfer mill); else undefined.
+ */
+export function edgeBreakCornerOf(op: Operation): string | undefined {
+  if (op.kind !== 'pocket' || op.stockCorner === undefined || op.owner.isNone()) return undefined
   const { featureId } = op.owner.unwrap()
   return EDGE_BREAK_ID.test(featureId) ? featureId : undefined
 }

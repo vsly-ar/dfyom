@@ -43,7 +43,12 @@ function edgeDiameterDto(op: OperationDTO) {
  * by edge-chamfers.md E1/E2): a drilling, any pocket, any outside or inside profile.
  */
 export const isChamferEdge = (op: OperationDTO): boolean =>
-  edgeDiameterDto(op) !== undefined || isLoopEdge(op) || isWallEdge(op)
+  !isStockCornerPocket(op) &&
+  (edgeDiameterDto(op) !== undefined || isLoopEdge(op) || isWallEdge(op))
+
+/** EB3c: an edge break's corner pocket (a vertical stock corner's cut): no edge of its own. */
+export const isStockCornerPocket = (op: OperationDTO): boolean =>
+  op.kind === 'pocket' && op.stockCorner !== undefined
 
 /**
  * EB6/EB7: whether a fillet rounds `op`'s edge (core `filletEdge`): a pocket's rim, an inside or
@@ -51,7 +56,7 @@ export const isChamferEdge = (op: OperationDTO): boolean =>
  * `isStockEdge` (edge-break-view.ts).
  */
 export const isFilletEdge = (op: OperationDTO): boolean =>
-  op.kind === 'pocket' || (op.kind === 'profile' && op.side !== 'on')
+  (op.kind === 'pocket' && !isStockCornerPocket(op)) || (op.kind === 'profile' && op.side !== 'on')
 
 /**
  * DF147 SL4: a groove whose chamfer bevels the wall on the side that stays (`edgeSide`, core

@@ -9,7 +9,9 @@
 // own ("Stock top · front"), toggled in or out of its target's `sides`. EB5: a Clones copy's loop
 // is picked with its source (a click toggles the source's target, so every copy). EB3d: each side
 // (element) of a cut loop is a loop of its own too ("Profile 1 · outline · side 2", `narrow`: the
-// 3D view snaps to it with Alt held), toggled in or out of its loop's target's `sides`.
+// 3D view snaps to it with Alt held), toggled in or out of its loop's target's `sides`. EB3c:
+// each vertical stock corner is a loop too ("Stock · front-left corner"), toggled in or out of
+// the edge break's corners target (Stock top's).
 // Doc: docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#pick-edges-mode
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO } from '../../../../core/design/part.dto'
@@ -42,6 +44,7 @@ import {
   bottomEdgeLoops,
   cutEdgeSideLines,
   edgeLoops,
+  stockCornerLines,
   stockSideLines,
   type ShapeContext,
 } from './outline'
@@ -70,6 +73,8 @@ export interface EdgeCandidate {
   readonly side?: 'left' | 'right' | undefined
   /** EB3b: one side (0–3: front, right, back, left) of a stock face's outline (`sides`). */
   readonly stockSide?: number | undefined
+  /** EB3c: a vertical stock corner (0–3: front-left, front-right, back-right, back-left). */
+  readonly stockCorner?: number | undefined
   /**
    * EB3d: one side of a cut loop: the loop's index (as `loops`), the side's (its element's, from
    * the loop's start point) and the loop's element count (`sideCount`).
@@ -103,6 +108,7 @@ const keyOf = (c: Omit<EdgeCandidate, 'key' | 'loopCount'>): string =>
     c.side ?? '-',
     c.stockSide ?? '-',
     ...(c.cutSide === undefined ? [] : [`${c.cutSide.loop}:${c.cutSide.side}`]),
+    ...(c.stockCorner === undefined ? [] : [`corner${c.stockCorner}`]),
   ].join('|')
 
 interface TargetLike {
@@ -110,6 +116,7 @@ interface TargetLike {
   readonly loops?: readonly number[] | undefined
   readonly edgeSide?: 'left' | 'right' | undefined
   readonly sides?: readonly number[] | undefined
+  readonly corners?: readonly number[] | undefined
 }
 
 /** EB3d: the loops a target of a cut edge holds (`sides` without `loops`: loop 0). */
@@ -122,6 +129,9 @@ const loopsHeld = (x: TargetLike, count: number): readonly number[] =>
  */
 const covers = (x: TargetLike, c: EdgeCandidate) => {
   if (x.edgeOf !== c.edgeOf || (x.edgeSide ?? undefined) !== c.side) return false
+  // EB3c: a corners target covers its corners, nothing else; nothing else covers a corner
+  if (c.stockCorner !== undefined) return x.corners?.includes(c.stockCorner) === true
+  if (x.corners !== undefined) return false
   if (c.stockSide !== undefined) return x.sides === undefined || x.sides.includes(c.stockSide)
   if (c.cutSide !== undefined)
     return (
@@ -141,6 +151,7 @@ const covers = (x: TargetLike, c: EdgeCandidate) => {
 const touches = (x: TargetLike, c: EdgeCandidate) =>
   covers(x, c) ||
   (c.stockSide === undefined &&
+    c.stockCorner === undefined &&
     c.cutSide === undefined &&
     x.sides !== undefined &&
     x.edgeOf === c.edgeOf &&
@@ -198,10 +209,15 @@ function takenBy(
 ): string | undefined {
   const other = part.dto.operations.find(
     (o) =>
-      o.kind === 'chamfer' &&
-      (feature === undefined || o.featureId !== feature.id) &&
-      (o.on ?? STOCK_TOP) === c.face &&
-      touches(o, c),
+      // EB3c: a corner another edge break cuts (its corner pocket)
+      (c.stockCorner !== undefined &&
+        o.kind === 'pocket' &&
+        o.stockCorner?.corner === c.stockCorner &&
+        (feature === undefined || o.featureId !== feature.id)) ||
+      (o.kind === 'chamfer' &&
+        (feature === undefined || o.featureId !== feature.id) &&
+        (o.on ?? STOCK_TOP) === c.face &&
+        touches(o, c)),
   )
   if (other === undefined) return undefined
   const owner = part.dto.features?.find((f) => f.id === other.featureId)
@@ -305,7 +321,7 @@ function stockCandidates(
     // a cut the 2D port cannot place: every side stays offered (the core decides)
     const sides = left.unwrapOr([0, 1, 2, 3])
     const lines = stockSideLines(face, loaded.stock, part.table!)
-    return sides.map((k) => ({
+    const outline = sides.map((k) => ({
       edgeOf: face,
       face,
       stockSide: k,
@@ -314,6 +330,22 @@ function stockCandidates(
       open: true,
       label: t.pickLoop(t.stockFace[face]!, t.stockSides[k]),
     }))
+    if (face !== 'stock.top') return outline
+    // EB3c: the vertical corners, cut from the top: those with a side beside them left
+    const corners = stockCornerLines(loaded.stock, part.table!)
+    const kept = [0, 1, 2, 3].filter((k) => sides.includes(k) || sides.includes((k + 3) % 4))
+    return [
+      ...outline,
+      ...kept.map((k) => ({
+        edgeOf: face,
+        face,
+        stockCorner: k,
+        loopCount: 1,
+        points: corners[k]!,
+        open: true,
+        label: t.stockCorner(k),
+      })),
+    ]
   })
 }
 
@@ -453,6 +485,7 @@ const edgeOnly = (c: EdgeCandidate): EdgeCandidate => ({
   ...(c.side === undefined ? {} : { side: c.side }),
   ...(c.stockSide === undefined ? {} : { stockSide: c.stockSide }),
   ...(c.cutSide === undefined ? {} : { cutSide: c.cutSide }),
+  ...(c.stockCorner === undefined ? {} : { stockCorner: c.stockCorner }),
 })
 
 /** EB4: one selected edge (its source's for a copy) and how many loops it stands for. */
@@ -594,7 +627,19 @@ export function toggledTargets(targets: readonly TargetDTO[], picked: EdgeCandid
     picked.source !== undefined && !list.some((x) => x.edgeOf === picked.edgeOf)
       ? picked.source
       : picked
-  const i = list.findIndex((x) => x.edgeOf === c.edgeOf && (x.edgeSide ?? undefined) === c.side)
+  // EB3c: a vertical corner in or out of the corners target (none left: the target goes)
+  if (c.stockCorner !== undefined) {
+    const k = c.stockCorner
+    const j = list.findIndex((x) => x.edgeOf === c.edgeOf && x.corners !== undefined)
+    if (j < 0) return [...list, { edgeOf: c.edgeOf, corners: [k] }]
+    const had = list[j]!.corners!
+    const corners = had.includes(k) ? had.filter((x) => x !== k) : [...had, k].sort((a, b) => a - b)
+    if (corners.length === 0) return list.filter((_, n) => n !== j)
+    return list.map((x, n) => (n === j ? { ...x, corners } : x))
+  }
+  const i = list.findIndex(
+    (x) => x.edgeOf === c.edgeOf && (x.edgeSide ?? undefined) === c.side && x.corners === undefined,
+  )
   if (c.cutSide !== undefined) return toggledSide(list, c, c.cutSide)
   // EB3d: a whole cut loop replaces its single sides
   if (c.side === undefined && c.stockSide === undefined && !isStockEdge(c.edgeOf)) {

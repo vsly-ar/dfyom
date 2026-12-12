@@ -34,6 +34,8 @@ export interface TargetDTO {
   readonly sides?: readonly number[]
   /** EB3d: the cut loop's element count when its sides were picked. */
   readonly sideCount?: number
+  /** EB3c: the vertical stock corners (0–3: front-left, front-right, back-right, back-left). */
+  readonly corners?: readonly number[]
 }
 
 /** The target as `design.edgeBreak.update { targets }` takes it (the list is replaced). */
@@ -93,6 +95,16 @@ export function targetEdges(part: PartDTO, feature: FeatureDTO, n: number): numb
 /** The Edges list of `feature`, in target order; a Clones source's edge with its copies (× 4). */
 export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem): EdgeRow[] {
   return targetsOf(feature).map((t) => {
+    // EB3c: vertical stock corners, one corner pocket each (`<id>_edge<n>_frontLeft`)
+    if (t.corners !== undefined) {
+      const prefix = `${feature.id}_edge${t.n}_`
+      return {
+        n: t.n,
+        edgeOf: t.edgeOf,
+        label: chamferMessages.edgeBreak.stockCorners(t.corners),
+        chamferId: part.operations.find((o) => o.id.startsWith(prefix))?.id,
+      }
+    }
     const edge = part.operations.find((o) => o.id === t.edgeOf)
     const chamferId = `${feature.id}_edge${t.n}`
     const count = targetEdges(part, feature, t.n)
@@ -155,7 +167,8 @@ export function edgeCandidates(
   outlineLeft: (face: string) => boolean = () => true,
 ): { value: string; label: string }[] {
   const targets = targetsOf(feature)
-  const taken = new Set(targets.map((t) => t.edgeOf))
+  // EB3c: a corners target leaves the stock top's outline free
+  const taken = new Set(targets.filter((t) => t.corners === undefined).map((t) => t.edgeOf))
   // EB3b: first the stock face's outline (whole), when no chamfer breaks any of it yet and the
   // finished part keeps some of it (`outlineLeft`)
   const stock = (targets.length === 0 ? ['stock.top', 'stock.bottom'] : [feature.on ?? STOCK_TOP])
@@ -243,9 +256,32 @@ export function edgeBreakReadout(
   feature: FeatureDTO,
   ops: readonly { readonly id: string }[] = [],
 ): string {
-  const n = edgeBreakEdges(feature, ops)
-  return n === 0 ? chamferMessages.edgeBreak.noEdges : chamferMessages.edgeBreak.edges(n)
+  return edgeBreakCount(feature, ops) ?? chamferMessages.edgeBreak.noEdges
 }
+
+/**
+ * The edges and (EB3c) vertical stock corners an edge break cuts: "3 edges", "4 corners", "2 edges ·
+ * 4 corners"; undefined while it has none.
+ */
+export function edgeBreakCount(
+  feature: FeatureDTO,
+  ops: readonly { readonly id: string }[] = [],
+): string | undefined {
+  const t = chamferMessages.edgeBreak
+  const n = edgeBreakEdges(feature, ops)
+  const c = edgeBreakCorners(feature)
+  const parts = [n > 0 ? t.edges(n) : undefined, c > 0 ? t.corners(c) : undefined].filter(
+    (x) => x !== undefined,
+  )
+  return parts.length === 0 ? undefined : parts.join(' · ')
+}
+
+/** EB3c: an owned corner pocket's id (`<id>_edge2_frontLeft`). */
+const CORNER_POCKET_ID = /_edge\d+_(frontLeft|frontRight|backRight|backLeft)$/
+
+/** EB3c: how many vertical stock corners the edge break's targets hold. */
+export const edgeBreakCorners = (feature: FeatureDTO): number =>
+  targetsOf(feature).reduce((n, t) => n + (t.corners?.length ?? 0), 0)
 
 /**
  * How many edges `feature` breaks: one per target and one per Clones copy (EB5); the navigator's
@@ -255,6 +291,11 @@ export function edgeBreakEdges(
   feature: FeatureDTO,
   ops: readonly { readonly id: string }[] = [],
 ): number {
-  const copies = ops.filter((o) => o.id.startsWith(`${feature.id}_edge`) && /_edge\d+_/.test(o.id))
-  return targetsOf(feature).length + copies.length
+  const copies = ops.filter(
+    (o) =>
+      o.id.startsWith(`${feature.id}_edge`) &&
+      /_edge\d+_/.test(o.id) &&
+      !CORNER_POCKET_ID.test(o.id),
+  )
+  return targetsOf(feature).filter((t) => t.corners === undefined).length + copies.length
 }

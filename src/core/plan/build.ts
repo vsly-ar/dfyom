@@ -50,7 +50,7 @@ import { designToolField, sameDesignToolField } from './design-tool'
 import { resolveTool } from './tool-resolution'
 import { isAid } from './aids'
 import { cutFirst, cutTest, type CutTest } from './cut'
-import { cloneSources, edgeBreakOf } from './clone-groups'
+import { cloneSources, edgeBreakCornerOf, edgeBreakOf } from './clone-groups'
 import { alreadyCutOperations } from '../design/already-cut'
 import { checkPartFits, sameValue } from './validity'
 import {
@@ -144,7 +144,8 @@ function chamferKey(
  * The key the design operations sharing one plan operation have in common, over the part's
  * operations `all`; undefined for an operation planned on its own. A clone source operation and
  * its instances share the source's key, for every kind (hardening DF146 G1, `cloneSources`);
- * an edge break's owned chamfers share its key (EB2, `edgeBreakOf`);
+ * an edge break's owned chamfers share its key (EB2, `edgeBreakOf`), its corner pockets another
+ * (EB3c, `edgeBreakCornerOf`);
  * other drillings and round chamfers group by their equal values (`drillKey`, `chamferKey`). An
  * already cut operation (`cut`, DF135) never shares with an uncut one: the group would be cut
  * again.
@@ -162,12 +163,15 @@ export function groupKeys(
     const source = sources.get(op.id)
     // EB2 (proposal-edge-finishes.md EB-F): an edge break's chamfers share one plan operation
     const edgeBreak = edgeBreakOf(op)
+    const corners = edgeBreakCornerOf(op)
     const key =
       source !== undefined
         ? ['clone', direction, source].join('|')
         : edgeBreak !== undefined
           ? ['edgeBreak', direction, edgeBreak].join('|')
-          : (drillKey(op, direction) ?? chamferKey(op, direction, byId))
+          : corners !== undefined
+            ? ['edgeBreakCorners', direction, corners].join('|')
+            : (drillKey(op, direction) ?? chamferKey(op, direction, byId))
     return key === undefined || !cut.has(op.id) ? key : `${key}|cut`
   }
 }

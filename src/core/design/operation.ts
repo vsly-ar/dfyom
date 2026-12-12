@@ -189,6 +189,24 @@ export interface Pocket extends Common {
   readonly leave?: RoughingMargins | undefined
   /** DF280: a sloped floor (as a facing's `slope`). Doc: docs/modes/sloped-floor.md#model */
   readonly slope?: string | undefined
+  /**
+   * EB3c: an edge break's corner pocket: the through pocket that breaks this vertical stock corner
+   * (its shape the corner wedge grown into the air). Its rim is no chamfer edge; a stock outline's
+   * bevel follows the clipped corner. Set only by an edge break's expansion; absent = a pocket.
+   * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3c
+   */
+  readonly stockCorner?: StockCorner | undefined
+}
+
+/**
+ * EB3c: a vertical stock corner an edge break cuts from the top: `corner` 0–3 (front-left,
+ * front-right, back-right, back-left in the face frame), `size` the setback along both sides (mm;
+ * the chamfer's width or the fillet's radius), `round` a fillet's arc (absent: a 45° cut).
+ */
+export interface StockCorner {
+  readonly corner: number
+  readonly size: number
+  readonly round?: true | undefined
 }
 
 /**
@@ -496,6 +514,8 @@ export function circularEdgeDiameter(op: Operation | undefined): Quantity | unde
  */
 export function chamferEdgeKind(op: Operation | undefined): 'circle' | 'loop' | 'wall' | undefined {
   if (circularEdgeDiameter(op) !== undefined) return 'circle'
+  // EB3c: an edge break's corner pocket is no edge (its rim lies in the air)
+  if (op?.kind === 'pocket' && op.stockCorner !== undefined) return undefined
   if (op?.kind === 'pocket' || (op?.kind === 'profile' && op.side !== 'on')) return 'loop'
   // DF147 SL4: one wall of a groove (`edgeSide`): a through Line's slot, a Line's groove with a
   // constant or start → end depth along one Straight / Arc, a profile `on`'s groove
@@ -1078,6 +1098,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         ...(pass === undefined ? {} : { roughingPass: pass.unwrap() }),
         ...(leave === undefined ? {} : { leave: leave.unwrap() }),
         ...(dto.slope === undefined ? {} : { slope: dto.slope }),
+        ...(dto.stockCorner === undefined ? {} : { stockCorner: { ...dto.stockCorner } }),
       }))
     }
     case 'drilling': {
@@ -1349,6 +1370,7 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.roughingOf === undefined ? {} : { roughingOf: op.roughingOf }),
         ...(op.leave === undefined ? {} : { leave: marginsToDTO(op.leave) }),
         ...(op.slope === undefined ? {} : { slope: op.slope }),
+        ...(op.stockCorner === undefined ? {} : { stockCorner: { ...op.stockCorner } }),
       } as OperationDTO
     case 'drilling':
       return {
