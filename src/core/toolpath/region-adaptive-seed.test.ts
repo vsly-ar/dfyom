@@ -123,7 +123,7 @@ describe('SM-8: adaptive levels from a seed', () => {
       })
       // the entries plunge in the seed's air (an oracle reading of 0 there)
       expect(p.bore.samples).toBe(0)
-      expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
+      expect(p.passes.max, p.explain(p.passes)).toBeLessThanOrEqual(p.limit + 4)
       // measured: p99 38° at a limit of 36.9° (the oracle's whole-degree bins: 0.13° over AC1's
       // limit + 1°)
       expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 2)
@@ -171,7 +171,7 @@ describe('AC5: corner peeling', () => {
         sampling: { step: 0.1, angleStep: 2 },
       })
       // measured: passes max 38/62/86°, p99 38/60/86° at limits 36.9/60/84.3°; loop max 30/50/52°
-      expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
+      expect(p.passes.max, p.explain(p.passes)).toBeLessThanOrEqual(p.limit + 4)
       expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 2)
       expect(p.loop.max).toBeLessThanOrEqual(p.limit + 4)
       expect(p.rapidsInMaterial).toBe(0)
@@ -245,7 +245,7 @@ describe('DF261: air-cut trimming', () => {
     // measured: links read 0° (the loop's stretches start and end where the disc is clear)
     expect(p.links.max).toBeLessThanOrEqual(2)
     expect(p.rapidsInMaterial).toBe(0)
-    expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
+    expect(p.passes.max, p.explain(p.passes)).toBeLessThanOrEqual(p.limit + 4)
     const centre = port.offset(REGION, 3).unwrap()
     const cov = regionCoverage(REGION, centre, tp, tool, SIZE, -6, 0.1, 0.01)
     expect(cov.gouge).toBe(0)

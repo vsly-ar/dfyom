@@ -220,7 +220,7 @@ describe('SM-8 adaptive seeding through the plan', () => {
     // seated starts and pivots cleared the corners' fronts); no helix (the seed's air holds the
     // entries). P3's offset rings read 97°.
     expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 1)
-    expect(p.passes.max).toBeLessThanOrEqual(p.limit + 4)
+    expect(p.passes.max, p.explain(p.passes)).toBeLessThanOrEqual(p.limit + 4)
     expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
     expect(p.bore.samples).toBe(0)
     expect(p.rapidsInMaterial).toBe(0)

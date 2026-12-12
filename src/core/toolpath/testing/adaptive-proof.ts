@@ -18,7 +18,7 @@ import {
   type EngagementSummary,
   type MoveEngagement,
 } from './engagement'
-import { steps } from './oracles'
+import { steps, type Step } from './oracles'
 
 export interface AdaptiveProof {
   /** The straight-cut engagement at the optimal load (degrees). */
@@ -31,6 +31,24 @@ export interface AdaptiveProof {
   readonly links: EngagementSummary
   readonly rapidsInMaterial: number
   readonly result: EngagementResult
+  /**
+   * Names the largest sample of `s` (one of the summaries above): its move, the pass, the move
+   * before it and the oracle's own counts, for an assertion's message (DF628: a one-off 360° on a
+   * pass could not be told apart from a measuring fault).
+   */
+  explain(s: EngagementSummary): string
+}
+
+const fmtV = (v: readonly number[]): string => `[${v.map((x) => x.toFixed(4)).join(', ')}]`
+
+/** One step of `steps(tp)` in words (the oracle's view of the move). */
+function describeStep(tp: Toolpath, list: readonly Step[], i: number): string {
+  const s = list[i]
+  if (s === undefined) return `step ${i}: none`
+  const m = s.move
+  const arc = m.kind === 'arc' ? ` centre ${fmtV(m.center)} ${m.cw ? 'cw' : 'ccw'}` : ''
+  const role = m.kind === 'rapid' ? 'rapid' : m.role
+  return `step ${i} (pass ${s.pass} ${tp.passes[s.pass]?.kind ?? '?'}, ${m.kind} ${role}) ${fmtV(s.from)} → ${fmtV(m.to)}${arc}`
 }
 
 const distToPolys = (polys: readonly Vec2[][], p: Vec2): number => {
@@ -114,7 +132,18 @@ export function proveAdaptive(
     if (ends.every((p) => distToPolys(polys, p) < 0.01)) loop.add(m)
   }
   const rough = (m: MoveEngagement) => tp.passes[m.pass]!.kind === 'rough'
+  const explain = (s: EngagementSummary): string => {
+    const w = s.worst
+    if (w === undefined) return `no samples (of ${r.moves.length} moves)`
+    const kinds = [bore.has(w) && 'bore', loop.has(w) && 'loop'].filter(Boolean).join(', ')
+    return [
+      `max ${s.max}° (p99 ${s.p99}°, ${s.samples} samples) at ${fmtV(w.at)} on ${describeStep(tp, list, w.step)}${kinds === '' ? '' : ` [${kinds}]`}`,
+      `before it: ${describeStep(tp, list, w.step - 1)}`,
+      `moves ${r.moves.length}, steps ${list.length}, samples ${r.samples.count}, bore ${bore.size}, loop ${loop.size}`,
+    ].join('; ')
+  }
   return {
+    explain,
     limit: loadAngle(o.optimalLoad, o.radius),
     passes: summarise(r, (m) => rough(m) && m.role === 'cut' && !bore.has(m) && !loop.has(m)),
     loop: summarise(r, (m) => rough(m) && loop.has(m)),
