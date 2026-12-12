@@ -19,6 +19,14 @@ const WRAPPED: Readonly<Record<string, readonly string[]>> = {
   'RecoveryPanel.tsx': ['*'],
   // Fact: `runTip('quickCuts', info)` inside
   'QuickCutsPanel.tsx': ['w.message'],
+  'ScratchOutlineDialog.tsx': [
+    'm.info.groove(f(groove), unit)',
+    'm.info.zBelow(f(top), f(s.bottom), unit)',
+    'm.info.start',
+    'm.info.skip(n.message)',
+    'n.message',
+    'w.message',
+  ],
   // the controller table's caller passes a help tip (MachineSettingsGroup)
   'ControllerSettingsTable.tsx': ['hint'],
   // Section's `info` (TipContent; its callers' `info={…}` are checked)

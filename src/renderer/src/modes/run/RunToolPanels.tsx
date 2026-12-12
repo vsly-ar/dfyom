@@ -155,6 +155,17 @@ export function ProbingPanel({ doc }: { doc: ProjectDoc | undefined }): React.JS
             {runTip('traceOutline', trace.why)}
           </Info>
         ) : null}
+        {/* SO4: Scratch outline (proposal-scratch-outline.md#run--probing), Check alignment's
+            gate: a work zero set, connected, homed, no run job */}
+        <Button
+          disabled={checkGate !== null}
+          {...(checkGate === null
+            ? {}
+            : { 'aria-describedby': xyZeroGate === null ? ids.check : ids.xyZero })}
+          onClick={() => a.setScratchOpen(true)}
+        >
+          {runMessages.scratch.button}
+        </Button>
         {/* v0.5 RV10: Map stock surface (run-surface.md#probing-a-map) */}
         {!manual ? (
           <Button

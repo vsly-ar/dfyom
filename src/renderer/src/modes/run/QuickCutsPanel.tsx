@@ -1036,7 +1036,7 @@ function NumberField({
  * A summary row: its label, a short value (a chip when it has a tone) and the explanation behind
  * an (i) (labels, not sentences, DF228 RL4).
  */
-function Fact({
+export function Fact({
   label,
   children,
   tone,

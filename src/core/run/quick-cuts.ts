@@ -146,8 +146,14 @@ export const QuickCutSpecSchema = z.discriminatedUnion('kind', [
       )
       .min(1)
       .max(OUTLINE_MAX_PATHS),
-    /** One pass this deep below Z0 (mm). */
+    /** One pass this deep below the stock top (mm). */
     depth: z.number().finite().min(OUTLINE_DEPTH.min).max(OUTLINE_DEPTH.max),
+    /**
+     * The stock top's work Z (mm; SO4): Z0 on a lower surface (the spoilboard) puts it at
+     * `−zeroLevel`; the cut lands at `top − depth`, the retract and the safe height count from it.
+     * Absent: 0 (Z0 on the stock top).
+     */
+    top: z.number().finite().min(-300).max(300).optional(),
   }),
 ])
 export type QuickCutSpec = z.output<typeof QuickCutSpecSchema>
@@ -191,9 +197,9 @@ export interface QuickCutSummary {
   readonly title: string
   /** The tool's reach in work X/Y (its edge), mm. */
   readonly extent: { readonly x: readonly [number, number]; readonly y: readonly [number, number] }
-  /** The lowest Z of the tool tip (mm, < 0). */
+  /** The lowest Z of the tool tip (mm, work Z; below the outline's stock top). */
   readonly bottom: number
-  /** The safe height used (mm above Z0), after the clamp. */
+  /** The safe height used (mm, work Z), after the clamp. */
   readonly safeZ: number
   /** Depth levels (surface, line), pecks (peck drilling), helix turns (rounded up), paths (outline). */
   readonly passes: number
@@ -405,10 +411,12 @@ export function quickCutProgram(
       'a V-bit or tapered ball only scratches an outline: use an end mill or a drill',
     )
   const warnings: QuickCutWarning[] = []
-  const wanted = spec.safeZ ?? QUICK_CUT_SAFE_Z
+  // the surface the heights count from: Z0, or the outline's stock top (SO4)
+  const base = spec.kind === 'outline' ? (spec.top ?? 0) : 0
+  const wanted = base + (spec.safeZ ?? QUICK_CUT_SAFE_Z)
   let clear = wanted
   if (ctx.topZ !== undefined && ctx.topZ < wanted) {
-    if (ctx.topZ < MIN_CLEARANCE - 1e-9)
+    if (ctx.topZ < base + MIN_CLEARANCE - 1e-9)
       return refuse(
         ['safeZ'],
         'noClearance',
@@ -421,7 +429,7 @@ export function quickCutProgram(
       params: { safeZ: clear, wanted },
     })
   }
-  if (clear < MIN_CLEARANCE - 1e-9)
+  if (clear < base + MIN_CLEARANCE - 1e-9)
     return refuse(['safeZ'], 'noClearance', `the safe height must be at least ${MIN_CLEARANCE} mm`)
   const path = new Path(clear)
   path.blocks.push({
@@ -486,7 +494,7 @@ export function quickCutProgram(
       kind: spec.kind,
       title: b.title,
       extent: b.extent,
-      bottom: -spec.depth,
+      bottom: base - spec.depth,
       safeZ: clear,
       passes: b.passes,
       ...(b.groove === undefined ? {} : { groove: b.groove }),
@@ -808,8 +816,9 @@ function outline(spec: Extract<QuickCutSpec, { kind: 'outline' }>, path: Path): 
   const empty = paths.findIndex((p) => p.points.length < 2)
   if (empty >= 0) return refuse(['paths', empty], 'zeroLength', `path ${empty + 1} has no length`)
   if (paths.reduce((n, p) => n + p.points.length + 4, 0) > MAX_LINES) return tooLong()
-  const R = Math.min(QUICK_CUT_RETRACT, path.clear)
-  const z = -spec.depth
+  const top = spec.top ?? 0
+  const R = Math.min(top + QUICK_CUT_RETRACT, path.clear)
+  const z = top - spec.depth
   for (const p of paths) {
     const [x0, y0] = p.points[0]!
     path.over(x0, y0, R)
