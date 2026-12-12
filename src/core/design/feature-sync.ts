@@ -41,7 +41,8 @@ export function mapFeatureIssues(
     const owner = ops.find((o) => o.id === opId)?.owner
     if (owner === undefined || owner.isNone()) return issue
     const { featureId, role } = owner.unwrap()
-    const field = features.find((l) => l.feature.id === featureId)?.spec.fieldOf?.(role, rest)
+    const lf = features.find((l) => l.feature.id === featureId)
+    const field = lf?.spec.fieldOf?.(role, rest, lf.feature)
     if (field === undefined) return issue
     return {
       ...issue,

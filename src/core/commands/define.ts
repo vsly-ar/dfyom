@@ -53,6 +53,12 @@ interface CommandMeta<A> {
    * Doc: docs/architecture/commands.md#command-definition
    */
   readonly agentTool?: false
+  /**
+   * `false`: an agent tool (MCP call, CLI, code mode) that `tools/list` leaves out, kept for
+   * scripts written before another tool replaced it (`design.chamfer.add` → `design.edgeBreak.add`,
+   * proposal-edge-finishes.md § Agent API). Doc: docs/architecture/llm-api.md#schemas
+   */
+  readonly listed?: false
 }
 
 /** The document before and after a document command's run (`CommandMeta.title`). */

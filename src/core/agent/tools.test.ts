@@ -179,6 +179,19 @@ describe('agent tools', () => {
     expect(size).toBeLessThan(TOOLS_LIST_BUDGET_CHARS)
   })
 
+  it('EB1: edge breaks are listed; the plain chamfer tools stay callable, unlisted', () => {
+    const tools = allTools()
+    const listed = mcpToolList(tools).map((t) => t.name)
+    expect(listed).toContain('design_edgeBreak_add')
+    expect(listed).toContain('design_edgeBreak_update')
+    expect(listed).not.toContain('design_chamfer_add')
+    expect(listed).not.toContain('design_chamfer_update')
+    // still tools (MCP calls, CLI, code mode): their full schemas and descriptions
+    const add = tool(tools, 'design.chamfer.add')
+    expect(add.listed).toBe(false)
+    expect(JSON.stringify(add.inputSchema)).toContain('Earlier drilling, pocket, profile or Line')
+  })
+
   it('construction surfaces are in the output schemas only (DF118 V2, construction-surfaces.md#agent-api)', () => {
     const tools = allTools()
     for (const name of ['design.warning.list', 'design.part.evaluate']) {
@@ -464,6 +477,7 @@ describe('agent tools', () => {
       'design.clones.preview',
       'design.clones.update',
       'design.drilling.add',
+      'design.edgeBreak.update',
       'design.engraving.add',
       'design.engraving.update',
       'design.facing.add',

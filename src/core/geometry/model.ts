@@ -646,6 +646,10 @@ export const DFM_WARNING_CODES = [
   // edge chamfers (E3): docs/modes/edge-chamfers.md#dfm-findings
   'dfm.chamferMeets',
   'dfm.chamferIncomplete',
+  // edge breaks (EB1, `operation` = the feature id): docs/plans/proposal-edge-finishes.md#dfm
+  'dfm.edgeBreakEmpty',
+  'dfm.edgeBreakTarget',
+  'dfm.edgeBreakStale',
   // DF185: a layer joint's inner glue flat (layer-joints.md § DFM)
   'dfm.jointWallThin',
   // E4b: docs/modes/edge-chamfers.md#implementation-e4b

@@ -20,6 +20,7 @@ import type { ProjectDoc } from '../project/document'
 import {
   centreAt,
   defaultOn,
+  DroppedSchema,
   Fields,
   invalid,
   load,
@@ -32,9 +33,11 @@ import {
   withWarnings,
   writeFeatures,
   writeOperationList,
+  writeOperations,
   type ShapeEnv,
 } from './commands'
 import { mapFeatureIssues, settleFeatures } from './feature-sync'
+import { dropRemovedTargets, followEdgeBreaks } from './edge-break-follow'
 import {
   featureBlock,
   featureSpan,
@@ -76,6 +79,7 @@ const FeatureResult = z.object({
   maxWidth: z.number().optional().describe('engraving: widest groove (mm)'),
   height: z.number().optional().describe('joint: the ridge height (mm)'),
   adjusted: AdjustedSchema.optional(),
+  dropped: DroppedSchema.optional(),
   warnings: Warnings,
 })
 
@@ -106,7 +110,7 @@ function findFeature(
  * `before` don't refuse it; the owned operations' always do (known-issues.ts).
  */
 function settleBlock(
-  ops: readonly Operation[],
+  placed: readonly Operation[],
   owned: readonly Operation[],
   stock: Stock,
   recalc: boolean,
@@ -114,6 +118,10 @@ function settleBlock(
   env: ShapeEnv,
   before: readonly Operation[],
 ): AppResult<readonly Operation[]> {
+  // edge breaks follow the placed block (one whose target it changed), before the checks (EB1)
+  const followed = followEdgeBreaks(placed, env.features ?? [])
+  if (followed.isErr()) return Err(followed.unwrapErr().withContext(where))
+  const ops = followed.unwrap()
   const shapes = shapesOf(ops, env.dto)
   if (shapes.isErr()) return Err(shapes.unwrapErr().withContext(where))
   const facts = shapeFacts(ops, shapes.unwrap(), env.port)
@@ -221,7 +229,7 @@ export function placeFeature<F extends FeatureBase>(
     expanded.unwrap(),
     ops.slice(start, end),
     prev?.name,
-    spec.nested !== undefined,
+    spec.nested !== undefined || spec.mayOwnNone === true,
     (t) =>
       t.kind === 'generalized'
         ? t.type
@@ -241,7 +249,7 @@ export function placeFeature<F extends FeatureBase>(
     stock,
     prev !== undefined,
     where,
-    env,
+    { ...env, features },
     part.operations,
   )
   if (settled.isErr()) return Err(mapFeatureIssues(settled.unwrapErr(), next, features, feature.id))
@@ -294,6 +302,8 @@ export function writePlaced(
     })
     list.splice(placed.start, placed.replaced, ...block)
     writeOperationList(list, placed.ops)
+    // an edge break that followed the edit may own fewer operations (EB1)
+    if (list.length > placed.ops.length) list.splice(placed.ops.length)
   }
   if (placed.shapes !== undefined) writeOwnedShapes(target, feature.id, placed.shapes)
   const features = (target.features ??= [])
@@ -356,6 +366,8 @@ export interface FeatureCommandSpec<
   readonly required: readonly (keyof P & string)[]
   /** false: no `on` arg (the kind derives its face, Clones from the source). */
   readonly onArg?: false
+  /** The `on` arg's schema when it says more than "Or earlier floor / tab top" (an edge break's face). */
+  readonly onSchema?: z.ZodType<string>
   /** The add tool's summary when the feature does not go at the end (Clones: after its source). */
   readonly addSummary?: string
   /**
@@ -438,7 +450,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
     args: z.object({
       ...PartArg,
       name: NameArg.optional(),
-      ...(spec.onArg === false ? {} : { on: OnArg.optional() }),
+      ...(spec.onArg === false ? {} : { on: (spec.onSchema ?? OnArg).optional() }),
       ...optional(true),
       ...dryRunArg,
     }),
@@ -489,7 +501,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
     args: z.object({
       ...FeatureArg,
       name: NameArg.optional(),
-      ...(spec.onArg === false ? {} : { on: OnArg.optional() }),
+      ...(spec.onArg === false ? {} : { on: (spec.onSchema ?? OnArg).optional() }),
       ...optional(false),
       ...dryRunArg,
     }),
@@ -553,7 +565,7 @@ export function featureKindCommands<P extends z.ZodRawShape, F extends FeatureBa
       ...PartArg,
       featureId: FeatureIdSchema.optional(),
       name: NameArg.optional(),
-      ...(spec.onArg === false ? {} : { on: OnArg.optional() }),
+      ...(spec.onArg === false ? {} : { on: (spec.onSchema ?? OnArg).optional() }),
       ...optional(false),
       ...dryRunArg,
     }),
@@ -668,11 +680,22 @@ const featureRemove = defineCommand({
     if (nested.isErr()) return nested
     // nested operations stay (Clones: removing them keeps the source, C4)
     const { start, end } = featureBlock(ops, args.featureId)
-    const next = [...ops.slice(0, start), ...ops.slice(end)]
+    const rest = [...ops.slice(0, start), ...ops.slice(end)]
+    // EBQ4: edge breaks targeting its operations drop those edges (proposal-edge-finishes.md)
+    const drop = dropRemovedTargets(
+      l.features.filter((f) => f.feature.id !== args.featureId),
+      new Set(ops.slice(start, end).map((o) => o.id)),
+      ops,
+    )
+    const followed = followEdgeBreaks(rest, drop.features)
+    if (followed.isErr()) return Err(followed.unwrapErr().withContext(where))
+    const next = followed.unwrap()
     const refs = checkReferences(next, l.stock, l.part.planes)
     if (refs.isErr()) return Err(refs.unwrapErr().withContext(where, { featureId: args.featureId }))
     const target = draft.parts[args.partId]!
-    target.operations.splice(start, end - start)
+    if (next === rest) target.operations.splice(start, end - start)
+    else writeOperations(draft, args.partId, next)
+    writeFeatures(draft, args.partId, drop.features, drop.changed)
     target.features!.splice(
       target.features!.findIndex((f) => f.id === args.featureId),
       1,
@@ -684,9 +707,9 @@ const featureRemove = defineCommand({
     const result = {
       featureId: args.featureId,
       operationIds: ops.slice(start, end).map((o) => o.id),
+      ...(drop.dropped.length === 0 ? {} : { dropped: drop.dropped }),
     }
-    const features = l.features.filter((f) => f.feature.id !== args.featureId)
-    return withWarnings(result, l, next, ctx, where, features)
+    return withWarnings(result, l, next, ctx, where, drop.features)
   },
 })
 

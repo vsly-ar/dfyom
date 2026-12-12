@@ -277,7 +277,8 @@ function featureWarnings(
 ): DfmWarning[] {
   return features.flatMap(({ spec, feature }) => {
     const { start, end } = featureBlock(ops, feature.id)
-    if (start === end) return []
+    // an edge break with no edge left still says so (EBQ4)
+    if (start === end && spec.mayOwnNone !== true) return []
     return [
       ...(spec.warnings?.(feature, (role) => ownedOperationId(feature.id, role)) ?? []),
       ...(spec.spanWarnings?.(feature, ops, stock, units, shapes, geometry) ?? []),

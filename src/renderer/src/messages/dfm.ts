@@ -280,6 +280,12 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   },
   'dfm.chamferIncomplete': (p, L, name) =>
     `The ${L(p['tipDiameter'])} tip of the ${String(p['tool'])} does not fit where the air beside ${name.item(String(p['edgeOf']))} is narrower: ${L(p['length'])} of its edge is not chamfered fully.`,
+  // edge breaks EB1 (proposal-edge-finishes.md § DFM)
+  'dfm.edgeBreakEmpty': () => 'No edges yet: pick the edges to break.',
+  'dfm.edgeBreakTarget': (p, _L, name) =>
+    `${name.item(String(p['edgeOf']))} is not chamfered: ${EDGE_BREAK_WHY[String(p['reason'])] ?? 'its edge cannot take this chamfer'}.`,
+  'dfm.edgeBreakStale': (p, _L, name) =>
+    `${name.item(String(p['edgeOf']))} has no loop ${list(((p['loops'] as readonly number[] | undefined) ?? []).map(String))} any more: its other loops stay chamfered.`,
   // layer joints DF185 (layer-joints.md § DFM)
   'dfm.jointWallThin': (p, L) =>
     num(p['innerFlat']) < 0
@@ -302,6 +308,14 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     `Grooves cut into ${intoNames(p['into'], name)}: widen the margin or move the motif.`,
   'dfm.chamferTabs': (p, L, name) =>
     `The bottom bevel stops ${L(p['gap'])} short across each of the ${String(p['count'])} tabs of ${name.item(String(p['edgeOf']))}, so they keep holding the part. Finish those stretches by hand when you remove the tabs.`,
+}
+
+/** Why an edge break's target expands to nothing (`params.reason` of `dfm.edgeBreakTarget`). */
+const EDGE_BREAK_WHY: Readonly<Record<string, string>> = {
+  missing: 'it is no longer before this chamfer',
+  notEdge: 'it has no edge to chamfer',
+  side: 'pick the side that stays again',
+  face: 'its edge is no longer on this face',
 }
 
 /** Why a split cuts a feature (`params.reason` of `design.split` rule `cutsFeature`). */
@@ -545,6 +559,9 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.chamferNoTool': 'No chamfer mill fits',
   'dfm.chamferMeets': 'Bevels meet',
   'dfm.chamferIncomplete': 'Chamfer incomplete',
+  'dfm.edgeBreakEmpty': 'No edges',
+  'dfm.edgeBreakTarget': 'Edge not chamfered',
+  'dfm.edgeBreakStale': 'Loop gone',
   'dfm.jointWallThin': 'Wall too thin',
   'dfm.chamferTabs': 'Bevel stops at the tabs',
   'dfm.cloneOutsideStock': 'Clones outside the stock',

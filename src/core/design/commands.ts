@@ -124,6 +124,7 @@ import { ROUND_DESCRIPTION, SHAPE_ID_PATTERN } from './shape.dto'
 import { designChangeTargets } from './shape-users'
 import { featureOwnedError, nestingFeature, spanUnits, type LoadedFeature } from './feature'
 import { mapFeatureIssues, settleFeatures } from './feature-sync'
+import { dropRemovedTargets, followEdgeBreaks } from './edge-break-follow'
 import { derivedLength } from './hole'
 import { placedOperation, PlacedSchema } from './placed'
 import { AdjustedSchema, ROUND, settleRound, type Adjusted, type RoundPrev } from './round'
@@ -271,8 +272,9 @@ const lineParams = {
   blend: Src.describe('±, at level steps; default 1 mm'),
 }
 
-const chamferParams = {
-  edgeOf: OperationIdSchema.describe('Earlier drilling, pocket or outside/inside profile'),
+/** The chamfer's args; edge breaks list the same (edge-break-commands.ts, tools/list once). */
+export const chamferParams = {
+  edgeOf: OperationIdSchema.describe('Earlier drilling, pocket, profile or Line'),
   on: SurfaceIdSchema.describe(
     "Default the edge's face; opposite stock face: a through profile's bottom edge (flip); one-sided Line chamfer: a top facing's floor (default: the band holding its kept side)",
   ),
@@ -283,13 +285,13 @@ const chamferParams = {
     .array(z.number().int().nonnegative())
     .min(1)
     .nullable()
-    .describe('General edge: loop indices to chamfer (0 = outline, then islands); null = all'),
-  cornerLift: z.boolean().describe('General edge: lift V-bit into sharp inside corners'),
+    .describe('Loop indices (0 = outline, then islands); null = all'),
+  cornerLift: z.boolean().describe('Lift the V-bit into sharp inside corners'),
   edgeSide: z
     .enum(['left', 'right'])
     .nullable()
     .describe(
-      'Line / on-profile edge (required): the side kept, of the path start→end (loop: left = inside)',
+      'Groove (Line, on-profile; required): side kept, of its path start→end (loop: left = inside)',
     ),
 }
 
@@ -302,11 +304,17 @@ type ShapeArgs = z.output<typeof ShapeArg>
 export interface ShapeEnv {
   readonly dto: Pick<PartDTO, 'shapes' | 'planes'>
   readonly port?: Region2dPort
+  /**
+   * The part's features after the edit, where the caller has them: edge breaks follow their
+   * targets before the whole-part check (`settle`, edge-break-follow.ts). Absent: none follow.
+   */
+  readonly features?: readonly LoadedFeature[]
 }
 
 export const shapeEnv = (loaded: LoadedPart, port: Region2dPort | undefined): ShapeEnv => ({
   dto: loaded.dto,
   ...(port === undefined ? {} : { port }),
+  features: loaded.features,
 })
 export type ToleranceArgs = z.output<typeof ToleranceArg>
 
@@ -663,6 +671,11 @@ export class Fields {
 
 // ── warnings ──────────────────────────────────────────────────────────────────────────────
 
+/** EBQ4: edge break targets a removal dropped (output only; the UI's toast). */
+export const DroppedSchema = z
+  .array(z.object({ featureId: z.string(), edgeOf: z.string(), message: z.string() }))
+  .describe("Edge break targets dropped with the removed operations (their edges' chamfers go)")
+
 export const Warnings = z
   .array(DfmWarningSchema)
   .describe('DFM parameter and tool warnings of the part after the command; they never block')
@@ -753,7 +766,7 @@ export function invalid(issues: Issue[], where: string): AppResult<never> {
  * already had in `before` (the operations before the edit) don't refuse it (known-issues.ts).
  */
 export function settle(
-  ops: readonly Operation[],
+  edit: readonly Operation[],
   stock: Stock,
   edited: string | undefined,
   recalc: boolean,
@@ -761,6 +774,10 @@ export function settle(
   env: ShapeEnv = { dto: {} },
   before?: readonly Operation[],
 ): AppResult<readonly Operation[]> {
+  // edge breaks follow the edit first, so a target turned ineligible is no refusal (EB1)
+  const followed = followEdgeBreaks(edit, env.features ?? [])
+  if (followed.isErr()) return Err(followed.unwrapErr().withContext(where))
+  const ops = followed.unwrap()
   const loadedShapes = shapesOf(ops, env.dto)
   if (loadedShapes.isErr()) return Err(loadedShapes.unwrapErr().withContext(where))
   const shapes = loadedShapes.unwrap()
@@ -996,6 +1013,11 @@ interface KindSpec<P extends z.ZodRawShape, O extends Operation> {
   readonly updateListed?: ListedArgs
   /** Sketches of args in `design.<kind>.add`'s listing (DF145: the facing's region). */
   readonly addListed?: ListedArgs
+  /**
+   * `design.<kind>.add` and `.update` left out of tools/list (still tools, `CommandMeta.listed`):
+   * EB1, the chamfer's, replaced by `design.edgeBreak.add` / `.update`.
+   */
+  readonly unlisted?: true
   /** The tool field is not a parameter: add and update set it (design-v0.2.md § Operation tool). */
   build(
     args: Partial<z.output<z.ZodObject<P>>>,
@@ -1186,6 +1208,8 @@ const chamferSpec: KindSpec<typeof chamferParams, Extract<Operation, { kind: 'ch
   kind: 'chamfer',
   params: chamferParams,
   required: ['edgeOf'],
+  // EB1: agents use edge breaks (design.edgeBreak.*); the plain tools stay callable, unlisted
+  unlisted: true,
   build: (a, prev, { f, id, name, ops, stock, snapshots }) => {
     const edgeOf = a.edgeOf ?? prev!.edgeOf
     const index = ops.findIndex((o) => o.id === id)
@@ -1329,7 +1353,7 @@ export function keptSideFloor(
 const MICRONS = 1_000_000
 
 /** The width of a chamfer `depth` deep at `angle`: depth × tan(angle / 2), to 1 µm. */
-function chamferWidthOfDepth(depth: Quantity, angle: Quantity, units: UnitSystem): Quantity {
+export function chamferWidthOfDepth(depth: Quantity, angle: Quantity, units: UnitSystem): Quantity {
   const tan = Math.tan(((angle.canonical / 2) * Math.PI) / 180)
   const exact = Rational.create(
     BigInt(Math.round(depth.canonical * tan * MICRONS)),
@@ -1454,6 +1478,7 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
       : `Add a ${lower} operation at the end of the part.`,
     title: () => `Add ${lower}`,
     machine: false,
+    ...(spec.unlisted === true ? { listed: false as const } : {}),
     args: z.object({
       ...PartArg,
       name: NameArg.optional(),
@@ -1584,6 +1609,7 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
       ...optionalParams,
     }),
     ...(spec.updateListed === undefined ? {} : { listedArgs: spec.updateListed }),
+    ...(spec.unlisted === true ? { listed: false as const } : {}),
     result: z.object({ warnings: Warnings, placed: PlacedSchema.optional(), ...ROUND_RESULT }),
     run(draft, rawArgs, ctx) {
       const where = `design.${spec.kind}.update`
@@ -2111,7 +2137,7 @@ const operationRemove = defineCommand({
   title: () => 'Remove operation',
   machine: false,
   args: z.object(OpArg),
-  result: z.object({ warnings: Warnings }),
+  result: z.object({ warnings: Warnings, dropped: DroppedSchema.optional() }),
   run(draft, args, ctx) {
     const where = 'design.operation.remove'
     const loaded = load(draft, args.partId, where)
@@ -2121,14 +2147,30 @@ const operationRemove = defineCommand({
     if (index.isErr()) return index
     const owned = refuseOwned(loaded.unwrap(), index.unwrap(), where, true)
     if (owned.isErr()) return owned
-    const next = part.operations.filter((_, k) => k !== index.unwrap())
+    // EBQ4: an edge break targeting it drops that edge (proposal-edge-finishes.md)
+    const drop = dropRemovedTargets(
+      loaded.unwrap().features,
+      new Set([args.operationId]),
+      part.operations,
+    )
+    const rest = part.operations.filter((_, k) => k !== index.unwrap())
+    const followed = followEdgeBreaks(rest, drop.features)
+    if (followed.isErr()) return Err(followed.unwrapErr().withContext(where))
+    const next = followed.unwrap()
     const refs = checkReferences(next, stock, part.planes)
     if (refs.isErr())
       return Err(refs.unwrapErr().withContext(where, { operationId: args.operationId }))
-    if (next.length === part.operations.length - 1)
-      draft.parts[args.partId]!.operations.splice(index.unwrap(), 1)
+    if (next === rest) draft.parts[args.partId]!.operations.splice(index.unwrap(), 1)
     else writeOperations(draft, args.partId, next)
-    return withWarnings({}, loaded.unwrap(), next, ctx, where)
+    writeFeatures(draft, args.partId, drop.features, drop.changed)
+    return withWarnings(
+      drop.dropped.length === 0 ? {} : { dropped: drop.dropped },
+      loaded.unwrap(),
+      next,
+      ctx,
+      where,
+      drop.features,
+    )
   },
 })
 

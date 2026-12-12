@@ -460,6 +460,7 @@ describe('implicit apply (applyFirst)', () => {
     expect(APPLY_JOBS.map((j) => j.name)).toEqual(['plan.toolpaths'])
     expect(APP_HOOKS.map((h) => h.name)).toEqual([
       'design.clonesFollow',
+      'design.edgeBreakFollow',
       'design.patternFollow',
       'design.disabledFollow',
       'design.splitFollow',

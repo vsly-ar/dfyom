@@ -1,0 +1,314 @@
+/**
+ * `design.edgeBreak.add` / `.update` (proposal-edge-finishes.md § Agent API, EB1) and the document
+ * hook `design.edgeBreakFollow`. A new or changed target is refused when it cannot be broken: no
+ * earlier operation, no chamfer edge, the groove side, the face (rule `edgeBreakFace`, EB-C) or an
+ * edge another chamfer already breaks (rule `edgeFinished`). The feature sits after its last
+ * target; a new one at the end. Every target's edge on the feature's face: `on` defaults to the
+ * first target's edge face.
+ * Doc: docs/plans/proposal-edge-finishes.md#the-edge-break-feature
+ */
+import type { Draft } from 'immer'
+import { z } from 'zod'
+import type { Issue } from '../../shared/errors/app-error'
+import { Err, None, Ok, Some, type AppResult, type Option } from '../../shared/result'
+import type { DocumentHook } from '../commands/define'
+import { listedAs } from '../commands/json-schema'
+import type { CommandContext } from '../commands/context'
+import type { ProjectDoc } from '../project/document'
+import type { Quantity } from '../quantity/quantity'
+import {
+  chamferParams,
+  chamferWidthOfDepth,
+  invalid,
+  keptSideFloor,
+  settle,
+  shapeEnv,
+  writeOperations,
+} from './commands'
+import { edgeBreakSpec, type EdgeBreak, type EdgeBreakTarget } from './edge-break'
+import { followEdgeBreaks } from './edge-break-follow'
+import { featureBlock, ownerOf, spanUnits, type LoadedFeature } from './feature'
+import { featureKindCommands, type FeatureCommandSpec } from './feature-commands'
+import { baseOf, isFrozenRecord } from './frozen-memo'
+import { loadPart } from './load'
+import { chamferEdgeKind, type Chamfer, type EdgeSide, type Operation } from './operation'
+import { SurfaceIdSchema } from './part.dto'
+import { chamferFaces } from './validate'
+
+// The descriptions are the chamfer's (design.chamfer.update lists them once, here: llm-api.md)
+const params = {
+  width: chamferParams.width,
+  depth: chamferParams.depth,
+  angle: chamferParams.angle,
+  cornerLift: chamferParams.cornerLift,
+  targets: z
+    .array(
+      z.object({
+        edgeOf: chamferParams.edgeOf,
+        loops: chamferParams.loops.optional(),
+        edgeSide: chamferParams.edgeSide.optional(),
+      }),
+    )
+    .max(500)
+    .describe('Edges on one face; replaces the list'),
+}
+
+type Args = Partial<z.output<z.ZodObject<typeof params>>>
+type TargetArg = NonNullable<Args['targets']>[number]
+
+const sideOf = (s: EdgeSide | null | undefined): Option<EdgeSide> =>
+  s === undefined || s === null ? None : Some(s)
+
+const sameSide = (a: Option<EdgeSide>, b: Option<EdgeSide>): boolean =>
+  a.isSome() === b.isSome() && (a.isNone() || a.unwrap() === b.unwrap())
+
+const sameLoops = (a: Option<readonly number[]>, b: Option<readonly number[]>): boolean =>
+  a.isSome() === b.isSome() && (a.isNone() || a.unwrap().join(',') === b.unwrap().join(','))
+
+/** Two loop choices share a loop (None = every loop). */
+const overlap = (a: Option<readonly number[]>, b: Option<readonly number[]>): boolean =>
+  a.isNone() || b.isNone() || a.unwrap().some((i) => b.unwrap().includes(i))
+
+/**
+ * The targets from args: a target on the same edge (operation and side) as one before keeps its
+ * number `n`, so its owned chamfer keeps its id, tool and plan record; others get new numbers.
+ */
+function targetsOf(
+  args: readonly TargetArg[] | undefined,
+  prev: readonly EdgeBreakTarget[],
+): readonly EdgeBreakTarget[] {
+  if (args === undefined) return prev
+  let next = prev.reduce((m, t) => Math.max(m, t.n), 0) + 1
+  const used = new Set<number>()
+  return args.map((a) => {
+    const edgeSide = sideOf(a.edgeSide)
+    const loops: Option<readonly number[]> =
+      a.loops === undefined || a.loops === null
+        ? None
+        : Some([...new Set(a.loops)].sort((x, y) => x - y))
+    const same = prev.find(
+      (p) => !used.has(p.n) && p.edgeOf === a.edgeOf && sameSide(p.edgeSide, edgeSide),
+    )
+    const n = same?.n ?? next++
+    used.add(n)
+    return { n, edgeOf: a.edgeOf, loops, edgeSide }
+  })
+}
+
+/**
+ * The face of a target's edge (`on` default): a one-sided chamfer of a straight top-face Line on
+ * the facing floor that holds its kept side (DF155), else the edge's own face.
+ */
+function edgeFace(
+  t: TargetArg | EdgeBreakTarget | undefined,
+  ops: readonly Operation[],
+  stock: Parameters<NonNullable<FeatureCommandSpec<typeof params, EdgeBreak>['defaultOn']>>[3],
+): string | undefined {
+  if (t === undefined) return undefined
+  const edge = ops.find((o) => o.id === t.edgeOf)
+  if (edge === undefined) return undefined
+  const side = 'n' in t ? t.edgeSide : sideOf(t.edgeSide)
+  if (side.isNone()) return edge.on
+  return keptSideFloor(edge, side.unwrap(), ops, stock) ?? edge.on
+}
+
+/** The name of what already breaks an edge: its feature's, else the chamfer's. */
+function breakerName(op: Operation, features: readonly LoadedFeature[]): string {
+  const owner = ownerOf(op)
+  return features.find((f) => f.feature.id === owner)?.feature.name ?? op.name
+}
+
+/**
+ * The checks of new and changed targets (the command's refusals; a stored target that turned
+ * ineligible since is only a finding, `dfm.edgeBreakTarget`). `rest` = the part's operations
+ * without the feature's block.
+ */
+function targetIssues(
+  e: EdgeBreak,
+  prev: EdgeBreak | undefined,
+  rest: readonly Operation[],
+  features: readonly LoadedFeature[],
+): Issue[] {
+  const issues: Issue[] = []
+  const old = new Map((prev?.targets ?? []).map((t) => [t.n, t]))
+  e.targets.forEach((t, i) => {
+    const was = old.get(t.n)
+    if (
+      was !== undefined &&
+      prev?.on === e.on &&
+      was.edgeOf === t.edgeOf &&
+      sameSide(was.edgeSide, t.edgeSide) &&
+      sameLoops(was.loops, t.loops)
+    )
+      return
+    const at = (field: string) => ['targets', i, field]
+    const edge = rest.find((o) => o.id === t.edgeOf)
+    if (edge === undefined) {
+      issues.push({
+        path: at('edgeOf'),
+        rule: 'edgeBreakTarget',
+        message: 'no such operation in the part',
+        params: { edgeOf: t.edgeOf },
+      })
+      return
+    }
+    const kind = chamferEdgeKind(edge)
+    const refuse = (field: string, rule: string, message: string) =>
+      issues.push({ path: at(field), rule, message, params: { edgeOf: t.edgeOf } })
+    if (kind === undefined)
+      return refuse(
+        'edgeOf',
+        'chamferEdge',
+        `${edge.name} has no edge to chamfer: a drilling, pocket, profile or Line`,
+      )
+    if (kind === 'wall' && t.edgeSide.isNone())
+      return refuse('edgeSide', 'chamferSide', 'pick the side that stays')
+    if (kind !== 'wall' && t.edgeSide.isSome())
+      return refuse('edgeSide', 'chamferSide', 'only a groove (a Line, a profile on) has a side')
+    if (kind !== 'loop' && t.loops.isSome())
+      return refuse('loops', 'chamferLoops', `${edge.name}'s edge has one loop`)
+    if (!chamferFaces(edge, rest).includes(e.on)) {
+      issues.push({
+        path: ['on'],
+        rule: 'edgeBreakFace',
+        message: `${edge.name}'s edge is not on ${e.on}: one face per chamfer`,
+        params: { edgeOf: t.edgeOf, target: i, faces: chamferFaces(edge, rest) },
+      })
+      return
+    }
+    // rule edgeFinished: one break per edge (another edge break, a hole's own chamfer, a chamfer)
+    const same = (o: {
+      edgeOf: string
+      edgeSide: Option<EdgeSide>
+      loops: Option<readonly number[]>
+    }) => o.edgeOf === t.edgeOf && sameSide(o.edgeSide, t.edgeSide) && overlap(o.loops, t.loops)
+    const other = rest.find(
+      (o): o is Chamfer => o.kind === 'chamfer' && ownerOf(o) !== e.id && o.on === e.on && same(o),
+    )
+    const twin = e.targets.findIndex((u, k) => k < i && same(u))
+    if (other !== undefined || twin >= 0)
+      refuse(
+        'edgeOf',
+        'edgeFinished',
+        other !== undefined
+          ? `${edge.name}'s edge is already broken by ${breakerName(other, features)}`
+          : `${edge.name}'s edge is already target ${twin + 1} of this chamfer`,
+      )
+  })
+  return issues
+}
+
+const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
+  ...edgeBreakSpec,
+  params,
+  required: [],
+  addSummary: 'Add a chamfer: one size on edges of one face.',
+  onSchema: SurfaceIdSchema.describe(
+    "Default the first edge's face; a through profile's bottom edge: the opposite stock face",
+  ),
+  // the target item is listed once, on the add (tools/list budget)
+  updateParams: { targets: listedAs('array', 'design.edgeBreak.add targets') },
+  defaultOn(args, prev, ops, stock) {
+    const targets = args['targets'] as readonly TargetArg[] | undefined
+    // an update keeps its face, unless an empty edge break gets its first edges
+    if (prev !== undefined && prev.targets.length > 0) return undefined
+    return edgeFace(targets?.[0], ops, stock)
+  },
+  /** Fields not given keep their previous value (add: the chamfer's defaults). */
+  build(a: Args, prev, { f, id, name, on }): EdgeBreak {
+    const angle = f.pick('angle', 'angle', a.angle, prev?.angle, 'chamferAngle')
+    const width = (): Quantity => {
+      if (a.width !== undefined && a.depth !== undefined)
+        return f.issue('depth', 'notWithWidth', 'give width or depth, not both')
+      if (a.depth !== undefined) {
+        const depth = f.q('depth', 'length', a.depth)
+        if (depth === undefined || angle === undefined) return depth
+        return chamferWidthOfDepth(depth, angle, f.units)
+      }
+      return f.pick('width', 'length', a.width, prev?.width, 'chamferWidth')
+    }
+    return {
+      id,
+      kind: 'edgeBreak',
+      name,
+      on,
+      form: 'chamfer',
+      width: width(),
+      angle,
+      cornerLift: a.cornerLift ?? prev?.cornerLift ?? false,
+      targets: targetsOf(a.targets, prev?.targets ?? []),
+    }
+  },
+  /**
+   * The command's refusals, then the place: after the last target's unit (a feature's span
+   * whole); a new edge break at the end, a changed one where it is unless a target is later.
+   */
+  arrange(e, ops, prev, features) {
+    const block =
+      prev === undefined ? { start: ops.length, end: ops.length } : featureBlock(ops, e.id)
+    const rest = [...ops.slice(0, block.start), ...ops.slice(block.end)]
+    const issues = targetIssues(e, prev, rest, features)
+    if (issues.length > 0) return invalid(issues, 'design.edgeBreak')
+    if (prev === undefined) return Ok({ ops, start: block.start, end: block.end })
+    const units = spanUnits(rest, features)
+    let after = 0
+    for (const t of e.targets) {
+      const k = rest.findIndex((o) => o.id === t.edgeOf)
+      if (k < 0) continue
+      let end = k + 1
+      while (units[k] !== undefined && end < rest.length && units[end] === units[k]) end++
+      after = Math.max(after, end)
+    }
+    if (after <= block.start) return Ok({ ops, start: block.start, end: block.end })
+    const owned = ops.slice(block.start, block.end)
+    const moved = [...rest.slice(0, after), ...owned, ...rest.slice(after)]
+    return Ok({ ops: moved, start: after, end: after + owned.length })
+  },
+}
+
+export const EDGE_BREAK_COMMANDS = featureKindCommands(spec).unwrap()
+
+// ── follow ─────────────────────────────────────────────────────────────────────────────────
+
+const WHERE = 'design.edgeBreakFollow'
+
+/**
+ * Every part this command changed with an edge break whose owned chamfers are no longer its
+ * expansion (an operation moved before or after it, an edit no `settle` saw) re-expanded and
+ * checked (proposal-edge-finishes.md § Targets and staying valid).
+ */
+export function followAllEdgeBreaks(
+  draft: Draft<ProjectDoc>,
+  ctx: CommandContext,
+): AppResult<void> {
+  for (const id of Object.keys(draft.parts)) {
+    const part = draft.parts[id]!
+    if (!(part.features ?? []).some((f) => f.kind === 'edgeBreak')) continue
+    if (isFrozenRecord(baseOf(part))) continue
+    // following: a block whose roles no longer match is what this hook repairs
+    const loaded = loadPart(draft as ProjectDoc, id, WHERE, true)
+    if (loaded.isErr()) return loaded
+    const l = loaded.unwrap()
+    const followed = followEdgeBreaks(l.part.operations, l.features)
+    if (followed.isErr()) return Err(followed.unwrapErr().withContext(WHERE))
+    if (followed.unwrap() === l.part.operations) continue
+    const settled = settle(
+      followed.unwrap(),
+      l.stock,
+      undefined,
+      false,
+      WHERE,
+      shapeEnv(l, ctx.services.region2d),
+      l.part.operations,
+    )
+    if (settled.isErr()) return settled
+    writeOperations(draft, id, settled.unwrap())
+  }
+  return Ok(undefined)
+}
+
+/** After every document command (commands.md#document-hooks). */
+export const edgeBreakFollowHook: DocumentHook = {
+  name: WHERE,
+  after: (draft, _command, ctx) => followAllEdgeBreaks(draft, ctx),
+}
