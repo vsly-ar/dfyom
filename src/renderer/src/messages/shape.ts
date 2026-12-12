@@ -674,8 +674,15 @@ export const shapeMessages = {
       missing: 'Missing',
       unknown: 'Not checked',
     } as Readonly<Record<string, string>>,
+    /** The row's tooltip: the path, with the state when no chip says it (DF595). */
     stateTip: (state: string, path: string) =>
-      state === 'missing' ? `${path} is not there any more` : `${path}`,
+      state === 'missing'
+        ? `${path} is not there any more`
+        : state === 'current'
+          ? `Up to date · ${path}`
+          : state === 'unknown'
+            ? `Not checked · ${path}`
+            : `${path}`,
     linked: (shapes: number, references: number) =>
       [
         ...(shapes > 0 ? [plural(shapes, 'shape')] : []),

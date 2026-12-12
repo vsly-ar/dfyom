@@ -2601,6 +2601,16 @@
   font-size: var(--text-sm);
 }
 
+/* DF595: Up to date / Not checked as an icon beside the name (Changed and Missing are chips) */
+.importState {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.importState[data-state='current'] {
+  color: var(--success);
+}
+
 .importMeta {
   font-size: var(--text-xs);
   color: var(--text-muted);

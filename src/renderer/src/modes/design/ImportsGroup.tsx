@@ -1,6 +1,7 @@
 // The navigator's "Imports" group (IM5): the part's linked files with their state (up to date,
 // changed, missing, not checked), asked on open, on focus and every 10 s while the window has
-// focus. A row's menu updates from the file (a diff first, then one undo step), locates a moved
+// focus (Changed and Missing in words, Up to date and Not checked as an icon whose name and the
+// row's tooltip say it, hardening DF595). A row's menu updates from the file (a diff first, then one undo step), locates a moved
 // file, or forgets the link. Doc: docs/modes/import.md#change-detection-and-update
 import { useCallback, useEffect, useState } from 'react'
 import type { SourceDiff } from '../../../../core/design/shape-source-update'
@@ -141,7 +142,18 @@ export function ImportsGroup({ part }: { part: DesignPart }): React.JSX.Element 
                 </TruncatedText>
                 <span className={styles['importMeta']}>{t.linked(own, refs)}</span>
               </span>
-              <StatusChip tone={TONE[row.state]}>{t.states[row.state] ?? row.state}</StatusChip>
+              {/* DF595 (UX audit 3 L14): "Up to date" is an icon, so the name keeps the row;
+                  Changed and Missing stay in words */}
+              {row.state === 'changed' || row.state === 'missing' ? (
+                <StatusChip tone={TONE[row.state]}>{t.states[row.state]}</StatusChip>
+              ) : (
+                <Icon
+                  name={row.state === 'current' ? 'check' : 'busy'}
+                  label={t.states[row.state] ?? row.state}
+                  className={styles['importState']}
+                  data-state={row.state}
+                />
+              )}
               <Menu
                 label={t.actionsOf(row.name)}
                 items={[
