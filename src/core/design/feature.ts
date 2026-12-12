@@ -443,6 +443,7 @@ const ROLE_NAMES: Readonly<Record<string, string>> = {
 export const roleName = (role: string): string =>
   ROLE_NAMES[role] ??
   foldRoleWords(role) ??
+  copyRoleWords(role) ??
   role
     .replaceAll('_', ' ')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -455,6 +456,16 @@ export const roleName = (role: string): string =>
 function foldRoleWords(role: string): string | undefined {
   const m = /^plane([1-9]\d*)(Pocket|Line)$/.exec(role)
   return m === null ? undefined : `Plane ${m[1]} ${m[2]!.toLowerCase()}`
+}
+
+/**
+ * EB5: an edge break's chamfer on a Clones copy (`edge1_clones1n3`, nested
+ * `edge1_clones2n2_clones1n3`) never shows the Clones ids: "edge1 · 3", "edge1 · 2 · 3".
+ */
+function copyRoleWords(role: string): string | undefined {
+  const m = /^(edge[1-9]\d*)((?:_clones[1-9]\d*n[1-9]\d*)+)$/.exec(role)
+  if (m === null) return undefined
+  return [m[1]!, ...[...m[2]!.matchAll(/\dn([1-9]\d*)/g)].map((k) => k[1]!)].join(' · ')
 }
 
 /** Default name of an owned operation: "Hole 1 · counterbore", "Bolt hole 1 · hex recess". */

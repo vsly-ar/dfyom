@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
 import { designDispatcher } from '../../test/bridge'
 import {
-  clonesTakingIn,
   draftSource,
   draftSourceOptions,
   featurePathData,
@@ -70,30 +69,6 @@ const pocket = (partId: string, center: string[], extra: object = {}) => ({
 const clone = { at: [0, 0] as const, kind: 'clone' as const }
 
 describe('clones view', () => {
-  it('a chamfer on a source edge joins that Clones; elsewhere none does (DF603)', async () => {
-    const p = await part(async (d, partId) => {
-      await ok(d, 'design.hole.add', {
-        partId,
-        center: ['20', '20'],
-        fastener: 'M4',
-        type: 'counterbore',
-      })
-      await ok(d, 'design.pocket.add', pocket(partId, ['60', '40']))
-      await ok(d, 'design.clones.add', {
-        partId,
-        source: { featureId: 'hole1' },
-        rows: [{ kind: 'offset', count: 1, du: '15', dv: '0' }],
-      })
-    })
-    expect(clonesTakingIn(p, 'hole1_counterbore', 'chamfer1')).toEqual({
-      featureId: 'clones1',
-      source: { featureIds: ['hole1'], operationIds: ['chamfer1'] },
-    })
-    expect(clonesTakingIn(p, 'pocket1', 'chamfer1')).toBeUndefined()
-    // a copy's own edge: chamfered alone
-    expect(clonesTakingIn(p, 'clones1_2_hole1_counterbore', 'chamfer1')).toBeUndefined()
-  })
-
   it("the first row's gap is the source tool's diameter, never under 3 mm", async () => {
     const p = await part(async (d, partId) => {
       await ok(d, 'design.pocket.add', pocket(partId, ['20', '30']))

@@ -447,3 +447,63 @@ describe('Pick edges (EB3)', () => {
     )
   })
 })
+
+/** Pocket 1 cloned twice along u (copies at 50 and 80). */
+async function clonedPocket(d: Dispatcher): Promise<void> {
+  ;(
+    await d.dispatch('design.pocket.add', { partId: partId(d), shape: rect('20'), depth: '4' }, ui)
+  ).unwrap()
+  ;(
+    await d.dispatch(
+      'design.clones.add',
+      {
+        partId: partId(d),
+        source: { operationIds: ['pocket1'] },
+        rows: [{ kind: 'offset', count: 2, du: '30', dv: '0' }],
+      },
+      ui,
+    )
+  ).unwrap()
+}
+
+describe('edge breaks on Clones (EB5)', () => {
+  it('the row menu’s Chamfer on a Clones source bevels every copy: one edge row × 3', async () => {
+    const { user, part, edgeBreak, targets, rowMenu } = await renderDesign(clonedPocket)
+    // the source sits nested in the Clones row: open it
+    ;(await within(navigator()).findByRole('button', { name: /^Pocket 1 clones, ×/ })).focus()
+    await user.keyboard('{ArrowRight}')
+    await user.click(within(await rowMenu('Pocket 1')).getByRole('menuitem', { name: 'Chamfer' }))
+    await waitFor(() => expect(targets()).toEqual(['pocket1']))
+    expect(edgeBreak()).toMatchObject({ on: 'stock.top' })
+    // no plain chamfer taken into the Clones source (DF603's way): the edge break's own chamfers
+    expect(
+      part()
+        .operations.filter((o) => o.kind === 'chamfer')
+        .map((o) => o.edgeOf),
+    ).toEqual(['pocket1', 'clones1_2_pocket1', 'clones1_3_pocket1'])
+    expect(within(edges()).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(edges()).getByRole('button', { name: /^Remove Pocket 1.* × 3$/ })).toBeVisible()
+    expect(within(navigator()).getByRole('button', { name: /^Chamfer 1, 3 edges/ })).toBeVisible()
+    await expectNoAxeViolations()
+  })
+
+  it("Pick edges: a click on a copy's loop picks the source, so every copy", async () => {
+    const { user, targets } = await renderDesign(async (d) => {
+      await clonedPocket(d)
+      ;(await d.dispatch('design.edgeBreak.add', { partId: partId(d), targets: [] }, ui)).unwrap()
+    })
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Pick edges' }))
+    await waitFor(() => expect(loops().length).toBeGreaterThan(0))
+    const copy = loops().find((l) => l.key.startsWith('clones1_3_pocket1|'))!
+    act(() => scene.props!.loopPick!.onToggle(copy.key))
+    await waitFor(() => expect(targets()).toEqual(['pocket1']))
+    await waitFor(() =>
+      expect(
+        loops()
+          .filter((l) => /pocket1\|/.test(l.key))
+          .map((l) => l.state),
+      ).toEqual(['picked', 'picked', 'picked']),
+    )
+  })
+})

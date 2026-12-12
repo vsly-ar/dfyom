@@ -6,7 +6,8 @@
 // EBQ2: not pickable) or taken (another chamfer breaks it: not pickable, the chip names it). A
 // click toggles a loop in or out of the targets (`toggledTargets`). "Chamfer all edges" of a face
 // (EBQ5 a, a snapshot) is `faceTargets`. EB3b: each side of a stock face's outline is a loop of its
-// own ("Stock top · front"), toggled in or out of its target's `sides`.
+// own ("Stock top · front"), toggled in or out of its target's `sides`. EB5: a Clones copy's loop
+// is picked with its source (a click toggles the source's target, so every copy).
 // Doc: docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#pick-edges-mode
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO } from '../../../../core/design/part.dto'
@@ -30,6 +31,13 @@ import { edgeFaces, targetsOf, type TargetArg, type TargetDTO } from './edge-bre
 import { disabledOf, type DesignPart } from './model'
 import { bottomEdgeLoops, edgeLoops, stockSideLines, type ShapeContext } from './outline'
 import { stockSidesLeft } from '../../../../core/design/geometry-input'
+import type { Clones } from '../../../../core/design/clones/clones'
+import {
+  copySideFlips,
+  copySource,
+  instancePath,
+  type CloneCopy,
+} from '../../../../core/design/clones/copies'
 
 const t = chamferMessages.edgeBreak
 
@@ -47,6 +55,12 @@ export interface EdgeCandidate {
   readonly side?: 'left' | 'right' | undefined
   /** EB3b: one side (0–3: front, right, back, left) of a stock face's outline (`sides`). */
   readonly stockSide?: number | undefined
+  /**
+   * EB5: a Clones copy's loop as its source's (`clones1_3_hole1_counterbore` →
+   * `hole1_counterbore`, a mirrored copy's groove on the other wall): a click picks the source,
+   * so every copy (EBQ6), unless the copy itself is a target (that copy only).
+   */
+  readonly source?: EdgeCandidate | undefined
 }
 
 export interface PickCandidate extends EdgeCandidate {
@@ -75,6 +89,45 @@ const covers = (
   (x.edgeSide ?? undefined) === c.side &&
   (c.loop === undefined || x.loops === undefined || x.loops.includes(c.loop)) &&
   (c.stockSide === undefined || x.sides === undefined || x.sides.includes(c.stockSide))
+
+/**
+ * EB5: a copy's candidate as its source's (`EdgeCandidate.source`), undefined for any other loop
+ * and for a copy whose source the part no longer has.
+ */
+function copyMapper(
+  part: DesignPart,
+): (c: Omit<EdgeCandidate, 'key'>) => EdgeCandidate | undefined {
+  const loaded = part.loaded
+  if (loaded === undefined) return () => undefined
+  let flips: ((copy: CloneCopy) => boolean) | undefined
+  return (c) => {
+    const src = copySource(c.edgeOf)
+    if (src === undefined || !part.dto.operations.some((o) => o.id === src)) return undefined
+    const op = loaded.part.operations.find((o) => o.id === c.edgeOf)
+    if (op === undefined) return undefined
+    const prefix = c.edgeOf.slice(0, c.edgeOf.length - src.length)
+    const face = c.face.startsWith(prefix) ? c.face.slice(prefix.length) : c.face
+    flips ??= copySideFlips(
+      loaded.features.filter((f) => f.spec.kind === 'clones').map((f) => f.feature as Clones),
+      loaded.part.operations,
+      part.dto.shapes ?? [],
+    )
+    const side =
+      c.side !== undefined && flips({ op, path: instancePath(c.edgeOf) })
+        ? c.side === 'left'
+          ? 'right'
+          : 'left'
+        : c.side
+    const base = {
+      edgeOf: src,
+      face,
+      loopCount: c.loopCount,
+      ...(c.loop === undefined ? {} : { loop: c.loop }),
+      ...(side === undefined ? {} : { side }),
+    }
+    return { ...base, key: keyOf(base) }
+  }
+}
 
 /** The chamfer (by its feature's name, else its own) other than `feature`'s breaking `c`. */
 function takenBy(part: DesignPart, feature: FeatureDTO, c: EdgeCandidate): string | undefined {
@@ -189,18 +242,24 @@ export function pickCandidates(
   const targets = targetsOf(feature)
   const face = targets.length === 0 ? undefined : (feature.on ?? STOCK_TOP)
   const off = disabledOf(part)
+  const toSource = copyMapper(part)
   return part.dto.operations
     .filter((o) => isChamferEdge(o) && o.featureId !== feature.id && !isDisabled(off, o.id))
     .flatMap((o) => edgeCandidates(part, o, port))
     .concat(stockCandidates(part, port))
     .map((c): PickCandidate => {
       const key = keyOf(c)
-      const base = { ...c, key }
-      if (face !== undefined && c.face !== face) return { ...base, state: 'dimmed' }
+      const source = toSource(c)
+      const base = { ...c, key, ...(source === undefined ? {} : { source }) }
+      if (face !== undefined && c.face !== face && source?.face !== face)
+        return { ...base, state: 'dimmed' }
       const owner = takenBy(part, feature, base)
       if (owner !== undefined)
         return { ...base, state: 'taken', owner, label: t.pickTaken(c.label, owner) }
-      const picked = face !== undefined && targets.some((x) => covers(x, base))
+      // EB5: a copy is picked with its source (every copy) or as a target of its own
+      const picked =
+        face !== undefined &&
+        targets.some((x) => covers(x, base) || (source !== undefined && covers(x, source)))
       return { ...base, state: picked ? 'picked' : 'free' }
     })
 }
@@ -210,8 +269,13 @@ export function pickCandidates(
  * (a drilling's mouth, an outline, a single loop) in or out; a loop of an edge with several in or
  * out of its target's `loops` (all of them: no `loops`; none left: the target goes).
  */
-export function toggledTargets(targets: readonly TargetDTO[], c: EdgeCandidate): TargetArg[] {
+export function toggledTargets(targets: readonly TargetDTO[], picked: EdgeCandidate): TargetArg[] {
   const list = targets.map(({ n: _n, ...x }): TargetArg => x)
+  // EB5: a copy's loop toggles its source (every copy), unless the copy is a target of its own
+  const c =
+    picked.source !== undefined && !list.some((x) => x.edgeOf === picked.edgeOf)
+      ? picked.source
+      : picked
   const i = list.findIndex((x) => x.edgeOf === c.edgeOf && (x.edgeSide ?? undefined) === c.side)
   // EB3b: a stock outline's side in or out of its target's `sides` (all four: no `sides`)
   if (c.stockSide !== undefined) {
@@ -250,7 +314,7 @@ export function toggleArgs(feature: FeatureDTO, c: EdgeCandidate): Record<string
   const next = toggledTargets(targets, c)
   // a groove's face is the core's to find (a kept side on a facing floor, DF155)
   return targets.length === 0 && c.side === undefined
-    ? { on: c.face, targets: next }
+    ? { on: (c.source ?? c).face, targets: next }
     : { targets: next }
 }
 

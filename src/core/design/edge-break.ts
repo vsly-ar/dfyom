@@ -21,6 +21,7 @@ import {
   type LoopChamferGeometry,
 } from '../geometry/model'
 import { stockEdgeCutBy, stockEdgeLeft } from '../geometry/stock-edge'
+import { cloneCopies, type CloneCopy } from './clones/copies'
 import { quantityDto, quantityFromDTO } from '../library/item'
 import type { Quantity } from '../quantity/quantity'
 import type {
@@ -196,36 +197,85 @@ export function targetProblem(
 }
 
 /**
+ * EB5: what the owned chamfers of a copy need besides `before`: whether a copy is a mirror image
+ * whose groove wall that stays turns into the other one (`clones.ts` does so for a one-sided
+ * chamfer in a Clones source). Absent: no copy turns (the kind's `expand`, which the follow
+ * corrects in the same command, edge-break-follow.ts).
+ */
+export interface CopyContext {
+  readonly sideFlipped: (copy: CloneCopy) => boolean
+}
+
+/** EB5: the role of a target's chamfer on a copy: `edge1_clones1n3`, `edge1_clones2n2_clones1n3`. */
+export const copyRole = (n: number, copy: Pick<CloneCopy, 'path'>): string =>
+  [edgeRole(n), ...copy.path.map(([c, k]) => `${c}n${k}`)].join('_')
+
+/** The target number of an owned chamfer's role (`edge3`, `edge3_clones1n2`); undefined else. */
+export const roleTarget = (role: string): number | undefined => {
+  const m = /^edge([1-9]\d*)(_|$)/.exec(role)
+  return m === null ? undefined : Number(m[1])
+}
+
+/**
+ * EB5: a copy's face for the edge break's face `on`: the copy of a source operation's surface
+ * (`pocket2.floor` → `clones1_3_pocket2.floor`) when the copy's Clones repeats that operation
+ * too, else `on` (a stock face).
+ */
+export function copyFace(
+  on: string,
+  copy: CloneCopy,
+  source: string,
+  before: readonly Operation[],
+): string {
+  const dot = on.indexOf('.')
+  const owner = dot < 0 ? on : on.slice(0, dot)
+  const twin = copy.op.id.slice(0, copy.op.id.length - source.length) + owner
+  return before.some((o) => o.id === twin) ? twin + on.slice(owner.length) : on
+}
+
+/**
  * The expansion (EB-A): target by target in list order, the chamfer a plain Chamfer of that edge
  * makes with the feature's sizes, on the feature's face; a target with a problem gives none. The
  * loops and the corner lift only for a general edge (a target whose edge turned circular keeps
- * its loops for when it turns back). Pure: reads only `before`.
+ * its loops for when it turns back). EB5 (EBQ6): a Clones source operation's target is followed
+ * by one chamfer per copy (design order, `copyRole`) on the copy's edge and face, a mirrored
+ * copy's groove on the other wall; a copy whose edge is not eligible there gives none. Pure:
+ * reads only `before` (and `copies` for mirror images).
  */
 export function expandEdgeBreak(
   e: EdgeBreak,
   before: readonly Operation[],
+  copies?: CopyContext,
 ): readonly ExpandedOperation[] {
   const out: ExpandedOperation[] = []
   for (const t of e.targets) {
     if (targetProblem(t, e.on, before) !== undefined) continue
     const kind = chamferEdgeKindOf(t.edgeOf, before)
-    out.push({
-      role: edgeRole(t.n),
-      operation: {
-        kind: 'chamfer',
-        on: e.on,
-        edgeOf: t.edgeOf,
-        width: e.width,
-        angle: e.angle,
-        stepdown: None,
-        sourceEdge: None,
-        loops: kind === 'loop' ? t.loops : None,
-        cornerLift: kind === 'loop' && e.cornerLift,
-        edgeSide: kind === 'wall' ? t.edgeSide : None,
-        // EB3b: a stock outline's sides; every corner of it is convex (no corner lift)
-        sides: kind === 'stock' ? t.sides : None,
-      },
+    const chamfer = (edgeOf: string, on: string, edgeSide: Option<EdgeSide>) => ({
+      kind: 'chamfer' as const,
+      on,
+      edgeOf,
+      width: e.width,
+      angle: e.angle,
+      stepdown: None,
+      sourceEdge: None,
+      loops: kind === 'loop' ? t.loops : None,
+      cornerLift: kind === 'loop' && e.cornerLift,
+      edgeSide: kind === 'wall' ? edgeSide : None,
+      // EB3b: a stock outline's sides; every corner of it is convex (no corner lift)
+      sides: kind === 'stock' ? t.sides : None,
     })
+    out.push({ role: edgeRole(t.n), operation: chamfer(t.edgeOf, e.on, t.edgeSide) })
+    if (kind === 'stock') continue
+    for (const copy of cloneCopies(t.edgeOf, before)) {
+      const on = copyFace(e.on, copy, t.edgeOf, before)
+      const side =
+        t.edgeSide.isSome() && copies?.sideFlipped(copy) === true
+          ? Some<EdgeSide>(t.edgeSide.unwrap() === 'left' ? 'right' : 'left')
+          : t.edgeSide
+      if (targetProblem({ edgeOf: copy.op.id, edgeSide: side }, on, before) !== undefined) continue
+      out.push({ role: copyRole(t.n, copy), operation: chamfer(copy.op.id, on, side) })
+    }
   }
   return out
 }
@@ -242,7 +292,8 @@ function edgeBreakFieldOf(role: string, path: IssuePath, e?: EdgeBreak): IssuePa
   const head = String(path[0])
   if (head === 'width' || head === 'angle' || head === 'cornerLift' || head === 'on') return [head]
   if (head === 'depth') return ['width']
-  const i = e?.targets.findIndex((t) => edgeRole(t.n) === role) ?? -1
+  const n = roleTarget(role)
+  const i = e?.targets.findIndex((t) => t.n === n) ?? -1
   if (i < 0) return undefined
   if (head === 'edgeOf' || head === 'loops' || head === 'edgeSide' || head === 'sides')
     return ['targets', i, head]

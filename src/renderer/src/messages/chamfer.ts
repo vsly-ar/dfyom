@@ -132,6 +132,8 @@ export const chamferMessages = {
     outline: 'outline',
     stockSides: ['front', 'right', 'back', 'left'] as readonly string[],
     pickTaken: (label: string, owner: string) => `${label} · ${owner}`,
+    /** EB5: a Clones source's edge with its copies, all broken ("Hole 1 · counterbore × 4"). */
+    withCopies: (label: string, edges: number) => `${label} × ${edges}`,
     /** Screen-reader summary of the pick: how many edges it offers and has. */
     pickSummary: (offered: number, picked: number) =>
       `Pick edges: ${offered} ${offered === 1 ? 'edge' : 'edges'} to pick, ${picked} picked.`,

@@ -26,7 +26,9 @@ import {
   shapeEnv,
   writeOperations,
 } from './commands'
+import { cloneCopies } from './clones/copies'
 import {
+  copyFace,
   EdgeOfSchema,
   edgeBreakSpec,
   SidesSchema,
@@ -180,12 +182,27 @@ function targetIssues(
       sameSide(o.edgeSide, t.edgeSide) &&
       overlap(o.loops, t.loops) &&
       overlap(o.sides, t.sides)
+    // EB5: a Clones source's edge breaks every copy too; a copy already broken (a chamfer of that
+    // copy only, or another edge break's) refuses it, whichever wall of a groove (a mirrored copy
+    // swaps them); a copy's edge is refused while this edge break has its source's
+    const copies = cloneCopies(t.edgeOf, rest)
+    const onCopy = (o: Chamfer) =>
+      copies.some(
+        (c) =>
+          c.op.id === o.edgeOf &&
+          o.on === copyFace(e.on, c, t.edgeOf, rest) &&
+          overlap(o.loops, t.loops),
+      )
+    const copyOf = (u: EdgeBreakTarget) =>
+      cloneCopies(u.edgeOf, rest).some((c) => c.op.id === t.edgeOf) && overlap(u.loops, t.loops)
     const finished = (name: string) => {
       const other = rest.find(
         (o): o is Chamfer =>
-          o.kind === 'chamfer' && ownerOf(o) !== e.id && o.on === e.on && same(o),
+          o.kind === 'chamfer' && ownerOf(o) !== e.id && ((o.on === e.on && same(o)) || onCopy(o)),
       )
-      const twin = e.targets.findIndex((u, k) => k < i && same(u))
+      const copied = (u: EdgeBreakTarget) =>
+        copyOf(u) || (copies.some((c) => c.op.id === u.edgeOf) && overlap(u.loops, t.loops))
+      const twin = e.targets.findIndex((u, k) => (k < i && same(u)) || (k !== i && copied(u)))
       if (other !== undefined || twin >= 0)
         issues.push({
           path: at('edgeOf'),
@@ -356,7 +373,7 @@ export function followAllEdgeBreaks(
     const loaded = loadPart(draft as ProjectDoc, id, WHERE, true)
     if (loaded.isErr()) return loaded
     const l = loaded.unwrap()
-    const followed = followEdgeBreaks(l.part.operations, l.features)
+    const followed = followEdgeBreaks(l.part.operations, l.features, l.dto.shapes ?? [])
     if (followed.isErr()) return Err(followed.unwrapErr().withContext(WHERE))
     if (followed.unwrap() === l.part.operations) continue
     const settled = settle(

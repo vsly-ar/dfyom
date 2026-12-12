@@ -10,16 +10,22 @@
 // EB3b: on a blank without an outline, a click picks the stock top's front side, then the right
 // (one target, `sides` [0, 1]), the Edges row names them, the stock bottom's sides are dimmed;
 // shots eb3b-hover-side.png, eb3b-picked-sides.png, eb3b-dimmed-bottom.png (DFYOM_EB3B_SHOTS).
+// EB5: a counterbored hole cloned four times; one click on a copy's counterbore picks every copy
+// (one target, the Edges row "× 4"), one more copy follows (× 5), Plan shows "Chamfer 1 · 5 edges"
+// with its toolpath; shots eb5-hover-copy.png, eb5-picked-copies.png, eb5-inspector-edges.png,
+// eb5-plan-row.png (DFYOM_EB5_SHOTS).
 // Selectors are roles and accessible names.
 // Docs: docs/plans/proposal-edge-finishes.md#implementation-eb2,
 // docs/plans/proposal-edge-finishes.md#implementation-eb3, docs/conventions/ui.md#edge-break-inspector-eb2,
-// docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#implementation-eb3b
+// docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#implementation-eb3b,
+// docs/plans/proposal-edge-finishes.md#implementation-eb5
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_EB2_SHOTS']
 const EB3B_SHOTS = process.env['DFYOM_EB3B_SHOTS']
+const EB5_SHOTS = process.env['DFYOM_EB5_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -361,5 +367,115 @@ test('edge breaks EB3b: pick sides of the stock outline in the 3D view @design',
   ])
   await page.keyboard.press('Escape')
   await expect(canvas).not.toHaveAttribute('data-pick-anchors')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks EB5: a cloned counterbored hole chamfered once, every copy bevelled @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page, false)
+  const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!
+    .id
+  await bridgeCall(page, 'design.hole.add', {
+    partId,
+    center: ['20', '68'],
+    fastener: 'M4',
+    type: 'counterbore',
+  })
+  await bridgeCall(page, 'design.clones.add', {
+    partId,
+    source: { featureId: 'hole1' },
+    rows: [{ kind: 'offset', count: 3, du: '25', dv: '0' }],
+  })
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await expect(navigator.getByRole('button', { name: /clones, ×4/ })).toBeVisible()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const canvas = viewport.locator('canvas').first()
+  const anchors = async () => {
+    const raw = await canvas.getAttribute('data-pick-anchors')
+    return raw === null ? [] : (JSON.parse(raw) as Anchor[])
+  }
+  /** The anchor of the loop whose label matches, once it is in `state`. */
+  const anchor = async (label: RegExp, state: string) => {
+    let found: Anchor | undefined
+    await expect
+      .poll(async () => {
+        found = (await anchors()).find((a) => label.test(a.label) && a.state === state)
+        return found !== undefined
+      })
+      .toBe(true)
+    const box = (await canvas.boundingBox())!
+    return { x: box.x + found!.x, y: box.y + found!.y }
+  }
+  const counterbores = async (state: string) =>
+    (await anchors()).filter((a) => /counterbore/.test(a.label) && a.state === state).length
+  const chip = viewport.getByTestId('pick-edge-chip')
+
+  // ── Add › Chamfer, then one click on the third copy's counterbore rim ────────────────────
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /^Chamfer/ })
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+  const copy = await anchor(/counterbore · 3/, 'free')
+  await page.mouse.move(copy.x, copy.y)
+  await expect(chip).toHaveText(/counterbore · 3/)
+  if (EB5_SHOTS !== undefined) await page.screenshot({ path: `${EB5_SHOTS}/eb5-hover-copy.png` })
+  await page.mouse.click(copy.x, copy.y)
+  // EBQ6: the source's edge, so all four counterbores are picked
+  await expect.poll(() => counterbores('picked')).toBe(4)
+  const edges = inspector.getByRole('list', { name: 'Edges' })
+  await expect(edges.getByRole('listitem')).toHaveCount(1)
+  await expect(edges.getByText(/counterbore · Ø 8 mm × 4$/)).toBeVisible()
+  await expect(navigator.getByRole('button', { name: /^Chamfer 1, 4 edges/ })).toBeVisible()
+  if (EB5_SHOTS !== undefined) {
+    await page.mouse.move(640, 790)
+    await page.screenshot({ path: `${EB5_SHOTS}/eb5-picked-copies.png` })
+  }
+  await page.keyboard.press('Escape')
+  await expect(canvas).not.toHaveAttribute('data-pick-anchors')
+  const { part } = await bridgeCall<{ part: { features?: { kind: string }[] } }>(
+    page,
+    'design.part.get',
+    { partId },
+  )
+  expect(part.features?.find((f) => f.kind === 'edgeBreak')).toEqual(
+    expect.objectContaining({ targets: [{ n: 1, edgeOf: 'hole1_counterbore' }] }),
+  )
+
+  // ── one more copy: its bevel comes with it ────────────────────────────────────────────────
+  await bridgeCall(page, 'design.clones.update', {
+    partId,
+    featureId: 'clones1',
+    rows: [{ kind: 'offset', count: 4, du: '25', dv: '0' }],
+  })
+  await expect(edges.getByText(/counterbore · Ø 8 mm × 5$/)).toBeVisible()
+  if (EB5_SHOTS !== undefined) {
+    await edges.scrollIntoViewIfNeeded()
+    await inspector.screenshot({ path: `${EB5_SHOTS}/eb5-inspector-edges.png` })
+  }
+
+  // ── Plan: one plan operation over the five counterbores, its toolpath generated ──────────
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const start = page.getByRole('dialog', { name: 'Plan the part' })
+  await start.getByRole('button', { name: 'Create plan' }).click()
+  await expect(start).toBeHidden()
+  const row = navigator.getByRole('button', { name: /Chamfer 1 · 5 edges/ })
+  await expect(row).toHaveCount(1)
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  // (the lid's library has no drill: the holes' drilling waits for one; the bevels do not)
+  await expect(row).toHaveAccessibleName(/Chamfer 6 Toolpath ready/, { timeout: 60_000 })
+  if (EB5_SHOTS !== undefined) {
+    await row.click()
+    await page.screenshot({ path: `${EB5_SHOTS}/eb5-plan-row.png` })
+  }
   expect(dfyom.rendererErrors).toEqual([])
 })
