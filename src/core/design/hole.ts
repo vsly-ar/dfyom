@@ -112,7 +112,22 @@ export interface Hole extends FeatureBase {
    * from +u); None = a round hole (`slotLength` 0).
    */
   readonly slot: Option<HoleSlot>
+  /**
+   * DF602 (design-v0.4.md § Top-edge chamfer): Some = the owned chamfer `<id>_chamfer` on the
+   * hole's top edge (the drilling's mouth, a counterbore's rim); simple and counterbore only, off
+   * by default.
+   */
+  readonly chamfer: Option<HoleChamfer>
 }
+
+/** DF602: the hole's top-edge chamfer, sized as the chamfer operation (width at the face, D45). */
+export interface HoleChamfer {
+  readonly width: Quantity
+  readonly angle: Quantity
+}
+
+/** DF602: the hole types whose top edge may carry the hole's own chamfer. */
+export const holeChamfers = (type: HoleType): boolean => type === 'simple' || type === 'counterbore'
 
 export interface HoleSlot {
   readonly length: Quantity
@@ -252,6 +267,8 @@ const HoleDtoSchema = FeatureDtoSchema.extend({
   hexDepth: length().optional(),
   hexRotation: quantityDto('angle').optional(),
   hexCornerRadius: length().optional(),
+  /** DF602: the top-edge chamfer; absent = none. */
+  chamfer: z.object({ width: length(), angle: quantityDto('angle') }).optional(),
 })
 
 function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
@@ -300,6 +317,8 @@ function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
     hex(d.hexDepth, 'hexDepth'),
     hex(d.hexRotation, 'hexRotation'),
     hex(d.hexCornerRadius, 'hexCornerRadius'),
+    opt(d.chamfer?.width, 'chamfer.width'),
+    opt(d.chamfer?.angle, 'chamfer.angle'),
   ]).map(
     ([
       u,
@@ -318,6 +337,8 @@ function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
       hexDepth,
       hexRot,
       hexR,
+      chWidth,
+      chAngle,
     ]) => ({
       kind: 'hole',
       id: d.id,
@@ -359,6 +380,7 @@ function holeFromDTO(raw: FeatureDTO): AppResult<Hole> {
                   }
                 : { type: 'simple' },
       slot: sl === undefined ? None : Some({ length: sl, rotation: rot! }),
+      chamfer: chWidth === undefined ? None : Some({ width: chWidth, angle: chAngle! }),
     }),
   )
 }
@@ -407,6 +429,14 @@ function holeToDTO(h: Hole): FeatureDTO {
           hexCornerRadius: h.head.hexCornerRadius.toDTO(),
         }
       : {}),
+    ...(h.chamfer.isSome()
+      ? {
+          chamfer: {
+            width: h.chamfer.unwrap().width.toDTO(),
+            angle: h.chamfer.unwrap().angle.toDTO(),
+          },
+        }
+      : {}),
   }
 }
 
@@ -450,6 +480,19 @@ function holeInvariants(h: Hole): Issue[] {
   )
   const depth: Quantity | undefined =
     blind && h.depth.isSome() && positive(h.depth.unwrap(), 'depth') ? h.depth.unwrap() : undefined
+  if (h.chamfer.isSome()) {
+    // DF602: the angle's range is the owned chamfer's rule (validate.ts), reported at chamfer.angle
+    check(
+      holeChamfers(h.head.type),
+      'chamfer',
+      'notForType',
+      'a top-edge chamfer is for simple and counterbore holes (a countersink is one already)',
+    )
+    const w = h.chamfer.unwrap().width
+    check(w.exact.compare(ZERO) > 0, 'chamfer.width', 'positive', 'must be greater than 0', {
+      actual: w.canonical,
+    })
+  }
   if (h.slot.isSome()) {
     // H2: a slot is cut as pockets (flat floor) with a chamfer-mill countersink along its outline
     positive(h.slot.unwrap().length, 'slotLength')
@@ -632,7 +675,31 @@ function expandHole(h: Hole, ctx: ExpansionContext): AppResult<readonly Expanded
       },
     }
   }
-  if (h.head.type === 'simple') return Ok([drill(h.on, h.depth)])
+  /**
+   * DF602: the hole's own top-edge chamfer on `edge` (the drilling, or the counterbore), on the
+   * hole's face: the chamfer operation a separate Chamfer makes, cut the same way.
+   */
+  const topChamfer = (edge: string): ExpandedOperation[] =>
+    h.chamfer.isNone() || !holeChamfers(h.head.type)
+      ? []
+      : [
+          {
+            role: 'chamfer',
+            operation: {
+              kind: 'chamfer',
+              on: h.on,
+              edgeOf: ctx.ownedId(edge),
+              width: h.chamfer.unwrap().width,
+              angle: h.chamfer.unwrap().angle,
+              stepdown: None,
+              sourceEdge: None,
+              loops: None,
+              cornerLift: false,
+              edgeSide: None,
+            },
+          },
+        ]
+  if (h.head.type === 'simple') return Ok([drill(h.on, h.depth), ...topChamfer('drill')])
   if (h.head.type === 'hexRecess') return Ok(expandHexRecess(h, h.head, ctx, drill(h.on, h.depth)))
   /** The chamfer on the drilling's mouth, standing on the drilling's own face `on`. */
   const countersink = (
@@ -694,7 +761,7 @@ function expandHole(h: Hole, ctx: ExpansionContext): AppResult<readonly Expanded
     },
     drill(floor, below.unwrap(), cbDepth),
   ]
-  if (h.head.type === 'counterbore') return Ok(bore)
+  if (h.head.type === 'counterbore') return Ok([...bore, ...topChamfer('counterbore')])
   // H1: the countersink stands on the recess floor too. With cbDiameter = csDiameter it cuts
   // that floor away; the drill and the countersink are its dependants, so it stays a warning-free
   // construction surface (construction-surfaces.md § Check)
@@ -889,6 +956,8 @@ const FIELD_OF: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'shape.center': 'center',
   },
   countersink: { width: 'csDiameter', angle: 'csAngle', stepdown: 'csStepdown', on: 'on' },
+  // DF602: the top-edge chamfer's fields are the hole's `chamfer.*`
+  chamfer: { width: 'chamfer.width', angle: 'chamfer.angle', on: 'on' },
   // DF180: the hex recess's pockets (the corner tool's and the main tool's)
   hex: { depth: 'hexDepth', on: 'on', shape: 'hexAcrossFlats', 'shape.center': 'center' },
 }
@@ -897,9 +966,10 @@ function holeFieldOf(role: string, path: IssuePath): IssuePath | undefined {
   const map = FIELD_OF[role]
   if (map === undefined) return undefined
   const two = path.slice(0, 2).join('.')
-  if (map[two] !== undefined) return [map[two], ...path.slice(2)]
+  const field = (f: string) => f.split('.')
+  if (map[two] !== undefined) return [...field(map[two]), ...path.slice(2)]
   const one = String(path[0])
-  return map[one] === undefined ? undefined : [map[one], ...path.slice(1)]
+  return map[one] === undefined ? undefined : [...field(map[one]), ...path.slice(1)]
 }
 
 function reevaluateHole(
@@ -944,9 +1014,12 @@ function reevaluateHole(
     at(h.headSink, 'headSink'),
     h.slot.isSome() ? at(h.slot.unwrap().length, 'slotLength') : Ok(undefined),
     h.slot.isSome() ? at(h.slot.unwrap().rotation, 'rotation') : Ok(undefined),
+    h.chamfer.isSome() ? at(h.chamfer.unwrap().width, 'chamfer.width') : Ok(undefined),
+    h.chamfer.isSome() ? at(h.chamfer.unwrap().angle, 'chamfer.angle') : Ok(undefined),
     ...heads.map(([path, q]) => at(q, path)),
-  ]).map(([u, v, diameter, depth, headSink, sl, rot, a, b, c, e]) => ({
+  ]).map(([u, v, diameter, depth, headSink, sl, rot, chW, chA, a, b, c, e]) => ({
     ...h,
+    chamfer: chW === undefined ? None : Some({ width: chW, angle: chA! }),
     slot: sl === undefined ? None : Some({ length: sl, rotation: rot! }),
     center: [u!, v!],
     diameter: diameter!,

@@ -361,6 +361,38 @@ describe('hole inspector (U2)', () => {
     expect(within(insp()).queryByLabelText('Slot length', { selector: 'input' })).toBeNull()
   })
 
+  it('top chamfer: a switch in Sizes, width and angle while on, its tool row; not on a countersink (DF602)', async () => {
+    const { user, radio, hole1, setField } = await renderHole({
+      fastener: 'M4',
+      type: 'counterbore',
+    })
+    const sizes = within(insp()).getByRole('region', { name: 'Sizes' })
+    const on = within(sizes).getByRole('switch', { name: 'Top chamfer' })
+    expect(on).not.toBeChecked()
+    expect(within(insp()).queryByLabelText('Chamfer width', { selector: 'input' })).toBeNull()
+    await user.click(on)
+    await waitFor(() => expect(hole1()['chamfer']).toBeDefined())
+    await waitFor(() =>
+      expect(within(sizes).getByLabelText('Chamfer width', { selector: 'input' })).toHaveValue(
+        '0.5 mm',
+      ),
+    )
+    await setField('Chamfer width', '1')
+    await waitFor(() =>
+      expect(src((hole1()['chamfer'] as unknown as { width: unknown }).width)).toBe('1'),
+    )
+    const tools = within(insp()).getByRole('region', { name: 'Tools' })
+    await waitFor(() =>
+      expect(within(tools).getByRole('combobox', { name: 'Top chamfer' })).toBeInTheDocument(),
+    )
+    await expectNoAxeViolations()
+    // a countersink is a chamfer already: no switch, and the chamfer is dropped
+    await user.click(radio('Type', 'Countersink'))
+    await waitFor(() => expect(hole1()['type']).toBe('countersink'))
+    expect(hole1()['chamfer']).toBeUndefined()
+    expect(within(insp()).queryByRole('switch', { name: 'Top chamfer' })).toBeNull()
+  })
+
   it('slotted: a slot longer than the face is refused at Slot length (H3)', async () => {
     const { user, hole1, setField } = await renderHole({ fastener: 'M5', slotLength: '10' })
     expect(within(insp()).getByRole('switch', { name: 'Slotted' })).toBeChecked()
