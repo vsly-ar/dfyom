@@ -432,12 +432,20 @@ export const ChamferInputSchema: z.ZodType<ChamferInput> = z.object({
   }),
 })
 
+/** DF601: a bevel's roughing with a flat end mill (edge-chamfers.md § Roughing a wide bevel). */
+const BevelRoughSchema = z.object({ stepdown: z.number(), stepover: z.number(), leave: z.number() })
+
 /** An edge chamfer along a general edge (E1), placed in the face frame. */
 export const EdgeChamferInputSchema: z.ZodType<EdgeChamferInput> = z.object({
   ...base,
   cutting: DrillCuttingSchema,
   operation: LoopChamferGeometrySchema.omit({ direction: true }),
-  strategy: z.object({ direction: Direction }),
+  strategy: z.object({
+    direction: Direction,
+    // DF601: a flat end mill's terraces, or the V-bit after them (edge-chamfers.md)
+    rough: BevelRoughSchema.exactOptional(),
+    roughed: BevelRoughSchema.extend({ diameter: z.number() }).exactOptional(),
+  }),
 })
 
 /** A Line (engraved-patterns.md E1), in the face frame; `entry`/`rampAngle` resolved by the plan. */
