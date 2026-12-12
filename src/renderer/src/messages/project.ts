@@ -206,7 +206,7 @@ export const projectMessages = {
       canvasFit: 'Fit the view under the pointer',
       openShapeEditor: 'Open the Shape Editor window (Window → Shape Editor)',
       move: 'Move the operation up or down',
-      rowMenu: 'Open the focused row’s menu (Chamfer, Make Clones…, Remove)',
+      rowMenu: 'Open the focused row’s menu (Chamfer, Make Clones, Remove)',
       measure: 'Measure (dimension): point to point; Shift locks to an axis, Esc clears, then ends',
       coordinates: 'Coordinates: X Y Z of a point; a click pins it, Delete removes it, Esc ends',
       edgeFilter: 'Select edges (Design): Shift-click adds, Esc clears, then ends',

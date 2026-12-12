@@ -223,6 +223,19 @@ export async function selectDockTab(page: Page, name: string): Promise<void> {
 }
 
 /**
+ * Chooses `start` (Corners, Grid, Offset, Arc, Mirror) of the open row menu's Make Clones ▸ (QoL
+ * Q4): the Clones draft opens with that start's rows. Doc: docs/conventions/ui.md#clones
+ */
+export async function makeClones(page: Page, start: string): Promise<void> {
+  await page.getByRole('menuitem', { name: 'Make Clones', exact: true }).click()
+  await page
+    .getByRole('menu', { name: 'Make Clones' })
+    .getByRole('menuitem', { name: start })
+    .click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+}
+
+/**
  * Opens one of design mode's part-setup dialogs (D45: Stock, Shapes) from the main
  * toolbar, unless it is open; returns the dialog. While a modal dialog is open the rest of the
  * window is hidden from role queries: close it (`closeDialog`) before using the navigator or the

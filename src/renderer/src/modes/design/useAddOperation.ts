@@ -11,7 +11,7 @@ import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './f
 import { facingDepthSuggestion } from './facing-depth'
 import { lineAcross } from './line-geometry'
 import { addArgs, type DesignPart } from './model'
-import { seededAddArgs } from './add-seed'
+import { seededAddArgs, seededHoleArgs } from './add-seed'
 import {
   useCommand,
   useDesignEvaluation,
@@ -85,9 +85,18 @@ export function useAddOperation(part: DesignPart): AddOperation {
     if (r.ok) select((r.value as { operationId: string }).operationId)
   }
   // a hole with the core defaults (simple, 6 mm / 1/4" through) where a new drilling goes; the
-  // feature is selected so its inspector is what the user sees next (ui.md § Feature rows)
+  // feature is selected so its inspector is what the user sees next (ui.md § Feature rows).
+  // QoL Q7: the last hole on that face's values, beside it, when there is one
   const addHole = async () => {
     const target = face === undefined ? undefined : addTarget(face, 'hole', stockDims(part))
+    const seeded = seededHoleArgs(part, target?.on)
+    if (seeded !== undefined) {
+      const s = await call('design.hole.add', { partId: part.dto.id, ...seeded })
+      if (s.ok) {
+        select((s.value as { featureId: string }).featureId)
+        return
+      }
+    }
     const { center } = addArgs('drilling', target?.room ?? stockDims(part), part.units) as {
       center: string[]
     }

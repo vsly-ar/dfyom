@@ -171,7 +171,7 @@ describe('edge breaks (EB2)', () => {
       within(list)
         .getAllByRole('option')
         .map((o) => o.textContent),
-    ).toEqual(['Stock top · outline', 'Pocket 2 · rim', 'Pocket 3 · Ø 10 mm'])
+    ).toEqual(['All top edges', 'Stock top · outline', 'Pocket 2 · rim', 'Pocket 3 · Ø 10 mm'])
     await user.click(within(list).getByRole('option', { name: 'Pocket 2 · rim' }))
     await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket2']))
     await waitFor(() => expect(within(edges()).getAllByRole('listitem')).toHaveLength(2))
@@ -189,6 +189,20 @@ describe('edge breaks (EB2)', () => {
     await waitFor(() => expect(targets()).toEqual(['pocket2']))
     expect(owned(part()).map((o) => o.id)).toEqual(['edgeBreak1_edge2'])
     await expectNoAxeViolations()
+  })
+
+  it('QoL Q6: All top edges adds every listed top edge in one undo step', async () => {
+    const { user, d, targets } = await renderDesign(withEdgeBreak(['pocket1']))
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
+    const add = await within(inspector()).findByRole('combobox', { name: 'Add edge' })
+    add.focus()
+    await user.keyboard('{Enter}')
+    const list = await screen.findByRole('listbox')
+    await user.click(within(list).getByRole('option', { name: 'All top edges' }))
+    await waitFor(() => expect(targets()).toEqual(['pocket1', 'stock.top', 'pocket2', 'pocket3']))
+    await waitFor(() => expect(within(edges()).getAllByRole('listitem')).toHaveLength(4))
+    ;(await d.dispatch('history.undo', {}, ui)).unwrap()
+    await waitFor(() => expect(targets()).toEqual(['pocket1']))
   })
 
   it('Add to ▸ adds another edge to an edge break on its face', async () => {

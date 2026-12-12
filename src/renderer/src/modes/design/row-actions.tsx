@@ -18,7 +18,7 @@ import { designMessages } from '../../messages/design'
 import { useUi } from '../../shell/ShellContext'
 import { Icon, newGestureId, type MenuEntry, type MenuItem } from '../../ui'
 import { isChamferEdge, isFilletEdge, isWallEdge } from './chamfer-view'
-import { draftSource, draftSourceOptions, firstRowGap } from './clones-view'
+import { DRAFT_STARTS, draftState, ROW_ICON } from './clones-view'
 import { useLeaveClonesDraft } from './ClonesInspector'
 import { clonesSource } from './feature-view'
 import {
@@ -218,32 +218,25 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
         shortcut: shortcutLabel('D'),
         onSelect: () => void duplicate(copyOf),
       })
-    // Make Clones… opens the draft in the inspector for this row (ui.md § Clones): no rows at
-    // first, nothing written until "Make clones" or leaving it (DF240 CU3); a first row puts one
-    // clone beside the source, a tool diameter apart. An open draft is left (made) first.
+    // Make Clones ▸ opens the draft in the inspector for this row (ui.md § Clones), nothing
+    // written until "Make clones" or leaving it (DF240 CU3); QoL Q4: the submenu's start is the
+    // draft's first rows (Corners: the stock face's four corners; a grid from the source's
+    // inset). An open draft is left (made) first.
     const choice = clonesSource(part, id)
     if (choice.ok)
       items.push({
-        label: f.makeClones,
+        label: f.makeClonesSub,
         icon: <Icon name="clones" />,
-        onSelect: () => {
-          leaveDraft()
-          const options = draftSourceOptions(part, choice)
-          const feature = 'featureId' in choice.source
-          const gap = firstRowGap(part, draftSource(options, new Set(), feature))
-          select('design', id)
-          setClonesDraft({
-            partId,
-            openedFor: id,
-            options,
-            feature,
-            unchecked: new Set(),
-            rows: [],
-            preview: null,
-            firstStep: choice.width + gap,
-          })
-          setClonesRow(null)
-        },
+        sub: DRAFT_STARTS.map((start) => ({
+          label: f.clonesStart[start],
+          icon: <Icon name={ROW_ICON[start === 'corners' ? 'mirror' : start]} />,
+          onSelect: () => {
+            leaveDraft()
+            select('design', id)
+            setClonesDraft(draftState(part, choice, id, start))
+            setClonesRow({ owner: 'draft', row: 0 })
+          },
+        })),
       })
     if (remove === undefined) return items
     return [...items, ...cut, ...toggle, 'separator', removeItem(remove)]

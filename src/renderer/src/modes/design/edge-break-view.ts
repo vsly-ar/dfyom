@@ -7,6 +7,7 @@
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
 import type { UnitSystem } from '../../../../core/project/document'
+import { copySource } from '../../../../core/design/clones/copies'
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import { chamferMessages } from '../../messages/chamfer'
 import {
@@ -165,7 +166,7 @@ export function edgeCandidates(
   feature: FeatureDTO,
   units: UnitSystem,
   outlineLeft: (face: string) => boolean = () => true,
-): { value: string; label: string }[] {
+): EdgeCandidateOption[] {
   const targets = targetsOf(feature)
   // EB3c: a corners target leaves the stock top's outline free
   const taken = new Set(targets.filter((t) => t.corners === undefined).map((t) => t.edgeOf))
@@ -174,22 +175,82 @@ export function edgeCandidates(
   const stock = (targets.length === 0 ? ['stock.top', 'stock.bottom'] : [feature.on ?? STOCK_TOP])
     .filter((face) => isStockEdge(face) && !taken.has(face) && outlineLeft(face))
     .filter((face) => !brokenElsewhere(part, face, face, feature.id))
-    .map((face) => ({ value: face, label: stockEdgeLabel(face) }))
-  return [
-    ...stock,
-    ...part.operations
-      .filter((o) => {
-        if (!isChamferEdge(o) || o.featureId === feature.id || taken.has(o.id)) return false
-        // EB7: a fillet's: pockets and inside or outside profiles only
-        if (feature['form'] === 'fillet' && !isFilletEdge(o)) return false
-        // EB5: a copy its own chamfers already break (its source is a target)
-        if (brokenBy(part, o.id, feature.id)) return false
-        const face = targets.length === 0 ? (o.on ?? STOCK_TOP) : (feature.on ?? STOCK_TOP)
-        if (!edgeFaces(o).includes(face)) return false
-        return !brokenElsewhere(part, o.id, face, feature.id)
+    .map((face) => ({ value: face, label: stockEdgeLabel(face), top: face === STOCK_TOP }))
+  const faceOf = (o: OperationDTO) =>
+    targets.length === 0 ? (o.on ?? STOCK_TOP) : (feature.on ?? STOCK_TOP)
+  const ops = part.operations.filter((o) => {
+    if (!isChamferEdge(o) || o.featureId === feature.id || taken.has(o.id)) return false
+    // EB7: a fillet's: pockets and inside or outside profiles only
+    if (feature['form'] === 'fillet' && !isFilletEdge(o)) return false
+    // EB5: a copy its own chamfers already break (its source is a target)
+    if (brokenBy(part, o.id, feature.id)) return false
+    const face = faceOf(o)
+    if (!edgeFaces(o).includes(face)) return false
+    return !brokenElsewhere(part, o.id, face, feature.id)
+  })
+  // QoL Q6: a Clones source's edge is one entry with its copies ("… × 4"), as one 3D pick makes
+  // it one target (EB5); its single copies follow under their own heading
+  const listed = new Set(ops.map((o) => o.id))
+  const sourceOfCopy = (o: OperationDTO) => {
+    const src = copySource(o.id)
+    return src !== undefined && listed.has(src) ? src : undefined
+  }
+  const copies = new Map<string, number>()
+  for (const o of ops) {
+    const src = sourceOfCopy(o)
+    if (src !== undefined) copies.set(src, (copies.get(src) ?? 0) + 1)
+  }
+  const main: EdgeCandidateOption[] = []
+  const single: EdgeCandidateOption[] = []
+  for (const o of ops) {
+    const label = edgeLabel(o, units)
+    if (sourceOfCopy(o) !== undefined)
+      single.push({ value: o.id, label, group: chamferMessages.edgeBreak.singleCopies })
+    else {
+      const n = copies.get(o.id)
+      main.push({
+        value: o.id,
+        label: n === undefined ? label : chamferMessages.edgeBreak.withCopies(label, n + 1),
+        top: faceOf(o) === STOCK_TOP,
       })
-      .map((o) => ({ value: o.id, label: edgeLabel(o, units) })),
-  ]
+    }
+  }
+  const options = [...stock, ...main]
+  // QoL Q6: "All top edges" first, while two or more top edges are listed
+  const all =
+    options.filter((o) => o.top === true).length > 1
+      ? [{ value: ALL_TOP_EDGES, label: chamferMessages.edgeBreak.allTopEdges }]
+      : []
+  return [...all, ...options, ...single]
+}
+
+/** One Add edge option: `top` marks an edge on the stock top ("All top edges" takes it). */
+export interface EdgeCandidateOption {
+  readonly value: string
+  readonly label: string
+  readonly top?: boolean
+  readonly group?: string
+}
+
+/** The Add edge dropdown's "All top edges" entry (QoL Q6). */
+export const ALL_TOP_EDGES = '*top'
+
+/**
+ * QoL Q6: the targets after "All top edges": the edge break's targets, then every listed top edge
+ * (`options`: `edgeCandidates`; a Clones source's edge brings its copies, EB5), in list order.
+ */
+export function allTopEdgeTargets(
+  part: PartDTO,
+  feature: FeatureDTO,
+  options: readonly EdgeCandidateOption[],
+): TargetArg[] {
+  const added = options.flatMap((o): TargetArg[] => {
+    if (o.top !== true) return []
+    if (isStockEdge(o.value)) return [{ edgeOf: o.value }]
+    const edge = part.operations.find((x) => x.id === o.value)
+    return edge === undefined ? [] : [targetOn(edge)]
+  })
+  return [...targetArgs(targetsOf(feature)), ...added]
 }
 
 /**

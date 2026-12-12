@@ -15,7 +15,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider, type Shell } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
 import { untippedFeature } from '../../test/feature-coverage'
-import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { chooseSubmenu, expectNoAxeViolations, renderUi } from '../../test/render'
 import { UiProvider } from '../../ui'
 import { CloneRowList } from './CloneRowList'
 import { mirrorRefusal } from './ClonesInspector'
@@ -90,11 +90,9 @@ async function openDraft() {
   const row = await within(navigator()).findByRole('button', { name: /^Pocket 1/ })
   await r.user.pointer({ keys: '[MouseRight]', target: row })
   const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1' })
-  await r.user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
+  // QoL Q4: Make Clones ▸ Offset opens the draft with one Offset beside the source
+  await chooseSubmenu(r.user, menu, 'Make Clones', 'Offset')
   await within(inspector()).findByRole('button', { name: 'Make clones' })
-  // the draft starts without rows (DF240 CU3): one Offset beside the source first
-  await r.user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
-  await r.user.click(await screen.findByRole('menuitem', { name: 'Offset' }))
   await waitFor(() => expect(readout()).toHaveTextContent('1 + 1 clone = 2 instances'))
   return { ...r, d, part, shell, bridge }
 }

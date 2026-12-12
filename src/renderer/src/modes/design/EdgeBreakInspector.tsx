@@ -61,6 +61,8 @@ import own from './ChamferInspector.module.css'
 import list from './EdgeBreakInspector.module.css'
 import { CutField } from './CutField'
 import {
+  ALL_TOP_EDGES,
+  allTopEdgeTargets,
   edgeBreakCount,
   edgeCandidates,
   edgeRows,
@@ -276,6 +278,9 @@ export function EdgeBreakInspector({
       'targets',
     )
   const addTarget = (edgeOf: string) => {
+    // QoL Q6: every listed top edge as one change (one undo step)
+    if (edgeOf === ALL_TOP_EDGES)
+      return setTargets(allTopEdgeTargets(part.dto, feature, candidates), 'targets')
     // EB3b: a stock face's whole outline
     if (isStockEdge(edgeOf)) return setTargets([...targetArgs(targets), { edgeOf }], 'targets')
     const edge = part.dto.operations.find((o) => o.id === edgeOf)

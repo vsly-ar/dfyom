@@ -14,7 +14,7 @@ import type { PartDTO } from '../../../../core/design/part.dto'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
-import { expectNoAxeViolations, findToastAction, renderUi } from '../../test/render'
+import { chooseSubmenu, expectNoAxeViolations, findToastAction, renderUi } from '../../test/render'
 
 vi.mock('@react-three/fiber', () => ({
   Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
@@ -287,7 +287,7 @@ describe('feature UI (U1)', () => {
     await expectNoAxeViolations()
   })
 
-  it('Make Clones… from the row menu (Shift+F10) clones the pocket; the Clones row nests Source and Clones', async () => {
+  it('Make Clones ▸ from the row menu (Shift+F10) clones the pocket; the Clones row nests Source and Clones', async () => {
     const { user, part } = await renderDesign(async (d) => {
       await d.dispatch(
         'design.pocket.add',
@@ -312,18 +312,16 @@ describe('feature UI (U1)', () => {
       'Chamfer',
       'Fillet',
       'DuplicateCtrl+D',
-      'Make Clones…',
+      'Make Clones',
       'Mark as already cut',
       'Disable',
       'Remove',
     ])
-    await user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
+    // QoL Q4: the submenu's start is the draft's first row
+    await chooseSubmenu(user, menu, 'Make Clones', 'Offset')
     expect(pocket).toHaveAttribute('aria-pressed', 'true')
-    // the draft (U3) writes nothing until Make clones; it starts without rows (DF240 CU3)
+    // the draft (U3) writes nothing until Make clones
     const makeButton = await within(inspector()).findByRole('button', { name: 'Make clones' })
-    expect(makeButton).toBeDisabled()
-    await user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'Offset' }))
     expect(part().features ?? []).toHaveLength(0)
     await waitFor(() => expect(makeButton).toBeEnabled())
     await user.click(makeButton)

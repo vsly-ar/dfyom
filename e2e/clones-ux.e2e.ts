@@ -1,5 +1,5 @@
-// Clones UX (hardening DF240) in the built app: Make Clones… on a pocket opens an empty draft,
-// Add row → Offset, one Escape (a tooltip open) makes the Clones ("Pocket 1 clones", the pocket's icon with the Clones
+// Clones UX (hardening DF240) in the built app: Make Clones ▸ Offset on a pocket opens the draft
+// with that row (QoL Q4; removing it leaves an empty draft), one Escape (a tooltip open) makes the Clones ("Pocket 1 clones", the pocket's icon with the Clones
 // badge); a second pocket's draft is made by clicking another row; selecting a Clones shows the
 // tabs Clones and "Pocket 1", whose inspector edits the pocket's depth for every instance. With
 // DFYOM_DF240_DIR set it captures 1280 × 800 light and dark renders of the navigator with both
@@ -10,7 +10,7 @@ import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, makeClones, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_DF240_DIR']
 
@@ -103,10 +103,12 @@ test('clones UX: an empty draft made on leaving, source-named rows with its icon
   }
   await addPocket(1, '15')
 
-  // ── Make Clones…: no rows; Add row → Offset; Escape makes it ─────────────────────────────
+  // ── Make Clones ▸ Offset: the row is there (QoL Q4); without it the draft waits; Escape ─────
   await navigator.getByRole('button', { name: /^Pocket 1/ }).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
+  await makeClones(page, 'Offset')
   await expect(inspector.getByText('New Clones')).toBeVisible()
+  await expect(inspector.getByRole('button', { name: /^Row 1: Offset/ })).toBeVisible()
+  await inspector.getByRole('button', { name: 'Remove row 1' }).click()
   await expect(inspector.getByRole('button', { name: /^Row 1: / })).toHaveCount(0)
   await expect(inspector.getByRole('button', { name: 'Make clones' })).toBeDisabled()
   await addOffsetRow(page, inspector)
@@ -129,9 +131,8 @@ test('clones UX: an empty draft made on leaving, source-named rows with its icon
   // ── a second pocket; its draft is made by clicking another row ───────────────────────────
   await addPocket(2, '40')
   await navigator.getByRole('button', { name: /^Pocket 2/ }).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
+  await makeClones(page, 'Offset')
   await expect(inspector.getByText('New Clones')).toBeVisible()
-  await addOffsetRow(page, inspector)
   await setField(inspector, 'Count', '3')
   await setField(inspector, 'Step X', '20')
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 skipped')
@@ -159,5 +160,108 @@ test('clones UX: an empty draft made on leaving, source-named rows with its icon
     })
     .toMatch(/^4/)
   await shoot(page, 'df240-tabs')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+const QOL = process.env['DFYOM_QOL_C_DIR']
+
+test('QoL 2026-12-12: a hole from the last one, Make Clones ▸ Corners, Add edge per clone source, All top edges @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const shot = async (name: string) => {
+    if (QOL !== undefined) await page.screenshot({ path: join(resolve(QOL), `qol-c-${name}.png`) })
+  }
+
+  // ── a 200 × 150 × 12 part with an M4 counterbored hole at (15, 15) ───────────────────────
+  await navigator.getByRole('button', { name: 'New project' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New project' })
+  await dialog.getByRole('textbox', { name: 'Project name' }).fill('Lid')
+  await dialog.getByRole('button', { name: 'Create project' }).click()
+  const stock = page.getByRole('dialog', { name: 'Stock' })
+  const setup = page.getByRole('region', { name: 'Set up the part' })
+  await setField(setup, 'Length (X)', '200')
+  await setField(setup, 'Width (Y)', '150')
+  await setField(setup, 'Thickness (Z)', '12')
+  await stock.getByRole('button', { name: 'Create part' }).click()
+  await expect(stock).toBeHidden()
+  const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!
+    .id
+  await bridgeCall(page, 'design.hole.add', {
+    partId,
+    center: ['15', '15'],
+    type: 'counterbore',
+    fastener: 'M4',
+  })
+  const features = async () =>
+    (
+      await bridgeCall<{ part: { features?: Record<string, unknown>[] } }>(
+        page,
+        'design.part.get',
+        { partId },
+      )
+    ).part.features ?? []
+
+  // ── Q7: Add › Bolt hole starts from the last hole: counterbore, M4, beside it ─────────────
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Bolt hole' }).click()
+  await expect(inspector.getByRole('heading', { name: 'Bolt hole 2' })).toBeVisible()
+  await expect
+    .poll(async () => (await features()).find((f) => f['id'] === 'hole2'))
+    .toMatchObject({ type: 'counterbore', fastener: 'M4' })
+  await expect(
+    navigator.getByRole('button', { name: /^Bolt hole 2, M4 counterbore/ }),
+  ).toBeVisible()
+  await shot('q7-second-hole')
+  await bridgeCall(page, 'design.feature.remove', { partId, featureId: 'hole2' })
+
+  // ── Q4: Make Clones ▸ Corners: the four corners, no Add row, no arithmetic ───────────────
+  await navigator.getByRole('button', { name: /^Bolt hole 1,/ }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Make Clones', exact: true }).click()
+  const sub = page.getByRole('menu', { name: 'Make Clones' })
+  await expect(sub).toBeVisible()
+  await shot('q4-make-clones-menu')
+  await sub.getByRole('menuitem', { name: 'Corners' }).click()
+  const readout = inspector.getByText(/instances? ·/).first()
+  await expect(readout).toHaveText(/^1 \+ 3 clones = 4 instances/)
+  await shot('q4-corners-draft')
+  await inspector.getByRole('button', { name: 'Make clones' }).click()
+  await expect(navigator.getByRole('button', { name: /^Bolt hole 1 clones, ×4/ })).toBeVisible()
+  // the corners follow the stock: a longer stock keeps them in its corners
+  await bridgeCall(page, 'design.part.update', { partId, stock: { length: '240' } })
+  await expect
+    .poll(async () => {
+      const p = await bridgeCall<{
+        part: { operations: { id: string; center?: { exact: { num: string; den: string } }[] }[] }
+      }>(page, 'design.part.get', { partId })
+      const u = p.part.operations.find((o) => o.id === 'clones1_2_hole1_drill')?.center?.[0]
+      return u === undefined ? undefined : Number(u.exact.num) / Number(u.exact.den)
+    })
+    .toBe(225)
+
+  // ── Q6: Add edge lists the copied counterbore once, All top edges first ──────────────────
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /^Chamfer/ })
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await inspector.getByRole('combobox', { name: 'Add edge' }).click()
+  const list = page.getByRole('listbox')
+  await expect(list.getByRole('option').first()).toHaveText('All top edges')
+  await expect(list.getByRole('option', { name: /counterbore · Ø 8 mm × 4$/ })).toHaveCount(1)
+  await expect(list.getByRole('group', { name: 'Single copies' })).toBeVisible()
+  await shot('q6-add-edge')
+  await list.getByRole('option', { name: 'All top edges' }).click()
+  const edges = inspector.getByRole('list', { name: 'Edges' })
+  await expect(edges.getByRole('listitem')).toHaveCount(2)
+  await expect(edges.getByText(/counterbore · Ø 8 mm × 4$/)).toBeVisible()
+  await shot('q6-all-top-edges')
   expect(dfyom.rendererErrors).toEqual([])
 })

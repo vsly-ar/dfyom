@@ -70,7 +70,7 @@ export const NOT_ADDED: Readonly<Record<string, string>> = {
   'design.shape.add': 'the Shapes dialog and the Shape Editor',
   'design.chamfer.add':
     'a single plain chamfer: Chamfer in the row menu of a Clones source; elsewhere the UI adds edge breaks (Add › Chamfer, row menu Chamfer)',
-  'design.clones.add': 'repeats a selection: Make Clones… in the row menu',
+  'design.clones.add': 'repeats a selection: Make Clones ▸ in the row menu',
 }
 
 /** The items a surface shows, in `ADD_ITEMS` order. */

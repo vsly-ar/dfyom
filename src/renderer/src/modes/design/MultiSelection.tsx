@@ -25,9 +25,10 @@ import {
   StatusChip,
   type MenuEntry,
   type MenuItem,
+  type MenuSub,
 } from '../../ui'
 import styles from './Design.module.css'
-import { draftSource, draftSourceOptions, firstRowGap } from './clones-view'
+import { DRAFT_STARTS, draftState, ROW_ICON, type DraftStart } from './clones-view'
 import { useLeaveClonesDraft } from './ClonesInspector'
 import { clonesGroupSource, featureRemoveBlocked, operationUnits } from './feature-view'
 import { listRefusal } from './list-refusal'
@@ -125,33 +126,34 @@ export function useBulkActions(
 
   const items: MenuItem[] = []
   // Clones v2 (DF40): Make Clones… of the selection as one group source, the draft in the
-  // inspector (nothing written until "Make clones"); offered while every row can be a source
+  // inspector (nothing written until "Make clones"); offered while every row can be a source.
+  // The inspector's button opens it without rows (DF240 CU3); QoL Q4: the row menu's Make
+  // Clones ▸ starts it with the chosen rows, as a single row's menu does
   const off = disabledOf(part)
   const clones = ids.some((id) => isDisabled(off, id)) ? undefined : clonesGroupSource(part, ids)
-  if (clones?.ok === true)
+  const openDraft = (start?: DraftStart) => {
+    if (clones?.ok !== true) return
+    leaveDraft()
+    setClonesDraft(draftState(part, clones, ids[0]!, start, ids))
+    setClonesRow(start === undefined ? null : { owner: 'draft', row: 0 })
+  }
+  let clonesSub: MenuSub | undefined
+  if (clones?.ok === true) {
     items.push({
       label: m.features.makeClones,
       icon: <Icon name="clones" />,
-      onSelect: () => {
-        leaveDraft()
-        const options = draftSourceOptions(part, clones)
-        const feature = 'featureId' in clones.source
-        const gap = firstRowGap(part, draftSource(options, new Set(), feature))
-        // DF240 CU3: no rows at first; a first row steps beside the source
-        setClonesDraft({
-          partId,
-          openedFor: ids[0]!,
-          group: [...ids],
-          options,
-          feature,
-          unchecked: new Set(),
-          rows: [],
-          preview: null,
-          firstStep: clones.width + gap,
-        })
-        setClonesRow(null)
-      },
+      onSelect: () => openDraft(),
     })
+    clonesSub = {
+      label: m.features.makeClonesSub,
+      icon: <Icon name="clones" />,
+      sub: DRAFT_STARTS.map((start) => ({
+        label: m.features.clonesStart[start],
+        icon: <Icon name={ROW_ICON[start === 'corners' ? 'mirror' : start]} />,
+        onSelect: () => openDraft(start),
+      })),
+    }
+  }
   if (plan.markCut !== undefined) {
     const { list, count } = plan.markCut
     items.push({
@@ -196,7 +198,11 @@ export function useBulkActions(
     onSelect: () => void remove(),
   }
   return {
-    entries: [...items, 'separator', removeItem],
+    entries: [
+      ...(clonesSub === undefined ? items : [clonesSub, ...items.slice(1)]),
+      'separator',
+      removeItem,
+    ],
     items: [...items, removeItem],
     remove: async () => (blocked === undefined ? remove() : false),
   }
