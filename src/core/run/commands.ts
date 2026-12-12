@@ -45,6 +45,7 @@ import { SURFACE_DEFAULTS } from './surface-probe'
 import { STILL_STATES } from './grbl/sender'
 import { runCalibrationCheck, runCalibrationStart } from './calibration-job'
 import { runQuickCutCheck, runQuickCutStart } from './quick-cut-job'
+import { runScratchOutlineCheck } from './scratch-outline-check'
 import { machineOf, runJobCheck, runJobStart } from './job'
 import { machineKeyOf } from './machine-key'
 import {
@@ -2032,6 +2033,11 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runSettingsWrite,
 ]
 export const RUN_QUERIES: readonly QueryDef[] = [runStatusGet, runSettingsCheck]
+/** The run reads of a plan (project scope only; the machine scope has no document). */
+export const PLAN_RUN_QUERIES: readonly QueryDef[] = [
+  // SO7: the agent's scratch outline check (proposal-scratch-outline.md#agent-api)
+  runScratchOutlineCheck,
+]
 
 /**
  * The run commands that read no document: manual machine control, which needs no project

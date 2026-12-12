@@ -10,9 +10,17 @@
  * Pure and headless; mm, work coordinates (G54 X/Y, the setup frame less its work zero).
  * Doc: docs/plans/proposal-scratch-outline.md, docs/modes/run-quick-cuts.md#scratch-an-outline
  */
-import { fail, Ok, type AppResult } from '../../shared/result'
+import { fail, Ok, type AppResult, type Option } from '../../shared/result'
+import type { Tool } from '../library/tool'
 import type { Region2dPort } from '../geometry/2d/port'
-import { line, regionLoops, reverseLoop, signedArea, type Loop } from '../geometry/2d/model'
+import {
+  line,
+  regionLoops,
+  reverseLoop,
+  signedArea,
+  type Loop,
+  type Region,
+} from '../geometry/2d/model'
 import { flattenLoop } from '../geometry/prism'
 import type { Vec2 } from '../geometry/model'
 import type { EnvelopeSegment } from '../plan/workholding/envelope'
@@ -382,6 +390,40 @@ export function partScratchLoops(
   return Ok({ loops: out, notes })
 }
 
+/**
+ * The groove's two edges on the stock top (SO5 preview): a closed path's region offset out and in
+ * by half the groove, an open run's band with round ends; flattened, work X/Y. A path the 2D port
+ * refuses is left out (a preview only).
+ */
+export function scratchGrooveEdges(
+  paths: readonly { readonly points: readonly XY[]; readonly closed: boolean }[],
+  groove: number,
+  port: Region2dPort,
+): XY[][] {
+  const half = groove / 2
+  const out: XY[][] = []
+  const flat = (r: Region) =>
+    regionLoops(r).map((l) => flattenLoop(l, 'grow').points.map((p): XY => [p[0], p[1]]))
+  for (const p of paths) {
+    if (p.points.length < 2 || !(half > 0)) continue
+    if (p.closed) {
+      const region = port.normalise([ccwLoop(p.points)])
+      if (region.isErr()) continue
+      for (const d of [-half, half]) {
+        const r = port.offset(region.unwrap(), d)
+        if (r.isOk()) out.push(...flat(r.unwrap()))
+      }
+      continue
+    }
+    const path: Loop = {
+      elements: p.points.slice(1).map((q, i) => line([...p.points[i]!], [q[0], q[1]])),
+    }
+    const r = port.offsetPath(path, half)
+    if (r.isOk()) out.push(...flat(r.unwrap()))
+  }
+  return out
+}
+
 /** What `scratchLoops` builds from. */
 export interface ScratchInput {
   readonly outline: ScratchOutlineChoice
@@ -459,6 +501,53 @@ export function scratchFeeds(p: {
   if (p.preset === undefined) return p.suggested
   if (p.suggested === undefined) return p.preset
   return { ...p.preset, feedRate: Math.min(p.suggested.feedRate, p.preset.feedRate) }
+}
+
+/** The tool types a scratch takes (a drill cannot cut sideways). */
+export const SCRATCH_TOOL_TYPES = [
+  'flatEndMill',
+  'bullNoseEndMill',
+  'ballEndMill',
+  'chamferMill',
+  'taperedBallEndMill',
+] as const
+
+/**
+ * A plan's (or library's) tool as the scratch's quick cut tool and its first preset's feeds
+ * (SO4 dialog, SO7 check); undefined: a type a scratch does not take (a drill).
+ */
+export function scratchToolOf(
+  t: Tool,
+): { readonly tool: QuickCutTool; readonly preset?: ScratchFeeds } | undefined {
+  const type = SCRATCH_TOOL_TYPES.find((x) => x === t.type)
+  if (type === undefined) return undefined
+  const num = (o: Option<{ canonical: number }>) => o.mapOr(undefined, (q) => q.canonical)
+  const opt = (k: string, v: number | undefined) => (v === undefined ? {} : { [k]: v })
+  const p = t.presets[0]
+  return {
+    tool: {
+      name: t.name.slice(0, 60),
+      diameter: t.diameter.canonical,
+      type,
+      fluteLength: t.fluteLength.canonical,
+      ...opt('cornerRadius', num(t.cornerRadius)),
+      ...opt('angle', num(t.angle)),
+      ...opt(
+        'tipDiameter',
+        type === 'taperedBallEndMill' || type === 'chamferMill' ? num(t.tipDiameter) : undefined,
+      ),
+      ...opt('taperAngle', num(t.taperAngle)),
+    },
+    ...(p === undefined
+      ? {}
+      : {
+          preset: {
+            spindleSpeed: p.spindleSpeed.canonical,
+            feedRate: p.feedRate.canonical,
+            plungeRate: p.plungeRate.canonical,
+          },
+        }),
+  }
 }
 
 /**

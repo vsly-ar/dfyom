@@ -255,6 +255,8 @@ export function shortReason(text: string | null): { label: string; tone: ReasonT
     [m.scratch.why.zeroUnset, m.scratch.reason.zeroUnset, 'warning'],
     [m.scratch.why.checking, m.scratch.reason.checking, 'busy'],
     [m.scratch.why.fixFirst, m.scratch.reason.fixFirst, 'danger'],
+    // SO5: the setup change's "Check the zero" card
+    [m.setupChange.scratch.info.why, m.setupChange.scratch.reason, 'warning'],
   ]
   const hit = known.find(([sentence]) => sentence === text)
   if (hit !== undefined) return { label: hit[1], tone: hit[2] }

@@ -146,6 +146,12 @@ export type TraceRefusal =
  * DF172 OT2: the outline the 3D view draws while the pre-flight or the trace dialog is open: its
  * corners (work XY, mm) and the trace height above the stock top (mm).
  */
+/** SO5: the scratch dialog's groove edges and first plunge (work X/Y, mm). */
+export interface ScratchPreview {
+  readonly edges: readonly (readonly (readonly [number, number])[])[]
+  readonly start: readonly [number, number]
+}
+
 export interface OutlinePreview {
   readonly points: readonly (readonly [number, number])[]
   readonly height: number
@@ -453,6 +459,9 @@ export const NO_PLAN = '__noPlan__'
 /** Hardening DF228 RL5: what an active (i)'s `show` view highlights in the run scene. */
 export type InfoShow = 'homing' | 'setter' | 'workZero'
 
+/** SO5: the work zero's axes, in G54's order. */
+const AXES = ['x', 'y', 'z'] as const
+
 export interface RunState {
   readonly status: RunStatus
   /** Plan chosen in the navigator (per window); `NO_PLAN` = manual control without a plan. */
@@ -647,6 +656,16 @@ export interface RunState {
   readonly checkAlignOpen: boolean
   /** SO4: the Scratch outline dialog is open (docs/plans/proposal-scratch-outline.md). */
   readonly scratchOpen: boolean
+  /** SO5: the scratch dialog came from the setup-change prompt: its footer goes back there. */
+  readonly scratchBack: boolean
+  /**
+   * SO5: the work zero axes set since the setup change began (any G54 change of the axis, or a
+   * `run.workZero.set` of it): the prompt's "Check the zero" card needs X, Y and Z
+   * (docs/plans/proposal-scratch-outline.md#setup-change-dialog).
+   */
+  readonly zeroSinceChange: readonly ('x' | 'y' | 'z')[]
+  /** SO5: a scratch done during the setup change to this setup (the start card's note). */
+  readonly scratched: { readonly setupId: string; readonly at: number } | undefined
   /** DF172 OT1: the trace dialog, while open (docs/modes/run-tool-setter-outline.md#ui-sketch). */
   readonly outlineTrace: OutlineTraceRequest | undefined
   /** DF172 OT2: the outline drawn in the 3D view (pre-flight, trace dialog), else undefined. */
@@ -670,6 +689,8 @@ export interface RunState {
   readonly calibrationPreview: readonly string[] | undefined
   /** DF219: the checked quick cut the viewport previews instead of the plan's (run-quick-cuts.md). */
   readonly quickCutPreview: readonly string[] | undefined
+  /** SO5: the scratch's groove edges and start drawn on the stock top beside its program. */
+  readonly scratchPreview: ScratchPreview | undefined
   /**
    * v0.5 RV5: the last X/Y zero this window set, for "Undo zero change": G54 X/Y before and
    * after (MPos mm); dropped when the connection closes.
@@ -893,6 +914,14 @@ export interface RunState {
   showSimFindings(): void
   setCheckAlignOpen(open: boolean): void
   setScratchOpen(open: boolean): void
+  /** SO5: the setup-change prompt hands over to the scratch dialog (the change stays pending). */
+  scratchFromSetupChange(): void
+  /** SO5: the scratch dialog's "Back to setup change". */
+  backToSetupChange(): void
+  /** SO5: work zero axes set (counted while a setup change is pending, `zeroSinceChange`). */
+  markZeroed(axes: readonly string[]): void
+  /** SO5: a scratch ended done (noted on the start card while its setup change is pending). */
+  noteScratched(setupId: string): void
   /**
    * DF172 OT1: opens the trace dialog; from the pre-flight it closes the pre-flight but keeps its
    * choices (start line, surface map, resume point) for "Back to Start run?".
@@ -920,6 +949,7 @@ export interface RunState {
   setFollowSurface(map: object | undefined): void
   setCalibrationPreview(lines: readonly string[] | undefined): void
   setQuickCutPreview(lines: readonly string[] | undefined): void
+  setScratchPreview(preview: ScratchPreview | undefined): void
   /**
    * v0.5 RV4: a probing routine (`run.machine.probe`, a job): its result, or undefined when it
    * failed or was stopped (the banner or the alarm panel says why).
@@ -1113,6 +1143,9 @@ export function createRunStore(
           : { pending: [...s.pending, name], actionError: undefined },
       )
       const r = await bridge.call(name, args)
+      // SO5: a zero set again on the same G54 counts for the setup change too
+      if (r.ok && name === 'run.workZero.set')
+        get().markZeroed((args as { axes?: readonly string[] }).axes ?? [])
       set((s) => {
         const i = s.pending.indexOf(name)
         const pending = i < 0 ? s.pending : [...s.pending.slice(0, i), ...s.pending.slice(i + 1)]
@@ -1368,6 +1401,9 @@ export function createRunStore(
       xyZeroOpen: false,
       checkAlignOpen: false,
       scratchOpen: false,
+      scratchBack: false,
+      zeroSinceChange: [],
+      scratched: undefined,
       outlineTrace: undefined,
       outlinePreview: undefined,
       workAreaOpen: false,
@@ -1375,6 +1411,7 @@ export function createRunStore(
       calibrationOpen: false,
       calibrationPreview: undefined,
       quickCutPreview: undefined,
+      scratchPreview: undefined,
       surfaceMapOpen: false,
       bedMapOpen: false,
       followSurface: undefined,
@@ -1516,6 +1553,7 @@ export function createRunStore(
           setupChange: setupId,
           setupChangeOpen: true,
           setupChangeZero: [...s.status.workZero] as Vec3,
+          ...(s.setupChange === setupId ? {} : { zeroSinceChange: [], scratched: undefined }),
         }))
       },
       showAlignPanel: () => set((s) => ({ setupChangeOpen: false, alignFocus: s.alignFocus + 1 })),
@@ -2028,7 +2066,23 @@ export function createRunStore(
           simFindingsReveal: s.simFindingsReveal + 1,
         })),
       setCheckAlignOpen: (checkAlignOpen) => set({ checkAlignOpen }),
-      setScratchOpen: (scratchOpen) => set({ scratchOpen }),
+      setScratchOpen: (scratchOpen) => set({ scratchOpen, scratchBack: false }),
+      scratchFromSetupChange: () =>
+        set({ setupChangeOpen: false, scratchOpen: true, scratchBack: true }),
+      backToSetupChange: () =>
+        set((s) => ({
+          scratchOpen: false,
+          scratchBack: false,
+          setupChangeOpen: s.setupChange !== undefined,
+        })),
+      markZeroed: (axes) =>
+        set((s) => {
+          if (s.setupChange === undefined) return {}
+          const add = AXES.filter((a) => axes.includes(a) && !s.zeroSinceChange.includes(a))
+          return add.length === 0 ? {} : { zeroSinceChange: [...s.zeroSinceChange, ...add] }
+        }),
+      noteScratched: (setupId) =>
+        set((s) => (s.setupChange === setupId ? { scratched: { setupId, at: Date.now() } } : {})),
       openOutlineTrace: (outlineTrace) =>
         set(
           outlineTrace.fromPreflight
@@ -2073,6 +2127,7 @@ export function createRunStore(
         ),
       setCalibrationPreview: (calibrationPreview) => set({ calibrationPreview }),
       setQuickCutPreview: (quickCutPreview) => set({ quickCutPreview }),
+      setScratchPreview: (scratchPreview) => set({ scratchPreview }),
       async probeRoutine(args) {
         const r = await call('run.machine.probe', args)
         if (!r.ok) return undefined
@@ -2385,6 +2440,9 @@ export function createRunStore(
             setupChange: next.setupId,
             setupChangeOpen: true,
             setupChangeZero: [...store.getState().status.workZero] as Vec3,
+            // SO5: the new setup's zero is still to set; no scratch yet
+            zeroSinceChange: [],
+            scratched: undefined,
           })
       })
     }
@@ -2408,6 +2466,16 @@ export function createRunStore(
   }
 
   const onStatus = (status: RunStatus): void => {
+    // SO5: the axes whose work zero changed while a setup change is pending
+    const before = store.getState()
+    if (before.setupChange !== undefined && status.connection.state === 'open') {
+      const moved = AXES.filter(
+        (a, i) =>
+          !before.zeroSinceChange.includes(a) && status.workZero[i] !== before.status.workZero[i],
+      )
+      if (moved.length > 0)
+        store.setState({ zeroSinceChange: [...before.zeroSinceChange, ...moved] })
+    }
     const probeCheck = probeCheckOnStatus(store.getState().probeCheck, status)
     // DF233: a settings write changed the controller's $$: check it against the machine again
     const rewritten = status.settingsWrites !== store.getState().status.settingsWrites
@@ -2434,13 +2502,15 @@ export function createRunStore(
       store.setState({ setupChangeZero: undefined })
     const job = status.job
     if (job !== undefined && store.getState().jobId !== job.jobId) {
-      // a run started elsewhere (another window, an agent): follow it too
+      // a run started elsewhere (another window, an agent): follow it too. SO5: a program job
+      // (a quick cut, the scratch, a calibration cut: no plan or file) leaves a pending setup
+      // change as it is (proposal-scratch-outline.md § Risks)
+      const program = job.plan === undefined && job.file === undefined
       store.setState({
         jobId: job.jobId,
         progress: undefined,
         ended: undefined,
-        setupChange: undefined,
-        setupChangeOpen: false,
+        ...(program ? {} : { setupChange: undefined, setupChangeOpen: false }),
       })
       follow(job.jobId)
     }

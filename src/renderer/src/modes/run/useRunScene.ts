@@ -50,6 +50,7 @@ import {
   type GoToOverlay,
   type InfoHighlightOverlay,
   type OutlineOverlay,
+  type ScratchOverlay,
   type HoverTargetOverlay,
   type RunScene,
   type ToolpathLines,
@@ -375,6 +376,14 @@ export function useRunScene(mode: AppMode): RunScene | null {
       top: 0,
     }
   }, [outlinePreview, topZ])
+  // SO5: the scratch's groove edges and start on the stock top (scene Z 0: the dialog's top is
+  // the live zero's stock top, −zeroLevel in work Z)
+  const scratchPreview = useRun((s) => s.scratchPreview)
+  const scratch = useMemo(
+    (): ScratchOverlay | undefined =>
+      scratchPreview === undefined ? undefined : { ...scratchPreview, top: 0 },
+    [scratchPreview],
+  )
   // DF218: a hovered quick slot's or "→0"'s target, machine → work coordinates (as the Go to path)
   const hovered = useRun((s) => s.hoverTarget)
   const hoverTarget = useMemo((): HoverTargetOverlay | undefined => {
@@ -603,6 +612,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(bed === undefined ? {} : { bed }),
             ...(highlight === undefined ? {} : { highlight }),
             ...(outline === undefined ? {} : { outline }),
+            ...(scratch === undefined ? {} : { scratch }),
             ...(ghost === undefined ? {} : { ghost }),
             ...(workholding.ghostInside ? { ghostColliding: true } : {}),
             ...(inProcessStock === undefined ? {} : { inProcessStock }),
@@ -629,6 +639,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       bed,
       highlight,
       outline,
+      scratch,
       ghost,
       workholding,
       inProcessStock,

@@ -12,6 +12,7 @@ import {
   scratchDepth,
   scratchEngagement,
   scratchFeeds,
+  scratchGrooveEdges,
   scratchLoops,
   stockScratchLoop,
   type PartProfile,
@@ -251,5 +252,37 @@ describe('feeds', () => {
       engagement: { kind: 'slot' },
       locked: { stepdown: 0.1 },
     })
+  })
+})
+
+describe('the groove edges (SO5 preview)', () => {
+  const bounds = (pts: readonly XY[]) => [
+    Math.min(...pts.map((p) => p[0])),
+    Math.min(...pts.map((p) => p[1])),
+    Math.max(...pts.map((p) => p[0])),
+    Math.max(...pts.map((p) => p[1])),
+  ]
+  it('a closed loop: its outer and inner edge, half the groove out and in', () => {
+    const loop: XY[] = [
+      [4, 4],
+      [96, 4],
+      [96, 56],
+      [4, 56],
+    ]
+    const edges = scratchGrooveEdges([{ points: loop, closed: true }], 6, port)
+    expect(edges).toHaveLength(2)
+    const [outer, inner] = [...edges].sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)))
+    bounds(outer!).forEach((v, i) => expect(v).toBeCloseTo([1, 1, 99, 59][i]!, 6))
+    bounds(inner!).forEach((v, i) => expect(v).toBeCloseTo([7, 7, 93, 53][i]!, 6))
+  })
+  it('an open run: its band with round ends; no groove: nothing', () => {
+    const run: XY[] = [
+      [10, 10],
+      [30, 10],
+    ]
+    const edges = scratchGrooveEdges([{ points: run, closed: false }], 2, port)
+    expect(edges).toHaveLength(1)
+    bounds(edges[0]!).forEach((v, i) => expect(v).toBeCloseTo([9, 9, 31, 11][i]!, 2))
+    expect(scratchGrooveEdges([{ points: run, closed: false }], 0, port)).toEqual([])
   })
 })

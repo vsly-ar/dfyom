@@ -28,6 +28,12 @@ export function ChangeLayout({
 }
 
 /**
+ * A card: its words, and (SO5) controls under them; `optional` marks a step that may be skipped
+ * (its number dashed).
+ */
+export type StepCardView = StepCard & { readonly extra?: ReactNode; readonly optional?: boolean }
+
+/**
  * The steps as cards, numbered by the list; `last` is put under the last card (an inline warning,
  * the start's reason) and `note` is the last card's short note line.
  */
@@ -37,7 +43,7 @@ export function StepCards({
   last,
   note,
 }: {
-  cards: readonly StepCard[]
+  cards: readonly StepCardView[]
   label: string
   last?: ReactNode
   note?: ReactNode
@@ -47,7 +53,12 @@ export function StepCards({
       {cards.map((c, i) => {
         const isLast = i === cards.length - 1
         return (
-          <li key={c.bold} className={styles['stepCard']} data-last={isLast || undefined}>
+          <li
+            key={c.bold}
+            className={styles['stepCard']}
+            data-last={isLast || undefined}
+            data-optional={c.optional === true || undefined}
+          >
             <span className={styles['stepNo']} aria-hidden="true">
               {i + 1}
             </span>
@@ -56,6 +67,7 @@ export function StepCards({
                 <strong>{c.bold}</strong>
                 {c.rest}
               </p>
+              {c.extra}
               {isLast ? last : null}
               {isLast && note !== undefined && note !== null ? (
                 <p className={styles['stepNote']} data-step-note="">

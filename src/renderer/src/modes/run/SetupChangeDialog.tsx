@@ -19,6 +19,10 @@
 // Hardening DF550 (UX audit 3 H5): the setup's own plan errors disable Start with their reason and
 // are listed in the last card (its program can't be made: the run would fail at once).
 // Doc: docs/modes/run.md#plan-checks-before-a-run-df292
+// SO5: an optional "Check the zero" card before the start card: Scratch outline… (once X, Y and Z
+// were zeroed since the prompt opened) closes the prompt and opens the scratch dialog, whose Back
+// returns here; after a scratch the start card notes "Scratched 14:02". Never a gate of Start.
+// Doc: docs/plans/proposal-scratch-outline.md#setup-change-dialog
 import { useId, useMemo } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
@@ -29,9 +33,10 @@ import { formatHeight, planMessages } from '../../messages/plan'
 import { quantityOf } from '../design/model'
 import { angleText, hingeLabel, planeAngle } from '../design/plane-view'
 import { planPartName } from '../plan/model'
-import { runMessages, type SetupZero } from '../../messages/run'
+import { runMessages, runTip, type SetupZero } from '../../messages/run'
+import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
-import { Icon, Button, Dialog } from '../../ui'
+import { Icon, Button, Dialog, Info } from '../../ui'
 import { JogPad, useJogControls } from './JogPad'
 import { formatLength, runGates } from './machine-state'
 import {
@@ -41,7 +46,8 @@ import {
   setupPlacement,
   type PosedStock,
 } from './plan-info'
-import { ChangeLayout, StepCards } from './ChangeLayout'
+import { ChangeLayout, StepCards, type StepCardView } from './ChangeLayout'
+import { ReasonChip, useReasons } from './ReasonChip'
 import { useRun, useRunStore } from './run-store'
 import { WorkZeroButtons } from './RunNavigator'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
@@ -84,6 +90,13 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const pending = useRun((s) => s.pending)
   const ids = { jog: useId(), zero: useId(), start: useId() }
   const plate = usePlateThickness(doc)
+  // SO5: the axes zeroed since the prompt opened, and a scratch done meanwhile
+  const zeroSince = useRun((s) => s.zeroSinceChange)
+  const scratched = useRun((s) => s.scratched)
+  const gates = runGates(status, { planChosen: true })
+  const zeroed = (['x', 'y', 'z'] as const).every((x) => zeroSince.includes(x))
+  const scratchGate = gates.start ?? (zeroed ? null : m.scratch.info.why)
+  const { reasons: scratchReasons, reasonId: scratchReasonId } = useReasons([scratchGate])
   // DF133 RW6: the new setup's items are outlined and jogs unchecked until its zero is set
   const wh = useRunWorkholding()
   const plan = planId === undefined ? undefined : doc.plans[planId]
@@ -108,7 +121,6 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const placed = setupPlacement(plan, setupId, doc.unitSystem)
   // SM-10e: a tilted setup's fixture and tilt ("Wedge · 15° · Front edge · 25 mm")
   const tilted = tiltedFixtureText(plan, info.setup.id, doc.unitSystem)
-  const gates = runGates(status, { planChosen: true })
   const units = doc.unitSystem
   const starting = pending.includes('run.job.start')
   // DF78: a setup with alignment points starts once its step is confirmed (the server's gate)
@@ -152,6 +164,38 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           tile.axis,
         )
   const startCard = m.startCard(n, tools.first?.name, tools.inSpindle?.name, tools.change)
+  // SO5: the optional scratch card (proposal-scratch-outline.md#setup-change-dialog)
+  const depth = scratchDepth(units)
+  const scratchCard: StepCardView = {
+    bold: m.scratch.bold,
+    rest: m.scratch.rest,
+    optional: true,
+    extra: (
+      <div className={styles['stepActions']} data-scratch-card="">
+        <Button
+          size="sm"
+          disabled={scratchGate !== null}
+          {...(scratchGate === null ? {} : { 'aria-describedby': scratchReasonId(scratchGate) })}
+          onClick={() => a.scratchFromSetupChange()}
+        >
+          {m.scratch.button}
+        </Button>
+        <Info label={runMessages.about(m.scratch.bold)} align="start">
+          {runTip(
+            'quickCuts',
+            m.scratch.info.about(
+              `${Number((units === 'inch' ? depth / 25.4 : depth).toFixed(4))} ${runMessages.dro.units[units]}`,
+            ),
+          )}
+        </Info>
+        {scratchGate === null ? null : <ReasonChip reasons={scratchReasons} live={false} />}
+      </div>
+    ),
+  }
+  const scratchedNote =
+    scratched !== undefined && scratched.setupId === info.setup.id
+      ? m.scratch.scratched(clock(scratched.at))
+      : undefined
   return (
     <Dialog
       open={open}
@@ -297,10 +341,15 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         </dl>
         <StepCards
           label={runMessages.toolChange.steps}
-          cards={[...m.cards(n, up, zero, push, tiltStep), startCard]}
+          cards={[...m.cards(n, up, zero, push, tiltStep), scratchCard, startCard]}
           note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}
           last={
             <>
+              {scratchedNote === undefined ? null : (
+                <p className={styles['stepNote']} data-scratched="">
+                  <Icon name="success" /> {scratchedNote}
+                </p>
+              )}
               {points === 0 ? null : (
                 // Q107 (assumed): the step is docked in the Run inspector, beside the DRO and the jog pad
                 <section className={styles['alignHandover']} aria-label={m.align.title}>
@@ -342,6 +391,12 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
       </ChangeLayout>
     </Dialog>
   )
+}
+
+/** SO5: a time of day as the start card's note shows it ("14:02"). */
+function clock(at: number): string {
+  const d = new Date(at)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 type P3 = readonly [number, number, number]

@@ -54,6 +54,7 @@ import { BedLayer, type BedOverlay } from './BedLayer'
 import { GoToPath, type GoToOverlay } from './GoToPath'
 import { InfoHighlight, type InfoHighlightOverlay } from './InfoHighlight'
 import { OutlinePath, type OutlineOverlay } from './OutlinePath'
+import { ScratchPath, type ScratchOverlay } from './ScratchPath'
 import { HoverTarget, type HoverTargetOverlay } from './HoverTarget'
 import { HolderGhost, type HolderGhostOverlay } from './HolderGhost'
 import { FixtureLayer, type FixtureView } from './FixtureLayer'
@@ -186,6 +187,8 @@ export interface RunScene {
    * (docs/modes/run-tool-setter-outline.md#ui-sketch-1).
    */
   readonly outline?: OutlineOverlay | undefined
+  /** SO5: the scratch's groove edges and start on the stock top, while its dialog previews it. */
+  readonly scratch?: ScratchOverlay | undefined
   /**
    * DF129 RC6: an interrupted run's last seen tool tip, in work coordinates: a translucent ghost
    * tool (docs/modes/run-recovery.md#implementation-rc6); absent: none.
@@ -560,6 +563,7 @@ export function RunLayer({
         {run.outline ? (
           <OutlinePath outline={run.outline} palette={palette} reducedMotion={reducedMotion} />
         ) : null}
+        {run.scratch ? <ScratchPath scratch={run.scratch} palette={palette} /> : null}
         {run.goTo ? (
           <GoToPath goTo={run.goTo} palette={palette} reducedMotion={reducedMotion} />
         ) : null}

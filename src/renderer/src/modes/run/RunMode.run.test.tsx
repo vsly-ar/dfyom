@@ -12,6 +12,8 @@ import { runStoreOf } from './run-store'
 import { setupFindings } from './PlanChecks'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import { expectNoAxeViolations } from '../../test/render'
+import { quickCutProgram, type QuickCutSpecInput } from '../../../../core/run/quick-cuts'
+import type { CallReply } from '../../../../shared/preload-api'
 import { ok, TWO_PASSES, renderRun, machineGroup, tabTo, connectAndHome } from './run-mode.fixture'
 
 /**
@@ -790,8 +792,10 @@ describe('Run mode', () => {
       'Flat 6 (last tool of setup 1)',
     )
     expect(prompt.querySelector('[data-spindle-tool] strong')).toHaveTextContent('Flat 6')
-    expect(cards[2]).toHaveTextContent(
-      /^3Start cutting setup 2 with Flat 6 in the spindle: cutting starts at once, no tool change\./,
+    // SO5: the optional scratch card before the start card
+    expect(cards[2]).toHaveTextContent(/^3Check the zero \(optional\)Scratch outline…/)
+    expect(cards[3]).toHaveTextContent(
+      /^4Start cutting setup 2 with Flat 6 in the spindle: cutting starts at once, no tool change\./,
     )
     // the zero to set and the part corner it is (M7)
     expect(within(prompt).getByText('Zero to set')).toBeInTheDocument()
@@ -814,6 +818,91 @@ describe('Run mode', () => {
     const again = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
     await t.user.click(within(again).getByRole('button', { name: 'Start cutting setup 2' }))
     expect(t.callsOf('run.job.start').at(-1)).toEqual({ planId: t.plan().id, setupId: top!.id })
+  })
+
+  // SO5: docs/plans/proposal-scratch-outline.md#setup-change-dialog
+  it('the setup change offers Scratch outline once X, Y and Z are zeroed; Back returns, the start card notes it (SO5)', async () => {
+    const t = await renderRun({ bottom: true, bottomTool: true })
+    noPlanErrors(t)
+    const [bottom, top] = t.plan().setups
+    // the check answered by the real generator, the travel checked
+    t.bridge.handle('run.quickCut.check', (args) => {
+      const r = quickCutProgram((args as { cut: QuickCutSpecInput }).cut, { generator: 'test' })
+      if (r.isErr()) return { ok: false, error: r.unwrapErr().toJSON() } as CallReply
+      const p = r.unwrap()
+      return ok({ ...p, findings: [], travelChecked: true })
+    })
+    t.bridge.handle('run.quickCut.start', () => ok({ jobId: 'qc-1' }))
+    await connectAndHome(t)
+    // setup 1 ran at a zero on the machine's position (Zero X etc. below keep the same G54)
+    t.machine.push({ workZero: [-1, -1, -1], wpos: [0, 0, 0] })
+    t.machine.outcome = {
+      ok: true,
+      value: {
+        lines: 20,
+        seconds: 60,
+        elapsedSeconds: 65,
+        toolChanges: 0,
+        pauses: 0,
+        warnings: [],
+        setupId: bottom!.id,
+        next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+      },
+    }
+    t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+    t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+    const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    const card = () =>
+      within(within(prompt).getByRole('list', { name: 'Steps' })).getAllByRole('listitem')[2]!
+    expect(card()).toHaveAttribute('data-optional')
+    const scratch = () => within(card()).getByRole('button', { name: 'Scratch outline…' })
+    // the gate: X, Y and Z zeroed since the prompt opened (SOQ11)
+    expect(scratch()).toBeDisabled()
+    expect(scratch()).toHaveAccessibleDescription(/Set X, Y and Z zero for this setup first/)
+    expect(within(card()).getByText('Zero not set')).toBeInTheDocument()
+    await t.user.click(within(prompt).getByRole('button', { name: 'Zero X' }))
+    await t.user.click(within(prompt).getByRole('button', { name: 'Zero Y' }))
+    await waitFor(() => expect(t.callsOf('run.workZero.set')).toHaveLength(2))
+    expect(scratch()).toBeDisabled()
+    await t.user.click(within(prompt).getByRole('button', { name: 'Zero Z' }))
+    await waitFor(() => expect(scratch()).toBeEnabled())
+    expect(within(card()).queryByText('Zero not set')).toBeNull()
+    await expectNoAxeViolations()
+
+    // the hand-over: the prompt closes (the change stays pending), the scratch dialog opens with
+    // the next setup's stock and the last tool of setup 1 in the spindle (DF208)
+    await t.user.click(scratch())
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Setup change: setup 2, Top' })).toBeNull(),
+    )
+    const d = screen.getByRole('dialog', { name: 'Scratch outline' })
+    expect(within(d).getByRole('combobox', { name: 'Tool' })).toHaveTextContent(
+      'Flat 4 · in the spindle',
+    )
+    expect(within(machineGroup()!).getByText('Setup change')).toBeInTheDocument()
+    expect(within(d).queryByRole('button', { name: 'Close' })).toBeNull()
+    // Scratch (a simulation: no confirmation) runs to its end
+    const go = within(d).getByRole('button', { name: 'Scratch' })
+    await waitFor(() => expect(go).toBeEnabled())
+    await t.user.click(go)
+    await within(d).findByRole('button', { name: 'Scratch again' })
+    expect(t.callsOf('run.quickCut.start')).toHaveLength(1)
+    // Back to setup change: the prompt again, its start card notes the scratch; Start unchanged
+    await t.user.click(within(d).getByRole('button', { name: 'Back to setup change' }))
+    const again = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+    expect(screen.queryByRole('dialog', { name: 'Scratch outline' })).toBeNull()
+    const steps = within(again).getByRole('list', { name: 'Steps' })
+    expect(
+      within(steps).getAllByRole('listitem').at(-1)!.querySelector('[data-scratched]'),
+    ).toHaveTextContent(/^Scratched \d\d:\d\d$/)
+    await t.user.click(
+      within(again).getByRole('button', { name: 'Start setup 2 at tool change 1' }),
+    )
+    expect(t.callsOf('run.job.start').at(-1)).toEqual({
+      planId: t.plan().id,
+      setupId: top!.id,
+      toolChangeFirst: true,
+    })
   })
 
   // DF208: docs/modes/run.md#tool-and-setup-change-dialogs-df206

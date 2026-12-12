@@ -57,7 +57,7 @@ import { projectSave, projectSettingsUpdate } from '../project/commands'
 import { toolpathApplyJob } from '../toolpath/apply-job'
 import { toolpathGenerateJob, toolpathGet } from '../toolpath/generate'
 import { planExport } from '../post/plan-export'
-import { MANUAL_RUN_COMMANDS, RUN_COMMANDS, RUN_QUERIES } from '../run/commands'
+import { MANUAL_RUN_COMMANDS, PLAN_RUN_QUERIES, RUN_COMMANDS, RUN_QUERIES } from '../run/commands'
 import { LIFECYCLE_COMMANDS, LIFECYCLE_QUERIES } from '../project/lifecycle'
 import { historyList, historyRedo, historyUndo } from './history'
 import { jobAbort, jobGet, jobList, jobPause, jobResume } from './jobs'
@@ -125,6 +125,7 @@ export const PROJECT_QUERIES: readonly AnyQueryDef[] = [
   ...PLAN_QUERIES,
   toolpathGet,
   ...RUN_QUERIES,
+  ...PLAN_RUN_QUERIES,
 ]
 
 /** App scope: the instance's app-scope dispatcher (empty document); usable without a project. */

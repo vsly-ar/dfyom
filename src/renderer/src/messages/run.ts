@@ -2891,6 +2891,24 @@ export const runMessages = {
             bold: `Start cutting setup ${n}`,
             rest: ` with ${first ?? 'the tool'} in the spindle: cutting starts at once, no tool change.`,
           },
+    /**
+     * SO5: the optional "Check the zero" card before the start card: Scratch outline… hands over
+     * to the scratch dialog (docs/plans/proposal-scratch-outline.md#setup-change-dialog).
+     */
+    scratch: {
+      bold: 'Check the zero',
+      rest: ' (optional)',
+      button: 'Scratch outline…',
+      /** The card's (i) and (SOQ11) the gate before the zero is set in the prompt. */
+      info: {
+        about: (depth: string) =>
+          `Scratch the stock outline ${depth} deep with the tool in the spindle: the line shows where the program thinks the stock is. An uneven gap to the edges: X/Y is off; no line: Z is high; a deep groove at the start: Z is low.`,
+        why: 'Set X, Y and Z zero for this setup first: a scratch at the last setup’s zero checks nothing.',
+      },
+      reason: 'Zero not set',
+      /** The start card's note after a scratch ("Scratched 14:02"). */
+      scratched: (time: string) => `Scratched ${time}`,
+    },
     firstTool: 'First tool',
     inSpindle: 'In the spindle',
     /** DF208: the spindle's tool, from the setup before (`lastOf` setup n − 1). */
@@ -3474,6 +3492,8 @@ export const runMessages = {
     resume: 'Resume',
     stop: 'Stop',
     close: 'Close',
+    /** SO5: opened from the setup-change prompt. */
+    back: 'Back to setup change',
     progress: 'Scratch',
     running: (done: number, total: number) => `${done} of ${total} lines`,
     done: 'Done',

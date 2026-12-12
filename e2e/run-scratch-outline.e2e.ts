@@ -5,7 +5,11 @@
 // stock shows the groove (its removed volume: the 6 mm wide, 0.1 mm deep line around the stock);
 // "Scratch again" after. Windows stay hidden (fixture). With DFYOM_SHOTS=<dir> captures of the
 // dialog over the 3D view (preview) and after the scratch go to <dir>/so4-*.png.
-// Doc: docs/plans/proposal-scratch-outline.md#the-scratch-dialog
+// SO5: a pocket from each face (setups Bottom, Top): after Bottom the setup change prompt's
+// "Check the zero" card waits for X, Y and Z zeroed, hands over to the scratch dialog (the Top
+// setup's stock, the tool in the spindle), the scratch cuts, Back to setup change shows the
+// "Scratched" note and Start runs setup 2; with DFYOM_SHOTS=<dir>: so5-*.png.
+// Doc: docs/plans/proposal-scratch-outline.md#the-scratch-dialog, #setup-change-dialog
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -23,7 +27,7 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
 
 const SHOTS = process.env['DFYOM_SHOTS']
 
-async function shot(page: Page, name: string): Promise<void> {
+async function shot(page: Page, name: string, slice = 'so4'): Promise<void> {
   if (SHOTS === undefined) return
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => {
@@ -35,12 +39,23 @@ async function shot(page: Page, name: string): Promise<void> {
       doc.documentElement.setAttribute('data-theme', t)
     }, theme)
     await page.waitForTimeout(400)
-    await page.screenshot({ path: `${SHOTS}/so4-${name}-${theme}.png` })
+    await page.screenshot({ path: `${SHOTS}/${slice}-${name}-${theme}.png` })
   }
+  await page.evaluate(() => {
+    const doc = (
+      globalThis as unknown as {
+        document: { documentElement: { setAttribute(n: string, v: string): void } }
+      }
+    ).document
+    doc.documentElement.setAttribute('data-theme', 'light')
+  })
 }
 
-/** A pocket in a 100 × 60 × 20 block, one flat end mill, a library machine, and the plan. */
-async function pocketPlan(page: Page): Promise<string> {
+/**
+ * A pocket in a 100 × 60 × 20 block, one flat end mill, a library machine, and the plan; `bottom`
+ * (SO5): a second pocket from the bottom face (setups Bottom, Top).
+ */
+async function pocketPlan(page: Page, bottom = false): Promise<string> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
   const stock = await call<{ id: string }>('library.stock.add', {
     values: {
@@ -101,6 +116,13 @@ async function pocketPlan(page: Page): Promise<string> {
     },
     depth: '6',
   })
+  if (bottom)
+    await call('design.pocket.add', {
+      partId,
+      on: 'stock.bottom',
+      shape: { kind: 'rectangle', center: ['50', '30'], length: '30', width: '16' },
+      depth: '4',
+    })
   await call('project.apply', {})
   const { planId } = await call<{ planId: string }>('plan.create', {
     partId,
@@ -170,5 +192,99 @@ test('run: scratch the stock outline on the simulated machine (SO4) @run', async
 
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(dialog).toHaveCount(0)
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
+})
+
+test('run: the setup change hands over to Scratch outline and back (SO5) @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(480_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const planId = await pocketPlan(page, true)
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const machine = page.getByRole('group', { name: 'Machine' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const status = () => bridgeCall<RunStatus>(page, 'run.status.get')
+
+  // the simulation at 100×, G54 on the laid stock's corner; Home
+  await bridgeCall(page, 'run.connection.open', {
+    target: 'virtual',
+    planId,
+    timeScale: 100,
+    prepare: true,
+  })
+  await expect(machine.getByText('Simulation · 100×')).toBeVisible()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+
+  // setup 1 (the bottom) runs to its end
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
+  const start = preflight.getByRole('button', { name: 'Start simulation' })
+  await expect(offer.or(start)).toBeVisible({ timeout: 30_000 })
+  if (await offer.isVisible())
+    await offer.getByRole('button', { name: 'Zero at stock corner' }).click()
+  await expect(start).toBeEnabled({ timeout: 30_000 })
+  await start.click()
+  const change = page.getByRole('dialog', { name: 'Setup change: setup 2, Top' })
+  await expect(change).toBeVisible({ timeout: 300_000 })
+
+  // the flip: the card waits for X, Y and Z zeroed in the prompt
+  const card = change.locator('[data-scratch-card]')
+  const scratchButton = card.getByRole('button', { name: 'Scratch outline…' })
+  await expect(scratchButton).toBeDisabled()
+  await expect(card.getByText('Zero not set')).toBeVisible()
+  // turned in place, G54 is still on the corner: the operator zeroes again (here: a zero set off
+  // the stock first, then the simulation note's Zero at stock corner puts it back on the corner)
+  const note = change.getByRole('region', { name: 'Simulation' })
+  await expect(note.getByText('The work zero is on the stock corner.')).toBeVisible()
+  await bridgeCall(page, 'run.workZero.set', { axes: ['x', 'y', 'z'] })
+  await note.getByRole('button', { name: 'Zero at stock corner' }).click()
+  await expect(note.getByText('The work zero is on the stock corner.')).toBeVisible()
+  await expect(scratchButton).toBeEnabled()
+  await shot(page, 'setup-change', 'so5')
+  if (SHOTS !== undefined) await change.screenshot({ path: `${SHOTS}/so5-setup-change-card.png` })
+
+  // the hand-over: the scratch dialog on the Top setup's stock, the tool in the spindle
+  await scratchButton.click()
+  await expect(change).toBeHidden()
+  const dialog = page.getByRole('dialog', { name: 'Scratch outline' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('combobox', { name: 'Tool' })).toHaveText(/Flat 6 · in the spindle/)
+  await expect(dialog.getByText(/^Stock 100\.000 × 60\.000 mm · gap/)).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(machine.getByText('Setup change')).toBeVisible()
+  const scratch = dialog.getByRole('button', { name: 'Scratch', exact: true })
+  await expect(scratch).toBeEnabled({ timeout: 30_000 })
+  await shot(page, 'handover', 'so5')
+  const before = (await status()).simulation?.removedVolume ?? 0
+  await scratch.click()
+  await expect(dialog.getByRole('button', { name: 'Scratch again' })).toBeVisible({
+    timeout: 120_000,
+  })
+  const removed = ((await status()).simulation?.removedVolume ?? 0) - before
+  expect(removed).toBeGreaterThan(120)
+  expect(removed).toBeLessThan(260)
+  // the setup change is still pending
+  await expect(machine.getByText('Setup change')).toBeVisible()
+
+  // Back: the prompt again with the note; Start runs setup 2
+  await dialog.getByRole('button', { name: 'Back to setup change' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(change).toBeVisible()
+  await expect(change.locator('[data-scratched]')).toHaveText(/Scratched \d\d:\d\d/)
+  await shot(page, 'back', 'so5')
+  await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
+  await expect(change).toBeHidden()
+  await expect
+    .poll(async () => (await status()).job?.plan?.setupId, { timeout: 30_000 })
+    .toBeDefined()
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
 })
