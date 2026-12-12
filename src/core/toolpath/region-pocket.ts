@@ -19,6 +19,8 @@ import {
   type RegionPiece,
 } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
+import { isRegion2dTrap } from '../geometry/2d/traps'
+import type { AppError } from '../../shared/errors/app-error'
 import { Err, Ok, type AppResult } from '../../shared/result'
 import { insideArcFeed } from '../feeds-speeds/formulas'
 import { noSteps, type Steps } from '../workers/steps'
@@ -575,11 +577,16 @@ export function generateRegionPocket(
   // the roots shrunk by the radial margin: tool positions whose disc + margin lies in the sweep of
   // the rings (every point of the roots is within reach of a ring, `clearingStep`)
   let lowArea: { region: Region; rings: Seg[][] } | undefined
+  // DF630: a 2D-library trap in a helper that answers a boolean or a point (`lowLink`, `airOf`):
+  // the generation fails with it at the end (a trap must not change the toolpath)
+  let trap: AppError | undefined
   const lowLink = (p: Vec2, q: Vec2): boolean => {
     if (lowArea === undefined) {
-      // an offset error only keeps every link on the retract plane (the safe side)
+      // an offset error only keeps every link on the retract plane (the safe side); a trap fails
       const none: Region = { pieces: [] }
-      const region = port.offset(roots, LINK_RADIAL_MARGIN).unwrapOr(none)
+      const off = port.offset(roots, LINK_RADIAL_MARGIN)
+      if (off.isErr() && isRegion2dTrap(off.unwrapErr())) trap ??= off.unwrapErr()
+      const region = off.unwrapOr(none)
       lowArea = { region, rings: regionLoops(region).map((l) => loopRing(l)) }
     }
     if (lowArea.region.pieces.length === 0) return false
@@ -1018,6 +1025,7 @@ export function generateRegionPocket(
       let p: Vec2 | undefined
       if (clipped !== undefined && clipped.hadChildren(n)) {
         const deep = deepestPoint(port, n.region, step)
+        if (deep.isErr() && isRegion2dTrap(deep.unwrapErr())) trap ??= deep.unwrapErr()
         if (deep.isOk() && port.contains(clipped.area.region, deep.unwrap().point))
           p = deep.unwrap().point
       }
@@ -1462,6 +1470,7 @@ export function generateRegionPocket(
       b.rapid([pos[0], pos[1], retract], 'retract')
     }
   }
+  if (trap !== undefined) return Err(trap)
   const end = b.position
   if (end !== undefined) b.rapid([end[0], end[1], heights.clearanceHeight], 'retract')
   const tp = toolpath(input, b.build())

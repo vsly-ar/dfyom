@@ -506,14 +506,19 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
         // SO5: the groove's edges and the start on the stock top
         const paths = args.cut.paths
         const start = paths[0]?.points[0]
-        store.getState().setScratchPreview(
-          port === undefined || start === undefined || value.summary.groove === undefined
+        // DF630: a 2D-library trap shows no groove rather than part of it
+        const grooves =
+          port === undefined || value.summary.groove === undefined
             ? undefined
-            : {
-                edges: scratchGrooveEdges(paths, value.summary.groove, port),
-                start: [start[0], start[1]],
-              },
-        )
+            : scratchGrooveEdges(paths, value.summary.groove, port)
+        const edges = grooves?.isOk() === true ? grooves.unwrap() : undefined
+        store
+          .getState()
+          .setScratchPreview(
+            edges === undefined || start === undefined
+              ? undefined
+              : { edges, start: [start[0], start[1]] },
+          )
       })
     }, 200)
     return () => {

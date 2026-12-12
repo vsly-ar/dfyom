@@ -45,7 +45,7 @@ import {
 } from './build'
 import { roughingTool } from './passes/rough-tool'
 import { ownerFindings, roughPassFindings } from './passes/roughing'
-import { PlanWarningSchema, type PlanWarning } from './checks'
+import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
 import { editPasses, PassArgSchema } from './passes/edit'
@@ -3097,6 +3097,15 @@ const warningList = defineQuery({
         : [],
     })
   },
+  // DF630: findings computed through a 2D-library trap are not shown; the plan reads unchecked
+  trapped: (e) => ({
+    warnings: [trapFinding(e)],
+    pendingApply: false,
+    zRefs: [],
+    links: [],
+    alignment: [],
+    alignmentSources: [],
+  }),
 })
 
 /**

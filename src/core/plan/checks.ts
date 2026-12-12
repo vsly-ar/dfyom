@@ -15,6 +15,7 @@ import type { ToolType } from '../library/tool.dto'
 import type { Tool } from '../library/tool'
 import type { Quantity } from '../quantity/quantity'
 import type { Option } from '../../shared/result'
+import type { AppError } from '../../shared/errors/app-error'
 import type { ResolvedFeeds } from './feeds'
 import type { ResolvedStrategy } from './strategy'
 import { chamferCuts, holeDepth, loopCut, materialBelow } from './strategy'
@@ -47,6 +48,8 @@ export const PLAN_WARNING_CODES = [
   'plan.libraryBlocked',
   'plan.rebuildBlocked',
   'plan.broken',
+  // DF630: docs/architecture/shapes.md#traps-of-the-library
+  'plan.trap',
   'plan.zRef',
   // DF135 C1: docs/modes/cut-state.md
   'plan.cutSetupOrder',
@@ -108,6 +111,22 @@ export interface PlanWarning {
   readonly field?: string
   readonly rule: string
   readonly params: Readonly<Record<string, number | string>>
+}
+
+/**
+ * DF630 (D-df630): the finding in place of findings computed through a 2D-library trap (they may
+ * differ from the ones without it): an error, so the plan reads as unchecked, never as clean.
+ * Doc: docs/architecture/shapes.md#traps-of-the-library
+ */
+export function trapFinding(e: AppError, planOperationId?: string): PlanWarning {
+  return {
+    code: 'plan.trap',
+    severity: 'error',
+    message: `the checks did not run: ${e.message}`,
+    ...(planOperationId === undefined ? {} : { planOperationId }),
+    rule: 'trap',
+    params: {},
+  }
 }
 
 export const PlanWarningSchema = z

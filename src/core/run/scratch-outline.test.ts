@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'vitest'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { trappingRegion2d } from '../geometry/2d/testing/trapping'
+import { isRegion2dTrap } from '../geometry/2d/traps'
 import { toolGrooveWidth, type QuickCutTool } from './quick-cuts'
 import {
   partScratchLoops,
@@ -269,7 +271,7 @@ describe('the groove edges (SO5 preview)', () => {
       [96, 56],
       [4, 56],
     ]
-    const edges = scratchGrooveEdges([{ points: loop, closed: true }], 6, port)
+    const edges = expectOk(scratchGrooveEdges([{ points: loop, closed: true }], 6, port))
     expect(edges).toHaveLength(2)
     const [outer, inner] = [...edges].sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)))
     bounds(outer!).forEach((v, i) => expect(v).toBeCloseTo([1, 1, 99, 59][i]!, 6))
@@ -280,9 +282,25 @@ describe('the groove edges (SO5 preview)', () => {
       [10, 10],
       [30, 10],
     ]
-    const edges = scratchGrooveEdges([{ points: run, closed: false }], 2, port)
+    const edges = expectOk(scratchGrooveEdges([{ points: run, closed: false }], 2, port))
     expect(edges).toHaveLength(1)
     bounds(edges[0]!).forEach((v, i) => expect(v).toBeCloseTo([9, 9, 31, 11][i]!, 2))
-    expect(scratchGrooveEdges([{ points: run, closed: false }], 0, port)).toEqual([])
+    expect(expectOk(scratchGrooveEdges([{ points: run, closed: false }], 0, port))).toEqual([])
+  })
+  it('DF630: a 2D-library trap fails the preview rather than leave an edge out', () => {
+    const t = trappingRegion2d()
+    const loop: XY[] = [
+      [4, 4],
+      [96, 4],
+      [96, 56],
+      [4, 56],
+    ]
+    // every library call after the first traps: no preview of one edge alone
+    t.trapIf((c) => c >= 1)
+    const err = expectErrCode(
+      scratchGrooveEdges([{ points: loop, closed: true }], 6, t.port),
+      'geometry.evaluation',
+    )
+    expect(isRegion2dTrap(err)).toBe(true)
   })
 })

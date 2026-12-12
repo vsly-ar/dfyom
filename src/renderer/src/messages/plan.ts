@@ -2505,6 +2505,7 @@ export const FINDING_TITLES: Readonly<
   'plan.libraryBlocked': { default: 'Library update blocked' },
   'plan.rebuildBlocked': { default: 'Rebuild blocked' },
   'plan.broken': { default: 'Plan does not load' },
+  'plan.trap': { default: 'Checks did not run' },
   'plan.zRef': {
     default: 'Z reference',
     rules: {

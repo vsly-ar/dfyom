@@ -22,6 +22,7 @@ import {
   type Region,
 } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
+import { keepable, trapCount } from '../geometry/2d/traps'
 import { insideCorners } from '../geometry/shape-measure'
 import { quantityFromDTO } from '../library/item'
 import type { Quantity } from '../quantity/quantity'
@@ -556,8 +557,10 @@ export function resolveShape(
   const key = JSON.stringify(def)
   const hit = cache.get(key)
   if (hit !== undefined) return hit
+  const before = trapCount(port)
   const r = resolveDefinition(port, def)
-  cache.set(key, r)
+  // DF630: never a trap's error (shapes.md#traps-of-the-library)
+  if (keepable(port, before)) cache.set(key, r)
   return r
 }
 

@@ -8,8 +8,9 @@
  *
  * Headless.
  */
-import { Ok, type AsyncAppResult } from '../../shared/result'
+import { Err, Ok, type AsyncAppResult } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
+import { guardRegion2dTraps } from '../geometry/2d/traps'
 import type { Vec2 } from '../geometry/model'
 import type { ProjectDoc } from '../project/document'
 import type { InProcessStockTaskInput } from '../workers/tasks'
@@ -76,13 +77,24 @@ export async function planInProcessStock(
   if (loaded.isErr()) return loaded
   const plan = loaded.unwrap()
   const zeros = r.zeros
-  const input = inProcessStockInput(
-    plan,
-    r.toolpathOf,
-    zeros === undefined ? undefined : (s) => zeros[s.id] ?? [0, 0],
-    asCutStamps(plan, r.region2d),
-    r.through,
+  // DF630 (D-df630): the toolpaths and stamps are read on the dispatcher's port; read through a
+  // 2D-library trap they may differ, so the view fails with it (and nothing is cached)
+  const ready = guardRegion2dTraps(
+    r.region2d,
+    () =>
+      Ok(
+        inProcessStockInput(
+          plan,
+          r.toolpathOf,
+          zeros === undefined ? undefined : (s) => zeros[s.id] ?? [0, 0],
+          asCutStamps(plan, r.region2d),
+          r.through,
+        ),
+      ),
+    where,
   )
+  if (ready.isErr()) return Err(ready.unwrapErr())
+  const input = ready.unwrap()
   if (input.kind !== 'ready') return Ok(null)
   const hit = r.cache?.get(input.key)
   if (hit !== undefined) return Ok(hit)

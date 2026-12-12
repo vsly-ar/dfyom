@@ -7,11 +7,12 @@
  * Doc: docs/plans/proposal-adaptive-clearing.md#ac7b-implementation-notes
  */
 import type { Region2dPort } from '../geometry/2d/port'
+import { isRegion2dTrap } from '../geometry/2d/traps'
 import { toGeneratorInputs } from '../toolpath/inputs'
 import type { Toolpath } from '../toolpath/model'
 import type { SingleRequest } from '../toolpath/request'
 import type { WidenKept } from '../toolpath/widen-slot'
-import type { PlanWarning } from './checks'
+import { trapFinding, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
 import { aidName, planOperationLabel, planOpLabel } from './labels'
 import type { LoadedPlan } from './plan'
@@ -50,7 +51,12 @@ export function widenFindings(
     const tp = current(input)
     if (tp?.adaptiveFallbacks === undefined) continue
     const request = toGeneratorInputs(input, port)
-    if (request.isErr()) continue
+    if (request.isErr()) {
+      // DF630: a 2D-library trap is reported, never read as "nothing widened"
+      if (isRegion2dTrap(request.unwrapErr()))
+        out.push(trapFinding(request.unwrapErr(), input.planOperationId))
+      continue
+    }
     const r = request.unwrap()
     const parts: readonly SingleRequest[] = r.kind === 'group' ? r.parts : [r]
     const widened = parts.filter((p) => p.widen !== undefined)

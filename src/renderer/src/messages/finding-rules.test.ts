@@ -38,6 +38,8 @@ const OWN_CODE: Readonly<Record<string, string>> = {
   travelIntoMaterial: 'plan.travel',
   // a refused placement command (plan.tiling), not a finding
   tiled: 'plan.tiling',
+  // DF630: a 2D-library trap's finding (`trapFinding`)
+  trap: 'plan.trap',
 }
 
 /** Every rule literal of the sources (`rule: 'x'`, `bad('key', 'x'`, `add('field', 'x'`, `a ? 'x' : 'y'`). */

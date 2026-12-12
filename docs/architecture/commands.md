@@ -131,6 +131,7 @@ Execute `document`: `createDraft(doc)` → `run` → the [document hooks](#docum
 Robustness rules (all tested in `dispatcher.test.ts`):
 
 - `dispatch` never rejects and `query` never throws: any stray throw (schema, handler, title) becomes `internal.unexpected`.
+- A command, query, Apply or compute job during which the dispatcher's 2D port trapped fails with the `trap` error, before any commit; a query's `trapped(e)` may answer instead ([shapes.md § Traps of the library](shapes.md#traps-of-the-library), DF630).
 - Everything that can fail – the handler, `title(args)`, the history entry's size – runs **before** the commit; after the commit nothing can throw, so there is never a changed document without its history entry.
 - A document result that contains Immer drafts (e.g. `Ok({ d: draft })`) is a bug → `internal.unexpected`, no commit (drafts are revoked by `finishDraft`).
 - Parsed args, patches and inverse patches are deeply frozen once and shared read-only by the handler, history entries and log events; event `args`/`outcome` are JSON copies, so freezing never touches caller-owned objects.

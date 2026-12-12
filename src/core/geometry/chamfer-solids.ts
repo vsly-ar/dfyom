@@ -55,6 +55,7 @@ import {
   type Region,
 } from './2d/model'
 import type { Region2dPort } from './2d/port'
+import { isRegion2dTrap } from './2d/traps'
 
 /**
  * How far the solid's tool runs past the edge into the air (mm): the circular chamfer's run-in
@@ -261,6 +262,7 @@ function sweepMeshes(
 ): AppResult<LabelledMesh[]> {
   if (!band && sweep.path.pieces.length > 1) return pieceMeshes(sweep, levels, label, ctx)
   const loft = loopLoft(sweep.path, levels, label, ctx, band)
+  if (loft.isErr() && isRegion2dTrap(loft.unwrapErr())) return Err(loft.unwrapErr())
   return loft.isOk() ? Ok([loft.unwrap()]) : sweptChords(sweep, label)
 }
 
@@ -325,6 +327,8 @@ function pieceMeshes(
   const lofts: (PieceLoft | undefined)[] = []
   for (const r of reps) {
     const l = pieceLoft(r, levels, ctx)
+    // DF630: a trap is passed on, never read as "sweep this piece's chords"
+    if (l.isErr() && isRegion2dTrap(l.unwrapErr())) return Err(l.unwrapErr())
     lofts.push(l.isOk() ? l.unwrap() : undefined)
   }
   // 3. which pieces' bevels meet: grown boxes on a bucket grid, then the paths' distance
@@ -419,7 +423,8 @@ function pieceLoft(
     }
     if (lv.rho !== checked) {
       const ok = sameAsPort(piece, rs, -lv.rho, ctx.region2d)
-      if (ok !== undefined) return loftInvalid(ok, { offset: -lv.rho })
+      if (ok.isErr()) return Err(ok.unwrapErr())
+      if (ok.unwrap() !== undefined) return loftInvalid(ok.unwrap()!, { offset: -lv.rho })
     }
     checked = lv.rho
     rings.push(rs)
@@ -896,7 +901,8 @@ function loopLoft(
       // the vertical top repeats the face level's rings: checked once
       if (lv.rho !== checked) {
         const ok = sameAsPort(path, side, d, ctx.region2d)
-        if (ok !== undefined) return loftInvalid(ok, { offset: d })
+        if (ok.isErr()) return Err(ok.unwrapErr())
+        if (ok.unwrap() !== undefined) return loftInvalid(ok.unwrap()!, { offset: d })
       }
       // the shrunk rings reversed: the region between them is on every ring's left
       rs.push(...(sg > 0 ? side.map((r) => [...r].reverse()) : side))
@@ -907,25 +913,31 @@ function loopLoft(
   return loftMesh(rings, levels, label, ctx.triangulate)
 }
 
-/** Undefined when the rings match the port's offset (loop count; area within the chord band). */
+/**
+ * Undefined when the rings match the port's offset (loop count; area within the chord band), else
+ * why not; a 2D-library trap is an Err, passed on (DF630: never read as "use the swept chords").
+ */
 function sameAsPort(
   path: Region,
   rings: readonly Vec2[][],
   d: number,
   port: Region2dPort,
-): string | undefined {
+): AppResult<string | undefined> {
   const ref = port.offset(path, d)
-  if (ref.isErr()) return 'the 2D offset failed'
+  if (ref.isErr())
+    return isRegion2dTrap(ref.unwrapErr()) ? Err(ref.unwrapErr()) : Ok('the 2D offset failed')
   const region = ref.unwrap()
-  if (regionLoops(region).length !== rings.length) return 'the loop count changes'
+  if (regionLoops(region).length !== rings.length) return Ok('the loop count changes')
   const area = rings.reduce((s, r) => s + ringArea(r), 0)
   const perimeter = rings.reduce(
     (s, r) => s + r.reduce((q, p, i) => q + dist(p, r[(i + 1) % r.length]!), 0),
     0,
   )
-  return Math.abs(area - regionArea(region)) > perimeter * CHORD_TOLERANCE * 1.5 + 1e-6
-    ? 'the offset area differs from the 2D offset'
-    : undefined
+  return Ok(
+    Math.abs(area - regionArea(region)) > perimeter * CHORD_TOLERANCE * 1.5 + 1e-6
+      ? 'the offset area differs from the 2D offset'
+      : undefined,
+  )
 }
 
 function loftMesh(
