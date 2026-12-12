@@ -47,8 +47,13 @@ export interface PickLoop {
 
 export interface LoopPickView {
   readonly loops: readonly PickLoop[]
-  /** A click on a free or picked loop. */
-  onToggle(key: string): void
+  /**
+   * A click on a free or picked loop; `extend` with Shift, Cmd or Ctrl held (EB4's Edges filter:
+   * adds or removes instead of selecting alone).
+   */
+  onToggle(key: string, extend: boolean): void
+  /** EB4: a click on no loop (a taken one counts as a loop); absent: ignored. */
+  onMiss?(extend: boolean): void
 }
 
 /** A press that moves less than this (px) is a click (ui.md). */
@@ -145,7 +150,10 @@ export function EdgePick3d({
       if (d === null || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= CLICK_PX) return
       const h = snapAt(e)
       const loop = h === null ? undefined : latest.current.loops.find((l) => l.key === h.key)
-      if (loop?.state === 'free' || loop?.state === 'picked') latest.current.onToggle(loop.key)
+      const extend = e.shiftKey || e.metaKey || e.ctrlKey
+      if (loop?.state === 'free' || loop?.state === 'picked')
+        latest.current.onToggle(loop.key, extend)
+      else if (loop === undefined) latest.current.onMiss?.(extend)
     }
     const leave = () => show(null)
     el.addEventListener('pointermove', move)

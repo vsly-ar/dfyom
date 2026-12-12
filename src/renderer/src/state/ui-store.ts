@@ -38,6 +38,15 @@ export interface DesignMulti {
   readonly anchor: string
 }
 
+/**
+ * EB4 (proposal-edge-finishes.md § Entry points, "Select edges first"): the Design 3D view's Edges
+ * selection filter is on; `keys` are the selected edges (`edge-pick.ts` candidate keys, a Clones
+ * copy's as its source's), in click order. Window state only, never saved.
+ */
+export interface EdgeSelection {
+  readonly keys: readonly string[]
+}
+
 /** Pick mode: a field asks the viewport for a surface (ui.md#selection-and-picking). */
 export interface PickRequestState {
   /** Which field asked (unique per field; labels repeat across operations). */
@@ -187,6 +196,15 @@ export interface UiState {
   readonly designMulti: DesignMulti | null
   /** Sets the multi-selection: 2+ ids; one id becomes the single selection, none clears. */
   selectDesignMany(ids: readonly string[], anchor: string): void
+  /**
+   * EB4: the Edges selection filter (null: off). On, clicks in Design's 3D view select edges, not
+   * items; any item selection (a row, Add) turns it off, and so does another part.
+   */
+  readonly edgeSelection: EdgeSelection | null
+  /** Turns the Edges filter on (no edges, no item selected, any pick ended) or off. */
+  setEdgeFilter(on: boolean): void
+  /** The selected edges while the filter is on (ignored while it is off). */
+  selectEdges(keys: readonly string[]): void
   /**
    * The Reference panel in the right sidebar (dogfood DF3, ui.md § Reference panel): open while
    * true; its reference is the design selection.
@@ -470,6 +488,7 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
               designPart,
               selection: { ...s.selection, design: null },
               designMulti: null,
+              edgeSelection: null,
               referencePanel: false,
               referencePreview: null,
               shapeEditor: null,
@@ -482,6 +501,8 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
       set((s) => ({
         selection: { ...s.selection, [mode]: id },
         ...(mode === 'design' ? { designMulti: null } : {}),
+        // EB4: selecting an item ends the Edges filter
+        ...(mode === 'design' && id !== null ? { edgeSelection: null } : {}),
         ...(mode === 'design' && s.referencePanel && id !== s.selection.design
           ? { referencePanel: false, referencePreview: null }
           : {}),
@@ -492,10 +513,31 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
         const single = ids.length === 1 ? ids[0]! : null
         const designMulti = ids.length >= 2 ? { ids, anchor } : null
         const selection = { ...s.selection, design: single }
+        const edges = ids.length === 0 ? {} : { edgeSelection: null }
         return s.referencePanel
-          ? { designMulti, selection, referencePanel: false, referencePreview: null }
-          : { designMulti, selection }
+          ? { designMulti, selection, referencePanel: false, referencePreview: null, ...edges }
+          : { designMulti, selection, ...edges }
       }),
+    edgeSelection: null,
+    setEdgeFilter: (on) =>
+      set((s) =>
+        !on
+          ? s.edgeSelection === null
+            ? {}
+            : { edgeSelection: null }
+          : s.edgeSelection !== null
+            ? {}
+            : {
+                edgeSelection: { keys: [] },
+                selection: { ...s.selection, design: null },
+                designMulti: null,
+                pick: null,
+                referencePanel: false,
+                referencePreview: null,
+              },
+      ),
+    selectEdges: (keys) =>
+      set((s) => (s.edgeSelection === null ? {} : { edgeSelection: { keys: [...keys] } })),
     referencePanel: false,
     openReferencePanel: (id) =>
       set((s) => ({

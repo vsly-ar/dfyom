@@ -43,7 +43,11 @@ export const viewportMessages = {
     zoomOut: 'Away from the centre · the wheel zooms to the pointer',
     views: 'Standard views and their keys',
     cube: 'Click to look from here · drag to orbit',
+    /** EB4: the Design 3D view's Edges selection filter. */
+    edges: 'Clicks select edges · Shift-click adds',
   },
+  /** EB4: the Edges selection filter's toggle (Design). */
+  edges: 'Select edges',
   setupView: 'Setup view',
   /** DF198 BH2: the Views menu's toggle of the bed's bolt holes (Plan and Run, with a pattern). */
   bedHoles: 'Bed holes',

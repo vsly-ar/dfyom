@@ -7,7 +7,21 @@ import { describe, expect, it } from 'vitest'
 import { designSetup, type DesignSetup } from '../../../../core/design/design.fixture'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import { nodeRegion2d } from '../../../../core/geometry/2d/testing/node-wasm'
-import { faceTargets, pickBanner, pickCandidates, toggleArgs, toggledTargets } from './edge-pick'
+import {
+  addToArgs,
+  addToBreaks,
+  addedTargets,
+  chamferArgs,
+  clickedSelection,
+  faceTargets,
+  pickBanner,
+  pickCandidates,
+  selectCandidates,
+  selectedEdges,
+  sharedFace,
+  toggleArgs,
+  toggledTargets,
+} from './edge-pick'
 import { designPart } from './model'
 
 const region2d = nodeRegion2d()
@@ -355,5 +369,181 @@ describe('Clones copies (EB5)', () => {
       ['left', 'right'],
       ['right', 'left'],
     ])
+  })
+})
+
+describe('chips of copies (EB5 review)', () => {
+  it('a Clones source and its copies say a click picks all of them; a copy-only target not', async () => {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.hole.add', {
+      partId: s.partId,
+      center: ['20', '20'],
+      fastener: 'M4',
+      type: 'counterbore',
+    })
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { featureId: 'hole1' },
+      rows: [{ kind: 'offset', count: 3, du: '18', dv: '0' }],
+    })
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [] })
+    const cb = () => view(s).filter((x) => x.edgeOf.endsWith('hole1_counterbore'))
+    expect(cb()).toHaveLength(4)
+    for (const x of cb()) expect(x.label).toMatch(/ · all 4$/)
+    await s.run('design.edgeBreak.update', {
+      partId: s.partId,
+      featureId: breakOf(s).id,
+      targets: [{ edgeOf: 'clones1_2_hole1_counterbore' }],
+    })
+    const own = cb().find((x) => x.edgeOf === 'clones1_2_hole1_counterbore')!
+    expect(own.label).not.toMatch(/all/)
+  })
+})
+
+describe('Edges selection filter (EB4)', () => {
+  const sel = (s: DesignSetup, keys: readonly string[] = []) =>
+    selectCandidates(designPart(s.d.doc)!, keys, region2d)
+
+  it('offers every loop free, a chamfered one taken; the selection by canonical key', async () => {
+    const s = await part()
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      name: 'Top chamfers',
+      targets: [{ edgeOf: 'drill1' }],
+    })
+    const all = sel(s)
+    expect(all.find((x) => x.edgeOf === 'drill1')).toMatchObject({
+      state: 'taken',
+      label: expect.stringMatching(/ · Top chamfers$/),
+    })
+    expect(all.filter((x) => x.state === 'free').length).toBe(all.length - 1)
+    const right = all.find((x) => x.side === 'right')!
+    const front = all.find((x) => x.edgeOf === 'stock.bottom' && x.stockSide === 0)!
+    const chosen = sel(s, [right.canon, front.canon])
+    expect(chosen.filter((x) => x.state === 'picked').map((x) => x.key)).toEqual([
+      right.key,
+      front.key,
+    ])
+    // in selection order; one on the top, one on the bottom: no shared face
+    const edges = selectedEdges(chosen, [front.canon, right.canon])
+    expect(edges.map((e) => [e.edge.edgeOf, e.loops])).toEqual([
+      ['stock.bottom', 1],
+      ['line1', 1],
+    ])
+    expect(sharedFace(edges.map((e) => e.edge))).toBeUndefined()
+    // a key no loop has any more is left out
+    expect(selectedEdges(chosen, ['gone|stock.top|-|-|-'])).toEqual([])
+  })
+
+  it('a click selects alone, Shift toggles, a click on nothing clears', () => {
+    expect(clickedSelection(['a', 'b'], 'c', false)).toEqual(['c'])
+    expect(clickedSelection(['a'], 'b', true)).toEqual(['a', 'b'])
+    expect(clickedSelection(['a', 'b'], 'a', true)).toEqual(['b'])
+    expect(clickedSelection(['a', 'b'], undefined, false)).toEqual([])
+    expect(clickedSelection(['a', 'b'], undefined, true)).toEqual(['a', 'b'])
+  })
+
+  it('a copy selects its source with every copy; Chamfer makes one target of it', async () => {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.hole.add', {
+      partId: s.partId,
+      center: ['20', '20'],
+      fastener: 'M4',
+      type: 'counterbore',
+    })
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { featureId: 'hole1' },
+      rows: [{ kind: 'offset', count: 3, du: '25', dv: '0' }],
+    })
+    const copy = sel(s).find((x) => x.edgeOf === 'clones1_3_hole1_counterbore')!
+    expect(copy.label).toMatch(/ · all 4$/)
+    const chosen = sel(s, [copy.canon])
+    expect(
+      chosen.filter((x) => x.edgeOf.endsWith('hole1_counterbore')).map((x) => x.state),
+    ).toEqual(['picked', 'picked', 'picked', 'picked'])
+    const edges = selectedEdges(chosen, [copy.canon])
+    expect(edges).toHaveLength(1)
+    expect(edges[0]!).toMatchObject({ edge: { edgeOf: 'hole1_counterbore' }, loops: 4 })
+    expect(edges[0]!.label).not.toMatch(/all/)
+    expect(chamferArgs(edges.map((e) => e.edge))).toEqual({
+      on: 'stock.top',
+      targets: [{ edgeOf: 'hole1_counterbore' }],
+    })
+  })
+
+  it('Chamfer: loops of one edge into one target, stock sides into `sides`, grooves without a face', () => {
+    const loop = (n: number) => ({
+      key: `pocket1|stock.top|${n}`,
+      edgeOf: 'pocket1',
+      face: 'stock.top',
+      loop: n,
+      loopCount: 3,
+    })
+    const side = (k: number) => ({
+      key: `stock.top|${k}`,
+      edgeOf: 'stock.top',
+      face: 'stock.top',
+      stockSide: k,
+      loopCount: 1,
+    })
+    expect(chamferArgs([loop(0), loop(2), side(0), side(1)])).toEqual({
+      on: 'stock.top',
+      targets: [
+        { edgeOf: 'pocket1', loops: [0, 2] },
+        { edgeOf: 'stock.top', sides: [0, 1] },
+      ],
+    })
+    const wall = {
+      key: 'w',
+      edgeOf: 'line1',
+      face: 'stock.top',
+      side: 'left' as const,
+      loopCount: 1,
+    }
+    expect(chamferArgs([wall])).toEqual({ targets: [{ edgeOf: 'line1', edgeSide: 'left' }] })
+    // adding keeps what is there and skips what it covers
+    expect(addedTargets([{ edgeOf: 'pocket1' }], [loop(1), side(3)])).toEqual([
+      { edgeOf: 'pocket1' },
+      { edgeOf: 'stock.top', sides: [3] },
+    ])
+  })
+
+  it('Add to ▸: edge breaks on the shared face (or empty) that do not hold every edge yet', async () => {
+    const s = await part()
+    await s.run('design.edgeBreak.add', { partId: s.partId, name: 'Top', targets: [] })
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      name: 'Bottom',
+      on: 'stock.bottom',
+      targets: [{ edgeOf: 'stock.bottom', sides: [0] }],
+    })
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      name: 'Drill',
+      targets: [{ edgeOf: 'drill1' }],
+    })
+    const p = designPart(s.d.doc)!
+    const all = sel(s)
+    const top = all.find((x) => x.edgeOf === 'stock.top' && x.stockSide === 1)!
+    const names = (keys: string[]) =>
+      addToBreaks(
+        p,
+        selectedEdges(sel(s, keys), keys).map((e) => e.edge),
+      ).map((f) => f.name)
+    expect(names([top.canon])).toEqual(['Top', 'Drill'])
+    const bottom = all.find((x) => x.edgeOf === 'stock.bottom' && x.stockSide === 2)!
+    expect(names([bottom.canon])).toEqual(['Top', 'Bottom'])
+    expect(names([top.canon, bottom.canon])).toEqual([])
+    const drill = p.dto.features!.find((f) => f.name === 'Drill')!
+    const edges = selectedEdges(sel(s, [top.canon]), [top.canon]).map((e) => e.edge)
+    expect(addToArgs(drill, edges)).toEqual({
+      targets: [{ edgeOf: 'drill1' }, { edgeOf: 'stock.top', sides: [1] }],
+    })
+    const empty = p.dto.features!.find((f) => f.name === 'Top')!
+    expect(addToArgs(empty, edges)).toEqual({
+      on: 'stock.top',
+      targets: [{ edgeOf: 'stock.top', sides: [1] }],
+    })
   })
 })

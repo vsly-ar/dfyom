@@ -274,6 +274,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.split.noStock': 'a menu entry’s disabled reason',
   'designMessages.split.viewportSummary': SR_SUMMARY,
   'chamferMessages.edgeBreak.pickSummary': SR_SUMMARY,
+  'chamferMessages.edgeBreak.selectSummary': SR_SUMMARY,
   'designMessages.reorder.moved': 'the reorder announcement (polite live region)',
   'designMessages.reorder.surfaceFirst': REFUSAL,
   'designMessages.reorder.edgeFirst': REFUSAL,

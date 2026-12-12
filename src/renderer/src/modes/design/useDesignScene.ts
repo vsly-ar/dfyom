@@ -41,6 +41,7 @@ import { ghostMatrix, referencePlacement, sectionMatrix, stockSizeOf } from './r
 import { useTabMarkers } from './useTabMarkers'
 import { useEdgeSideArrow } from './useEdgeSideArrow'
 import { useEdgePick } from './useEdgePick'
+import { useEdgeSelect } from './useEdgeSelect'
 import { useReferenceCompare } from './useReferenceCompare'
 import { deviationView, worstRegion } from './reference-compare-state'
 import { lengthSource } from './reference-view'
@@ -62,6 +63,9 @@ import {
   useDesignWarnings,
 } from './useDesign'
 
+/** EB4: the Edges filter picks no surface. */
+const NO_SURFACES: ReadonlySet<string> = new Set()
+
 export type SceneProps = Omit<ViewportProps, 'className' | 'mousePreset'>
 
 export function useDesignScene(): SceneProps {
@@ -72,6 +76,9 @@ export function useDesignScene(): SceneProps {
   // DF135: a multi-selection draws every selected item selected, without one item's overlays
   const multi = useDesignMulti(part)
   const pick = useUi((s) => s.pick)
+  // EB4: the Edges selection filter (null: off)
+  const edgeFilterOn = useUi((s) => s.edgeSelection !== null)
+  const setEdgeFilter = useUi((s) => s.setEdgeFilter)
   const rotationGuide = useUi((s) => s.rotationGuide)
   const snapOn = useUi((s) => s.snapOn)
   const setPick = useUi((s) => s.setPick)
@@ -357,6 +364,7 @@ export function useDesignScene(): SceneProps {
       multi === null &&
       !panel &&
       pick === null &&
+      !edgeFilterOn &&
       compare === null &&
       clonesDraft === null,
     warnings,
@@ -412,6 +420,8 @@ export function useDesignScene(): SceneProps {
 
   // EB3 Pick edges: an edge break's loops, toggled by clicks
   const edgePick = useEdgePick(part, selected)
+  // EB4: the Edges filter's loops, selected by clicks (a field's pick wins while it lasts)
+  const edgeSelect = useEdgeSelect(part)
   // edge chamfers E3: an edge pick draws each candidate operation's edge loops, not its surfaces
   const byEdge = pick?.byEdge === true
   const pickEdges = useMemo(() => {
@@ -493,6 +503,7 @@ export function useDesignScene(): SceneProps {
               ? undefined
               : designMessages.pickEdges(pickEdges.map((e) => itemName(part.dto, e.operation))),
             edgePick?.summary,
+            pick === null ? edgeSelect?.summary : undefined,
             constructionSummary,
             face === undefined ? undefined : designMessages.face.summary(face.label),
             selectedPlane === undefined
@@ -528,9 +539,19 @@ export function useDesignScene(): SceneProps {
       const owner = part?.dto.operations.find((o) => o.id === target.operation)?.featureId
       select(owner !== undefined && selected === target.operation ? owner : target.operation)
     },
+    ...(part === undefined
+      ? {}
+      : { edgeFilter: { on: edgeFilterOn, onToggle: () => setEdgeFilter(!edgeFilterOn) } }),
     pick:
       pick === null
-        ? null
+        ? edgeSelect === undefined
+          ? null
+          : {
+              eligible: NO_SURFACES,
+              field: '',
+              loops: edgeSelect.loops,
+              banner: edgeSelect.banner,
+            }
         : {
             eligible: pick.eligible,
             field: pick.field,
@@ -542,6 +563,6 @@ export function useDesignScene(): SceneProps {
       pick?.onPick(target.surface)
       setPick(null)
     },
-    onPickCancel: () => setPick(null),
+    onPickCancel: () => (pick === null ? edgeSelect?.escape() : setPick(null)),
   }
 }

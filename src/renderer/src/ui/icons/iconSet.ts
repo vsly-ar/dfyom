@@ -999,6 +999,13 @@ export const ICON_SET = {
     src: 'b22',
     parts: [{ circle: [7, 7, 4.5] }, { d: 'M10.25 10.25L14 14' }, { d: 'M5 7h4', a: true }],
   },
+  // EB4: the Edges selection filter: a block, one edge picked (the accent)
+  edges: {
+    label: 'Edges',
+    group: 'view',
+    src: 'b22',
+    parts: [{ d: CUBE }, { d: 'M8 8l5.5-3M8 8v6' }, { d: 'M2.5 5L8 8', a: true }],
+  },
   iso: {
     label: 'Isometric',
     group: 'view',

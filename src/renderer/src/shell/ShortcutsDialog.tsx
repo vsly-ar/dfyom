@@ -57,6 +57,8 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
       ['D', m.what.measure],
       // hardening DF616: every mode, the Shape Editor too
       ['C', m.what.coordinates],
+      // EB4: Design's Edges selection filter
+      ['E', m.what.edgeFilter],
       ['← → ↑ ↓', m.what.orbit],
       ['+ −', m.what.zoom],
       // DF335: over any canvas (3D view, Shape Editor, Plan drawing), not the interface

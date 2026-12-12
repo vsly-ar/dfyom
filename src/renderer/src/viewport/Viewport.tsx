@@ -293,6 +293,12 @@ export interface ViewportProps {
    * camera is kept and a frame is drawn again once uncovered.
    */
   paused?: boolean
+  /**
+   * EB4 (proposal-edge-finishes.md § Entry points, "Select edges first"): the Edges selection
+   * filter's toggle beside the view cube and its key `E` (Design only; absent: not offered). While
+   * on, the scene passes its loops as a `pick` with `loops`.
+   */
+  edgeFilter?: { readonly on: boolean; onToggle(): void } | undefined
 }
 
 const TOKEN_NAMES = [
@@ -406,6 +412,7 @@ export function Viewport({
   summary,
   className,
   paused = false,
+  edgeFilter,
 }: ViewportProps): React.JSX.Element {
   const regionRef = useRef<HTMLDivElement>(null)
   const controls = useRef<CameraControlsImpl>(null)
@@ -1044,6 +1051,20 @@ export function Viewport({
       toggleMeasure()
       return
     }
+    // EB4: E turns Design's Edges selection filter on and off (a field's pick keeps the key)
+    if (
+      (e.key === 'e' || e.key === 'E') &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.shiftKey &&
+      edgeFilter !== undefined &&
+      (!pick || edgeFilter.on)
+    ) {
+      e.preventDefault()
+      edgeFilter.onToggle()
+      return
+    }
     // DF616: C turns the coordinate tool on and off, in every mode
     if (
       (e.key === 'c' || e.key === 'C') &&
@@ -1348,6 +1369,17 @@ export function Viewport({
               tooltipSide="left"
             />
           </Menu>
+          {edgeFilter === undefined ? null : (
+            <ToolbarButton
+              label={msg.edges}
+              shortcut="E"
+              line={msg.controlTips.edges}
+              icon={<Icon name="edges" />}
+              pressed={edgeFilter.on}
+              tooltipSide="left"
+              onClick={edgeFilter.onToggle}
+            />
+          )}
           {/* the shell's main toolbar owns Measure (DF19); without it (gallery, tests) it is here */}
           {!(measurable ?? !run) || measuringProp !== undefined ? null : (
             <ToolbarButton
