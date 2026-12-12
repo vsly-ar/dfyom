@@ -54,6 +54,10 @@ export interface ToolShape {
   readonly length: number
   /** The largest radius of the tool (not the nut). */
   readonly radius: number
+  /** DC / 2: the cutting radius (the run scene's projection ring, DF672). */
+  readonly cuttingRadius: number
+  /** The shank's radius as the library has it; absent: unknown (no shank Ø given). */
+  readonly shankRadius?: number
 }
 
 /** Arc points per quarter turn. */
@@ -214,6 +218,10 @@ export function toolShape(t: ToolShapeInput): ToolShape {
     ...(nut === undefined ? {} : { nut }),
     length,
     radius: Math.max(R, length > fluteTop ? rs : 0),
+    cuttingRadius: R,
+    ...(t.shankDiameter !== undefined && t.shankDiameter > 0
+      ? { shankRadius: t.shankDiameter / 2 }
+      : {}),
   }
 }
 
