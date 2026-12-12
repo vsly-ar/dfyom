@@ -5,8 +5,10 @@
 // several and none remembered) "Create plan" is disabled with the reason (`plan.create` itself
 // takes `machineLibraryItemId` and stays optional for agents). A non-modal dialog: the view around
 // it still orbits, the toolbar and panels stay usable, and nothing closes it but a plan. The
-// navigator says where to look. Doc: docs/conventions/ui.md#plan-start-df29
-import { useId, useState } from 'react'
+// navigator says where to look. DF657 (QoL 2026-12-12 Q2): shown while focus is on nothing (Cmd 2)
+// or on the mode switcher, the card takes it: Create plan, or without a machine its first control;
+// Escape in the card gives it back to the mode switcher. Doc: docs/conventions/ui.md#plan-start-df29
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
@@ -20,6 +22,60 @@ import styles from './Plan.module.css'
 import { useChosenPlan, useLibraryItems, type LibraryEntry } from './usePlan'
 
 const m = planMessages.empty
+
+/** The mode switcher (ui/ModeSwitcher): focus there or nowhere is free to take. */
+const MODE_SWITCHER = '[role="radiogroup"][aria-label="Mode"]'
+/** Frames the start focus waits for the mode left behind to let the focus go. */
+const START_FOCUS_FRAMES = 30
+const CONTROLS =
+  'button:not([disabled]):not([data-info-trigger]), [role="combobox"]:not([aria-disabled="true"])'
+
+/**
+ * DF657: the card's first focus once its machines are known: Create plan when enabled, else its
+ * first control (the machine select, New machine…). Only from nothing or the mode switcher (waiting
+ * a few frames for the mode left behind to drop it), so a control keeps the focus put there.
+ */
+function useStartFocus(
+  card: React.RefObject<HTMLDivElement | null>,
+  create: React.RefObject<HTMLButtonElement | null>,
+  ready: boolean,
+): void {
+  const done = useRef(false)
+  useEffect(() => {
+    if (!ready || done.current) return
+    done.current = true
+    // the mode left behind may hold the focus a few frames more (its exit motion)
+    const tryFocus = (left: number) => {
+      if (card.current?.isConnected !== true) return
+      const active = document.activeElement
+      const free =
+        active === null || active === document.body || active.closest(MODE_SWITCHER) !== null
+      if (!free) {
+        if (left > 0) requestAnimationFrame(() => tryFocus(left - 1))
+        return
+      }
+      const button = create.current
+      const target =
+        button !== null && !button.disabled
+          ? button
+          : card.current.querySelector<HTMLElement>(`[data-start-controls] :is(${CONTROLS})`)
+      target?.focus()
+    }
+    tryFocus(START_FOCUS_FRAMES)
+  }, [ready, card, create])
+}
+
+/** Escape in the card: back to the mode switcher's shown mode (nothing to cancel, DF657). */
+function backToModeSwitcher(e: KeyboardEvent<HTMLDivElement>): void {
+  // a key from a layer portalled out of the card (an open select's list) is that layer's; a
+  // tooltip closed by the same Escape does not keep it
+  if (e.key !== 'Escape' || !(e.target instanceof Node) || !e.currentTarget.contains(e.target))
+    return
+  const mode = document.querySelector<HTMLElement>(`${MODE_SWITCHER} [aria-checked="true"]`)
+  if (mode === null) return
+  e.preventDefault()
+  mode.focus()
+}
 
 /** The card while plan mode shows a part without any plan; nothing otherwise. */
 export function PlanStartOverlay({
@@ -69,6 +125,8 @@ function PlanStartCard({
   const titleId = useId()
   const descriptionId = useId()
   const whyId = useId()
+  const cardRef = useRef<HTMLDivElement>(null)
+  const createRef = useRef<HTMLButtonElement>(null)
 
   const available = machines ?? []
   const machineId =
@@ -82,6 +140,8 @@ function PlanStartCard({
       : empty
         ? planMessages.machine.empty
         : planMessages.machine.choose
+
+  useStartFocus(cardRef, createRef, machines !== undefined)
 
   const create = async () => {
     if (machineId === undefined) return
@@ -109,13 +169,15 @@ function PlanStartCard({
       style={insetRight > 0 ? { right: insetRight } : undefined}
     >
       <div
+        ref={cardRef}
         role="dialog"
         aria-modal="false"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         className={styles['startCard']}
+        onKeyDown={backToModeSwitcher}
       >
-        <div className={styles['startBody']}>
+        <div className={styles['startBody']} data-start-controls="">
           <span className={styles['startIcon']} aria-hidden="true">
             <Icon name="toolpath" />
           </span>
@@ -180,6 +242,7 @@ function PlanStartCard({
         </div>
         <div className={styles['startFooter']}>
           <Button
+            ref={createRef}
             variant="primary"
             icon={<Icon name="add" />}
             disabled={machineId === undefined}

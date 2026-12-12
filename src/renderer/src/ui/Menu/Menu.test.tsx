@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
@@ -6,6 +6,30 @@ import { Button } from '../Button/Button'
 import { ContextMenu, isContextMenuKey, Menu, openContextMenu } from './Menu'
 
 describe('Menu', () => {
+  // DF659 (QoL 2026-12-12 Q9): "p" then Enter at once, before the typeahead's focus move
+  it('chooses the item a typeahead letter found when Enter follows at once', async () => {
+    const facing = vi.fn()
+    const pocket = vi.fn()
+    const { user } = renderUi(
+      <Menu
+        items={[
+          { label: 'Facing', onSelect: facing },
+          { label: 'Pocket', onSelect: pocket },
+        ]}
+      >
+        <Button>Add</Button>
+      </Menu>,
+    )
+    await user.tab()
+    await user.keyboard('{Enter}')
+    const first = screen.getByRole('menuitem', { name: 'Facing' })
+    await waitFor(() => expect(first).toHaveFocus())
+    fireEvent.keyDown(first, { key: 'p' })
+    fireEvent.keyDown(first, { key: 'Enter' })
+    await waitFor(() => expect(pocket).toHaveBeenCalledOnce())
+    expect(facing).not.toHaveBeenCalled()
+  })
+
   it('opens from its trigger by keyboard, moves with arrows and runs the chosen item', async () => {
     const duplicate = vi.fn()
     const rename = vi.fn()

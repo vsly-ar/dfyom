@@ -16,7 +16,7 @@ import { importMessages } from '../../messages/import'
 import { shortcutLabel } from '../../shell/shortcuts'
 import { undoEdit } from '../../shell/hooks'
 import { usePending, useShell, useUi } from '../../shell/ShellContext'
-import { useAddFocus } from './focus-new-item'
+import { ROW_ID_ATTR, useAddFocus } from './focus-new-item'
 import {
   Button,
   ConfirmDialog,
@@ -300,6 +300,15 @@ function PartNavigator({ part }: { part: DesignPart }): React.JSX.Element {
               aria-keyshortcuts="Shift+F10"
               onClick={() => select(null)}
               onKeyDown={(e) => {
+                // DF658 (QoL 2026-12-12 Q5): F6 lands here; ↓ (or Home) goes into the operations
+                if (e.key === 'ArrowDown') {
+                  const first = e.currentTarget
+                    .closest('nav, [role="navigation"]')
+                    ?.querySelector<HTMLElement>(`[${ROW_ID_ATTR}]`)
+                  if (first == null) return
+                  e.preventDefault()
+                  return first.focus()
+                }
                 if (!isContextMenuKey(e)) return
                 e.preventDefault()
                 openContextMenu(e.currentTarget)

@@ -225,6 +225,11 @@ describe('Run mode', () => {
     expect(start).toBeDisabled()
     expect(start).toHaveAccessibleDescription(/Move the work zero/)
     expect(within(preflight).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    // DF656: Cmd/Ctrl+Enter presses Start only as a click would: never while the check refuses
+    await t.user.keyboard('{Control>}{Enter}{/Control}')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(t.callsOf('run.job.start')).toEqual([])
+    expect(preflight).toBeInTheDocument()
     // a new work zero is checked again
     t.machine.findings = []
     t.machine.push({ workZero: [-400, -300, -60] })
@@ -232,6 +237,10 @@ describe('Run mode', () => {
     await waitFor(() => expect(start).toBeEnabled())
     expect(t.callsOf('run.job.check')).toHaveLength(2)
     await expectNoAxeViolations()
+    // the check passed: Cmd/Ctrl+Enter is Start simulation, from any control of the dialog
+    within(preflight).getByRole('button', { name: 'Cancel' }).focus()
+    await t.user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(t.callsOf('run.job.start')).toHaveLength(1))
   })
 
   // DF259: the refusal is an error (alert, danger tone) naming each axis, its overrun and the
@@ -340,6 +349,9 @@ describe('Run mode', () => {
       ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    // DF660 (QoL 2026-12-12 Q11): Z not set for the tool yet: the first focus is Set Z zero here,
+    // not the jog step
+    expect(within(dialog).getByRole('button', { name: 'Set Z zero here' })).toHaveFocus()
     // DF206: the steps as cards, the important part bold; the controls on the left
     const steps = within(dialog).getByRole('list', { name: 'Steps' })
     const cards = within(steps).getAllByRole('listitem')
@@ -390,7 +402,21 @@ describe('Run mode', () => {
     expect(waiting.querySelector('strong')).toHaveTextContent('Drill 6')
     await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
     const again = screen.getByRole('dialog', { name: 'Tool change 2' })
-    await t.user.click(within(again).getByRole('button', { name: 'Continue' }))
+    // DF660: Z set (the work zero's Z moved), the dialog shown again: the safe first focus, never
+    // Continue; DF656: Cmd/Ctrl+Enter does not continue either
+    t.machine.push({ state: 'Idle', workZero: [0, 0, -3] })
+    await t.user.click(within(again).getByRole('button', { name: 'Close (stay paused)' }))
+    await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
+    const set = screen.getByRole('dialog', { name: 'Tool change 2' })
+    expect(within(set).getByRole('button', { name: 'Close (stay paused)' })).toHaveFocus()
+    expect(within(set).getByRole('button', { name: 'Continue' })).not.toHaveAttribute(
+      'aria-keyshortcuts',
+    )
+    within(set).getByRole('button', { name: 'Set Z zero here' }).focus()
+    await t.user.keyboard('{Control>}{Enter}{/Control}')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(t.callsOf('run.job.continue')).toEqual([])
+    await t.user.click(within(set).getByRole('button', { name: 'Continue' }))
     // DF149: the wait's line too, so a late second click cannot end a later wait at T2
     expect(t.callsOf('run.job.continue')).toEqual([{ jobId: 'run-1', toolChange: 2, line: 1 }])
   })

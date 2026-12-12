@@ -1,9 +1,9 @@
 // Dialog: modal panel over the --bg-overlay scrim with a title, body and a footer of actions
 // (tool change, export). Focus is trapped and returns to the trigger. Confirmations use
-// ConfirmDialog. Enter in a field inside never applies, and Cmd/Ctrl+Enter is inactive while a
-// modal one is open (docs/architecture/apply.md#keyboard). `placement="end"` (DF128 GT2, the Go to
-// dialog) puts it at the bottom of the window's end edge with a clear scrim, so the 3D view stays
-// visible while focus is still held in it. Doc: docs/conventions/ui.md#radix-wrapping-pattern, #elevation
+// ConfirmDialog. Enter in a field inside never applies; Cmd/Ctrl+Enter presses the footer's
+// enabled primary instead of applying (QoL Q3, DF656, primary-key.ts; apply.md#keyboard).
+// `placement="end"` (DF128 GT2, the Go to dialog) puts it at the bottom of the window's end edge
+// with a clear scrim, so the 3D view stays visible while focus is still held in it. Doc: docs/conventions/ui.md#radix-wrapping-pattern, #elevation
 import { Dialog as RadixDialog, VisuallyHidden } from 'radix-ui'
 import {
   createContext,
@@ -22,6 +22,11 @@ import styles from './Dialog.module.css'
 import { useFocusMoveGuard } from './focus-guard'
 import { InDialogContext } from './in-dialog'
 import { DIALOG_FOOTER_ATTR, useModalStack } from './modal-stack'
+import {
+  DIALOG_PRIMARY_KEY_SHORTCUTS,
+  DialogFooterKeyContext,
+  onDialogPrimaryKey,
+} from './primary-key'
 
 /** Controlled or uncontrolled open state, so a toast's Escape can close the dialog (U1). */
 export function useOpenState(
@@ -115,6 +120,13 @@ export interface DialogProps {
    * stays visible; still modal (focus held, Escape closes).
    */
   placement?: 'center' | 'end'
+  /**
+   * Cmd/Ctrl+Enter presses the footer's primary (DF656, default true). False where the primary
+   * continues a job or the dialog opens by itself mid-run (tool change, program pause, setup
+   * change): continue is never bound to a key (ui.md § Run-mode safety UI), and an Apply meant
+   * for the field under it must not resume the machine.
+   */
+  primaryKey?: boolean
 }
 
 /** Keyboard-reachable elements, in document order (Radix's own first-focus choice, roughly). */
@@ -151,6 +163,7 @@ export function Dialog({
   onCloseAutoFocus,
   size,
   placement = 'center',
+  primaryKey = true,
 }: DialogProps): React.JSX.Element {
   const container = usePortalContainer()
   const [isOpen, setOpen] = useOpenState(open, defaultOpen, onOpenChange)
@@ -179,41 +192,54 @@ export function Dialog({
           {...(modal ? { [MODAL_ATTR]: '' } : {})}
           {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
           onOpenAutoFocus={skipInfoOnOpen}
+          {...(modal && primaryKey
+            ? {
+                onKeyDown: (e: React.KeyboardEvent) =>
+                  onDialogPrimaryKey(e.nativeEvent, content.current, `[${DIALOG_FOOTER_ATTR}]`),
+              }
+            : {})}
         >
           <InDialogContext.Provider value={true}>
-            <DialogHead
-              title={<RadixDialog.Title className={styles['title']}>{title}</RadixDialog.Title>}
-              info={
-                inInfo ? (
-                  <Info label={about.label} id={infoId} align="start" side="bottom">
-                    {{ what: description, more: about.more }}
-                  </Info>
-                ) : undefined
-              }
-            />
-            {description !== undefined && !inInfo ? (
-              hideDescription ? (
-                <VisuallyHidden.Root asChild>
-                  <RadixDialog.Description>{description}</RadixDialog.Description>
-                </VisuallyHidden.Root>
-              ) : (
-                <RadixDialog.Description className={styles['body']}>
-                  {description}
-                </RadixDialog.Description>
-              )
-            ) : null}
-            {/* dialogs hold local form state: Enter in their fields never applies (apply.md#keyboard) */}
-            {children ? (
-              <ApplyScope onApply={null}>
-                <div className={styles['body']}>{children}</div>
-              </ApplyScope>
-            ) : null}
-            {/* a context menu opened in the dialog keeps clear of it (Menu.tsx, design review R21) */}
-            {footer ? (
-              <div className={styles['footer']} {...{ [DIALOG_FOOTER_ATTR]: '' }}>
-                {footer}
-              </div>
-            ) : null}
+            {/* only this dialog's own footer names the key, not a dialog's footer around it */}
+            <DialogFooterKeyContext.Provider value={undefined}>
+              <DialogHead
+                title={<RadixDialog.Title className={styles['title']}>{title}</RadixDialog.Title>}
+                info={
+                  inInfo ? (
+                    <Info label={about.label} id={infoId} align="start" side="bottom">
+                      {{ what: description, more: about.more }}
+                    </Info>
+                  ) : undefined
+                }
+              />
+              {description !== undefined && !inInfo ? (
+                hideDescription ? (
+                  <VisuallyHidden.Root asChild>
+                    <RadixDialog.Description>{description}</RadixDialog.Description>
+                  </VisuallyHidden.Root>
+                ) : (
+                  <RadixDialog.Description className={styles['body']}>
+                    {description}
+                  </RadixDialog.Description>
+                )
+              ) : null}
+              {/* dialogs hold local form state: Enter in their fields never applies (apply.md#keyboard) */}
+              {children ? (
+                <ApplyScope onApply={null}>
+                  <div className={styles['body']}>{children}</div>
+                </ApplyScope>
+              ) : null}
+              {/* a context menu opened in the dialog keeps clear of it (Menu.tsx, design review R21) */}
+              {footer ? (
+                <div className={styles['footer']} {...{ [DIALOG_FOOTER_ATTR]: '' }}>
+                  <DialogFooterKeyContext.Provider
+                    value={modal && primaryKey ? DIALOG_PRIMARY_KEY_SHORTCUTS : undefined}
+                  >
+                    {footer}
+                  </DialogFooterKeyContext.Provider>
+                </div>
+              ) : null}
+            </DialogFooterKeyContext.Provider>
           </InDialogContext.Provider>
         </RadixDialog.Content>
       </RadixDialog.Portal>

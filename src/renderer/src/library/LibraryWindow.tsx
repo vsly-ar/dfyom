@@ -24,6 +24,7 @@ import {
   DialogClose,
   Menu,
   SegmentedControl,
+  dialogTookKey,
   modalDialogOpen,
 } from '../ui'
 import type { ToolDraft, WorkholdingDraft } from './form'
@@ -104,6 +105,11 @@ function useLibraryKeys(store: LibraryStore): void {
         return
       }
       if (!mod || e.altKey || e.shiftKey) return
+      // a dialog's Cmd/Ctrl+Enter pressed its primary (DF656): no Save as well
+      if (dialogTookKey(e)) {
+        noteKeyAction('project.apply')
+        return
+      }
       if (e.key === 'Enter' || e.key.toLowerCase() === 's') {
         e.preventDefault()
         const action = e.key === 'Enter' ? 'project.apply' : 'project.save'

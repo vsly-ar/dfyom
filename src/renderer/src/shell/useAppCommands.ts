@@ -10,6 +10,7 @@ import { useEffect, useRef } from 'react'
 import type { AppMode } from '../../../core/modes'
 import type { MenuAction } from '../../../shared/preload-api'
 import { isKeyEcho, noteKeyAction } from './key-echo'
+import { holdKeysForMenu } from './menu-key-buffer'
 import { modalDialogOpen } from '../ui'
 import { designPart } from '../modes/design/model'
 import { useShell } from './ShellContext'
@@ -107,6 +108,8 @@ export function useAppCommands(handlers: AppCommandHandlers): void {
             field.blur()
             field.focus()
           }
+          // DF659 (QoL Q9): letters typed before the Add menu has focus go to it, in order
+          if (action === 'edit.add' && ui.getState().mode !== 'run') holdKeysForMenu()
           return ui
             .getState()
             .requestAction(

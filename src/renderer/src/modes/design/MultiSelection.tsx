@@ -108,7 +108,7 @@ export function useBulkActions(
         // nothing removed: the steps so far are one entry, reverted and discarded
         if (done > 0) await cancelGesture(gesture)
         onRefused(removeRefusal(part, r.error))
-        return
+        return false
       }
       done += 1
       dropped.push(...((r.value as { dropped?: typeof dropped } | undefined)?.dropped ?? []))
@@ -120,6 +120,7 @@ export function useBulkActions(
         dropped.filter((d) => !ids.includes(d.featureId)).map((d) => d.message),
       ),
     )
+    return true
   }
 
   const items: MenuItem[] = []
@@ -197,9 +198,7 @@ export function useBulkActions(
   return {
     entries: [...items, 'separator', removeItem],
     items: [...items, removeItem],
-    remove: () => {
-      if (blocked === undefined) void remove()
-    },
+    remove: async () => (blocked === undefined ? remove() : false),
   }
 }
 
@@ -208,8 +207,11 @@ export interface BulkActions {
   readonly entries: MenuEntry[]
   /** The same actions without the separator (the inspector's buttons). */
   readonly items: MenuItem[]
-  /** Remove N items (Delete on a selected row); nothing while a feature among them is blocked. */
-  remove(): void
+  /**
+   * Remove N items (Delete on a selected row); nothing while a feature among them is blocked.
+   * True once they are removed.
+   */
+  remove(): Promise<boolean>
 }
 
 const featureIds = (part: DesignPart): Set<string> =>

@@ -663,6 +663,35 @@ describe('design mode', () => {
     expect(await screen.findByText('Removed Profile 1')).toBeInTheDocument()
   })
 
+  // DF658 (QoL 2026-12-12 Q5): the focus stays in the list through Duplicate and Delete
+  it('keeps the focus in the list: ↓ from the part line, Home/End, Duplicate and Delete', async () => {
+    const { user, part, addFromMenu } = await renderDesign()
+    await user.click(await within(navigator()).findByRole('button', { name: 'Add facing' }))
+    await addFromMenu('Pocket')
+    await addFromMenu('Profile')
+    await waitFor(() =>
+      expect(part().operations.map((o) => o.id)).toEqual(['facing1', 'pocket1', 'profile1']),
+    )
+    const rowOf = (name: RegExp) => within(navigator()).getByRole('button', { name })
+    within(navigator()).getByRole('button', { name: 'Bracket' }).focus()
+    await user.keyboard('{ArrowDown}')
+    expect(rowOf(/^Facing 1/)).toHaveFocus()
+    await user.keyboard('{End}')
+    expect(rowOf(/^Profile 1/)).toHaveFocus()
+    await user.keyboard('{Home}')
+    expect(rowOf(/^Facing 1/)).toHaveFocus()
+    // Duplicate: the copy's row
+    await user.click(rowOf(/^Pocket 1/))
+    await user.keyboard('{Control>}d{/Control}')
+    await waitFor(() => expect(rowOf(/^Pocket 1 copy/)).toHaveFocus())
+    // Delete: the next row, then (the last row gone) the previous one
+    await user.keyboard('{Delete}')
+    await waitFor(() => expect(rowOf(/^Profile 1/)).toHaveFocus())
+    await user.keyboard('{Delete}')
+    await waitFor(() => expect(rowOf(/^Pocket 1/)).toHaveFocus())
+    expect(part().operations.map((o) => o.id)).toEqual(['facing1', 'pocket1'])
+  })
+
   it('drags a row by its grip; a drop the move refuses says why and changes nothing (D45)', async () => {
     const { user, part, addFromMenu } = await renderDesign()
     await user.click(await within(navigator()).findByRole('button', { name: 'Add facing' }))
