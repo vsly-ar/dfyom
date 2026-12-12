@@ -68,7 +68,11 @@ describe('New machine', () => {
         await s.run('library.machine.remove', { id: s.machineId, revision: 1, confirm: true })
       },
     })
-    await screen.findByText(/^The machine library is empty\. Add a machine: the plan checks/)
+    // DF585 (UX audit 3 L17): a label on the card, the sentence behind its (i)
+    await within(t.start()).findByText('No machines in the library')
+    expect(
+      within(t.start()).getByRole('button', { name: 'About Machine' }),
+    ).toHaveAccessibleDescription(/^The machine library is empty\. Add a machine: the plan checks/)
     await t.user.click(within(t.start()).getByRole('button', { name: 'New machine…' }))
     const dialog = await screen.findByRole('dialog', { name: 'New machine' })
     await expectNoAxeViolations()
@@ -118,7 +122,7 @@ describe('New machine', () => {
       acceleration: { x: '300', y: '300', z: '150' },
     })
     await waitFor(() =>
-      expect(within(t.start()).queryByText(/The machine library is empty/)).toBeNull(),
+      expect(within(t.start()).queryByText('No machines in the library')).toBeNull(),
     )
     await t.user.click(within(t.start()).getByRole('button', { name: 'Create plan' }))
     await waitFor(() => expect(t.callsOf('plan.create')).toHaveLength(1))

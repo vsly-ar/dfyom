@@ -94,8 +94,13 @@ describe('plan findings of one cause (DF300)', () => {
     expect(list.querySelectorAll(':scope > li')).toHaveLength(2)
     const [speed, rub] = [...list.querySelectorAll(':scope > li')] as HTMLElement[]
     expect(within(speed!).getByText('Spindle speed out of range')).toBeTruthy()
-    within(speed!).getByRole('button', { name: '4 operations' })
-    await user.click(within(speed!).getByRole('button', { name: 'Show the 4 operations' }))
+    // DF583 (UX audit 3 L15): the count once, the subject itself opens the list
+    const count = within(speed!).getByRole('button', { name: '4 operations' })
+    expect(count).toHaveAttribute('aria-expanded', 'false')
+    expect(within(speed!).queryByRole('button', { name: /^Show the/ })).toBeNull()
+    expect(speed!).not.toHaveTextContent(/Show the|4 operations.*4 operations/)
+    await user.click(count)
+    expect(count).toHaveAttribute('aria-expanded', 'true')
     const ops = within(speed!).getByRole('list', {
       name: 'Operations with Spindle speed out of range',
     })
@@ -112,7 +117,10 @@ describe('plan findings of one cause (DF300)', () => {
       })),
     )
     // Tool rubs on two operations (twice on the first): their names, no fix (op2 has none)
-    within(rub!).getByRole('button', { name: 'Pocket 1, Pocket 2' })
+    expect(within(rub!).getByRole('button', { name: 'Pocket 1, Pocket 2' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
     expect(within(rub!).queryByRole('button', { name: /^Use/ })).toBeNull()
     await expectNoAxeViolations(container)
   })

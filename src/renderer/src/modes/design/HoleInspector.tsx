@@ -8,7 +8,7 @@
 // note with "Use <table value>". The focused size field's measured part is amber in the drawing;
 // hovering a part highlights its field's label, clicking it focuses the field.
 // H3: the Slotted switch closes the Type group; a slotted hole's Sizes add Slot length, Rotation and
-// the read-only Overall after Diameter, and the section is drawn along the slot.
+// the read-only Overall after Diameter, and the section is drawn across the slot (DF610).
 // Doc: docs/conventions/ui.md#hole-inspector, #section-illustration;
 // docs/modes/hole-slots-and-round-corners.md#implementation-h3;
 // docs/modes/design-v0.4.md#implementation-f3, docs/conventions/inspector-layout.md#s4-implementation-notes

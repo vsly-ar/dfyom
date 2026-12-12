@@ -156,10 +156,12 @@ test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empt
   const checks = inspector.getByRole('list', { name: 'Plan checks' })
   const card = checks.locator(':scope > li').filter({ hasText: 'Spindle speed out of range' })
   await expect(card).toHaveCount(1)
-  await expect(
-    card.getByRole('button', { name: /Facing 1, Pocket 1|Pocket 1, Facing 1/ }),
-  ).toBeVisible()
-  await card.getByRole('button', { name: 'Show the 2 operations' }).click()
+  // DF583: the subject names them once and opens their list
+  const subject = card.getByRole('button', { name: /Facing 1, Pocket 1|Pocket 1, Facing 1/ })
+  await expect(subject).toBeVisible()
+  await expect(card.getByRole('button', { name: /^Show the/ })).toHaveCount(0)
+  await subject.click()
+  await expect(subject).toHaveAttribute('aria-expanded', 'true')
   await expect(
     card
       .getByRole('list', { name: 'Operations with Spindle speed out of range' })

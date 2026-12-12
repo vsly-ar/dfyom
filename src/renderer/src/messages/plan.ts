@@ -1097,6 +1097,21 @@ export const planMessages = {
     lines: (n: number) => `${n} lines`,
     time: (seconds: number) => `About ${formatDuration(seconds)} without tool changes`,
     toolChanges: (n: number) => plural(n, 'tool change', 'tool changes'),
+    /**
+     * DF585 (UX audit 3 L17): the exported dialog's checks as labels; the sentences below are
+     * their (i)s.
+     */
+    facts: {
+      softLimits: 'Soft limits',
+      softLimitsChecked: 'Soft limits checked',
+      softLimitsAtRun: 'Soft limits at run start',
+      zHeadroom: 'Z headroom',
+      zHeadroomChecked: 'Z headroom checked',
+      zHeadroomNotChecked: 'Z headroom not checked',
+      zHeadroomNoSpoilboard: 'Z headroom without spoilboard',
+      lowLinks: 'Low links',
+      airCutFirst: 'Air cut first',
+    },
     softLimitChecked: 'Soft limits checked at the connected machine’s work zero.',
     softLimitNotChecked:
       'Soft limits are checked when you start a run on a connected machine with its work zero set.',
@@ -2107,8 +2122,6 @@ export const planMessages = {
     operations: {
       subject: (names: readonly string[]) =>
         names.length <= 2 ? names.join(', ') : `${names.length} operations`,
-      show: (n: number) => `Show the ${n} operations`,
-      hide: 'Hide the operations',
       list: (title: string) => `Operations with ${title}`,
     },
     /** DF300: one-click fixes (one command per operation, one undo step). */

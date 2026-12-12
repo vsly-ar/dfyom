@@ -420,8 +420,15 @@ describe('Run mode', () => {
       'Tool change',
       'Tool setter',
       'Max rate',
+      // DF581: the acceleration after the max rate, as the Library editor (DF562)
+      'Acceleration (mm/s²)',
       'Spindle',
     ])
+    const accel = (a: string) =>
+      inspector.getByLabelText(`Acceleration ${a}`, { selector: 'input' })
+    expect(accel('X')).toHaveValue('')
+    expect(accel('X')).toHaveAttribute('placeholder', 'Assumed: 200')
+    expect(accel('Z')).toHaveAttribute('placeholder', 'Assumed: 100')
     const plate = inspector.getByRole('combobox', { name: 'Touch plate thickness' })
     expect(plate).toHaveValue('10')
     // DF228: the label on screen, the plan-copy sentence behind its (i)

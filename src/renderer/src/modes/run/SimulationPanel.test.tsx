@@ -15,6 +15,7 @@ import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { runStoreOf } from './run-store'
 import { useSimStockStore } from './sim-stock-store'
 import { formatVolume, presetCost, SimFindingsAnnouncer, SimulationPanel } from './SimulationPanel'
+import { Readiness } from './RunInspector'
 
 const STOCK = { length: 100, width: 60, thickness: 12 }
 
@@ -230,5 +231,47 @@ describe('Run: the Simulation tab (DF227 SM4)', () => {
     )
     expect(presetCost(STOCK, 'fast')).toEqual({ cell: 0.5, mb: (200 * 120 * 20) / 1e6 })
     expect(formatVolume(16_387.064, 'inch')).toBe('1.00 in³')
+  })
+})
+
+describe('Run: the Work zero chip in a simulation (DF584)', () => {
+  it('warns when G54 is off the laid stock, with Zero at stock corner beside it', async () => {
+    const bridge = createFakeBridge()
+    bridge.handle('run.simulation.stock', () => ({ ok: true, value: {}, revision: 0 }))
+    bridge.handle('run.workZero.set', () => ({ ok: true, value: {}, revision: 0 }))
+    const shell = createShell(bridge)
+    const r = renderUi(
+      <ShellProvider shell={shell}>
+        <SimStockUser />
+        <Readiness connected homed workZero />
+      </ShellProvider>,
+    )
+    const emit = (workZero: [number, number, number]) =>
+      act(() =>
+        bridge.emitRunStatus({ ...simulating(), mpos: [-1, -1, -1], workZero } as RunStatus),
+      )
+    const chips = () => screen.getByRole('list', { name: 'Ready to run' })
+    // the stock laid at x −300…−200, y −200…−140, z −52…−40; G54 at the home corner (L16)
+    emit([-1, -1, -1])
+    act(() => bridge.emitSimTiles(tiles(1, 'balanced', [-300, -200, -40])))
+    const zero = await within(chips()).findByRole('button', { name: 'Zero at stock corner' })
+    expect(within(chips()).getByText('Work zero').closest('[data-tone]')).toHaveAttribute(
+      'data-tone',
+      'warning',
+    )
+    expect(chips()).toHaveTextContent('Work zero: off the simulated stock')
+    fireEvent.click(zero)
+    await waitFor(() =>
+      expect(bridge.calls.filter((c) => c.name === 'run.workZero.set').map((c) => c.args)).toEqual([
+        { axes: ['x', 'y', 'z'], values: [299, 199, 39] },
+      ]),
+    )
+    // on the stock (not only at its corner): ticked, no action
+    emit([-250, -170, -40])
+    await waitFor(() =>
+      expect(within(chips()).queryByRole('button', { name: 'Zero at stock corner' })).toBeNull(),
+    )
+    expect(chips()).toHaveTextContent('Work zero: done')
+    await expectNoAxeViolations(r.container)
   })
 })

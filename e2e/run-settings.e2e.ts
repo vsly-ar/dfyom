@@ -160,6 +160,11 @@ test('RV2, DF228 RL8: the Machine settings tab saves the library machine and sho
   }
   expect(got.ok).toBe(true)
   expect(got.value.travel.x.source).toBe('790')
+  // DF581: the acceleration, the assumed value shown in an empty field (DF562)
+  await expect(group.getByRole('combobox', { name: 'Acceleration Z' })).toHaveAttribute(
+    'placeholder',
+    'Assumed: 100',
+  )
 
   // the controller's $$: names, units, the difference and its line to copy
   const table = group.getByRole('table', { name: 'Controller settings' })

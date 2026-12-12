@@ -118,7 +118,9 @@ export function AlignmentFields({
   useEffect(() => {
     if (!picking) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') store.getState().pickAlignment(undefined)
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      store.getState().pickAlignment(undefined)
     }
     window.addEventListener('keydown', onKey)
     return () => {

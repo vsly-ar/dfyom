@@ -3199,6 +3199,13 @@ p.endNote {
   list-style: none;
 }
 
+/* DF584: the off-stock Work zero chip with "Zero at stock corner" beside it */
+.readiness > li[data-off-stock] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* DF228 RL4: the stored work zero's label rows under the homing buttons (before homing) */
 .storedZero {
   display: grid;

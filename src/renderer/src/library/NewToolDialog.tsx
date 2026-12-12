@@ -119,6 +119,8 @@ export function NewToolDialog({
     <Dialog
       title={m.title}
       description={description}
+      // DF585 (UX audit 3 L17): the summary sentence behind the title's (i) (DF308)
+      about={{ label: m.about, more: { article: 'library-tool' } }}
       open={isOpen}
       onOpenChange={open}
       {...(trigger === null ? {} : { trigger: trigger ?? defaultTrigger })}

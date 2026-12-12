@@ -74,6 +74,26 @@ button.subject {
   text-underline-offset: 2px;
 }
 
+/* DF583: a group's subject that opens its operations ("4 operations ›"): the chevron points
+   right while closed and down while open, as the navigator's feature rows */
+.subject[data-discloses] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.subjectChevron {
+  width: 10px;
+  height: 10px;
+  color: var(--text-muted);
+  transform: rotate(-90deg);
+  transition: transform var(--motion-base) var(--ease-standard);
+}
+
+.subject[aria-expanded='true'] > .subjectChevron {
+  transform: none;
+}
+
 .text {
   overflow-wrap: anywhere;
 }

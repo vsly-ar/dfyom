@@ -26,9 +26,33 @@ export function atCorner(workZero: Vec3, target: Vec3): boolean {
   return workZero.every((v, i) => Math.abs(v - target[i]!) <= AT_CORNER_TOLERANCE)
 }
 
+/** How far (mm) G54 may lie outside the laid stock's box and still count as on it (DF584). */
+export const ON_STOCK_TOLERANCE = 0.5
+
+/**
+ * DF584 (UX audit 3 L16): G54 (MPos) lies on the laid stock: inside its box, faces included,
+ * within `ON_STOCK_TOLERANCE`. `pose` is the header's stock frame → MPos 3 × 4 matrix (row by
+ * row, `p = R · s + t`), so the point goes back by `s = Rᵀ (p − t)`.
+ */
+export function zeroOnStock(
+  workZero: Vec3,
+  stock: { readonly length: number; readonly width: number; readonly thickness: number },
+  pose: readonly number[],
+): boolean {
+  const d = [0, 1, 2].map((r) => workZero[r]! - pose[r * 4 + 3]!)
+  const s = [0, 1, 2].map((c) => pose[c]! * d[0]! + pose[4 + c]! * d[1]! + pose[8 + c]! * d[2]!)
+  const size = [stock.length, stock.width, stock.thickness]
+  return s.every((v, i) => v >= -ON_STOCK_TOLERANCE && v <= size[i]! + ON_STOCK_TOLERANCE)
+}
+
 export interface ZeroAtStockCorner {
   /** A simulation whose laid stock knows the setup's work zero: the action is offered. */
   readonly offered: boolean
+  /**
+   * DF584: a simulation with a laid stock whose G54 is set but off that stock (Run's Work zero
+   * chip warns, with the action beside it).
+   */
+  readonly offStock: boolean
   /** Why it can't run now (the work-zero gate: homing, a run, motion); null: it can. */
   readonly gate: string | null
   /** G54 lies on the stock corner already. */
@@ -44,13 +68,20 @@ export function useZeroAtStockCorner(): ZeroAtStockCorner {
   const store = useSimStockStore()
   // re-render on a new laid stock (the header is read from the copy)
   useSimStock((s) => s.id)
-  const target = store.source.get()?.header.workZero
+  const header = store.source.get()?.header
+  const target = header?.workZero
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<AppErrorData | undefined>(undefined)
   // the open simulated connection only (never a serial one)
   const offered = status.connection.target === 'virtual' && target !== undefined
+  const zeroSet = status.workZero.some((v) => v !== 0)
   return {
     offered,
+    offStock:
+      offered &&
+      header !== undefined &&
+      zeroSet &&
+      !zeroOnStock(status.workZero, header.stock, header.pose),
     gate: runGates(status, { planChosen: true }).workZero,
     done: target !== undefined && atCorner(status.workZero, target),
     busy,

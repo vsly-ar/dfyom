@@ -81,9 +81,8 @@ export interface WarningGroupLabels {
   list: (of: string) => string
   /** DF300: the words of a group over operations (`WarningView.group.operations`). */
   operations?: {
+    /** The subject, also the disclosure of the operations' list (DF583). */
     subject: (names: readonly string[]) => string
-    show: (n: number) => string
-    hide: string
     list: (title: string) => string
   }
 }
@@ -182,6 +181,9 @@ export function WarningItem({
   // a group over operations shows only a fix for all of them (one member's would fix one)
   const fix = ops !== undefined && shownMembers.length > 1 ? item.group!.fix : item.fix
   const listed = !grouped || shownMembers.length > 1
+  // DF583 (UX audit 3 L15): a group over several operations says its count once: the subject
+  // ("4 operations", "Pocket 1, Pocket 2") is itself the disclosure, no "Show the 4 operations"
+  const subjectDiscloses = ops !== undefined && shownMembers.length > 1
   // a group without its own selection selects as its first item does
   const onSelect = grouped ? (item.group!.onSelect ?? item.onSelect) : item.onSelect
   const icon: IconName =
@@ -218,7 +220,19 @@ export function WarningItem({
             ) : null}
           </span>
         ) : null}
-        {subject !== undefined ? (
+        {subjectDiscloses ? (
+          <button
+            type="button"
+            className={styles['subject']}
+            aria-expanded={open}
+            aria-controls={listId}
+            data-discloses=""
+            onClick={() => setOpen((o) => !o)}
+          >
+            {subject}
+            <Icon name="chevron-down" className={styles['subjectChevron']} />
+          </button>
+        ) : subject !== undefined ? (
           onSelect ? (
             <button type="button" className={styles['subject']} onClick={onSelect}>
               {subject}
@@ -234,17 +248,17 @@ export function WarningItem({
         )}
         {grouped && listed ? (
           <>
-            <button
-              type="button"
-              className={styles['link']}
-              aria-expanded={open}
-              aria-controls={listId}
-              onClick={() => setOpen((o) => !o)}
-            >
-              {open
-                ? (ops?.hide ?? labels.group!.hide)
-                : (ops?.show ?? labels.group!.show)(shownMembers.length)}
-            </button>
+            {subjectDiscloses ? null : (
+              <button
+                type="button"
+                className={styles['link']}
+                aria-expanded={open}
+                aria-controls={listId}
+                onClick={() => setOpen((o) => !o)}
+              >
+                {open ? labels.group!.hide : labels.group!.show(shownMembers.length)}
+              </button>
+            )}
             {open ? (
               <ul
                 id={listId}
