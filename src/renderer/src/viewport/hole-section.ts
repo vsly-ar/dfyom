@@ -4,8 +4,9 @@
 // or the countersink cone (its terraces when stepped, F7), the drill point, and with a fastener the screw's head and shank as a
 // dashed silhouette (a picture of the fit, not geometry). One measured part per size field, for
 // SketchView to highlight. Values are mm (resolved quantities); `units` only formats the chips and
-// the accessible name. A slotted hole (H3) is cut along its slot: every wall moves out by half the
-// travel, the screw stays at mid-travel, and the travel is a measured part between the end centres.
+// the accessible name. A slotted hole is cut across its slot, through its middle (DF610): the drawing
+// is the round hole's, so it does not widen with the travel (the travel has its field and the
+// viewport's slot dimension).
 // Doc: docs/conventions/ui.md#section-illustration, docs/modes/design-v0.4.md#hole-feature,
 // docs/modes/hole-slots-and-round-corners.md#implementation-h3. A hex recess (DF180) is cut across
 // its flats: a step as wide as the hexagon, the nut a dashed silhouette on its floor
@@ -28,7 +29,6 @@ export type HoleSectionPart =
   | 'csAngle'
   | 'csStepdown'
   | 'headSink'
-  | 'slotLength'
   | 'hexAcrossFlats'
   | 'hexDepth'
 
@@ -41,7 +41,6 @@ export const HOLE_SECTION_PARTS: readonly HoleSectionPart[] = [
   'csAngle',
   'csStepdown',
   'headSink',
-  'slotLength',
   'hexAcrossFlats',
   'hexDepth',
 ]
@@ -77,7 +76,8 @@ export interface HoleSectionValues {
   readonly hexAcrossFlats?: number | undefined
   readonly hexDepth?: number | undefined
   readonly headSink: number
-  /** A slotted hole's travel between its end centres (H3); absent or 0 = round. */
+  /** A slotted hole's travel between its end centres (H3); absent or 0 = round. Only the label
+   *  reads it: the section is cut across the slot, as wide as a round hole (DF610). */
   readonly slotLength?: number | undefined
   /** Material below the face along the axis (stock extent from the hole's face), if known. */
   readonly stockDepth?: number | undefined
@@ -102,8 +102,6 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
   const L = (mm: number) => sketchLength(mm, units)
   const invalid = new Set(values.invalid ?? [])
   const r = Math.max(values.diameter, 1e-3) / 2
-  /** Half the slot's travel: the section along the slot moves every wall out by it. */
-  const o = ok(values.slotLength) && values.slotLength > 0 ? values.slotLength / 2 : 0
 
   // ── the mouth (right half, from the face down) ──
   const mouth: SketchPoint[] = []
@@ -178,15 +176,13 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
     broken = stock === undefined || stock > deepest + Math.max(r, deepest * 0.35) * 1.5
     bottomY = broken ? below : stock!
   }
-  const wall: SketchPoint[] = [...mouth]
-  if (depth === undefined) wall.push([r, bottomY])
+  /** The right wall, face to bottom (a slot is cut across: as a round hole's, DF610). */
+  const right: SketchPoint[] = [...mouth]
+  if (depth === undefined) right.push([r, bottomY])
   else {
-    wall.push([r, depth])
-    wall.push([0, depth + tip])
+    right.push([r, depth])
+    right.push([0, depth + tip])
   }
-  // a slot: the walls at its ends, half the travel out (a slot has no drill point)
-  const right = wall.map(([x, y]): SketchPoint => [x === 0 ? 0 : x + o, y])
-  outer += o
 
   // ── the screw (head seat and silhouette) ──
   const f = values.fastener
@@ -252,8 +248,6 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
   // ── material and outline ──
   const top = Math.min(0, headTop ?? 0)
   const height = bottomY - top
-  /** A slot's travel dimension line, above the face and the head (R15). */
-  const slotDimY = top - height * 0.16
   const W = Math.max(outer * 1.7, outer + height * 0.9)
   const mirror = (pts: readonly SketchPoint[]) => pts.map(([x, y]): SketchPoint => [0 - x || 0, y])
   const primitives: SketchPrimitive[] = []
@@ -265,9 +259,7 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
     // two pieces either side of the bore
     const piece = (side: 1 | -1): SketchPoint[] => {
       const half = side === 1 ? right : mirror(right)
-      const edge = bottomEdge
-        .filter(([x]) => side * x >= r + o)
-        .map(([x, y]): SketchPoint => [x, y])
+      const edge = bottomEdge.filter(([x]) => side * x >= r).map(([x, y]): SketchPoint => [x, y])
       return [[side * W, 0], ...half, ...(side === 1 ? edge.reverse() : edge), [side * W, bottomY]]
     }
     primitives.push({ kind: 'material', points: piece(1) })
@@ -277,8 +269,8 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
     // the stock's bottom face; running on beyond the drawing, no line: it fades out (below)
     if (!broken)
       for (const side of [1, -1] as const) {
-        const kept = bottomEdge.filter(([x]) => side * x >= r + o)
-        const clip: SketchPoint = [side * (r + o), bottomY]
+        const kept = bottomEdge.filter(([x]) => side * x >= r)
+        const clip: SketchPoint = [side * r, bottomY]
         primitives.push({
           kind: 'line',
           style: 'edge',
@@ -353,13 +345,12 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
     })
   const boreEnd = depth ?? bottomY
   const yd = boreTop + (boreEnd - boreTop) * 0.55
-  // a slot's diameters are measured across its right end, about that end's centre (x = o)
   measure(
     'diameter',
     [
       [
-        [o - r, yd],
-        [o + r, yd],
+        [-r, yd],
+        [r, yd],
       ],
     ],
     `Ø ${L(values.diameter)}`,
@@ -385,24 +376,24 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
       'cbDiameter',
       [
         [
-          [o - cb.R, y],
-          [o + cb.R, y],
+          [-cb.R, y],
+          [cb.R, y],
         ],
       ],
       `Ø ${L(values.cbDiameter!)}`,
-      [o, 0],
+      [0, 0],
       'above',
     )
     measure(
       'cbDepth',
       [
         [
-          [o + cb.R, 0],
-          [o + cb.R, cb.depth],
+          [cb.R, 0],
+          [cb.R, cb.depth],
         ],
       ],
       L(values.cbDepth!),
-      [o + cb.R, y],
+      [cb.R, y],
       'right',
     )
   }
@@ -412,24 +403,24 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
       'hexAcrossFlats',
       [
         [
-          [o - hex.R, y],
-          [o + hex.R, y],
+          [-hex.R, y],
+          [hex.R, y],
         ],
       ],
       `${L(values.hexAcrossFlats!)} AF`,
-      [o, 0],
+      [0, 0],
       'above',
     )
     measure(
       'hexDepth',
       [
         [
-          [o + hex.R, 0],
-          [o + hex.R, hex.depth],
+          [hex.R, 0],
+          [hex.R, hex.depth],
         ],
       ],
       L(values.hexDepth!),
-      [o + hex.R, y],
+      [hex.R, y],
       'right',
     )
   }
@@ -439,24 +430,24 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
       'csDiameter',
       [
         [
-          [o - cs.R, csTop],
-          [o + cs.R, csTop],
+          [-cs.R, csTop],
+          [cs.R, csTop],
         ],
       ],
       `Ø ${L(values.csDiameter!)}`,
-      [o, csTop],
+      [0, csTop],
       cb !== undefined ? 'below' : 'above',
     )
     // the cone itself (stepped: the line through the step corners)
     const flank: SketchPoint[] = [
-      [o + cs.R, csTop],
-      [o + r, boreTop],
+      [cs.R, csTop],
+      [r, boreTop],
     ]
     measure(
       'csAngle',
       [flank, mirror(flank)],
       `${+angle.toFixed(2)}°`,
-      [o + cs.R, (csTop + boreTop) / 2],
+      [cs.R, (csTop + boreTop) / 2],
       'right',
     )
     if (terraces !== undefined)
@@ -473,32 +464,6 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
         'left',
       )
   }
-  // the travel: between the end centres, dimensioned above the drawing with extension lines up
-  // from the end centres (design review R15: on the bore's centre line the label hid the hole)
-  if (o > 0) {
-    const yt = boreTop + (boreEnd - boreTop) * 0.25
-    const over = height * 0.04
-    measure(
-      'slotLength',
-      [
-        [
-          [-o, yt],
-          [-o, slotDimY - over],
-        ],
-        [
-          [o, yt],
-          [o, slotDimY - over],
-        ],
-        [
-          [-o, slotDimY],
-          [o, slotDimY],
-        ],
-      ],
-      L(2 * o),
-      [0, slotDimY],
-      'above',
-    )
-  }
   if (sink !== undefined && sink > 1e-6)
     measure(
       'headSink',
@@ -514,7 +479,7 @@ export function holeSection(values: HoleSectionValues, units: UnitSystem): Sketc
     )
 
   return {
-    bounds: { minX: -W, minY: o > 0 ? slotDimY - height * 0.04 : top, maxX: W, maxY: bottomY },
+    bounds: { minX: -W, minY: top, maxX: W, maxY: bottomY },
     primitives,
     label: sectionLabel(values, sink, L, terraces),
   }
@@ -557,5 +522,5 @@ function sectionLabel(
     else if (sink > 0) parts.push(`${size} ${what} ${L(sink)} below the face`)
     else parts.push(`${size} ${what} ${L(-sink)} above the face`)
   }
-  return `${slot ? 'Section along the slot' : 'Section'}: ${parts.join('; ')}.`
+  return `${slot ? 'Section across the slot' : 'Section'}: ${parts.join('; ')}.`
 }

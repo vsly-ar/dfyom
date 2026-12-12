@@ -182,7 +182,7 @@ describe('holeSection', () => {
     ])
   })
 
-  it('draws a slotted hole along its slot: walls half the travel out, the travel measured (H3)', () => {
+  it('draws a slotted hole across its slot: the round section, whatever the travel (H3, DF610)', () => {
     const v = {
       ...base,
       type: 'recessedCountersink' as const,
@@ -193,40 +193,37 @@ describe('holeSection', () => {
       fastener: M3,
     }
     const round = holeSection(v, 'mm')
-    const s = holeSection({ ...v, slotLength: 10 }, 'mm')
-    // every wall point of the round section, 5 mm further out
-    const wall = lines(s.primitives, 'edge')[0]!.points
-    const was = lines(round.primitives, 'edge')[0]!.points
-    expect(wall).toEqual(was.map(([x, y]) => [x + 5, y]))
-    // diameters across the right end, about its centre; the travel between the end centres
-    expect(measure(s.primitives, 'diameter')!.paths[0]!.map(([x]) => x)).toEqual([3.3, 6.7])
-    expect(measure(s.primitives, 'csDiameter')!.paths[0]).toEqual([
-      [5 - 3.56, 2],
-      [5 + 3.56, 2],
-    ])
-    const travel = measure(s.primitives, 'slotLength')!
-    expect(travel.value).toBe('10 mm')
-    // R15: the dimension line above the face (and the bounds' top), extension lines up from the
-    // end centres past it; the chip above the line, centred
-    const [left, rightExt, line] = travel.paths
-    expect(line!.map(([x]) => x)).toEqual([-5, 5])
-    const dimY = line![0]![1]
-    expect(dimY).toBeLessThan(0)
-    expect(line![1]![1]).toBe(dimY)
-    expect(s.bounds.minY).toBeLessThan(dimY)
-    expect(left!.map(([x]) => x)).toEqual([-5, -5])
-    expect(rightExt!.map(([x]) => x)).toEqual([5, 5])
-    expect(left![0]![1]).toBeGreaterThan(0)
-    expect(left![1]![1]).toBeLessThan(dimY)
-    expect(travel.chip).toEqual([0, dimY])
-    expect(travel.side).toBe('above')
-    expect(measure(round.primitives, 'slotLength')).toBeUndefined()
-    // the screw stays at mid-travel
-    expect(lines(s.primitives, 'silhouette')).toEqual(lines(round.primitives, 'silhouette'))
-    expect(s.label).toBe(
-      'Section along the slot: Ø 3.4 mm through, slotted: 10 mm travel, 13.4 mm overall; recess Ø 8.12 mm, 2 mm deep; countersink Ø 7.12 mm, 90°; M3 head 2.2 mm below the face.',
+    // DF610: the walls moved apart with the travel while the hole stayed at its Ø
+    for (const slotLength of [10, 13.6, 40]) {
+      const s = holeSection({ ...v, slotLength }, 'mm')
+      expect(s.primitives).toEqual(round.primitives)
+      expect(s.bounds).toEqual(round.bounds)
+    }
+    expect(holeSection({ ...v, slotLength: 10 }, 'mm').label).toBe(
+      'Section across the slot: Ø 3.4 mm through, slotted: 10 mm travel, 13.4 mm overall; recess Ø 8.12 mm, 2 mm deep; countersink Ø 7.12 mm, 90°; M3 head 2.2 mm below the face.',
     )
     expect(holeSection({ ...v, slotLength: 0 }, 'mm')).toEqual(round)
+  })
+
+  it('draws a slotted counterbore with its walls at the counterbore Ø, unchanged by the travel (DF610)', () => {
+    // the user's case: Ø 5.5 through, slot length 13.6, counterbore Ø 8.1
+    const v = { ...base, diameter: 5.5, type: 'counterbore' as const, cbDiameter: 8.1, cbDepth: 5 }
+    const walls = (slotLength: number) => {
+      const s = holeSection({ ...v, slotLength }, 'mm')
+      const xs = lines(s.primitives, 'edge')[0]!.points.map(([x]) => x)
+      return {
+        gap: [Math.min(...xs), Math.max(...xs)],
+        cb: measure(s.primitives, 'cbDiameter')!.paths[0],
+      }
+    }
+    expect(walls(13.6)).toEqual(walls(0))
+    expect(walls(13.6).gap[0]).toBeCloseTo(2.75)
+    expect(walls(13.6).gap[1]).toBeCloseTo(4.05)
+    // the Ø measured wall to wall across the drawn counterbore
+    expect(walls(13.6).cb).toEqual([
+      [-4.05, 2.5],
+      [4.05, 2.5],
+    ])
   })
 
   it('draws a stepped countersink as terraces with each top step corner on the cone (F7)', () => {

@@ -1,6 +1,6 @@
 // H3 (DF119, user TG #369: "a long, recessed, countersunk hole for an M5 screw") in the built app:
 // Add → Bolt hole, Size M5, Type → Recessed, Slotted on, Slot length 10; the Sizes group shows
-// Slot length, Rotation and the read-only Overall, the section is drawn along the slot, Tools has
+// Slot length, Rotation and the read-only Overall, the section is drawn across the slot, Tools has
 // a Slot row, and after Apply the plan lists the recess and the slot (pockets) and the countersink
 // (chamfer mill) and generates their toolpaths. While the hole is selected the Design viewport draws
 // its centre line and travel dimension (the chip reads the travel, the summary says it). Windows
@@ -133,9 +133,9 @@ test('slotted hole: Add Bolt hole, M5, Recessed, Slotted 10, then the plan (H3) 
   await expect(input(sizes, 'Rotation')).toHaveValue('0°')
   await expect(input(sizes, 'Overall')).toHaveValue('15.5 mm')
   await expect(
-    inspector.getByRole('img', { name: /^Section along the slot:/ }),
+    inspector.getByRole('img', { name: /^Section across the slot:/ }),
   ).toHaveAccessibleName(
-    'Section along the slot: Ø 5.5 mm through, slotted: 10 mm travel, 15.5 mm overall; recess Ø 12.6 mm, 2 mm deep; countersink Ø 11.6 mm, 90°; M5 head 2.2 mm below the face.',
+    'Section across the slot: Ø 5.5 mm through, slotted: 10 mm travel, 15.5 mm overall; recess Ø 12.6 mm, 2 mm deep; countersink Ø 11.6 mm, 90°; M5 head 2.2 mm below the face.',
   )
   await expect(
     navigator.getByRole('button', { name: /^Bolt hole 1, M5 recessed countersink, slot 10/ }),
