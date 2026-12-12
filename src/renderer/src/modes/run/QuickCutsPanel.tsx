@@ -13,7 +13,7 @@ import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import { machineTopZ } from '../../../../core/run/goto'
 import {
-  QUICK_CUT_KINDS,
+  OUTLINE_ONLY_TOOL_TYPES,
   QUICK_CUT_TOOL_TYPES,
   quickCutGuard,
   quickCutProgram,
@@ -56,17 +56,23 @@ const OTHER = 'other'
 
 type XY = { readonly x: string; readonly y: string }
 type Pattern = 'x' | 'y' | 'spiral'
+
+/** The cuts the panel offers: the `outline` kind is the scratch outline dialog's (SO4–SO5). */
+const PANEL_KINDS = ['surface', 'drill', 'line'] as const satisfies readonly QuickCutKind[]
+type PanelKind = (typeof PANEL_KINDS)[number]
+/** The tool types the panel's cuts take (a V-bit or tapered ball only scratches an outline). */
+const PANEL_TOOL_TYPES = QUICK_CUT_TOOL_TYPES.filter((t) => !OUTLINE_ONLY_TOOL_TYPES.includes(t))
 type Direction = 'climb' | 'conventional' | 'both'
 
 /** The panel's fields as typed (the Run unit; feeds per minute in it). */
 interface Draft {
-  readonly kind: QuickCutKind
+  readonly kind: PanelKind
   readonly c1: XY
   readonly c2: XY
   readonly at: XY
   readonly a: XY
   readonly b: XY
-  readonly depth: Readonly<Record<QuickCutKind, string>>
+  readonly depth: Readonly<Record<PanelKind, string>>
   readonly stepdown: string
   readonly stepover: string
   readonly pattern: Pattern
@@ -159,7 +165,7 @@ const canon = (q: QuantityDTO | undefined): number | undefined => {
 }
 
 function libraryTool(t: RawTool): LibraryTool | undefined {
-  const type = QUICK_CUT_TOOL_TYPES.find((x) => x === t.type)
+  const type = PANEL_TOOL_TYPES.find((x) => x === t.type)
   const diameter = canon(t.diameter)
   if (type === undefined || diameter === undefined || !(diameter > 0)) return undefined
   const p = t.presets?.[0]
@@ -672,7 +678,7 @@ export function QuickCutsPanel(): React.JSX.Element {
         <div className={styles['quickCutsKind']}>
           <SegmentedControl
             label={m.cut}
-            options={QUICK_CUT_KINDS.map((k) => ({ value: k, label: m.cuts[k] }))}
+            options={PANEL_KINDS.map((k) => ({ value: k, label: m.cuts[k] }))}
             value={draft.kind}
             disabled={busy}
             onValueChange={(kind) => setDraft({ kind })}

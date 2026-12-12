@@ -439,11 +439,25 @@ export function partOutline(
   setup: SetupDTO,
   port?: Region2dPort,
 ): Vec2[][] | undefined {
+  const out = partOutlineLoops(plan, setup, port).map((l) => l.points)
+  return out.length === 0 ? undefined : out
+}
+
+/**
+ * `partOutline`'s loops with the design operation (the profile) each comes from, in the design's
+ * order (scratch outline SO1, docs/plans/proposal-scratch-outline.md#part-outline); empty when
+ * there is none.
+ */
+export function partOutlineLoops(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  port?: Region2dPort,
+): { readonly operationId: string; readonly points: Vec2[] }[] {
   const input = geometry(plan, port)
-  if (input === undefined) return undefined
+  if (input === undefined) return []
   const stock = stockSizeOf(plan)
   const frame = cornerFrame(setup, stock)
-  const out: Vec2[][] = []
+  const out: { operationId: string; points: Vec2[] }[] = []
   for (const g of input.operations) {
     if (g.kind !== 'profile' || g.side !== 'outside' || g.depth !== undefined) continue
     const face = faceFrame(g.direction ?? '+z', input.stock)
@@ -455,15 +469,16 @@ export function partOutline(
     for (const piece of o.region.pieces)
       for (const loop of regionLoops({ pieces: [{ outer: piece.outer, holes: [] }] })) {
         const ring = flattenLoop(loop, 'grow').points
-        out.push(
-          ring.map((p) => {
+        out.push({
+          operationId: g.id,
+          points: ring.map((p) => {
             const s = unapplyPlacement(frame, applyPlacement(face, [p[0], p[1], 0]))
             return [s[0], s[1]] as Vec2
           }),
-        )
+        })
       }
   }
-  return out.length === 0 ? undefined : out
+  return out
 }
 
 /** The part's operations (memoized geometry input); `undefined` when it does not map. */
