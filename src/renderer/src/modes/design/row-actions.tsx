@@ -17,7 +17,7 @@ import { designMessages } from '../../messages/design'
 import { useUi } from '../../shell/ShellContext'
 import { Icon, newGestureId, type MenuEntry, type MenuItem } from '../../ui'
 import { isChamferEdge, isWallEdge } from './chamfer-view'
-import { clonesTakingIn, draftSource, draftSourceOptions, firstRowGap } from './clones-view'
+import { draftSource, draftSourceOptions, firstRowGap } from './clones-view'
 import { useLeaveClonesDraft } from './ClonesInspector'
 import { clonesSource } from './feature-view'
 import {
@@ -66,42 +66,22 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
 
   // Chamfer (EB2): a new edge break with the core defaults (width 0.5 mm / 1/64″, 90°) and this
   // edge as its one target, then its inspector. EB3: a groove's too (a Line, a profile `on`: its
-  // left wall, Pick edges picks the other; its face the core's, DF155). DF603: the edge of a Clones'
-  // source keeps a plain chamfer, which joins that source in the same compound gesture (one undo
-  // step, U4), so every clone has it (edge breaks repeat from EB5 on)
+  // left wall, Pick edges picks the other; its face the core's, DF155). EB5: the edge of a Clones'
+  // source too: the edge break bevels every copy (DF603's plain chamfer taken into the source is
+  // left to the chamfer inspector and the agent)
   const chamfer = useCallback(
     async (edgeOf: string) => {
       const edge = part.dto.operations.find((o) => o.id === edgeOf)
       if (edge === undefined) return
-      if (clonesTakingIn(part, edgeOf, edgeOf) === undefined) {
-        const r = await call('design.edgeBreak.add', {
-          partId,
-          ...(isWallEdge(edge) ? {} : { on: edge.on ?? STOCK_TOP }),
-          targets: [targetOn(edge)],
-        })
-        if (r.ok) select('design', (r.value as { featureId: string }).featureId)
-        else onRefused?.(refusalText(r.error, part.dto) ?? r.error.message)
-        return
-      }
-      // DF147 SL4: a through Line's chamfer keeps the left side until the user picks
-      const gesture = { gesture: newGestureId() }
-      const r = await call(
-        'design.chamfer.add',
-        { partId, edgeOf, ...(isWallEdge(edge) ? { edgeSide: 'left' } : {}) },
-        gesture,
-      )
-      if (!r.ok) return
-      const id = (r.value as { operationId: string }).operationId
-      const clones = clonesTakingIn(part, edgeOf, id)
-      if (clones !== undefined)
-        await call(
-          'design.clones.update',
-          { partId, featureId: clones.featureId, source: clones.source },
-          gesture,
-        )
-      select('design', id)
+      const r = await call('design.edgeBreak.add', {
+        partId,
+        ...(isWallEdge(edge) ? {} : { on: edge.on ?? STOCK_TOP }),
+        targets: [targetOn(edge)],
+      })
+      if (r.ok) select('design', (r.value as { featureId: string }).featureId)
+      else onRefused?.(refusalText(r.error, part.dto) ?? r.error.message)
     },
-    [call, onRefused, part, partId, select],
+    [call, onRefused, part.dto, partId, select],
   )
 
   // EB2: Add to ▸ an edge break on the edge's face: one more target (one undo step), selected

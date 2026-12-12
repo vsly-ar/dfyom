@@ -44,7 +44,7 @@ Specified for v0.4 in [design-v0.4.md § Hole feature](design-v0.4.md#hole-featu
 
 ## Edge break
 
-Kind `edgeBreak` (shown as **Chamfer**): one chamfer size on picked edges of one face, one owned chamfer per edge (`<id>_edge<n>`); a target's operation removed drops that edge. Specified in [proposal-edge-finishes.md § The edge break feature](../plans/proposal-edge-finishes.md#the-edge-break-feature), built in [EB1](../plans/proposal-edge-finishes.md#implementation-eb1).
+Kind `edgeBreak` (shown as **Chamfer**): one chamfer size on picked edges of one face, one owned chamfer per edge (`<id>_edge<n>`); a target's operation removed drops that edge. Specified in [proposal-edge-finishes.md § The edge break feature](../plans/proposal-edge-finishes.md#the-edge-break-feature), built in [EB1](../plans/proposal-edge-finishes.md#implementation-eb1). An edge of a Clones source is broken at every copy (one more owned chamfer per copy, `<id>_edge<n>_clones1n3`; [EB5](../plans/proposal-edge-finishes.md#implementation-eb5)).
 
 ## Patterns
 

@@ -9,9 +9,12 @@
  */
 import { Ok, type AppResult } from '../../shared/result'
 import { deepEqual } from '../library/snapshot'
-import { expandEdgeBreak, type EdgeBreak } from './edge-break'
+import type { Clones } from './clones/clones'
+import { copySideFlips } from './clones/copies'
+import { expandEdgeBreak, type CopyContext, type EdgeBreak } from './edge-break'
 import { featureBlock, materialize, type LoadedFeature } from './feature'
 import { operationToDTO, type Operation } from './operation'
+import type { ShapeDTO } from './shape.dto'
 
 const isEdgeBreak = (lf: LoadedFeature): boolean => lf.spec.kind === 'edgeBreak'
 
@@ -23,6 +26,7 @@ const isEdgeBreak = (lf: LoadedFeature): boolean => lf.spec.kind === 'edgeBreak'
 export function followEdgeBreaks(
   ops: readonly Operation[],
   features: readonly LoadedFeature[],
+  shapes: readonly ShapeDTO[] = [],
 ): AppResult<readonly Operation[]> {
   const breaks = features.filter(isEdgeBreak)
   if (breaks.length === 0) return Ok(ops)
@@ -30,11 +34,17 @@ export function followEdgeBreaks(
   const order = breaks
     .map((lf) => ({ lf, at: featureBlock(ops, lf.feature.id).start }))
     .sort((a, b) => a.at - b.at)
+  // EB5: a mirrored copy's groove keeps the other wall (as clones.ts turns a one-sided chamfer)
+  const clones = features
+    .filter((lf) => lf.spec.kind === 'clones')
+    .map((lf) => lf.feature as Clones)
+  const copies: CopyContext = { sideFlipped: copySideFlips(clones, ops, shapes) }
   for (const { lf } of order) {
     const e = lf.feature as EdgeBreak
     const { start, end } = featureBlock(next, e.id)
     const prev = next.slice(start, end)
-    const owned = materialize(e, expandEdgeBreak(e, next.slice(0, start)), prev, e.name, true)
+    const expanded = expandEdgeBreak(e, next.slice(0, start), copies)
+    const owned = materialize(e, expanded, prev, e.name, true)
     if (owned.isErr()) return owned
     const fresh = owned.unwrap()
     if (

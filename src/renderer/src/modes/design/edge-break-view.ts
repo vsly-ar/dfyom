@@ -75,31 +75,49 @@ export interface EdgeRow {
   readonly chamferId: string | undefined
 }
 
-/** The Edges list of `feature`, in target order. */
+/**
+ * EB5: how many edges target `n` of `feature` breaks: its own chamfer and one per Clones copy
+ * (`<id>_edge<n>_clones1n3`).
+ */
+export function targetEdges(part: PartDTO, feature: FeatureDTO, n: number): number {
+  const id = `${feature.id}_edge${n}`
+  return part.operations.filter((o) => o.id === id || o.id.startsWith(`${id}_`)).length
+}
+
+/** The Edges list of `feature`, in target order; a Clones source's edge with its copies (× 4). */
 export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem): EdgeRow[] {
   return targetsOf(feature).map((t) => {
     const edge = part.operations.find((o) => o.id === t.edgeOf)
     const chamferId = `${feature.id}_edge${t.n}`
+    const count = targetEdges(part, feature, t.n)
+    const label = (name: string) =>
+      count > 1 ? chamferMessages.edgeBreak.withCopies(name, count) : name
     return {
       n: t.n,
       edgeOf: t.edgeOf,
-      label: isStockEdge(t.edgeOf)
-        ? stockEdgeLabel(t.edgeOf, t.sides)
-        : edge === undefined
-          ? itemName(part, t.edgeOf)
-          : t.edgeSide === undefined
-            ? edgeLabel(edge, units)
-            : // EB3: a groove's wall, "Line 1 · groove · Left"
-              chamferMessages.edgeBreak.pickLoop(
-                edgeLabel(edge, units),
-                (edgeSideNames(part, edge) === 'loop'
-                  ? chamferMessages.edgeSidesLoop
-                  : chamferMessages.edgeSides)[t.edgeSide],
-              ),
+      label: label(
+        isStockEdge(t.edgeOf)
+          ? stockEdgeLabel(t.edgeOf, t.sides)
+          : edge === undefined
+            ? itemName(part, t.edgeOf)
+            : t.edgeSide === undefined
+              ? edgeLabel(edge, units)
+              : // EB3: a groove's wall, "Line 1 · groove · Left"
+                chamferMessages.edgeBreak.pickLoop(
+                  edgeLabel(edge, units),
+                  (edgeSideNames(part, edge) === 'loop'
+                    ? chamferMessages.edgeSidesLoop
+                    : chamferMessages.edgeSides)[t.edgeSide],
+                ),
+      ),
       chamferId: part.operations.some((o) => o.id === chamferId) ? chamferId : undefined,
     }
   })
 }
+
+/** EB5: whether one of `feature`'s own chamfers breaks `edge` (a copy of a target's edge). */
+const brokenBy = (part: PartDTO, edge: string, feature: string): boolean =>
+  part.operations.some((o) => o.kind === 'chamfer' && o.edgeOf === edge && o.featureId === feature)
 
 /** Whether a chamfer other than `feature`'s already breaks `edge` on `face`. */
 function brokenElsewhere(part: PartDTO, edge: string, face: string, feature?: string): boolean {
@@ -137,6 +155,8 @@ export function edgeCandidates(
     ...part.operations
       .filter((o) => {
         if (!isChamferEdge(o) || o.featureId === feature.id || taken.has(o.id)) return false
+        // EB5: a copy its own chamfers already break (its source is a target)
+        if (brokenBy(part, o.id, feature.id)) return false
         const face = targets.length === 0 ? (o.on ?? STOCK_TOP) : (feature.on ?? STOCK_TOP)
         if (!edgeFaces(o).includes(face)) return false
         return !brokenElsewhere(part, o.id, face, feature.id)
@@ -198,8 +218,15 @@ export function edgeBreakOfChamfer(c: ChamferDTO): Record<string, unknown> {
   }
 }
 
-/** The navigator row's read-out: "3 edges"; "No edges" while it has none. */
-export function edgeBreakReadout(feature: FeatureDTO): string {
-  const n = targetsOf(feature).length
+/**
+ * The navigator row's read-out: "3 edges"; "No edges" while it has none. EB5: a Clones source's
+ * target counts its copies too (`ops`: the owned chamfers, `<id>_edge<n>_clones1n3` one each).
+ */
+export function edgeBreakReadout(
+  feature: FeatureDTO,
+  ops: readonly { readonly id: string }[] = [],
+): string {
+  const copies = ops.filter((o) => o.id.startsWith(`${feature.id}_edge`) && /_edge\d+_/.test(o.id))
+  const n = targetsOf(feature).length + copies.length
   return n === 0 ? chamferMessages.edgeBreak.noEdges : chamferMessages.edgeBreak.edges(n)
 }

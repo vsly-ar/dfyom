@@ -669,6 +669,7 @@ function FeatureRow({
   const readout = featureReadout(
     feature,
     clones ? 1 + instances.filter((x) => x.kind === 'clone').length : undefined,
+    unit.ops,
   )
   const count = rolledUpCount(unit, ctx.warnings)
   const failed = ctx.failedAt !== undefined && unit.ops.some((o) => o.id === ctx.failedAt)

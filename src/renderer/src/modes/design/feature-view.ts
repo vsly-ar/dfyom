@@ -394,7 +394,11 @@ const HOLE_TYPES: Readonly<Record<string, string>> = {
  * A feature row's read-out in secondary text: "M3 · counterbore", "Ø 6 mm · simple"; a Clones
  * feature "×6" (`instances`: the source and its clones, skipped ones excluded).
  */
-export function featureReadout(feature: FeatureDTO, instances?: number): string {
+export function featureReadout(
+  feature: FeatureDTO,
+  instances?: number,
+  ops?: readonly { readonly id: string }[],
+): string {
   if (feature.kind === 'clones') return instances === undefined ? '' : `×${instances}`
   // patterns P1: lattice and cell ("hex · polygon"); the cell count is the inspector's read-out
   if (feature.kind === 'pattern')
@@ -412,7 +416,7 @@ export function featureReadout(feature: FeatureDTO, instances?: number): string 
       .filter((x) => x !== undefined)
       .join(' · ')
   // EB2: the edge count ("3 edges")
-  if (feature.kind === 'edgeBreak') return edgeBreakReadout(feature)
+  if (feature.kind === 'edgeBreak') return edgeBreakReadout(feature, ops)
   if (feature.kind === 'hole') {
     const type = HOLE_TYPES[String(feature['type'])] ?? String(feature['type'])
     const fastener = typeof feature['fastener'] === 'string' ? feature['fastener'] : undefined
@@ -516,7 +520,13 @@ export function featureRemoveBlocked(
 ): string | undefined {
   const l = part.loaded
   if (l === undefined) return undefined
-  const next = l.part.operations.filter((o) => ownerOf(o) !== featureId)
+  // an edge break's chamfers follow (EBQ4, EB5): a removed target or copy drops its chamfer
+  const breaks = new Set(
+    l.features.filter((f) => f.spec.kind === 'edgeBreak').map((f) => f.feature.id),
+  )
+  const next = l.part.operations.filter(
+    (o) => ownerOf(o) !== featureId && !breaks.has(ownerOf(o) ?? ''),
+  )
   const r = checkReferences(next, l.stock, l.part.planes)
   if (r.isOk()) return undefined
   const issues = r.unwrapErr().issues

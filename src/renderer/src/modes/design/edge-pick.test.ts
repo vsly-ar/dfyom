@@ -280,3 +280,80 @@ describe('stock outline sides (EB3b)', () => {
     expect(toggledTargets([{ n: 1, edgeOf: 'stock.top', sides: [1] }], side(1))).toEqual([])
   })
 })
+
+describe('Clones copies (EB5)', () => {
+  /** A counterbored hole cloned twice along u. */
+  async function cloned(): Promise<DesignSetup> {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.hole.add', {
+      partId: s.partId,
+      center: ['20', '20'],
+      fastener: 'M4',
+      type: 'counterbore',
+    })
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { featureId: 'hole1' },
+      rows: [{ kind: 'offset', count: 2, du: '25', dv: '0' }],
+    })
+    return s
+  }
+  const counterbores = (s: DesignSetup) =>
+    view(s).filter((x) => x.edgeOf.endsWith('hole1_counterbore'))
+
+  it("a copy's loop picks its source: every copy picked with it, the click toggles the source", async () => {
+    const s = await cloned()
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [] })
+    const copy = counterbores(s).find((x) => x.edgeOf === 'clones1_3_hole1_counterbore')!
+    expect(copy.source).toMatchObject({ edgeOf: 'hole1_counterbore', face: 'stock.top' })
+    const args = toggleArgs(breakOf(s), copy)
+    expect(args).toEqual({ on: 'stock.top', targets: [{ edgeOf: 'hole1_counterbore' }] })
+    await s.run('design.edgeBreak.update', { partId: s.partId, featureId: breakOf(s).id, ...args })
+    expect(counterbores(s).map((x) => [x.edgeOf, x.state])).toEqual([
+      ['hole1_counterbore', 'picked'],
+      ['clones1_2_hole1_counterbore', 'picked'],
+      ['clones1_3_hole1_counterbore', 'picked'],
+    ])
+    // a second click on any copy takes the source (every copy) out again
+    const again = counterbores(s).find((x) => x.edgeOf === 'clones1_2_hole1_counterbore')!
+    expect(toggledTargets([{ n: 1, edgeOf: 'hole1_counterbore' }], again)).toEqual([])
+  })
+
+  it("a copy that is a target of its own toggles that copy only; another break's copies are taken", async () => {
+    const s = await cloned()
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      targets: [{ edgeOf: 'clones1_2_hole1_counterbore' }],
+    })
+    expect(counterbores(s).map((x) => x.state)).toEqual(['free', 'picked', 'free'])
+    const own = counterbores(s).find((x) => x.edgeOf === 'clones1_2_hole1_counterbore')!
+    expect(toggledTargets([{ n: 1, edgeOf: 'clones1_2_hole1_counterbore' }], own)).toEqual([])
+    // a second edge break: the first one's copy is taken (its chip names it)
+    await s.run('design.edgeBreak.add', { partId: s.partId, name: 'Fine', targets: [] })
+    const second = designPart(s.d.doc)!.dto.features!.find((f) => f.name === 'Fine')!
+    const c = pickCandidates(designPart(s.d.doc)!, second, region2d).filter((x) =>
+      x.edgeOf.endsWith('hole1_counterbore'),
+    )
+    expect(c.map((x) => x.state)).toEqual(['free', 'taken', 'free'])
+  })
+
+  it('a mirrored copy of a groove maps its wall to the other wall of the source', async () => {
+    const s = await designSetup({ services: { region2d } })
+    await s.run('design.line.add', {
+      partId: s.partId,
+      paths: [{ segment: { start: ['10', '15'], end: ['60', '15'] } }],
+      depth: '3',
+    })
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['line1'] },
+      rows: [{ kind: 'mirror', flip: 'v', at: '30' }],
+    })
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [] })
+    const walls = view(s).filter((x) => x.edgeOf === 'clones1_2_line1')
+    expect(walls.map((x) => [x.side, x.source?.side])).toEqual([
+      ['left', 'right'],
+      ['right', 'left'],
+    ])
+  })
+})

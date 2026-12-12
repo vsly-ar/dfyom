@@ -145,6 +145,38 @@ describe('an edge break in a plan (EB1, EB2)', () => {
     expect(order).toEqual(['edgeBreak1_edge2', 'edgeBreak1_edge3', 'edgeBreak1_edge1'])
   })
 
+  it('EB5: a Clones source edge is one plan operation over every copy, in shortest-travel order', async () => {
+    const s = await setup()
+    // pocket1 (20, 20) on a 2 × 2 grid: copies 2 (50, 20), 3 (20, 40), 4 (50, 40)
+    await s.run('design.clones.add', {
+      partId: s.partId,
+      source: { operationIds: ['pocket1'] },
+      rows: [{ kind: 'grid', cols: 2, rows: 2, du: '30', dv: '20' }],
+    })
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      name: 'Top chamfers',
+      targets: [{ edgeOf: 'pocket1' }],
+    })
+    const ids = [
+      'edgeBreak1_edge1',
+      'edgeBreak1_edge1_clones1n2',
+      'edgeBreak1_edge1_clones1n3',
+      'edgeBreak1_edge1_clones1n4',
+    ]
+    const a = await cut(s, ids)
+    expect(a.errors).toEqual([])
+    expect(new Set(a.ops.map((o) => o.op.id)).size).toBe(1)
+    const group = a.ops[0]!.op
+    expect(group.designOperationIds).toEqual(ids)
+    expect(planOpLabel(s.plan(a.planId).design.part, group)).toBe('Top chamfers · 4 edges')
+    const order = a.ops[0]!.toolpath.passes.map((p) => p.operationId).filter(
+      (x, i, all) => x !== all[i - 1],
+    )
+    // from the work zero: the source, then the nearest copy each time (3 above it, 4, then 2)
+    expect(order).toEqual([ids[0], ids[2], ids[3], ids[1]])
+  })
+
   it('its rough pass (DF601) roughs its loop chamfers in one roughing operation', async () => {
     const s = await setup()
     await s.run('library.tool.add', {
