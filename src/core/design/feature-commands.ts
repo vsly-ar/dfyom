@@ -366,7 +366,7 @@ export interface FeatureCommandSpec<
   readonly required: readonly (keyof P & string)[]
   /** false: no `on` arg (the kind derives its face, Clones from the source). */
   readonly onArg?: false
-  /** The `on` arg's schema when it says more than "Or earlier floor / tab top" (an edge break's face). */
+  /** The `on` arg's schema when it says more than the primer's `on` (an edge break's face). */
   readonly onSchema?: z.ZodType<string>
   /** The add tool's summary when the feature does not go at the end (Clones: after its source). */
   readonly addSummary?: string

@@ -26,6 +26,7 @@ import {
   withoutEnumTypes,
   withoutRepeatedDescriptions,
   describedOn,
+  withoutImpliedTypes,
   withoutNoOpKeywords,
   withoutValidationOnlyKeywords,
 } from './tools'
@@ -140,9 +141,7 @@ describe('agent tools', () => {
       annotations: { readOnlyHint: true, idempotentHint: true },
       description: expect.stringMatching(/Read-only\.$/),
     })
-    expect(tool(tools, 'plan.toolpath.generate').description).toMatch(
-      /Starts a job; wait with job_wait\.$/,
-    )
+    expect(tool(tools, 'plan.toolpath.generate').description).toMatch(/Starts a job\.$/)
     // machine commands: destructive, open world
     expect(tool(tools, 'run.machine.home').annotations).toMatchObject({
       destructiveHint: true,
@@ -246,6 +245,21 @@ describe('agent tools', () => {
     expect(
       withoutValidationOnlyKeywords({ type: 'string', pattern: '^x$', maxLength: 60 }),
     ).toEqual({ type: 'string', pattern: '^x$', maxLength: 60 })
+    // headroom 6: list bounds no sensible call hits, as the string ones; tuple lengths stay
+    expect(withoutValidationOnlyKeywords({ type: 'array', minItems: 1, maxItems: 1000 })).toEqual({
+      type: 'array',
+    })
+    expect(withoutValidationOnlyKeywords({ type: 'array', minItems: 1, maxItems: 1 })).toEqual({
+      type: 'array',
+      minItems: 1,
+      maxItems: 1,
+    })
+    expect(withoutValidationOnlyKeywords({ type: 'array', maxItems: 64 })).toEqual({
+      type: 'array',
+      maxItems: 64,
+    })
+    expect(text).not.toContain('"minItems":1,')
+    expect(text).not.toContain('"maxItems":1000')
   })
 
   it('compact schemas are equivalent to the generated ones', () => {
@@ -465,6 +479,75 @@ describe('agent tools', () => {
     expect(list.find((t) => t.name === 'design_part_list')?.annotations).toEqual({
       readOnlyHint: true,
     })
+  })
+
+  it('lists no hint at the MCP default: destructive and open world are what an absent hint says (headroom 6)', () => {
+    expect(listedAnnotations({ destructiveHint: true, openWorldHint: true })).toEqual({})
+    expect(listedAnnotations({ destructiveHint: false, idempotentHint: false })).toEqual({
+      destructiveHint: false,
+    })
+    expect(listedAnnotations({ openWorldHint: false })).toEqual({ openWorldHint: false })
+    const tools = allTools()
+    const list = mcpToolList(tools)
+    // a machine command: destructive and open world, both the defaults, so no annotations at all
+    expect(tool(tools, 'run.machine.home').annotations).toMatchObject({
+      destructiveHint: true,
+      openWorldHint: true,
+    })
+    expect(list.find((t) => t.name === 'run_machine_home')).not.toHaveProperty('annotations')
+    expect(tool(tools, 'run.machine.home').description).toContain('Affects a machine.')
+    for (const t of list) {
+      expect(t.annotations, t.name).not.toEqual({})
+      expect(t.annotations?.destructiveHint, t.name).not.toBe(true)
+      expect(t.annotations?.openWorldHint, t.name).not.toBe(true)
+    }
+  })
+
+  it('lists schemas without the types their keywords imply (headroom 6)', () => {
+    const tools = allTools()
+    const list = mcpToolList(tools)
+    for (const t of list) {
+      expect(t.inputSchema.type, t.name).toBe('object')
+      const walk = (n: unknown, root: boolean): void => {
+        if (Array.isArray(n)) return n.forEach((c) => walk(c, false))
+        if (typeof n !== 'object' || n === null) return
+        const o = n as JsonObject
+        if (!root && o['type'] === 'object')
+          expect('properties' in o || 'additionalProperties' in o, t.name).toBe(false)
+        if (o['type'] === 'array') expect('items' in o || 'prefixItems' in o, t.name).toBe(false)
+        expect(o['propertyNames'], t.name).not.toEqual({ type: 'string' })
+        for (const [k, v] of Object.entries(o))
+          if (k !== 'enum' && k !== 'const' && k !== 'default') walk(v, false)
+      }
+      walk(t.inputSchema, true)
+    }
+    // the listing differs from the tool's schema only by those types
+    const add = tool(tools, 'design.hole.add')
+    const listed = list.find((t) => t.name === 'design_hole_add')!
+    expect(listed.inputSchema).toEqual(withoutImpliedTypes(add.inputSchema))
+    expect(
+      withoutImpliedTypes({
+        type: 'object',
+        properties: {
+          p: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 2 },
+          o: { type: 'object', properties: { x: { type: 'string' } } },
+          n: { type: ['object', 'null'], properties: { x: { type: 'string' } } },
+          s: { type: 'object', description: 'As design.pocket.add shape' },
+          r: { type: 'object', propertyNames: { type: 'string' }, additionalProperties: {} },
+        },
+      }),
+    ).toEqual({
+      type: 'object',
+      properties: {
+        p: { items: { type: 'string' }, minItems: 2, maxItems: 2 },
+        o: { properties: { x: { type: 'string' } } },
+        n: { type: ['object', 'null'], properties: { x: { type: 'string' } } },
+        s: { type: 'object', description: 'As design.pocket.add shape' },
+        r: { additionalProperties: {} },
+      },
+    })
+    // the full schemas keep every type (dfyom://schema/{name}, the typed API)
+    expect(JSON.stringify(add.fullInputSchema)).toContain('"type":"array"')
   })
 
   it('listed sketches ("As <tool> <arg>") only shorten the listing: the full args validate', () => {

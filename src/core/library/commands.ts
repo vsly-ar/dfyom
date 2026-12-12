@@ -181,11 +181,8 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
   const addArgs = z.object({
     values: valuesArg.optional(),
     // DF161: a copied project's tools and machine on another library
-    fromSnapshot: z
-      .string()
-      .min(1)
-      .optional()
-      .describe('Instead of values: copy this open-project snapshotId'),
+    // no description: the primer's library line (llm-api.md#schemas, headroom 6)
+    fromSnapshot: z.string().min(1).optional(),
     units: UNITS_ARG,
     parentId: ItemIdSchema.optional().describe('Add as a variant of this root stock'),
   })

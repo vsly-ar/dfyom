@@ -168,8 +168,10 @@ export const ToleranceArg = z.object({
 })
 // No description: the primer says once that ids come from results and names are labels (llm-api.md#schemas).
 export const NameArg = z.string().min(1).max(NAME_MAX)
-// The default (the last top facing floor) is on the primer's operation-args line.
-export const OnArg = SurfaceIdSchema.describe('Or earlier floor / tab top')
+// No description: the primer's operation-args line says what it takes (a stock face, an earlier
+// floor or tab top) and its default (the last top facing floor); llm-api.md#schemas, headroom 6.
+// SurfaceIdSchema's bounds without its description.
+export const OnArg = z.string().min(1).max(128)
 const StockFaceArg = SurfaceIdSchema.describe('A stock face')
 export const PartArg = { partId: PartIdSchema }
 const OpArg = { partId: PartIdSchema, operationId: OperationIdSchema }

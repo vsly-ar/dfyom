@@ -36,7 +36,7 @@ describe('generated API', () => {
   it('types args with their descriptions and the reserved args each tool takes', () => {
     const pocket = api.byName('design.pocket.add')!.types
     expect(pocket).toContain('type DesignPocketAddArgs = {')
-    expect(pocket).toContain('/** Or earlier floor / tab top */')
+    expect(pocket).toContain('/** Size along u */')
     expect(pocket).toContain('expectedRevision?: number')
     expect(pocket).toContain('apply?: boolean')
     expect(pocket).toContain(
