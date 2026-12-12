@@ -37,6 +37,7 @@ export type Region2dRule =
   | 'offsetInvalid'
   | 'outOfRange'
   | 'kernel'
+  | 'trap'
 
 export function region2dError(
   rule: Region2dRule,

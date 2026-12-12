@@ -34,6 +34,8 @@ export interface CavalierBinding {
   plineOffset(loop: WireLoop, d: number): AppResult<WireOut[]>
   /** Boolean of two closed loops. */
   boolean(a: WireLoop, b: WireLoop, op: BooleanOp): AppResult<WireOut[]>
+  /** Calls that failed with rule `trap` since load (`Region2dPort.traps`). */
+  traps(): number
 }
 
 /** The module's exports (lib.rs). */
@@ -132,30 +134,45 @@ export async function loadCavalier(
   )
 }
 
+/** Makes the exports of a fresh instance of the module (a restart after a trap). */
+export type Reinstantiate = () => Readonly<Record<string, unknown>>
+
 /**
- * A binding over exports of an instance of `module` (tests wrap the real exports to inject a
- * trap); the loaders above are the way in for app code.
+ * A binding over exports of an instance of `module`; tests wrap the real exports, and with
+ * `reinstantiate` those of every restarted instance, to inject traps. The loaders above are the
+ * way in for app code.
  */
 export function bindCavalierExports(
   module: object,
   exports: Readonly<Record<string, unknown>>,
+  reinstantiate?: Reinstantiate,
 ): AppResult<CavalierBinding> {
-  return exportsOf({ exports }).map((x) => new Binding(module, x))
+  return exportsOf({ exports }).map((x) => new Binding(module, x, reinstantiate))
 }
 
 /**
- * Holds the instance. A trap (a Rust panic aborts) may leave the module's allocator inconsistent,
- * so the instance is dropped and a fresh one made from the compiled module: synchronously where
- * allowed, else asynchronously (calls fail with rule `kernel` until it is back).
+ * Holds the instance. A trap (a Rust panic aborts, or the module runs out of memory or stack
+ * under load) may leave the module's allocator inconsistent, so the instance is dropped and a
+ * fresh one made from the compiled module: synchronously where allowed, else asynchronously
+ * (calls fail with rule `trap` until it is back). The trapped call is retried once, unchanged, on
+ * the fresh instance; a second trap fails it with rule `trap` (D-df629: never a nudged or
+ * otherwise different call, so a transient trap cannot change a result).
+ * Doc: docs/architecture/shapes.md#traps-of-the-library
  */
 class Binding implements CavalierBinding {
   private x: CavalierExports | undefined
+  private trapped = 0
 
   constructor(
     private readonly module: object,
     x: CavalierExports,
+    private readonly reinstantiate?: Reinstantiate,
   ) {
     this.x = x
+  }
+
+  traps(): number {
+    return this.trapped
   }
 
   shapeOffset(loops: readonly WireLoop[], d: number): AppResult<WireOut[]> {
@@ -175,14 +192,42 @@ class Binding implements CavalierBinding {
     loops: readonly WireLoop[],
     fn: (x: CavalierExports, ptr: number, len: number) => number,
   ): AppResult<WireOut[]> {
-    const x = this.x
-    if (x === undefined)
-      return Err(
-        region2dError('kernel', 'the 2D library is restarting after a failure', `${WHERE}.${name}`),
-      )
+    const where = `${WHERE}.${name}`
+    if (this.x === undefined)
+      return this.trap('the 2D library is restarting after a failure', where)
+    const first = this.once(this.x, loops, fn)
+    if (first.isOk()) return first
+    // the same call once more on a fresh instance (a restart pending asynchronously cannot)
+    if (!this.restart() || this.x === undefined)
+      return this.trap('the 2D library failed (trap)', where, first.unwrapErr().cause)
+    const again = this.once(this.x, loops, fn)
+    if (again.isOk()) return again
+    this.restart()
+    return this.trap('the 2D library failed twice (trap)', where, again.unwrapErr().cause)
+  }
+
+  private trap(message: string, where: string, cause?: unknown): AppResult<WireOut[]> {
+    this.trapped++
+    return Err(
+      region2dError(
+        'trap',
+        message,
+        where,
+        cause === undefined
+          ? undefined
+          : { cause: cause instanceof Error ? cause.message : String(cause) },
+      ),
+    )
+  }
+
+  private once(
+    x: CavalierExports,
+    loops: readonly WireLoop[],
+    fn: (x: CavalierExports, ptr: number, len: number) => number,
+  ): AppResult<WireOut[]> {
     let len = 1
     for (const l of loops) len += 2 + l.v.length
-    const ran = tryCatch(
+    return tryCatch(
       () => {
         const ptr = x.buf_alloc(len)
         const input = new Float64Array(x.memory.buffer, ptr, len)
@@ -201,27 +246,22 @@ class Binding implements CavalierBinding {
       'geometry.evaluation',
       'the 2D library failed',
     )
-    if (ran.isOk()) return ran
-    this.restart()
-    const cause = ran.unwrapErr().cause
-    return Err(
-      region2dError('kernel', 'the 2D library failed (trap)', `${WHERE}.${name}`, {
-        cause: cause instanceof Error ? cause.message : String(cause),
-      }),
-    )
   }
 
-  private restart(): void {
+  /** Replaces the instance; true when the fresh one is ready now (synchronously). */
+  private restart(): boolean {
     this.x = undefined
     const api = wasmApi()
+    const fresh = this.reinstantiate
     const sync = tryCatch(
-      () => new api.Instance(this.module, NO_IMPORTS),
+      () =>
+        fresh === undefined ? new api.Instance(this.module, NO_IMPORTS) : { exports: fresh() },
       'geometry.evaluation',
       'sync instantiation refused',
     ).andThen(exportsOf)
     if (sync.isOk()) {
       this.x = sync.unwrap()
-      return
+      return true
     }
     void api.instantiate(this.module, NO_IMPORTS).then(
       (instance) => {
@@ -230,6 +270,7 @@ class Binding implements CavalierBinding {
       },
       () => {},
     )
+    return false
   }
 }
 

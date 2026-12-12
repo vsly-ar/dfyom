@@ -37,6 +37,7 @@ import {
   regionUnion,
   type LoopBoolean,
 } from '../regions'
+import { isRegion2dTrap } from '../traps'
 import { nearestIndex } from './nearest'
 import { checkChain, fromWire, region2dError, toWire, type WireLoop } from '../wire'
 import { loadCavalier, loadCavalierSync, type CavalierBinding, type WireOut } from './binding'
@@ -131,7 +132,7 @@ export function createCavalierPort(binding: CavalierBinding): Region2dPort {
     if (first.isOk() || !retryable(first.unwrapErr())) return first
     for (const alt of retryOffsets(region, d)) {
       const r = offsetChecked(region, alt, where)
-      if (r.isOk()) return r
+      if (r.isOk() || isRegion2dTrap(r.unwrapErr())) return r
     }
     const cause = first.unwrapErr()
     const verb = d > 0 ? 'shrinking' : 'growing'
@@ -166,6 +167,7 @@ export function createCavalierPort(binding: CavalierBinding): Region2dPort {
       // arcs it collapses; a growth just past a flat concave arc's radius bridges the region):
       // the same offset in steps of the collapsing radii, exact as offsets compose
       const stepped = offsetStepped(region, d, where)
+      if (stepped.isErr() && isRegion2dTrap(stepped.unwrapErr())) return stepped
       if (stepped.isOk() && offsetProblem(region, stepped.unwrap(), d) === undefined) return stepped
     }
     return problem === undefined ? out : Err(region2dError('resultInvalid', problem, where, { d }))
@@ -270,6 +272,7 @@ export function createCavalierPort(binding: CavalierBinding): Region2dPort {
     pointAt: chainPointAt,
     contains: regionContains,
     distance: closestOnChains,
+    traps: () => binding.traps(),
   }
 }
 
@@ -360,9 +363,12 @@ const ORACLE_TOLERANCE = 1e-3
 /** Oracle samples per result element (inside it: its ends are its neighbours' too). */
 const ORACLE_SAMPLES = [0.25, 0.5, 0.75] as const
 
-/** Failures of the library or its result are retried; refused input is not. */
+/**
+ * Wrong results of the library are retried; refused input is not, and neither is a trap (the
+ * binding already retried it unchanged, traps.ts: a nudged retry would change the result).
+ */
 const retryable = (e: AppError): boolean =>
-  e.issues.some((i) => i.rule === 'resultInvalid' || i.rule === 'kernel')
+  !isRegion2dTrap(e) && e.issues.some((i) => i.rule === 'resultInvalid')
 
 const formatMm = (v: number): string => String(Number(v.toPrecision(6)))
 

@@ -18,7 +18,8 @@ import {
   type Region,
 } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
-import { Ok, type AppResult } from '../../shared/result'
+import { isRegion2dTrap } from '../geometry/2d/traps'
+import { Err, Ok, type AppResult } from '../../shared/result'
 
 /**
  * Smallest corner radius made (mm): a ring whose radius would be smaller keeps its corners, so
@@ -156,7 +157,8 @@ const pieceCounts = (r: Region): string =>
  * for passes whose offcut lies outside their region), at one radius ≤ `target` and the caps of
  * `limit` over its corners. The result keeps every piece and hole, and no corner moves farther
  * than its limit and its radius allow; else the radius is halved (twice), else the region is kept
- * as it is (`radius` 0). A radius under `MIN_CORNER_RADIUS` keeps it too.
+ * as it is (`radius` 0). A radius under `MIN_CORNER_RADIUS` keeps it too. A trap of the 2D
+ * library fails it (never a smaller radius: geometry/2d/traps.ts).
  */
 export function roundCorners(
   port: Region2dPort,
@@ -176,9 +178,15 @@ export function roundCorners(
   for (const r of [r0, r0 / 2, r0 / 4]) {
     if (!(r >= MIN_CORNER_RADIUS)) break
     const first = port.offset(region, grow ? -r : r)
-    if (first.isErr()) continue
+    if (first.isErr()) {
+      if (isRegion2dTrap(first.unwrapErr())) return Err(first.unwrapErr())
+      continue
+    }
     const got = port.offset(first.unwrap(), grow ? r : -r)
-    if (got.isErr()) continue
+    if (got.isErr()) {
+      if (isRegion2dTrap(got.unwrapErr())) return Err(got.unwrapErr())
+      continue
+    }
     const out = got.unwrap()
     if (out.pieces.length !== region.pieces.length || pieceCounts(out) !== counts) continue
     const outLoops = regionLoops(out)

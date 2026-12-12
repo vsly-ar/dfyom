@@ -17,6 +17,7 @@ import {
   type RegionPiece,
 } from '../geometry/2d/model'
 import type { Region2dPort } from '../geometry/2d/port'
+import { isRegion2dTrap } from '../geometry/2d/traps'
 import { segLength, segPoint, segReverse, segSlice, type Seg } from './path'
 
 /** Arcs sweeping less than this become lines (plan-v0.3.md § Arcs in, G2/G3 out). */
@@ -389,8 +390,10 @@ export function deepestPoint(
     const r = port.offset(region, mid)
     // An offset just before the region collapses can come back invalid from the 2D library
     // (T3: "an offset hole lies in no outer loop" on a turned gear); bisect on as if empty, so
-    // `radius` stays a lower bound and the entry only gets more careful.
+    // `radius` stays a lower bound and the entry only gets more careful. A trap is no such
+    // result: it fails the search (geometry/2d/traps.ts).
     if (r.isErr()) {
+      if (isRegion2dTrap(r.unwrapErr())) return Err(r.unwrapErr())
       hi = mid
       continue
     }
