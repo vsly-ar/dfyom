@@ -673,6 +673,17 @@ export interface RunState {
    * after (MPos mm); dropped when the connection closes.
    */
   readonly zeroUndo: { readonly before: XY; readonly after: XY } | undefined
+  /**
+   * Hardening DF620: the last X and/or Y zero this window set, by any path (the Zero buttons, Set
+   * X/Y zero and its probing, the alignment step, the setup change, a quick slot, a restore):
+   * the zeroed axes, the new G54 X/Y (MPos mm) and the plan setup it was set for (undefined: the
+   * run's first setup). `useStockFollowsZero` moves that setup's stock placement.
+   * Doc: docs/modes/stock-placement.md#the-stock-follows-the-zero-df620
+   */
+  readonly zeroed: ZeroedXY | undefined
+  /** DF620: the placement the last zero moved: the chip "Stock moved" and its Undo. */
+  readonly stockMoved: StockMoved | undefined
+  setStockMoved(moved: StockMoved | undefined): void
   /** v0.5 RV5: the plan setup the virtual machine's stock was laid for, in this connection. */
   readonly virtualStockKey: string | undefined
   /** DF143: the probe check of this connection (docs/modes/run-probing.md#probe-check-df143). */
@@ -997,6 +1008,25 @@ export function waitKey(status: RunStatus): string | undefined {
 
 type XY = readonly [number, number]
 
+/** DF620: an X/Y zero set for a plan setup (`RunState.zeroed`). */
+export interface ZeroedXY {
+  readonly seq: number
+  readonly planId: string
+  readonly setupId: string | undefined
+  readonly axes: readonly ('x' | 'y')[]
+  /** G54 X, Y after it (MPos mm). */
+  readonly workZero: XY
+}
+
+/** DF620: a placement the zero moved (`RunState.stockMoved`). */
+export interface StockMoved {
+  readonly planId: string
+  readonly setupId: string
+  readonly axes: readonly ('x' | 'y')[]
+  /** The placement before (undefined: not placed). */
+  readonly before: { readonly x?: number; readonly y?: number } | undefined
+}
+
 /** v0.5 RV4: `run.machine.probe`'s result (docs/modes/run-probing.md#xy-probing-rv4). */
 export interface ProbeRoutineResult {
   readonly cycle: 'edge' | 'corner' | 'centre'
@@ -1104,6 +1134,36 @@ export function createRunStore(
       } finally {
         if (track !== undefined) set(track(undefined))
       }
+    }
+    /**
+     * DF620: after a `run.workZero.set` of this window, its X/Y part for the stock placement
+     * (`zeroed`): for the setup change's setup while that prompt is open, else the run job's
+     * setup of the chosen plan, else the chosen setup. Not for a gCode file or manual control.
+     */
+    const zeroSet = (r: CallReply, axes: readonly string[]): void => {
+      if (!r.ok) return
+      const xy = (['x', 'y'] as const).filter((a) => axes.includes(a))
+      const g54 = (r.value as { workZero?: readonly number[] } | undefined)?.workZero
+      const s = get()
+      const planId = s.planId
+      if (xy.length === 0 || g54 === undefined || s.file !== undefined) return
+      if (planId === undefined || planId === NO_PLAN) return
+      const job = activeJob(s.status)
+      const setupId =
+        s.setupChangeOpen && s.setupChange !== undefined
+          ? s.setupChange
+          : job?.plan !== undefined && job.plan.planId === planId
+            ? job.plan.setupId
+            : s.setupId
+      set({
+        zeroed: {
+          seq: (s.zeroed?.seq ?? 0) + 1,
+          planId,
+          setupId,
+          axes: xy,
+          workZero: [g54[0]!, g54[1]!],
+        },
+      })
     }
     const waitJob = async (jobId: string): Promise<JobInfo | undefined> => {
       // job.wait caps one wait at MAX_WAIT_SECONDS (300); a run job can last hours, so wait again
@@ -1315,6 +1375,9 @@ export function createRunStore(
       bedMapOpen: false,
       followSurface: undefined,
       zeroUndo: undefined,
+      zeroed: undefined,
+      stockMoved: undefined,
+      setStockMoved: (stockMoved) => set({ stockMoved }),
       virtualStockKey: undefined,
       probeCheck: NO_PROBE_CHECK,
       setProbeKind: (kind) => {
@@ -1849,7 +1912,9 @@ export function createRunStore(
         // keep a refusal of the start (e.g. at the travel edge) visible
         void call('run.machine.jogCancel', {}, { keepError: true })
       },
-      setWorkZero: async (axes) => void (await call('run.workZero.set', { axes: [...axes] })),
+      async setWorkZero(axes) {
+        zeroSet(await call('run.workZero.set', { axes: [...axes] }), axes)
+      },
       spindle: async (on, rpm) =>
         void (await call('run.machine.spindle', on ? { on, rpm } : { on: false })),
       probeZ: (plateThickness) =>
@@ -1940,7 +2005,7 @@ export function createRunStore(
       async restoreWorkZero(g54) {
         const p = get().status.mpos
         const values = [p[0] - g54[0], p[1] - g54[1], p[2] - g54[2]]
-        await call('run.workZero.set', { axes: ['x', 'y', 'z'], values })
+        zeroSet(await call('run.workZero.set', { axes: ['x', 'y', 'z'], values }), ['x', 'y'])
       },
       setXyZeroOpen: (xyZeroOpen) => set({ xyZeroOpen }),
       revealSimulationTab: () =>
@@ -2040,6 +2105,7 @@ export function createRunStore(
         const r = await call('run.workZero.set', { axes, values })
         if (!r.ok) return false
         set({ zeroUndo: { before, after } })
+        zeroSet(r, axes)
         return true
       },
       async undoXyZero() {
@@ -2049,6 +2115,7 @@ export function createRunStore(
         const values = [s.mpos[0] - u.before[0], s.mpos[1] - u.before[1], s.wpos[2]]
         const r = await call('run.workZero.set', { axes: ['x', 'y'], values })
         if (r.ok) set({ zeroUndo: undefined })
+        zeroSet(r, ['x', 'y'])
       },
       async layVirtualStock(key, stock) {
         if (get().virtualStockKey === key) return
@@ -2063,7 +2130,7 @@ export function createRunStore(
         )),
       async setWorkZeroAt(x, y) {
         const z = get().status.wpos[2]
-        await call('run.workZero.set', { axes: ['x', 'y'], values: [x, y, z] })
+        zeroSet(await call('run.workZero.set', { axes: ['x', 'y'], values: [x, y, z] }), ['x', 'y'])
       },
       override: async (change) => void (await call('run.override.set', change)),
       reset: async () => void (await call('run.machine.reset')),

@@ -2,7 +2,14 @@
 // and the travel's min ends (default build, forced origin), and the drift from the plan.
 // Doc: docs/modes/stock-placement.md#how-it-is-set
 import { describe, expect, it } from 'vitest'
-import { placementDrift, stockCorner, type StockCornerStatus } from './stock-corner'
+import {
+  cornerAt,
+  followedPlacement,
+  placementDrift,
+  stockCorner,
+  travelMins,
+  type StockCornerStatus,
+} from './stock-corner'
 
 const status = (over: Partial<StockCornerStatus> = {}): StockCornerStatus => ({
   connection: { state: 'open' },
@@ -43,5 +50,22 @@ describe('placementDrift', () => {
     expect(placementDrift({ x: 22.4, y: 41 }, { x: 22.8, y: 42 })).toEqual([{ axis: 'y', by: -1 }])
     expect(placementDrift({ x: 23.3, y: 41 }, { x: 22.8 })).toEqual([])
     expect(placementDrift({ x: 0, y: 0 }, undefined)).toEqual([])
+  })
+})
+
+describe('followedPlacement and cornerAt (DF620)', () => {
+  it('the zeroed axes take the corner, the other keeps its value or stays absent', () => {
+    const c = { x: 22.8, y: 50 }
+    expect(followedPlacement(c, ['x'], undefined)).toEqual({ x: 22.8 })
+    expect(followedPlacement(c, ['y'], { x: 10 })).toEqual({ x: 10, y: 50 })
+    expect(followedPlacement(c, ['x', 'y'], { x: 10, y: 3 })).toEqual(c)
+  })
+
+  it('is G54 − zero − travelMin, a forced-origin axis measured from 0 (DF174)', () => {
+    expect(cornerAt([-277.2, -150], [0, 0], [-300, -200])).toEqual({ x: 22.8, y: 50 })
+    expect(cornerAt([-277.2, -150], [10, 5], [-300, -200])).toEqual({ x: 12.8, y: 45 })
+    const forced = { travel: [300, 200, 80] as const, homingMask: 1, forcedOrigin: true }
+    expect(travelMins(forced)).toEqual([0, -200])
+    expect(cornerAt([40, -150], [0, 0], travelMins(forced))).toEqual({ x: 40, y: 50 })
   })
 })

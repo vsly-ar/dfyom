@@ -8,6 +8,7 @@
 // setup's by its number and name (`laterSetupErrors`, `LaterSetupChecks`), so a plan that can't
 // finish is known before setup 1 is cut; the setup change gates its Start on its own errors, and
 // a run refused for a plan error lists them (`PlanErrorsList`).
+// Hardening DF622: the findings are read again after a toolpath job too (the toolpath checks).
 // Doc: docs/modes/run.md#plan-checks-before-a-run-df292
 import { useEffect, useState } from 'react'
 import type { PlanWarning } from '../../../../core/plan/checks'
@@ -86,16 +87,29 @@ export function setupFindings(
     .sort((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'))
 }
 
-/** The plan's findings while `open` (re-read at each revision); undefined while reading. */
+/**
+ * The plan's findings while `open` (re-read at each revision and, hardening DF622, after each
+ * finished toolpath job: the reach and travel checks read the current toolpaths, which change
+ * without a revision); undefined while reading.
+ */
 export function usePlanFindings(
   planId: string | undefined,
   open: boolean,
 ): readonly PlanWarning[] | undefined {
-  const { bridge } = useShell()
+  const { bridge, replica: events } = useShell()
   const replica = useReplica()
   const revision = replica.status === 'open' ? `${replica.key}:${replica.revision}` : ''
   const [read, setRead] = useState<{ key: string; warnings: readonly PlanWarning[] }>()
-  const key = `${planId ?? ''}|${revision}`
+  const [generated, setGenerated] = useState(0)
+  useEffect(
+    () =>
+      events.onEvent((e) => {
+        if (e.type === 'job' && e.name === 'plan.toolpath.generate' && e.state === 'finished')
+          setGenerated((n) => n + 1)
+      }),
+    [events],
+  )
+  const key = `${planId ?? ''}|${revision}|${generated}`
   useEffect(() => {
     if (!open || planId === undefined) return
     let live = true

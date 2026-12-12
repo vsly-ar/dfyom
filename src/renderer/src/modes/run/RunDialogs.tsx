@@ -91,6 +91,7 @@ import { AllCutOffer, useRunCutMarks } from './CutMarks'
 import { withToolName } from './ToolName'
 import { useZeroAtStockCorner } from './sim-zero'
 import { simulationMessages } from '../../messages/simulation'
+import { useStockFollowsZero } from './useStockFollowsZero'
 import styles from './Run.module.css'
 
 export function RunDialogs(): React.JSX.Element {
@@ -103,6 +104,8 @@ export function RunDialogs(): React.JSX.Element {
   const hasDoc = doc !== undefined
   // DF135 C2: a real run's finished operations marked already cut (cut-state.md#marking)
   useRunCutMarks(doc)
+  // DF620: X/Y zero moves the setup's stock placement, then the toolpaths are generated again
+  useStockFollowsZero()
   useEffect(() => {
     if (hasDoc && !running && store.getState().file !== undefined) store.getState().closeFile()
   }, [hasDoc, running, store])

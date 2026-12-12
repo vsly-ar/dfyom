@@ -5,11 +5,18 @@
  * the setup's work zero, so the stock corner sits at `G54 − zero` and
  * `placement = G54 − zero − travelMin` (`travelMin`: envelope.ts `travelRange`, `−travel` or 0 on
  * a forced-origin axis homing to −).
- * Doc: docs/modes/stock-placement.md#how-it-is-set, #ui-sketch
+ * Hardening DF620: `followedPlacement`, the placement after X and/or Y zero is set (only those
+ * axes change); the zero is measured as the placement checks measure it (`cornerZero`: a tilted
+ * setup's from the posed stock's low side, `placementZero`).
+ * Doc: docs/modes/stock-placement.md#how-it-is-set, #ui-sketch, #the-stock-follows-the-zero-df620
  *
  * Pure. Headless.
  */
-import type { PlacementDTO } from '../plan/plan.dto'
+import type { Region2dPort } from '../geometry/2d/port'
+import { setupZero } from '../plan/alignment'
+import type { LoadedPlan } from '../plan/plan'
+import type { PlacementDTO, SetupDTO } from '../plan/plan.dto'
+import { placementZero } from '../plan/tiling'
 import { travelRange, type TravelFrame } from './grbl/envelope'
 
 /** The stock corner from the travel's left (`x`) and front (`y`) ends, mm. */
@@ -33,6 +40,34 @@ export interface StockCornerStatus {
 const r3 = (v: number): number => Math.round(v * 1000) / 1000 || 0
 
 /**
+ * DF620: the setup's work zero (setup frame, mm) from the corner the placement measures to: the
+ * up face's front-left corner, a tilted setup's posed stock's low side (`placementZero`), so the
+ * corner Run measures is the one Plan's reach checks use.
+ */
+export function cornerZero(
+  plan: LoadedPlan,
+  setup: SetupDTO,
+  port?: Region2dPort,
+): [number, number] {
+  const z = placementZero(plan, setup, setupZero(plan, setup, port))
+  return [z[0], z[1]]
+}
+
+/** The travel's left (X) and front (Y) ends in machine coordinates (`travelRange`'s minimum). */
+export function travelMins(env: TravelFrame): [number, number] {
+  return [travelRange(env, 0)[0], travelRange(env, 1)[0]]
+}
+
+/** The stock corner of a work zero `zero` at G54 `g54` (X, Y): `G54 − zero − travelMin`. */
+export function cornerAt(
+  g54: readonly [number, number],
+  zero: readonly [number, number],
+  travelMin: readonly [number, number],
+): StockCorner {
+  return { x: r3(g54[0] - zero[0] - travelMin[0]), y: r3(g54[1] - zero[1] - travelMin[1]) }
+}
+
+/**
  * The stock corner of a setup whose work zero lies at `zero` (setup frame, mm) once X/Y zero is
  * set: connected, homed (the machine position is known), the envelope reported and G54 X or Y
  * moved off the home corner's 0. Undefined otherwise. Rounded to 0.001 mm.
@@ -45,10 +80,24 @@ export function stockCorner(
   if (status.connection.state !== 'open' || !status.homed || env === undefined) return undefined
   const [gx, gy] = status.workZero
   if (gx === 0 && gy === 0) return undefined
-  return {
-    x: r3(gx - zero[0] - travelRange(env, 0)[0]),
-    y: r3(gy - zero[1] - travelRange(env, 1)[0]),
+  return cornerAt([gx, gy], zero, travelMins(env))
+}
+
+/**
+ * DF620: the placement once `axes` were zeroed with the stock corner at `corner`: those axes take
+ * the corner's value, the other keeps `current` (absent stays absent).
+ */
+export function followedPlacement(
+  corner: StockCorner,
+  axes: readonly ('x' | 'y')[],
+  current: PlacementDTO | undefined,
+): PlacementDTO {
+  const next: { x?: number; y?: number } = {}
+  for (const axis of ['x', 'y'] as const) {
+    const v = axes.includes(axis) ? corner[axis] : current?.[axis]
+    if (v !== undefined) next[axis] = v
   }
+  return next
 }
 
 /** One placed axis whose stock sits more than the tolerance off the planned placement. */

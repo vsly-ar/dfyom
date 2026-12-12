@@ -2053,7 +2053,14 @@ export const runMessages = {
       at: "The stock's zero corner on the machine, measured from the travel's left and front ends, against the setup's planned placement.",
       notEditable: 'The plan is not editable: the comparison only.',
       tileCopy: "A tile copy follows tile 1's placement: save it on tile 1.",
+      /** DF620: the chip after X/Y zero moved the placement. */
+      moved: (axes: string) =>
+        `Setting ${axes} zero moved the setup's stock placement in the plan to this corner; the toolpaths and plan checks were updated, so a cut past the travel shows here before Start.`,
     },
+    /** DF620: the placement followed the zero (chip, Undo restores the previous placement). */
+    movedShort: 'Stock moved',
+    undoMove: 'Undo',
+    undoMoveLine: 'Restore the previous placement',
   },
 
   /**

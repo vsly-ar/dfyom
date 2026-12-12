@@ -74,7 +74,8 @@ import {
 } from './host/protocol'
 import { overrideCap, overrideLimits } from './override'
 import { closedStatus, RunStatusSchema, type MachineService, type RunStatus } from './service'
-import { stockCorner, type StockCorner } from './stock-corner'
+import { cornerZero, stockCorner, type StockCorner } from './stock-corner'
+import { placeFromZero } from './place-from-zero'
 import { runAlignGoto, runAlignTick } from './align-commands'
 import { DEFAULT_BAUD, SerialPortInfoSchema } from './serial'
 import { settingsCheck, SettingsCheckSchema } from './settings-check'
@@ -994,7 +995,7 @@ function setupStockCorner(
   const setup = plan.setups.find((s) => s.id === which.setupId)
   return setup === undefined
     ? undefined
-    : stockCorner(status, setupZero(plan, setup, ctx.services.region2d))
+    : stockCorner(status, cornerZero(plan, setup, ctx.services.region2d))
 }
 
 /**
@@ -2018,6 +2019,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runOverrideSet,
   runAlignGoto,
   runAlignTick,
+  placeFromZero,
   runJobStart,
   runJobCheck,
   runJobContinue,

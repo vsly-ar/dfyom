@@ -22,6 +22,7 @@ import {
 } from '../library/library.fixture'
 import { PLAN_COMMANDS } from './commands'
 import type { PlanDTO } from './plan.dto'
+import type { UnitSystem } from '../project/document'
 
 const ui = uiSource()
 
@@ -83,9 +84,10 @@ export interface PlanSetup extends DesignSetup {
 }
 
 export async function planSetup(
-  opts: { part?: boolean; services?: Partial<Services>; stock?: object } = {},
+  opts: { part?: boolean; services?: Partial<Services>; stock?: object; units?: UnitSystem } = {},
 ): Promise<PlanSetup> {
   const s = await designSetup({
+    ...(opts.units === undefined ? {} : { units: opts.units }),
     ...(opts.services === undefined ? {} : { services: opts.services }),
     ...(opts.stock === undefined ? {} : { stock: opts.stock }),
   })
