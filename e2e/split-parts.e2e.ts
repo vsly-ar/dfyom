@@ -433,8 +433,9 @@ test('edge chamfer: Chamfer on the enclosure outline from its row menu, planned 
   await expect(outline).toBeVisible()
   await outline.click({ button: 'right' })
   await page.getByRole('menu').getByRole('menuitem', { name: 'Chamfer' }).click()
+  // EB2: an edge break of the outline
   await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
-  await expect(inspector.getByRole('combobox', { name: 'Edge' })).toContainText('Profile 1')
+  await expect(inspector.getByRole('list', { name: 'Edges' })).toContainText('Profile 1')
   const width = inspector.getByLabel('Width', { exact: true }).and(inspector.locator('input'))
   await width.fill('1.5')
   await width.press('Enter')
@@ -444,7 +445,7 @@ test('edge chamfer: Chamfer on the enclosure outline from its row menu, planned 
   const start = page.getByRole('dialog', { name: 'Plan the part' })
   await start.getByRole('button', { name: 'Create plan' }).click()
   await expect(start).toBeHidden()
-  const planned = navigator.getByRole('button', { name: /^Chamfer 1\s*Chamfer 6/ })
+  const planned = navigator.getByRole('button', { name: /^Chamfer 1 · 1 edge\s*Chamfer 6/ })
   await expect(planned).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
@@ -455,7 +456,7 @@ test('edge chamfer: Chamfer on the enclosure outline from its row menu, planned 
       plan: { setups: { operations: { id: string; designOperationIds: string[] }[] }[] }
     }>('plan.get', { planId: plans[0]!.id })
   ).plan.setups.flatMap((s) => s.operations)
-  const op = ops.find((o) => o.designOperationIds.includes('chamfer1'))!
+  const op = ops.find((o) => o.designOperationIds.includes('edgeBreak1_edge1'))!
   const tp = await call<{ toolpath: { passes: { moves: { kind: string; to: number[] }[] }[] } }>(
     'plan.toolpath.get',
     { planId: plans[0]!.id, planOperationId: op.id },

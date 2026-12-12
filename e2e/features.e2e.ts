@@ -5,7 +5,7 @@
 // marker in the viewport, the instance inspector) with Source and Clones groups under the Clones
 // row; the hole inspector (U2) sets type and fastener, draws the section and offers the
 // custom-size fix and a stepped countersink (F7); its On select names surfaces without ids (DF43,
-// render df43-hole-on). Task U4: Add → Chamfer on a drilling opens the chamfer inspector (Edge,
+// render df43-hole-on). Task U4: a plain chamfer on a drilling opens the chamfer inspector (Edge,
 // Width, Depth, Angle, the read-only Diameter and the section, D45). Windows stay hidden
 // (app.fixture.ts). With DFYOM_RENDERS=1 it also writes the light and dark review renders to
 // design/features/renders/ (ui.md § Features (v0.4), visuals reviewed in L2).
@@ -161,7 +161,10 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   await navigator.getByRole('button', { name: 'Add', exact: true }).click()
   const menu = page.getByRole('menu')
   await expect(menu.getByRole('group', { name: 'Operations' })).toBeVisible()
-  await expect(menu.getByRole('menuitem', { name: 'Chamfer' })).toHaveCount(0)
+  // EB2: Chamfer is an Add item again, an edge break (Features)
+  await expect(
+    menu.getByRole('group', { name: 'Features' }).getByRole('menuitem', { name: /^Chamfer/ }),
+  ).toHaveCount(1)
   // DF18: a hovered item shows its one-line description beside it
   const boltHole = menu
     .getByRole('group', { name: 'Features' })
@@ -443,13 +446,19 @@ test('chamfer: add a drilling, add a chamfer from Add, edit it in its inspector 
   await navigator.getByRole('button', { name: 'Add drilling' }).click()
   await expect(inspector.getByRole('heading', { name: 'Drilling 1' })).toBeVisible()
 
-  // ── the drilling row's menu → Chamfer (DF16: Shift+F10 on the focused row) ───────────────
-  await navigator.getByRole('button', { name: /^Drilling 1/ }).focus()
-  await page.keyboard.press('Shift+F10')
-  const item = page
-    .getByRole('menu', { name: 'Actions for Drilling 1' })
-    .getByRole('menuitem', { name: 'Chamfer' })
-  await item.click()
+  // ── a plain chamfer on the drilling (EB2: the row menu's Chamfer adds an edge break,
+  // e2e/edge-breaks.e2e.ts; the plain chamfer comes from the command and is selected) ─────────
+  await page.evaluate(async () => {
+    const api = (
+      globalThis as unknown as {
+        dfyom: { call(n: string, a: object): Promise<{ ok: boolean; value?: unknown }> }
+      }
+    ).dfyom
+    const r = await api.call('design.part.list', {})
+    const partId = (r.value as { parts: { id: string }[] }).parts[0]!.id
+    await api.call('design.chamfer.add', { partId, edgeOf: 'drill1' })
+  })
+  await navigator.getByRole('button', { name: /^Chamfer 1/ }).click()
   await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
   await expect(inspector.getByRole('combobox', { name: 'Edge' })).toContainText('Drilling 1 · Ø')
   await expect(inspector.getByRole('img', { name: /^Section: chamfer 0\.5 mm wide/ })).toBeVisible()
