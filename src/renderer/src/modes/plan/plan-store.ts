@@ -34,6 +34,23 @@ export interface ZRefCandidateView {
   readonly area: number
   readonly small: boolean
   readonly top: boolean
+  /** DF670: the touch plate lies across cut holes at the spot. */
+  readonly bridged?: boolean
+}
+
+/**
+ * DF670: a surface the user may pick and confirm when no surface qualifies, with its flat patch
+ * (setup WCS, mm): a spot outside it lies over a cut. docs/modes/z-reference.md#bridged-touch-off-df670
+ */
+export interface ZRefPickableView {
+  readonly surface: string
+  readonly label: string
+  readonly level: number
+  readonly at: readonly [number, number]
+  readonly area: number
+  readonly top: boolean
+  readonly eligible: boolean
+  readonly patch: readonly ZRefPolygonView[]
 }
 
 /** A tool run's Z reference (DF69): docs/modes/z-reference.md#implementation-notes-df69. */
@@ -41,8 +58,17 @@ export interface ZRefRunView {
   readonly setupId: string
   readonly planOperationId: string
   readonly toolNumber: number
-  readonly zRef: (ZRefCandidateView & { readonly chosen: boolean; readonly rule: string }) | null
+  readonly zRef:
+    | (ZRefCandidateView & {
+        readonly chosen: boolean
+        readonly rule: string
+        /** DF670: confirmed by the user although the checks reject it. */
+        readonly manual?: boolean
+      })
+    | null
   readonly candidates: readonly ZRefCandidateView[]
+  /** DF670: surfaces to pick and confirm; only with a Z reference error or a confirmed choice. */
+  readonly pickable?: readonly ZRefPickableView[]
   /** The reference's flat patch and spot area for the viewport (setup WCS, mm); null without one. */
   readonly outline?: ZRefOutlineView | null
 }

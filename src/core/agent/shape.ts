@@ -593,6 +593,8 @@ export class ResultShaper {
                         level: length(z['level'] as number),
                         at: at === undefined ? null : [length(at[0]), length(at[1])],
                         chosen: z['chosen'],
+                        // DF670: a surface the user confirmed against the rules
+                        ...(z['manual'] === true ? { manual: true } : {}),
                         candidates: zRefCandidatesOf.get(r.operations[0]!.id) ?? [],
                       },
               }),
@@ -926,7 +928,17 @@ function withFindingNext(value: unknown): unknown {
           zRefs: value['zRefs'].map((r: unknown) => {
             if (!isObj(r)) return r
             const { outline: _, ...rest } = r
-            return rest
+            // DF670: the pickable surfaces without their viewport patch
+            return Array.isArray(rest['pickable'])
+              ? {
+                  ...rest,
+                  pickable: rest['pickable'].map((p: unknown) => {
+                    if (!isObj(p)) return p
+                    const { patch: _patch, ...kept } = p
+                    return kept
+                  }),
+                }
+              : rest
           }),
         }
       : {}),

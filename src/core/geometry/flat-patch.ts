@@ -435,6 +435,20 @@ export function touchOffSpot(
 ): TouchSpot | undefined {
   const eroded = erodedPatch(port, patch, clearance)
   if (eroded === undefined) return undefined
+  return spotInArea(port, eroded, clearance, grid, frame)
+}
+
+/**
+ * The grid point of `eroded` (a spot area: a patch already eroded by `clearance`) farthest from
+ * its boundary, as `touchOffSpot`. Undefined when no grid point lies in it.
+ */
+export function spotInArea(
+  port: Region2dPort,
+  eroded: Region,
+  clearance: number,
+  grid: number,
+  frame: SpotFrame = IDENTITY,
+): TouchSpot | undefined {
   const loops = regionLoops(eroded)
   const b = chainBounds(loops.flatMap((l) => l.elements))
   if (b === undefined) return undefined
@@ -565,4 +579,67 @@ export function patchPolygons(region: Region, frame: SpotFrame = IDENTITY): Patc
     outer: loopPoints(p.outer, frame.toWcs),
     holes: p.holes.map((h) => loopPoints(h, frame.toWcs)),
   }))
+}
+
+/**
+ * Hardening DF670: the patch with its small cuts bridged: every hole of a piece (a cut lower inside
+ * it: a drilled hole, a counterbore, a small pocket) whose box is at most `limit` mm across is
+ * filled, with the islands inside it. A touch plate at least twice that size lies across such a
+ * hole on the material around it. Undefined when no hole is that small (nothing to bridge).
+ * Doc: docs/modes/z-reference.md#bridged-touch-off-df670
+ */
+export function bridgedPatch(patch: Region, limit: number): Region | undefined {
+  const small = (l: Loop): Bounds2 | undefined => {
+    const b = chainBounds(l.elements)
+    return b !== undefined &&
+      b.max[0] - b.min[0] <= limit + EPSILON &&
+      b.max[1] - b.min[1] <= limit + EPSILON
+      ? b
+      : undefined
+  }
+  const filled: Bounds2[] = []
+  const pieces = patch.pieces.map((p) => {
+    const holes = p.holes.filter((h) => {
+      const b = small(h)
+      if (b !== undefined) filled.push(b)
+      return b === undefined
+    })
+    return holes.length === p.holes.length ? p : { ...p, holes }
+  })
+  if (filled.length === 0) return undefined
+  const within = (b: Bounds2, f: Bounds2) =>
+    b.min[0] >= f.min[0] - EPSILON &&
+    b.min[1] >= f.min[1] - EPSILON &&
+    b.max[0] <= f.max[0] + EPSILON &&
+    b.max[1] <= f.max[1] + EPSILON
+  return {
+    pieces: pieces.filter((p) => {
+      const b = chainBounds(p.outer.elements)
+      return b === undefined || !filled.some((f) => within(b, f))
+    }),
+  }
+}
+
+/**
+ * Hardening DF670: the share (0…1) of a disc of `radius` around the WCS point `at` that `patch`
+ * covers: how much of a round touch plate there rests on material at the surface's level.
+ */
+export function solidShare(
+  port: Region2dPort,
+  patch: Region,
+  at: Vec2,
+  radius: number,
+  frame: SpotFrame = IDENTITY,
+): number {
+  if (radius <= 0) return port.contains(patch, frame.fromWcs(at)) ? 1 : 0
+  const c = frame.fromWcs(at)
+  const a: Vec2 = [c[0] + radius, c[1]]
+  const disc: Region = { pieces: [{ outer: { elements: [arc(a, a, c, true)] }, holes: [] }] }
+  const under = port.intersect(patch, disc).mapOr(EMPTY_REGION, (r) => r)
+  return regionArea(under) / (Math.PI * radius * radius)
+}
+
+/** The patch with every hole filled: the surface's outline, for a spot the user confirmed (DF670). */
+export function filledPatch(patch: Region): Region {
+  return { pieces: patch.pieces.map((p) => ({ ...p, holes: [] })) }
 }

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { chainBounds, regionArea, regionLoops, type Region } from './2d/model'
 import { nodeRegion2d } from './2d/testing/node-wasm'
-import { spotFits, spotIndex, touchOffSpot } from './flat-patch'
+import { bridgedPatch, solidShare, spotFits, spotIndex, touchOffSpot } from './flat-patch'
 import { rectangle } from './through-depth'
 
 const port = nodeRegion2d()
@@ -63,6 +63,48 @@ describe('spotFits', () => {
   it('accepts points of the eroded patch only', () => {
     expect(spotFits(port, rectangle(100, 60), 4, [10, 10])).toBe(true)
     expect(spotFits(port, rectangle(100, 60), 4, [2, 10])).toBe(false)
+  })
+})
+
+// DF670: a touch plate lies across holes smaller than half of it
+// Spec: docs/modes/z-reference.md#bridged-touch-off-df670
+describe('bridgedPatch and solidShare (DF670)', () => {
+  /** A 99 × 54 face with Ø `d` holes on a `pitch` grid starting at `pitch / 2`. */
+  const drilled = (d: number, pitch: number): Region => {
+    const holes: Region['pieces'][number][] = []
+    for (let x = pitch / 2; x < 99; x += pitch)
+      for (let y = pitch / 2; y < 54; y += pitch) holes.push(circleRegion([x, y], d / 2).pieces[0]!)
+    return port.difference(rectangle(99, 54), { pieces: holes }).unwrap()
+  }
+
+  it('fills M5/M6 holes (Ø6) for a 25 mm plate, so its spot area comes back', () => {
+    const patch = drilled(6, 9)
+    // no spot clear of every hole for a Ø6 tool + 1 mm
+    expect(touchOffSpot(port, patch, 4, 1)).toBeUndefined()
+    const filled = bridgedPatch(patch, 12.5)!
+    expect(filled.pieces).toHaveLength(1)
+    expect(filled.pieces[0]!.holes).toHaveLength(0)
+    expect(regionArea(filled)).toBeCloseTo(99 * 54, 3)
+    // the plate's footprint at a cell corner rests mostly on material (1 − π·3² / 9²)
+    const share = solidShare(port, patch, [54, 27], 12.5)
+    expect(share).toBeGreaterThan(0.5)
+    expect(share).toBeLessThan(0.9)
+  })
+
+  it('keeps a pocket larger than half the plate: nothing to bridge', () => {
+    const patch = port.difference(rectangle(100, 60), rectangleAt(30, 20, 40, 20)).unwrap()
+    expect(bridgedPatch(patch, 12.5)).toBeUndefined()
+    // a small hole beside it is filled, the pocket stays
+    const both = port.difference(patch, circleRegion([10, 10], 3)).unwrap()
+    const filled = bridgedPatch(both, 12.5)!
+    expect(filled.pieces[0]!.holes).toHaveLength(1)
+    expect(regionArea(filled)).toBeCloseTo(6000 - 800, 3)
+  })
+
+  it('a solid face carries the whole plate; a spot over a hole less', () => {
+    expect(solidShare(port, rectangle(100, 60), [50, 30], 10)).toBeCloseTo(1, 2)
+    const holed = port.difference(rectangle(100, 60), circleRegion([50, 30], 5)).unwrap()
+    expect(solidShare(port, holed, [50, 30], 10)).toBeCloseTo(0.75, 2)
   })
 })
 
