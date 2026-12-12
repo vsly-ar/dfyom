@@ -5,15 +5,20 @@
 // scratch's cut, capped at the preset), checks the `outline` quick cut 0.2 s after a change and
 // previews it in the 3D view, shows the summary as labels and chips (groove, start corner, Z0
 // below the stock top), Scratch runs it and offers Scratch again; no tool: Scratch waits; axe.
+// SO6: Trace first jogs along the scratch's loop at the trace height (the start corner, each
+// corner, back); with the setup's stock map the check and the start take it (Follow the surface
+// map, on for a complete map; unticked: none), the Surface row says what it followed or "No map".
 // Spec: docs/plans/proposal-scratch-outline.md#the-scratch-dialog
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { flat6, planSetup } from '../../../../core/plan/plan.fixture'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
+import type { HeightMap } from '../../../../core/post/height-map'
 import { quickCutProgram, type QuickCutSpecInput } from '../../../../core/run/quick-cuts'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import type { CallReply } from '../../../../shared/preload-api'
+import { DEFAULT_SETTINGS, type SurfaceMapRecord } from '../../../../shared/settings'
 import { expectOk } from '../../../../shared/testing/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -27,7 +32,8 @@ type V3 = [number, number, number]
 
 async function renderRun(opts: { zero?: boolean } = {}) {
   const s = await planSetup()
-  await s.create()
+  const planId = await s.create()
+  const setupId = s.plan(planId).setups[0]!.id
   const bridge = createFakeBridge()
   bridge.bind(s.d)
   let status: RunStatus = closedStatus()
@@ -54,8 +60,17 @@ async function renderRun(opts: { zero?: boolean } = {}) {
     return ok({ jobId: 'home-1' })
   })
   // the check: the real program and its summary; the travel checked
+  // SO6: jogs arrive at once (the trace's steps)
+  bridge.handle('run.machine.jog', (args) => {
+    at([...(args as { to: V3 }).to] as V3)
+    return ok({})
+  })
   bridge.handle('run.quickCut.check', (args) => {
-    const r = quickCutProgram((args as { cut: QuickCutSpecInput }).cut, { generator: 'test' })
+    const a = args as { cut: QuickCutSpecInput; surfaceMap?: HeightMap & { maxRange?: number } }
+    const r = quickCutProgram(a.cut, {
+      generator: 'test',
+      ...(a.surfaceMap === undefined ? {} : { heightMap: { map: a.surfaceMap } }),
+    })
     if (r.isErr()) return { ok: false, error: r.unwrapErr().toJSON() } as CallReply
     const p = r.unwrap()
     return ok({
@@ -85,7 +100,26 @@ async function renderRun(opts: { zero?: boolean } = {}) {
   await screen.findByRole('group', { name: 'Machine' })
   await r.user.click(within(nav()).getByRole('button', { name: 'Home' }))
   await within(screen.getByRole('group', { name: 'Machine' })).findByText('Idle')
-  return { ...r, s, nav, dock, at, push, callsOf, store: () => runStoreOf(bridge) }
+  /** SO6: a stock map of the setup in app settings. */
+  const withMap = (record: SurfaceMapRecord) =>
+    act(() =>
+      bridge.emitSettings({
+        ...DEFAULT_SETTINGS,
+        surfaceMaps: { [`${planId}/${setupId}`]: record },
+      }),
+    )
+  return {
+    ...r,
+    s,
+    setupId,
+    nav,
+    dock,
+    at,
+    push,
+    callsOf,
+    withMap,
+    store: () => runStoreOf(bridge),
+  }
 }
 
 const dialog = () => screen.getByRole('dialog', { name: 'Scratch outline' })
@@ -165,5 +199,82 @@ describe('Scratch outline dialog (SO4)', () => {
     expect(scratch).toHaveAccessibleDescription('Choose the tool in the spindle first.')
     await t.user.type(within(d).getByRole('textbox', { name: 'Tool Ø' }), '3')
     await waitFor(() => expect(lastCut(t)?.tool.diameter).toBe(3))
+  })
+})
+
+/** A 5 × 4 map over the 100 × 60 stock, tilted 0.3 mm along X, taken at the live G54. */
+const MAP: SurfaceMapRecord = {
+  date: '2026-12-12T10:00:00.000Z',
+  probe: 'touchPlate',
+  margin: 5,
+  setupId: '',
+  origin: [5, 5],
+  spacing: [22.5, 50 / 3],
+  cols: 5,
+  rows: 4,
+  z: Array.from({ length: 20 }, (_, i) => 0.3 * (((i % 5) * 22.5 + 5) / 100)),
+  workZero: [-250, -150],
+}
+
+describe('Scratch outline dialog: Trace first and the surface map (SO6)', () => {
+  it('Trace first jogs to the start corner and around the scratch loop at the trace height', async () => {
+    const t = await renderRun()
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Scratch outline…' }))
+    const d = dialog()
+    await waitFor(() => expect(lastCut(t)).toBeDefined())
+    const trace = within(d).getByRole('button', { name: 'Trace first' })
+    await waitFor(() => expect(trace).toBeEnabled())
+    await t.user.click(trace)
+    expect(await within(d).findByText('Traced')).toBeVisible()
+    const jogs = t.callsOf('run.machine.jog') as { to: V3 }[]
+    const xy = jogs.map((j) => [j.to[0] + 250, j.to[1] + 150])
+    const r = 4
+    // the approach: up (X/Y unchanged), then over the start corner; around and back to it
+    expect(xy.slice(-5)).toEqual([
+      [r, r],
+      [100 - r, r],
+      [100 - r, 60 - r],
+      [r, 60 - r],
+      [r, r],
+    ])
+    const z = jogs.at(-1)!.to[2]
+    // above the stock top (Z0 at machine Z −80), at least the 2 mm minimum
+    expect(z).toBeGreaterThanOrEqual(-80 + 2)
+    expect(jogs.slice(-5).every((j) => j.to[2] === z)).toBe(true)
+    // no cut: the program was not started
+    expect(t.callsOf('run.quickCut.start')).toHaveLength(0)
+    await expectNoAxeViolations(t.container)
+  })
+
+  it('no stock map: the Surface row says so, nothing sent', async () => {
+    const t = await renderRun()
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Scratch outline…' }))
+    expect(await within(dialog()).findByText('No map')).toBeVisible()
+    expect(within(dialog()).queryByRole('checkbox', { name: 'Follow the surface map' })).toBeNull()
+    expect(t.callsOf('run.quickCut.check').at(-1)).not.toHaveProperty('surfaceMap')
+  })
+
+  it('a stock map: followed by the check and the start, the Surface row with its |dz|; unticked: none', async () => {
+    const t = await renderRun()
+    t.withMap({ ...MAP, setupId: t.setupId })
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Scratch outline…' }))
+    const d = dialog()
+    const box = await within(d).findByRole('checkbox', { name: 'Follow the surface map' })
+    expect(box).toBeChecked()
+    await waitFor(() =>
+      expect(t.callsOf('run.quickCut.check').at(-1)).toHaveProperty('surfaceMap.cols', 5),
+    )
+    expect(await within(d).findByText(/^Map ± 0\.2\d\d mm$/)).toBeVisible()
+    const scratch = within(d).getByRole('button', { name: 'Scratch' })
+    await waitFor(() => expect(scratch).toBeEnabled())
+    await t.user.click(scratch)
+    await waitFor(() => expect(t.callsOf('run.quickCut.start')).toHaveLength(1))
+    expect(t.callsOf('run.quickCut.start')[0]).toHaveProperty('surfaceMap.workZero', [-250, -150])
+    await within(d).findByRole('button', { name: 'Scratch again' })
+    await t.user.click(box)
+    await waitFor(() =>
+      expect(t.callsOf('run.quickCut.check').at(-1)).not.toHaveProperty('surfaceMap'),
+    )
+    expect(await within(d).findByText('Map not followed')).toBeVisible()
   })
 })

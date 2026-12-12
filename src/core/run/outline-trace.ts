@@ -212,9 +212,13 @@ export function outlineLength(outline: readonly XY[]): number {
   }, 0)
 }
 
-/** One jog of the trace: Go to's approach (`approach`) or an edge of the outline (`around`). */
+/**
+ * One jog of the trace: Go to's approach (`approach`), an edge of the outline (`around`), or (a
+ * scratch's Trace first, SO6) the move at the trace height from one path's end to the next's start
+ * (`link`).
+ */
 export interface TraceStep extends GoToStep {
-  readonly leg: 'approach' | 'around'
+  readonly leg: 'approach' | 'around' | 'link'
 }
 
 export interface OutlineTraceInput {

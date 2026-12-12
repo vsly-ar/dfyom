@@ -60,6 +60,8 @@ The compensation (`applyHeightMap`, in the export between the blocks and the pos
 4. **The offset** at each segment end: `dz(x, y) = h(x, y) − h(x₀, y₀)`, where `h` is the bilinear map and (x₀, y₀) the **touch-off spot** of the move's tool run ([z-reference.md](z-reference.md#touch-off-spot)): the Z0 the operator sets there stays exact, and every other point moves with the surface around it. A point below the clearance gets `z + dz`; the interpolated Z between a clearance point and a cut point is offset like any other below the clearance.
 5. **Beyond the grid:** the grid sits a margin inside the stock, but profiles and facings reach past it, so up to **one cell** (one spacing) outside the grid the map is extrapolated linearly from its edge cell (exact for a tilt); further out is refused.
 
+**The scratch outline** (SO6, [proposal-scratch-outline.md § Depth and Z](../plans/proposal-scratch-outline.md#depth-and-z)) follows the same map: its dialog offers **Follow the surface map** when the setup has one (ticked when the map is complete) and sends it with the quick cut's check and start ([run-quick-cuts.md § Scratch an outline](run-quick-cuts.md#scratch-an-outline)); the program has no touch-off spot, so it is anchored at X0 Y0.
+
 The export's result carries what the pre-flight shows: the max |dz|, the range, and the number of moves split (`SurfaceSummary.split`: lines and arcs written as more than one piece).
 
 ### Refusals

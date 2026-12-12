@@ -17,7 +17,7 @@ import { travelFrame } from './grbl/envelope'
 import { fileSoftLimits } from './gcode-file'
 import { machineTopZ } from './goto'
 import { RunSummarySchema } from './host/protocol'
-import { bindJobAbort, envelopeFor, machineReady, RunPause } from './job'
+import { bindJobAbort, envelopeFor, followMap, machineReady, RunPause } from './job'
 import { quickCutProgram, QuickCutSpecSchema, type QuickCutProgram } from './quick-cuts'
 import type { MachineService, RunStatus } from './service'
 
@@ -25,6 +25,12 @@ const Args = z.object({
   cut: QuickCutSpecSchema,
   /** The shown setup's stock thickness (mm), for the `throughStock` warning. */
   stockThickness: z.number().finite().positive().max(1000).optional(),
+  /**
+   * SO6: the setup's stock map for an `outline` to follow (`run.job.check`'s `surfaceMap`: the
+   * record with its `setupId`, `workZero` and `maxRange`); refused `zero` once the live G54 X/Y
+   * moved from the map's, `outlineOnly` for another kind.
+   */
+  surfaceMap: z.unknown().optional(),
 })
 type Args = z.output<typeof Args>
 
@@ -39,6 +45,9 @@ export const QuickCutCheckResult = z.object({
     bottom: z.number(),
     safeZ: z.number(),
     passes: z.number().int(),
+    groove: z.number().optional(),
+    /** SO6: the stock map followed: its largest |dz|, range (mm) and the moves split. */
+    surface: z.object({ maxDz: z.number(), range: z.number(), split: z.number().int() }).optional(),
     lines: z.number().int(),
     seconds: z.number(),
   }),
@@ -70,6 +79,10 @@ function build(
 ): AppResult<QuickCutProgram> {
   const s = live?.m.controllerSettings
   const rates = s === undefined ? undefined : ([s['110'], s['111'], s['112']] as const)
+  // SO6: the stock map, once it is this G54's (checked against the live zero when there is one)
+  const follow = followMap(args.surfaceMap, undefined, live?.status.workZero)
+  if (follow.isErr()) return Err(follow.unwrapErr().withContext(where))
+  const heightMap = follow.unwrap().heightMap
   const built = quickCutProgram(args.cut, {
     generator: programGenerator(services.appVersion),
     spindleControl: live?.m.connectedMachine?.spindle.control,
@@ -80,6 +93,7 @@ function build(
       ? { maxFeedRate: rates as readonly [number, number, number] }
       : {}),
     stockThickness: args.stockThickness,
+    ...(heightMap === undefined ? {} : { heightMap }),
   })
   return built.mapErr((e) => e.withContext(where))
 }
@@ -148,6 +162,7 @@ export function checkQuickCut(
     summary: {
       ...p.summary,
       extent: { x: [...p.summary.extent.x], y: [...p.summary.extent.y] },
+      ...(p.summary.surface === undefined ? {} : { surface: { ...p.summary.surface } }),
     },
     warnings: p.warnings.map((w) => ({ ...w, params: { ...w.params } })),
     findings,

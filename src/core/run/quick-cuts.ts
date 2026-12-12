@@ -7,6 +7,10 @@
  * the program's path against a setup's workholding with the jog guard.
  * Doc: docs/modes/run-quick-cuts.md, docs/plans/proposal-scratch-outline.md (the `outline` kind)
  *
+ * SO6: an `outline` may follow the setup's stock map (`QuickCutContext.heightMap`,
+ * `applyHeightMap` between the blocks and the post, as the run export), so a 0.1 mm scratch stays
+ * 0.1 mm deep on a warped top.
+ *
  * Pure and headless; mm and mm/min in work coordinates (G54, Z0 = the surface Z was zeroed on).
  */
 import { z } from 'zod'
@@ -14,6 +18,7 @@ import type { Issue } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { grooveWidth } from '../geometry/line'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblLines } from '../post/grbl/post'
+import { applyHeightMap, type HeightMap, type SurfaceSummary } from '../post/height-map'
 import type { Block, MachiningProgram } from '../post/program'
 import { PECK_CLEARANCE } from '../toolpath/stats'
 import type { FeedRole, RapidRole, Vec3 } from '../toolpath/model'
@@ -172,6 +177,12 @@ export interface QuickCutContext {
   /** The shown setup's stock thickness (mm), for the `throughStock` warning. */
   readonly stockThickness?: number | undefined
   readonly spinUpSeconds?: number | undefined
+  /**
+   * SO6: the setup's stock map to follow (`outline` only; another kind is refused `outlineOnly`):
+   * the program's moves below the safe height follow it, anchored at the work zero X0 Y0 (a quick
+   * cut has no touch-off spot), as the run export's (docs/modes/run-surface.md#following-the-map).
+   */
+  readonly heightMap?: { readonly map: HeightMap; readonly maxRange?: number } | undefined
 }
 
 /** One straight or arc move of the path (work coordinates), for the guard and the time. */
@@ -205,6 +216,8 @@ export interface QuickCutSummary {
   readonly passes: number
   /** Outline: the groove's width at the face at the depth (mm, `toolGrooveWidth`). */
   readonly groove?: number
+  /** SO6: the stock map followed (its largest |dz|, range and the moves split). */
+  readonly surface?: SurfaceSummary
   readonly lines: number
   /** Feeds, rapids (when the max rates are known) and the spin-up dwell. */
   readonly seconds: number
@@ -212,8 +225,13 @@ export interface QuickCutSummary {
 
 export interface QuickCutProgram {
   readonly spec: QuickCutSpec
+  /** The posted program (SO6: with the stock map followed when given). */
   readonly program: MachiningProgram
   readonly lines: readonly string[]
+  /**
+   * The planned path, before a stock map (the guard and the time read it; the map moves Z by at
+   * most its follow limit, below the guard's margin, as the run export's check).
+   */
   readonly path: readonly QuickCutSegment[]
   readonly summary: QuickCutSummary
   readonly warnings: readonly QuickCutWarning[]
@@ -466,13 +484,33 @@ export function quickCutProgram(
       message: `Cuts ${mmText(spec.depth - ctx.stockThickness)} mm into the spoilboard (stock ${mmText(ctx.stockThickness)} mm)`,
       params: { into: spec.depth - ctx.stockThickness, stock: ctx.stockThickness },
     })
-  const program: MachiningProgram = {
+  const planned: MachiningProgram = {
     name: `Quick cut: ${b.title}`,
     setupName: 'Run mode quick cut',
     units: 'mm',
     spindleControl: ctx.spindleControl ?? 'gcode',
     clearanceZ: clear,
     blocks: path.blocks,
+  }
+  // SO6: the stock map, between the blocks and the post (the run export's order)
+  let program = planned
+  let mapped: SurfaceSummary | undefined
+  if (ctx.heightMap !== undefined) {
+    if (spec.kind !== 'outline') {
+      const message = 'Only a scratch outline follows the surface map.'
+      return fail('run.surfaceMap', message, {
+        where: WHERE,
+        issues: [{ path: ['surfaceMap'], rule: 'outlineOnly', message }],
+      })
+    }
+    const followed = applyHeightMap(
+      planned,
+      ctx.heightMap.map,
+      ctx.heightMap.maxRange === undefined ? {} : { maxRange: ctx.heightMap.maxRange },
+    )
+    if (followed.isErr()) return followed
+    program = followed.unwrap().program
+    mapped = followed.unwrap().surface
   }
   const posted = postGrblLines(program, {
     generator: ctx.generator,
@@ -498,6 +536,7 @@ export function quickCutProgram(
       safeZ: clear,
       passes: b.passes,
       ...(b.groove === undefined ? {} : { groove: b.groove }),
+      ...(mapped === undefined ? {} : { surface: mapped }),
       lines: lines.length,
       seconds: pathSeconds(path.segments, ctx.maxFeedRate) + dwell,
     },
