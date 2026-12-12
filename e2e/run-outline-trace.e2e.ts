@@ -194,7 +194,7 @@ test('run: trace the outline from the pre-flight, then run (DF172 OT2) @run', as
 
     // the Probing tab's entry is enabled now (a plan setup, a work zero)
     const probing = dock.getByRole('tabpanel', { name: 'Probing' })
-    await expect(probing.getByRole('button', { name: 'Trace outline…' })).toBeEnabled()
+    await expect(probing.getByRole('button', { name: 'Trace job outline…' })).toBeEnabled()
     await noSidewaysScroll(page)
 
     // the program's outline, as the pre-flight gets it
@@ -205,10 +205,10 @@ test('run: trace the outline from the pre-flight, then run (DF172 OT2) @run', as
 
     await inspector.getByRole('button', { name: 'Start run' }).click()
     const preflight = page.getByRole('dialog', { name: 'Start run?' })
-    const traceButton = preflight.getByRole('button', { name: 'Trace outline…' })
+    const traceButton = preflight.getByRole('button', { name: 'Trace job outline…' })
     await expect(traceButton).toBeEnabled()
     await traceButton.click()
-    const trace = page.getByRole('dialog', { name: 'Trace outline' })
+    const trace = page.getByRole('dialog', { name: 'Trace job outline' })
     await expect(trace).toBeVisible()
     await expect(preflight).toBeHidden()
     await expect(page.getByText('Trace start', { exact: true })).toBeAttached()

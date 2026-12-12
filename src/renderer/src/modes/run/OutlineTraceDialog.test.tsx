@@ -103,7 +103,7 @@ async function renderRun(opts: { outline?: typeof outline } = {}) {
 type T = Awaited<ReturnType<typeof renderRun>>
 
 const preflight = () => screen.getByRole('dialog', { name: 'Start run?' })
-const dialog = () => screen.getByRole('dialog', { name: 'Trace outline' })
+const dialog = () => screen.getByRole('dialog', { name: 'Trace job outline' })
 const steps = () =>
   within(within(dialog()).getByRole('list', { name: 'Steps' })).getAllByRole('listitem')
 const height = () =>
@@ -117,7 +117,7 @@ async function openPreflight(t: T) {
 
 async function openTrace(t: T) {
   const pre = await openPreflight(t)
-  const button = await within(pre).findByRole('button', { name: 'Trace outline…' })
+  const button = await within(pre).findByRole('button', { name: 'Trace job outline…' })
   await waitFor(() => expect(button).toBeEnabled())
   await t.user.click(button)
   return dialog()
@@ -133,7 +133,7 @@ describe('Trace outline (DF172 OT1)', () => {
         /^Trace where the job cuts, spindle off, at Z \d+\.\d{3} mm above the stock top\.$/,
       ),
     ).toBeVisible()
-    const button = within(pre).getByRole('button', { name: 'Trace outline…' })
+    const button = within(pre).getByRole('button', { name: 'Trace job outline…' })
     await waitFor(() => expect(button).toBeEnabled())
     await expectNoAxeViolations()
     // the gate: a spindle reported on disables it with the reason
@@ -146,7 +146,7 @@ describe('Trace outline (DF172 OT1)', () => {
     const t = await renderRun({ outline: { hull: [], rect: [] } })
     const pre = await openPreflight(t)
     await within(pre).findAllByText('The program has no cutting moves.')
-    expect(within(pre).getByRole('button', { name: 'Trace outline…' })).toBeDisabled()
+    expect(within(pre).getByRole('button', { name: 'Trace job outline…' })).toBeDisabled()
   })
 
   it('closes the pre-flight; the shape, height and steps; Go sends the jogs; Back reopens the pre-flight', async () => {
@@ -195,7 +195,7 @@ describe('Trace outline (DF172 OT1)', () => {
     expect(back).toHaveFocus()
     const checks = t.callsOf('run.job.check').length
     await t.user.click(back)
-    expect(screen.queryByRole('dialog', { name: 'Trace outline' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Trace job outline' })).toBeNull()
     expect(preflight()).toBeVisible()
     // the checks run again (the work zero may have changed meanwhile)
     await waitFor(() => expect(t.callsOf('run.job.check').length).toBeGreaterThan(checks))
@@ -218,7 +218,7 @@ describe('Trace outline (DF172 OT1)', () => {
     await waitFor(() => expect(t.callsOf('run.machine.jog')).toHaveLength(9))
     await t.user.click(within(dialog()).getByRole('button', { name: 'Close' }))
     expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1)
-    expect(screen.queryByRole('dialog', { name: 'Trace outline' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Trace job outline' })).toBeNull()
   })
 })
 
@@ -227,7 +227,7 @@ describe('Trace outline polish (DF172 OT2)', () => {
     const t = await renderRun()
     expect(t.run().getState().outlinePreview).toBeUndefined()
     const pre = await openPreflight(t)
-    const button = await within(pre).findByRole('button', { name: 'Trace outline…' })
+    const button = await within(pre).findByRole('button', { name: 'Trace job outline…' })
     await waitFor(() => expect(t.run().getState().outlinePreview?.points).toEqual(outline.hull))
     const first = t.run().getState().outlinePreview!.height
     expect(first).toBeGreaterThanOrEqual(2)
@@ -250,7 +250,7 @@ describe('Trace outline polish (DF172 OT2)', () => {
   it('Probing › Trace outline… checks the program and opens the dialog without "Back to Start run?"', async () => {
     const t = await renderRun()
     const probing = within(within(t.dock()).getByRole('tabpanel', { name: 'Probing' }))
-    const button = probing.getByRole('button', { name: 'Trace outline…' })
+    const button = probing.getByRole('button', { name: 'Trace job outline…' })
     await waitFor(() => expect(button).toBeEnabled())
     await t.user.click(button)
     await waitFor(() => expect(dialog()).toBeVisible())
@@ -267,12 +267,12 @@ describe('Trace outline polish (DF172 OT2)', () => {
   it('Probing › Trace outline…: a program without cuts or a failed check says why under the buttons', async () => {
     const t = await renderRun({ outline: { hull: [], rect: [] } })
     const probing = within(within(t.dock()).getByRole('tabpanel', { name: 'Probing' }))
-    const button = probing.getByRole('button', { name: 'Trace outline…' })
+    const button = probing.getByRole('button', { name: 'Trace job outline…' })
     await waitFor(() => expect(button).toBeEnabled())
     await t.user.click(button)
     await probing.findByText('The program has no cutting moves.')
     expect(button).toHaveAccessibleDescription('The program has no cutting moves.')
-    expect(screen.queryByRole('dialog', { name: 'Trace outline' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Trace job outline' })).toBeNull()
     t.onCheck(() => ({
       ok: false,
       error: { code: 'run.softLimit', message: 'X leaves the travel.', issues: [], frames: [] },
@@ -286,7 +286,7 @@ describe('Trace outline polish (DF172 OT2)', () => {
     const t = await renderRun()
     t.push({ workZero: [0, 0, 0] })
     const probing = within(within(t.dock()).getByRole('tabpanel', { name: 'Probing' }))
-    const button = probing.getByRole('button', { name: 'Trace outline…' })
+    const button = probing.getByRole('button', { name: 'Trace job outline…' })
     await waitFor(() => expect(button).toBeDisabled())
     expect(button).toHaveAccessibleDescription(/Set the work zero first/)
   })

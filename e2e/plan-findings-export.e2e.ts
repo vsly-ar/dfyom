@@ -3,7 +3,8 @@
 // operations: one card naming both with one fix (one undo step); the Drawing without a toolpath
 // offers Generate; the navigator's plan time; the Add pass menu's groups; Export all setups from
 // the export outcome, one file per setup. With DFYOM_UXB_SHOTS=<dir> it writes light and dark
-// captures at 1280 × 800.
+// captures at 1280 × 800. DF650 (UX audit 2026-12-12 H2): an operation no library tool fits shows
+// its error on the empty Drawing, not Generate toolpaths.
 // Docs: docs/conventions/ui.md#warnings-and-dfm, docs/conventions/ui.md#plan-mode-task-37,
 // docs/plans/proposal-plan-workbench.md#implementation-pw9
 import { existsSync, statSync } from 'node:fs'
@@ -250,4 +251,76 @@ test('UX audit 2026-12-08: one card per cause with its fix, Generate on the empt
   await expect(all).toBeVisible({ timeout: 60_000 })
   expect(statSync(`${dfyom.dataDir}/two-sides-s1.nc`).mtimeMs).toBeGreaterThan(written)
   await all.getByRole('button', { name: 'Close' }).click()
+})
+
+test('DF650: the empty Drawing of an operation no tool fits shows the error, not Generate @plan', async ({
+  dfyom,
+}) => {
+  test.setTimeout(90_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  const stock = await call<{ id: string }>('library.stock.add', {
+    values: {
+      name: 'Board',
+      shape: 'block',
+      length: '100',
+      width: '60',
+      thickness: '12',
+      material: { name: 'Pine', class: 'softwood' },
+    },
+  })
+  await call('library.tool.add', {
+    values: {
+      name: 'Flat 6',
+      type: 'flatEndMill',
+      diameter: '6',
+      fluteLength: '25',
+      overallLength: '60',
+      fluteCount: '2',
+      toolMaterial: 'carbide',
+    },
+  })
+  const machine = await call<{ id: string }>('library.machine.add', {
+    values: {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '800', y: '800', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '24000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    },
+  })
+  await call('project.create', { name: 'Narrow slot', unitSystem: 'mm' })
+  const { partId } = await call<{ partId: string }>('design.part.add', {
+    name: 'Narrow slot',
+    stockLibraryItemId: stock.id,
+  })
+  // a 3 mm slot: the library's only end mill is 6 mm
+  await call('design.pocket.add', {
+    partId,
+    shape: { kind: 'rectangle', center: ['50', '30'], length: '40', width: '3' },
+    depth: '2',
+  })
+  await call('plan.create', { partId, machineLibraryItemId: machine.id })
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await navigator
+    .getByRole('button', { name: /^Pocket 1/ })
+    .first()
+    .click()
+  await page
+    .getByRole('radiogroup', { name: 'Canvas view' })
+    .getByRole('radio', { name: 'Drawing' })
+    .click()
+  const empty = page.getByRole('region', { name: 'Drawing sheet' }).getByTestId('drawing-empty')
+  await expect(empty).toContainText('No toolpath')
+  await expect(empty).toContainText('No library tool fits')
+  await expect(empty.getByTestId('drawing-blocked')).toHaveAccessibleName(
+    'About No library tool fits',
+  )
+  await expect(empty.getByRole('button', { name: 'Generate toolpaths' })).toHaveCount(0)
+  await shoot(page, 'df650-drawing-blocked')
 })

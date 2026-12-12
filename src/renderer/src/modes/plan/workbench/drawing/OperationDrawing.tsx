@@ -25,6 +25,7 @@ import type { Toolpath } from '../../../../../../core/toolpath/model'
 import { lengthSource } from '../../../../messages/dfm'
 import { drawingMessages as m } from '../../../../messages/drawing'
 import { planTip } from '../../../../messages/plan-help'
+import { findingText, findingTitle, planMessages } from '../../../../messages/plan'
 import {
   Button,
   ContextMenu,
@@ -44,7 +45,7 @@ import {
   type Size,
 } from '../../../../viewport/FlatCanvas'
 import { fitView } from '../../../../viewport/flat-view'
-import { erroredOperations, loadedPlanOf, type PlanOperationView } from '../../model'
+import { blockingErrors, findingNames, loadedPlanOf, type PlanOperationView } from '../../model'
 import { ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from '../../../../viewport/canvas-zoom'
 import { viewportMessages } from '../../../../messages/viewport'
 import { usePlanData, usePlanState, usePlanStore } from '../../plan-store'
@@ -126,8 +127,9 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const data = usePlanData(plan.id)
   const planStore = usePlanStore()
   const generating = usePlanState((s) => s.generating !== undefined)
-  // DF305: this operation's errors block Generate here (the others' are skipped)
-  const blocked = erroredOperations(data?.warnings ?? [], plan).has(op.id)
+  // DF305: this operation's errors block Generate here (the others' are skipped); DF650: the
+  // empty sheet names the first in place of Generate (its sentence under the (i))
+  const blocking = blockingErrors(data?.warnings ?? [], plan, op.id)[0]
   const passes = operationPasses(plan, op)
   const dto = passes.find((p) => p.id === pass?.id)
   const targets = dto?.targets.map((t) => t.op) ?? [op.id]
@@ -693,14 +695,25 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
             <LabelInfo label={m.noToolpath} info={planTip('drawing', m.noToolpathHint)}>
               {m.noToolpath}
             </LabelInfo>
-            <Button
-              variant="primary"
-              icon={<Icon name="refresh" />}
-              disabled={generating || blocked}
-              onClick={() => void planStore.getState().generate(plan.id)}
-            >
-              {generating ? m.generating : m.generate}
-            </Button>
+            {blocking !== undefined ? (
+              <LabelInfo
+                label={planMessages.about(findingTitle(blocking))}
+                info={planTip('drawing', findingText(blocking, units, findingNames(plan)))}
+                className={styles['error']}
+                testId="drawing-blocked"
+              >
+                {findingTitle(blocking)}
+              </LabelInfo>
+            ) : (
+              <Button
+                variant="primary"
+                icon={<Icon name="refresh" />}
+                disabled={generating}
+                onClick={() => void planStore.getState().generate(plan.id)}
+              >
+                {generating ? m.generating : m.generate}
+              </Button>
+            )}
           </div>
         ) : null}
         {(overlay && shares !== undefined) || marks !== undefined ? (

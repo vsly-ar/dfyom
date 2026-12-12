@@ -42,7 +42,7 @@ import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
 import { Icon, Button, Dialog, Info } from '../../ui'
 import { JogPad, useJogControls } from './JogPad'
-import { formatLength, runGates } from './machine-state'
+import { formatLength, hhmm, runGates } from './machine-state'
 import {
   planRunInfo,
   setupChangeTools,
@@ -198,7 +198,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   }
   const scratchedNote =
     scratched !== undefined && scratched.setupId === info.setup.id
-      ? m.scratch.scratched(clock(scratched.at))
+      ? m.scratch.scratched(hhmm(scratched.at))
       : undefined
   return (
     <Dialog
@@ -401,12 +401,6 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
       </ChangeLayout>
     </Dialog>
   )
-}
-
-/** SO5: a time of day as the start card's note shows it ("14:02"). */
-function clock(at: number): string {
-  const d = new Date(at)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 type P3 = readonly [number, number, number]

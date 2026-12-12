@@ -220,6 +220,38 @@ describe('Scratch outline dialog (SO4)', () => {
     expect(within(dialog()).getByText('Z 11.900 mm')).toBeVisible()
   })
 
+  it('no part outline: Part and Both disabled with a chip saying why (DF649)', async () => {
+    // UX audit 2026-12-12 L3: the segments were disabled without a visible reason
+    const t = await renderRun()
+    await t.user.click(within(t.dock()).getByRole('button', { name: 'Scratch outline…' }))
+    const d = dialog()
+    const group = within(d).getByRole('radiogroup', { name: 'Outline' })
+    for (const name of ['Part', 'Both']) {
+      const option = within(group).getByRole('radio', { name })
+      expect(option).toBeDisabled()
+      expect(option).toHaveAccessibleDescription(/No through outside profile left to cut/)
+    }
+    expect(within(group).getByRole('radio', { name: 'Stock' })).not.toHaveAccessibleDescription()
+    expect(within(d).getByText('No part outline')).toBeVisible()
+  })
+
+  it('a scratch done shows "Scratched hh:mm" in Probing until the work zero changes (DF649)', async () => {
+    const t = await renderRun()
+    const probing = () => within(t.dock())
+    expect(probing().queryByText(/^Scratched /)).toBeNull()
+    await t.user.click(probing().getByRole('button', { name: 'Scratch outline…' }))
+    const d = dialog()
+    const scratch = within(d).getByRole('button', { name: 'Scratch' })
+    await waitFor(() => expect(scratch).toBeEnabled())
+    await t.user.click(scratch)
+    await within(d).findByRole('button', { name: 'Scratch again' })
+    await t.user.click(within(d).getByRole('button', { name: 'Close' }))
+    expect(probing().getByText(/^Scratched \d\d:\d\d$/)).toBeVisible()
+    // another zero: the line no longer shows where this zero is
+    t.push({ workZero: [-240, -150, -80] })
+    await waitFor(() => expect(probing().queryByText(/^Scratched /)).toBeNull())
+  })
+
   it('no tool: Other without a Ø, Scratch waits with its reason', async () => {
     const t = await renderRun()
     await t.user.click(within(t.dock()).getByRole('button', { name: 'Scratch outline…' }))

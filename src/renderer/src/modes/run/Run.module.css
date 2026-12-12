@@ -109,6 +109,13 @@
   gap: var(--space-2);
 }
 
+/* DF649: a button and its status chip ("Scratched 14:02") stay on one row when the row wraps */
+.withChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* UI audit 2026-12-08 #7 (DF385): a row whose (i) belongs to its controls never wraps, so the (i)
    stays beside them (it sat alone under the row in the 208 px navigator); a long label wraps
    inside its button instead */

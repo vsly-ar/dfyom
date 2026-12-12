@@ -666,6 +666,11 @@ export interface RunState {
   readonly zeroSinceChange: readonly ('x' | 'y' | 'z')[]
   /** SO5: a scratch done during the setup change to this setup (the start card's note). */
   readonly scratched: { readonly setupId: string; readonly at: number } | undefined
+  /**
+   * DF649: the last scratch done this session (either entry) and the G54 it was cut at: Run ›
+   * Probing shows "Scratched hh:mm" while the work zero is still that one.
+   */
+  readonly lastScratch: { readonly at: number; readonly workZero: Vec3 } | undefined
   /** DF172 OT1: the trace dialog, while open (docs/modes/run-tool-setter-outline.md#ui-sketch). */
   readonly outlineTrace: OutlineTraceRequest | undefined
   /** DF172 OT2: the outline drawn in the 3D view (pre-flight, trace dialog), else undefined. */
@@ -920,8 +925,11 @@ export interface RunState {
   backToSetupChange(): void
   /** SO5: work zero axes set (counted while a setup change is pending, `zeroSinceChange`). */
   markZeroed(axes: readonly string[]): void
-  /** SO5: a scratch ended done (noted on the start card while its setup change is pending). */
-  noteScratched(setupId: string): void
+  /**
+   * SO5: a scratch ended done (noted on the start card while its setup change to `setupId` is
+   * pending); DF649: always kept as `lastScratch` (plan-less too).
+   */
+  noteScratched(setupId: string | undefined): void
   /**
    * DF172 OT1: opens the trace dialog; from the pre-flight it closes the pre-flight but keeps its
    * choices (start line, surface map, resume point) for "Back to Start run?".
@@ -1406,6 +1414,7 @@ export function createRunStore(
       scratchBack: false,
       zeroSinceChange: [],
       scratched: undefined,
+      lastScratch: undefined,
       outlineTrace: undefined,
       outlinePreview: undefined,
       workAreaOpen: false,
@@ -2084,7 +2093,13 @@ export function createRunStore(
           return add.length === 0 ? {} : { zeroSinceChange: [...s.zeroSinceChange, ...add] }
         }),
       noteScratched: (setupId) =>
-        set((s) => (s.setupChange === setupId ? { scratched: { setupId, at: Date.now() } } : {})),
+        set((s) => {
+          const at = Date.now()
+          const lastScratch = { at, workZero: [...s.status.workZero] as Vec3 }
+          return setupId !== undefined && s.setupChange === setupId
+            ? { lastScratch, scratched: { setupId, at } }
+            : { lastScratch }
+        }),
       openOutlineTrace: (outlineTrace) =>
         set(
           outlineTrace.fromPreflight

@@ -38,7 +38,7 @@ const fs = (
   }
 ).process.getBuiltinModule('node:fs')
 
-async function renderDrawing(o: { adaptive?: boolean; generate?: boolean } = {}) {
+async function renderDrawing(o: { adaptive?: boolean; generate?: boolean; unfit?: boolean } = {}) {
   const region2d = loadRegion2dSync(
     fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
   ).expect('the vendored 2D module loads')
@@ -55,9 +55,10 @@ async function renderDrawing(o: { adaptive?: boolean; generate?: boolean } = {})
     shape: {
       kind: 'rectangle',
       center: ['40', '30'],
-      length: '40',
-      width: '30',
-      cornerRadius: '4',
+      // DF650: a slot no library tool fits (the narrowest end mill is 4 mm)
+      length: o.unfit === true ? '20' : '40',
+      width: o.unfit === true ? '3' : '30',
+      cornerRadius: o.unfit === true ? '1' : '4',
     },
     depth: '4',
     floorRadius: '0',
@@ -65,11 +66,12 @@ async function renderDrawing(o: { adaptive?: boolean; generate?: boolean } = {})
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const op = s.plan(planId).setups[0]!.operations[0]!
-  await s.run('plan.tool.assign', {
-    planId,
-    planOperationId: op.id,
-    toolLibraryItemId: s.tools.flat6,
-  })
+  if (o.unfit !== true)
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: op.id,
+      toolLibraryItemId: s.tools.flat6,
+    })
   // AC6: the clearing pass adaptive (its moves record their engagement)
   if (o.adaptive === true)
     await s.run('plan.operation.update', {
@@ -123,6 +125,20 @@ describe('Plan operation drawing (v0.7 PW9)', () => {
       timeout: 10_000,
     })
     expect(within(t.sheet).queryByTestId('drawing-empty')).toBeNull()
+  })
+
+  it('DF650: no tool fits: the empty sheet shows the error, not Generate toolpaths', async () => {
+    // UX audit 2026-12-12 H2 (DF642's rest): Generate skips an operation with an error, so the
+    // sheet names the error (its sentence under the (i)) and offers no Generate
+    const t = await renderDrawing({ generate: false, unfit: true })
+    const empty = within(t.sheet).getByTestId('drawing-empty')
+    expect(within(empty).getByText('No toolpath')).toBeInTheDocument()
+    expect(await within(empty).findByText('No library tool fits')).toBeInTheDocument()
+    expect(within(empty).queryByRole('button', { name: 'Generate toolpaths' })).toBeNull()
+    expect(
+      within(empty).getByRole('button', { name: 'About No library tool fits' }),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
   })
 
   it('draws the clearing in plan and section with its dimensions; a drag stores one offset; axe', async () => {

@@ -389,22 +389,35 @@ export function setupExportBlocked(warnings: readonly PlanWarning[], setup: Setu
 export function erroredOperations(warnings: readonly PlanWarning[], plan: PlanDTO): Set<string> {
   const out = new Set<string>()
   for (const s of plan.setups)
-    for (const o of s.operations) {
-      // a tile copy (DF184) goes with tile 1's operation
-      const of = o.tileOf
-      const ofSetup = of === undefined ? undefined : setupOfOp(plan, of)?.id
-      const hit = warnings.some(
-        (w) =>
-          isError(w) &&
-          (w.planOperationId === undefined
-            ? w.params['setupId'] === undefined ||
-              w.params['setupId'] === s.id ||
-              w.params['setupId'] === ofSetup
-            : w.planOperationId === o.id || w.planOperationId === of),
-      )
-      if (hit) out.add(o.id)
-    }
+    for (const o of s.operations) if (blockingErrors(warnings, plan, o.id).length > 0) out.add(o.id)
   return out
+}
+
+/**
+ * DF305 / DF650: the error findings that make Generate skip one plan operation (its own, a tile
+ * copy's tile 1's, its setup's, the plan's), in the findings' order: the Drawing's empty sheet
+ * names the first in place of Generate toolpaths.
+ */
+export function blockingErrors(
+  warnings: readonly PlanWarning[],
+  plan: PlanDTO,
+  planOperationId: string,
+): PlanWarning[] {
+  const s = setupOfOp(plan, planOperationId)
+  const o = s?.operations.find((x) => x.id === planOperationId)
+  if (s === undefined || o === undefined) return []
+  // a tile copy (DF184) goes with tile 1's operation
+  const of = o.tileOf
+  const ofSetup = of === undefined ? undefined : setupOfOp(plan, of)?.id
+  return warnings.filter(
+    (w) =>
+      isError(w) &&
+      (w.planOperationId === undefined
+        ? w.params['setupId'] === undefined ||
+          w.params['setupId'] === s.id ||
+          w.params['setupId'] === ofSetup
+        : w.planOperationId === o.id || w.planOperationId === of),
+  )
 }
 
 const setupOfOp = (plan: PlanDTO, id: string): SetupDTO | undefined =>
