@@ -1,6 +1,6 @@
 // Edge breaks EB2 in the built app (windows hidden by the fixture): the library and a lid with two
 // rectangle pockets and an outside outline come through the bridge; then, through the UI only,
-// Add › Chamfer adds an empty edge break, the inspector's Add operation dropdown adds the three
+// Add › Chamfer adds an empty edge break, the inspector's Add edge dropdown adds the three
 // edges, the navigator nests them by edge name, and Plan shows one plan operation "Chamfer 1 · 3
 // edges" whose toolpath generates. With DFYOM_EB2_SHOTS=<dir> it writes the inspector and the plan
 // row (eb2-inspector.png, eb2-plan-row.png). EB3: Add › Chamfer starts Pick edges; hovering a loop
@@ -28,6 +28,10 @@
 // hover is the whole outline again; Plan generates its toolpath; shots eb3d-hover-whole.png,
 // eb3d-hover-side.png, eb3d-picked-side.png, eb3d-inspector.png, eb3d-plan.png
 // (DFYOM_EB3D_SIDES_SHOTS).
+// UX audit 2026-12-12 (DF641–DF648): no "edge1" on screen (EB2), Esc on Add to keeps the
+// selection (EB4), the copied edge nests once (EB5); a fillet with no rounding tool warns at
+// Radius and its fix opens New tool as a corner rounding end mill R 1 (shots
+// uxfix-eb-fillet-no-tool.png, uxfix-eb-new-tool.png, DFYOM_UXFIX_EB_SHOTS).
 // Selectors are roles and accessible names.
 // Docs: docs/plans/proposal-edge-finishes.md#implementation-eb2,
 // docs/plans/proposal-edge-finishes.md#implementation-eb3, docs/conventions/ui.md#edge-break-inspector-eb2,
@@ -45,6 +49,7 @@ const EB5_SHOTS = process.env['DFYOM_EB5_SHOTS']
 const EB4_SHOTS = process.env['DFYOM_EB4_SELECT_SHOTS']
 const EB7_SHOTS = process.env['DFYOM_EB7_FILLET_SHOTS']
 const EB3D_SHOTS = process.env['DFYOM_EB3D_SIDES_SHOTS']
+const UXFIX_SHOTS = process.env['DFYOM_UXFIX_EB_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -141,18 +146,20 @@ test('edge breaks: Add › Chamfer, three edges from the dropdown, one Plan oper
   const edges = inspector.getByRole('list', { name: 'Edges' })
   await expect(edges.getByRole('listitem')).toHaveCount(0)
 
-  // ── its edges from the Add operation dropdown ─────────────────────────────────────────────
+  // ── its edges from the Add edge dropdown ───────────────────────────────────────────────
   for (const [i, edge] of ['Pocket 1 · rim', 'Pocket 2 · rim', 'Profile 1 · outline'].entries()) {
-    await inspector.getByRole('combobox', { name: 'Add operation' }).click()
+    await inspector.getByRole('combobox', { name: 'Add edge' }).click()
     await page.getByRole('option', { name: edge }).click()
     await expect(edges.getByRole('listitem')).toHaveCount(i + 1)
     await expect(edges.getByRole('button', { name: `Remove ${edge}` })).toBeVisible()
   }
-  await expect(inspector.getByRole('combobox', { name: 'Add operation' })).toBeDisabled()
+  await expect(inspector.getByRole('combobox', { name: 'Add edge' })).toBeDisabled()
   await expect(navigator.getByRole('button', { name: /^Chamfer 1, 3 edges/ })).toBeVisible()
   await expect(
     navigator.getByRole('button', { name: /^Pocket 2 · rim, edited through Chamfer 1/ }),
   ).toBeVisible()
+  // DF641: no internal edge id ("edge1") anywhere on screen
+  expect(await page.locator('body').innerText()).not.toMatch(/\bedge\d/)
   if (SHOTS !== undefined) {
     // no tooltip of the dropdown's (i) over the list (it opens with the control's focus)
     await page.evaluate(() =>
@@ -177,6 +184,7 @@ test('edge breaks: Add › Chamfer, three edges from the dropdown, one Plan oper
   await expect(row).toBeVisible()
   await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
   await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 60_000 })
+  expect(await page.locator('body').innerText()).not.toMatch(/\bedge\d/)
   if (SHOTS !== undefined) {
     await row.click()
     await page.screenshot({ path: `${SHOTS}/eb2-plan-row.png` })
@@ -552,6 +560,10 @@ test('edge breaks EB5: a cloned counterbored hole chamfered once, every copy bev
   await expect(edges.getByRole('listitem')).toHaveCount(1)
   await expect(edges.getByText(/counterbore · Ø 8 mm × 4$/)).toBeVisible()
   await expect(navigator.getByRole('button', { name: /^Chamfer 1, 4 edges/ })).toBeVisible()
+  // DF647: the navigator nests the copied edge once, named as the Edges row
+  await expect(
+    navigator.getByRole('button', { name: /counterbore · Ø 8 mm × 4, edited through Chamfer 1/ }),
+  ).toHaveCount(1)
   if (EB5_SHOTS !== undefined) {
     await page.mouse.move(640, 790)
     await page.screenshot({ path: `${EB5_SHOTS}/eb5-picked-copies.png` })
@@ -701,6 +713,12 @@ test('edge breaks EB4: select edges first, then Chamfer and Add to @design', asy
   await inspector.getByRole('button', { name: 'Add to', exact: true }).click()
   const menu = page.getByRole('menu', { name: 'Add to' })
   await expect(menu.getByRole('menuitem', { name: 'Chamfer 1' })).toBeVisible()
+  // DF643: Esc closes the menu only; the edge stays selected
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(header).toHaveText('1 edge selected')
+  await inspector.getByRole('button', { name: 'Add to', exact: true }).click()
+  await expect(menu.getByRole('menuitem', { name: 'Chamfer 1' })).toBeVisible()
   if (EB4_SHOTS !== undefined) {
     await page.waitForTimeout(400) // the menu's fade-in
     await page.screenshot({ path: `${EB4_SHOTS}/eb4-add-to.png` })
@@ -841,5 +859,43 @@ test('edge breaks EB7: "Top rounds" R 2 on the outline with a library corner rou
     name: 'Round-over R2',
     type: 'cornerRoundingMill',
   })
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks DF642: a fillet with no rounding tool warns and offers the tool @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page)
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toBeVisible()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator.getByRole('button', { name: /^Profile 1/ }).click({ button: 'right' })
+  await page
+    .getByRole('menu', { name: 'Actions for Profile 1' })
+    .getByRole('menuitem', { name: 'Fillet' })
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Fillet 1' })).toBeVisible()
+  await expect(inspector.getByText('No rounding tool')).toHaveCount(1)
+  expect(await page.locator('body').innerText()).not.toMatch(/\bedge\d/)
+  const fix = inspector.getByRole('button', { name: /^New corner rounding end mill R.*…$/ })
+  await expect(fix).toBeVisible()
+  if (UXFIX_SHOTS !== undefined) {
+    await page.mouse.move(600, 790)
+    await inspector.screenshot({ path: `${UXFIX_SHOTS}/uxfix-eb-fillet-no-tool.png` })
+  }
+  await fix.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('combobox', { name: 'Type' })).toHaveText(
+    /Corner rounding end mill/,
+  )
+  if (UXFIX_SHOTS !== undefined) {
+    await page.waitForTimeout(400) // the dialog's fade-in
+    await page.screenshot({ path: `${UXFIX_SHOTS}/uxfix-eb-new-tool.png` })
+  }
   expect(dfyom.rendererErrors).toEqual([])
 })

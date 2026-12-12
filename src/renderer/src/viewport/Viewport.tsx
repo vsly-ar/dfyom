@@ -1024,11 +1024,13 @@ export function Viewport({
     return () => region.removeEventListener('wheel', onWheel, { capture: true })
   }, [])
 
-  // Escape cancels pick mode wherever focus is (the field that started it keeps focus).
+  // Escape cancels pick mode wherever focus is (the field that started it keeps focus). DF643:
+  // not an Escape a menu, popover or dialog already took (Radix closes its layer and prevents
+  // the default first, in the capture phase): one Esc closes the "Add to" menu only.
   useEffect(() => {
     if (!pick) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.defaultPrevented) return
       e.preventDefault()
       onPickCancel?.()
     }

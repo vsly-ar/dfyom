@@ -157,19 +157,30 @@ export const ICON_SET = {
     src: 'b22',
     parts: [{ circle: [8, 8, 2.5] }, { d: 'M1.5 8l3.25-5.6h6.5L14.5 8l-3.25 5.6h-6.5z', a: true }],
   },
-  // an edge in section: top face, 45° bevel, side face; no bore (unlike the countersink)
+  // an edge in section: top face, 45° bevel, side face; no bore (unlike the countersink). DF644:
+  // the bevel as long as the fillet's round, the sharp corner it cuts away dotted, so the two
+  // read apart at 16 px (a straight cut against a round)
   chamfer: {
     label: 'Chamfer',
     group: 'feature',
     src: 'b22',
-    parts: [{ d: 'M1.5 4.5H8M11.5 8v6.5' }, { d: 'M8 4.5l3.5 3.5', a: true }],
+    parts: [
+      { d: 'M1.5 4.5H5.5M12.5 11.5v3' },
+      { d: 'M5.5 4.5h7v7', dash: '1 2' },
+      { d: 'M5.5 4.5l7 7', a: true },
+    ],
   },
-  // EB7: the chamfer's edge in section with a convex quarter round instead of the bevel
+  // EB7: the chamfer's edge in section with a convex quarter round instead of the bevel (DF644:
+  // the same faces and dotted corner as the chamfer's, so only the round differs)
   'edge-fillet': {
     label: 'Fillet (edge)',
     group: 'feature',
     src: 'b22',
-    parts: [{ d: 'M1.5 4.5H6M11.5 10v4.5' }, { d: 'M6 4.5a5.5 5.5 0 0 1 5.5 5.5', a: true }],
+    parts: [
+      { d: 'M1.5 4.5H5.5M12.5 11.5v3' },
+      { d: 'M5.5 4.5h7v7', dash: '1 2' },
+      { d: 'M5.5 4.5a7 7 0 0 1 7 7', a: true },
+    ],
   },
   // the source (solid), two dashed copies, the dotted path between them
   clones: {

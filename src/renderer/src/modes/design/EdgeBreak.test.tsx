@@ -1,7 +1,7 @@
 // @module-tag heavy
 // Edge breaks in design mode (proposal-edge-finishes.md EB2) against the fake bridge bound to a real
 // project runtime: the row menu's Chamfer adds one, the navigator row with its nested edges, the
-// inspector (sizes, the Edges list with remove, Add operation), Add to ▸ on another edge, Make edge
+// inspector (sizes, the Edges list with remove, Add edge), Add to ▸ on another edge, Make edge
 // break on a plain chamfer, Add › Chamfer and the toast naming a dropped edge on remove (undoable).
 // EB3: Pick edges (the Scene's loop pick: toggles, the face constraint and its banner, Esc, Alt+P),
 // Add › Chamfer picking at once, a taken loop, the face inspector's Chamfer all edges and a groove's
@@ -145,10 +145,10 @@ describe('edge breaks (EB2)', () => {
     await expectNoAxeViolations()
   })
 
-  it('adds edges from the Add operation dropdown, edits the width once, removes an edge', async () => {
+  it('adds edges from the Add edge dropdown, edits the width once, removes an edge', async () => {
     const { user, part, edgeBreak, targets } = await renderDesign(withEdgeBreak(['pocket1']))
     await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
-    const add = await within(inspector()).findByRole('combobox', { name: 'Add operation' })
+    const add = await within(inspector()).findByRole('combobox', { name: 'Add edge' })
     add.focus()
     await user.keyboard('{Enter}')
     const list = await screen.findByRole('listbox')
@@ -228,7 +228,7 @@ describe('edge breaks (EB2)', () => {
     await waitFor(() => expect(targets()).toEqual([]))
     expect(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ })).toBeVisible()
     expect(within(edges()).queryAllByRole('listitem')).toHaveLength(0)
-    const add = await within(inspector()).findByRole('combobox', { name: 'Add operation' })
+    const add = await within(inspector()).findByRole('combobox', { name: 'Add edge' })
     add.focus()
     await user.keyboard('{Enter}')
     await user.click(await screen.findByRole('option', { name: 'Pocket 1 · rim' }))
@@ -337,6 +337,9 @@ describe('Pick edges (EB3)', () => {
     await user.click(within(menu).getByRole('menuitem', { name: /^Chamfer/ }))
     // three pockets' rims and the stock outline's sides (EB3b), top and bottom
     await waitFor(() => expect(loops()).toHaveLength(3 + 8))
+    // DF645: no "No edges" finding while picking them; the section is drawn from the start
+    expect(within(inspector()).queryByText('No edges')).toBeNull()
+    expect(within(inspector()).getByRole('img', { name: /^Section: chamfer/ })).toBeVisible()
     toggle(/^Pocket 2/)
     await waitFor(() => expect(targets()).toEqual(['pocket2']))
     expect(edgeBreak()).toMatchObject({ on: 'stock.top' })
@@ -628,6 +631,12 @@ describe('Edges selection filter (EB4)', () => {
     expect(loopNamed(/^Pocket 1 · rim/).state).toBe('taken')
     select(keyOf(/^Pocket 2 · rim/))
     select(keyOf(/^Pocket 3/), true)
+    // DF643: Esc closes the menu only; the edges stay selected
+    await user.click(await within(inspector()).findByRole('button', { name: 'Add to' }))
+    await screen.findByRole('menu', { name: 'Add to' })
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Add to' })).toBeNull())
+    expect(header()).toHaveTextContent('2 edges selected')
     await user.click(await within(inspector()).findByRole('button', { name: 'Add to' }))
     const menu = await screen.findByRole('menu', { name: 'Add to' })
     await user.click(within(menu).getByRole('menuitem', { name: 'Top chamfers' }))
@@ -707,6 +716,51 @@ describe('fillets (EB7)', () => {
     await user.click(within(form).getByRole('radio', { name: 'Chamfer' }))
     await waitFor(() => expect(edgeBreak()).toMatchObject({ form: 'chamfer', name: 'Chamfer 1' }))
     expect(await within(inspector()).findByLabelText('Width', { selector: 'input' })).toBeVisible()
+  })
+
+  it('no rounding tool: one warning at Radius whose fix opens a corner rounding end mill R1', async () => {
+    const { user } = await renderDesign(async (d) => {
+      ;(
+        await d.dispatch(
+          'library.tool.add',
+          {
+            values: {
+              name: 'Flat 6',
+              type: 'flatEndMill',
+              diameter: '6',
+              fluteLength: '25',
+              overallLength: '60',
+              fluteCount: '2',
+            },
+          },
+          ui,
+        )
+      ).unwrap()
+      await pockets(d)
+      ;(
+        await d.dispatch(
+          'design.edgeBreak.add',
+          {
+            partId: partId(d),
+            form: 'fillet',
+            radius: '1',
+            targets: [{ edgeOf: 'pocket1' }, { edgeOf: 'pocket2' }],
+          },
+          ui,
+        )
+      ).unwrap()
+    })
+    await user.click(await within(navigator()).findByRole('button', { name: /^Fillet 1,/ }))
+    // DF642: a warning (Plan cannot cut it), once for both edges, never under an edge's row
+    expect(await within(inspector()).findAllByText('No rounding tool')).toHaveLength(1)
+    expect(within(edges()).queryByText('No rounding tool')).toBeNull()
+    await user.click(
+      within(inspector()).getByRole('button', { name: 'New corner rounding end mill R1 mm…' }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('combobox', { name: 'Type' })).toHaveTextContent(
+      'Corner rounding end mill',
+    )
   })
 
   it('a name the user gave stays across a form switch', async () => {

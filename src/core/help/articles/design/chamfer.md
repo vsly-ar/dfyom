@@ -34,7 +34,7 @@ An edge with several loops (an outline with openings, a rim with [[island|island
 
 ## Several edges
 
-A chamfer added from **Add › Chamfer** or a row's **Chamfer** item can bevel several edges of one face with one size: name it ("Top chamfers") and add each operation from **Add operation** in its **Edges** list. Plan cuts all of them as one operation with one V-bit. Removing an operation drops its edge from the list; **Undo** brings both back. **Make edge break** turns an older single chamfer into one.
+A chamfer added from **Add › Chamfer** or a row's **Chamfer** item can bevel several edges of one face with one size: name it ("Top chamfers") and add each edge from **Pick edges** or **Add edge** in its **Edges** list. Plan cuts all of them as one operation with one V-bit. Removing an operation drops its edge from the list; **Undo** brings both back. **Make edge break** turns an older single chamfer into one.
 
 ## Pick edges
 
@@ -50,4 +50,4 @@ The **Edges** button beside the view cube (key **E**) turns clicks in the 3D vie
 
 ## Fillet
 
-**Form** switches a chamfer to **Fillet**: a convex quarter round of one **Radius** on every edge, instead of the bevel ("Top rounds", R 2 mm). **Add › Fillet**, **Fillet** in the selected edges' inspector and a face's **Fillet all edges** start one. A fillet rounds a pocket's rim, a profile's outline and the stock's outline; a drilling's mouth and a groove's wall take a chamfer only, so Pick edges dims them. Plan cuts it with a library corner rounding end mill of the radius in one pass ([[library-tool#corner-rounding-end-mill|corner rounding end mill]]), else with a ball end mill in rings stepped by the pass's **Scallop**; a round over 2 mm is roughed first with a flat end mill.
+**Form** switches a chamfer to **Fillet**: a convex quarter round of one **Radius** on every edge, instead of the bevel ("Top rounds", R 2 mm). **Add › Fillet**, **Fillet** in the selected edges' inspector and a face's **Fillet all edges** start one. A fillet rounds a pocket's rim, a profile's outline and the stock's outline; a drilling's mouth and a groove's wall take a chamfer only, so Pick edges dims them. Plan cuts it with a library corner rounding end mill of the radius in one pass ([[library-tool#corner-rounding-end-mill|corner rounding end mill]]), else with a ball end mill in rings stepped by the pass's **Scallop**; a round over 2 mm is roughed first with a flat end mill. With neither in the library, Radius warns **No rounding tool**: its **New corner rounding end mill…** adds one of that radius to the library.

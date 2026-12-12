@@ -325,7 +325,8 @@ export function expandEdgeBreak(
       sideCount: kind === 'loop' ? t.sideCount : None,
       ...(radius === undefined ? {} : { radius }),
     })
-    out.push({ role: edgeRole(t.n), operation: chamfer(t.edgeOf, e.on, t.edgeSide) })
+    const words = targetWords(t, before)
+    out.push({ role: edgeRole(t.n), operation: chamfer(t.edgeOf, e.on, t.edgeSide), words })
     if (kind === 'stock') continue
     for (const copy of cloneCopies(t.edgeOf, before)) {
       // EB3d: a mirror image numbers its loop's elements the other way round: its single sides
@@ -338,10 +339,48 @@ export function expandEdgeBreak(
           : t.edgeSide
       if (targetProblem({ edgeOf: copy.op.id, edgeSide: side }, on, before, e.form) !== undefined)
         continue
-      out.push({ role: copyRole(t.n, copy), operation: chamfer(copy.op.id, on, side) })
+      out.push({
+        role: copyRole(t.n, copy),
+        operation: chamfer(copy.op.id, on, side),
+        words: `${words} · copy ${copy.path.map(([, k]) => k).join(' · ')}`,
+      })
     }
   }
   return out
+}
+
+const STOCK_SIDE_NAMES = ['front', 'right', 'back', 'left'] as const
+
+/**
+ * DF641 (UX audit 2026-12-12 H1): the words a target's owned chamfer adds to the edge break's
+ * name, the edge as the Edges list names it, never the role (`edge1`): "Pocket 1 · rim",
+ * "Profile 1 · outline · side 2", "Line 1 · groove", "Bolt hole 1 · counterbore", "Stock top ·
+ * front, right"; a Clones copy's adds " · copy 3" (`expandEdgeBreak`). Its owned chamfer is then
+ * "Fillet 1 · Pocket 1 · rim" in every finding, toast and plan row.
+ * Doc: docs/plans/proposal-edge-finishes.md#clones (Roles and names)
+ */
+export function targetWords(
+  t: Pick<EdgeBreakTarget, 'edgeOf' | 'sides'>,
+  before: readonly Operation[],
+): string {
+  const sides = t.sides.isSome() ? t.sides.unwrap() : undefined
+  if (isStockEdgeId(t.edgeOf))
+    return `${stockFaceName(t.edgeOf)} · ${
+      sides === undefined || sides.length === 4
+        ? 'outline'
+        : sides.map((k) => STOCK_SIDE_NAMES[k] ?? `side ${k + 1}`).join(', ')
+    }`
+  const edge = before.find((o) => o.id === t.edgeOf)
+  if (edge === undefined) return t.edgeOf
+  const kind = chamferEdgeKind(edge)
+  if (kind === 'wall')
+    return `${edge.name} · ${edge.kind === 'line' && edge.depth.kind === 'through' ? 'cut-off' : 'groove'}`
+  if (kind !== 'loop') return edge.name
+  const loop = `${edge.name} · ${
+    edge.kind === 'profile' ? (edge.side === 'outside' ? 'outline' : 'opening') : 'rim'
+  }`
+  if (sides === undefined) return loop
+  return `${loop} · ${sides.length === 1 ? `side ${sides[0]! + 1}` : `sides ${sides.map((k) => k + 1).join(', ')}`}`
 }
 
 /** "Stock top" for `stock.top` (EB3b messages); the id for anything else. */

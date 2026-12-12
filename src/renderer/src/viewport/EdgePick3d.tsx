@@ -10,6 +10,7 @@
 // Doc: docs/conventions/ui.md#pick-edges-eb3
 import { Html, Line } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
+import { loopStyle } from './edge-pick-style'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Color,
@@ -30,8 +31,9 @@ import styles from './Viewport.module.css'
 /**
  * A loop on another face (EBQ2): present but not pickable. Neutral edge colour, thin, half
  * strength: it reads against the part in every view (EB3b review: at 25% it vanished from Bottom).
+ * The look of every loop is `loopStyle` (edge-pick-style.ts).
  */
-export const DIMMED_OPACITY = 0.55
+export { DIMMED_OPACITY } from './edge-pick-style'
 
 export interface PickLoop {
   readonly key: string
@@ -246,10 +248,9 @@ export function EdgePick3d({
   }, [gl])
   const colours = useMemo(
     () => ({
-      free: colour(palette.aid),
-      picked: colour(palette.selected),
-      dimmed: colour(palette.edge),
-      taken: colour(palette.edge),
+      aid: colour(palette.aid),
+      selected: colour(palette.selected),
+      edge: colour(palette.edge),
     }),
     [palette],
   )
@@ -264,22 +265,19 @@ export function EdgePick3d({
             (l.narrow !== true || l.state === 'picked' || l.key === hovered?.key),
         )
         .map((l) => {
-          const on = l.key === hovered?.key
-          const width = { free: 1.5, picked: 3, dimmed: 1.25, taken: 1.5 }[l.state] + (on ? 1.5 : 0)
+          const look = loopStyle(l, l.key === hovered?.key)
           return (
             <Line
               key={l.key}
               points={(l.open ? l.points : [...l.points, l.points[0]!]).map(p3)}
-              color={colours[l.state]}
-              lineWidth={width}
+              color={colours[look.colour]}
+              lineWidth={look.width}
               transparent
-              opacity={
-                l.state === 'dimmed' ? DIMMED_OPACITY : l.state === 'taken' ? 0.6 : on ? 1 : 0.9
-              }
+              opacity={look.opacity}
               dashed={l.state === 'taken'}
               dashSize={1}
               gapSize={1}
-              renderOrder={on ? 5 : l.state === 'picked' ? 4 : 3}
+              renderOrder={look.renderOrder}
               raycast={noRaycast}
             />
           )

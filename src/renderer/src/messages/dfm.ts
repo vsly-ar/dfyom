@@ -284,7 +284,7 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.filletTooDeep': (p, L, name) =>
     `The fillet is ${L(p['depth'])} deep, deeper than ${name.item(String(p['edgeOf']))} (${L(p['edgeDepth'])}).`,
   'dfm.filletNoTool': (p, L) =>
-    `The library has no corner rounding end mill of R${L(p['radius'])} and no ball end mill: a generalized ball end mill cuts it.`,
+    `The library has no corner rounding end mill of R${L(p['radius'])} and no ball end mill: Plan has no tool to cut it.`,
   'dfm.filletMeets': (p, L) => {
     const max = L(p['max'] !== undefined ? num(p['max']) : num(p['wall']) / 2)
     return p['oneSided'] !== undefined
@@ -578,7 +578,7 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.chamferMeets': 'Bevels meet',
   'dfm.chamferIncomplete': 'Chamfer incomplete',
   'dfm.filletTooDeep': 'Fillet too deep',
-  'dfm.filletNoTool': 'No rounding tool in the library',
+  'dfm.filletNoTool': 'No rounding tool',
   'dfm.filletMeets': 'Rounds meet',
   'dfm.filletIncomplete': 'Fillet incomplete',
   'dfm.edgeBreakEmpty': 'No edges',

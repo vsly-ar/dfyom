@@ -83,8 +83,10 @@ describe('edge breaks on Clones (EB5)', () => {
     const f = s.part().features!.find((x) => x.id === 'edgeBreak1')!
     expect(f).toMatchObject({ targets: [{ n: 1, edgeOf: 'hole1_counterbore' }] })
     expect(warnings(s).filter((w) => w.code.startsWith('dfm.edgeBreak'))).toEqual([])
-    // a copy's chamfer is named by its copy's number, never the Clones ids
-    expect(s.op('edgeBreak1_edge1_clones1n3').name).toBe('Top chamfers · edge1 · 3')
+    // a copy’s chamfer is named by its edge and copy number (DF641), never the Clones ids
+    expect(s.op('edgeBreak1_edge1_clones1n3').name).toBe(
+      'Top chamfers · Bolt hole 1 · counterbore · copy 3',
+    )
 
     // each copy's chamfer is what a hand-made chamfer of that copy cuts
     const hand = await setup()

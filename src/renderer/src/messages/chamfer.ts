@@ -105,8 +105,10 @@ export const chamferMessages = {
     /** The navigator row's read-out and the Edges summary: "3 edges". */
     edges: (n: number) => (n === 1 ? '1 edge' : `${n} edges`),
     /** The Edges list's dropdown of eligible operations on the face. */
-    addEdge: 'Add operation',
-    addEdgeNone: 'No other edges on this face',
+    addEdge: 'Add edge',
+    addEdgeNone: 'No other edges',
+    /** DF642: the fix of "No rounding tool" at Radius: the New tool form preset to it. */
+    newRoundingTool: (radius: string) => `New corner rounding end mill R${radius}…`,
     removeEdge: (edge: string) => `Remove ${edge}`,
     noEdges: 'No edges',
     /** A target that expands to nothing (its finding says why). */

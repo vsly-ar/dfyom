@@ -996,7 +996,8 @@ function chamfer(
   if (loop) out.push(...chamferTabFindings(op, own))
   if (loop && port !== undefined) out.push(...loopChamferFindings(op, all, port, own))
   if (fillet !== undefined) {
-    // EB6: no library tool cuts it (info: the generalized ball end mill still can)
+    // EB6: no library tool cuts it. DF642: a warning, as Plan's (it fits library tools only, so
+    // the generalized ball end mill Design shows cuts nothing there)
     if (!lib.empty && candidates(op, lib).length === 0)
       out.push(
         warning(
@@ -1005,7 +1006,6 @@ function chamfer(
           'radius',
           `no corner rounding end mill of R${mm(fillet)} or ball end mill in the library`,
           { radius: fillet },
-          { severity: 'info' },
         ),
       )
   } else if (!lib.empty && candidates(op, lib).length === 0 && loop) {

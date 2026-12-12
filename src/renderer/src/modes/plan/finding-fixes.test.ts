@@ -3,7 +3,10 @@
 // Doc: docs/modes/plan-v0.2.md#tool-resolution-from-the-design-tool-field
 import { describe, expect, it } from 'vitest'
 import type { PlanWarning } from '../../../../core/plan/checks'
-import { longerToolPrefill } from './finding-fixes'
+import { fieldContext } from '../../../../core/design/operation'
+import type { PartDTO } from '../../../../core/design/part.dto'
+import { Quantity } from '../../../../core/quantity/quantity'
+import { longerToolPrefill, newToolPrefill } from './finding-fixes'
 
 const unfit = (params: Record<string, number | string>): PlanWarning => ({
   code: 'plan.toolUnresolved',
@@ -47,5 +50,39 @@ describe('longerToolPrefill (DF541)', () => {
       undefined,
     )
     expect(longerToolPrefill({ ...unfit(tray), code: 'plan.check' }, 'mm')).toBe(undefined)
+  })
+})
+
+describe('newToolPrefill (DF642)', () => {
+  const q = (source: string, _canonical: number, kind: 'length' | 'angle' = 'length') =>
+    Quantity.parse(source, fieldContext(kind, 'mm')).unwrap().toDTO()
+  const part = {
+    operations: [
+      {
+        id: 'edgeBreak1_edge1',
+        kind: 'chamfer',
+        width: q('1', 1),
+        angle: q('90°', 90, 'angle'),
+        radius: q('1', 1),
+      },
+      {
+        id: 'edgeBreak2_edge1',
+        kind: 'chamfer',
+        width: q('0.5', 0.5),
+        angle: q('60°', 60, 'angle'),
+      },
+      { id: 'pocket1', kind: 'pocket' },
+    ],
+  } as unknown as PartDTO
+  it('a fillet: a corner rounding end mill of its radius; a chamfer: a chamfer mill of its angle', () => {
+    expect(newToolPrefill(part, ['edgeBreak1_edge1'], 'mm')).toMatchObject({
+      type: 'cornerRoundingMill',
+      cornerRadius: { source: '1' },
+    })
+    expect(newToolPrefill(part, ['edgeBreak2_edge1'], 'mm')).toMatchObject({
+      type: 'chamferMill',
+      angle: { source: '60°' },
+    })
+    expect(newToolPrefill(part, ['pocket1'], 'mm')).toBeUndefined()
   })
 })

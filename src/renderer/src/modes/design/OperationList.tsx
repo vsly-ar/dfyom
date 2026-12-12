@@ -58,6 +58,7 @@ import {
   instancesKey,
   operationUnits,
   moveRefusal,
+  countsAsWarning,
   rolledUpCount,
   roleLabel,
   unitDropIndex,
@@ -68,7 +69,6 @@ import {
 } from './feature-view'
 import { axisNames, disabledOf, surfaceDirection, type DesignPart } from './model'
 import { useCommand } from './useDesign'
-import { edgeLabel } from './chamfer-view'
 import { chamferMessages } from '../../messages/chamfer'
 import { useRowActions } from './row-actions'
 import { useBulkActions, useDesignMulti } from './MultiSelection'
@@ -81,7 +81,7 @@ import {
   featureIcon,
   partOperationIconProps,
 } from './operation-icon'
-import { isStockEdge, stockEdgeLabel } from './edge-break-view'
+import { edgeRows } from './edge-break-view'
 
 export { featureIcon, operationIcon } from './operation-icon'
 
@@ -751,13 +751,14 @@ function FeatureRow({
             <ClonesChildren ctx={ctx} unit={unit} instances={instances} />
           ) : (
             <ol className={styles['ownedList']} aria-label={feature.name}>
-              {unit.ops.map((op) => (
+              {ownedRows(part, feature, unit.ops).map(({ op, label, copies }) => (
                 <OwnedRow
                   key={op.id}
                   ctx={ctx}
                   op={op}
                   featureName={feature.name}
-                  label={edgeOfLabel(part, feature, op)}
+                  label={label}
+                  copies={copies}
                 />
               ))}
             </ol>
@@ -780,13 +781,24 @@ export function withDropped(removed: string, result: unknown): string {
   )
 }
 
-/** EB2: an edge break's owned chamfer named by the edge it breaks; undefined for other kinds. */
-function edgeOfLabel(part: DesignPart, feature: FeatureDTO, op: OperationDTO): string | undefined {
-  if (feature.kind !== 'edgeBreak' || op.kind !== 'chamfer') return undefined
-  // EB3b: "Stock top · front, right"
-  if (isStockEdge(op.edgeOf)) return stockEdgeLabel(op.edgeOf, op.sides)
-  const edge = part.dto.operations.find((o) => o.id === op.edgeOf)
-  return edge === undefined ? undefined : edgeLabel(edge, part.units)
+/**
+ * A feature's child rows: its owned operations; EB2: an edge break's are its targets, each named
+ * by the edge it breaks as the inspector's Edges list ("Pocket 2 · rim", "Bolt hole 1 ·
+ * counterbore · Ø 8 mm × 4"); DF647: a Clones source's edge is one row with its copies (their
+ * findings counted on it), not one row per copy.
+ */
+function ownedRows(
+  part: DesignPart,
+  feature: FeatureDTO,
+  ops: readonly OperationDTO[],
+): { op: OperationDTO; label?: string; copies?: readonly string[] }[] {
+  if (feature.kind !== 'edgeBreak') return ops.map((op) => ({ op }))
+  return edgeRows(part.dto, feature, part.units).flatMap((row) => {
+    const op = ops.find((o) => o.id === row.chamferId)
+    if (op === undefined) return []
+    const copies = ops.filter((o) => o.id.startsWith(`${op.id}_`)).map((o) => o.id)
+    return [{ op, label: row.label, copies }]
+  })
 }
 
 /** The chevron is part of the row's toggle (pointer), not a tab stop of its own (→ / ← keys). */
@@ -822,14 +834,23 @@ function OwnedRow({
   op,
   featureName,
   label,
+  copies,
 }: {
   ctx: ListContext
   op: OperationDTO
   featureName: string
   /** EB2: an edge break's chamfer reads as its edge ("Pocket 2 · rim"); else its role. */
   label?: string | undefined
+  /** DF647: the chamfers of a Clones source edge's copies, whose findings the row counts too. */
+  copies?: readonly string[] | undefined
 }): React.JSX.Element {
-  const n = rolledUpCount({ kind: 'operation', id: op.id, op, start: 0, end: 1 }, ctx.warnings)
+  // a finding repeated on the copies counts once (by code and parameter, as a feature row's)
+  const ids = new Set([op.id, ...(copies ?? [])])
+  const n = new Set(
+    ctx.warnings
+      .filter((w) => ids.has(w.operation) && countsAsWarning(w))
+      .map((w) => `${w.code}:${w.parameter ?? ''}`),
+  ).size
   const menu = ctx.rowMenu(op.id)
   return (
     <RowMenu ctx={ctx} id={op.id} name={op.name} items={menu}>

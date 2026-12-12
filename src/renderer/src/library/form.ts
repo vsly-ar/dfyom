@@ -114,6 +114,31 @@ export interface ToolPrefill {
   /** DF541: a longer tool than the library has (the plan's `noFittingTool` fix). */
   readonly fluteLength?: QDto<'length'> | undefined
   readonly overallLength?: QDto<'length'> | undefined
+  /** DF642: a corner rounding end mill's pilot (the flat below its radius). */
+  readonly tipDiameter?: QDto<'length'> | undefined
+}
+
+/**
+ * DF642: New tool… for a fillet of `radiusMm`: a corner rounding end mill of that radius (its
+ * `cornerRadius`) on a common Ø 6 mm / ¼″ body, wider when the radius needs it (2R + a 2 mm /
+ * 1/16″ pilot, rounded up to 1 mm / 1/8″); the pilot is what is left, DC − 2R.
+ * Doc: docs/conventions/ui.md#edge-break-inspector-eb2
+ */
+export function roundingToolPrefill(radiusMm: number, units: UnitSystem): ToolPrefill {
+  const mm = units === 'mm'
+  const unit = mm ? 1 : 25.4
+  const step = mm ? 1 : 25.4 / 8
+  const diameter = Math.max(
+    mm ? 6 : 6.35,
+    Math.ceil((2 * radiusMm + (mm ? 2 : 1.5875)) / step - 1e-9) * step,
+  )
+  const text = (v: number) => String(Number((v / unit).toFixed(mm ? 3 : 4)))
+  return {
+    type: 'cornerRoundingMill',
+    diameter: qdto('length', text(diameter), units),
+    cornerRadius: qdto('length', text(radiusMm), units),
+    tipDiameter: qdto('length', text(diameter - 2 * radiusMm), units),
+  }
 }
 
 /**
@@ -152,6 +177,7 @@ export function defaultToolValues(
     angle,
     toolMaterial: 'carbide',
     presets: [],
+    ...(prefill?.tipDiameter === undefined ? {} : { tipDiameter: prefill.tipDiameter }),
   }
 }
 

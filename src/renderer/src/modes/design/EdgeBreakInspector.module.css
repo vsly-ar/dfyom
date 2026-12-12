@@ -37,7 +37,7 @@
   opacity: 0.6;
 }
 
-/* EB3 Pick edges: the toggle (Done while picking) and its (i), above Add operation */
+/* EB3 Pick edges: the toggle (Done while picking) and its (i), above Add edge */
 .pickRow {
   display: flex;
   align-items: center;
