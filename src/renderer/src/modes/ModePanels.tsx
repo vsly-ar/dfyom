@@ -14,6 +14,7 @@ import { ImportHost } from './design/ImportHost'
 import { PartSetupDialogs, PartSetupTools } from './design/PartSetupDialogs'
 import { useDesignPartOf } from './design/useDesign'
 import { useDesignScene, type SceneProps } from './design/useDesignScene'
+import { useRunCoordinates } from './run/useRunCoordinates'
 import styles from './ModePanels.module.css'
 import {
   PlanInspector,
@@ -169,6 +170,8 @@ export function ModeStatus({
 export function useModeScene(mode: AppMode): SceneProps {
   const design = useDesignScene()
   const run = useRunScene(mode)
+  // hardening DF617: the coordinate tool's machine line
+  const machine = useRunCoordinates(mode)
   // DF227 SM4: a finding chosen in the Simulation tab is framed
   const runFocus = useRunFocus(run)
   const plan = usePlanScene(mode)
@@ -178,7 +181,7 @@ export function useModeScene(mode: AppMode): SceneProps {
   const planFocus = usePlanFocus(plan, deviation.focus)
   if (mode === 'design') return design
   const base = { mesh: design.mesh, stock: design.stock ?? null, status: design.status ?? 'done' }
-  if (mode === 'run') return { ...base, run, ...runFocus }
+  if (mode === 'run') return { ...base, run, machine, ...runFocus }
   // snapshot scene (E3b): the plan's own part on its stock copy, edited operations tinted; the
   // deviation panel's chosen region marked and framed (U4 follow-up)
   const { focus: _, ...marker } = deviation

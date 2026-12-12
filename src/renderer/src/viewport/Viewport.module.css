@@ -637,3 +637,29 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
     transform: translateY(4px);
   }
 }
+
+/* hardening DF616: the coordinate tool's crosshair and its banner's Clear pins */
+.viewport[data-coordinates] canvas {
+  cursor: crosshair;
+}
+
+.bannerButton {
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  pointer-events: auto;
+  cursor: default;
+}
+
+.bannerButton:hover {
+  background: var(--bg-hover);
+}
+
+.bannerButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

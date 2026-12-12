@@ -693,6 +693,17 @@ export const ICON_SET = {
       { d: 'M5 8.5l1.3 1.3M7 6.5l1 1M9 4.5l1.3 1.3', a: true },
     ],
   },
+  // hardening DF616: the coordinate tool, two axes from the origin and the read point (accent)
+  coordinates: {
+    label: 'Coordinates',
+    group: 'cnc',
+    src: 'redraw',
+    parts: [
+      { d: 'M2.5 2.5v11h11' },
+      { d: 'M2.5 6.5h5M9.5 13.5v-5', dash: '1 1.6' },
+      { circle: [9.5, 6.5, 2], a: true },
+    ],
+  },
   snap: {
     label: 'Snap',
     group: 'cnc',

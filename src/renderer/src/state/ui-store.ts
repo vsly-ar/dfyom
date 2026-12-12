@@ -287,9 +287,18 @@ export interface UiState {
    */
   readonly importRequest: ImportRequest | null
   requestImport(request: { readonly path?: string } | null): void
-  /** The viewport's measure tool is on (the main toolbar's Measure and `D`, DF19; per window). */
+  /**
+   * The viewport's measure tool is on (the main toolbar's Measure and `D`, DF19; per window). On
+   * turns the coordinate tool off (hardening DF616: one view tool at a time).
+   */
   readonly measuring: boolean
   setMeasuring(on: boolean): void
+  /**
+   * Hardening DF616: the coordinate tool is on (the main toolbar's Coordinates and `C`, every mode
+   * and the Shape Editor's own; per window). On turns the measure tool off.
+   */
+  readonly coordinates: boolean
+  setCoordinates(on: boolean): void
   /** The "Snap" toggle of the Shape Editor and the viewport (task U3; per window, on at start). */
   readonly snapOn: boolean
   setSnapOn(on: boolean): void
@@ -568,7 +577,10 @@ export function createUiStore(initial: Partial<Pick<UiState, 'mode'>> = {}): UiS
     importRequest: null,
     requestImport: (r) => set({ importRequest: r === null ? null : { ...r, at: ++importSeq } }),
     measuring: false,
-    setMeasuring: (measuring) => set({ measuring }),
+    setMeasuring: (measuring) => set(measuring ? { measuring, coordinates: false } : { measuring }),
+    coordinates: false,
+    setCoordinates: (coordinates) =>
+      set(coordinates ? { coordinates, measuring: false } : { coordinates }),
     snapOn: true,
     setSnapOn: (snapOn) => set({ snapOn }),
     sectionDepth: null,

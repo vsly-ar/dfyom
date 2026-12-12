@@ -19,7 +19,9 @@ The cube at the top right shows which way you look. A click on a face looks stra
 
 ## Measure
 
-**Measure** (`D`) in the main toolbar: click two points and the distance shows in project units with its parts along X, Y and Z. Points [[snap]] to the part's corners and the stock corners; Shift locks the line to an axis. Escape clears the points, then ends the tool.
+**Measure** (`D`) in the main toolbar, in Design and Plan: click two points and the distance shows in project units with its parts along X, Y and Z. Points [[snap]] to the part's corners and the stock corners; Shift locks the line to an axis. Escape clears the points, then ends the tool.
+
+**Coordinates** (`C`), beside it and in every mode, reads the X Y Z of the point under the pointer and pins it with a click; see [[coordinates]].
 
 ## Toolpath legend
 
