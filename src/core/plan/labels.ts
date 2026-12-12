@@ -160,6 +160,15 @@ export function edgeBreakGroup(
 }
 
 /**
+ * EB7: whether a plan operation cuts fillets only (every design operation a chamfer record with a
+ * `radius`): its `chamfer` pass reads "Fillet", its row the fillet icon.
+ */
+export function isFilletGroup(part: PartDTO, designOperationIds: readonly string[]): boolean {
+  const ops = designOperationIds.map((id) => operationOf(part, id))
+  return ops.length > 0 && ops.every((o) => o?.kind === 'chamfer' && o.radius !== undefined)
+}
+
+/**
  * A plan operation's label: its design operation's name (owned ones default to "Hole 1 ·
  * counterbore", Clones instances to "Hole 1 · counterbore · 3"); a group repeating one operation
  * (Clones instances and their source) is "Hole 1 · drill × 6", and a group of several repeated

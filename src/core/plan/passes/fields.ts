@@ -139,7 +139,8 @@ export const PASS_FIELDS: {
       'breakthrough',
     ],
   },
-  chamfer: { chamfer: ['entry', 'rampAngle'] },
+  // EB7: a fillet's ball end mill rings' scallop (resolved and shown only then)
+  chamfer: { chamfer: ['entry', 'rampAngle', 'scallop'] },
   engrave: { line: ['entry', 'rampAngle', 'breakthrough'] },
   // a witness mark (alignment aid S14) is planned as a chamfer-kind operation with a V-bit
   mark: { chamfer: [] },

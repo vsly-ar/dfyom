@@ -1,4 +1,5 @@
-// The design navigator's row menu (dogfood DF16): the actions on a row's item – Chamfer on a
+// The design navigator's row menu (dogfood DF16): the actions on a row's item – Chamfer (EB7: and
+// Fillet on a pocket or an inside or outside profile) on a
 // drilling, circle pocket or inside circle profile (its edge), Make Clones… on anything that can be
 // a Clones source, Disable / Enable and Remove on top-level rows. On a pattern's pocket Chamfer
 // turns the pattern's chamfer on (patterns P3). A row that is off (DF106) offers nothing that
@@ -16,7 +17,7 @@ import { chamferMessages } from '../../messages/chamfer'
 import { designMessages } from '../../messages/design'
 import { useUi } from '../../shell/ShellContext'
 import { Icon, newGestureId, type MenuEntry, type MenuItem } from '../../ui'
-import { isChamferEdge, isWallEdge } from './chamfer-view'
+import { isChamferEdge, isFilletEdge, isWallEdge } from './chamfer-view'
 import { draftSource, draftSourceOptions, firstRowGap } from './clones-view'
 import { useLeaveClonesDraft } from './ClonesInspector'
 import { clonesSource } from './feature-view'
@@ -69,12 +70,14 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
   // left wall, Pick edges picks the other; its face the core's, DF155). EB5: the edge of a Clones'
   // source too: the edge break bevels every copy (DF603's plain chamfer taken into the source is
   // left to the chamfer inspector and the agent)
+  // EB7: Fillet the same, as a fillet (pockets and inside or outside profiles)
   const chamfer = useCallback(
-    async (edgeOf: string) => {
+    async (edgeOf: string, form: 'chamfer' | 'fillet' = 'chamfer') => {
       const edge = part.dto.operations.find((o) => o.id === edgeOf)
       if (edge === undefined) return
       const r = await call('design.edgeBreak.add', {
         partId,
+        ...(form === 'fillet' ? { form } : {}),
         ...(isWallEdge(edge) ? {} : { on: edge.on ?? STOCK_TOP }),
         targets: [targetOn(edge)],
       })
@@ -179,6 +182,12 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
         icon: <Icon name="chamfer" />,
         onSelect: () => void chamfer(op.id),
       })
+      if (isFilletEdge(op))
+        items.push({
+          label: e.fillet,
+          icon: <Icon name="edge-fillet" />,
+          onSelect: () => void chamfer(op.id, 'fillet'),
+        })
       // EB2: Add to ▸ the edge breaks on its face
       const breaks = edgeBreaksFor(part.dto, op)
       if (breaks.length > 0)
@@ -188,6 +197,7 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
           sub: breaks.map((b) => ({
             id: b.id,
             label: e.addToItem(b.name),
+            icon: <Icon name={b['form'] === 'fillet' ? 'edge-fillet' : 'chamfer'} />,
             onSelect: () => void addTo(b.id, op),
           })),
         })

@@ -33,7 +33,8 @@ export interface AddOperation {
   add(kind: OperationKind): Promise<void>
   addHole(): Promise<void>
   /** EB2: an edge break without edges on the selected face, else the top; selected, picking (EB3). */
-  addChamfer(): Promise<void>
+  /** EB7: `form` fillet adds a fillet ("Fillet 1"). */
+  addChamfer(form?: 'chamfer' | 'fillet'): Promise<void>
   /** A pattern with the core defaults on the selected face (patterns P1). */
   addPattern(): Promise<void>
   /** An engraved pattern (engraved-patterns.md E3) on the selected face, else the top. */
@@ -99,9 +100,10 @@ export function useAddOperation(part: DesignPart): AddOperation {
   }
   // EB2: an edge break with no edges yet, on the selected face, else the core's default; EB3:
   // selected with Pick edges on, so the next clicks in the 3D view pick its edges
-  const addChamfer = async () => {
+  const addChamfer = async (form: 'chamfer' | 'fillet' = 'chamfer') => {
     const r = await call('design.edgeBreak.add', {
       partId: part.dto.id,
+      ...(form === 'fillet' ? { form } : {}),
       targets: [],
       ...(face !== undefined ? { on: face.id } : {}),
     })

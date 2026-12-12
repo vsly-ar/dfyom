@@ -190,14 +190,15 @@ function sweepOf(
 
 /**
  * The removal solid of a loop chamfer in its face frame: one offset-loft, else the swept chords
- * (`fallback`). Surfaces: `bevel` (display only, as a circular chamfer's `cone`).
+ * (`fallback`). Surfaces: `bevel` (display only, as a circular chamfer's `cone`); EB7: a fillet's
+ * `round`.
  */
 export function loopChamferSolids(
   op: LoopChamferGeometry,
   ctx: ChamferSolidsContext,
 ): AppResult<LocalSolids> {
   const table = new Table()
-  const bevel = table.add('bevel')
+  const bevel = table.add(op.radius === undefined ? 'bevel' : 'round')
   const at = [op.edge.shape.center[0], op.edge.shape.center[1], 0] as const
   return sweepOf(op, ctx.region2d).andThen((sweep) => {
     if (sweep === undefined)

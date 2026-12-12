@@ -585,6 +585,32 @@ describe('Library window', () => {
     expect(within(grid()).queryByRole('row', { name: /Flat 6/ })).toBeNull()
   })
 
+  it('EB7: a new corner rounding end mill: Radius and Pilot diameter fields, the round drawn and named', async () => {
+    const { user, editor } = await renderLibrary()
+    await user.click(screen.getByRole('button', { name: 'New tool' }))
+    await waitFor(() =>
+      expect(within(editor()).getByRole('combobox', { name: 'Type' })).toBeVisible(),
+    )
+    within(editor()).getByRole('combobox', { name: 'Type' }).focus()
+    await user.keyboard('{Enter}')
+    const list = await screen.findByRole('listbox')
+    await user.click(within(list).getByRole('option', { name: 'Corner rounding end mill' }))
+    const radius = await within(editor()).findByLabelText('Radius', { selector: 'input' })
+    const pilot = within(editor()).getByLabelText('Pilot diameter', { selector: 'input' })
+    expect(pilot).toHaveAttribute('placeholder', '0: none')
+    expect(within(editor()).queryByLabelText('Included angle', { selector: 'input' })).toBeNull()
+    await user.click(radius)
+    expect(
+      await within(editor()).findByRole('img', { name: 'Tool drawing: RE highlighted' }),
+    ).toBeInTheDocument()
+    const legend = editor().querySelector<HTMLElement>(
+      'dl[aria-label="Dimensions in the drawing"]',
+    )!
+    expect(legend).toHaveTextContent('RERadius')
+    expect(legend).toHaveTextContent('DCNPilot diameter')
+    await expectNoAxeViolations()
+  })
+
   it('DF123 (TG #407): a 15° engraving V-bit saves; under 10° the angle is refused', async () => {
     const { user, row, editor, library } = await renderLibrary()
     await user.click(screen.getByRole('button', { name: 'New tool' }))
@@ -1143,9 +1169,17 @@ describe('Library window', () => {
       fluteLength: '20',
       overallLength: '38',
     })
+    await add('tool', {
+      ...TOOL,
+      name: 'Round-over R2',
+      type: 'cornerRoundingMill',
+      diameter: '12',
+      cornerRadius: '2',
+      tipDiameter: '6',
+    })
     const missing: string[] = []
     let checked = 0
-    for (const name of [/Flat 8/, /Bull 6/, /V 90/, /Taper/, /Drill 1\/4/]) {
+    for (const name of [/Flat 8/, /Bull 6/, /V 90/, /Taper/, /Round-over R2/, /Drill 1\/4/]) {
       await user.click(await waitFor(() => row(name)))
       const ed = editor()
       await openInspectorGroup(user, ed, 'Details')

@@ -427,3 +427,159 @@ export function wallChamferSection(v: WallChamferSectionValues, units: UnitSyste
     }),
   }
 }
+
+/** EB7: the values of a fillet (round-over) along an edge's wall: its radius, no angle. */
+export interface WallFilletSectionValues {
+  /** The round's radius, mm (its width at the face and its depth down the wall). */
+  readonly radius: number
+  /** The wall's depth below the face, mm (a through cut: to the far stock face); NaN unknown. */
+  readonly edgeDepth: number
+  readonly through: boolean
+  readonly edgeName: string
+  readonly side: 'inside' | 'outside'
+  readonly invalid?: ReadonlySet<string>
+}
+
+/** Chords of the quarter round in the section (smooth at the box's ~120 px). */
+const ROUND_STEPS = 24
+
+/**
+ * EB7: the section of a fillet along an edge (proposal-edge-finishes.md § Inspector and
+ * navigator, "a round for fillets"): the wall section of `wallChamferSection` with a convex
+ * quarter round of radius R from the face (R from the edge) down the wall (R deep), centred at
+ * (R, R); a round deeper than a blind wall is cut at its floor (`dfm.filletTooDeep`). Parts:
+ * `radius` (along the round), `edgeOf` (the wall).
+ */
+export function wallFilletSection(v: WallFilletSectionValues, units: UnitSystem): Sketch {
+  const L = (mm: number) => lengthSource(mm, units)
+  const R = Math.max(v.radius, 1e-6)
+  const h = Number.isFinite(v.edgeDepth) && v.edgeDepth > 0 ? v.edgeDepth : Infinity
+  const cut = R > h
+  // the quarter round from the face (R, 0) down to the wall (0, R), cut at a floor above R
+  const arc: SketchPoint[] = []
+  for (let i = 0; i <= ROUND_STEPS; i++) {
+    const t = -Math.PI / 2 - (i / ROUND_STEPS) * (Math.PI / 2)
+    const p: SketchPoint = [R + R * Math.cos(t), R + R * Math.sin(t)]
+    if (p[1] <= h) arc.push(p)
+    else {
+      // where the round meets the floor
+      arc.push([R - Math.sqrt(Math.max(R * R - (R - h) ** 2, 0)), h])
+      break
+    }
+  }
+  const yc = cut ? h : R
+  const rc = arc.at(-1)![0]
+  const D = R
+  const cap = R + 1.1 * D
+  const shape: 'through' | 'floor' | 'cutShort' =
+    v.through && h <= 1.5 * cap ? 'through' : !v.through && h <= cap ? 'floor' : 'cutShort'
+  const wallEnd = shape === 'cutShort' ? cap : h
+  const bottom = shape === 'floor' ? h + 0.6 * D : wallEnd
+  const minY = -0.35 * D
+  const maxY = bottom + 0.05 * D
+  const across = WALL_SECTION_ASPECT * (maxY - minY)
+  const A = 0.22 * across
+  const S = Math.max(across - A, R + D)
+
+  const contour: SketchPoint[] = [...arc, ...(cut ? [] : [[0, wallEnd] as const])]
+  const primitives: SketchPrimitive[] = [
+    { kind: 'material', points: [[S, 0], ...contour, [S, cut ? yc : wallEnd]] },
+    ...(shape === 'floor'
+      ? [
+          {
+            kind: 'material' as const,
+            points: [
+              [-A, h],
+              [S, h],
+              [S, bottom],
+              [-A, bottom],
+            ] as const,
+          },
+        ]
+      : []),
+    {
+      kind: 'line',
+      style: 'edge',
+      points: [
+        [R, 0],
+        [S, 0],
+      ],
+    },
+    { kind: 'line', style: 'edge', points: contour },
+  ]
+  if (shape === 'floor')
+    primitives.push({
+      kind: 'line',
+      style: 'edge',
+      points: [
+        [-A, h],
+        [rc, h],
+      ],
+    })
+  else if (shape === 'through')
+    primitives.push({
+      kind: 'line',
+      style: 'edge',
+      points: [
+        [rc, h],
+        [S, h],
+      ],
+    })
+  if (shape !== 'through')
+    primitives.push({
+      kind: 'fade',
+      x0: -A,
+      x1: S,
+      from: shape === 'floor' ? h + 0.15 * (bottom - h) : yc + 0.35 * (bottom - yc),
+      to: bottom,
+    })
+  primitives.push({ kind: 'fadeX', y0: minY, y1: maxY, from: R + 0.4 * (S - R), to: S })
+
+  const bad = (part: string) => (v.invalid?.has(part) === true ? { invalid: true } : {})
+  const mid: SketchPoint = [R - R * Math.SQRT1_2, R - R * Math.SQRT1_2]
+  primitives.push(
+    {
+      kind: 'measure',
+      part: 'radius',
+      paths: [arc],
+      value: `R ${L(v.radius)}`,
+      chip: mid,
+      side: 'left',
+      ...bad('radius'),
+    },
+    {
+      kind: 'measure',
+      part: 'edgeOf',
+      paths: cut
+        ? [
+            [
+              [-A, h],
+              [rc, h],
+            ],
+          ]
+        : [
+            [
+              [0, yc],
+              [0, wallEnd],
+            ],
+          ],
+      value: v.edgeName,
+      chip: cut ? [rc / 2, h] : [0, (yc + wallEnd) / 2],
+      side: cut ? 'below' : 'left',
+      ...bad('edgeOf'),
+    },
+  )
+
+  return {
+    bounds: { minX: -A, minY, maxX: S, maxY },
+    primitives,
+    label: chamferMessages.filletSectionLabel({
+      radius: L(v.radius),
+      edgeName: v.edgeName,
+      side: v.side,
+      edgeBottom: v.through
+        ? chamferMessages.edgeThrough
+        : chamferMessages.edgeDeep(Number.isFinite(h) ? L(h) : '–'),
+    }),
+  }
+}

@@ -207,12 +207,13 @@ export const designMessages = {
     drilling: 'Drills round holes, blind or through.',
     profile: 'Cuts along a shape’s outline: around it, inside it or on the line.',
     chamfer: 'Bevels edges of one face with one size: rims, outlines, holes.',
+    fillet: 'Rounds over edges of one face with one radius: rims, outlines.',
     line: 'Engraves grooves along shapes with a V-bit, at a constant or changing depth.',
     hole: 'A hole for a screw or bolt: simple, counterbored or countersunk (also in a recess), sized from the fastener.',
     pattern: 'Many copies of a cell laid on a lattice over a face, cut as one pocket.',
     engraving: 'A decorative motif of V-bit grooves over a face, from a preset or your shapes.',
     joint: 'A V ridge or V-bit groove along the cut-out, so glued layers line up.',
-  } satisfies Record<OperationKind | 'hole' | 'pattern' | 'engraving' | 'joint', string>,
+  } satisfies Record<OperationKind | 'fillet' | 'hole' | 'pattern' | 'engraving' | 'joint', string>,
 
   /** Features in the navigator and inspector (v0.4 task U1, ui.md § Features (v0.4)). */
   features: {
@@ -225,6 +226,8 @@ export const designMessages = {
     addEngraving: 'Engraved pattern',
     /** Layer joints DF185 (layer-joints.md § UI). */
     addJoint: 'Layer joint',
+    /** EB7: Add › Fillet, an edge break of the fillet form (proposal-edge-finishes.md § Entry points). */
+    fillet: 'Fillet',
     /** Layer joint inspector DF185 (layer-joints.md § UI, ui.md § Layer joint inspector). */
     joint: {
       groups: { joint: 'Joint', profile: 'Profile', cut: 'Cut' },
@@ -2253,6 +2256,8 @@ export const designMessages = {
         line: 'Add line here',
       })[kind],
     addHole: 'Add bolt hole here',
+    /** EB7: Add › Fillet on the selected face. */
+    addFillet: 'Add fillet here',
     addPattern: 'Add pattern here',
     addEngraving: 'Add engraved pattern here',
     /** The empty part inspector: no face selected (RL10: a label; `emptyHint` is its (i)). */

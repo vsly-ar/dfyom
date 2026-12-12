@@ -6,7 +6,7 @@ import { DESIGN_ARTICLES } from './design-help'
 const at = (anchor: string) => ({ ...DESIGN_ARTICLES.chamfer, anchor })
 
 export const chamferMessages = {
-  groups: { edge: 'Edge', chamfer: 'Chamfer' },
+  groups: { edge: 'Edge', chamfer: 'Chamfer', fillet: 'Fillet' },
   edge: 'Edge',
   /** An Edge option: "Drilling 2 · Ø 3.4 mm". */
   edgeOption: (name: string, diameter: string) => `${name} · Ø ${diameter}`,
@@ -48,6 +48,14 @@ export const chamferMessages = {
     edgeBottom: string
   }) =>
     `Section: chamfer ${p.width} wide at ${p.angle} (Ø ${p.diameter}), ${p.depth} deep, on ${p.edgeName} Ø ${p.edgeDiameter} ${p.edgeBottom}.`,
+  /** EB7: a fillet's section: one wall with its round. */
+  filletSectionLabel: (p: {
+    radius: string
+    edgeName: string
+    side: 'inside' | 'outside'
+    edgeBottom: string
+  }) =>
+    `Section: fillet R ${p.radius} along ${p.side === 'outside' ? 'the outline of' : 'the wall of'} ${p.edgeName}, ${p.edgeBottom}.`,
   /** A general edge's section (edge chamfers E3): one wall with its bevel, no diameter. */
   wallSectionLabel: (p: {
     width: string
@@ -149,6 +157,17 @@ export const chamferMessages = {
     noneSelected: 'No edges selected',
     chamfer: 'Chamfer',
     fillet: 'Fillet',
+    /**
+     * EB7: the edge break's Form (Chamfer | Fillet) and the fillet's Radius
+     * (proposal-edge-finishes.md § Inspector and navigator).
+     */
+    form: 'Form',
+    forms: { chamfer: 'Chamfer', fillet: 'Fillet' } as Record<string, string>,
+    radius: 'Radius',
+    /** EB7: a selected edge a fillet cannot round (a drilling's mouth, a groove's wall). */
+    chamferOnly: 'Chamfer only',
+    /** EB7: the face inspector's Fillet all edges. */
+    filletAll: 'Fillet all edges',
     /** The selected edges lie on several faces: Chamfer and Add to wait (EBQ2). */
     severalFaces: 'Several faces',
     /** Screen-reader summary of the filter. */
@@ -235,8 +254,25 @@ export const chamferMessages = {
       more: at('select-edges'),
     },
     edgeFillet: {
-      what: 'Rounds the selected edges with a corner rounding mill; not built yet.',
-      more: at('select-edges'),
+      what: 'One fillet of one radius on the selected edges.',
+      more: at('fillet'),
+    },
+    edgeFilletOnly: {
+      what: 'A drilling’s mouth or a groove’s wall takes a chamfer only: select pockets, profiles or the stock’s outline.',
+      more: at('fillet'),
+    },
+    form: {
+      what: 'A bevel (Chamfer) or a convex round (Fillet) on every edge.',
+      more: at('fillet'),
+    },
+    radius: {
+      what: 'How far the round reaches across the face and down the wall.',
+      typical: 'R 1–3 mm; a corner rounding end mill of the radius cuts it in one pass',
+      more: at('fillet'),
+    },
+    filletAll: {
+      what: 'One fillet on every pocket, profile and stock outline edge of this face now.',
+      more: at('fillet'),
     },
     edgeAddTo: {
       what: 'Adds the selected edges to a chamfer on their face.',

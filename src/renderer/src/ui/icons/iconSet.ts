@@ -164,6 +164,13 @@ export const ICON_SET = {
     src: 'b22',
     parts: [{ d: 'M1.5 4.5H8M11.5 8v6.5' }, { d: 'M8 4.5l3.5 3.5', a: true }],
   },
+  // EB7: the chamfer's edge in section with a convex quarter round instead of the bevel
+  'edge-fillet': {
+    label: 'Fillet (edge)',
+    group: 'feature',
+    src: 'b22',
+    parts: [{ d: 'M1.5 4.5H6M11.5 10v4.5' }, { d: 'M6 4.5a5.5 5.5 0 0 1 5.5 5.5', a: true }],
+  },
   // the source (solid), two dashed copies, the dotted path between them
   clones: {
     label: 'Clones',

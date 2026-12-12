@@ -35,6 +35,7 @@ import {
   SidesSchema,
   stockFaceName,
   type EdgeBreak,
+  type EdgeBreakForm,
   type EdgeBreakTarget,
 } from './edge-break'
 import { followEdgeBreaks } from './edge-break-follow'
@@ -295,6 +296,36 @@ function targetIssues(
   return issues
 }
 
+/** EB7: the default names of the two forms ("Chamfer 2", "Fillet 1"). */
+const FORM_LABEL: Readonly<Record<EdgeBreakForm, string>> = { chamfer: 'Chamfer', fillet: 'Fillet' }
+
+/**
+ * EB7: a fillet's default name, "Fillet <n>", n one past the highest "Fillet <k>" of the part's
+ * features (a chamfer keeps the kind's "Chamfer <id number>").
+ */
+function filletName(features: readonly LoadedFeature[], except?: string): string {
+  const taken = features
+    .filter((x) => x.feature.id !== except)
+    .map((x) => /^Fillet (\d+)$/.exec(x.feature.name)?.[1])
+    .filter((x): x is string => x !== undefined)
+    .map(Number)
+  return `${FORM_LABEL.fillet} ${Math.max(0, ...taken) + 1}`
+}
+
+/**
+ * EB7: the name after a form switch: a default name of the old form ("Chamfer 3") becomes the new
+ * form's ("Fillet 1", "Chamfer 3" back by its id number); a name the user gave stays.
+ */
+function switchedName(
+  prev: EdgeBreak,
+  form: EdgeBreakForm,
+  features: readonly LoadedFeature[],
+): string {
+  if (!new RegExp(`^${FORM_LABEL[prev.form]} \\d+$`).test(prev.name)) return prev.name
+  if (form === 'fillet') return filletName(features, prev.id)
+  return `${FORM_LABEL.chamfer} ${prev.id.replace(/^\D+/, '')}`
+}
+
 const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
   ...edgeBreakSpec,
   params,
@@ -311,9 +342,14 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
     if (prev !== undefined && prev.targets.length > 0) return undefined
     return edgeFace(targets?.[0], ops, stock)
   },
+  defaultName: (args, { features }) => (args.form === 'fillet' ? filletName(features) : undefined),
   /** Fields not given keep their previous value (add: the chamfer's defaults). */
-  build(a: Args, prev, { f, id, name, on }): EdgeBreak {
+  build(a: Args, prev, { f, id, name: given, on, features }): EdgeBreak {
     const form = a.form ?? prev?.form ?? 'chamfer'
+    const name =
+      prev !== undefined && given === prev.name && prev.form !== form
+        ? switchedName(prev, form, features)
+        : given
     // EB6: the fillet's radius (kept by a chamfer that had one, so a switch back keeps it)
     const radius =
       form === 'fillet' || a.radius !== undefined || prev?.radius !== undefined

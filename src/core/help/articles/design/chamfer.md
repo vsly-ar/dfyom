@@ -1,10 +1,10 @@
 ---
 title: Chamfer
 section: Design
-aliases: edge chamfer, bevel, chamfering
+aliases: edge chamfer, bevel, chamfering, edge fillet
 ---
 
-A chamfer bevels an edge with a V-bit or chamfer mill.
+A chamfer bevels an edge with a V-bit or chamfer mill; a fillet rounds it over.
 
 ## In DFYOM
 
@@ -45,3 +45,7 @@ A selected face's **Chamfer all edges** makes one chamfer with every edge on tha
 ## Select edges
 
 The **Edges** button beside the view cube (key **E**) turns clicks in the 3D view into edge selection, as in other CAD programs: a click selects the edge nearest the pointer, **Shift-click** adds or removes one, a click on nothing clears. The inspector then offers **Chamfer** (one chamfer on the selected edges) and **Add to** (an existing chamfer on their face). A chamfer bevels one face's edges only, so with edges on several faces Chamfer waits until you select edges on one face. A Clones copy's edge selects its source and every copy. **Esc** clears the edges, then ends the filter.
+
+## Fillet
+
+**Form** switches a chamfer to **Fillet**: a convex quarter round of one **Radius** on every edge, instead of the bevel ("Top rounds", R 2 mm). **Add › Fillet**, **Fillet** in the selected edges' inspector and a face's **Fillet all edges** start one. A fillet rounds a pocket's rim, a profile's outline and the stock's outline; a drilling's mouth and a groove's wall take a chamfer only, so Pick edges dims them. Plan cuts it with a library corner rounding end mill of the radius in one pass ([[library-tool#corner-rounding-end-mill|corner rounding end mill]]), else with a ball end mill in rings stepped by the pass's **Scallop**; a round over 2 mm is roughed first with a flat end mill.

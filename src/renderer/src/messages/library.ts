@@ -315,6 +315,17 @@ const toolTips = {
     typical: '0.25–1 mm on 3–6 mm cutters',
     more: { article: 'corner-radius' },
   },
+  roundingRadius: {
+    what: 'The concave radius it forms: the fillet it rounds an edge to in one pass.',
+    why: 'A fillet takes the corner rounding end mill of its radius.',
+    typical: 'R 1 · R 2 · R 3 mm (1/16″, 1/8″)',
+    more: { article: 'library-tool', anchor: 'corner-rounding-end-mill' },
+  },
+  pilot: {
+    what: 'The flat or bearing below the radius; it rides in the air beside the edge.',
+    unset: 'none (0 mm)',
+    more: { article: 'library-tool', anchor: 'corner-rounding-end-mill' },
+  },
   angle: {
     what: 'Full angle between the two cutting edges ([[v-angle|V angle]]); it must match a chamfer’s angle.',
     why: 'A 90° V-bit is a 90° chamfer mill.',
@@ -963,6 +974,10 @@ export const libraryMessages = {
       cornerRoundingMill: ['round-over', 'roundover', 'fillet', 'corner rounding'],
     } as Partial<Record<ToolType, readonly string[]>>,
     tipPointed: '0: pointed',
+    /** EB7: a corner rounding end mill's fields (proposal-edge-finishes.md § Toolpaths and tools). */
+    roundingRadius: 'Radius',
+    pilot: 'Pilot diameter',
+    pilotNone: '0: none',
     /** Short type word of the suggested name ("Flat 6"). */
     shortTypes: {
       flatEndMill: 'Flat',
@@ -1048,6 +1063,11 @@ export const libraryMessages = {
     taperedLegend: {
       diameter: 'Large end diameter',
       tipDiameter: 'Tip diameter (ball)',
+    } as Record<string, string>,
+    /** EB7: the legend's names that differ for a corner rounding end mill. */
+    roundingLegend: {
+      cornerRadius: 'Radius',
+      tipDiameter: 'Pilot diameter',
     } as Record<string, string>,
     presets: {
       caption: 'Cutting presets',

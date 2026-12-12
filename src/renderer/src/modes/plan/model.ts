@@ -937,6 +937,8 @@ export function shownStrategyKeys(
         if (key === 'breakthrough') return through
         return true
       case 'chamfer':
+        // EB7: the scallop of a fillet's ball end mill rings only
+        if (key === 'scallop') return resolved['scallop'] !== undefined
         return key !== 'rampAngle' || entry === 'contour'
       case 'line':
         // DF147 SL3: breakthrough for a through Line only

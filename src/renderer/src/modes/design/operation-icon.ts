@@ -20,8 +20,11 @@ const ICON: Record<OperationDTO['kind'], IconName> = {
   line: 'groove',
 }
 
-/** A profile cut on its line is a groove (B22-5: the bent slot). */
-export function operationIcon(op: Pick<OperationDTO, 'kind'> & { side?: unknown }): IconName {
+/** A profile cut on its line is a groove (B22-5: the bent slot); EB7: a fillet's round. */
+export function operationIcon(
+  op: Pick<OperationDTO, 'kind'> & { side?: unknown; radius?: unknown },
+): IconName {
+  if (op.kind === 'chamfer' && op.radius !== undefined) return 'edge-fillet'
   return op.kind === 'profile' && op.side === 'on' ? 'groove' : ICON[op.kind]
 }
 
@@ -47,7 +50,7 @@ export function featureIcon(feature: Pick<FeatureDTO, 'kind'> & Record<string, u
   if (feature.kind === 'pattern') return 'pattern'
   if (feature.kind === 'engraving') return 'engraving'
   if (feature.kind === 'joint') return 'layer-joint'
-  if (feature.kind === 'edgeBreak') return 'chamfer'
+  if (feature.kind === 'edgeBreak') return feature['form'] === 'fillet' ? 'edge-fillet' : 'chamfer'
   if (feature.kind !== 'hole') return 'design'
   return feature['type'] === 'counterbore'
     ? 'hole-counterbore'

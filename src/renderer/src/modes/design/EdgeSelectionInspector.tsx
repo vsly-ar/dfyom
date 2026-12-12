@@ -2,7 +2,8 @@
 // inspector while Design's Edges selection filter is on. The selected edges by name (a Clones
 // source's with its copies, "× 4"), then Chamfer (one `design.edgeBreak.add` of them all; only
 // while they share a face, EBQ2: otherwise a "Several faces" chip whose (i) says why), Fillet
-// (disabled until EB6/EB7, its (i)) and Add to ▸ (the edge breaks on their face, one
+// (EB7: the same as a fillet; held back by a "Chamfer only" chip while an edge is a drilling's
+// mouth or a groove's wall) and Add to ▸ (the edge breaks on their face, one
 // `design.edgeBreak.update`). Either selects the edge break, which ends the filter.
 // Doc: docs/conventions/ui.md#select-edges-eb4
 import { useState } from 'react'
@@ -12,7 +13,7 @@ import { infoMessages } from '../../messages/info'
 import { Button, Icon, Info, LabelInfo, Menu, PanelHeader, StatusChip } from '../../ui'
 import styles from './Design.module.css'
 import own from './EdgeBreakInspector.module.css'
-import { addToArgs, addToBreaks, chamferArgs, sharedFace } from './edge-pick'
+import { addToArgs, addToBreaks, chamferArgs, formOf, roundable, sharedFace } from './edge-pick'
 import type { DesignPart } from './model'
 import { refusalText } from './OperationFields'
 import { useCommand, useDesignSelection } from './useDesign'
@@ -39,9 +40,11 @@ export function EdgeSelectionInspector({
     if (r.ok) select(id ?? (r.value as { featureId: string }).featureId)
     else setRefusal(refusalText(r.error, part.dto) ?? r.error.message)
   }
-  const chamfer = async () => {
+  // EB7: a fillet rounds pockets, profiles and the stock outline only
+  const notRound = edges.length > 0 && !edges.every((c) => roundable(part, c))
+  const add = async (form: 'chamfer' | 'fillet') => {
     setRefusal(undefined)
-    done(await call('design.edgeBreak.add', { partId: part.dto.id, ...chamferArgs(edges) }))
+    done(await call('design.edgeBreak.add', { partId: part.dto.id, ...chamferArgs(edges, form) }))
   }
   const addTo = async (f: FeatureDTO) => {
     setRefusal(undefined)
@@ -70,7 +73,7 @@ export function EdgeSelectionInspector({
             icon={<Icon name="chamfer" />}
             className={own['pick']}
             disabled={none || several}
-            onClick={() => void chamfer()}
+            onClick={() => void add('chamfer')}
           >
             {e.chamfer}
           </Button>
@@ -79,11 +82,17 @@ export function EdgeSelectionInspector({
           </Info>
         </div>
         <div className={own['pickRow']}>
-          <Button size="sm" icon={<Icon name="fillet" />} className={own['pick']} disabled>
+          <Button
+            size="sm"
+            icon={<Icon name="edge-fillet" />}
+            className={own['pick']}
+            disabled={none || several || notRound}
+            onClick={() => void add('fillet')}
+          >
             {e.fillet}
           </Button>
           <Info label={infoMessages.about(e.fillet)} align="end">
-            {tips.edgeFillet}
+            {several ? tips.edgeChamferFaces : notRound ? tips.edgeFilletOnly : tips.edgeFillet}
           </Info>
         </div>
         <div className={own['pickRow']}>
@@ -97,7 +106,7 @@ export function EdgeSelectionInspector({
               items={breaks.map((f) => ({
                 id: f.id,
                 label: e.addToItem(f.name),
-                icon: <Icon name="chamfer" />,
+                icon: <Icon name={formOf(f) === 'fillet' ? 'edge-fillet' : 'chamfer'} />,
                 onSelect: () => void addTo(f),
               }))}
             >
@@ -115,6 +124,14 @@ export function EdgeSelectionInspector({
             <StatusChip tone="warning">{e.severalFaces}</StatusChip>
             <Info label={infoMessages.about(e.severalFaces)} align="start">
               {tips.edgeChamferFaces}
+            </Info>
+          </p>
+        ) : null}
+        {notRound ? (
+          <p className={styles['reasonLine']}>
+            <StatusChip tone="warning">{e.chamferOnly}</StatusChip>
+            <Info label={infoMessages.about(e.chamferOnly)} align="start">
+              {tips.edgeFilletOnly}
             </Info>
           </p>
         ) : null}

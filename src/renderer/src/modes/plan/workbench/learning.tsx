@@ -7,6 +7,7 @@
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw16
 import { isDecorType, type PassType } from '../../../../../core/plan/passes/model'
 import { operationPasses, type FlatOperation } from '../../../../../core/plan/passes/persisted'
+import { isFilletGroup } from '../../../../../core/plan/labels'
 import type { PlanDTO } from '../../../../../core/plan/plan.dto'
 import type { StrategyKey } from '../../../../../core/plan/strategy'
 import type { UnitSystem } from '../../../../../core/project/document'
@@ -296,7 +297,13 @@ export function usePassLearning({
   const ctx: ParamContext = { tool, stepdown, moves, units }
   if (shown === undefined || type === undefined)
     return { passInfo: undefined, paramViews: () => undefined }
-  const name = type === 'clear' && view?.kind === 'facing' ? w.facing : w.passTypes[type]
+  // EB7: a fillet group's chamfer pass is "Fillet"
+  const fillet = type === 'chamfer' && isFilletGroup(plan.design.part, op.designOperationIds)
+  const name = fillet
+    ? w.filletPass
+    : type === 'clear' && view?.kind === 'facing'
+      ? w.facing
+      : w.passTypes[type]
   const views: ActiveView[] = []
   if (moves !== undefined && (moves.segments.length > 0 || moves.drills.length > 0)) {
     const others = tps.others.map((o) =>
@@ -342,7 +349,7 @@ export function usePassLearning({
         ? undefined
         : {
             tip: {
-              what: w.passTips[type],
+              what: fillet ? w.filletPassTip : w.passTips[type],
               more: anchor === undefined ? { article: article! } : { article: article!, anchor },
             },
             label: w.aboutPass(name),
