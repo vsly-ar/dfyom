@@ -63,7 +63,10 @@ describe('MCP server', () => {
   it('lists every tool (no output schemas), names the session in the GUI and sends the primer', async () => {
     const { host, client } = await connect()
     const { tools } = await client.listTools()
-    expect(tools.map((t) => t.name)).toEqual(host.tools.map((t) => t.mcpName))
+    // unlisted tools (CommandMeta.listed: false, EB1) are callable but not listed
+    expect(tools.map((t) => t.name)).toEqual(
+      host.tools.filter((t) => t.listed !== false).map((t) => t.mcpName),
+    )
     expect(
       tools.every((t) => t.outputSchema === undefined && t.inputSchema.type === 'object'),
     ).toBe(true)

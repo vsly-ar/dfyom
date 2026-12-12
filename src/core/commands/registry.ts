@@ -30,6 +30,7 @@ import { HOLE_COMMANDS } from '../design/hole-commands'
 import { PATTERN_COMMANDS } from '../design/pattern/commands'
 import { ENGRAVING_COMMANDS } from '../design/engraving/commands'
 import { JOINT_COMMANDS } from '../design/joint/commands'
+import { EDGE_BREAK_COMMANDS, edgeBreakFollowHook } from '../design/edge-break-commands'
 import { PLANE_COMMANDS } from '../design/plane-commands'
 import { SPLIT_COMMANDS, splitFollowApply, splitFollowHook } from '../design/split/commands'
 import { patternFollowHook } from '../design/pattern/follow'
@@ -100,6 +101,7 @@ export const PROJECT_COMMANDS: readonly AnyCommand[] = [
   ...PATTERN_COMMANDS,
   ...ENGRAVING_COMMANDS,
   ...JOINT_COMMANDS,
+  ...EDGE_BREAK_COMMANDS,
   ...PLANE_COMMANDS,
   ...SPLIT_COMMANDS,
   ...TEST_FIT_COMMANDS,
@@ -158,6 +160,8 @@ export const MACHINE_SCOPE_QUERIES: readonly AnyQueryDef[] = [jobGet, jobList, .
  */
 export const APP_HOOKS: readonly DocumentHook[] = [
   clonesFollowHook,
+  // edge breaks follow targets moved before or after them (proposal-edge-finishes.md EB1)
+  edgeBreakFollowHook,
   patternFollowHook,
   disabledFollowHook,
   splitFollowHook,

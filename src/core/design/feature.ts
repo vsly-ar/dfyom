@@ -29,6 +29,7 @@ import { clonesKindSpec } from './clones/clones'
 import { patternSpec } from './pattern/pattern'
 import { engravingSpec } from './engraving/engraving'
 import { jointSpec } from './joint/joint'
+import { edgeBreakSpec } from './edge-break'
 
 /** Fields every feature model has; a kind adds its parameters (as quantities). */
 export interface FeatureBase {
@@ -134,7 +135,20 @@ export interface FeatureKindSpec<F extends FeatureBase = FeatureBase> {
    * `cbDepth`), so errors name what the user edits (features.md § Validation and DFM);
    * undefined = not mapped (the issue keeps `operations.<id>.<path>`).
    */
-  fieldOf?(role: string, path: IssuePath): IssuePath | undefined
+  fieldOf?(role: string, path: IssuePath, feature?: F): IssuePath | undefined
+  /**
+   * The kind may own no operation at all (an edge break whose last target went, EBQ4): an empty
+   * block sits at the end of the design order and is no corrupt part. Absent = false (Clones may
+   * own none through `nested`).
+   */
+  readonly mayOwnNone?: boolean
+  /**
+   * The expansion reads the operations its fields name, not only its own fields (an edge break's
+   * targets: a target turned ineligible expands to nothing): every whole-part settle re-expands it
+   * (`followEdgeBreaks`), and the load's role check skips it while following. Absent = false.
+   * Doc: docs/plans/proposal-edge-finishes.md#targets-and-staying-valid
+   */
+  readonly follows?: boolean
   /**
    * Shapes the feature owns (patterns P1: `<id>_cells`, A1 extended to shapes), written with its
    * owned operations in the same command, read-only, removed with the feature. Each has `owner` =
@@ -241,6 +255,7 @@ const BUILT_IN_KINDS: readonly FeatureKindSpec[] = [
   patternSpec as unknown as FeatureKindSpec,
   engravingSpec as unknown as FeatureKindSpec,
   jointSpec as unknown as FeatureKindSpec,
+  edgeBreakSpec as unknown as FeatureKindSpec,
 ]
 
 const kinds = new Map<string, FeatureKindSpec>(BUILT_IN_KINDS.map((k) => [k.kind, k]))
@@ -719,7 +734,7 @@ export function checkFeatures(
     const { start, end } = featureBlock(ops, feature.id)
     const data = { featureId: feature.id }
     const nested = spec.nested?.(feature, ops) ?? []
-    if (start === end && nested.length === 0)
+    if (start === end && nested.length === 0 && spec.mayOwnNone !== true)
       return malformed(
         `feature ${feature.id} owns no operations`,
         ['features'],
@@ -736,7 +751,9 @@ export function checkFeatures(
       )
     // nested operations (F5): each exists, nested once, contiguous right before the owned block
     const first = nested.length === 0 ? -1 : ops.findIndex((o) => o.id === nested[0])
-    const blockAt = start === end ? first + nested.length : start
+    // an empty block of a kind that may own none (no nested operations) sits at the end
+    const blockAt =
+      start === end ? (nested.length === 0 ? ops.length : first + nested.length) : start
     for (const [k, id] of nested.entries()) {
       const other = nestedBy.get(id)
       nestedBy.set(id, feature.id)
@@ -757,7 +774,7 @@ export function checkFeatures(
         data,
       )
     const at = start === end ? blockAt : start
-    if (following && spec.nested !== undefined) continue
+    if (following && (spec.nested !== undefined || spec.follows === true)) continue
     const expanded = expansionOf(
       spec,
       feature,

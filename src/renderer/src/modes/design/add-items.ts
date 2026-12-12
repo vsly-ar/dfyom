@@ -59,6 +59,7 @@ export const NOT_ADDED: Readonly<Record<string, string>> = {
   'design.part.add': 'the Stock dialog and the part menu (New part…)',
   'design.shape.add': 'the Shapes dialog and the Shape Editor',
   'design.chamfer.add': 'needs an edge: the row menu of a drilling, pocket or profile',
+  'design.edgeBreak.add': 'no UI before EB2 (proposal-edge-finishes.md): agents only',
   'design.clones.add': 'repeats a selection: Make Clones… in the row menu',
 }
 

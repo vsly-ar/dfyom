@@ -733,9 +733,12 @@ export function operationIssues(
         c.check(op.loops.isNone(), 'loops', 'chamferLoops', 'a circular edge has one loop')
         c.check(!op.cornerLift, 'cornerLift', 'chamferLift', 'a circular edge has no corners')
       }
+      // an owned chamfer's (an edge break's, proposal-edge-finishes.md § Targets and staying
+      // valid) loop gone from its edge is its feature's `dfm.edgeBreakStale`, never a refusal
       if (
         edgeKind === 'loop' &&
         op.loops.isSome() &&
+        op.owner.isNone() &&
         (edge?.kind === 'pocket' || edge?.kind === 'profile')
       ) {
         const count =
@@ -753,16 +756,9 @@ export function operationIssues(
       if (edge !== undefined) {
         // E4b: a through profile's bottom edge from the opposite stock face (a flipped setup)
         const bottom = bottomEdgeFace(edge)
-        // DF155: a one-sided chamfer of a top-face Line may stand on a top facing's floor (the
-        // kept side's top at the wall)
-        const floors =
-          edgeKind === 'wall' && edge.kind === 'line' && edge.on === STOCK_TOP
-            ? ops
-                .slice(0, index)
-                .filter((o) => o.kind === 'facing' && o.on === STOCK_TOP)
-                .map((o) => `${o.id}.floor`)
-            : []
-        const allowed = [edge.on, ...(bottom === undefined ? [] : [bottom]), ...floors]
+        // DF155: a one-sided chamfer of a top-face Line may stand on a top facing's floor
+        const allowed = chamferFaces(edge, ops.slice(0, index))
+        const floors = allowed.filter((f) => f !== edge.on && f !== bottom)
         c.check(
           allowed.includes(op.on),
           'on',
@@ -828,6 +824,22 @@ export function checkOperations(
     issues,
     where: 'checkOperations',
   })
+}
+
+/**
+ * The faces a chamfer of `edge` may stand on (rule `chamferOn`): the edge's own face; E4b: a
+ * through profile's (or through pocket's) opposite stock face for its bottom edge; DF155: a
+ * one-sided chamfer of a top-face Line also a top facing's floor among `before` (the kept side's
+ * top at the wall). Edge breaks take the same faces (rule `edgeBreakFace`,
+ * docs/plans/proposal-edge-finishes.md#the-edge-break-feature).
+ */
+export function chamferFaces(edge: Operation, before: readonly Operation[]): string[] {
+  const bottom = bottomEdgeFace(edge)
+  const floors =
+    chamferEdgeKind(edge) === 'wall' && edge.kind === 'line' && edge.on === STOCK_TOP
+      ? before.filter((o) => o.kind === 'facing' && o.on === STOCK_TOP).map((o) => `${o.id}.floor`)
+      : []
+  return [edge.on, ...(bottom === undefined ? [] : [bottom]), ...floors]
 }
 
 /**

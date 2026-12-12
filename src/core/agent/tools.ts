@@ -48,6 +48,8 @@ export interface AgentTool {
   /** Served by `dfyom://schema/{name}` and `dfyom tools`, never listed in `tools/list`. */
   readonly outputSchema: JsonObject
   readonly annotations: ToolAnnotations
+  /** false: callable, but not in `tools/list` (`CommandMeta.listed`). */
+  readonly listed?: false
 }
 
 /** A tool that is not a registry entry: it acts on the session (docs: #session-tools). */
@@ -162,6 +164,7 @@ function registryTool(
     fullInputSchema: compactSchema(d.inputSchema),
     outputSchema: compactSchema(d.outputSchema),
     annotations: annotationsOf(def, d.inputSchema),
+    ...('listed' in def && def.listed === false ? { listed: false as const } : {}),
   }
 }
 
@@ -178,8 +181,16 @@ const DESIGN_OPERATION_ADDS = [
   'design.pocket.add',
   'design.drilling.add',
   'design.profile.add',
-  'design.chamfer.add',
 ] as const
+
+/**
+ * EB1: the chamfer's fields are listed once, on `design.edgeBreak.add` (its args and a target's),
+ * since `design.chamfer.add` left the listing (proposal-edge-finishes.md § Agent API).
+ */
+const EDGE_BREAK_SOURCES: readonly DescriptionSource[] = [
+  { tool: 'design.edgeBreak.add' },
+  { tool: 'design.edgeBreak.add', arg: 'targets' },
+]
 
 /**
  * Where a tool's repeated field descriptions are listed (docs: #schemas, "Args as"): `X.update`
@@ -191,11 +202,17 @@ export function describedOn(
   name: string,
   names: ReadonlySet<string>,
 ): { readonly sources: DescriptionSource[]; readonly argsAs: string } {
+  const edgeBreak = names.has('design.edgeBreak.add') ? EDGE_BREAK_SOURCES : []
   if (name === 'plan.design.operation.update')
     return {
-      sources: DESIGN_OPERATION_ADDS.filter((n) => names.has(n)).map((tool) => ({ tool })),
+      sources: [
+        ...DESIGN_OPERATION_ADDS.filter((n) => names.has(n)).map((tool) => ({ tool })),
+        ...edgeBreak,
+      ],
       argsAs: 'design.<kind>.add',
     }
+  if (name === 'design.chamfer.update' && edgeBreak.length > 0)
+    return { sources: [...edgeBreak], argsAs: 'design.edgeBreak.add' }
   if (name === 'library.machine.settings.import' && names.has('library.machine.settings.preview'))
     return {
       sources: [{ tool: 'library.machine.settings.preview' }],
@@ -320,7 +337,10 @@ export function buildAgentTools(
       entries.push({ def, scope, d: d.unwrap() })
     }
   const listed = new Map(entries.map((e) => [e.def.name, e.d.listedInputSchema]))
-  const names = new Set(listed.keys())
+  // only listed tools say a field once for the others (an unlisted one's text is not seen)
+  const names = new Set(
+    entries.filter((e) => !('listed' in e.def && e.def.listed === false)).map((e) => e.def.name),
+  )
   const out: AgentTool[] = entries.map(({ def, scope, d }) => {
     const { sources, argsAs } = describedOn(def.name, names)
     const schemas = sources.map((src) => sourceSchema(listed, src))
@@ -352,12 +372,14 @@ export function listedAnnotations(a: ToolAnnotations): ToolAnnotations {
 
 /** The `tools/list` entries: no `title`, no `outputSchema` (decision 2). */
 export function mcpToolList(tools: readonly AgentTool[]) {
-  return tools.map((t) => ({
-    name: t.mcpName,
-    description: t.description,
-    inputSchema: t.inputSchema as { type: 'object'; [k: string]: unknown },
-    annotations: listedAnnotations(t.annotations),
-  }))
+  return tools
+    .filter((t) => t.listed !== false)
+    .map((t) => ({
+      name: t.mcpName,
+      description: t.description,
+      inputSchema: t.inputSchema as { type: 'object'; [k: string]: unknown },
+      annotations: listedAnnotations(t.annotations),
+    }))
 }
 
 // ---------------------------------------------------------------------------
