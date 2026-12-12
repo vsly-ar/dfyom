@@ -875,6 +875,8 @@ function Overlays(): React.JSX.Element {
         </Stage>
         <div className={styles['line']}>
           <ConfirmDialog
+            // DF674: it loses work: Cancel is focused first, no key confirms
+            enterKey={false}
             open={confirm}
             onOpenChange={setConfirm}
             title="Remove plan “Roughing”?"

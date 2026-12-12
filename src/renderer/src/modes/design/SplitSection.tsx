@@ -212,6 +212,8 @@ export function SplitSection({
   const unit = defaultUnit('length', units)
   const confirmDialog = (
     <ConfirmDialog
+      // DF674: it loses work: Cancel is focused first, no key confirms
+      enterKey={false}
       open={confirm !== null}
       onOpenChange={(o) => {
         if (!o) setConfirm(null)

@@ -202,6 +202,8 @@ function PartMenu({ part }: { part: DesignPart }): React.JSX.Element {
         />
       </Menu>
       <ConfirmDialog
+        // DF674: it loses work: Cancel is focused first, no key confirms
+        enterKey={false}
         open={confirm}
         onOpenChange={setConfirm}
         title={pm.confirmTitle(part.dto.name)}

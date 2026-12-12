@@ -3,7 +3,9 @@
 // waits at machine Z −5 (the program's G53 lift, whatever the work zero) and the dialog says so;
 // Machine settings › Tool change (DF228 RL8: a dock tab) shows the value; DF612: the jog keys jog in
 // the tool-change dialog, never while typing in its fields. Hardening DF634 (UX audit 2026-12-12
-// M8): at 1280 × 800 the jog step row (its Custom field) fits the dialog's jog column; with
+// M8): at 1280 × 800 the jog step row (its Custom field) fits the dialog's jog column; DF673:
+// Shift and Space jog Z with the focus on the dialog; DF674: Enter does not continue while Z is
+// not set for the new tool; with
 // DFYOM_SHOTS=<dir> the dialog goes to <dir>/toolchange-dialog-{light,dark}.png. Windows stay
 // hidden (fixture).
 // Docs: docs/architecture/grbl.md#tool-change-position-hardening-df166
@@ -205,6 +207,26 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await page.waitForTimeout(500)
     expect((await mposOf())[1]).toBeCloseTo(jogged[1], 3)
     await custom.fill('')
+    // DF673: with the focus on the dialog itself (as it opens), Shift jogs Z− and Space Z+, one
+    // step each, never a press of the jog step
+    await change.focus()
+    const zBefore = (await mposOf())[2]
+    await page.keyboard.press('Shift')
+    await expect
+      .poll(async () => (await mposOf())[2] - zBefore, { timeout: 30_000 })
+      .toBeLessThan(-0.5)
+    await expect
+      .poll(async () => (await bridgeCall<{ state: string }>(page, 'run.status.get')).state)
+      .toBe('Idle')
+    await page.keyboard.press('Space')
+    await expect
+      .poll(async () => (await mposOf())[2] - zBefore, { timeout: 30_000 })
+      .toBeCloseTo(0, 2)
+    await expect(change.getByRole('radio', { name: '10 mm' })).toBeChecked()
+    // DF674: Z is not set for the new tool: Enter never continues
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(300)
+    await expect(change).toBeVisible()
     await change.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByText(/^Run complete: \d+ lines in/)).toBeVisible({ timeout: 120_000 })
     await navigator.getByRole('button', { name: 'Stop simulation' }).click()

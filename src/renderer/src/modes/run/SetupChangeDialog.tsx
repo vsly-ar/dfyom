@@ -204,8 +204,10 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
     <Dialog
       open={open}
       size="xl"
-      // DF656: opens by itself between setups; its Start is never Cmd/Ctrl+Enter
-      primaryKey={false}
+      // DF674: opens by itself between setups: Enter starts, armed a moment after it opened;
+      // DF673: focused on itself (not the jog step), so Space jogs Z+
+      primaryKey="armed"
+      initialFocus="dialog"
       onOpenChange={(o) => a.setSetupChangeOpen(o)}
       title={m.title(n, info.setup.name)}
       description={m.description(

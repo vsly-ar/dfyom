@@ -290,11 +290,16 @@ describe('Run mode', () => {
     await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     const confirm = screen.getByRole('alertdialog', { name: 'Probe Z?' })
     expect(within(confirm).getByText(/clip on the bit/)).toBeInTheDocument()
-    expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    // DF674: focused on itself, so Enter is Probe (Tab reaches Cancel first)
+    await waitFor(() => expect(confirm).toHaveFocus())
     // DF168: Probe waits for a touch since the dialog opened (a touch before does not count)
     const probe = within(confirm).getByRole('button', { name: 'Probe' })
     const touchGroup = within(within(confirm).getByRole('group', { name: 'Probe touch' }))
     expect(probe).toBeDisabled()
+    // DF674: Enter never presses the disabled Probe
+    await t.user.keyboard('{Enter}')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(t.callsOf('run.machine.probeZ')).toEqual([])
     expect(
       touchGroup.getByText('Touch the plate to the bit: Probe waits until it sees the touch.'),
     ).toBeInTheDocument()
@@ -308,8 +313,12 @@ describe('Run mode', () => {
     t.machine.push({ pins: '' })
     expect(touchGroup.getByText('Touch seen: the probe works.')).toBeInTheDocument()
     expect(probe).toBeEnabled()
-    await t.user.click(probe)
-    expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }])
+    // DF674: Enter probes, once
+    act(() => confirm.focus())
+    await t.user.keyboard('{Enter}')
+    await waitFor(() => expect(t.callsOf('run.machine.probeZ')).toEqual([{ plateThickness: 10 }]))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(t.callsOf('run.machine.probeZ')).toHaveLength(1)
     // the next Probe Z asks for a new touch
     await t.user.click(within(t.dock()).getByRole('button', { name: 'Probe Z' }))
     const again = screen.getByRole('alertdialog', { name: 'Probe Z?' })

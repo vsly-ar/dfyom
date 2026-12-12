@@ -15,6 +15,7 @@ import { expectNoAxeViolations } from '../../test/render'
 import { quickCutProgram, type QuickCutSpecInput } from '../../../../core/run/quick-cuts'
 import type { CallReply } from '../../../../shared/preload-api'
 import { ok, TWO_PASSES, renderRun, machineGroup, tabTo, connectAndHome } from './run-mode.fixture'
+import { PRIMARY_KEY_ARM_MS } from '../../ui/Dialog/primary-key'
 
 /**
  * The fixture plan's top setup has drillings without a plunge rate (plan errors): tests of the
@@ -349,9 +350,16 @@ describe('Run mode', () => {
       ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
-    // DF660 (QoL 2026-12-12 Q11): Z not set for the tool yet: the first focus is Set Z zero here,
-    // not the jog step
-    expect(within(dialog).getByRole('button', { name: 'Set Z zero here' })).toHaveFocus()
+    // DF674 (amends DF660): the dialog itself has the first focus, never the jog step; Z not set
+    // for the tool yet: no key continues
+    await waitFor(() => expect(dialog).toHaveFocus())
+    expect(within(dialog).getByRole('button', { name: 'Continue' })).not.toHaveAttribute(
+      'aria-keyshortcuts',
+    )
+    await new Promise((r) => setTimeout(r, PRIMARY_KEY_ARM_MS))
+    await t.user.keyboard('{Enter}')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(t.callsOf('run.job.continue')).toEqual([])
     // DF206: the steps as cards, the important part bold; the controls on the left
     const steps = within(dialog).getByRole('list', { name: 'Steps' })
     const cards = within(steps).getAllByRole('listitem')
@@ -402,23 +410,31 @@ describe('Run mode', () => {
     expect(waiting.querySelector('strong')).toHaveTextContent('Drill 6')
     await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
     const again = screen.getByRole('dialog', { name: 'Tool change 2' })
-    // DF660: Z set (the work zero's Z moved), the dialog shown again: the safe first focus, never
-    // Continue; DF656: Cmd/Ctrl+Enter does not continue either
+    // DF674: Z set (the work zero's Z moved), the dialog shown again: focused on itself; Enter
+    // continues, but only once the dialog has been open PRIMARY_KEY_ARM_MS
     t.machine.push({ state: 'Idle', workZero: [0, 0, -3] })
     await t.user.click(within(again).getByRole('button', { name: 'Close (stay paused)' }))
     await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
     const set = screen.getByRole('dialog', { name: 'Tool change 2' })
-    expect(within(set).getByRole('button', { name: 'Close (stay paused)' })).toHaveFocus()
-    expect(within(set).getByRole('button', { name: 'Continue' })).not.toHaveAttribute(
-      'aria-keyshortcuts',
-    )
-    within(set).getByRole('button', { name: 'Set Z zero here' }).focus()
-    await t.user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(set).toHaveFocus())
+    const go = within(set).getByRole('button', { name: 'Continue' })
+    expect(go).toHaveAttribute('aria-keyshortcuts', 'Enter Control+Enter')
+    await t.user.keyboard('{Enter}')
     await new Promise((r) => setTimeout(r, 20))
     expect(t.callsOf('run.job.continue')).toEqual([])
-    await t.user.click(within(set).getByRole('button', { name: 'Continue' }))
+    // a focused button keeps its Enter: Set Z zero here sets Z, never continues too
+    await new Promise((r) => setTimeout(r, PRIMARY_KEY_ARM_MS))
+    act(() => within(set).getByRole('button', { name: 'Set Z zero here' }).focus())
+    await t.user.keyboard('{Enter}')
+    await waitFor(() => expect(t.callsOf('run.workZero.set')).toHaveLength(1))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(t.callsOf('run.job.continue')).toEqual([])
+    act(() => set.focus())
+    await t.user.keyboard('{Enter}')
     // DF149: the wait's line too, so a late second click cannot end a later wait at T2
-    expect(t.callsOf('run.job.continue')).toEqual([{ jobId: 'run-1', toolChange: 2, line: 1 }])
+    await waitFor(() =>
+      expect(t.callsOf('run.job.continue')).toEqual([{ jobId: 'run-1', toolChange: 2, line: 1 }]),
+    )
   })
 
   // docs/modes/z-reference.md#dfyom-run (DF69)
@@ -568,11 +584,11 @@ describe('Run mode', () => {
     await t.user.click(within(preflight).getByRole('button', { name: 'Cancel' }))
     t.machine.push({ state: 'Idle' })
 
-    // program pause: Close (stay paused) has the first focus (never Stop or Continue); Stop
+    // program pause: the dialog itself has the first focus (DF674; never Stop or Continue); Stop
     // aborts the run. No bare M0 jargon: the badge says "Paused by program" (DF46)
     t.machine.push({ state: 'Hold:0', ...t.machine.job('programPause', { pause: 1 }) })
     const pause = await screen.findByRole('dialog', { name: /Program pause/ })
-    expect(within(pause).getByRole('button', { name: 'Close (stay paused)' })).toHaveFocus()
+    await waitFor(() => expect(pause).toHaveFocus())
     expect(within(pause).getByText(/^Program pause \(M0\) in the gCode/)).toBeInTheDocument()
     expect(within(machineGroup()!).getByText('Paused by program')).toBeInTheDocument()
     await tabTo(t, within(pause).getByRole('button', { name: 'Stop' }))
@@ -842,12 +858,29 @@ describe('Run mode', () => {
     expect(t.callsOf('run.job.start')).toHaveLength(1)
     await expectNoAxeViolations()
 
+    // DF673: the prompt opens focused on itself, not on the jog step: Space jogs Z+ (videogame
+    // keys), the step stays; DF674: Enter starts, once the prompt has been open a moment (below)
+    await waitFor(() => expect(prompt).toHaveFocus())
+    await t.user.keyboard(' ')
+    await waitFor(() =>
+      expect(t.callsOf('run.machine.jog')).toEqual([expect.objectContaining({ by: [0, 0, 10] })]),
+    )
+    expect(within(prompt).getByRole('radio', { name: '10 mm' })).toBeChecked()
+    expect(within(prompt).getByRole('button', { name: 'Start cutting setup 2' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Enter Control+Enter',
+    )
+    expect(t.callsOf('run.job.start')).toHaveLength(1)
+
     // Later puts it off to the inspector; Show instructions brings it back
     await t.user.click(within(prompt).getByRole('button', { name: 'Close (start later)' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await t.user.click(within(inspector).getByRole('button', { name: 'Show instructions' }))
     const again = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
-    await t.user.click(within(again).getByRole('button', { name: 'Start cutting setup 2' }))
+    await waitFor(() => expect(again).toHaveFocus())
+    await new Promise((r) => setTimeout(r, PRIMARY_KEY_ARM_MS))
+    await t.user.keyboard('{Enter}')
+    await waitFor(() => expect(t.callsOf('run.job.start')).toHaveLength(2))
     expect(t.callsOf('run.job.start').at(-1)).toEqual({ planId: t.plan().id, setupId: top!.id })
   })
 
