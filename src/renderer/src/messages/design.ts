@@ -1169,6 +1169,10 @@ export const designMessages = {
       recessDepth: 'Recess depth',
       // a slotted (long) hole (H3, hole-slots-and-round-corners.md § Inspector layout)
       slotted: 'Slotted',
+      // DF602: the top-edge chamfer (design-v0.4.md § Top-edge chamfer)
+      chamfer: 'Top chamfer',
+      chamferWidth: 'Chamfer width',
+      chamferAngle: 'Chamfer angle',
       slotLength: 'Slot length',
       rotation: 'Rotation',
       overall: 'Overall',
@@ -1247,6 +1251,20 @@ export const designMessages = {
         slotted: {
           what: 'Makes a long hole for adjustment, cut as round pockets; a countersink follows its outline.',
           more: { article: 'bolt-hole', anchor: 'slotted-holes' },
+        },
+        chamfer: {
+          what: 'A [[chamfer]] on the hole’s top edge (a counterbore’s rim), cut after the hole as a separate Chamfer is; every clone has it too.',
+          more: { article: 'bolt-hole', anchor: 'hole-types' },
+        },
+        chamferWidth: {
+          what: 'Width of the bevel at the face.',
+          typical: '0.5–1 mm',
+          more: { article: 'bolt-hole', anchor: 'hole-types' },
+        },
+        chamferAngle: {
+          what: 'The bevel’s [[v-angle|included angle]]: the V-bit’s.',
+          typical: '90°',
+          more: { article: 'bolt-hole', anchor: 'hole-types' },
         },
         diameter: {
           what: 'Size of the hole the screw passes through or is threaded into.',
@@ -1366,6 +1384,7 @@ export const designMessages = {
             slot: 'Slot',
             hex_roughing: 'Hex main tool',
             hex: 'Hex corners',
+            chamfer: 'Top chamfer',
           }) as Record<string, string>
         )[role] ?? role[0]!.toUpperCase() + role.slice(1),
     },

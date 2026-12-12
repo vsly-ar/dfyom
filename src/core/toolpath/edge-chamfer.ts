@@ -29,14 +29,15 @@ import {
   loopChamferAxis,
   loopChamferEdgeLoops,
   loopChamferLiftCorners,
+  loopChamferRegion,
   nearChosenLoop,
   type LiftCorner,
 } from '../geometry/outline'
-import { regionLoops } from '../geometry/2d/model'
+import { regionArea, regionLoops, type Region } from '../geometry/2d/model'
 import { closestOnChains } from '../geometry/2d/measure'
 import type { Region2dPort } from '../geometry/2d/port'
 import { noSteps, type Steps } from '../workers/steps'
-import { commonIssues, toolpath } from './common'
+import { commonIssues, InputIssues, toolpath } from './common'
 import type { CutDirection, DrillCuttingParams, GeneratorInput, PassKind, Toolpath } from './model'
 import { flat, MoveBuilder, segLength, segPoint, segReverse, segSlice, type Seg } from './path'
 import { TOOL_FIT_TOLERANCE } from './pocket'
@@ -51,6 +52,27 @@ export type EdgeChamferOperation = Omit<LoopChamferGeometry, 'direction'>
  */
 export interface EdgeChamferStrategy {
   readonly direction: CutDirection
+  /**
+   * DF601: this input roughs the bevel with a flat end mill in Z levels (terraces), leaving
+   * `leave` on it for the V-bit; absent = the V-bit's own cut.
+   */
+  readonly rough?: BevelRough
+  /**
+   * DF601: a flat end mill roughed the bevel before this V-bit cut (`rough` with that tool's Ø):
+   * the V-bit drops the inner rings whose cone meets none of what the roughing left.
+   */
+  readonly roughed?: BevelRough & { readonly diameter: number }
+}
+
+/**
+ * DF601: a bevel's roughing with a flat end mill: Z levels at most `stepdown` apart, rings at
+ * most `stepover` apart from the air out to the bevel, `leave` left on the bevel (normal to it).
+ * Doc: docs/modes/edge-chamfers.md#roughing-a-wide-bevel-df601
+ */
+export interface BevelRough {
+  readonly stepdown: number
+  readonly stepover: number
+  readonly leave: number
 }
 
 export type EdgeChamferInput = GeneratorInput<
@@ -131,6 +153,137 @@ export function edgeChamferPasses(
   return levels
 }
 
+/** DF601: a terrace narrower than this (mm, into the material) is not cut. */
+const LEAST_TERRACE = 0.01
+
+/**
+ * DF601: the rings of a bevel's roughing with a flat end mill of radius `R`, by level, in the
+ * convention of `edgeChamferPasses` (axis offset into the air, depth of the tool's flat bottom).
+ * With t = tan(α/2), h = width / t and the horizontal leave L = leave / cos(α/2), the levels are
+ * equal steps ≤ `stepdown` down to h − L / t (below it the bevel lies within the leave of the
+ * edge); at depth z the tool reaches c = width − z·t − L into the material, which keeps it L off
+ * the bevel at every depth above (the bevel only moves out going up). Each level runs rings from
+ * the air out, their material side c·j/m (j = 1…m, m = ⌈c / stepover⌉) into the material, so each
+ * ring engages at most a stepover; the last touches the terrace's edge. A level whose reach is
+ * under `LEAST_TERRACE` is left out.
+ * Doc: docs/modes/edge-chamfers.md#roughing-a-wide-bevel-df601
+ */
+export function bevelRoughPasses(
+  op: { readonly width: number; readonly angle: number },
+  R: number,
+  rough: BevelRough,
+): EdgeChamferRing[][] {
+  const half = ((op.angle / 2) * Math.PI) / 180
+  const t = Math.tan(half)
+  const L = Math.max(0, rough.leave) / Math.cos(half)
+  const bottom = loopChamferDepth(op) - L / t
+  if (!(bottom > 0) || !(rough.stepdown > 0) || !(rough.stepover > 0) || !(R > 0)) return []
+  const n = Math.ceil(bottom / rough.stepdown - 1e-9)
+  const levels: EdgeChamferRing[][] = []
+  for (let k = 1; k <= n; k++) {
+    const z = (bottom * k) / n
+    const c = op.width - z * t - L
+    if (c < LEAST_TERRACE) continue
+    const m = Math.max(1, Math.ceil(c / Math.min(rough.stepover, 2 * R) - 1e-9))
+    const rings: EdgeChamferRing[] = []
+    for (let j = 1; j <= m; j++) rings.push({ offset: R - (c * j) / m, depth: z, bevel: j === m })
+    levels.push(rings)
+  }
+  return levels
+}
+
+/** The material a disc of radius `rho` reaches round the axis ring `offset` into the air. */
+function swept(
+  op: EdgeChamferOperation,
+  port: Region2dPort,
+  offset: number,
+  rho: number,
+): AppResult<Region> {
+  const edge = loopChamferRegion(op)
+  return loopChamferAxis(op, port, offset).andThen((axis) =>
+    port.offset(axis, -rho).andThen((outer) =>
+      port.offset(axis, rho).andThen((inner) =>
+        port.difference(outer, inner).andThen((band) =>
+          // inside: the edge region is the air; outside: it is the part
+          op.edge.side === 'inside' ? port.difference(band, edge) : port.intersect(band, edge),
+        ),
+      ),
+    ),
+  )
+}
+
+/** Area below which what a ring's cone meets counts as nothing (mm²). */
+const NOTHING = 1e-3
+
+/**
+ * DF601: the V-bit's rings less its inner (`rough`) rings whose cone meets nothing a flat-end-mill
+ * roughing (`roughed`, `bevelRoughPasses`) left of the bevel: at the face and just below each
+ * roughing level, the material left to cut is the bevel's band less every deeper roughing level's
+ * swept rings; a ring is kept when its cone at one of those depths meets it. Dropping a ring that
+ * cuts nothing changes nothing the others cut, so the E4a level rules still hold and the rings
+ * kept cover everything left. Bevel rings are always kept. A chamfer of chosen loops, on a split
+ * piece or between tabs keeps every ring (its roughing skips stretches the regions here count).
+ * Doc: docs/modes/edge-chamfers.md#roughing-a-wide-bevel-df601
+ */
+export function withoutRoughed(
+  levels: EdgeChamferRing[][],
+  op: EdgeChamferOperation,
+  roughed: BevelRough & { readonly diameter: number },
+  tool: { readonly tipDiameter?: number | undefined; readonly angle?: number | undefined },
+  port: Region2dPort,
+): AppResult<EdgeChamferRing[][]> {
+  if (!choosesEveryLoop(op) || op.edge.within !== undefined || (op.edge.tabs ?? []).length > 0)
+    return Ok(levels)
+  const R = roughed.diameter / 2
+  const rough = bevelRoughPasses(op, R, roughed)
+  if (rough.length === 0) return Ok(levels)
+  const t = Math.tan((op.angle * Math.PI) / 360)
+  const tt = Math.tan(((tool.angle ?? op.angle) * Math.PI) / 360)
+  const r0 = (tool.tipDiameter ?? 0) / 2
+  // what each roughing level cleared; from the deepest up, what is cleared just below a level
+  const below: Region[] = new Array<Region>(rough.length)
+  let acc: Region = { pieces: [] }
+  for (let k = rough.length - 1; k >= 0; k--) {
+    for (const ring of rough[k]!) {
+      const u = swept(op, port, ring.offset, R).andThen((s) => port.union(acc, s))
+      if (u.isErr()) return Err(u.unwrapErr())
+      acc = u.unwrap()
+    }
+    below[k] = acc
+  }
+  // the depths looked at, each with what is left there: the face and just below each level
+  const checks: { readonly depth: number; readonly left: Region }[] = []
+  const tops = [0, ...rough.map((l) => l[0]!.depth)]
+  for (let i = 0; i < tops.length; i++) {
+    const depth = tops[i]!
+    const done = below[i]
+    const left = swept(op, port, 0, op.width - depth * t).andThen((bevel) =>
+      done === undefined ? Ok(bevel) : port.difference(bevel, done),
+    )
+    if (left.isErr()) return Err(left.unwrapErr())
+    if (regionArea(left.unwrap()) > NOTHING) checks.push({ depth, left: left.unwrap() })
+  }
+  const out: EdgeChamferRing[][] = []
+  for (const rings of levels) {
+    const kept: EdgeChamferRing[] = []
+    for (const ring of rings) {
+      let meets = ring.bevel
+      for (const c of checks) {
+        if (meets) break
+        if (c.depth >= ring.depth - 1e-9) continue
+        const hit = swept(op, port, ring.offset, r0 + (ring.depth - c.depth) * tt).andThen((r) =>
+          port.intersect(r, c.left),
+        )
+        if (hit.isErr()) return Err(hit.unwrapErr())
+        meets = regionArea(hit.unwrap()) > NOTHING
+      }
+      if (meets) kept.push(ring)
+    }
+    if (kept.length > 0) out.push(kept)
+  }
+  return Ok(out)
+}
+
 /**
  * The rings of `levels` less the rough rings whose cone lies wholly in a recut chamfer's as-cut
  * bevel (DF135 C4 follow-up): `top` is the old bevel's depth below `onZ` (same edge and angle, its
@@ -209,8 +362,15 @@ export function generateEdgeChamfer(
     issues.rule('invariant', 'operation.angle', 'range', 'angle must be in (0°, 180°)', {
       angle: op.angle,
     })
-  const tip = tool.tipDiameter ?? 0
-  if (tool.type !== 'chamferMill' || tool.angle === undefined)
+  // DF601: a flat end mill's terraces; its "tip" is its whole flat bottom
+  const rough = st.rough
+  const tip = rough !== undefined ? tool.diameter : (tool.tipDiameter ?? 0)
+  if (rough !== undefined) {
+    if (tool.type !== 'flatEndMill')
+      issues.rule('check', 'tool.type', 'toolType', 'a bevel is roughed with a flat end mill')
+    for (const k of ['stepdown', 'stepover'] as const)
+      issues.positive(`strategy.rough.${k}`, rough[k])
+  } else if (tool.type !== 'chamferMill' || tool.angle === undefined)
     issues.rule('check', 'tool.type', 'toolType', 'a chamfer needs a chamfer mill')
   else {
     if (Math.abs(tool.angle - op.angle) > CHAMFER_ANGLE_TOLERANCE)
@@ -234,12 +394,23 @@ export function generateEdgeChamfer(
   const ok = issues.result('generateEdgeChamfer', input.planOperationId)
   if (ok.isErr()) return Err(ok.unwrapErr())
 
-  const all = edgeChamferPasses(op, { diameter: tool.diameter, tipDiameter: tip })
+  const all =
+    rough !== undefined
+      ? bevelRoughPasses(op, tool.diameter / 2, rough)
+      : edgeChamferPasses(op, { diameter: tool.diameter, tipDiameter: tip })
   // DF135 C4 follow-up: a recut chamfer drops the rough rings that lie in its as-cut bevel
-  const levels = withoutAsCut(all, op, input.material?.top, tip, tool.angle)
+  const asCut =
+    rough !== undefined ? all : withoutAsCut(all, op, input.material?.top, tip, tool.angle)
+  // DF601: after a flat-end-mill roughing, the V-bit's rings that meet nothing it left go
+  const filtered =
+    rough === undefined && st.roughed !== undefined
+      ? withoutRoughed(asCut, op, st.roughed, { tipDiameter: tip, angle: tool.angle }, port)
+      : Ok(asCut)
+  if (filtered.isErr()) return Err(filtered.unwrapErr())
+  const levels = filtered.unwrap()
   const edges = loopChamferEdgeLoops(op)
   const every = choosesEveryLoop(op)
-  const corners = op.cornerLift === true ? loopChamferLiftCorners(op) : []
+  const corners = op.cornerLift === true && rough === undefined ? loopChamferLiftCorners(op) : []
   const w = op.edge.within
   // on a split piece: the stretches within the cell grown by the tool's radius at the face
   const reach = tip / 2 + op.width
@@ -289,9 +460,27 @@ export function generateEdgeChamfer(
         const items = withLifts(run.closed ? startAtLongest(segs) : segs, lifts)
         const entry =
           ring.offset < tip / 2 - 1e-9 ? nearestOn(airRings, itemsStart(items)) : undefined
+        // DF601: a terrace ring steps in from the air beside its own stretch of the edge; air
+        // only far off (another loop, a narrow neck) would drag the end mill through material
+        if (
+          rough !== undefined &&
+          (entry === undefined ||
+            dist(entry, itemsStart(items)) > 1.5 * (tip / 2 - ring.offset) + 0.01)
+        ) {
+          const air = new InputIssues()
+          air.rule(
+            'check',
+            'tool.diameter',
+            'roughAir',
+            "the roughing tool does not fit the air beside the bevel's edge",
+            { diameter: tool.diameter },
+          )
+          const refused = air.result('generateEdgeChamfer', input.planOperationId)
+          if (refused.isErr()) return Err(refused.unwrapErr())
+        }
         group.push({
           items,
-          kind: ring.bevel ? 'finish' : 'rough',
+          kind: rough !== undefined ? 'rough' : ring.bevel ? 'finish' : 'rough',
           z,
           ...(entry === undefined ? {} : { entry }),
         })

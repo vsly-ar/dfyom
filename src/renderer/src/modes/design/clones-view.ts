@@ -173,6 +173,25 @@ export function firstRowGap(part: Pick<DesignPart, 'dto' | 'doc' | 'units'>, sou
   return Math.max(MIN_GAP_MM[part.units], ...tools)
 }
 
+/**
+ * DF603: the Clones whose source holds operation `id` and the source with `add` taken in, so a
+ * chamfer on a source edge is repeated at every clone (design-v0.4.md § Top-edge chamfer);
+ * undefined when no Clones' source holds it.
+ */
+export function clonesTakingIn(
+  part: Pick<DesignPart, 'dto'>,
+  id: string,
+  add: string,
+): { featureId: string; source: ClonesSource } | undefined {
+  for (const f of part.dto.features ?? []) {
+    if (f.kind !== 'clones') continue
+    const source = clonesSourceOf(f)
+    if (sourceDtos(part, source).some((o) => o.id === id))
+      return { featureId: f.id, source: sourceWith(source, add, false) }
+  }
+  return undefined
+}
+
 /** The source operations' records (a feature member: its owned operations). */
 function sourceDtos(part: Pick<DesignPart, 'dto'>, source: ClonesSource): OperationDTO[] {
   const m = sourceMembers(source)

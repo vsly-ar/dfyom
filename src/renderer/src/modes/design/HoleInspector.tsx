@@ -14,6 +14,7 @@
 // docs/modes/design-v0.4.md#implementation-f3, docs/conventions/inspector-layout.md#s4-implementation-notes
 import { useEffect, useRef, useState } from 'react'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
+import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { designMessages } from '../../messages/design'
@@ -237,6 +238,9 @@ export function HoleInspector({
 
   // findings of the hole and its operations: at the field they map to, else listed
   const findings = warnings.warnings.filter((w) => ownedIds.has(w.operation))
+  // DF602: the top-edge chamfer (simple and counterbore holes)
+  const chamfers = hole.type === 'simple' || hole.type === 'counterbore'
+  const chamfer = feature['chamfer'] as { width: QuantityDTO; angle: QuantityDTO } | undefined
   const fieldOf = (w: DfmWarning): string | undefined => {
     const op = part.dto.operations.find((o) => o.id === w.operation)
     if (w.parameter === 'tool') return 'tool'
@@ -257,6 +261,7 @@ export function HoleInspector({
     ...(hole.slot !== undefined ? ['slotLength', 'rotation'] : []),
     ...(hole.type === 'countersink' ? ['csMethod'] : []),
     ...(hole.type === 'countersink' && hole.csMethod === 'stepped' ? ['csStepdown'] : []),
+    ...(chamfers ? ['chamfer', 'chamfer.width', 'chamfer.angle'] : []),
   ])
   const unplaced = findings.filter((w) => {
     const f = fieldOf(w)
@@ -538,6 +543,53 @@ export function HoleInspector({
   const toolNote = sharedToolNote(hole, owned, sameTool)
 
   // ── countersink method (F7) ──
+  // DF602: a switch, then width and angle while on (defaults 0.5 mm / 1/64″, 90°)
+  const chamferField = (path: 'chamfer.width' | 'chamfer.angle') => {
+    const angle = path === 'chamfer.angle'
+    const dto = angle ? chamfer?.angle : chamfer?.width
+    return (
+      <div key={path} className={styles['holeField']} {...track(path)}>
+        <QuantityInput
+          label={angle ? h.chamferAngle : h.chamferWidth}
+          kind={angle ? 'angle' : 'length'}
+          defaultUnit={defaultUnit(angle ? 'angle' : 'length', units)}
+          value={dto === undefined ? undefined : quantityOf(dto)}
+          onCommit={(q, gesture) =>
+            void update({ chamfer: { [angle ? 'angle' : 'width']: q.source } }, path, gesture)
+          }
+          stepKind={angle ? 'angle' : 'small'}
+          stepKey={`hole.${path}`}
+          onCancelGesture={cancelGesture}
+          info={angle ? h.tips.chamferAngle : h.tips.chamferWidth}
+          messages={messagesAt(path)}
+          references={references}
+          {...(resolver ? { resolver } : {})}
+        />
+      </div>
+    )
+  }
+  const chamferFields = !chamfers ? null : (
+    <>
+      <div {...track('chamfer')}>
+        <Field
+          label={h.chamfer}
+          kind="toggle"
+          info={h.tips.chamfer}
+          messages={messagesAt('chamfer')}
+        >
+          <Switch
+            label={h.chamfer}
+            hideLabel
+            checked={chamfer !== undefined}
+            onCheckedChange={(on) => void update({ chamfer: on ? {} : null }, 'chamfer')}
+          />
+        </Field>
+      </div>
+      {chamfer === undefined
+        ? null
+        : [chamferField('chamfer.width'), chamferField('chamfer.angle')]}
+    </>
+  )
   const methodField =
     hole.type === 'countersink' ? (
       <div {...track('csMethod')}>
@@ -734,6 +786,7 @@ export function HoleInspector({
           </div>
           {sizeFields(hole).slice(1).map(sizeField)}
           {methodField}
+          {chamferFields}
         </InspectorGroup>
 
         {owned.length > 0 ? (

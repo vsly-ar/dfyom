@@ -468,6 +468,7 @@ describe('agent tools', () => {
       'design.engraving.update',
       'design.facing.add',
       'design.facing.update',
+      'design.hole.update',
       'design.line.update',
       'design.part.add',
       'design.part.update',
