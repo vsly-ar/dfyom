@@ -429,6 +429,12 @@ interface LoopChamferFields {
    * Doc: docs/modes/edge-chamfers.md#implementation-e4a
    */
   readonly cornerLift?: true
+  /**
+   * EB6: a fillet (round-over) of this radius instead of the bevel; `width` = radius and `angle`
+   * = 90° are its bounding bevel (`edgeProfile`). Absent = a bevel.
+   * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb6
+   */
+  readonly radius?: number
   readonly wall?: never
 }
 
@@ -547,6 +553,59 @@ export const isLoopChamfer = (op: ChamferGeometry): op is LoopChamferGeometry =>
 /** Depth of a loop chamfer's bevel below its face: width / tan(α / 2) (mm). */
 export const loopChamferDepth = (c: { readonly width: number; readonly angle: number }): number =>
   c.width / Math.tan(((c.angle / 2) * Math.PI) / 180)
+
+/**
+ * EB6: an edge break's profile (proposal-edge-finishes.md § Fillet): a bevel of `width` × `angle`
+ * or a round-over of `radius`. The solids, the toolpath rings and the DF601 terraces read it
+ * through `profileReach`, so a chamfer and a fillet share one pipeline.
+ */
+export type EdgeProfile =
+  | { readonly kind: 'bevel'; readonly width: number; readonly angle: number }
+  | { readonly kind: 'round'; readonly radius: number }
+
+/** The profile of a loop chamfer (a fillet's when it has a `radius`). */
+export const edgeProfile = (c: {
+  readonly width: number
+  readonly angle: number
+  readonly radius?: number | undefined
+}): EdgeProfile =>
+  c.radius !== undefined
+    ? { kind: 'round', radius: c.radius }
+    : { kind: 'bevel', width: c.width, angle: c.angle }
+
+/** Depth of a profile below its face (mm): the bevel's width / tan(α/2), the round's radius. */
+export const profileDepth = (p: EdgeProfile): number =>
+  p.kind === 'round' ? p.radius : loopChamferDepth(p)
+
+/**
+ * How far into the material from the edge the finished surface lies at depth `z` below the face
+ * (mm), the profile offset by `leave` normal to it into the air (0: the surface): a bevel's
+ * w − z·tan(α/2) − leave / cos(α/2); a round's R − √((R + leave)² − (R − z)²) (the circle about
+ * the round's centre, R in and R down). Negative where the offset surface lies in the air beside
+ * the edge.
+ */
+export function profileReach(p: EdgeProfile, z: number, leave = 0): number {
+  if (p.kind === 'bevel') {
+    const half = ((p.angle / 2) * Math.PI) / 180
+    return p.width - z * Math.tan(half) - leave / Math.cos(half)
+  }
+  const R = p.radius
+  const r = R + leave
+  const dz = R - z
+  return R - Math.sqrt(Math.max(0, r * r - dz * dz))
+}
+
+/**
+ * The depth where `profileReach(p, z, leave)` comes to 0 (mm): below it the offset profile lies
+ * in the air beside the edge (a bevel's h − leave / sin(α/2), a round's R − √(2R·leave + leave²)).
+ */
+export function profileBottom(p: EdgeProfile, leave = 0): number {
+  if (p.kind === 'bevel') {
+    const half = ((p.angle / 2) * Math.PI) / 180
+    return loopChamferDepth(p) - leave / Math.cos(half) / Math.tan(half)
+  }
+  return p.radius - Math.sqrt(2 * p.radius * leave + leave * leave)
+}
 
 /** Chamfer mill angles match within this (degrees), design-v0.4.md § Chamfer operation. */
 export const CHAMFER_ANGLE_TOLERANCE = 0.5
@@ -680,6 +739,11 @@ export const DFM_WARNING_CODES = [
   'dfm.jointWallThin',
   // E4b: docs/modes/edge-chamfers.md#implementation-e4b
   'dfm.chamferTabs',
+  // fillets (EB6): docs/plans/proposal-edge-finishes.md#implementation-eb6
+  'dfm.filletTooDeep',
+  'dfm.filletNoTool',
+  'dfm.filletMeets',
+  'dfm.filletIncomplete',
   // Clones features (v0.4 F5; `operation` = the feature id): docs/modes/features.md#checks-and-dfm
   'dfm.cloneOutsideStock',
   'dfm.cloneDuplicate',

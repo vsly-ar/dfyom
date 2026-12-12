@@ -29,6 +29,7 @@ import {
 import { cloneCopies } from './clones/copies'
 import {
   copyFace,
+  EDGE_BREAK_FORMS,
   EdgeOfSchema,
   edgeBreakSpec,
   SidesSchema,
@@ -43,6 +44,7 @@ import { baseOf, isFrozenRecord } from './frozen-memo'
 import { loadPart } from './load'
 import {
   chamferEdgeKind,
+  filletEdge,
   isStockEdgeId,
   type Chamfer,
   type EdgeSide,
@@ -53,6 +55,8 @@ import { chamferFaces } from './validate'
 
 // The descriptions are the chamfer's (design.chamfer.update lists them once, here: llm-api.md)
 const params = {
+  form: z.enum(EDGE_BREAK_FORMS).describe('Default chamfer; fillet: a round-over of radius'),
+  radius: chamferParams.depth.describe('Fillet only; default 1 mm'),
   width: chamferParams.width,
   depth: chamferParams.depth,
   angle: chamferParams.angle,
@@ -163,6 +167,8 @@ function targetIssues(
     if (
       was !== undefined &&
       prev?.on === e.on &&
+      // EB6: a switch to a fillet checks every target again (it rounds fewer edges)
+      prev.form === e.form &&
       was.edgeOf === t.edgeOf &&
       sameSide(was.edgeSide, t.edgeSide) &&
       sameLoops(was.loops, t.loops) &&
@@ -268,6 +274,13 @@ function targetIssues(
       return refuse('edgeSide', 'chamferSide', 'only a groove (a Line, a profile on) has a side')
     if (kind !== 'loop' && t.loops.isSome())
       return refuse('loops', 'chamferLoops', `${edge.name}'s edge has one loop`)
+    // EB6: a fillet rounds a pocket's or a profile's edge (not yet a drilling's or a groove's)
+    if (e.form === 'fillet' && !filletEdge(t.edgeOf, rest))
+      return refuse(
+        'edgeOf',
+        'filletEdge',
+        `${edge.name}'s edge cannot be rounded yet: a fillet rounds a pocket's, a profile's or a stock face's edge`,
+      )
     if (!chamferFaces(edge, rest).includes(e.on)) {
       issues.push({
         path: ['on'],
@@ -286,7 +299,7 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
   ...edgeBreakSpec,
   params,
   required: [],
-  addSummary: 'Add a chamfer: one size on edges of one face.',
+  addSummary: 'Add a chamfer or fillet: one size on edges of one face.',
   onSchema: SurfaceIdSchema.describe(
     "Default the first edge's face; a through profile's bottom edge: the opposite stock face",
   ),
@@ -300,6 +313,12 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
   },
   /** Fields not given keep their previous value (add: the chamfer's defaults). */
   build(a: Args, prev, { f, id, name, on }): EdgeBreak {
+    const form = a.form ?? prev?.form ?? 'chamfer'
+    // EB6: the fillet's radius (kept by a chamfer that had one, so a switch back keeps it)
+    const radius =
+      form === 'fillet' || a.radius !== undefined || prev?.radius !== undefined
+        ? f.pick('radius', 'length', a.radius, prev?.radius, 'filletRadius')
+        : undefined
     const angle = f.pick('angle', 'angle', a.angle, prev?.angle, 'chamferAngle')
     const width = (): Quantity => {
       if (a.width !== undefined && a.depth !== undefined)
@@ -316,10 +335,11 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
       kind: 'edgeBreak',
       name,
       on,
-      form: 'chamfer',
+      form,
       width: width(),
       angle,
       cornerLift: a.cornerLift ?? prev?.cornerLift ?? false,
+      ...(radius === undefined ? {} : { radius }),
       targets: targetsOf(a.targets, prev?.targets ?? []),
     }
   },

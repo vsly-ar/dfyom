@@ -265,6 +265,8 @@ export const ChamferDtoSchema = z.object({
    * face frame); absent = the whole outline.
    */
   sides: z.array(z.number().int().min(0).max(3)).min(1).max(4).optional(),
+  /** EB6: a fillet (round-over) of this radius; width = radius, angle 90°. Absent = a bevel. */
+  radius: length().optional(),
 })
 
 /** The most placed shapes one Line takes (docs/modes/engraved-patterns.md#line-operation). */

@@ -19,7 +19,7 @@ export interface ToolShapeInput {
   readonly type: ToolType
   /** DC. */
   readonly diameter: number
-  /** RE, bull nose only (flat 0 and ball DC/2 are the type's). */
+  /** RE, bull nose only (flat 0 and ball DC/2 are the type's); a corner rounding mill's R. */
   readonly cornerRadius?: number
   /** LCF. */
   readonly fluteLength: number
@@ -102,6 +102,14 @@ function cuttingEnd(t: ToolShapeInput, R: number): ProfilePoint[] {
       const rt = Math.min(Math.max((t.tipDiameter ?? 0) / 2, 0), R)
       const cone: ProfilePoint = [R, (R - rt) / Math.tan(half)]
       return rt > 0 ? [[0, 0], [rt, 0], cone] : [[0, 0], cone]
+    }
+    case 'cornerRoundingMill': {
+      // EB6: the pilot's flat, the concave quarter round up to its top, the shoulder out to DC
+      const rt = Math.min(Math.max((t.tipDiameter ?? 0) / 2, 0), R)
+      const r = Math.min(Math.max(t.cornerRadius ?? MIN, MIN), Math.max(R - rt, MIN))
+      const round = arc(rt + r, 0, r, Math.PI, Math.PI / 2)
+      const top = round[round.length - 1]!
+      return [[0, 0], ...round, ...(top[0] < R ? [[R, top[1]] as ProfilePoint] : [])]
     }
     case 'taperedBallEndMill': {
       const tip = Math.min(Math.max(t.tipDiameter ?? MIN, MIN), 2 * R)
@@ -227,7 +235,9 @@ export function toolShapeOf(
     stickout,
     ...(tool.type === 'bullNoseEndMill'
       ? { cornerRadius: tool.effectiveCornerRadius.toNumber() }
-      : {}),
+      : tool.type === 'cornerRoundingMill'
+        ? opt('cornerRadius', mm(tool.cornerRadius))
+        : {}),
     ...opt('shankDiameter', mm(tool.shankDiameter)),
     ...opt('pointAngle', mm(tool.pointAngle)),
     ...opt('angle', mm(tool.angle)),

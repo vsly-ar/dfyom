@@ -15,6 +15,8 @@ import { Rational } from '../quantity/rational'
 import {
   bottomEdgeFace,
   chamferEdgeKind,
+  chamferEdgeKindOf,
+  filletEdge,
   isInlinePath,
   isStockEdgeId,
   type Point,
@@ -657,6 +659,27 @@ export function operationIssues(
       break
     }
     case 'chamfer': {
+      // EB6: a fillet's bounding bevel is width = R at 90°, on a general edge, never stepped
+      if (op.radius !== undefined) {
+        const kind = chamferEdgeKindOf(op.edgeOf, ops.slice(0, index))
+        c.positive(op.radius, 'radius')
+        c.check(
+          op.width.exact.compare(op.radius.exact) === 0 && op.angle.canonical === 90,
+          'radius',
+          'filletBevel',
+          "a fillet's width is its radius and its angle 90°",
+          { radius: op.radius.canonical, width: op.width.canonical, angle: op.angle.canonical },
+        )
+        c.check(
+          kind === undefined || filletEdge(op.edgeOf, ops.slice(0, index)),
+          'edgeOf',
+          'filletEdge',
+          "a fillet needs a pocket's, a profile's or a stock face's edge",
+          { edgeOf: op.edgeOf },
+        )
+        c.check(op.stepdown.isNone(), 'stepdown', 'chamferStepped', 'a fillet is not stepped')
+        c.check(!op.cornerLift, 'cornerLift', 'chamferLift', 'a fillet has no corner lift')
+      }
       // EB3b: a stock face's outline (an edge break's owned chamfer): on that face, whole or
       // single sides, no loops, groove side, corner lift or terraces; never through the stock
       if (isStockEdgeId(op.edgeOf)) {

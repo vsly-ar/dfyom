@@ -271,28 +271,19 @@ export interface Profile extends Common {
   readonly leave?: RoughingMargins | undefined
 }
 /**
- * v0.4: a conical bevel at the mouth of an earlier circular drilling, pocket or inside profile. `on` is always
- * the edge operation's `on` (recalculation keeps it so, surfaces.ts).
- * Doc: docs/modes/design-v0.4.md#chamfer-operation-v04-circular-edges
+ * EB6: the edge a chamfer (or a fillet, `Chamfer.radius`) breaks, one type for both forms
+ * (proposal-edge-finishes.md § Fillet): the operation or stock face, narrowed to loops, a
+ * groove's wall or a stock outline's sides; on a split piece the source's edge. Eligibility
+ * (`chamferEdgeKind`), the toolpath region (outline.ts), bottom edges and tab gaps (E4b), split
+ * pieces and the Clones rules read only these fields and `on`.
+ * Doc: docs/plans/proposal-edge-finishes.md#fillet
  */
-export interface Chamfer extends Common {
-  readonly kind: 'chamfer'
-  /** Id of the earlier drilling, circle pocket or inside circle profile whose mouth it bevels. */
+export interface EdgeRef {
+  /**
+   * Id of the earlier drilling, pocket, profile or Line whose edge it breaks; (EB3b) or a stock
+   * face whose outline it breaks.
+   */
   readonly edgeOf: string
-  /**
-   * The chamfer's size (D45): its horizontal leg at the face, from the edge to the chamfer's
-   * outer rim (> 0); "1.5 × 45°" is width 1.5 at 90°. Stored rather than the diameter, so the
-   * chamfer keeps its width when the edge's diameter changes; diameter = edge Ø + 2 × width
-   * (`chamferDiameter`), depth = width / tan(angle / 2).
-   */
-  readonly width: Quantity
-  /** Included angle. */
-  readonly angle: Quantity
-  /**
-   * Some = stepped (F7, the stepped countersink): terraces of at most this height cut by a flat
-   * end mill; None = a chamfer mill. Doc: docs/modes/design-v0.4.md#stepped-countersink-f7-d41
-   */
-  readonly stepdown: Option<Quantity>
   /**
    * On a split piece only (edge-chamfers.md E2): the source's edge shape and the piece's cell, in
    * the piece's face frame; the bevel follows that shape within the cell. Written by the split.
@@ -303,8 +294,6 @@ export interface Chamfer extends Common {
    * then its islands); None = every loop. Doc: docs/modes/edge-chamfers.md#implementation-e4a
    */
   readonly loops: Option<readonly number[]>
-  /** E4a: lift the V-bit into the sharp inside corners of a general edge (a mitre). */
-  readonly cornerLift: boolean
   /**
    * DF147 SL4: along a groove (a Line, a profile `on`), the side that stays (left or right of the
    * path from its start to its end; of a closed loop taken counter-clockwise, left is inside):
@@ -320,6 +309,41 @@ export interface Chamfer extends Common {
    * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3b
    */
   readonly sides: Option<readonly number[]>
+}
+
+/**
+ * v0.4: a conical bevel at the mouth of an earlier circular drilling, pocket or inside profile. `on` is always
+ * the edge operation's `on` (recalculation keeps it so, surfaces.ts). EB6: with `radius`, a fillet
+ * (a round-over) of that edge instead.
+ * Doc: docs/modes/design-v0.4.md#chamfer-operation-v04-circular-edges
+ */
+export interface Chamfer extends Common, EdgeRef {
+  readonly kind: 'chamfer'
+  /**
+   * The chamfer's size (D45): its horizontal leg at the face, from the edge to the chamfer's
+   * outer rim (> 0); "1.5 × 45°" is width 1.5 at 90°. Stored rather than the diameter, so the
+   * chamfer keeps its width when the edge's diameter changes; diameter = edge Ø + 2 × width
+   * (`chamferDiameter`), depth = width / tan(angle / 2).
+   */
+  readonly width: Quantity
+  /** Included angle. */
+  readonly angle: Quantity
+  /**
+   * Some = stepped (F7, the stepped countersink): terraces of at most this height cut by a flat
+   * end mill; None = a chamfer mill. Doc: docs/modes/design-v0.4.md#stepped-countersink-f7-d41
+   */
+  readonly stepdown: Option<Quantity>
+  /** E4a: lift the V-bit into the sharp inside corners of a general edge (a mitre). */
+  readonly cornerLift: boolean
+  /**
+   * EB6: present = a **fillet** (a convex round-over of this radius) instead of a bevel: the
+   * profile w(z) = R − √(R² − (R − z)²). Its bounding bevel is the record's `width` = R and
+   * `angle` = 90° (so depth = R), which every size rule reads unchanged (`filletInvariants`);
+   * only general edges (`loop`, a circle pocket's or profile's, a stock outline), never stepped,
+   * no corner lift. Written by an edge break of form `fillet`.
+   * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb6
+   */
+  readonly radius?: Quantity
 }
 /** The side of a path, from its start to its end (DF147 SL4 `edgeSide`). */
 export type EdgeSide = 'left' | 'right'
@@ -540,7 +564,29 @@ export function chamferEdgeKindOf(
  */
 export const isLoopChamferOp = (op: Chamfer, ops: readonly Operation[]): boolean => {
   const kind = chamferEdgeKindOf(op.edgeOf, ops)
-  return kind === 'loop' || kind === 'wall' || kind === 'stock'
+  // EB6: a fillet of a circle pocket's or profile's edge is contoured as a loop (no cone case)
+  return (
+    kind === 'loop' ||
+    kind === 'wall' ||
+    kind === 'stock' ||
+    (op.radius !== undefined && filletEdge(op.edgeOf, ops))
+  )
+}
+
+/** EB6: a fillet (round-over), not a bevel. */
+export const isFillet = (op: Chamfer): op is Chamfer & { readonly radius: Quantity } =>
+  op.radius !== undefined
+
+/**
+ * EB6: whether a fillet can round `edgeOf`'s edge among `ops`: a pocket's or an inside / outside
+ * profile's (circular ones too, contoured as a loop) or a stock face's outline. Not yet a
+ * drilling's mouth or a groove's wall (later).
+ * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb6
+ */
+export function filletEdge(edgeOf: string, ops: readonly Operation[]): boolean {
+  if (isStockEdgeId(edgeOf)) return true
+  const edge = ops.find((o) => o.id === edgeOf)
+  return edge?.kind === 'pocket' || (edge?.kind === 'profile' && edge.side !== 'on')
 }
 
 /**
@@ -628,6 +674,8 @@ export const DEFAULTS = {
   // chamfer operation (design-v0.4.md#chamfer-operation-v04-circular-edges): width (D45)
   chamferAngle: { mm: '90°', inch: '90°' },
   chamferWidth: { mm: '0.5 mm', inch: '1/64"' },
+  // EB6: an edge break's fillet radius (proposal-edge-finishes.md § The edge break feature)
+  filletRadius: { mm: '1 mm', inch: '1/32"' },
   // layer joint DF185 (docs/modes/layer-joints.md#model)
   jointWidth: { mm: '4 mm', inch: '0.16"' },
   jointAngle: { mm: '90°', inch: '90°' },
@@ -701,6 +749,7 @@ export function quantityParams(op: Operation): { path: string; value: Quantity }
       add('width', op.width)
       add('angle', op.angle)
       addOpt('stepdown', op.stepdown)
+      if (op.radius !== undefined) add('radius', op.radius)
       break
     case 'line':
       op.paths.forEach((p, i) => {
@@ -1100,20 +1149,24 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
             ]).map(([shape, min, max]) =>
               Some({ shape: shape as Shape, within: { min: min as Point, max: max as Point } }),
             )
-      return collect<unknown>([width, angle, stepdown, sourceEdge]).map(([w, a, s, e]) => ({
-        ...base,
-        kind: 'chamfer',
-        on: dto.on,
-        edgeOf: dto.edgeOf,
-        width: w as Quantity,
-        angle: a as Quantity,
-        stepdown: s === undefined ? None : Some(s as Quantity),
-        sourceEdge: e as Option<ChamferSourceEdge>,
-        loops: dto.loops === undefined ? None : Some([...dto.loops]),
-        cornerLift: dto.cornerLift === true,
-        edgeSide: dto.edgeSide === undefined ? None : Some(dto.edgeSide),
-        sides: dto.sides === undefined ? None : Some([...dto.sides]),
-      }))
+      const radius = dto.radius === undefined ? Ok(undefined) : q(dto.radius, 'radius')
+      return collect<unknown>([width, angle, stepdown, sourceEdge, radius]).map(
+        ([w, a, s, e, r]) => ({
+          ...base,
+          kind: 'chamfer',
+          on: dto.on,
+          edgeOf: dto.edgeOf,
+          width: w as Quantity,
+          angle: a as Quantity,
+          stepdown: s === undefined ? None : Some(s as Quantity),
+          sourceEdge: e as Option<ChamferSourceEdge>,
+          loops: dto.loops === undefined ? None : Some([...dto.loops]),
+          cornerLift: dto.cornerLift === true,
+          edgeSide: dto.edgeSide === undefined ? None : Some(dto.edgeSide),
+          sides: dto.sides === undefined ? None : Some([...dto.sides]),
+          ...(r === undefined ? {} : { radius: r as Quantity }),
+        }),
+      )
     }
     case 'line': {
       const paths = collect(
@@ -1345,6 +1398,7 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.cornerLift ? { cornerLift: true } : {}),
         ...(op.edgeSide.isSome() ? { edgeSide: op.edgeSide.unwrap() } : {}),
         ...(op.sides.isSome() ? { sides: [...op.sides.unwrap()] } : {}),
+        ...(op.radius === undefined ? {} : { radius: op.radius.toDTO() }),
       } as OperationDTO
     case 'line':
       return {

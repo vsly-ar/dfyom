@@ -517,6 +517,7 @@ export function cleanValues(
         name,
         notes,
         ...(values.type === 'bullNoseEndMill' ? { cornerRadius } : {}),
+        ...(values.type === 'cornerRoundingMill' ? { cornerRadius, tipDiameter } : {}),
         ...(values.type === 'drill' ? { pointAngle } : {}),
         ...(values.type === 'chamferMill' ? { angle, tipDiameter } : {}),
         ...(values.type === 'taperedBallEndMill' ? { tipDiameter, taperAngle } : {}),

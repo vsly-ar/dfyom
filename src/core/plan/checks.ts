@@ -133,6 +133,9 @@ export const TOOL_TYPES_FOR: Readonly<Record<Operation['kind'], readonly ToolTyp
   line: ['chamferMill', 'taperedBallEndMill', 'ballEndMill', 'flatEndMill'],
 }
 
+/** EB6: the tools of a fillet (proposal-edge-finishes.md § Toolpaths and tools). */
+export const FILLET_TOOL_TYPES: readonly ToolType[] = ['cornerRoundingMill', 'ballEndMill']
+
 /** Float slack for comparisons of derived float64 values. */
 const EPS = 1e-9
 
@@ -222,7 +225,13 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
   // DF601: so are a bevel's terraces
   const stepped =
     i.bevelRough === 'rough' || i.ops.some((o) => o.kind === 'chamfer' && o.stepdown.isSome())
-  const types: readonly ToolType[] = stepped ? ['flatEndMill'] : TOOL_TYPES_FOR[kind]
+  // EB6: a fillet is cut by a corner rounding end mill (one ring) or a ball end mill (levels)
+  const fillet = i.ops.some((o) => o.kind === 'chamfer' && o.radius !== undefined)
+  const types: readonly ToolType[] = stepped
+    ? ['flatEndMill']
+    : fillet
+      ? FILLET_TOOL_TYPES
+      : TOOL_TYPES_FOR[kind]
   if (!types.includes(tool.type)) {
     add(
       'tool',
@@ -415,8 +424,16 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
               ...(tool.shankDiameter.isSome() && {
                 shankDiameter: tool.shankDiameter.unwrap().canonical,
               }),
+              // EB6: a corner rounding end mill's radius
+              ...(tool.cornerRadius.isSome() && {
+                cornerRadius: tool.cornerRadius.unwrap().canonical,
+              }),
             },
-            { width: op.width.canonical, angle: op.angle.canonical },
+            {
+              width: op.width.canonical,
+              angle: op.angle.canonical,
+              ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
+            },
           )
           if (unfit !== undefined) add('tool', unfit.rule, unfit.detail, numeric(unfit.values))
           const depth = belowTop(table, op.on) + loop

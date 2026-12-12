@@ -23,7 +23,7 @@ import {
 import { stockEdgeCutBy, stockEdgeLeft } from '../geometry/stock-edge'
 import { cloneCopies, type CloneCopy } from './clones/copies'
 import { quantityDto, quantityFromDTO } from '../library/item'
-import type { Quantity } from '../quantity/quantity'
+import { Quantity } from '../quantity/quantity'
 import type {
   ExpandedOperation,
   ExpansionContext,
@@ -35,6 +35,7 @@ import { FeatureDtoSchema, type FeatureDTO } from './feature.dto'
 import {
   chamferEdgeKind,
   chamferEdgeKindOf,
+  filletEdge,
   isStockEdgeId,
   STOCK_EDGE_FACES,
   type EdgeSide,
@@ -43,8 +44,8 @@ import {
 import { OperationIdSchema } from './part.dto'
 import { chamferFaces } from './validate'
 
-/** EB-B: the profile of the break; EB1 builds the chamfer, the fillet comes with EB6. */
-export const EDGE_BREAK_FORMS = ['chamfer'] as const
+/** EB-B: the profile of the break: a bevel (EB1) or a round-over (EB6). */
+export const EDGE_BREAK_FORMS = ['chamfer', 'fillet'] as const
 export type EdgeBreakForm = (typeof EDGE_BREAK_FORMS)[number]
 
 /**
@@ -73,10 +74,21 @@ export interface EdgeBreak extends FeatureBase {
   readonly angle: Quantity
   /** E4a: lift the V-bit into sharp inside corners, on every loop target. */
   readonly cornerLift: boolean
+  /**
+   * EB6: the fillet's radius; required for the `fillet` form, kept (not used) by a chamfer, so a
+   * switch back and forth keeps both sizes (EB-B).
+   */
+  readonly radius?: Quantity
   readonly targets: readonly EdgeBreakTarget[]
 }
 
 // ── record ─────────────────────────────────────────────────────────────────────────────────
+
+/** EB6: a fillet's bounding bevel angle (its owned chamfer's `angle`: depth = width = R). */
+export const ROUND_ANGLE: Quantity = Quantity.parse('90°', {
+  kind: 'angle',
+  defaultUnit: 'deg',
+}).unwrap()
 
 /** An operation, or (EB3b) a stock face whose outline is the edge. */
 export const EdgeOfSchema = z.union([OperationIdSchema, z.enum(STOCK_EDGE_FACES)])
@@ -98,6 +110,7 @@ const EdgeBreakDtoSchema = FeatureDtoSchema.extend({
   width: quantityDto('length'),
   angle: quantityDto('angle'),
   cornerLift: z.literal(true).optional(),
+  radius: quantityDto('length').optional(),
   targets: z.array(TargetDtoSchema).max(500),
 })
 
@@ -105,25 +118,28 @@ function edgeBreakFromDTO(raw: FeatureDTO): AppResult<EdgeBreak> {
   const parsed = parseWith(EdgeBreakDtoSchema, raw, 'edgeBreakFromDTO')
   if (parsed.isErr()) return parsed
   const d = parsed.unwrap()
-  return collect([quantityFromDTO(d.width, 'width'), quantityFromDTO(d.angle, 'angle')]).map(
-    ([width, angle]) => ({
-      id: d.id,
-      kind: 'edgeBreak',
-      name: d.name,
-      on: d.on,
-      form: d.form,
-      width: width!,
-      angle: angle!,
-      cornerLift: d.cornerLift === true,
-      targets: d.targets.map((t) => ({
-        n: t.n,
-        edgeOf: t.edgeOf,
-        loops: t.loops === undefined ? None : Some([...t.loops]),
-        edgeSide: t.edgeSide === undefined ? None : Some(t.edgeSide),
-        sides: t.sides === undefined ? None : Some([...t.sides]),
-      })),
-    }),
-  )
+  return collect([
+    quantityFromDTO(d.width, 'width'),
+    quantityFromDTO(d.angle, 'angle'),
+    ...(d.radius === undefined ? [] : [quantityFromDTO(d.radius, 'radius')]),
+  ]).map(([width, angle, radius]) => ({
+    id: d.id,
+    kind: 'edgeBreak',
+    name: d.name,
+    on: d.on,
+    form: d.form,
+    width: width!,
+    angle: angle!,
+    cornerLift: d.cornerLift === true,
+    ...(radius === undefined ? {} : { radius }),
+    targets: d.targets.map((t) => ({
+      n: t.n,
+      edgeOf: t.edgeOf,
+      loops: t.loops === undefined ? None : Some([...t.loops]),
+      edgeSide: t.edgeSide === undefined ? None : Some(t.edgeSide),
+      sides: t.sides === undefined ? None : Some([...t.sides]),
+    })),
+  }))
 }
 
 function edgeBreakToDTO(e: EdgeBreak): FeatureDTO {
@@ -136,6 +152,7 @@ function edgeBreakToDTO(e: EdgeBreak): FeatureDTO {
     width: e.width.toDTO(),
     angle: e.angle.toDTO(),
     ...(e.cornerLift ? { cornerLift: true } : {}),
+    ...(e.radius === undefined ? {} : { radius: e.radius.toDTO() }),
     targets: e.targets.map((t) => ({
       n: t.n,
       edgeOf: t.edgeOf,
@@ -151,6 +168,11 @@ function edgeBreakToDTO(e: EdgeBreak): FeatureDTO {
 /** The feature's own rules; the sizes' ranges are the owned chamfer's (validate.ts, `fieldOf`). */
 function edgeBreakInvariants(e: EdgeBreak): Issue[] {
   const out: Issue[] = []
+  // EB6: a fillet needs its radius
+  if (e.form === 'fillet' && e.radius === undefined)
+    out.push({ path: ['radius'], rule: 'required', message: 'a fillet needs a radius' })
+  if (e.radius !== undefined && !(e.radius.canonical > 0))
+    out.push({ path: ['radius'], rule: 'positive', message: 'must be greater than 0' })
   const ns = new Set<number>()
   e.targets.forEach((t, i) => {
     if (ns.has(t.n))
@@ -172,12 +194,25 @@ export const edgeRole = (n: number): string => `edge${n}`
  * refuse a new target): `missing` (no such operation before the edge break: removed, or moved
  * after it), `notEdge` (an operation without a chamfer edge: a facing, a chamfer), `side` (a
  * groove needs the side that stays, other edges have none), `face` (the edge is not on the edge
- * break's face, EB-C). Undefined: the target is chamfered. EB3b: a stock face's outline is on
- * that face only, without a groove side; its sides only there.
+ * break's face, EB-C), `round` (EB6: a fillet of a drilling's mouth or a groove's wall: not
+ * yet). Undefined: the target is broken. EB3b: a stock face's outline is on that face only,
+ * without a groove side; its sides only there.
  */
-export type TargetProblem = 'missing' | 'notEdge' | 'side' | 'face'
+export type TargetProblem = 'missing' | 'notEdge' | 'side' | 'face' | 'round'
 
 export function targetProblem(
+  t: Pick<EdgeBreakTarget, 'edgeOf' | 'edgeSide'> & Partial<Pick<EdgeBreakTarget, 'sides'>>,
+  on: string,
+  before: readonly Operation[],
+  form: EdgeBreakForm = 'chamfer',
+): TargetProblem | undefined {
+  const problem = edgeProblem(t, on, before)
+  // EB6: a fillet rounds a pocket's, a profile's or a stock face's edge (`filletEdge`)
+  if (problem === undefined && form === 'fillet' && !filletEdge(t.edgeOf, before)) return 'round'
+  return problem
+}
+
+function edgeProblem(
   t: Pick<EdgeBreakTarget, 'edgeOf' | 'edgeSide'> & Partial<Pick<EdgeBreakTarget, 'sides'>>,
   on: string,
   before: readonly Operation[],
@@ -248,22 +283,25 @@ export function expandEdgeBreak(
   copies?: CopyContext,
 ): readonly ExpandedOperation[] {
   const out: ExpandedOperation[] = []
+  // EB6: a fillet is a chamfer with its radius over its bounding bevel (width R at 90°)
+  const radius = e.form === 'fillet' ? e.radius : undefined
   for (const t of e.targets) {
-    if (targetProblem(t, e.on, before) !== undefined) continue
+    if (targetProblem(t, e.on, before, e.form) !== undefined) continue
     const kind = chamferEdgeKindOf(t.edgeOf, before)
     const chamfer = (edgeOf: string, on: string, edgeSide: Option<EdgeSide>) => ({
       kind: 'chamfer' as const,
       on,
       edgeOf,
-      width: e.width,
-      angle: e.angle,
+      width: radius ?? e.width,
+      angle: radius === undefined ? e.angle : ROUND_ANGLE,
       stepdown: None,
       sourceEdge: None,
-      loops: kind === 'loop' ? t.loops : None,
-      cornerLift: kind === 'loop' && e.cornerLift,
+      loops: kind === 'loop' || (radius !== undefined && kind === 'circle') ? t.loops : None,
+      cornerLift: kind === 'loop' && e.cornerLift && radius === undefined,
       edgeSide: kind === 'wall' ? edgeSide : None,
       // EB3b: a stock outline's sides; every corner of it is convex (no corner lift)
       sides: kind === 'stock' ? t.sides : None,
+      ...(radius === undefined ? {} : { radius }),
     })
     out.push({ role: edgeRole(t.n), operation: chamfer(t.edgeOf, e.on, t.edgeSide) })
     if (kind === 'stock') continue
@@ -273,7 +311,8 @@ export function expandEdgeBreak(
         t.edgeSide.isSome() && copies?.sideFlipped(copy) === true
           ? Some<EdgeSide>(t.edgeSide.unwrap() === 'left' ? 'right' : 'left')
           : t.edgeSide
-      if (targetProblem({ edgeOf: copy.op.id, edgeSide: side }, on, before) !== undefined) continue
+      if (targetProblem({ edgeOf: copy.op.id, edgeSide: side }, on, before, e.form) !== undefined)
+        continue
       out.push({ role: copyRole(t.n, copy), operation: chamfer(copy.op.id, on, side) })
     }
   }
@@ -290,6 +329,9 @@ export function stockFaceName(id: string): string {
 /** Owned chamfer parameter → edge break field (features.md § Validation and DFM). */
 function edgeBreakFieldOf(role: string, path: IssuePath, e?: EdgeBreak): IssuePath | undefined {
   const head = String(path[0])
+  // EB6: a fillet's sizes are its radius
+  if (e?.form === 'fillet' && (head === 'width' || head === 'depth' || head === 'radius'))
+    return ['radius']
   if (head === 'width' || head === 'angle' || head === 'cornerLift' || head === 'on') return [head]
   if (head === 'depth') return ['width']
   const n = roleTarget(role)
@@ -305,6 +347,7 @@ const WHY: Readonly<Record<TargetProblem, string>> = {
   notEdge: 'it has no edge to chamfer',
   side: 'pick the side that stays again (a stock outline has sides, no side that stays)',
   face: 'its edge is not on this face',
+  round: "a fillet rounds a pocket's, a profile's or a stock face's edge",
 }
 
 /**
@@ -337,12 +380,12 @@ function edgeBreakWarnings(
   e.targets.forEach((t, i) => {
     const edge = ops.find((o) => o.id === t.edgeOf)
     const edgeName = edge?.name ?? stockFaceName(t.edgeOf)
-    const problem = targetProblem(t, e.on, before)
+    const problem = targetProblem(t, e.on, before, e.form)
     if (problem !== undefined) {
       out.push({
         code: 'dfm.edgeBreakTarget',
         severity: 'warning',
-        message: `${e.name}: ${edgeName}'s edge is not chamfered: ${WHY[problem]}`,
+        message: `${e.name}: ${edgeName}'s edge is not ${e.form === 'fillet' ? 'rounded' : 'chamfered'}: ${WHY[problem]}`,
         operation: e.id,
         parameter: `targets.${i}`,
         params: { name: e.name, edgeOf: t.edgeOf, edge: edgeName, reason: problem, target: i },
@@ -397,10 +440,15 @@ function reevaluateEdgeBreak(
   e: EdgeBreak,
   at: (q: Quantity, path: string) => AppResult<Quantity>,
 ): AppResult<EdgeBreak> {
-  return collect([at(e.width, 'width'), at(e.angle, 'angle')]).map(([width, angle]) => ({
+  return collect([
+    at(e.width, 'width'),
+    at(e.angle, 'angle'),
+    ...(e.radius === undefined ? [] : [at(e.radius, 'radius')]),
+  ]).map(([width, angle, radius]) => ({
     ...e,
     width: width!,
     angle: angle!,
+    ...(radius === undefined ? {} : { radius }),
   }))
 }
 

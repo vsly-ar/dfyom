@@ -253,12 +253,39 @@ export class Tool implements ToolProps {
             { min: 0, max: diameter.canonical / 2, actual: re.canonical },
           )
         }
+      } else if (type === 'cornerRoundingMill') {
+        // EB6: the concave radius it forms; the pilot (tip) and the radius fit within DC
+        c.check(
+          cornerRadius.isSome(),
+          ['cornerRadius'],
+          'required',
+          'is required for a corner rounding end mill (the radius it forms)',
+        )
+        if (
+          cornerRadius.isSome() &&
+          checkKind(c, ['cornerRadius'], cornerRadius.unwrap(), 'length')
+        ) {
+          const r = cornerRadius.unwrap()
+          const dt = tipDiameter.mapOr(Rational.ZERO, (q) => q.exact)
+          c.check(
+            r.exact.compare(Rational.ZERO) > 0 &&
+              (diameter.kind !== 'length' || dt.add(r.exact.mul(TWO)).compare(diameter.exact) <= 0),
+            ['cornerRadius'],
+            'range',
+            'must be greater than 0 and at most (diameter − tip diameter) / 2',
+            {
+              min: 0,
+              max: (diameter.canonical - tipDiameter.mapOr(0, (q) => q.canonical)) / 2,
+              actual: r.canonical,
+            },
+          )
+        }
       } else {
         c.check(
           cornerRadius.isNone(),
           ['cornerRadius'],
           'notAllowed',
-          'is only stored for a bull nose end mill (flat = 0, ball = diameter/2)',
+          'is only stored for a bull nose end mill (flat = 0, ball = diameter/2) or a corner rounding end mill',
         )
       }
       checkPositive(c, ['fluteLength'], fluteLength, 'length')
@@ -313,6 +340,19 @@ export class Tool implements ToolProps {
       } else {
         c.check(angle.isNone(), ['angle'], 'notAllowed', 'is only stored for a chamfer mill')
       }
+      // EB6: a corner rounding end mill's pilot (the flat below the radius), ≥ 0
+      if (
+        type === 'cornerRoundingMill' &&
+        tipDiameter.isSome() &&
+        checkKind(c, ['tipDiameter'], tipDiameter.unwrap(), 'length')
+      )
+        c.check(
+          tipDiameter.unwrap().exact.compare(Rational.ZERO) >= 0,
+          ['tipDiameter'],
+          'range',
+          'must be at least 0',
+          { min: 0, actual: tipDiameter.unwrap().canonical },
+        )
       // docs/modes/tapered-ball-nose.md#tool-model: the ball Ø and the angle per side
       if (type === 'taperedBallEndMill') {
         c.check(
@@ -350,12 +390,12 @@ export class Tool implements ToolProps {
           )
         }
       } else {
-        if (type !== 'chamferMill')
+        if (type !== 'chamferMill' && type !== 'cornerRoundingMill')
           c.check(
             tipDiameter.isNone(),
             ['tipDiameter'],
             'notAllowed',
-            'is only stored for a chamfer mill or a tapered ball end mill',
+            'is only stored for a chamfer mill, a tapered ball or a corner rounding end mill',
           )
         c.check(
           taperAngle.isNone(),
@@ -477,6 +517,8 @@ export class Tool implements ToolProps {
     if (this.type === 'ballEndMill') return this.diameter.exact.div(TWO).unwrap()
     if (this.type === 'taperedBallEndMill')
       return this.tipDiameter.mapOr(Rational.ZERO, (q) => q.exact.div(TWO).unwrap())
+    // EB6: a corner rounding end mill's radius is concave; its tip is flat
+    if (this.type === 'cornerRoundingMill') return Rational.ZERO
     return this.cornerRadius.isSome() ? this.cornerRadius.unwrap().exact : Rational.ZERO
   }
 
@@ -491,7 +533,10 @@ export class Tool implements ToolProps {
     )
   }
 
-  /** Chamfer mill: the tip diameter in mm (0 when pointed); tapered ball: the ball Ø; else 0. */
+  /**
+   * Chamfer mill: the tip diameter in mm (0 when pointed); tapered ball: the ball Ø; corner
+   * rounding end mill: its pilot (EB6); else 0.
+   */
   get tipDiameterMm(): number {
     return this.tipDiameter.mapOr(0, (q) => q.canonical)
   }

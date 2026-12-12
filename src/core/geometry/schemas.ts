@@ -195,6 +195,8 @@ export const LoopChamferGeometrySchema = z.object({
   width: z.number(),
   angle: z.number(),
   cornerLift: z.literal(true).exactOptional(),
+  // EB6: a fillet's radius
+  radius: z.number().exactOptional(),
 })
 
 /** DF147 SL4: a one-sided chamfer along a through Line (engraved-patterns.md § Simple Line). */

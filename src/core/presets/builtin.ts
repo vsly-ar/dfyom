@@ -69,6 +69,7 @@ const TOOL_WORD: Readonly<Record<ToolType, string>> = {
   drill: 'drill',
   chamferMill: 'V-bit',
   taperedBallEndMill: 'tapered ball',
+  cornerRoundingMill: 'corner rounding',
 }
 
 /** The values of a pass type from the class's clearing base. */

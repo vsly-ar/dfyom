@@ -14,6 +14,9 @@ export const TOOL_TYPES = [
   'chamferMill',
   // docs/modes/tapered-ball-nose.md#tool-model (hardening DF124): library tools only
   'taperedBallEndMill',
+  // EB6 (proposal-edge-finishes.md § Toolpaths and tools): a fillet's one-pass tool; library
+  // tools only (sizes vary by maker, EBQ9)
+  'cornerRoundingMill',
 ] as const
 export type ToolType = (typeof TOOL_TYPES)[number]
 
@@ -70,7 +73,9 @@ export const ToolValuesDtoSchema = z.object({
   diameter: quantityDto('length').describe('DC: cutting diameter'),
   cornerRadius: quantityDto('length')
     .optional()
-    .describe('RE: bull nose only, 0 < RE < DC/2 (flat = 0 and ball = DC/2 are derived)'),
+    .describe(
+      'RE: bull nose (0 < RE < DC/2; flat 0, ball DC/2 derived); cornerRoundingMill its concave R',
+    ),
   fluteLength: quantityDto('length').describe('LCF: length of cut'),
   overallLength: quantityDto('length').describe('OAL: greater than flute length'),
   stickout: quantityDto('length').optional().describe('Default length below collet'),
@@ -84,7 +89,7 @@ export const ToolValuesDtoSchema = z.object({
   tipDiameter: quantityDto('length')
     .optional()
     .describe(
-      'chamferMill (absent = pointed) or taperedBallEndMill (ball Ø, required): 0 ≤ tip < DC',
+      'chamferMill (absent = pointed), taperedBallEndMill (ball Ø, required), cornerRoundingMill (pilot): 0 ≤ tip < DC',
     ),
   toolMaterial: z.enum(TOOL_MATERIALS).optional(),
   coating: z.string().max(COATING_MAX).optional(),

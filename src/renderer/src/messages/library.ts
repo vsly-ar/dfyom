@@ -952,6 +952,7 @@ export const libraryMessages = {
       drill: 'Drill',
       chamferMill: 'Chamfer mill',
       taperedBallEndMill: 'Tapered ball end mill',
+      cornerRoundingMill: 'Corner rounding end mill',
     } satisfies Record<ToolType, string>,
     /** The chamfer mill type's hint: one type for chamfer mills and V-bits (H-F, task U4). */
     chamferHint: 'Also V-bits: a 90° V-bit is a 90° chamfer mill.',
@@ -959,6 +960,7 @@ export const libraryMessages = {
     typeAliases: {
       chamferMill: ['v-bit', 'vbit', 'v bit', 'chamfer'],
       taperedBallEndMill: ['tapered', 'taper', 'carving'],
+      cornerRoundingMill: ['round-over', 'roundover', 'fillet', 'corner rounding'],
     } as Partial<Record<ToolType, readonly string[]>>,
     tipPointed: '0: pointed',
     /** Short type word of the suggested name ("Flat 6"). */
@@ -969,6 +971,7 @@ export const libraryMessages = {
       drill: 'Drill',
       chamferMill: 'Chamfer',
       taperedBallEndMill: 'Tapered ball',
+      cornerRoundingMill: 'Corner rounding',
     } satisfies Record<ToolType, string>,
     diameter: 'Diameter',
     cornerRadius: 'Corner radius',

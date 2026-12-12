@@ -10,4 +10,5 @@ export const TOOL_TYPE_ICON = {
   drill: 'drill',
   chamferMill: 'chamfer-mill',
   taperedBallEndMill: 'tapered-ball-end-mill',
+  cornerRoundingMill: 'corner-rounding-mill',
 } as const satisfies Record<ToolType, IconName>

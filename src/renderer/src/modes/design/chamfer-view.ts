@@ -380,7 +380,13 @@ export function chamferedBy(
 }
 
 /** The edge chamfer findings whose markers the viewport rings (edge-chamfers.md § Implementation (E3)). */
-const CHAMFER_MARKED: ReadonlySet<string> = new Set(['dfm.chamferMeets', 'dfm.chamferIncomplete'])
+const CHAMFER_MARKED: ReadonlySet<string> = new Set([
+  'dfm.chamferMeets',
+  'dfm.chamferIncomplete',
+  // EB6: a fillet's
+  'dfm.filletMeets',
+  'dfm.filletIncomplete',
+])
 
 /**
  * The markers of a chamfer's `dfm.chamferMeets` and `dfm.chamferIncomplete` findings, flat u, v
