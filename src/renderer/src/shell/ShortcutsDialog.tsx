@@ -55,6 +55,8 @@ export const SHORTCUTS: readonly { group: keyof typeof m.groups; items: [string,
       [`${shift}1 ${shift}2 ${shift}3`, m.what.oppositeViews],
       ['F', m.what.fit],
       ['D', m.what.measure],
+      // hardening DF616: every mode, the Shape Editor too
+      ['C', m.what.coordinates],
       ['← → ↑ ↓', m.what.orbit],
       ['+ −', m.what.zoom],
       // DF335: over any canvas (3D view, Shape Editor, Plan drawing), not the interface

@@ -5,7 +5,7 @@
 // surface targets back. Doc: docs/conventions/ui.md#selection-and-picking,
 // docs/architecture/geometry.md#worker-and-renderer, docs/conventions/ui-view-cube.md, ADR 0010
 import { Canvas } from '@react-three/fiber'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react'
 import { Vector3, type PerspectiveCamera } from 'three'
 import type { Placement, SurfaceId } from '../../../core/geometry/model'
 import type { EvaluationStatus } from '../../../core/design/evaluation'
@@ -16,6 +16,10 @@ import { viewportMessages as msg } from '../messages/viewport'
 import { measureBetween } from './MeasureTool'
 import type { AxisName } from './measure-axis'
 import { Measure3d, type MeasurePoints } from './Measure3d'
+import { Coord3d } from './Coord3d'
+import { copyReading, reading3d } from './CoordinateTool'
+import { NO_PINS, pinsReducer, type PinState } from './coordinate-pins'
+import type { CoordinateContext } from '../../../core/geometry/coordinates'
 import {
   Menu,
   Toolbar,
@@ -244,6 +248,23 @@ export interface ViewportProps {
    */
   measuring?: boolean
   onMeasuringChange?: (on: boolean) => void
+  /**
+   * Hardening DF619: the measure tool may run over this scene. Absent: only without a run scene
+   * (the shell allows it in Plan, not in Run, where `D` jogs).
+   */
+  measurable?: boolean
+  /**
+   * The coordinate tool's on state when the shell owns it (the main toolbar's Coordinates,
+   * hardening DF616); absent: the Viewport keeps its own. Measure and Coordinates exclude each other.
+   */
+  coordinates?: boolean
+  onCoordinatesChange?: (on: boolean) => void
+  /**
+   * Run (DF617): what the controller says of the work zero: Z0's level below the setup's stock top
+   * (DF69) and the work offset `MPos − WPos` while connected (null: unknown), for the machine
+   * coordinates line.
+   */
+  machine?: { readonly zeroLevel: number; readonly offset: Vec3 | null } | null
   /** The window's "Snap" toggle: the measure tool snaps to vertices and stock corners (task U3). */
   snap?: boolean
   /** Draw the part translucent so a reference ghost inside shows ("See through stock", DF2). */
@@ -365,6 +386,10 @@ export function Viewport({
   units = 'mm',
   measuring: measuringProp,
   onMeasuringChange,
+  measurable,
+  coordinates: coordinatesProp,
+  onCoordinatesChange,
+  machine = null,
   snap = true,
   seeThrough = false,
   run = null,
@@ -685,12 +710,31 @@ export function Viewport({
   // picked points, never stored
   const [ownMeasuring, setOwnMeasuring] = useState(false)
   const measuring = measuringProp ?? ownMeasuring
+  // the coordinate tool (hardening DF616): on/off (the shell's when it passes `coordinates`)
+  const [ownCoordinates, setOwnCoordinates] = useState(false)
+  const coordinates = coordinatesProp ?? ownCoordinates
+  // Measure and Coordinates exclude each other: turning one on turns the other off
   const setMeasuring = useCallback(
     (on: boolean) => {
       setOwnMeasuring(on)
       onMeasuringChange?.(on)
+      if (on) {
+        setOwnCoordinates(false)
+        onCoordinatesChange?.(false)
+      }
     },
-    [onMeasuringChange],
+    [onMeasuringChange, onCoordinatesChange],
+  )
+  const setCoordinates = useCallback(
+    (on: boolean) => {
+      setOwnCoordinates(on)
+      onCoordinatesChange?.(on)
+      if (on) {
+        setOwnMeasuring(false)
+        onMeasuringChange?.(false)
+      }
+    },
+    [onMeasuringChange, onCoordinatesChange],
   )
   const [measurePoints, setMeasurePoints] = useState<MeasurePoints>({ a: null, b: null })
   const [measureAxis, setMeasureAxis] = useState<AxisName | null>(null)
@@ -703,8 +747,22 @@ export function Viewport({
       setMeasureAxis(null)
     }
   }
-  // pick mode wins over the measure tool while it runs; run mode has none
-  const measureOn = measuring && !pick && !run
+  // pick mode wins over the measure tool while it runs; a run scene has none unless allowed
+  // (hardening DF619: Plan's scene allows it, Run's not)
+  const measureOn = measuring && !pick && (measurable ?? !run)
+  // the coordinate tool's pins (part frame), kept while it is on (DF616)
+  const [pinState, pinAction] = useReducer(pinsReducer<Vec3>, NO_PINS as PinState<Vec3>)
+  const [copiedPin, setCopiedPin] = useState<number | null>(null)
+  const [coordNote, setCoordNote] = useState('')
+  const [coordWhile, setCoordWhile] = useState(coordinates)
+  if (coordWhile !== coordinates) {
+    setCoordWhile(coordinates)
+    if (!coordinates) {
+      pinAction({ kind: 'clear' })
+      setCopiedPin(null)
+    }
+  }
+  const coordOn = coordinates && !pick
   // DF225 U1: hover a move for its role, except while picking (the legend's toggles always apply)
   const hoverMoves = run?.lines != null && run.lines.segments > 0 && !pick
   const toolpathView = useMemo(
@@ -721,6 +779,98 @@ export function Viewport({
       : null
   const endMeasure = useCallback(() => setMeasuring(false), [setMeasuring])
   const toggleMeasure = useCallback(() => setMeasuring(!measuring), [measuring, setMeasuring])
+  const toggleCoordinates = useCallback(
+    () => setCoordinates(!coordinates),
+    [coordinates, setCoordinates],
+  )
+  // DF616: Design reads the part frame; a run scene (Plan, Run) the setup's work coordinates,
+  // Run also machine coordinates once the work offset is known (DF617)
+  const hasRun = run !== null
+  const runWcs = run?.frame
+  const zeroLevel = machine?.zeroLevel
+  const machineOffset = machine?.offset
+  const coordContext = useMemo(
+    (): CoordinateContext =>
+      hasRun
+        ? {
+            frame: 'work',
+            pose,
+            wcs: runWcs ?? null,
+            zeroLevel: zeroLevel ?? 0,
+            machineOffset: machineOffset ?? null,
+          }
+        : { frame: 'part' },
+    [hasRun, pose, runWcs, zeroLevel, machineOffset],
+  )
+  const readPoint = useCallback(
+    (p: Vec3) => reading3d(p, coordContext, units),
+    [coordContext, units],
+  )
+  const pinPick = useCallback(
+    (p: Vec3 | null) => {
+      if (p === null) {
+        pinAction({ kind: 'select', id: null })
+        return
+      }
+      pinAction({ kind: 'add', at: p })
+      const r = readPoint(p)
+      setCoordNote(`${r.frame} ${r.text}`)
+    },
+    [readPoint],
+  )
+  const copyPin = useCallback(
+    (id: number) => {
+      const pin = pinState.pins.find((p) => p.id === id)
+      if (pin === undefined) return
+      pinAction({ kind: 'select', id })
+      const r = readPoint(pin.at)
+      void copyReading(r).then((ok) => {
+        setCoordNote(
+          ok ? snapMessages.coordinates.copied(r.copy) : snapMessages.coordinates.copyFailed,
+        )
+        if (ok) setCopiedPin(id)
+      })
+    },
+    [pinState.pins, readPoint],
+  )
+  useEffect(() => {
+    if (copiedPin === null) return
+    const t = setTimeout(() => setCopiedPin(null), 600)
+    return () => clearTimeout(t)
+  }, [copiedPin])
+  const clearPins = useCallback(() => {
+    pinAction({ kind: 'clear' })
+    setCoordNote(snapMessages.coordinates.cleared)
+  }, [])
+  // Escape ends the coordinate tool; Delete (or Backspace) removes the selected pin while the
+  // focus is in the view or nowhere (a navigator row's Delete stays the row's)
+  const pinSelected = pinState.selected !== null
+  useEffect(() => {
+    if (!coordOn) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented) return
+      const t = e.target
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return
+      if (t instanceof Element && t.closest('[role="dialog"],[role="menu"]')) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setCoordinates(false)
+        return
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && pinSelected) {
+        const inView =
+          t === document.body ||
+          t === document.documentElement ||
+          (t instanceof Node && regionRef.current?.contains(t) === true)
+        if (!inView) return
+        e.preventDefault()
+        pinAction({ kind: 'remove' })
+        setCoordNote(snapMessages.coordinates.removed)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [coordOn, pinSelected, setCoordinates])
   // two points set: the next click only clears them (DF21)
   const measurePick = useCallback((p: Vec3 | null) => {
     setMeasurePoints((m) =>
@@ -878,17 +1028,30 @@ export function Viewport({
       !e.altKey &&
       !e.shiftKey &&
       !pick &&
-      !run
+      (measurable ?? !run)
     ) {
       e.preventDefault()
       toggleMeasure()
+      return
+    }
+    // DF616: C turns the coordinate tool on and off, in every mode
+    if (
+      (e.key === 'c' || e.key === 'C') &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.shiftKey &&
+      !pick
+    ) {
+      e.preventDefault()
+      toggleCoordinates()
       return
     }
     const key = viewportKey(e, e.target === e.currentTarget)
     if (!key) return
     if (key.kind === 'escape') {
       if (pick) return // handled by the document listener
-      if (measureOn) return // handled by the document listener (DF21)
+      if (measureOn || coordOn) return // handled by the document listeners (DF21, DF616)
       // DF580: a mode without a selection handler (plan) clears its selection on the window
       if (!onSelect) return
       e.preventDefault()
@@ -960,6 +1123,7 @@ export function Viewport({
       className={[styles['viewport'], className].filter(Boolean).join(' ')}
       data-picking={pick ? '' : undefined}
       data-measuring={measureOn ? '' : undefined}
+      data-coordinates={coordOn ? coordContext.frame : undefined}
       data-hover={hovered && (!pick || pick.eligible.has(hovered.surface)) ? '' : undefined}
       data-posed={pose ? '' : undefined}
       // DF560: the part direction that points up in the posed scene ("-z" for a bottom setup)
@@ -986,7 +1150,7 @@ export function Viewport({
       onClick={(e) => {
         const click = run?.onToolpathClick
         if (click === undefined || shownHover === null || hoverLines === null || pick) return
-        if (measureOn || !isClick(down.current, { x: e.clientX, y: e.clientY })) return
+        if (measureOn || coordOn || !isClick(down.current, { x: e.clientX, y: e.clientY })) return
         click(toolpathOfSegment(hoverLines, shownHover.segment))
       }}
       onPointerDownCapture={(e) => {
@@ -1017,7 +1181,12 @@ export function Viewport({
         dpr={[...canvas.dpr]}
         camera={{ fov: FOV_DEG, near: 0.5, far: 50000, up: [0, 0, 1], position: [200, -200, 200] }}
         onPointerMissed={(e) => {
-          if (!pick && !measureOn && isClick(down.current, { x: e.clientX, y: e.clientY }))
+          if (
+            !pick &&
+            !measureOn &&
+            !coordOn &&
+            isClick(down.current, { x: e.clientX, y: e.clientY })
+          )
             onSelect?.(null)
         }}
       >
@@ -1069,7 +1238,7 @@ export function Viewport({
           toolpathView={run?.lines ? toolpathView : undefined}
           onHover={hover}
           onClick={(target, e) => {
-            if (measureOn) return
+            if (measureOn || coordOn) return
             if (!isClick(down.current, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY }))
               return
             if (pick) {
@@ -1088,6 +1257,20 @@ export function Viewport({
             snap={snap}
             units={units}
             palette={palette}
+            pose={pose}
+          />
+        ) : null}
+        {coordOn ? (
+          <Coord3d
+            pins={pinState.pins}
+            selected={pinState.selected}
+            copied={copiedPin}
+            onPin={pinPick}
+            onCopy={copyPin}
+            read={readPoint}
+            stock={stock}
+            snap={snap}
+            pose={pose}
           />
         ) : null}
         <ViewCube
@@ -1154,7 +1337,7 @@ export function Viewport({
             />
           </Menu>
           {/* the shell's main toolbar owns Measure (DF19); without it (gallery, tests) it is here */}
-          {run || measuringProp !== undefined ? null : (
+          {!(measurable ?? !run) || measuringProp !== undefined ? null : (
             <ToolbarButton
               label={snapMessages.measure.tool}
               shortcut="D"
@@ -1162,6 +1345,16 @@ export function Viewport({
               pressed={measureOn}
               tooltipSide="left"
               onClick={toggleMeasure}
+            />
+          )}
+          {coordinatesProp !== undefined ? null : (
+            <ToolbarButton
+              label={snapMessages.coordinates.tool}
+              shortcut="C"
+              icon={<Icon name="coordinates" />}
+              pressed={coordOn}
+              tooltipSide="left"
+              onClick={toggleCoordinates}
             />
           )}
         </Toolbar>
@@ -1209,6 +1402,20 @@ export function Viewport({
               : snapMessages.measure.prompt}
         </div>
       ) : null}
+      {coordOn ? (
+        <div className={styles['banner']} data-testid="coord-banner">
+          <span role="status">
+            {pinState.pins.length === 0
+              ? snapMessages.coordinates.prompt
+              : `${snapMessages.coordinates.pins(pinState.pins.length)} · ${snapMessages.coordinates.prompt}`}
+          </span>
+          {pinState.pins.length > 0 ? (
+            <button type="button" className={styles['bannerButton']} onClick={clearPins}>
+              {snapMessages.coordinates.clear}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <p id={summaryId} className={styles['srOnly']}>
         {text} {msg.shownView(shownName)} {msg.keys}
       </p>
@@ -1221,6 +1428,9 @@ export function Viewport({
       </p>
       <p className={styles['srOnly']} aria-live="polite">
         {pickNote}
+      </p>
+      <p className={styles['srOnly']} aria-live="polite" data-testid="coord-note">
+        {coordOn ? coordNote : ''}
       </p>
     </div>
   )

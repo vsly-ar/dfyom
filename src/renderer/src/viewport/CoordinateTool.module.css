@@ -1,0 +1,118 @@
+/* The coordinate tool's readout and pins (hardening DF616–DF618): the measure chip's look (raised
+   background, mono tabular figures), the frame's name muted before the values; neutral chrome, the
+   accent only on the selected pin. Viewport tokens only. Reduced motion zeroes the durations.
+   Doc: docs/conventions/ui.md#coordinates-df616df619 */
+
+.line {
+  display: flex;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.line + .line {
+  color: var(--text-muted);
+}
+
+.tag {
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-weight: var(--weight-regular);
+}
+
+.readout,
+.label {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background: color-mix(in oklab, var(--bg-raised) 94%, transparent);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  font: var(--weight-medium) var(--text-xs) / var(--lh-sm) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+
+/* below right of the point, clear of the snap glyph's label (above right) */
+.readout {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  pointer-events: none;
+  z-index: var(--z-toolbar);
+}
+
+.readout.flip {
+  left: auto;
+  right: 12px;
+}
+
+.pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.leader {
+  position: absolute;
+  left: -4px;
+  top: -26px;
+  overflow: visible;
+}
+
+.leader path {
+  fill: none;
+  stroke: var(--vp-edge);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.pin[data-selected] .cross,
+.pin[data-selected] .leader path {
+  stroke: var(--accent-border);
+}
+
+.label {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  margin: 0;
+  cursor: copy;
+  pointer-events: auto;
+  animation: settle var(--motion-fast) var(--ease-standard) both;
+}
+
+.label:hover {
+  background: var(--bg-raised);
+}
+
+.pin[data-selected] .label {
+  border-color: var(--accent-border);
+}
+
+.label:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* a click copied the reading: the label flashes once */
+.label[data-copied] {
+  animation: copied var(--motion-emphasis) var(--ease-standard) both;
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+
+@keyframes copied {
+  from {
+    background: var(--accent-subtle);
+  }
+}

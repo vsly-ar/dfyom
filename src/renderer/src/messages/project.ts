@@ -208,6 +208,7 @@ export const projectMessages = {
       move: 'Move the operation up or down',
       rowMenu: 'Open the focused row’s menu (Chamfer, Make Clones…, Remove)',
       measure: 'Measure (dimension): point to point; Shift locks to an axis, Esc clears, then ends',
+      coordinates: 'Coordinates: X Y Z of a point; a click pins it, Delete removes it, Esc ends',
       noSnap: 'Drag a handle or tab without snapping',
       angleStep: 'Drag a handle in 15° steps (no snapping)',
       commit: 'Commit the value (one undo step) and apply',

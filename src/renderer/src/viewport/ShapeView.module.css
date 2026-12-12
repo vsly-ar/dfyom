@@ -575,3 +575,24 @@
     transition: none;
   }
 }
+
+/* hardening DF618: the coordinate tool's Clear pins beside its prompt */
+.promptButton {
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  pointer-events: auto;
+}
+
+.promptButton:hover {
+  background: var(--bg-hover);
+}
+
+.promptButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

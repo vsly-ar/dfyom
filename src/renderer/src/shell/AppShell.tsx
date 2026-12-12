@@ -70,6 +70,8 @@ export function AppShell(): React.JSX.Element {
   const layouts = useSettings((s) => s.settings.layouts)
   const measuring = useUi((s) => s.measuring)
   const setMeasuring = useUi((s) => s.setMeasuring)
+  const coordinates = useUi((s) => s.coordinates)
+  const setCoordinates = useUi((s) => s.setCoordinates)
   const history = useHistorySteps(mode)
   const { elsewhere, dismissElsewhere } = history
   // DF356: the toast of a step in another mode goes once that mode is shown
@@ -217,9 +219,10 @@ export function AppShell(): React.JSX.Element {
                 />
               </Toolbar>
               <ModeTools mode={mode} doc={doc} />
-              {/* the viewport's tools (DF19): Measure, not in Run */}
-              {mode === 'run' ? null : (
-                <Toolbar label={m.viewTools}>
+              {/* the viewport's tools (DF19): Measure, not in Run (D jogs there); Coordinates in
+                  every mode (hardening DF616) */}
+              <Toolbar label={m.viewTools}>
+                {mode === 'run' ? null : (
                   <ToolbarButton
                     label={snapMessages.measure.tool}
                     line={m.controlTips.measure}
@@ -230,8 +233,18 @@ export function AppShell(): React.JSX.Element {
                     disabled={doc === undefined}
                     onClick={() => setMeasuring(!measuring)}
                   />
-                </Toolbar>
-              )}
+                )}
+                <ToolbarButton
+                  label={snapMessages.coordinates.tool}
+                  line={snapMessages.coordinates.line}
+                  shortcut="C"
+                  icon={<Icon name="coordinates" />}
+                  pressed={coordinates}
+                  // Run without a project still has its machine scene (DF80)
+                  disabled={doc === undefined && mode !== 'run'}
+                  onClick={() => setCoordinates(!coordinates)}
+                />
+              </Toolbar>
             </div>
             {/* DF361: the buttons a narrow window cuts off, in a menu */}
             <ToolbarOverflow column={startTools} />

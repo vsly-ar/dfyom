@@ -31,6 +31,9 @@ export function ShellViewport({
   // the main toolbar's Measure (DF19) and the viewport share the tool's on state
   const measuring = useUi((s) => s.measuring)
   const setMeasuring = useUi((s) => s.setMeasuring)
+  // hardening DF616: the coordinate tool, in every mode
+  const coordinates = useUi((s) => s.coordinates)
+  const setCoordinates = useUi((s) => s.setCoordinates)
   // a maximised dock covers the 3D view: its frame loop pauses (the camera is kept)
   const covered = useUi((s) => s.viewCovered)
   return (
@@ -39,6 +42,10 @@ export function ShellViewport({
         {...scene}
         measuring={measuring && mode !== 'run'}
         onMeasuringChange={setMeasuring}
+        // DF619: Plan's scene measures too; Run's not (D jogs there)
+        measurable={mode !== 'run'}
+        coordinates={coordinates}
+        onCoordinatesChange={setCoordinates}
         insetRight={insetRight}
         paused={covered}
         className={styles['viewportCanvas']}

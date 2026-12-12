@@ -8,6 +8,8 @@
 // Task U3: handle drags snap (grid, shape points, stock corners and edges, the reference section,
 // `snap.ts`; Alt places freely, the "Snap" toggle turns it off), the reference section is drawn
 // with its depth field, and the measure tool (`D`) measures between two snapped points.
+// Hardening DF618: the coordinate tool (`C`) reads a snapped point's X Y in the shape frame (the
+// End X / End Y the fields take) and pins it (`CoordinateTool.tsx`).
 // The paper under it (size, fit, wheel zoom and pan, grid) is FlatCanvas.tsx, shared with the Plan
 // operation drawing (v0.7 PW9).
 // Doc: docs/conventions/ui.md#shape-editor, #shapes-v03, #accessibility-shape-ui, #snap-and-measure
@@ -17,6 +19,7 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type KeyboardEvent,
@@ -86,6 +89,8 @@ import {
   type ShapeHandle,
 } from './shape-handles'
 import { Dimension2d, MeasureChip, measureBetween } from './MeasureTool'
+import { CoordPinView, CoordReadout, copyReading, reading2d } from './CoordinateTool'
+import { NO_PINS, pinsReducer, type PinState } from './coordinate-pins'
 import {
   PEN_CLOSE_PX,
   penClose,
@@ -435,6 +440,13 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const [measuring, setMeasuring] = useState(false)
   const [measure, setMeasure] = useState<Measure>({ a: null, b: null })
   const [measureHover, setMeasureHover] = useState<Vec2 | null>(null)
+  // DF618: the coordinate tool, its pins (shape frame) and the point under the pointer (view frame)
+  const [coords, setCoords] = useState(false)
+  const [pinState, pinAction] = useReducer(pinsReducer<Vec2>, NO_PINS as PinState<Vec2>)
+  const [coordHover, setCoordHover] = useState<Vec2 | null>(null)
+  const [copiedPin, setCopiedPin] = useState<number | null>(null)
+  const [coordNote, setCoordNote] = useState('')
+  const coordPress = useRef<{ at: Vec2; last: Vec2; panned: boolean } | null>(null)
   // DF484: the fillet note being edited in place (its vertex)
   const [editingFillet, setEditingFillet] = useState<number | null>(null)
   const measurePress = useRef<{ at: Vec2; last: Vec2; panned: boolean } | null>(null)
@@ -727,8 +739,72 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const toggleMeasure = () => {
     if (measuring) return endMeasure()
     endPen()
+    endCoords()
     setMeasuring(true)
   }
+
+  // ── coordinates (hardening DF618) ────────────────────────────────────────────────────────
+  function endCoords() {
+    setCoords(false)
+    pinAction({ kind: 'clear' })
+    setCoordHover(null)
+    setCopiedPin(null)
+    setSnapShown(null)
+    coordPress.current = null
+  }
+  const toggleCoords = () => {
+    if (coords) return endCoords()
+    endMeasure()
+    endPen()
+    setCoords(true)
+  }
+  /** A shape-frame point's reading (X Y, the frame the End X / End Y fields take). */
+  const coordReading = (p: Vec2) => reading2d(p, units, sm.coordinates.shapeFrame)
+  const onCoordDown = (e: PointerEvent) => {
+    if (e.button !== 0) return
+    const at = local(e)
+    coordPress.current = { at, last: at, panned: false }
+    ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+  }
+  const onCoordMove = (e: PointerEvent) => {
+    const at = local(e)
+    const press = coordPress.current
+    if (press !== null) {
+      if (press.panned || Math.hypot(at[0] - press.at[0], at[1] - press.at[1]) >= CLICK_PX) {
+        press.panned = true
+        flat.setUserView(panBy(v, at[0] - press.last[0], at[1] - press.last[1]))
+        press.last = at
+        return
+      }
+    }
+    const p = measurePoint(at, e)
+    setSnapShown(p.snap)
+    setCoordHover(p.at)
+  }
+  const onCoordUp = (e: PointerEvent) => {
+    const press = coordPress.current
+    coordPress.current = null
+    if (press === null || press.panned) return
+    const at = fromView(measurePoint(local(e), e).at)
+    pinAction({ kind: 'add', at })
+    const r = coordReading(at)
+    setCoordNote(`${r.frame} ${r.text}`)
+  }
+  const copyPin = (id: number) => {
+    const pin = pinState.pins.find((x) => x.id === id)
+    if (pin === undefined) return
+    pinAction({ kind: 'select', id })
+    const r = coordReading(pin.at)
+    void copyReading(r).then((ok) => {
+      setCoordNote(ok ? sm.coordinates.copied(r.copy) : sm.coordinates.copyFailed)
+      if (ok) setCopiedPin(id)
+    })
+  }
+  useEffect(() => {
+    if (copiedPin === null) return
+    const t = setTimeout(() => setCopiedPin(null), 600)
+    return () => clearTimeout(t)
+  }, [copiedPin])
   /** The measured point under the pointer: snapped, or where it is. */
   const measurePoint = (at: Vec2, e: { altKey: boolean }): { at: Vec2; snap: Snap | null } => {
     const q = toShape(v, at)
@@ -784,6 +860,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
   const togglePen = () => {
     if (pen !== null) return endPen()
     endMeasure()
+    endCoords()
     // the view holds still while drawing (the first outline or a point outside it would refit it
     // under the pointer, as DF465 for drags); F fits
     flat.setUserView(v)
@@ -1033,6 +1110,10 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
         endMeasure()
         return
       }
+      if (coords) {
+        endCoords()
+        return
+      }
       props.onExit?.()
       return
     }
@@ -1045,6 +1126,26 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
     ) {
       e.preventDefault()
       toggleMeasure()
+      return
+    }
+    // DF618: C turns the coordinate tool on and off
+    if (
+      (e.key === 'c' || e.key === 'C') &&
+      e.target === e.currentTarget &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey
+    ) {
+      e.preventDefault()
+      toggleCoords()
+      return
+    }
+    // DF618: while it is on, Delete removes the selected pin (never an item)
+    if ((e.key === 'Delete' || e.key === 'Backspace') && coords) {
+      e.preventDefault()
+      if (pinState.selected === null) return
+      pinAction({ kind: 'remove' })
+      setCoordNote(sm.coordinates.removed)
       return
     }
     // DF468: Delete in the view removes the selected segment or item, as the inspector does
@@ -1361,6 +1462,7 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
       data-reduced={reduced ? '' : undefined}
       data-dragging={drag?.started ? '' : undefined}
       data-measuring={measuring ? '' : undefined}
+      data-coordinates={coords ? '' : undefined}
       data-drawing={pen !== null ? '' : undefined}
       data-shape-editor=""
       onKeyDown={onKeyDown}
@@ -1651,6 +1753,22 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
               )
             })()
           : null}
+        {coords ? (
+          <rect
+            className={styles['measureCatcher']}
+            width={size.width}
+            height={size.height}
+            data-testid="coord-catcher"
+            onPointerDown={onCoordDown}
+            onPointerMove={onCoordMove}
+            onPointerUp={onCoordUp}
+            onPointerLeave={() => {
+              if (coordPress.current !== null) return
+              setSnapShown(null)
+              setCoordHover(null)
+            }}
+          />
+        ) : null}
         {measuring ? (
           <rect
             className={styles['measureCatcher']}
@@ -1807,6 +1925,21 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           {lengthText(d.length, units)}
         </span>
       ))}
+      {coords
+        ? pinState.pins.map((p) => (
+            <CoordPinView
+              key={p.id}
+              at={toScreen(v, toView(p.at))}
+              reading={coordReading(p.at)}
+              selected={p.id === pinState.selected}
+              copied={p.id === copiedPin}
+              onCopy={() => copyPin(p.id)}
+            />
+          ))
+        : null}
+      {coords && coordHover !== null ? (
+        <CoordReadout at={toScreen(v, coordHover)} reading={coordReading(fromView(coordHover))} />
+      ) : null}
       {snapShown !== null ? (
         <SnapGlyph
           key={
@@ -1835,6 +1968,30 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
           {mA !== null && measure.b === null ? sm.measure.second : sm.measure.prompt}
         </p>
       ) : null}
+      {coords ? (
+        <div className={styles['measurePrompt']} data-testid="coord-banner">
+          <span role="status">
+            {pinState.pins.length === 0
+              ? sm.coordinates.prompt
+              : `${sm.coordinates.pins(pinState.pins.length)} · ${sm.coordinates.prompt}`}
+          </span>
+          {pinState.pins.length > 0 ? (
+            <button
+              type="button"
+              className={styles['promptButton']}
+              onClick={() => {
+                pinAction({ kind: 'clear' })
+                setCoordNote(sm.coordinates.cleared)
+              }}
+            >
+              {sm.coordinates.clear}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <p className={styles['srOnly']} aria-live="polite" data-testid="coord-note">
+        {coords ? coordNote : ''}
+      </p>
       <div className={styles['chip']} aria-hidden="true">
         {props.face === null ? m.chip(null) : m.chip(props.face)}
       </div>
@@ -1861,6 +2018,15 @@ export function ShapeView(props: ShapeViewProps): React.JSX.Element {
             pressed={measuring}
             tooltipSide="bottom"
             onClick={toggleMeasure}
+          />
+          <ToolbarButton
+            label={sm.coordinates.tool}
+            shortcut="C"
+            line={sm.coordinates.line2d}
+            icon={<Icon name="coordinates" />}
+            pressed={coords}
+            tooltipSide="bottom"
+            onClick={toggleCoords}
           />
           {props.onPen !== undefined ? (
             <ToolbarButton
