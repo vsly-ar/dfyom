@@ -90,6 +90,21 @@ export function bevelRoughable(
   return !(edge.side === 'inside' && edge.shape.kind === 'circle')
 }
 
+/**
+ * DF601, EB2: the design operations of `op` its `rough` pass roughs: its loop chamfers
+ * (`bevelRoughable`), when all its operations are chamfers (an edge break's group may mix round
+ * and loop edges: the round ones are cut by the V-bit alone); none otherwise.
+ */
+export function bevelRoughables(
+  plan: Pick<PlanDTO, 'design'>,
+  op: Pick<PlanOperationDTO, 'designOperationIds'>,
+): Extract<OperationDTO, { kind: 'chamfer' }>[] {
+  const design = plan.design.part.operations
+  const ds = op.designOperationIds.map((id) => design.find((o) => o.id === id))
+  if (ds.length === 0 || ds.some((d) => d?.kind !== 'chamfer')) return []
+  return ds.filter((d) => bevelRoughable(d, design)) as Extract<OperationDTO, { kind: 'chamfer' }>[]
+}
+
 /** The operation kind a plan operation is evaluated as, from its DTO (an aid's: its cut). */
 export function operationKindOf(
   plan: Pick<PlanDTO, 'design'>,
@@ -141,11 +156,9 @@ export function optionalPassTypes(
 ): readonly PassType[] {
   if (op.aid !== undefined) return []
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
-  // DF601: a chamfer along a general edge, alone in its operation, may be roughed (BR-A)
-  if (d?.kind === 'chamfer')
-    return op.designOperationIds.length === 1 && bevelRoughable(d, plan.design.part.operations)
-      ? ['rough']
-      : []
+  // DF601: a chamfer along a general edge may be roughed (BR-A); EB2: a plan operation of
+  // several chamfers (an edge break's, a clone group) when one of them is
+  if (d?.kind === 'chamfer') return bevelRoughables(plan, op).length > 0 ? ['rough'] : []
   const floors = d?.kind === 'facing' || (d?.kind === 'pocket' && d.roughing !== true)
   // DF280: a sloped floor takes the slope finish, not a floor pass or a decoration; slice 3: a
   // sloped pocket a roughing pass of its own tool too (stepping down the slope as the clearing)

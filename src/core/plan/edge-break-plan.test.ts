@@ -1,6 +1,7 @@
-// An edge break through the plan (EB1): its owned chamfers plan and cut exactly as separate
-// chamfers on the same edges.
-// Spec: docs/plans/proposal-edge-finishes.md#toolpaths-and-tools
+// An edge break through the plan (EB1, EB2): its owned chamfers share one plan operation ("Top
+// chamfers · 2 edges": one tool, one pass list) whose moves are the separate chamfers' moves, and
+// its rough pass (DF601) roughs its loop chamfers together.
+// Spec: docs/plans/proposal-edge-finishes.md#plan-passes
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
@@ -11,7 +12,9 @@ import { deg, len, libraryInput, num } from '../library/library.fixture'
 import { createToolpathCache } from '../toolpath/cache'
 import type { Toolpath } from '../toolpath/model'
 import type { PlanWarning } from './checks'
-import { opsOf, planSetup, type PlanSetup } from './plan.fixture'
+import { planOpLabel } from './labels'
+import { machiningDTO } from './passes/roughing'
+import { addRoughPass, opsOf, planSetup, type PlanSetup } from './plan.fixture'
 
 const ui = uiSource()
 const region2d = nodeRegion2d()
@@ -78,34 +81,90 @@ async function cut(s: PlanSetup, designIds: readonly string[]) {
   const errors = (
     s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }
   ).warnings.filter((w) => w.severity === 'error' && mine.has(w.planOperationId ?? ''))
-  return { ops: out, errors }
+  return { ops: out, errors, planId }
 }
 
-describe('an edge break in a plan (EB1)', () => {
-  it('its chamfers plan and cut as separate chamfers on the same edges', async () => {
+describe('an edge break in a plan (EB1, EB2)', () => {
+  it('one plan operation for its edges, cutting what separate chamfers cut', async () => {
     const broken = await setup()
     await broken.run('design.edgeBreak.add', {
       partId: broken.partId,
+      name: 'Top chamfers',
       width: '1',
       targets: [{ edgeOf: 'pocket1' }, { edgeOf: 'pocket2' }],
     })
     const a = await cut(broken, ['edgeBreak1_edge1', 'edgeBreak1_edge2'])
     expect(a.errors).toEqual([])
+    // EB-F: one plan operation, one tool, its label naming the edge break
+    expect(a.ops[0]!.op.id).toBe(a.ops[1]!.op.id)
+    const group = a.ops[0]!.op
+    expect(group.designOperationIds).toEqual(['edgeBreak1_edge1', 'edgeBreak1_edge2'])
+    expect(group.tool).toBeDefined()
+    const plan = broken.plan(a.planId)
+    expect(planOpLabel(plan.design.part, group)).toBe('Top chamfers · 2 edges')
 
     const separate = await setup()
     for (const edgeOf of ['pocket1', 'pocket2'])
       await separate.run('design.chamfer.add', { partId: separate.partId, edgeOf, width: '1' })
     const b = await cut(separate, ['chamfer1', 'chamfer2'])
     expect(b.errors).toEqual([])
+    expect(b.ops[0]!.op.id).not.toBe(b.ops[1]!.op.id)
+    expect(b.ops[0]!.op.tool).toBe(group.tool)
 
-    // the same plan operations (tool, grouping) and the same moves; only design ids differ
-    const plain = (x: Awaited<ReturnType<typeof cut>>) =>
-      x.ops.map(({ op, toolpath }) => ({
-        tool: op.tool,
-        designOperations: op.designOperationIds.length,
-        passes: toolpath.passes.map((p) => ({ ...p, operationId: undefined })),
-      }))
-    for (const o of a.ops) expect(o.toolpath.passes.length).toBeGreaterThan(0)
-    expect(plain(a)).toEqual(plain(b))
+    // the group's moves are the separate chamfers' moves, edge after edge (design order)
+    const moves = (passes: Toolpath['passes']) =>
+      passes.map((p) => ({ ...p, operationId: undefined }))
+    expect(a.ops[0]!.toolpath.passes.length).toBeGreaterThan(0)
+    expect(moves(a.ops[0]!.toolpath.passes)).toEqual(moves(b.ops.flatMap((o) => o.toolpath.passes)))
+    // each pass still names its own chamfer (position comments, findings)
+    expect(new Set(a.ops[0]!.toolpath.passes.map((p) => p.operationId))).toEqual(
+      new Set(['edgeBreak1_edge1', 'edgeBreak1_edge2']),
+    )
+  })
+
+  it('its rough pass (DF601) roughs its loop chamfers in one roughing operation', async () => {
+    const s = await setup()
+    await s.run('library.tool.add', {
+      values: libraryInput({
+        name: 'Flat 3',
+        type: 'flatEndMill' as const,
+        diameter: len('3'),
+        fluteLength: len('12'),
+        overallLength: len('50'),
+        fluteCount: num('2'),
+        toolMaterial: 'carbide' as const,
+        presets: [],
+      }),
+    })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['25', '45'], length: '16', width: '10' },
+      depth: '4',
+    })
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      width: '1',
+      targets: [{ edgeOf: 'pocket1' }, { edgeOf: 'pocket2' }, { edgeOf: 'pocket3' }],
+    })
+    const { ops, errors, planId } = await cut(s, ['edgeBreak1_edge1'])
+    expect(errors).toEqual([])
+    const group = ops[0]!.op
+    expect(group.designOperationIds).toHaveLength(3)
+    await addRoughPass(s, planId, [group.id], { floor: '0.3' })
+    const rough = machiningDTO(s.plan(planId))
+      .setups.flatMap((x) => x.operations)
+      .find((o) => o.id === `${group.id}_rough`)
+    // the two rectangles' bevels; the circle's ring is the V-bit's alone
+    expect(rough?.designOperationIds).toEqual(['edgeBreak1_edge2', 'edgeBreak1_edge3'])
+    const warnings = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] })
+      .warnings
+    expect(warnings.filter((w) => w.severity === 'error')).toEqual([])
+    const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, ui))
+      .value as { jobId: string }
+    const run = expectOk(await s.d.job(jobId).unwrap().result) as {
+      operations: { planOperationId: string; status: string }[]
+    }
+    expect(run.operations.find((o) => o.planOperationId === rough!.id)?.status).toBe('generated')
+    expect(run.operations.find((o) => o.planOperationId === group.id)?.status).toBe('generated')
   })
 })

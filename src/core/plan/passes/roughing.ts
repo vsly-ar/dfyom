@@ -14,7 +14,7 @@ import type { PlanWarning } from '../checks'
 import { seedOf } from '../../toolpath/decorative'
 import { fieldsOf, typeKeys } from './fields'
 import { DECOR_TYPES, isDecorType, type DecorType } from './model'
-import { BEVEL_LEAVE, bevelRoughable, defaultPassTypes, roughable, targetOf } from './persisted'
+import { BEVEL_LEAVE, bevelRoughables, defaultPassTypes, roughable, targetOf } from './persisted'
 import { mmLength } from '../aids'
 
 /** The plan operation a `rough` pass's target `op` is roughed by (in the machining view). */
@@ -158,15 +158,13 @@ export function machiningDTO(plan: PlanDTO): PlanDTO {
         const target = setup.operations.find((o) => o.id === t.op)
         if (target === undefined || target.tileOf !== undefined) continue
         // DF601: a loop chamfer is roughed by `<op>_rough` cutting the chamfer itself in
-        // terraces (edge-chamfers.md § Roughing a wide bevel): no roughing operation of its own
-        const lone =
-          target.designOperationIds.length === 1
-            ? ops[index(target.designOperationIds[0]!)]
-            : undefined
-        if (bevelRoughable(lone, ops)) {
+        // terraces (edge-chamfers.md § Roughing a wide bevel): no roughing operation of its own;
+        // EB2: an edge break's group, its loop chamfers together
+        const bevels = bevelRoughables(out, target)
+        if (bevels.length > 0) {
           const op: PlanOperationDTO = {
             id: roughPlanOperationId(target.id),
-            designOperationIds: [lone.id],
+            designOperationIds: bevels.map((b) => b.id),
             tool: pass.tool!,
             toolSource: 'plan',
             ...(target.stickout === undefined ? {} : { stickout: target.stickout }),

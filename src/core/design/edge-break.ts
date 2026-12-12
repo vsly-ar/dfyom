@@ -275,6 +275,18 @@ function edgeBreakWarnings(
   return out
 }
 
+/** The sizes written as expressions, re-evaluated (feature-sync.ts, F3; EB2). */
+function reevaluateEdgeBreak(
+  e: EdgeBreak,
+  at: (q: Quantity, path: string) => AppResult<Quantity>,
+): AppResult<EdgeBreak> {
+  return collect([at(e.width, 'width'), at(e.angle, 'angle')]).map(([width, angle]) => ({
+    ...e,
+    width: width!,
+    angle: angle!,
+  }))
+}
+
 // ── the kind ───────────────────────────────────────────────────────────────────────────────
 
 export const edgeBreakSpec: FeatureKindSpec<EdgeBreak> = {
@@ -285,6 +297,7 @@ export const edgeBreakSpec: FeatureKindSpec<EdgeBreak> = {
   toDTO: edgeBreakToDTO,
   invariants: edgeBreakInvariants,
   expand: (e: EdgeBreak, ctx: ExpansionContext) => Ok(expandEdgeBreak(e, ctx.before)),
+  reevaluate: reevaluateEdgeBreak,
   fieldOf: edgeBreakFieldOf,
   spanWarnings: edgeBreakWarnings,
   mayOwnNone: true,

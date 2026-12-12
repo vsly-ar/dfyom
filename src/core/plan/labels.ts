@@ -134,16 +134,31 @@ export function withSourceIds(part: PartDTO, text: string): string {
 }
 
 /**
+ * The edge break owning every operation of `ops` (EB2: its plan operation, its rough pass's
+ * included), by name; undefined when they are not all one edge break's.
+ */
+function edgeBreakName(part: PartDTO, ops: readonly (OpDTO | undefined)[]): string | undefined {
+  const id = ops[0]?.featureId
+  if (id === undefined || ops.some((o) => o?.featureId !== id)) return undefined
+  const f = part.features?.find((x) => x.id === id)
+  return f?.kind === 'edgeBreak' ? f.name : undefined
+}
+
+/**
  * A plan operation's label: its design operation's name (owned ones default to "Hole 1 ·
  * counterbore", Clones instances to "Hole 1 · counterbore · 3"); a group repeating one operation
  * (Clones instances and their source) is "Hole 1 · drill × 6", and a group of several repeated
  * operations names each once with its count, "Hole 1 · drill × 6, Hole 2 · drill × 6" (X2 F10);
- * single operations keep their names.
+ * an edge break's chamfers "Top chamfers · 6 edges" (EB2); single operations keep their names.
  */
 export function planOperationLabel(part: PartDTO, designOperationIds: readonly string[]): string {
   const ops = designOperationIds.map((id) => operationOf(part, id))
   // an id the part no longer has reads "Unknown operation", never the id (DF43, ui.md)
   const names = ops.map((o) => o?.name ?? UNKNOWN_OPERATION)
+  // EB2: an edge break's group reads "Top chamfers · 6 edges"
+  const edgeBreak = edgeBreakName(part, ops)
+  if (edgeBreak !== undefined)
+    return `${edgeBreak} · ${ops.length} ${ops.length === 1 ? 'edge' : 'edges'}`
   if (ops.length < 2 || ops.some((o) => o === undefined)) return names.join(', ')
   const counts = new Map<string, number>()
   for (const o of ops) {
@@ -188,7 +203,10 @@ export function groupInstances(
   designOperationIds: readonly string[],
 ): { readonly of: string; readonly instances: readonly GroupInstance[] } {
   const first = operationOf(part, designOperationIds[0] ?? '')
-  const of = first === undefined ? UNKNOWN_OPERATION : baseName(first, part)
+  const of =
+    first === undefined
+      ? UNKNOWN_OPERATION
+      : (edgeBreakName(part, [first]) ?? baseName(first, part))
   if (designOperationIds.length < 2) return { of, instances: [] }
   const ns = designOperationIds.map((id) => clonesPosition(part, id)?.n)
   // a source the Clones does not name itself (a pocket's roughing) is still position 1
@@ -198,9 +216,19 @@ export function groupInstances(
     instances: designOperationIds.map((id, i) => ({
       id,
       n: ns[i] ?? (cloned && i === 0 ? 1 : undefined),
-      name: operationOf(part, id)?.name ?? UNKNOWN_OPERATION,
+      name: instanceName(part, operationOf(part, id)),
     })),
   }
+}
+
+/**
+ * An instance row's name: the design operation's; an edge break's chamfer (EB2) the edge it
+ * breaks ("Pocket 2"), as the edge break's Edges list names it.
+ */
+function instanceName(part: PartDTO, op: OpDTO | undefined): string {
+  if (op === undefined) return UNKNOWN_OPERATION
+  if (op.kind !== 'chamfer' || edgeBreakName(part, [op]) === undefined) return op.name
+  return operationOf(part, op.edgeOf)?.name ?? op.name
 }
 
 /** `{ aid }` of the plan operation `id` when it is an alignment aid (for `planOpLabel`). */

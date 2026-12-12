@@ -1,12 +1,23 @@
 /**
  * Clone groups (hardening DF146): the one piece of Clones knowledge Plan has. A Clones instance
  * names the operation it repeats by `stepOf` of its role; the source operation and all its
- * instances share one plan operation. Doc: docs/modes/features.md#clone-groups-in-plan-hardening-df146
+ * instances share one plan operation. Edge break groups (EB2): an edge break's owned chamfers
+ * share one plan operation, by their owner's id.
+ * Doc: docs/modes/features.md#clone-groups-in-plan-hardening-df146,
+ * docs/plans/proposal-edge-finishes.md#plan-passes
  */
 import { stepOf } from '../design/feature'
 import type { Operation } from '../design/operation'
 
 const CLONES_ID = /^clones[1-9]\d*$/
+const EDGE_BREAK_ID = /^edgeBreak[1-9]\d*$/
+
+/** The edge break owning a chamfer (EB2: one plan operation per edge break); else undefined. */
+export function edgeBreakOf(op: Operation): string | undefined {
+  if (op.kind !== 'chamfer' || op.owner.isNone()) return undefined
+  const { featureId } = op.owner.unwrap()
+  return EDGE_BREAK_ID.test(featureId) ? featureId : undefined
+}
 
 /** The operation a Clones instance repeats (`stepOf` of its role); undefined for any other. */
 function repeated(op: Operation): string | undefined {

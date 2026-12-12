@@ -192,6 +192,7 @@ The user: "Bolt holes and their clones, plus bolt hole's countersink and their c
 - **Toolpaths:** the plan operation generates each instance's toolpath and joins them in path order (as drilling groups do), with the position comments `(Clones 1 #3)` already written ([plan-v0.4.md § Implementation (P1)](plan-v0.4.md#implementation-p1)).
 - **Rebuild:** a rebuild merges the plan operations of one source into one, keeping the settings of the source's plan operation (pre-alpha: plans are rebuilt, no migration); new clones join their group; removing the Clones feature splits the group back to the source's own plan operation.
 - **Order:** the group moves as one; its instances keep path order inside it; tool by tool across clones stays as now ([Plan and cut order](#plan-and-cut-order)).
+- **Edge breaks (EB2):** the owned chamfers of one edge break are one plan operation too ("Top chamfers · 6 edges"; key `edgeBreak`, after the clone key and before the chamfer key, [proposal-edge-finishes.md § Implementation (EB2)](../plans/proposal-edge-finishes.md#implementation-eb2)); its rows name each edge by its operation.
 
 #### Questions (Q232–Q234)
 

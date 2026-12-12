@@ -288,4 +288,20 @@ describe('design.edgeBreak.add / update (EB1)', () => {
     )
     expect(loops.issues.map((i) => i.rule)).toEqual(['chamferLoops'])
   })
+
+  it('a size written as an expression follows what it reads (re-evaluated, EB2)', async () => {
+    const s = await designSetup()
+    await edges(s)
+    await breakEdges(s, [{ edgeOf: 'pocket2' }], { width: '-pocket1.floor.z / 4' })
+    const exact = () =>
+      (s.part().features!.find((f) => f.id === 'edgeBreak1')!['width'] as { exact: unknown }).exact
+    const owned = () => (s.op('edgeBreak1_edge1') as unknown as { width: { exact: unknown } }).width
+    expect(exact()).toEqual({ num: '1', den: '1' })
+    const before = s.d.doc
+    await s.run('design.pocket.update', { partId: s.partId, operationId: 'pocket1', depth: '6' })
+    expect(exact()).toEqual({ num: '3', den: '2' })
+    expect(owned().exact).toEqual({ num: '3', den: '2' })
+    await s.undo()
+    expect(s.d.doc).toEqual(before)
+  })
 })

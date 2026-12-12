@@ -22,7 +22,7 @@ Each with a recommendation; "Q49 ok" takes it. Numbering continues after the [v0
 
 ## Next up
 
-Edge breaks 2026-12-11: [proposal-edge-finishes.md](proposal-edge-finishes.md) accepted ("EBQ ok", every recommendation; whole loops first); EB0 (docs) and EB1 (core chamfer edge break, `design.edgeBreak.add` / `.update`, `design.chamfer.*` out of `tools/list`) built on a branch, awaiting the merge; next EB2 (plan grouping and UI basics). Its slice table owns the status.
+Edge breaks 2026-12-11: [proposal-edge-finishes.md](proposal-edge-finishes.md) accepted ("EBQ ok", every recommendation; whole loops first); EB0 (docs) and EB1 (core chamfer edge break, `design.edgeBreak.add` / `.update`, `design.chamfer.*` out of `tools/list`) merged; EB2 (one plan operation per edge break with the DF601 rough pass, navigator row, inspector, row menu Chamfer / Add to ▸ / Make edge break, Add › Chamfer, dropped-edge toast, expressions re-evaluated) built on a branch, awaiting the merge; next EB3 (Pick edges in 3D). Its slice table owns the status.
 
 Test tiers 2026-12-09: [proposal-test-tiers.md](proposal-test-tiers.md) (implemented 2026-12-10; slices TT0–TT8 done; DF437, CI e2e red on Linux, done 2026-12-10) ran beside hardening: tiers T1 core → T5, a faster `check`, capability skips with a CI guard, change-based selection. Its slice table owns the status.
 

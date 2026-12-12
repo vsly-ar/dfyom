@@ -24,7 +24,7 @@ import { Tool } from '../../library/tool'
 import type { UnitSystem } from '../../project/document'
 import type { PlanDTO } from '../plan.dto'
 import { Quantity } from '../../quantity/quantity'
-import { bevelRoughable, roughable } from './persisted'
+import { bevelRoughables, roughable } from './persisted'
 import { roughingFor } from './roughing'
 
 /** A plan tool copy (its id) or a library tool to copy into the plan. */
@@ -131,13 +131,13 @@ function bevelRoughTool(
   library: readonly LibraryItem[],
 ): RoughTool | undefined | 'none' {
   const ops = plan.setups.flatMap((s) => s.operations)
-  const design = plan.design.part.operations
-  const chamfers = targets.flatMap((t) => {
+  // EB2: every loop chamfer of each target (an edge break's group holds several)
+  const per = targets.map((t) => {
     const o = ops.find((x) => x.id === t)
-    const d = design.find((x) => x.id === o?.designOperationIds[0])
-    return o?.designOperationIds.length === 1 && bevelRoughable(d, design) ? [d] : []
+    return o === undefined ? [] : bevelRoughables(plan, o)
   })
-  if (chamfers.length === 0 || chamfers.length < targets.length) return 'none'
+  if (per.some((c) => c.length === 0)) return 'none'
+  const chamfers = per.flat()
   let depth = 0
   let widest = Infinity
   const edgeTools: string[] = []

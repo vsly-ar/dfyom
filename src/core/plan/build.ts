@@ -50,10 +50,11 @@ import { designToolField, sameDesignToolField } from './design-tool'
 import { resolveTool } from './tool-resolution'
 import { isAid } from './aids'
 import { cutFirst, cutTest, type CutTest } from './cut'
-import { cloneSources } from './clone-groups'
+import { cloneSources, edgeBreakOf } from './clone-groups'
 import { alreadyCutOperations } from '../design/already-cut'
 import { checkPartFits, sameValue } from './validity'
 import {
+  bevelRoughables,
   clearPreset,
   defaultPass,
   insertPass,
@@ -143,6 +144,7 @@ function chamferKey(
  * The key the design operations sharing one plan operation have in common, over the part's
  * operations `all`; undefined for an operation planned on its own. A clone source operation and
  * its instances share the source's key, for every kind (hardening DF146 G1, `cloneSources`);
+ * an edge break's owned chamfers share its key (EB2, `edgeBreakOf`);
  * other drillings and round chamfers group by their equal values (`drillKey`, `chamferKey`). An
  * already cut operation (`cut`, DF135) never shares with an uncut one: the group would be cut
  * again.
@@ -158,10 +160,14 @@ export function groupKeys(
     const plane = surfacePlane(op.on, byId)
     const direction = plane ?? surfaceDirection(op.on, byId)
     const source = sources.get(op.id)
+    // EB2 (proposal-edge-finishes.md EB-F): an edge break's chamfers share one plan operation
+    const edgeBreak = edgeBreakOf(op)
     const key =
       source !== undefined
         ? ['clone', direction, source].join('|')
-        : (drillKey(op, direction) ?? chamferKey(op, direction, byId))
+        : edgeBreak !== undefined
+          ? ['edgeBreak', direction, edgeBreak].join('|')
+          : (drillKey(op, direction) ?? chamferKey(op, direction, byId))
     return key === undefined || !cut.has(op.id) ? key : `${key}|cut`
   }
 }
@@ -496,15 +502,18 @@ export function addBevelRoughs(
       if (!planOperationIds.has(o.id) || o.tileOf !== undefined || o.aid !== undefined) continue
       if (!passTypesOf(plan, o).includes('rough')) continue
       if (s.passes.some((p) => p.type === 'rough' && targetOf(p, o.id) !== undefined)) continue
-      const d = plan.design.part.operations.find((x) => x.id === o.designOperationIds[0])
-      if (d?.kind !== 'chamfer') continue
+      // EB2: an edge break's group of loop chamfers, one size: the widest decides
+      const bevels = bevelRoughables(plan, o)
+      if (bevels.length === 0) continue
       const vbit = plan.snapshots.find((x) => x.id === o.tool)
       if (vbit?.kind !== 'tool' || vbit.values.type !== 'chamferMill') continue
       const mm = (q: LengthDTO | undefined) =>
         q === undefined ? 0 : Quantity.fromDTO(q).mapOr(0, (v) => v.canonical)
       const edge = (mm(vbit.values.diameter) - mm(vbit.values.tipDiameter)) / 2
-      const width = Quantity.fromDTO(d.width).mapOr(0, (v) => v.canonical)
-      if (!(width > edge + 1e-9) || bevelDepth(d) === undefined) continue
+      const width = Math.max(
+        ...bevels.map((d) => Quantity.fromDTO(d.width).mapOr(0, (v) => v.canonical)),
+      )
+      if (!(width > edge + 1e-9) || bevels.some((d) => bevelDepth(d) === undefined)) continue
       const choice = roughingTool(plan, [o.id], c)
       if (choice.isErr()) return Err(choice.unwrapErr())
       const found = choice.unwrap()
