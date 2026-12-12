@@ -1,7 +1,7 @@
 // The edge break inspector (proposal-edge-finishes.md EB2, § Inspector and navigator): name, Cut,
 // then Chamfer (the section illustration of its first edge, Width, Depth, Angle, Corner lift when
 // an edge is a general one) and Edges: one row per target named by its edge ("Pocket 2 · rim")
-// with its findings and a remove (×) button, then the Add operation dropdown of the eligible
+// with its findings and a remove (×) button, then the Add edge dropdown of the eligible
 // operations on its face. Every edit is one `design.edgeBreak.update` (one undo step); the target
 // list is sent whole (the core keeps each kept edge's number, so its chamfer keeps its id).
 // Errors and findings at their field, the rest under Findings (inspector-layout.md). EB7: Form
@@ -15,7 +15,10 @@ import type { DfmWarning } from '../../../../core/geometry/model'
 import { Quantity } from '../../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
+import { NewToolDialog } from '../../library/NewToolDialog'
+import { roundingToolPrefill } from '../../library/form'
 import { chamferMessages } from '../../messages/chamfer'
+import { libraryMessages } from '../../messages/library'
 import { designMessages } from '../../messages/design'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
 import { useCancelGesture } from '../../shell/hooks'
@@ -130,6 +133,8 @@ export function EdgeBreakInspector({
   const evaluation = useDesignEvaluation(part)
   const [summary, setSummary] = useState<AppErrorData | undefined>(undefined)
   const [errors, setErrors] = useState<FieldError[]>([])
+  // DF642: New corner rounding end mill R… (the fix of `dfm.filletNoTool`)
+  const [addingTool, setAddingTool] = useState(false)
   const units = part.units
 
   const q = (k: string) => quantityOf(feature[k] as QuantityDTO)
@@ -146,10 +151,18 @@ export function EdgeBreakInspector({
   // EB7: a round-over of one radius instead of the bevel
   const form: Form = feature['form'] === 'fillet' ? 'fillet' : 'chamfer'
   const fillet = form === 'fillet'
+  const roundingRadius = fillet ? q('radius')?.canonical : undefined
 
-  const findings = warnings.warnings.filter((w) => ownedIds.has(w.operation))
+  // EB3 Pick edges on this edge break
+  const picking = pick?.edgeBreak === feature.id
+  // DF645: "No edges" waits while the user is picking them (the row's read-out says it)
+  const findings = warnings.warnings.filter(
+    (w) => ownedIds.has(w.operation) && !(picking && w.code === 'dfm.edgeBreakEmpty'),
+  )
   /** The field a finding shows at: a size field, `targets.<i>` (its edge's row) or undefined. */
   const fieldOf = (w: DfmWarning): string | undefined => {
+    // DF642: one radius for every edge: its missing rounding tool once, at Radius, with its fix
+    if (w.code === 'dfm.filletNoTool') return 'radius'
     if (w.operation === feature.id) {
       const i = /^targets\.(\d+)/.exec(w.parameter ?? '')?.[1]
       return i === undefined ? w.parameter : `targets.${i}`
@@ -164,7 +177,7 @@ export function EdgeBreakInspector({
   }
   const placed = (w: DfmWarning) => {
     const f = fieldOf(w)
-    return f !== undefined && (SIZE_FIELDS.has(f) || f.startsWith('targets.'))
+    return f !== undefined && (SIZE_FIELDS.has(f) || f.startsWith('targets'))
   }
   const unplaced = findings.filter((w) => !placed(w))
 
@@ -190,11 +203,24 @@ export function EdgeBreakInspector({
       .map((x, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: x.text })),
     ...findings
       .filter((w) => fieldOf(w) === path)
+      .filter(
+        (w, i, all) =>
+          w.code !== 'dfm.filletNoTool' || all.findIndex((x) => x.code === w.code) === i,
+      )
       .map((w): FieldMessage => ({
         id: `${w.code}:${w.operation}:${path}`,
         severity: dfmMessages.tier(w),
         title: dfmMessages.title(w),
         text: dfmMessages.text(w, units, dfmNames(part.dto)),
+        ...(w.code === 'dfm.filletNoTool' && roundingRadius !== undefined
+          ? {
+              fix: {
+                label: e.newRoundingTool(lengthSource(roundingRadius, units)),
+                icon: <Icon name="add" />,
+                onApply: () => setAddingTool(true),
+              },
+            }
+          : {}),
       })),
   ]
 
@@ -217,6 +243,14 @@ export function EdgeBreakInspector({
     first !== undefined && values === undefined && !fillet
       ? wallSectionValues(part, first)
       : undefined
+  // DF645: without an edge yet, the bevel or round on a plain outline wall, so the inspector does
+  // not jump at the first pick
+  const bare = {
+    edgeDepth: Number.NaN,
+    through: false,
+    edgeName: e.noEdges,
+    side: 'outside' as const,
+  }
   const sketch =
     round !== undefined
       ? wallFilletSection(round, units)
@@ -224,7 +258,15 @@ export function EdgeBreakInspector({
         ? chamferSection(values, units)
         : wall !== undefined
           ? wallChamferSection(wall, units)
-          : undefined
+          : first !== undefined
+            ? undefined
+            : fillet
+              ? q('radius') === undefined
+                ? undefined
+                : wallFilletSection({ ...bare, radius: q('radius')!.canonical }, units)
+              : width === undefined || angle === undefined
+                ? undefined
+                : wallChamferSection({ ...bare, width, angle }, units)
 
   const setTargets = (next: ReturnType<typeof targetArgs>, path: string) =>
     void update({ targets: next }, path)
@@ -241,7 +283,6 @@ export function EdgeBreakInspector({
   }
 
   // EB3 Pick edges: the 3D view toggles edges until Escape or this button again (Alt+P)
-  const picking = pick?.edgeBreak === feature.id
   const togglePick = () =>
     picking
       ? setPick(null)
@@ -442,6 +483,18 @@ export function EdgeBreakInspector({
           </Field>
         </InspectorGroup>
 
+        {roundingRadius !== undefined ? (
+          <NewToolDialog
+            units={units}
+            prefill={roundingToolPrefill(roundingRadius, units)}
+            description={libraryMessages.tool.designDescription}
+            trigger={null}
+            open={addingTool}
+            onOpenChange={setAddingTool}
+            // the library's new tool: the next Apply chooses it for every edge (DF54)
+            onAdded={() => Promise.resolve(undefined)}
+          />
+        ) : null}
         {unplaced.length > 0 ? (
           <InspectorGroup title={m.features.findings}>
             <WarningList

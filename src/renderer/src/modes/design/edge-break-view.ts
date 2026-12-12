@@ -1,5 +1,5 @@
 // Pure helpers of the edge break UI (proposal-edge-finishes.md EB2): an edge break's Edges list
-// (one row per target, named by its edge, "Pocket 2 · rim"), the operations its Add operation
+// (one row per target, named by its edge, "Pocket 2 · rim"), the operations its Add edge
 // dropdown offers (eligible edges on its face that no chamfer breaks yet), the edge breaks a row's
 // "Add to ▸" lists, the args that add one more target, and the args that turn a plain chamfer
 // into an edge break (Make edge break).
@@ -143,7 +143,7 @@ function brokenElsewhere(part: PartDTO, edge: string, face: string, feature?: st
 }
 
 /**
- * The operations the Add operation dropdown offers (EB2): every chamfer edge (a drilling, pocket,
+ * The operations the Add edge dropdown offers (EB2): every chamfer edge (a drilling, pocket,
  * outside / inside profile, groove) on the edge break's face, not its own chamfers, not a target
  * already and not broken by another chamfer there; an edge break without targets takes edges of
  * any face (its first one sets the face). In design order, labelled as the Edge field does.

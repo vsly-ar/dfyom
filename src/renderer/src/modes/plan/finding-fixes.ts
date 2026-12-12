@@ -11,7 +11,9 @@
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { FlatEdit, PassArg } from '../../../../core/plan/passes/edit'
 import type { UnitSystem } from '../../../../core/project/document'
-import { qdto, type ToolPrefill } from '../../library/form'
+import type { PartDTO } from '../../../../core/design/part.dto'
+import { qdto, roundingToolPrefill, type ToolPrefill } from '../../library/form'
+import { quantityOf } from '../design/model'
 import { planMessages } from '../../messages/plan'
 import { feedQuantity, type PlanOperationView } from './model'
 
@@ -177,5 +179,30 @@ export function longerToolPrefill(
       fluteLength: qdto('length', text(flute), units),
       overallLength: qdto('length', text(overall), units),
     },
+  }
+}
+
+/**
+ * DF642 (UX audit 2026-12-12 H2): New tool… of a plan operation preset to the tool type that
+ * cuts it: a fillet's corner rounding end mill of its radius (`roundingToolPrefill`), a
+ * chamfer's chamfer mill of its angle; undefined for other operations (the form's defaults by
+ * kind). `designOperationIds` are the plan operation's; the first one speaks for its group.
+ * Doc: docs/conventions/ui.md#edge-break-inspector-eb2
+ */
+export function newToolPrefill(
+  part: Pick<PartDTO, 'operations'>,
+  designOperationIds: readonly string[],
+  units: UnitSystem,
+): ToolPrefill | undefined {
+  const op = part.operations.find((o) => o.id === designOperationIds[0])
+  if (op?.kind !== 'chamfer') return undefined
+  if (op.radius !== undefined) {
+    const r = quantityOf(op.radius)?.canonical
+    return r === undefined ? undefined : roundingToolPrefill(r, units)
+  }
+  return {
+    type: 'chamferMill',
+    diameter: qdto('length', units === 'mm' ? '12' : '1/2', units),
+    angle: op.angle as NonNullable<ToolPrefill['angle']>,
   }
 }

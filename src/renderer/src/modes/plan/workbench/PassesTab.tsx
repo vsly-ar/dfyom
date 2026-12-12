@@ -55,7 +55,11 @@ const w = planMessages.workbench
  * is the facing icon), DF304 an own icon for every other pass type (the Add pass menu tells them
  * apart).
  */
-function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): IconName {
+export function passIcon(
+  type: PassType,
+  kind: PlanOperationView['kind'] | undefined,
+  fillet = false,
+): IconName {
   switch (type) {
     case 'clear':
       return kind === 'facing' ? 'facing' : 'pocket'
@@ -64,7 +68,8 @@ function passIcon(type: PassType, kind: PlanOperationView['kind'] | undefined): 
     case 'drill':
       return 'drilling'
     case 'chamfer':
-      return 'chamfer'
+      // DF644: a fillet group's pass shows the round, as its rows
+      return fillet ? 'edge-fillet' : 'chamfer'
     case 'engrave':
       return 'engraving'
     default:
@@ -199,7 +204,7 @@ export function PassesTab({
                   data-pass={r.id}
                   onClick={() => onChoose(r.id)}
                 >
-                  <Icon name={passIcon(r.type, kind)} className={styles['passIcon']} />
+                  <Icon name={passIcon(r.type, kind, fillet)} className={styles['passIcon']} />
                   <span className={styles['passName']}>{name}</span>
                   {/* PW8: the chip only for a pass with a tool of its own (the operation's is the
                       inspector's), so a narrow list keeps the name and share count legible */}
@@ -235,7 +240,7 @@ export function PassesTab({
                 .filter((t) => addable.includes(t))
                 .map((t) => ({
                   label: passName(t, kind, fillet),
-                  icon: <Icon name={passIcon(t, kind)} />,
+                  icon: <Icon name={passIcon(t, kind, fillet)} />,
                   onSelect: () => onPasses([{ type: t }]),
                 }))
               return items.length === 0 ? [] : [{ group: w.passGroups[group], items }]

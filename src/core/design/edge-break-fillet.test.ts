@@ -134,3 +134,29 @@ describe('a fillet’s name (EB7)', () => {
     expect(name(s, 'edgeBreak2')).toBe('Top rounds')
   })
 })
+
+describe('a fillet without a rounding tool (DF642)', () => {
+  it('is a warning, as Plan cannot cut it without a library tool', async () => {
+    const s = await designSetup()
+    await s.run('library.tool.add', {
+      values: {
+        name: 'Flat 6',
+        type: 'flatEndMill',
+        diameter: '6',
+        fluteLength: '25',
+        overallLength: '60',
+        fluteCount: '2',
+      },
+    })
+    await pockets(s)
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      form: 'fillet',
+      radius: '1',
+      targets: [{ edgeOf: 'pocket1' }],
+    })
+    const w = warnings(s).filter((x) => x.code === 'dfm.filletNoTool')
+    expect(w).toHaveLength(1)
+    expect(w[0]).toMatchObject({ severity: 'warning', params: { radius: 1 } })
+  })
+})

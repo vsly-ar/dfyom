@@ -17,7 +17,7 @@ import { useReplica, useShell } from '../../shell/ShellContext'
 import { Button, Field, Icon, InspectorGroup, Select, type FieldMessage } from '../../ui'
 import { Slot } from './field-slot'
 import { fieldMessages } from './fieldMessages'
-import { longerToolPrefill } from './finding-fixes'
+import { longerToolPrefill, newToolPrefill } from './finding-fixes'
 import { defaultPresetName, findingNames, lengthText, type PlanOperationView } from './model'
 import styles from './Plan.module.css'
 import { toolValues } from './snapshot-values'
@@ -141,7 +141,11 @@ export function ToolGroup({
             operationKind={kind}
             onAdded={onAdded}
             {...(longer === undefined
-              ? {}
+              ? // DF642: the type that cuts it (a fillet's corner rounding end mill R…)
+                (() => {
+                  const prefill = newToolPrefill(plan.design.part, op.designOperationIds, units)
+                  return prefill === undefined ? {} : { prefill }
+                })()
               : {
                   prefill: longer.prefill,
                   trigger: (

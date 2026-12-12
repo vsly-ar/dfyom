@@ -246,12 +246,14 @@ export function groupInstances(
 
 /**
  * An instance row's name: the design operation's; an edge break's chamfer (EB2) the edge it
- * breaks ("Pocket 2"), as the edge break's Edges list names it.
+ * breaks, its default name without the edge break's ("Pocket 2 · rim", "Bolt hole 1 ·
+ * counterbore · copy 2"; DF647: as Design names it), a name of the user's whole.
  */
 function instanceName(part: PartDTO, op: OpDTO | undefined): string {
   if (op === undefined) return UNKNOWN_OPERATION
-  if (op.kind !== 'chamfer' || edgeBreakName(part, [op]) === undefined) return op.name
-  return operationOf(part, op.edgeOf)?.name ?? op.name
+  const owner = op.kind === 'chamfer' ? edgeBreakName(part, [op]) : undefined
+  if (owner === undefined || !op.name.startsWith(`${owner} · `)) return op.name
+  return op.name.slice(owner.length + 3)
 }
 
 /** `{ aid }` of the plan operation `id` when it is an alignment aid (for `planOpLabel`). */

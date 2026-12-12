@@ -24,6 +24,7 @@ import {
   patchPreset,
   qdto,
   quantityText,
+  roundingToolPrefill,
   taperedNotes,
   toolName,
   uniqueName,
@@ -304,5 +305,30 @@ describe('tapered ball end mill (tapered-ball-nose.md § Library window, DF124 T
     // a tip as wide as the large end has no cone: no read-out (the field shows its error)
     const wide = { ...tapered('mm'), tipDiameter: qdto('length', '4', 'mm') }
     expect(taperedNotes(wide, 'mm')).not.toHaveProperty('diameter')
+  })
+})
+
+describe('New tool… for a fillet (DF642)', () => {
+  it('a corner rounding end mill of the radius, its pilot DC − 2R; a valid tool in mm and inch', () => {
+    const mm = roundingToolPrefill(1, 'mm')
+    expect(mm).toMatchObject({
+      type: 'cornerRoundingMill',
+      diameter: { source: '6' },
+      cornerRadius: { source: '1' },
+      tipDiameter: { source: '4' },
+    })
+    // a large radius widens the body: 2R + 2 mm, rounded up
+    expect(roundingToolPrefill(3.5, 'mm')).toMatchObject({
+      diameter: { source: '9' },
+      tipDiameter: { source: '2' },
+    })
+    for (const [r, units] of [
+      [1, 'mm'],
+      [3.5, 'mm'],
+      [3.175, 'inch'],
+    ] as const)
+      expect(
+        draftIssues(defaultToolValues(units, 'chamfer', roundingToolPrefill(r, units)), true),
+      ).toEqual([])
   })
 })

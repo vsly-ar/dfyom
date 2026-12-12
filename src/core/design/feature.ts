@@ -480,6 +480,9 @@ export const ownedName = (featureName: string, role: string, words?: string): st
  */
 export const isDefaultOwnedName = (name: string, featureName: string, role: string): boolean => {
   if (name === ownedName(featureName, role) || name === `${featureName} · ${role}`) return true
+  // DF641: an edge break's chamfer is named by its edge ("Fillet 1 · Pocket 1 · rim"), which
+  // follows a renamed edge too: any name under the feature's is the default one
+  if (/^edge[1-9]\d*(_|$)/.test(role) && name.startsWith(`${featureName} · `)) return true
   const what = /^plane[1-9]\d*(Pocket|Line)$/.exec(role)?.[1]?.toLowerCase()
   const head = `${featureName} · `
   return (
