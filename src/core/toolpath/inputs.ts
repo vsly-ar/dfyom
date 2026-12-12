@@ -9,6 +9,7 @@ import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { toGeometryInput } from '../design/geometry-input'
 import { localStock } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
+import { keepable, trapCount } from '../geometry/2d/traps'
 import {
   isLoopChamfer,
   isWallChamfer,
@@ -90,11 +91,13 @@ function partGeometry(input: PlanOperationInput, region2d?: Region2dPort): AppRe
   if (byPort === undefined) byStock.set(input.stock, (byPort = new Map()))
   let r = byPort.get(region2d)
   if (r === undefined) {
+    const before = trapCount(region2d)
     r = toGeometryInput(input.part, input.stock, region2d).map((g): GeometryById => ({
       stock: g.stock,
       byId: new Map(g.operations.map((o) => [o.id, o])),
     }))
-    byPort.set(region2d, r)
+    // DF630: never a trap's error (shapes.md#traps-of-the-library)
+    if (keepable(region2d, before)) byPort.set(region2d, r)
   }
   return r
 }

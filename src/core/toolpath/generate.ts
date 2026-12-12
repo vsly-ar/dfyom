@@ -8,7 +8,7 @@ import { machiningDTO } from '../plan/passes/roughing'
 import { z } from 'zod'
 import type { AppError } from '../../shared/errors/app-error'
 import { AppErrorDataSchema } from '../../shared/errors/schema'
-import { fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../shared/result'
+import { Err, fail, Ok, tryAsync, type AppResult, type AsyncAppResult } from '../../shared/result'
 import type { QueryContext } from '../commands/context'
 import type { WorkerControl, WorkerPort } from '../commands/jobs'
 import type { Region2dPort } from '../geometry/2d/port'
@@ -121,24 +121,26 @@ const passedOn = (e: AppError): boolean => e.code === 'op.aborted' || isRegion2d
 /**
  * The rest region of an operation cut after its roughing (DF122), for the Plan viewport's
  * shading: docs/modes/roughing.md#plan-viewport-rest-shading. Null without a roughing before it,
- * without the 2D port, or when the 2D library fails (the preview just shows no shading).
+ * without the 2D port, or when the 2D library fails (the preview just shows no shading); a
+ * 2D-library trap is passed on (DF630: the shading must not change with it).
  */
 function inputRest(
   input: PlanOperationInput,
   port: Region2dPort | undefined,
-): z.output<typeof RestSchema> | null {
-  if (input.restAfter === undefined || port === undefined) return null
+): AppResult<z.output<typeof RestSchema> | null> {
+  if (input.restAfter === undefined || port === undefined) return Ok(null)
   const rest = toGeneratorInputs(input, port).andThen((r) => restShading(r, port))
-  if (rest.isErr() || rest.unwrap() === undefined) return null
+  if (rest.isErr()) return isRegion2dTrap(rest.unwrapErr()) ? Err(rest.unwrapErr()) : Ok(null)
+  if (rest.unwrap() === undefined) return Ok(null)
   const s = rest.unwrap()!
-  return {
+  return Ok({
     level: s.level,
     area: s.area,
     patch: s.patch.map((p) => ({
       outer: p.outer.map((q): [number, number] => [q[0], q[1]]),
       holes: p.holes.map((h) => h.map((q): [number, number] => [q[0], q[1]])),
     })),
-  }
+  })
 }
 
 const failed = (planOperationId: string, e: AppError): OperationOutcome => ({
@@ -627,17 +629,23 @@ export const toolpathGet = defineQuery({
       [args.planOperationId],
       ctx.services.region2d,
     )
+    // DF630: a 2D-library trap is passed on, never read as "no current toolpath"
+    if (inputs.isErr() && isRegion2dTrap(inputs.unwrapErr()))
+      return Err(inputs.unwrapErr().withContext(where))
     const input = inputs.isOk() ? inputs.unwrap()[0] : undefined
     const current = input === undefined ? undefined : cache.unwrap().get(input.inputHash)
     const pendingApply = planPendingApply(plan, ctx.apply?.pending() ?? [])
-    if (input !== undefined && current !== undefined)
+    if (input !== undefined && current !== undefined) {
+      const rest = inputRest(input, ctx.services.region2d)
+      if (rest.isErr()) return Err(rest.unwrapErr().withContext(where))
       return Ok({
         toolpath: current,
         stale: false,
         pendingApply,
         overreach: inputOverreach(input, current),
-        rest: inputRest(input, ctx.services.region2d),
+        rest: rest.unwrap(),
       })
+    }
     const last = cache.unwrap().last(args.planId, args.planOperationId)
     return Ok({
       toolpath: last?.toolpath ?? null,

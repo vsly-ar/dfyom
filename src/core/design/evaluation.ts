@@ -20,6 +20,7 @@ import { systemClock, systemTimers, type Clock, type Timers } from '../commands/
 import { defineCommand } from '../commands/define'
 import type { WorkerPort } from '../commands/jobs'
 import type { Region2dPort } from '../geometry/2d/port'
+import { guardRegion2dTraps, isRegion2dTrap } from '../geometry/2d/traps'
 import type { PartEvaluation } from '../geometry/evaluate'
 import type { DfmWarning, PartGeometryInput } from '../geometry/model'
 import { planGeometryInput, unknownPlan } from '../plan/plan'
@@ -220,14 +221,20 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
     const key = keyOf(kind, id)
     const hit = perDoc.get(key)
     if (hit !== undefined) return hit
-    const input =
-      kind === 'part'
-        ? partGeometryInput(doc, id, opts.region2d)
-        : planGeometryInput(doc, id, opts.region2d)
+    // DF630 (D-df630): an input built through a 2D-library trap fails with it, and is not kept:
+    // the next read builds it again
+    const input = guardRegion2dTraps(
+      opts.region2d,
+      () =>
+        kind === 'part'
+          ? partGeometryInput(doc, id, opts.region2d)
+          : planGeometryInput(doc, id, opts.region2d),
+      'evaluation input',
+    )
     const c: Computed = input.isOk()
       ? { ok: true, hash: hashJson(input.unwrap()), input: input.unwrap() }
       : { ok: false, error: input.unwrapErr() }
-    perDoc.set(key, c)
+    if (input.isOk() || !isRegion2dTrap(input.unwrapErr())) perDoc.set(key, c)
     return c
   }
 
@@ -531,7 +538,9 @@ export function createEvaluationScheduler(opts: SchedulerOptions): EvaluationSch
       )
     if (signal.aborted) return Promise.resolve(abortedErr('aborted'))
     const e = entry(kind, id)
-    if (e.current === undefined) changed(doc, kind, id, false)
+    // DF630: an input that failed with a trap is built again (a trap is transient)
+    const trapped = e.current?.ok === false && isRegion2dTrap(e.current.error)
+    if (e.current === undefined || trapped) changed(doc, kind, id, false)
     const c = e.current!
     // skips the debounce; a transient failure is run again
     e.quiet = true

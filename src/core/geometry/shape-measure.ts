@@ -19,6 +19,7 @@ import {
   type Region,
 } from './2d/model'
 import type { Region2dPort } from './2d/port'
+import { keepable, trapCount } from './2d/traps'
 import { translateRegion } from './2d/place'
 import { findRestMaterial, type RestPiece } from './2d/rest-material'
 import type { OperationGeometry, StockGeometry, Vec2 } from './model'
@@ -163,8 +164,10 @@ export function shapeMeasure(
   const known = byGeometry.get(op)
   if (known !== undefined) m = known ?? undefined
   else {
+    const before = trapCount(port)
     m = measureOf(port, op)
-    byGeometry.set(op, m ?? null)
+    // DF630: never a measure made through a trap (shapes.md#traps-of-the-library)
+    if (keepable(port, before)) byGeometry.set(op, m ?? null)
   }
   if (m === undefined || face === undefined || op.kind !== 'pocket') return m
   let byFace = openByGeometry.get(op)
@@ -172,7 +175,10 @@ export function shapeMeasure(
   const key = `${face.length}×${face.width}`
   if (!byFace.has(key)) {
     const placed = pocketRegion(op).region
-    byFace.set(key, opensStock(port, placed, face) ? openMeasure(port, m, op, face) : m)
+    const before = trapCount(port)
+    const open = opensStock(port, placed, face) ? openMeasure(port, m, op, face) : m
+    if (!keepable(port, before)) return open
+    byFace.set(key, open)
   }
   return byFace.get(key)
 }
@@ -263,8 +269,10 @@ function measureOf(
     cache.set(key, hit)
     return hit.measure
   }
+  const before = trapCount(port)
   const m = build(port, side, region)
   if (m === undefined) return undefined
+  if (!keepable(port, before)) return m
   cache.set(key, { measure: m })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
   return m

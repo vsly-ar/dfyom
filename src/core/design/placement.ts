@@ -20,6 +20,7 @@ import {
   type Orientation,
 } from '../geometry/2d/place'
 import type { Region2dPort } from '../geometry/2d/port'
+import { keepable, trapCount } from '../geometry/2d/traps'
 import { Rational } from '../quantity/rational'
 import { chainLength } from '../geometry/2d/measure'
 import { isInlinePath, shapeRotation, type Operation, type Part, type Shape } from './operation'
@@ -184,7 +185,10 @@ export function orientedShape(
     cache.set(key, hit)
     return hit
   }
+  const before = trapCount(port)
   const r = resolveShape(port, def).map((resolved) => orient(resolved, o))
+  // DF630: never a trap's error (shapes.md#traps-of-the-library)
+  if (!keepable(port, before)) return r
   cache.set(key, r)
   if (cache.size > ORIENTED_CACHE_SIZE) cache.delete(cache.keys().next().value as string)
   return r

@@ -13,6 +13,7 @@
 import { z } from 'zod'
 import type { AppError } from '../../shared/errors/app-error'
 import { Ok, type AppResult, type AsyncAppResult } from '../../shared/result'
+import { guardRegion2dTraps } from '../geometry/2d/traps'
 import type { Services } from '../commands/context'
 import type { StockSize } from '../geometry/face'
 import type { Vec2 } from '../geometry/model'
@@ -429,7 +430,23 @@ interface Prepared {
   readonly truth: MetricsTruthInput
 }
 
+/**
+ * DF630 (D-df630): the plan's inputs, toolpaths and stamps read on the dispatcher's port; read
+ * through a 2D-library trap, they fail with it (the metrics are then absent, not different).
+ */
 function prepare(doc: ProjectDoc, planId: string, services: Services): AppResult<Prepared | null> {
+  return guardRegion2dTraps(
+    services.region2d,
+    () => prepareUnguarded(doc, planId, services),
+    'plan metrics',
+  )
+}
+
+function prepareUnguarded(
+  doc: ProjectDoc,
+  planId: string,
+  services: Services,
+): AppResult<Prepared | null> {
   const where = 'plan metrics'
   const loaded = loadPlan(doc, planId, where)
   if (loaded.isErr()) return loaded

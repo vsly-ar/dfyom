@@ -7,6 +7,7 @@
  */
 import type { Draft } from 'immer'
 import type { z } from 'zod'
+import type { AppError } from '../../shared/errors/app-error'
 import type { AppResult, AsyncAppResult } from '../../shared/result'
 import type { ProjectDoc } from '../project/document'
 import type { ApplyOutcome, PendingChange, PlanApply, ToolChange } from './apply'
@@ -258,6 +259,8 @@ export interface QueryDef<S extends z.ZodType = z.ZodType, R = unknown> {
   readonly async?: false
   /** Side-effect free; reads the latest committed snapshot. */
   run(doc: ProjectDoc, args: z.output<S>, ctx: QueryContext): AppResult<R>
+  /** As `AsyncQueryDef.trapped`. */
+  readonly trapped?: (e: AppError) => R
 }
 
 /**
@@ -277,6 +280,13 @@ export interface AsyncQueryDef<S extends z.ZodType = z.ZodType, R = unknown> {
   readonly listedArgs?: ListedArgs
   readonly async: true
   run(doc: ProjectDoc, args: z.output<S>, ctx: QueryContext): AsyncAppResult<R>
+  /**
+   * DF630: the answer when the dispatcher's 2D port trapped during `run` (`e`: the `trap` error);
+   * absent: the query fails with `e`. Findings queries answer a `trap` finding instead, so a
+   * reader that shows no findings on an error never shows a clean list
+   * (docs/architecture/shapes.md#traps-of-the-library).
+   */
+  readonly trapped?: (e: AppError) => R
 }
 
 export type AnyQueryDef = QueryDef | AsyncQueryDef

@@ -53,6 +53,7 @@ import {
 } from './apply'
 import type {
   AnyCommand,
+  AnyQueryDef,
   ApplyJobStart,
   BuiltinCommand,
   DocumentCommand,
@@ -72,6 +73,7 @@ import {
 import { inProcessWorkers, JobRun, type JobHandle, type JobState } from './jobs'
 import { defaultPermissionPolicy, type PermissionPolicy } from './permission'
 import type { Registry } from './registry'
+import { failIfTrapped, guardRegion2dTraps, isRegion2dTrap } from '../geometry/2d/traps'
 
 export interface DispatchOptions {
   /** If given, must equal the current revision (else `command.conflict`). */
@@ -410,10 +412,27 @@ class ProjectDispatcher implements Dispatcher {
     const args = parseArgs(def.args, rawArgs, name)
     if (args.isErr()) return args
     const revision = this.rev
-    const value = def.run(this.current, args.unwrap(), this.queryContext(source))
+    const value = this.untrapped(
+      def,
+      guardRegion2dTraps(
+        this.services.region2d,
+        () => def.run(this.current, args.unwrap(), this.queryContext(source)),
+        name,
+      ),
+    )
     if (value.isErr()) return Err(value.unwrapErr())
     if (def.readsDocument !== false) this.recordBaseline(source, revision)
     return Ok({ value: value.unwrap(), revision })
+  }
+
+  /**
+   * DF630 (D-df630): a query during which the main-thread 2D port trapped fails with the `trap`
+   * error (`guardRegion2dTraps`), or answers its `trapped` value (findings: a `trap` finding in
+   * place of findings that may differ). docs/architecture/shapes.md#traps-of-the-library
+   */
+  private untrapped<R>(def: AnyQueryDef, out: AppResult<R>): AppResult<R> {
+    if (def.trapped === undefined || out.isOk() || !isRegion2dTrap(out.unwrapErr())) return out
+    return Ok(def.trapped(out.unwrapErr()) as R)
   }
 
   private queryContext(source: Source) {
@@ -438,7 +457,17 @@ class ProjectDispatcher implements Dispatcher {
           // the snapshot at the start: edits committed meanwhile do not change what it reads
           const revision = this.rev
           const doc = this.current
-          const value = await def.run(doc, args.unwrap(), this.queryContext(source))
+          const port = this.services.region2d
+          const before = port?.traps() ?? 0
+          const value = this.untrapped(
+            def,
+            failIfTrapped(
+              port,
+              before,
+              await def.run(doc, args.unwrap(), this.queryContext(source)),
+              name,
+            ),
+          )
           if (value.isErr()) return Err(value.unwrapErr())
           if (def.readsDocument !== false) this.recordBaseline(source, revision)
           return Ok({ value: value.unwrap(), revision })
@@ -553,12 +582,17 @@ class ProjectDispatcher implements Dispatcher {
         let prepared: unknown
         if (def.prepare !== undefined) {
           const prepare = def.prepare.bind(def)
+          const before = this.traps()
           const ran = await tryAsync(
             () => prepare(this.current, args, ctx),
             'internal.unexpected',
             `${def.name}: prepare threw`,
           )
-          const r = ran.isOk() ? ran.unwrap() : Err(ran.unwrapErr())
+          const r = this.trapCheck(
+            before,
+            ran.isOk() ? ran.unwrap() : Err(ran.unwrapErr()),
+            def.name,
+          )
           if (r.isErr()) return this.logged(def.name, args, source, Err(r.unwrapErr()))
           prepared = r.unwrap()
         }
@@ -567,12 +601,13 @@ class ProjectDispatcher implements Dispatcher {
         return Ok(this.autoApply(done.unwrap(), source))
       }
       case 'effect': {
+        const before = this.traps()
         const ran = await tryAsync(
           () => def.run(this.current, args, ctx),
           'internal.unexpected',
           `${def.name} threw`,
         )
-        const r = ran.isOk() ? ran.unwrap() : Err(ran.unwrapErr())
+        const r = this.trapCheck(before, ran.isOk() ? ran.unwrap() : Err(ran.unwrapErr()), def.name)
         return this.logged(
           def.name,
           args,
@@ -590,6 +625,20 @@ class ProjectDispatcher implements Dispatcher {
 
   private context(source: Source): CommandContext {
     return { source, ids: this.ids, clock: this.clock, services: this.services }
+  }
+
+  /** The main-thread 2D port's trap count (0 without the port). */
+  private traps(): number {
+    return this.services.region2d?.traps() ?? 0
+  }
+
+  /**
+   * DF630 (D-df630): `out` failed with the `trap` error when the main-thread 2D port trapped since
+   * `before` (a fallback swallowed it: the result may differ from the one without the trap).
+   * docs/architecture/shapes.md#traps-of-the-library
+   */
+  private trapCheck<T>(before: number, out: AppResult<T>, where: string): AppResult<T> {
+    return failIfTrapped(this.services.region2d, before, out, where)
   }
 
   private appliesFirst(def: AnyCommand, args: unknown): boolean {
@@ -621,6 +670,7 @@ class ProjectDispatcher implements Dispatcher {
    */
   private runApply(source: Source, mode: ApplyMode): AppResult<CommandOutcome> {
     const name = 'project.apply'
+    const trapsBefore = this.traps()
     const logArgs =
       mode.kind === 'explicit'
         ? mode.args
@@ -654,8 +704,10 @@ class ProjectDispatcher implements Dispatcher {
       'internal.unexpected',
       'project.apply: preparing the entry, jobs or warnings failed',
     )
-    if (prepared.isErr()) return this.logged(name, logArgs, source, Err(prepared.unwrapErr()))
-    const { title, size, jobs, warnings } = prepared.unwrap()
+    // DF630: pending keys, hooks, jobs and warnings computed through a trap: nothing commits
+    const untrapped = this.trapCheck(trapsBefore, prepared, name)
+    if (untrapped.isErr()) return this.logged(name, logArgs, source, Err(untrapped.unwrapErr()))
+    const { title, size, jobs, warnings } = untrapped.unwrap()
     const starts: { start: ApplyJobStart; def: JobCommand }[] = []
     for (const start of jobs) {
       const found = this.registry.command(start.command)
@@ -777,10 +829,12 @@ class ProjectDispatcher implements Dispatcher {
     gesture: string | undefined,
     input?: unknown,
   ): AppResult<CommandOutcome> {
+    const before = this.traps()
     const ran = executeDocumentCommand(this.current, def, args, ctx, this.registry.hooks, input)
-    if (ran.result.isErr())
-      return this.logged(def.name, args, ctx.source, Err(ran.result.unwrapErr()))
-    const value = ran.result.unwrap()
+    // DF630: a handler or hook that ran through a trap commits nothing (no partial patches)
+    const result = this.trapCheck(before, ran.result, def.name)
+    if (result.isErr()) return this.logged(def.name, args, ctx.source, Err(result.unwrapErr()))
+    const value = result.unwrap()
     if (ran.patches.length === 0)
       return this.logged(def.name, args, ctx.source, Ok({ value, revision: this.rev }))
     // Everything that can fail is computed before the commit: after it, nothing may throw.

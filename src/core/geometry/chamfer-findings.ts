@@ -31,6 +31,7 @@ import {
   type RegionPiece,
 } from './2d/model'
 import type { Region2dPort } from './2d/port'
+import { keepable, trapCount } from './2d/traps'
 import { cornerZones, findRestMaterial, type RestPiece } from './2d/rest-material'
 import type { LoopChamferGeometry, Vec2 } from './model'
 import { choosesEveryLoop, loopChamferEdgeLoops, loopChamferRegion } from './outline'
@@ -100,7 +101,10 @@ function cached<T>(port: Region2dPort, key: string, make: () => T): T {
     cache.set(key, hit)
     return hit
   }
+  const before = trapCount(port)
   const v = make()
+  // DF630: never a value made through a trap (shapes.md#traps-of-the-library)
+  if (!keepable(port, before)) return v
   cache.set(key, v)
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
   return v

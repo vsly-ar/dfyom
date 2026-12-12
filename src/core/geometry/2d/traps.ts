@@ -16,6 +16,21 @@ import { region2dError } from './wire'
 export const isRegion2dTrap = (e: AppError): boolean => e.issues.some((i) => i.rule === 'trap')
 
 /**
+ * The port's trap count now (0 without a port): with `keepable`, whether a value computed since
+ * may be cached (DF630).
+ */
+export const trapCount = (port: Region2dPort | undefined): number => port?.traps() ?? 0
+
+/**
+ * Whether a value computed since the port's `traps()` read `before` may be cached: the port did
+ * not trap meanwhile. A cache must not keep a trap's error (a trap is transient) nor a value a
+ * fallback made of it: the retry the trap's error asks for would read it again, with no trap
+ * counted for the backstop to see (DF630).
+ */
+export const keepable = (port: Region2dPort | undefined, before: number): boolean =>
+  trapCount(port) === before
+
+/**
  * `run`, failed with a `trap` error when the port trapped during it (twice on one call) and the
  * run did not already fail with it: a fallback somewhere swallowed the trap, so the result may
  * differ from the one without it.

@@ -2420,6 +2420,13 @@ const warningList = defineQuery({
       })
       .mapErr((e) => e.withContext(where))
   },
+  // DF630: DFM warnings computed through a 2D-library trap are not shown: the evaluation failed
+  trapped: (e) => ({
+    warnings: [],
+    construction: [],
+    evaluation: 'failed' as const,
+    error: e.toWireData(),
+  }),
 })
 
 /**

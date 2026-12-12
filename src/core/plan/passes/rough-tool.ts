@@ -5,7 +5,7 @@
  * 0.8 × across flats, HX-E); a hex recess's hole end mill first when it fits (HX-C).
  * Doc: docs/plans/proposal-plan-workbench.md#implementation-pw8
  */
-import { Ok, type AppResult } from '../../../shared/result'
+import { Err, Ok, type AppResult } from '../../../shared/result'
 import { toGeometryInput } from '../../design/geometry-input'
 import { partFromDTO } from '../../design/operation'
 import type { OperationDTO } from '../../design/part.dto'
@@ -17,6 +17,7 @@ import {
   type ChoiceInput,
 } from '../../design/tool-choice'
 import type { Region2dPort } from '../../geometry/2d/port'
+import { isRegion2dTrap } from '../../geometry/2d/traps'
 import type { LibraryItem } from '../../library/library-item'
 import { Snapshot } from '../../library/snapshot'
 import { Stock } from '../../library/stock'
@@ -80,7 +81,9 @@ export function roughingTool(
   const p = part.unwrap()
   const st = stock.unwrap().values as Stock
   const geometry = toGeometryInput(p, st, c.region2d)
-  if (geometry.isErr()) return Ok(undefined)
+  // DF630: a 2D-library trap is passed on, never read as "no tool fits"
+  if (geometry.isErr())
+    return isRegion2dTrap(geometry.unwrapErr()) ? Err(geometry.unwrapErr()) : Ok(undefined)
   const input = geometry.unwrap()
   const wasteOf = partWaste(input, c.region2d)
   const inputs: ChoiceInput[] = roughIds.map((id) => {

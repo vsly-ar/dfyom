@@ -10,9 +10,10 @@
  * Pure and headless; mm, work coordinates (G54 X/Y, the setup frame less its work zero).
  * Doc: docs/plans/proposal-scratch-outline.md, docs/modes/run-quick-cuts.md#scratch-an-outline
  */
-import { fail, Ok, type AppResult, type Option } from '../../shared/result'
+import { Err, fail, Ok, type AppResult, type Option } from '../../shared/result'
 import type { Tool } from '../library/tool'
 import type { Region2dPort } from '../geometry/2d/port'
+import { isRegion2dTrap } from '../geometry/2d/traps'
 import {
   line,
   regionLoops,
@@ -393,35 +394,42 @@ export function partScratchLoops(
 /**
  * The groove's two edges on the stock top (SO5 preview): a closed path's region offset out and in
  * by half the groove, an open run's band with round ends; flattened, work X/Y. A path the 2D port
- * refuses is left out (a preview only).
+ * refuses is left out (a preview only); a 2D-library trap fails the whole preview (DF630: a
+ * preview missing an edge would show the groove elsewhere than it cuts).
  */
 export function scratchGrooveEdges(
   paths: readonly { readonly points: readonly XY[]; readonly closed: boolean }[],
   groove: number,
   port: Region2dPort,
-): XY[][] {
+): AppResult<XY[][]> {
   const half = groove / 2
   const out: XY[][] = []
   const flat = (r: Region) =>
     regionLoops(r).map((l) => flattenLoop(l, 'grow').points.map((p): XY => [p[0], p[1]]))
+  // Ok(undefined): left out; Err: a trap
+  const kept = (r: AppResult<Region>): AppResult<Region | undefined> =>
+    r.isOk() ? r : isRegion2dTrap(r.unwrapErr()) ? Err(r.unwrapErr()) : Ok(undefined)
   for (const p of paths) {
     if (p.points.length < 2 || !(half > 0)) continue
     if (p.closed) {
-      const region = port.normalise([ccwLoop(p.points)])
-      if (region.isErr()) continue
+      const region = kept(port.normalise([ccwLoop(p.points)]))
+      if (region.isErr()) return Err(region.unwrapErr())
+      if (region.unwrap() === undefined) continue
       for (const d of [-half, half]) {
-        const r = port.offset(region.unwrap(), d)
-        if (r.isOk()) out.push(...flat(r.unwrap()))
+        const r = kept(port.offset(region.unwrap()!, d))
+        if (r.isErr()) return Err(r.unwrapErr())
+        if (r.unwrap() !== undefined) out.push(...flat(r.unwrap()!))
       }
       continue
     }
     const path: Loop = {
       elements: p.points.slice(1).map((q, i) => line([...p.points[i]!], [q[0], q[1]])),
     }
-    const r = port.offsetPath(path, half)
-    if (r.isOk()) out.push(...flat(r.unwrap()))
+    const r = kept(port.offsetPath(path, half))
+    if (r.isErr()) return Err(r.unwrapErr())
+    if (r.unwrap() !== undefined) out.push(...flat(r.unwrap()!))
   }
-  return out
+  return Ok(out)
 }
 
 /** What `scratchLoops` builds from. */

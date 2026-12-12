@@ -21,6 +21,7 @@ import {
   type AsyncAppResult,
 } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
+import { failIfTrapped } from '../geometry/2d/traps'
 import type { SolidKernel } from '../geometry/solid-port'
 import type { ProjectDoc } from '../project/document'
 import { aborted, signalSteps, type Steps } from '../workers/steps'
@@ -546,12 +547,21 @@ export class JobRun<R = unknown> implements JobHandle<R> {
 
   private async execute(doc: ProjectDoc, args: unknown, ctx: JobContext): AsyncAppResult<R> {
     this.opts.onLifecycle('started')
+    // DF630 (D-df630): a compute job during which the dispatcher's 2D port trapped fails with the
+    // trap (a fallback may have swallowed it); a machine job's outcome is what the machine did
+    const port = this.def.machine ? undefined : ctx.services.region2d
+    const trapsBefore = port?.traps() ?? 0
     const ran = await tryAsync(
       () => this.def.run(doc, args, ctx),
       'internal.unexpected',
       `${this.name} threw`,
     )
-    let result: AppResult<R> = ran.isOk() ? ran.unwrap() : Err(ran.unwrapErr())
+    let result: AppResult<R> = failIfTrapped(
+      port,
+      trapsBefore,
+      ran.isOk() ? ran.unwrap() : Err(ran.unwrapErr()),
+      this.name,
+    )
     const abortedErr = result.isErr() && result.unwrapErr().code === 'op.aborted'
     if (this.controller.signal.aborted && !abortedErr)
       result = fail('op.aborted', `${this.name} was aborted`, {
