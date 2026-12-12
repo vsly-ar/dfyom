@@ -345,10 +345,20 @@ test('run: the setup change hands over to Scratch outline and back (SO5) @run', 
   await expect(change).toBeVisible()
   await expect(change.locator('[data-scratched]')).toHaveText(/Scratched \d\d:\d\d/)
   await shot(page, 'back', 'so5')
+  const lastJob = (await status()).lastRun?.jobId
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
+  // DF667: at 100× setup 2 can run out between two polls on CI (315 lines in ≈ 1.1 s, CI run
+  // 48969551505): a finished job counts by its record
   await expect
-    .poll(async () => (await status()).job?.plan?.setupId, { timeout: 30_000 })
+    .poll(
+      async () => {
+        const s = await status()
+        const ended = s.lastRun !== undefined && s.lastRun.jobId !== lastJob ? s.lastRun : undefined
+        return s.job?.plan?.setupId ?? ended?.setupId
+      },
+      { timeout: 30_000 },
+    )
     .toBeDefined()
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
 })

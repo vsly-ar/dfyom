@@ -189,13 +189,20 @@ test('run: an already-cut pocket is neither drawn nor streamed; only the chamfer
   const line = Number(pass![1]!.replace(/,/g, ''))
   expect(line).toBeLessThanOrEqual(exported.length)
   await page.keyboard.press('Escape')
+  const lastJob = (await bridgeCall<RunStatus>(page, 'run.status.get')).lastRun?.jobId
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
+  // DF667: the chamfer's 34 lines at 10× can run out between two polls on CI (≈ 1.5 s, CI run
+  // 48982269561): a finished job counts by its record
   let jobId: string | undefined
   await expect
-    .poll(async () => (jobId = (await bridgeCall<RunStatus>(page, 'run.status.get')).job?.jobId), {
-      timeout: 30_000,
-      intervals: [20],
-    })
+    .poll(
+      async () => {
+        const s = await bridgeCall<RunStatus>(page, 'run.status.get')
+        const ended = s.lastRun?.jobId !== lastJob ? s.lastRun?.jobId : undefined
+        return (jobId = s.job?.jobId ?? ended)
+      },
+      { timeout: 30_000, intervals: [20] },
+    )
     .toBeDefined()
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   const complete = page.getByText(/^Run complete: \d+ lines in/)

@@ -152,6 +152,11 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   const wallsHeld = await atProgress(page, 'Pocket 1 × 2 · Walls', 0, [
     { name: 'job.pause', args: 'job' },
   ])
+  // DF667: the clearing at 2× while the card is read (at 10× it ended between the poll that saw
+  // "Pass 1 of 2" and the next check on CI, run 48982269561); 10× again once the walls are held
+  await atProgress(page, 'Pocket 1 × 2 · Clearing', 0, [
+    { name: 'run.timeScale.set', args: { scale: 2 } },
+  ])
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await page
     .getByRole('dialog', { name: 'Start run?' })
@@ -206,6 +211,7 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   // the first pocket's walls: pass 2 of 2; the clearing started, so never pending nor "Up next"
   const seen: string[] = []
   await untilFired(page, wallsHeld)
+  await bridgeCall(page, 'run.timeScale.set', { scale: 10 })
   await expect(machine.getByRole('button', { name: 'Resume', exact: true })).toBeEnabled()
   await expect(card).toContainText('Pocket 1 × 2 · Walls')
   seen.push(await cardText())

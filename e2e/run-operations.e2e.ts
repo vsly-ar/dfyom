@@ -367,12 +367,17 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
           await bridgeCall(page, 'run.override.set', { feed: 10 })
           await continueWait()
         }
-        return card.textContent().catch(() => '')
+        const text = await card.textContent().catch(() => '')
+        // DF667: the card reads Pass 2 from the tool change's line, before its wait opens; the
+        // wait's modal then hid the list from the a11y tree (CI run 48969551505)
+        return (await waits().isVisible()) ? '' : text
       },
       { timeout: 180_000 },
     )
     .toContain('Pass 2 of 2')
-  await expect(list.getByRole('button', { name: /, Done/ })).toHaveCount(1, { timeout: 60_000 })
+  await expect(list.getByRole('button', { name: /, Done/, includeHidden: true })).toHaveCount(1, {
+    timeout: 60_000,
+  })
   await expect(card.locator('strong[data-tool-name]')).toHaveText(/^Chamfer 6/)
   expect(await opsHeight()).toBe(opsAt)
   await bridgeCall(page, 'run.override.set', { feed: 100 })
