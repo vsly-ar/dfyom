@@ -383,6 +383,14 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
     if (manual && machineChosen !== machineId) store.getState().setMachine(machineChosen)
   }, [manual, machineChosen, machineId, store])
   const chosenPlan = chosen === undefined || manual ? undefined : doc?.plans[chosen]
+  // Hardening DF611: the plan's machine copy changed (Plan's "library changed" update, a draft
+  // plan following the library on Apply): the open connection's settings check again, so the
+  // warning follows without reconnecting (docs/modes/run-machine.md#settings-check)
+  const machineCopy = chosenPlan?.snapshots.find((x) => x.id === chosenPlan.machine)?.values
+  const machineCopyKey = machineCopy === undefined ? undefined : JSON.stringify(machineCopy)
+  useEffect(() => {
+    if (machineCopyKey !== undefined) store.getState().recheckSettings()
+  }, [machineCopyKey, store])
   const setups = chosenPlan?.setups ?? []
   // DF137: by default the first setup with a program (not cut in full)
   const setupChosen = setups.some((x) => x.id === setupId)

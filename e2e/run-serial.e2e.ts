@@ -120,6 +120,23 @@ test('serial port (M1): pick the port, connect, settings warning, Home asks firs
     await expect(warning).toContainText("The controller's settings differ from the plan’s machine")
     await expect(warning).toContainText('$110 maxFeedRate.x')
 
+    // DF611: the library machine fixed to the emulator's $$, then the draft plan follows it on
+    // Apply: the warning goes without reconnecting (it stayed until a reconnect before)
+    const { revision } = await bridgeCall<{ revision: number }>(page, 'library.machine.get', {
+      id: machineItem.id,
+    })
+    await bridgeCall(page, 'library.machine.update', {
+      id: machineItem.id,
+      revision,
+      values: {
+        ...MACHINE,
+        travel: { x: '200', y: '200', z: '200' },
+        maxFeedRate: { x: '500', y: '500', z: '500' },
+      },
+    })
+    await bridgeCall(page, 'project.apply', {})
+    await expect(warning).toBeHidden()
+
     // a real machine not yet homed: Home asks first; cancelling sends nothing
     await navigator.getByRole('button', { name: 'Home' }).click()
     const confirm = page.getByRole('alertdialog', { name: 'Home the machine?' })
