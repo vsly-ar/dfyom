@@ -815,6 +815,15 @@ export const designMessages = {
     /** The row menu's actions (dogfood DF16). */
     chamfer: 'Chamfer',
     makeClones: 'Make Clones…',
+    /** QoL Q4: the row menu's submenu; its items start the draft with their rows. */
+    makeClonesSub: 'Make Clones',
+    clonesStart: {
+      corners: 'Corners',
+      grid: 'Grid',
+      offset: 'Offset',
+      arc: 'Arc',
+      mirror: 'Mirror',
+    },
     /** QoL DF365: the row menu's independent copy beside the original. */
     duplicateRow: 'Duplicate',
     cloneReasons: {

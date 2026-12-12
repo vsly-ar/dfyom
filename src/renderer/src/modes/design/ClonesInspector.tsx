@@ -458,6 +458,7 @@ export function ClonesDraft({
             errors={errors}
             over={readout?.over}
             step={newRowStep(draft.rows, data, draft.firstStep)}
+            gridStep={draft.rows.length === 0 ? draft.firstGrid : undefined}
             lastAt={lastPosition(data)}
             onChange={(rows) => patch(rows.length === 0 ? { rows, preview: null } : { rows })}
             onCancelGesture={cancelGesture}

@@ -422,6 +422,11 @@ export interface ClonesDraftState {
    * footprint width plus a gap, so the first ghost sits beside the source.
    */
   readonly firstStep?: number
+  /**
+   * QoL Q4: a first grid's steps `[du, dv]` (mm) in a draft without rows: the source's inset
+   * mirrored to the far edges of its stock face (core `insetSteps`).
+   */
+  readonly firstGrid?: readonly [number, number]
 }
 
 /** Which Clones editor's row is selected: a feature id, or `draft`. */

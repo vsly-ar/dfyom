@@ -113,6 +113,10 @@ export const chamferMessages = {
     /** The Edges list's dropdown of eligible operations on the face. */
     addEdge: 'Add edge',
     addEdgeNone: 'No other edges',
+    /** QoL Q6: the dropdown's first entry, every listed top edge at once (one undo step). */
+    allTopEdges: 'All top edges',
+    /** QoL Q6: the heading of a Clones source's single copies, under its "× 4" entry. */
+    singleCopies: 'Single copies',
     /** DF642: the fix of "No rounding tool" at Radius: the New tool form preset to it. */
     newRoundingTool: (radius: string) => `New corner rounding end mill R${radius}…`,
     removeEdge: (edge: string) => `Remove ${edge}`,

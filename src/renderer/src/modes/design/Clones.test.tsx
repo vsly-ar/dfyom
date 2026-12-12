@@ -16,7 +16,7 @@ import { flat6 } from '../../../../core/plan/plan.fixture'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
-import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { chooseSubmenu, expectNoAxeViolations, renderUi } from '../../test/render'
 import { dragTo, gripOf, layOutRows } from '../../test/reorder'
 
 vi.mock('@react-three/fiber', () => ({
@@ -103,21 +103,19 @@ const addPocket = async (d: Dispatcher) => {
 const readout = () => within(inspector()).getAllByText(/instances? ·|limited to/)[0]!
 
 /**
- * The row menu's Make Clones… on Pocket 1; the draft starts without rows (DF240 CU3), so unless
- * `empty`, Add row → Offset puts one clone beside the source.
+ * The row menu's Make Clones ▸ Offset on Pocket 1 (QoL Q4: the draft opens with that row, one
+ * clone beside the source); `empty` removes the row again (an empty draft, DF240 CU3).
  */
 async function openDraft({ empty = false }: { empty?: boolean } = {}) {
   const r = await renderDesign(addPocket)
-  // the row menu's Make Clones… (DF16: right-click on the row)
+  // the row menu's Make Clones ▸ (DF16: right-click on the row)
   const row = await within(navigator()).findByRole('button', { name: /^Pocket 1/ })
   await r.user.pointer({ keys: '[MouseRight]', target: row })
   const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1' })
-  await r.user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
+  await chooseSubmenu(r.user, menu, 'Make Clones', 'Offset')
   await within(inspector()).findByRole('button', { name: 'Make clones' })
-  if (empty) return r
-  await r.user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
-  await r.user.click(await screen.findByRole('menuitem', { name: 'Offset' }))
   await waitFor(() => expect(readout()).toHaveTextContent('1 + 1 clone = 2 instances · 0 skipped'))
+  if (empty) await r.user.click(within(inspector()).getByRole('button', { name: 'Remove row 1' }))
   return r
 }
 
@@ -129,7 +127,55 @@ async function expandInstances(user: ReturnType<typeof renderUi>['user']) {
 }
 
 describe('Clones UI (U3)', () => {
-  it('Make Clones… opens an empty draft: Source, no rows; leaving it empty writes nothing (DF240)', async () => {
+  it('QoL Q4: Make Clones ▸ Corners opens the draft with the four corners; Make clones writes them', async () => {
+    const { user, part } = await renderDesign(async (d) => {
+      await d.dispatch(
+        'design.pocket.add',
+        {
+          partId: partId(d),
+          shape: { kind: 'circle', center: ['15', '12'], diameter: '10' },
+          depth: '5',
+        },
+        ui,
+      )
+    })
+    const row = await within(navigator()).findByRole('button', { name: /^Pocket 1/ })
+    await user.pointer({ keys: '[MouseRight]', target: row })
+    const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1' })
+    await chooseSubmenu(user, menu, 'Make Clones', 'Corners')
+    // no Add row: two mirror rows about the stock centre, 4 instances
+    await waitFor(() => expect(readout()).toHaveTextContent('1 + 3 clones = 4 instances'))
+    await user.click(within(inspector()).getByRole('button', { name: 'Make clones' }))
+    await waitFor(() => expect(part().features?.[0]?.kind).toBe('clones'))
+    expect(part().features![0]!['rows']).toMatchObject([
+      { kind: 'mirror', flip: 'u' },
+      { kind: 'mirror', flip: 'v' },
+    ])
+  })
+
+  it('QoL Q4: Make Clones ▸ Grid starts 2 × 2 from the source’s inset', async () => {
+    const { user } = await renderDesign(async (d) => {
+      await d.dispatch(
+        'design.pocket.add',
+        {
+          partId: partId(d),
+          shape: { kind: 'circle', center: ['15', '12'], diameter: '10' },
+          depth: '5',
+        },
+        ui,
+      )
+    })
+    const row = await within(navigator()).findByRole('button', { name: /^Pocket 1/ })
+    await user.pointer({ keys: '[MouseRight]', target: row })
+    const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1' })
+    await chooseSubmenu(user, menu, 'Make Clones', 'Grid')
+    await waitFor(() => expect(readout()).toHaveTextContent('1 + 3 clones = 4 instances'))
+    // 100 − 2 × 15 and 60 − 2 × 12, not the footprint plus a gap
+    expect(within(inspector()).getByDisplayValue('70 mm')).toBeInTheDocument()
+    expect(within(inspector()).getByDisplayValue('36 mm')).toBeInTheDocument()
+  })
+
+  it('a draft without rows: Source, Make clones disabled; leaving it empty writes nothing (DF240)', async () => {
     const { user, part, d } = await openDraft({ empty: true })
     const revision = d.revision
     expect(within(inspector()).getByText('New Clones')).toBeInTheDocument()
@@ -183,10 +229,8 @@ describe('Clones UI (U3)', () => {
     const row = await within(navigator()).findByRole('button', { name: /^Pocket 1 clones, ×/ })
     await user.pointer({ keys: '[MouseRight]', target: row })
     const menu = await screen.findByRole('menu', { name: 'Actions for Pocket 1 clones' })
-    await user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
-    await user.click(await within(inspector()).findByRole('button', { name: 'Add row' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'Offset' }))
-    await user.click(within(inspector()).getByRole('button', { name: 'Discard' }))
+    await chooseSubmenu(user, menu, 'Make Clones', 'Offset')
+    await user.click(await within(inspector()).findByRole('button', { name: 'Discard' }))
     await waitFor(() =>
       expect(within(inspector()).queryByRole('button', { name: 'Make clones' })).toBeNull(),
     )

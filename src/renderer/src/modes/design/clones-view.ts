@@ -19,6 +19,7 @@ import {
   type Clones,
   type ClonesSource,
 } from '../../../../core/design/clones/clones'
+import { insetSteps } from '../../../../core/design/beside'
 import { stockFaceOf } from '../../../../core/design/clones/mirror'
 import type { ClonePath } from '../../../../core/design/clones/path'
 import type { Region2dPort } from '../../../../core/geometry/2d/port'
@@ -29,7 +30,7 @@ import type { OperationDTO } from '../../../../core/design/part.dto'
 import type { ShapeDTO } from '../../../../core/design/shape.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
-import type { ClonesRowArg } from '../../state/ui-store'
+import type { ClonesDraftState, ClonesRowArg } from '../../state/ui-store'
 import type { IconName } from '../../ui'
 import type { ClonePathData } from '../../viewport/clone-path'
 import {
@@ -252,11 +253,13 @@ export function newRow(
   units: UnitSystem,
   ref: { u: number; v: number },
   shapes: readonly ShapeDTO[],
+  /** QoL Q4: a first grid's steps from the source's inset (`insetSteps`), else `step` both ways. */
+  grid?: readonly [number, number],
 ): RowArg | undefined {
   const len = (mm: number) => lengthText(mm, units)
   switch (kind) {
     case 'grid':
-      return { kind, cols: 2, rows: 2, du: len(step), dv: len(step) }
+      return { kind, cols: 2, rows: 2, du: len(grid?.[0] ?? step), dv: len(grid?.[1] ?? step) }
     case 'offset':
       return { kind, count: 1, du: len(step), dv: len(0) }
     case 'polar':
@@ -647,4 +650,82 @@ export function draftOpenFor(
     multi.length === draft.group.length &&
     multi.every((x, i) => x === draft.group![i])
   )
+}
+
+// ── starting a draft (QoL Q4) ────────────────────────────────────────────────────────────
+
+/** What Make Clones ▸ starts the draft with: Corners (two mirror rows) or one row of a kind. */
+export type DraftStart = 'corners' | 'grid' | 'offset' | 'arc' | 'mirror'
+
+/** The Make Clones ▸ submenu's order (ui.md § Clones): the lid's four corners first. */
+export const DRAFT_STARTS: readonly DraftStart[] = ['corners', 'grid', 'offset', 'arc', 'mirror']
+
+/**
+ * QoL Q4: a first grid's steps for a draft of `source`: the source's inset mirrored to the far
+ * edges of its stock face (core `insetSteps`), at least `least` (mm) per axis; undefined when the
+ * source's outline is unknown.
+ */
+export function draftGridSteps(
+  part: Pick<DesignPart, 'loaded'>,
+  source: ClonesSource,
+  least: number,
+): readonly [number, number] | undefined {
+  const l = part.loaded
+  if (l === undefined) return undefined
+  const ids = sourceOperations(source, l.part.operations).map((o) => o.id)
+  return insetSteps(l.part, l.stock, ids, least)
+}
+
+/**
+ * The rows a draft starts with: Corners mirrors the source across the stock face's centre in u,
+ * then in v (two mirror rows about the stock centre, clones-mirror.md: the four corners, following
+ * the stock's size); a kind is its new row (a grid from the source's inset).
+ */
+export function startRows(
+  start: DraftStart,
+  firstStep: number,
+  grid: readonly [number, number] | undefined,
+  units: UnitSystem,
+  shapes: readonly ShapeDTO[],
+): RowArg[] {
+  if (start === 'corners')
+    return [
+      { kind: 'mirror', flip: 'u' },
+      { kind: 'mirror', flip: 'v' },
+    ]
+  const row = newRow(start, firstStep, units, { u: 0, v: 0 }, shapes, grid)
+  return row === undefined ? [] : [row]
+}
+
+/**
+ * The "Make Clones" draft of `choice` opened for row `openedFor` (`group`: a multi-selection's
+ * rows), with no rows (DF240 CU3) or the rows of `start` (QoL Q4: Make Clones ▸ Corners, Grid, …).
+ */
+export function draftState(
+  part: Pick<DesignPart, 'dto' | 'doc' | 'units' | 'loaded'>,
+  choice: Extract<ClonesSourceChoice, { ok: true }>,
+  openedFor: string,
+  start?: DraftStart,
+  group?: readonly string[],
+): ClonesDraftState {
+  const options = draftSourceOptions(part, choice)
+  const feature = 'featureId' in choice.source
+  const source = draftSource(options, new Set(), feature)
+  const firstStep = choice.width + firstRowGap(part, source)
+  const firstGrid = draftGridSteps(part, source, firstStep)
+  return {
+    partId: part.dto.id,
+    openedFor,
+    ...(group === undefined ? {} : { group: [...group] }),
+    options,
+    feature,
+    unchecked: new Set(),
+    rows:
+      start === undefined
+        ? []
+        : startRows(start, firstStep, firstGrid, part.units, part.dto.shapes ?? []),
+    preview: null,
+    firstStep,
+    ...(firstGrid === undefined ? {} : { firstGrid }),
+  }
 }

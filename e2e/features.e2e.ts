@@ -1,7 +1,7 @@
 // v0.4 feature UI in the built app (task U1), through roles and labels: Add → Features → Add
 // hole adds a feature row, the row expands to its owned operations, an owned operation's
-// inspector is read-only ("Edited through Bolt hole 1") and its link opens the hole, Make Clones…
-// opens the Clones draft (U3, DF240: no rows, a 2 x 2 grid row, Make clones, skip clone 3 by clicking its
+// inspector is read-only ("Edited through Bolt hole 1") and its link opens the hole, Make Clones ▸
+// Grid opens the Clones draft (U3, QoL Q4: with a 2 x 2 grid row from the hole's inset, Make clones, skip clone 3 by clicking its
 // marker in the viewport, the instance inspector) with Source and Clones groups under the Clones
 // row; the hole inspector (U2) sets type and fastener, draws the section and offers the
 // custom-size fix and a stepped countersink (F7); its On select names surfaces without ids (DF43,
@@ -15,6 +15,7 @@ import type { Locator, Page } from '@playwright/test'
 import {
   closeDialog,
   expect,
+  makeClones,
   openPartSetup,
   openReferencePanel,
   revealField,
@@ -289,16 +290,12 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   await navigator.getByRole('button', { name: /^Bolt hole 1,/ }).click({ button: 'right' })
   await expect(page.getByRole('menu', { name: 'Actions for Bolt hole 1' })).toBeVisible()
   await renderOpen(page, 'row-menu', 'df16')
-  await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
+  // QoL Q4: Make Clones ▸ Grid opens the draft with a 2 × 2 grid from the hole's inset
+  await makeClones(page, 'Grid')
   await expect(inspector.getByText('New Clones')).toBeVisible()
   const readout = inspector.getByText(/instances? ·/)
-  // the draft starts without rows (DF240 CU3): Make clones waits for one
-  await expect(inspector.getByRole('button', { name: 'Make clones' })).toBeDisabled()
-  await render(page, 'draft', 'u3')
-  // a 2 × 2 grid
-  await inspector.getByRole('button', { name: 'Add row' }).click()
-  await page.getByRole('menuitem', { name: 'Grid' }).click()
   await expect(inspector.getByRole('button', { name: /^Row 1: Grid/ })).toBeVisible()
+  await render(page, 'draft', 'u3')
   await expect(readout).toHaveText('1 + 3 clones = 4 instances · 0 skipped')
   await render(page, 'draft-grid', 'u3')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
@@ -355,10 +352,8 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   await navigator
     .getByRole('button', { name: /^Bolt hole 1 clones, ×3/ })
     .click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
+  await makeClones(page, 'Offset')
   await expect(inspector.getByText('New Clones')).toBeVisible()
-  await inspector.getByRole('button', { name: 'Add row' }).click()
-  await page.getByRole('menuitem', { name: 'Offset' }).click()
   await expect(readout).toHaveText('1 + 1 clone = 2 instances · 0 skipped')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
   // named after its root source, the inner Clones' hole (DF240 CU2 follow-up)
@@ -406,12 +401,10 @@ test('features: add a hole, expand its row, the owned inspector is read-only, Ma
   await inner.click({ modifiers: ['ControlOrMeta'] })
   await expect(inspector.getByRole('heading', { name: '2 items selected' })).toBeVisible()
   await inner.click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
+  await makeClones(page, 'Offset')
   await expect(inspector.getByText('New Clones')).toBeVisible()
   await expect(pocket).toHaveAttribute('aria-pressed', 'true')
   await expect(inner).toHaveAttribute('aria-pressed', 'true')
-  await inspector.getByRole('button', { name: 'Add row' }).click()
-  await page.getByRole('menuitem', { name: 'Offset' }).click()
   await expect(readout).toHaveText('1 + 1 clone = 2 instances · 0 skipped')
   await inspector.getByRole('button', { name: 'Make clones' }).click()
   const group = navigator.getByRole('button', { name: /^.+ clones, ×2/ })

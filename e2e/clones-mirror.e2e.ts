@@ -1,5 +1,5 @@
 // Clones mirror M2 (hardening DF126) in the built app: a 10 × 6 pocket at (20, 30) on a
-// 100 × 60 part, Make Clones… with an added offset row (Step X 15), Add row → Mirror about the stock
+// 100 × 60 part, Make Clones ▸ Offset (its offset row (Step X 15), Add row → Mirror about the stock
 // centre in u (+X), Make clones: 4 instances (the source at u 20, its clone at 35, their mirrors
 // at 80 and 65), the mirror line and its label in the viewport, the navigator's "mirrored"
 // instance rows and the instance inspector's position. With DFYOM_M2_DIR set it also captures
@@ -9,7 +9,7 @@
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './app.fixture'
+import { expect, makeClones, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_M2_DIR']
 
@@ -75,7 +75,7 @@ test('clones mirror: a linear row, then Mirror about the stock centre in X @desi
 
   // ── Make Clones…: the offset row by 15 in X, then Add row → Mirror ────────────────────────
   await navigator.getByRole('button', { name: /^Pocket 1/ }).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Make Clones…' }).click()
+  await makeClones(page, 'Offset')
   await expect(inspector.getByText('New Clones')).toBeVisible()
   // the draft starts without rows (DF240 CU3): Add row → Offset puts one clone beside the source
   const addRow = inspector.getByRole('button', { name: 'Add row' })
@@ -85,9 +85,6 @@ test('clones mirror: a linear row, then Mirror about the stock centre in X @desi
     await expect(page.getByRole('menu')).toHaveCount(0)
     await expect(addRow).toBeFocused()
   }
-  await addRow.click()
-  await page.getByRole('menuitem', { name: 'Offset' }).click()
-  await rowAdded()
   const readout = inspector.getByText(/instances? ·/).first()
   await expect(readout).toHaveText('1 + 1 clone = 2 instances · 0 skipped')
   await setField(inspector, 'Step X', '15')

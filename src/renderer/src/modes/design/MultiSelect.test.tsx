@@ -13,7 +13,7 @@ import type { PartDTO } from '../../../../core/design/part.dto'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher, type FakeBridge } from '../../test/bridge'
-import { expectNoAxeViolations, renderUi } from '../../test/render'
+import { chooseSubmenu, expectNoAxeViolations, renderUi } from '../../test/render'
 import { bulkPlan, rangeOf, toggled } from './multi-select'
 
 vi.mock('@react-three/fiber', () => ({
@@ -168,7 +168,7 @@ describe('Design navigator multi-select (DF135)', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((i) => i.textContent),
-    ).toEqual(['Make Clones…', 'Mark 2 as already cut', 'Disable 2', 'Remove 2 items'])
+    ).toEqual(['Make Clones', 'Mark 2 as already cut', 'Disable 2', 'Remove 2 items'])
     await expectNoAxeViolations()
     await user.click(within(menu).getByRole('menuitem', { name: 'Mark 2 as already cut' }))
     await waitFor(() => expect(part().alreadyCut).toEqual(['pocket1', 'pocket2']))
@@ -224,7 +224,8 @@ describe('Design navigator multi-select (DF135)', () => {
     p2.focus()
     await user.keyboard('{Shift>}{F10}{/Shift}')
     const menu = await screen.findByRole('menu', { name: 'Actions for 2 items' })
-    await user.click(within(menu).getByRole('menuitem', { name: 'Make Clones…' }))
+    // QoL Q4: Make Clones ▸ Offset opens the draft with that row
+    await chooseSubmenu(user, menu, 'Make Clones', 'Offset')
     // the draft lists both rows as its source; the multi-selection stays
     expect(await within(inspector()).findByText('New Clones')).toBeInTheDocument()
     expect(within(inspector()).getByText('Pocket 1 clones')).toBeInTheDocument()
@@ -232,9 +233,9 @@ describe('Design navigator multi-select (DF135)', () => {
     expect(c1).toHaveAttribute('aria-pressed', 'true')
     expect(p2).toHaveAttribute('aria-pressed', 'true')
     await expectNoAxeViolations()
-    // no rows at first (DF240 CU3)
-    await user.click(within(inspector()).getByRole('button', { name: 'Add row' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'Offset' }))
+    await waitFor(() =>
+      expect(within(inspector()).getByRole('button', { name: 'Make clones' })).toBeEnabled(),
+    )
     await user.click(within(inspector()).getByRole('button', { name: 'Make clones' }))
     await waitFor(() => expect(part().features?.map((f) => f.id)).toContain('clones2'))
     const outer = part().features!.find((f) => f.id === 'clones2')!

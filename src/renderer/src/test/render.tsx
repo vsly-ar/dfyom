@@ -44,3 +44,26 @@ export async function findToastAction(name: string): Promise<HTMLElement> {
   })
   return button
 }
+
+/**
+ * Chooses `item` of the submenu `sub` in the open `menu` (hover its trigger, ArrowRight, Enter on it):
+ * the row menu's Make Clones ▸ Corners, Add to ▸ an edge break.
+ */
+export async function chooseSubmenu(
+  user: ReturnType<typeof userEvent.setup>,
+  menu: HTMLElement,
+  sub: string,
+  item: string,
+): Promise<void> {
+  await user.hover(within(menu).getByRole('menuitem', { name: sub }))
+  await user.keyboard('{ArrowRight}')
+  const list = await screen.findByRole('menu', { name: sub })
+  // by keyboard: a pointer click on a submenu item does not reach Radix in jsdom
+  within(list).getByRole('menuitem', { name: item }).focus()
+  await user.keyboard('{Enter}')
+  // the menus close (and the app behind them is no longer hidden) before the caller goes on
+  await waitFor(() => {
+    expect(list).not.toBeInTheDocument()
+    expect(menu).not.toBeInTheDocument()
+  })
+}

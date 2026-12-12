@@ -203,6 +203,7 @@ export function CloneRowList({
   errors,
   over,
   step,
+  gridStep,
   lastAt,
   onChange,
   onCancelGesture,
@@ -225,6 +226,8 @@ export function CloneRowList({
   over: Readout['over'] | undefined
   /** A new row's step (mm): the source's width plus the gap. */
   step: number
+  /** QoL Q4: a new grid's steps `[du, dv]` (mm) when given: the source's inset, first row only. */
+  gridStep?: readonly [number, number] | undefined
   /** The last position (face frame, mm): where a point row jumps from. */
   lastAt: { u: number; v: number }
   /** The rows after an edit; `path` is where its errors show, `gesture` a live step. */
@@ -301,7 +304,7 @@ export function CloneRowList({
   }
   /** A new row: a mirror row at the end, a path row above the mirror rows (they come last). */
   const add = (kind: CloneRowKind) => {
-    const row = newRow(kind, step, units, lastAt, shapes)
+    const row = newRow(kind, step, units, lastAt, shapes, gridStep)
     if (row === undefined) return
     const at = insertIndex(rows, kind)
     change([...rows.slice(0, at), row, ...rows.slice(at)], 'rows')

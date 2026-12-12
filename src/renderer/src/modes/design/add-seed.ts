@@ -1,9 +1,12 @@
 // QoL DF367: a new pocket, drilling or profile starts from the last one of its kind in the part:
 // its size, depth, corner radius, side and slot as entered, placed beside it (core
 // `besideOffset`, as Duplicate); none yet (or a named shape, an outside profile, another face):
-// the usual add defaults (DF309/DF350 stay). Pure. Doc: docs/modes/design.md#add-from-the-last-values-df367
+// the usual add defaults (DF309/DF350 stay). QoL Q7 (2026-12-12): a hole likewise starts from the
+// last hole on that face (type, fastener, purpose, fit, depth and sizes as entered), beside it.
+// Pure. Doc: docs/modes/design.md#add-from-the-last-values-df367
 import { besideOffset } from '../../../../core/design/beside'
 import { translatedQuantityDto } from '../../../../core/design/clones/clones'
+import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { OperationKind } from '../../../../core/design/part.dto'
 import type { OperationDTO } from '../../../../core/design/part.dto'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
@@ -85,4 +88,48 @@ export function seededAddArgs(
     slotWidth: src(prev.slotWidth),
     ...(prev.depth === undefined ? {} : { depth: src(prev.depth) }),
   }
+}
+
+/** The hole record's fields that are not its parameters (identity, face, position). */
+const HOLE_OWN = new Set(['id', 'kind', 'name', 'on', 'center'])
+
+/**
+ * QoL Q7: the `design.hole.add` args for a new hole seeded from the part's last hole on face `on`
+ * (undefined: the top or a floor): every parameter as entered (quantities by their source; no
+ * fastener = `null`, no chamfer = `null`, since the add's defaults would bring one), placed beside
+ * it as Duplicate places a copy; undefined without one (the add's defaults).
+ */
+export function seededHoleArgs(
+  part: Pick<DesignPart, 'dto' | 'loaded' | 'units'>,
+  on: string | undefined,
+): Record<string, unknown> | undefined {
+  const sameFace = (f: FeatureDTO) =>
+    on === undefined ? f.on === 'stock.top' || f.on.endsWith('.floor') : f.on === on
+  const prev = (part.dto.features ?? []).findLast((f) => f.kind === 'hole' && sameFace(f))
+  if (prev === undefined || part.loaded === undefined) return undefined
+  const { part: model, stock } = part.loaded
+  const owned = model.operations.filter(
+    (o) => o.owner.isSome() && o.owner.unwrap().featureId === prev.id,
+  )
+  const d = besideOffset(
+    model,
+    stock,
+    owned.map((o) => o.id),
+    part.units,
+  )
+  const center = moved(prev['center'] as [QuantityDTO, QuantityDTO], d)
+  if (center === undefined) return undefined
+  const args: Record<string, unknown> = { on: prev.on, center, fastener: null, chamfer: null }
+  for (const [key, value] of Object.entries(prev)) {
+    if (HOLE_OWN.has(key)) continue
+    if (key === 'chamfer') {
+      const c = value as { width: QuantityDTO; angle: QuantityDTO }
+      args[key] = { width: src(c.width), angle: src(c.angle) }
+    } else
+      args[key] =
+        value !== null && typeof value === 'object' && 'source' in value
+          ? src(value as QuantityDTO)
+          : value
+  }
+  return args
 }

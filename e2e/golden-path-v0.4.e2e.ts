@@ -35,11 +35,12 @@ import {
   closeDialog,
   expect,
   launchApp,
+  makeClones,
   openPartSetup,
+  revealField,
   shapeEditorWindow,
   test,
   zeroXyz,
-  revealField,
 } from './app.fixture'
 import { withoutAppVersion } from '../src/core/post/plan-export'
 
@@ -128,16 +129,6 @@ async function stubFileDialogs(
 const input = (scope: Locator, label: string) =>
   scope.getByLabel(label, { exact: true }).and(scope.locator('input'))
 
-/**
- * After an Add row menu item: the menu gives the focus back to Add row only after its exit
- * animation, and under load that came after the next field's focus, so the field's Enter reopened
- * the menu (TT6, `clones-ux`, `clones-mirror`). Wait for it before typing.
- */
-async function menuClosed(page: Page, inspector: Locator): Promise<void> {
-  await expect(page.getByRole('menu')).toHaveCount(0)
-  await expect(inspector.getByRole('button', { name: 'Add row' })).toBeFocused()
-}
-
 /** Types a value and commits it with Enter (commit + Apply, apply.md#ui), then leaves the field. */
 async function setField(scope: Locator, label: string, value: string): Promise<void> {
   const field = input(scope, label)
@@ -162,11 +153,13 @@ async function addFromMenu(page: Page, item: string): Promise<void> {
 }
 
 /** Right-clicks the navigator row named `row` and picks `item` from its menu (DF16). */
-async function fromRowMenu(page: Page, row: RegExp, item: string): Promise<void> {
+async function fromRowMenu(page: Page, row: RegExp, item: string, sub?: string): Promise<void> {
   await page
     .getByRole('navigation', { name: 'Navigator' })
     .getByRole('button', { name: row })
     .click({ button: 'right' })
+  // QoL Q4: Make Clones ▸ <start>
+  if (sub !== undefined) return makeClones(page, sub)
   await page.getByRole('menu').getByRole('menuitem', { name: item }).click()
 }
 
@@ -384,11 +377,8 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   ).toBeVisible()
 
   // ── Make Clones… grid 2 × 2 of the hole (its row menu) ───────────────────────────────────
-  await fromRowMenu(page, /^Bolt hole 1,/, 'Make Clones…')
+  await fromRowMenu(page, /^Bolt hole 1,/, 'Make Clones', 'Grid')
   await expect(inspector.getByText('New Clones')).toBeVisible()
-  await inspector.getByRole('button', { name: 'Add row' }).click()
-  await page.getByRole('menuitem', { name: 'Grid' }).click()
-  await menuClosed(page, inspector)
   await expect(inspector.getByRole('button', { name: /^Row 1: Grid/ })).toBeVisible()
   await setField(inspector, 'Columns', `${SCREWS.grid.columns}`)
   await setField(inspector, 'Rows', `${SCREWS.grid.rows}`)
@@ -443,11 +433,8 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await expect(
     navigator.getByRole('button', { name: /^Bolt hole 2, M3 counterbore/ }),
   ).toBeVisible()
-  await fromRowMenu(page, /^Bolt hole 2,/, 'Make Clones…')
+  await fromRowMenu(page, /^Bolt hole 2,/, 'Make Clones', 'Arc')
   await expect(inspector.getByText('New Clones')).toBeVisible()
-  await inspector.getByRole('button', { name: 'Add row' }).click()
-  await page.getByRole('menuitem', { name: 'Arc' }).click()
-  await menuClosed(page, inspector)
   await expect(inspector.getByRole('button', { name: /^Row 1: Arc/ })).toBeVisible()
   await setField(inspector, 'Radius', `${BOLT_CIRCLE.arc.radius}`)
   await setField(inspector, 'Centre angle', `${BOLT_CIRCLE.arc.angle}`)
@@ -495,12 +482,8 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await revealField(inspector, 'Slot width')
   await setField(inspector, 'Slot width', `${LID_TOOLS.mill.diameter}`)
   await setField(inspector, 'Tab count', '0')
-  await fromRowMenu(page, /^Profile 3/, 'Make Clones…')
+  await fromRowMenu(page, /^Profile 3/, 'Make Clones', 'Offset')
   await expect(inspector.getByText('New Clones')).toBeVisible()
-  // the draft starts without rows (DF240 CU3)
-  await inspector.getByRole('button', { name: 'Add row' }).click()
-  await page.getByRole('menuitem', { name: 'Offset' }).click()
-  await menuClosed(page, inspector)
   await expect(inspector.getByRole('button', { name: /^Row 1: Offset/ })).toBeVisible()
   await setField(inspector, 'Count', `${VENTS.offset.count}`)
   await setField(inspector, 'Step X', `${VENTS.offset.step[0]}`)
