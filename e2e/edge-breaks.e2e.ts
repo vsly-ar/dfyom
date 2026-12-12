@@ -32,13 +32,19 @@
 // selection (EB4), the copied edge nests once (EB5); a fillet with no rounding tool warns at
 // Radius and its fix opens New tool as a corner rounding end mill R 1 (shots
 // uxfix-eb-fillet-no-tool.png, uxfix-eb-new-tool.png, DFYOM_UXFIX_EB_SHOTS).
+// EB3c: on the blank, clicks pick the four vertical stock corners ("Stock · front-left corner",
+// one target, `corners` [0–3]), the Edges row reads "Stock · 4 corners"; a 1 mm top bevel all
+// round joins (another edge break); Plan shows "Chamfer 1 · 4 corners" before the bevel, generates
+// both and the simulation plays to the end; shots eb3c-3d-corners.png, eb3c-plan.png,
+// eb3c-simulation.png (DFYOM_EB3C_SHOTS).
 // Selectors are roles and accessible names.
 // Docs: docs/plans/proposal-edge-finishes.md#implementation-eb2,
 // docs/plans/proposal-edge-finishes.md#implementation-eb3, docs/conventions/ui.md#edge-break-inspector-eb2,
 // docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#implementation-eb3b,
 // docs/plans/proposal-edge-finishes.md#implementation-eb7,
 // docs/plans/proposal-edge-finishes.md#implementation-eb5, docs/conventions/ui.md#select-edges-eb4,
-// docs/plans/proposal-edge-finishes.md#implementation-eb3d
+// docs/plans/proposal-edge-finishes.md#implementation-eb3d,
+// docs/plans/proposal-edge-finishes.md#implementation-eb3c
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
@@ -50,6 +56,7 @@ const EB4_SHOTS = process.env['DFYOM_EB4_SELECT_SHOTS']
 const EB7_SHOTS = process.env['DFYOM_EB7_FILLET_SHOTS']
 const EB3D_SHOTS = process.env['DFYOM_EB3D_SIDES_SHOTS']
 const UXFIX_SHOTS = process.env['DFYOM_UXFIX_EB_SHOTS']
+const EB3C_SHOTS = process.env['DFYOM_EB3C_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -896,6 +903,150 @@ test('edge breaks DF642: a fillet with no rounding tool warns and offers the too
   if (UXFIX_SHOTS !== undefined) {
     await page.waitForTimeout(400) // the dialog's fade-in
     await page.screenshot({ path: `${UXFIX_SHOTS}/uxfix-eb-new-tool.png` })
+  }
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks EB3c: pick the vertical stock corners; Plan cuts them before a top bevel @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page, false)
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await expect(navigator.getByRole('button', { name: /^Pocket 2/ })).toBeVisible()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const canvas = viewport.locator('canvas').first()
+  const anchor = async (label: string, state: string) => {
+    let found: Anchor | undefined
+    await expect
+      .poll(async () => {
+        const raw = await canvas.getAttribute('data-pick-anchors')
+        const list = raw === null ? [] : (JSON.parse(raw) as Anchor[])
+        found = list.find((a) => a.label === label && a.state === state)
+        return found !== undefined
+      })
+      .toBe(true)
+    const box = (await canvas.boundingBox())!
+    return { x: box.x + found!.x, y: box.y + found!.y }
+  }
+  const chip = viewport.getByTestId('pick-edge-chip')
+
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /^Chamfer/ })
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+
+  for (const name of ['front-left', 'front-right', 'back-right', 'back-left']) {
+    const label = `Stock · ${name} corner`
+    if (name === 'back-left') {
+      // behind the block from the iso view: from the left
+      await viewport.focus()
+      await page.keyboard.press('Shift+Digit3')
+      await expect(viewport).toHaveAccessibleDescription(/View: Left\./)
+      await page.waitForTimeout(1000) // the camera settles
+    }
+    const at = await anchor(label, 'free')
+    await page.mouse.move(at.x, at.y)
+    await expect(chip).toHaveText(label)
+    await page.mouse.click(at.x, at.y)
+    await anchor(label, 'picked')
+  }
+  await viewport.focus()
+  await page.keyboard.press('Digit4')
+  const edges = inspector.getByRole('list', { name: 'Edges' })
+  await expect(edges.getByRole('listitem')).toHaveCount(1)
+  await expect(edges.getByText('Stock · 4 corners')).toBeVisible()
+  await expect(navigator.getByRole('button', { name: /^Chamfer 1/ })).toContainText('4 corners')
+  // the outline stays free for a bevel of its own
+  await anchor('Stock top · front', 'free')
+  if (EB3C_SHOTS !== undefined) {
+    await page.mouse.move(640, 790)
+    await page.waitForTimeout(1000) // the solid settles
+    await page.screenshot({ path: `${EB3C_SHOTS}/eb3c-3d-corners.png` })
+  }
+  await viewport.focus()
+  await page.keyboard.press('Escape')
+  await expect(canvas).not.toHaveAttribute('data-pick-anchors')
+
+  const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!
+    .id
+  // 3 × 45° corners, then a 1 mm bevel all round the top (it follows the clipped corners)
+  await bridgeCall(page, 'design.edgeBreak.update', {
+    partId,
+    featureId: 'edgeBreak1',
+    width: '3',
+  })
+  await bridgeCall(page, 'design.edgeBreak.add', {
+    partId,
+    name: 'Top bevel',
+    width: '1',
+    targets: [{ edgeOf: 'stock.top' }],
+  })
+  const { part } = await bridgeCall<{ part: { features?: object[]; operations: object[] } }>(
+    page,
+    'design.part.get',
+    { partId },
+  )
+  expect(part.features).toEqual([
+    expect.objectContaining({
+      kind: 'edgeBreak',
+      on: 'stock.top',
+      targets: [{ n: 1, edgeOf: 'stock.top', corners: [0, 1, 2, 3] }],
+    }),
+    expect.objectContaining({ kind: 'edgeBreak', name: 'Top bevel' }),
+  ])
+  expect(part.operations).toContainEqual(
+    expect.objectContaining({
+      id: 'edgeBreak1_edge1_frontLeft',
+      kind: 'pocket',
+      through: true,
+      stockCorner: { corner: 0, size: 3 },
+    }),
+  )
+
+  // ── Plan: one operation of the four corners, before the bevel; both generate ─────────────
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const start = page.getByRole('dialog', { name: 'Plan the part' })
+  await start.getByRole('button', { name: 'Create plan' }).click()
+  await expect(start).toBeHidden()
+  const corners = navigator.getByRole('button', { name: /Chamfer 1/ })
+  await expect(corners).toHaveCount(1)
+  await expect(corners).toContainText('4 corners')
+  const bevel = navigator.getByRole('button', { name: /Top bevel/ })
+  await expect(bevel).toHaveCount(1)
+  expect((await corners.boundingBox())!.y).toBeLessThan((await bevel.boundingBox())!.y)
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 120_000 })
+  if (EB3C_SHOTS !== undefined) {
+    await corners.click()
+    await page.screenshot({ path: `${EB3C_SHOTS}/eb3c-plan.png` })
+  }
+
+  // ── the simulation plays it to the end (the bevel's: after the corners) ──────────────────
+  await bevel.click()
+  await page
+    .getByRole('radiogroup', { name: 'Canvas view' })
+    .getByRole('radio', { name: 'Simulation' })
+    .click()
+  const bar = page.getByRole('group', { name: 'Simulation' })
+  await expect(bar).toHaveAttribute('data-status', 'ready', { timeout: 90_000 })
+  const time = bar.getByTestId('plan-sim-time')
+  await expect(time).toHaveText(/^0:00 \/ \d+:\d\d$/)
+  const total = ((await time.textContent()) ?? '').split(' / ')[1]!
+  await bar.getByRole('slider', { name: 'Time' }).focus()
+  await page.keyboard.press('End')
+  await expect(time).toHaveText(`${total} / ${total}`)
+  if (EB3C_SHOTS !== undefined) {
+    await page.waitForTimeout(1500) // the stock settles
+    await page.screenshot({ path: `${EB3C_SHOTS}/eb3c-simulation.png` })
   }
   expect(dfyom.rendererErrors).toEqual([])
 })

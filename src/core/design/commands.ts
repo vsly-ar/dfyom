@@ -788,7 +788,7 @@ export function settle(
   before?: readonly Operation[],
 ): AppResult<readonly Operation[]> {
   // edge breaks follow the edit first, so a target turned ineligible is no refusal (EB1)
-  const followed = followEdgeBreaks(edit, env.features ?? [], env.dto.shapes ?? [])
+  const followed = followEdgeBreaks(edit, env.features ?? [], env.dto.shapes ?? [], stock)
   if (followed.isErr()) return Err(followed.unwrapErr().withContext(where))
   const ops = followed.unwrap()
   const loadedShapes = shapesOf(ops, env.dto)
@@ -2170,7 +2170,7 @@ const operationRemove = defineCommand({
       part.operations,
     )
     const rest = part.operations.filter((_, k) => k !== index.unwrap())
-    const followed = followEdgeBreaks(rest, drop.features, loaded.unwrap().dto.shapes ?? [])
+    const followed = followEdgeBreaks(rest, drop.features, loaded.unwrap().dto.shapes ?? [], stock)
     if (followed.isErr()) return Err(followed.unwrapErr().withContext(where))
     const next = followed.unwrap()
     const refs = checkReferences(next, stock, part.planes)

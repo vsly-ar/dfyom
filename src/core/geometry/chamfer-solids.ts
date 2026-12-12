@@ -42,7 +42,7 @@ import {
   type LiftCorner,
 } from './outline'
 import { flattenLoop, type Triangulate } from './prism'
-import { sidePoint, stockEdgeLeft, stockFaceSize, stockSide } from './stock-edge'
+import { sidePoint, stockChains, stockEdgeLeft, stockFaceSize, stockSide } from './stock-edge'
 import { loopSideEnds, nearestSideEnd, SIDE_RAMP, type SideEnd } from './loop-sides'
 import { translateRegion } from './2d/place'
 import {
@@ -218,7 +218,11 @@ export function loopChamferSolids(
     const levels = loftLevels(sweep)
     // EB3b: a stock outline: one straight V-groove per chosen side
     if (op.edge.stock !== undefined) {
-      const grooves = stockGrooves(op, levels, bevel, ctx.triangulate)
+      // EB3c: across clipped corners the tool's sweep along the toolpath's chains
+      const grooves =
+        op.edge.stock.clips === undefined
+          ? stockGrooves(op, levels, bevel, ctx.triangulate)
+          : clippedStockSweeps(op, sweep, bevel)
       if (grooves.isErr()) return Err(grooves.unwrapErr())
       return Ok(
         localSolids(op.id, table, {
@@ -822,6 +826,51 @@ function stockGrooves(
     const m = loftMesh(rings, levels, label, triangulate)
     if (m.isErr()) return Err(m.unwrapErr())
     out.push(m.unwrap())
+  }
+  return Ok(out)
+}
+
+/**
+ * EB3c: the removal of a stock outline's bevel with clipped corners: the tool swept chord by chord
+ * (`chordSweep`) along the toolpath's chains at the run into the air (`stockChains`: the clips' cut
+ * or arc between the picked sides, past an unpicked neighbour on straight by the face radius +
+ * 1 mm), so the bevel follows the clipped outline and the sweeps meet in the mitres the tip turning
+ * about each corner cuts. Local frame (the face rectangle's centre).
+ */
+function clippedStockSweeps(
+  op: LoopChamferGeometry,
+  s: ChamferSweep,
+  label: number,
+): AppResult<LabelledMesh[]> {
+  const { length: L, width: W } = stockFaceSize(op)
+  const shift: Vec2 = [-L / 2, -W / 2]
+  const out: LabelledMesh[] = []
+  for (const chain of stockChains(op, LOOP_CHAMFER_RUN, s.faceRho + 1)) {
+    const pts: Vec2[] = []
+    for (const p of chain.segs) {
+      const piece: Vec2[] =
+        p.kind === 'line'
+          ? [p.from, p.to]
+          : (() => {
+              const step =
+                2 * Math.acos(Math.max(-1, 1 - CHORD_TOLERANCE / Math.max(p.radius, 1e-9)))
+              const n = Math.max(1, Math.ceil(Math.abs(p.sweep) / Math.max(step, 1e-6)))
+              return Array.from({ length: n + 1 }, (_, i): Vec2 => {
+                const a = p.start + (p.sweep * i) / n
+                return [p.center[0] + p.radius * Math.cos(a), p.center[1] + p.radius * Math.sin(a)]
+              })
+            })()
+      for (const q of piece) {
+        const at = add(q, shift)
+        if (pts.length === 0 || dist(pts.at(-1)!, at) > EPSILON) pts.push(at)
+      }
+    }
+    if (chain.closed && pts.length > 1) pts.push(pts[0]!)
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const m = chordSweep(s, pts[i]!, pts[i + 1]!, label)
+      if (m.isErr()) return Err(m.unwrapErr())
+      if (m.unwrap() !== undefined) out.push(m.unwrap()!)
+    }
   }
   return Ok(out)
 }

@@ -119,7 +119,7 @@ function settleBlock(
   before: readonly Operation[],
 ): AppResult<readonly Operation[]> {
   // edge breaks follow the placed block (one whose target it changed), before the checks (EB1)
-  const followed = followEdgeBreaks(placed, env.features ?? [], env.dto.shapes ?? [])
+  const followed = followEdgeBreaks(placed, env.features ?? [], env.dto.shapes ?? [], stock)
   if (followed.isErr()) return Err(followed.unwrapErr().withContext(where))
   const ops = followed.unwrap()
   const shapes = shapesOf(ops, env.dto)
@@ -180,7 +180,7 @@ export function placeFeature<F extends FeatureBase>(
   const issues = spec.invariants(feature)
   if (issues.length > 0) return invalid(issues, where)
   const arranged =
-    spec.arrange?.(feature, part.operations, prev, loaded.features, env.dto.shapes ?? []) ??
+    spec.arrange?.(feature, part.operations, prev, loaded.features, env.dto.shapes ?? [], stock) ??
     Ok({
       ops: part.operations,
       ...(prev === undefined
@@ -687,7 +687,7 @@ const featureRemove = defineCommand({
       new Set(ops.slice(start, end).map((o) => o.id)),
       ops,
     )
-    const followed = followEdgeBreaks(rest, drop.features, l.dto.shapes ?? [])
+    const followed = followEdgeBreaks(rest, drop.features, l.dto.shapes ?? [], l.stock)
     if (followed.isErr()) return Err(followed.unwrapErr().withContext(where))
     const next = followed.unwrap()
     const refs = checkReferences(next, l.stock, l.part.planes)

@@ -9,7 +9,13 @@ import { loadManifold } from './manifold'
 import { CHORD_TOLERANCE, type LoopChamferGeometry, type StockGeometry } from './model'
 import { nodeRegion2d } from './2d/testing/node-wasm'
 import type { SolidKernel } from './solid-port'
-import { chosenStockSides, stockEdgeCutBy, stockEdgeLeft, stretchesWhere } from './stock-edge'
+import {
+  chosenStockSides,
+  stockChains,
+  stockEdgeCutBy,
+  stockEdgeLeft,
+  stretchesWhere,
+} from './stock-edge'
 
 let kernel: SolidKernel
 const port = nodeRegion2d()
@@ -115,5 +121,54 @@ describe('stock outline removal solid (EB3b)', () => {
   it('the whole outline: w²/2 × the perimeter less four mitres', () => {
     const removed = blank() - volume(stockChamfer({}))
     expect(Math.abs(removed - (0.5 * 320 - 4 / 3))).toBeLessThan(band(320, 1) / 2)
+  })
+})
+
+describe('clipped stock corners (EB3c)', () => {
+  const clips = [0, 1, 2, 3].map((corner) => ({ corner, size: 3 }))
+  const length = (segs: ReturnType<typeof stockChains>[number]['segs']) =>
+    segs.reduce(
+      (n, x) =>
+        n +
+        (x.kind === 'line'
+          ? Math.hypot(x.to[0] - x.from[0], x.to[1] - x.from[1])
+          : Math.abs(x.sweep) * x.radius),
+      0,
+    )
+
+  it('the whole outline with four 45° clips is one closed octagon; offsets trim or round its corners', () => {
+    const op = stockChamfer({ clips })
+    const at = (o: number) => stockChains(op, o, 8)
+    expect(at(0)).toHaveLength(1)
+    expect(at(0)[0]!.closed).toBe(true)
+    const P = 2 * 94 + 2 * 54 + 4 * 3 * Math.SQRT2
+    expect(length(at(0)[0]!.segs)).toBeCloseTo(P, 9)
+    // into the material: shorter by 2 tan(π/8) per turn (8 turns of 45°); into the air: longer by
+    // the arcs, π/4 · o each
+    expect(length(at(-0.5)[0]!.segs)).toBeCloseTo(P - 0.5 * 8 * 2 * Math.tan(Math.PI / 8), 9)
+    expect(length(at(0.5)[0]!.segs)).toBeCloseTo(P + 0.5 * 2 * Math.PI, 9)
+    // the outline left: each side between its clips
+    expect(stockEdgeLeft(op).map((x) => [x.side, x.from, x.to])).toEqual([
+      [0, 3, 97],
+      [1, 3, 57],
+      [2, 3, 97],
+      [3, 3, 57],
+    ])
+  })
+
+  it('a fillet clip is an arc about its centre; a picked side runs out past an unclipped corner', () => {
+    const round = stockChamfer({ clips: [{ corner: 1, size: 4, round: true }] })
+    const ring = stockChains(round, 0, 8)[0]!.segs
+    const arc = ring.find((x) => x.kind === 'arc')!
+    expect(arc).toMatchObject({ kind: 'arc', center: [96, 4], radius: 4 })
+    // the front side alone, its right corner clipped: both ends run out into the air (the right
+    // one past the cut's start, where the corner is gone; the cut itself is the right side's)
+    const front = stockChamfer({ sides: [0], clips: [{ corner: 1, size: 3 }] })
+    const [chain] = stockChains(front, 0, 8)
+    expect(chain!.closed).toBe(false)
+    const first = chain!.segs[0]!
+    const last = chain!.segs.at(-1)!
+    expect(first.kind === 'line' && first.from).toEqual([-8, 0])
+    expect(last.kind === 'line' && last.to).toEqual([105, 0])
   })
 })

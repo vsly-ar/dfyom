@@ -207,6 +207,8 @@ export interface FeatureKindSpec<F extends FeatureBase = FeatureBase> {
     prev: F | undefined,
     features: readonly LoadedFeature[],
     shapes: readonly ShapeDTO[],
+    /** The part's stock (EB3c: a corner's setback against the stock's sides). */
+    stock?: Stock,
   ): AppResult<{ ops: readonly Operation[]; start: number; end: number }>
   /**
    * Fields a command refills from other fields (the hole's table sizes from its fastener): while a

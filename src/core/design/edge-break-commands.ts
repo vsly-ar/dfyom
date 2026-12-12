@@ -17,6 +17,7 @@ import { listedAs } from '../commands/json-schema'
 import type { CommandContext } from '../commands/context'
 import type { ProjectDoc } from '../project/document'
 import type { Quantity } from '../quantity/quantity'
+import type { Stock } from '../library/stock'
 import {
   chamferParams,
   chamferWidthOfDepth,
@@ -29,7 +30,9 @@ import {
 import { cloneCopies } from './clones/copies'
 import {
   copyFace,
+  CornersSchema,
   EDGE_BREAK_FORMS,
+  STOCK_CORNER_NAMES,
   EdgeOfSchema,
   edgeBreakSpec,
   SideCountSchema,
@@ -75,6 +78,9 @@ const params = {
           'Stock: 0-3 front, right, back, left; a loop: its element indices. Absent all',
         ),
         sideCount: SideCountSchema.optional().describe("A loop's sides: its element count"),
+        corners: CornersSchema.optional().describe(
+          'stock.top: vertical corners 0-3 FL, FR, BR, BL, cut through; no sides',
+        ),
       }),
     )
     .max(500)
@@ -124,10 +130,16 @@ function targetsOf(
       a.loops === undefined || a.loops === null ? [] : [...new Set(a.loops)].sort((x, y) => x - y)
     // EB3d: single sides of loop 0 unless a loop is given
     const loops: Option<readonly number[]> = given.length > 0 ? Some(given) : cut ? Some([0]) : None
+    // EB3c: vertical corners, each once, ascending
+    const corners: Option<readonly number[]> =
+      a.corners === undefined ? None : Some([...new Set(a.corners)].sort((x, y) => x - y))
     const sameLoop = (p: EdgeBreakTarget) =>
       p.sides.isSome() === cut && (!cut || sameLoops(p.loops, loops))
     const match = (p: EdgeBreakTarget) =>
-      !used.has(p.n) && p.edgeOf === a.edgeOf && sameSide(p.edgeSide, edgeSide)
+      !used.has(p.n) &&
+      p.edgeOf === a.edgeOf &&
+      sameSide(p.edgeSide, edgeSide) &&
+      p.corners.isSome() === corners.isSome()
     const same = prev.find((p) => match(p) && sameLoop(p)) ?? prev.find(match)
     const n = same?.n ?? next++
     used.add(n)
@@ -142,7 +154,7 @@ function targetsOf(
           : now === undefined
             ? None
             : Some(now)
-    return { n, edgeOf: a.edgeOf, loops, edgeSide, sides, sideCount }
+    return { n, edgeOf: a.edgeOf, loops, edgeSide, sides, sideCount, corners }
   })
 }
 
@@ -181,6 +193,7 @@ function targetIssues(
   prev: EdgeBreak | undefined,
   rest: readonly Operation[],
   features: readonly LoadedFeature[],
+  stock?: Stock,
 ): Issue[] {
   const issues: Issue[] = []
   const old = new Map((prev?.targets ?? []).map((t) => [t.n, t]))
@@ -195,10 +208,18 @@ function targetIssues(
       sameSide(was.edgeSide, t.edgeSide) &&
       sameLoops(was.loops, t.loops) &&
       sameLoops(was.sides, t.sides) &&
-      was.sideCount.unwrapOr(0) === t.sideCount.unwrapOr(0)
+      sameLoops(was.corners, t.corners) &&
+      was.sideCount.unwrapOr(0) === t.sideCount.unwrapOr(0) &&
+      // EB3c: a corner's setback is checked again when the sizes change
+      (t.corners.isNone() || (sameQ(prev.width, e.width) && sameQ(prev.radius, e.radius)))
     )
       return
     const at = (field: string) => ['targets', i, field]
+    // EB3c: vertical stock corners, a target of their own on the stock top
+    if (t.corners.isSome()) {
+      issues.push(...cornerIssues(e, t, i, rest, features, stock))
+      return
+    }
     // rule edgeFinished: one break per edge (another edge break, a hole's own chamfer, a chamfer);
     // EB3b: a stock outline's sides overlap as loops do
     const same = (o: {
@@ -338,6 +359,84 @@ function targetIssues(
   return issues
 }
 
+const sameQ = (a: Quantity | undefined, b: Quantity | undefined): boolean =>
+  a === undefined || b === undefined ? a === b : a.exact.equals(b.exact)
+
+/**
+ * EB3c: the refusals of a corners target (rule `edgeBreakCorners`): on `stock.top` only, without
+ * sides, loops or a groove side; on the edge break's face (`edgeBreakFace`); a setback (width, a
+ * fillet's radius) under half the stock's narrower side, so two corners of one side never meet;
+ * a corner another edge break (or this one's other target) cuts already (`edgeFinished`).
+ */
+function cornerIssues(
+  e: EdgeBreak,
+  t: EdgeBreakTarget,
+  i: number,
+  rest: readonly Operation[],
+  features: readonly LoadedFeature[],
+  stock: Stock | undefined,
+): Issue[] {
+  const at = (field: string) => ['targets', i, field]
+  const corners = t.corners.unwrap()
+  const refuse = (field: string, rule: string, message: string, params = {}): Issue[] => [
+    { path: at(field), rule, message, params: { edgeOf: t.edgeOf, ...params } },
+  ]
+  if (t.edgeOf !== 'stock.top')
+    return refuse('edgeOf', 'edgeBreakCorners', 'vertical corners are cut from stock.top')
+  if (t.sides.isSome() || t.loops.isSome() || t.edgeSide.isSome() || t.sideCount.isSome())
+    return refuse(
+      'corners',
+      'edgeBreakCorners',
+      'vertical corners are a target of their own: no sides, loops or side that stays',
+    )
+  if (e.on !== t.edgeOf)
+    return [
+      {
+        path: ['on'],
+        rule: 'edgeBreakFace',
+        message: `Stock top's corners are not on ${e.on}: one face per chamfer`,
+        params: { edgeOf: t.edgeOf, target: i, faces: [t.edgeOf] },
+      },
+    ]
+  const size = e.form === 'fillet' && e.radius !== undefined ? e.radius : e.width
+  if (stock !== undefined) {
+    const max = Math.min(stock.length.canonical, stock.width.canonical) / 2
+    if (!(size.canonical < max))
+      return [
+        {
+          path: [e.form === 'fillet' ? 'radius' : 'width'],
+          rule: 'edgeBreakCorners',
+          message: `a corner's ${e.form === 'fillet' ? 'radius' : 'width'} must be under half the stock's narrower side (${max} mm)`,
+          params: { edgeOf: t.edgeOf, target: i, max },
+        },
+      ]
+  }
+  const name = (k: number) => STOCK_CORNER_NAMES[k] ?? `corner ${k + 1}`
+  const other = rest.find(
+    (o) =>
+      o.kind === 'pocket' &&
+      o.stockCorner !== undefined &&
+      ownerOf(o) !== e.id &&
+      corners.includes(o.stockCorner.corner),
+  )
+  if (other !== undefined && other.kind === 'pocket')
+    return refuse(
+      'corners',
+      'edgeFinished',
+      `Stock top's ${name(other.stockCorner!.corner)} corner is already broken by ${breakerName(other, features)}`,
+    )
+  const twin = e.targets.findIndex(
+    (u, k) => k < i && u.corners.isSome() && u.corners.unwrap().some((c) => corners.includes(c)),
+  )
+  if (twin >= 0)
+    return refuse(
+      'corners',
+      'edgeFinished',
+      `Stock top's corners are already target ${twin + 1} of this chamfer`,
+    )
+  return []
+}
+
 /** EB7: the default names of the two forms ("Chamfer 2", "Fillet 1"). */
 const FORM_LABEL: Readonly<Record<EdgeBreakForm, string>> = { chamfer: 'Chamfer', fillet: 'Fillet' }
 
@@ -428,11 +527,11 @@ const spec: FeatureCommandSpec<typeof params, EdgeBreak> = {
    * The command's refusals, then the place: after the last target's unit (a feature's span
    * whole); a new edge break at the end, a changed one where it is unless a target is later.
    */
-  arrange(e, ops, prev, features) {
+  arrange(e, ops, prev, features, _shapes, stock) {
     const block =
       prev === undefined ? { start: ops.length, end: ops.length } : featureBlock(ops, e.id)
     const rest = [...ops.slice(0, block.start), ...ops.slice(block.end)]
-    const issues = targetIssues(e, prev, rest, features)
+    const issues = targetIssues(e, prev, rest, features, stock)
     if (issues.length > 0) return invalid(issues, 'design.edgeBreak')
     if (prev === undefined) return Ok({ ops, start: block.start, end: block.end })
     const units = spanUnits(rest, features)
@@ -474,7 +573,7 @@ export function followAllEdgeBreaks(
     const loaded = loadPart(draft as ProjectDoc, id, WHERE, true)
     if (loaded.isErr()) return loaded
     const l = loaded.unwrap()
-    const followed = followEdgeBreaks(l.part.operations, l.features, l.dto.shapes ?? [])
+    const followed = followEdgeBreaks(l.part.operations, l.features, l.dto.shapes ?? [], l.stock)
     if (followed.isErr()) return Err(followed.unwrapErr().withContext(WHERE))
     if (followed.unwrap() === l.part.operations) continue
     const settled = settle(

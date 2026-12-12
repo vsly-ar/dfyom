@@ -14,6 +14,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
 import type { PartDTO } from '../../../../core/design/part.dto'
+import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
+import { Ok } from '../../../../shared/result'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
@@ -38,6 +40,15 @@ vi.mock('../../viewport/Scene', () => ({
 vi.mock('../../viewport/ViewCube', () => ({ ViewCube: () => null }))
 
 const ui = { kind: 'ui', id: 'test' } as const
+// EB3c: a corner pocket's shape (a path) needs the 2D module (the vendored wasm)
+const fs = (
+  globalThis as unknown as {
+    process: { getBuiltinModule(id: 'node:fs'): { readFileSync(p: string): Uint8Array } }
+  }
+).process
+const port = loadRegion2dSync(
+  fs.getBuiltinModule('node:fs').readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
+).expect('the vendored 2D module loads')
 const partId = (d: Dispatcher) => Object.keys(d.doc.parts)[0]!
 
 const rect = (x: string) => ({ kind: 'rectangle', center: [x, '30'], length: '16', width: '12' })
@@ -70,9 +81,13 @@ const withEdgeBreak =
     ).unwrap()
   }
 
-async function renderDesign(setup: (d: Dispatcher) => Promise<void> = pockets) {
+async function renderDesign(
+  setup: (d: Dispatcher) => Promise<void> = pockets,
+  /** EB3c: with the 2D module (a corner pocket's path shape) */
+  withPort = false,
+) {
   const bridge = createFakeBridge()
-  const d = await designDispatcher()
+  const d = await designDispatcher('Bracket', 'mm', withPort ? { region2d: port } : {})
   const stock = await d.dispatch(
     'library.stock.add',
     {
@@ -94,7 +109,7 @@ async function renderDesign(setup: (d: Dispatcher) => Promise<void> = pockets) {
   )
   await setup(d)
   bridge.bind(d, 'p1', { file: '/p/lid.dfyom' })
-  const shell = createShell(bridge)
+  const shell = createShell(bridge, withPort ? { region2d: Promise.resolve(Ok(port)) } : undefined)
   const r = renderUi(
     <ShellProvider shell={shell}>
       <App />
@@ -335,8 +350,8 @@ describe('Pick edges (EB3)', () => {
     await user.keyboard('{Enter}')
     const menu = await screen.findByRole('menu', { name: 'Add' })
     await user.click(within(menu).getByRole('menuitem', { name: /^Chamfer/ }))
-    // three pockets' rims and the stock outline's sides (EB3b), top and bottom
-    await waitFor(() => expect(loops()).toHaveLength(3 + 8))
+    // three pockets' rims, the stock outline's sides (EB3b), top and bottom, its corners (EB3c)
+    await waitFor(() => expect(loops()).toHaveLength(3 + 8 + 4))
     // DF645: no "No edges" finding while picking them; the section is drawn from the start
     expect(within(inspector()).queryByText('No edges')).toBeNull()
     expect(within(inspector()).getByRole('img', { name: /^Section: chamfer/ })).toBeVisible()
@@ -354,7 +369,7 @@ describe('Pick edges (EB3)', () => {
     })
     await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
     await user.click(await within(inspector()).findByRole('button', { name: 'Pick edges' }))
-    await waitFor(() => expect(loops()).toHaveLength(3 + 8))
+    await waitFor(() => expect(loops()).toHaveLength(3 + 8 + 4))
     toggle(/^Stock top · front$/)
     await waitFor(() =>
       expect(edgeBreak()!['targets']).toEqual([{ n: 1, edgeOf: 'stock.top', sides: [0] }]),
@@ -369,6 +384,33 @@ describe('Pick edges (EB3)', () => {
     expect(loopNamed(/^Stock bottom · front$/).state).toBe('dimmed')
     expect(within(edges()).getByText('Stock top · front, right')).toBeVisible()
     expect(owned(part())).toMatchObject([{ kind: 'chamfer', edgeOf: 'stock.top', sides: [0, 1] }])
+  })
+
+  it('EB3c: picks two vertical stock corners; the row names them; the outline stays free', async () => {
+    const { user, edgeBreak, part } = await renderDesign(async (d) => {
+      await pockets(d)
+      ;(await d.dispatch('design.edgeBreak.add', { partId: partId(d), targets: [] }, ui)).unwrap()
+    }, true)
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Pick edges' }))
+    await waitFor(() => expect(loops()).toHaveLength(3 + 8 + 4))
+    // (with the 2D module the pockets' rims offer their sides too: `narrow`, not counted)
+    toggle(/^Stock · front-left corner$/)
+    await waitFor(() =>
+      expect(edgeBreak()!['targets']).toEqual([{ n: 1, edgeOf: 'stock.top', corners: [0] }]),
+    )
+    toggle(/^Stock · back-right corner$/)
+    await waitFor(() =>
+      expect(edgeBreak()!['targets']).toEqual([{ n: 1, edgeOf: 'stock.top', corners: [0, 2] }]),
+    )
+    expect(edgeBreak()).toMatchObject({ on: 'stock.top' })
+    await waitFor(() => expect(loopNamed(/^Stock · back-right corner$/).state).toBe('picked'))
+    expect(loopNamed(/^Stock top · front$/).state).toBe('free')
+    expect(within(edges()).getByText('Stock · front-left, back-right corners')).toBeVisible()
+    expect(owned(part())).toMatchObject([
+      { kind: 'pocket', through: true, stockCorner: { corner: 0 } },
+      { kind: 'pocket', through: true, stockCorner: { corner: 2 } },
+    ])
   })
 
   it('EB3d: picks one side of a pocket rim (Alt in the 3D view); the row names it; the whole loop replaces it', async () => {
@@ -472,8 +514,8 @@ describe('Pick edges (EB3)', () => {
     ).toEqual([])
     expect(within(edges()).getByRole('button', { name: /^Remove Line 1.* · Left$/ })).toBeVisible()
     await user.click(within(inspector()).getByRole('button', { name: 'Pick edges' }))
-    // its two walls and the stock outline's sides (EB3b)
-    await waitFor(() => expect(loops()).toHaveLength(2 + 8))
+    // its two walls, the stock outline's sides (EB3b) and its corners (EB3c)
+    await waitFor(() => expect(loops()).toHaveLength(2 + 8 + 4))
     expect(loopNamed(/Left$/).state).toBe('picked')
     toggle(/Right$/)
     await waitFor(() =>

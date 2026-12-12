@@ -21,6 +21,8 @@ import type {
   OperationPlane,
   LoopChamferTab,
   PartGeometryInput,
+  StockClip,
+  StockCornerPocket,
   StockEdgeCut,
   Shape as ShapeGeometry,
   SurfaceReference,
@@ -39,7 +41,7 @@ import { chainLength, chainPointAt } from '../geometry/2d/measure'
 import { regionLoops, reverseLoop, signedArea, type Loop } from '../geometry/2d/model'
 import type { ChamferWall } from '../geometry/wall-chamfer'
 import { loopChamferRegion, profileChain, shapeOutline } from '../geometry/outline'
-import { stockEdgeLeft } from '../geometry/stock-edge'
+import { stockCornerPoint, stockEdgeLeft } from '../geometry/stock-edge'
 import { resolveProfileTabs } from '../geometry/tab-hold'
 import type { Stock } from '../library/stock'
 import type { Region2dPort } from '../geometry/2d/port'
@@ -337,7 +339,17 @@ function operationGeometry(
       const band = bandShape(op.region.edge, op.region.width.canonical, face)
       return Ok({ ...base, region: band, ...sloped(band) })
     }
-    case 'pocket':
+    case 'pocket': {
+      // EB3c: an edge break's corner pocket knows its corner and what else cuts the outline
+      const corner: AppResult<StockCornerPocket | undefined> =
+        op.stockCorner === undefined
+          ? Ok(undefined)
+          : stockEdgeCuts(on.direction, ops, op.id, table, shapes, port, ctx.stock).map((cuts) => ({
+              corner: op.stockCorner!.corner,
+              probe: cornerProbe(localStock(on.direction, stockSize(ctx.stock)), op.stockCorner!),
+              ...(cuts.length > 0 ? { cuts } : {}),
+            }))
+      if (corner.isErr()) return Err(corner.unwrapErr())
       return shapeGeometry(op.shape, shapes, port).map((shape) => ({
         kind: 'pocket',
         id: op.id,
@@ -367,7 +379,9 @@ function operationGeometry(
         ...(op.roughing === true && op.owner.mapOr(false, (w) => w.role.endsWith('hex_roughing'))
           ? { roughingShare: HEX_ROUGHING_SHARE }
           : {}),
+        ...(corner.unwrap() === undefined ? {} : { stockCorner: corner.unwrap()! }),
       }))
+    }
     case 'drilling': {
       const base = {
         kind: 'drilling',
@@ -435,6 +449,8 @@ function operationGeometry(
               stock: {
                 ...(op.sides.isSome() ? { sides: op.sides.unwrap() } : {}),
                 ...(cuts.length > 0 ? { cuts } : {}),
+                // EB3c: the corners the part's corner pockets clip (the bevel follows them)
+                ...withClips(stockClips(on.direction, ops, table, ctx.stock)),
               },
             },
             width: op.width.canonical,
@@ -756,6 +772,8 @@ function stockEdgeCuts(
   const face = localStock(direction, stockSize(stock))
   for (const o of ops) {
     if (o.id === self) continue
+    // EB3c: a corner pocket clips the outline (`stockClips`), the bevel follows it
+    if (o.kind === 'pocket' && o.stockCorner !== undefined) continue
     const e = table.get(o.on)
     if (e.isNone() || e.unwrap().plane !== undefined) continue
     const d = e.unwrap().direction
@@ -792,6 +810,63 @@ function stockEdgeCuts(
     })
   }
   return Ok(out)
+}
+
+/**
+ * EB3c: the vertical corners of the stock face of `direction` the part's corner pockets clip (an
+ * edge break's `corners`, wherever in the design order: the finished part), in its face frame:
+ * a corner pocket on that face, or through from the opposite face (its corner mirrored).
+ */
+export function stockClips(
+  direction: Direction,
+  ops: readonly Operation[],
+  table: SurfaceTable,
+  stock: Stock,
+): StockClip[] {
+  const size = stockSize(stock)
+  const face = localStock(direction, size)
+  const out: StockClip[] = []
+  for (const o of ops) {
+    if (o.kind !== 'pocket' || o.stockCorner === undefined) continue
+    const e = table.get(o.on)
+    if (e.isNone() || e.unwrap().plane !== undefined) continue
+    const d = e.unwrap().direction
+    const same = d === direction
+    if (!same && !(d === oppositeDirection(direction) && o.through === true)) continue
+    let k = o.stockCorner.corner
+    if (!same) {
+      const from = localStock(d, size)
+      const at: Vec2 = stockCornerPoint(from.length, from.width, k)
+      const q = flipPoint(faceToFace(d, direction, size), at)
+      k = [0, 1, 2, 3].reduce((best, j) => {
+        const p = stockCornerPoint(face.length, face.width, j)
+        const b = stockCornerPoint(face.length, face.width, best)
+        return Math.hypot(p[0] - q[0], p[1] - q[1]) < Math.hypot(b[0] - q[0], b[1] - q[1])
+          ? j
+          : best
+      }, 0)
+    }
+    if (out.some((c) => c.corner === k)) continue
+    out.push({
+      corner: k,
+      size: o.stockCorner.size,
+      ...(o.stockCorner.round === true ? { round: true as const } : {}),
+    })
+  }
+  return out.sort((a, b) => a.corner - b.corner)
+}
+
+const withClips = (clips: StockClip[]): { clips?: StockClip[] } =>
+  clips.length > 0 ? { clips } : {}
+
+/** EB3c: a point of a corner's wedge (a quarter of the setback in from the corner, both ways). */
+function cornerProbe(
+  face: { readonly length: number; readonly width: number },
+  c: { readonly corner: number; readonly size: number },
+): Vec2 {
+  const p = stockCornerPoint(face.length, face.width, c.corner)
+  const d = c.size / 4
+  return [p[0] + (p[0] > face.length / 2 ? -d : d), p[1] + (p[1] > face.width / 2 ? -d : d)]
 }
 
 /**

@@ -15,6 +15,7 @@ import { expandEdgeBreak, type CopyContext, type EdgeBreak } from './edge-break'
 import { featureBlock, materialize, type LoadedFeature } from './feature'
 import { operationToDTO, type Operation } from './operation'
 import type { ShapeDTO } from './shape.dto'
+import type { Stock } from '../library/stock'
 
 const isEdgeBreak = (lf: LoadedFeature): boolean => lf.spec.kind === 'edgeBreak'
 
@@ -27,6 +28,8 @@ export function followEdgeBreaks(
   ops: readonly Operation[],
   features: readonly LoadedFeature[],
   shapes: readonly ShapeDTO[] = [],
+  /** EB3c: the stock (corner pockets sit on its corners); absent: no corner pocket. */
+  stock?: Stock,
 ): AppResult<readonly Operation[]> {
   const breaks = features.filter(isEdgeBreak)
   if (breaks.length === 0) return Ok(ops)
@@ -43,7 +46,7 @@ export function followEdgeBreaks(
     const e = lf.feature as EdgeBreak
     const { start, end } = featureBlock(next, e.id)
     const prev = next.slice(start, end)
-    const expanded = expandEdgeBreak(e, next.slice(0, start), copies)
+    const expanded = expandEdgeBreak(e, next.slice(0, start), copies, stock)
     const owned = materialize(e, expanded, prev, e.name, true)
     if (owned.isErr()) return owned
     const fresh = owned.unwrap()
