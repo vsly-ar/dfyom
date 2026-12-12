@@ -1,12 +1,14 @@
 // Stock placement in the real app (hardening DF198 SP4) on the virtual machine: a 288 mm board on
 // 300 mm of X travel. Plan: the setup inspector's On the machine places it at X 22.8 (the readout
 // says the right 10.8 mm is out of reach). Run: home, set X/Y zero at the stock corner: the
-// placement follows the zero (DF620, "Stock moved"); Undo brings the typed X 22.8 back and the
+// placement follows the zero (DF620, "Placement moved"); Undo brings the typed X 22.8 back and the
 // Position panel shows the 7.2 mm difference from the plan, "Save as the setup's placement" stores
 // it: the placement equals G54 − travelMin, as `run.status.get { planId, setupId }.stockCorner`
 // says. DF621: X zero 10 mm before the travel's right end moves the stock there, the toolpaths are
-// generated again and "Cut past the X reach" shows before Start. Back in Plan, Take from Run is
-// offered.
+// generated again and "Cut past the X reach" shows before Start; DF638: ⌘Z takes the move and its
+// chip back; DF639: a zero set at the corner from outside the DRO: Start run? names the cause by
+// title, the outline "Unknown", and "Use the current zero" stores the corner and checks again.
+// Back in Plan, Take from Run is offered.
 // Windows stay hidden (fixture). With DFYOM_SP4_SHOTS=<dir>: screenshots of both there.
 // Doc: docs/modes/stock-placement.md#ui-sketch, #slices
 import type { Page } from '@playwright/test'
@@ -142,7 +144,7 @@ test('stock placement (DF198 SP4, DF620): typed in Plan, follows the zero in Run
   // DF620: the placement followed the zero (one move over both axes, or two under load: one chip
   // either way, DF627); both axes moved before Undo, which then goes back before both
   await expect.poll(async () => (await plan()).setups[0]!.placement).toEqual({ x: 30, y: 50 })
-  await expect(line.getByText('Stock moved')).toBeVisible()
+  await expect(line.getByText('Placement moved')).toBeVisible()
   await expect(line.getByText('Placement matches')).toBeVisible()
   // Undo: the typed X 22.8 again, Y anywhere: the comparison and the save as before
   await line.getByRole('button', { name: 'Undo' }).click()
@@ -175,15 +177,46 @@ test('stock placement (DF198 SP4, DF620): typed in Plan, follows the zero in Run
   await dro.getByRole('button', { name: 'Set X zero' }).click()
   await expect.poll(async () => (await plan()).setups[0]!.placement).toEqual({ x: 290, y: 50 })
   await expect(line.getByText('Cut past the X reach')).toBeVisible({ timeout: 30_000 })
+  await expect(line.getByText('Placement moved')).toBeVisible()
   await shot(page, 'df621-run')
-  // back to the corner for Plan's readout below
+  // DF638: ⌘Z (not the chip's Undo) takes the move back, and the chip with it
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(async () => (await plan()).setups[0]!.placement).toEqual({ x: 30, y: 50 })
+  await expect(line.getByText('Placement moved')).toHaveCount(0)
+  await expect(line.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  await shot(page, 'df638-after-undo')
+  // the zero again: the placement follows again
+  await dro.getByRole('button', { name: 'Set X zero' }).click()
+  await expect.poll(async () => (await plan()).setups[0]!.placement).toEqual({ x: 290, y: 50 })
+
+  // ── DF639: the zero back at the corner from outside the DRO (an agent): Start run? says the
+  // cause and offers the current zero as the placement ──────────────────────────────────────
   await call(page, 'run.machine.jog', { to: [-270, -250, -40], feed: 5000 })
   await expect
     .poll(async () => (await call<{ mpos: number[] }>(page, 'run.status.get')).mpos)
     .toEqual([-270, -250, -40])
   await idle()
-  await dro.getByRole('button', { name: 'Set X zero' }).click()
+  await call(page, 'run.workZero.set', { axes: ['x', 'y'], values: [0, 0, 0] })
+  await expect(line.getByText('X off by 260.000 mm')).toBeVisible()
+  await runInspector.getByRole('button', { name: 'Start run' }).click()
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const placementRow = preflight.locator('[data-preflight-placement]')
+  await expect(placementRow).toContainText('X off by 260.000 mm')
+  await expect(preflight.locator('[data-outline-row]')).toContainText('Unknown', {
+    timeout: 30_000,
+  })
+  await expect(preflight.getByText(/do not fit this operation/)).toHaveCount(0)
+  await shot(page, 'df639-preflight')
+  await preflight.getByRole('button', { name: 'Use the current zero' }).click()
   await expect.poll(async () => (await plan()).setups[0]!.placement).toEqual({ x: 30, y: 50 })
+  await expect(placementRow).toHaveCount(0)
+  // checked again at the new placement (the 288 mm board still overhangs X 270 by its facing)
+  await expect(preflight.getByRole('alert').filter({ hasText: 'placed at X 30 ' })).toBeVisible({
+    timeout: 30_000,
+  })
+  await shot(page, 'df639-preflight-fixed')
+  await preflight.getByRole('button', { name: 'Cancel' }).click()
+  await expect(preflight).toHaveCount(0)
 
   // ── Plan: Take from Run is offered for this setup ─────────────────────────────────────────
   await page.getByRole('radio', { name: 'Plan' }).click()

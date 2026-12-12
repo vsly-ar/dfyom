@@ -31,7 +31,7 @@ import {
 import type { RunStatus } from '../../../../core/run/service'
 import { lengthSource } from '../../messages/dfm'
 import { runMessages, runTip } from '../../messages/run'
-import { Button, Dialog, Field, FieldInput, Icon, SegmentedControl } from '../../ui'
+import { Button, Dialog, Field, FieldInput, Icon, LabelInfo, SegmentedControl } from '../../ui'
 import { follow } from './CheckAlignmentDialog'
 import { currentStep, parseGoToField, wcoOf } from './GoToDialog'
 import { useJogControls, useMachineJog } from './JogPad'
@@ -75,6 +75,7 @@ export function traceGate(s: RunStatus): string | null {
 /**
  * The pre-flight's "Outline" row (a `dt`/`dd` pair of its facts): the hint at the default height
  * and "Trace outline…", enabled once the check returned an outline with cuts and `gate` is null.
+ * Hardening DF639: a refused check leaves the outline unknown: "Unknown", why under its (i).
  */
 export function OutlineRow({
   check,
@@ -113,6 +114,21 @@ export function OutlineRow({
         : empty
           ? p.outlineNone
           : traceGate(status)
+  if (check?.state === 'failed')
+    return (
+      <>
+        <dt>{p.outline}</dt>
+        <dd data-outline-row="">
+          <LabelInfo
+            as="span"
+            label={runMessages.about(p.outline)}
+            info={runTip('traceOutline', p.outlineFailed)}
+          >
+            {p.outlineUnknown}
+          </LabelInfo>
+        </dd>
+      </>
+    )
   return (
     <>
       <dt>{p.outline}</dt>

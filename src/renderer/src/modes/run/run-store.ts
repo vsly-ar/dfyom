@@ -704,7 +704,7 @@ export interface RunState {
    * Doc: docs/modes/stock-placement.md#the-stock-follows-the-zero-df620
    */
   readonly zeroed: ZeroedXY | undefined
-  /** DF620: the placement the last zero moved: the chip "Stock moved" and its Undo. */
+  /** DF620: the placement the last zero moved: the chip "Placement moved" and its Undo (DF638: gone once the placement changes otherwise, ⌘Z included). */
   readonly stockMoved: StockMoved | undefined
   setStockMoved(moved: StockMoved | undefined): void
   /** v0.5 RV5: the plan setup the virtual machine's stock was laid for, in this connection. */

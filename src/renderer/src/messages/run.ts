@@ -2053,14 +2053,24 @@ export const runMessages = {
       at: "The stock's zero corner on the machine, measured from the travel's left and front ends, against the setup's planned placement.",
       notEditable: 'The plan is not editable: the comparison only.',
       tileCopy: "A tile copy follows tile 1's placement: save it on tile 1.",
+      /** DF639: Start run?'s Placement row's (i). */
+      preflight:
+        "The setup's planned placement and the stock corner at this work zero disagree. The plan checks the reach and the travel at the placement: use the current zero to check them where the stock is.",
       /** DF620: the chip after X/Y zero moved the placement. */
       moved: (axes: string) =>
-        `Setting ${axes} zero moved the setup's stock placement in the plan to this corner; the toolpaths and plan checks were updated, so a cut past the travel shows here before Start.`,
+        `Setting ${axes} zero moved the setup's stock placement in the plan to this corner (the stock itself stays where it is); the toolpaths and plan checks were updated, so a cut past the travel shows here before Start.`,
     },
-    /** DF620: the placement followed the zero (chip, Undo restores the previous placement). */
-    movedShort: 'Stock moved',
+    /**
+     * DF620: the placement followed the zero (chip, Undo restores the previous placement).
+     * DF638: the plan's placement, not the stock (in a simulation the laid stock stays put).
+     */
+    movedShort: 'Placement moved',
     undoMove: 'Undo',
     undoMoveLine: 'Restore the previous placement',
+    /** DF639: Start run?'s row while the setup's placement and the zero disagree. */
+    preflightRow: 'Placement',
+    useZero: 'Use the current zero',
+    useZeroLine: "Save the stock corner at this zero as the setup's placement",
   },
 
   /**
@@ -2622,6 +2632,8 @@ export const runMessages = {
     outlineNone: 'The program has no cutting moves.',
     outlineWait: 'After the soft-limit check.',
     outlineFailed: 'The check failed, so the outline is unknown.',
+    /** DF639: the row's label when the check failed (`outlineFailed` under its (i)). */
+    outlineUnknown: 'Unknown',
     notFinalized: 'A real machine runs only finalized plans. Finalize the plan in Plan mode first.',
     /** DF143: "Finalize and start" (docs/modes/run-machine.md#pre-flight-on-a-real-machine). */
     finalizeOffer:

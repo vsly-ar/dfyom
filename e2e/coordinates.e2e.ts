@@ -2,8 +2,10 @@
 // the main toolbar's Coordinates turns the tool on; the stock top under the pointer reads its work
 // coordinates live (Z 0 on the top of a Top setup zeroed there); clicks pin two points, a click on
 // a label copies its reading, Delete removes the selected pin, Clear pins the rest; a pin made in
-// Plan reads the part frame in Design; Escape ends the tool. With DFYOM_COORD_SHOTS=<dir> it writes
-// the review captures (coord-plan.png, coord-design.png).
+// Plan reads the part frame in Design; Escape ends the tool. DF637: Run on the simulated machine,
+// connected and homed: the simulated stock and the bed read Work and Machine lines, pin and copy.
+// With DFYOM_COORD_SHOTS=<dir> it writes the review captures (coord-plan.png, coord-design.png,
+// coord-run.png).
 // Doc: docs/conventions/ui.md#coordinates-df616df619
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -170,5 +172,87 @@ test('DF616: Plan reads work coordinates, pins, copies, removes; a pin reads the
   await page.keyboard.press('Escape')
   await expect(view).not.toHaveAttribute('data-coordinates')
   await expect(tools).toHaveAttribute('aria-pressed', 'false')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('DF637: Run on the simulated machine reads Work and Machine, pins and copies @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await holePlan(page)
+
+  // Run: the virtual machine at Max, connected and homed (the simulated stock is laid)
+  await page.keyboard.press('ControlOrMeta+3')
+  await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: 'Max' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(page.getByRole('group', { name: 'Machine' }).getByText('Idle')).toBeVisible({
+    timeout: 60_000,
+  })
+  const view = page.getByRole('region', { name: '3D viewport' })
+  await expect(view).toContainText('Simulated stock shown as cut', { timeout: 30_000 })
+
+  const tools = page.getByRole('banner').getByRole('button', { name: 'Coordinates' })
+  await tools.click()
+  await expect(view).toHaveAttribute('data-coordinates', 'work')
+  await expect(view.getByTestId('coord-banner')).toHaveText('Click to pin a point · Esc ends')
+  // the view frames the simulated stock: its middle is under the canvas's middle
+  await page.waitForTimeout(1200)
+  const canvas = (await view.getByTestId('viewport-canvas').boundingBox())!
+  const cx = canvas.x + canvas.width / 2
+  const cy = canvas.y + canvas.height / 2
+
+  // ── hover: the Work line and the muted Machine line ──────────────────────────────────────
+  await page.mouse.move(cx - 20, cy + 10)
+  await page.mouse.move(cx, cy)
+  const readout = view.getByTestId('coord-readout')
+  await expect(readout).toContainText('Work · mm')
+  await expect(readout.getByTestId('coord-machine')).toContainText('Machine')
+  const work = values((await readout.getByTestId('coord-text').textContent())!)
+  const machine = values((await readout.getByTestId('coord-machine').textContent())!)
+  expect(work).toHaveLength(3)
+  expect(machine).toHaveLength(3)
+  // homed at the travel's top right back corner: machine coordinates lie inside the travel
+  for (const [i, v] of machine.entries()) {
+    expect(v).toBeLessThanOrEqual(0.001)
+    expect(v).toBeGreaterThanOrEqual(i === 2 ? -100 : -800)
+  }
+
+  // ── a pin, then a copy of its reading ────────────────────────────────────────────────────
+  await page.mouse.click(cx, cy)
+  const pins = view.getByTestId('coord-pin')
+  await expect(pins).toHaveCount(1)
+  await expect(pins.nth(0)).toContainText('Work · mm')
+  await expect(pins.nth(0).getByTestId('coord-machine')).toBeVisible()
+  const pinned = (await pins.nth(0).getByTestId('coord-text').textContent())!
+  values(pinned).forEach((v, i) => expect(Math.abs(v - work[i]!)).toBeLessThan(0.2))
+  if (SHOTS !== undefined) {
+    await page.mouse.move(cx + canvas.width / 6, cy - canvas.height / 10)
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${SHOTS}/coord-run.png` })
+  }
+  await pins.nth(0).getByRole('button').click()
+  const note = view.getByTestId('coord-note')
+  await expect(note).toHaveText(/^(Copied X|Could not copy)/)
+  if ((await note.textContent())!.startsWith('Copied')) {
+    const copied = await dfyom.app.evaluate(({ clipboard }) => clipboard.readText())
+    expect(copied).toBe(pinned.replaceAll('−', '-'))
+  }
+
+  // ── beside the stock: the bed reads too ──────────────────────────────────────────────────
+  await page.mouse.move(canvas.x + 60, canvas.y + canvas.height - 60)
+  await expect(readout).toContainText('Work · mm')
+
+  await view.focus()
+  await page.keyboard.press('Escape')
+  await expect(view).not.toHaveAttribute('data-coordinates')
+  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

@@ -86,7 +86,7 @@ import { toolShapeOf } from '../../../../core/library/tool-shape'
 import { itemClearances } from '../../../../core/run/jog-guard'
 import { GAP_TOLERANCE } from '../../../../core/plan/workholding/check'
 import { useSimStock, useSimStockStore } from './sim-stock-store'
-import { atCorner } from './sim-zero'
+import { simFrameKey } from './sim-zero'
 import { simStockBox } from '../../viewport/sim-surface'
 import { simDesignTexture } from '../../viewport/sim-colours'
 
@@ -575,12 +575,8 @@ export function useRunScene(mode: AppMode): RunScene | null {
     ],
   )
   const simTarget = simHeader?.workZero
-  const simFrame =
-    simBox === undefined
-      ? undefined
-      : simTarget !== undefined && atCorner(status.workZero, simTarget)
-        ? 'corner'
-        : 'laid'
+  // DF638: each new G54 frames the stock again (it moved in the work frame)
+  const simFrame = simBox === undefined ? undefined : simFrameKey(status.workZero, simTarget)
   const findings = simulated?.findings
   const simFindings = useMemo(
     () =>
