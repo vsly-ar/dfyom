@@ -251,10 +251,14 @@ export function liveSource(dto: QuantityDTO | undefined, mm: number): string {
   return dragSource(dto, mm, 0.01)
 }
 
-/** The 1-2-5 step at or above `x` (> 0). */
+/**
+ * The 1-2-5 step at or above `x` (> 0). DF667: `10 ** -4` and `Math.log10` may be an ulp off on
+ * some platforms (Linux CI made 1e-4 a 2e-4 step), so a power of ten and the mantissa compare
+ * with a tolerance.
+ */
 export function niceStep(x: number): number {
-  const e = 10 ** Math.floor(Math.log10(x))
-  const m = x / e
+  const e = 10 ** Math.floor(Math.log10(x) + 1e-9)
+  const m = x / e - 1e-9
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e
 }
 

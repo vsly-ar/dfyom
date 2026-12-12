@@ -115,8 +115,9 @@ const setupOps = (page: Page, setup: string) =>
 test('v0.2 golden path through the UI: reference, faces, setups, export and run per setup, reopen @import @design @plan @run @library', async ({
   dfyom,
 }) => {
-  // a long multi-step UI flow: design, plan, three exports and three runs, a relaunch
-  test.setTimeout(180_000)
+  // a long multi-step UI flow: design, plan, three exports and three runs, a relaunch; DF667:
+  // 1.9–3.1 min on CI (run 48982269561 was at the relaunch at 180 s), the budget of v0.3 and v0.4
+  test.setTimeout(300_000)
   const files = { stl: STL, project: join(dfyom.dataDir, 'Enclosure.dfyom'), dir: dfyom.dataDir }
   await stubFileDialogs(dfyom.app, files)
   const page = await dfyom.app.firstWindow()

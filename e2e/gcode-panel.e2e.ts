@@ -181,7 +181,7 @@ async function headerLine(panel: Locator): Promise<number> {
 test('run: the gCode panel follows the executing line and stops following on a scroll (DF84) @run', async ({
   dfyom,
 }) => {
-  test.setTimeout(180_000)
+  test.setTimeout(240_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   if (RENDERS || SHOTS !== undefined) await page.setViewportSize({ width: 1280, height: 800 })
@@ -295,6 +295,9 @@ test('run: the gCode panel follows the executing line and stops following on a s
       { timeout: 60_000 },
     )
     .toBeGreaterThan(30)
+  // DF667: the checks below at 2×, so the run outlasts them (at 10× its 399 lines, ≈ 40 s, ran
+  // out before the scroll check on CI, run 48982269561); 100× again for the rest
+  await bridgeCall(page, 'run.timeScale.set', { scale: 2 })
   // the highlighted line advances and the list follows it: it stays in view, scrolled down
   await expect.poll(() => executingLine(list), { timeout: 30_000 }).toBeGreaterThan(first + 20)
   await expect.poll(scrolled).toBeGreaterThan(0)
@@ -380,6 +383,7 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await follow.click()
   await expect(follow).toHaveAttribute('aria-pressed', 'true')
   await expect(list.locator('[aria-current="step"]')).toBeInViewport()
+  await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
 
   const complete = page.getByText(/^Run complete: \d+ lines in/)
   for (;;) {

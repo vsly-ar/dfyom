@@ -177,6 +177,9 @@ test('UX audit batch 3: Library first run, engraving, plane names, undo toast, s
   await call('project.apply', {})
 
   // ── Plan: the fold portion by its plane's name (DF352) ─────────────────────────────────────
+  // DF658: Add › item left focus in its first field, which takes a synthetic Cmd/Ctrl+2 as
+  // typing (the native menu's accelerator switches modes in the app)
+  await page.locator(':focus').blur()
   await page.keyboard.press('ControlOrMeta+2')
   await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
   await page

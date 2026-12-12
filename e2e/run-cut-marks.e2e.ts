@@ -206,7 +206,7 @@ test('run: a run to the end marks its operations already cut, by run; an edit sh
 })
 
 test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (DF226 RO6) @run', async () => {
-  test.setTimeout(300_000)
+  test.setTimeout(420_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
   process.env['DFYOM_TEST_VIRTUAL_CUT_MARKS'] = '1'
   const { app, rendererErrors } = await launchApp(dataDir).finally(() => {
@@ -245,6 +245,11 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
     const scale = (s: number) => ({ name: 'run.timeScale.set', args: { scale: s } })
     await atProgress(page, 'Pocket 1 · Clearing', 0.8, [scale(10)])
     await atProgress(page, 'Pocket 1 · Clearing', 0.97, [scale(1)])
+    // DF667: the walls at a 25 % feed (≈ 90 s): at 100 % the last 7 % (≈ 1.5 s) ran out before
+    // the hold from a late status push on CI (runs 48969551505, 48982269561: 100 %)
+    await atProgress(page, 'Pocket 1 · Walls', 0, [
+      { name: 'run.override.set', args: { feed: 25 } },
+    ])
     const held = await atProgress(page, 'Pocket 1 · Walls', 0.93, [
       { name: 'job.pause', args: 'job' },
     ])

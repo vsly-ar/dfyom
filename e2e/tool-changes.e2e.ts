@@ -433,9 +433,9 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
     await waits().getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByRole('dialog', { name: title })).toBeHidden()
   }
-  // DF206: the steps as cards, the important part bold
+  // DF206: the steps as cards, the important part bold; DF635: labels, not sentences
   await expect(change.getByRole('list', { name: 'Steps' })).toContainText(
-    /Touch off the new tool on Facing 2 floor, 0\.50 below the stock top at X\S+ Y\S+ and set Z zero there\./,
+    /Touch off the new tool · on Facing 2 floor, 0\.50 below the stock top at X\S+ Y\S+ · set Z zero/,
   )
   // the run scene shows the surface's spot; the program's rapid already put the tool over it
   await expect(page.locator('[data-zref-spot]')).toBeAttached()

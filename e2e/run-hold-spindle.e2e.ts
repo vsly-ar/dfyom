@@ -184,7 +184,10 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', a
     await page.mouse.move(0, 0)
   }
 
-  // Resume: the spindle turns again, then the cut goes on
+  // Resume: the spindle turns again, then the cut goes on. DF667: at 1×, so the program's rest
+  // outlasts the checks (at 10× it ran out before the Spindle tab read the rpm on CI, run
+  // 48982269561: "Ready", "Spindle: Off")
+  await bridgeCall(page, 'run.timeScale.set', { scale: 1 })
   await machine.getByRole('button', { name: 'Resume' }).click()
   await expect
     .poll(

@@ -323,10 +323,17 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   // "Start run" takes the focus once the check passes, unless the user moved it (ui.md)
   const startRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
+  // DF671: a check again (the work zero or the setup's placement changed after the open) disables
+  // Start for a moment: the browser drops its focus and the focus trap puts it on the dialog
+  // itself; once the check passes again Start takes it back
+  const startLostFocus = useRef(false)
   useEffect(() => {
+    if (!startable) return
     const active = document.activeElement
-    if (startable && (active === cancelRef.current || active === document.body))
-      startRef.current?.focus()
+    const dialog = startRef.current?.closest('[role="dialog"]')
+    const lost = startLostFocus.current && (active === document.body || active === dialog)
+    startLostFocus.current = false
+    if (lost || active === cancelRef.current || active === document.body) startRef.current?.focus()
   }, [startable])
   return (
     <Dialog
@@ -358,6 +365,10 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
               variant="primary"
               icon={<Icon name="run" />}
               disabled={!startable}
+              onBlur={(e) => {
+                if (e.relatedTarget === null && e.currentTarget.disabled)
+                  startLostFocus.current = true
+              }}
               {...(startable
                 ? { autoFocus: true }
                 : gate === null
