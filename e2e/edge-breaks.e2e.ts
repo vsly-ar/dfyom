@@ -19,10 +19,15 @@
 // Shift-click takes it out again, Chamfer makes one edge break of the two rims and selects it;
 // E again, the outline, Add to ▸ Chamfer 1; shots eb4-hover.png, eb4-selected.png,
 // eb4-inspector.png, eb4-several-faces.png, eb4-add-to.png (DFYOM_EB4_SELECT_SHOTS).
+// EB7: a corner rounding end mill R 2 typed into the Library; the outline's row menu › Fillet,
+// renamed "Top rounds", Radius 2 (the round section, no Width); Plan cuts it with that tool and its
+// toolpath generates; shots eb7-library-form.png, eb7-inspector.png, eb7-3d-round.png,
+// eb7-plan-row.png (DFYOM_EB7_FILLET_SHOTS).
 // Selectors are roles and accessible names.
 // Docs: docs/plans/proposal-edge-finishes.md#implementation-eb2,
 // docs/plans/proposal-edge-finishes.md#implementation-eb3, docs/conventions/ui.md#edge-break-inspector-eb2,
 // docs/conventions/ui.md#pick-edges-eb3, docs/plans/proposal-edge-finishes.md#implementation-eb3b,
+// docs/plans/proposal-edge-finishes.md#implementation-eb7,
 // docs/plans/proposal-edge-finishes.md#implementation-eb5, docs/conventions/ui.md#select-edges-eb4
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -32,6 +37,7 @@ const SHOTS = process.env['DFYOM_EB2_SHOTS']
 const EB3B_SHOTS = process.env['DFYOM_EB3B_SHOTS']
 const EB5_SHOTS = process.env['DFYOM_EB5_SHOTS']
 const EB4_SHOTS = process.env['DFYOM_EB4_SELECT_SHOTS']
+const EB7_SHOTS = process.env['DFYOM_EB7_FILLET_SHOTS']
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -612,5 +618,121 @@ test('edge breaks EB4: select edges first, then Chamfer and Add to @design', asy
       ],
     }),
   ])
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('edge breaks EB7: "Top rounds" R 2 on the outline with a library corner rounding end mill @design', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page)
+
+  // ── the Library: a new corner rounding end mill R 2, pilot Ø 6 ────────────────────────────
+  const opened = dfyom.app.waitForEvent('window')
+  await page.getByRole('button', { name: 'Library', exact: true }).click()
+  const lib = await opened
+  await lib.waitForLoadState('domcontentloaded')
+  await lib.setViewportSize({ width: 1100, height: 760 })
+  await lib.getByRole('button', { name: 'New tool' }).click()
+  const editor = lib.getByRole('region', { name: 'Item editor' })
+  await editor.getByRole('combobox', { name: 'Type' }).click()
+  await lib.getByRole('option', { name: 'Corner rounding end mill' }).click()
+  const field = (label: string) =>
+    editor.getByLabel(label, { exact: true }).and(editor.locator('input'))
+  for (const [label, value] of [
+    ['Diameter', '16'],
+    ['Radius', '2'],
+    ['Pilot diameter', '6'],
+    ['Flute length', '10'],
+  ] as const) {
+    await field(label).fill(value)
+    await field(label).press('Enter')
+  }
+  await editor.getByRole('textbox', { name: 'Name' }).fill('Round-over R2')
+  await field('Radius').focus()
+  await expect(editor.getByRole('img', { name: 'Tool drawing: RE highlighted' })).toBeVisible()
+  await editor.getByRole('button', { name: 'Save' }).click()
+  const grid = lib.getByRole('grid', { name: 'Tools' })
+  await expect(grid.getByRole('row', { name: /Round-over R2/ })).toBeVisible()
+  await expect(grid.getByRole('row', { name: /Unsaved/ })).toHaveCount(0)
+  if (EB7_SHOTS !== undefined) {
+    // no adjust panel or tooltip over the form
+    await lib.evaluate(() =>
+      (
+        globalThis as unknown as { document: { activeElement: { blur?: () => void } | null } }
+      ).document.activeElement?.blur?.(),
+    )
+    await lib.mouse.move(300, 600)
+    await expect(lib.getByRole('tooltip')).toHaveCount(0)
+    await lib.screenshot({ path: `${EB7_SHOTS}/eb7-library-form.png` })
+  }
+  await lib.close()
+
+  // ── Design: the outline's row menu › Fillet, named "Top rounds", R 2 ─────────────────────
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toBeVisible()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator.getByRole('button', { name: /^Profile 1/ }).click({ button: 'right' })
+  await page
+    .getByRole('menu', { name: 'Actions for Profile 1' })
+    .getByRole('menuitem', { name: 'Fillet' })
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Fillet 1' })).toBeVisible()
+  await expect(
+    inspector.getByRole('radiogroup', { name: 'Form' }).getByRole('radio', { name: 'Fillet' }),
+  ).toBeChecked()
+  const name = inspector.getByRole('textbox', { name: 'Name' })
+  await name.fill('Top rounds')
+  await name.press('Enter')
+  await expect(inspector.getByRole('heading', { name: 'Top rounds' })).toBeVisible()
+  const radius = inspector.getByLabel('Radius', { exact: true }).and(inspector.locator('input'))
+  await radius.fill('2')
+  await radius.press('Enter')
+  await expect(inspector.getByRole('img', { name: /^Section: fillet R 2 mm/ })).toBeVisible()
+  await expect(inspector.getByLabel('Width', { exact: true })).toHaveCount(0)
+  await expect(navigator.getByRole('button', { name: /^Top rounds/ })).toBeVisible()
+  if (EB7_SHOTS !== undefined) {
+    await page.mouse.move(600, 790)
+    await page.screenshot({ path: `${EB7_SHOTS}/eb7-inspector.png` })
+    await inspector.screenshot({ path: `${EB7_SHOTS}/eb7-inspector-panel.png` })
+    // the round in the 3D view, close up on a corner of the outline
+    // (the toward-the-cursor zoom: the outline's front right corner, Top rounds still selected)
+    const viewport = page.getByRole('region', { name: '3D viewport' })
+    await page.mouse.move(668, 568)
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -200)
+    await page.waitForTimeout(600)
+    await viewport.screenshot({ path: `${EB7_SHOTS}/eb7-3d-round.png` })
+  }
+
+  // ── Plan: the "Fillet" pass of Top rounds with the corner rounding end mill, generated ─────
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  const start = page.getByRole('dialog', { name: 'Plan the part' })
+  await start.getByRole('button', { name: 'Create plan' }).click()
+  await expect(start).toBeHidden()
+  const row = navigator.getByRole('button', { name: /Top rounds/ })
+  await expect(row).toHaveCount(1)
+  await navigator.getByRole('button', { name: 'Generate toolpaths' }).click()
+  await expect(navigator.getByText('All toolpaths up to date')).toBeVisible({ timeout: 90_000 })
+  await row.click()
+  if (EB7_SHOTS !== undefined) await page.screenshot({ path: `${EB7_SHOTS}/eb7-plan-row.png` })
+
+  const { plans } = await bridgeCall<{ plans: { id: string }[] }>(page, 'plan.list')
+  const { plan } = await bridgeCall<{
+    plan: {
+      snapshots: { id: string; values?: { name?: string; type?: string } }[]
+      setups: { operations: { id: string; tool?: string; designOperationIds: string[] }[] }[]
+    }
+  }>(page, 'plan.get', { planId: plans[0]!.id })
+  const op = plan.setups
+    .flatMap((s) => s.operations)
+    .find((o) => o.designOperationIds.includes('edgeBreak1_edge1'))!
+  expect(plan.snapshots.find((x) => x.id === op.tool)?.values).toMatchObject({
+    name: 'Round-over R2',
+    type: 'cornerRoundingMill',
+  })
   expect(dfyom.rendererErrors).toEqual([])
 })

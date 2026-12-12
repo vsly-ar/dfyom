@@ -149,6 +149,8 @@ export function chamferRequest(
                   direction: 'climb',
                   ...bevelStrategy(input.bevelRough),
                   ...(keepOut === undefined ? {} : { keepOut: keepOut.zones }),
+                  // EB7: a fillet's ball end mill rings, stepped by the pass's scallop
+                  ...(s.scallop === undefined ? {} : { scallop: s.scallop }),
                 },
               },
             ],

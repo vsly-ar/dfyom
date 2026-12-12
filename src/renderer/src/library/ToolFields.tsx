@@ -226,12 +226,24 @@ export function ToolFields({
         </Field>
       </Focusable>
       {tapered ? taperedFields : quantity('diameter', 'length', 'diameter')}
-      {values.type === 'bullNoseEndMill' || rounding
-        ? quantity('cornerRadius', 'length', 'corner')
+      {values.type === 'bullNoseEndMill' ? quantity('cornerRadius', 'length', 'corner') : null}
+      {/* EB7: a corner rounding end mill's radius and pilot */}
+      {rounding
+        ? quantity('cornerRadius', 'length', 'corner', {
+            label: m.roundingRadius,
+            info: tips.roundingRadius,
+          })
+        : null}
+      {rounding
+        ? quantity('tipDiameter', 'length', 'tipDiameter', {
+            optional: true,
+            label: m.pilot,
+            info: tips.pilot,
+            placeholder: m.pilotNone,
+          })
         : null}
       {chamfer ? quantity('angle', 'angle', 'chamfer') : null}
-      {/* EB6: a corner rounding end mill's pilot (its drawing and hints: EB7) */}
-      {chamfer || rounding
+      {chamfer
         ? quantity('tipDiameter', 'length', 'tipDiameter', {
             optional: true,
             placeholder: m.tipPointed,

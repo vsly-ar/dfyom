@@ -486,11 +486,15 @@ export function chooseRoughTools(
   return Ok(undefined)
 }
 
+/** EB7: a fillet wider than this (mm) is roughed by default (proposal-edge-finishes.md § Plan passes). */
+export const FILLET_ROUGH_MIN = 2
+
 /**
  * DF601 (BR-E, edge-chamfers.md § Roughing a wide bevel): each listed plan operation that is a
  * loop chamfer wider than its V-bit's cutting edge, w > (DC − dt) / 2 (the V-bit would cut it in
  * E4a levels), gets a `rough` pass before its chamfer pass, with `roughingTool`'s flat end mill,
- * when one fits; none fits, or a narrower bevel: no pass (Add pass offers it). Mutates `plan`.
+ * when one fits; none fits, or a narrower bevel: no pass (Add pass offers it). EB7: a fillet's
+ * group (every edge a round) when its radius is over `FILLET_ROUGH_MIN`. Mutates `plan`.
  */
 export function addBevelRoughs(
   plan: PlanDTO,
@@ -505,15 +509,19 @@ export function addBevelRoughs(
       // EB2: an edge break's group of loop chamfers, one size: the widest decides
       const bevels = bevelRoughables(plan, o)
       if (bevels.length === 0) continue
-      const vbit = plan.snapshots.find((x) => x.id === o.tool)
-      if (vbit?.kind !== 'tool' || vbit.values.type !== 'chamferMill') continue
       const mm = (q: LengthDTO | undefined) =>
         q === undefined ? 0 : Quantity.fromDTO(q).mapOr(0, (v) => v.canonical)
-      const edge = (mm(vbit.values.diameter) - mm(vbit.values.tipDiameter)) / 2
-      const width = Math.max(
-        ...bevels.map((d) => Quantity.fromDTO(d.width).mapOr(0, (v) => v.canonical)),
-      )
-      if (!(width > edge + 1e-9) || bevels.some((d) => bevelDepth(d) === undefined)) continue
+      const width = Math.max(...bevels.map((d) => mm(d.width)))
+      if (bevels.some((d) => bevelDepth(d) === undefined)) continue
+      if (bevels.every((d) => d.radius !== undefined)) {
+        // EB7: a round wider than FILLET_ROUGH_MIN, whatever finishes it (proposal § Plan passes)
+        if (!(width > FILLET_ROUGH_MIN + 1e-9)) continue
+      } else {
+        const vbit = plan.snapshots.find((x) => x.id === o.tool)
+        if (vbit?.kind !== 'tool' || vbit.values.type !== 'chamferMill') continue
+        const edge = (mm(vbit.values.diameter) - mm(vbit.values.tipDiameter)) / 2
+        if (!(width > edge + 1e-9)) continue
+      }
       const choice = roughingTool(plan, [o.id], c)
       if (choice.isErr()) return Err(choice.unwrapErr())
       const found = choice.unwrap()

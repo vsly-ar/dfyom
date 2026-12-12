@@ -27,7 +27,7 @@ import type { CuttingPreset, Tool } from '../library/tool'
 import type { UnitSystem } from '../project/document'
 import { Quantity } from '../quantity/quantity'
 import { defaultCornerRadius } from '../toolpath/corner-rounding'
-import { edgeChamferPasses } from '../toolpath/edge-chamfer'
+import { edgeChamferPasses, FILLET_SCALLOP } from '../toolpath/edge-chamfer'
 import {
   DIRECTIONS,
   DRILL_CYCLES,
@@ -152,7 +152,8 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
   ],
   // plan-v0.4.md § Chamfer toolpath; `dwell` is later (needs a dwell move, T1); DF601: a bevel
   // roughing's stock to leave, normal to the bevel (its `rough` pass's)
-  chamfer: ['entry', 'rampAngle', 'stockAxial'],
+  // EB7: a fillet's ball end mill rings' scallop (resolved only then)
+  chamfer: ['entry', 'rampAngle', 'stockAxial', 'scallop'],
   // Line (engraved-patterns.md § Toolpath): ramp-back (default) or plunge (V-bits, tapered balls)
   line: ['entry', 'rampAngle', 'breakthrough'],
 }
@@ -276,7 +277,7 @@ export const StrategyArgSchema = z
       'Decorative: distance between rows (radial: rays at the rim, perlée: spots); default from the scallop, texture 1.3 × the contact radius, perlée ½ spot, fluting 1.5 × flute width',
     ),
     scallop: clear(Src).describe(
-      'Raster/crosshatch/spiral/radial: target scallop height, sets the pitch when no pitch; default 50 % (crosshatch, radial 80 %) of max depth',
+      'Raster/crosshatch/spiral/radial: target scallop height, sets the pitch when no pitch; default 50 % (crosshatch, radial 80 %) of max depth. Fillet with a ball end mill: between its rings, default 0.02 mm',
     ),
     angle: clear(Src).describe(
       'Decorative: row angle from X (spiral: its start, radial: the first ray); default 0°, crosshatch 45°',
@@ -411,6 +412,11 @@ export type ResolvedStrategy =
        * `cutDepth`).
        */
       readonly passDepth: number
+      /**
+       * EB7: a fillet cut by a ball end mill: the target scallop between its constant-Z rings (mm,
+       * default `FILLET_SCALLOP`); absent for any other chamfer or tool.
+       */
+      readonly scallop?: number
     }
   | {
       readonly kind: 'facing'
@@ -779,12 +785,18 @@ export function resolveStrategy(
               { diameter: tool.diameter.canonical, tipDiameter: tool.tipDiameterMm },
             ).length
           : 1
+      // EB7: a fillet's ball end mill steps its rings by the scallop
+      const ballFillet =
+        tool?.type === 'ballEndMill' &&
+        c.ops.length > 0 &&
+        c.ops.every((o) => o.kind === 'chamfer' && o.radius !== undefined)
       return {
         kind,
         entry,
         rampAngle,
         cutDepth,
         passDepth: levels > 1 ? cutDepth / levels : cutDepth,
+        ...(ballFillet ? { scallop: mm(s.scallop).unwrapOr(FILLET_SCALLOP) } : {}),
       }
     }
   }
@@ -921,6 +933,8 @@ export function strategyIssues(
       'loopEntry',
       'a chamfer along a general edge enters in the air beside the edge (contour), not by a plunge',
     )
+  if (r.kind === 'chamfer' && r.scallop !== undefined && !(r.scallop > 0))
+    bad('scallop', 'positive', 'must be > 0')
   if ('rampAngle' in r && (r.rampAngle < 0.5 || r.rampAngle > 30))
     bad('rampAngle', 'range', 'must be 0.5° to 30°', { min: 0.5, max: 30 })
   if ('helixAngle' in r && r.helixAngle !== undefined && (r.helixAngle < 0.5 || r.helixAngle > 30))

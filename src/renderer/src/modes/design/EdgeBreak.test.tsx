@@ -549,7 +549,7 @@ describe('Edges selection filter (EB4)', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual([expect.stringMatching(/^Pocket 2 · rim/), expect.stringMatching(/^Pocket 1 · rim/)])
-    expect(within(inspector()).getByRole('button', { name: 'Fillet' })).toBeDisabled()
+    expect(within(inspector()).getByRole('button', { name: 'Fillet' })).toBeEnabled()
     await expectNoAxeViolations()
     await user.click(within(inspector()).getByRole('button', { name: 'Chamfer' }))
     await waitFor(() => expect(targets()).toEqual(['pocket2', 'pocket1']))
@@ -617,5 +617,145 @@ describe('Edges selection filter (EB4)', () => {
           .map((o) => o.edgeOf),
       ).toEqual(['pocket1', 'clones1_2_pocket1', 'clones1_3_pocket1']),
     )
+  })
+})
+
+describe('fillets (EB7)', () => {
+  /** Pockets, a drilling (its mouth: chamfer only) and an edge break of Pocket 1 and Pocket 3. */
+  const withDrilling = async (d: Dispatcher) => {
+    await pockets(d)
+    ;(
+      await d.dispatch(
+        'design.drilling.add',
+        { partId: partId(d), center: ['80', '10'], diameter: '5' },
+        ui,
+      )
+    ).unwrap()
+    ;(
+      await d.dispatch(
+        'design.edgeBreak.add',
+        { partId: partId(d), targets: [{ edgeOf: 'pocket1' }, { edgeOf: 'pocket3' }] },
+        ui,
+      )
+    ).unwrap()
+  }
+
+  it('Form switches to Fillet: Radius and the round section replace the bevel’s sizes', async () => {
+    const { user, edgeBreak, part } = await renderDesign(withDrilling)
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
+    const form = await within(inspector()).findByRole('radiogroup', { name: 'Form' })
+    await user.click(within(form).getByRole('radio', { name: 'Fillet' }))
+    await waitFor(() => expect(edgeBreak()).toMatchObject({ form: 'fillet' }))
+    // a default name follows the form; the default radius 1 mm
+    expect(edgeBreak()).toMatchObject({ name: 'Fillet 1' })
+    expect(await within(inspector()).findByRole('heading', { name: 'Fillet 1' })).toBeVisible()
+    expect(within(inspector()).queryByLabelText('Width', { selector: 'input' })).toBeNull()
+    expect(within(inspector()).queryByLabelText('Angle', { selector: 'input' })).toBeNull()
+    expect(within(inspector()).queryByRole('switch', { name: 'Corner lift' })).toBeNull()
+    const radius = within(inspector()).getByLabelText('Radius', { selector: 'input' })
+    await user.clear(radius)
+    await user.type(radius, '2{Enter}')
+    await waitFor(() =>
+      expect((edgeBreak()?.['radius'] as { source: string } | undefined)?.source).toBe('2'),
+    )
+    // each owned chamfer is a round of R 2 (its bounding bevel 2 × 90°)
+    await waitFor(() =>
+      expect(
+        owned(part()).map((o) => (o.kind === 'chamfer' ? o.radius?.source : undefined)),
+      ).toEqual(['2', '2']),
+    )
+    expect(
+      await within(inspector()).findByRole('img', { name: /^Section: fillet R 2 mm/ }),
+    ).toBeVisible()
+    await expectNoAxeViolations()
+    // back to a chamfer: its name and sizes come back
+    await user.click(within(form).getByRole('radio', { name: 'Chamfer' }))
+    await waitFor(() => expect(edgeBreak()).toMatchObject({ form: 'chamfer', name: 'Chamfer 1' }))
+    expect(await within(inspector()).findByLabelText('Width', { selector: 'input' })).toBeVisible()
+  })
+
+  it('a name the user gave stays across a form switch', async () => {
+    const { user, edgeBreak } = await renderDesign(withEdgeBreak(['pocket1'], 'Top edges'))
+    await user.click(await within(navigator()).findByRole('button', { name: /^Top edges,/ }))
+    const form = await within(inspector()).findByRole('radiogroup', { name: 'Form' })
+    await user.click(within(form).getByRole('radio', { name: 'Fillet' }))
+    await waitFor(() => expect(edgeBreak()).toMatchObject({ form: 'fillet', name: 'Top edges' }))
+  })
+
+  it('Add › Fillet adds "Fillet 1" and picks at once; a drilling’s mouth is dimmed', async () => {
+    const { user, part, targets } = await renderDesign(withDrilling)
+    within(navigator()).getByRole('button', { name: 'Add' }).focus()
+    await user.keyboard('{Enter}')
+    const menu = await screen.findByRole('menu', { name: 'Add' })
+    await user.click(within(menu).getByRole('menuitem', { name: /^Fillet/ }))
+    const fillet = () => part().features?.find((f) => f.id === 'edgeBreak2')
+    await waitFor(() => expect(fillet()).toMatchObject({ name: 'Fillet 1', form: 'fillet' }))
+    await waitFor(() => expect(loops().length).toBeGreaterThan(0))
+    expect(loopNamed(/^Drilling 1/).state).toBe('dimmed')
+    expect(loopNamed(/^Pocket 2/).state).toBe('free')
+    toggle(/^Pocket 2/)
+    await waitFor(() =>
+      expect((fillet()?.['targets'] as { edgeOf: string }[]).map((x) => x.edgeOf)).toEqual([
+        'pocket2',
+      ]),
+    )
+    expect(targets()).toEqual(['pocket1', 'pocket3'])
+  })
+
+  it('the row menu offers Fillet on a pocket, not on a drilling', async () => {
+    const { user, part, rowMenu } = await renderDesign(withDrilling)
+    await user.click(within(await rowMenu('Pocket 2')).getByRole('menuitem', { name: 'Fillet' }))
+    await waitFor(() =>
+      expect(part().features?.find((f) => f.id === 'edgeBreak2')).toMatchObject({
+        form: 'fillet',
+        targets: [{ n: 1, edgeOf: 'pocket2' }],
+      }),
+    )
+    const menu = await rowMenu('Drilling 1')
+    expect(within(menu).getByRole('menuitem', { name: 'Chamfer' })).toBeVisible()
+    expect(within(menu).queryByRole('menuitem', { name: 'Fillet' })).toBeNull()
+  })
+
+  it('selected edges: Fillet rounds them; a drilling’s mouth holds it back ("Chamfer only")', async () => {
+    const { user, part } = await renderDesign(withDrilling)
+    const viewport = screen.getByRole('region', { name: '3D viewport' })
+    await user.click(within(viewport).getByRole('button', { name: /^Select edges/ }))
+    await waitFor(() => expect(loops().length).toBeGreaterThan(0))
+    act(() => scene.props!.loopPick!.onToggle(loopNamed(/^Pocket 2 · rim/).key, false))
+    act(() => scene.props!.loopPick!.onToggle(loopNamed(/^Drilling 1/).key, true))
+    await waitFor(() => expect(within(inspector()).getByText('Chamfer only')).toBeVisible())
+    expect(within(inspector()).getByRole('button', { name: 'Fillet' })).toBeDisabled()
+    expect(within(inspector()).getByRole('button', { name: 'Chamfer' })).toBeEnabled()
+    act(() => scene.props!.loopPick!.onToggle(loopNamed(/^Drilling 1/).key, true))
+    await waitFor(() => expect(within(inspector()).queryByText('Chamfer only')).toBeNull())
+    await user.click(within(inspector()).getByRole('button', { name: 'Fillet' }))
+    await waitFor(() =>
+      expect(part().features?.find((f) => f.id === 'edgeBreak2')).toMatchObject({
+        name: 'Fillet 1',
+        form: 'fillet',
+        on: 'stock.top',
+      }),
+    )
+  })
+
+  it('the face inspector’s Fillet all edges rounds its pockets, not the drilling', async () => {
+    const { user, part, shell } = await renderDesign(async (d) => {
+      await pockets(d)
+      ;(
+        await d.dispatch(
+          'design.drilling.add',
+          { partId: partId(d), center: ['80', '10'], diameter: '5' },
+          ui,
+        )
+      ).unwrap()
+    })
+    act(() => shell.ui.getState().select('design', 'face:stock.top'))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Fillet all edges' }))
+    await waitFor(() =>
+      expect(
+        (part().features?.[0]?.['targets'] as { edgeOf: string }[]).map((x) => x.edgeOf),
+      ).toEqual(['stock.top', 'pocket1', 'pocket2', 'pocket3']),
+    )
+    expect(part().features?.[0]).toMatchObject({ form: 'fillet', name: 'Fillet 1' })
   })
 })

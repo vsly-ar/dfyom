@@ -36,7 +36,7 @@ import {
 } from '../../../ui'
 import { planTip } from '../../../messages/plan-help'
 import { TooltipSlot } from '../../../ui/Tooltip/TooltipSlot'
-import { planOpLabel } from '../../../../../core/plan/labels'
+import { isFilletGroup, planOpLabel } from '../../../../../core/plan/labels'
 import { lengthText, type PlanOperationView } from '../model'
 import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
@@ -84,10 +84,22 @@ const PASS_GROUPS: readonly (readonly [keyof typeof w.passGroups, readonly PassT
   ['drilling', ['drill']],
 ]
 
-/** A pass type's name in an operation of `kind` (a facing operation's `clear` is "Facing"). */
-export function passName(type: PassType, kind: PlanOperationView['kind'] | undefined): string {
+/**
+ * A pass type's name in an operation of `kind` (a facing operation's `clear` is "Facing"; EB7: a
+ * fillet group's `chamfer` pass is "Fillet").
+ */
+export function passName(
+  type: PassType,
+  kind: PlanOperationView['kind'] | undefined,
+  fillet = false,
+): string {
+  if (type === 'chamfer' && fillet) return w.filletPass
   return type === 'clear' && kind === 'facing' ? w.facing : w.passTypes[type]
 }
+
+/** EB7: whether plan operation `op` cuts fillets only (`isFilletGroup`). */
+export const filletOp = (plan: PlanDTO, op: { readonly designOperationIds: readonly string[] }) =>
+  isFilletGroup(plan.design.part, op.designOperationIds)
 
 export function PassesTab({
   plan,
@@ -128,6 +140,7 @@ export function PassesTab({
   toolpathOutdated?: boolean
 }): React.JSX.Element {
   const kind = view?.kind
+  const fillet = filletOp(plan, op)
   const opTool = view?.tool?.name
   const learning = usePassLearning({ plan, op, view, shown, units })
   // QoL DF368: Edit › Add… (Cmd/Ctrl+Shift+A) opens Add pass while Plan is the shown mode
@@ -141,7 +154,7 @@ export function PassesTab({
       <div className={styles['passColumn']}>
         <ul className={styles['passList']} aria-label={w.passList}>
           {rows.map((r) => {
-            const name = passName(r.type, kind)
+            const name = passName(r.type, kind, fillet)
             const selected = r.id === shown?.id
             // PW8: a roughing pass shows its own tool
             // PW14: so does a decorative pass
@@ -221,7 +234,7 @@ export function PassesTab({
               const items = types
                 .filter((t) => addable.includes(t))
                 .map((t) => ({
-                  label: passName(t, kind),
+                  label: passName(t, kind, fillet),
                   icon: <Icon name={passIcon(t, kind)} />,
                   onSelect: () => onPasses([{ type: t }]),
                 }))
@@ -278,7 +291,7 @@ export function PassesTab({
                 pass={passOf(plan, shown.id)!}
                 units={units}
                 readOnly={readOnly || !shown.enabled}
-                title={passName('clear', kind)}
+                title={passName('clear', kind, fillet)}
                 onPasses={onPasses}
                 onCancelGesture={onCancelGesture}
                 passInfo={learning.passInfo}
@@ -293,7 +306,7 @@ export function PassesTab({
                 type={shown.type}
                 units={units}
                 readOnly={readOnly || !shown.enabled}
-                title={passName(shown.type, kind)}
+                title={passName(shown.type, kind, fillet)}
                 findings={findings}
                 onPasses={onPasses}
                 onCancelGesture={onCancelGesture}
@@ -309,7 +322,7 @@ export function PassesTab({
                 readOnly={readOnly || !shown.enabled}
                 findings={findings}
                 passKeys={keys}
-                title={passName(shown.type, kind)}
+                title={passName(shown.type, kind, fillet)}
                 onUpdate={onUpdate}
                 onCancelGesture={onCancelGesture}
                 passInfo={learning.passInfo}

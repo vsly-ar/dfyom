@@ -96,6 +96,7 @@ describe('feature UI (U1)', () => {
     expect(labels(features)).toEqual([
       'Bolt hole',
       'Chamfer',
+      'Fillet',
       'Pattern',
       'Engraved pattern',
       'Layer joint',
@@ -309,6 +310,7 @@ describe('feature UI (U1)', () => {
         .map((i) => i.textContent),
     ).toEqual([
       'Chamfer',
+      'Fillet',
       'DuplicateCtrl+D',
       'Make Clones…',
       'Mark as already cut',

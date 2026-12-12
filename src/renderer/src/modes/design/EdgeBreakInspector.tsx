@@ -4,7 +4,8 @@
 // with its findings and a remove (×) button, then the Add operation dropdown of the eligible
 // operations on its face. Every edit is one `design.edgeBreak.update` (one undo step); the target
 // list is sent whole (the core keeps each kept edge's number, so its chamfer keeps its id).
-// Errors and findings at their field, the rest under Findings (inspector-layout.md).
+// Errors and findings at their field, the rest under Findings (inspector-layout.md). EB7: Form
+// (Chamfer | Fillet) above the sizes; a fillet shows Radius and the round section instead.
 // Doc: docs/conventions/ui.md#edge-break-inspector-eb2
 import { useState } from 'react'
 import type { FeatureDTO } from '../../../../core/design/feature.dto'
@@ -31,15 +32,26 @@ import {
   InspectorGroup,
   PanelHeader,
   QuantityInput,
+  SegmentedControl,
   Select,
   Switch,
   WarningList,
   type FieldControlProps,
   type FieldMessage,
 } from '../../ui'
-import { chamferSection, wallChamferSection } from '../../viewport/chamfer-section'
+import {
+  chamferSection,
+  wallChamferSection,
+  wallFilletSection,
+} from '../../viewport/chamfer-section'
 import { SketchView } from '../../viewport/SketchView'
-import { chamferDepthOf, chamferSectionValues, isLoopEdge, wallSectionValues } from './chamfer-view'
+import {
+  chamferDepthOf,
+  chamferSectionValues,
+  filletSectionValues,
+  isLoopEdge,
+  wallSectionValues,
+} from './chamfer-view'
 import { warningLabels, warningView } from './DesignInspector'
 import styles from './Design.module.css'
 import own from './ChamferInspector.module.css'
@@ -94,7 +106,11 @@ const m = designMessages
 type ChamferDTO = Extract<OperationDTO, { kind: 'chamfer' }>
 
 /** The sizes' fields; every other finding goes to its edge's row or under Findings. */
-const SIZE_FIELDS = new Set(['width', 'angle', 'cornerLift'])
+const SIZE_FIELDS = new Set(['width', 'angle', 'cornerLift', 'radius'])
+
+/** EB7: the two forms, in the Form switch's order. */
+const FORMS = ['chamfer', 'fillet'] as const
+type Form = (typeof FORMS)[number]
 
 export function EdgeBreakInspector({
   part,
@@ -127,6 +143,9 @@ export function EdgeBreakInspector({
   )
   const edgeOps = targets.flatMap((x) => part.dto.operations.filter((o) => o.id === x.edgeOf))
   const general = edgeOps.some(isLoopEdge)
+  // EB7: a round-over of one radius instead of the bevel
+  const form: Form = feature['form'] === 'fillet' ? 'fillet' : 'chamfer'
+  const fillet = form === 'fillet'
 
   const findings = warnings.warnings.filter((w) => ownedIds.has(w.operation))
   /** The field a finding shows at: a size field, `targets.<i>` (its edge's row) or undefined. */
@@ -192,15 +211,20 @@ export function EdgeBreakInspector({
 
   // the section of its first chamfer: the same bevel on every edge (a round or a wall section)
   const first = owned.find((o): o is ChamferDTO => o.kind === 'chamfer')
-  const values = first === undefined ? undefined : chamferSectionValues(part, first)
+  const round = fillet && first !== undefined ? filletSectionValues(part, first) : undefined
+  const values = first === undefined || fillet ? undefined : chamferSectionValues(part, first)
   const wall =
-    first !== undefined && values === undefined ? wallSectionValues(part, first) : undefined
+    first !== undefined && values === undefined && !fillet
+      ? wallSectionValues(part, first)
+      : undefined
   const sketch =
-    values !== undefined
-      ? chamferSection(values, units)
-      : wall !== undefined
-        ? wallChamferSection(wall, units)
-        : undefined
+    round !== undefined
+      ? wallFilletSection(round, units)
+      : values !== undefined
+        ? chamferSection(values, units)
+        : wall !== undefined
+          ? wallChamferSection(wall, units)
+          : undefined
 
   const setTargets = (next: ReturnType<typeof targetArgs>, path: string) =>
     void update({ targets: next }, path)
@@ -255,64 +279,102 @@ export function EdgeBreakInspector({
         />
         <CutField part={part} id={feature.id} />
 
-        <InspectorGroup title={t.groups.chamfer}>
+        <div data-feature-field="form">
+          <Field label={e.form} kind="toggle" messages={messagesAt('form')} info={t.tips.form}>
+            <SegmentedControl<Form>
+              label={e.form}
+              options={FORMS.map((v) => ({
+                value: v,
+                label: e.forms[v] ?? v,
+                icon: <Icon name={v === 'fillet' ? 'edge-fillet' : 'chamfer'} size="sm" />,
+              }))}
+              value={form}
+              onValueChange={(next) => next !== form && void update({ form: next }, 'form')}
+            />
+          </Field>
+        </div>
+
+        <InspectorGroup title={fillet ? t.groups.fillet : t.groups.chamfer}>
           {sketch !== undefined ? (
             <div className={own['section']}>
               <SketchView sketch={sketch} />
             </div>
           ) : null}
-          <div data-feature-field="width">
-            <QuantityInput
-              label={t.width}
-              kind="length"
-              defaultUnit={defaultUnit('length', units)}
-              value={q('width')}
-              stepKind="small"
-              stepKey="chamfer.width"
-              info={t.tips.width}
-              illustration={<FieldIcon name="length" />}
-              onCommit={(v: Quantity, gesture?: string) =>
-                void update({ width: v.source }, 'width', gesture)
-              }
-              onCancelGesture={cancelGesture}
-              messages={messagesAt('width')}
-            />
-          </div>
-          <div data-feature-field="depth">
-            <QuantityInput
-              label={t.depth}
-              kind="length"
-              defaultUnit={defaultUnit('length', units)}
-              value={depthValue}
-              stepKind="depth"
-              stepKey="chamfer.depth"
-              info={t.tips.depth}
-              illustration={<FieldIcon name="depth" />}
-              onCommit={(v: Quantity, gesture?: string) =>
-                void update({ depth: v.source }, 'depth', gesture)
-              }
-              onCancelGesture={cancelGesture}
-              messages={messagesAt('depth')}
-            />
-          </div>
-          <div data-feature-field="angle">
-            <QuantityInput
-              label={t.angle}
-              kind="angle"
-              defaultUnit={defaultUnit('angle', units)}
-              value={q('angle')}
-              stepKind="angle"
-              stepKey="chamfer.angle"
-              info={t.tips.angle}
-              illustration={<FieldIcon name="chamfer" />}
-              onCommit={(v: Quantity, gesture?: string) =>
-                void update({ angle: v.source }, 'angle', gesture)
-              }
-              onCancelGesture={cancelGesture}
-              messages={messagesAt('angle')}
-            />
-          </div>
-          {general ? (
+          {fillet ? (
+            <div data-feature-field="radius">
+              <QuantityInput
+                label={e.radius}
+                kind="length"
+                defaultUnit={defaultUnit('length', units)}
+                value={q('radius')}
+                stepKind="small"
+                stepKey="fillet.radius"
+                info={t.tips.radius}
+                illustration={<FieldIcon name="corner" />}
+                onCommit={(v: Quantity, gesture?: string) =>
+                  void update({ radius: v.source }, 'radius', gesture)
+                }
+                onCancelGesture={cancelGesture}
+                messages={messagesAt('radius')}
+              />
+            </div>
+          ) : null}
+          {fillet ? null : (
+            <>
+              <div data-feature-field="width">
+                <QuantityInput
+                  label={t.width}
+                  kind="length"
+                  defaultUnit={defaultUnit('length', units)}
+                  value={q('width')}
+                  stepKind="small"
+                  stepKey="chamfer.width"
+                  info={t.tips.width}
+                  illustration={<FieldIcon name="length" />}
+                  onCommit={(v: Quantity, gesture?: string) =>
+                    void update({ width: v.source }, 'width', gesture)
+                  }
+                  onCancelGesture={cancelGesture}
+                  messages={messagesAt('width')}
+                />
+              </div>
+              <div data-feature-field="depth">
+                <QuantityInput
+                  label={t.depth}
+                  kind="length"
+                  defaultUnit={defaultUnit('length', units)}
+                  value={depthValue}
+                  stepKind="depth"
+                  stepKey="chamfer.depth"
+                  info={t.tips.depth}
+                  illustration={<FieldIcon name="depth" />}
+                  onCommit={(v: Quantity, gesture?: string) =>
+                    void update({ depth: v.source }, 'depth', gesture)
+                  }
+                  onCancelGesture={cancelGesture}
+                  messages={messagesAt('depth')}
+                />
+              </div>
+              <div data-feature-field="angle">
+                <QuantityInput
+                  label={t.angle}
+                  kind="angle"
+                  defaultUnit={defaultUnit('angle', units)}
+                  value={q('angle')}
+                  stepKind="angle"
+                  stepKey="chamfer.angle"
+                  info={t.tips.angle}
+                  illustration={<FieldIcon name="chamfer" />}
+                  onCommit={(v: Quantity, gesture?: string) =>
+                    void update({ angle: v.source }, 'angle', gesture)
+                  }
+                  onCancelGesture={cancelGesture}
+                  messages={messagesAt('angle')}
+                />
+              </div>
+            </>
+          )}
+          {general && !fillet ? (
             <div data-feature-field="cornerLift">
               <Field
                 label={t.cornerLift}

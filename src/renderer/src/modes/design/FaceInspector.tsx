@@ -39,8 +39,15 @@ export function FaceInspector({
   if (plane !== undefined) return <PlaneInspector part={part} plane={plane} adder={adder} />
   const axes = faceAxesText(face.direction)
   const all = faceTargets(part, face.id, port)
-  const chamferAll = async () => {
-    const r = await call('design.edgeBreak.add', { partId: part.dto.id, on: face.id, targets: all })
+  // EB7: Fillet all edges: the edges a fillet rounds (no drilling mouths)
+  const rounds = faceTargets(part, face.id, port, 'fillet')
+  const breakAll = async (form: 'chamfer' | 'fillet') => {
+    const r = await call('design.edgeBreak.add', {
+      partId: part.dto.id,
+      on: face.id,
+      ...(form === 'fillet' ? { form } : {}),
+      targets: form === 'fillet' ? rounds : all,
+    })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
   return (
@@ -66,19 +73,34 @@ export function FaceInspector({
               </Button>
             ))}
         </div>
-        {/* EB3 (EBQ5 a): one edge break with every edge on this face now */}
+        {/* EB3 (EBQ5 a): one edge break with every edge on this face now; EB7 a fillet's */}
         {all.length > 0 ? (
           <div className={own['pickRow']}>
             <Button
               size="sm"
               icon={<Icon name="chamfer" />}
               className={own['pick']}
-              onClick={() => void chamferAll()}
+              onClick={() => void breakAll('chamfer')}
             >
               {e.chamferAll}
             </Button>
             <Info label={infoMessages.about(e.chamferAll)} align="end">
               {chamferMessages.tips.chamferAll}
+            </Info>
+          </div>
+        ) : null}
+        {rounds.length > 0 ? (
+          <div className={own['pickRow']}>
+            <Button
+              size="sm"
+              icon={<Icon name="edge-fillet" />}
+              className={own['pick']}
+              onClick={() => void breakAll('fillet')}
+            >
+              {e.filletAll}
+            </Button>
+            <Info label={infoMessages.about(e.filletAll)} align="end">
+              {chamferMessages.tips.filletAll}
             </Info>
           </div>
         ) : null}

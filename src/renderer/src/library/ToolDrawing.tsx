@@ -5,7 +5,9 @@
 // along the flank. A tapered ball end mill (DF124 T3) is the shank narrowing in a cone to a ball
 // tip, schematic as the chamfer mill: DC across the cone's large end, the ball's diameter (DCN)
 // across the ball, the taper angle (TA) between a flank and a line parallel to the axis, LCF up to
-// where the cone meets the shank. The dimension of the focused field is
+// where the cone meets the shank. A corner rounding end mill (EB7) is the chamfer mill's wider head
+// ending in a concave quarter round (RE) down to its pilot (DCN), DC across the head. The
+// dimension of the focused field is
 // drawn as an amber line, as in the field illustrations; the others stay grey. Decorative for the
 // form (the fields carry the values), so it is an image with a label naming the highlighted one.
 // A legend under it names each ISO symbol it shows ("DC Diameter", DF48).
@@ -33,7 +35,10 @@ const T = libraryMessages.tool
 function shown(type: ToolType): ToolDimension[] {
   return [
     'diameter',
-    ...(type === 'bullNoseEndMill' ? (['cornerRadius'] as const) : []),
+    ...(type === 'bullNoseEndMill' || type === 'cornerRoundingMill'
+      ? (['cornerRadius'] as const)
+      : []),
+    ...(type === 'cornerRoundingMill' ? (['tipDiameter'] as const) : []),
     ...(type === 'chamferMill' ? (['angle', 'tipDiameter'] as const) : []),
     ...(type === 'taperedBallEndMill' ? (['tipDiameter', 'taperAngle'] as const) : []),
     ...(type === 'drill' ? (['pointAngle'] as const) : []),
@@ -77,6 +82,12 @@ const TANGENT = (() => {
   return { x: AX + BR * Math.cos(a), y: BY + BR * Math.sin(a) }
 })()
 const round = (v: number) => Math.round(v * 100) / 100
+// corner rounding end mill (EB7): the head (half-width CR) from HEAD down to the shoulder at RY,
+// the concave quarter round (radius RR) in to the pilot (half-width RP), the pilot down to TIP
+const RP = 6
+const RR = CR - RP
+const RY = TIP - RR - 6
+
 /** The flank's unit direction, from the large end down to the ball. */
 const FLANK = (() => {
   const dx = TANGENT.x - X1
@@ -94,6 +105,8 @@ function body(type: ToolType): string {
     const ty = round(TANGENT.y)
     return `M${X0} ${TOP}H${X1}V${TCONE}L${tx} ${ty}A${BR} ${BR} 0 0 1 ${lx} ${ty}L${X0} ${TCONE}Z`
   }
+  if (type === 'cornerRoundingMill')
+    return `M${X0} ${TOP}H${X1}V${HEAD}H${AX + CR}V${RY}A${RR} ${RR} 0 0 0 ${AX + RP} ${RY + RR}V${TIP}H${AX - RP}V${RY + RR}A${RR} ${RR} 0 0 0 ${AX - CR} ${RY}V${HEAD}H${X0}Z`
   if (type === 'chamferMill')
     return `M${X0} ${TOP}H${X1}V${HEAD}H${AX + CR}V${CONE}L${AX + CT} ${CTIP}H${AX - CT}L${AX - CR} ${CONE}V${HEAD}H${X0}Z`
   if (type === 'drill') return `M${X0} ${TOP}H${X1}V${TIP}L${AX} ${TIP + 10}L${X0} ${TIP}Z`
@@ -150,12 +163,15 @@ export function ToolDrawing({
   const tip = tipY(type)
   const chamfer = type === 'chamferMill'
   const tapered = type === 'taperedBallEndMill'
+  const rounding = type === 'cornerRoundingMill'
   // the stickout line: beside the shank, or beside a chamfer mill's wider head (a tapered ball's
   // clears the taper angle's label)
-  const sx = chamfer ? AX + CR + 30 : tapered ? X1 + 30 : X1 + 20
-  // a tapered ball's flutes end where the cone meets the shank
-  const lcfTop = tapered ? TCONE : FLUTE
-  const legendName = (d: ToolDimension) => (tapered ? (T.taperedLegend[d] ?? T[d]) : T[d])
+  const sx = chamfer || rounding ? AX + CR + 30 : tapered ? X1 + 30 : X1 + 20
+  // a tapered ball's flutes end where the cone meets the shank; a corner rounding end mill's
+  // cut on its head
+  const lcfTop = tapered ? TCONE : rounding ? HEAD : FLUTE
+  const legendName = (d: ToolDimension) =>
+    tapered ? (T.taperedLegend[d] ?? T[d]) : rounding ? (T.roundingLegend[d] ?? T[d]) : T[d]
   const name =
     focused === undefined ? undefined : (libraryMessages.tool.drawingNames[focused] ?? S[focused])
   const helix = [0, 20, 40, 60, 80]
@@ -176,6 +192,8 @@ export function ToolDrawing({
         {/* flutes: helix hints below the shank (a chamfer mill: one flute edge on the cone) */}
         {chamfer ? (
           <path className={styles['flutes']} d={`M${AX + 8} ${CONE}L${AX + 2} ${CTIP}`} />
+        ) : rounding ? (
+          <path className={styles['flutes']} d={`M${AX + 14} ${HEAD + 4}L${AX + 6} ${RY + 4}`} />
         ) : tapered ? (
           <path
             className={styles['flutes']}
@@ -228,7 +246,7 @@ export function ToolDrawing({
           anchor="start"
         >
           <path
-            d={`M${sx} ${COLLET}V${tip}M${sx - (chamfer || tapered ? 4 : 16)} ${tip}H${sx + 4}`}
+            d={`M${sx} ${COLLET}V${tip}M${sx - (chamfer || tapered || rounding ? 4 : 16)} ${tip}H${sx + 4}`}
           />
         </Dim>
         <Dim id="shankDiameter" focused={focused} label={S.shankDiameter} lx={AX} ly={10}>
@@ -236,7 +254,7 @@ export function ToolDrawing({
             d={`M${X0} ${TOP - 3}V${TOP - 12}M${X1} ${TOP - 3}V${TOP - 12}M${X0} ${TOP - 8}H${X1}`}
           />
         </Dim>
-        {chamfer ? (
+        {chamfer || rounding ? (
           // DC: the width at the top of the cone, dimensioned below the tool as for the other types
           <Dim id="diameter" focused={focused} label={S.diameter} lx={AX} ly={tip + 34}>
             <path
@@ -290,6 +308,26 @@ export function ToolDrawing({
             {/* the ball's diameter: across the ball at its centre */}
             <Dim id="tipDiameter" focused={focused} label={S.tipDiameter} lx={AX} ly={tip + 10}>
               <path d={`M${AX - BR} ${BY}H${AX + BR}`} />
+            </Dim>
+          </>
+        ) : null}
+        {rounding ? (
+          <>
+            {/* RE: a leader from the middle of the concave round; DCN: the pilot's flat */}
+            <Dim
+              id="cornerRadius"
+              focused={focused}
+              label={S.cornerRadius}
+              lx={AX + CR + 4}
+              ly={RY + RR + 10}
+              anchor="start"
+            >
+              <path
+                d={`M${round(AX + CR - RR * Math.SQRT1_2)} ${round(RY + RR - RR * Math.SQRT1_2)}L${AX + CR} ${RY + RR}`}
+              />
+            </Dim>
+            <Dim id="tipDiameter" focused={focused} label={S.tipDiameter} lx={AX} ly={tip + 10}>
+              <path d={`M${AX - RP} ${tip}H${AX + RP}`} />
             </Dim>
           </>
         ) : null}

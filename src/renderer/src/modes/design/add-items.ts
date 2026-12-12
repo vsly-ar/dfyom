@@ -15,7 +15,8 @@ const f = designMessages.features
 
 /** An operation kind Add makes from the stock (not a chamfer: it needs an edge). */
 export type AddKind = Exclude<OperationKind, 'chamfer'>
-export type AddItemId = AddKind | 'chamfer' | 'hole' | 'pattern' | 'engraving' | 'joint' | 'plane'
+export type AddItemId =
+  AddKind | 'chamfer' | 'fillet' | 'hole' | 'pattern' | 'engraving' | 'joint' | 'plane'
 /** Where Add items are offered. */
 export type AddSurface = 'menu' | 'empty' | 'face'
 
@@ -37,6 +38,8 @@ export const ADD_ITEMS: readonly AddItem[] = [
   { id: 'hole', group: 'features', icon: 'hole-counterbore', command: 'design.hole.add' },
   // EB2 (proposal-edge-finishes.md § Entry points): an edge break, its edges added in its inspector
   { id: 'chamfer', group: 'features', icon: 'chamfer', command: 'design.edgeBreak.add' },
+  // EB7: the same edge break as a fillet (form fillet)
+  { id: 'fillet', group: 'features', icon: 'edge-fillet', command: 'design.edgeBreak.add' },
   { id: 'pattern', group: 'features', icon: 'pattern', command: 'design.pattern.add' },
   { id: 'engraving', group: 'features', icon: 'engraving', command: 'design.engraving.add' },
   // DF185 (layer-joints.md § UI): one folded tool adds it
@@ -54,6 +57,7 @@ export const ADD_EXCEPTIONS: Readonly<
   empty: {
     // EB2: a chamfer breaks edges of earlier operations
     chamfer: 'breaks edges of operations, which an empty part does not have',
+    fillet: 'rounds edges of operations, which an empty part does not have',
     joint: 'needs a cut-out profile, which an empty part does not have',
   },
   // DF185: its face follows the outline (ridge) or is the opposite one (groove), not a selection
@@ -88,6 +92,7 @@ export function addItemLabel(id: AddItemId, surface: AddSurface): string {
       : surface === 'empty'
         ? m.navigator.empty.addPattern
         : m.face.addPattern
+  if (id === 'fillet') return surface === 'face' ? m.face.addFillet : f.fillet
   if (id === 'joint') return f.addJoint
   if (id === 'plane')
     return surface === 'menu'
@@ -124,6 +129,7 @@ export function planeRefusal(id: AddItemId, face: SelectedFace | undefined): str
 /** Runs the item through `useAddOperation` (on the selected face, if any). */
 export function runAddItem(add: AddOperation, id: AddItemId): Promise<void> {
   if (id === 'chamfer') return add.addChamfer()
+  if (id === 'fillet') return add.addChamfer('fillet')
   if (id === 'hole') return add.addHole()
   if (id === 'pattern') return add.addPattern()
   if (id === 'engraving') return add.addEngraving()

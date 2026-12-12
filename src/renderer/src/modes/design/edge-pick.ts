@@ -22,6 +22,7 @@ import {
   edgeLabel,
   edgeSideNames,
   isChamferEdge,
+  isFilletEdge,
   isLoopEdge,
   isWallEdge,
   loopLabelsOf,
@@ -290,12 +291,15 @@ export function pickCandidates(
 ): PickCandidate[] {
   const targets = targetsOf(feature)
   const face = targets.length === 0 ? undefined : (feature.on ?? STOCK_TOP)
+  const fillet = formOf(feature) === 'fillet'
   const list = keyed(part, partLoops(part, port, feature.id))
   const counts = countByCanon(list)
   return list.map(({ canon, ...base }): PickCandidate => {
     const source = base.source
     if (face !== undefined && base.face !== face && source?.face !== face)
       return { ...base, state: 'dimmed' }
+    // EB7: a fillet cannot round a drilling's mouth or a groove's wall
+    if (fillet && !roundable(part, base)) return { ...base, state: 'dimmed' }
     const owner = takenBy(part, feature, base)
     if (owner !== undefined)
       return { ...base, state: 'taken', owner, label: t.pickTaken(base.label, owner) }
@@ -437,13 +441,32 @@ export function addedTargets(
  * EB4 Chamfer of the selected edges: the `design.edgeBreak.add` args (their face, unless every
  * edge is a groove's wall: the core finds a groove's face, DF155).
  */
-export function chamferArgs(edges: readonly EdgeCandidate[]): Record<string, unknown> {
+export function chamferArgs(
+  edges: readonly EdgeCandidate[],
+  form: 'chamfer' | 'fillet' = 'chamfer',
+): Record<string, unknown> {
   const face = sharedFace(edges)
   return {
+    ...(form === 'fillet' ? { form } : {}),
     ...(face === undefined || edges.every((c) => c.side !== undefined) ? {} : { on: face }),
     targets: addedTargets([], edges),
   }
 }
+
+/**
+ * EB7: whether a fillet rounds edge candidate `c` (core `filletEdge`): a stock outline's side, a
+ * pocket's or an inside or outside profile's loop; not a drilling's mouth or a groove's wall.
+ */
+export function roundable(part: DesignPart, c: EdgeCandidate): boolean {
+  const edge = (c.source ?? c).edgeOf
+  if (edge === 'stock.top' || edge === 'stock.bottom') return true
+  const op = part.dto.operations.find((o) => o.id === edge)
+  return op !== undefined && isFilletEdge(op)
+}
+
+/** EB7: the edge break's form ('chamfer' unless it is a fillet). */
+export const formOf = (f: FeatureDTO): 'chamfer' | 'fillet' =>
+  f['form'] === 'fillet' ? 'fillet' : 'chamfer'
 
 /**
  * EB4 Add to ▸: the edge breaks the selected edges may join: those on their face (or with no
@@ -456,6 +479,8 @@ export function addToBreaks(part: DesignPart, edges: readonly EdgeCandidate[]): 
     if (f.kind !== 'edgeBreak') return false
     const targets = targetsOf(f)
     if (targets.length > 0 && (f.on ?? STOCK_TOP) !== face) return false
+    // EB7: a fillet takes only edges it can round
+    if (formOf(f) === 'fillet' && !edges.every((c) => roundable(part, c))) return false
     return !edges.every((c) => targets.some((x) => covers(x, c)))
   })
 }
@@ -564,6 +589,7 @@ export function faceTargets(
   part: DesignPart,
   face: string,
   port?: Region2dPort | undefined,
+  form: 'chamfer' | 'fillet' = 'chamfer',
 ): TargetArg[] {
   const off = disabledOf(part)
   const outline =
@@ -574,6 +600,8 @@ export function faceTargets(
       (o) =>
         isChamferEdge(o) &&
         !isWallEdge(o) &&
+        // EB7: a fillet's: pockets and inside or outside profiles only
+        (form === 'chamfer' || isFilletEdge(o)) &&
         !isDisabled(off, o.id) &&
         edgeFaces(o).includes(face) &&
         !part.dto.operations.some(

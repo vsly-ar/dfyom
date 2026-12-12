@@ -153,3 +153,71 @@ describe('a fillet in a plan (EB6)', () => {
     expect(sectionError(hm)).toBeLessThan(0.04)
   })
 })
+
+const listed = (s: PlanSetup, planId: string) =>
+  (
+    s.query('plan.operation.list', { planId }) as {
+      operations: { id: string; designOperationIds: string[]; strategy: Record<string, unknown> }[]
+    }
+  ).operations.find((o) => o.designOperationIds.includes('edgeBreak1_edge1'))!
+
+const levels = (tp: Toolpath) =>
+  new Set(
+    tp.passes
+      .flatMap((p) => p.moves)
+      .flatMap((m) => (m.kind === 'line' && m.to[2] < -1e-6 ? [+m.to[2].toFixed(6)] : [])),
+  ).size
+
+describe('a fillet in a plan (EB7)', () => {
+  it('a ball end mill’s pass resolves the scallop; a coarser one cuts fewer rings', async () => {
+    const { s, planId } = await topRounds(false)
+    const op = listed(s, planId)
+    expect(op.strategy['scallop']).toBe(0.02)
+    const fine = levels(await generate(s, planId))
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: op.id,
+      passes: [{ params: { scallop: '0.2' } }],
+    })
+    expect(listed(s, planId).strategy['scallop']).toBe(0.2)
+    expect(levels(await generate(s, planId))).toBeLessThan(fine)
+  })
+
+  it('a corner rounding end mill’s pass has no scallop', async () => {
+    const { s, planId } = await topRounds(true)
+    expect(listed(s, planId).strategy['scallop']).toBeUndefined()
+  })
+})
+
+describe('a fillet’s roughing (EB7, DF601)', () => {
+  /** A 40 × 30 pocket 6 deep, its rim rounded over R `r` (a ball end mill finishes it). */
+  async function pocketRound(r: string) {
+    const s = await planSetup({ part: false, services: services(), stock: BLANK })
+    await s.run('library.tool.add', {
+      values: tool({ name: 'Ball 6', type: 'ballEndMill' as const, diameter: len('6') }),
+    })
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'rectangle', center: ['50', '30'], length: '40', width: '30' },
+      depth: '6',
+    })
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      form: 'fillet',
+      radius: r,
+      targets: [{ edgeOf: 'pocket1' }],
+    })
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    return s
+      .plan(planId)
+      .setups.flatMap((x) => x.passes)
+      .filter((p) => p.type === 'rough')
+  }
+
+  it('a round over 2 mm gets its roughing in a new plan; R 2 does not', async () => {
+    const [pass] = await pocketRound('3')
+    expect(pass?.tool).toBeDefined()
+    expect(await pocketRound('2')).toEqual([])
+  })
+})

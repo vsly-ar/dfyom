@@ -14,7 +14,11 @@ import type { UnitSystem } from '../../../../core/project/document'
 import type { Quantity } from '../../../../core/quantity/quantity'
 import { chamferMessages } from '../../messages/chamfer'
 import { lengthSource } from '../../messages/dfm'
-import type { ChamferSectionValues, WallChamferSectionValues } from '../../viewport/chamfer-section'
+import type {
+  ChamferSectionValues,
+  WallChamferSectionValues,
+  WallFilletSectionValues,
+} from '../../viewport/chamfer-section'
 import { itemName, quantityOf, type DesignPart } from './model'
 import { cornerPoints, isOpenNamed } from './operation-shape'
 import type { DfmWarning } from '../../../../core/geometry/model'
@@ -40,6 +44,14 @@ function edgeDiameterDto(op: OperationDTO) {
  */
 export const isChamferEdge = (op: OperationDTO): boolean =>
   edgeDiameterDto(op) !== undefined || isLoopEdge(op) || isWallEdge(op)
+
+/**
+ * EB6/EB7: whether a fillet rounds `op`'s edge (core `filletEdge`): a pocket's rim, an inside or
+ * outside profile's edge; not a drilling's mouth or a groove's wall. A stock face's outline is
+ * `isStockEdge` (edge-break-view.ts).
+ */
+export const isFilletEdge = (op: OperationDTO): boolean =>
+  op.kind === 'pocket' || (op.kind === 'profile' && op.side !== 'on')
 
 /**
  * DF147 SL4: a groove whose chamfer bevels the wall on the side that stays (`edgeSide`, core
@@ -294,6 +306,33 @@ export function wallSectionValues(
     side: edge.kind === 'profile' && edge.side === 'outside' ? 'outside' : 'inside',
     ...(invalid !== undefined ? { invalid } : {}),
   }
+}
+
+/**
+ * EB7: the section values of a fillet (its first owned chamfer with `radius`): the wall section of
+ * its edge, a stock face's outline as an outside wall running on (no floor).
+ */
+export function filletSectionValues(
+  part: DesignPart,
+  chamfer: ChamferDTO,
+  invalid?: ReadonlySet<string>,
+): WallFilletSectionValues | undefined {
+  const radius = chamfer.radius === undefined ? undefined : quantityOf(chamfer.radius)?.canonical
+  if (radius === undefined) return undefined
+  const stock = chamferMessages.edgeBreak.stockFace[chamfer.edgeOf]
+  if (stock !== undefined)
+    return {
+      radius,
+      edgeDepth: Number.NaN,
+      through: false,
+      edgeName: stock,
+      side: 'outside',
+      ...(invalid !== undefined ? { invalid } : {}),
+    }
+  const wall = wallSectionValues(part, chamfer, invalid)
+  if (wall === undefined) return undefined
+  const { width: _w, angle: _a, ...rest } = wall
+  return { ...rest, radius }
 }
 
 /**

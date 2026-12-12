@@ -36,7 +36,7 @@ import type { PlanSimScope } from '../../../../../core/plan/sim/job'
 import { PlanDock } from './PlanDock'
 import { SimulationBar, type SimScopeKind } from './sim/SimulationBar'
 import { usePlanSimulation } from './sim/usePlanSimulation'
-import { passName } from './PassesTab'
+import { filletOp, passName } from './PassesTab'
 import {
   canvasViewsOf,
   canvasKey,
@@ -188,7 +188,9 @@ function Workbench({
           op={op}
           view={view}
           pass={shown}
-          passName={shown === undefined ? undefined : passName(shown.type, view?.kind)}
+          passName={
+            shown === undefined ? undefined : passName(shown.type, view?.kind, filletOp(plan, op))
+          }
           operationName={planOperationName(plan, op)}
           setupName={setup?.name}
           insetRight={split ? 0 : insetRight}

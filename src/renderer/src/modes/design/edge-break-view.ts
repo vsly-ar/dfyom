@@ -14,6 +14,7 @@ import {
   edgeLabel,
   edgeSideNames,
   isChamferEdge,
+  isFilletEdge,
   isWallEdge,
 } from './chamfer-view'
 import { itemName } from './model'
@@ -155,6 +156,8 @@ export function edgeCandidates(
     ...part.operations
       .filter((o) => {
         if (!isChamferEdge(o) || o.featureId === feature.id || taken.has(o.id)) return false
+        // EB7: a fillet's: pockets and inside or outside profiles only
+        if (feature['form'] === 'fillet' && !isFilletEdge(o)) return false
         // EB5: a copy its own chamfers already break (its source is a target)
         if (brokenBy(part, o.id, feature.id)) return false
         const face = targets.length === 0 ? (o.on ?? STOCK_TOP) : (feature.on ?? STOCK_TOP)
@@ -180,6 +183,8 @@ export function edgeBreaksFor(part: PartDTO, edge: OperationDTO): FeatureDTO[] {
   const faces = edgeFaces(edge)
   return (part.features ?? []).filter((f) => {
     if (!isEdgeBreak(f)) return false
+    // EB7: a fillet rounds pockets and inside or outside profiles only
+    if (f['form'] === 'fillet' && !isFilletEdge(edge)) return false
     const targets = targetsOf(f)
     if (targets.some((t) => t.edgeOf === edge.id)) return false
     const face = targets.length === 0 ? (edge.on ?? STOCK_TOP) : (f.on ?? STOCK_TOP)

@@ -95,3 +95,42 @@ describe('design.edgeBreak.add / update with a fillet (EB6)', () => {
     expect(warnings(s).filter((w) => w.code === 'dfm.chamferTooDeep')).toEqual([])
   })
 })
+
+describe('a fillet’s name (EB7)', () => {
+  const name = (s: DesignSetup, id: string) => s.part().features!.find((f) => f.id === id)?.name
+
+  it('"Fillet n" on add; a form switch renames a default name, not a given one', async () => {
+    const s = await designSetup()
+    await pockets(s)
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [{ edgeOf: 'pocket1' }] })
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      form: 'fillet',
+      targets: [{ edgeOf: 'pocket2' }],
+    })
+    expect([name(s, 'edgeBreak1'), name(s, 'edgeBreak2')]).toEqual(['Chamfer 1', 'Fillet 1'])
+    await s.run('design.edgeBreak.update', {
+      partId: s.partId,
+      featureId: 'edgeBreak1',
+      form: 'fillet',
+    })
+    expect(name(s, 'edgeBreak1')).toBe('Fillet 2')
+    await s.run('design.edgeBreak.update', {
+      partId: s.partId,
+      featureId: 'edgeBreak1',
+      form: 'chamfer',
+    })
+    expect(name(s, 'edgeBreak1')).toBe('Chamfer 1')
+    await s.run('design.edgeBreak.update', {
+      partId: s.partId,
+      featureId: 'edgeBreak2',
+      name: 'Top rounds',
+    })
+    await s.run('design.edgeBreak.update', {
+      partId: s.partId,
+      featureId: 'edgeBreak2',
+      form: 'chamfer',
+    })
+    expect(name(s, 'edgeBreak2')).toBe('Top rounds')
+  })
+})

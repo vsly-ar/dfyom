@@ -324,6 +324,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'chamferMessages.noEdge': 'the Edge choice’s refusal reason',
   'chamferMessages.sectionLabel': 'the section sketch’s accessible name',
   'chamferMessages.wallSectionLabel': 'the section sketch’s accessible name',
+  'chamferMessages.filletSectionLabel': 'the section sketch’s accessible name',
   ...why(['wall'].map((k) => `lineMessages.${k}Note`)),
   'lineMessages.legend': 'the depth legend’s accessible name (role img)',
   'snapMessages.measure.summary': SR_SUMMARY,

@@ -1733,8 +1733,8 @@ export const planMessages = {
           more: PLAN_ARTICLES.decorPitch,
         },
         scallop: {
-          what: 'Ridge height left between two rows; sets the pitch when no pitch is entered.',
-          unset: 'Half the max depth; crosshatch and radial 80 %',
+          what: 'Ridge height left between two rows or a fillet’s ball end mill rings; sets the pitch when no pitch is entered.',
+          unset: 'Half the max depth; crosshatch and radial 80 %; a fillet 0.02 mm',
           more: PLAN_ARTICLES.decorPitch,
         },
         angle: {
@@ -1899,6 +1899,10 @@ export const planMessages = {
       flute: 'Fluting',
       slope: 'Slope finish',
     },
+    /** EB7: a fillet group's `chamfer` pass (proposal-edge-finishes.md § Plan passes). */
+    filletPass: 'Fillet',
+    filletPassTip:
+      'Rounds the edge: one ring of the corner rounding end mill, or ball end mill rings by the scallop.',
     /**
      * PW16: what each pass type cuts: its (i)'s hover text on the pass's field group; the (i)
      * opens the pass motion, its levels and its article.
