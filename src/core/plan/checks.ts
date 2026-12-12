@@ -167,6 +167,11 @@ export interface ToolCheckInput {
   readonly stepdown?: number
   /** Resolved strategy (breakthrough of profiles and through holes). */
   readonly strategy: ResolvedStrategy
+  /**
+   * DF601: a loop chamfer's bevel roughing by a flat end mill (edge-chamfers.md § Roughing a wide
+   * bevel); absent for every other operation.
+   */
+  readonly bevelRough?: 'rough' | 'finish'
 }
 
 type Finding = Omit<PlanWarning, 'code' | 'severity' | 'planOperationId'>
@@ -212,13 +217,15 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
   const kind = i.ops[0]?.kind
   if (kind === undefined) return out
   // F7: a stepped chamfer is cut by a flat end mill (plan-v0.4.md § Stepped chamfer)
-  const stepped = i.ops.some((o) => o.kind === 'chamfer' && o.stepdown.isSome())
+  // DF601: so are a bevel's terraces
+  const stepped =
+    i.bevelRough === 'rough' || i.ops.some((o) => o.kind === 'chamfer' && o.stepdown.isSome())
   const types: readonly ToolType[] = stepped ? ['flatEndMill'] : TOOL_TYPES_FOR[kind]
   if (!types.includes(tool.type)) {
     add(
       'tool',
       'toolType',
-      `a ${stepped ? 'stepped chamfer' : kind} needs a ${types.join(' or ')}`,
+      `a ${i.bevelRough === 'rough' ? 'bevel roughing' : stepped ? 'stepped chamfer' : kind} needs a ${types.join(' or ')}`,
       {
         toolType: tool.type,
       },
@@ -380,6 +387,21 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
         // plan-v0.4.md § Tool checks for chamfer mills: the design's fit row (angle, tip; shank
         // and bore when cut in levels, DF142), then reach to the tip of the resolved entry
         const loop = loopCut(op, part.operations)
+        if (loop !== undefined && i.bevelRough === 'rough') {
+          // DF601: the terraces reach the bevel's depth with the flutes (BR-B)
+          const depth = belowTop(table, op.on) + loop
+          if (loop > flute + EPS)
+            add('tool', 'fluteLength', 'chamfer depth must be at most the flute length', {
+              depth: loop,
+              fluteLength: flute,
+            })
+          if (depth > i.stickout + EPS)
+            add('stickout', 'reach', 'chamfer depth must be at most the stickout', {
+              depth,
+              stickout: i.stickout,
+            })
+          break
+        }
         if (loop !== undefined) {
           // a general edge (edge-chamfers.md § Tool): angle and slant (one ring), then reach
           const unfit = chamferFit(

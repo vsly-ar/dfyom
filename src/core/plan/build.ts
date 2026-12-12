@@ -3,7 +3,7 @@
  * reuse, duplicate. Pure functions over plain DTOs; the commands write the result.
  * Doc: docs/modes/plan-v0.1.md#plans-are-snapshots, docs/modes/plan-v0.1.md#plan-record
  */
-import { roughingTool } from './passes/rough-tool'
+import { bevelDepth, roughingTool } from './passes/rough-tool'
 import { syncTiles } from './tiling'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { IdGenerator } from '../commands/context'
@@ -59,6 +59,7 @@ import {
   insertPass,
   orderedPasses,
   passTypesOf,
+  roughDefaults,
   syncPasses,
   targetOf,
 } from './passes/persisted'
@@ -440,6 +441,9 @@ export function createPlan(
   syncPasses(plan)
   const rough = chooseRoughTools(plan, c)
   if (rough.isErr()) return Err(rough.unwrapErr().withContext(where))
+  // DF601 (BR-E): a bevel wider than its V-bit's cutting edge is roughed by default
+  const bevels = addBevelRoughs(plan, new Set(operations.map((o) => o.id)), c)
+  if (bevels.isErr()) return Err(bevels.unwrapErr().withContext(where))
   // DF299: a sloped floor's slope finish by default
   const slope = addSlopeFinishes(plan, part.unwrap(), new Set(operations.map((o) => o.id)), c)
   if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
@@ -472,6 +476,50 @@ export function chooseRoughTools(
         if (id.isErr()) return Err(id.unwrapErr())
         p.tool = id.unwrap()
       }
+    }
+  return Ok(undefined)
+}
+
+/**
+ * DF601 (BR-E, edge-chamfers.md § Roughing a wide bevel): each listed plan operation that is a
+ * loop chamfer wider than its V-bit's cutting edge, w > (DC − dt) / 2 (the V-bit would cut it in
+ * E4a levels), gets a `rough` pass before its chamfer pass, with `roughingTool`'s flat end mill,
+ * when one fits; none fits, or a narrower bevel: no pass (Add pass offers it). Mutates `plan`.
+ */
+export function addBevelRoughs(
+  plan: PlanDTO,
+  planOperationIds: ReadonlySet<string>,
+  c: Pick<BuildContext, 'ids' | 'now' | 'tools' | 'units' | 'region2d'>,
+): AppResult<void> {
+  for (const s of plan.setups)
+    for (const o of s.operations) {
+      if (!planOperationIds.has(o.id) || o.tileOf !== undefined || o.aid !== undefined) continue
+      if (!passTypesOf(plan, o).includes('rough')) continue
+      if (s.passes.some((p) => p.type === 'rough' && targetOf(p, o.id) !== undefined)) continue
+      const d = plan.design.part.operations.find((x) => x.id === o.designOperationIds[0])
+      if (d?.kind !== 'chamfer') continue
+      const vbit = plan.snapshots.find((x) => x.id === o.tool)
+      if (vbit?.kind !== 'tool' || vbit.values.type !== 'chamferMill') continue
+      const mm = (q: LengthDTO | undefined) =>
+        q === undefined ? 0 : Quantity.fromDTO(q).mapOr(0, (v) => v.canonical)
+      const edge = (mm(vbit.values.diameter) - mm(vbit.values.tipDiameter)) / 2
+      const width = Quantity.fromDTO(d.width).mapOr(0, (v) => v.canonical)
+      if (!(width > edge + 1e-9) || bevelDepth(d) === undefined) continue
+      const choice = roughingTool(plan, [o.id], c)
+      if (choice.isErr()) return Err(choice.unwrapErr())
+      const found = choice.unwrap()
+      if (found === undefined) continue
+      const tool = found.kind === 'copy' ? Ok(found.snapshotId) : toolCopyOf(plan, found.item, c)
+      if (tool.isErr()) return Err(tool.unwrapErr())
+      const pass = {
+        ...defaultPass(o, 'rough', new Set(s.passes.map((p) => p.id))),
+        params: roughDefaults(plan, o),
+        tool: tool.unwrap(),
+      }
+      // before the chamfer's own pass: the roughing runs first
+      const at = s.passes.findIndex((p) => targetOf(p, o.id) !== undefined)
+      if (at < 0) s.passes.push(pass)
+      else s.passes.splice(at, 0, pass)
     }
   return Ok(undefined)
 }
@@ -797,6 +845,9 @@ export function rebuildPlan(
   syncPasses(synced, current)
   const rough = chooseRoughTools(synced, c)
   if (rough.isErr()) return Err(rough.unwrapErr().withContext(where))
+  // DF601 (BR-E): a new wide bevel is roughed by default (a kept one keeps its passes)
+  const bevels = addBevelRoughs(synced, new Set(freshIds), c)
+  if (bevels.isErr()) return Err(bevels.unwrapErr().withContext(where))
   // DF299: a new sloped floor, or one sloped since, gets its slope finish by default
   const flatBefore = (id: string | undefined) => {
     const o = before.operations.find((x) => x.id === id)

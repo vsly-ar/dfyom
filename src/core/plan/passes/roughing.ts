@@ -14,7 +14,8 @@ import type { PlanWarning } from '../checks'
 import { seedOf } from '../../toolpath/decorative'
 import { fieldsOf, typeKeys } from './fields'
 import { DECOR_TYPES, isDecorType, type DecorType } from './model'
-import { defaultPassTypes, roughable, targetOf } from './persisted'
+import { BEVEL_LEAVE, bevelRoughable, defaultPassTypes, roughable, targetOf } from './persisted'
+import { mmLength } from '../aids'
 
 /** The plan operation a `rough` pass's target `op` is roughed by (in the machining view). */
 export const roughPlanOperationId = (op: string): string => `${op}_rough`
@@ -156,6 +157,31 @@ export function machiningDTO(plan: PlanDTO): PlanDTO {
       for (const t of pass.targets) {
         const target = setup.operations.find((o) => o.id === t.op)
         if (target === undefined || target.tileOf !== undefined) continue
+        // DF601: a loop chamfer is roughed by `<op>_rough` cutting the chamfer itself in
+        // terraces (edge-chamfers.md § Roughing a wide bevel): no roughing operation of its own
+        const lone =
+          target.designOperationIds.length === 1
+            ? ops[index(target.designOperationIds[0]!)]
+            : undefined
+        if (bevelRoughable(lone, ops)) {
+          const op: PlanOperationDTO = {
+            id: roughPlanOperationId(target.id),
+            designOperationIds: [lone.id],
+            tool: pass.tool!,
+            toolSource: 'plan',
+            ...(target.stickout === undefined ? {} : { stickout: target.stickout }),
+          }
+          added.push(op)
+          passes.push({
+            id: `${op.id}.chamfer`,
+            type: 'chamfer',
+            targets: [{ op: op.id }],
+            enabled: true,
+            params: { stockAxial: stockOf(pass, t.op).floor ?? mmLength(BEVEL_LEAVE) },
+            ...(pass.feeds === undefined ? {} : { feeds: pass.feeds }),
+          })
+          continue
+        }
         const ids: string[] = []
         for (const id of target.designOperationIds) {
           const at = index(id)
@@ -291,6 +317,11 @@ export function roughPassFindings(
           continue
         }
         const target = s.operations.find((o) => o.id === t.op)
+        // DF601: a bevel's roughing relieves the V-bit, whatever their sizes
+        const design = plan.design.part.operations.find(
+          (o) => o.id === target?.designOperationIds[0],
+        )
+        if (design?.kind === 'chamfer') continue
         const theirs = target?.tool === undefined ? undefined : tools.get(target.tool)
         if (theirs === undefined || own > theirs.diameter.canonical + 1e-9) continue
         out.push({

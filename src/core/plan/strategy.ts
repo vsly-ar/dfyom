@@ -150,8 +150,9 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'stockRadial',
     'stockAxial',
   ],
-  // plan-v0.4.md § Chamfer toolpath; `dwell` is later (needs a dwell move, T1)
-  chamfer: ['entry', 'rampAngle'],
+  // plan-v0.4.md § Chamfer toolpath; `dwell` is later (needs a dwell move, T1); DF601: a bevel
+  // roughing's stock to leave, normal to the bevel (its `rough` pass's)
+  chamfer: ['entry', 'rampAngle', 'stockAxial'],
   // Line (engraved-patterns.md § Toolpath): ramp-back (default) or plunge (V-bits, tapered balls)
   line: ['entry', 'rampAngle', 'breakthrough'],
 }

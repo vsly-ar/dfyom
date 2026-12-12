@@ -6,7 +6,8 @@
 import { fail, Ok, type AppResult } from '../../../shared/result'
 import { isLoopChamfer, isWallChamfer, type OperationGeometry } from '../../geometry/model'
 import type { PassOfType } from '../../plan/passes/model'
-import type { EdgeChamferOperation } from '../edge-chamfer'
+import type { EdgeChamferOperation, EdgeChamferStrategy } from '../edge-chamfer'
+import type { BevelRoughInput } from '../../plan/inputs'
 import type { ChamferInput, ChamferOperation, ChamferStrategy } from '../model'
 import type { GeneratorRequest } from '../request'
 import { wallChamferRings } from '../wall-chamfer'
@@ -31,6 +32,13 @@ function loopChamferOf(
     where: WHERE,
     data: { planOperationId },
   })
+}
+
+/** DF601: the edge chamfer strategy's roughing field (edge-chamfers.md § Roughing a wide bevel). */
+function bevelStrategy(b: BevelRoughInput | undefined): Partial<EdgeChamferStrategy> {
+  if (b === undefined) return {}
+  const rough = { stepdown: b.stepdown, stepover: b.stepover, leave: b.leave }
+  return b.role === 'rough' ? { rough } : { roughed: { ...rough, diameter: b.diameter } }
 }
 
 export function chamferRequest(
@@ -95,8 +103,9 @@ export function chamferRequest(
                 plungeRate: c.plungeRate,
               },
               operation,
-              // climb, as the circular chamfer's ring (plan-v0.4.md § Chamfer toolpath)
-              strategy: { direction: 'climb' },
+              // climb, as the circular chamfer's ring (plan-v0.4.md § Chamfer toolpath); DF601:
+              // a bevel roughing's terraces, or the V-bit after them
+              strategy: { direction: 'climb', ...bevelStrategy(input.bevelRough) },
             },
           ],
         })),

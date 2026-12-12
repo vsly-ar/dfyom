@@ -159,9 +159,10 @@ const LEAST_TERRACE = 0.01
 /**
  * DF601: the rings of a bevel's roughing with a flat end mill of radius `R`, by level, in the
  * convention of `edgeChamferPasses` (axis offset into the air, depth of the tool's flat bottom).
- * With t = tan(α/2), h = width / t and the horizontal leave L = leave / cos(α/2), the levels are
- * equal steps ≤ `stepdown` down to h − L / t (below it the bevel lies within the leave of the
- * edge); at depth z the tool reaches c = width − z·t − L into the material, which keeps it L off
+ * With t = tan(α/2), h = width / t and the horizontal leave L = leave / cos(α/2), the n levels
+ * split the depth b = h − L / t (below it the bevel lies within the leave of the edge) into n + 1
+ * equal steps ≤ `stepdown` (a terrace at b itself reaches nothing; at least one level, at b / 2,
+ * when b is within one stepdown); at depth z the tool reaches c = width − z·t − L into the material, which keeps it L off
  * the bevel at every depth above (the bevel only moves out going up). Each level runs rings from
  * the air out, their material side c·j/m (j = 1…m, m = ⌈c / stepover⌉) into the material, so each
  * ring engages at most a stepover; the last touches the terrace's edge. A level whose reach is
@@ -178,10 +179,11 @@ export function bevelRoughPasses(
   const L = Math.max(0, rough.leave) / Math.cos(half)
   const bottom = loopChamferDepth(op) - L / t
   if (!(bottom > 0) || !(rough.stepdown > 0) || !(rough.stepover > 0) || !(R > 0)) return []
-  const n = Math.ceil(bottom / rough.stepdown - 1e-9)
+  // the terrace at `bottom` reaches nothing: n levels splitting it into n + 1 steps ≤ stepdown
+  const n = Math.max(1, Math.ceil(bottom / rough.stepdown - 1e-9) - 1)
   const levels: EdgeChamferRing[][] = []
   for (let k = 1; k <= n; k++) {
-    const z = (bottom * k) / n
+    const z = (bottom * k) / (n + 1)
     const c = op.width - z * t - L
     if (c < LEAST_TERRACE) continue
     const m = Math.max(1, Math.ceil(c / Math.min(rough.stepover, 2 * R) - 1e-9))
