@@ -2238,6 +2238,8 @@ export const runMessages = {
       workZero: 'Work zero',
       done: 'done',
       todo: 'to do',
+      /** DF584: a simulation's G54 off the laid stock (the chip's screen-reader state). */
+      offStock: 'off the simulated stock',
     },
     /** Without a project (DF80): machine control works; only a plan run needs a project. */
     noProject: {

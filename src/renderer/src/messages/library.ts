@@ -937,6 +937,8 @@ export const libraryMessages = {
   tool: {
     open: 'New tool…',
     title: 'New tool',
+    /** DF585: the (i) beside the title holding the description (DF308). */
+    about: 'About new tools',
     description:
       'Adds a tool to the library and assigns it to this operation. Feeds and speeds come from the calculator, or type them in the inspector.',
     designDescription:
@@ -1097,6 +1099,8 @@ export const libraryMessages = {
     title: 'New machine',
     description:
       'Adds a 3-axis GRBL machine to the library. Its limits are checked by the plan and used for feeds and speeds.',
+    /** DF585: the (i) beside the title holding `description` (DF308). */
+    aboutNew: 'About new machines',
     add: 'Add machine',
     defaultName: 'My machine',
     travel: 'Travel',

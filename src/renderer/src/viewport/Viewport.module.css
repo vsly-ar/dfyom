@@ -462,18 +462,33 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
   border-color: var(--danger);
 }
 
+/* DF582: the row along the view's bottom edge that holds the toolpath legend (left) and the
+   pose chip (right); when both do not fit, the chip wraps onto a line above the legend
+   (`wrap-reverse`), still at the right, so neither covers the other. Only its children take the
+   pointer: the view orbits through the gap between them. */
+.viewBottom {
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: var(--space-3);
+  z-index: var(--z-toolbar);
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
 /* toolpath legend (hardening DF225 U1): the four role groups as toggles, bottom left over the
    view like the design compare legend; a released group's sample and name fade. Line samples
    use the viewport tokens the lines are drawn in. */
 .toolpathLegend {
-  position: absolute;
-  left: var(--space-3);
-  bottom: var(--space-3);
-  z-index: var(--z-toolbar);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
-  max-width: calc(100% - 2 * var(--space-3));
+  max-width: 100%;
+  pointer-events: auto;
   padding: var(--space-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -597,10 +612,9 @@ button.cloneMarker:not([aria-disabled='true']):hover .cloneDot {
    over the view, opposite the toolpath legend; it comes in with the turn (the motion tokens are
    0 under reduced motion). */
 .poseChip {
-  position: absolute;
-  right: var(--space-3);
-  bottom: var(--space-3);
-  z-index: var(--z-toolbar);
+  /* in `.viewBottom`: right-aligned, also alone on its wrapped line (DF582) */
+  margin-left: auto;
+  flex: none;
   height: calc(var(--control-sm) + 2 * var(--space-1) + 2px);
   display: inline-flex;
   align-items: center;

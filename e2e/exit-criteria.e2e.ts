@@ -189,7 +189,7 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   // no plan yet: "Plan the part" is a card over the view (DF29); a fresh install: the machine
   // library is empty, so the machine is added first
   const planStart = page.getByRole('dialog', { name: 'Plan the part' })
-  await expect(planStart.getByText('The machine library is empty.', { exact: false })).toBeVisible()
+  await expect(planStart.getByText('No machines in the library')).toBeVisible()
   await planStart.getByRole('button', { name: 'New machine…' }).click()
   const newMachine = page.getByRole('dialog', { name: 'New machine' })
   await newMachine.getByRole('textbox', { name: 'Name' }).fill('Shapeoko')

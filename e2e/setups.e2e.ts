@@ -367,8 +367,33 @@ test('DF560: a Bottom setup is shown bottom up, with its chip @plan', async ({ d
     await page.screenshot({ path: `${shots}/m7-bottom.png` })
   }
 
+  // DF580: Escape in the 3D view clears the selected setup (ux "Also seen": it kept it)
+  await expect(setupRow(/^2\. Bottom/)).toHaveAttribute('aria-pressed', 'true')
+  await viewport.focus()
+  await page.keyboard.press('Escape')
+  await expect(setupRow(/^2\. Bottom/)).toHaveAttribute('aria-pressed', 'false')
+
   await pick(/^1\. Top/)
   await expect(viewport).not.toHaveAttribute('data-posed', '')
   await expect(chip).toHaveCount(0)
+
+  // DF582: in a narrow window the chip wraps above the toolpath legend instead of covering it
+  await pick(/^2\. Bottom/)
+  await expect(chip).toBeVisible()
+  await page.setViewportSize({ width: 1000, height: 700 })
+  const legend = viewport.getByRole('group', { name: 'Toolpath moves' })
+  await expect(legend).toBeVisible()
+  await expect
+    .poll(async () => {
+      const [a, b] = [await chip.boundingBox(), await legend.boundingBox()]
+      if (a === null || b === null) return 'missing'
+      const apart =
+        a.x >= b.x + b.width ||
+        b.x >= a.x + a.width ||
+        a.y >= b.y + b.height ||
+        b.y >= a.y + a.height
+      return apart ? 'apart' : 'overlap'
+    })
+    .toBe('apart')
   expect(dfyom.rendererErrors).toEqual([])
 })

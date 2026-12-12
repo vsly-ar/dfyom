@@ -889,8 +889,10 @@ export function Viewport({
     if (key.kind === 'escape') {
       if (pick) return // handled by the document listener
       if (measureOn) return // handled by the document listener (DF21)
+      // DF580: a mode without a selection handler (plan) clears its selection on the window
+      if (!onSelect) return
       e.preventDefault()
-      onSelect?.(null)
+      onSelect(null)
       return
     }
     const c = controls.current
@@ -945,6 +947,8 @@ export function Viewport({
   ]
     .filter(Boolean)
     .join(' ')
+  const showLegend = Boolean(run?.lines && run.lines.segments > 0)
+  const showPoseChip = Boolean(pose && run?.poseLabel)
 
   return (
     <div
@@ -1162,19 +1166,22 @@ export function Viewport({
           )}
         </Toolbar>
       </div>
-      {/* DF560: which setup the posed scene shows, as it sits on the machine */}
-      {pose && run?.poseLabel ? (
+      {/* DF582: the toolpath legend (left) and the pose chip (right) share one bottom row, so a
+          narrow view wraps the chip above the legend instead of laying one over the other */}
+      {showLegend || showPoseChip ? (
         <div
-          key={run.poseLabel}
-          className={styles['poseChip']}
-          data-testid="pose-chip"
-          style={insetRight ? { transform: `translateX(${-insetRight}px)` } : undefined}
+          className={styles['viewBottom']}
+          data-testid="view-bottom"
+          style={insetRight ? { right: `calc(var(--space-3) + ${insetRight}px)` } : undefined}
         >
-          {run.poseLabel}
+          {showLegend ? <ToolpathLegend hidden={hiddenGroups} onToggle={toggleGroup} /> : null}
+          {/* DF560: which setup the posed scene shows, as it sits on the machine */}
+          {showPoseChip ? (
+            <div key={run?.poseLabel} className={styles['poseChip']} data-testid="pose-chip">
+              {run?.poseLabel}
+            </div>
+          ) : null}
         </div>
-      ) : null}
-      {run?.lines && run.lines.segments > 0 ? (
-        <ToolpathLegend hidden={hiddenGroups} onToggle={toggleGroup} />
       ) : null}
       {shownHover && hoverLines ? (
         <div
