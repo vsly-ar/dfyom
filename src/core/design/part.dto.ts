@@ -261,10 +261,12 @@ export const ChamferDtoSchema = z.object({
   /** DF147 SL4: a through Line's chamfer: the side that stays (of the Line, start to end). */
   edgeSide: z.enum(['left', 'right']).optional(),
   /**
-   * EB3b: a stock face's outline only: the chosen sides (0–3: front, right, back, left in the
-   * face frame); absent = the whole outline.
+   * EB3b: a stock face's outline: the chosen sides (0–3: front, right, back, left in the face
+   * frame); absent = the whole outline. EB3d: a cut loop's chosen elements (`loops` one loop).
    */
-  sides: z.array(z.number().int().min(0).max(3)).min(1).max(4).optional(),
+  sides: z.array(z.number().int().min(0).max(9999)).min(1).max(500).optional(),
+  /** EB3d: a cut loop's element count when its `sides` were picked. */
+  sideCount: z.number().int().min(1).max(10000).optional(),
   /** EB6: a fillet (round-over) of this radius; width = radius, angle 90°. Absent = a bevel. */
   radius: length().optional(),
 })

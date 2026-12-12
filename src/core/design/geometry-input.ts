@@ -36,9 +36,9 @@ import {
 } from '../geometry/face'
 import { orientPath, orientRegion } from '../geometry/2d/place'
 import { chainLength, chainPointAt } from '../geometry/2d/measure'
-import { reverseLoop, signedArea } from '../geometry/2d/model'
+import { regionLoops, reverseLoop, signedArea, type Loop } from '../geometry/2d/model'
 import type { ChamferWall } from '../geometry/wall-chamfer'
-import { profileChain, shapeOutline } from '../geometry/outline'
+import { loopChamferRegion, profileChain, shapeOutline } from '../geometry/outline'
 import { stockEdgeLeft } from '../geometry/stock-edge'
 import { resolveProfileTabs } from '../geometry/tab-hold'
 import type { Stock } from '../library/stock'
@@ -508,6 +508,10 @@ function operationGeometry(
               : { within: { min: vec2(source.within.min), max: vec2(source.within.max) } }),
             // E4a: chosen loops; absent = every loop
             ...(op.loops.isSome() ? { loops: op.loops.unwrap() } : {}),
+            // EB3d: single sides of the chosen loop, with the count they were picked at
+            ...(op.sides.isSome() && op.sideCount.isSome()
+              ? { sides: { sides: op.sides.unwrap(), count: op.sideCount.unwrap() } }
+              : {}),
             ...(tabs.length > 0 ? { tabs } : {}),
             // patterns P3: the cells' bevels meeting is the pattern's finding (its own chamfer;
             // a separate chamfer on the cells keeps the region-wide check)
@@ -788,6 +792,32 @@ function stockEdgeCuts(
     })
   }
   return Ok(out)
+}
+
+/**
+ * EB3d: the loops of a pocket's or an inside or outside profile's edge as its loop chamfer sees
+ * them (`loopChamferRegion`: a pocket's rim and islands, an outside profile's outline only), in
+ * the face frame, each in the shape's own element order from its start point: the side ids of a
+ * cut loop (`sides`, `sideCount`) index their elements. Pick edges draws them side by side; the
+ * edge break command counts them. Undefined for any other operation.
+ */
+export function cutEdgeLoops(
+  edge: Operation,
+  shapes: Part['shapes'],
+  port: Region2dPort | undefined,
+): AppResult<Loop[] | undefined> {
+  if (edge.kind !== 'pocket' && edge.kind !== 'profile') return Ok(undefined)
+  if (edge.kind === 'profile' && edge.side === 'on') return Ok(undefined)
+  return shapeGeometry(edge.shape, shapes, port).map((shape) =>
+    regionLoops(
+      loopChamferRegion({
+        edge: {
+          shape,
+          side: edge.kind === 'profile' && edge.side === 'outside' ? 'outside' : 'inside',
+        },
+      }),
+    ),
+  )
 }
 
 /**

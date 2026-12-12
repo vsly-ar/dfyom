@@ -27,8 +27,13 @@ export interface TargetDTO {
   readonly edgeOf: string
   readonly loops?: readonly number[]
   readonly edgeSide?: 'left' | 'right'
-  /** EB3b: a stock outline's chosen sides (0–3: front, right, back, left); absent: all. */
+  /**
+   * EB3b: a stock outline's chosen sides (0–3: front, right, back, left); absent: all. EB3d: a cut
+   * loop's chosen elements (one loop of `loops`).
+   */
   readonly sides?: readonly number[]
+  /** EB3d: the cut loop's element count when its sides were picked. */
+  readonly sideCount?: number
 }
 
 /** The target as `design.edgeBreak.update { targets }` takes it (the list is replaced). */
@@ -102,7 +107,13 @@ export function edgeRows(part: PartDTO, feature: FeatureDTO, units: UnitSystem):
           : edge === undefined
             ? itemName(part, t.edgeOf)
             : t.edgeSide === undefined
-              ? edgeLabel(edge, units)
+              ? // EB3d: a cut loop's single sides, "Pocket 1 · rim · side 2"
+                t.sides === undefined
+                ? edgeLabel(edge, units)
+                : chamferMessages.edgeBreak.pickLoop(
+                    edgeLabel(edge, units),
+                    chamferMessages.edgeBreak.cutSides(t.sides),
+                  )
               : // EB3: a groove's wall, "Line 1 · groove · Left"
                 chamferMessages.edgeBreak.pickLoop(
                   edgeLabel(edge, units),
@@ -218,6 +229,7 @@ export function edgeBreakOfChamfer(c: ChamferDTO): Record<string, unknown> {
         ...(c.loops === undefined ? {} : { loops: [...c.loops] }),
         ...(c.edgeSide === undefined ? {} : { edgeSide: c.edgeSide }),
         ...(c.sides === undefined ? {} : { sides: [...c.sides] }),
+        ...(c.sideCount === undefined ? {} : { sideCount: c.sideCount }),
       },
     ],
   }

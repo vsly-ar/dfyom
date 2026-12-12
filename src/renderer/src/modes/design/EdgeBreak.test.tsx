@@ -254,7 +254,9 @@ describe('edge breaks (EB2)', () => {
 })
 
 /** The loops the 3D view offers while picking (the captured Scene's `loopPick`). */
-const loops = () => scene.props?.loopPick?.loops ?? []
+/** The loops the 3D view offers (EB3d: not a cut loop's single sides, `sides()`). */
+const loops = () => (scene.props?.loopPick?.loops ?? []).filter((l) => l.narrow !== true)
+const sides = () => (scene.props?.loopPick?.loops ?? []).filter((l) => l.narrow === true)
 const loopNamed = (label: RegExp) => {
   const l = loops().find((x) => label.test(x.label))
   expect(l, `a loop ${label}`).toBeDefined()
@@ -296,7 +298,9 @@ describe('Pick edges (EB3)', () => {
       'true',
     )
     await waitFor(() => expect(loops().length).toBeGreaterThan(0))
-    expect(pickBanner()).toHaveTextContent('Pick edges for Chamfer 1 · Esc to finish')
+    expect(pickBanner()).toHaveTextContent(
+      'Pick edges for Chamfer 1 · Alt for one side · Esc to finish',
+    )
     // nothing picked yet: every face's loops free
     expect(new Set(loops().map((l) => l.state))).toEqual(new Set(['free']))
     expect(loopNamed(/^Profile 1.*bottom$/).state).toBe('free')
@@ -362,6 +366,35 @@ describe('Pick edges (EB3)', () => {
     expect(loopNamed(/^Stock bottom · front$/).state).toBe('dimmed')
     expect(within(edges()).getByText('Stock top · front, right')).toBeVisible()
     expect(owned(part())).toMatchObject([{ kind: 'chamfer', edgeOf: 'stock.top', sides: [0, 1] }])
+  })
+
+  it('EB3d: picks one side of a pocket rim (Alt in the 3D view); the row names it; the whole loop replaces it', async () => {
+    const { user, edgeBreak, part } = await renderDesign(async (d) => {
+      await pockets(d)
+      ;(await d.dispatch('design.edgeBreak.add', { partId: partId(d), targets: [] }, ui)).unwrap()
+    })
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Pick edges' }))
+    await waitFor(() => expect(sides().length).toBeGreaterThan(0))
+    expect(pickBanner()).toHaveTextContent(
+      'Pick edges for Chamfer 1 · Alt for one side · Esc to finish',
+    )
+    const side = sides().find((l) => l.label === 'Pocket 1 · rim · side 2')!
+    expect(side).toMatchObject({ state: 'free', open: true, narrow: true })
+    act(() => scene.props!.loopPick!.onToggle(side.key, false))
+    await waitFor(() =>
+      expect(edgeBreak()!['targets']).toEqual([
+        { n: 1, edgeOf: 'pocket1', loops: [0], sides: [1], sideCount: 8 },
+      ]),
+    )
+    await waitFor(() => expect(sides().find((l) => l.key === side.key)!.state).toBe('picked'))
+    expect(loopNamed(/^Pocket 1 · rim$/).state).toBe('free')
+    expect(within(edges()).getByText('Pocket 1 · rim · side 2')).toBeVisible()
+    expect(owned(part())).toMatchObject([
+      { kind: 'chamfer', edgeOf: 'pocket1', loops: [0], sides: [1], sideCount: 8 },
+    ])
+    toggle(/^Pocket 1 · rim$/)
+    await waitFor(() => expect(edgeBreak()!['targets']).toEqual([{ n: 1, edgeOf: 'pocket1' }]))
   })
 
   it('Alt+P in the inspector starts picking; selecting something else ends it', async () => {
@@ -535,7 +568,9 @@ describe('Edges selection filter (EB4)', () => {
     // the item selection ends: nothing in the document yet
     expect(await within(inspector()).findByText('No edges selected')).toBeVisible()
     expect(within(inspector()).getByRole('button', { name: 'Chamfer' })).toBeDisabled()
-    expect(pickBanner()).toHaveTextContent('Select edges · Shift-click adds · Esc to finish')
+    expect(pickBanner()).toHaveTextContent(
+      'Select edges · Shift-click adds · Alt for one side · Esc to finish',
+    )
     select(keyOf(/^Pocket 1 · rim/))
     select(keyOf(/^Pocket 3/), true)
     await waitFor(() => expect(header()).toHaveTextContent('2 edges selected'))

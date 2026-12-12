@@ -298,7 +298,12 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.edgeBreakTarget': (p, _L, name) =>
     `${name.item(String(p['edgeOf']))} is not chamfered: ${EDGE_BREAK_WHY[String(p['reason'])] ?? 'its edge cannot take this chamfer'}.`,
   'dfm.edgeBreakStale': (p, _L, name) =>
-    `${name.item(String(p['edgeOf']))} has no loop ${list(((p['loops'] as readonly number[] | undefined) ?? []).map(String))} any more: its other loops stay chamfered.`,
+    // EB3b: a stock outline in the offcut; EB3d: single sides of a loop whose element count changed
+    p['offcut'] === true
+      ? `${String(p['edge'])}'s outline is in the offcut${p['cutter'] === undefined ? '' : ` of ${String(p['cutter'])}`}: nothing of it is chamfered.`
+      : p['sideCount'] !== undefined
+        ? `${name.item(String(p['edgeOf']))}'s loop has ${String(p['count'])} sides now (${String(p['sideCount'])} when picked): pick its sides again.`
+        : `${name.item(String(p['edgeOf']))} has no loop ${list(((p['loops'] as readonly number[] | undefined) ?? []).map(String))} any more: its other loops stay chamfered.`,
   // layer joints DF185 (layer-joints.md § DFM)
   'dfm.jointWallThin': (p, L) =>
     num(p['innerFlat']) < 0
