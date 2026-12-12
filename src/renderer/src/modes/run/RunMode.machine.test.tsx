@@ -519,6 +519,40 @@ describe('Run mode', () => {
     expect(t.callsOf('job.resume')).toEqual([{ jobId: 'probe-1' }])
   })
 
+  // hardening DF612: the jog keys work in the tool-change dialog (jog to change and touch off)
+  it('at a tool change: jog hotkeys jog in the dialog, never in its fields or at a pause', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    t.machine.push({
+      state: 'Idle',
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
+    // the focus is in the dialog (its first control): a tap is one step, as on its pad
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+    await t.user.keyboard('d')
+    expect(t.callsOf('run.machine.jog')).toEqual([{ by: [10, 0, 0], feed: 2000 }])
+    // typing in the dialog's custom step field never jogs
+    const field = within(dialog).getByRole('textbox', { name: 'Custom jog step (mm)' })
+    act(() => field.focus())
+    await t.user.keyboard('w')
+    expect(field).toHaveValue('w')
+    expect(t.callsOf('run.machine.jog')).toHaveLength(1)
+    act(() => field.blur())
+    // Escape stops a jog at the wait too (and closes the dialog to the inspector)
+    t.machine.push({
+      state: 'Jog',
+      ...t.machine.job('toolChange', { toolChange: { n: 2, name: 'Drill 6' } }),
+    })
+    await t.user.keyboard('{Escape}')
+    expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1)
+    // a program pause holds the machine (GRBL's Hold refuses $J): no jog
+    t.machine.push({ state: 'Hold:0', ...t.machine.job('programPause', { pause: 1 }) })
+    await screen.findByRole('dialog', { name: 'Program pause 1' })
+    await t.user.keyboard('d')
+    expect(t.callsOf('run.machine.jog')).toHaveLength(1)
+  })
+
   it('at a tool change: Probe Z in the dialog; a miss shows its alarm and Unlock there (M4)', async () => {
     const t = await renderRun({ plate: '10' })
     await connectAndHome(t)

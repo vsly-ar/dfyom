@@ -419,7 +419,7 @@ Machine motion the operator has not seen coming is confirmed once, where it star
 
 An [advanced user](#advanced-user-df143) skips some of these (DF143); the probing dialogs also wait for the [probe check](run-probing.md#probe-check-df143) and Probe Z and the tool setter's Measure for their touch (DF168; since DF244 that touch is their only probe check), which no setting skips.
 
-Jogs are not confirmed: they are short, cancellable, refused outside the travel (`run.travel`) and start only from a click or a jog hotkey in the app (DF88: never during a run job, never while typing; `Escape` stops them; [ui.md § Jog hotkeys](../conventions/ui.md#jog-hotkeys)).
+Jogs are not confirmed: they are short, cancellable, refused outside the travel (`run.travel`) and start only from a click or a jog hotkey in the app (DF88: never during a run job but at its tool-change wait (DF612), never while typing; `Escape` stops them; [ui.md § Jog hotkeys](../conventions/ui.md#jog-hotkeys)).
 
 ### 4. Before a real run streams
 

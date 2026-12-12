@@ -99,6 +99,15 @@ describe('jogTargetAllowed', () => {
     expect(jogTargetAllowed(b, 'KeyW')).toBe(true)
   })
 
+  it('a focused Stop keeps Space: it stops, never jogs Z+ (DF612); other keys still jog', () => {
+    const stop = el(
+      '<div role="dialog"><div data-jog-pad></div><button data-stop>Stop</button></div>',
+      'button',
+    )
+    expect(jogTargetAllowed(stop, 'Space')).toBe(false)
+    expect(jogTargetAllowed(stop, 'KeyW')).toBe(true)
+  })
+
   it('arrow and Page keys stay with a widget that uses them', () => {
     expect(
       jogTargetAllowed(el('<span role="slider" tabindex="0"></span>', 'span'), 'ArrowUp'),
