@@ -260,7 +260,8 @@ const loopNamed = (label: RegExp) => {
   expect(l, `a loop ${label}`).toBeDefined()
   return l!
 }
-const toggle = (label: RegExp) => act(() => scene.props!.loopPick!.onToggle(loopNamed(label).key))
+const toggle = (label: RegExp) =>
+  act(() => scene.props!.loopPick!.onToggle(loopNamed(label).key, false))
 const pickBanner = () =>
   within(screen.getByRole('region', { name: '3D viewport' })).getByRole('status')
 const picking = () => scene.props?.loopPick ?? null
@@ -484,6 +485,8 @@ describe('edge breaks on Clones (EB5)', () => {
     expect(within(edges()).getAllByRole('listitem')).toHaveLength(1)
     expect(within(edges()).getByRole('button', { name: /^Remove Pocket 1.* × 3$/ })).toBeVisible()
     expect(within(navigator()).getByRole('button', { name: /^Chamfer 1, 3 edges/ })).toBeVisible()
+    // EB5 review: the Edges summary counts the copies, as the navigator does
+    expect(within(inspector()).getByText('3 edges')).toBeVisible()
     await expectNoAxeViolations()
   })
 
@@ -496,7 +499,9 @@ describe('edge breaks on Clones (EB5)', () => {
     await user.click(await within(inspector()).findByRole('button', { name: 'Pick edges' }))
     await waitFor(() => expect(loops().length).toBeGreaterThan(0))
     const copy = loops().find((l) => l.key.startsWith('clones1_3_pocket1|'))!
-    act(() => scene.props!.loopPick!.onToggle(copy.key))
+    // EB5 review: its chip says a click picks every copy
+    expect(copy.label).toMatch(/ · all 3$/)
+    act(() => scene.props!.loopPick!.onToggle(copy.key, false))
     await waitFor(() => expect(targets()).toEqual(['pocket1']))
     await waitFor(() =>
       expect(
@@ -504,6 +509,113 @@ describe('edge breaks on Clones (EB5)', () => {
           .filter((l) => /pocket1\|/.test(l.key))
           .map((l) => l.state),
       ).toEqual(['picked', 'picked', 'picked']),
+    )
+  })
+})
+
+describe('Edges selection filter (EB4)', () => {
+  const filterButton = () =>
+    within(screen.getByRole('region', { name: '3D viewport' })).getByRole('button', {
+      name: /^Select edges/,
+    })
+  const select = (key: string, extend = false) =>
+    act(() => scene.props!.loopPick!.onToggle(key, extend))
+  const keyOf = (label: RegExp) => loopNamed(label).key
+  const header = () => within(inspector()).getByRole('heading', { level: 2 })
+
+  it('E turns it on: click and Shift-click select edges, Chamfer makes one edge break of them', async () => {
+    const { user, edgeBreak, targets } = await renderDesign()
+    await user.click(await within(navigator()).findByRole('button', { name: 'Pocket 1' }))
+    const button = filterButton()
+    expect(button).toHaveAttribute('aria-pressed', 'false')
+    screen.getByRole('region', { name: '3D viewport' }).focus()
+    await user.keyboard('e')
+    expect(filterButton()).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(loops().length).toBeGreaterThan(0))
+    // the item selection ends: nothing in the document yet
+    expect(await within(inspector()).findByText('No edges selected')).toBeVisible()
+    expect(within(inspector()).getByRole('button', { name: 'Chamfer' })).toBeDisabled()
+    expect(pickBanner()).toHaveTextContent('Select edges · Shift-click adds · Esc to finish')
+    select(keyOf(/^Pocket 1 · rim/))
+    select(keyOf(/^Pocket 3/), true)
+    await waitFor(() => expect(header()).toHaveTextContent('2 edges selected'))
+    // a plain click selects alone
+    select(keyOf(/^Pocket 2 · rim/))
+    await waitFor(() => expect(header()).toHaveTextContent('1 edge selected'))
+    select(keyOf(/^Pocket 1 · rim/), true)
+    await waitFor(() => expect(header()).toHaveTextContent('2 edges selected'))
+    expect(
+      within(within(inspector()).getByRole('list', { name: 'Edges' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([expect.stringMatching(/^Pocket 2 · rim/), expect.stringMatching(/^Pocket 1 · rim/)])
+    expect(within(inspector()).getByRole('button', { name: 'Fillet' })).toBeDisabled()
+    await expectNoAxeViolations()
+    await user.click(within(inspector()).getByRole('button', { name: 'Chamfer' }))
+    await waitFor(() => expect(targets()).toEqual(['pocket2', 'pocket1']))
+    expect(edgeBreak()).toMatchObject({ on: 'stock.top' })
+    // the new edge break is selected; the filter is off
+    expect(await within(inspector()).findByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+    expect(filterButton()).toHaveAttribute('aria-pressed', 'false')
+    expect(picking()).toBeNull()
+  })
+
+  it('edges on two faces: Chamfer waits ("Several faces"); a click on nothing clears; Esc ends it', async () => {
+    const { user } = await renderDesign()
+    await user.click(filterButton())
+    await waitFor(() => expect(loops().length).toBeGreaterThan(0))
+    select(keyOf(/^Pocket 1 · rim/))
+    select(keyOf(/^Stock bottom · front/), true)
+    await waitFor(() => expect(header()).toHaveTextContent('2 edges selected'))
+    expect(within(inspector()).getByRole('button', { name: 'Chamfer' })).toBeDisabled()
+    expect(within(inspector()).getByText('Several faces')).toBeVisible()
+    expect(within(inspector()).getByRole('button', { name: 'Add to' })).toBeDisabled()
+    // Shift-click on nothing keeps, a plain click clears
+    act(() => scene.props!.loopPick!.onMiss!(true))
+    expect(header()).toHaveTextContent('2 edges selected')
+    act(() => scene.props!.loopPick!.onMiss!(false))
+    await waitFor(() => expect(header()).toHaveTextContent('No edges selected'))
+    select(keyOf(/^Pocket 2 · rim/))
+    await waitFor(() => expect(header()).toHaveTextContent('1 edge selected'))
+    // Esc clears the edges first, then ends the filter
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(header()).toHaveTextContent('No edges selected'))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(picking()).toBeNull())
+    expect(filterButton()).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('Add to ▸ an edge break on the face adds the selected edges and selects it', async () => {
+    const { user, targets } = await renderDesign(withEdgeBreak(['pocket1'], 'Top chamfers'))
+    await user.click(filterButton())
+    await waitFor(() => expect(loops().length).toBeGreaterThan(0))
+    // Pocket 1's rim is taken by Top chamfers: never selected
+    expect(loopNamed(/^Pocket 1 · rim/).state).toBe('taken')
+    select(keyOf(/^Pocket 2 · rim/))
+    select(keyOf(/^Pocket 3/), true)
+    await user.click(await within(inspector()).findByRole('button', { name: 'Add to' }))
+    const menu = await screen.findByRole('menu', { name: 'Add to' })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Top chamfers' }))
+    await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket2', 'pocket3']))
+    expect(await within(inspector()).findByRole('heading', { name: 'Top chamfers' })).toBeVisible()
+  })
+
+  it('a Clones copy selects its source with every copy; Chamfer bevels all three', async () => {
+    const { user, part } = await renderDesign(clonedPocket)
+    await user.click(filterButton())
+    await waitFor(() => expect(loops().length).toBeGreaterThan(0))
+    const copy = loops().find((l) => l.key.startsWith('clones1_3_pocket1|'))!
+    expect(copy.label).toMatch(/ · all 3$/)
+    select(copy.key)
+    await waitFor(() => expect(header()).toHaveTextContent('3 edges selected'))
+    expect(within(inspector()).getByText(/^Pocket 1 · rim.* × 3$/)).toBeVisible()
+    await user.click(within(inspector()).getByRole('button', { name: 'Chamfer' }))
+    await waitFor(() =>
+      expect(
+        part()
+          .operations.filter((o) => o.kind === 'chamfer')
+          .map((o) => o.edgeOf),
+      ).toEqual(['pocket1', 'clones1_2_pocket1', 'clones1_3_pocket1']),
     )
   })
 })
