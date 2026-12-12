@@ -1,7 +1,7 @@
 // @module-tag heavy
 // The chamfer UI in design mode (v0.4 task U4) against the fake bridge bound to a real project
 // runtime (EB2: the row menu's Chamfer adds an edge break, EdgeBreak.test.tsx; plain chamfers come
-// from the command here, except a groove's, which the row menu still adds): the Add menu's Chamfer (disabled with its reason without an edge; on the selected
+// from the command here; EB3: a groove's row menu Chamfer too): the Add menu's Chamfer (disabled with its reason without an edge; on the selected
 // drilling, circle pocket or inside circle profile, else the last one), the chamfer inspector (Edge with its options,
 // Width, Depth as the alternative input, Angle, the read-only Diameter (D45), the section
 // illustration with the focused field's part, one update per commit, a new edge keeping the
@@ -583,7 +583,9 @@ describe('chamfer UI (U4)', () => {
     expect(screen.queryByText(/^Pick a surface/)).toBeNull()
   })
 
-  it('DF147 SL4: Chamfer from a through Line row keeps the left side; Side that stays picks the other', async () => {
+  // EB3: the row menu's Chamfer on a groove adds an edge break (EdgeBreak.test.tsx); a plain
+  // groove chamfer (made by the command) keeps its Side that stays
+  it('DF147 SL4: a through Line’s plain chamfer keeps the left side; Side that stays picks the other', async () => {
     const { user, chamfer } = await renderDesign(async (d) => {
       ;(
         await d.dispatch(
@@ -596,10 +598,15 @@ describe('chamfer UI (U4)', () => {
           ui,
         )
       ).unwrap()
+      ;(
+        await d.dispatch(
+          'design.chamfer.add',
+          { partId: partId(d), edgeOf: 'line1', edgeSide: 'left' },
+          ui,
+        )
+      ).unwrap()
     })
-    const row = await within(navigator()).findByRole('button', { name: /^Line 1/ })
-    await user.pointer({ keys: '[MouseRight]', target: row })
-    await user.click(await screen.findByRole('menuitem', { name: 'Chamfer' }))
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1/ }))
     await waitFor(() => expect(chamfer()).toMatchObject({ edgeOf: 'line1', edgeSide: 'left' }))
     const side = await within(inspector()).findByRole('radiogroup', { name: 'Side that stays' })
     expect(within(side).getByRole('radio', { name: 'Left' })).toHaveAttribute('data-state', 'on')
@@ -626,10 +633,15 @@ describe('chamfer UI (U4)', () => {
           ui,
         )
       ).unwrap()
+      ;(
+        await d.dispatch(
+          'design.chamfer.add',
+          { partId: partId(d), edgeOf: 'profile1', edgeSide: 'left' },
+          ui,
+        )
+      ).unwrap()
     })
-    const row = await within(navigator()).findByRole('button', { name: /^Profile 1/ })
-    await user.pointer({ keys: '[MouseRight]', target: row })
-    await user.click(await screen.findByRole('menuitem', { name: 'Chamfer' }))
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1/ }))
     await waitFor(() => expect(chamfer()).toMatchObject({ edgeOf: 'profile1', edgeSide: 'left' }))
     const side = await within(inspector()).findByRole('radiogroup', { name: 'Side that stays' })
     expect(within(side).getByRole('radio', { name: 'Inside' })).toHaveAttribute('data-state', 'on')

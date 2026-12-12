@@ -3,8 +3,11 @@
 // project runtime: the row menu's Chamfer adds one, the navigator row with its nested edges, the
 // inspector (sizes, the Edges list with remove, Add operation), Add to ▸ on another edge, Make edge
 // break on a plain chamfer, Add › Chamfer and the toast naming a dropped edge on remove (undoable).
-// The canvas is stubbed. Doc: docs/conventions/ui.md#edge-break-inspector-eb2
-import { screen, waitFor, within } from '@testing-library/react'
+// EB3: Pick edges (the Scene's loop pick: toggles, the face constraint and its banner, Esc, Alt+P),
+// Add › Chamfer picking at once, a taken loop, the face inspector's Chamfer all edges and a groove's
+// Chamfer. The canvas is stubbed; the Scene's props are captured.
+// Doc: docs/conventions/ui.md#edge-break-inspector-eb2, docs/conventions/ui.md#pick-edges-eb3
+import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
@@ -15,16 +18,23 @@ import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, designDispatcher } from '../../test/bridge'
 import { untippedFeature } from '../../test/feature-coverage'
 import { expectNoAxeViolations, findToastAction, renderUi } from '../../test/render'
+import type { SceneProps } from '../../viewport/Scene'
+
+const scene: { props: SceneProps | undefined } = { props: undefined }
 
 vi.mock('@react-three/fiber', () => ({
-  Canvas: ({ children: _c, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
-    <div data-testid={rest['data-testid']} />
+  Canvas: ({ children, ...rest }: { children: ReactNode; 'data-testid'?: string }) => (
+    <div data-testid={rest['data-testid']}>{children}</div>
   ),
 }))
 vi.mock('../../viewport/Scene', () => ({
-  Scene: () => null,
+  Scene: (props: SceneProps) => {
+    scene.props = props
+    return null
+  },
   CameraControlsImpl: { ACTION: { NONE: 0, ROTATE: 1, TRUCK: 2, DOLLY: 16 } },
 }))
+vi.mock('../../viewport/ViewCube', () => ({ ViewCube: () => null }))
 
 const ui = { kind: 'ui', id: 'test' } as const
 const partId = (d: Dispatcher) => Object.keys(d.doc.parts)[0]!
@@ -83,8 +93,9 @@ async function renderDesign(setup: (d: Dispatcher) => Promise<void> = pockets) {
   )
   await setup(d)
   bridge.bind(d, 'p1', { file: '/p/lid.dfyom' })
+  const shell = createShell(bridge)
   const r = renderUi(
-    <ShellProvider shell={createShell(bridge)}>
+    <ShellProvider shell={shell}>
       <App />
     </ShellProvider>,
   )
@@ -101,7 +112,7 @@ async function renderDesign(setup: (d: Dispatcher) => Promise<void> = pockets) {
     await r.user.pointer({ keys: '[MouseRight]', target: row })
     return screen.findByRole('menu', { name: `Actions for ${name}` })
   }
-  return { ...r, bridge, d, part, edgeBreak, targets, rowMenu }
+  return { ...r, bridge, d, shell, part, edgeBreak, targets, rowMenu }
 }
 
 const navigator = () => screen.getByRole('navigation', { name: 'Navigator' })
@@ -238,5 +249,174 @@ describe('edge breaks (EB2)', () => {
     await user.click(undo)
     await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket2']))
     expect(part().operations.some((o) => o.id === 'pocket2')).toBe(true)
+  })
+})
+
+/** The loops the 3D view offers while picking (the captured Scene's `loopPick`). */
+const loops = () => scene.props?.loopPick?.loops ?? []
+const loopNamed = (label: RegExp) => {
+  const l = loops().find((x) => label.test(x.label))
+  expect(l, `a loop ${label}`).toBeDefined()
+  return l!
+}
+const toggle = (label: RegExp) => act(() => scene.props!.loopPick!.onToggle(loopNamed(label).key))
+const pickBanner = () =>
+  within(screen.getByRole('region', { name: '3D viewport' })).getByRole('status')
+const picking = () => scene.props?.loopPick ?? null
+
+/** Pockets and a through outline (its bottom loop on the bottom face), an empty edge break. */
+async function withOutline(d: Dispatcher): Promise<void> {
+  await pockets(d)
+  ;(
+    await d.dispatch(
+      'design.profile.add',
+      {
+        partId: partId(d),
+        shape: { kind: 'rectangle', center: ['50', '30'], length: '96', width: '56' },
+        side: 'outside',
+        tabs: { count: '0' },
+      },
+      ui,
+    )
+  ).unwrap()
+  ;(await d.dispatch('design.edgeBreak.add', { partId: partId(d), targets: [] }, ui)).unwrap()
+}
+
+describe('Pick edges (EB3)', () => {
+  it('toggles loops from the 3D view; the face constraint dims and names the face; Esc ends it', async () => {
+    const { user, targets } = await renderDesign(withOutline)
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
+    const pick = await within(inspector()).findByRole('button', { name: 'Pick edges' })
+    expect(pick).toHaveAttribute('aria-pressed', 'false')
+    await user.click(pick)
+    expect(within(inspector()).getByRole('button', { name: 'Done' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await waitFor(() => expect(loops().length).toBeGreaterThan(0))
+    expect(pickBanner()).toHaveTextContent('Pick edges for Chamfer 1 · Esc to finish')
+    // nothing picked yet: every face's loops free
+    expect(new Set(loops().map((l) => l.state))).toEqual(new Set(['free']))
+    expect(loopNamed(/^Profile 1.*bottom$/).state).toBe('free')
+
+    toggle(/^Pocket 1/)
+    await waitFor(() => expect(targets()).toEqual(['pocket1']))
+    await waitFor(() => expect(loopNamed(/^Pocket 1/).state).toBe('picked'))
+    // EBQ2: one face; the bottom loop dimmed, the banner names the face
+    expect(loopNamed(/^Profile 1.*bottom$/).state).toBe('dimmed')
+    expect(pickBanner()).toHaveTextContent(
+      /^Pick edges for Chamfer 1 · Only edges on .+ · Esc to finish$/,
+    )
+    toggle(/^Pocket 3/)
+    await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket3']))
+    // a click on a picked loop takes it out
+    toggle(/^Pocket 1/)
+    await waitFor(() => expect(targets()).toEqual(['pocket3']))
+    expect(within(edges()).getAllByRole('listitem')).toHaveLength(1)
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(picking()).toBeNull())
+    expect(within(inspector()).getByRole('button', { name: 'Pick edges' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    await expectNoAxeViolations()
+  })
+
+  it('Add › Chamfer starts picking at once; the first pick sets its face; Done ends it', async () => {
+    const { user, edgeBreak, targets } = await renderDesign()
+    within(navigator()).getByRole('button', { name: 'Add' }).focus()
+    await user.keyboard('{Enter}')
+    const menu = await screen.findByRole('menu', { name: 'Add' })
+    await user.click(within(menu).getByRole('menuitem', { name: /^Chamfer/ }))
+    await waitFor(() => expect(loops()).toHaveLength(3))
+    toggle(/^Pocket 2/)
+    await waitFor(() => expect(targets()).toEqual(['pocket2']))
+    expect(edgeBreak()).toMatchObject({ on: 'stock.top' })
+    await user.click(within(inspector()).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(picking()).toBeNull())
+  })
+
+  it('Alt+P in the inspector starts picking; selecting something else ends it', async () => {
+    const { user } = await renderDesign(withEdgeBreak(['pocket1']))
+    await user.click(await within(navigator()).findByRole('button', { name: /^Chamfer 1,/ }))
+    ;(await within(inspector()).findByRole('button', { name: 'Pick edges' })).focus()
+    await user.keyboard('{Alt>}p{/Alt}')
+    await waitFor(() => expect(loops().length).toBeGreaterThan(0))
+    await user.click(within(navigator()).getByRole('button', { name: /^Pocket 2(,|$)/ }))
+    await waitFor(() => expect(picking()).toBeNull())
+  })
+
+  it('a loop another chamfer breaks is taken: its chip names that chamfer', async () => {
+    const { user } = await renderDesign(async (d) => {
+      await pockets(d)
+      ;(
+        await d.dispatch('design.chamfer.add', { partId: partId(d), edgeOf: 'pocket2' }, ui)
+      ).unwrap()
+      ;(
+        await d.dispatch(
+          'design.edgeBreak.add',
+          { partId: partId(d), name: 'Top chamfers', targets: [{ edgeOf: 'pocket1' }] },
+          ui,
+        )
+      ).unwrap()
+    })
+    await user.click(await within(navigator()).findByRole('button', { name: /^Top chamfers,/ }))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Pick edges' }))
+    await waitFor(() => expect(loops().length).toBeGreaterThan(0))
+    const taken = loopNamed(/^Pocket 2/)
+    expect(taken.state).toBe('taken')
+    expect(taken.label).toMatch(/Chamfer 1$/)
+  })
+
+  it('the face inspector’s Chamfer all edges makes an edge break of the face’s free edges', async () => {
+    const { user, shell, edgeBreak, targets } = await renderDesign(async (d) => {
+      await pockets(d)
+      ;(
+        await d.dispatch('design.chamfer.add', { partId: partId(d), edgeOf: 'pocket2' }, ui)
+      ).unwrap()
+    })
+    act(() => shell.ui.getState().select('design', 'face:stock.top'))
+    await user.click(await within(inspector()).findByRole('button', { name: 'Chamfer all edges' }))
+    // pocket2 already has a chamfer there: left out
+    await waitFor(() => expect(targets()).toEqual(['pocket1', 'pocket3']))
+    expect(edgeBreak()).toMatchObject({ on: 'stock.top' })
+    expect(
+      await within(inspector()).findByRole('heading', { name: edgeBreak()!.name }),
+    ).toBeVisible()
+  })
+
+  it('a groove’s row menu Chamfer adds an edge break of its left wall; Pick edges adds the right', async () => {
+    const { user, part, edgeBreak, rowMenu } = await renderDesign(async (d) => {
+      ;(
+        await d.dispatch(
+          'design.line.add',
+          {
+            partId: partId(d),
+            paths: [{ segment: { start: ['10', '30'], end: ['80', '30'] } }],
+            depth: '2',
+          },
+          ui,
+        )
+      ).unwrap()
+    })
+    await user.click(within(await rowMenu('Line 1')).getByRole('menuitem', { name: 'Chamfer' }))
+    await waitFor(() =>
+      expect(edgeBreak()?.['targets']).toEqual([{ n: 1, edgeOf: 'line1', edgeSide: 'left' }]),
+    )
+    expect(
+      part().operations.filter((o) => o.kind === 'chamfer' && o.featureId === undefined),
+    ).toEqual([])
+    expect(within(edges()).getByRole('button', { name: /^Remove Line 1.* · Left$/ })).toBeVisible()
+    await user.click(within(inspector()).getByRole('button', { name: 'Pick edges' }))
+    await waitFor(() => expect(loops()).toHaveLength(2))
+    expect(loopNamed(/Left$/).state).toBe('picked')
+    toggle(/Right$/)
+    await waitFor(() =>
+      expect(edgeBreak()?.['targets']).toEqual([
+        { n: 1, edgeOf: 'line1', edgeSide: 'left' },
+        { n: 2, edgeOf: 'line1', edgeSide: 'right' },
+      ]),
+    )
   })
 })

@@ -111,7 +111,8 @@ describe('an edge break in a plan (EB1, EB2)', () => {
     expect(b.ops[0]!.op.id).not.toBe(b.ops[1]!.op.id)
     expect(b.ops[0]!.op.tool).toBe(group.tool)
 
-    // the group's moves are the separate chamfers' moves, edge after edge (design order)
+    // the group's moves are the separate chamfers' moves, edge after edge (here the design order
+    // is the shortest travel too, EB3)
     const moves = (passes: Toolpath['passes']) =>
       passes.map((p) => ({ ...p, operationId: undefined }))
     expect(a.ops[0]!.toolpath.passes.length).toBeGreaterThan(0)
@@ -120,6 +121,28 @@ describe('an edge break in a plan (EB1, EB2)', () => {
     expect(new Set(a.ops[0]!.toolpath.passes.map((p) => p.operationId))).toEqual(
       new Set(['edgeBreak1_edge1', 'edgeBreak1_edge2']),
     )
+  })
+
+  it('EB3: cuts its edges in shortest-travel order, not design order', async () => {
+    const s = await setup()
+    // a third pocket between the two, added last: design order 1 (20,20), 2 (60,30), 3 (40,25)
+    await s.run('design.pocket.add', {
+      partId: s.partId,
+      shape: { kind: 'circle', center: ['40', '25'], diameter: '8' },
+      depth: '3',
+    })
+    await s.run('design.edgeBreak.add', {
+      partId: s.partId,
+      targets: [{ edgeOf: 'pocket2' }, { edgeOf: 'pocket1' }, { edgeOf: 'pocket3' }],
+    })
+    const ids = ['edgeBreak1_edge1', 'edgeBreak1_edge2', 'edgeBreak1_edge3']
+    const a = await cut(s, ids)
+    expect(a.errors).toEqual([])
+    const order = a.ops[0]!.toolpath.passes.map((p) => p.operationId).filter(
+      (x, i, all) => x !== all[i - 1],
+    )
+    // from the work zero: pocket1's edge, then pocket3's, then pocket2's (each nearest the last)
+    expect(order).toEqual(['edgeBreak1_edge2', 'edgeBreak1_edge3', 'edgeBreak1_edge1'])
   })
 
   it('its rough pass (DF601) roughs its loop chamfers in one roughing operation', async () => {

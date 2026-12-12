@@ -1,11 +1,17 @@
 // The inspector of a selected face (dogfood DF22): "Face: Stock top", where it faces, its face-frame
 // axes in part-frame terms, and one button per Add item (operations and features, add-items.ts,
-// DF98) that adds it on this face, as Add does while the face is selected.
+// DF98) that adds it on this face, as Add does while the face is selected; EB3 Chamfer all edges
+// (one edge break with every edge on the face now, EBQ5 a).
 // Doc: docs/conventions/ui.md#selection-and-picking, docs/conventions/ui.md#add-lists-df98
 import { STOCK_FACE } from '../../../../core/geometry/face'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
-import { Button, Icon, LabelInfo, PanelHeader } from '../../ui'
+import { Button, Icon, Info, LabelInfo, PanelHeader } from '../../ui'
+import { chamferMessages } from '../../messages/chamfer'
+import { infoMessages } from '../../messages/info'
+import { faceTargets } from './edge-pick'
+import own from './EdgeBreakInspector.module.css'
+import { useCommand, useDesignSelection } from './useDesign'
 import { addItemLabel, addItemsFor, planeRefusal, runAddItem } from './add-items'
 import styles from './Design.module.css'
 import { faceAxesText, isPlaneFace, type SelectedFace } from './face-selection'
@@ -14,6 +20,7 @@ import { surfaceLabel, type DesignPart } from './model'
 import { useAddOperation } from './useAddOperation'
 
 const f = designMessages.face
+const e = chamferMessages.edgeBreak
 
 export function FaceInspector({
   part,
@@ -23,10 +30,17 @@ export function FaceInspector({
   face: SelectedFace
 }): React.JSX.Element {
   const adder = useAddOperation(part)
+  const call = useCommand()
+  const [, select] = useDesignSelection()
   // SM-10e: a selected plane has its own inspector
   const plane = isPlaneFace(face) ? part.dto.planes?.find((p) => p.id === face.id) : undefined
   if (plane !== undefined) return <PlaneInspector part={part} plane={plane} adder={adder} />
   const axes = faceAxesText(face.direction)
+  const all = faceTargets(part, face.id)
+  const chamferAll = async () => {
+    const r = await call('design.edgeBreak.add', { partId: part.dto.id, on: face.id, targets: all })
+    if (r.ok) select((r.value as { featureId: string }).featureId)
+  }
   return (
     <div className={styles['inspector']}>
       <PanelHeader title={f.title(face.label)} />
@@ -50,6 +64,22 @@ export function FaceInspector({
               </Button>
             ))}
         </div>
+        {/* EB3 (EBQ5 a): one edge break with every edge on this face now */}
+        {all.length > 0 ? (
+          <div className={own['pickRow']}>
+            <Button
+              size="sm"
+              icon={<Icon name="chamfer" />}
+              className={own['pick']}
+              onClick={() => void chamferAll()}
+            >
+              {e.chamferAll}
+            </Button>
+            <Info label={infoMessages.about(e.chamferAll)} align="end">
+              {chamferMessages.tips.chamferAll}
+            </Info>
+          </div>
+        ) : null}
         {face.stockFace ? null : (
           <p className={styles['muted']}>
             {f.stockFaceNote(surfaceLabel(part.dto, STOCK_FACE[face.direction]))}

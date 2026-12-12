@@ -307,7 +307,19 @@ export function edgeLoopLabels(
   chamfer: ChamferDTO,
   port: Region2dPort | undefined,
 ): string[] {
-  const edge = part.dto.operations.find((o) => o.id === chamfer.edgeOf)
+  return loopLabelsOf(
+    part,
+    part.dto.operations.find((o) => o.id === chamfer.edgeOf),
+    port,
+  )
+}
+
+/** The loop names of general edge `edge` (`edgeLoopLabels`; Pick edges' chips, EB3). */
+export function loopLabelsOf(
+  part: DesignPart,
+  edge: OperationDTO | undefined,
+  port: Region2dPort | undefined,
+): string[] {
   if (
     edge === undefined ||
     !isLoopEdge(edge) ||

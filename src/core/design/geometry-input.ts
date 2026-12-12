@@ -739,7 +739,7 @@ function bug(op: Operation, message: string): AppResult<never> {
  * below the face. Undefined when `built` is not such a groove.
  * Doc: docs/modes/engraved-patterns.md#implementation-sl3sl4
  */
-function grooveWall(
+export function grooveWall(
   built: OperationGeometry | undefined,
   edge: Operation | undefined,
   material: number,

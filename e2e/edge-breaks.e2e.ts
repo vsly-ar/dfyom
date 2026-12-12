@@ -3,9 +3,14 @@
 // Add › Chamfer adds an empty edge break, the inspector's Add operation dropdown adds the three
 // edges, the navigator nests them by edge name, and Plan shows one plan operation "Chamfer 1 · 3
 // edges" whose toolpath generates. With DFYOM_EB2_SHOTS=<dir> it writes the inspector and the plan
-// row (eb2-inspector.png, eb2-plan-row.png). Selectors are roles and accessible names.
+// row (eb2-inspector.png, eb2-plan-row.png). EB3: Add › Chamfer starts Pick edges; hovering a loop
+// in the 3D view shows its chip, clicks pick three edges (the banner then names the face), a second
+// click takes one out, Esc ends it; the clicks aim at the canvas's `data-pick-anchors` (each loop's
+// point nearest the camera); shots eb3-hover-chip.png, eb3-picked-loops.png, eb3-dimmed-face.png.
+// Selectors are roles and accessible names.
 // Docs: docs/plans/proposal-edge-finishes.md#implementation-eb2,
-// docs/conventions/ui.md#edge-break-inspector-eb2
+// docs/plans/proposal-edge-finishes.md#implementation-eb3, docs/conventions/ui.md#edge-break-inspector-eb2,
+// docs/conventions/ui.md#pick-edges-eb3
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
@@ -154,5 +159,119 @@ test('edge breaks: Add › Chamfer, three edges from the dropdown, one Plan oper
   expect(chamfers.map((o) => o.designOperationIds)).toEqual([
     ['edgeBreak1_edge1', 'edgeBreak1_edge2', 'edgeBreak1_edge3'],
   ])
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+/** A pickable loop's anchor on screen (the canvas's `data-pick-anchors`, EdgePick3d). */
+interface Anchor {
+  readonly label: string
+  readonly state: string
+  readonly x: number
+  readonly y: number
+}
+
+test('edge breaks EB3: Pick edges by clicking loops in the 3D view @design', async ({ dfyom }) => {
+  test.setTimeout(150_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await lid(page)
+
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  const viewport = page.getByRole('region', { name: '3D viewport' })
+  await expect(navigator.getByRole('button', { name: /^Profile 1/ })).toBeVisible()
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const canvas = viewport.locator('canvas').first()
+
+  /** The loop named `label`'s anchor in page px, once it is in the given state. */
+  const anchor = async (label: string, state: string) => {
+    let found: Anchor | undefined
+    await expect
+      .poll(async () => {
+        const raw = await canvas.getAttribute('data-pick-anchors')
+        const list = raw === null ? [] : (JSON.parse(raw) as Anchor[])
+        found = list.find((a) => a.label === label && a.state === state)
+        return found !== undefined
+      })
+      .toBe(true)
+    const box = (await canvas.boundingBox())!
+    return { x: box.x + found!.x, y: box.y + found!.y }
+  }
+  const chip = viewport.getByTestId('pick-edge-chip')
+  const status = viewport.getByRole('status').filter({ hasText: /^Pick edges/ })
+
+  // ── Add › Chamfer: an empty edge break, picking at once ───────────────────────────────────
+  await navigator.getByRole('button', { name: 'Add', exact: true }).click()
+  await page
+    .getByRole('menu')
+    .getByRole('menuitem', { name: /^Chamfer/ })
+    .click()
+  await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
+  await expect(inspector.getByRole('button', { name: 'Done', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(status).toHaveText('Pick edges for Chamfer 1 · Esc to finish')
+
+  // ── hover: the chip names the loop; a click picks it ──────────────────────────────────────
+  const p1 = await anchor('Pocket 1 · rim', 'free')
+  await page.mouse.move(p1.x, p1.y)
+  await expect(chip).toHaveText('Pocket 1 · rim')
+  if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/eb3-hover-chip.png` })
+  await page.mouse.click(p1.x, p1.y)
+  const edges = inspector.getByRole('list', { name: 'Edges' })
+  await expect(edges.getByRole('listitem')).toHaveCount(1)
+  // EBQ2: its face only, named in the banner
+  await expect(status).toHaveText(/^Pick edges for Chamfer 1 · Only edges on .+ · Esc to finish$/)
+  for (const label of ['Pocket 2 · rim', 'Profile 1 · outline']) {
+    const p = await anchor(label, 'free')
+    await page.mouse.move(p.x, p.y)
+    await expect(chip).toHaveText(label)
+    await page.mouse.click(p.x, p.y)
+    await anchor(label, 'picked')
+  }
+  await expect(edges.getByRole('listitem')).toHaveCount(3)
+  await expect(navigator.getByRole('button', { name: /^Chamfer 1, 3 edges/ })).toBeVisible()
+  if (SHOTS !== undefined) {
+    await page.mouse.move(640, 790)
+    await page.screenshot({ path: `${SHOTS}/eb3-picked-loops.png` })
+    // from below: the outline's bottom loop dimmed (another face)
+    await viewport.focus()
+    await page.keyboard.press('Shift+Digit1')
+    await expect(viewport).toHaveAccessibleDescription(/View: Bottom\./)
+    await page.waitForTimeout(1000) // the camera settles
+    await page.screenshot({ path: `${SHOTS}/eb3-dimmed-face.png` })
+    await page.keyboard.press('Digit4')
+    await expect(viewport).toHaveAccessibleDescription(/View: Top front right corner\./)
+  }
+  // a second click takes a loop out
+  const p2 = await anchor('Pocket 2 · rim', 'picked')
+  await page.mouse.click(p2.x, p2.y)
+  await expect(edges.getByRole('listitem')).toHaveCount(2)
+
+  const partId = (await bridgeCall<{ parts: { id: string }[] }>(page, 'design.part.list')).parts[0]!
+    .id
+  const { part } = await bridgeCall<{ part: { features?: object[] } }>(page, 'design.part.get', {
+    partId,
+  })
+  expect(part.features).toEqual([
+    expect.objectContaining({
+      kind: 'edgeBreak',
+      on: 'stock.top',
+      targets: [
+        { n: 1, edgeOf: 'pocket1' },
+        { n: 3, edgeOf: 'profile1' },
+      ],
+    }),
+  ])
+
+  // ── Esc ends picking ──────────────────────────────────────────────────────────────────────
+  await page.keyboard.press('Escape')
+  await expect(inspector.getByRole('button', { name: 'Pick edges', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+  await expect(canvas).not.toHaveAttribute('data-pick-anchors')
   expect(dfyom.rendererErrors).toEqual([])
 })

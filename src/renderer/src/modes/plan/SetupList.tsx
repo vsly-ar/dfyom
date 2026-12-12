@@ -26,7 +26,7 @@ import {
 } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import { cutIds } from '../../../../core/plan/cut'
-import { groupInstances } from '../../../../core/plan/labels'
+import { edgeBreakGroup, groupInstances } from '../../../../core/plan/labels'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -655,6 +655,8 @@ function OperationRow({
   onDisable?: (() => void) | undefined
 }): React.JSX.Element {
   const name = planOperationName(plan, op)
+  const edges =
+    op.aid === undefined ? edgeBreakGroup(plan.design.part, op.designOperationIds) : undefined
   const findings = findingsOf(data?.warnings ?? [], op.id)
   const errors = findings.filter(isError).length
   const warnings = findings.filter(isWarning).length
@@ -751,9 +753,16 @@ function OperationRow({
           <Icon {...planOperationIconProps(plan, op.designOperationIds, op.aid)} />
           <span className={styles['opText']}>
             <TruncatedText className={styles['opName']} full={name}>
-              <NameWords name={name} />
+              <NameWords name={edges?.name ?? name} />
             </TruncatedText>
             <span className={styles['opMeta']}>
+              {/* EB3: an edge break's edge count as secondary text, not wrapped into its name */}
+              {edges === undefined ? null : (
+                <span className={styles['opCount']}>
+                  <span className={styles['srOnly']}>{' · '}</span>
+                  {edges.edges}
+                </span>
+              )}
               <span className={styles['opTool']}>{tool ?? m.operations.noTool}</span>
               {rest === undefined ? null : (
                 <Tooltip content={m.operations.restTip(rest)}>

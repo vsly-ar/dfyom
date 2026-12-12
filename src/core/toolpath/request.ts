@@ -26,6 +26,7 @@ import type {
   DrillingInput,
   FacingInput,
   GeneratorInput,
+  Move,
   Pass,
   PocketInput,
   ProfileInput,
@@ -56,6 +57,7 @@ import { clipModeOf, clipToolpath, TileClipSchema, type TileClip } from './tile-
 import type { Unmachined } from './keep-out'
 import type { WidenKept } from './widen-slot'
 import { Vec2Schema, Vec3Schema } from '../geometry/schemas'
+import type { Vec2 } from '../geometry/model'
 
 /**
  * A clone group (hardening DF146) of a kind cut one operation at a time (facing, pocket, profile,
@@ -72,6 +74,11 @@ export interface GroupRequest {
   readonly unmachined?: readonly Unmachined[]
   /** Tiling: the tile's clip, applied to the joined toolpath (docs/modes/tiling.md). */
   readonly tile?: TileClip
+  /**
+   * EB3: `nearest` cuts the parts in shortest-travel order (an edge break's chamfers: from the
+   * WCS origin, each next the part starting nearest the last one's end); absent: in turn.
+   */
+  readonly order?: 'nearest'
 }
 
 export type GeneratorRequest = SingleRequest | GroupRequest
@@ -180,6 +187,7 @@ export const GeneratorRequestSchema: z.ZodType<GeneratorRequest> = z.union([
       parts: z.array(SingleRequestSchema).min(1).readonly(),
       operationIds: z.array(z.string()).readonly(),
       tile,
+      order: z.literal('nearest').exactOptional(),
     })
     .refine((g) => g.parts.length === g.operationIds.length, {
       message: 'one operation id per part',
@@ -238,20 +246,20 @@ function generateGroup(
   steps: Steps,
   region2d: PortSource,
 ): AppResult<Toolpath> {
-  const passes: Pass[] = []
-  let first: Toolpath | undefined
+  const made: { tp: Toolpath; operationId: string | undefined }[] = []
   for (const [i, part] of request.parts.entries()) {
     const total = request.parts.length
     const step = steps.step({ done: i, total, label: `instance ${i + 1}/${total}` })
     if (step.isErr()) return Err(step.unwrapErr())
     const tp = generateRequest(part, steps, region2d)
     if (tp.isErr()) return Err(tp.unwrapErr().withContext('generateRequest', { instance: i }))
-    first ??= tp.unwrap()
-    const operationId = request.operationIds[i]
-    passes.push(
-      ...tp.unwrap().passes.map((p) => (operationId === undefined ? p : { ...p, operationId })),
-    )
+    made.push({ tp: tp.unwrap(), operationId: request.operationIds[i] })
   }
+  const first = made[0]?.tp
+  const ordered = request.order === 'nearest' ? nearestOrder(made, (m) => m.tp) : made
+  const passes: Pass[] = ordered.flatMap(({ tp, operationId }) =>
+    tp.passes.map((p) => (operationId === undefined ? p : { ...p, operationId })),
+  )
   if (first === undefined)
     return fail('internal.unexpected', 'a clone group without parts', { where: 'generateRequest' })
   return Ok({
@@ -263,6 +271,43 @@ function generateGroup(
       request.parts[0]?.inputs[0]?.planner,
     ),
   })
+}
+
+/** Where a toolpath starts and ends in XY: its first and last moves' positions (a drill: its spot). */
+function travelEnds(tp: Toolpath): { start: Vec2; end: Vec2 } | undefined {
+  const at = (m: Move): Vec2 => (m.kind === 'drill' ? m.at : [m.to[0], m.to[1]])
+  const moves = tp.passes.flatMap((p) => p.moves)
+  const a = moves[0]
+  const b = moves.at(-1)
+  return a === undefined || b === undefined ? undefined : { start: at(a), end: at(b) }
+}
+
+/**
+ * EB3: `items` in nearest-neighbour order of their toolpaths' start points: from the WCS origin,
+ * each next the one starting nearest where the last ended (ties: the earlier); an item without
+ * moves keeps its turn at the end.
+ */
+export function nearestOrder<T>(items: readonly T[], toolpath: (x: T) => Toolpath): T[] {
+  const ends = items.map((x) => travelEnds(toolpath(x)))
+  const left = items.map((_, i) => i).filter((i) => ends[i] !== undefined)
+  const out: T[] = []
+  let at: Vec2 = [0, 0]
+  while (left.length > 0) {
+    let best = 0
+    let bestD = Infinity
+    left.forEach((i, k) => {
+      const s = ends[i]!.start
+      const d = Math.hypot(s[0] - at[0], s[1] - at[1])
+      if (d < bestD - 1e-9) {
+        bestD = d
+        best = k
+      }
+    })
+    const i = left.splice(best, 1)[0]!
+    out.push(items[i]!)
+    at = ends[i]!.end
+  }
+  return [...out, ...items.filter((_, i) => ends[i] === undefined)]
 }
 
 /**

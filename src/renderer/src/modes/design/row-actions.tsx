@@ -65,18 +65,18 @@ export function useRowActions(part: DesignPart, onRefused?: (why: string) => voi
   const partId = part.dto.id
 
   // Chamfer (EB2): a new edge break with the core defaults (width 0.5 mm / 1/64″, 90°) and this
-  // edge as its one target, then its inspector. Two edges keep a plain chamfer: a groove's (a
-  // Line, a profile `on`), whose Side that stays only the chamfer inspector picks until Pick edges
-  // (EB3), and DF603 the edge of a Clones' source, where the chamfer joins that source in the same
-  // compound gesture (one undo step, U4), so every clone has it (edge breaks repeat from EB5 on)
+  // edge as its one target, then its inspector. EB3: a groove's too (a Line, a profile `on`: its
+  // left wall, Pick edges picks the other; its face the core's, DF155). DF603: the edge of a Clones'
+  // source keeps a plain chamfer, which joins that source in the same compound gesture (one undo
+  // step, U4), so every clone has it (edge breaks repeat from EB5 on)
   const chamfer = useCallback(
     async (edgeOf: string) => {
       const edge = part.dto.operations.find((o) => o.id === edgeOf)
       if (edge === undefined) return
-      if (!isWallEdge(edge) && clonesTakingIn(part, edgeOf, edgeOf) === undefined) {
+      if (clonesTakingIn(part, edgeOf, edgeOf) === undefined) {
         const r = await call('design.edgeBreak.add', {
           partId,
-          on: edge.on ?? STOCK_TOP,
+          ...(isWallEdge(edge) ? {} : { on: edge.on ?? STOCK_TOP }),
           targets: [targetOn(edge)],
         })
         if (r.ok) select('design', (r.value as { featureId: string }).featureId)

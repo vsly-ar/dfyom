@@ -40,6 +40,7 @@ import { overlayView } from './reference-overlay'
 import { ghostMatrix, referencePlacement, sectionMatrix, stockSizeOf } from './reference-view'
 import { useTabMarkers } from './useTabMarkers'
 import { useEdgeSideArrow } from './useEdgeSideArrow'
+import { useEdgePick } from './useEdgePick'
 import { useReferenceCompare } from './useReferenceCompare'
 import { deviationView, worstRegion } from './reference-compare-state'
 import { lengthSource } from './reference-view'
@@ -409,6 +410,8 @@ export function useDesignScene(): SceneProps {
           )
           .join(' ')
 
+  // EB3 Pick edges: an edge break's loops, toggled by clicks
+  const edgePick = useEdgePick(part, selected)
   // edge chamfers E3: an edge pick draws each candidate operation's edge loops, not its surfaces
   const byEdge = pick?.byEdge === true
   const pickEdges = useMemo(() => {
@@ -489,6 +492,7 @@ export function useDesignScene(): SceneProps {
             pickEdges === undefined
               ? undefined
               : designMessages.pickEdges(pickEdges.map((e) => itemName(part.dto, e.operation))),
+            edgePick?.summary,
             constructionSummary,
             face === undefined ? undefined : designMessages.face.summary(face.label),
             selectedPlane === undefined
@@ -532,6 +536,7 @@ export function useDesignScene(): SceneProps {
             field: pick.field,
             noneFacing: pick.noneFacing,
             ...(pickEdges === undefined ? {} : { edges: pickEdges }),
+            ...(edgePick === undefined ? {} : { loops: edgePick.loops, banner: edgePick.banner }),
           },
     onPick: (target) => {
       pick?.onPick(target.surface)
