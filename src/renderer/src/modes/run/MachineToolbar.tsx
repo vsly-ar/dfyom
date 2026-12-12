@@ -9,7 +9,9 @@
 // held (a toggle; Resume starts the spindle and waits for its spin-up first), and "Stop spindle on
 // feed hold" pressing it once per hold. DF360: the connection chip is capped at the simulation
 // chip's width (a serial port's short name, the path in its tooltip), so Stop keeps its place at
-// 1024 px. Doc: docs/conventions/ui.md#run-mode-safety-ui,
+// 1024 px. Hardening DF634 (UX audit 2026-12-12 M8): a chip text longer than the cap drops the
+// word, not the factor ("⏵ 100×", the whole text its tooltip and, off screen, its name).
+// Doc: docs/conventions/ui.md#run-mode-safety-ui,
 // docs/modes/run.md#tool-and-setup-change-dialogs-df206,
 // docs/modes/run.md#spindle-stop-during-a-feed-hold-df243
 import { useEffect, useId, useRef } from 'react'
@@ -123,11 +125,7 @@ export function MachineToolbar(): React.JSX.Element {
             )}
           </span>
           {status.connection.target === 'virtual' ? (
-            <span className={styles['virtualChip']}>
-              <TruncatedText>
-                {runMessages.virtualChip(runMessages.timeScale(status.connection.timeScale))}
-              </TruncatedText>
-            </span>
+            <VirtualChip scale={runMessages.timeScale(status.connection.timeScale)} />
           ) : status.connection.target === 'serial' && status.connection.port !== undefined ? (
             // DF360: the port's short name, capped like the simulation chip; the path in its tooltip
             <span className={styles['serialChip']}>
@@ -202,5 +200,29 @@ export function MachineToolbar(): React.JSX.Element {
         <SkipDialog />
       </SimDialogTag>
     </>
+  )
+}
+
+/** The simulation chip's cap in characters (`.virtualChip`'s 16ch: "Simulation · Max"). */
+const VIRTUAL_CHIP_CHARS = 16
+
+/**
+ * DF227 SM1: "Simulation · 10×"; DF634: a longer text ("Simulation · 100×") shows the simulation
+ * icon and the factor, the word kept off screen so the chip still reads the whole text.
+ */
+export function VirtualChip({ scale }: { scale: string }): React.JSX.Element {
+  const full = runMessages.virtualChip(scale)
+  if (full.length <= VIRTUAL_CHIP_CHARS)
+    return (
+      <span className={styles['virtualChip']}>
+        <TruncatedText>{full}</TruncatedText>
+      </span>
+    )
+  return (
+    <span className={styles['virtualChip']} data-short="">
+      <Icon name="simulate" />
+      <span className={styles['srOnly']}>{full.slice(0, full.length - scale.length)}</span>
+      <TruncatedText full={full}>{scale}</TruncatedText>
+    </span>
   )
 }

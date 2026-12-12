@@ -957,9 +957,15 @@ describe('tool setter (DF172 TS2)', () => {
     const cards = within(
       within(dialog).getAllByRole('list', { name: 'Steps' }).at(-1)!,
     ).getAllByRole('listitem')
+    // DF635: title · facts, the sentence behind the card's (i)
     expect(cards[0]).toHaveTextContent(
-      'Measure the tool in the spindle on the tool setter before you take it out',
+      'Measure the tool in the spindle on the tool setter · before the change',
     )
+    expect(
+      within(cards[0]!).getByRole('button', {
+        name: 'About step 1',
+      }),
+    ).toHaveAccessibleDescription(/before you take it out/)
     const block = within(dialog).getByRole('region', { name: 'Tool setter' })
     expect(within(block).getByText('No setter reference')).toBeInTheDocument()
     // the setter block leads; today's surface touch-off stays below it
@@ -1073,8 +1079,13 @@ describe('tool setter (DF172 TS2)', () => {
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
     expect(within(dialog).getAllByRole('list', { name: 'Steps' }).at(-1)).toHaveTextContent(
-      'Re-zero the new tool on the tool setter: DFYOM moves to it, probes and sets Z for Facing 1 floor, 0.50 below the stock top. The plate must not have moved since 14:02.',
+      'Re-zero the new tool on the tool setter · Z for Facing 1 floor, 0.50 below the stock top',
     )
+    expect(
+      within(dialog)
+        .getAllByRole('button', { name: /^About step \d$/ })
+        .find((b) => /^\dRe-zero/.test(b.closest('li')?.textContent ?? ''))!,
+    ).toHaveAccessibleDescription(/The plate must not have moved since 14:02\./)
     const block = within(dialog).getByRole('region', { name: 'Tool setter' })
     expect(within(block).getByText('Setter: 8.000 mm below the stock top · 14:02')).toBeVisible()
     expect(within(block).getByRole('button', { name: 'Check on the setter' })).toBeInTheDocument()

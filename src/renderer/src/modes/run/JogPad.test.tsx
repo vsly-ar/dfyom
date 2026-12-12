@@ -4,6 +4,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closedStatus, type RunStatus } from '../../../../core/run/service'
 import type { JogKeyStyle } from '../../../../shared/settings'
+import { readFileSync } from 'node:fs'
 import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { UiProvider } from '../../ui'
@@ -171,6 +172,20 @@ describe('JogPad', () => {
       'scrollbar-width': 'none',
     })
     expect(cssRule(css, '.cell')).toMatchObject({ flex: '1 0 auto' })
+  })
+
+  it('a row narrower than its cells puts the Custom field on a row of its own (DF634)', () => {
+    // UX audit 2026-12-12 M8: in the change dialogs' jog column (≈ 255 px) the field scrolled out
+    // behind the fade; under 320 px the presets keep a row and the field takes the next, whole
+    const css = 'src/renderer/src/modes/run/JogStepPicker.module.css'
+    expect(cssRule(css, '.root')).toMatchObject({ 'container-type': 'inline-size' })
+    const src = readFileSync(css, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const narrow = /@container \(max-width: 319\.98px\) \{([\s\S]*?\n)\}/.exec(src)?.[1]
+    expect(narrow).toBeDefined()
+    expect(narrow).toMatch(
+      /\.grid,\s*\.grid\[data-more\] \{[^}]*flex-wrap: wrap;[^}]*mask-image: none;/,
+    )
+    expect(narrow).toMatch(/\.custom \{\s*flex: 1 0 100%;\s*\}/)
   })
 
   it('scrolls the row sideways with a plain mouse wheel while it can move (DF148)', () => {

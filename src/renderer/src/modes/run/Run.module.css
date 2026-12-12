@@ -1140,19 +1140,33 @@ p.endNote {
   white-space: nowrap;
 }
 
+/* DF634: the icon in place of the word "Simulation" */
+.virtualChip[data-short] {
+  gap: 4px;
+}
+
 /* Run dialog footer: the dialog's own Stop at the start edge, the actions at the end edge */
 .dialogFooter {
   flex: 1;
   display: flex;
+  /* DF632: in a narrow dialog (the end-edge ones, 420 px) Stop keeps the start edge and the actions
+     wrap at the end edge, the primary one last, never past the dialog's edge */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
 }
 
 .dialogActions {
+  /* beside Stop while 12 rem are left there (its buttons wrap inside), else on a row of its own */
+  flex: 1 1 12rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  min-width: 0;
 }
 
 /* setup-change prompt (task E2): the stock on the machine, top marked, work zero at its corner */
@@ -3066,6 +3080,11 @@ p.endNote {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
+}
+
+/* DF632: Scratch outline's Spindle · Feed · Plunge on one row */
+.quickCutsGrid[data-cols='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 /* DF228 RL6: the form and its side (start, summary, progress): one column in a narrow pane (the

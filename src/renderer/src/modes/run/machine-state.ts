@@ -443,6 +443,14 @@ export function formatLength(mm: number, units: UnitSystem): string {
   return /^-0\.0+$/.test(s) ? s.slice(1) : s
 }
 
+/**
+ * Hardening DF636 (UX audit 2026-12-12 L3): a shown number's leading hyphen as the minus sign
+ * ("−0.100"), as the DRO and the other read-outs write it; field values keep the hyphen.
+ */
+export function withMinus(text: string): string {
+  return text.replace(/^-/, '−')
+}
+
 /** A feed in mm/min shown in the project's unit system. */
 export function formatFeed(mmPerMin: number, units: UnitSystem): string {
   return units === 'inch' ? (mmPerMin / MM_PER_INCH).toFixed(1) : mmPerMin.toFixed(0)

@@ -71,7 +71,8 @@ export const simulationMessages = {
     title: 'Simulation',
     turned:
       'The simulated stock was turned and laid as this setup says, with the cuts so far. Set the work zero on it, or zero at the stock corner.',
-    zeroed: 'The work zero is on the stock corner.',
+    /** DF633: a chip (a label), not a sentence. */
+    zeroed: 'Zero on the stock corner',
     side: 'Side setups are not simulated yet: the stock stays as it lies and this setup cuts it there.',
     /** STQ10: a tilted setup is laid on its fixture. */
     tilted:

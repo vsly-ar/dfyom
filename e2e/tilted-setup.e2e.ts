@@ -408,7 +408,7 @@ test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it l
   await expect.poll(async () => (await status()).simulation?.tilted).toBe(true)
   const before = (await status()).simulation!.removedVolume
   await note.getByRole('button', { name: 'Zero at stock corner' }).click()
-  await expect(note.getByText('The work zero is on the stock corner.')).toBeVisible()
+  await expect(note.getByText('Zero on the stock corner')).toBeVisible()
   // DF291: the card, the facts and the picture say what the program's header says
   const target = join(dfyom.dataDir, 'tilted-run.nc')
   await call('plan.export', { planId, setupId: tilted.id, target, confirm: true })

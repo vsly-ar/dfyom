@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { cssRule } from '../../test/css'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { Button } from '../Button/Button'
 import { Dialog, DialogClose } from './Dialog'
@@ -54,6 +55,30 @@ describe('Dialog', () => {
     )
     await screen.findByRole('dialog')
     await expectNoAxeViolations()
+  })
+})
+
+describe('Dialog layout (hardening DF632)', () => {
+  const css = 'src/renderer/src/ui/Dialog/Dialog.module.css'
+
+  it('never grows past its width for a wide child: one minmax column, a wrapping footer', () => {
+    // UX audit 2026-12-12 H3: four footer buttons widened the 420 px Scratch outline dialog past
+    // the window (a sideways scroll bar, the primary button off screen)
+    expect(cssRule(css, '.content')).toMatchObject({
+      display: 'grid',
+      'grid-template-columns': 'minmax(0, 1fr)',
+    })
+    expect(cssRule(css, '.footer')).toMatchObject({
+      'flex-wrap': 'wrap',
+      'justify-content': 'flex-end',
+    })
+  })
+
+  it('an end-placed dialog stops below the Position table and keeps 360 px in a short window', () => {
+    expect(cssRule(css, ".content[data-placement='end']")).toMatchObject({
+      bottom: '40px',
+      'max-height': 'min(calc(100% - 64px - 40px), max(360px, calc(100% - 300px - 40px)))',
+    })
   })
 })
 

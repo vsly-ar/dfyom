@@ -16,7 +16,12 @@
 // the flat scratch; with DFYOM_SHOTS=<dir>: so6-*.png.
 // Doc: docs/plans/proposal-scratch-outline.md#the-scratch-dialog, #setup-change-dialog,
 // #so6-implementation-notes
-import type { Page } from '@playwright/test'
+// Hardening DF632 (UX audit 2026-12-12 H3): at 1280 × 800 the dialog fits the window in both entry
+// points (Probing and the setup change's hand-over): no sideways scroll, its footer's buttons
+// (Scratch, Scratch again, Back) inside the window, and the DRO's X, Y and Z rows not covered.
+// DF633 (H4): the "Check the zero" card names the last setup's zero, and the simulation note's
+// Zero at stock corner is enabled while G54 is still that zero.
+import type { Locator, Page } from '@playwright/test'
 import type { PlanDTO } from '../src/core/plan/plan.dto'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -33,6 +38,35 @@ async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promi
 }
 
 const SHOTS = process.env['DFYOM_SHOTS']
+
+/**
+ * DF632: the dialog lies inside the window without a sideways scroll bar, `buttons` wholly inside
+ * the window and the dialog, and the DRO's rows (the inspector's Position table) not under it.
+ */
+async function fitsWindow(page: Page, buttons: readonly Locator[]): Promise<void> {
+  const view = page.viewportSize()!
+  const dialog = page.getByRole('dialog', { name: 'Scratch outline' })
+  const box = (await dialog.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.y).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width)
+  expect(box.y + box.height).toBeLessThanOrEqual(view.height)
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+  for (const button of buttons) {
+    await expect(button).toBeVisible()
+    const b = (await button.boundingBox())!
+    expect(b.x).toBeGreaterThanOrEqual(box.x)
+    expect(b.y).toBeGreaterThanOrEqual(box.y)
+    expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width)
+    expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height)
+  }
+  // the Z row of the DRO (Run inspector) stays above the dialog
+  const z = page.getByRole('complementary', { name: 'Inspector' }).getByText('Z', { exact: true })
+  if ((await z.count()) > 0 && (await z.first().isVisible())) {
+    const r = (await z.first().boundingBox())!
+    expect(r.y + r.height).toBeLessThanOrEqual(box.y)
+  }
+}
 
 async function shot(page: Page, name: string, slice = 'so4'): Promise<void> {
   if (SHOTS === undefined) return
@@ -142,7 +176,7 @@ test('run: scratch the stock outline on the simulated machine (SO4) @run', async
   test.setTimeout(300_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.setViewportSize({ width: 1280, height: 800 })
   const planId = await pocketPlan(page)
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
@@ -171,7 +205,7 @@ test('run: scratch the stock outline on the simulated machine (SO4) @run', async
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('combobox', { name: 'Tool' })).toHaveText(/Flat 6 · in the spindle/)
   // checked and previewed: the summary (groove 6 mm, the stock 100 × 60) and Scratch enabled
-  await expect(dialog.getByText(/^Stock 100\.000 × 60\.000 mm · gap/)).toBeVisible({
+  await expect(dialog.getByText(/^Stock 100 × 60 mm · gap 1 mm$/)).toBeVisible({
     timeout: 30_000,
   })
   await expect(dialog.locator('[data-summary] [data-travel]')).toHaveAttribute(
@@ -180,6 +214,7 @@ test('run: scratch the stock outline on the simulated machine (SO4) @run', async
   )
   const scratch = dialog.getByRole('button', { name: 'Scratch', exact: true })
   await expect(scratch).toBeEnabled()
+  await fitsWindow(page, [scratch, dialog.getByRole('button', { name: 'Trace first' })])
   await shot(page, 'dialog-preview')
   if (SHOTS !== undefined) await dialog.screenshot({ path: `${SHOTS}/so4-dialog.png` })
 
@@ -195,6 +230,10 @@ test('run: scratch the stock outline on the simulated machine (SO4) @run', async
   const removed = s.simulation?.removedVolume ?? 0
   expect(removed).toBeGreaterThan(120)
   expect(removed).toBeLessThan(260)
+  await fitsWindow(page, [
+    dialog.getByRole('button', { name: 'Scratch again' }),
+    dialog.getByRole('button', { name: 'Close' }),
+  ])
   await shot(page, 'after-scratch')
 
   await dialog.getByRole('button', { name: 'Close' }).click()
@@ -208,7 +247,7 @@ test('run: the setup change hands over to Scratch outline and back (SO5) @run', 
   test.setTimeout(480_000)
   const page = await dfyom.app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.setViewportSize({ width: 1280, height: 800 })
   const planId = await pocketPlan(page, true)
   await page.keyboard.press('ControlOrMeta+3')
   await expect(page.getByRole('radio', { name: 'Run' })).toBeChecked()
@@ -246,14 +285,17 @@ test('run: the setup change hands over to Scratch outline and back (SO5) @run', 
   const card = change.locator('[data-scratch-card]')
   const scratchButton = card.getByRole('button', { name: 'Scratch outline…' })
   await expect(scratchButton).toBeDisabled()
-  await expect(card.getByText('Zero not set')).toBeVisible()
+  await expect(card.getByText('Last setup’s zero')).toBeVisible()
   // turned in place, G54 is still on the corner: the operator zeroes again (here: a zero set off
   // the stock first, then the simulation note's Zero at stock corner puts it back on the corner)
   const note = change.getByRole('region', { name: 'Simulation' })
-  await expect(note.getByText('The work zero is on the stock corner.')).toBeVisible()
+  // DF633: G54 on the corner is still the last setup's: no chip, the button enabled
+  await expect(note.getByText('Zero on the stock corner')).toHaveCount(0)
+  await expect(note.getByRole('button', { name: 'Zero at stock corner' })).toBeEnabled()
+  await shot(page, 'setup-change-unset', 'so5')
   await bridgeCall(page, 'run.workZero.set', { axes: ['x', 'y', 'z'] })
   await note.getByRole('button', { name: 'Zero at stock corner' }).click()
-  await expect(note.getByText('The work zero is on the stock corner.')).toBeVisible()
+  await expect(note.getByText('Zero on the stock corner')).toBeVisible()
   await expect(scratchButton).toBeEnabled()
   await shot(page, 'setup-change', 'so5')
   if (SHOTS !== undefined) await change.screenshot({ path: `${SHOTS}/so5-setup-change-card.png` })
@@ -264,12 +306,14 @@ test('run: the setup change hands over to Scratch outline and back (SO5) @run', 
   const dialog = page.getByRole('dialog', { name: 'Scratch outline' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('combobox', { name: 'Tool' })).toHaveText(/Flat 6 · in the spindle/)
-  await expect(dialog.getByText(/^Stock 100\.000 × 60\.000 mm · gap/)).toBeVisible({
+  await expect(dialog.getByText(/^Stock 100 × 60 mm · gap 1 mm$/)).toBeVisible({
     timeout: 30_000,
   })
   await expect(machine.getByText('Setup change')).toBeVisible()
   const scratch = dialog.getByRole('button', { name: 'Scratch', exact: true })
   await expect(scratch).toBeEnabled({ timeout: 30_000 })
+  const backButton = dialog.getByRole('button', { name: 'Back to setup change' })
+  await fitsWindow(page, [scratch, backButton, dialog.getByRole('button', { name: 'Trace first' })])
   await shot(page, 'handover', 'so5')
   const before = (await status()).simulation?.removedVolume ?? 0
   await scratch.click()
@@ -281,9 +325,11 @@ test('run: the setup change hands over to Scratch outline and back (SO5) @run', 
   expect(removed).toBeLessThan(260)
   // the setup change is still pending
   await expect(machine.getByText('Setup change')).toBeVisible()
+  await fitsWindow(page, [dialog.getByRole('button', { name: 'Scratch again' }), backButton])
+  await shot(page, 'handover-done', 'so5')
 
   // Back: the prompt again with the note; Start runs setup 2
-  await dialog.getByRole('button', { name: 'Back to setup change' }).click()
+  await backButton.click()
   await expect(dialog).toHaveCount(0)
   await expect(change).toBeVisible()
   await expect(change.locator('[data-scratched]')).toHaveText(/Scratched \d\d:\d\d/)
@@ -324,7 +370,7 @@ test('run: Trace first and the surface map (SO6) @run', async ({ dfyom }) => {
   await selectDockTab(page, 'Probing')
   await dock.getByRole('button', { name: 'Scratch outline…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Scratch outline' })
-  await expect(dialog.getByText(/^Stock 100\.000 × 60\.000 mm · gap/)).toBeVisible({
+  await expect(dialog.getByText(/^Stock 100 × 60 mm · gap 1 mm$/)).toBeVisible({
     timeout: 30_000,
   })
   // no stock map yet

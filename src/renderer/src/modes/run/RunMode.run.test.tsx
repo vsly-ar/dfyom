@@ -349,12 +349,17 @@ describe('Run mode', () => {
       'Touch off the new tool',
       'Continue',
     ])
-    expect(cards[1]).toHaveTextContent('Change to Drill 6.')
-    expect(cards[3]).toHaveTextContent(/^4Continue once Drill 6 is in and Z is set/)
-    // DF216: the description names the tool in bold
-    expect(dialog.querySelector('[data-tool-name]')).toHaveTextContent('Drill 6')
+    expect(cards[1]).toHaveTextContent(/^2Change to Drill 6$/)
+    // DF635: title · facts on screen, the sentence behind the card's (i) and the title's
+    expect(cards[3]).toHaveTextContent(/^4Continue · spindle on, the run goes on/)
+    expect(
+      within(cards[3]!).getByRole('button', { name: 'About step 4' }),
+    ).toHaveAccessibleDescription(/Once Drill 6 is in and Z is set/)
+    expect(dialog).toHaveAccessibleDescription(/Change to Drill 6, set Z zero, then continue\./)
+    expect(within(dialog).getByText(/^The run waits\./)).not.toBeVisible()
+    expect(within(dialog).getByText(/Click to jog one step/)).not.toBeVisible()
     // DF204: Z not set yet: said inside the last card, no dialog on top
-    expect(cards[3]).toHaveTextContent('Z is not set for this tool yet')
+    expect(cards[3]).toHaveTextContent('Z not set for this tool · set Z zero or probe Z')
     const controls = within(dialog).getByRole('region', { name: 'Jog and Z zero' })
     expect(within(controls).getByRole('button', { name: 'Jog Z+' })).toBeEnabled()
     // DF206: Close is an outlined button, not a text link
@@ -411,7 +416,7 @@ describe('Run mode', () => {
     })
     const dialog = await screen.findByRole('dialog', { name: 'Tool change 2' })
     expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(
-      'Touch off the new tool on Facing 1 floor, 0.50 below the stock top at X50 Y30 and set Z zero there.',
+      'Touch off the new tool · on Facing 1 floor, 0.50 below the stock top at X50 Y30 · set Z zero',
     )
     await expectNoAxeViolations()
     // back over the spot: confirmed, X Y at the current (higher) Z, never down
@@ -443,7 +448,7 @@ describe('Run mode', () => {
       within(within(await dialogOf()).getByRole('list', { name: 'Steps' })).getAllByRole(
         'listitem',
       )[0],
-    ).toHaveTextContent(/^1Raise the spindle clear of the part \(jog Z\+\)\./)
+    ).toHaveTextContent(/^1Raise the spindle · jog Z\+/)
     // DFYOM's program: G53 to the tool-change position, away from the stock-top spot
     t.machine.push({
       state: 'Idle',
@@ -457,13 +462,13 @@ describe('Run mode', () => {
     // DF206: raised: no raise card; the last card says where it waits and that Continue goes down
     await waitFor(() =>
       expect(within(dialog).getByRole('list', { name: 'Steps' })).toHaveTextContent(
-        'goes back down from the tool-change height (machine Z -1.000 mm; Machine settings › Tool change sets it).',
+        'Continue · spindle on, down from machine Z −1.000 mm',
       ),
     )
     const steps = within(dialog).getByRole('list', { name: 'Steps' })
     expect(within(steps).getAllByRole('listitem')).toHaveLength(3)
     expect(steps).toHaveTextContent(
-      'Touch off the new tool on the stock top at X50 Y30 and set Z zero.',
+      'Touch off the new tool · on the stock top at X50 Y30 · set Z zero',
     )
     await expectNoAxeViolations()
     await t.user.click(within(dialog).getByRole('button', { name: 'Move to touch-off spot' }))
@@ -858,15 +863,16 @@ describe('Run mode', () => {
     const scratch = () => within(card()).getByRole('button', { name: 'Scratch outline…' })
     // the gate: X, Y and Z zeroed since the prompt opened (SOQ11)
     expect(scratch()).toBeDisabled()
-    expect(scratch()).toHaveAccessibleDescription(/Set X, Y and Z zero for this setup first/)
-    expect(within(card()).getByText('Zero not set')).toBeInTheDocument()
+    expect(scratch()).toHaveAccessibleDescription(/Set X, Y and Z zero on the turned stock first/)
+    // DF633: the chip names the cause (the zero is the last setup's), not "not set"
+    expect(within(card()).getByText('Last setup’s zero')).toBeInTheDocument()
     await t.user.click(within(prompt).getByRole('button', { name: 'Zero X' }))
     await t.user.click(within(prompt).getByRole('button', { name: 'Zero Y' }))
     await waitFor(() => expect(t.callsOf('run.workZero.set')).toHaveLength(2))
     expect(scratch()).toBeDisabled()
     await t.user.click(within(prompt).getByRole('button', { name: 'Zero Z' }))
     await waitFor(() => expect(scratch()).toBeEnabled())
-    expect(within(card()).queryByText('Zero not set')).toBeNull()
+    expect(within(card()).queryByText('Last setup’s zero')).toBeNull()
     await expectNoAxeViolations()
 
     // the hand-over: the prompt closes (the change stays pending), the scratch dialog opens with
@@ -888,7 +894,10 @@ describe('Run mode', () => {
     await within(d).findByRole('button', { name: 'Scratch again' })
     expect(t.callsOf('run.quickCut.start')).toHaveLength(1)
     // Back to setup change: the prompt again, its start card notes the scratch; Start unchanged
-    await t.user.click(within(d).getByRole('button', { name: 'Back to setup change' }))
+    // DF632: "Back" on screen (the footer fits the 420 px dialog), the whole name for the reader
+    const back = within(d).getByRole('button', { name: 'Back to setup change' })
+    expect(back).toHaveTextContent(/^Back$/)
+    await t.user.click(back)
     const again = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
     expect(screen.queryByRole('dialog', { name: 'Scratch outline' })).toBeNull()
     const steps = within(again).getByRole('list', { name: 'Steps' })

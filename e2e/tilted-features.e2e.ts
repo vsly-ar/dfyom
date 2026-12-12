@@ -175,7 +175,7 @@ test('DF406–DF407: a hole and a through profile on a plane, planned and cut in
   await expect(note.locator('[data-sim-laid="tilted"]')).toBeVisible()
   await expect.poll(async () => (await status()).simulation?.tilted).toBe(true)
   await note.getByRole('button', { name: 'Zero at stock corner' }).click()
-  await expect(note.getByText('The work zero is on the stock corner.')).toBeVisible()
+  await expect(note.getByText('Zero on the stock corner')).toBeVisible()
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   await expect
