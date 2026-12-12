@@ -501,6 +501,8 @@ export interface EngagementSummary {
   readonly max: number
   /** Share of samples at or above 175° (slotting). */
   readonly slotShare: number
+  /** The move of the largest sample (the first, at a tie), so a failure names it (DF628). */
+  readonly worst?: MoveEngagement
 }
 
 /** Percentiles of φ over the samples that `keep` selects (each sample is one `step` of path). */
@@ -510,7 +512,17 @@ export function summarise(
 ): EngagementSummary {
   const vals: number[] = []
   const { deg, move, count } = r.samples
-  for (let i = 0; i < count; i++) if (keep(r.moves[move[i]!]!, i)) vals.push(deg[i]!)
+  let worst: MoveEngagement | undefined
+  let worstDeg = -Infinity
+  for (let i = 0; i < count; i++) {
+    const m = r.moves[move[i]!]!
+    if (!keep(m, i)) continue
+    if (deg[i]! > worstDeg) {
+      worstDeg = deg[i]!
+      worst = m
+    }
+    vals.push(deg[i]!)
+  }
   vals.sort((a, b) => a - b)
   const q = (f: number) =>
     vals.length === 0 ? 0 : vals[Math.min(vals.length - 1, Math.floor(f * vals.length))]!
@@ -521,5 +533,6 @@ export function summarise(
     p99: q(0.99),
     max: vals.length === 0 ? 0 : vals[vals.length - 1]!,
     slotShare: vals.length === 0 ? 0 : vals.filter((v) => v >= 175).length / vals.length,
+    ...(worst === undefined ? {} : { worst }),
   }
 }

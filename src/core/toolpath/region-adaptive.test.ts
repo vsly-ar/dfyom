@@ -462,7 +462,7 @@ describe('adaptive region pockets, proved with the oracles', () => {
       expect(tp.adaptiveFallbacks).toBeUndefined()
       const p = prove(inp, tp)
       expect(p.rapidsInMaterial).toBe(0)
-      expect(p.passes.max).toBeLessThanOrEqual(p.limit + TOL)
+      expect(p.passes.max, p.explain(p.passes)).toBeLessThanOrEqual(p.limit + TOL)
       expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 1)
       expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
       expect(p.links.max).toBeLessThanOrEqual(p.limit)
@@ -489,7 +489,7 @@ describe('adaptive region pockets, proved with the oracles', () => {
     expect(tp.adaptiveFallbacks).toBeUndefined()
     const p = prove(inp, tp)
     expect(p.rapidsInMaterial).toBe(0)
-    expect(p.passes.max).toBeLessThanOrEqual(p.limit + TOL)
+    expect(p.passes.max, p.explain(p.passes)).toBeLessThanOrEqual(p.limit + TOL)
     expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
     expect(linkFaults(tp, p)).toEqual([])
     const cov = coverage(inp, tp)
@@ -510,7 +510,7 @@ describe('adaptive region pockets, proved with the oracles', () => {
       const p = prove(inp, tp)
       expect(p.rapidsInMaterial).toBe(0)
       // the oracle reads either side: a return reads its own (half) load, under the limit
-      expect(p.passes.max).toBeLessThanOrEqual(p.limit + TOL)
+      expect(p.passes.max, p.explain(p.passes)).toBeLessThanOrEqual(p.limit + TOL)
       expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
       expect(linkFaults(tp, p)).toEqual([])
       const cov = coverage(inp, tp)
@@ -581,7 +581,7 @@ describe('AC5: no stall across stepovers (0.1–0.45 D), proved with the oracles
     // + FIT_DEG: the island at 0.3 D turns at the minimum radius beside the island, where 0.01 mm
     // reads ± 2°: its pass polyline reads 70°, the fit held to the polyline both ways (DF260) 72°,
     // the looser fit before 68°
-    expect(p.passes.max).toBeLessThanOrEqual(p.limit + TOL + FIT_DEG)
+    expect(p.passes.max, p.explain(p.passes)).toBeLessThanOrEqual(p.limit + TOL + FIT_DEG)
     // measured: max 54/70/86/72/86°, p99 52/66/84/66/84° at limits 53.1/66.4/84.3°
     expect(p.passes.p99).toBeLessThanOrEqual(p.limit + 1)
     expect(p.loop.max).toBeLessThanOrEqual(LOOP_MAX_DEG)
