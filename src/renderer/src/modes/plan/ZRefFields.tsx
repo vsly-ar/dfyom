@@ -16,6 +16,7 @@ import { feedQuantity, findingNames } from './model'
 import { fieldMessages } from './fieldMessages'
 import { usePlanCommand, usePlanState } from './plan-store'
 import { ZRefButton } from './ToolChanges'
+import { ZRefPickDialog } from './ZRefPickDialog'
 
 const m = planMessages.toolChanges
 
@@ -38,7 +39,10 @@ export function ZRefFields({
   const call = usePlanCommand()
   const run = usePlanState((s) => s.data?.zRefs.find((r) => r.planOperationId === op.id))
   const [refusal, setRefusal] = useState<string | undefined>(undefined)
+  const [picking, setPicking] = useState(false)
   if (run === undefined) return null
+  // DF670: an error of the run's reference offers the semi-manual pick as its fix
+  const pickable = !readOnly && (run.pickable ?? []).length > 0
   const z = run.zRef
   const stored = op.zRef
   const surface = stored?.surface === undefined ? {} : { surface: stored.surface }
@@ -57,7 +61,11 @@ export function ZRefFields({
     void update({ ...surface, at })
   }
   const zMessages: FieldMessage[] = [
-    ...fieldMessages(findings, 'zRef', units, findingNames(plan)),
+    ...fieldMessages(findings, 'zRef', units, findingNames(plan)).map((f) =>
+      pickable && f.severity === 'error'
+        ? { ...f, fix: { label: m.zPickFix, onApply: () => setPicking(true) } }
+        : f,
+    ),
     ...(refusal === undefined
       ? []
       : [{ id: 'refused', severity: 'error' as const, text: refusal }]),
@@ -100,6 +108,13 @@ export function ZRefFields({
           onRefused={setRefusal}
         />
       </Field>
+      <ZRefPickDialog
+        open={picking}
+        onOpenChange={setPicking}
+        planId={plan.id}
+        run={run}
+        units={units}
+      />
       {z === null ? null : (
         <>
           <QuantityInput

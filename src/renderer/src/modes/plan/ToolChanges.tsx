@@ -66,6 +66,7 @@ import {
 import { ClassBreakdown } from './ClassBreakdown'
 import type { Suggestion } from './ToolGroup'
 import styles from './ToolChanges.module.css'
+import { ZRefPickDialog } from './ZRefPickDialog'
 
 const m = planMessages.toolChanges
 
@@ -230,9 +231,12 @@ export function ZRefButton({
   readOnly?: boolean
 }): React.JSX.Element {
   const call = usePlanCommand()
+  const [picking, setPicking] = useState(false)
   const z = run.zRef
   const value = z === null ? m.zNone : zValue(z, units)
   const chosen = z?.chosen === true
+  // DF670: the surfaces to pick and confirm when none qualifies
+  const pickable = run.pickable ?? []
   const choose = async (zRef: { surface: string } | null) => {
     const r = await call('plan.operation.update', {
       planId,
@@ -256,26 +260,41 @@ export function ZRefButton({
             group: m.zSurfaces,
             items: run.candidates.map((c) => ({
               label: zValue(c, units),
-              description: m.zCandidate(areaText(c.area, units), spot(c), c.small),
+              description: m.zCandidate(
+                areaText(c.area, units),
+                spot(c),
+                c.small,
+                c.bridged === true,
+              ),
               icon: storedSurface === c.surface ? <Icon name="check" /> : undefined,
               onSelect: () => void choose({ surface: c.surface }),
             })),
           },
         ]
       : []),
+    ...(pickable.length > 0 ? [{ label: m.zPick, onSelect: () => setPicking(true) }] : []),
   ]
-  return editable && (run.candidates.length > 0 || chosen) ? (
-    <Menu items={items}>
-      <button
-        type="button"
-        {...control}
-        className={styles['zValue']}
-        data-chosen={chosen ? '' : undefined}
-        aria-label={m.zButton(tool, value, chosen)}
-      >
-        {value}
-      </button>
-    </Menu>
+  return editable && (run.candidates.length > 0 || chosen || pickable.length > 0) ? (
+    <>
+      <Menu items={items}>
+        <button
+          type="button"
+          {...control}
+          className={styles['zValue']}
+          data-chosen={chosen ? '' : undefined}
+          aria-label={m.zButton(tool, value, chosen)}
+        >
+          {value}
+        </button>
+      </Menu>
+      <ZRefPickDialog
+        open={picking}
+        onOpenChange={setPicking}
+        planId={planId}
+        run={run}
+        units={units}
+      />
+    </>
   ) : (
     <span {...control} className={styles['zValue']} data-chosen={chosen ? '' : undefined}>
       {value}

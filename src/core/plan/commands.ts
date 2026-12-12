@@ -1293,6 +1293,12 @@ const operationUpdate = defineCommand({
           .optional()
           .describe('stock.top or <operation id>.floor (toolRuns[].zRef.candidates)'),
         at: z.tuple([Src, Src]).optional().describe('Touch-off spot X, Y in setup WCS'),
+        manual: z
+          .boolean()
+          .optional()
+          .describe(
+            'true: touch off there although the rules reject it (toolRuns pickable); absent keeps it for the same surface',
+          ),
       })
       .nullable()
       .optional()
@@ -1670,11 +1676,14 @@ const operationUpdate = defineCommand({
         const [x, y] = both.unwrap().map((q) => q.canonical)
         spot = [x!, y!]
       }
-      if (surface === undefined && spot === undefined) delete op.zRef
+      // DF670: a confirmed choice stays confirmed while its surface stays (a moved spot)
+      const manual = args.zRef.manual ?? (op.zRef?.manual === true && op.zRef.surface === surface)
+      if (surface === undefined && spot === undefined && !manual) delete op.zRef
       else
         op.zRef = {
           ...(surface === undefined ? {} : { surface }),
           ...(spot === undefined ? {} : { at: spot }),
+          ...(manual ? { manual: true as const } : {}),
         }
     }
     if (args.drawing !== undefined) {
@@ -2801,6 +2810,7 @@ const ZRefCandidateSchema = z.object({
   area: z.number().describe('Flat patch area, mm²'),
   small: z.boolean().describe('Room for the tool but not the touch plate'),
   top: z.boolean().describe("The setup's up face"),
+  bridged: z.boolean().describe('The touch plate lies across cut holes smaller than half of it'),
 })
 const ZRefPoint = z.tuple([z.number(), z.number()])
 const ZRefPolygonSchema = z.object({
@@ -2814,8 +2824,25 @@ const ZRefRunSchema = z.object({
   zRef: ZRefCandidateSchema.extend({
     chosen: z.boolean(),
     rule: z.enum(['top', 'facing', 'largest', 'chosen']),
+    manual: z.boolean().describe('Confirmed by the user although the rules reject it (DF670)'),
   }).nullable(),
   candidates: z.array(ZRefCandidateSchema),
+  pickable: z
+    .array(
+      z.object({
+        surface: z.string(),
+        label: z.string(),
+        level: z.number(),
+        at: ZRefPoint.describe('Suggested spot, setup WCS mm'),
+        area: z.number(),
+        top: z.boolean(),
+        eligible: z.boolean().describe('A candidate: no confirmation needed'),
+        patch: z.array(ZRefPolygonSchema).describe('Flat patch: a spot outside it is over a cut'),
+      }),
+    )
+    .describe(
+      'DF670: surfaces to confirm with zRef { surface, at, manual: true }; only with a Z reference error or a confirmed choice',
+    ),
   outline: z
     .object({
       patch: z.array(ZRefPolygonSchema).describe('The flat patch, setup WCS mm'),
@@ -2837,6 +2864,7 @@ const candidateDTO = (c: ZRefCandidate): z.output<typeof ZRefCandidateSchema> =>
   area: c.area,
   small: c.small,
   top: c.top,
+  bridged: c.bridged,
 })
 
 const polygonsDTO = (ps: ZRefOutline['patch']) =>
@@ -3075,8 +3103,23 @@ const warningList = defineQuery({
           zRef:
             r.zRef === undefined
               ? null
-              : { ...candidateDTO(r.zRef), chosen: r.zRef.chosen, rule: r.zRef.rule },
+              : {
+                  ...candidateDTO(r.zRef),
+                  chosen: r.zRef.chosen,
+                  rule: r.zRef.rule,
+                  manual: r.zRef.manual,
+                },
           candidates: r.candidates.map(candidateDTO),
+          pickable: r.pickable.map((p) => ({
+            surface: p.surface,
+            label: p.label,
+            level: p.level,
+            at: [p.at[0], p.at[1]] as [number, number],
+            area: p.area,
+            top: p.top,
+            eligible: p.eligible,
+            patch: polygonsDTO(p.patch),
+          })),
           outline: r.outline === undefined ? null : outlineDTO(r.outline),
         })),
       links,

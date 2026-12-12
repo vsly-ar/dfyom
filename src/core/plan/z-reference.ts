@@ -9,18 +9,30 @@
 import { localStock, STOCK_FACE, type Direction } from '../geometry/face'
 import type { Region2dPort } from '../geometry/2d/port'
 import { portMemo } from '../geometry/2d/traps'
-import { line, regionArea, signedArea, type Region } from '../geometry/2d/model'
+import {
+  chainBounds,
+  line,
+  regionArea,
+  regionLoops,
+  signedArea,
+  type Region,
+} from '../geometry/2d/model'
 import { cutOffPieces, type CutOffPiece } from '../geometry/cut-off'
 import { keptSide } from './workholding/held'
 import {
+  bridgedPatch,
   erodedPatch,
+  filledPatch,
   FlatPatches,
   patchPolygons,
+  solidShare,
   spotFits,
+  spotInArea,
   touchOffSpot,
   type FlatSurface,
   type PatchPolygon,
   type SpotFrame,
+  type TouchSpot,
 } from '../geometry/flat-patch'
 import type { OperationGeometry, Vec2 } from '../geometry/model'
 import { toGeometryInput } from '../design/geometry-input'
@@ -41,6 +53,14 @@ import type { TileDTO } from './tiling.dto'
 
 /** Touch-off clearance past the tool or plate (mm). */
 export const SPOT_MARGIN = 1
+/**
+ * Hardening DF670: the touch plate's size (mm) the bridging assumes when the machine names none
+ * (`probePlateSize` unset): a small plate, so only cuts up to half of it (12.5 mm: M5/M6 holes,
+ * their counterbores) are bridged. Doc: docs/modes/z-reference.md#bridged-touch-off-df670
+ */
+export const BRIDGE_PLATE_DEFAULT = 25
+/** DF670: the share of the plate's footprint that must rest on material at a bridged spot. */
+export const BRIDGE_SOLID = 0.5
 /** Spot grid: 1 mm, or 0.05 in for inch programs (mm). */
 const GRID_MM = 1
 const GRID_IN = 1.27
@@ -61,6 +81,30 @@ export interface ZRefCandidate {
   readonly small: boolean
   /** The setup's up face (stock face of its direction). */
   readonly top: boolean
+  /**
+   * DF670: the spot's plate lies across cuts smaller than half of it (holes, counterbores): no
+   * spot clear of every cut has room for the plate.
+   */
+  readonly bridged: boolean
+}
+
+/**
+ * DF670: an upward surface of the run that exists, eligible or not, for the user to choose and
+ * confirm (`zRef.manual`) when no surface qualifies; listed only for a run with a Z reference error
+ * or a confirmed choice.
+ */
+export interface ZRefPickable {
+  readonly surface: string
+  readonly label: string
+  readonly level: number
+  /** A suggested spot: the candidate's, else the point farthest from the cuts (setup WCS, mm). */
+  readonly at: Vec2
+  readonly area: number
+  readonly top: boolean
+  /** A candidate of the rules (no confirmation needed). */
+  readonly eligible: boolean
+  /** The surface's flat patch (setup WCS): a spot outside it lies over a cut. */
+  readonly patch: readonly PatchPolygon[]
 }
 
 /** How the run's reference was found. */
@@ -70,6 +114,8 @@ export interface ZRef extends ZRefCandidate {
   /** Stored by the user (surface or spot). */
   readonly chosen: boolean
   readonly rule: ZRefRule
+  /** DF670: confirmed by the user although the rules reject it (`zRef.manual`). */
+  readonly manual: boolean
 }
 
 export interface ToolRunZRef {
@@ -87,6 +133,11 @@ export interface ToolRunZRef {
   readonly findings: readonly PlanWarning[]
   /** The reference drawn in the viewport (undefined without a reference). */
   readonly outline?: ZRefOutline | undefined
+  /**
+   * DF670: surfaces to choose and confirm; empty unless the run has a Z reference error or a
+   * confirmed choice.
+   */
+  readonly pickable: readonly ZRefPickable[]
 }
 
 /**
@@ -174,6 +225,12 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
   )
   const grid = plan.machine.mapOr(GRID_MM, (m) => (m.programUnits === 'in' ? GRID_IN : GRID_MM))
   const plate = plan.machine.mapOr(0, (m) => m.probePlateSize.mapOr(0, (q) => q.canonical))
+  // DF670: a plate (Z or corner plate, the default probe) lies across small cuts; a bit or a 3D
+  // probe's tip touching the surface itself does not
+  const plateKind = plan.machine.mapOr(true, (m) =>
+    m.probe.mapOr(true, (p) => p.kind === 'zPlate' || p.kind === 'xyzPlate'),
+  )
+  const bridge = plateKind ? (plate > 0 ? plate : BRIDGE_PLATE_DEFAULT) : 0
   // the plan operation that cut each floor, and its machining index
   const cutBy = new Map<string, { op: PlanOperationDTO; index: number; flat: boolean }>()
   let index = 0
@@ -231,6 +288,7 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
             toolNumber,
             toolRadius: tool === undefined ? 0 : tool.diameter.canonical / 2,
             plate,
+            bridge,
             grid,
             frame,
             surfaces: inBand(port, patches.of(direction), band),
@@ -249,6 +307,7 @@ function compute(plan: LoadedPlan, port: Region2dPort): ToolRunZRef[] {
           toolNumber: 0,
           zRef: undefined,
           candidates: [],
+          pickable: [],
           findings: [
             {
               code: 'plan.zRef',
@@ -310,6 +369,8 @@ interface RunInput {
   readonly toolNumber: number
   readonly toolRadius: number
   readonly plate: number
+  /** DF670: the plate size bridging assumes (mm); 0: no bridging (bit or 3D probe). */
+  readonly bridge: number
   readonly grid: number
   readonly frame: SpotFrame
   readonly surfaces: readonly FlatSurface[]
@@ -402,9 +463,20 @@ function runReference(r: RunInput): ToolRunZRef {
   const top = STOCK_FACE[r.direction]
   const candidates: ZRefCandidate[] = []
   const patchOf = new Map<string, FlatSurface>()
+  // DF670: where a bridged spot may lie, per surface
+  const bridgedArea = new Map<string, Region>()
   for (const s of r.surfaces) {
     let spot = touchOffSpot(port, s.patch, full, r.grid, frame)
     let small = false
+    let bridged = false
+    if (spot === undefined && r.bridge > 0) {
+      const b = bridgedSpot(port, s.patch, r.bridge, SPOT_MARGIN, r.grid, frame)
+      if (b !== undefined) {
+        spot = b.spot
+        bridged = true
+        bridgedArea.set(s.id, b.area)
+      }
+    }
     if (spot === undefined && full > bare) {
       spot = touchOffSpot(port, s.patch, bare, r.grid, frame)
       small = spot !== undefined
@@ -419,7 +491,19 @@ function runReference(r: RunInput): ToolRunZRef {
       area: regionArea(s.patch),
       small,
       top: s.id === top,
+      bridged,
     })
+  }
+  // whether a WCS point lies in candidate `c`'s spot area
+  const fitsCandidate = (c: ZRefCandidate, at: Vec2): boolean => {
+    const s = patchOf.get(c.surface)
+    if (s === undefined) return false
+    const area = bridgedArea.get(c.surface)
+    if (area !== undefined) return port.contains(area, frame.fromWcs(at))
+    return (
+      spotFits(port, s.patch, c.small ? bare : full, at, frame) ||
+      (!c.small && spotFits(port, s.patch, bare, at, frame))
+    )
   }
   const findings: PlanWarning[] = []
   const base = {
@@ -462,7 +546,7 @@ function runReference(r: RunInput): ToolRunZRef {
   // the default rule (docs/modes/z-reference.md#default-rule)
   let byDefault: ZRef | undefined
   const up = candidates.find((c) => c.top)
-  if (up !== undefined) byDefault = { ...up, chosen: false, rule: 'top' }
+  if (up !== undefined) byDefault = { ...up, chosen: false, rule: 'top', manual: false }
   else {
     let facing: ZRefCandidate | undefined
     let latest = -1
@@ -483,18 +567,54 @@ function runReference(r: RunInput): ToolRunZRef {
         facing = c
       }
     }
-    if (facing !== undefined) byDefault = { ...facing, chosen: false, rule: 'facing' }
+    if (facing !== undefined)
+      byDefault = { ...facing, chosen: false, rule: 'facing', manual: false }
     else {
       const largest = [...candidates].sort((a, b) => b.area - a.area)[0]
-      if (largest !== undefined) byDefault = { ...largest, chosen: false, rule: 'largest' }
+      if (largest !== undefined)
+        byDefault = { ...largest, chosen: false, rule: 'largest', manual: false }
     }
   }
 
   const stored = r.op.zRef
   let zRef: ZRef | undefined = byDefault
-  if (stored?.surface !== undefined) {
+  // DF670: a surface the user confirmed: any upward surface that exists, the spot anywhere on it;
+  // what the rules would refuse is a warning, not an error
+  const confirmedId = stored?.manual === true ? (stored.surface ?? byDefault?.surface) : undefined
+  const confirmed =
+    confirmedId === undefined ? undefined : r.surfaces.find((s) => s.id === confirmedId)
+  let manualArea: Region | undefined
+  if (confirmed !== undefined) {
+    const c = candidates.find((x) => x.surface === confirmed.id)
+    const at: Vec2 = stored?.at ?? c?.at ?? suggestedSpot(port, confirmed.patch, r.grid, frame)
+    zRef = {
+      surface: confirmed.id,
+      label: surfaceLabel(plan, confirmed),
+      level: confirmed.level,
+      at: [at[0], at[1]],
+      area: regionArea(confirmed.patch),
+      small: c?.small ?? false,
+      top: confirmed.id === top,
+      bridged: c?.bridged ?? false,
+      chosen: true,
+      rule: 'chosen',
+      manual: true,
+    }
+    if (c === undefined || !fitsCandidate(c, at)) {
+      manualArea = filledPatch(confirmed.patch)
+      const over = !port.contains(confirmed.patch, frame.fromWcs(at))
+      finding(
+        'warning',
+        'manual',
+        over
+          ? `${capital(toolName)} touches off at X${at[0]} Y${at[1]} over a cut in ${zRefText(zRef)}, as you chose: the touch plate must lie across the cut, flat on the material around it`
+          : `${capital(toolName)} touches off at X${at[0]} Y${at[1]} on ${zRefText(zRef)}, as you chose, close to cuts: check the touch plate lies flat`,
+        { surface: confirmed.id, over: over ? 1 : 0 },
+      )
+    }
+  } else if (stored?.surface !== undefined) {
     const c = candidates.find((x) => x.surface === stored.surface)
-    if (c !== undefined) zRef = { ...c, chosen: true, rule: 'chosen' }
+    if (c !== undefined) zRef = { ...c, chosen: true, rule: 'chosen', manual: false }
     else {
       zRef = undefined
       const why = unavailable(r, stored.surface)
@@ -513,12 +633,8 @@ function runReference(r: RunInput): ToolRunZRef {
       )
     }
   }
-  if (zRef !== undefined && stored?.at !== undefined) {
-    const s = patchOf.get(zRef.surface)
-    const fits =
-      s !== undefined &&
-      (spotFits(port, s.patch, zRef.small ? bare : full, stored.at, frame) ||
-        (!zRef.small && spotFits(port, s.patch, bare, stored.at, frame)))
+  if (zRef !== undefined && confirmed === undefined && stored?.at !== undefined) {
+    const fits = fitsCandidate(zRef, stored.at)
     zRef = { ...zRef, at: [stored.at[0], stored.at[1]], chosen: true, rule: 'chosen' }
     if (!fits)
       finding(
@@ -551,7 +667,15 @@ function runReference(r: RunInput): ToolRunZRef {
       `${capital(toolName)} touches off at X${zRef.at[0]} Y${zRef.at[1]} after ${planOperationLabel(plan.dto.design.part, cutOff.op.designOperationIds)} has cut the stock in two, and no side is named the part: the spot may be on the loose offcut. Name the part's side (a one-sided chamfer on the Line) or choose a spot on the part`,
       { surface: zRef.surface, line: cutOff.line },
     )
-  if (zRef?.small === true)
+  // DF670: the plate lies across cuts at a spot DFYOM found (a confirmed one has its own warning)
+  if (zRef?.bridged === true && manualArea === undefined)
+    finding(
+      'info',
+      'bridged',
+      `${capital(toolName)} touches off on ${zRefText(zRef)} with the touch plate across cut holes: check it lies flat on the material around them`,
+      { surface: zRef.surface },
+    )
+  if (zRef?.small === true && manualArea === undefined)
     finding(
       'info',
       'small',
@@ -559,10 +683,14 @@ function runReference(r: RunInput): ToolRunZRef {
       { surface: zRef.surface },
     )
   let outline: ZRefOutline | undefined
-  const drawn = zRef === undefined ? undefined : patchOf.get(zRef.surface)
+  const drawn =
+    zRef === undefined
+      ? undefined
+      : (patchOf.get(zRef.surface) ?? (confirmed?.id === zRef.surface ? confirmed : undefined))
   if (zRef !== undefined && drawn !== undefined) {
-    const clearance = zRef.small ? bare : full
-    const area = erodedPatch(port, drawn.patch, clearance)
+    const clearance = zRef.small || zRef.bridged || manualArea !== undefined ? bare : full
+    const area =
+      manualArea ?? bridgedArea.get(zRef.surface) ?? erodedPatch(port, drawn.patch, clearance)
     outline = {
       patch: patchPolygons(drawn.patch, frame),
       spotArea: area === undefined ? [] : patchPolygons(area, frame),
@@ -570,6 +698,23 @@ function runReference(r: RunInput): ToolRunZRef {
       grid: r.grid,
     }
   }
+  // DF670: the surfaces to choose and confirm, when the run needs them
+  const needed = confirmed !== undefined || findings.some((f) => f.severity === 'error')
+  const pickable: ZRefPickable[] = !needed
+    ? []
+    : r.surfaces.map((s) => {
+        const c = candidates.find((x) => x.surface === s.id)
+        return {
+          surface: s.id,
+          label: surfaceLabel(plan, s),
+          level: s.level,
+          at: c?.at ?? suggestedSpot(port, s.patch, r.grid, frame),
+          area: regionArea(s.patch),
+          top: s.id === top,
+          eligible: c !== undefined,
+          patch: patchPolygons(s.patch, frame),
+        }
+      })
   return {
     setupId: r.setupId,
     planOperationId: r.op.id,
@@ -579,7 +724,46 @@ function runReference(r: RunInput): ToolRunZRef {
     candidates,
     findings,
     outline,
+    pickable,
   }
+}
+
+/**
+ * DF670: the bridged spot of a patch whose cuts leave no spot clear of them with room for the
+ * plate: the plate (`plate` across) lies on the patch with its holes up to half the plate filled,
+ * the spot keeps `clear` from every cut, and at least `BRIDGE_SOLID` of the plate rests on
+ * material. Undefined when there is no such spot.
+ * Doc: docs/modes/z-reference.md#bridged-touch-off-df670
+ */
+function bridgedSpot(
+  port: Region2dPort,
+  patch: Region,
+  plate: number,
+  clear: number,
+  grid: number,
+  frame: SpotFrame,
+): { spot: TouchSpot; area: Region } | undefined {
+  const filled = bridgedPatch(patch, plate / 2)
+  if (filled === undefined) return undefined
+  const room = erodedPatch(port, filled, plate / 2 + SPOT_MARGIN)
+  const away = erodedPatch(port, patch, clear)
+  if (room === undefined || away === undefined) return undefined
+  const area = port.intersect(room, away).mapOr<Region | undefined>(undefined, (x) => x)
+  if (area === undefined || area.pieces.length === 0 || regionArea(area) <= 0) return undefined
+  const spot = spotInArea(port, area, clear, grid, frame)
+  if (spot === undefined) return undefined
+  if (solidShare(port, patch, spot.at, plate / 2, frame) < BRIDGE_SOLID) return undefined
+  return { spot, area }
+}
+
+/** DF670: a spot on a patch for the user to start from: farthest from its cuts, on the grid. */
+function suggestedSpot(port: Region2dPort, patch: Region, grid: number, frame: SpotFrame): Vec2 {
+  const spot = spotInArea(port, patch, 0, grid, frame)
+  if (spot !== undefined) return spot.at
+  const b = chainBounds(regionLoops(patch).flatMap((l) => l.elements))
+  if (b === undefined) return [0, 0]
+  const c = frame.toWcs([(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2])
+  return [Math.round(c[0] / grid) * grid + 0, Math.round(c[1] / grid) * grid + 0]
 }
 
 /** Why a stored surface is not eligible for the run: `missing`, `notFlat`, `notYetCut`, `cutAway`. */

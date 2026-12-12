@@ -955,8 +955,8 @@ export const planMessages = {
     zDefault: (value: string | undefined) =>
       value === undefined ? 'Default' : `Default (${value})`,
     zDefaultHint: 'The top face, else the last facing floor, else the largest flat floor',
-    zCandidate: (area: string, spot: string, small: boolean) =>
-      `Touch off at ${spot}, flat patch ${area}${small ? ', too small for the touch plate' : ''}`,
+    zCandidate: (area: string, spot: string, small: boolean, bridged = false) =>
+      `Touch off at ${spot}, flat patch ${area}${small ? ', too small for the touch plate' : ''}${bridged ? ', touch plate across holes' : ''}`,
     zSurfaces: 'Flat surfaces',
     zRefused: (message: string) => `Not changed: ${message}`,
     /** The viewport's chip beside the touch-off spot: "X 50 mm  Y 30 mm". */
@@ -966,6 +966,21 @@ export const planMessages = {
     zSpotY: 'Touch-off Y',
     zSpotMoved: 'Moved by you',
     zSpotDefault: 'Use default spot',
+    /** DF670: the semi-manual pick when no surface qualifies (docs/modes/z-reference.md#bridged-touch-off-df670). */
+    zPick: 'Pick surface…',
+    zPickFix: 'Pick surface',
+    zPickTitle: 'Touch-off surface',
+    zPickAbout: 'About picking a touch-off surface',
+    zPickDescription:
+      'Touch off Z on a surface the checks reject, at a spot you choose: the plan keeps it with a warning instead of an error.',
+    zPickSurface: 'Surface',
+    zPickOption: (area: string, eligible: boolean) =>
+      eligible ? `Flat patch ${area}` : `Flat patch ${area}, cut features`,
+    zPickOver: 'Over a cut',
+    zPickOverHint:
+      'The spot lies over a cut: the touch plate must lie across it, flat on the material around it.',
+    zPickConfirm: 'Touch off here',
+    zPickCancel: 'Cancel',
   },
 
   operations: {
@@ -2523,6 +2538,8 @@ export const FINDING_TITLES: Readonly<
       none: 'No surface to touch off',
       chosen: 'Touch-off to check',
       inert: 'Z reference ignored',
+      bridged: 'Touch plate across holes',
+      manual: 'Touch-off chosen by you',
     },
   },
   'plan.cutSetupOrder': { default: 'Flip back to cut' },

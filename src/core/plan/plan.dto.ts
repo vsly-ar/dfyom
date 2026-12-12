@@ -231,6 +231,10 @@ export const ZRefDtoSchema = z.object({
     .tuple([z.number(), z.number()])
     .optional()
     .describe('Touch-off spot X, Y in the setup WCS (mm)'),
+  manual: z
+    .literal(true)
+    .optional()
+    .describe('DF670: confirmed by the user although the rules reject it (findings warn)'),
 })
 export type ZRefDTO = z.output<typeof ZRefDtoSchema>
 
