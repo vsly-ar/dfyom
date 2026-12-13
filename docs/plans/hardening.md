@@ -37,7 +37,7 @@ The order of work is in [next.md](next.md). The notes that used to be here are i
 | Lane              | Order                                                                          |
 | ----------------- | ------------------------------------------------------------------------------ |
 | Intake and triage | I1 now → I2 per feedback batch, all milestone long                             |
-| Bugs              | S1 intake rows first; B1–B6 meanwhile                                          |
+| Bugs              | Urgent rows first ([feedback rule](#feedback-rule)); B1–B6 meanwhile           |
 | UX and AX         | after the first triage: U1–U8, A1–A8 by severity; one design review (U9)       |
 | Machine           | 1.1 accepted → M1 → M2, M3 → M4–M8 → X1 (machine needs Q49)                    |
 | Test health, perf | P1–P3 now; P4, P5 only if dogfood hits them                                    |
@@ -54,41 +54,54 @@ The order of work is in [next.md](next.md). The notes that used to be here are i
 
 ## 2. Dogfood intake
 
-| #   | Task                                                                                                                                                                                                                         | Status | Notes                                                                                                                           |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| I1  | Dogfood script for the user: the v0.4 lid golden path step by step in the installed app, with what to watch (wrong numbers, dead ends, slow steps, unclear text)                                                             | done   | Optional aid · [guides/dogfood-v0.4-lid.md](../guides/dogfood-v0.4-lid.md): 9 steps with what to watch and how to send findings |
-| I2  | Triage each batch: an intake row per finding (severity, class, repro), a failing test before the fix where possible, reinstall the app after S1 fixes (`npm run install:local`, [packaging.md](../conventions/packaging.md)) | todo   | Q54                                                                                                                             |
+| #   | Task                                                                                                                                                                                                                             | Status | Notes                                                                                                                           |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | Dogfood script for the user: the v0.4 lid golden path step by step in the installed app, with what to watch (wrong numbers, dead ends, slow steps, unclear text)                                                                 | done   | Optional aid · [guides/dogfood-v0.4-lid.md](../guides/dogfood-v0.4-lid.md): 9 steps with what to watch and how to send findings |
+| I2  | Triage each batch: an intake row per finding (severity, class, repro), a failing test before the fix where possible, reinstall the app after urgent fixes (`npm run install:local`, [packaging.md](../conventions/packaging.md)) | todo   | [Feedback rule](#feedback-rule)                                                                                                 |
+
+### Feedback rule
+
+User decision 2026-12-13. **Feedback is planned before it is built.**
+
+1. **Record.** Every finding or wish gets an intake row with its severity ([Q54](#questions-for-the-user)). No code yet, however small it is.
+2. **Plan.** Propose a place: a stage in [next.md](next.md), "later", or "drop" with the reason. Tell the user in one line; the user can move it. Related items go into one batch.
+3. **Build** when its stage comes, docs first as usual.
+
+**Urgent is the only exception, and only the user calls it:** the user says it is urgent or that it blocks the cutting they are doing now. Then it is fixed at once, ahead of the current stage, and installed the same day (if the app is not open).
+
+If a finding could hurt the machine, the workpiece or data and the user did not call it urgent, ask "Is this urgent?" and keep working on the current stage meanwhile. This rule replaces the order in Q54 ("S1 fixed first and installed the same day"); the severities stay. A break caused by work in progress (red CI, a regression not yet released) belongs to that work and is fixed with it.
 
 ### Intake (user feedback goes here)
 
-**Open items only.** Ids `DF1`, `DF2`, … (next free: **DF677**); severity per [Q54](#questions-for-the-user). A new finding gets a row here; when it is done, the row moves to the [hardening log](hardening-log.md#intake-rows), which holds the full text, links and notes of every row. Stages: [next.md](next.md).
+**Open items only.** Ids `DF1`, `DF2`, … (next free: **DF678**); severity per [Q54](#questions-for-the-user). A new finding gets a row here; when it is done, the row moves to the [hardening log](hardening-log.md#intake-rows), which holds the full text, links and notes of every row. Stages: [next.md](next.md).
 
-| Id                         | What is open                                                                                                                       | State              | Waits on     |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------ |
-| DF37                       | Machine type (router, fixed gantry, mill) affecting rigidity; simplified 3D machine                                                | later              | –            |
-| DF91                       | Split parts 4b exit: hand fit of the test coupon, then the 600 × 400 puzzle joint. 4f: laps at crossings and on shape lines        | your check · later | you          |
-| DF92                       | Patterns: grooves, special generators, structure read-out, size gradients; a real cut                                              | later              | –            |
-| DF126                      | Clones mirror M3                                                                                                                   | on request         | –            |
-| DF146, DF147, DF259        | Look at clone groups, the simple Line and the clipped facing in the installed app                                                  | your check         | you          |
-| DF172                      | Tool setter TS4: checks on the real machine ([run-tool-setter-outline.md](../modes/run-tool-setter-outline.md)); R5–R8 ideas later | your machine       | you          |
-| DF184                      | Tiling: the first real tiled cut (jewellery box)                                                                                   | your machine       | you          |
-| DF186                      | Code mode C7: re-measure after the default listing is decided (CQ9; paid runs); C6 later                                           | decision           | you          |
-| DF198                      | Bed holes BH9: the pattern measured, a plan placed from holes, bolted and cut                                                      | your machine       | you          |
-| DF226                      | Run operations RO6: air cut with a skip and a resume on the real machine                                                           | your machine       | you          |
-| DF227                      | Simulation SM9 (holder in the run simulation)                                                                                      | on request         | –            |
-| DF232                      | Axis calibration with a linear scale: on hold until the scale arrives ([proposal](proposal-dro-calibration.md))                    | blocked            | the scale    |
-| DF234                      | Laser support ([proposal](proposal-laser.md), draft, LZQ1–LZQ8)                                                                    | stage 5            | you          |
-| DF281                      | A part as a fixture for another part; needs a doc                                                                                  | later              | –            |
-| DF383, DF387, DF391, DF392 | UI audit leftovers: four Run buttons under 44 px, names of Run operation rows, 26 px row literals, dialog body scroll              | stage 4            | –            |
-| DF400                      | Feed by engagement on the real stock before the operation                                                                          | stage 2            | –            |
-| DF401                      | Feed by engagement on offset fallback, wide Lines, ramps and helices                                                               | stage 2            | DF400        |
-| DF402                      | Pocket walls raised on straight light stretches                                                                                    | stage 2            | DF400        |
-| DF403                      | Feeds tab shows the factor range the toolpath really uses                                                                          | stage 2            | DF400        |
-| DF416                      | Air-cut trimming at a through cut seen from the other face                                                                         | stage 2            | –            |
-| DF417                      | Air-cut trimming for side setups                                                                                                   | stage 2            | –            |
-| DF418                      | Trim the remaining passes; one trim shared with adaptive                                                                           | stage 2            | DF416, DF417 |
-| DF429                      | A recessed countersink's V-bit bevels the recess wall when its cone is wider than the recess                                       | stage 1            | –            |
-| DF628                      | Adaptive inside-slot test failed once under load, not reproduced                                                                   | stage 1 · watch    | –            |
+| Id                         | What is open                                                                                                                                        | State              | Waits on     |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------ |
+| DF37                       | Machine type (router, fixed gantry, mill) affecting rigidity; simplified 3D machine                                                                 | later              | –            |
+| DF91                       | Split parts 4b exit: hand fit of the test coupon, then the 600 × 400 puzzle joint. 4f: laps at crossings and on shape lines                         | your check · later | you          |
+| DF92                       | Patterns: grooves, special generators, structure read-out, size gradients; a real cut                                                               | later              | –            |
+| DF126                      | Clones mirror M3                                                                                                                                    | on request         | –            |
+| DF146, DF147, DF259        | Look at clone groups, the simple Line and the clipped facing in the installed app                                                                   | your check         | you          |
+| DF172                      | Tool setter TS4: checks on the real machine ([run-tool-setter-outline.md](../modes/run-tool-setter-outline.md)); R5–R8 ideas later                  | your machine       | you          |
+| DF184                      | Tiling: the first real tiled cut (jewellery box)                                                                                                    | your machine       | you          |
+| DF186                      | Code mode C7: re-measure after the default listing is decided (CQ9; paid runs); C6 later                                                            | decision           | you          |
+| DF198                      | Bed holes BH9: the pattern measured, a plan placed from holes, bolted and cut                                                                       | your machine       | you          |
+| DF226                      | Run operations RO6: air cut with a skip and a resume on the real machine                                                                            | your machine       | you          |
+| DF227                      | Simulation SM9 (holder in the run simulation)                                                                                                       | on request         | –            |
+| DF232                      | Axis calibration with a linear scale: on hold until the scale arrives ([proposal](proposal-dro-calibration.md))                                     | blocked            | the scale    |
+| DF234                      | Laser support ([proposal](proposal-laser.md), draft, LZQ1–LZQ8)                                                                                     | stage 4            | you          |
+| DF281                      | A part as a fixture for another part; needs a doc                                                                                                   | later              | –            |
+| DF383, DF387, DF391, DF392 | UI audit leftovers: four Run buttons under 44 px, names of Run operation rows, 26 px row literals, dialog body scroll                               | stage 5            | –            |
+| DF400                      | Feed by engagement on the real stock before the operation                                                                                           | stage 2            | –            |
+| DF401                      | Feed by engagement on offset fallback, wide Lines, ramps and helices                                                                                | stage 2            | DF400        |
+| DF402                      | Pocket walls raised on straight light stretches                                                                                                     | stage 2            | DF400        |
+| DF403                      | Feeds tab shows the factor range the toolpath really uses                                                                                           | stage 2            | DF400        |
+| DF416                      | Air-cut trimming at a through cut seen from the other face                                                                                          | stage 2            | –            |
+| DF417                      | Air-cut trimming for side setups                                                                                                                    | stage 2            | –            |
+| DF418                      | Trim the remaining passes; one trim shared with adaptive                                                                                            | stage 2            | DF416, DF417 |
+| DF429                      | A recessed countersink's V-bit bevels the recess wall when its cone is wider than the recess                                                        | stage 1            | –            |
+| DF628                      | Adaptive inside-slot test failed once under load, not reproduced                                                                                    | stage 1 · watch    | –            |
+| DF677                      | App hotkeys: jog from anywhere, start, stop, go to work zero, probe Z, configurable in Settings ([proposal](proposal-hotkeys.md), draft, HKQ1–HKQ5) | stage 5            | you          |
 
 ## 3. Bugs (known before dogfood)
 

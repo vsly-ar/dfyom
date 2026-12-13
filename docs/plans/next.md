@@ -1,6 +1,6 @@
 # What comes next
 
-Status: draft (2026-12-13: the order is proposed, awaiting the user's confirmation) · Last updated: 2026-12-13
+Status: accepted (order set by the user 2026-12-13) · Last updated: 2026-12-13
 
 The one page to read for the order of work. It holds stages and order only; details and status of single items live in the linked plans. Update it when a stage starts, finishes or changes place.
 
@@ -10,15 +10,17 @@ The whole cycle works: import or draw a part, plan it, simulate it, run it on th
 
 ## Stages
 
-| Stage                    | Goal                                           | Work                                                                                                                                                              | Done when                                                    |
-| ------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| **1. Green and stable**  | `main` can be trusted                          | Red CI (one unit test, two e2e), DF429 (countersink bevels the recess wall), DF628 and the tests that fail only under load                                        | CI green on three pushes in a row                            |
-| **2. Toolpath engine**   | Shorter, steadier cutting from the stock model | Feeds from the real engagement (DF400–DF403), then air-cut trimming for through cuts, side setups and the remaining passes (DF416–DF418)                          | Less time and air feed on the reference parts, oracles clean |
-| **3. Workshop features** | What real jobs still miss                      | In this order: [air pass](../modes/run-air-pass.md), [onion skin](../modes/onion-skin.md), [corner reliefs](../modes/corner-reliefs.md), [text](../modes/text.md) | Each one planned, simulated and covered by an e2e            |
-| **4. UX round**          | One design pass over everything new            | UI audit leftovers (DF383, DF387, DF391, DF392), U7–U9, open findings of the December audits                                                                      | Design review done, no S1 or S2 open                         |
-| **5. Laser**             | Etch marks, then labels                        | [Laser proposal](proposal-laser.md) LZ0–LZ7, witness marks first                                                                                                  | Marks etched on the user's machine                           |
+| Stage                    | Goal                                                          | Work                                                                                                                                                              | Done when                                                                         |
+| ------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| **1. Green and stable**  | `main` can be trusted                                         | Red CI (one unit test, two e2e), DF429 (countersink bevels the recess wall), DF628 and the tests that fail only under load                                        | CI green on three pushes in a row                                                 |
+| **2. Toolpath engine**   | Shorter, steadier cutting from the stock model                | Feeds from the real engagement (DF400–DF403), then air-cut trimming for through cuts, side setups and the remaining passes (DF416–DF418)                          | Less time and air feed on the reference parts, oracles clean                      |
+| **3. Workshop features** | What real jobs still miss                                     | In this order: [air pass](../modes/run-air-pass.md), [onion skin](../modes/onion-skin.md), [corner reliefs](../modes/corner-reliefs.md), [text](../modes/text.md) | Each one planned, simulated and covered by an e2e                                 |
+| **4. Laser**             | Etch marks, then labels                                       | [Laser proposal](proposal-laser.md) LZ0–LZ7, witness marks first                                                                                                  | Marks etched on the user's machine                                                |
+| **5. UX round**          | Fast at the machine, then one design pass over everything new | First [hotkeys](proposal-hotkeys.md) (DF677), then UI audit leftovers (DF383, DF387, DF391, DF392), U7–U9, open findings of the December audits                   | Hotkeys work and can be changed in Settings; design review done, no S1 or S2 open |
 
-Stage 2 comes before features because the user put the stock model and its optimisation engine above small items (2026-12-07). The stage 3 and stage 5 designs are **drafts**: each needs the user's confirmation before code.
+Stage 2 comes before features because the user put the stock model and its optimisation engine above small items (2026-12-07). Laser comes before the UX round by the user's decision (2026-12-13). The designs of stage 3, laser and hotkeys are **drafts**: each needs the user's confirmation before code.
+
+New feedback does not jump the queue: it is planned into a stage first, unless the user calls it urgent ([rule](hardening.md#feedback-rule)).
 
 ## Beside the stages: only on the real machine
 

@@ -15,6 +15,7 @@ Guidance for AI agents working in this repo. Keep it short; link to docs instead
 - **`src/core` stays headless** – no Electron/DOM/Node-only imports.
 - **Error handling** (oxide.ts Result/Option, AppError, invariant models) is implemented in `src/shared/` and documented in `docs/conventions/error-handling/` (start at its README) – follow its rules for any fallible code.
 - **Pre-alpha: no data migrations.** Don't bump `schemaVersion` or write migrations; incompatible data is reset after user confirmation ([migrations.md](docs/conventions/error-handling/migrations.md#pre-alpha-exception-no-data-preservation-yet)). Only the developer ends this phase.
+- **Plan feedback before building it.** User feedback gets an intake row and a stage first; only what the user calls urgent (blocks their current cutting) is fixed at once ([rule](docs/plans/hardening.md#feedback-rule)).
 - Use industry-standard CNC terms; add new ones to `docs/glossary.md`.
 - **Keep the current plan current.** `docs/plans/next.md` holds the stages and their order; `docs/plans/hardening.md` holds the open items. When work starts, finishes or uncovers a task/issue, update them in the same commit; a finished `DF` row moves to `docs/plans/hardening-log.md` (history). `docs/plans/v0.1.md`–`v0.7-plan-workbench.md` are closed, except the `tools/list` log (A1) in `v0.4-llm-first.md`.
 
