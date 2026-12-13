@@ -161,7 +161,7 @@ A setup whose operations are all done proves nothing for another start of the sa
 
 An operation none of this changes is exported as it is in the full program.
 
-**Every entry** goes through the same rule: Stop and start next, the pre-flight's "Start at" and Resume from (`from`), an agent's `run.job.start { from }`, and the first start of a setup whose earlier setup has no record. `run.job.check` uses the same proof as the start. An earlier **setup** that is not proven is left out of the levels, rests and truth in the same way, but the links and the depth check keep reading the plan's order (a flipped stock is seen by the operator, a missing record is common).
+**Every entry** goes through the same rule: the pre-flight's "Start at" and Resume from (`from`), a start after a crash, an agent's `run.job.start { from }`, the first start of a setup whose earlier setup has no record, and Stop and start next. `run.job.check` uses the same proof as the start. An earlier **setup** that is not proven is left out of the levels, rests and truth in the same way, but the links and the depth check keep reading the plan's order (a flipped stock is seen by the operator, a missing record is common).
 
 **A start at a line** must stream the program its line numbers belong to, so nothing can be exchanged in it: when the moves of an operation from the line on were made from what an unproven one had cleared (fast links, seeded passes, levels from the truth), or cut too deep by the check above, the start is refused (`plan.check`, rule `earlierUnfinished`) and the message names the operation to start at instead. Resuming the stopped operation itself at or before its stop line is not affected: the record proves the part before the line.
 
