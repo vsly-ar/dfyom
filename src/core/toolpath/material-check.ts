@@ -24,6 +24,7 @@ import { groundField, type TiltGround } from './tilt'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import {
   ROLE_CLASS,
+  type DrillMove,
   type Move,
   type MoveRole,
   type Toolpath,
@@ -31,7 +32,7 @@ import {
   type Vec3,
 } from './model'
 import { movesBounds } from './span'
-import { moveEnd } from './stats'
+import { expandDrill, moveEnd } from './stats'
 import { feedPieces, STOCK_CELL, StockHeights, type FieldExtent } from './stock-heights'
 import { reachSurface, toolProfile } from './tool-profile'
 
@@ -102,12 +103,12 @@ export interface MaterialCheck {
   /** TV-2: one per operation at most. */
   readonly engagements: readonly MaterialEngagement[]
   /**
-   * DF691: per operation measured, the most material over the tip on its fed moves (mm; drilling
-   * cycles left out), read `FOOTPRINT_INSET` (at most half the radius) inside the tool, in the
-   * field as it was a little more than the tool's radius of path before (`LaggingField`): the
-   * tool's edge alone meets new material. A
-   * finishing pass is read at the tool's axis: it takes the stock left on a wall and in a corner
-   * at full depth as planned, and cuts a slot only where nothing was roughed.
+   * DF691: per operation measured, the most material over the tip on its fed moves (mm), read
+   * `FOOTPRINT_INSET` (at most half the radius) inside the tool, in the field as it was a little
+   * more than the tool's radius of path before (`LaggingField`): the tool's edge alone meets new
+   * material. A finishing pass is read at the tool's axis: it takes the stock left on a wall and in
+   * a corner at full depth as planned, and cuts a slot only where nothing was roughed. A drilling
+   * cycle (DF696): the most one feed of it takes (`drillDepth`).
    */
   readonly deepest?: ReadonlyMap<number, CutDepths>
 }
@@ -465,17 +466,18 @@ export function materialCheck(
         at = m.to
         continue
       }
-      if (op.measure === true && m.kind !== 'drill') {
-        const pieces: Parameters<typeof feedPieces>[2] = []
-        feedPieces(at, m, pieces)
+      if (op.measure === true) {
         const r = op.tool.diameter / 2
-        let deep = 0
+        const inside = r - Math.min(FOOTPRINT_INSET, r / 2)
+        let deep = m.kind === 'drill' ? drillDepth(f, m, inside) : 0
+        const pieces: Parameters<typeof feedPieces>[2] = []
+        if (m.kind !== 'drill') feedPieces(at, m, pieces)
         for (const p of pieces) {
           const top = highest(
             behind!.field,
             [p.ax, p.ay, p.zMin],
             [p.bx, p.by, p.zMin],
-            finishing.has(m) ? STOCK_CELL : r - Math.min(FOOTPRINT_INSET, r / 2),
+            finishing.has(m) ? STOCK_CELL : inside,
           )
           deep = Math.max(deep, top - p.zMin)
         }
@@ -522,6 +524,23 @@ export function materialCheck(
     if (engaged !== undefined) engagements.push(engaged)
   }
   return Ok({ hits, engagements, ...(deepest.size === 0 ? {} : { deepest }) })
+}
+
+/**
+ * DF696: the most material one feed of a drilling cycle takes (mm): its first peck from the
+ * material's top over the hole, each later one from the depth before it, a simple cycle the whole
+ * hole. Read in the field as it is: a drill leaves nothing beside its axis to lag behind.
+ */
+function drillDepth(f: StockHeights, m: DrillMove, radius: number): number {
+  const at: Vec3 = [m.at[0], m.at[1], m.bottom]
+  let top = highest(f, at, at, radius)
+  let deep = 0
+  for (const x of expandDrill(m)) {
+    if (x.kind !== 'line') continue
+    deep = Math.max(deep, top - x.to[2])
+    top = Math.min(top, x.to[2])
+  }
+  return deep
 }
 
 /**

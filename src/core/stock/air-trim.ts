@@ -422,6 +422,7 @@ export function trimRegion(tp: Toolpath, reach: number, every = false): TrimBox 
         const r = Math.hypot(m.to[0] - m.center[0], m.to[1] - m.center[1])
         add(m.center[0], m.center[1], m.to[2], r + reach)
       }
+      if (m.kind === 'drill') add(m.at[0], m.at[1], m.bottom, reach)
     }
   }
   if (!(lo[0] <= hi[0])) return undefined

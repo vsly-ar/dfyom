@@ -29,6 +29,11 @@ export class Stock {
   private recent: { z: number; cells: number[] }[] = []
   /** The most material over the tip on a cutting move (mm). */
   deepest = 0
+  /**
+   * The most solid material one feed straight down takes at the tool's axis (mm): a drill's first
+   * peck, each later peck, a whole simple cycle.
+   */
+  plunged = 0
 
   /** Walks `lines`; returns where a rapid or link feed entered material (more than 0.05 mm). */
   run(lines: readonly string[], radius: number): string[] {
@@ -36,7 +41,11 @@ export class Stock {
     let at: [number, number, number] = [0, 0, 50]
     let g = 0
     let feed = 0
+    // DF69: a tool zeroed on a floor runs in that floor's Z
+    let zero = 0
     for (const [n, line] of lines.entries()) {
+      const ref = /^\(Z0 for tool \d+: .*?(?:, ([\d.]+) below the stock top)?\)$/.exec(line)
+      if (ref !== null && !line.includes('see the first tool change')) zero = -Number(ref[1] ?? 0)
       const code = line.replace(/\(.*?\)|;.*$/g, '').trim()
       if (code === '' || code.includes('G53') || /^(M|G90|G54)/.test(code)) {
         if (code.includes('G53')) at = [at[0], at[1], 50]
@@ -48,9 +57,11 @@ export class Stock {
       const to: [number, number, number] = [
         w.get('X') ?? at[0],
         w.get('Y') ?? at[1],
-        w.get('Z') ?? at[2],
+        w.has('Z') ? w.get('Z')! + zero : at[2],
       ]
       const fast = g === 0 || feed >= LINK_FEED - 1e-6
+      if (!fast && to[0] === at[0] && to[1] === at[1] && to[2] < at[2])
+        this.plunged = Math.max(this.plunged, this.cut(to, CELL * 2, false))
       for (const p of points(at, to, g, w.get('I') ?? 0, w.get('J') ?? 0)) {
         this.measure(p, radius, !fast)
         const depth = this.cut(p, radius, !fast)
