@@ -41,6 +41,21 @@ import {
 
 afterEach(closeClients)
 
+/**
+ * A run at time scale 1, continued past its first M0 into the facing cut, which lasts minutes. The
+ * moves before that M0 take 0.4 s: on a loaded machine no report, or no poll, falls into them.
+ * Doc: docs/conventions/testing.md#load-stable-tests
+ */
+async function runIntoLongCut(t: Awaited<ReturnType<typeof setup>>) {
+  expectOk(await t.run('run.timeScale.set', { scale: 1 }))
+  const { jobId, result } = await t.job('run.job.start', { planId: t.planId })
+  expect(await waitFor(() => t.status().job?.phase === 'programPause')).toBe(true)
+  expectOk(await t.run('run.job.continue', { jobId, pause: 1 }))
+  expect(await waitFor(() => t.status().state === 'Run' && t.status().feed > 0)).toBe(true)
+  expect(t.status().job?.phase).toBe('streaming')
+  return { jobId, result }
+}
+
 describe('run commands', () => {
   it('fail with run.notConnected without a connection or a machine port', async () => {
     const t = await setup()
@@ -1676,9 +1691,7 @@ describe('run commands', () => {
   it('job.pause holds, job.resume resumes, job.abort stops; close is refused while running', async () => {
     const t = await setup()
     expectOk(await t.open({ prepare: true }))
-    expectOk(await t.run('run.timeScale.set', { scale: 1 }))
-    const { jobId, result } = await t.job('run.job.start', { planId: t.planId })
-    expect(await waitFor(() => t.status().job?.phase === 'streaming')).toBe(true)
+    const { jobId, result } = await runIntoLongCut(t)
     expectErrCode(await t.run('run.connection.close', {}), 'run.busy')
     expectErrCode(await t.run('run.job.continue', { jobId, toolChange: 1 }), 'run.state')
     expect(
@@ -1701,12 +1714,9 @@ describe('run commands', () => {
   it('job.pause of a run is paused only once the controller reports Hold:0, never while decelerating (DF82)', async () => {
     const t = await setup()
     expectOk(await t.open({ prepare: true }))
-    expectOk(await t.run('run.timeScale.set', { scale: 1 }))
-    const { jobId, result } = await t.job('run.job.start', { planId: t.planId })
+    const { jobId, result } = await runIntoLongCut(t)
     const handle = t.d.job(jobId).unwrap()
     expect(handle.pausable).toBe(true)
-    // the spindle runs up before the first move: hold once the machine moves
-    expect(await waitFor(() => t.status().state === 'Run' && t.status().feed > 0)).toBe(true)
     // every status the machine reports while job.pause is pending: the job is never paused then
     const seen: { state: string; job: string }[] = []
     const off = t.client.onStatus((s) => seen.push({ state: s.state, job: handle.state }))
@@ -1722,13 +1732,11 @@ describe('run commands', () => {
     const held = t.status().mpos.join()
     expectOk(await t.run('job.resume', { jobId }))
     expect(handle.state).toBe('running')
-    // Hardening DF624: the machine moves on from where it held, no longer held. Not "a report in
-    // Run": the program reaches its M0 a moment later (Hold:0 again, programPause), and on a
-    // loaded machine the reports at 200 ms can miss the short Run between.
+    // Hardening DF624: the machine moves on from where it held, no longer held
     expect(
       await waitFor(() => t.status().job?.phase !== 'held' && t.status().mpos.join() !== held),
     ).toBe(true)
-    expect(t.status().job?.phase).toMatch(/^(streaming|programPause)$/)
+    expect(t.status().job?.phase).toBe('streaming')
     expectOk(await t.run('run.timeScale.set', { scale: 'max' }))
     expectOk(await t.run('job.abort', { jobId }))
     expectErrCode(await result, 'op.aborted')
