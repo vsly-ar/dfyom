@@ -104,9 +104,6 @@ export type QuantityCommitProps =
       onCommit: (value: Quantity | undefined, gesture?: string) => void
     }
 
-/** A focus this soon after the input's own blur, from nowhere, is a focus trap's return (R20). */
-const BOUNCE_MS = 50
-
 export type QuantityInputProps = QuantityInputBaseProps & QuantityCommitProps
 
 export interface QuantityInputBaseProps {
@@ -410,12 +407,12 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
   /** The next focus of the input comes back from the panel: do not reopen it. */
   const returning = useRef(false)
   /**
-   * When the input last lost focus (ms, `performance.now()`). A focus with no previous element
-   * that comes back within a frame of it is a focus trap returning it (a modal dialog's
-   * FocusScope after the focus left the dialog), not the user arriving: it does not open the
-   * panel (design review R20). A click on the input still does.
+   * The input lost focus in this task. A focus with no previous element that comes back in the
+   * same task is a focus trap returning it (a modal dialog's FocusScope after the focus left the
+   * dialog), not the user arriving: it does not open the panel (design review R20). A click on the
+   * input still does. The task, not a time: on a loaded machine the blur itself takes long.
    */
-  const blurredAt = useRef(-Infinity)
+  const justBlurred = useRef(false)
 
   // The stored value changed (commit landed, undo, agent edit): follow it unless the user is
   // typing something else. During an adjust session (and its cancel) earlier steps land while a
@@ -1190,12 +1187,14 @@ export function QuantityInput(props: QuantityInputProps): React.JSX.Element {
                     const inside =
                       from instanceof Node && (panelRef.current?.contains(from) ?? false)
                     if (!inside && session.current === null) setStepSize(ladder.initial)
-                    const trapped =
-                      from === null && performance.now() - blurredAt.current < BOUNCE_MS
+                    const trapped = from === null && justBlurred.current
                     if (!returning.current && !trapped) openAdjust()
                   }}
                   onBlur={(e) => {
-                    blurredAt.current = performance.now()
+                    justBlurred.current = true
+                    setTimeout(() => {
+                      justBlurred.current = false
+                    }, 0)
                     lastSelection.current = [
                       e.currentTarget.selectionStart ?? text.length,
                       e.currentTarget.selectionEnd ?? text.length,
