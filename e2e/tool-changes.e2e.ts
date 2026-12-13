@@ -352,20 +352,29 @@ test('plan viewport: the run touches off on the faced floor; its spot drags, the
   // the spot in the viewport: hover shows its coordinates, a drag moves it on the faced floor
   const spot = page.locator('[data-zref-spot]')
   await expect(spot).toBeAttached()
-  // (DF560: the view may still be framing after the switch to 3D: wait until the spot holds still)
-  let at = (await spot.boundingBox())!
+  // (DF560: the view may still be framing after the switch to 3D; DF688: two reads between two
+  // frames of a loaded machine are the same too, the press then missed the spot, which had moved on
+  // with the view: hold the pointer on it until it is still there frames later, its chip shown)
+  let at = { x: 0, y: 0 }
   await expect
     .poll(async () => {
+      at = (await spot.boundingBox())!
+      await page.mouse.move(at.x, at.y)
+      await page.evaluate(async () => {
+        // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
+        const g = globalThis as unknown as { requestAnimationFrame(f: () => void): number }
+        for (let n = 0; n < 4; n++)
+          await new Promise<void>((r) => g.requestAnimationFrame(() => r()))
+      })
       const now = (await spot.boundingBox())!
-      const still = Math.abs(now.x - at.x) < 0.5 && Math.abs(now.y - at.y) < 0.5
-      at = now
-      return still
+      const still = Math.abs(now.x - at.x) < 0.1 && Math.abs(now.y - at.y) < 0.1
+      return still ? await spot.textContent() : 'moving'
     })
-    .toBe(true)
-  await page.mouse.move(at.x, at.y)
-  await expect(spot).toContainText(`X ${before[0]}`)
+    .toContain(`X ${before[0]}`)
   await page.mouse.down()
   await page.mouse.move(at.x + 30, at.y + 12, { steps: 8 })
+  // held, not only its chip gone: that is also what a missed press looks like (DF688)
+  await expect(spot.locator('[data-dragging]')).toBeVisible()
   await expect(spot).not.toContainText(`X ${before[0]}  Y ${before[1]}`)
   await render(page, 'df69-z-spot')
   await page.mouse.up()
