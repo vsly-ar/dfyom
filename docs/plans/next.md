@@ -1,0 +1,37 @@
+# What comes next
+
+Status: draft (2026-12-13: the order is proposed, awaiting the user's confirmation) · Last updated: 2026-12-13
+
+The one page to read for the order of work. It holds stages and order only; details and status of single items live in the linked plans. Update it when a stage starts, finishes or changes place.
+
+## Where we are
+
+The whole cycle works: import or draw a part, plan it, simulate it, run it on the real machine. v0.1–v0.7, edge breaks, scratch outline, the stock model (SM-1–SM-11, SM-13), adaptive clearing (except its test cut) and the Shape Editor rework are built and merged. What is left is below.
+
+## Stages
+
+| Stage                    | Goal                                           | Work                                                                                                                                                              | Done when                                                    |
+| ------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| **1. Green and stable**  | `main` can be trusted                          | Red CI (one unit test, two e2e), DF429 (countersink bevels the recess wall), DF628 and the tests that fail only under load                                        | CI green on three pushes in a row                            |
+| **2. Toolpath engine**   | Shorter, steadier cutting from the stock model | Feeds from the real engagement (DF400–DF403), then air-cut trimming for through cuts, side setups and the remaining passes (DF416–DF418)                          | Less time and air feed on the reference parts, oracles clean |
+| **3. Workshop features** | What real jobs still miss                      | In this order: [air pass](../modes/run-air-pass.md), [onion skin](../modes/onion-skin.md), [corner reliefs](../modes/corner-reliefs.md), [text](../modes/text.md) | Each one planned, simulated and covered by an e2e            |
+| **4. UX round**          | One design pass over everything new            | UI audit leftovers (DF383, DF387, DF391, DF392), U7–U9, open findings of the December audits                                                                      | Design review done, no S1 or S2 open                         |
+| **5. Laser**             | Etch marks, then labels                        | [Laser proposal](proposal-laser.md) LZ0–LZ7, witness marks first                                                                                                  | Marks etched on the user's machine                           |
+
+Stage 2 comes before features because the user put the stock model and its optimisation engine above small items (2026-12-07). The stage 3 and stage 5 designs are **drafts**: each needs the user's confirmation before code.
+
+## Beside the stages: only on the real machine
+
+These wait for the user and block nothing above.
+
+| What                                                    | Closes                                                                      |
+| ------------------------------------------------------- | --------------------------------------------------------------------------- |
+| The real lid cut through DFYOM's sender                 | [hardening](hardening.md#7-acceptance) X1, then U6 (default feeds and tabs) |
+| Three-pocket aluminium test cut at load 40, 60 and 80 % | [Adaptive clearing](proposal-adaptive-clearing.md) AC3t                     |
+| Tool setter, bed holes, skip and resume                 | DF172, DF198, DF226                                                         |
+| First tiled cut; hand fit of a split joint              | DF184, DF91                                                                 |
+| The linear scale arrives                                | [Axis calibration](proposal-dro-calibration.md) DF232                       |
+
+## Later, not ordered
+
+Rotary axis (SM-12), a part as a fixture (DF281), X/Y probing with the offset 3D probe, machine types (DF37), V-carving, more pattern generators (DF92), saved agent scripts ([code mode](proposal-code-execution-mcp.md) C6). Milestones and direction: [roadmap.md](../roadmap.md).
