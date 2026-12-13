@@ -173,7 +173,7 @@ An operation none of this changes is exported as it is in the full program.
 
 ### The same piece or a new one (hardening DF694)
 
-**Status: accepted by delegation (2026-12-13); core built, the choice in the app follows.** NPQ1–NPQ3 went unanswered for 10 minutes, so the recommended options (a) are taken; the user may veto.
+**Status: accepted by delegation and built (2026-12-13).** NPQ1–NPQ3 went unanswered for 10 minutes, so the recommended options (a) are taken; the user may veto.
 
 **The gap.** The record says what was cut, not in which blank. After a run stopped part-way the user may clamp a new blank and start at a later operation: the record still proves the earlier ones finished, so the start counts on cuts this blank never had. The same holds for the next setup, and for a duplicate of the plan (DF691).
 
@@ -186,7 +186,7 @@ An operation none of this changes is exported as it is in the full program.
 
 So after a start without the question the record holds cuts of one piece only. A start from the setup's first operation with no earlier setup proven asks nothing, and neither do operations marked as already cut (the user's own word), a setup whose operations are all done (it proves nothing), a record of the other kind of connection, and a resume point before the operation's first cut.
 
-**What it shows.** One choice in the pre-flight, above Start, with nothing chosen at first: **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"; the record's `endedAt`, with the date when it is not today). Start waits for the choice, and the choice is for this start only: another start point asks again.
+**What it shows.** One choice in the pre-flight, above Start, with nothing chosen at first: **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"; the record's `endedAt`, with the date when it is not today). Start waits for the choice, and the choice is for this start only: another start point asks again. As built: `modes/run/PieceChoice.tsx`, shown on the check's refusal and checked again with the answer; a resume is checked from its operation (`from`), as it will start. The setup-change prompt runs the same check once its own gates pass.
 
 - **Same piece:** as before DF694.
 - **New piece:** the record is not used as proof, so the start is exported or refused by the DF691 rules ("start at Facing 1, or mark it as already cut"). Once the job starts it begins a new record that carries nothing over (`JobAbout.newPiece`); until then, and when the machine refuses the start, the old one stays, so a wrong click loses nothing.
@@ -201,16 +201,16 @@ So after a start without the question the record holds cuts of one piece only. A
 
 **Every entry:**
 
-| Entry                                        | When it matters                                       | Test                                                                         |
-| -------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Start at an operation, Resume from (`from`)  | Asked                                                 | `commands.piece.test.ts` (virtual and serial); `run-piece.e2e.ts`            |
-| A start at a line, Resume from the stop line | Asked; New piece past the first cut is refused        | `commands.piece.test.ts`, also with nothing finished before                  |
-| After a crash or a lost connection           | Asked, from the journal's record                      | `commands.piece.test.ts`                                                     |
-| The next setup                               | Asked in the setup-change dialog or the pre-flight    | `commands.piece.test.ts`, `commands.test.ts` (E2); `RunPiece.test.tsx`       |
-| A duplicate of the plan                      | Asked: it inherits the proof (DF691)                  | `piece.test.ts`, `commands.piece.test.ts`, `commands.edited-restart.test.ts` |
-| Virtual and serial                           | Each on its own record; the other's is not carried on | `piece.test.ts`, `earlier-cuts.test.ts`, `operation-record.test.ts`          |
-| Stop and start next                          | `same`, not asked                                     | `commands.recovery.test.ts`, `RunSkip.test.tsx`                              |
-| A gCode file                                 | Never                                                 | `commands.recovery.test.ts`                                                  |
+| Entry                                        | When it matters                                       | Test                                                                                                            |
+| -------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Start at an operation, Resume from (`from`)  | Asked                                                 | `commands.piece.test.ts` (virtual and serial); `RunPiece.test.tsx`; `run-piece.e2e.ts`                          |
+| A start at a line, Resume from the stop line | Asked; New piece past the first cut is refused        | `commands.piece.test.ts`, also with nothing finished before; `RunPiece.test.tsx`; `run-operations.e2e.ts` (RO5) |
+| After a crash or a lost connection           | Asked, from the journal's record                      | `commands.piece.test.ts`; `run-recovery-launch.e2e.ts`                                                          |
+| The next setup                               | Asked in the setup-change dialog or the pre-flight    | `commands.piece.test.ts`, `commands.test.ts` (E2); `RunPiece.test.tsx`                                          |
+| A duplicate of the plan                      | Asked: it inherits the proof (DF691)                  | `piece.test.ts`, `commands.piece.test.ts`, `commands.edited-restart.test.ts`                                    |
+| Virtual and serial                           | Each on its own record; the other's is not carried on | `piece.test.ts`, `earlier-cuts.test.ts`, `operation-record.test.ts`                                             |
+| Stop and start next                          | `same`, not asked                                     | `commands.recovery.test.ts`, `RunSkip.test.tsx`                                                                 |
+| A gCode file                                 | Never                                                 | `commands.recovery.test.ts`                                                                                     |
 
 | Id   | Question                                     | Options                                                                                                          |
 | ---- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |

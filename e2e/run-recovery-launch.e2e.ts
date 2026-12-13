@@ -18,7 +18,7 @@ import type { RunJournal } from '../src/core/run/journal'
 import { PLACE_FROM_ZERO } from '../src/core/run/place-from-zero'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { closeApp, expect, launchApp, test, zeroXyz } from './app.fixture'
+import { closeApp, expect, launchApp, samePiece, test, zeroXyz } from './app.fixture'
 
 type Dfyom = { dfyom: PreloadApi }
 
@@ -272,6 +272,8 @@ test('after a crash: the next launch offers the panel; open the project, connect
     await render(p, 'df129-launch-choose')
     await near.click()
     const pre = p.getByRole('dialog', { name: 'Start run?' })
+    // DF694: the journal's record says what is cut, not in which piece
+    await samePiece(pre)
     const start = pre.getByRole('button', {
       name: `Start at line ${suggested.toLocaleString('en-GB')}`,
     })

@@ -30,6 +30,7 @@ import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { activeJob, isConnected, isHeld } from './machine-state'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { runMessages } from '../../messages/run'
+import type { Piece } from '../../../../core/run/piece'
 import {
   guardedJog,
   plainJogArgs,
@@ -293,6 +294,48 @@ export type PreflightCheck =
       readonly outline?: OutlineView | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
+  /** DF694: the start counts on the last run: which piece it is (`pieceAsk`) comes first. */
+  | { readonly state: 'piece'; readonly key: string }
+
+/**
+ * DF694: what the start takes from the last run's record, as `run.job.check` refuses it without
+ * `piece` (docs/modes/run-operations.md#the-same-piece-or-a-new-one-hardening-df694).
+ */
+export interface PieceAsk {
+  /** The operations it counts on, by label ("Facing 1, Pocket 1"; empty: none). */
+  readonly finished: string
+  readonly stopped: string
+  /** When the last run ended (epoch ms). */
+  readonly at?: number | undefined
+}
+
+/** The `PieceAsk` of a refusal by rule `pieceUnknown`; undefined: another error. */
+function pieceAskOf(error: AppErrorData): PieceAsk | undefined {
+  const p = error.issues.find((i) => i.rule === 'pieceUnknown')?.params
+  if (p === undefined) return undefined
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  const at = Date.parse(text(p['at']))
+  return {
+    finished: text(p['finished']),
+    stopped: text(p['stopped']),
+    ...(Number.isNaN(at) ? {} : { at }),
+  }
+}
+
+/** DF694: no answer yet: another start, another question. */
+const NO_PIECE = { piece: undefined, pieceAsk: undefined } as const
+
+/** What `checkRun` checks beside the setup. */
+export interface CheckStart {
+  /** The start line's preview (DF129 RC3). */
+  readonly fromLine?: number | undefined
+  /** Resume from this operation or pass (M5). */
+  readonly from?: string | undefined
+  /** DF226 RO5 "Stop after". */
+  readonly untilOperationEnd?: boolean | undefined
+  /** Read the program for "Start at" (default true). */
+  readonly program?: boolean | undefined
+}
 
 /** v0.5 RV10: `run.job.check`'s `surface` (docs/modes/run-surface.md#following-the-map). */
 export interface SurfaceView {
@@ -564,6 +607,9 @@ export interface RunState {
   readonly preflightCheck: PreflightCheck
   /** DF129 RC3: the pre-flight's "Start at" (reset when it opens or closes). */
   readonly startAt: StartAt
+  /** DF694: the question the start's check asked, and the answer; both for this start only. */
+  readonly pieceAsk: PieceAsk | undefined
+  readonly piece: Piece | undefined
   /** DF129 RC3: the plan program the pre-flight read for "Start at" (cleared when it closes). */
   readonly startProgram: CheckedProgramView | undefined
   /** Actions in flight, by name (their buttons show busy). */
@@ -1005,14 +1051,21 @@ export interface RunState {
      * DF208: another tool is in the spindle: the run waits at its first tool's change.
      * DF226 RO4 `keepTool`: with `from`, the stopped operation's tool is still in the spindle.
      */
-    opts?: { readonly toolChangeFirst?: boolean; readonly keepTool?: boolean },
+    opts?: {
+      readonly toolChangeFirst?: boolean
+      readonly keepTool?: boolean
+      /** DF694: the piece it runs on (default: the answer given to the check's question). */
+      readonly piece?: Piece
+    },
   ): Promise<string | undefined>
   /**
-   * Runs `run.job.check` for the pre-flight dialog unless `key` is checked or being checked;
-   * `fromLine`: the start line's preview (DF129 RC3). A plan's first check of an open pre-flight
-   * also reads the program (`program: true`) for "Start at".
+   * Runs `run.job.check` for the pre-flight (or the setup-change prompt) unless `key` is checked
+   * or being checked, with the answer about the piece (DF694). A plan's first check of an open
+   * pre-flight also reads the program (`program: true`) for "Start at".
    */
-  checkRun(setupId: string | undefined, key: string, fromLine?: number): Promise<void>
+  checkRun(setupId: string | undefined, key: string, start?: CheckStart): Promise<void>
+  /** DF694: the piece the start runs on; the check runs again with it. */
+  setPiece(piece: Piece): void
   hold(): Promise<void>
   /** `job.resume` of the held run job, else of this window's held Probe Z job (DF82). */
   resume(): Promise<void>
@@ -1398,6 +1451,7 @@ export function createRunStore(
       resumeFrom: undefined,
       startedHere: undefined,
       startedLeadIn: undefined,
+      ...NO_PIECE,
       preflightCheck: { state: 'idle' },
       startAt: { kind: 'beginning' },
       startHash: undefined,
@@ -1556,13 +1610,16 @@ export function createRunStore(
         set((s) =>
           s.setupId === setupId ? {} : { setupId, setupChange: undefined, setupChangeOpen: false },
         ),
-      setSetupChangeOpen: (setupChangeOpen) => set({ setupChangeOpen }),
+      setSetupChangeOpen: (setupChangeOpen) =>
+        set({ setupChangeOpen, preflightCheck: { state: 'idle' }, ...NO_PIECE }),
       openSetupChange: (planId, setupId) => {
         get().setPlan(planId)
         set((s) => ({
           setupId,
           setupChange: setupId,
           setupChangeOpen: true,
+          preflightCheck: { state: 'idle' },
+          ...NO_PIECE,
           setupChangeZero: [...s.status.workZero] as Vec3,
           ...(s.setupChange === setupId ? {} : { zeroSinceChange: [], scratched: undefined }),
         }))
@@ -1620,6 +1677,7 @@ export function createRunStore(
           preflightOpen
             ? {
                 preflightOpen,
+                ...NO_PIECE,
                 resumeFrom: undefined,
                 startAt: { kind: 'beginning' },
                 startHash: undefined,
@@ -1629,6 +1687,7 @@ export function createRunStore(
               }
             : {
                 preflightOpen,
+                ...NO_PIECE,
                 followSurface: undefined,
                 preflightCheck: { state: 'idle' },
                 startAt: { kind: 'beginning' },
@@ -1642,12 +1701,13 @@ export function createRunStore(
       setStartAt: (startAt) =>
         set((s) =>
           startLineOf(startAt) === undefined
-            ? { startAt }
-            : { startAt, dockReveal: nextReveal(s.dockReveal) },
+            ? { startAt, ...NO_PIECE }
+            : { startAt, ...NO_PIECE, dockReveal: nextReveal(s.dockReveal) },
         ),
       startFromHere(line, points) {
         const point = points.filter((p) => p.line <= line).at(-1)
         set({
+          ...NO_PIECE,
           preflightOpen: true,
           resumeFrom: undefined,
           startAt:
@@ -1664,6 +1724,7 @@ export function createRunStore(
         const ended = get().ended
         const skipped = hint !== undefined && ended?.jobId === hint.jobId && ended.kind === 'failed'
         set({
+          ...NO_PIECE,
           preflightOpen: true,
           startAt: { kind: 'beginning' },
           startHash: undefined,
@@ -1697,6 +1758,7 @@ export function createRunStore(
         const later = record.operations.filter((e) => e.index > entry.index)
         set((s) => ({
           ...(plan === null ? {} : { planId: plan[1]!, setupId: plan[2]! }),
+          ...NO_PIECE,
           preflightOpen: true,
           resumeFrom: undefined,
           setupChange: undefined,
@@ -1726,6 +1788,7 @@ export function createRunStore(
         if (r === undefined || r.placed) return
         const point = stopResumePoint(points, r)
         set({
+          ...NO_PIECE,
           stopResume: { ...r, placed: true },
           startAt:
             point === undefined
@@ -1745,7 +1808,13 @@ export function createRunStore(
         const r = await bridge.call(
           'run.job.check',
           target.run.kind === 'plan'
-            ? { planId: target.run.planId, setupId: target.run.setupId, from: target.next.id }
+            ? // DF694: the piece the run still cuts
+              {
+                planId: target.run.planId,
+                setupId: target.run.setupId,
+                from: target.next.id,
+                piece: 'same',
+              }
             : { file: target.run.path, fromLine: target.next.fromLine },
         )
         const now = get().skip
@@ -1816,6 +1885,7 @@ export function createRunStore(
         if (target.run.kind === 'plan') {
           if (get().planId !== target.run.planId) return failed(ms.startFailed(target.next.label))
           jobId = await get().startRun(target.run.setupId, target.next.id, undefined, {
+            piece: 'same',
             ...(target.sameTool && !now.waitTool ? { keepTool: true } : {}),
           })
         } else {
@@ -1835,7 +1905,8 @@ export function createRunStore(
           ...(target.next.id === undefined ? {} : { skipStart: { jobId, from: target.next.id } }),
         })
       },
-      setResumeFrom: (resumeFrom) => set({ resumeFrom }),
+      setResumeFrom: (resumeFrom) => set({ resumeFrom, ...NO_PIECE }),
+      setPiece: (piece) => set({ piece }),
       dismissWait: (dismissedWait) => set({ dismissedWait }),
       closeFailure: () => set({ failureOpen: false }),
       setCutMarks: (cutMarks) => set({ cutMarks }),
@@ -1920,6 +1991,7 @@ export function createRunStore(
         set((s) => ({
           ...(last?.planId === undefined ? {} : { planId: last.planId }),
           ...(last?.setupId === undefined ? {} : { setupId: last.setupId }),
+          ...NO_PIECE,
           preflightOpen: true,
           resumeFrom: undefined,
           setupChange: undefined,
@@ -2117,7 +2189,10 @@ export function createRunStore(
         // not through `call`: a refusal shows beside the button, not in the action banner
         const r = await bridge.call(
           'run.job.check',
-          ofFile ? { file: file.path } : { planId, ...(setupId === undefined ? {} : { setupId }) },
+          ofFile
+            ? { file: file.path }
+            : // DF694: the outline is only read, nothing starts: the piece is not asked
+              { planId, ...(setupId === undefined ? {} : { setupId }), piece: 'same' },
         )
         if (!r.ok) return { refused: 'check', message: r.error.message }
         const outline = (r.value as { outline?: OutlineView }).outline
@@ -2215,6 +2290,7 @@ export function createRunStore(
       reset: async () => void (await call('run.machine.reset')),
       async startRun(chosen, from, at, opts) {
         const file = get().file
+        const piece = opts?.piece ?? get().piece
         const startAt =
           at === undefined
             ? {}
@@ -2234,6 +2310,7 @@ export function createRunStore(
           preflightCheck: { state: 'idle' } as const,
           stopResume: undefined,
           stopAfter: false,
+          ...NO_PIECE,
         }
         if (file?.state === 'ready') {
           set(closed)
@@ -2264,6 +2341,7 @@ export function createRunStore(
           ...(surfaceMap === undefined ? {} : { surfaceMap }),
           ...(opts?.toolChangeFirst === true ? { toolChangeFirst: true } : {}),
           ...(opts?.keepTool === true ? { keepTool: true } : {}),
+          ...(piece === undefined ? {} : { piece }),
         })
         if (!r.ok) return undefined
         const { jobId } = r.value as { jobId: string }
@@ -2279,7 +2357,7 @@ export function createRunStore(
         follow(jobId)
         return jobId
       },
-      async checkRun(setupId, key, fromLine) {
+      async checkRun(setupId, key, { fromLine, from, untilOperationEnd, program } = {}) {
         const planId = get().planId
         const now = get().preflightCheck
         const file = get().file
@@ -2291,9 +2369,14 @@ export function createRunStore(
         const surfaceMap = ofFile ? undefined : get().followSurface
         // RV11: a bed map has no setup (run-surface.md#uses)
         const followed = surfaceMap === undefined ? '' : 'setupId' in surfaceMap ? 'map' : 'bed'
-        const programKey = `${planId ?? ''}|${setupId ?? ''}|${followed}`
-        const readProgram = !ofFile && get().startProgram?.key !== programKey
-        const at = fromLine === undefined ? {} : { fromLine }
+        // DF694: on a new piece the program is made without what the last run's record proves
+        const { piece } = get()
+        const programKey = `${planId ?? ''}|${setupId ?? ''}|${followed}|${piece === 'new' ? 'new' : ''}`
+        const readProgram = !ofFile && program !== false && get().startProgram?.key !== programKey
+        const at =
+          fromLine === undefined
+            ? {}
+            : { fromLine, ...(untilOperationEnd === true ? { untilOperationEnd: true } : {}) }
         // DF227 SM6: in a simulation the operator lays the stock for this setup before the check,
         // so its soft-limit check and "Zero at stock corner" see the stock the run will cut, not
         // the setup laid before (run.job.start would lay it only after the user zeroed). Best
@@ -2306,23 +2389,54 @@ export function createRunStore(
           st.simulation !== undefined
         )
           await bridge.call('run.simulation.stock', { lay: { planId, setupId } })
+        const closed = () => {
+          const cur = get().preflightCheck
+          return cur.state !== 'checking' || cur.key !== key // closed or superseded
+        }
+        const planArgs = {
+          planId,
+          ...(setupId === undefined ? {} : { setupId }),
+          ...(surfaceMap === undefined ? {} : { surfaceMap }),
+        }
+        /** The setup's whole program, for "Start at" and "Starts at" only: no start of its own. */
+        const readWhole = async (): Promise<void> => {
+          const whole = await bridge.call('run.job.check', {
+            ...planArgs,
+            program: true,
+            piece: piece ?? 'same',
+          })
+          const read = whole.ok
+            ? (whole.value as { program?: Omit<CheckedProgramView, 'key'> }).program
+            : undefined
+          if (read !== undefined && !closed()) set({ startProgram: { key: programKey, ...read } })
+        }
+        // DF694: a resume is checked as it will start; its lines are the whole program's
+        if (from !== undefined && readProgram) {
+          await readWhole()
+          if (closed()) return
+        }
         // not through `call`: a failed check shows in the dialog, not in the action banner
         const r = await bridge.call(
           'run.job.check',
           ofFile
             ? { file: file.path, ...at }
             : {
-                planId,
-                ...(setupId === undefined ? {} : { setupId }),
+                ...planArgs,
                 ...at,
-                ...(readProgram ? { program: true } : {}),
-                ...(surfaceMap === undefined ? {} : { surfaceMap }),
+                ...(from === undefined ? (readProgram ? { program: true } : {}) : { from }),
+                ...(piece === undefined ? {} : { piece }),
               },
         )
-        const cur = get().preflightCheck
-        if (cur.state !== 'checking' || cur.key !== key) return // closed or superseded
+        if (closed()) return
         if (!r.ok) {
-          set({ preflightCheck: { state: 'failed', key, error: r.error } })
+          const pieceAsk = pieceAskOf(r.error)
+          if (pieceAsk === undefined) {
+            set({ preflightCheck: { state: 'failed', key, error: r.error } })
+            return
+          }
+          // "Start at" can be changed before the answer
+          if (from === undefined && readProgram) await readWhole()
+          if (!closed()) set({ preflightCheck: { state: 'piece', key }, pieceAsk })
           return
         }
         const value = r.value as {
@@ -2458,6 +2572,8 @@ export function createRunStore(
             setupId: next.setupId,
             setupChange: next.setupId,
             setupChangeOpen: true,
+            preflightCheck: { state: 'idle' },
+            ...NO_PIECE,
             setupChangeZero: [...store.getState().status.workZero] as Vec3,
             // SO5: the new setup's zero is still to set; no scratch yet
             zeroSinceChange: [],

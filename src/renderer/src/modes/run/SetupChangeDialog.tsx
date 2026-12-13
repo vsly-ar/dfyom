@@ -27,7 +27,7 @@
 // and, in a simulation, Zero at stock corner stays enabled until X, Y and Z were zeroed here (the
 // last setup's G54 may lie on the turned stock's corner already); DF635: the jog pad's hint is its
 // description only (labels, not sentences).
-import { useId, useMemo } from 'react'
+import { useEffect, useId, useMemo } from 'react'
 import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
@@ -53,6 +53,8 @@ import {
 import { ChangeLayout, StepCards, type StepCardView } from './ChangeLayout'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { useRun, useRunStore } from './run-store'
+import { PieceChoice } from './PieceChoice'
+import { SoftLimitResult } from './RunDialogs'
 import { WorkZeroButtons } from './RunNavigator'
 import { ProbeZButton, usePlateThickness } from './ProbeZButton'
 import { RunDialogFooter } from './RunStop'
@@ -114,6 +116,30 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
         : setupInstructions(plan, setupId, doc.unitSystem),
     [plan, setupId, doc.unitSystem],
   )
+  // DF550: errors refuse the setup's program; while they are read Start stays as it is
+  const errors =
+    allFindings === undefined || plan === undefined || setupId === undefined
+      ? []
+      : setupErrors(allFindings, plan, setupId)
+  // DF78: a setup with alignment points starts once its step is confirmed (the server's gate)
+  const points = plan?.setups.find((s) => s.id === setupId)?.alignment?.length ?? 0
+  const aligned =
+    points === 0 ||
+    (setupId !== undefined && stepOf(status.alignment, planId, setupId)?.confirmed === true)
+  // DF694: the setup counts on the ones before it: run.job.check says whether the piece is asked
+  const piece = useRun((s) => s.piece)
+  const check = useRun((s) => s.preflightCheck)
+  const canCheck =
+    open &&
+    setupId !== undefined &&
+    plan !== undefined &&
+    gates.start === null &&
+    errors.length === 0 &&
+    aligned
+  const checkKey = `setup|${planId ?? ''}|${setupId ?? ''}|${status.workZero.join(',')}|${piece ?? ''}`
+  useEffect(() => {
+    if (canCheck) void store.getState().checkRun(setupId, checkKey, { program: false })
+  }, [canCheck, setupId, checkKey, store])
   if (setupId === undefined || plan === undefined) return null
   const a = store.getState()
   const info = planRunInfo(plan, setupId)
@@ -127,16 +153,18 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const tilted = tiltedFixtureText(plan, info.setup.id, doc.unitSystem)
   const units = doc.unitSystem
   const starting = pending.includes('run.job.start')
-  // DF78: a setup with alignment points starts once its step is confirmed (the server's gate)
-  const points = plan.setups.find((s) => s.id === info.setup.id)?.alignment?.length ?? 0
-  const aligned =
-    points === 0 || stepOf(status.alignment, planId, info.setup.id)?.confirmed === true
-  // DF550: errors refuse the setup's program; while they are read Start stays as it is
-  const errors = allFindings === undefined ? [] : setupErrors(allFindings, plan, info.setup.id)
   const startGate =
     gates.start ??
     (errors.length > 0 ? m.planErrors(n, errors.length) : null) ??
     (aligned ? null : m.align.pending)
+  const checked = canCheck && check.state !== 'idle' && check.key === checkKey ? check : undefined
+  // the start's own refusals (the soft limits) stay the start's; the piece and what a new one
+  // refuses are said here
+  const refused = checked?.state === 'failed' && piece === 'new' ? checked : undefined
+  const pieceGate = checked?.state === 'piece' ? runMessages.piece.gate : null
+  const waits =
+    startGate === null &&
+    (checked === undefined || checked.state === 'checking' || refused !== undefined)
   // DF78 (N7), DF291: the zero to set as the export's header says it (its numbers as written)
   const tilt = header?.tilt
   const words =
@@ -223,8 +251,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           <Button
             variant="primary"
             icon={<Icon name="run" />}
-            disabled={startGate !== null || starting}
-            {...(startGate === null ? {} : { 'aria-describedby': ids.start })}
+            disabled={startGate !== null || pieceGate !== null || waits || starting}
+            {...(startGate === null && pieceGate === null ? {} : { 'aria-describedby': ids.start })}
             onClick={() =>
               void a.startRun(
                 info.setup.id,
@@ -388,9 +416,11 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                   )}
                 </section>
               )}
-              {startGate === null ? null : (
+              <PieceChoice />
+              {refused === undefined ? null : <SoftLimitResult check={refused} units={units} />}
+              {startGate === null && pieceGate === null ? null : (
                 <p id={ids.start} className={styles['why']}>
-                  {startGate}
+                  {startGate ?? pieceGate}
                 </p>
               )}
               <PlanErrorsList

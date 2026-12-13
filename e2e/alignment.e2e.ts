@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openDockTab, openInspectorGroup, test, zeroXyz } from './app.fixture'
+import { expect, openDockTab, openInspectorGroup, samePiece, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -405,6 +405,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   await expect(panel.getByText('Alignment confirmed', { exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Back to the setup change (start setup 2)' }).click()
   await expect(change.getByText('Alignment confirmed in the Alignment panel.')).toBeVisible()
+  await samePiece(change)
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   await waitsUntil(page.getByText(/^Run complete: \d+ lines in/))

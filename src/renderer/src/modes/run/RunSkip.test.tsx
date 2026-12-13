@@ -293,6 +293,8 @@ describe('Run: Stop and start next (DF226 RO4)', () => {
       planId: 'plan-1',
       setupId: 'setup-1',
       from: 'p2',
+      // DF694: the piece the run still cuts
+      piece: 'same',
     })
     const confirm = within(dialog).getByRole('button', { name: 'Stop and start Pocket 2' })
     await waitFor(() => expect(confirm).toBeEnabled())
@@ -308,6 +310,7 @@ describe('Run: Stop and start next (DF226 RO4)', () => {
       planId: 'plan-1',
       setupId: 'setup-1',
       from: 'p2',
+      piece: 'same',
     })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })

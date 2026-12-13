@@ -179,6 +179,8 @@ describe.each(['virtual', 'serial'] as const)('the same piece or a new one: %s',
     expectAsked(await start(t, from))
     const advice = expectErrCode(await check(t, { ...from, piece: 'new' }), 'plan.check')
     expect(advice.message).toContain('start at Facing 1')
+    // the pre-flight names the cause by it
+    expect(advice.issues[0]?.params).toMatchObject({ after: 'Facing 1' })
     expectErrCode(await start(t, { ...from, piece: 'new' }), 'plan.check')
     expectOk(await check(t, { ...from, piece: 'same' }))
 

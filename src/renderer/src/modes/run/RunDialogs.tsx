@@ -74,6 +74,7 @@ import { followArg, SurfaceMapDialog, surfaceMapKey } from './SurfaceMapDialog'
 import { surfaceRange } from './SurfaceHeatMap'
 import { bedFollowArg, useBedMap } from './useBedMap'
 import { StartAtSection, usePreflightStart } from './StartAt'
+import { PieceChoice } from './PieceChoice'
 import { FilePreflightDialog } from './RunFile'
 import {
   LaterSetupChecks,
@@ -301,12 +302,14 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const checkKey = `${planId ?? ''}|${info?.setup.id ?? ''}|${info?.cut.size ?? 0}|${status.workZero.join(',')}|${placed?.x ?? ''},${placed?.y ?? ''}|${followKind === '' ? '' : `${followKind}${maxRange}`}`
   const setupToCheck = info?.setup.id
   const canCheck = open && plan !== undefined && machineGate === null
-  const start = usePreflightStart(checkKey, setupToCheck, canCheck)
+  const start = usePreflightStart(checkKey, setupToCheck, canCheck, resume ? from?.from : undefined)
   const { current } = start
   const passed = current?.state === 'done' && current.findings.length === 0
   const gate =
     machineGate ??
-    (current?.state === 'done' && current.findings.length > 0 ? m.softLimitsFix : null)
+    (current?.state === 'done' && current.findings.length > 0 ? m.softLimitsFix : null) ??
+    // DF694: which piece it is decides what the start may count on
+    (current?.state === 'piece' ? runMessages.piece.gate : null)
   const startable = gate === null && passed && start.ready
   const doStart = () =>
     void a.startRun(info?.setup.id, resume ? from?.from : undefined, resume ? undefined : start.at)
@@ -458,6 +461,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         <AllCutOffer doc={doc} plan={plan} setupName={info.setup.name} />
       ) : null}
       {resume || allCut ? null : <StartAtSection current={current} units={units} />}
+      <PieceChoice />
       {resume || allCut || surfaceMap === undefined || surfaceMap === null ? null : (
         <div className={styles['notice']} role="group" aria-label={runMessages.surface.follow}>
           <div>
@@ -765,6 +769,13 @@ export function checkFailure(
 ): { readonly title: string; readonly message: string } | undefined {
   const generic = FINDING_TITLES['plan.machine'].default
   for (const i of error.issues) {
+    // DF694: refused for an operation not known to be finished (`after`: which): the sentence with
+    // the way out ("start at Facing 1, …"), not the issue's short one
+    if (i.rule === 'earlierUnfinished' || typeof i.params?.['after'] === 'string')
+      return {
+        title: FINDING_TITLES['plan.check'].rules?.['earlierUnfinished'] ?? generic,
+        message: error.message,
+      }
     const params = Object.fromEntries(
       Object.entries(i.params ?? {}).filter(
         (e): e is [string, number | string] => typeof e[1] === 'number' || typeof e[1] === 'string',
@@ -794,6 +805,7 @@ export function SoftLimitResult({
   const m = runMessages.preflight
   if (check === undefined || check.state === 'checking')
     return <span className={styles['hint']}>{m.softLimitsChecking}</span>
+  if (check.state === 'piece') return <>–</>
   if (check.state === 'failed') {
     // DF639: the cause by title (the sentence under its (i)), not the error code's generic text
     const cause = checkFailure(check.error, units)

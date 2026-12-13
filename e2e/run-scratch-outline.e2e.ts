@@ -27,7 +27,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { PlanDTO } from '../src/core/plan/plan.dto'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, selectDockTab, test } from './app.fixture'
+import { expect, samePiece, selectDockTab, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -346,6 +346,7 @@ test('run: the setup change hands over to Scratch outline and back (SO5) @run', 
   await expect(change.locator('[data-scratched]')).toHaveText(/Scratched \d\d:\d\d/)
   await shot(page, 'back', 'so5')
   const lastJob = (await status()).lastRun?.jobId
+  await samePiece(change)
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   // DF667: at 100× setup 2 can run out between two polls on CI (315 lines in ≈ 1.1 s, CI run

@@ -6,7 +6,7 @@
 // Doc: docs/architecture/stock-model.md#features-on-a-plane-df405df408
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, samePiece, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -176,6 +176,7 @@ test('DF406–DF407: a hole and a through profile on a plane, planned and cut in
   await expect.poll(async () => (await status()).simulation?.tilted).toBe(true)
   await note.getByRole('button', { name: 'Zero at stock corner' }).click()
   await expect(note.getByText('Zero on the stock corner')).toBeVisible()
+  await samePiece(change)
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   await expect

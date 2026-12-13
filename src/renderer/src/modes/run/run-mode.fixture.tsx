@@ -43,6 +43,31 @@ export const TWO_PASSES = [
   'M5',
 ]
 
+/** DF694: core's refusals of a start that counts on the last run (src/core/run/piece.ts). */
+const PIECE_UNKNOWN: AppErrorData = {
+  code: 'run.state',
+  message: 'this start counts on the last run',
+  issues: [
+    {
+      path: ['piece'],
+      rule: 'pieceUnknown',
+      message: 'this start counts on the last run',
+      params: {
+        finished: 'Facing 1',
+        stopped: '',
+        at: new Date(2026, 10, 20, 15, 2).toISOString(),
+      },
+    },
+  ],
+  frames: [],
+}
+const ADVICE: AppErrorData = {
+  code: 'plan.check',
+  message: 'Facing 1 is not known to be finished: start at Facing 1, or mark it as already cut',
+  issues: [{ path: ['from'], rule: 'earlierUnfinished', message: 'Pocket 1 counts on Facing 1' }],
+  frames: [],
+}
+
 export interface Machine {
   status: RunStatus
   push(patch: Partial<RunStatus>): void
@@ -54,6 +79,11 @@ export interface Machine {
   fileLines?: readonly string[]
   /** DF248: the plan operations the check's program names, one operation start each (line 10 on). */
   placeOps?: readonly string[]
+  /**
+   * DF694: the starts (by `from` or `fromLine`, '' the beginning) that count on the last run's
+   * record: refused without `piece`, and with a new one ("start at Facing 1").
+   */
+  pieceStarts?: readonly (string | number)[]
 }
 
 /** Answers the run commands like main and the virtual machine would, and pushes statuses. */
@@ -125,11 +155,15 @@ export function scriptMachine(bridge: FakeBridge): Machine {
   bridge.handle('run.job.continue', () => ok({}))
   // DF129 RC3: the program and the start's preview, from core on a small two-pass program
   bridge.handle('run.job.check', (a) => {
-    const { fromLine, program, file } = a as {
+    const { fromLine, program, file, from, piece } = a as {
       fromLine?: number
       program?: boolean
       file?: string
+      from?: string
+      piece?: 'same' | 'new'
     }
+    if (piece !== 'same' && m.pieceStarts?.includes(from ?? fromLine ?? '') === true)
+      return { ok: false, error: piece === 'new' ? ADVICE : PIECE_UNKNOWN, retryable: false }
     const lines = file !== undefined && m.fileLines !== undefined ? m.fileLines : TWO_PASSES
     const points =
       m.placeOps === undefined

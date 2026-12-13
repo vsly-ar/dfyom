@@ -474,6 +474,11 @@ export async function exportPlan(
     standing.length === 0
       ? ''
       : ` where ${unfinishedAdvice(standing.map((i) => generated[i]!.label))}`
+  // the same for a client's own words (the pre-flight's "Earlier operation not finished")
+  const after =
+    standing.length === 0
+      ? {}
+      : { after: [...new Set(standing.map((i) => generated[i]!.label))].join(', ') }
   const linkHits = links.collisions.filter((c) => c.travel === undefined)
   if (linkHits.length > 0)
     return fail(
@@ -486,7 +491,7 @@ export async function exportPlan(
           path: [all[c.index]!.planOperationId, 'link'],
           rule: 'collision',
           message: `the link into this operation runs at Z ${c.to[2]}, below the safe Z ${c.needed}${notFinished}`,
-          params: { z: c.to[2], needed: c.needed },
+          params: { z: c.to[2], needed: c.needed, ...after },
         })),
       },
     )
@@ -630,7 +635,7 @@ export async function exportPlan(
           path: [all[h.index]!.planOperationId, h.kind === 'travel' ? 'travel' : 'cut'],
           rule: h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial',
           message: `${generated[h.index]!.label}: ${materialMessage(h)}`,
-          params: materialParams(h),
+          params: { ...materialParams(h), ...after },
         })),
       },
     )

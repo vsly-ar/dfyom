@@ -58,6 +58,8 @@ export function usePreflightStart(
   baseKey: string,
   setupId: string | undefined,
   canCheck: boolean,
+  /** Resume from this operation or pass (M5): checked as it will start. */
+  from?: string,
 ): {
   readonly current: Exclude<PreflightCheck, { state: 'idle' }> | undefined
   readonly startAt: StartAt
@@ -82,10 +84,17 @@ export function usePreflightStart(
   const stopAfter = useRun((s) => s.stopAfter)
   const points = useStartProgram()?.points
   const line = startLineOf(startAt)
-  const key = `${baseKey}|${line ?? ''}`
+  // DF694: what is left out and the piece decide the check too; the line stays last
+  // (`useStartPreview`)
+  const piece = useRun((s) => s.piece)
+  const until = line !== undefined && stopAfter && thenOf(points, line) !== undefined
+  const key = `${baseKey}|${from ?? ''}|${until ? 'until' : ''}|${piece ?? ''}|${line ?? ''}`
   useEffect(() => {
-    if (canCheck) void store.getState().checkRun(setupId, key, line)
-  }, [canCheck, key, setupId, line, store])
+    if (canCheck)
+      void store
+        .getState()
+        .checkRun(setupId, key, { fromLine: line, from, untilOperationEnd: until })
+  }, [canCheck, key, setupId, line, from, until, store])
   const current = check.state !== 'idle' && check.key === key ? check : undefined
   const preview = current?.state === 'done' ? current.resume : undefined
   // a start from the recovery panel refers to the interrupted run's program (DF129 RC5)
@@ -410,6 +419,8 @@ function StartPreview({
         {m.checking}
       </p>
     )
+  // DF694: the piece is asked first (PieceChoice)
+  if (current.state === 'piece') return <></>
   if (current.state === 'failed')
     // DF228: one banner titled by the refusal, no frame around it (a dialog: its sentence shows)
     return <ErrorMessage error={current.error} title={m.failed} />

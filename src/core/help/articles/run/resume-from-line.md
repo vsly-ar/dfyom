@@ -23,6 +23,15 @@ Run replays the program's state up to the start line (units, spindle, feed) with
 
 Each start in the list names its pass, its operation and, in a Clones, the copy it is in: **Pocket 1 × 48 · Walls · copy 12/48 · line 1234**.
 
+## Same piece or new
+
+Run remembers what the last run cut, not in which blank, and it cannot see that you clamped another one. A start that counts on that record asks for the **Piece** and waits for the answer: after a stop, at a stop line, and for the next setup.
+
+- **Same as the last run**: the finished operations count as cut.
+- **New piece**: nothing counts as cut. When the start needs an earlier operation, it names the one to start at. The run begins a new record.
+
+Operations marked [[already-cut|already cut]] ask nothing. The answer is for this start only.
+
 ## After the plan changed
 
 A changed plan exports a new program, so the old line numbers mean nothing in it. **Resume run?** then finds the stop by its operation and pass, never by line, and starts at that pass's first line in the new program: **Starts at** names the pass, the copy and the line, **Mapped** says **By operation**. In a Clones the pass starts again at its first copy; copies already cut are cut again in the air unless you mark them [[already-cut|already cut]]. When the stopped operation is no longer in the plan, nothing maps: choose where to resume.
