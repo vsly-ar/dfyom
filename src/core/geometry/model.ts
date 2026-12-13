@@ -410,6 +410,8 @@ interface CircleChamferFields {
   readonly edgeCore?: true
   /** DF429: the chamfer stands on a recess's floor (chamfer-recess.ts); absent otherwise. */
   readonly recess?: ChamferRecess
+  /** DF678: how deep the tip may go below `onZ` in a through hole (design/chamfer-tip-limit.ts). */
+  readonly tipLimit?: number
   readonly edge?: never
   readonly wall?: never
 }
@@ -448,6 +450,8 @@ interface LoopChamferFields {
   readonly radius?: number
   /** DF429: a bevel on a recess's floor (chamfer-recess.ts); absent otherwise. */
   readonly recess?: ChamferRecess
+  /** DF678: how deep the tip may go below `onZ` in a through hole (design/chamfer-tip-limit.ts). */
+  readonly tipLimit?: number
   readonly wall?: never
 }
 

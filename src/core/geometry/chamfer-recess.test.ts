@@ -90,10 +90,12 @@ describe('chamferFit, rule recess', () => {
 })
 
 describe('the tip limit of a through hole', () => {
+  const plain = { edgeDiameter: 4.5, diameter: 9.36, angle: 90 }
   // the Ø8 ring's tip goes 3.5 below the face (2.43 unmoved)
   const at = (tipLimit: number) => ({
     ...m4,
-    recess: { ...recess, tipLimit },
+    recess,
+    tipLimit,
   })
 
   it('the moved ring keeps to it', () => {
@@ -103,11 +105,36 @@ describe('the tip limit of a through hole', () => {
     expect(chamferFit(vbit(8), at(3.4), 'contour')?.rule).toBe('recess')
   })
 
-  it('a ring that stays in place and a plunge do not read it', () => {
+  it('a ring that stays in place: no shift, its depth the fit rule’s (DF678)', () => {
     expect(recessShift({ width: 2.43, ...at(1) }, vbit(5.8))).toBe(0)
-    expect(chamferFit(vbit(5.8), at(1), 'contour')).toBeUndefined()
-    expect(chamferFit(vbit(10), at(1))).toBeUndefined()
-    expect(chamferFit(vbit(10), at(1), 'plunge')).toBeUndefined()
+    expect(chamferFit(vbit(5.8), at(2.43), 'contour')).toBeUndefined()
+    expect(chamferFit(vbit(5.8), at(2.4), 'contour')?.rule).toBe('through')
+  })
+
+  it('a plunge beyond it is judged as a contour; a plain countersink too (DF678)', () => {
+    // plunged 4.68 deep; the Ø10 ring that clears the wall 4.5; without a recess the ring 2.43
+    expect(chamferFit(vbit(10), at(4.68))).toBeUndefined()
+    expect(chamferFit(vbit(10), at(4.6))).toBeUndefined()
+    expect(chamferFit(vbit(10), at(4.4))?.rule).toBe('recess')
+    for (const entry of [undefined, 'plunge', 'contour'] as const) {
+      expect(chamferFit(vbit(10), { ...plain, tipLimit: 2.5 }, entry)).toBeUndefined()
+      expect(chamferFit(vbit(10), { ...plain, tipLimit: 2.4 }, entry)?.rule).toBe('through')
+    }
+  })
+
+  it('the reach rule reads the contour that replaces a plunge (DF678)', () => {
+    const op = {
+      kind: 'chamfer' as const,
+      id: 'cs',
+      onZ: 0,
+      center: [0, 0] as const,
+      edgeOf: 'hole',
+      ...plain,
+    }
+    const stock = { length: 50, width: 50, thickness: 3 }
+    const short = vbit(10, { reach: 4 })
+    expect(toolFit(short, { ...op, tipLimit: 3.5 }, stock, 'metric')).toBeUndefined()
+    expect(toolFit(short, { ...op, tipLimit: 5 }, stock, 'metric')?.rule).toBe('reach')
   })
 
   it('the generator refuses the same ring', () => {
@@ -125,7 +152,7 @@ describe('the tip limit of a through hole', () => {
       generateChamfer(
         chamferInput(
           { length: 30, width: 30, thickness: 5 },
-          { ...op, recess: { ...recess, tipLimit } },
+          { ...op, recess, tipLimit },
           chamferMill(8),
           { entry: 'contour' },
         ),
@@ -136,6 +163,41 @@ describe('the tip limit of a through hole', () => {
         .unwrapErr()
         .issues.map((i) => i.rule),
     ).toEqual(['recess'])
+  })
+})
+
+describe('generateChamfer in a through hole (DF678)', () => {
+  const run = (entry: 'plunge' | 'contour', tipLimit?: number) =>
+    generateChamfer(
+      chamferInput(
+        { length: 30, width: 30, thickness: 3 },
+        {
+          kind: 'chamfer',
+          id: 'cs',
+          onZ: 0,
+          center: [15, 15],
+          edgeOf: 'hole',
+          edgeDiameter: 4.5,
+          diameter: 9.36,
+          angle: 90,
+          ...(tipLimit === undefined ? {} : { tipLimit }),
+        },
+        chamferMill(10),
+        { entry },
+      ),
+    )
+  it('refuses a plunge and a ring below the limit, else cuts as without one', () => {
+    for (const [entry, depth, rule] of [
+      ['plunge', 4.68, 'plungeThrough'],
+      ['contour', 2.43, 'through'],
+    ] as const) {
+      expect(expectOk(run(entry, depth)).passes).toEqual(expectOk(run(entry)).passes)
+      expect(
+        run(entry, depth - 0.01)
+          .unwrapErr()
+          .issues.map((i) => i.rule),
+      ).toEqual([rule])
+    }
   })
 })
 

@@ -20,12 +20,6 @@ export interface ChamferRecess {
   readonly room?: number
   /** The hole's depth below the chamfer's face; absent = through. */
   readonly bore?: number
-  /**
-   * A through hole's limit for the moved ring's tip below the chamfer's face: the material left
-   * there plus the default breakthrough. Absent = blind (`bore`). Only `recessShift` reads it: a
-   * plunge and a ring that stays in place keep their depth.
-   */
-  readonly tipLimit?: number
 }
 
 /** What the rules below read of a chamfer: its width at the face and its included angle (°). */
@@ -33,7 +27,12 @@ export interface RecessedBevel {
   readonly width: number
   readonly angle: number
   readonly recess?: ChamferRecess
+  readonly tipLimit?: number
 }
+
+/** DF678: a tip `depth` below the chamfer's face keeps to a through hole's limit (none: always). */
+export const tipWithin = (op: { readonly tipLimit?: number }, depth: number): boolean =>
+  depth <= (op.tipLimit ?? Infinity) + 1e-9
 
 interface Cone {
   readonly diameter: number
@@ -94,7 +93,7 @@ export function recessShift(op: RecessedBevel, tool: Cone): number | undefined {
   const shift = tool.diameter / 2 - tip - r.clearance
   if (tip + shift > (r.room ?? 0) - LEAST_RING) return undefined
   const depth = op.width / tanHalf(op.angle) + recessDrop(op, shift)
-  return depth <= Math.min(r.bore ?? Infinity, r.tipLimit ?? Infinity) + 1e-9 ? shift : undefined
+  return depth <= (r.bore ?? Infinity) + 1e-9 && tipWithin(op, depth) ? shift : undefined
 }
 
 /** How much deeper the tip goes for a ring moved by `shift` (mm). */
@@ -107,10 +106,12 @@ export const roundBevel = (c: {
   readonly diameter: number
   readonly angle: number
   readonly recess?: ChamferRecess
+  readonly tipLimit?: number
 }): RecessedBevel => ({
   width: (c.diameter - c.edgeDiameter) / 2,
   angle: c.angle,
   ...(c.recess === undefined ? {} : { recess: c.recess }),
+  ...(c.tipLimit === undefined ? {} : { tipLimit: c.tipLimit }),
 })
 
 /** How far beyond the edge a tool plunged at the centre of a round chamfer reaches (mm). */

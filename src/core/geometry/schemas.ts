@@ -168,7 +168,6 @@ const ChamferRecessSchema = z.object({
   height: z.number().exactOptional(),
   room: z.number().exactOptional(),
   bore: z.number().exactOptional(),
-  tipLimit: z.number().exactOptional(),
 })
 
 export const ChamferGeometrySchema = z.object({
@@ -184,6 +183,7 @@ export const ChamferGeometrySchema = z.object({
   stepdown: z.number().exactOptional(),
   edgeCore: z.literal(true).exactOptional(),
   recess: ChamferRecessSchema.exactOptional(),
+  tipLimit: z.number().exactOptional(),
 })
 
 /** Edge chamfer (E1, E2): a bevel along a general edge (docs/modes/edge-chamfers.md#implementation-e1). */
@@ -244,6 +244,7 @@ export const LoopChamferGeometrySchema = z.object({
   // EB6: a fillet's radius
   radius: z.number().exactOptional(),
   recess: ChamferRecessSchema.exactOptional(),
+  tipLimit: z.number().exactOptional(),
 })
 
 /** DF147 SL4: a one-sided chamfer along a through Line (engraved-patterns.md § Simple Line). */
