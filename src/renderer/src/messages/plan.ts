@@ -105,6 +105,15 @@ export const planMessages = {
     /** RL10: the stale banner's labels; the `…Hint` sentences are their (i). */
     design: 'Design changed',
     designHint: 'The design changed since this plan was made. Rebuild the plan to follow it.',
+    /** DF697: the part has another stock than the plan; `planOnly`: the plan's copy alone moved. */
+    stock: 'Stock changed',
+    stockHint: (plan: string, design: string) =>
+      plan === design
+        ? 'The stock in Design has other values (its material or name) than this plan’s. Rebuild the plan to take it.'
+        : `This plan cuts ${plan}; the stock in Design is now ${design}. Rebuild the plan to take it.`,
+    stockPlanOnly: 'Own stock copy',
+    stockPlanOnlyHint: (plan: string, design: string) =>
+      `This plan’s stock was updated from the library: it cuts ${plan}. The stock in Design is still ${design}; update it there too.`,
     partRemoved: 'Part removed',
     partRemovedHint: 'The part of this plan was removed from the design.',
     rebuild: 'Rebuild plan',
@@ -1192,6 +1201,8 @@ export const planMessages = {
     noSelection: 'No operation selected',
     noSelectionHint: 'Select a plan operation to choose its tool and feeds and speeds.',
     /** A split piece's plan (split parts 4c): "Blank: Block 200 × 100.1 × 40 · 200 × 100.1 × 40". */
+    /** DF697: the stock the plan cuts. */
+    stock: (size: string) => `Stock: ${size}`,
     pieceBlank: (stock: string | undefined, size: string) =>
       `Blank: ${stock === undefined ? `own block · ${size}` : `${stock} · ${size}`}`,
     noPlan: 'No plan yet',

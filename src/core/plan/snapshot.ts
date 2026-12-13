@@ -20,6 +20,7 @@ import type { ProjectDoc } from '../project/document'
 import { stableJson } from '../project/layout'
 import type { DesignSnapshotDTO, PlanDTO } from './plan.dto'
 import { sameDesignToolField } from './design-tool'
+import { partStockChanged, stockDifference, type StockDifference } from './stock-copy'
 import { libraryUpdateBlocker, rebuildBlocker, sameValue } from './validity'
 
 /** Hash of a part DTO (the design snapshot's `hash`). */
@@ -131,6 +132,8 @@ export interface PlanStale {
   readonly partRemoved: boolean
   /** Part-level fields (not operations) that differ from the design, e.g. `generalTolerance`. */
   readonly partChanged: readonly string[]
+  /** The plan's stock against the part's (DF697); null when the plan cuts the part's stock. */
+  readonly stock: StockDifference | null
   /** A `draft` plan that could not follow the design: why (rebuild blocked by its stock copy). */
   readonly rebuildBlocked: string | null
   /** The design part's fields that block the rebuild (issue paths, `operations.pocket1.depth`). */
@@ -218,7 +221,8 @@ export function planStale(
         blockedFields: blocked?.fields ?? [],
       })
     }
-  const partChanged =
+  const stock = current === undefined ? undefined : stockDifference(plan, doc)
+  const fields =
     current === undefined
       ? []
       : [...new Set([...Object.keys(plan.design.taken), ...Object.keys(current)])]
@@ -230,7 +234,10 @@ export function planStale(
                 (current as Record<string, unknown>)[k],
               ),
           )
-          .sort()
+  // a new stock keeps its snapshot's id, so the part record alone does not show it (DF697)
+  const partChanged = [
+    ...new Set([...fields, ...(stock?.state === 'changed' ? ['stock'] : [])]),
+  ].sort()
   const blocker =
     plan.status === 'draft' && designChanged(plan, doc)
       ? rebuildBlocker(plan, doc, port)
@@ -240,6 +247,7 @@ export function planStale(
     libraryCopies,
     partRemoved: current === undefined,
     partChanged,
+    stock: stock ?? null,
     rebuildBlocked: blocker?.reason ?? null,
     rebuildBlockedFields: blocker?.fields ?? [],
   }
@@ -266,12 +274,12 @@ function shapeChanged(
 }
 
 /**
- * Whether the plan's snapshot differs from the current part. The stock copy is a library copy
- * (updated per item), so only a different stock snapshot id counts, through `part.stock`.
+ * Whether the current part differs from what the plan took of it: the part record, or the part's
+ * stock by value (DF697; a plan's copy updated from the library alone is no change of the part).
  */
 export function designChanged(plan: PlanDTO, doc: ProjectDoc): boolean {
   const part = designPart(plan, doc)
-  return part !== undefined && !sameValue(plan.design.taken, part)
+  return part !== undefined && (!sameValue(plan.design.taken, part) || partStockChanged(plan, doc))
 }
 
 /**

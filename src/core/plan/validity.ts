@@ -19,7 +19,10 @@ import { copiedValues, Snapshot, type SnapshotDTO } from '../library/snapshot'
 import { Stock } from '../library/stock'
 import type { ProjectDoc } from '../project/document'
 import type { PlanDTO } from './plan.dto'
+import { partStockChanged, replaceStockCopy } from './stock-copy'
 import { reresolveCopy } from './workholding/devices'
+
+export { sameValue } from './same-value'
 
 /**
  * References and constraints of a loaded part against a stock: with the 2D port the shape checks
@@ -56,18 +59,6 @@ export function checkPartFits(
   return checkPart(model.unwrap(), s, port).mapErr((e) => e.withContext(where))
 }
 
-/** The stock copy a part resolves to in a plan (after a rebuild: the design's, if new). */
-export function stockCopyFor(
-  plan: PlanDTO,
-  part: PartDTO,
-  doc: ProjectDoc,
-): SnapshotDTO | undefined {
-  return (
-    plan.snapshots.find((s) => s.id === part.stock) ??
-    (Object.hasOwn(doc.snapshots, part.stock) ? doc.snapshots[part.stock] : undefined)
-  )
-}
-
 /**
  * Why a part does not fit a stock copy: the readable text (items by name, fields in words, at most
  * three issues; DF43) and the failing fields as issue paths of the part for agents
@@ -96,8 +87,8 @@ function blockerOf(part: PartDTO, r: AppResult<void>): Blocker | undefined {
 }
 
 /**
- * Why re-importing a copy from `item` cannot be applied (only stock copies can fail: the part
- * must fit the new stock), else undefined.
+ * Why re-importing a copy from `item` cannot be applied (the part and the workholding must fit a
+ * new stock, the items their new device), else undefined.
  */
 export function libraryUpdateBlocker(
   plan: PlanDTO,
@@ -109,7 +100,9 @@ export function libraryUpdateBlocker(
   if (copy.kind !== 'stock' || item.values.kind !== 'stock') return undefined
   const next = { ...copy, values: item.values.toDTO() } as SnapshotDTO
   const part = plan.design.part
-  const why = blockerOf(part, checkPartFits(part, next, 'plan.libraryItem.update', port))
+  const why =
+    blockerOf(part, checkPartFits(part, next, 'plan.libraryItem.update', port)) ??
+    holdingBlocker(plan, next)
   return why === undefined
     ? undefined
     : {
@@ -144,7 +137,22 @@ function deviceUpdateBlocker(
 }
 
 /**
- * Why rebuilding from the current design is blocked by the plan's stock copy, else undefined.
+ * Why a new stock copy breaks the plan's workholding (a clamp off its edge, a vise above the
+ * stock; DF697), else undefined.
+ */
+function holdingBlocker(plan: PlanDTO, next: SnapshotDTO): Blocker | undefined {
+  const issues = replaceStockCopy(JSON.parse(JSON.stringify(plan)) as PlanDTO, next, 'mm')
+  return issues.length === 0
+    ? undefined
+    : {
+        reason: issues.map((i) => i.message).join('; '),
+        fields: issues.map((i) => i.path.join('.')),
+      }
+}
+
+/**
+ * Why rebuilding from the current design is blocked, else undefined: the part does not fit the
+ * stock the rebuilt plan would have – the part's new one (DF697), else the plan's own copy.
  * With the 2D port the shape checks run as in the design (`checkPart`); so does the library
  * update check above (v0.3 T3).
  */
@@ -159,52 +167,24 @@ export function rebuildBlocker(
   if (record === undefined) return undefined
   // DF106: the rebuild takes the enabled part (items disabled in the design or plan left out)
   const part = enabledPart(enabledPart(record), plan.disabled ?? [])
-  const stock = stockCopyFor(plan, part, doc)
+  const own = plan.snapshots.find((s) => s.id === part.stock)
+  const changed = own === undefined || partStockChanged(plan, doc)
+  const stock = changed
+    ? Object.hasOwn(doc.snapshots, part.stock)
+      ? doc.snapshots[part.stock]
+      : undefined
+    : own
   if (stock === undefined)
     return { reason: 'rebuild blocked: the stock copy is missing', fields: ['stock'] }
-  const why = blockerOf(part, checkPartFits(part, stock, 'plan.rebuild', port))
+  const why =
+    blockerOf(part, checkPartFits(part, stock, 'plan.rebuild', port)) ??
+    (changed ? holdingBlocker(plan, stock) : undefined)
   return why === undefined
     ? undefined
     : {
         ...why,
-        reason: `rebuild blocked: the current design doesn't fit the plan's stock copy (${why.reason})`,
+        reason: changed
+          ? `rebuild blocked: the part doesn't fit its new stock (${why.reason})`
+          : `rebuild blocked: the current design doesn't fit the plan's stock copy (${why.reason})`,
       }
-}
-
-// ── comparison by value ────────────────────────────────────────────────────────────────────
-
-type Rec = Record<string, unknown>
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
-const isQuantity = (v: unknown): v is Rec =>
-  isRec(v) && typeof v['kind'] === 'string' && typeof v['source'] === 'string' && isRec(v['exact'])
-
-const sameRational = (a: unknown, b: unknown) =>
-  isRec(a) && isRec(b) && a['num'] === b['num'] && a['den'] === b['den']
-
-function sameQuantity(a: Rec, b: Rec): boolean {
-  if (a['kind'] !== b['kind'] || !sameRational(a['exact'], b['exact'])) return false
-  const ta = a['tolerance']
-  const tb = b['tolerance']
-  if (ta === undefined || tb === undefined) return ta === tb
-  return (
-    isRec(ta) &&
-    isRec(tb) &&
-    sameRational(ta['upper'], tb['upper']) &&
-    sameRational(ta['lower'], tb['lower'])
-  )
-}
-
-/**
- * Structural equality where quantities compare by exact value and tolerance deviations, not by
- * `source`, unit or notation (the design keeps the user's notation for display only).
- */
-export function sameValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (isQuantity(a) && isQuantity(b)) return sameQuantity(a, b)
-  if (Array.isArray(a) && Array.isArray(b))
-    return a.length === b.length && a.every((x, i) => sameValue(x, b[i]))
-  if (!isRec(a) || !isRec(b)) return false
-  const ka = Object.keys(a).filter((k) => a[k] !== undefined)
-  const kb = Object.keys(b).filter((k) => b[k] !== undefined)
-  return ka.length === kb.length && ka.every((k) => sameValue(a[k], b[k]))
 }

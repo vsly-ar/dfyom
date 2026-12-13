@@ -294,6 +294,27 @@ describe('design.reference.import { sizeStock } and the STL preview', () => {
     expect(s.d.doc).toEqual(before)
   })
 
+  it('DF697: a draft plan takes the stock of an import and of a re-import on Apply', async () => {
+    const { s } = await setup()
+    await s.run('design.facing.add', { partId: s.partId, depth: '0.5' })
+    const { planId } = (await s.run('plan.create', { partId: s.partId })) as { planId: string }
+    const planStock = () => {
+      const plan = s.d.doc.plans[planId]!
+      return plan.snapshots.find((x) => x.id === plan.design.part.stock)!.values
+    }
+    for (const thickness of ['8', '12']) {
+      await s.run('design.reference.import', {
+        partId: s.partId,
+        path: BOX,
+        sizeStock: true,
+        thickness,
+      })
+      await s.run('project.apply', {})
+      expect(planStock()).toEqual(s.d.doc.snapshots[s.part().stock]!.values)
+      expect(stockOf(s)[2]).toBe(`${thickness} mm`)
+    }
+  })
+
   it('takes the margin from the smallest flat end mill (Ø + 4 mm), a given margin and thickness', async () => {
     const { s } = await setup()
     for (const d of ['6', '3.175'])
