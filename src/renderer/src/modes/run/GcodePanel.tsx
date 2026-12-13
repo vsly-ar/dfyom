@@ -408,6 +408,8 @@ function ProgramList({
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewPx, setViewPx] = useState(0)
+  // observes the list's height afresh: reports its first height above 0, the same one included
+  const measureAgain = useRef<(() => void) | undefined>(undefined)
   useLayoutEffect(() => {
     const el = scrollerRef.current
     if (el === null) return
@@ -416,7 +418,14 @@ function ProgramList({
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(read)
     ro.observe(el)
-    return () => ro.disconnect()
+    measureAgain.current = () => {
+      ro.unobserve(el)
+      ro.observe(el)
+    }
+    return () => {
+      measureAgain.current = undefined
+      ro.disconnect()
+    }
   }, [])
   // jsdom and a first frame without layout: render a screenful
   const view = viewPx > 0 ? viewPx : 12 * GCODE_ROW_PX
@@ -443,6 +452,13 @@ function ProgramList({
     (line: number) => {
       const el = scrollerRef.current
       if (el === null || line < 1) return
+      // DF687: a hidden list (a collapsed dock) takes no scroll position, and one shown again
+      // before the next frame has the height the observer last reported, so it says nothing: count
+      // it as hidden, and the report of its height scrolls it
+      if (el.clientHeight === 0 && measureAgain.current !== undefined) {
+        setViewPx(0)
+        measureAgain.current()
+      }
       const top = scrollTopFor(rows.rowOfLine(line), rows.count, GCODE_ROW_PX, view)
       if (Math.abs(el.scrollTop - top) >= 1) {
         el.scrollTop = top

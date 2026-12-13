@@ -273,7 +273,11 @@ test('run: the navigator shows the operations, the current one as a card (DF226 
 }) => {
   test.setTimeout(300_000)
   const page = await dfyom.app.firstWindow()
-  const { navigator, inspector } = await startRun(page)
+  // the pocket at real time (≈ 7 min) until the checks under it are done: at 10× it ended after
+  // 43 s, and on a slow runner its tool change's modal then hid the dock from role queries (DF687)
+  const { navigator, inspector } = await startRun(page, undefined, () =>
+    bridgeCall(page, 'run.timeScale.set', { scale: 1 }),
+  )
 
   const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
   const continueWait = async (): Promise<void> => {

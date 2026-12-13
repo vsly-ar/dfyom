@@ -3,7 +3,7 @@
 // shell/ViewportDock.test.tsx); the row arithmetic of a 100k-line program; the
 // role marks and the executing line's role in the header (hardening DF225 U1).
 // Doc: docs/modes/run.md#gcode-panel-df84, docs/conventions/ui.md#run-mode-safety-ui
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { roleCode } from '../../../../core/post/program'
@@ -319,6 +319,83 @@ describe('GcodePanelView', () => {
     // a scroll key in the list ends it too
     fireEvent.keyDown(list, { key: 'PageUp' })
     expect(follow).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('scrolls to a revealed line when a hidden list shows again at the same height (DF687)', () => {
+    // a collapsed dock: no box, so no height, and a set scroll position is not taken
+    let height = 300
+    let top = 0
+    const spies = [
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => height),
+      vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(() => height && top),
+      vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation((v) => {
+        if (height > 0) top = v
+      }),
+    ]
+    // as the browser's: a frame reports a height other than the last one reported, 0 at first
+    const observers = new Set<{ last: number; report: () => void }>()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly o: { last: number; report: () => void }
+        constructor(report: () => void) {
+          this.o = { last: 0, report }
+        }
+        observe(): void {
+          this.o.last = 0
+          observers.add(this.o)
+        }
+        unobserve(): void {
+          observers.delete(this.o)
+        }
+        disconnect(): void {
+          observers.delete(this.o)
+        }
+      },
+    )
+    const frame = (): void =>
+      act(() => {
+        for (const o of observers)
+          if (o.last !== height) {
+            o.last = height
+            o.report()
+          }
+      })
+    try {
+      const view = (reveal?: { line: number; seq: number }) => (
+        <UiProvider>
+          <GcodePanelView
+            program={loaded}
+            run={{ executing: 42, acknowledged: 50, sent: 53 }}
+            state={{ follow: reveal === undefined }}
+            onChange={() => undefined}
+            {...(reveal === undefined ? {} : { reveal })}
+          />
+        </UiProvider>
+      )
+      const loaded = { state: 'ready', value: program(2000) } as const
+      const { rerender } = render(view())
+      frame()
+      const followed = top
+      // collapsed, the row clicked and the dock expanded again, all before the next frame
+      height = 0
+      rerender(view({ line: 1500, seq: 1 }))
+      height = 300
+      frame()
+      expect(top).toBeGreaterThan(followed)
+      expect(top).toBe(
+        scrollTopFor(
+          new ProgramRows(2000, program(2000).sections).rowOfLine(1500),
+          2003,
+          GCODE_ROW_PX,
+          300,
+        ),
+      )
+      expect(document.querySelector('[data-revealed]')).toHaveAttribute('data-line', '1500')
+    } finally {
+      for (const s of spies) s.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('shows the line count before a run, and Follow', async () => {
