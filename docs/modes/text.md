@@ -1,6 +1,6 @@
 # Text feature (single-line and outline fonts)
 
-Status: draft (2026-12-09, from the feature research of 2026-12-09, candidate 4; **not confirmed by the user, do not implement yet**; open questions [TXQ1–TXQ8](#open-questions)) · Candidate: [features.md § Candidate features](features.md#candidate-features) row 8 · Feature model: [features.md](features.md) (A1–A6, owned operations and shapes) · Cuts with: [engraved-patterns.md § Line operation](engraved-patterns.md#line-operation), pockets and profiles ([design.md](design.md)) · Shapes: [shapes.md](../architecture/shapes.md) · Assets: [persistence.md](../architecture/persistence.md#assets-and-references-v02) · Terms: [glossary.md](../glossary.md)
+Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 4; not built yet; decisions [TXQ1–TXQ8](#open-questions)) · Candidate: [features.md § Candidate features](features.md#candidate-features) row 8 · Feature model: [features.md](features.md) (A1–A6, owned operations and shapes) · Cuts with: [engraved-patterns.md § Line operation](engraved-patterns.md#line-operation), pockets and profiles ([design.md](design.md)) · Shapes: [shapes.md](../architecture/shapes.md) · Assets: [persistence.md](../architecture/persistence.md#assets-and-references-v02) · Terms: [glossary.md](../glossary.md)
 
 Text on any face target: signs, box lids, labels, serial numbers. A **single-line** (stroke) font is engraved on its centreline. An **outline** font is pocketed (recessed letters) or traced on its outline. The text stays editable: change the string, the font or the size and the owned geometry follows.
 
@@ -113,6 +113,8 @@ Overall **M** (≈ 3 slices).
 | TX3   | Later: text on a path (arc or shape), raised letters, V-carve once E5 exists                                                      | M      |
 
 ## Open questions
+
+Answered 2026-12-13: the user took the recommendation of every row.
 
 | Id   | Question                                                 | Options                                                                                | Recommendation                                                                                  |
 | ---- | -------------------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
