@@ -667,10 +667,12 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
     page,
     undefined,
     async () => {
-      await atProgress(page, 'Pocket 1 · Clearing', 0, [scale(100)])
-      await atProgress(page, 'Pocket 1 · Clearing', 0.8, [scale(10)])
-      await atProgress(page, 'Pocket 1 · Clearing', 0.97, [scale(1)])
-      held = await atProgress(page, 'Pocket 1 · Walls', 0, [{ name: 'job.pause', args: 'job' }])
+      await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0, [scale(100)])
+      await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.8, [scale(10)])
+      await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.97, [scale(1)])
+      held = await atProgress(dfyom.app, page, 'Pocket 1 · Walls', 0, [
+        { name: 'job.pause', args: 'job' },
+      ])
     },
     true,
   )

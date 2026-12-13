@@ -243,16 +243,17 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
     const card = navigator.getByRole('region', { name: 'Current operation' })
     const resume = machine.getByRole('button', { name: 'Resume', exact: true })
     const scale = (s: number) => ({ name: 'run.timeScale.set', args: { scale: s } })
-    await atProgress(page, 'Pocket 1 · Clearing', 0.8, [scale(10)])
-    await atProgress(page, 'Pocket 1 · Clearing', 0.98, [scale(1)])
+    await atProgress(app, page, 'Pocket 1 · Clearing', 0, [scale(100)])
+    await atProgress(app, page, 'Pocket 1 · Clearing', 0.8, [scale(10)])
+    await atProgress(app, page, 'Pocket 1 · Clearing', 0.98, [scale(1)])
     // DF667: the end of the walls at a 25 % feed: their last side (the step at 94 %) then runs
     // ≈ 12 s and the lead-out ≈ 2.5 s before the progress reads 100 %, so a hold from a status push
     // seconds late on CI still lands below it. (With the smaller pocket the only step past 93 % was
     // the lift, ≈ 0.4 s at any feed override: runs 48969551505, 48982269561, 49035039855)
-    await atProgress(page, 'Pocket 1 · Walls', 0.7, [
+    await atProgress(app, page, 'Pocket 1 · Walls', 0.7, [
       { name: 'run.override.set', args: { feed: 25 } },
     ])
-    const held = await atProgress(page, 'Pocket 1 · Walls', 0.93, [
+    const held = await atProgress(app, page, 'Pocket 1 · Walls', 0.93, [
       { name: 'job.pause', args: 'job' },
     ])
     await inspector.getByRole('button', { name: 'Start run' }).click()
@@ -260,7 +261,6 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
       .getByRole('dialog', { name: 'Start run?' })
       .getByRole('button', { name: 'Start simulation' })
       .click()
-    await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
     await untilFired(page, held, 240_000)
     await expect(resume).toBeEnabled()
     await expect(card).toContainText('Pocket 1 · Walls')
