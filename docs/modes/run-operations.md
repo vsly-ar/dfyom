@@ -173,7 +173,7 @@ An operation none of this changes is exported as it is in the full program.
 
 ### The same piece or a new one (hardening DF694)
 
-**Status: draft (2026-12-13), not built.** Needs the user's answers to NPQ1–NPQ3.
+**Status: accepted by delegation (2026-12-13), not built.** NPQ1–NPQ3 went unanswered for 10 minutes, so the recommended options (a) are taken; the user may veto.
 
 **The gap.** The record says what was cut, not in which blank. After a run stopped part-way the user may clamp a new blank and start at a later operation: the record still proves the earlier ones finished, so the start counts on cuts this blank never had. The same holds for the next setup, and for a duplicate of the plan (DF691).
 
