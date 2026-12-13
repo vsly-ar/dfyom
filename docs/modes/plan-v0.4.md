@@ -57,12 +57,13 @@ Status: implemented (2026-11-28; hardening [DF142](../plans/hardening.md#2-dogfo
 
 Added to the [plan check table](plan-v0.1.md#tool-assignment-and-checks):
 
-| Check                      | Code (proposed)      | Rule                                                                              |
-| -------------------------- | -------------------- | --------------------------------------------------------------------------------- |
-| Angle                      | `plan.check` `angle` | Tool angle = chamfer angle within 0.5°                                            |
-| Tip                        | `plan.check` `tip`   | `tipDiameter` < edge diameter (else the tip would cut the edge itself)            |
-| Reach                      | as today             | `stickout` (else `fluteLength`) ≥ the chamfer's depth from the setup's outer face |
-| Wrong type for other kinds | as today             | A `chamferMill` never fits a pocket, profile, facing or drilling                  |
+| Check                      | Code (proposed)       | Rule                                                                                                                                                                |
+| -------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Angle                      | `plan.check` `angle`  | Tool angle = chamfer angle within 0.5°                                                                                                                              |
+| Tip                        | `plan.check` `tip`    | `tipDiameter` < edge diameter (else the tip would cut the edge itself)                                                                                              |
+| Recess wall (DF429)        | `plan.check` `recess` | On a recess's floor the cone clears the recess wall ([hole-slots-and-round-corners.md](hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429)) |
+| Reach                      | as today              | `stickout` (else `fluteLength`) ≥ the chamfer's depth from the setup's outer face                                                                                   |
+| Wrong type for other kinds | as today              | A `chamferMill` never fits a pocket, profile, facing or drilling                                                                                                    |
 
 ## Feeds for chamfer mills
 

@@ -15,6 +15,14 @@ import {
   type Vec2,
   type Vec3,
 } from '../geometry/model'
+import {
+  contourReach,
+  plungeClears,
+  plungeReach,
+  recessDrop,
+  recessShift,
+  roundBevel,
+} from '../geometry/chamfer-recess'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, toolpath } from './common'
 import { HELIX_MIN_RADIUS } from './drilling'
@@ -33,16 +41,21 @@ export interface ChamferCut {
 /**
  * Plunged: the tip where the tool's cone has the chamfer's Ø at the face. Contoured: the tip at
  * the chamfer's depth on the ring of radius (d − dt) / 2, where the tool's cone lies on the
- * chamfer's cone from d to D (equal angles).
+ * chamfer's cone from d to D (equal angles). On a recess's floor the ring moves into the hole and
+ * down the same cone as far as the recess wall asks (DF429, `recessShift`).
  */
 export function chamferCut(
   input: Pick<ChamferInput, 'operation' | 'tool' | 'strategy'>,
 ): ChamferCut {
   const op = input.operation
   const tip = input.tool.tipDiameter ?? 0
-  return input.strategy.entry === 'plunge'
-    ? { ringRadius: 0, tipZ: op.onZ - chamferDepth({ ...op, edgeDiameter: tip }) }
-    : { ringRadius: (op.edgeDiameter - tip) / 2, tipZ: op.onZ - chamferDepth(op) }
+  if (input.strategy.entry === 'plunge')
+    return { ringRadius: 0, tipZ: op.onZ - chamferDepth({ ...op, edgeDiameter: tip }) }
+  const shift = recessShift(roundBevel(op), input.tool) ?? 0
+  return {
+    ringRadius: (op.edgeDiameter - tip) / 2 - shift,
+    tipZ: op.onZ - chamferDepth(op) - recessDrop(op, shift),
+  }
 }
 
 /** Most terraces of a stepped chamfer (a guard; the design's 0.1 mm minimum keeps far below). */
@@ -97,6 +110,16 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
       issues.rule('check', 'operation.edgeCore', 'bore', "levels need the edge's core removed", {
         cuttingEdge: coneSlant(tip, tool.diameter, tool.angle),
         slant: coneSlant(op.edgeDiameter, op.diameter, op.angle),
+      })
+    // DF429: never cut the wall of the recess the chamfer stands in
+    const plunged = st.entry === 'plunge'
+    if (
+      op.recess !== undefined &&
+      !(plunged ? plungeClears(op, tool) : recessShift(roundBevel(op), tool) !== undefined)
+    )
+      issues.rule('check', 'tool.diameter', 'recess', 'the cone would cut the recess wall', {
+        coneReach: plunged ? plungeReach(op, tool) : contourReach(roundBevel(op), tool),
+        clearance: op.recess.clearance,
       })
   }
   const ok = issues.result('generateChamfer', input.planOperationId).andThen(() => steps.step())

@@ -58,6 +58,13 @@ import type {
   PassKind,
   Toolpath,
 } from './model'
+import {
+  bevelLevels,
+  contourReach,
+  recessDrop,
+  recessShift,
+  type RecessedBevel,
+} from '../geometry/chamfer-recess'
 import { EdgeTopIndex, type EdgeTop } from '../geometry/edge-top'
 import {
   flat,
@@ -209,21 +216,23 @@ export interface EdgeChamferRing {
  * level of one ring (the E1 ring) when the cutting edge c = (DC − dt) / 2 covers the width; else
  * n levels of tip depth k·h/n, Δ = c/t − cusp apart, each from the edge's ring (dt/2 in the air)
  * out into the material in steps ≤ c to the ring touching the bevel. Empty without a cutting edge.
+ * On a recess's floor the one ring moves into the hole, deeper, to keep off the wall (DF429).
  */
 export function edgeChamferPasses(
-  op: { readonly width: number; readonly angle: number },
-  tool: { readonly diameter: number; readonly tipDiameter?: number },
+  op: RecessedBevel,
+  tool: { readonly diameter: number; readonly tipDiameter?: number; readonly angle?: number },
 ): EdgeChamferRing[][] {
   const dt = tool.tipDiameter ?? 0
   const r0 = dt / 2
   const c = (tool.diameter - dt) / 2
   const h = loopChamferDepth(op)
   if (!(c > 0)) return []
-  if (op.width <= c + TOOL_FIT_TOLERANCE) return [[{ offset: r0, depth: h, bevel: true }]]
+  const n = bevelLevels(op, tool)
+  if (n === 1) {
+    const shift = recessShift(op, tool) ?? 0
+    return [[{ offset: r0 + shift, depth: h + recessDrop(op, shift), bevel: true }]]
+  }
   const t = Math.tan(((op.angle / 2) * Math.PI) / 180)
-  const cusp = Math.max(0, c - dt) / (2 * t)
-  const step = c / t - cusp
-  const n = Math.ceil(h / step - 1e-9)
   const levels: EdgeChamferRing[][] = []
   for (let k = 1; k <= n; k++) {
     const z = (h * k) / n
@@ -520,6 +529,17 @@ export function generateEdgeChamfer(
         cuttingEdge: Math.max(0, (tool.diameter - tip) / 2),
       })
   }
+  // DF429: never cut a recess wall (a roughing's terraces and a fillet's rings are not checked)
+  const cone = {
+    diameter: tool.diameter,
+    tipDiameter: tip,
+    ...(tool.angle === undefined ? {} : { angle: tool.angle }),
+  }
+  if (rough === undefined && fillet === undefined && recessShift(op, cone) === undefined)
+    issues.rule('check', 'tool.diameter', 'recess', 'the cone would cut the recess wall', {
+      coneReach: contourReach(op, cone),
+      clearance: op.recess!.clearance,
+    })
   const loops = edgeChamferLoops(op, tip, port)
   if (loops.isErr()) return Err(loops.unwrapErr())
   // air narrower than the tip everywhere: nothing of the edge is reached
@@ -537,7 +557,7 @@ export function generateEdgeChamfer(
         ? ball
           ? filletBallPasses(fillet, tool.diameter / 2, st.scallop ?? FILLET_SCALLOP, op.edge.depth)
           : filletRoundingPasses(fillet, tip)
-        : edgeChamferPasses(op, { diameter: tool.diameter, tipDiameter: tip })
+        : edgeChamferPasses(op, cone)
   // DF135 C4 follow-up: a recut chamfer drops the rough rings that lie in its as-cut bevel
   const asCut =
     rough !== undefined || fillet !== undefined

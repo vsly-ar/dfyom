@@ -66,6 +66,8 @@ import {
   roughingOwnerId,
 } from './operation'
 import { throughDepths, withThroughDepths } from '../geometry/through-depth'
+import { chamferRecess } from './chamfer-recess'
+import type { ChamferRecess } from '../geometry/chamfer-recess'
 import { placeShape } from './placement'
 import { inlineGeometry } from './line-inline'
 import {
@@ -571,6 +573,7 @@ function operationGeometry(
               angle: op.angle.canonical,
               ...(op.cornerLift ? { cornerLift: true as const } : {}),
               ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
+              ...recessed(op, ops.slice(0, index)),
             },
             edgeOnZ,
           ),
@@ -598,6 +601,7 @@ function operationGeometry(
         ...(ops.find((o) => o.id === op.edgeOf)?.kind === 'profile'
           ? { edgeCore: true as const }
           : {}),
+        ...recessed(op, ops.slice(0, index)),
       })
     }
     case 'line': {
@@ -1054,6 +1058,15 @@ export function chamferEdge(
   if (e.kind === 'pocket' || e.kind === 'profile')
     return { center: shapeCentre(e.shape), diameter: diameter.canonical }
   return undefined
+}
+
+/** DF429: the recess a chamfer stands in, as a geometry field (absent without one). */
+function recessed(
+  op: Extract<Operation, { kind: 'chamfer' }>,
+  before: readonly Operation[],
+): { recess?: ChamferRecess } {
+  const recess = chamferRecess(op, before)
+  return recess === undefined ? {} : { recess }
 }
 
 function bug(op: Operation, message: string): AppResult<never> {

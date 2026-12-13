@@ -19,6 +19,8 @@ import {
 } from '../design/operation'
 import type { OperationKind } from '../design/part.dto'
 import { chamferEdge } from '../design/geometry-input'
+import { chamferRecess } from '../design/chamfer-recess'
+import { recessDrop, recessShift, type ChamferRecess } from '../geometry/chamfer-recess'
 import { SurfaceTable } from '../design/surfaces'
 import { chamferDepth, chamferTerraces, loopChamferDepth, type Vec2 } from '../geometry/model'
 import type { MaterialClass } from '../library/item'
@@ -772,7 +774,7 @@ export function resolveStrategy(
         terraces !== null
           ? (terraces?.height ?? 0)
           : loop
-            ? loopChamferDepth({ width: op.width.canonical, angle: op.angle.canonical })
+            ? (loopCut(op, c.allOps, tool) ?? 0)
             : cut === undefined
               ? 0
               : entry === 'plunge'
@@ -835,16 +837,32 @@ function steppedTerraces(
 
 /**
  * The tip depth below its face of a chamfer along a general edge (edge-chamfers.md E1): width /
- * tan(α / 2), whatever the tool (one ring in the air beside the edge); undefined for a circular
- * chamfer (`chamferCuts`).
+ * tan(α / 2), whatever the tool (one ring in the air beside the edge), deeper on a recess's floor
+ * when the ring keeps off its wall (DF429); undefined for a circular chamfer (`chamferCuts`).
  */
 export function loopCut(
   op: Extract<Operation, { kind: 'chamfer' }>,
   allOps: readonly Operation[],
+  tool: Tool | undefined,
 ): number | undefined {
-  return isLoopChamferOp(op, allOps)
-    ? loopChamferDepth({ width: op.width.canonical, angle: op.angle.canonical })
-    : undefined
+  if (!isLoopChamferOp(op, allOps)) return undefined
+  const bevel = { width: op.width.canonical, angle: op.angle.canonical }
+  return loopChamferDepth(bevel) + contourDrop(bevel, chamferRecess(op, allOps), tool)
+}
+
+/** DF429: how much deeper a contour's tip goes to keep off the recess wall (mm). */
+function contourDrop(
+  bevel: { readonly width: number; readonly angle: number },
+  recess: ChamferRecess | undefined,
+  tool: Tool | undefined,
+): number {
+  if (recess === undefined || tool?.type !== 'chamferMill') return 0
+  const cone = {
+    diameter: tool.diameter.canonical,
+    tipDiameter: tool.tipDiameterMm,
+    ...(tool.angle.isSome() ? { angle: tool.angle.unwrap().canonical } : {}),
+  }
+  return recessDrop(bevel, recessShift({ ...bevel, recess }, cone) ?? 0)
 }
 
 /** A chamfer's cuts with `tool` (mm below its face); undefined when the edge is not round. */
@@ -856,8 +874,10 @@ export interface ChamferCuts {
   readonly plungeFits: boolean
   /** Plunged tip: where the tool cone has the chamfer's Ø at the face. */
   readonly plungeDepth: number
-  /** Contoured tip: the chamfer's own depth. */
+  /** Contoured tip: the chamfer's own depth, deeper to keep off a recess wall (DF429). */
   readonly contourDepth: number
+  /** DF429: the recess whose floor the chamfer stands on. */
+  readonly recess?: ChamferRecess
   /** The edge's bottom (a pocket's or blind hole's depth; Infinity through). */
   readonly edgeDepth: number
 }
@@ -881,12 +901,16 @@ export function chamferCuts(
       : edgeOp.kind === 'pocket'
         ? edgeOp.depth.canonical
         : Infinity // an inside circle profile cuts through
+  const recess = chamferRecess(op, allOps)
   return {
     edgeDiameter: edge.diameter,
     diameter: D,
     plungeFits: tool.diameter.canonical + FIT_TOL >= D,
     plungeDepth: chamferDepth({ edgeDiameter: tool.tipDiameterMm, diameter: D, angle }),
-    contourDepth: chamferDepth({ edgeDiameter: edge.diameter, diameter: D, angle }),
+    contourDepth:
+      chamferDepth({ edgeDiameter: edge.diameter, diameter: D, angle }) +
+      contourDrop({ width: (D - edge.diameter) / 2, angle }, recess, tool),
+    ...(recess === undefined ? {} : { recess }),
     edgeDepth,
   }
 }

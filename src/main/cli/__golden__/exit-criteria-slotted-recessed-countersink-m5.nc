@@ -9,7 +9,7 @@
 (Keep clamps below clearance Z 10 mm)
 (Units: mm)
 (Tool 1: Flat 3, dia 3 mm, min stickout 15.5 mm)
-(Tool 2: Chamfer 90 x 12, dia 12 mm, min stickout 10.1 mm)
+(Tool 2: Chamfer 90 x 12, dia 12 mm, min stickout 12.5 mm)
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
@@ -335,15 +335,15 @@ G0 Z10
 M3 S12000
 (Set spindle to 12000 rpm)
 M0 ;Set spindle to 12000 rpm
-X30 Y17.25
+X30 Y19.7
 Z0
-G1 Z-5.05 F600
+G1 Z-7.5 F600
 X39.75 F3800
-G3 X42.5 Y20 I0 J2.75
-X39.75 Y22.75 I-2.75 J0
+G3 X40.05 Y20 I0 J0.3
+X39.75 Y20.3 I-0.3 J0
 G1 X20.25
-G3 X17.5 Y20 I0 J-2.75
-X20.25 Y17.25 I2.75 J0
+G3 X19.95 Y20 I0 J-0.3
+X20.25 Y19.7 I0.3 J0
 G1 X30
 G0 Z10
 M5

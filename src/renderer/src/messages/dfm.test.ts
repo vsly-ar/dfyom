@@ -275,6 +275,10 @@ describe('dfm messages', () => {
     expect(text({ rule: 'shank', shankDiameter: 8, toolDiameter: 6.35 })).toBe(
       'The 6 mm flat end mill is too small to cut the chamfer in one pass, and its shank (Ø 8 mm) is wider than its cone (Ø 6.35 mm): in levels the shank would rub the bevel.',
     )
+    // DF429
+    expect(text({ rule: 'recess', toolDiameter: 12, coneReach: 3.75, clearance: 2.93 })).toBe(
+      "The 6 mm flat end mill would cut into the recess wall: its cone reaches 3.75 mm past the hole's edge, and the wall is 2.93 mm away. Use a smaller mill or widen the recess.",
+    )
     expect(text({ rule: 'bore', edgeDiameter: 6.4, diameter: 13.84 })).toContain(
       "needs the hole's core removed first",
     )
@@ -288,6 +292,7 @@ describe('dfm messages', () => {
       'The library has no 90° chamfer mill that cuts Ø6.4 mm to Ø13.84 mm.',
     )
     expect(noTool({ ...m6, reason: 'shank' })).toContain('their shank is wider than their cone')
+    expect(noTool({ ...m6, reason: 'recess' })).toContain('the wall of the recess')
     expect(noTool({ ...m6, reason: 'bore' })).toContain(
       'Make the hole a drilling or a circle pocket',
     )
