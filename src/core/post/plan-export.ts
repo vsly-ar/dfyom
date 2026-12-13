@@ -71,6 +71,7 @@ import {
   staticWorkholdingFindings,
 } from '../plan/workholding/findings'
 import type { HolderSizes } from '../plan/workholding/envelope'
+import { stockChangedFindings } from '../plan/snapshot'
 import { deviceLabel } from '../plan/workholding/devices'
 import { itemSummary, lengthText } from '../plan/workholding/items'
 import { setupWorkholding } from '../plan/workholding/setup'
@@ -917,8 +918,14 @@ export async function exportPlan(
   return exported
     .map((e) => ({
       ...e,
-      // TV-2's warnings (DF225 T1) after the machine checks; they never block
-      warnings: [...e.warnings, ...engagements, ...unfinishedWarnings],
+      // DF702: first that the program is for another stock than the part now has; TV-2's warnings
+      // (DF225 T1) after the machine checks; they never block
+      warnings: [
+        ...stockChangedFindings(plan.dto, doc, services.region2d),
+        ...e.warnings,
+        ...engagements,
+        ...unfinishedWarnings,
+      ],
       apart: [...new Set(apart)],
       startAtLine: (
         line: number,
@@ -1335,7 +1342,9 @@ export const planExport = defineCommand({
     stats: ProgramStatsSchema,
     warnings: z
       .array(PlanWarningSchema)
-      .describe('plan.machine and plan.travel.engagement findings; they never block the export'),
+      .describe(
+        'plan.stockChanged (the program is for another stock than the part now has), plan.machine and plan.travel.engagement findings; they never block the export',
+      ),
     softLimitChecked: z
       .boolean()
       .describe('Whether the soft-limit check ran (needs the work zero of a connected machine)'),

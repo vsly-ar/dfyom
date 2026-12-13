@@ -1572,6 +1572,7 @@ export class MachineClient implements MachineService {
     let resolveEnd: (r: AppResult<RunSummary>) => void = () => {}
     const ended = new Promise<AppResult<RunSummary>>((resolve) => (resolveEnd = resolve))
     const newPiece = about !== undefined && 'newPiece' in about && about.newPiece === true
+    const real = this.conn.target === 'serial' || this.opts.virtualCutMarks === true
     const job: Job = {
       jobId,
       listener,
@@ -1592,7 +1593,7 @@ export class MachineClient implements MachineService {
         arcTolerance: this.conn.settings?.['12'] ?? DEFAULT_ARC_TOLERANCE,
         ...(this.hostStatus === undefined ? {} : { start: this.hostStatus.wpos }),
       }),
-      real: this.conn.target === 'serial' || this.opts.virtualCutMarks === true,
+      real,
       serial: this.conn.target === 'serial',
       carried:
         about !== undefined && 'operations' in about && !newPiece
@@ -1602,6 +1603,7 @@ export class MachineClient implements MachineService {
                 planId: about.plan.planId,
                 setupId: about.plan.setupId,
                 ...(about.planHash === undefined ? {} : { planHash: about.planHash }),
+                real,
               },
               about.operations,
             )

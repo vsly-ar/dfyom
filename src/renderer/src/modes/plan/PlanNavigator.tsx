@@ -36,7 +36,7 @@ import {
   TruncatedText,
 } from '../../ui'
 import { ExportDialog } from './ExportDialog'
-import { blankText } from '../design/split-view'
+import { blankText } from '../../messages/shape'
 import { LibraryLink } from '../../library/LibraryLink'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
 import {
@@ -419,7 +419,7 @@ function StaleNotices({
           info={planTip(
             'stale',
             stock.state === 'changed'
-              ? m.stale.stockHint(...sizes)
+              ? m.stale.stockHint(...sizes, plan.status, stale.rebuildBlocked ?? undefined)
               : m.stale.stockPlanOnlyHint(...sizes),
           )}
         >

@@ -10,6 +10,7 @@ import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { closeClients, setup, ui, waitFor } from './commands.fixture'
 import { prepareWorkZero } from './commands'
 import type { MachineClient } from './host/client'
+import { runCutMarks } from './cut-marks'
 import { launchRecord } from './launch'
 import { stopResumePoint, type ResumePoint } from './recovery'
 
@@ -55,6 +56,7 @@ const twoPockets = (bottom = false, moved = () => false) =>
         },
       }),
     region2d: true,
+    serial: (settings) => ({ emulator: { settings }, timeScale: 20 }),
     part: async (s) => {
       const pocket = (x: string, more = {}) =>
         s.run('design.pocket.add', {
@@ -85,7 +87,14 @@ async function connect(
   // a real machine runs finalized plans only
   if (target === 'serial') await finalize(t, t.planId)
   if (target === 'virtual') return void expectOk(await t.open({ prepare: true, timeScale: 50 }))
-  expectOk(await t.run('run.connection.open', { target, path: PATH, planId: t.planId }, ui))
+  await reopen(t)
+}
+
+/** Opens the serial connection, homes and sets the work zero. */
+async function reopen(t: T) {
+  expectOk(
+    await t.run('run.connection.open', { target: 'serial', path: PATH, planId: t.planId }, ui),
+  )
   const { jobId } = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
   expectOk(await t.d.job(jobId).unwrap().result)
   expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
@@ -338,5 +347,65 @@ describe('the same piece or a new one', () => {
     expectErrCode(await check(t, { from: pocket, piece: 'new' }), 'plan.check')
     expectOk((await start(t, { from: pocket, piece: 'same' })) as never)
     expect(statuses(t)).toEqual(['done', 'done'])
+  })
+})
+
+// DF703: docs/modes/cut-state.md#implementation-c2
+describe('the finished operations of the run before, for the already-cut offer', () => {
+  const marks = (t: T) =>
+    runCutMarks(
+      t.status().lastRun,
+      t.d.doc.plans[t.planId],
+      t.d.doc.parts[t.s.partId]!,
+      t.status().operationRecord,
+      false,
+    )
+  const close = async (t: T) => {
+    expectOk(await t.run('run.connection.close', {}, ui))
+    expect(await waitFor(() => t.status().connection.state === 'closed')).toBe(true)
+  }
+  const operations = (t: T) => {
+    const ops = t.s.plan(t.planId).setups.at(-1)!.operations
+    return { first: ops[0]!, second: ops[1]! }
+  }
+
+  it('a simulation, then the real machine part-way: only what the real run cut is offered', async () => {
+    const t = await twoPockets()
+    await connect(t, 'virtual')
+    const { first, second } = operations(t)
+    await start(t, {}, second.id)
+    expect(t.status().lastRun?.finished).toEqual([first.id])
+    await close(t)
+    await connect(t, 'serial')
+    expectOk((await start(t, { from: second.id })) as never)
+    expect(t.status().lastRun).toMatchObject({ real: true, finished: [second.id] })
+    expect(marks(t)).toMatchObject({ kind: 'offer', units: second.designOperationIds })
+  })
+
+  it('the real machine, then a simulation, then the real machine: nothing passes through', async () => {
+    const t = await twoPockets()
+    await connect(t, 'serial')
+    const { first, second } = operations(t)
+    await start(t, {}, second.id)
+    expect(t.status().lastRun).toMatchObject({ real: true, finished: [first.id] })
+    await close(t)
+    expectOk(await t.open({ prepare: true, timeScale: 50 }))
+    expectOk((await start(t, { from: second.id })) as never)
+    expect(t.status().lastRun?.finished).toEqual([second.id])
+    expect(marks(t)).toEqual({ kind: 'none', reason: 'notReal' })
+  })
+
+  it('the real machine reconnected: the resume still carries what the run before finished', async () => {
+    const t = await twoPockets()
+    await connect(t, 'serial')
+    const { first, second } = operations(t)
+    await start(t, {}, second.id)
+    await close(t)
+    await reopen(t)
+    expectOk((await start(t, { from: second.id, piece: 'same' })) as never)
+    expect(t.status().lastRun?.finished).toEqual([first.id, second.id])
+    expect(marks(t)).toMatchObject({
+      units: [...first.designOperationIds, ...second.designOperationIds],
+    })
   })
 })

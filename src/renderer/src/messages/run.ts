@@ -2559,6 +2559,8 @@ export const runMessages = {
         .join(' · '),
     showInPlan: 'Show in Plan',
     planChecksList: 'Plan checks of this setup',
+    /** DF702: the changed stock's own list, above the facts. */
+    stockCheck: 'Plan’s stock',
     /** Hardening DF550 (UX audit 3 H5): the later setups' errors, before setup 1 is cut. */
     laterSetups: 'Later setups',
     laterSetupsNone: 'No errors',

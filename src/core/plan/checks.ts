@@ -47,6 +47,8 @@ export const PLAN_WARNING_CODES = [
   'plan.toolUnresolved',
   'plan.libraryBlocked',
   'plan.rebuildBlocked',
+  // DF702: docs/modes/plan-v0.1.md#the-plans-stock-copy-df697
+  'plan.stockChanged',
   'plan.broken',
   // DF630: docs/architecture/shapes.md#traps-of-the-library
   'plan.trap',

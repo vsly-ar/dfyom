@@ -8,6 +8,8 @@
 // setup's by its number and name (`laterSetupErrors`, `LaterSetupChecks`), so a plan that can't
 // finish is known before setup 1 is cut; the setup change gates its Start on its own errors, and
 // a run refused for a plan error lists them (`PlanErrorsList`).
+// Hardening DF702: a plan that cuts another stock than its part now has says so apart, its
+// sentence visible (`StockChangedCheck`); the setup change too.
 // Hardening DF622: the findings are read again after a toolpath job too (the toolpath checks).
 // Doc: docs/modes/run.md#plan-checks-before-a-run-df292
 import { useEffect, useState } from 'react'
@@ -209,6 +211,47 @@ export function PlanChecksList({
       <WarningList
         labels={planWarningLabels}
         items={planWarningViews(findings, plan, { onSelect: (id) => show(id), units })}
+      />
+    </section>
+  )
+}
+
+/** Hardening DF702: the plan cuts another stock than its part now has. */
+export const isStockChanged = (w: PlanWarning): boolean => w.code === 'plan.stockChanged'
+
+/**
+ * Hardening DF702: "Stock changed" where a run starts (Start run?, the setup change), its sentence
+ * visible (both sizes and the way out) with Show in Plan, above the facts whatever else is open.
+ * A warning, never a gate: the block on the machine may well be the one the plan was made for.
+ * Doc: docs/modes/run.md#plan-checks-before-a-run-df292
+ */
+export function StockChangedCheck({
+  plan,
+  setupId,
+  findings,
+  units,
+}: {
+  plan: PlanDTO
+  setupId: string
+  findings: readonly PlanWarning[] | undefined
+  units: UnitSystem
+}): React.JSX.Element | null {
+  const show = useShowInPlan(plan.id)
+  const own = findings?.filter(isStockChanged) ?? []
+  if (own.length === 0) return null
+  return (
+    <section
+      className={styles['planChecksList']}
+      aria-label={m.stockCheck}
+      data-stock-changed={own[0]!.rule}
+    >
+      <WarningList
+        labels={{ ...planWarningLabels, list: m.stockCheck }}
+        sentence="visible"
+        items={planWarningViews(own, plan, { units }).map((v) => ({
+          ...v,
+          fix: { label: m.showInPlan, onApply: () => show(setupId) },
+        }))}
       />
     </section>
   )
