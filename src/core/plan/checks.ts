@@ -417,7 +417,7 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
       case 'chamfer': {
         // plan-v0.4.md § Tool checks for chamfer mills: the design's fit row (angle, tip; shank
         // and bore when cut in levels, DF142), then reach to the tip of the resolved entry
-        const loop = loopCut(op, part.operations, tool)
+        const loop = loopCut(op, part.operations, stock, tool, part.planes)
         if (loop !== undefined && i.bevelRough === 'rough') {
           // DF601: the terraces reach the bevel's depth with the flutes (BR-B)
           const depth = belowTop(table, op.on) + loop
@@ -435,7 +435,7 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
         }
         if (loop !== undefined) {
           // a general edge (edge-chamfers.md § Tool): angle and slant (one ring), then reach
-          const recess = chamferRecess(op, part.operations)
+          const recess = chamferRecess(op, part.operations, table)
           const unfit = chamferFit(
             {
               type: tool.type,
@@ -466,7 +466,7 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
             })
           break
         }
-        const cut = chamferCuts(op, part.operations, stock, tool)
+        const cut = chamferCuts(op, part.operations, stock, tool, part.planes)
         if (cut === undefined) break
         const plunged = i.strategy.kind === 'chamfer' && i.strategy.entry === 'plunge'
         const unfit = chamferFit(
@@ -626,9 +626,9 @@ function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): numb
       return aboveOf(op, part, table) + op.depth.mapOr(material + breakthrough, (d) => d.canonical)
     }
     case 'chamfer': {
-      const loop = loopCut(op, part.operations, tool)
+      const loop = loopCut(op, part.operations, stock, tool, part.planes)
       if (loop !== undefined) return belowTop(table, op.on) + loop
-      const cut = chamferCuts(op, part.operations, stock, tool)
+      const cut = chamferCuts(op, part.operations, stock, tool, part.planes)
       if (cut === undefined) return 0
       const plunged = i.strategy.kind === 'chamfer' && i.strategy.entry === 'plunge'
       return belowTop(table, op.on) + (plunged ? cut.plungeDepth : cut.contourDepth)

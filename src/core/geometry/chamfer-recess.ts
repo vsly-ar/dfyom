@@ -20,6 +20,12 @@ export interface ChamferRecess {
   readonly room?: number
   /** The hole's depth below the chamfer's face; absent = through. */
   readonly bore?: number
+  /**
+   * A through hole's limit for the moved ring's tip below the chamfer's face: the material left
+   * there plus the default breakthrough. Absent = blind (`bore`). Only `recessShift` reads it: a
+   * plunge and a ring that stays in place keep their depth.
+   */
+  readonly tipLimit?: number
 }
 
 /** What the rules below read of a chamfer: its width at the face and its included angle (°). */
@@ -88,7 +94,7 @@ export function recessShift(op: RecessedBevel, tool: Cone): number | undefined {
   const shift = tool.diameter / 2 - tip - r.clearance
   if (tip + shift > (r.room ?? 0) - LEAST_RING) return undefined
   const depth = op.width / tanHalf(op.angle) + recessDrop(op, shift)
-  return depth <= (r.bore ?? Infinity) + 1e-9 ? shift : undefined
+  return depth <= Math.min(r.bore ?? Infinity, r.tipLimit ?? Infinity) + 1e-9 ? shift : undefined
 }
 
 /** How much deeper the tip goes for a ring moved by `shift` (mm). */

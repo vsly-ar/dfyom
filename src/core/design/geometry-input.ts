@@ -573,7 +573,7 @@ function operationGeometry(
               angle: op.angle.canonical,
               ...(op.cornerLift ? { cornerLift: true as const } : {}),
               ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
-              ...recessed(op, ops.slice(0, index)),
+              ...recessed(op, ops, table),
             },
             edgeOnZ,
           ),
@@ -601,7 +601,7 @@ function operationGeometry(
         ...(ops.find((o) => o.id === op.edgeOf)?.kind === 'profile'
           ? { edgeCore: true as const }
           : {}),
-        ...recessed(op, ops.slice(0, index)),
+        ...recessed(op, ops, table),
       })
     }
     case 'line': {
@@ -1063,9 +1063,10 @@ export function chamferEdge(
 /** DF429: the recess a chamfer stands in, as a geometry field (absent without one). */
 function recessed(
   op: Extract<Operation, { kind: 'chamfer' }>,
-  before: readonly Operation[],
+  ops: readonly Operation[],
+  table: SurfaceTable,
 ): { recess?: ChamferRecess } {
-  const recess = chamferRecess(op, before)
+  const recess = chamferRecess(op, ops, table)
   return recess === undefined ? {} : { recess }
 }
 

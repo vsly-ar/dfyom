@@ -89,6 +89,56 @@ describe('chamferFit, rule recess', () => {
   })
 })
 
+describe('the tip limit of a through hole', () => {
+  // the Ø8 ring's tip goes 3.5 below the face (2.43 unmoved)
+  const at = (tipLimit: number) => ({
+    ...m4,
+    recess: { ...recess, tipLimit },
+  })
+
+  it('the moved ring keeps to it', () => {
+    expect(recessShift({ width: 2.43, ...at(3.5) }, vbit(8))).toBeCloseTo(1.07, 9)
+    expect(recessShift({ width: 2.43, ...at(3.4) }, vbit(8))).toBeUndefined()
+    expect(chamferFit(vbit(8), at(3.5), 'contour')).toBeUndefined()
+    expect(chamferFit(vbit(8), at(3.4), 'contour')?.rule).toBe('recess')
+  })
+
+  it('a ring that stays in place and a plunge do not read it', () => {
+    expect(recessShift({ width: 2.43, ...at(1) }, vbit(5.8))).toBe(0)
+    expect(chamferFit(vbit(5.8), at(1), 'contour')).toBeUndefined()
+    expect(chamferFit(vbit(10), at(1))).toBeUndefined()
+    expect(chamferFit(vbit(10), at(1), 'plunge')).toBeUndefined()
+  })
+
+  it('the generator refuses the same ring', () => {
+    const op: ChamferOperation = {
+      kind: 'chamfer',
+      id: 'cs',
+      onZ: -2,
+      center: [15, 15],
+      edgeOf: 'hole',
+      edgeDiameter: 4.5,
+      diameter: 9.36,
+      angle: 90,
+    }
+    const run = (tipLimit: number) =>
+      generateChamfer(
+        chamferInput(
+          { length: 30, width: 30, thickness: 5 },
+          { ...op, recess: { ...recess, tipLimit } },
+          chamferMill(8),
+          { entry: 'contour' },
+        ),
+      )
+    expect(run(3.5).isOk()).toBe(true)
+    expect(
+      run(3.4)
+        .unwrapErr()
+        .issues.map((i) => i.rule),
+    ).toEqual(['recess'])
+  })
+})
+
 describe('generateChamfer on a recess floor', () => {
   const stock = { length: 30, width: 30, thickness: 10 }
   const op = (over: Partial<ChamferOperation> = {}): ChamferOperation => ({

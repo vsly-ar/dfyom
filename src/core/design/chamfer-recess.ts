@@ -7,18 +7,25 @@
  * Doc: docs/modes/hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429
  */
 import type { ChamferRecess } from '../geometry/chamfer-recess'
+import { oppositeDirection } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
+import { DEFAULT_BREAKTHROUGH } from '../geometry/tool-fit'
 import { shapeCentre } from './anchor'
 import { circularEdgeDiameter, type Operation, type Shape } from './operation'
+import type { SurfaceTable } from './surfaces'
 
 const FLOOR = '.floor'
 /** Centres and rotations count as equal within this (mm, degrees). */
 const SAME = 1e-6
 
-/** The recess of `op` among `ops` (its part's operations); undefined without one. */
+/**
+ * The recess of `op` among `ops` (all its part's operations, `table` their surfaces); undefined
+ * without one.
+ */
 export function chamferRecess(
   op: Extract<Operation, { kind: 'chamfer' }>,
   ops: readonly Operation[],
+  table: SurfaceTable,
 ): ChamferRecess | undefined {
   // a fillet's rings and a stepped chamfer's terraces are not a chamfer mill's cone
   if (op.radius !== undefined || op.stepdown.isSome() || !op.on.endsWith(FLOOR)) return undefined
@@ -40,13 +47,69 @@ export function chamferRecess(
       : edge.kind === 'pocket' && edge.through !== true
         ? edge.depth.canonical
         : undefined
+  const through =
+    edge.kind === 'drilling' ? edge.bottom === 'through' : edge.kind === 'pocket' && edge.through
+  const left = through === true ? materialLeft(edge, ops, table) : undefined
   return {
     clearance: around.clearance,
     ...(open ? { height: pocket.depth.canonical } : {}),
     // an inside profile leaves its core in the hole
     ...(whole && edge.kind !== 'profile' ? { room: around.room } : {}),
     ...(bore === undefined ? {} : { bore }),
+    // one value for both unit systems (the inch default is 8 µm more): no reader can differ
+    ...(left === undefined ? {} : { tipLimit: left + DEFAULT_BREAKTHROUGH.metric }),
   }
+}
+
+/**
+ * The material below the face of a through `edge` (mm): the stock less the deepest facing of the
+ * opposite face, whichever setup comes first (the board may already lie on the faced side); pockets
+ * of that face do not count (the part does not lie in them). On a user plane the least material
+ * below the plane under the hole.
+ */
+function materialLeft(
+  edge: Operation,
+  ops: readonly Operation[],
+  table: SurfaceTable,
+): number | undefined {
+  const face = table.get(edge.on)
+  const foot = footprint(edge)
+  if (face.isNone() || foot === undefined) return undefined
+  const e = face.unwrap()
+  const below = e.faceZ.add(table.extentUnder(e, foot.center, foot.radius)).toNumber()
+  if (e.plane !== undefined) return below
+  const faced = ops
+    .filter((o) => o.kind === 'facing' && o.region === undefined)
+    .map((o) =>
+      table
+        .get(`${o.id}${FLOOR}`)
+        .mapOr(0, (f) =>
+          f.plane === undefined && f.direction === oppositeDirection(e.direction)
+            ? -f.faceZ.toNumber()
+            : 0,
+        ),
+    )
+  return below - Math.max(0, ...faced)
+}
+
+/** A disc over the edge's hole, in its face frame. */
+function footprint(
+  edge: Operation,
+): { readonly center: readonly [number, number]; readonly radius: number } | undefined {
+  if (edge.kind === 'drilling')
+    return {
+      center: [edge.center[0].canonical, edge.center[1].canonical],
+      radius: edge.diameter.canonical / 2,
+    }
+  if (edge.kind !== 'pocket') return undefined
+  const s = edge.shape
+  if (s.kind === 'circle') return { center: shapeCentre(s), radius: s.diameter.canonical / 2 }
+  if (s.kind === 'rectangle')
+    return {
+      center: shapeCentre(s),
+      radius: Math.hypot(s.length.canonical, s.width.canonical) / 2,
+    }
+  return undefined
 }
 
 /** The least distance from the edge out to the recess wall, and the edge's room (mm). */

@@ -747,7 +747,7 @@ export function resolveStrategy(
       const tool = c.tool.isSome() ? c.tool.unwrap() : undefined
       const plunge = c.ops.every((op) => {
         if (op.kind !== 'chamfer' || tool === undefined) return false
-        const cut = chamferCuts(op, c.allOps, c.stock, tool)
+        const cut = chamferCuts(op, c.allOps, c.stock, tool, c.planes)
         return cut !== undefined && cut.plungeFits && cut.plungeDepth <= cut.edgeDepth + EPS
       })
       const op = c.ops[0]
@@ -768,13 +768,13 @@ export function resolveStrategy(
                 : 'contour'
       const cut =
         op?.kind === 'chamfer' && tool !== undefined
-          ? chamferCuts(op, c.allOps, c.stock, tool)
+          ? chamferCuts(op, c.allOps, c.stock, tool, c.planes)
           : undefined
       const cutDepth =
         terraces !== null
           ? (terraces?.height ?? 0)
           : loop
-            ? (loopCut(op, c.allOps, tool) ?? 0)
+            ? (loopCut(op, c.allOps, c.stock, tool, c.planes) ?? 0)
             : cut === undefined
               ? 0
               : entry === 'plunge'
@@ -843,11 +843,14 @@ function steppedTerraces(
 export function loopCut(
   op: Extract<Operation, { kind: 'chamfer' }>,
   allOps: readonly Operation[],
+  stock: Stock,
   tool: Tool | undefined,
+  planes?: Part['planes'],
 ): number | undefined {
   if (!isLoopChamferOp(op, allOps)) return undefined
   const bevel = { width: op.width.canonical, angle: op.angle.canonical }
-  return loopChamferDepth(bevel) + contourDrop(bevel, chamferRecess(op, allOps), tool)
+  const recess = chamferRecess(op, allOps, SurfaceTable.of(allOps, stock, planes))
+  return loopChamferDepth(bevel) + contourDrop(bevel, recess, tool)
 }
 
 /** DF429: how much deeper a contour's tip goes to keep off the recess wall (mm). */
@@ -887,6 +890,7 @@ export function chamferCuts(
   allOps: readonly Operation[],
   stock: Stock,
   tool: Tool,
+  planes?: Part['planes'],
 ): ChamferCuts | undefined {
   const edgeOp = allOps.find((o) => o.id === op.edgeOf)
   const edge = chamferEdge(allOps, op.edgeOf)
@@ -901,7 +905,7 @@ export function chamferCuts(
       : edgeOp.kind === 'pocket'
         ? edgeOp.depth.canonical
         : Infinity // an inside circle profile cuts through
-  const recess = chamferRecess(op, allOps)
+  const recess = chamferRecess(op, allOps, SurfaceTable.of(allOps, stock, planes))
   return {
     edgeDiameter: edge.diameter,
     diameter: D,
@@ -1036,7 +1040,7 @@ export function strategyIssues(
     tool.map((t) => {
       for (const op of c.ops) {
         if (op.kind !== 'chamfer') continue
-        const cut = chamferCuts(op, c.allOps, c.stock, t)
+        const cut = chamferCuts(op, c.allOps, c.stock, t, c.planes)
         if (cut === undefined) continue
         if (!cut.plungeFits)
           bad('entry', 'plungeSize', 'a plunge needs a tool diameter ≥ the chamfer diameter', {

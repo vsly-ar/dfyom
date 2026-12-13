@@ -168,6 +168,7 @@ const ChamferRecessSchema = z.object({
   height: z.number().exactOptional(),
   room: z.number().exactOptional(),
   bore: z.number().exactOptional(),
+  tipLimit: z.number().exactOptional(),
 })
 
 export const ChamferGeometrySchema = z.object({
