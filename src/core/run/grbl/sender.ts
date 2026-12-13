@@ -29,6 +29,13 @@ import {
   type GrblLine,
   type StatusReport,
 } from './status'
+import {
+  awayFrom,
+  endPointAt,
+  isProgramPause,
+  pauseMessageAt,
+  type EndPoint,
+} from './program-pause'
 
 /**
  * GRBL's default serial RX buffer (`RX_BUFFER_SIZE`); character counting fills it at most, or the
@@ -152,8 +159,6 @@ const LIFT_LINE = /^G53 G0 Z(-?\d+(?:\.\d+)?)$/
  * reason sit between; DF169: the lift and its X Y move before the Z reference lines).
  */
 const ZREF_LOOKBACK = 7
-/** A line whose code (comments stripped) contains `M0`/`M00`: GRBL pauses there. */
-const PROGRAM_PAUSE = /M0*0(?![0-9.])/i
 
 /** A pass of a DFYOM program (Plan workbench PW7): the setup's pass id, its operation and label. */
 export interface ProgramPass {
@@ -411,8 +416,25 @@ interface ActiveRun {
   label: string
   /** `continueProgram()` at a tool change: send the marker (and skip its `M0`) when it fits. */
   sendMarker?: boolean
-  /** `hold()` while waiting at a tool change or pause: `continueProgram()` waits for `resume()`. */
-  holdAfterWait?: boolean
+  /**
+   * A hold kept while the run waits. `resumeFirst`: `hold()` during the wait, so `continueProgram()`
+   * waits for `resume()`. `answered`: the hold became this prompt (DF683), which `continueProgram()`
+   * alone ends; `resume()` is accepted and sends nothing.
+   */
+  holdAfterWait?: 'resumeFirst' | 'answered' | undefined
+  /** In `programPause`: the last `M0` it prompts for, and `done` when the prompt came (DF683). */
+  pause?: { readonly index: number; readonly done: number } | undefined
+  /** The last `M0` whose prompt the operator answered (or whose cycle start came from the machine). */
+  answeredPause: number
+  /** `M0`s acknowledged without their prompt, nothing moved since (merged into a hold, DF683). */
+  unprompted: number[]
+  /**
+   * In `held`: the `M0`s the machine may stand at, from the last report of a standstill (empty:
+   * certainly none; absent: no such report yet). DF683
+   */
+  standingAt?: readonly number[] | undefined
+  /** Where the motion before the `M0` at `index` ends (computed once, DF683). */
+  pauseEnd?: { readonly index: number; readonly end: EndPoint } | undefined
   /** In `held`: who held it (DF82). */
   heldBy?: HoldSource | undefined
   /** In `held`: reports requested after this ordinal follow the hold (a later `Run` is a cycle start). */
@@ -469,25 +491,6 @@ export function preflight(
   return fail('run.program', `${issues.length} line(s) cannot be sent to GRBL`, { issues, where })
 }
 
-/** The text of a whole-line comment `(text)`, else undefined. */
-function commentText(line: string | undefined): string | undefined {
-  const m = line === undefined ? null : /^\((.*)\)$/.exec(line.trim())
-  return m ? (m[1] ?? '').trim() : undefined
-}
-
-/** The `;` message on a pause line (`M0 ;Set spindle to 18000 rpm`, DF63). */
-function pauseText(line: string | undefined): string | undefined {
-  const m = line === undefined ? null : /;(.*)$/.exec(line)
-  const text = m?.[1]?.trim()
-  return text === undefined || text === '' ? undefined : text
-}
-
-function isProgramPause(line: string | undefined): boolean {
-  if (line === undefined) return false
-  const code = line.replace(/\([^)]*\)/g, '').replace(/;.*$/, '')
-  return PROGRAM_PAUSE.test(code)
-}
-
 const ZERO: Vec3 = [0, 0, 0]
 
 export class GrblSender {
@@ -542,6 +545,8 @@ export class GrblSender {
    * machine out of Hold: a Hold meanwhile is ours (`holdBy` `app`), any other a `machine` hold (DF82).
    */
   private ownHoldMark: number | undefined
+  /** The most free planner blocks seen (`Bf`): fewer means motion is left in the planner (DF683). */
+  private mostFreeBlocks = 0
   /** Stop sequence: waiting for `Hold:0` after `!` (report ordinal must exceed the mark). */
   private holdMark: number | undefined
   private cancelHoldTimeout: (() => void) | undefined
@@ -805,6 +810,8 @@ export class GrblSender {
         waited: 0,
         toolChanges: 0,
         pauses: 0,
+        answeredPause: -1,
+        unprompted: [],
         label: '',
       }
       this.run_ = run
@@ -823,7 +830,7 @@ export class GrblSender {
   hold(): AppResult<void> {
     const run = this.run_
     if (run !== undefined && (run.phase === 'toolChange' || run.phase === 'programPause')) {
-      run.holdAfterWait = true
+      run.holdAfterWait = 'resumeFirst'
       return Ok(undefined)
     }
     if (run?.phase !== 'streaming') return this.phaseError('hold')
@@ -833,14 +840,27 @@ export class GrblSender {
     return Ok(undefined)
   }
 
-  /** Cycle start (`~`) after `hold()`. */
+  /**
+   * Cycle start (`~`) after `hold()`. Never while the machine may stand at an `M0` whose prompt was
+   * not answered: the run then goes to `programPause` instead
+   * (docs/modes/run.md#a-pause-that-meets-a-program-pause-df683).
+   */
   resume(): AppResult<void> {
     const run = this.run_
-    if (run?.holdAfterWait === true && run.phase !== 'held') {
-      run.holdAfterWait = false
+    if (run?.holdAfterWait !== undefined && run.phase !== 'held') {
+      run.holdAfterWait = undefined
       return Ok(undefined)
     }
     if (run?.phase !== 'held') return this.phaseError('resume')
+    if (run.standingAt === undefined && this.pauseAhead(run))
+      return fail('run.state', 'the machine has not reported that it stands still: try again', {
+        where: 'GrblSender.resume',
+        data: { phase: run.phase, state: this.latest?.state ?? 'Unknown' },
+      })
+    if (run.standingAt !== undefined && run.standingAt.length > 0) {
+      this.promptPause(run, run.standingAt)
+      return Ok(undefined)
+    }
     this.cycleStart()
     this.setPhase(run, 'streaming')
     this.fill()
@@ -850,7 +870,10 @@ export class GrblSender {
   /** Leaves `toolChange` (sends the marker, skips its `M0`) or `programPause` (`~`). */
   continueProgram(): AppResult<void> {
     const run = this.run_
-    if (run?.holdAfterWait === true && (run.phase === 'toolChange' || run.phase === 'programPause'))
+    if (
+      run?.holdAfterWait === 'resumeFirst' &&
+      (run.phase === 'toolChange' || run.phase === 'programPause')
+    )
       return fail('run.state', 'the run is paused: resume it first', {
         where: 'GrblSender.continue',
         data: { phase: run.phase, paused: true },
@@ -870,13 +893,63 @@ export class GrblSender {
       return Ok(undefined)
     }
     if (run?.phase === 'programPause') {
-      run.pauses++
-      run.message = undefined
-      this.cycleStart()
-      this.setPhase(run, 'streaming')
+      // passed by the machine's cycle start already: a `~` now could pass the next `M0` (DF683)
+      if (!this.pausePassed(run)) this.cycleStart()
+      this.endPause(run)
       return Ok(undefined)
     }
     return this.phaseError('continue')
+  }
+
+  // ── Program pauses (docs/modes/run.md#a-pause-that-meets-a-program-pause-df683) ──────────
+
+  /** An `M0` is in GRBL's buffer, or was acknowledged without its prompt. */
+  private pauseAhead(run: ActiveRun): boolean {
+    return (
+      run.unprompted.length > 0 ||
+      this.inflight.some((x) => x.kind === 'program' && isProgramPause(run.program.lines[x.index]))
+    )
+  }
+
+  /**
+   * The `M0`s a machine that stands still may be standing at, by the report just read: one merged
+   * into this hold, and the oldest unacknowledged line unless the report proves motion is left.
+   */
+  private pausesHere(run: ActiveRun, report: StatusReport): readonly number[] {
+    const oldest = this.inflight[0]
+    if (oldest?.kind !== 'program' || !isProgramPause(run.program.lines[oldest.index]))
+      return run.unprompted
+    const { index } = oldest
+    if (report.buffer !== undefined && report.buffer.blocks < this.mostFreeBlocks)
+      return run.unprompted
+    if (run.pauseEnd?.index !== index)
+      run.pauseEnd = { index, end: endPointAt(run.program.lines, index) }
+    if (!this.wcoPending && this.latest && awayFrom(run.pauseEnd.end, this.latest.wpos))
+      return run.unprompted
+    return [...run.unprompted, index]
+  }
+
+  private promptPause(run: ActiveRun, pauses: readonly number[]): void {
+    run.message = pauses.map((i) => pauseMessageAt(run.program.lines, i)).join('; ')
+    run.pause = { index: pauses.at(-1) ?? run.done, done: run.done }
+    this.setPhase(run, 'programPause')
+  }
+
+  /** While the prompt shows, GRBL acknowledges nothing unless a cycle start we did not send came. */
+  private pausePassed(run: ActiveRun): boolean {
+    return run.pause !== undefined && run.done > run.pause.done
+  }
+
+  /** The prompt is answered (by the operator here, or at the machine): the run streams on. */
+  private endPause(run: ActiveRun): void {
+    run.pauses++
+    run.message = undefined
+    run.holdAfterWait = undefined
+    run.answeredPause = Math.max(run.answeredPause, run.pause?.index ?? -1)
+    run.pause = undefined
+    run.unprompted = []
+    this.setPhase(run, 'streaming')
+    this.fill()
   }
 
   /** `~`; reports requested before it may still say Hold. */
@@ -1134,6 +1207,13 @@ export class GrblSender {
       )
       return
     }
+    // DF683: GRBL merged this `M0` into a hold (or the machine's cycle start passed it): reports tell
+    if (
+      run.phase !== 'programPause' &&
+      sent.index > run.answeredPause &&
+      isProgramPause(run.program.lines[sent.index])
+    )
+      run.unprompted.push(sent.index)
     this.emitProgress(run)
     if (run.done >= run.program.lines.length || run.pendingToolChange !== undefined)
       if (this.programInflight() === 0) this.awaitFresh()
@@ -1164,6 +1244,8 @@ export class GrblSender {
       const a = report.accessories ?? ''
       this.spindleDirection = a.includes('S') ? 'cw' : a.includes('C') ? 'ccw' : undefined
     }
+    if (report.buffer !== undefined)
+      this.mostFreeBlocks = Math.max(this.mostFreeBlocks, report.buffer.blocks)
     const k = this.inches ? 25.4 : 1
     // DF87: while `$H` is out the machine homes, whatever a controller says meanwhile (`Idle`)
     const homing = report.state === 'Idle' && this.homingInFlight()
@@ -1224,32 +1306,37 @@ export class GrblSender {
         if (state === 'Hold:0' || state === 'Idle' || report.state === 'Alarm') this.sendReset()
       return
     }
-    if (run.phase === 'streaming' && STILL_STATES.has(state)) {
+    const running = state === 'Run' || state === 'Idle'
+    // the machine's own cycle start passed the `M0` whose prompt shows (DF683)
+    if (
+      run.phase === 'programPause' &&
+      (this.pausePassed(run) || (running && run.pause !== undefined && run.done > run.pause.index))
+    )
+      this.endPause(run)
+    // moving again: an `M0` acknowledged before was passed at the machine, not merged into a hold
+    if (running) run.unprompted = []
+    if ((run.phase === 'streaming' || run.phase === 'held') && STILL_STATES.has(state)) {
       // a report requested before our `~` still shows the hold we just left
       if (this.resumeMark !== undefined && this.reportsSeen <= this.resumeMark) return
-      const oldest = this.inflight[0]
-      if (
-        state === 'Hold:0' &&
-        oldest?.kind === 'program' &&
-        isProgramPause(run.program.lines[oldest.index])
-      ) {
-        run.message =
-          pauseText(run.program.lines[oldest.index]) ??
-          commentText(run.program.lines[oldest.index - 1]) ??
-          'Program paused (M0)'
-        this.setPhase(run, 'programPause')
-      } else {
+      const pauses = this.pausesHere(run, report)
+      if (state === 'Hold:0' && pauses.length > 0) {
+        if (run.phase === 'held') run.holdAfterWait = 'answered'
+        this.promptPause(run, pauses)
+        return
+      }
+      if (run.phase === 'streaming') {
         // a hold we did not send (the hold button, the safety door), once motion has stopped (DF82)
         run.heldBy = 'machine'
         this.setPhase(run, 'held')
       }
+      run.standingAt = pauses
       return
     }
     if (
       run.phase === 'held' &&
       run.heldMark !== undefined &&
       this.reportsSeen > run.heldMark &&
-      (state === 'Run' || state === 'Idle')
+      running
     ) {
       // a cycle start we did not send (the controller's cycle-start button, DF82): streams on
       this.setPhase(run, 'streaming')
@@ -1499,6 +1586,7 @@ export class GrblSender {
     if (!waiting(run.phase) && waiting(phase)) run.waitingSince = this.clock.now()
     if (phase === 'held') run.heldMark = this.pollsWritten
     else run.heldBy = run.heldMark = undefined
+    run.standingAt = undefined
     run.phase = phase
     this.log.debug({ phase }, 'run phase')
     // DF138 F10: the progress (its label names the tool change) before the phase, so whoever

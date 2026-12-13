@@ -3041,7 +3041,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           if ((c.sender.phase as RunPhase | undefined) === 'streaming') return Ok(undefined)
           // DF243: a spindle stopped in the hold turns and spins up before motion resumes (GRBL's
           // own restore on `~` resumes at once, without a spin-up delay)
-          if (c.holdSpindle !== undefined) {
+          // a prompt took the hold's place (DF683): nothing moves, so no spindle start either
+          if ((c.sender.phase as RunPhase | undefined) === 'held' && c.holdSpindle !== undefined) {
             const spun = await holdSpindle(c, false)
             if (spun.isErr()) return Err(spun.unwrapErr())
             if ((c.sender.phase as RunPhase | undefined) !== 'held') return Ok(undefined)
@@ -3073,6 +3074,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           )
         // decide on a report taken now: a jog or G10 just acknowledged may still be moving
         await c.sender.freshStatus()
+        // DF683: the machine's cycle start may have passed that wait meanwhile, up to the next one
+        const now = c.sender.wait
+        if (JSON.stringify(now) !== JSON.stringify(wait) || (c.sender.line ?? 0) !== line)
+          return stateError('the wait to continue has ended', machineState(c))
+        // GRBL ignores `~` while the door is open: the answer would be lost
+        if (now !== undefined && 'pause' in now) {
+          const door = doorOpen(machineState(c))
+          if (door !== undefined) return door
+        }
         // DF227 SM3: the virtual operator put the asked tool in (docs/modes/run-simulation.md#tool-changes)
         if (wait !== undefined && 'toolChange' in wait) c.sim?.install(wait.toolChange)
         syncToolLength(c)

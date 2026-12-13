@@ -661,3 +661,74 @@ describe('machine host: the tool setter (DF172 R2)', () => {
     expect(h.of('status').at(-1)!.status.workZero[2]).toBeCloseTo(-50, 3)
   })
 })
+
+// Spec: docs/modes/run.md#a-pause-that-meets-a-program-pause-df683
+describe('job control at an M0 no report has said yet (DF683)', () => {
+  /** The machine at the `M0`, its status reports lost since the motion before it. */
+  async function atPause() {
+    const h = harness()
+    expectOk(await h.connect())
+    expectOk(await h.request({ type: 'machine', action: { kind: 'home' } }))
+    expect(await h.pump(() => h.of('status').at(-1)?.status.homed === true)).toBe(true)
+    const { mpos, workZero } = h.of('status').at(-1)!.status
+    const x = (mpos[0] ?? 0) - workZero[0]
+    expectOk(
+      await h.request({
+        type: 'jobStart',
+        jobId: 'j1',
+        program: {
+          lines: ['G21 G90 G54', `G1 X${x - 10} F1200`, 'M0 ;Set spindle', `G1 X${x - 20}`, 'M30'],
+          sections: [],
+        },
+        expect: { workZero, machineKey: 'k', target: 'serial' },
+      }),
+    )
+    const port = h.ports.opened[0]!
+    expect(await h.pump(() => port.emulator.status().state === 'Run')).toBe(true)
+    port.emulator.loseStatusReplies(1000)
+    expect(await h.pump(() => port.emulator.status().state === 'Hold:0')).toBe(true)
+    port.emulator.loseStatusReplies(0)
+    expect(h.of('status').at(-1)!.status.job?.phase).toBe('streaming')
+    const control = (action: string, expected?: object) =>
+      h.request({
+        type: 'jobControl',
+        jobId: 'j1',
+        action,
+        ...(expected === undefined ? {} : { expect: expected }),
+      })
+    const phase = () => h.of('status').at(-1)!.status.job?.phase
+    const cycleStarts = () => port.written.filter((b) => b === 0x7e).length
+    return { h, port, control, phase, cycleStarts }
+  }
+
+  it('hold answers at the prompt; resume sends nothing; continue goes on', async () => {
+    const { h, control, phase, cycleStarts } = await atPause()
+    expectOk(await control('hold'))
+    expect(await h.pump(() => phase() === 'programPause')).toBe(true)
+    expectOk(await control('resume'))
+    expect(phase()).toBe('programPause')
+    expect(cycleStarts()).toBe(0)
+    expectOk(await control('continue', { pause: 1 }))
+    expect(await h.pump(() => h.of('jobEnd').length > 0)).toBe(true)
+    expectOk(fromWire(h.of('jobEnd')[0]!.result))
+    expect(cycleStarts()).toBe(1)
+  })
+
+  it('a door there: resume shows the prompt, continue waits for the door to close', async () => {
+    const { h, port, control, phase, cycleStarts } = await atPause()
+    port.door(true)
+    expect(await h.pump(() => phase() === 'held')).toBe(true)
+    expectErrCode(await control('resume'), 'run.state')
+    port.door(false)
+    expectOk(await control('resume'))
+    expect(await h.pump(() => phase() === 'programPause')).toBe(true)
+    port.door(true)
+    const refused = expectErrCode(await control('continue', { pause: 1 }), 'run.state')
+    expect(refused.issues[0]?.rule).toBe('doorOpen')
+    expect(cycleStarts()).toBe(0)
+    port.door(false)
+    expectOk(await control('continue', { pause: 1 }))
+    expect(await h.pump(() => h.of('jobEnd').length > 0)).toBe(true)
+    expectOk(fromWire(h.of('jobEnd')[0]!.result))
+  })
+})

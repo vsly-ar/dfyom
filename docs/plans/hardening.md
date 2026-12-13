@@ -73,7 +73,7 @@ If a finding could hurt the machine, the workpiece or data and the user did not 
 
 ### Intake (user feedback goes here)
 
-**Open items only.** Ids `DF1`, `DF2`, … (next free: **DF688**); severity per [Q54](#questions-for-the-user). A new finding gets a row here; when it is done, the row moves to the [hardening log](hardening-log.md#intake-rows), which holds the full text, links and notes of every row. Stages: [next.md](next.md).
+**Open items only.** Ids `DF1`, `DF2`, … (next free: **DF689**); severity per [Q54](#questions-for-the-user). A new finding gets a row here; when it is done, the row moves to the [hardening log](hardening-log.md#intake-rows), which holds the full text, links and notes of every row. Stages: [next.md](next.md).
 
 | Id                         | What is open                                                                                                                                                                                                                        | State              | Waits on     |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------ |
@@ -102,11 +102,11 @@ If a finding could hurt the machine, the workpiece or data and the user did not 
 | DF677                      | App hotkeys: jog from anywhere, start, stop, go to work zero, probe Z, configurable in Settings ([proposal](proposal-hotkeys.md), accepted)                                                                                         | stage 5            | –            |
 | DF679                      | Countersink recess walls not checked: rectangular or general pockets around it, a nested recess's outer wall, a floor fillet, a fillet instead of the bevel; a wall another operation already removed may refuse a tool for nothing | stage 2            | –            |
 | DF680                      | Recessed M6 and larger with a small V-bit (1/4" 90°) are refused at the default recess: cut in levels that keep off the recess wall                                                                                                 | stage 2            | –            |
-| DF683                      | Run: Pause pressed just as the program reaches an M0 (within one status report, 200 ms) is taken as an ordinary hold; Resume then skips the M0 and its prompt, e.g. "Set spindle to 18000 rpm" on a manual spindle                  | stage 1            | –            |
 | DF684                      | An edge break inside a Clones source can't be edited: every change is refused ("the nested operations of … are not right before its block")                                                                                         | stage 5            | –            |
 | DF685                      | A Clones source with several items can't move to another face: changing one item's On is refused because the source would sit on two faces                                                                                          | stage 5            | –            |
 | DF686                      | Clones in Clones: Make Clones is offered on an item two levels down and then refused; a mirror offers the outer Clones as its reference                                                                                             | stage 5            | –            |
 | DF687                      | CI: on a slow runner e2e shard 4 (nearly all the long Run tests) runs into its 30 min limit, and `run-operations` RO2 and `run-ux-audit-2` DF341–DF345 fail (run 49120130981; 21 min on the push before)                            | stage 1            | –            |
+| DF688                      | `tool-changes.e2e.ts:318` (DF69, dragging the touch-off spot) fails now and then: "Moved by you" missing after the drag (1 of 5 runs 2026-12-13), cause unknown                                                                     | stage 1            | –            |
 
 ## 3. Bugs (known before dogfood)
 
