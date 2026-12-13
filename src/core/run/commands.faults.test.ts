@@ -717,6 +717,41 @@ describe('fault injection on a real run (loopback, M8)', () => {
     expectOk(await r.result)
   })
 
+  // Spec: docs/modes/run.md#a-pause-that-meets-a-program-pause-df683
+  it('DF683: job.pause just as the machine reached an M0 ends at its prompt; continue alone goes on', async () => {
+    const r = await realRun()
+    const { t, jobId } = r
+    const handle = t.d.job(jobId).unwrap()
+    const port = r.port()
+    const { emulator } = port
+    // once an M0 is on its way its arrival stays unreported, so only the pause finds it
+    let lost = false
+    const write = port.write.bind(port)
+    port.write = (bytes) => {
+      if (!lost && /^M0\b/.test(String.fromCharCode(...bytes))) {
+        lost = true
+        emulator.loseStatusReplies(1000)
+      }
+      return write(bytes)
+    }
+    await r.advance(() => lost && emulator.status().state === 'Hold:0')
+    expect(r.done()).toBe(false)
+    expect(t.status().job?.phase).toBe('streaming')
+    emulator.loseStatusReplies(0)
+    const cycleStarts = () => r.port().written.filter((b) => b === 0x7e).length
+    const before = cycleStarts()
+    expect(expectOk(await t.run('job.pause', { jobId }, ui))).toEqual({ state: 'paused' })
+    expect(await waitFor(() => t.status().job?.phase === 'programPause')).toBe(true)
+    expect(expectOk(await t.run('job.resume', { jobId }, ui))).toEqual({ state: 'running' })
+    expect(t.status().job?.phase).toBe('programPause')
+    expect(cycleStarts()).toBe(before)
+    expectOk(await t.run('run.job.continue', { pause: t.status().job!.pause! }, ui))
+    expect(await waitFor(() => cycleStarts() > before)).toBe(true)
+    expect(handle.state).toBe('running')
+    await r.advance(() => false)
+    expectOk(await r.result)
+  })
+
   it('the safety door pauses the run job; job.resume is refused until the door is closed', async () => {
     const r = await realRun()
     const { t, jobId } = r
