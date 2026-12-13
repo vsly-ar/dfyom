@@ -67,6 +67,7 @@ import {
 } from './operation'
 import { throughDepths, withThroughDepths } from '../geometry/through-depth'
 import { chamferRecess } from './chamfer-recess'
+import { chamferTipLimit } from './chamfer-tip-limit'
 import type { ChamferRecess } from '../geometry/chamfer-recess'
 import { placeShape } from './placement'
 import { inlineGeometry } from './line-inline'
@@ -573,7 +574,7 @@ function operationGeometry(
               angle: op.angle.canonical,
               ...(op.cornerLift ? { cornerLift: true as const } : {}),
               ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
-              ...recessed(op, ops, table),
+              ...toolRoom(op, ops, table),
             },
             edgeOnZ,
           ),
@@ -601,7 +602,7 @@ function operationGeometry(
         ...(ops.find((o) => o.id === op.edgeOf)?.kind === 'profile'
           ? { edgeCore: true as const }
           : {}),
-        ...recessed(op, ops, table),
+        ...toolRoom(op, ops, table),
       })
     }
     case 'line': {
@@ -1060,14 +1061,21 @@ export function chamferEdge(
   return undefined
 }
 
-/** DF429: the recess a chamfer stands in, as a geometry field (absent without one). */
-function recessed(
+/**
+ * DF429, DF678: the recess a chamfer stands in and its tip's limit in a through hole, as geometry
+ * fields (each absent without one).
+ */
+function toolRoom(
   op: Extract<Operation, { kind: 'chamfer' }>,
   ops: readonly Operation[],
   table: SurfaceTable,
-): { recess?: ChamferRecess } {
-  const recess = chamferRecess(op, ops, table)
-  return recess === undefined ? {} : { recess }
+): { recess?: ChamferRecess; tipLimit?: number } {
+  const recess = chamferRecess(op, ops)
+  const tipLimit = chamferTipLimit(op, ops, table)
+  return {
+    ...(recess === undefined ? {} : { recess }),
+    ...(tipLimit === undefined ? {} : { tipLimit }),
+  }
 }
 
 function bug(op: Operation, message: string): AppResult<never> {

@@ -63,6 +63,7 @@ import {
   contourReach,
   recessDrop,
   recessShift,
+  tipWithin,
   type RecessedBevel,
 } from '../geometry/chamfer-recess'
 import { EdgeTopIndex, type EdgeTop } from '../geometry/edge-top'
@@ -539,6 +540,12 @@ export function generateEdgeChamfer(
     issues.rule('check', 'tool.diameter', 'recess', 'the cone would cut the recess wall', {
       coneReach: contourReach(op, cone),
       clearance: op.recess!.clearance,
+    })
+  // DF678: a slotted through hole's tip stays in the board
+  if (rough === undefined && fillet === undefined && !tipWithin(op, loopChamferDepth(op)))
+    issues.rule('check', 'operation.width', 'through', 'the chamfer is deeper than the board', {
+      depth: loopChamferDepth(op),
+      limit: op.tipLimit,
     })
   const loops = edgeChamferLoops(op, tip, port)
   if (loops.isErr()) return Err(loops.unwrapErr())

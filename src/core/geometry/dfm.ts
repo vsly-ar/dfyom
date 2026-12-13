@@ -1048,12 +1048,15 @@ function chamfer(
 /**
  * Why no library chamfer mill fits a chamfer (DF142, plan-v0.4.md § Chamfers wider than the
  * cutting edge): `angle` when none has its angle; else the first failed rule of those that do,
- * preferring `recess` (the cone would cut a recess's wall, DF429), `bore` (the edge leaves its
+ * preferring `through` (deeper than the board, DF678), `recess` (the cone would cut a recess's wall, DF429), `bore` (the edge leaves its
  * core), then `shank`, `tip`, `slant`.
  */
 function chamferNoToolReason(op: Op<'chamfer'>, lib: Library): string {
   const rules = new Set(lib.tools.map((t) => chamferFit(t, op)?.rule))
-  return (['recess', 'bore', 'shank', 'tip', 'slant'] as const).find((r) => rules.has(r)) ?? 'angle'
+  return (
+    (['through', 'recess', 'bore', 'shank', 'tip', 'slant'] as const).find((r) => rules.has(r)) ??
+    'angle'
+  )
 }
 
 /**

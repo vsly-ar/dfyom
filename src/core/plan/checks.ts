@@ -18,9 +18,8 @@ import type { Option } from '../../shared/result'
 import type { AppError } from '../../shared/errors/app-error'
 import type { ResolvedFeeds } from './feeds'
 import type { ResolvedStrategy } from './strategy'
-import { chamferCuts, holeDepth, loopCut, materialBelow } from './strategy'
+import { chamferCuts, holeDepth, loopCut, materialBelow, toolRoom } from './strategy'
 import { chamferFit } from '../geometry/tool-fit'
-import { chamferRecess } from '../design/chamfer-recess'
 import { localStock, type Direction } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { rectangleWallCorner } from '../geometry/open-sides'
@@ -435,7 +434,6 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
         }
         if (loop !== undefined) {
           // a general edge (edge-chamfers.md § Tool): angle and slant (one ring), then reach
-          const recess = chamferRecess(op, part.operations, table)
           const unfit = chamferFit(
             {
               type: tool.type,
@@ -454,7 +452,7 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
               width: op.width.canonical,
               angle: op.angle.canonical,
               ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
-              ...(recess === undefined ? {} : { recess }),
+              ...toolRoom(op, part.operations, stock, part.planes),
             },
           )
           if (unfit !== undefined) add('tool', unfit.rule, unfit.detail, numeric(unfit.values))
@@ -487,6 +485,7 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
             // DF142: an inside circle profile leaves its core (no levels)
             edgeCore: part.operations.find((o) => o.id === op.edgeOf)?.kind === 'profile',
             ...(cut.recess === undefined ? {} : { recess: cut.recess }),
+            ...(cut.tipLimit === undefined ? {} : { tipLimit: cut.tipLimit }),
           },
           plunged ? 'plunge' : 'contour',
         )
