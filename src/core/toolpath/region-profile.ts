@@ -46,7 +46,12 @@ import {
   type Seg3,
 } from './path'
 import { TOOL_FIT_TOLERANCE } from './pocket'
-import { generateRegionPocket, REST_TOLERANCE, type RoughingRest } from './region-pocket'
+import {
+  generateRegionPocket,
+  REST_TOLERANCE,
+  SLOT_CLEARANCE,
+  type RoughingRest,
+} from './region-pocket'
 import { toolpathStats } from './stats'
 import { arcLeads, blendLink, leadOptions, tangentEnd, type Lead, type Pose } from './leads'
 import { ringCornerRadius, roundCorners } from './corner-rounding'
@@ -59,6 +64,7 @@ import {
   ringClosest,
   ringFrom,
   ringStart,
+  type RingPoint,
 } from './region-rings'
 import { diskHitsGeneralBands, generalTabBands, type GeneralTabBand } from '../geometry/tab-bands'
 import { liftOverTabs } from './tabs'
@@ -493,6 +499,39 @@ function profileCut(
     if (ringEnd === undefined || pos === undefined || Math.abs(pos[2] - z) > 1e-9) return undefined
     return Math.hypot(pos[0] - ringEnd.at[0], pos[1] - ringEnd.at[1]) <= 1e-9 ? ringEnd : undefined
   }
+  const oneRing = passes.rough.reduce((n, g) => n + g.length, 0) === 1
+  /** The closed rings' first one at a level, from the offcut side: the nearest to `P0`. */
+  const firstRing = (groups: readonly (readonly Ring[])[]) => {
+    const first = Math.max(
+      0,
+      groups.findIndex((g) => g.length > 0),
+    )
+    const group = [...groups[first]!]
+    let bi = 0
+    let best = ringClosest(group[0]!.segs, P0)!
+    group.forEach((r, i) => {
+      const c = ringClosest(r.segs, P0)!
+      if (c.distance < best.distance) {
+        bi = i
+        best = c
+      }
+    })
+    const picked = group.splice(bi, 1)[0]!
+    return { first, group, picked, best }
+  }
+  /**
+   * DF699: where a level that stays down starts on its first ring: the point nearest to the tool,
+   * which stands at the end of the level `above`. On the only ring that is where it stands; with
+   * several, the straight way there must lie in the band `above` cleared. Undefined: it lifts.
+   */
+  const stayEntry = (above: number, segs: readonly Seg[]): RingPoint | undefined => {
+    const c = ringClosest(segs, xy())
+    if (c === undefined || b.position === undefined || Math.abs(b.position[2] - above) > 1e-9)
+      return undefined
+    // a ring shorter than the tool is wide is bored: the lift clears its chips as a peck
+    if (oneRing) return c.distance <= 1e-6 && segsLength(segs) >= tool.diameter ? c : undefined
+    return canLink(xy(), ringStart(ringFrom(segs, c.index, c.u)), above) ? c : undefined
+  }
   const canRamp = (segs: readonly Seg[], drop: number) =>
     st.entry === 'ramp' && drop > EPSILON && segsLength(segs) >= tool.diameter - EPSILON
 
@@ -515,9 +554,21 @@ function profileCut(
   const pass = passSteps(steps, zs.length + finishZ.length)
   let previous = cutTop(op.onZ, bottom, roughMaterial)
   let fromStart = true
+  // DF699 stay-down between levels (docs/modes/cleared-moves.md#profile-levels-stay-down-df699):
+  // the level above when these closed rings were cut over their full length there, by this
+  // toolpath; undefined: the level is entered from the retract plane
+  let above: number | undefined
+  const stockBottom = op.through ? op.onZ - op.depth : -Infinity
   for (const [k, z] of zs.entries()) {
     const s = pass(k)
     if (s.isErr()) return Err(s.unwrapErr())
+    const entry =
+      above === undefined || (bands.length > 0 && z < tabTop)
+        ? undefined
+        : stayEntry(above, firstRing(passes.rough).picked.segs)
+    // closed loops lift after a level (v0.1) unless the next one stays down
+    if (above !== undefined && entry === undefined && b.position !== undefined)
+      b.rapid(at(xy(), retract), 'retract')
     b.pass('rough')
     let groups = passes.rough
     if (passes.centre !== undefined) {
@@ -602,29 +653,27 @@ function profileCut(
         }
       }
       if (b.position !== undefined) b.rapid(at(xy(), retract), 'retract')
+      // the rest levels come first, so `above` is still undefined: the next level enters from above
       previous = z
       continue
     } else {
       // closed: the first ring from the start point, entered by ramp along it or plunge
-      const first = Math.max(
-        0,
-        groups.findIndex((g) => g.length > 0),
-      )
-      const group = [...groups[first]!]
-      let bi = 0
-      let best = ringClosest(group[0]!.segs, P0)!
-      group.forEach((r, i) => {
-        const c = ringClosest(r.segs, P0)!
-        if (c.distance < best.distance) {
-          bi = i
-          best = c
-        }
-      })
-      const picked = group.splice(bi, 1)[0]!
+      const { first, group, picked, best } = firstRing(groups)
       const partLeft = !picked.offcutLeft
-      const ring = ringFrom(picked.segs, best.index, best.u)
+      const start = entry ?? best
+      const ring = ringFrom(picked.segs, start.index, start.u)
       const p0 = ringStart(ring)
-      goTo(p0)
+      if (entry === undefined) {
+        goTo(p0)
+        // DF699: the ring was cut at the level above, so this column is clear down to it
+        if (
+          above !== undefined &&
+          (bands.length === 0 || z >= tabTop) &&
+          above > stockBottom + EPSILON &&
+          above + SLOT_CLEARANCE < retract
+        )
+          b.rapid(at(p0, above + SLOT_CLEARANCE), 'approach')
+      } else if (!oneRing) emit(lineTo(p0, above!), 'link')
       if (canRamp(ring, previous - z)) {
         b.line(at(p0, liftZ(p0, previous)), cutting.plungeRate, 'approach')
         const { walked, lap } = walkRing(ring, (previous - z) / tan)
@@ -638,12 +687,14 @@ function profileCut(
       groups = groups.slice(first + 1)
     }
     for (const g of groups) cutGroup(g, z)
-    // closed loops lift after each level (v0.1); an open groove stays down for the way back
-    // DF122: a rest level may cut nothing (the roughing reached everything), so no move yet
-    if ((passes.centre === undefined || passes.rough.length > 0) && b.position !== undefined)
-      b.rapid(at(xy(), retract), 'retract')
     previous = z
+    // an open groove stays down for the way back (T-E); after an adaptive clearing the rings above
+    // are not this toolpath's
+    if (passes.centre === undefined && typeof roughLevels !== 'object') above = z
+    else if ((passes.centre === undefined || passes.rough.length > 0) && b.position !== undefined)
+      b.rapid(at(xy(), retract), 'retract')
   }
+  if (above !== undefined && b.position !== undefined) b.rapid(at(xy(), retract), 'retract')
 
   // finishing: the part-side pass(es) in levels down to full depth, lead arcs from the offcut
   // side (T-D), at the finishing feed (DF74); each level re-enters from the retract plane

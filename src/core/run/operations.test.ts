@@ -177,7 +177,7 @@ describe('programOperations', () => {
         label: 'op-profile1',
         tool: { n: 5, name: expect.any(String) },
         first: 851,
-        last: 1113,
+        last: 1102,
       },
     ])
     expect(ops[1]!.tool!.name).toMatch(/^6 mm bull nose/)

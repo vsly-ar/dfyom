@@ -1,12 +1,12 @@
 # Moves through cleared material: profile levels, approaches, links
 
-Status: accepted by delegation (2026-12-13; hardening [DF698, DF699](../plans/hardening.md), stage 2 of [next.md](../plans/next.md)); profile levels (DF699) not yet built · Base: [stay-down between levels (DF241)](plan-v0.3.md#stay-down-between-levels-df241), [low entries (DF136)](plan-v0.3.md#low-entries-and-links-df136), [safe-links.md](safe-links.md), [air-cut trimming (SM-13)](../architecture/stock-model.md#air-cut-trimming-sm-13) · Terms: [glossary.md](../glossary.md)
+Status: accepted by delegation (2026-12-13; hardening [DF698, DF699](../plans/hardening.md), stage 2 of [next.md](../plans/next.md)); profile levels that stay down (DF699) and their resume points implemented, the rest measured and not built · Base: [stay-down between levels (DF241)](plan-v0.3.md#stay-down-between-levels-df241), [low entries (DF136)](plan-v0.3.md#low-entries-and-links-df136), [safe-links.md](safe-links.md), [air-cut trimming (SM-13)](../architecture/stock-model.md#air-cut-trimming-sm-13) · Terms: [glossary.md](../glossary.md)
 
 Two questions: may offset clearing's links run at the machine's maximum feed (DF698), and may fed approaches through air run faster (DF699)? The measurement changed both answers:
 
 | Item                                                                       | Recommendation    | Why                                                                                                                                                                                         |
 | -------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Profile levels stay down](#profile-levels-stay-down-df699)                | **Build** (DF699) | Nearly all fed-approach air is one case: a profile lifts out of its own slot after every level and feeds back down. Removing the lift saves more than speeding it up, and no feed is raised |
+| [Profile levels stay down](#profile-levels-stay-down-df699)                | **Built** (DF699) | Nearly all fed-approach air is one case: a profile lifts out of its own slot after every level and feeds back down. Removing the lift saves more than speeding it up, and no feed is raised |
 | [Other fed approaches](#other-fed-approaches-do-not-build-df699)           | **Do not build**  | What is left is the last 2 mm above the stock: at most 1.9 % of the plans over 60 s, and it is the guard against a wrong Z zero or a thicker blank                                          |
 | [Links at the maximum feed](#links-at-the-maximum-feed-do-not-build-df698) | **Do not build**  | More than half of the links cut material. The provable air is at most 0.9 % of every plan over 140 s                                                                                        |
 
@@ -18,19 +18,22 @@ The first numbers in the plan (DF698: 4.0 % and 1.8 %; DF699: 6 % and 4.4 %) wer
 
 ## Profile levels stay down (DF699)
 
-**Today.** A closed profile retracts after each level to the retract plane, rapids to the same start point and feeds down to the level above at the plunge rate (`region-profile.ts`, `profile.ts`; role `approach`). The region and v0.1 pockets stopped doing this with DF241. On the six-operation bracket the profile does it 19 times, 228 mm of air at 200 mm/min.
+Implemented in [`region-profile.ts`](../../src/core/toolpath/region-profile.ts) (`stayEntry`) and [`profile.ts`](../../src/core/toolpath/profile.ts) (the analytic v0.1 generator).
+
+**Before.** A closed profile retracted after each level to the retract plane, rapided to the same start point and fed down to the level above at the plunge rate (role `approach`). The region and v0.1 pockets stopped doing this with DF241. On the six-operation bracket the profile did it 19 times, 228 mm of air at 200 mm/min.
 
 **Rule.** Between two roughing levels of one closed profile (levels k − 1 and k), the first that applies:
 
 1. **Same ring.** The level is one ring: the tool starts level k **where it stands**, at the end of the last lap, with no move between. Entry `ramp`: the ring is turned to start there (`ringFrom`) and ramped as today (`walkRing`). Entry `plunge`: it plunges there.
 2. **Several rings.** The tool feeds at level k − 1 from the last ring to the nearest point of the first ring, at the cutting feed (role `link`), when the straight way passes the exact test that links inside a level use (`canLink`: inside the roughed band). Then as 1.
-3. **Low entry.** Else it lifts and rapids over as today, rapids down to the level above + `SLOT_CLEARANCE` (0.5 mm) and feeds the rest, as DF136's pockets.
-4. **As today**, when a condition below fails.
+3. **Low entry.** Else it lifts and rapids over as today, rapids down to the level above + `SLOT_CLEARANCE` (0.5 mm) and feeds the rest, as DF136's pockets. Only the region generator needs this: between the nested convex rings of the analytic one the nearest point is always reached inside the band.
+4. **The old lift**, when a condition below fails.
 
 **Conditions** for 1 to 3:
 
 - The level above was cut **by this operation, in this toolpath**, over the same rings. No stock model, earlier operation, earlier setup or as-cut claim counts as proof.
 - Neither level is a rest level (`restAfter`) or a level after an adaptive clearing, whose paths differ from level to level.
+- For 1 only: the ring is at least as long as the tool's diameter. A shorter one (an opening hardly wider than the tool) is bored by plunges, where the lift after each level clears the chips as a peck: it lifts still.
 - No tab stands at level k − 1 or k (both at or above the tabs' top). The start point is chosen away from the tabs, and starts that move along the ring would lose that.
 - For 3 only: level k − 1 is above the stock's bottom. Below it the part may be loose, and the tool does not rapid into the slot beside it.
 
@@ -38,42 +41,48 @@ The first numbers in the plan (DF698: 4.0 % and 1.8 %; DF699: 6 % and 4.4 %) wer
 
 **Why it is safe.** In 1 the tool does not move, so there is nothing to prove. In 2 its disc stays in the band that level k − 1 cleared, at that level's Z and at the cutting feed. In 3 the start point lies on a ring that level k − 1 cut over its full length (the lap after the ramp), so the column is clear down to that level; the rapid ends 0.5 mm above it. The lift out of the same slot is a rapid already. Clamps and the holder meet no new position: XY stays on paths the operation cuts, and Z is never below a level already cut there. Tilted and side setups work in the setup's own frame, so nothing changes for them.
 
-**Cost: resume points.** A [pass start](run-recovery.md#choosing-where-to-resume) is found by its fed `approach`, so today every profile level is one. A level that stays down has none (pocket levels lost theirs with DF241), and an interrupted profile could only be resumed at its operation's start or at a typed line. The build must therefore also make the first move of such a level (role `ramp`, `plunge` or `link` after the level above ended) a resume point: the tool enters there from above as for any line, down to the level above, which is cut. See CM4.
+**Resume points.** A [pass start](run-recovery.md#choosing-where-to-resume) was found by its fed `approach`, which a level that stays down does not have. Its first link, ramp or plunge is a resume point instead, for pockets too: [run-recovery.md § Levels that stay down](run-recovery.md#levels-that-stay-down-df699).
 
-**Expected saving** (estimate: the time of the removed lift, traverse and fed approach, from rest to rest). For several rings the new link's time is not subtracted. The last column is rule 3 alone, the fallback.
+**Saving**, measured on the built code (planner estimate, the new links' time included), with the draft's estimate beside it:
 
-| Reference plan               |     Time | Levels re-entered | Stay down       | Low entry only |
-| ---------------------------- | -------: | ----------------: | --------------- | -------------- |
-| Lid, 8 operations            |  351.1 s |                28 | 60.1 s (17.1 %) | 13.8 s (3.9 %) |
-| Bracket, 6 operations        | 1297.9 s |                19 | 100.1 s (7.7 %) | 52.5 s (4.0 %) |
-| Ring, 5 operations           | 2783.9 s |                34 | 144.7 s (5.2 %) | 0              |
-| Enclosure base, 6 operations |  978.8 s |                 6 | 29.8 s (3.0 %)  | 1.9 s (0.2 %)  |
-| Enclosure base, 5 operations | 1125.3 s |                 6 | 30.2 s (2.7 %)  | 1.9 s (0.2 %)  |
-| Lid, 4 operations            |  287.2 s |                 4 | 5.5 s (1.9 %)   | 0.2 s (0.1 %)  |
-| Base, 7 operations           | 2659.1 s |                10 | 46.9 s (1.8 %)  | 7.4 s (0.3 %)  |
-| Enclosure · 1, 4 operations  | 7413.1 s |                17 | 53.9 s (0.7 %)  | 0              |
+| Reference plan               |     Time | Stay down / re-entered | Saving          | Draft's estimate |
+| ---------------------------- | -------: | ---------------------: | --------------- | ---------------- |
+| Lid, 8 operations            |  351.1 s |                26 / 28 | 58.1 s (16.6 %) | 60.1 s           |
+| Bracket, 6 operations        | 1297.9 s |                15 / 19 | 67.7 s (5.2 %)  | 100.1 s          |
+| Ring, 5 operations           | 2783.9 s |                30 / 34 | 119.9 s (4.3 %) | 144.7 s          |
+| Enclosure base, 6 operations |  978.8 s |                  5 / 6 | 24.1 s (2.5 %)  | 29.8 s           |
+| Enclosure base, 5 operations | 1125.3 s |                  5 / 6 | 23.4 s (2.1 %)  | 30.2 s           |
+| Lid, 4 operations            |  287.2 s |                  4 / 4 | 4.2 s (1.5 %)   | 5.5 s            |
+| Base, 7 operations           | 2565.3 s |                 7 / 10 | 27.0 s (1.1 %)  | 46.9 s           |
+| Enclosure · 1, 4 operations  | 7413.1 s |                15 / 17 | 45.4 s (0.6 %)  | 53.9 s           |
 
-Low entry alone saves nothing where the plunge rate is already the Z axis's maximum.
+(Base: after [DF700](../architecture/feeds-speeds.md#shallow-turns-hardening-df700).) Together 370 s of the estimated 471 s. The estimate was too high mainly because it counted every level: 17 of the 124 re-entered levels are at the tabs and keep the lift, and they are the deepest, so each costs the most. The links cost at most 0.5 s per plan. No reference plan needs the low entry.
 
 ### Invariants and oracles
 
 | Invariant                                                                                  | Caught by                                                                                                                                                           |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The final stock is the same as before the change                                           | Heightmap oracle: old and new program compared cell by cell (rough-only profiles included)                                                                          |
+| The final stock is the same as before the change                                           | Heightmap oracle: the profile against the same one cut level by level, each level its own toolpath entered from the retract plane                                   |
 | A link at level k − 1 removes nothing                                                      | The same heightmap, read at every `link` between levels: removal 0                                                                                                  |
-| No feed move meets more than one stepdown of material, no ramp is steeper than `rampAngle` | `pocketDeepCuts` of `testing/region-coverage.ts`, extended to profiles; `testing/rules.ts`                                                                          |
+| No feed move meets more than one stepdown of material, no ramp is steeper than `rampAngle` | `deepCuts` of `testing/region-coverage.ts`; `testing/rules.ts`                                                                                                      |
 | No rapid enters material; a low entry ends ≥ 0.5 mm above it                               | `rapidClearance` in `testing/region-coverage.ts`; the export's travel check; the [replay on the virtual machine](safe-links.md#verification-on-the-virtual-machine) |
 | No feed is above today's for the same kind of move                                         | `testing/rules.ts` (feed ≤ the operation's feed, vertical ≤ the plunge rate)                                                                                        |
-| With tabs, rest levels, after an adaptive clearing: byte for byte today's toolpath         | The existing goldens of those cases must not change                                                                                                                 |
+| Tab levels, rest levels, after an adaptive clearing: the lift as before                    | The entry of each level by kind; the goldens of rest and adaptive profiles do not change                                                                            |
 
-### Test plan
+### Tests
 
-1. **Unit** (`region-profile.test.ts`, `profile.test.ts`): no rapid between levels for one ring with ramp and with plunge; the link and its fallback for several rings (inside, outside, a split ring); each condition alone switches it off.
-2. **Mutations** that must fail a test: the link allowed outside the band; the low entry 0.6 mm lower; the tab condition dropped; level k − 1 replaced by level k.
-3. **Property** (tagged `heavy`): the random profiles of the region corpus, old against new on the heightmap.
-4. **Goldens:** every multi-level profile program changes between its levels. Parse old and new: the laps are the same rings at the same Z and feed; only their start point and the moves between differ.
-5. **Virtual machine:** the exit-criteria programs replayed; every level that stays down is offered as a resume point, and a run resumed there enters through cleared material only.
-6. **Time:** the table above again from the built code.
+- [`profile-stay-down.test.ts`](../../src/core/toolpath/profile-stay-down.test.ts) runs every oracle above on one ring and on several, outside, inside and on, with ramp and plunge, on rings in two pieces (the low entry), and on 12 random profiles of the region corpus; tabs, the stock's bottom and a bored opening switch the rule off.
+- **Mutations**, each fails a test: the link allowed outside the band; the low entry 0.6 mm lower; the tab condition dropped (both generators); the link at level k instead of k − 1 (both); the stock-bottom condition dropped; the shortest-ring condition dropped (both). Not caught: the band test of the analytic generator, because no link between its rings can leave the band; it stays as a guard.
+- **Resume points:** `recovery.test.ts` and `commands.piece.test.ts` ([run-recovery.md](run-recovery.md#levels-that-stay-down-df699)).
+
+### Goldens (DF699)
+
+Every changed golden (21 programs, 6 toolpath dumps and their role twins, the planner-time table) was parsed old against new, path by path, not just regenerated:
+
+- The levels and the laps are the same: no flat cut of the old program is missing from the new one, but for links between rings, which moved with the start point. The finishing passes are identical. Goldens of rest and adaptive profiles did not change.
+- The lift, the rapid over and the fed descent between levels above the tabs are gone; with several rings a link at the level above is new.
+- The stretch that feeds faster because the ramp had already cut it ([DF165](../architecture/feeds-speeds.md#feed-by-engagement-hardening-df165)) moved with the start point. It still runs where next to nothing is left: on the reference plans the largest section cut at any one feed grew by at most 0.6 mm² (a full cut there is 80 mm²), and the highest removal rate of each operation by at most 4 %.
+- Building this showed an older fault in the analytic generator, fixed first: a link across a sharp corner ([DF706](../plans/hardening-log.md)).
 
 ## Other fed approaches: do not build (DF699)
 
@@ -118,16 +127,16 @@ Its oracles would be SM-13's: an independent heightmap with zero removal on ever
 
 ## Decisions
 
-Taken for this draft, to confirm with it:
+Taken with the draft:
 
 1. DF699 becomes "profile levels stay down"; speeding up fed approaches is dropped.
 2. Proof by construction (the same operation cut it one level above), not by the stock model: the case that matters needs no more, and it cannot be wrong about an earlier operation, zero or blank.
 3. No move gets a higher feed than today. The low entry is a rapid, not a fed move at the maximum feed, because every rapid is checked against material at export and on the virtual machine.
 4. DF698 is closed as measured, like DF400 (2026-12-13).
 
-## Open questions
+## Questions, decided by delegation (2026-12-13)
 
-1. **CM1 – Chips in deep slots.** The lift after each level also clears chips a little. Stay down at any depth? _Recommendation:_ yes, as the pockets do since DF241; no setting. Watch it in the first real profile cut over 2 D deep in aluminium.
-2. **CM2 – Start point.** With ramps the start moves along the ring by the ramp's length at each level. Without a finishing pass the small marks at the starts spread out instead of lying above each other. Accept? _Recommendation:_ yes; a visible wall has a finishing pass.
-3. **CM3 – Tabs.** Levels at the tabs keep today's lift. Should they get the low entry (rule 3) later? _Recommendation:_ not now; none of the measured profiles has tabs.
-4. **CM4 – Resume points.** Build them for the levels that stay down in the same slice, for profiles and pockets? _Recommendation:_ yes, before the profile change is merged; else a run stopped at level 18 of 20 cuts 17 levels of air.
+1. **CM1 – Chips in deep slots.** The lift after each level also clears chips a little. Stay down at any depth? **Decided:** yes, as the pockets do since DF241; no setting. Watch it in the first real profile cut over 2 D deep in aluminium.
+2. **CM2 – Start point.** With ramps the start moves along the ring by the ramp's length at each level. Without a finishing pass the small marks at the starts spread out instead of lying above each other. Accept? **Decided:** yes; a visible wall has a finishing pass.
+3. **CM3 – Tabs.** Levels at the tabs keep today's lift. Should they get the low entry (rule 3) later? **Decided:** not now. The draft was wrong that none of the measured profiles has tabs: seven of the eight plans above have one, with 1 to 4 tab levels each.
+4. **CM4 – Resume points.** Build them for the levels that stay down in the same slice, for profiles and pockets? **Decided:** yes, before the profile change; else a run stopped at level 18 of 20 cuts 17 levels of air.

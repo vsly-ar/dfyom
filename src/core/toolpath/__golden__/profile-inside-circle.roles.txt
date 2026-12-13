@@ -5,12 +5,10 @@ pass rough
   line plunge
   arc cut
   arc cut
-  rapid retract
 pass rough
   line plunge
   arc cut
   arc cut
-  rapid retract
 pass rough
   line plunge
   arc cut

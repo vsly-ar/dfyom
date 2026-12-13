@@ -19,6 +19,7 @@ import type { Loop } from '../geometry/2d/model'
 import { circle, hole, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { generatePocket } from '../toolpath/pocket'
+import { generateRegionProfile } from '../toolpath/region-profile'
 import { generateRegionPocket } from '../toolpath/region-pocket'
 import { cutting, endMill, HEIGHTS, pocketInput, RATES } from '../toolpath/testing/fixtures'
 import { Heightmap } from '../toolpath/testing/oracles'
@@ -187,7 +188,8 @@ describe('resume points and findings', () => {
     expect(f).toContainEqual(expect.objectContaining({ rule: 'toolChange', n: 1 }))
     // a straight ramp in the profile is a ramp, not a helix... unless it has an arc
     const profile = scanProgram(fileProgram(GOLDEN.profile).lines)
-    const lap = resumePoints(profile)[1]!.line
+    // the first level's entry: the later levels stay down (DF699), a file has no point there
+    const lap = resumePoints(profile)[0]!.line
     expect(resumeFindings(profile, lap + 2).find((x) => x.rule === 'ramp')).toMatchObject({
       from: lap,
     })
@@ -450,7 +452,40 @@ describe('levels that stay down (DF699 CM4)', () => {
       },
       port,
     )
+  const profile = (slotWidth: number, entry: 'ramp' | 'plunge') =>
+    generateRegionProfile(
+      {
+        planOperationId: 'op-profile',
+        tool: D6,
+        cutting: CUT,
+        heights: HEIGHTS,
+        stock: STOCK,
+        operation: {
+          chain: rect(15, 15, 40, 30, 5),
+          closed: true,
+          side: 'outside',
+          slotWidth,
+          onZ: 0,
+          depth: 6,
+          through: false,
+          tabs: { positions: [], width: 6, thickness: 2 },
+        },
+        strategy: {
+          entry,
+          rampAngle: 3,
+          breakthrough: 0,
+          finishAllowance: 0,
+          direction: 'climb',
+          leadRadius: 3,
+        },
+        maxFeedRate: RATES,
+      },
+      port,
+    )
   const programs = {
+    'profile, one ring, ramp': () => profile(6, 'ramp'),
+    'profile, one ring, plunge': () => profile(6, 'plunge'),
+    'profile, several rings': () => profile(12, 'ramp'),
     'rectangle, helix': () => rectangle('helix'),
     'rectangle, ramp': () => rectangle('ramp'),
     'rectangle, plunge': () => rectangle('plunge'),
@@ -516,7 +551,7 @@ describe('levels that stay down (DF699 CM4)', () => {
 describe('the lead-in', () => {
   it('retracts, waits at the tool, restates the modes, spins up, goes above the start, plunges', () => {
     const program = fileProgram(GOLDEN.profile)
-    const lap = resumePoints(scanProgram(program.lines))[1]!.line
+    const lap = resumePoints(scanProgram(program.lines))[0]!.line
     const r = expectOk(resumeProgram(program, lap, { ...OPTS_FILE, spinUpSeconds: 3 }))
     expect(r.leadIn).toEqual([
       `(Resume at line ${lap}: lead-in)`,
@@ -535,8 +570,7 @@ describe('the lead-in', () => {
       'G4 P3',
       'G0 X30 Y3',
       'G0 Z2',
-      // the lap's feed: 2743.2 raised x1.5 by engagement (DF165), the lap cuts beside the first
-      'F4114.8',
+      // no F: the entry's line states its own feed
     ])
     expect(r.program.lines.slice(r.leadIn.length)).toEqual(program.lines.slice(lap - 1))
     expect(r.offset).toBe(r.leadIn.length - lap + 1)
@@ -550,7 +584,7 @@ describe('the lead-in', () => {
 
   it('waits at the tool-change position: its Z and, when set, its X Y (DF169)', () => {
     const program = fileProgram(GOLDEN.profile)
-    const lap = resumePoints(scanProgram(program.lines))[1]!.line
+    const lap = resumePoints(scanProgram(program.lines))[0]!.line
     const r = expectOk(
       resumeProgram(program, lap, { ...OPTS_FILE, topZ: -5, toolChangeXY: [-400, -790] }),
     )

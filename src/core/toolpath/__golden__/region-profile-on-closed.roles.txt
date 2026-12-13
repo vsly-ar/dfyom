@@ -40,14 +40,94 @@ pass rough
   arc cut
   line cut
   line cut
-  rapid retract
 pass rough
-  rapid traverse
-  line approach
+  line link
+  line ramp
+  arc ramp
+  arc cut
+  line cut
+  line cut
+  arc cut
+  line cut
+  line cut
+  line cut
+  line cut
+  arc cut
+  arc link
+  line link
+  arc link
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  arc cut
+  arc cut
+  arc link
+  line link
+  arc link
+  arc cut
+  line cut
+  line cut
+  arc cut
+  line cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+pass rough
+  line link
+  arc ramp
+  line ramp
+  line cut
+  line cut
+  arc cut
+  line cut
+  line cut
+  line cut
+  arc cut
+  arc cut
+  line cut
+  arc link
+  arc link
+  line cut
+  line cut
+  arc cut
+  line cut
+  line cut
+  line cut
+  arc cut
+  line cut
+  line cut
+  arc link
+  line link
+  arc link
+  line cut
+  arc cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  arc cut
+  line cut
+  line cut
+pass rough
+  line link
   line ramp
   line ramp
   line cut
   arc cut
+  line cut
   line cut
   line cut
   arc cut
@@ -60,8 +140,8 @@ pass rough
   arc cut
   line cut
   line cut
-  arc cut
   line cut
+  arc cut
   line cut
   line cut
   line cut
@@ -72,94 +152,12 @@ pass rough
   arc cut
   line cut
   arc cut
-  line cut
-  arc cut
-  line cut
-  arc cut
-  line cut
-  arc cut
-  arc cut
-  line cut
-  line cut
-  rapid retract
-pass rough
-  rapid traverse
-  line approach
-  line ramp
-  line ramp
-  line cut
-  arc cut
-  line cut
-  line cut
-  arc cut
-  line cut
-  line cut
-  line cut
-  arc link
-  arc link
-  line cut
-  arc cut
-  line cut
-  line cut
-  arc cut
-  line cut
-  line cut
-  line cut
-  line cut
-  arc link
-  line link
-  arc link
-  line cut
   arc cut
   line cut
   arc cut
   line cut
   arc cut
   line cut
-  arc cut
-  line cut
-  arc cut
-  arc cut
-  line cut
-  line cut
-  rapid retract
-pass rough
-  rapid traverse
-  line approach
-  line ramp
-  line ramp
-  line cut
-  arc cut
-  line cut
-  line cut
-  arc cut
-  line cut
-  line cut
-  line cut
-  arc link
-  arc link
-  line cut
-  arc cut
-  line cut
-  line cut
-  arc cut
-  line cut
-  line cut
-  line cut
-  line cut
-  arc link
-  line link
-  arc link
-  line cut
-  arc cut
-  line cut
-  arc cut
-  line cut
-  arc cut
-  line cut
-  arc cut
-  line cut
-  arc cut
   arc cut
   line cut
   line cut

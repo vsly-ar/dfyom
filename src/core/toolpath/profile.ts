@@ -12,7 +12,17 @@ import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, cutLevels, cutTop, passSteps, springLevels, toolpath } from './common'
 import { rowPositions } from './facing'
 import type { FeedRole, ProfileInput, Toolpath } from './model'
-import { flat, MoveBuilder, ringSegs, segPoint, slope, walkRing, type Seg, type Seg3 } from './path'
+import {
+  flat,
+  MoveBuilder,
+  ringSegs,
+  segPoint,
+  segsLength,
+  slope,
+  walkRing,
+  type Seg,
+  type Seg3,
+} from './path'
 import {
   BAND_SAMPLES,
   inBand,
@@ -32,7 +42,7 @@ import {
   type Pose,
 } from './leads'
 import { ringCornerRadius } from './corner-rounding'
-import { ringClosest, ringFrom } from './region-rings'
+import { ringClosest, ringFrom, ringStart } from './region-rings'
 import { diskHitsBands, liftOverTabs, tabBands } from './tabs'
 
 /** `steps.step()` before every level and before the finishing pass. */
@@ -224,15 +234,51 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
     : []
   const pass = passSteps(steps, zs.length + finishZ.length)
   let previous = cutTop(0, bottom, input.material)
+  // DF699 stay-down between levels (docs/modes/cleared-moves.md#profile-levels-stay-down-df699):
+  // the band of tool centres the rings cut at every level
+  const oneRing = distances.length === 1
+  const nearShape = ringShape(distances.at(-1)!)
+  const swept =
+    nearShape === undefined
+      ? () => false
+      : inBand(c, nearShape, covers ? undefined : ringShape(distances[0]!))
+  /**
+   * DF699: the first ring `segs` turned to start at its point nearest to the tool, which stands
+   * at the end of the level above: where it stands on the only ring; with several, a straight way
+   * there inside the band that level cleared (between these nested convex rings it always is; a
+   * blocked way would lift as before). Undefined: the level is entered from the retract plane.
+   */
+  const stayEntry = (segs: readonly Seg[]): { ring: Seg[]; at: Vec2 } | undefined => {
+    const here = xy(b.position!)
+    const n = ringClosest(segs, here)
+    const turned = n === undefined ? [] : ringFrom(segs, n.index, n.u)
+    const p = turned.length > 0 ? ringStart(turned) : c
+    const away = Math.hypot(p[0] - here[0], p[1] - here[1])
+    // a ring shorter than the tool is wide is bored: the lift clears its chips as a peck
+    if (oneRing)
+      return away <= 1e-6 && segsLength(turned) >= tool.diameter
+        ? { ring: turned, at: p }
+        : undefined
+    return segInside({ kind: 'line', from: here, to: p }, swept, BAND_SAMPLES)
+      ? { ring: turned, at: p }
+      : undefined
+  }
   for (const [k, z] of zs.entries()) {
     const step = pass(k)
     if (step.isErr()) return Err(step.unwrapErr())
+    const own = ring(distances[0]!, start)
+    // the level above, cut over the same rings; not with a tab at this level
+    const above = k > 0 && (bands.length === 0 || z >= tabTop) ? zs[k - 1]! : undefined
+    const entry = above === undefined ? undefined : stayEntry(own)
+    if (k > 0 && entry === undefined) b.rapid(at(xy(b.position!), retract), 'retract')
     b.pass('rough')
-    const ring0 = ring(distances[0]!, start)
-    const p0 = ring0.length > 0 ? segPoint(ring0[0]!, 0) : c
-    const first = b.position === undefined
-    if (first) b.rapid(at(p0, heights.clearanceHeight), 'traverse')
-    b.rapid(at(p0, retract), first ? 'approach' : 'traverse')
+    const ring0 = entry?.ring ?? own
+    const p0 = entry?.at ?? (ring0.length > 0 ? segPoint(ring0[0]!, 0) : c)
+    if (entry === undefined) {
+      const first = b.position === undefined
+      if (first) b.rapid(at(p0, heights.clearanceHeight), 'traverse')
+      b.rapid(at(p0, retract), first ? 'approach' : 'traverse')
+    } else if (!oneRing) emit(lineTo(p0, above!), 'link')
     // DF220 A2: where and heading which way the last pass ended, and its distance
     let from: { d: number; pose: Pose } | undefined
     const cutPass = (d: number, segs: readonly Seg[]) => {
@@ -286,9 +332,9 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
       }
       cutPass(d, segs)
     }
-    b.rapid(at(xy(b.position!), retract), 'retract')
     previous = z
   }
+  if (b.position !== undefined) b.rapid(at(xy(b.position), retract), 'retract')
 
   // finishing: the part-side ring in levels down to full depth, at the finishing feed (DF74);
   // DF220 A2: tangent quarter-arc leads of R (then ½, ¼) on the offcut side inside the slot's

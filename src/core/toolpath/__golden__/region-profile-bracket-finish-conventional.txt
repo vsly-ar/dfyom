@@ -1,5 +1,5 @@
 toolpath op-profile tool em6 S18000
-stats cut 1625.7529 rapid 133.2705 s 87.4814
+stats cut 1610.0029 rapid 24.5 s 82.2701
 pass rough
   rapid 25 88 10
   rapid 25 88 2
@@ -18,11 +18,8 @@ pass rough
   line 12 75 -1.625 F1200
   arc 25 88 -1.625 c 25 75 cw F1200
   line 56.0068 88 -1.625 F1200
-  rapid 56.0068 88 2
 pass rough
-  rapid 25 88 2
-  line 25 88 -1.625 F300
-  line 56.0068 88 -3.25 F1200
+  line 87.0137 88 -3.25 F1200
   line 125 88 -3.25 F1200
   arc 138 75 -3.25 c 125 75 cw F1200
   line 138 55 -3.25 F1200
@@ -36,11 +33,9 @@ pass rough
   line 12 75 -3.25 F1200
   arc 25 88 -3.25 c 25 75 cw F1200
   line 56.0068 88 -3.25 F1200
-  rapid 56.0068 88 2
+  line 87.0137 88 -3.25 F1200
 pass rough
-  rapid 25 88 2
-  line 25 88 -3.25 F300
-  line 56.0068 88 -4.875 F1200
+  line 118.0205 88 -4.875 F1200
   line 125 88 -4.875 F1200
   arc 138 75 -4.875 c 125 75 cw F1200
   line 138 55 -4.875 F1200
@@ -53,14 +48,12 @@ pass rough
   arc 12 25 -4.875 c 25 25 cw F1200
   line 12 75 -4.875 F1200
   arc 25 88 -4.875 c 25 75 cw F1200
-  line 56.0068 88 -4.875 F1200
-  rapid 56.0068 88 2
+  line 87.0137 88 -4.875 F1200
+  line 118.0205 88 -4.875 F1200
 pass rough
-  rapid 25 88 2
-  line 25 88 -4.875 F300
-  line 56.0068 88 -6.5 F1200
-  line 125 88 -6.5 F1200
-  arc 138 75 -6.5 c 125 75 cw F1200
+  line 125 88 -5.2408 F1200
+  arc 138 75 -6.311 c 125 75 cw F1200
+  line 138 71.393 -6.5 F1200
   line 138 55 -6.5 F1200
   arc 125 42 -6.5 c 125 55 cw F1200
   line 90 42 -6.5 F1200
@@ -71,6 +64,9 @@ pass rough
   arc 12 25 -6.5 c 25 25 cw F1200
   line 12 75 -6.5 F1200
   arc 25 88 -6.5 c 25 75 cw F1200
-  line 56.0068 88 -6.5 F1200
-  rapid 56.0068 88 2
-  rapid 56.0068 88 10
+  line 118.0205 88 -6.5 F1200
+  line 125 88 -6.5 F1200
+  arc 138 75 -6.5 c 125 75 cw F1200
+  line 138 71.393 -6.5 F1200
+  rapid 138 71.393 2
+  rapid 138 71.393 10
