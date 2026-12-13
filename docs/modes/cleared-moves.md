@@ -1,6 +1,6 @@
 # Moves through cleared material: profile levels, approaches, links
 
-Status: draft (2026-12-13; hardening [DF698, DF699](../plans/hardening.md), stage 2 of [next.md](../plans/next.md); nothing built) · Base: [stay-down between levels (DF241)](plan-v0.3.md#stay-down-between-levels-df241), [low entries (DF136)](plan-v0.3.md#low-entries-and-links-df136), [safe-links.md](safe-links.md), [air-cut trimming (SM-13)](../architecture/stock-model.md#air-cut-trimming-sm-13) · Terms: [glossary.md](../glossary.md)
+Status: accepted by delegation (2026-12-13; hardening [DF698, DF699](../plans/hardening.md), stage 2 of [next.md](../plans/next.md)); profile levels (DF699) not yet built · Base: [stay-down between levels (DF241)](plan-v0.3.md#stay-down-between-levels-df241), [low entries (DF136)](plan-v0.3.md#low-entries-and-links-df136), [safe-links.md](safe-links.md), [air-cut trimming (SM-13)](../architecture/stock-model.md#air-cut-trimming-sm-13) · Terms: [glossary.md](../glossary.md)
 
 Two questions: may offset clearing's links run at the machine's maximum feed (DF698), and may fed approaches through air run faster (DF699)? The measurement changed both answers:
 

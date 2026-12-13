@@ -8,6 +8,7 @@ import { contourElements, offsetContour, type ContourElement } from '../geometry
 import { insideArcFeed } from '../feeds-speeds/formulas'
 import { EPSILON, type AnalyticContour as Contour, type Vec2, type Vec3 } from '../geometry/model'
 import type { FeedRole, Move, Pass, PassEngagement, PassKind, RapidRole } from './model'
+import { unslowShallowTurns } from './shallow-turns'
 
 /** A planar path piece; an arc runs from `start` by `sweep` (counter-clockwise > 0). */
 export type Seg =
@@ -239,6 +240,8 @@ const same = (a: Vec3, b: Vec3) =>
 export class MoveBuilder {
   private readonly passes: { kind: PassKind; moves: Move[]; limit?: number }[] = []
   private current: Vec3 | undefined
+  /** DF700: the feed of each arc of a roughing pass the concave-arc rule slowed, unslowed. */
+  private readonly slowed = new Map<Move, number>()
 
   /** `arcs`: the concave-arc feed rule (DF220 A3) for `seg` calls that name the material side. */
   constructor(private readonly arcs?: ConcaveArcs) {}
@@ -276,8 +279,10 @@ export class MoveBuilder {
    */
   seg(s: Seg3, feed: number, role: FeedRole, materialLeft?: boolean, engagement?: number): void {
     const { seg, z0, z1 } = s
+    const full = feed
     if (materialLeft !== undefined && this.arcs !== undefined)
       feed = concaveArcFeed(seg, materialLeft, feed, this.arcs)
+    const slowed = feed < full && this.passes.at(-1)?.kind === 'rough'
     // AC6: the engagement measured along the move (adaptive passes), kept on each of its pieces
     const e = engagement === undefined ? {} : { engagement: Math.round(engagement * 10) / 10 }
     if (seg.kind === 'line') {
@@ -290,7 +295,17 @@ export class MoveBuilder {
     for (let k = 1; k <= n; k++) {
       const [x, y] = segPoint(seg, k / n)
       const to: Vec3 = [x, y, z0 + ((z1 - z0) * k) / n]
-      this.push({ kind: 'arc', to, center: seg.center, cw: seg.sweep < 0, feed, role, ...e }, to)
+      const m: Move = {
+        kind: 'arc',
+        to,
+        center: seg.center,
+        cw: seg.sweep < 0,
+        feed,
+        role,
+        ...e,
+      }
+      if (slowed) this.slowed.set(m, full)
+      this.push(m, to)
     }
   }
 
@@ -307,11 +322,13 @@ export class MoveBuilder {
     this.push(m, [m.at[0], m.at[1], m.retract])
   }
 
-  /** Passes with at least one move. */
+  /** Passes with at least one move; the roughing arcs at shallow turns at the full feed (DF700). */
   build(): Pass[] {
     return this.passes
       .filter((p) => p.moves.length > 0)
-      .map(({ kind, moves, limit }) => {
+      .map(({ kind, moves: made, limit }) => {
+        const moves =
+          this.arcs === undefined ? made : unslowShallowTurns(made, this.slowed, this.arcs.diameter)
         const engagement = limit === undefined ? undefined : passEngagement(moves, limit)
         return engagement === undefined ? { kind, moves } : { kind, moves, engagement }
       })
