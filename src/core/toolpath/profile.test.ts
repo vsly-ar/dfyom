@@ -432,6 +432,43 @@ describe('generateProfile', () => {
     for (let i = 1; i < inside.length; i++) expect(inside[i]!).toBeGreaterThan(inside[i - 1]!)
   })
 
+  it('a level that ends in a sharp corner links to the next ring without cutting the part (DF706)', () => {
+    // the ramp's length decides where a lap ends: the sweep puts it all along the corner arcs. With
+    // two rings the second one is the part side, so a chord across the corner would cut the part.
+    const op = profile(
+      { kind: 'rectangle', length: 40, width: 24, cornerRadius: 0 },
+      'outside',
+      8.5,
+      {
+        count: 0,
+        width: 1,
+        thickness: 1,
+      },
+    )
+    const tool = endMill(6)
+    const base = profileInput(stock, op, tool)
+    let corners = 0
+    for (let k = 0; k < 60; k++) {
+      const rampAngle = 2 + k * 0.05
+      const tp = generateProfile({
+        ...base,
+        cutting: { ...base.cutting, stepdown: 2 },
+        strategy: { ...base.strategy, entry: 'ramp', rampAngle, finishAllowance: 0.2 },
+      }).unwrap()
+      let least = Infinity
+      for (const s of steps({ ...tp, passes: tp.passes.filter((p) => p.kind === 'rough') })) {
+        if (s.move.kind === 'rapid' || s.move.to[2] > -1e-9) continue
+        for (const p of samples(s, 0.05))
+          least = Math.min(least, -insideDistance(op.shape.contour, op.shape.center, [p[0], p[1]]))
+        const [x, y] = s.from
+        if (s.move.role === 'link' && Math.abs(x - 30) > 20 && Math.abs(y - 20) > 12) corners++
+      }
+      // the tool's radius and the finishing allowance
+      expect(least, `ramp angle ${rampAngle}`).toBeGreaterThan(3.2 - 1e-3)
+    }
+    expect(corners).toBeGreaterThan(5)
+  })
+
   it('a hole the size of the tool is plunged level by level to full depth', () => {
     for (const [radius, finishAllowance] of [
       [3, 0.2],

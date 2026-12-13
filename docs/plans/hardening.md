@@ -73,7 +73,7 @@ If a finding could hurt the machine, the workpiece or data and the user did not 
 
 ### Intake (user feedback goes here)
 
-**Open items only.** Ids `DF1`, `DF2`, … (next free: **DF705**); severity per [Q54](#questions-for-the-user). A new finding gets a row here; when it is done, the row moves to the [hardening log](hardening-log.md#intake-rows), which holds the full text, links and notes of every row. Stages: [next.md](next.md).
+**Open items only.** Ids `DF1`, `DF2`, … (next free: **DF707**); severity per [Q54](#questions-for-the-user). A new finding gets a row here; when it is done, the row moves to the [hardening log](hardening-log.md#intake-rows), which holds the full text, links and notes of every row. Stages: [next.md](next.md).
 
 | Id                         | What is open                                                                                                                                                                                                                                                                            | State              | Waits on  |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | --------- |

@@ -32,6 +32,7 @@ import {
   type Pose,
 } from './leads'
 import { ringCornerRadius } from './corner-rounding'
+import { ringClosest, ringFrom } from './region-rings'
 import { diskHitsBands, liftOverTabs, tabBands } from './tabs'
 
 /** `steps.step()` before every level and before the finishing pass. */
@@ -254,6 +255,13 @@ export function generateProfile(input: ProfileInput, steps: Steps = noSteps): Ap
     for (const d of distances.slice(1)) {
       let segs = ring(d, paramOf(xy(b.position!)))
       if (segs.length === 0) continue
+      // DF706: a corner arc of the ring belongs to one point of the contour, so `paramOf` finds its
+      // start, not the point nearest to the tool; a straight link there may cut the corner
+      const near = ringClosest(segs, xy(b.position!))
+      const s0 = segPoint(segs[0]!, 0)
+      const away = Math.hypot(s0[0] - b.position![0], s0[1] - b.position![1])
+      if (near !== undefined && near.distance < away - 1e-6)
+        segs = ringFrom(segs, near.index, near.u)
       // DF220 A2: an arc–line–arc blend between the two passes where it fits, else straight
       const pos = b.position!
       const prev = from
