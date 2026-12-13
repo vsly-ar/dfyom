@@ -439,6 +439,8 @@ Every changed golden keeps its geometry: the old program's points are a subseque
 - **Exit criteria.** Bracket 1328.7 → 1299.1 s (−2.2 %), enclosure 3 top 1039.4 → 1034.8, lid 329.8 → 328.6, shapes 2 top 937.7 → 935.9; the others within 0.2 s (short raised stretches gain little under the planner's acceleration).
 - **Measured on the user's aluminium pocket** (`user-alu-pocket.test.ts`): rectangle 2256.4 → 2237.1 s (−0.9 %), region 2549.7 → 2491.4 s (−2.3 %). With offset clearing at 0.4 D the rings are mostly a full stepover, so the gain is small; the large gains come where a pass meets cleared material or air.
 
+**Tiles (hardening DF692).** A tiled operation is generated whole, fed by engagement, then clipped to its tile. Two raises were unsafe there, up to 1.5 times the rated chip: rows beyond the tile's range counted as cut, so their neighbours at the boundary read as light cuts; and the [re-entry](../modes/tiling.md#re-entry-ramp-and-retrace) ramp and retrace, which cut a slot, took the raised feed of the row they enter. Now the grid takes nothing beyond the clip's range (`within`), and a re-entry runs at most at the unraised feed (`clipToolpath`'s `entryFeed`). Test: `plan/tiling-feeds.test.ts` cuts every tile move by move into the simulated stock; no raised move may pass its rated chip.
+
 ## Recommended presets on the plan machine (hardening DF139)
 
 Status: implemented (hardening DF139 A1–A4; accepted by delegation D87, [Q211–Q215](#questions-for-the-user-df139) take their recommendations) · Plan: [hardening DF139](../plans/hardening.md) · Finding: [X3 F5](../research/2026-11-27-x3-agent-rerun.md#f5-s3-feeds-recommended-presets-trip-their-own-checks)

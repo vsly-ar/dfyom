@@ -99,6 +99,19 @@ describe('tile clip', () => {
     }
   })
 
+  it('re-enters no faster than the unraised feed (DF692)', () => {
+    const feeds = (entry?: number) =>
+      clipToolpath(tp(slot), clip(50, undefined), 'clear', undefined, 0, undefined, entry)
+        .passes.flatMap((p) => p.moves)
+        .flatMap((m) => (m.kind === 'line' && m.role !== 'plunge' ? [[m.role, m.feed]] : []))
+    // the row at depth keeps its own feed; its ramp and its retrace take the cap
+    expect(feeds().every(([, f]) => f === 1000)).toBe(true)
+    const capped = feeds(700)
+    expect(capped.filter(([r]) => r === 'ramp').every(([, f]) => f === 700)).toBe(true)
+    expect(capped.filter(([r, f]) => r === 'cut' && f === 700).length).toBeGreaterThan(0)
+    expect(capped.filter(([r, f]) => r === 'cut' && f === 1000)).toHaveLength(2)
+  })
+
   it('ramps back and forth along a short piece, never steeper than 10° (IM10)', () => {
     // a 6 mm range: the second level's 2.5 mm re-entry needs 14 mm of ramp at 10°
     const b = clipToolpath(tp(slot), clip(45, 50), 'clear')

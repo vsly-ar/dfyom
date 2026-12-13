@@ -401,9 +401,10 @@ export interface TrimBox {
 /**
  * Where a trim could find air (the early-out, before any truth is built): the box of the
  * trimmable passes' fed moves in their WCS, grown by `reach` in X/Y and by `AIR_MARGIN_Z` + 1
- * below, open upwards. Undefined: nothing to trim.
+ * below, open upwards. Undefined: nothing to trim. `every`: of all its passes (what an operation
+ * cuts at all, DF691).
  */
-export function trimRegion(tp: Toolpath, reach: number): TrimBox | undefined {
+export function trimRegion(tp: Toolpath, reach: number, every = false): TrimBox | undefined {
   const lo: [number, number, number] = [Infinity, Infinity, Infinity]
   const hi: [number, number] = [-Infinity, -Infinity]
   const add = (x: number, y: number, z: number, r: number) => {
@@ -414,7 +415,7 @@ export function trimRegion(tp: Toolpath, reach: number): TrimBox | undefined {
     lo[2] = Math.min(lo[2], z)
   }
   for (const p of tp.passes) {
-    if (!trimmablePass(p)) continue
+    if (!every && !trimmablePass(p)) continue
     for (const m of p.moves) {
       if (m.kind === 'line') add(m.to[0], m.to[1], m.to[2], reach)
       if (m.kind === 'arc') {

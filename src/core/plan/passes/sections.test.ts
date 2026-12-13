@@ -4,7 +4,7 @@
 // the export names each line's pass (`linePasses`); a setup in the default order exports as before.
 import { describe, expect, it } from 'vitest'
 import { Ok } from '../../../shared/result'
-import { expectOk } from '../../../shared/testing/result'
+import { expectErrCode, expectOk } from '../../../shared/testing/result'
 import { createInProcessWorkers } from '../../commands/jobs'
 import { nodeRegion2d } from '../../geometry/2d/testing/node-wasm'
 import { exportPlan } from '../../post/plan-export'
@@ -342,10 +342,15 @@ describe('a pass order with passes apart, exported (PW7)', () => {
   it('a resume at the walls pass re-enters there; the pass indices stay the full program’s', async () => {
     const { s, svc, planId, pocket } = await plan()
     const full = expectOk(await exportPlan(s.d.doc, planId, svc as never))
-    const r = expectOk(
-      await exportPlan(s.d.doc, planId, svc as never, { resumeFrom: `${pocket}.walls` }),
+    const resumeFrom = `${pocket}.walls`
+    const walls = full.passes.findIndex((p) => p.id === resumeFrom)
+    // the passes before it finished; not known to be (DF691), the walls' approach is refused
+    const earlier = { proven: new Set(full.passes.slice(0, walls).map((p) => p.id)) }
+    const r = expectOk(await exportPlan(s.d.doc, planId, svc as never, { resumeFrom, earlier }))
+    expectErrCode(
+      await exportPlan(s.d.doc, planId, svc as never, { resumeFrom }),
+      'plan.travel.collision',
     )
-    const walls = full.passes.findIndex((p) => p.id === `${pocket}.walls`)
     const first = r.linePasses.findIndex((k) => k >= 0)
     expect(r.linePasses[first]).toBe(walls)
     expect(r.passes.map((p) => [p.id, p.label])).toEqual(full.passes.map((p) => [p.id, p.label]))

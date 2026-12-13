@@ -66,8 +66,19 @@ export const RecordEntrySchema = z.object({
   stoppedBy: z.enum(STOPPED_BY).exactOptional(),
   /** The job that last ran it. */
   jobId: z.string().max(200).exactOptional(),
+  /** Hardening DF691: which cut it was (`cutKeys`), of a plan's operation. */
+  cutKey: z.string().max(100).exactOptional(),
 })
 export type RecordEntry = z.output<typeof RecordEntrySchema>
+
+/** What is proven cut of one operation (hardening DF691): itself, its passes, or both. */
+export const StandsSchema = z.object({
+  operationId: z.string().max(200),
+  /** Which cut it was (`cutKeys`): proven only while the plan has the same. */
+  cutKey: z.string().max(100),
+  ids: z.array(z.string().max(300)).readonly(),
+})
+export type Stands = z.output<typeof StandsSchema>
 
 export const OperationRecordSchema = z.object({
   /** What jobs carry it: the plan, setup and `planHash`, or the file and its SHA-256. */
@@ -80,6 +91,18 @@ export const OperationRecordSchema = z.object({
    */
   programHash: z.string().max(100).exactOptional(),
   operations: z.array(RecordEntrySchema).readonly(),
+  /** DF691: the plan and setup the jobs ran; absent for files. */
+  plan: z.object({ planId: z.string().max(200), setupId: z.string().max(200) }).exactOptional(),
+  /**
+   * Hardening DF691: what was proven cut when the last job started, of this and the earlier
+   * setups (plan operations and passes by id, with their `cutKey`), less what that job cuts
+   * itself; with its own done operations, what the next start may count on (`earlierCuts`).
+   */
+  stands: z.array(StandsSchema).readonly().exactOptional(),
+  /** DF691: the entry (`index`) the last job started inside, past the line it had stopped at. */
+  partial: z.number().int().exactOptional(),
+  /** DF691: the jobs ran on a real machine (a record of the virtual one proves nothing there). */
+  real: z.literal(true).exactOptional(),
 })
 export type OperationRecord = z.output<typeof OperationRecordSchema>
 
@@ -119,7 +142,8 @@ export type RecordFrame =
       /** DF226 RO5: the last origin line before a lead-out ("Stop after"). */
       readonly until?: number | undefined
     }
-  | { readonly kind: 'reentry' }
+  /** DF691 `apart`: the operations an unproven one changed: no line of theirs is the origin's. */
+  | { readonly kind: 'reentry'; readonly apart?: readonly string[] }
 
 /**
  * A file's operations when the job started it at a line (DF129 RC2): each takes the index, label
@@ -190,13 +214,15 @@ function toOrigin(line: number, frame: RecordFrame, p: Placed): number | undefin
   if (frame.kind === 'full') return line
   if (frame.kind === 'lines') return originalLine(line, frame)
   if (p.first === undefined || p.last === undefined) return undefined
+  if (p.op.id !== undefined && frame.apart?.includes(p.op.id) === true) return undefined
   return Math.max(p.first, p.last - (p.op.last - Math.min(line, p.op.last)))
 }
 
 const round3 = (x: number): number => Math.round(x * 1000) / 1000
 
-function entryOf(p: Placed, jobId: string): RecordEntry {
+function entryOf(p: Placed, jobId: string, keys: StartCuts['keys']): RecordEntry {
   const { op } = p
+  const cutKey = op.id === undefined ? undefined : keys?.[op.id]
   return {
     index: p.index,
     ...(op.id === undefined ? {} : { id: op.id }),
@@ -208,6 +234,7 @@ function entryOf(p: Placed, jobId: string): RecordEntry {
     ...(p.first === undefined ? {} : { first: p.first }),
     ...(p.last === undefined ? {} : { last: p.last }),
     jobId,
+    ...(cutKey === undefined ? {} : { cutKey }),
   }
 }
 
@@ -227,6 +254,8 @@ export function startRecord(
   frame: RecordFrame,
   /** DF226 RO5: the origin program's hash as the job knows it (`RunOrigin.programHash`). */
   programHash?: string,
+  /** DF691: what the start counted on (`JobAbout.cuts`), and the kind of connection. */
+  cuts?: StartCuts,
 ): OperationRecord {
   const carried = before?.key === key ? before.operations : []
   // a re-entry streams the post's own program, not the origin: the hash before it stays
@@ -242,13 +271,38 @@ export function startRecord(
         ? { ...e, status: 'skipped' as const, progress: 0 }
         : e,
     )
-  for (const p of placed) operations.push(entryOf(p, jobId))
+  for (const p of placed) operations.push(entryOf(p, jobId, cuts?.keys))
+  const first = placed.reduce<number | undefined>(
+    (a, p) => (a === undefined || p.index < a ? p.index : a),
+    undefined,
+  )
+  // what the job cuts itself is proven by its own statuses, not by what was there before
+  const recut = new Set(placed.flatMap((p) => [p.op.id, p.op.passId]))
+  const stands = (cuts?.stands ?? []).flatMap((s) => {
+    const ids = s.ids.filter((id) => !recut.has(id))
+    return ids.length === 0 ? [] : [{ ...s, ids }]
+  })
   return {
     key,
     jobId,
     ...(hash === undefined ? {} : { programHash: hash }),
     operations: operations.sort(byIndex),
+    ...(cuts?.plan === undefined ? {} : { plan: cuts.plan }),
+    ...(stands.length === 0 ? {} : { stands }),
+    ...(cuts?.partial === true && first !== undefined ? { partial: first } : {}),
+    ...(cuts?.real === true ? { real: true as const } : {}),
   }
+}
+
+/** DF691: what a start counted on, for its record. */
+export interface StartCuts {
+  readonly stands: readonly Stands[]
+  /** The plan's `cutKeys` as streamed, by operation id. */
+  readonly keys?: Readonly<Record<string, string>>
+  readonly plan?: { readonly planId: string; readonly setupId: string }
+  /** It started inside an operation, past the line that one had stopped at. */
+  readonly partial?: boolean
+  readonly real: boolean
 }
 
 /** The job's side of an update: its operations, how they map, its timeline. */

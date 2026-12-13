@@ -26,7 +26,13 @@ import type { Operation } from '../design/operation'
 import { airTrimFlag } from '../plan/flags'
 import { operationEnvelope } from '../plan/holder-stock'
 import type { StockSize } from '../geometry/face'
-import { AIR_MARGIN_XY, removalTouches, trimmablePass, trimRegion } from '../stock/air-trim'
+import {
+  AIR_MARGIN_XY,
+  removalTouches,
+  trimmablePass,
+  trimRegion,
+  type TrimBox,
+} from '../stock/air-trim'
 import { engagementFeedTool } from './engagement-feed'
 import { seedCell, setupsOf } from '../plan/truth-before'
 import { resolveSetupFrame } from './setup-frame'
@@ -167,7 +173,13 @@ export interface PlanUpstream {
  * The upstream of `planId` in `doc`: an operation's earlier inputs come from `planOperationInputs`
  * over the operations up to it (findings of later ones do not reach it).
  */
-export function planUpstream(doc: ProjectDoc, planId: string, port?: Region2dPort): PlanUpstream {
+export function planUpstream(
+  doc: ProjectDoc,
+  planId: string,
+  port?: Region2dPort,
+  /** DF691: operations not known to be cut, left out. */
+  absent?: ReadonlySet<string>,
+): PlanUpstream {
   const where = 'planUpstream'
   const memo = new Map<
     string,
@@ -183,7 +195,11 @@ export function planUpstream(doc: ProjectDoc, planId: string, port?: Region2dPor
           const ids = at < 0 ? order : order.slice(0, at + 1)
           return planOperationInputs(doc, planId, ids, port).map((all) => {
             const k = all.findIndex((i) => i.planOperationId === planOperationId)
-            return { inputs: k < 0 ? all : all.slice(0, k), stamps: asCutStamps(plan, port) }
+            const before = k < 0 ? all : all.slice(0, k)
+            return {
+              inputs: before.filter((i) => absent?.has(i.planOperationId) !== true),
+              stamps: asCutStamps(plan, port),
+            }
           })
         })
         memo.set(planOperationId, got)
@@ -285,6 +301,20 @@ function wcsOf(input: PlanOperationInput, stock: StockSize) {
   ).wcs
 }
 
+/** Whether an earlier operation's cuts can have reached `region` (in `input`'s WCS). */
+function reachTest(input: PlanOperationInput, region: TrimBox): (e: UpstreamEntry) => boolean {
+  const stock = {
+    length: input.stock.length.canonical,
+    width: input.stock.width.canonical,
+    thickness: input.stock.thickness.canonical,
+  }
+  const frame = wcsOf(input, stock)
+  return (e) => {
+    const radius = toolpathTool(e.input.tool, e.input.toolSnapshotId).diameter / 2
+    return removalTouches(e.toolpath, radius, wcsOf(e.input, stock), frame, stock, region)
+  }
+}
+
 /** A through cut: the piece it frees may lie in its kerf (T1's pinning). */
 const freesPieces = (op: Operation): boolean =>
   (op.kind === 'profile' && op.depth.isNone()) ||
@@ -332,6 +362,7 @@ async function airTrimmed(
   const frame = wcsOf(input, stock)
   const region = trimRegion(toolpath, tool.diameter / 2 + AIR_MARGIN_XY + 1)
   if (region === undefined) return Ok(toolpath)
+  const reaches = reachTest(input, region)
   // the early-out (before any truth is built): only the earlier operations whose cuts reach the
   // region are swept (leaving one out only leaves material: less air, never more); none and no
   // stamp, nothing to trim
@@ -340,10 +371,8 @@ async function airTrimmed(
   for (const e of inputs) {
     const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
     if (tp.isErr()) return passedOn(tp.unwrapErr()) ? tp : Ok(toolpath)
-    const t = tp.unwrap().toolpath
-    const r = toolpathTool(e.tool, e.toolSnapshotId).diameter / 2
-    if (removalTouches(t, r, wcsOf(e, stock), frame, stock, region))
-      earlier.push({ input: e, toolpath: t })
+    const entry = { input: e, toolpath: tp.unwrap().toolpath }
+    if (reaches(entry)) earlier.push(entry)
   }
   if (earlier.length === 0 && stamps.length === 0) return Ok(toolpath)
   const first = (request.kind === 'group' ? request.parts[0] : request)?.inputs[0]
@@ -444,7 +473,7 @@ export async function ensureToolpath(
   let view: string | undefined
   // SM-10c: on a tilted setup the seed is not read (its field is a face frame's): the pass is cut
   // from its assumed rest (P3), as before SM-8
-  if (readsTruth(req) && input.setup.tilt === undefined) {
+  if (seeds(input, req)) {
     const got = await seeded(cache, workers, input, req, ctl, region2d, upstream)
     if (got.isErr() && passedOn(got.unwrapErr())) return got
     if (got.isOk()) {
@@ -656,3 +685,113 @@ export const toolpathGet = defineQuery({
     })
   },
 })
+
+/** What comes before an operation in its plan (hardening DF691). */
+export interface ReadsBefore {
+  /** Earlier plan operations (every setup) not marked as already cut. */
+  readonly earlier: readonly string[]
+  /** Those of them that cut anywhere in the operation's own region. */
+  readonly meets: readonly string[]
+  /** The served toolpath's links or passes were made from the truth (SM-13, SM-8). */
+  readonly fromTruth: boolean
+}
+
+/**
+ * What the served `toolpath` of `input` may have been made after (DF691); `meets` by the same test
+ * as the trim's early-out (`removalTouches`).
+ * Doc: docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691
+ */
+export async function readsBefore(
+  cache: ToolpathCache,
+  workers: WorkerPort,
+  input: PlanOperationInput,
+  toolpath: Toolpath,
+  ctl: WorkerControl,
+  region2d: Region2dPort | undefined,
+  upstream: PlanUpstream,
+): AsyncAppResult<ReadsBefore> {
+  const before = upstream.before(input.planOperationId)
+  if (before.isErr()) return before
+  const inputs = before.unwrap().inputs.filter((e) => e.cut !== true)
+  const earlier = inputs.map((e) => e.planOperationId)
+  if (inputs.length === 0) return Ok({ earlier, meets: [], fromTruth: false })
+  const request = toGeneratorInputs(input, region2d)
+  if (request.isErr()) return request
+  const fromTruth = toolpath.trimmed !== undefined || seeds(input, request.unwrap())
+  const reach = toolpathTool(input.tool, input.toolSnapshotId).diameter / 2 + AIR_MARGIN_XY + 1
+  const region = trimRegion(toolpath, reach, true)
+  // nothing cut: the earlier operations may have left it nothing (a tile's: it has no part there)
+  if (region === undefined)
+    return Ok({ earlier, meets: input.tileClip === undefined ? earlier : [], fromTruth })
+  const reaches = reachTest(input, region)
+  const meets: string[] = []
+  for (const e of inputs) {
+    const tp = await ensureToolpath(cache, workers, e, ctl, region2d, upstream)
+    if (tp.isErr()) return tp
+    if (reaches({ input: e, toolpath: tp.unwrap().toolpath })) meets.push(e.planOperationId)
+  }
+  return Ok({ earlier, meets, fromTruth })
+}
+
+/** Whether `ensureToolpath` seeds the request from the truth (SM-8; not on a tilted setup). */
+const seeds = (input: PlanOperationInput, request: GeneratorRequest): boolean =>
+  readsTruth(request) && input.setup.tilt === undefined
+
+/** What an input says of the cuts before it (`planOperationInputs`' claims). */
+const claimsOf = (i: PlanOperationInput): string =>
+  hashJson({
+    material: i.material,
+    materials: i.materials === undefined ? undefined : [...i.materials],
+    planeFaced: i.planeFaced,
+    restAfter: i.restAfter,
+    instances: i.instances === undefined ? undefined : [...i.instances],
+  })
+
+/**
+ * DF691: `input` as its plan would cut it without the operations `absent` (not known to be cut),
+ * with the upstream to generate it by: the claims of `planOperationInputs`, the truths (SM-10h,
+ * DF280), the seed (SM-8) and the trim (SM-13) all count the other operations only. Undefined when
+ * the served toolpath counts on none of them; `truth`: it was made from the truth after one of them
+ * (fast links, levels), not only from their claims (start height, rest). Whatever else ever takes something from the cuts
+ * before an operation must go through its input or its upstream, so that this covers it.
+ * Err `plan.check` (rule `earlierUnfinished`) for a bevel's finishing pass without its roughing:
+ * it has no other way to be cut.
+ */
+export function withoutCutsOf(
+  doc: ProjectDoc,
+  input: PlanOperationInput,
+  reads: ReadsBefore,
+  absent: ReadonlySet<string>,
+  region2d: Region2dPort | undefined,
+): AppResult<{ input: PlanOperationInput; upstream: PlanUpstream; truth: boolean } | undefined> {
+  const where = 'withoutCutsOf'
+  if (absent.size === 0) return Ok(undefined)
+  if (input.bevelRough?.role === 'finish' && absent.has(`${input.planOperationId}_rough`))
+    return fail('plan.check', 'its roughing is not known to be finished: start at the roughing', {
+      where,
+      data: { planOperationId: input.planOperationId },
+      issues: [
+        {
+          path: [input.planOperationId],
+          rule: 'earlierUnfinished',
+          message: 'its roughing is not known to be finished',
+        },
+      ],
+    })
+  return planOperationInputs(doc, input.planId, [input.planOperationId], region2d, absent).map(
+    (got) => {
+      const own = got[0]!
+      // a tilted setup's start and a sloped floor's levels come from the truth itself
+      const levels = input.setup.tilt !== undefined || mayReadSlopeTruth(input)
+      const claims = levels || claimsOf(own) !== claimsOf(input)
+      const truth = levels || (reads.fromTruth && reads.meets.some((id) => absent.has(id)))
+      if (!claims && !truth) return undefined
+      return {
+        // the same claims: the cached generation, only trimmed by what is proven
+        input: claims ? own : { ...own, generationHash: input.generationHash },
+        upstream: planUpstream(doc, input.planId, region2d, absent),
+        truth,
+      }
+    },
+  )
+}

@@ -46,6 +46,8 @@ export const APPROACH_MARGIN = 0.5
 export const ENGAGEMENT_VOLUME = 0.5
 /** The check reads the field this far inside the tool's radius (mm; two field cells). */
 export const FOOTPRINT_INSET = 2 * STOCK_CELL
+/** DF691: how much deeper than planned a cut may read on the field (mm; its cells). */
+const DEPTH_SLACK = 0.2
 /** Float and field slack (mm). */
 const SLACK = 0.05
 /**
@@ -61,6 +63,8 @@ export interface MaterialOperation {
   readonly toolpath: Toolpath
   /** Already cut (DF135) or not in the program: it lowers the field, it is not checked. */
   readonly skip?: boolean
+  /** DF691: measure its `deepest`. */
+  readonly measure?: boolean
 }
 
 export interface MaterialHit {
@@ -97,6 +101,46 @@ export interface MaterialCheck {
   readonly hits: readonly MaterialHit[]
   /** TV-2: one per operation at most. */
   readonly engagements: readonly MaterialEngagement[]
+  /**
+   * DF691: per operation measured, the most material over the tip on its fed moves (mm; drilling
+   * cycles left out), read `FOOTPRINT_INSET` (at most half the radius) inside the tool, in the
+   * field as it was a little more than the tool's radius of path before (`LaggingField`): the
+   * tool's edge alone meets new material. A
+   * finishing pass is read at the tool's axis: it takes the stock left on a wall and in a corner
+   * at full depth as planned, and cuts a slot only where nothing was roughed.
+   */
+  readonly deepest?: ReadonlyMap<number, CutDepths>
+}
+
+/** DF691: how deep an operation cuts: at most, and by move (`moveKey`). */
+export interface CutDepths {
+  readonly max: number
+  readonly moves: ReadonlyMap<string, number>
+}
+
+/** A fed move by what it does and where it ends: the same in two programs of one toolpath. */
+const moveKey = (m: Move): string =>
+  `${roleOf(m)} ${moveEnd(m)
+    .map((v) => v.toFixed(3))
+    .join(' ')}`
+
+/**
+ * DF691: the deepest cut of `now` that goes deeper than in `planned`, with its limit; undefined:
+ * none. A move of both goes by its own depth there, so that a deep entry does not hide a level cut
+ * too deep; another one by the planned maximum; none by less than `stepdown`.
+ */
+export function deeperThanPlanned(
+  now: CutDepths | undefined,
+  planned: CutDepths | undefined,
+  stepdown: number,
+): { readonly depth: number; readonly limit: number } | undefined {
+  let worst: { depth: number; limit: number } | undefined
+  for (const [key, depth] of now?.moves ?? []) {
+    const limit = Math.max(stepdown, planned?.moves.get(key) ?? planned?.max ?? 0)
+    if (depth > limit * 1.1 + DEPTH_SLACK && (worst === undefined || depth > worst.depth))
+      worst = { depth, limit }
+  }
+  return worst
 }
 
 /** TV-1's class: every rapid (G0) whatever its role, and every move whose role is `nonCutting`. */
@@ -383,10 +427,13 @@ export function materialCheck(
 ): AppResult<MaterialCheck> {
   const hits: MaterialHit[] = []
   const engagements: MaterialEngagement[] = []
+  const deepest = new Map<number, { max: number; moves: Map<string, number> }>()
+  const behind = ops.some((o) => o.measure === true) ? new LaggingField(f.copy()) : undefined
   for (const [index, op] of ops.entries()) {
     const moves = flat(op.toolpath)
     if (op.skip === true) {
       f.cut(op.tool, undefined, moves, -Infinity)
+      behind?.skip(op.tool, moves)
       continue
     }
     const probe = travelProbe(op.tool)
@@ -402,6 +449,11 @@ export function materialCheck(
     let cutting: MaterialHit | undefined
     let engaged: MaterialEngagement | undefined
     let at: Vec3 | undefined
+    const finishing = new Set(
+      op.measure === true
+        ? op.toolpath.passes.filter((p) => p.kind !== 'rough').flatMap((p) => p.moves)
+        : [],
+    )
     for (const m of moves) {
       const role = roleOf(m)
       const rapid = m.kind === 'rapid'
@@ -413,6 +465,27 @@ export function materialCheck(
         at = m.to
         continue
       }
+      if (op.measure === true && m.kind !== 'drill') {
+        const pieces: Parameters<typeof feedPieces>[2] = []
+        feedPieces(at, m, pieces)
+        const r = op.tool.diameter / 2
+        let deep = 0
+        for (const p of pieces) {
+          const top = highest(
+            behind!.field,
+            [p.ax, p.ay, p.zMin],
+            [p.bx, p.by, p.zMin],
+            finishing.has(m) ? STOCK_CELL : r - Math.min(FOOTPRINT_INSET, r / 2),
+          )
+          deep = Math.max(deep, top - p.zMin)
+        }
+        const key = moveKey(m)
+        const own = deepest.get(index) ?? { max: 0, moves: new Map<string, number>() }
+        own.max = Math.max(own.max, deep)
+        own.moves.set(key, Math.max(own.moves.get(key) ?? 0, deep))
+        deepest.set(index, own)
+      }
+      behind?.cut(op.tool, at, m)
       if (cutting === undefined && Number.isFinite(height)) {
         const pieces: Parameters<typeof feedPieces>[2] = []
         feedPieces(at, m, pieces)
@@ -448,7 +521,35 @@ export function materialCheck(
     if (cutting !== undefined) hits.push(cutting)
     if (engaged !== undefined) engagements.push(engaged)
   }
-  return Ok({ hits, engagements })
+  return Ok({ hits, engagements, ...(deepest.size === 0 ? {} : { deepest }) })
+}
+
+/**
+ * A field cut behind the tool by its radius and `FOOTPRINT_INSET` of path, so that what its axis
+ * comes to is still there (`MaterialCheck.deepest`).
+ */
+class LaggingField {
+  private queue: { tool: ToolpathTool; from: Vec3 | undefined; move: Move; length: number }[] = []
+  constructor(readonly field: StockHeights) {}
+
+  cut(tool: ToolpathTool, from: Vec3 | undefined, move: Move): void {
+    const to = moveEnd(move)
+    const lag = tool.diameter / 2 + FOOTPRINT_INSET
+    const length = from === undefined ? 0 : Math.hypot(to[0] - from[0], to[1] - from[1])
+    this.queue.push({ tool, from, move, length })
+    let after = this.queue.reduce((s, q) => s + q.length, 0)
+    while (this.queue.length > 0 && (after -= this.queue[0]!.length) >= lag) this.next()
+  }
+
+  skip(tool: ToolpathTool, moves: readonly Move[]): void {
+    while (this.queue.length > 0) this.next()
+    this.field.cut(tool, undefined, moves, -Infinity)
+  }
+
+  private next(): void {
+    const q = this.queue.shift()!
+    this.field.cut(q.tool, q.from, [q.move], -Infinity)
+  }
 }
 
 /**

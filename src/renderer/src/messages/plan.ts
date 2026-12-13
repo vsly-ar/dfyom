@@ -2428,6 +2428,7 @@ export const FINDING_TITLES: Readonly<
     default: 'Tool check failed',
     rules: {
       toolType: 'Wrong tool type',
+      earlierUnfinished: 'Earlier operation not finished',
       stickoutRange: 'Stickout out of range',
       fluteLength: 'Flutes too short',
       cornerRadius: 'Tool radius above a corner',
