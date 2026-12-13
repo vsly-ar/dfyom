@@ -123,7 +123,7 @@ Taken for this draft, to confirm with it:
 1. DF699 becomes "profile levels stay down"; speeding up fed approaches is dropped.
 2. Proof by construction (the same operation cut it one level above), not by the stock model: the case that matters needs no more, and it cannot be wrong about an earlier operation, zero or blank.
 3. No move gets a higher feed than today. The low entry is a rapid, not a fed move at the maximum feed, because every rapid is checked against material at export and on the virtual machine.
-4. DF698 is closed as measured, like DF400.
+4. DF698 is closed as measured, like DF400 (2026-12-13).
 
 ## Open questions
 
