@@ -45,7 +45,7 @@ import type { TiltTruth } from '../toolpath/tilt'
 import type { SlopeTruth } from '../toolpath/slope-truth'
 import { setupTilt } from './setup-frame'
 import { loadPlan, setupOf, type LoadedPlan } from './plan'
-import { planMaterialBands, planThroughDepths } from './through'
+import { planMaterialBands, planThroughDepths, withoutCuts } from './through'
 import type { MaterialBand, MaterialCover } from '../geometry/through-depth'
 import { airTrimFlag } from './flags'
 import { hashJson } from './snapshot'
@@ -387,6 +387,12 @@ export function planOperationInputs(
   planId: string,
   planOperationIds?: readonly string[],
   port?: Region2dPort,
+  /**
+   * DF691: earlier plan operations that are not known to be cut: the inputs are those of the plan
+   * without their cuts (the material bands, a roughing's rest, a faced plane); through depths stay
+   * (they only end a cut sooner). Their hashes are their own.
+   */
+  absent: ReadonlySet<string> = new Set(),
 ): AppResult<PlanOperationInput[]> {
   const where = 'planOperationInputs'
   const loaded = loadPlan(doc, planId, where)
@@ -404,6 +410,14 @@ export function planOperationInputs(
     (f) => f.severity === 'error' && refuses(plan, f, wanted),
   )
   if (errors.length > 0) return findingsError(plan, errors, where)
+  // another tile's copy of an operation says nothing about the cut in this one's tile
+  const notCut = new Set(
+    plan.setups
+      .filter((s) => s.tile === undefined || s.operations.some((o) => asked(o.id)))
+      .flatMap((s) => s.operations.flatMap((o) => (absent.has(o.id) ? o.designOperationIds : []))),
+  )
+  const before = notCut.size === 0 ? plan : withoutCuts(plan, notCut)
+  const absentKey = absent.size === 0 ? undefined : [...absent].sort()
   const length = (dto: Parameters<typeof Quantity.fromDTO>[0]) =>
     Quantity.fromDTO(dto).mapOr(0, (q) => q.canonical)
   const out: PlanOperationInput[] = []
@@ -472,6 +486,7 @@ export function planOperationInputs(
     if (own.plane !== undefined)
       for (const id of op.designOperationIds) {
         const o = byId.get(id)
+        if (notCut.has(id)) continue
         if (o?.kind === 'facing' && surfacePlane(o.on, byId, plan.part.planes) === own.plane)
           faced.set(own.plane, Math.max(faced.get(own.plane) ?? 0, o.depth.canonical))
       }
@@ -499,10 +514,13 @@ export function planOperationInputs(
     previous = op.id
     if (!wanted(op.id)) return
     const e = evaluateOperation(plan, op)
-    const served = (generationHash: string) => ({
-      generationHash,
-      inputHash: trimmedKind(e.kind) ? hashJson({ generationHash, truth }) : generationHash,
-    })
+    const served = (key: string) => {
+      const generationHash = absentKey === undefined ? key : hashJson({ key, absent: absentKey })
+      return {
+        generationHash,
+        inputHash: trimmedKind(e.kind) ? hashJson({ generationHash, truth }) : generationHash,
+      }
+    }
     // SM-10c: the axis analyses (through depths, material bands) leave a plane's operations out
     const tilted = setup.tilt !== undefined
     const through = tilted ? new Map<string, number>() : planThroughDepths(plan, port)
@@ -517,13 +535,13 @@ export function planOperationInputs(
     const material =
       !tilted &&
       (e.kind === 'facing' || e.kind === 'pocket' || e.kind === 'profile' || e.kind === 'line')
-        ? planMaterialBands(plan, port).get(e.ops[0]?.id ?? '')
+        ? planMaterialBands(before, port).get(e.ops[0]?.id ?? '')
         : undefined
     const materials = new Map<string, MaterialBand>()
     // per hole, and per chamfer (a recut chamfer's bevel already cut: DF135 C4 follow-up)
     if (!tilted && (e.kind === 'drilling' || e.kind === 'chamfer'))
       for (const o of e.ops) {
-        const m = planMaterialBands(plan, port).get(o.id)
+        const m = planMaterialBands(before, port).get(o.id)
         if (m !== undefined) materials.set(o.id, m)
       }
     // AC7b: an adaptive through outside roughing profile widens its slot into the offcut, kept
@@ -557,7 +575,7 @@ export function planOperationInputs(
             e.strategy.kind === 'chamfer' ? e.strategy.cutDepth : undefined,
           )
     const rests = e.kind === 'pocket' || e.kind === 'profile'
-    const restAfter = rests ? roughingBefore(plan, e.ops[0], index) : undefined
+    const restAfter = rests ? roughingBefore(plan, e.ops[0], index, notCut) : undefined
     // DF122: a roughing pocket or profile (R4) leaves its margins: the wall as its finishing
     // allowance
     const leave = rests ? roughingLeave(plan, e.ops[0]) : undefined
@@ -571,8 +589,8 @@ export function planOperationInputs(
       e.ops.length > 1 && SINGLE_KINDS.has(e.kind)
         ? new Map(
             e.ops.map((o): [string, InstanceInput] => {
-              const band = planMaterialBands(plan, port).get(o.id)
-              const after = rests ? roughingBefore(plan, o, index) : undefined
+              const band = planMaterialBands(before, port).get(o.id)
+              const after = rests ? roughingBefore(plan, o, index, notCut) : undefined
               const floor = rests ? roughingLeave(plan, o)?.floor : undefined
               return [
                 o.id,
@@ -681,9 +699,10 @@ function roughingBefore(
   plan: LoadedPlan,
   op: Operation | undefined,
   index: number,
+  notCut: ReadonlySet<string>,
 ): RoughingReach | undefined {
   const id = op === undefined ? undefined : roughingIdOf(op)
-  if (id === undefined) return undefined
+  if (id === undefined || notCut.has(id)) return undefined
   const at = plan.operations.findIndex((p) => p.designOperationIds.includes(id))
   if (at < 0 || at >= index) return undefined
   const e = evaluateOperation(plan, plan.operations[at]!)

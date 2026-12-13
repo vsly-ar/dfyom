@@ -78,7 +78,12 @@ interface LinksRow {
 const list = (s: PlanSetup, planId: string) =>
   s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[]; links: LinksRow[] }
 
-async function exported(s: PlanSetup, planId: string, resumeFrom?: string) {
+async function exported(
+  s: PlanSetup,
+  planId: string,
+  resumeFrom?: string,
+  proven: readonly string[] = [],
+) {
   return expectOk(
     await exportPlan(
       s.d.doc,
@@ -88,7 +93,7 @@ async function exported(s: PlanSetup, planId: string, resumeFrom?: string) {
         toolpaths: createToolpathCache(),
         region2d,
       },
-      resumeFrom === undefined ? {} : { resumeFrom },
+      resumeFrom === undefined ? {} : { resumeFrom, earlier: { proven: new Set(proven) } },
     ),
   )
 }
@@ -271,12 +276,13 @@ describe('export with minimum retraction', () => {
   it('a section resume starts its operation as generated, from the clearance height (M5)', async () => {
     const { s, planId, setupId } = await onePlan()
     await s.run('plan.setup.update', { planId, setupId, clampHeight: '0' })
-    const second = s.plan(planId).setups[0]!.operations[2]!.id
-    const resumed = await exported(s, planId, second)
+    const [first, next, second] = s.plan(planId).setups[0]!.operations.map((o) => o.id)
+    const done = [first!, next!]
+    const resumed = await exported(s, planId, second, done)
     // one link left (none: the resumed operation is the last), nothing lowered
     expect(resumed.lowLinks).toBe(0)
     await s.run('plan.setup.update', { planId, setupId, retraction: 'full' })
-    const full = await exported(s, planId, second)
+    const full = await exported(s, planId, second, done)
     // the same program but for the header's clamp line
     const body = (t: string) => t.slice(t.indexOf('G90'))
     expect(body(resumed.text)).toBe(body(full.text))

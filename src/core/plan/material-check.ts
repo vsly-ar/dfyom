@@ -440,6 +440,7 @@ function checkSetup(
   generated: readonly Toolpath[],
   before: readonly Before[],
   claims: SetupClaims | undefined,
+  measure = false,
 ): AppResult<MaterialCheck> {
   const first = all[0]
   if (first === undefined) return Ok(EMPTY)
@@ -454,6 +455,7 @@ function checkSetup(
       tool: toolpathTool(input.tool, input.toolSnapshotId),
       toolpath: path ?? generated[i]!,
       ...(path === undefined || recut[i] === true ? { skip: true } : {}),
+      ...(measure ? { measure: true } : {}),
     }
   })
   // SM-10c: a tilted setup's field covers its footprint, its top the tilted stock box; SM-10h: no
@@ -562,9 +564,12 @@ export function setupMaterialCheck(
   generated: readonly Toolpath[],
   before: readonly Before[] | undefined,
   port?: Region2dPort,
+  /** DF691: with each operation's deepest cut (`MaterialCheck.deepest`). */
+  measure = false,
 ): AppResult<MaterialCheck> {
   if (all.length === 0 || before === undefined) return Ok(EMPTY)
-  return checkSetup(plan, all, paths, generated, before, setupClaims(plan, all[0]!.setup, port))
+  const claims = setupClaims(plan, all[0]!.setup, port)
+  return checkSetup(plan, all, paths, generated, before, claims, measure)
 }
 
 // ── Plan findings ─────────────────────────────────────────────────────────────────────────

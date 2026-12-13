@@ -17,7 +17,7 @@ import { loadPlan, type LoadedPlan } from '../plan/plan'
 import { setupAlignment, setupAlignmentErrors } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { SetupHeader } from './program'
-import { aidName, planOpLabel, positionComment } from '../plan/labels'
+import { aidName, planOpLabel, positionComment, UNKNOWN_OPERATION } from '../plan/labels'
 import { setupHeader, setupTiltLines } from '../plan/setup-header'
 import { setupFixtureHeight } from '../plan/posed-size'
 import { placementZero } from '../plan/tiling'
@@ -29,12 +29,12 @@ import type { ProjectDoc } from '../project/document'
 import type { PartDTO } from '../design/part.dto'
 import {
   cacheOf,
-  ensureGeneration,
   ensureToolpath,
   inputOverreach,
   planUpstream,
   readsBefore,
   type ReadsBefore,
+  withoutCutsOf,
 } from '../toolpath/generate'
 import { NOTHING_PROVEN, sectionProven, type EarlierCuts } from '../plan/earlier-cuts'
 import type { Vec3 } from '../toolpath/model'
@@ -348,8 +348,8 @@ export async function exportPlan(
     reachesOps.push(inputOverreach(input, toolpath))
     generatedOps.push({ toolpath, ids, label })
   }
-  // DF691: what each operation's toolpath counts on, and which of it is cut before it: by this
-  // program, or proven; else the operation as generated without the cuts before it
+  // DF691: an operation counts on an earlier one only when this program cuts it first or it is
+  // proven; else it is generated as the plan would cut it without that one (`withoutCutsOf`)
   const sections = machiningSections(setup, resumePass?.id).filter((x) =>
     ops.some((o) => o.planOperationId === x.planOperationId),
   )
@@ -386,28 +386,36 @@ export async function exportPlan(
     reads.push(got.unwrap())
     const first = order.first(input.planOperationId, startSection)
     if (input.cut === true || first === undefined) continue
-    const missing = got
-      .unwrap()
-      .relies.some((id) => !order.cutBefore(id, first, startSection, earlier, inOrder))
-    if (!missing) continue
-    const own = await ensureGeneration(
+    const own = withoutCutsOf(
+      doc,
+      input,
+      got.unwrap(),
+      new Set(
+        got
+          .unwrap()
+          .earlier.filter((id) => !order.cutBefore(id, first, startSection, earlier, inOrder)),
+      ),
+      services.region2d,
+    )
+    const at = { planId, planOperationId: input.planOperationId }
+    if (own.isErr()) return Err(own.unwrapErr().withContext(where, at))
+    const other = own.unwrap()
+    if (other === undefined) continue
+    const tp = await ensureToolpath(
       cache.unwrap(),
       services.workers,
-      input,
+      other.input,
       quiet,
       services.region2d,
-      upstream,
+      other.upstream,
     )
-    if (own.isErr())
-      return Err(
-        own.unwrapErr().withContext(where, { planId, planOperationId: input.planOperationId }),
-      )
+    if (tp.isErr()) return Err(tp.unwrapErr().withContext(where, at))
+    // the plan still shows the operation's served toolpath
+    cache.unwrap().remember(planId, input.planOperationId, input.inputHash)
     exchanged = true
-    // the links' cache goes by the hash: this toolpath's own
-    ops[i] = { ...input, inputHash: own.unwrap().hash }
-    generatedOps[i] = { ...generatedOps[i]!, toolpath: own.unwrap().toolpath }
-    reachesOps[i] = inputOverreach(input, own.unwrap().toolpath)
-    reads[i] = { ...got.unwrap(), relies: [] }
+    ops[i] = other.input
+    generatedOps[i] = { ...generatedOps[i]!, toolpath: tp.unwrap().toolpath }
+    reachesOps[i] = inputOverreach(other.input, tp.unwrap().toolpath)
   }
   // PW7: the program is cut in sections, consecutive passes of one operation in the setup's pass
   // order; an operation whose passes are together is one section, its whole toolpath
@@ -465,7 +473,7 @@ export async function exportPlan(
   const notFinished =
     standing.length === 0
       ? ''
-      : ` (not known to be finished: ${[...new Set(standing.map((i) => generated[i]!.label))].join(', ')})`
+      : ` where ${unfinishedAdvice(standing.map((i) => generated[i]!.label))}`
   const linkHits = links.collisions.filter((c) => c.travel === undefined)
   if (linkHits.length > 0)
     return fail(
@@ -542,6 +550,67 @@ export async function exportPlan(
     hits: found.hits.map((h) => ({ ...h, index: there[h.index]! })),
     engagements: found.engagements.map((g) => ({ ...g, index: there[g.index]! })),
   }
+  // DF691: whatever an unproven operation was to clear, no cut goes deeper for it than planned:
+  // than the operation goes in the full program, or than its stepdown
+  const label = (id: string): string => {
+    const o = plan.setups.flatMap((x) => x.operations).find((x) => x.id === id)
+    return o === undefined
+      ? UNKNOWN_OPERATION
+      : planOpLabel(part, { ...o, ...aidName(plan.dto, id) })
+  }
+  const deepest = (
+    u: Pick<MachiningUnits, 'all' | 'generated'>,
+    k: readonly number[],
+    over: typeof links,
+  ): AppResult<ReadonlyMap<number, number>> =>
+    setupMaterialCheck(
+      plan,
+      k.map((i) => u.all[i]!),
+      k.map((i) =>
+        u.all[i]!.cut === true ? undefined : (over.toolpaths.get(i) ?? u.generated[i]!.toolpath),
+      ),
+      k.map((i) => u.generated[i]!.toolpath),
+      before,
+      services.region2d,
+      true,
+    ).map((c) => new Map([...(c.deepest ?? [])].map(([n, d]) => [k[n]!, d])))
+  const tooDeep = (
+    among: readonly number[],
+    stands: readonly number[],
+    over: typeof links,
+  ): AppResult<void> => {
+    if (stands.length === 0) return Ok(undefined)
+    const full = deepest(origin, every, linksOver(every, 0, origin))
+    if (full.isErr()) return full
+    const now = deepest(
+      units,
+      every.filter((i) => !stands.includes(i)),
+      over,
+    )
+    if (now.isErr()) return now
+    for (const i of among) {
+      const depth = now.unwrap().get(i) ?? 0
+      const limit = Math.max(full.unwrap().get(i) ?? 0, stepdownOf(all[i]!))
+      if (depth <= limit * 1.1 + DEPTH_SLACK) continue
+      const names = stands.map((k) => label(all[k]!.planOperationId))
+      const mm = (v: number) => Math.round(v * 10) / 10
+      const message = `${generated[i]!.label} would cut ${mm(depth)} mm deep (planned ${mm(limit)} mm) where ${unfinishedAdvice(names)}`
+      return fail('plan.check', message, {
+        where,
+        data: { planId, setupId: setup.id },
+        issues: [
+          {
+            path: [all[i]!.planOperationId, 'cut'],
+            rule: 'earlierUnfinished',
+            message,
+            params: { depth: mm(depth), planned: mm(limit), after: [...new Set(names)].join(', ') },
+          },
+        ],
+      })
+    }
+    return Ok(undefined)
+  }
+  const deep = tooDeep([...inProgramSet], standing, links)
   const blocked = [...stuck, ...material.hits]
   // a travel hit first: the code says what kind of move (plan.travel.collision, else plan.check)
   const firstMaterial =
@@ -561,6 +630,7 @@ export async function exportPlan(
         })),
       },
     )
+  if (deep.isErr()) return Err(deep.unwrapErr().withContext(where, { planId }))
   // SM-9: the nut, body and a wider shank of the program's operations against the stock as cut
   // (the earlier setups of the face, what runs cut, the program's own moves in order); without
   // the earlier setups (one cannot be generated) the truth starts at the stock top (only more hits)
@@ -597,8 +667,6 @@ export async function exportPlan(
     engagementFinding(setup.id, all[g.index]!.planOperationId, g),
   )
   // DF691: an operation whose region an unproven one was to cut first may meet more material
-  const label = (id: string) =>
-    generatedOps[ops.findIndex((o) => o.planOperationId === id)]?.label ?? id
   const overStanding = [...new Set(program.filter((i) => i >= from))].flatMap((i) => {
     const id = all[i]!.planOperationId
     const meets = reads[ops.findIndex((o) => o.planOperationId === id)]?.meets ?? []
@@ -872,10 +940,15 @@ export async function exportPlan(
         for (const [k, x] of ops.entries()) {
           const first = order.first(x.planOperationId, at)
           if (x.cut === true || first === undefined || first > last) continue
-          const on = (reads[k]?.relies ?? []).find(
+          const known = reads[k]
+          if (known === undefined) continue
+          const absent = known.earlier.filter(
             (id) => !order.cutBefore(id, first, whole ? at : at + 1, cuts, inOrder),
           )
-          if (on !== undefined) return refuse(first, label(on))
+          const own = withoutCutsOf(doc, planned.ops[k]!, known, new Set(absent), services.region2d)
+          const on = known.meets.find((id) => absent.includes(id)) ?? absent[0]
+          if (on !== undefined && (own.isErr() || own.unwrap() !== undefined))
+            return refuse(first, label(on))
         }
         // the links and travel from there on, with what is not proven standing
         const stands = every.filter((i) => i < at && !order.proven(i, cuts))
@@ -889,7 +962,12 @@ export async function exportPlan(
           program.filter((k) => k >= at && k <= last),
           at,
         )
-        return i === undefined ? Ok(undefined) : refuse(i, generated[stands[0]!]!.label)
+        if (i !== undefined) return refuse(i, generated[stands[0]!]!.label)
+        return tooDeep(
+          program.filter((k) => k >= at && k <= last),
+          stands,
+          over,
+        )
       },
       setupId: setup.id,
       regenerated,
@@ -902,6 +980,23 @@ export async function exportPlan(
     }))
     .mapErr((e) => e.withContext(where, { planId }))
 }
+
+/** DF691: what is not known to be finished (in program order), and what to do about it. */
+function unfinishedAdvice(labels: readonly string[]): string {
+  const names = [...new Set(labels)]
+  const one = names.length === 1
+  return `${names.join(', ')} ${one ? 'is' : 'are'} not known to be finished: start at ${names[0]}, or mark ${one ? 'it' : 'them'} as already cut`
+}
+
+/** DF691: how much deeper than planned a cut may read on the field (mm; its cells, `SLACK`). */
+const DEPTH_SLACK = 0.2
+
+/** The largest stepdown of an operation's passes (mm; 0: none). */
+const stepdownOf = (input: PlanOperationInput): number =>
+  Math.max(
+    0,
+    ...[input.feeds, ...input.passFeeds].map((f) => f.fields.stepdown.mapOr(0, (v) => v.value)),
+  )
 
 /** The sections of a setup in its machining order, and what is cut before each (DF691). */
 class SectionOrder {

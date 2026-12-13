@@ -43,6 +43,17 @@ const earlier =
 /** The truth before a design operation (SM-7), split as `TruthBefore`; undefined: none. */
 export type PlanTruth = (designOperationId: string) => TruthBefore | undefined
 
+/**
+ * DF691: `plan` with the cuts of `absent` (design operation ids) not made: the bands then count
+ * only the others'. Its own entry in the memo.
+ */
+export const withoutCuts = (plan: LoadedPlan, absent: ReadonlySet<string>): LoadedPlan => {
+  const out = { ...plan }
+  notCut.set(out, absent)
+  return out
+}
+const notCut = new WeakMap<LoadedPlan, ReadonlySet<string>>()
+
 function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: TruthStack): Derived {
   let byPort = memo.get(plan)
   if (byPort === undefined) memo.set(plan, (byPort = new Map()))
@@ -57,6 +68,8 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
     plan.setups.forEach((s, i) => {
       for (const op of s.operations) {
         for (const id of op.designOperationIds) {
+          // without a place it is before nothing
+          if (notCut.get(plan)?.has(id) === true) continue
           setupOf.set(id, i)
           indexOf.set(id, index)
         }

@@ -173,7 +173,13 @@ export interface PlanUpstream {
  * The upstream of `planId` in `doc`: an operation's earlier inputs come from `planOperationInputs`
  * over the operations up to it (findings of later ones do not reach it).
  */
-export function planUpstream(doc: ProjectDoc, planId: string, port?: Region2dPort): PlanUpstream {
+export function planUpstream(
+  doc: ProjectDoc,
+  planId: string,
+  port?: Region2dPort,
+  /** DF691: operations not known to be cut, left out. */
+  absent?: ReadonlySet<string>,
+): PlanUpstream {
   const where = 'planUpstream'
   const memo = new Map<
     string,
@@ -189,7 +195,11 @@ export function planUpstream(doc: ProjectDoc, planId: string, port?: Region2dPor
           const ids = at < 0 ? order : order.slice(0, at + 1)
           return planOperationInputs(doc, planId, ids, port).map((all) => {
             const k = all.findIndex((i) => i.planOperationId === planOperationId)
-            return { inputs: k < 0 ? all : all.slice(0, k), stamps: asCutStamps(plan, port) }
+            const before = k < 0 ? all : all.slice(0, k)
+            return {
+              inputs: before.filter((i) => absent?.has(i.planOperationId) !== true),
+              stamps: asCutStamps(plan, port),
+            }
           })
         })
         memo.set(planOperationId, got)
@@ -676,25 +686,19 @@ export const toolpathGet = defineQuery({
   },
 })
 
-/** What a served toolpath takes from the operations before it (hardening DF691). */
+/** What comes before an operation in its plan (hardening DF691). */
 export interface ReadsBefore {
-  /**
-   * Earlier plan operations (every setup) whose cuts its links or feeds count on: the trimmed
-   * links (SM-13) or the seed of an adaptive pass (SM-8). Right only once they are cut; without
-   * them the operation is cut by `ensureGeneration`. Whatever else is ever taken from the truth
-   * before an operation to change a feed or a link must be reported here too.
-   */
-  readonly relies: readonly string[]
-  /** Earlier plan operations that cut anywhere in the operation's own region. */
+  /** Earlier plan operations (every setup) not marked as already cut. */
+  readonly earlier: readonly string[]
+  /** Those of them that cut anywhere in the operation's own region. */
   readonly meets: readonly string[]
+  /** The served toolpath's links or passes were made from the truth (SM-13, SM-8). */
+  readonly fromTruth: boolean
 }
 
-const NOTHING_BEFORE: ReadsBefore = { relies: [], meets: [] }
-
 /**
- * Which earlier operations the served `toolpath` of `input` was made after (DF691). By the same
- * test as the trim's early-out (`removalTouches`), so an operation left out of `relies` never
- * changed the toolpath.
+ * What the served `toolpath` of `input` may have been made after (DF691); `meets` by the same test
+ * as the trim's early-out (`removalTouches`).
  * Doc: docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691
  */
 export async function readsBefore(
@@ -708,14 +712,17 @@ export async function readsBefore(
 ): AsyncAppResult<ReadsBefore> {
   const before = upstream.before(input.planOperationId)
   if (before.isErr()) return before
-  const { inputs } = before.unwrap()
-  if (inputs.length === 0) return Ok(NOTHING_BEFORE)
-  const reach = toolpathTool(input.tool, input.toolSnapshotId).diameter / 2 + AIR_MARGIN_XY + 1
-  const region = trimRegion(toolpath, reach, true)
-  if (region === undefined) return Ok(NOTHING_BEFORE)
+  const inputs = before.unwrap().inputs.filter((e) => e.cut !== true)
+  const earlier = inputs.map((e) => e.planOperationId)
+  if (inputs.length === 0) return Ok({ earlier, meets: [], fromTruth: false })
   const request = toGeneratorInputs(input, region2d)
   if (request.isErr()) return request
-  const made = toolpath.trimmed !== undefined || seeds(input, request.unwrap())
+  const fromTruth = toolpath.trimmed !== undefined || seeds(input, request.unwrap())
+  const reach = toolpathTool(input.tool, input.toolSnapshotId).diameter / 2 + AIR_MARGIN_XY + 1
+  const region = trimRegion(toolpath, reach, true)
+  // nothing cut: the earlier operations may have left it nothing (a tile's: it has no part there)
+  if (region === undefined)
+    return Ok({ earlier, meets: input.tileClip === undefined ? earlier : [], fromTruth })
   const reaches = reachTest(input, region)
   const meets: string[] = []
   for (const e of inputs) {
@@ -723,40 +730,66 @@ export async function readsBefore(
     if (tp.isErr()) return tp
     if (reaches({ input: e, toolpath: tp.unwrap().toolpath })) meets.push(e.planOperationId)
   }
-  return Ok({ relies: made ? meets : [], meets })
+  return Ok({ earlier, meets, fromTruth })
 }
 
 /** Whether `ensureToolpath` seeds the request from the truth (SM-8; not on a tilted setup). */
 const seeds = (input: PlanOperationInput, request: GeneratorRequest): boolean =>
   readsTruth(request) && input.setup.tilt === undefined
 
+/** What an input says of the cuts before it (`planOperationInputs`' claims). */
+const claimsOf = (i: PlanOperationInput): string =>
+  hashJson({
+    material: i.material,
+    materials: i.materials === undefined ? undefined : [...i.materials],
+    planeFaced: i.planeFaced,
+    restAfter: i.restAfter,
+    instances: i.instances === undefined ? undefined : [...i.instances],
+  })
+
 /**
- * The operation's toolpath without the cuts before it (DF691): not trimmed (SM-13) and not seeded
- * (SM-8, so the rest is P3's, assumed from the roughing tool), under the hash it is cached with.
- * Its feeds know only the operation's own cuts (DF165).
- * Doc: docs/architecture/stock-model.md#air-cut-trimming-sm-13
+ * DF691: `input` as its plan would cut it without the operations `absent` (not known to be cut),
+ * with the upstream to generate it by: the claims of `planOperationInputs`, the truths (SM-10h,
+ * DF280), the seed (SM-8) and the trim (SM-13) all count the other operations only. Undefined when
+ * the served toolpath counts on none of them. Whatever else ever takes something from the cuts
+ * before an operation must go through its input or its upstream, so that this covers it.
+ * Err `plan.check` (rule `earlierUnfinished`) for a bevel's finishing pass without its roughing:
+ * it has no other way to be cut.
  */
-export async function ensureGeneration(
-  cache: ToolpathCache,
-  workers: WorkerPort,
+export function withoutCutsOf(
+  doc: ProjectDoc,
   input: PlanOperationInput,
-  ctl: WorkerControl,
+  reads: ReadsBefore,
+  absent: ReadonlySet<string>,
   region2d: Region2dPort | undefined,
-  upstream: PlanUpstream,
-): AsyncAppResult<{ toolpath: Toolpath; hash: string }> {
-  const truthful = await withTiltTruth(cache, workers, input, ctl, region2d, upstream)
-  if (truthful.isErr()) return truthful
-  const request = toGeneratorInputs(truthful.unwrap(), region2d)
-  if (request.isErr()) return request
-  const req = request.unwrap()
-  const hash = seeds(input, req) ? `${input.generationHash}#unseeded` : input.generationHash
-  const hit = cache.get(hash)
-  if (hit !== undefined) return Ok({ toolpath: hit, hash })
-  const tp = await workers.run(toolpathGenerate, req, ctl)
-  if (tp.isErr()) return tp
-  const toolpath = tagPasses(tp.unwrap(), derivePasses(input), input.strategy.kind)
-  cache.set(input.planId, input.planOperationId, hash, toolpath)
-  // the plan still shows the operation's served toolpath
-  cache.remember(input.planId, input.planOperationId, input.inputHash)
-  return Ok({ toolpath, hash })
+): AppResult<{ input: PlanOperationInput; upstream: PlanUpstream } | undefined> {
+  const where = 'withoutCutsOf'
+  if (absent.size === 0) return Ok(undefined)
+  if (input.bevelRough?.role === 'finish' && absent.has(`${input.planOperationId}_rough`))
+    return fail('plan.check', 'its roughing is not known to be finished: start at the roughing', {
+      where,
+      data: { planOperationId: input.planOperationId },
+      issues: [
+        {
+          path: [input.planOperationId],
+          rule: 'earlierUnfinished',
+          message: 'its roughing is not known to be finished',
+        },
+      ],
+    })
+  return planOperationInputs(doc, input.planId, [input.planOperationId], region2d, absent).map(
+    (got) => {
+      const own = got[0]!
+      // a tilted setup's start and a sloped floor's levels come from the truth itself
+      const levels = input.setup.tilt !== undefined || mayReadSlopeTruth(input)
+      const claims = levels || claimsOf(own) !== claimsOf(input)
+      if (!claims && !(reads.fromTruth && reads.meets.some((id) => absent.has(id))))
+        return undefined
+      return {
+        // the same claims: the cached generation, only trimmed by what is proven
+        input: claims ? own : { ...own, generationHash: input.generationHash },
+        upstream: planUpstream(doc, input.planId, region2d, absent),
+      }
+    },
+  )
 }
