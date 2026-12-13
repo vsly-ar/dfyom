@@ -18,7 +18,8 @@ import {
 import type { Region2dPort } from '../geometry/2d/port'
 import type { ProjectDoc } from '../project/document'
 import { stableJson } from '../project/layout'
-import type { DesignSnapshotDTO, PlanDTO } from './plan.dto'
+import type { PlanWarning } from './checks'
+import type { DesignSnapshotDTO, PlanDTO, PlanStatus } from './plan.dto'
 import { sameDesignToolField } from './design-tool'
 import { partStockChanged, stockDifference, type StockDifference } from './stock-copy'
 import { libraryUpdateBlocker, rebuildBlocker, sameValue } from './validity'
@@ -251,6 +252,57 @@ export function planStale(
     rebuildBlocked: blocker?.reason ?? null,
     rebuildBlockedFields: blocker?.fields ?? [],
   }
+}
+
+/** How a plan past draft takes the part's stock (`plan.rebuild` is for editable plans only). */
+const TAKE_STOCK: Readonly<Partial<Record<PlanStatus, string>>> = {
+  settledDesign: 'rebuild the plan to take it',
+  finalized: 'set the plan back to settled design and rebuild it to take it',
+  inUse: 'duplicate the plan and rebuild the copy to take it',
+}
+
+const sizeText = (size: readonly number[]): string =>
+  `${size.map((v) => String(+v.toFixed(3))).join(' × ')} mm`
+
+/**
+ * Hardening DF702: the plan cuts another stock than its part now has, said where the plan is
+ * exported or started (a warning: a stale plan stays runnable). Rule `stockSize`: the block has
+ * another size; `stockValues`: the same size, other values (material, name). None for a copy
+ * updated in the plan alone (`planOnly`), for a draft that takes the stock on the next Apply, and
+ * for an archived plan. Doc: docs/modes/plan-v0.1.md#the-plans-stock-copy-df697
+ */
+export function stockChangedFindings(
+  plan: PlanDTO,
+  doc: ProjectDoc,
+  port?: Region2dPort,
+): PlanWarning[] {
+  if (plan.status === 'archived') return []
+  const d = stockDifference(plan, doc)
+  if (d?.state !== 'changed') return []
+  const blocked = plan.status === 'draft' ? rebuildBlocker(plan, doc, port)?.reason : undefined
+  if (plan.status === 'draft' && blocked === undefined) return []
+  const size = d.plan.some((v, i) => Math.abs(v - d.design[i]!) > 1e-3)
+  const change = size
+    ? `the plan cuts a ${sizeText(d.plan)} stock, the part's stock is now ${sizeText(d.design)}`
+    : `the part's stock has other values (material or name) than the plan's, at the same size (${sizeText(d.plan)})`
+  return [
+    {
+      code: 'plan.stockChanged',
+      severity: 'warning',
+      message: `${change}: ${blocked ?? TAKE_STOCK[plan.status] ?? ''}`,
+      rule: size ? 'stockSize' : 'stockValues',
+      params: {
+        status: plan.status,
+        planLength: d.plan[0],
+        planWidth: d.plan[1],
+        planThickness: d.plan[2],
+        designLength: d.design[0],
+        designWidth: d.design[1],
+        designThickness: d.design[2],
+        ...(blocked === undefined ? {} : { blocked }),
+      },
+    },
+  ]
 }
 
 /** The named shape `op` places (design.shape.* keeps every referenced id existing). */

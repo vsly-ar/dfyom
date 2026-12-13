@@ -205,3 +205,48 @@ describe('the air an opposite-face setup left below (DF227 SM6)', () => {
     expect(expectOk(materialCheck(field, [{ tool: D6, toolpath: tp }])).hits).toEqual([])
   })
 })
+
+describe('how deep a drilling cycle cuts (DF696)', () => {
+  const drill = (
+    cycle: 'simple' | 'peck' | 'chipBreak',
+    {
+      top = 0,
+      bottom = -10,
+      at = [20, 30],
+    }: { top?: number; bottom?: number; at?: [number, number] } = {},
+  ): Move => ({
+    kind: 'drill',
+    at,
+    top,
+    bottom,
+    cycle,
+    ...(cycle === 'simple' ? {} : { peck: 2 }),
+    ...(cycle === 'chipBreak' ? { back: 0.5 } : {}),
+    retract: top + 2,
+    feed: 150,
+  })
+  const deepest = (moves: Move[]) => {
+    const tp = toolpath(moves)
+    const field = materialField([100, 60], [0, 0], [tp], 3)
+    const ops = [{ tool: D6, toolpath: tp, measure: true }]
+    return expectOk(materialCheck(field, ops)).deepest!.get(0)!.max
+  }
+
+  it('a simple cycle takes the hole in one feed, a peck cycle a peck at a time', () => {
+    expect(deepest([drill('simple')])).toBeCloseTo(10, 9)
+    expect(deepest([drill('peck')])).toBeCloseTo(2, 9)
+    expect(deepest([drill('chipBreak')])).toBeCloseTo(2, 9)
+  })
+
+  it('the first feed also takes the material that stands over where the cycle starts', () => {
+    expect(deepest([drill('simple', { top: -1.5 })])).toBeCloseTo(10, 9)
+    expect(deepest([drill('peck', { top: -1.5 })])).toBeCloseTo(3.5, 9)
+    expect(deepest([drill('chipBreak', { top: -1.5 })])).toBeCloseTo(3.5, 9)
+  })
+
+  it('a hole drilled again, or beside the stock, takes nothing', () => {
+    expect(deepest([drill('peck', { at: [-20, 30] })])).toBe(0)
+    const again = deepest([drill('peck'), rapid([20, 30, 10], 'retract'), drill('simple')])
+    expect(again).toBeCloseTo(2, 9)
+  })
+})

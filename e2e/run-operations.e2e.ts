@@ -29,7 +29,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, jogToStart, test, zeroXyz } from './app.fixture'
+import { expect, jogToStart, samePiece, test, zeroXyz } from './app.fixture'
 import { atProgress, untilFired } from './run-pace'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -516,9 +516,9 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
     /where it stopped \(line [\d,]+\)/,
   )
   const start = preflight.getByRole('button', { name: /^Start at line [\d,]+$/ })
+  // DF694: the pocket resumes at the level it stopped in (DF699 CM4), over what the run cut before
+  await samePiece(preflight)
   await expect(start).toBeEnabled({ timeout: 60_000 })
-  // DF694: the first operation from its start counts on nothing cut before: the piece is not asked
-  await expect(preflight.getByRole('radiogroup', { name: 'Piece' })).toHaveCount(0)
   await capture(page, 'ro5-resume-from', false)
   // the chamfer is still pending: Continue by default; Stop after the pocket
   const then = preflight.getByRole('radiogroup', { name: 'Then' })
@@ -667,10 +667,12 @@ test('run: the Passes list shows the pocket roughed, its walls, the chamfer; a s
     page,
     undefined,
     async () => {
-      await atProgress(page, 'Pocket 1 · Clearing', 0, [scale(100)])
-      await atProgress(page, 'Pocket 1 · Clearing', 0.8, [scale(10)])
-      await atProgress(page, 'Pocket 1 · Clearing', 0.97, [scale(1)])
-      held = await atProgress(page, 'Pocket 1 · Walls', 0, [{ name: 'job.pause', args: 'job' }])
+      await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0, [scale(100)])
+      await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.8, [scale(10)])
+      await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.97, [scale(1)])
+      held = await atProgress(dfyom.app, page, 'Pocket 1 · Walls', 0, [
+        { name: 'job.pause', args: 'job' },
+      ])
     },
     true,
   )

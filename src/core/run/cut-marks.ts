@@ -65,15 +65,23 @@ export function finishedOperations(
  * What a run that started part-way (a resume, a start at an operation or a line) keeps of the
  * run before it: the operations that run finished and this one does not stream, when both machine
  * the same plan, setup and program (`planHash`). A run from the beginning streams them all, so it
- * keeps nothing.
+ * keeps nothing. Hardening DF703: nor does one whose kind (`LastRun.real`) is the other: what a
+ * simulation finished is in no real piece, and what a real run finished is in no simulated one.
  */
 export function carriedFinished(
   before: LastRun | undefined,
-  next: { readonly planId: string; readonly setupId: string; readonly planHash?: string },
+  next: {
+    readonly planId: string
+    readonly setupId: string
+    readonly planHash?: string
+    /** As the run's `LastRun.real` will be (the test seam `virtualCutMarks` included). */
+    readonly real: boolean
+  },
   streamed: readonly OperationStart[],
 ): string[] {
   if (before?.finished === undefined || before.planId !== next.planId) return []
   if (before.setupId !== next.setupId || before.planHash !== next.planHash) return []
+  if ((before.real === true) !== next.real) return []
   const ids = new Set(streamed.map((o) => o.planOperationId))
   return before.finished.filter((id) => !ids.has(id))
 }

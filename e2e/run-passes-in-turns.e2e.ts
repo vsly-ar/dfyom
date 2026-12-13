@@ -149,13 +149,14 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   await zeroXyz(page)
   // the first pocket's walls held as they start, from the status pushes: polled from the test,
   // the list was read after the run had moved on, on a software renderer (DF437)
-  const wallsHeld = await atProgress(page, 'Pocket 1 × 2 · Walls', 0, [
+  const wallsHeld = await atProgress(dfyom.app, page, 'Pocket 1 × 2 · Walls', 0, [
     { name: 'job.pause', args: 'job' },
   ])
-  // DF667: the clearing at 2× while the card is read (at 10× it ended between the poll that saw
-  // "Pass 1 of 2" and the next check on CI, run 48982269561); 10× again once the walls are held
-  await atProgress(page, 'Pocket 1 × 2 · Clearing', 0, [
-    { name: 'run.timeScale.set', args: { scale: 2 } },
+  // DF667: the clearing at real time while the card is read (at 10× it ended between the poll that
+  // saw "Pass 1 of 2" and the next check on CI, run 48982269561; at 2× in a throttled window); 10×
+  // again once it is read
+  await atProgress(dfyom.app, page, 'Pocket 1 × 2 · Clearing', 0, [
+    { name: 'run.timeScale.set', args: { scale: 1 } },
   ])
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await page
@@ -210,8 +211,8 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
   await render(page, 'df248-run-levels')
   // the first pocket's walls: pass 2 of 2; the clearing started, so never pending nor "Up next"
   const seen: string[] = []
-  await untilFired(page, wallsHeld)
   await bridgeCall(page, 'run.timeScale.set', { scale: 10 })
+  await untilFired(page, wallsHeld)
   await expect(machine.getByRole('button', { name: 'Resume', exact: true })).toBeEnabled()
   await expect(card).toContainText('Pocket 1 × 2 · Walls')
   seen.push(await cardText())

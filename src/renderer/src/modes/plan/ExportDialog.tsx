@@ -242,7 +242,9 @@ export function exportWarningViews(
   plan: PlanDTO | undefined,
   units: UnitSystem,
 ): WarningView[] {
-  const shown = warnings.filter(notZNote)
+  // DF702: the changed stock is the plan's, not a setup's: said once for "Export all setups"
+  const stock = warnings.find(stockChanged)
+  const shown = warnings.filter((w) => notZNote(w) && (!stockChanged(w) || w === stock))
   if (plan !== undefined) return planWarningViews(shown, plan, { units })
   return shown.map((w, i) => ({
     id: `${w.code}:${w.rule}:${i}`,
@@ -254,6 +256,8 @@ export function exportWarningViews(
 
 /** DF68: the `zHeadroomUnknown` note is the Z headroom line, not a warning of the list. */
 const notZNote = (w: PlanWarning) => !(w.code === 'plan.machine' && w.rule === 'zHeadroomUnknown')
+
+const stockChanged = (w: PlanWarning) => w.code === 'plan.stockChanged'
 
 /** DF585: a check's outcome as a label, its sentence behind the (i) named "About {about}". */
 function Fact({

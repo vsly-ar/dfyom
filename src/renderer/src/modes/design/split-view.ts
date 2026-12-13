@@ -183,12 +183,6 @@ export function pieceViews(doc: ProjectDoc, sourceId: string): PieceView[] {
   })
 }
 
-/** "259.5 × 187 × 40 mm" in the project units. */
-export function blankText(blank: readonly number[], units: 'mm' | 'inch'): string {
-  const f = (v: number) => (units === 'mm' ? `${+v.toFixed(2)}` : `${+(v / 25.4).toFixed(3)}`)
-  return `${blank.map(f).join(' × ')}${units === 'mm' ? ' mm' : '"'}`
-}
-
 // ── the exploded preview in the viewport (split parts 4a polish) ─────────────────────────────
 
 /** A split line (`axis` x or y) or level (`axis` z), its value in the source part frame (mm). */

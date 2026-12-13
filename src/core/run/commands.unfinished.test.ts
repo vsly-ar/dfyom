@@ -163,3 +163,56 @@ describe('starting past an unfinished operation (DF691)', () => {
     expect(e.message).toContain('Profile 1 would cut 1.5 mm deep')
   })
 })
+
+// DF696 (the same section): an earlier setup is there only as far as it is proven
+describe('a setup whose earlier setup is not proven (DF696)', () => {
+  it('without a record refused, naming the operation and its setup; after setup 1 it starts', async () => {
+    const t = await setup({
+      region2d: true,
+      part: async (s) => {
+        await s.run('design.facing.add', { partId: s.partId, on: 'stock.top', depth: '1.5' })
+        await s.run('design.pocket.add', {
+          partId: s.partId,
+          on: 'facing1.floor',
+          ...pocket('40', '30', '4'),
+        })
+      },
+    })
+    const { planId } = t
+    const whole = t.s.plan(planId).setups.at(-1)!
+    for (const o of whole.operations)
+      expectOk(
+        await t.run(
+          'plan.operation.update',
+          {
+            planId,
+            planOperationId: o.id,
+            passes: [
+              { feeds: { overrides: { spindleSpeed: null, feedRate: null, plungeRate: null } } },
+            ],
+          },
+          ui,
+        ),
+      )
+    const ids = whole.operations.slice(1).map((o) => o.id)
+    const { setupId } = expectOk(
+      await t.run('plan.setup.split', { planId, setupId: whole.id, planOperationIds: ids }, ui),
+    ) as { setupId: string }
+    expectOk(await t.open({ prepare: true, timeScale: 50 }))
+    const checkedOnly = await t.run('run.job.check', { planId, setupId }, ui)
+    const started = (await drive(t, { setupId })).result
+    for (const refused of [checkedOnly, started]) {
+      const e = expectErrCode(refused as typeof checkedOnly, 'plan.check')
+      expect(e.message).toContain(`start at Facing 1 in ${whole.name}, or mark it as already cut`)
+      expect(e.issues[0]).toMatchObject({
+        rule: 'earlierUnfinished',
+        params: { after: `Facing 1 in ${whole.name}` },
+      })
+    }
+    expect(t.status().job).toBeUndefined()
+    // guard: the first setup starts with nothing proven, and proves itself for the second
+    expect((await drive(t, { setupId: whole.id })).result.isOk()).toBe(true)
+    expectOk(await t.run('run.job.check', { planId, setupId, piece: 'same' }, ui))
+    expectErrCode(await t.run('run.job.check', { planId, setupId, piece: 'new' }, ui), 'plan.check')
+  })
+})

@@ -61,7 +61,7 @@ import { RunDialogFooter } from './RunStop'
 import { pointerAt, stepOf } from './AlignmentStep'
 import { useRunWorkholding } from './useRunWorkholding'
 import { SimSetupNote } from './SimSetupNote'
-import { PlanErrorsList, setupErrors, usePlanFindings } from './PlanChecks'
+import { PlanErrorsList, setupErrors, StockChangedCheck, usePlanFindings } from './PlanChecks'
 import { withToolName } from './ToolName'
 import styles from './Run.module.css'
 
@@ -320,6 +320,13 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           </>
         }
       >
+        {/* DF702: a warning, never a gate: the block on the machine is the plan's */}
+        <StockChangedCheck
+          plan={plan}
+          setupId={info.setup.id}
+          findings={allFindings}
+          units={units}
+        />
         {placed ? (
           <SetupPicture
             orientation={placed.orientation}

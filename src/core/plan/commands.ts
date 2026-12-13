@@ -138,7 +138,7 @@ import { currentSetupMaterial, currentSetupTravel, materialFindings } from './ma
 import { currentSetupHolder, dropCheckedReach, holderStockFindings } from './holder-stock'
 import { RETRACTIONS } from '../toolpath/links'
 import { RapidMoveSchema } from '../toolpath/schemas'
-import { designChanged, hasPlanEdits, planStale } from './snapshot'
+import { designChanged, hasPlanEdits, planStale, stockChangedFindings } from './snapshot'
 import { shapeFindings } from './shape-findings'
 import { checkPart, sameValue } from './validity'
 import { StepSchema, stepToDTO } from '../feeds-speeds/commands'
@@ -3055,6 +3055,7 @@ const warningList = defineQuery({
         rule: 'partFits',
         params: fieldsParam(stale.rebuildBlockedFields),
       })
+    findings.push(...stockChangedFindings(dto.unwrap(), doc, ctx.services.region2d))
     const runs = loaded.isOk() ? planZReferences(loaded.unwrap(), ctx.services.region2d) : []
     // DF64: the links of every setup whose toolpaths are current, and their findings
     const links: z.output<typeof SetupLinksSchema>[] = []

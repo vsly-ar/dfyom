@@ -123,7 +123,7 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
   await zeroXyz(page)
 
   // ── a first start asks nothing; stopped in the pocket ───────────────────────────────────────
-  const held = await atProgress(page, 'Pocket 1 · Clearing', 0.2, [
+  const held = await atProgress(dfyom.app, page, 'Pocket 1 · Clearing', 0.2, [
     { name: 'job.pause', args: 'job' },
   ])
   await inspector.getByRole('button', { name: 'Start run' }).click()

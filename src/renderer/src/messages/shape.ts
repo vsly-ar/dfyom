@@ -11,6 +11,11 @@ const digitsOf = (units: UnitSystem): number => (units === 'mm' ? 2 : 3)
 /** A length (mm) in project units: "12.50 mm", "0.492 in". */
 export const lengthText = (mm: number, units: UnitSystem): string =>
   `${fmt(units === 'mm' ? mm : mm / 25.4, digitsOf(units))} ${unitLabel(units)}`
+/** "259.5 × 187 × 40 mm": a block in project units. */
+export function blankText(blank: readonly number[], units: UnitSystem): string {
+  const f = (v: number) => (units === 'mm' ? `${+v.toFixed(2)}` : `${+(v / 25.4).toFixed(3)}`)
+  return `${blank.map(f).join(' × ')}${units === 'mm' ? ' mm' : '"'}`
+}
 const num = (mm: number, units: UnitSystem): string =>
   fmt(units === 'mm' ? mm : mm / 25.4, digitsOf(units))
 const short = (mm: number, units: UnitSystem): string =>

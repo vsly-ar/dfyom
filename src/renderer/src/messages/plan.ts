@@ -13,13 +13,21 @@ import type { UnitSystem } from '../../../core/project/document'
 import type { WarningTier } from '../ui'
 import type { HelpTip } from '../ui/info/help-tip'
 import { PLAN_ARTICLES, planMore, planTip } from './plan-help'
-import { lengthText } from './shape'
+import { blankText, lengthText } from './shape'
 
 export type FeedSource = 'override' | 'preset' | 'calculator' | 'strategy'
 export type ToolpathState = 'ready' | 'stale' | 'none' | 'failed'
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** How the plan takes the part's stock: only a settled (or draft) plan can be rebuilt. */
+const takeStock = (status: PlanStatus): string =>
+  status === 'inUse'
+    ? 'Duplicate the plan and rebuild the copy to take it.'
+    : status === 'finalized'
+      ? 'Set the plan back to settled design, then rebuild it to take it.'
+      : 'Rebuild the plan to take it.'
 
 export const planMessages = {
   title: 'Plan',
@@ -107,10 +115,13 @@ export const planMessages = {
     designHint: 'The design changed since this plan was made. Rebuild the plan to follow it.',
     /** DF697: the part has another stock than the plan; `planOnly`: the plan's copy alone moved. */
     stock: 'Stock changed',
-    stockHint: (plan: string, design: string) =>
-      plan === design
-        ? 'The stock in Design has other values (its material or name) than this plan’s. Rebuild the plan to take it.'
-        : `This plan cuts ${plan}; the stock in Design is now ${design}. Rebuild the plan to take it.`,
+    /** DF702: also the finding's sentence (`plan.stockChanged`); `blocked`: why a draft can't follow. */
+    stockHint: (plan: string, design: string, status: PlanStatus, blocked?: string) =>
+      `${
+        plan === design
+          ? 'The stock in Design has other values (its material or name) than this plan’s.'
+          : `This plan cuts ${plan}; the stock in Design is now ${design}.`
+      } ${blocked === undefined ? takeStock(status) : `The plan cannot take it: ${blocked.replace(/^rebuild blocked: /, '')}.`}`,
     stockPlanOnly: 'Own stock copy',
     stockPlanOnlyHint: (plan: string, design: string) =>
       `This plan’s stock was updated from the library: it cuts ${plan}. The stock in Design is still ${design}; update it there too.`,
@@ -2272,6 +2283,14 @@ export function findingText(
       if (w.rule !== 'noBase' || typeof depth !== 'number') return sentence(message)
       return `Add a spoilboard to ${String(p['setup'])}: ${String(p['aid'])} goes ${lengthText(depth, units)} into the table.`
     }
+    case 'plan.stockChanged': {
+      // DF702: both sizes in project units, and the way out for the plan's status
+      const n = (k: string) => Number(p[k])
+      const size = (of: string) =>
+        blankText([n(`${of}Length`), n(`${of}Width`), n(`${of}Thickness`)], units)
+      const status = p['status'] as PlanStatus
+      return planMessages.stale.stockHint(size('plan'), size('design'), status, str('blocked'))
+    }
     case 'plan.designToolReplaced':
       return `The design’s tool, the ${tool}, ${check}: ${String(p['tool'])} is used instead.`
     case 'plan.designToolFailed':
@@ -2544,6 +2563,7 @@ export const FINDING_TITLES: Readonly<
   },
   'plan.libraryBlocked': { default: 'Library update blocked' },
   'plan.rebuildBlocked': { default: 'Rebuild blocked' },
+  'plan.stockChanged': { default: 'Stock changed' },
   'plan.broken': { default: 'Plan does not load' },
   'plan.trap': { default: 'Checks did not run' },
   'plan.zRef': {

@@ -48,7 +48,7 @@ describe('carriedFinished', () => {
     planHash: 'h',
     finished: ['a', 'b'],
   }
-  const same = { planId: 'p', setupId: 's', planHash: 'h' }
+  const same = { planId: 'p', setupId: 's', planHash: 'h', real: false }
 
   it('a resume keeps what the run before finished and it does not stream', () => {
     expect(carriedFinished(before, same, START.slice(0, 1))).toEqual(['a'])
@@ -63,6 +63,14 @@ describe('carriedFinished', () => {
     expect(carriedFinished(before, { ...same, setupId: 't' }, [])).toEqual([])
     expect(carriedFinished(before, { ...same, planHash: 'x' }, [])).toEqual([])
     expect(carriedFinished(undefined, same, [])).toEqual([])
+  })
+
+  it('DF703: nothing between a simulation and a real machine, either way', () => {
+    const rest = START.slice(0, 1)
+    const real: LastRun = { ...before, real: true }
+    expect(carriedFinished(before, { ...same, real: true }, rest)).toEqual([])
+    expect(carriedFinished(real, same, rest)).toEqual([])
+    expect(carriedFinished(real, { ...same, real: true }, rest)).toEqual(['a'])
   })
 })
 
