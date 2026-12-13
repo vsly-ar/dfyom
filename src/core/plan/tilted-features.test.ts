@@ -389,7 +389,8 @@ describe('blind features on an unfaced plane (DF426)', () => {
           values: {
             name: '90 V-bit long',
             type: 'chamferMill',
-            diameter: '12',
+            // Ø8: a Ø12 cone does not fit the Ø10.36 recess (DF429)
+            diameter: '8',
             angle: '90',
             fluteLength: '10',
             overallLength: '80',

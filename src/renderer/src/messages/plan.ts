@@ -2188,6 +2188,8 @@ const CHECK: Readonly<Record<string, string>> = {
   angle: 'does not match the chamfer angle',
   tip: 'has a tip too wide for the edge',
   slant: 'has too short a cutting edge for the chamfer',
+  // DF429
+  recess: 'would cut into the wall of the recess around the hole',
 }
 
 const FIXES =

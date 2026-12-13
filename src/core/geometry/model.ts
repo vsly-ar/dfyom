@@ -10,6 +10,7 @@ import type { Direction } from './face'
 import type { Path, Region } from './2d/model'
 import type { ChamferWall } from './wall-chamfer'
 import type { EdgeTop } from './edge-top'
+import type { ChamferRecess } from './chamfer-recess'
 
 /** Coincidence, collapse and zero-length threshold (mm). */
 export const EPSILON = 1e-6
@@ -407,6 +408,8 @@ interface CircleChamferFields {
    * (docs/modes/plan-v0.4.md#chamfers-wider-than-the-cutting-edge-hardening-df142).
    */
   readonly edgeCore?: true
+  /** DF429: the chamfer stands on a recess's floor (chamfer-recess.ts); absent otherwise. */
+  readonly recess?: ChamferRecess
   readonly edge?: never
   readonly wall?: never
 }
@@ -443,6 +446,8 @@ interface LoopChamferFields {
    * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb6
    */
   readonly radius?: number
+  /** DF429: a bevel on a recess's floor (chamfer-recess.ts); absent otherwise. */
+  readonly recess?: ChamferRecess
   readonly wall?: never
 }
 

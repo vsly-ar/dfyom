@@ -254,6 +254,9 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     // DF142: the library has mills of the angle; name what stops them
     const angle = num(p['angle'])
     switch (p['reason']) {
+      // DF429: the cone above the rim would cut the wall of the recess around the hole
+      case 'recess':
+        return `The cone of the library's ${angle}° chamfer mills would cut into the wall of the recess around the hole. Use a smaller mill or widen the recess.`
       case 'bore':
         return `The library's ${angle}° chamfer mills are smaller than Ø${L(p['diameter'])}, and cutting it in levels needs the hole's core removed first: the edge leaves it, so their shank would enter it. Make the hole a drilling or a circle pocket, or use a mill of at least Ø${L(p['diameter'])}.`
       case 'shank':
@@ -522,6 +525,11 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
       break
     case 'bore':
       return `The ${tool} is smaller than the Ø ${L(p['diameter'])} chamfer, and cutting it in levels needs the hole's core removed first: the edge leaves it, so the shank would enter it.`
+    // DF429: a recessed countersink's V-bit and the recess wall
+    case 'recess':
+      if (has('coneReach'))
+        return `The ${tool} would cut into the recess wall: its cone reaches ${L(p['coneReach'])} past the hole's edge, and the wall is ${L(p['clearance'])} away. Use a smaller mill or widen the recess.`
+      break
     // DF108: a pattern's roughing tool clears the cells' middles, so it is well under their width
     case 'roughingWidth':
       if (has('size'))

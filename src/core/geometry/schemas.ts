@@ -162,6 +162,15 @@ export const AnalyticProfileGeometrySchema = ProfileGeometrySchema.omit({ depth:
   tabs: z.object({ count: z.number(), width: z.number(), thickness: z.number() }),
 })
 
+/** DF429: the recess around a chamfer (chamfer-recess.ts). */
+const ChamferRecessSchema = z.object({
+  clearance: z.number(),
+  height: z.number().exactOptional(),
+  room: z.number().exactOptional(),
+  bore: z.number().exactOptional(),
+  tipLimit: z.number().exactOptional(),
+})
+
 export const ChamferGeometrySchema = z.object({
   kind: z.literal('chamfer'),
   id: z.string(),
@@ -174,6 +183,7 @@ export const ChamferGeometrySchema = z.object({
   angle: z.number(),
   stepdown: z.number().exactOptional(),
   edgeCore: z.literal(true).exactOptional(),
+  recess: ChamferRecessSchema.exactOptional(),
 })
 
 /** Edge chamfer (E1, E2): a bevel along a general edge (docs/modes/edge-chamfers.md#implementation-e1). */
@@ -233,6 +243,7 @@ export const LoopChamferGeometrySchema = z.object({
   cornerLift: z.literal(true).exactOptional(),
   // EB6: a fillet's radius
   radius: z.number().exactOptional(),
+  recess: ChamferRecessSchema.exactOptional(),
 })
 
 /** DF147 SL4: a one-sided chamfer along a through Line (engraved-patterns.md § Simple Line). */
