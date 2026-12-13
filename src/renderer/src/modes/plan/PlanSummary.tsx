@@ -23,7 +23,7 @@ import { NameField } from '../design/NameField'
 import { blankText } from '../design/split-view'
 import { DeviationPanel } from './DeviationPanel'
 import { PlanMetricsGroup } from './Metrics'
-import { allPlanOperations, editable, pieceBlank, snapshotName } from './model'
+import { allPlanOperations, editable, pieceBlank, planStockSize, snapshotName } from './model'
 import { fieldLabel } from './operation-fields'
 import styles from './Plan.module.css'
 import { usePlanCommand, usePlanData, usePlanStore } from './plan-store'
@@ -62,6 +62,7 @@ export function PlanSummary({
   const [failed, setFailed] = useState<AppErrorData | undefined>(undefined)
   const ops = allPlanOperations(plan)
   const machine = snapshotName(plan, plan.machine)
+  const stock = planStockSize(doc, plan)
   return (
     <div className={styles['inspector']}>
       <PanelHeader
@@ -99,6 +100,11 @@ export function PlanSummary({
             {m.machine.missing}
           </LabelInfo>
         ) : null}
+        {blank !== undefined || stock === undefined ? null : (
+          <p className={styles['muted']}>
+            {t.stock(blankText([stock.length, stock.width, stock.thickness], units))}
+          </p>
+        )}
         {blank === undefined ? null : (
           <p className={styles['muted']}>
             {t.pieceBlank(

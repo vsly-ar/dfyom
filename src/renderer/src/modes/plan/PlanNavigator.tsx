@@ -10,7 +10,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { cutIds } from '../../../../core/plan/cut'
 import type { PlanDTO, PlanStatus } from '../../../../core/plan/plan.dto'
-import type { ProjectDoc } from '../../../../core/project/document'
+import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { starterTools } from '../../../../core/library/starter-tools'
 import { gcodeFileStem } from '../../../../core/post/file-name'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -36,12 +36,14 @@ import {
   TruncatedText,
 } from '../../ui'
 import { ExportDialog } from './ExportDialog'
+import { blankText } from '../design/split-view'
 import { LibraryLink } from '../../library/LibraryLink'
 import { NewMachineDialog } from '../../library/NewMachineDialog'
 import {
   allPlanOperations,
   allows,
   designStale,
+  designStaleBesidesStock,
   editable,
   erroredOperations,
   isError,
@@ -229,6 +231,7 @@ function PlanView({
         ) : null}
         {error ? <ErrorMessage error={error} title={m.inspector.commandFailed} /> : null}
         <StaleNotices
+          units={doc.unitSystem}
           plan={plan}
           data={data}
           send={send}
@@ -346,11 +349,13 @@ function StarterTools({
 
 function StaleNotices({
   plan,
+  units,
   data,
   send,
   onRebuild,
 }: {
   plan: PlanDTO
+  units: UnitSystem
   data: PlanData | undefined
   send: (name: string, args: object) => Promise<unknown>
   /** Rebuild, confirmed first when it discards plan-only edits. */
@@ -364,7 +369,14 @@ function StaleNotices({
   const waits = data?.pendingApply === true
   const design = designStale(stale) && !(waits && plan.status === 'draft')
   const copies = waits && plan.status === 'draft' ? [] : stale.libraryCopies
-  if (!waits && !design && stale.rebuildBlocked === null && copies.length === 0) return null
+  // DF697: the plan's stock against the part's; a draft that waits takes it with the Apply
+  const stock = waits && plan.status === 'draft' ? null : (stale.stock ?? null)
+  const sizes =
+    stock === null
+      ? undefined
+      : ([blankText(stock.plan, units), blankText(stock.design, units)] as const)
+  if (!waits && !design && stock === null && stale.rebuildBlocked === null && copies.length === 0)
+    return null
   const canRebuild = allows(plan, 'plan.rebuild')
   return (
     <div className={styles['banner']} role="status">
@@ -400,18 +412,34 @@ function StaleNotices({
           {m.stale.blocked}
         </LabelInfo>
       ) : null}
+      {stock === null || sizes === undefined ? null : (
+        <LabelInfo
+          as="span"
+          label={m.about(stock.state === 'changed' ? m.stale.stock : m.stale.stockPlanOnly)}
+          info={planTip(
+            'stale',
+            stock.state === 'changed'
+              ? m.stale.stockHint(...sizes)
+              : m.stale.stockPlanOnlyHint(...sizes),
+          )}
+        >
+          {stock.state === 'changed' ? m.stale.stock : m.stale.stockPlanOnly}
+        </LabelInfo>
+      )}
       {design ? (
         <>
-          <LabelInfo
-            as="span"
-            label={m.about(stale.partRemoved ? m.stale.partRemoved : m.stale.design)}
-            info={planTip(
-              'stale',
-              stale.partRemoved ? m.stale.partRemovedHint : m.stale.designHint,
-            )}
-          >
-            {stale.partRemoved ? m.stale.partRemoved : m.stale.design}
-          </LabelInfo>
+          {designStaleBesidesStock(stale) ? (
+            <LabelInfo
+              as="span"
+              label={m.about(stale.partRemoved ? m.stale.partRemoved : m.stale.design)}
+              info={planTip(
+                'stale',
+                stale.partRemoved ? m.stale.partRemovedHint : m.stale.designHint,
+              )}
+            >
+              {stale.partRemoved ? m.stale.partRemoved : m.stale.design}
+            </LabelInfo>
+          ) : null}
           {canRebuild && !stale.partRemoved ? (
             <Button size="sm" icon={<Icon name="refresh" />} onClick={onRebuild}>
               {m.stale.rebuild}

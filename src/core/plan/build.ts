@@ -5,6 +5,7 @@
  */
 import { bevelDepth, roughingTool } from './passes/rough-tool'
 import { syncTiles } from './tiling'
+import { issueSummary } from '../../shared/errors/app-error'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { IdGenerator } from '../commands/context'
 import {
@@ -46,6 +47,7 @@ import {
 } from './plan.dto'
 import { defaultSetupIndex, deriveSetups, newSetup, setupApproach } from './setups'
 import { takeDesignSnapshot } from './snapshot'
+import { partStockChanged, replaceStockCopy } from './stock-copy'
 import { designToolField, sameDesignToolField } from './design-tool'
 import { resolveTool } from './tool-resolution'
 import { isAid } from './aids'
@@ -612,7 +614,9 @@ const RANK: Record<Operation['kind'], number> = {
  * its default position; an operation whose direction changed moves the same way); empty setups
  * are removed; then each setup's order is repaired so every `on` dependency holds.
  * Doc: docs/modes/plan-v0.2.md#merge-split-reorder The
- * rebuilt part must fit the plan's own stock copy (else `model.invariant`, the plan unchanged).
+ * rebuilt plan takes the part's stock when that changed (DF697,
+ * docs/modes/plan-v0.1.md#the-plans-stock-copy-df697), else keeps its own copy; the part and the
+ * workholding must fit it (else `model.invariant`, the plan unchanged).
  * Plan-only edits are discarded (the command checks the flag).
  */
 export function rebuildPlan(
@@ -632,14 +636,27 @@ export function rebuildPlan(
   if (taken.isErr()) return Err(taken.unwrapErr())
   const { design, stock, tools } = taken.unwrap()
   const plan = copy(current)
+  // DF697: the part's stock when it is another one than the plan took (its id may be the same);
+  // a copy updated from the library in the plan alone stays, with the stock it was taken from
+  const restocked =
+    !own && (design.part.stock !== current.design.part.stock || partStockChanged(current, doc))
+  if (restocked) {
+    const issues = replaceStockCopy(plan, stock, c.units)
+    if (issues.length > 0)
+      return fail('model.invariant', `the new stock does not fit: ${issueSummary(issues)}`, {
+        issues,
+        where,
+        data: { planId: plan.id },
+      })
+  }
   // tiling (DF184): the tile copies sit out the rebuild and follow tile 1 after it
   const aside = plan.setups.filter((s) => s.tile !== undefined && s.tile.index > 0)
   plan.setups = plan.setups.filter((s) => !aside.includes(s))
-  const oldStock = plan.design.part.stock
   const before = current.design.taken
-  plan.design = design
-  if (design.part.stock !== oldStock)
-    plan.snapshots = [stock, ...plan.snapshots.filter((s) => s.id !== oldStock)]
+  plan.design =
+    restocked || current.design.stock === undefined
+      ? design
+      : { ...design, stock: copy(current.design.stock) }
   // copies of new design tool snapshots; an existing copy stays (it follows the library itself)
   for (const t of tools) if (!plan.snapshots.some((s) => s.id === t.id)) plan.snapshots.push(t)
   const part = partOf(plan)

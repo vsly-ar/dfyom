@@ -143,6 +143,7 @@ import { shapeFindings } from './shape-findings'
 import { checkPart, sameValue } from './validity'
 import { StepSchema, stepToDTO } from '../feeds-speeds/commands'
 import { workholdingSet } from './workholding/commands'
+import { replaceStockCopy } from './stock-copy'
 import { reresolveCopy } from './workholding/devices'
 import { followBedHoles } from './workholding/bed-bolts'
 import {
@@ -635,7 +636,20 @@ function refreshCopy(
   if (deepEqual(refreshed.unwrap().values.toDTO(), dto.values)) return Ok(false)
   const before = Snapshot.fromDTO(dto).mapOr(undefined, (x) => x.values)
   const now = refreshed.unwrap().values
-  plan.snapshots[index] = refreshed.unwrap().toDTO()
+  const next = refreshed.unwrap().toDTO()
+  if (dto.kind === 'stock' && dto.id === plan.design.part.stock) {
+    // DF697: the part keeps its stock; the plan remembers the one it took, so that only a new
+    // stock in the design replaces this copy
+    const taken = plan.design.stock ?? dto
+    const issues = replaceStockCopy(plan, next, units)
+    if (issues.length > 0)
+      return fail('model.invariant', `the new stock does not fit: ${issueSummary(issues)}`, {
+        issues,
+        where,
+      })
+    if (sameValue(taken.values, next.values)) delete plan.design.stock
+    else plan.design.stock = plainCopy(taken)
+  } else plan.snapshots[index] = next
   // BH4: bed bolts follow their hole by position when the new pattern renames holes
   if (before?.kind === 'machine' && now.kind === 'machine')
     followBedHoles(plan, before.bedHoles(), now.bedHoles())
@@ -2705,7 +2719,19 @@ const staleList = defineQuery({
     partRemoved: z.boolean(),
     partChanged: z
       .array(z.string())
-      .describe('Part-level fields that differ from the design, e.g. generalTolerance'),
+      .describe('Part-level fields that differ from the design, e.g. generalTolerance, stock'),
+    stock: z
+      .object({
+        state: z
+          .enum(['changed', 'planOnly'])
+          .describe(
+            "changed: the design has a new stock (rebuild takes it); planOnly: only the plan's copy was updated from the library",
+          ),
+        plan: z.array(z.number()).describe('Length, width, thickness (mm) the plan cuts'),
+        design: z.array(z.number()).describe("The part's"),
+      })
+      .nullable()
+      .describe("How the plan's stock differs from its part's; null = the same"),
     rebuildBlocked: z.string().nullable().describe('A draft that could not follow the design: why'),
     rebuildBlockedFields: z
       .array(z.string())
@@ -2749,6 +2775,10 @@ const staleList = defineQuery({
         pendingApply: planPendingApply(plan, ctx.apply?.pending() ?? []),
         partRemoved: s.partRemoved,
         partChanged: [...s.partChanged],
+        stock:
+          s.stock === null
+            ? null
+            : { state: s.stock.state, plan: [...s.stock.plan], design: [...s.stock.design] },
         rebuildBlocked: s.rebuildBlocked,
         rebuildBlockedFields: [...s.rebuildBlockedFields],
         operations: [...s.operations],
