@@ -1,6 +1,6 @@
 # Onion skin: a thin skin instead of tabs on through profiles
 
-Status: draft (2026-12-09, from the feature research of 2026-12-09, candidate 6; **not confirmed by the user, do not implement yet**; open questions [OSQ1–OSQ7](#open-questions)) · Base: [design.md § Profile with tabs](design.md#profile-with-tabs), [design.md § Retained regions](design.md#retained-regions-tabs-and-fillets), [geometry.md § Cutting-operation framework](../architecture/geometry.md#cutting-operation-framework) · Plan: [plan-v0.1.md § Profile with tabs](plan-v0.1.md#profile-with-tabs), [proposal-plan-workbench.md § Pass types](../plans/proposal-plan-workbench.md#pass-types) · Run: [run-operations.md](run-operations.md) · Terms: [Onion skin, Skin pass](../glossary.md)
+Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 6; not built yet; decisions [OSQ1–OSQ7](#open-questions)) · Base: [design.md § Profile with tabs](design.md#profile-with-tabs), [design.md § Retained regions](design.md#retained-regions-tabs-and-fillets), [geometry.md § Cutting-operation framework](../architecture/geometry.md#cutting-operation-framework) · Plan: [plan-v0.1.md § Profile with tabs](plan-v0.1.md#profile-with-tabs), [proposal-plan-workbench.md § Pass types](../plans/proposal-plan-workbench.md#pass-types) · Run: [run-operations.md](run-operations.md) · Terms: [Onion skin, Skin pass](../glossary.md)
 
 Plywood and MDF cut-outs on a spoilboard: instead of tabs, a through profile stops a thin **skin** (0.2–0.5 mm) above the bottom, so every part stays in the sheet while the program runs. Either a final **skin pass** cuts the skin at the end, with the parts held (vacuum, tape, screws, or the skin's own last grip), or the user frees the parts by hand (knife, sanding) with no tab stubs to clean up.
 
@@ -77,6 +77,8 @@ Overall **S** (≈ 2 small slices).
 | OS2   | The shared `skin` pass last in the setup, the pause, Run operations row, cut state               | S      |
 
 ## Open questions
+
+Answered 2026-12-13: the user took the recommendation of every row.
 
 | Id   | Question                          | Options                                                                 | Recommendation                                                                                 |
 | ---- | --------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
