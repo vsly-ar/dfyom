@@ -604,6 +604,12 @@ export interface PlanStale {
   readonly pendingApply?: boolean
   readonly partRemoved: boolean
   readonly partChanged: readonly string[]
+  /** The plan's stock against the part's (DF697), sizes in mm; null or absent = the same. */
+  readonly stock?: {
+    readonly state: 'changed' | 'planOnly'
+    readonly plan: readonly number[]
+    readonly design: readonly number[]
+  } | null
   readonly rebuildBlocked: string | null
   readonly operations: readonly {
     operationId: string
@@ -632,6 +638,14 @@ export function designStale(s: PlanStale): boolean {
     s.operations.some((o) => o.changedInDesign || o.removedFromDesign || o.disabledInDesign)
   )
 }
+
+/** Whether more than the stock moved on (DF697: the stock has its own label). */
+export const designStaleBesidesStock = (s: PlanStale): boolean =>
+  designStale({
+    ...s,
+    partChanged:
+      s.stock?.state === 'changed' ? s.partChanged.filter((f) => f !== 'stock') : s.partChanged,
+  })
 
 /** An item listed under "Off" in the plan navigator (DF106). */
 export interface OffItem {

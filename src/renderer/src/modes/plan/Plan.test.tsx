@@ -9,6 +9,7 @@ import { NO_CLASS_STATS } from '../../../../core/toolpath/stats'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { testStock } from '../../../../core/design/design.fixture'
 import { flatPassArgs, planSetup, type PlanSetup } from '../../../../core/plan/plan.fixture'
 import type { CallReply } from '../../../../shared/preload-api'
 import { App } from '../../App'
@@ -703,6 +704,48 @@ describe('Plan mode', () => {
     await t.user.click(within(t.nav()).getByRole('button', { name: 'Rebuild plan' }))
     await waitFor(() => expect(within(t.nav()).queryByText('Design changed')).toBeNull())
     expect(t.callsOf('plan.rebuild')).toEqual([{ planId: t.planId() }])
+  })
+
+  it('DF697: a settled plan names a changed stock with both sizes; Rebuild takes it', async () => {
+    const t = await renderPlan({
+      setup: async (s) => {
+        await s.toStatus(Object.keys(s.d.doc.plans)[0]!, 'settledDesign')
+        await s.run('design.part.update', { partId: s.partId, stock: { thickness: '30' } })
+      },
+    })
+    const nav = within(t.nav())
+    await nav.findByText('Stock changed')
+    expect(nav.queryByText('Design changed')).toBeNull()
+    expect(nav.getByRole('button', { name: 'About Stock changed' })).toHaveAccessibleDescription(
+      /cuts 100 × 60 × 20 mm; the stock in Design is now 100 × 60 × 30 mm/,
+    )
+    expect(screen.getByText('Stock: 100 × 60 × 20 mm')).toBeInTheDocument()
+    await t.user.click(nav.getByRole('button', { name: 'Rebuild plan' }))
+    await waitFor(() => expect(nav.queryByText('Stock changed')).toBeNull())
+    expect(await screen.findByText('Stock: 100 × 60 × 30 mm')).toBeInTheDocument()
+  })
+
+  it('DF697: a stock copy updated in the plan alone is named, without a rebuild', async () => {
+    const t = await renderPlan({
+      setup: async (s) => {
+        const planId = Object.keys(s.d.doc.plans)[0]!
+        await s.toStatus(planId, 'settledDesign')
+        const copy = s.plan(planId).snapshots.find((x) => x.kind === 'stock')!
+        const item = s.query('library.stock.get', { id: copy.libraryItemId }) as {
+          revision: number
+        }
+        await s.run('library.stock.update', {
+          id: copy.libraryItemId,
+          revision: item.revision,
+          values: testStock('30'),
+        })
+        await s.run('plan.libraryItem.update', { planId, snapshotId: copy.id })
+      },
+    })
+    const nav = within(t.nav())
+    await nav.findByText('Own stock copy')
+    expect(nav.queryByRole('button', { name: 'Rebuild plan' })).toBeNull()
+    expect(screen.getByText('Stock: 100 × 60 × 30 mm')).toBeInTheDocument()
   })
 
   it('names where the tool came from and when the design’s tool field changed (F5)', async () => {

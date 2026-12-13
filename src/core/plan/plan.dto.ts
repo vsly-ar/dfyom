@@ -68,6 +68,10 @@ export const DesignSnapshotDtoSchema = z.object({
   hash: z.string().min(1).describe('Hash of `taken` (stable JSON)'),
   taken: PartDtoSchema.describe('The part as copied from the design'),
   part: PartDtoSchema.describe("The plan's version of the part (plan-only edits applied)"),
+  // DF697: docs/modes/plan-v0.1.md#the-plans-stock-copy-df697
+  stock: SnapshotDtoSchema.optional().describe(
+    "The part's stock as taken, once the plan's own copy was updated from the library alone; absent = the copy is as taken",
+  ),
 })
 export type DesignSnapshotDTO = z.output<typeof DesignSnapshotDtoSchema>
 

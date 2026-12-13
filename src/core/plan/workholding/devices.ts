@@ -305,6 +305,47 @@ export function reresolveCopy(
   return issues
 }
 
+/**
+ * A new stock size under the plan's items (DF697), in place on a plain plan: a block standing on
+ * the table (no `bottom`) keeps its height, so its `top`, counted from the stock's top, moves by
+ * the change of thickness; the other items are placed from the stock's edges and top and follow.
+ * The model issues the new size makes (a clamp off its edge, a vise above the stock); issues the
+ * items had before are not repeated.
+ */
+export function followStockSize(
+  plan: PlanDTO,
+  from: Pick<Stock, 'length' | 'width' | 'thickness'>,
+  to: Pick<Stock, 'length' | 'width' | 'thickness'>,
+  units: UnitSystem,
+): Issue[] {
+  const out: Issue[] = []
+  for (const setup of plan.setups) {
+    const items = setup.workholding
+    if (items === undefined) continue
+    const old = setupStock(from, setup)
+    const now = setupStock(to, setup)
+    const check = (size: SetupStock) =>
+      itemIssues(
+        items.map((i) => resolveItem(i)),
+        size,
+      )
+    const key = (i: Issue) => `${i.path.join('.')} ${i.rule}`
+    const before = new Set(check(old).map(key))
+    const lower = now.thickness - old.thickness
+    if (lower !== 0)
+      items.forEach((item, n) => {
+        if (item.kind !== 'block' || item.bottom !== undefined) return
+        const top = exactOf(item.top)
+        const by = Quantity.parse(`${lower.toFixed(6)} mm`, fieldContext('length', 'mm'))
+        if (top === undefined || by.isErr()) return
+        items[n] = { ...item, top: fromExact(top.sub(by.unwrap().exact), units) }
+      })
+    for (const i of check(now))
+      if (!before.has(key(i))) out.push({ ...i, message: `${setup.name}: ${i.message}` })
+  }
+  return out
+}
+
 const mmText = (v: number) => `${lengthText(v, 'mm')} mm`
 
 /**
