@@ -160,7 +160,33 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
   await page.keyboard.press('Escape')
   await expect(resume).toBeVisible()
 
+  // ── at the stop line: asked too, and a new piece cannot go on there ─────────────────────────
+  await resume.getByRole('button', { name: 'Cancel' }).click()
+  await navigator
+    .getByRole('list', { name: 'Passes' })
+    .getByRole('button', { name: /^Resume Pocket 1.* from where it stopped…$/ })
+    .click()
+  const line = page.getByRole('dialog', { name: 'Start run?' })
+  await line
+    .getByRole('button', { name: /^Start at line [\d,]+ where it stopped$/ })
+    .click({ timeout: 60_000 })
+  await expect(line.locator('[data-piece]')).toContainText(/Pocket 1.* stopped/, {
+    timeout: 60_000,
+  })
+  const atLine = line.getByRole('button', { name: /^Start (at line [\d,]+|simulation)$/ })
+  await expect(atLine).toBeDisabled()
+  await samePiece(line)
+  await expect(atLine).toBeEnabled({ timeout: 60_000 })
+  await line.getByRole('radio', { name: 'New piece' }).click()
+  await expect(line.getByText('Cannot start at this line')).toBeVisible({ timeout: 60_000 })
+  await expect(atLine).toBeDisabled()
+  await line.getByRole('button', { name: 'Cancel' }).click()
+
   // ── the same one: the pocket to its end ─────────────────────────────────────────────────────
+  // opened again: asked again
+  await inspector.getByRole('button', { name: 'Resume from…' }).click()
+  await expect(piece).toBeVisible({ timeout: 60_000 })
+  await expect(piece.getByRole('radio', { checked: true })).toHaveCount(0)
   await samePiece(resume)
   await expect(start).toBeEnabled({ timeout: 60_000 })
   await start.click()

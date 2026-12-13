@@ -294,8 +294,8 @@ export type PreflightCheck =
       readonly outline?: OutlineView | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
-  /** DF694: the start counts on the last run: which piece it is (`pieceAsk`) comes first. */
-  | { readonly state: 'piece'; readonly key: string }
+  /** DF694: the start counts on the last run: which piece it is comes first. */
+  | { readonly state: 'piece'; readonly key: string; readonly ask: PieceAsk }
 
 /**
  * DF694: what the start takes from the last run's record, as `run.job.check` refuses it without
@@ -607,7 +607,10 @@ export interface RunState {
   readonly preflightCheck: PreflightCheck
   /** DF129 RC3: the pre-flight's "Start at" (reset when it opens or closes). */
   readonly startAt: StartAt
-  /** DF694: the question the start's check asked, and the answer; both for this start only. */
+  /**
+   * DF694: the answer about the piece and the question it answers, both for this start only; until
+   * it is given the question is the check's (`preflightCheck`, state `piece`).
+   */
   readonly pieceAsk: PieceAsk | undefined
   readonly piece: Piece | undefined
   /** DF129 RC3: the plan program the pre-flight read for "Start at" (cleared when it closes). */
@@ -1906,7 +1909,11 @@ export function createRunStore(
         })
       },
       setResumeFrom: (resumeFrom) => set({ resumeFrom, ...NO_PIECE }),
-      setPiece: (piece) => set({ piece }),
+      setPiece: (piece) =>
+        set((s) => ({
+          piece,
+          ...(s.preflightCheck.state === 'piece' ? { pieceAsk: s.preflightCheck.ask } : {}),
+        })),
       dismissWait: (dismissedWait) => set({ dismissedWait }),
       closeFailure: () => set({ failureOpen: false }),
       setCutMarks: (cutMarks) => set({ cutMarks }),
@@ -2436,7 +2443,7 @@ export function createRunStore(
           }
           // "Start at" can be changed before the answer
           if (from === undefined && readProgram) await readWhole()
-          if (!closed()) set({ preflightCheck: { state: 'piece', key }, pieceAsk })
+          if (!closed()) set({ preflightCheck: { state: 'piece', key, ask: pieceAsk } })
           return
         }
         const value = r.value as {

@@ -201,16 +201,16 @@ So after a start without the question the record holds cuts of one piece only. A
 
 **Every entry:**
 
-| Entry                                        | When it matters                                       | Test                                                                                                            |
-| -------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Start at an operation, Resume from (`from`)  | Asked                                                 | `commands.piece.test.ts` (virtual and serial); `RunPiece.test.tsx`; `run-piece.e2e.ts`                          |
-| A start at a line, Resume from the stop line | Asked; New piece past the first cut is refused        | `commands.piece.test.ts`, also with nothing finished before; `RunPiece.test.tsx`; `run-operations.e2e.ts` (RO5) |
-| After a crash or a lost connection           | Asked, from the journal's record                      | `commands.piece.test.ts`; `run-recovery-launch.e2e.ts`                                                          |
-| The next setup                               | Asked in the setup-change dialog or the pre-flight    | `commands.piece.test.ts`, `commands.test.ts` (E2); `RunPiece.test.tsx`                                          |
-| A duplicate of the plan                      | Asked: it inherits the proof (DF691)                  | `piece.test.ts`, `commands.piece.test.ts`, `commands.edited-restart.test.ts`                                    |
-| Virtual and serial                           | Each on its own record; the other's is not carried on | `piece.test.ts`, `earlier-cuts.test.ts`, `operation-record.test.ts`                                             |
-| Stop and start next                          | `same`, not asked                                     | `commands.recovery.test.ts`, `RunSkip.test.tsx`                                                                 |
-| A gCode file                                 | Never                                                 | `commands.recovery.test.ts`                                                                                     |
+| Entry                                        | When it matters                                       | Test                                                                                   |
+| -------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Start at an operation, Resume from (`from`)  | Asked                                                 | `commands.piece.test.ts` (virtual and serial); `RunPiece.test.tsx`; `run-piece.e2e.ts` |
+| A start at a line, Resume from the stop line | Asked; New piece past the first cut is refused        | `commands.piece.test.ts`, also with nothing finished before; `RunPiece.test.tsx`       |
+| After a crash or a lost connection           | Asked, from the journal's record                      | `commands.piece.test.ts`                                                               |
+| The next setup                               | Asked in the setup-change dialog or the pre-flight    | `commands.piece.test.ts`, `commands.test.ts` (E2); `RunPiece.test.tsx`                 |
+| A duplicate of the plan                      | Asked: it inherits the proof (DF691)                  | `piece.test.ts`, `commands.piece.test.ts`, `commands.edited-restart.test.ts`           |
+| Virtual and serial                           | Each on its own record; the other's is not carried on | `piece.test.ts`, `earlier-cuts.test.ts`, `operation-record.test.ts`                    |
+| Stop and start next                          | `same`, not asked                                     | `commands.recovery.test.ts`, `RunSkip.test.tsx`                                        |
+| A gCode file                                 | Never                                                 | `commands.recovery.test.ts`                                                            |
 
 | Id   | Question                                     | Options                                                                                                          |
 | ---- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |

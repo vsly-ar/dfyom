@@ -386,7 +386,12 @@ export async function exitCriteriaSplitFlow(
           })
         }
         const topZero = (await ok<RunStatus>('run.status.get')).value.workZero[2]
-        const run = await ok<{ jobId: string }>('run.job.start', { planId, setupId: setup.id })
+        const run = await ok<{ jobId: string }>('run.job.start', {
+          planId,
+          setupId: setup.id,
+          // DF694: the next setup counts on the one before it
+          ...(n === 0 ? {} : { piece: 'same' }),
+        })
         const ended = await waitJob(run.value.jobId, async (job: RunJobStatus) => {
           if (job.phase === 'toolChange') {
             const s = (await ok<RunStatus>('run.status.get')).value

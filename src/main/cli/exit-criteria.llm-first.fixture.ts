@@ -604,7 +604,9 @@ export async function exitCriteriaLlmFirstFlow(
     }
     expect(w.outcome?.ok, JSON.stringify(w.outcome)).toBe(true)
     runs.push(w.outcome!.value as RunSummary)
-    start = w.waiting?.next
+    // DF694: the operator turned the same piece: `next` leaves that to say
+    const next: { name: string; args: object } | undefined = w.waiting?.next
+    start = next && { name: next.name, args: { ...next.args, piece: 'same' } }
   }
   expect(runs.map((r) => [r.setupId, r.lines, r.toolChanges, r.warnings])).toEqual(
     plan.setups.map((s, i) => [s.id, exports[i]!.lines, exports[i]!.stats.toolChanges, []]),

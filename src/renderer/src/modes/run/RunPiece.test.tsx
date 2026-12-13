@@ -97,6 +97,9 @@ describe('the same piece or a new one (DF694)', () => {
     act(() => store.getState().setStartAt({ kind: 'point', line: 15 }))
     await piece(d)
     expect(d.queryByText('Cannot start at this line')).toBeNull()
+    // the same line chosen again: still asked
+    act(() => store.getState().setStartAt({ kind: 'point', line: 15 }))
+    await piece(d)
     expect(d.getByRole('button', { name: 'Start simulation' })).toBeDisabled()
     await t.user.click(option(d, 'New piece'))
     expect(await d.findByText('Cannot start at this line')).toBeVisible()

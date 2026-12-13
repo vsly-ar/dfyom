@@ -205,7 +205,12 @@ export async function exitCriteriaAlignmentFlow(call: Call, dir: string): Promis
       expect(gcode).toContain('(Align 4 points after zeroing, spindle off:)')
       expect(gcode).toContain('(Align 3: Witness mark 1 at X ')
     }
-    const run = await ok<{ jobId: string }>('run.job.start', { planId, setupId })
+    const run = await ok<{ jobId: string }>('run.job.start', {
+      planId,
+      setupId,
+      // DF694: the next setup counts on the one before it
+      ...(n === 1 ? {} : { piece: 'same' }),
+    })
     const ended = (await waitJob(run.value.jobId, async (job: RunJobStatus) => {
       if (job.phase === 'toolChange')
         await ok('run.job.continue', { jobId: run.value.jobId, toolChange: job.toolChange!.n })
@@ -231,10 +236,14 @@ export async function exitCriteriaAlignmentFlow(call: Call, dir: string): Promis
   let g54 = await zeroAt(0)
   // the gate: the Bottom does not start before its step is confirmed
   // (a job: it ends refused, run.state alignmentPending)
-  const gated = await ok<{ jobId: string }>('run.job.start', { planId, setupId: bottom.id })
+  const gated = await ok<{ jobId: string }>('run.job.start', {
+    planId,
+    setupId: bottom.id,
+    piece: 'same',
+  })
   expect(await waitJob(gated.value.jobId)).toMatchObject({
     ok: false,
-    error: { code: 'run.state' },
+    error: { code: 'run.state', issues: [{ rule: 'alignmentPending' }] },
   })
 
   // the cycle: zero → points → zero (next wraps), each at its expected machine position

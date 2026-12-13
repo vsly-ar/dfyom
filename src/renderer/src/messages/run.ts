@@ -2524,7 +2524,7 @@ export const runMessages = {
     same: 'Same as the last run',
     new: 'New piece',
     gate: 'Choose the piece',
-    help: 'This start counts on what the last run cut, and DFYOM cannot see whether that piece is still clamped. Same as the last run: the finished operations count as cut. New piece: nothing counts as cut, and the run starts a new record.',
+    info: 'This start counts on what the last run cut, and DFYOM cannot see whether that piece is still clamped. Same as the last run: the finished operations count as cut. New piece: nothing counts as cut, and the run starts a new record.',
     /** What the last run's record holds ("Facing 1 finished · Pocket 1 stopped, 15:02"). */
     facts: (finished: string, stopped: string, time: string | undefined) =>
       [finished === '' ? '' : `${finished} finished`, stopped === '' ? '' : `${stopped} stopped`]

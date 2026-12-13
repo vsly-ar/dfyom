@@ -23,7 +23,9 @@ function endedAt(ms: number, now = new Date()): string {
 
 export function PieceChoice(): React.JSX.Element | null {
   const store = useRunStore()
-  const ask = useRun((s) => s.pieceAsk)
+  const ask = useRun((s) =>
+    s.preflightCheck.state === 'piece' ? s.preflightCheck.ask : s.pieceAsk,
+  )
   const piece = useRun((s) => s.piece)
   const factsId = useId()
   if (ask === undefined) return null
@@ -33,7 +35,7 @@ export function PieceChoice(): React.JSX.Element | null {
         as="span"
         className={styles['rowLabel']}
         label={runMessages.about(m.label)}
-        info={runTip('piece', m.help)}
+        info={runTip('piece', m.info)}
       >
         {m.label}
       </LabelInfo>

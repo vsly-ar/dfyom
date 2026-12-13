@@ -29,7 +29,7 @@
 import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, jogToStart, samePiece, test, zeroXyz } from './app.fixture'
+import { expect, jogToStart, test, zeroXyz } from './app.fixture'
 import { atProgress, untilFired } from './run-pace'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
@@ -515,10 +515,10 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   await expect(preflight.locator('[data-stop-note]')).toContainText(
     /where it stopped \(line [\d,]+\)/,
   )
-  // DF694: the line goes on with a cut only the stopped piece has
-  await samePiece(preflight)
   const start = preflight.getByRole('button', { name: /^Start at line [\d,]+$/ })
   await expect(start).toBeEnabled({ timeout: 60_000 })
+  // DF694: the first operation from its start counts on nothing cut before: the piece is not asked
+  await expect(preflight.getByRole('radiogroup', { name: 'Piece' })).toHaveCount(0)
   await capture(page, 'ro5-resume-from', false)
   // the chamfer is still pending: Continue by default; Stop after the pocket
   const then = preflight.getByRole('radiogroup', { name: 'Then' })
