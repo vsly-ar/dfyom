@@ -18,7 +18,7 @@ The whole cycle works: import or draw a part, plan it, simulate it, run it on th
 | **4. Laser**             | Etch marks, then labels                                       | [Laser proposal](proposal-laser.md) LZ0–LZ7, witness marks first                                                                                                  | Marks etched on the user's machine                                                |
 | **5. UX round**          | Fast at the machine, then one design pass over everything new | First [hotkeys](proposal-hotkeys.md) (DF677), then UI audit leftovers (DF383, DF387, DF391, DF392), U7–U9, open findings of the December audits                   | Hotkeys work and can be changed in Settings; design review done, no S1 or S2 open |
 
-Stage 2 comes before features because the user put the stock model and its optimisation engine above small items (2026-12-07). Laser comes before the UX round by the user's decision (2026-12-13). The designs of stage 3, laser and hotkeys are **drafts**: each needs the user's confirmation before code.
+Stage 2 comes before features because the user put the stock model and its optimisation engine above small items (2026-12-07). Laser comes before the UX round by the user's decision (2026-12-13). The designs of stage 3 and the hotkeys are accepted (2026-12-13, every recommendation). The laser proposal is a **draft**: it needs the user's answers before code.
 
 New feedback does not jump the queue: it is planned into a stage first, unless the user calls it urgent ([rule](hardening.md#feedback-rule)).
 

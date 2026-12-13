@@ -1,6 +1,6 @@
 # Run: air pass (dry run above the stock)
 
-Status: draft (2026-12-09, from the feature research of 2026-12-09, candidate 7, backlog B13; **not confirmed by the user, do not implement yet**; open questions [APQ1–APQ9](#open-questions)) · Run: [run.md](run.md) ("Not yet: dry run", [§ Run an external G-code file](run.md#run-an-external-g-code-file-df93), D8) · Safety: [run.md § Safety](run.md#safety) · Today's manual air pass: [safe-links.md](safe-links.md) Q105 (Z0 set 30 mm up by hand) · Program transforms of the same kind: [run-surface.md § Following the map](run-surface.md#following-the-map), [run-recovery.md § Start from a line](run-recovery.md#start-from-a-line) · Terms: [Air pass](../glossary.md)
+Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 7, backlog B13; not built yet; decisions [APQ1–APQ9](#open-questions)) · Run: [run.md](run.md) ("Not yet: dry run", [§ Run an external G-code file](run.md#run-an-external-g-code-file-df93), D8) · Safety: [run.md § Safety](run.md#safety) · Today's manual air pass: [safe-links.md](safe-links.md) Q105 (Z0 set 30 mm up by hand) · Program transforms of the same kind: [run-surface.md § Following the map](run-surface.md#following-the-map), [run-recovery.md § Start from a line](run-recovery.md#start-from-a-line) · Terms: [Air pass](../glossary.md)
 
 Before the first real cut of a program, the user wants to watch it run in the air: the tool follows every move a set height above the stock, spindle off, so a wrong zero, a clamp in the way or a move past the travel shows without cutting anything. Today the user does it by hand: zero Z 30 mm above the stock, run, re-zero, run again (Q105). That is error-prone: forgetting to re-zero cuts 30 mm too high, re-zeroing wrong cuts too deep.
 
@@ -68,6 +68,8 @@ Overall **M** (2 slices).
 | AP2   | Files, Keep this tool, recovery as air pass, dimmed original in the viewport                                                                              | S–M    |
 
 ## Open questions
+
+Answered 2026-12-13: the user took the recommendation of every row.
 
 | Id   | Question                                    | Options                                                                                                                            | Recommendation                                                                                                                                         |
 | ---- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |

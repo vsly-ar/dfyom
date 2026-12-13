@@ -1,6 +1,6 @@
 # Dogbone and T-bone corner reliefs on pockets and profiles
 
-Status: draft (2026-12-09, from the feature research of 2026-12-09, candidate 5; **not confirmed by the user, do not implement yet**; open questions [CRQ1–CRQ7](#open-questions)) · Candidate: [features.md § Candidate features](features.md#candidate-features) row 7 · Built from: the split joints' T-bones ([split-parts.md § Implementation (4d)](split-parts.md#implementation-4d)) · Related: [hole-slots-and-round-corners.md § Round corners](hole-slots-and-round-corners.md#round-corners-df120), [hex-recess.md](hex-recess.md) (corner relief of a hexagon by widening) · Terms: [Dogbone, T-bone, Corner relief](../glossary.md)
+Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 5; not built yet; decisions [CRQ1–CRQ7](#open-questions)) · Candidate: [features.md § Candidate features](features.md#candidate-features) row 7 · Built from: the split joints' T-bones ([split-parts.md § Implementation (4d)](split-parts.md#implementation-4d)) · Related: [hole-slots-and-round-corners.md § Round corners](hole-slots-and-round-corners.md#round-corners-df120), [hex-recess.md](hex-recess.md) (corner relief of a hexagon by widening) · Terms: [Dogbone, T-bone, Corner relief](../glossary.md)
 
 A router leaves its radius in every inside corner seen from the top. A square-cornered part (plywood tenon, inlay, a square nut, a second part's square corner) then does not go into the pocket. A **corner relief** cuts past the corner so the square mate fits: a **dogbone** along the bisector, a **T-bone** along one wall (hidden on the other).
 
@@ -67,6 +67,8 @@ Overall **S–M** (2 slices).
 | CR2   | Outside profiles' concave corners, picked corners and the per-corner T-bone wall in the viewport, patterns                 | S      |
 
 ## Open questions
+
+Answered 2026-12-13: the user took the recommendation of every row.
 
 | Id   | Question                                     | Options                                                                                              | Recommendation                                                                                                                  |
 | ---- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
