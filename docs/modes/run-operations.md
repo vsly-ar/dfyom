@@ -171,6 +171,31 @@ An operation none of this changes is exported as it is in the full program.
 
 **A program saved to a file** (`plan.export`) is the plan in its order from the setup's first operation: there is no export from an operation, and who runs the file and when is not known. Its header says which setup it is. A gCode **file** started at a later operation has no plan behind it: its links cannot be checked against what was cut (open).
 
+### The same piece or a new one (hardening DF694)
+
+**Status: draft (2026-12-13), not built.** Needs the user's answers to NPQ1–NPQ3.
+
+**The gap.** The record says what was cut, not in which blank. After a run stopped part-way the user may clamp a new blank and start at a later operation: the record still proves the earlier ones finished, so the start counts on cuts this blank never had. The same holds for the next setup, and for a duplicate of the plan (DF691).
+
+**Nothing can detect it.** A new blank against the same fences keeps the work zero, the homing and the plan. A changed zero does not mean a new blank either: Z is touched off again after a tool change. So the app asks, only when the answer matters.
+
+**When it asks.** The start counts on the record: leaving the record out would change the proof of an operation before the start (`earlierCuts`). A start from the setup's first operation with no earlier setup proven, and operations marked as already cut, ask nothing.
+
+**What it shows.** One choice in the pre-flight, above Start, with nothing chosen at first: **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"). Start waits for the choice, and the choice is for this start only.
+
+- **Same piece:** as today.
+- **New piece:** the record is not used as proof, so the start is exported or refused by the DF691 rules ("start at Facing 1, or mark it as already cut"). Once the job starts it begins a new record; until then the old one stays, so a wrong click loses nothing.
+
+**Resume at a stop line** asks too: the line continues a cut only this piece has. With New piece it is refused, and the message names the operation to start at.
+
+**Agents** must say it as well: `run.job.start` and `run.job.check` without the choice are refused when it matters (rule `pieceUnknown`), and the message names the input to pass.
+
+| Id   | Question                                     | Options                                                                                                          |
+| ---- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| NPQ1 | How does the start learn it is a new piece?  | **a) ask in the pre-flight when it matters (rec)**; b) a "New piece" button in Run that clears the record        |
+| NPQ2 | Is an answer chosen at first?                | **a) none, Start waits (rec)**; b) Same piece                                                                    |
+| NPQ3 | Ask for a resume right after a stop as well? | **a) yes, every time it matters (rec)**; b) not while the app stayed connected and the stop was under 10 min ago |
+
 ## Files and programs without a line map
 
 - **External files** (DF93) and **journaled programs** reopened after a crash have no line map. Operations then come from the same scan as the pre-flight's "Start at → Operation…" for files ([run-recovery.md § Start from a line](run-recovery.md#start-from-a-line)): each tool-change marker starts one (labelled by its tool), and a whole-line operation comment before a retract (Fusion's `(Pocket2)`) splits further ([OQ11](#questions-for-the-user)). A file with neither is one operation, "Whole program", and the list is hidden (the card shows the program's progress only).
