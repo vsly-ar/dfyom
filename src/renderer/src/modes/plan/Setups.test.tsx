@@ -784,7 +784,24 @@ describe('Setup panel', () => {
         setupId: a.setupId,
         lines: a.setupId === top!.id ? 120 : 80,
         stats: { estimatedSeconds: 60, toolChanges: 1 },
-        warnings: [],
+        // DF702: the plan's changed stock comes with every setup's file
+        warnings: [
+          {
+            code: 'plan.stockChanged',
+            severity: 'warning',
+            rule: 'stockSize',
+            message: 'changed',
+            params: {
+              status: 'settledDesign',
+              planLength: 100,
+              planWidth: 60,
+              planThickness: 18,
+              designLength: 100,
+              designWidth: 60,
+              designThickness: 12,
+            },
+          },
+        ],
         softLimitChecked: false,
         regenerated: [],
       })
@@ -818,6 +835,11 @@ describe('Setup panel', () => {
     expect(files).toHaveTextContent('Setup Bottom (1 of 2) · bracket-s1.nc')
     expect(files).toHaveTextContent('Setup Top (2 of 2) · bracket-s2.nc')
     expect(files).toHaveTextContent('80 lines')
+    // said once for the plan, with both sizes
+    expect(within(all).getAllByText('Stock changed')).toHaveLength(1)
+    expect(all).toHaveTextContent(
+      'This plan cuts 100 × 60 × 18 mm; the stock in Design is now 100 × 60 × 12 mm. Rebuild the plan to take it.',
+    )
     await expectNoAxeViolations()
   })
 })

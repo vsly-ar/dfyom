@@ -80,11 +80,13 @@ import {
   LaterSetupChecks,
   LaterSetupsRow,
   laterSetupErrors,
+  isStockChanged,
   PlanChecksList,
   PlanChecksRow,
   PlanErrorsList,
   setupErrors,
   setupFindings,
+  StockChangedCheck,
   usePlanFindings,
   useShowInPlan,
 } from './PlanChecks'
@@ -216,6 +218,8 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     allFindings === undefined || plan === undefined || info === undefined
       ? undefined
       : setupFindings(allFindings, plan, info.setup.id)
+  // DF702: counted with the others, listed apart
+  const listed = findings?.filter((w) => !isStockChanged(w))
   const hardFindings = findings?.some((w) => w.severity === 'error') === true
   // DF550 (UX audit 3 H5): the later setups' errors, known before this setup is cut
   const later =
@@ -536,9 +540,13 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           </div>
         </div>
       ) : null}
+      {/* DF702: the plan cuts another stock than the design has, both sizes visible */}
+      {plan !== undefined && info !== undefined ? (
+        <StockChangedCheck plan={plan} setupId={info.setup.id} findings={findings} units={units} />
+      ) : null}
       {/* DF292: errors first, above the facts */}
       {hardFindings && plan !== undefined ? (
-        <PlanChecksList plan={plan} findings={findings!} units={units} />
+        <PlanChecksList plan={plan} findings={listed!} units={units} />
       ) : null}
       {/* DF550: errors that will refuse a later setup, above the facts too */}
       {later !== undefined && plan !== undefined ? (
@@ -614,8 +622,8 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       </dl>
       {/* DF341: the simulation's latest crash, with Reset stock (never a gate) */}
       {simulating ? <SimCrashNotice units={units} /> : null}
-      {!hardFindings && plan !== undefined && findings !== undefined ? (
-        <PlanChecksList plan={plan} findings={findings} units={units} />
+      {!hardFindings && plan !== undefined && listed !== undefined ? (
+        <PlanChecksList plan={plan} findings={listed} units={units} />
       ) : null}
       {shownGate === null ? null : shownGate === m.softLimitsFix ? (
         <SoftLimitRefusal id={whyId} check={current} units={units} />

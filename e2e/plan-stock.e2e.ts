@@ -1,12 +1,17 @@
 // DF697 in the built app (windows hidden by the fixture): a planned part gets another stock in
 // the Stock dialog; the plan says it waits, Apply gives it the new size, the exported program is
 // for the new block. A settled plan keeps its stock and names the change until Rebuild.
-// Docs: docs/modes/plan-v0.1.md#the-plans-stock-copy-df697
+// DF702: a plan past draft says it, with both sizes, in the export's outcome and before a run.
+// Docs: docs/modes/plan-v0.1.md#the-plans-stock-copy-df697,
+// docs/modes/run.md#plan-checks-before-a-run-df292
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, openPartSetup, test } from './app.fixture'
+
+// with DFYOM_SHOTS=<dir>: Start run? with the changed stock
+const SHOTS = process.env['DFYOM_SHOTS']
 
 async function call<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -129,4 +134,52 @@ test('a plan takes the new stock on Apply; a settled one names it until Rebuild 
   await navigator.getByRole('button', { name: 'Rebuild plan' }).click()
   await expect(page.getByText('Stock: 100 × 60 × 24 mm')).toBeVisible()
   await expect(navigator.getByText('Stock changed')).toHaveCount(0)
+})
+
+test('a finalized plan for the old stock says so on export and before a run (DF702) @plan @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(180_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const planId = await plannedPart(page)
+  for (const status of ['settledDesign', 'finalized'])
+    await call(page, 'plan.status.set', { planId, status })
+  await page.getByRole('radio', { name: 'Plan' }).click()
+  await setThickness(page, '12')
+  const sentence =
+    'This plan cuts 100 × 60 × 18 mm; the stock in Design is now 100 × 60 × 12 mm. Set the plan back to settled design, then rebuild it to take it.'
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  await expect(navigator.getByText('Stock changed').first()).toBeVisible()
+
+  // the export is written, its outcome says which stock it is for
+  const target = join(dfyom.dataDir, 'old-stock.nc')
+  await dfyom.app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = (() =>
+      Promise.resolve({ canceled: false, filePath })) as typeof dialog.showSaveDialog
+  }, target)
+  await navigator.getByRole('button', { name: 'Export gCode…' }).click()
+  const done = page.getByRole('dialog', { name: 'gCode exported' })
+  await expect(done.getByText(sentence)).toBeVisible({ timeout: 60_000 })
+  expect(readFileSync(target, 'utf8')).toContain('(Stock X 100 Y 60 Z 18 mm')
+  await done.getByRole('button', { name: 'Close' }).last().click()
+
+  // Start run?: both sizes in sight, the start stays the user's
+  await page.getByRole('radio', { name: 'Run' }).click()
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('combobox', { name: 'Time scale' }).click()
+  await page.getByRole('option', { name: '10×' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(page.getByRole('group', { name: 'Machine' }).getByText('Idle')).toBeVisible()
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const stock = preflight.getByRole('region', { name: 'Plan’s stock' })
+  await expect(stock.getByText(sentence)).toBeInViewport({ timeout: 60_000 })
+  if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/df702-start-run.png` })
+  await stock.getByRole('button', { name: 'Show in Plan' }).click()
+  await expect(preflight).toBeHidden()
+  await expect(page.getByRole('radio', { name: 'Plan' })).toBeChecked()
 })

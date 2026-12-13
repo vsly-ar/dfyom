@@ -784,6 +784,88 @@ describe('Run mode', () => {
     })
   })
 
+  // DF702: docs/modes/run.md#plan-checks-before-a-run-df292
+  describe('the part has another stock than the plan (DF702)', () => {
+    const withChange = (t: Awaited<ReturnType<typeof renderRun>>) =>
+      t.bridge.handle('plan.warning.list', () =>
+        ok({
+          warnings: [
+            {
+              code: 'plan.stockChanged',
+              severity: 'warning',
+              rule: 'stockSize',
+              message: 'changed',
+              params: {
+                status: 'finalized',
+                planLength: 100,
+                planWidth: 60,
+                planThickness: 18,
+                designLength: 100,
+                designWidth: 60,
+                designThickness: 12,
+              },
+            } satisfies PlanWarning,
+          ],
+          pendingApply: false,
+          zRefs: [],
+          links: [],
+          alignment: [],
+        }),
+      )
+    const SENTENCE = 'This plan cuts 100 × 60 × 18 mm; the stock in Design is now 100 × 60 × 12 mm.'
+
+    it('Start run? says both sizes in sight, once, and still starts', async () => {
+      const t = await renderRun()
+      withChange(t)
+      await connectAndHome(t)
+      await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+      const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+      await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+      const preflight = screen.getByRole('dialog', { name: 'Start run?' })
+      const own = await within(preflight).findByRole('region', { name: 'Plan’s stock' })
+      expect(own).toHaveTextContent('Stock changed')
+      expect(own).toHaveTextContent(SENTENCE)
+      expect(within(preflight).getAllByText('Stock changed')).toHaveLength(1)
+      expect(preflight.querySelector('[data-plan-checks]')).toHaveAttribute('data-plan-checks', '1')
+      await waitFor(() =>
+        expect(within(preflight).getByRole('button', { name: 'Start simulation' })).toBeEnabled(),
+      )
+      await expectNoAxeViolations()
+      await t.user.click(within(own).getByRole('button', { name: 'Show in Plan' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Start run?' })).toBeNull())
+      expect(t.shell.ui.getState().mode).toBe('plan')
+    })
+
+    it('the setup change says it too, and still starts', async () => {
+      const t = await renderRun({ bottom: true })
+      withChange(t)
+      await connectAndHome(t)
+      const [bottom, top] = t.plan().setups
+      t.machine.outcome = {
+        ok: true,
+        value: {
+          lines: 20,
+          seconds: 60,
+          elapsedSeconds: 65,
+          toolChanges: 0,
+          pauses: 0,
+          warnings: [],
+          setupId: bottom!.id,
+          next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+        },
+      }
+      t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+      t.machine.push({ state: 'Idle', ...t.machine.job('done') })
+      const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+      const own = await within(prompt).findByRole('region', { name: 'Plan’s stock' })
+      expect(own).toHaveTextContent(SENTENCE)
+      await waitFor(() =>
+        expect(within(prompt).getByRole('button', { name: /^Start .*setup 2/ })).toBeEnabled(),
+      )
+      await expectNoAxeViolations()
+    })
+  })
+
   it('several setups: one run per setup, the setup-change prompt between them (E2)', async () => {
     const t = await renderRun({ bottom: true })
     noPlanErrors(t)

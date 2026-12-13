@@ -20,7 +20,7 @@ import {
   WarningList,
 } from '../../ui'
 import { NameField } from '../design/NameField'
-import { blankText } from '../design/split-view'
+import { blankText } from '../../messages/shape'
 import { DeviationPanel } from './DeviationPanel'
 import { PlanMetricsGroup } from './Metrics'
 import { allPlanOperations, editable, pieceBlank, planStockSize, snapshotName } from './model'

@@ -46,13 +46,13 @@ import {
   Tooltip,
 } from '../../ui'
 import { designTip } from '../../messages/design-help'
+import { blankText } from '../../messages/shape'
 import { TooltipSlot } from '../../ui/Tooltip/TooltipSlot'
 import styles from './Design.module.css'
 import { ShapePreview } from './ShapePreview'
 import { NameField } from './NameField'
 import { defaultUnit, quantityOf, type DesignPart, dfmNames } from './model'
 import {
-  blankText,
   curvedLineSeed,
   cutFindings,
   cutSource,

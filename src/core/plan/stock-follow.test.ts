@@ -199,6 +199,91 @@ describe('a plan past draft keeps its stock and shows the change', () => {
   })
 })
 
+// hardening DF702
+describe('the changed stock where a plan is exported or started', () => {
+  type Finding = { code: string; severity: string; rule: string; message: string; params: object }
+  async function exporting() {
+    const s = await planSetup({
+      services: {
+        toolpaths: createToolpathCache(),
+        region2d: nodeRegion2d(),
+        exportFiles: { write: (filePath: string) => Promise.resolve(Ok({ filePath })) },
+      },
+    })
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    const drill = s.plan(planId).setups[0]!.operations[1]!.tool
+    for (const op of s.plan(planId).setups[0]!.operations.filter((o) => o.tool === drill))
+      await s.run('plan.operation.update', {
+        planId,
+        planOperationId: op.id,
+        passes: [
+          { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+        ],
+      })
+    const only = (r: unknown) =>
+      (r as { warnings: Finding[] }).warnings.filter((w) => w.code === 'plan.stockChanged')
+    const listed = () => only(s.query('plan.warning.list', { planId }))
+    const exported = async () =>
+      only(await s.run('plan.export', { planId, target: '/out/plan.nc', confirm: true }))
+    return { s, planId, listed, exported }
+  }
+
+  it.each([
+    ['settledDesign', 'rebuild the plan to take it'],
+    ['finalized', 'set the plan back to settled design and rebuild it'],
+    ['inUse', 'duplicate the plan and rebuild the copy'],
+  ] as const)('%s: a warning with both sizes and the way out', async (status, way) => {
+    const { s, planId, listed, exported } = await exporting()
+    await s.toStatus(planId, status)
+    expect(listed()).toEqual([])
+    expect(await exported()).toEqual([])
+    await restock(s, { thickness: '30' })
+    const [w] = listed()
+    expect(w).toMatchObject({
+      severity: 'warning',
+      rule: 'stockSize',
+      params: { status, planThickness: 20, designThickness: 30 },
+    })
+    expect(w!.message).toContain('100 × 60 × 20 mm')
+    expect(w!.message).toContain('100 × 60 × 30 mm')
+    expect(w!.message).toContain(way)
+    expect(await exported()).toEqual([w])
+  })
+
+  it('the same size, another material: its own rule', async () => {
+    const { s, planId, listed, exported } = await exporting()
+    await s.toStatus(planId, 'finalized')
+    await restock(s, { material: { name: 'Birch', class: 'hardwood' } })
+    expect(listed()).toMatchObject([{ rule: 'stockValues' }])
+    expect(await exported()).toEqual(listed())
+  })
+
+  it('a draft says nothing while it can follow, and why when it cannot', async () => {
+    const { s, listed, exported } = await exporting()
+    await restock(s, { thickness: '22' })
+    expect(listed()).toEqual([])
+    // the flat hole is 12 mm deep
+    await restock(s, { thickness: '10' })
+    const [w] = await exported()
+    expect(w).toMatchObject({
+      rule: 'stockSize',
+      params: { planThickness: 20, designThickness: 10 },
+    })
+    expect(w!.message).toContain("the part doesn't fit its new stock")
+    expect(listed()).toEqual([w])
+  })
+
+  it('a copy updated in the plan alone is no fault', async () => {
+    const { s, planId, listed, exported } = await exporting()
+    await s.toStatus(planId, 'settledDesign')
+    await changeLibraryStock(s, testStock('21'))
+    await s.run('plan.libraryItem.update', { planId, snapshotId: s.part().stock })
+    expect(stale(s, planId).stock).toMatchObject({ state: 'planOnly' })
+    expect(listed()).toEqual([])
+    expect(await exported()).toEqual([])
+  })
+})
+
 describe('a stock copy updated from the library in the plan alone', () => {
   async function refreshed(status: 'draft' | 'settledDesign') {
     const s = await planSetup()

@@ -559,7 +559,7 @@ const NextSetupSchema = z.object({
 const RunJobResult = RunSummarySchema.extend({
   warnings: z
     .array(PlanWarningSchema)
-    .describe('plan.machine findings of the export other than softLimit'),
+    .describe('Findings of the export other than softLimit (plan.stockChanged, plan.machine)'),
   planId: z.string().optional().describe('The plan this run machined'),
   setupId: z.string().optional().describe('The setup this run machined'),
   file: z.string().optional().describe('The gCode file this run streamed (DF93)'),
@@ -1254,7 +1254,7 @@ async function checkAndStart(
   // 4. stream
   // notes (`info`, e.g. DF68's zHeadroomUnknown) are not warnings
   const counted = warnings.filter((w) => w.severity === 'warning').length
-  const prefix = counted > 0 ? `${counted} machine warning(s) · ` : ''
+  const prefix = counted > 0 ? `${counted} warning(s) · ` : ''
   // before the stream starts: the host's progress ticks may arrive before startJob resolves,
   // and this tick must not overwrite them (done never goes back)
   ctx.progress({ done: 0, total: program.lines.length, label: `${prefix}started` })
@@ -1424,6 +1424,13 @@ export const runJobCheck = defineCommand({
     // RV10, output only: what following the map did (docs/modes/run-surface.md#following-the-map)
     surface: z.object({ maxDz: z.number(), range: z.number(), split: z.number() }).optional(),
     findings: z.array(PlanWarningSchema).describe('softLimit findings; empty = inside the travel'),
+    // DF702: before the start, not only in its result (docs/modes/run.md#plan-checks-before-a-run-df292)
+    warnings: z
+      .array(PlanWarningSchema)
+      .optional()
+      .describe(
+        "The program's other warnings, as run.job.start returns them (plan.stockChanged: made for another stock than the part now has): they never block; say them before starting",
+      ),
     resume: ResumePreviewSchema.optional().describe('With fromLine: the lead-in and findings'),
     program: CheckedProgramSchema.optional().describe(
       'With program: the lines checked, their sections and resume points',
@@ -1491,6 +1498,8 @@ export const runJobCheck = defineCommand({
     if (exported.isErr()) return Err(exported.unwrapErr().withContext(where, { planId }))
     const e = exported.unwrap()
     const surface = e.surface === undefined ? {} : { surface: { ...e.surface } }
+    const others = e.warnings.filter((w) => w.severity === 'warning' && !blocksRun(w))
+    const warned = others.length === 0 ? {} : { warnings: others }
     const operationStarts = e.operationLines.map((o) => o.fromLine)
     const program =
       args.program === true
@@ -1515,6 +1524,7 @@ export const runJobCheck = defineCommand({
       return Ok({
         setupId: setup.id,
         findings: [...findings, ...areaFindings(m, e.lines, workZero)],
+        ...warned,
         outline: outlineOf(e.lines, m, workZero),
         ...program,
         ...surface,
@@ -1560,6 +1570,7 @@ export const runJobCheck = defineCommand({
     return Ok({
       setupId: setup.id,
       findings,
+      ...warned,
       outline: outlineOf(r.unwrap().resumed.program.lines, m, workZero),
       resume: r.unwrap().preview,
       ...program,

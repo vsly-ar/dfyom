@@ -283,6 +283,37 @@ describe('plan status texts', () => {
     )
   })
 
+  it('DF702: a changed stock with both sizes in project units and the way out per status', () => {
+    const w = (params: PlanWarning['params'], rule = 'stockSize') =>
+      finding({
+        code: 'plan.stockChanged',
+        severity: 'warning',
+        rule,
+        params: {
+          status: 'settledDesign',
+          planLength: 101.6,
+          planWidth: 50.8,
+          planThickness: 19.05,
+          designLength: 101.6,
+          designWidth: 50.8,
+          designThickness: 12.7,
+          ...params,
+        },
+      })
+    expect(findingText(w({}))).toBe(
+      'This plan cuts 101.6 × 50.8 × 19.05 mm; the stock in Design is now 101.6 × 50.8 × 12.7 mm. Rebuild the plan to take it.',
+    )
+    expect(findingText(w({ status: 'finalized' }), 'inch')).toBe(
+      'This plan cuts 4 × 2 × 0.75"; the stock in Design is now 4 × 2 × 0.5". Set the plan back to settled design, then rebuild it to take it.',
+    )
+    expect(findingText(w({ status: 'inUse', designThickness: 19.05 }, 'stockValues'))).toBe(
+      'The stock in Design has other values (its material or name) than this plan’s. Duplicate the plan and rebuild the copy to take it.',
+    )
+    expect(
+      findingText(w({ status: 'draft', blocked: 'rebuild blocked: the part doesn’t fit' })),
+    ).toContain('now 101.6 × 50.8 × 12.7 mm. The plan cannot take it: the part doesn’t fit.')
+  })
+
   it('DF198 BH8: bedInsert in the project units, the app naming where the placement is set', () => {
     const names = {
       design: () => 'profile 1',
