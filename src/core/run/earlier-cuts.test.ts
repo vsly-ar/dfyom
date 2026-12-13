@@ -1,0 +1,178 @@
+// Hardening DF691: what a start may count on as cut, from the run's operation record
+// (docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691).
+import { describe, expect, it } from 'vitest'
+import type { PlanDTO } from '../plan/plan.dto'
+import { continuesAt, earlierCuts } from './earlier-cuts'
+import {
+  recordKey,
+  startRecord,
+  type OperationRecord,
+  type RecordEntry,
+  type RecordStatus,
+} from './operation-record'
+import type { RunOperation } from './operations'
+import { runPlanHash } from './plan-hash'
+
+const plan = (retract = 2): PlanDTO =>
+  ({
+    id: 'p',
+    design: {},
+    snapshots: [],
+    setups: [
+      { id: 's1', operations: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], retract },
+      { id: 's2', operations: [{ id: 'd' }, { id: 'e' }] },
+      { id: 's3', operations: [{ id: 'f' }] },
+    ],
+  }) as unknown as PlanDTO
+
+const key = (setupId: string, p = plan()) =>
+  recordKey({ plan: { planId: 'p', setupId }, planHash: runPlanHash(p, setupId) })!
+
+const entry = (index: number, id: string, status: RecordStatus, more = {}): RecordEntry => ({
+  index,
+  id,
+  label: id,
+  status,
+  progress: status === 'done' ? 1 : 0.5,
+  jobId: 'j1',
+  ...more,
+})
+
+const record = (
+  setupId: string,
+  operations: RecordEntry[],
+  more: Partial<OperationRecord> = {},
+): OperationRecord => ({ key: key(setupId), jobId: 'j1', operations, ...more })
+
+const proven = (setupId: string, r: OperationRecord | undefined, serial = false, p = plan()) =>
+  [...earlierCuts(p, setupId, r, serial).proven].sort()
+
+const op = (index: number, id: string): RunOperation =>
+  ({ index, id, label: id, first: index * 10 + 1, last: index * 10 + 10, seconds: 1 }) as never
+
+describe('earlierCuts (DF691)', () => {
+  it('only done operations of the last job are proven; stopped and skipped are not', () => {
+    const r = record('s1', [
+      entry(0, 'a', 'done'),
+      entry(1, 'b', 'stopped'),
+      entry(2, 'c', 'pending'),
+    ])
+    const got = earlierCuts(plan(), 's1', r, false)
+    expect([...got.proven]).toEqual(['a'])
+  })
+
+  it('completed (stopped) above 90 % is not proven', () => {
+    const r = record('s1', [
+      entry(0, 'a', 'completedStopped', { progress: 0.95 }),
+      entry(1, 'b', 'done'),
+    ])
+    const got = earlierCuts(plan(), 's1', r, false)
+    expect([...got.proven]).toEqual(['b'])
+  })
+
+  it('no record, a changed setup, another plan or another kind of connection prove nothing', () => {
+    const r = record('s1', [entry(0, 'a', 'done'), entry(1, 'b', 'stopped')])
+    expect(proven('s1', undefined)).toEqual([])
+    expect(proven('s1', r, false, plan(3))).toEqual([])
+    expect(proven('s1', { ...r, key: 'file:x:y' })).toEqual([])
+    expect(proven('s1', r, true)).toEqual([])
+    expect(proven('s1', { ...r, real: true }, false)).toEqual([])
+    expect(proven('s1', { ...r, real: true }, true)).toEqual(['a'])
+  })
+
+  it('a setup cut in full proves itself for the next setup, not for another start of itself', () => {
+    const r = record('s1', [entry(0, 'a', 'done'), entry(1, 'b', 'done'), entry(2, 'c', 'done')])
+    expect(proven('s1', r)).toEqual([])
+    expect(proven('s2', r)).toEqual(['a', 'b', 'c'])
+    // a setup before the one that ran
+    expect(proven('s1', record('s2', [entry(0, 'd', 'done')]))).toEqual([])
+  })
+
+  it('done in an older job counts only when the record carried it as proven', () => {
+    const old = entry(0, 'a', 'done', { jobId: 'j0' })
+    const r = record('s1', [old, entry(1, 'b', 'stopped')])
+    expect(proven('s1', r)).toEqual([])
+    const hash = runPlanHash(plan(), 's1')
+    expect(proven('s1', { ...r, stands: [{ setupId: 's1', planHash: hash, ids: ['a'] }] })).toEqual(
+      ['a'],
+    )
+    expect(
+      proven('s1', { ...r, stands: [{ setupId: 's1', planHash: 'old', ids: ['a'] }] }),
+    ).toEqual([])
+  })
+
+  it('an operation started inside past its stop line is not proven by being done', () => {
+    const r = record('s1', [entry(0, 'a', 'done'), entry(1, 'b', 'stopped')], { partial: 0 })
+    expect(proven('s1', r)).toEqual([])
+  })
+
+  it('an operation is proven when all its passes are; a pass by itself', () => {
+    const r = record('s1', [
+      entry(0, 'a', 'done', { passId: 'a.clear' }),
+      entry(1, 'b', 'done', { passId: 'b.clear' }),
+      entry(2, 'a', 'stopped', { passId: 'a.walls' }),
+    ])
+    expect(proven('s1', r)).toEqual(['a.clear', 'b', 'b.clear'])
+  })
+
+  it('the record carries the earlier setups on, less what the job cuts itself', () => {
+    const first = record('s1', [
+      entry(0, 'a', 'done'),
+      entry(1, 'b', 'done'),
+      entry(2, 'c', 'done'),
+    ])
+    const cuts = earlierCuts(plan(), 's2', first, false)
+    const second = startRecord(
+      first,
+      key('s2'),
+      'j2',
+      [op(0, 'd'), op(1, 'e')],
+      { kind: 'full' },
+      'h',
+      {
+        stands: cuts.stands,
+        real: false,
+      },
+    )
+    // setup 2 interrupted: its own start and the next setup still know setup 1
+    const stopped = {
+      ...second,
+      operations: second.operations.map((e, i) =>
+        i === 0 ? { ...e, status: 'done' as const } : { ...e, status: 'stopped' as const },
+      ),
+    }
+    expect(proven('s2', stopped)).toEqual(['a', 'b', 'c', 'd'])
+    expect(proven('s3', stopped)).toEqual(['a', 'b', 'c', 'd'])
+    // a restart of d: while it runs (and if it stops) d is not proven by the run before
+    const again = startRecord(
+      stopped,
+      key('s2'),
+      'j3',
+      [op(0, 'd'), op(1, 'e')],
+      { kind: 'full' },
+      'h',
+      {
+        stands: earlierCuts(plan(), 's2', stopped, false).stands,
+        real: false,
+      },
+    )
+    expect(proven('s2', again)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('a start at a line continues an operation only up to where it stopped, in the same program', () => {
+    const r = record(
+      's1',
+      [entry(0, 'a', 'stopped', { first: 1, last: 100, stopLine: 60 }), entry(1, 'b', 'pending')],
+      { programHash: 'h' },
+    )
+    const k = key('s1')
+    expect(continuesAt(r, k, 'h', 1, 50)).toBe(true)
+    expect(continuesAt(r, k, 'h', 1, 60)).toBe(true)
+    expect(continuesAt(r, k, 'h', 1, 61)).toBe(false)
+    expect(continuesAt(r, k, 'other', 1, 50)).toBe(false)
+    expect(continuesAt({ ...r, partial: 0 }, k, 'h', 1, 50)).toBe(false)
+    expect(continuesAt(undefined, k, 'h', 1, 50)).toBe(false)
+    // from the operation's first line nothing of it is missing
+    expect(continuesAt(undefined, k, 'h', 50, 50)).toBe(true)
+  })
+})

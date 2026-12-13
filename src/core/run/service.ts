@@ -32,7 +32,7 @@ import type { MachineValuesDTO } from '../library/machine.dto'
 import type { WorkAreaSetting } from './work-area'
 import type { RunOperation } from './operations'
 import type { OperationFeature } from './places'
-import { OperationRecordSchema } from './operation-record'
+import { OperationRecordSchema, type StartCuts } from './operation-record'
 
 export const CONNECTION_STATES = ['closed', 'connecting', 'open'] as const
 
@@ -319,6 +319,10 @@ export interface JobAbout {
    * map to the full program's from their ends (docs/modes/run-operations.md#stop-line).
    */
   readonly reentry?: true
+  /** DF691: with `reentry`, exported past an unproven operation (`PlanExport.apart`). */
+  readonly apart?: true
+  /** DF691: what the start counted on as cut, for the operation record. */
+  readonly cuts?: Omit<StartCuts, 'real'>
   /**
    * Hardening DF248: the design feature each plan operation cuts (`planFeatures`), for the run
    * card's feature level; absent: none (docs/modes/run-operations.md#levels-on-the-card-df248).

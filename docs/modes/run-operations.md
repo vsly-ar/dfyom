@@ -128,6 +128,41 @@ Each stopped or completed (stopped) row in the list has **"Resume from where it 
 - **Needs the program unchanged** (the line-resume rule: the re-exported program hashes equal to the record's); else the pre-flight says "The plan changed since the stop: resume Pocket 2 from its start instead." and offers M5's operation resume.
 - **After it** ([OQ9](#questions-for-the-user)): a pre-flight choice "Then: Stop after Pocket 2 · Continue with the program". "Stop after" ends the program at the operation's last line with a generated lead-out (as built: `G53 G0 Z<top>`, `M5`, `M9`, a manual spindle's stop pause, `M30`, [§ Implementation (RO5)](#implementation-ro5)), checked like the lead-in; the default is "Stop after" when every later operation is done, else "Continue".
 
+### Starting past an unfinished operation (hardening DF691)
+
+A plan's toolpaths are made for the plan run in its order. Three things in a program rely on the cuts before it: the trimmed links of [SM-13](../architecture/stock-model.md#air-cut-trimming-sm-13) (fed at the machine's X/Y maximum where an earlier operation left air), the adaptive passes seeded by [SM-8](../architecture/stock-model.md#adaptive-seeding-sm-8) (their own fast links over the cleared region), and the links and travel between operations ([safe-links.md](safe-links.md), rapids lowered over what was cut). A start past an operation that was stopped, skipped or never run would send them into standing material. So every start of a plan program is exported against **what is proven cut**.
+
+**Proven** (`earlierCuts`, `src/core/run/earlier-cuts.ts`):
+
+| Proven finished                                                                                      | Not proven                                                                                        |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| An operation marked as already cut ([cut-state.md](cut-state.md))                                    | Stopped, completed (stopped) above 90 %, skipped, pending, running                                |
+| One the [record](#the-run-record-across-jobs) of this setup program holds as done by its last job    | Done, but the job started inside it past the line where it had stopped                            |
+| One proven when that job started (the record carries them on: `stands`), an earlier setup's included | A record of another plan, of a setup changed since (`planHash`), or of another kind of connection |
+| For the next setup: what the record of the setup run before it proves                                | No record (a new session without a journal, a file or quick cut run in between)                   |
+
+A setup whose operations are all done proves nothing for another start of the same setup: the next start may be a new piece. A run on the virtual machine proves nothing on a real one, nor the other way round.
+
+**What the export does** with an operation whose toolpath relies on one that is not proven, and that the program itself does not cut first:
+
+| Relies on it                               | Exported instead                                                                                                                                   |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Trimmed links (SM-13)                      | The generation before the trim (its feeds know only the operation's own cuts, DF165)                                                               |
+| A seeded adaptive pass (SM-8)              | The pass generated without the seed: the rest assumed from the roughing tool (P3), as when the truth is unknown                                    |
+| Links and travel of the setup              | Planned with the unproven operation's material standing: rapids are raised over it                                                                 |
+| A rapid or a cut that cannot be raised     | Refused (`plan.travel.collision`, `plan.check`), the message naming the operation not known to be finished: start there, or mark it as already cut |
+| Its region at all (a rest, a deeper floor) | A warning on the export, `plan.check` rule `earlierUnfinished`: it may cut more material than planned                                              |
+
+"Relies on" is measured, not assumed: an earlier operation counts only when its cuts reach the operation's own region (`removalTouches`, the trim's early-out), so a start at a pocket elsewhere changes nothing.
+
+**Every entry** goes through the same rule: Stop and start next, the pre-flight's "Start at" and Resume from (`from`), an agent's `run.job.start { from }`, and the first start of a setup whose earlier setup has no record. `run.job.check` uses the same proof as the start. An earlier **setup** that is not proven only loses the trims and seeds that read it: the links keep reading the plan's order (a flipped stock is seen by the operator, a missing record is common).
+
+**A start at a line** must stream the program its line numbers belong to, so nothing can be exchanged in it: when an operation from the line on relies on an unproven one, the start is refused (`plan.check`, rule `earlierUnfinished`) and the message names the operation to start at instead. Resuming the stopped operation itself at or before its stop line is not affected: the record proves the part before the line.
+
+**Line numbers.** A re-entry exported past an unproven operation is not the origin program from some line on, so its operations have no [stop line](#stop-line) in the record; they resume from their start. Its operation lines, progress, estimate and resume points are those of the program streamed (they come from the same export).
+
+**A program saved to a file** (`plan.export`) is the plan in its order from the setup's first operation: there is no export from an operation, and who runs the file and when is not known. Its header says which setup it is. A gCode **file** started at a later operation has no plan behind it: its links cannot be checked against what was cut (open).
+
 ## Files and programs without a line map
 
 - **External files** (DF93) and **journaled programs** reopened after a crash have no line map. Operations then come from the same scan as the pre-flight's "Start at → Operation…" for files ([run-recovery.md § Start from a line](run-recovery.md#start-from-a-line)): each tool-change marker starts one (labelled by its tool), and a whole-line operation comment before a retract (Fusion's `(Pocket2)`) splits further ([OQ11](#questions-for-the-user)). A file with neither is one operation, "Whole program", and the list is hidden (the card shows the program's progress only).

@@ -1,0 +1,302 @@
+// @module-tag heavy
+// Hardening DF691 (docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691):
+// a program that starts past an operation not proven finished. The exported gCode is walked over a
+// height grid of the stock as it really is (the operation before never cut): no rapid and no link
+// at the machine's X/Y maximum may enter material.
+import { describe, expect, it } from 'vitest'
+import { expectErrCode, expectOk } from '../../shared/testing/result'
+import type { EarlierCuts } from '../plan/earlier-cuts'
+import { len, libraryInput } from '../library/library.fixture'
+import { flat6, opsOf } from '../plan/plan.fixture'
+import { block, built, rectangle, type Built } from '../plan/feed-oracle.testing'
+import { exportPlan, type PlanExportOptions } from './plan-export'
+
+const CELL = 0.25
+/** The fixture machine's X/Y maximum feed: the links' feed (SM-13). */
+const LINK_FEED = 5000
+
+/** The tops of a 100 × 60 stock, cut by programs; `fast` = the fast moves that entered material. */
+class Stock {
+  readonly nx = 100 / CELL
+  readonly ny = 60 / CELL
+  readonly top = new Float64Array(this.nx * this.ny)
+
+  /** Walks `lines`; returns where a rapid or link feed entered material (more than 0.05 mm). */
+  run(lines: readonly string[], radius: number): string[] {
+    const hits: string[] = []
+    let at: [number, number, number] = [0, 0, 50]
+    let g = 0
+    let feed = 0
+    for (const [n, line] of lines.entries()) {
+      const code = line.replace(/\(.*?\)|;.*$/g, '').trim()
+      if (code === '' || code.includes('G53') || /^(M|G90|G54)/.test(code)) {
+        if (code.includes('G53')) at = [at[0], at[1], 50]
+        continue
+      }
+      const w = new Map([...code.matchAll(/([A-Z])(-?[\d.]+)/g)].map((m) => [m[1]!, Number(m[2])]))
+      if (w.has('G')) g = w.get('G')!
+      feed = w.get('F') ?? feed
+      const to: [number, number, number] = [
+        w.get('X') ?? at[0],
+        w.get('Y') ?? at[1],
+        w.get('Z') ?? at[2],
+      ]
+      const fast = g === 0 || feed >= LINK_FEED - 1e-6
+      for (const p of points(at, to, g, w.get('I') ?? 0, w.get('J') ?? 0)) {
+        const depth = this.cut(p, radius, !fast)
+        if (fast && depth > 0.05 && hits.length < 20)
+          hits.push(`line ${n + 1} ${line}: ${depth.toFixed(2)} mm deep`)
+      }
+      at = to
+    }
+    return [...new Set(hits)]
+  }
+
+  /** The material over the tip at `p` inside the tool; removed when `remove`. */
+  private cut(p: readonly number[], radius: number, remove: boolean): number {
+    const r = radius - CELL // a cell the tool only touches does not count
+    let depth = 0
+    for (let j = Math.ceil((p[1]! - r) / CELL); j <= (p[1]! + r) / CELL; j++)
+      for (let i = Math.ceil((p[0]! - r) / CELL); i <= (p[0]! + r) / CELL; i++) {
+        if (i < 0 || j < 0 || i >= this.nx || j >= this.ny) continue
+        if (Math.hypot(i * CELL - p[0]!, j * CELL - p[1]!) > r) continue
+        const k = j * this.nx + i
+        depth = Math.max(depth, this.top[k]! - p[2]!)
+        if (remove) this.top[k] = Math.min(this.top[k]!, p[2]!)
+      }
+    return depth
+  }
+}
+
+function points(
+  a: readonly number[],
+  b: readonly number[],
+  g: number,
+  i: number,
+  j: number,
+): number[][] {
+  const line = g !== 2 && g !== 3
+  const c = [a[0]! + i, a[1]! + j]
+  const r = Math.hypot(i, j)
+  const a0 = Math.atan2(a[1]! - c[1]!, a[0]! - c[0]!)
+  let sweep = line ? 0 : Math.atan2(b[1]! - c[1]!, b[0]! - c[0]!) - a0
+  if (g === 3 && sweep <= 1e-9) sweep += 2 * Math.PI
+  if (g === 2 && sweep >= -1e-9) sweep -= 2 * Math.PI
+  const length = line
+    ? Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!)
+    : Math.hypot(r * sweep, b[2]! - a[2]!)
+  const n = Math.max(1, Math.ceil(length / 0.2))
+  return Array.from({ length: n }, (_, k) => {
+    const t = (k + 1) / n
+    const z = a[2]! + (b[2]! - a[2]!) * t
+    if (line) return [a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t, z]
+    return [c[0]! + r * Math.cos(a0 + sweep * t), c[1]! + r * Math.sin(a0 + sweep * t), z]
+  })
+}
+
+const cuts = (proven: readonly string[]): EarlierCuts => ({ proven: new Set(proven) })
+
+const exported = (b: Built, opts: PlanExportOptions) =>
+  exportPlan(b.s.d.doc, b.planId, b.services as never, opts)
+
+/** Pocket 1, 40 × 30, 8 deep; Pocket 2, 56 × 40, 4 deep round it; Pocket 3 away from both. */
+const nested = () =>
+  built(block(), async (run, partId) => {
+    const pocket = (cx: string, l: string, w: string, depth: string) =>
+      run('design.pocket.add', { partId, shape: rectangle(cx, '30', l, w), depth })
+    await pocket('58', '40', '30', '8')
+    await pocket('58', '56', '40', '4')
+    await pocket('14', '12', '30', '4')
+  })
+
+/** A 60 × 40 pocket with sharp corners, 8 deep: Ø 8 roughing, then the Ø 3 clears the rest. */
+const lid = (adaptive: boolean) =>
+  built(
+    block(),
+    async (run, partId) => {
+      const tool = (values: object) => run('library.tool.add', { values: libraryInput(values) })
+      await tool({
+        ...flat6(),
+        name: 'Flat 3',
+        diameter: len('3'),
+        fluteLength: len('12'),
+        presets: [],
+      })
+      await tool({ ...flat6(), name: 'Flat 8', diameter: len('8') })
+      await run('design.pocket.add', {
+        partId,
+        shape: rectangle('50', '30', '60', '40', '1.5'),
+        depth: '8',
+      })
+    },
+    async (s, planId) => {
+      const planOperationId = opsOf(s.plan(planId))[0]!.id
+      await s.run('plan.operation.update', { planId, planOperationId, passes: [{ type: 'rough' }] })
+      if (adaptive)
+        await s.run('plan.operation.update', {
+          planId,
+          planOperationId,
+          passes: [{ id: `${planOperationId}.clear`, params: { clearing: 'adaptive' } }],
+        })
+    },
+  )
+
+const ids = (b: Built) => b.inputs().map((i) => i.planOperationId)
+
+describe('a start past an unfinished operation (DF691)', () => {
+  it('no trimmed link enters the pocket that was not cut', async () => {
+    const b = await nested()
+    await b.generate()
+    const [first, second, third] = ids(b)
+    expect(b.toolpath(b.inputs()[1]!)?.trimmed?.spans).toBeGreaterThan(0)
+    // the defect: the program made for the plan's order, over a pocket 1 that still stands
+    const ordered = expectOk(await exported(b, { resumeFrom: second!, earlier: cuts([first!]) }))
+    const hits = new Stock().run(ordered.lines, 3)
+    expect(hits.length).toBeGreaterThan(0)
+    // not proven (skipped, stopped, or no record): the generation before the trim
+    for (const earlier of [cuts([]), undefined]) {
+      const e = expectOk(
+        await exported(b, { resumeFrom: second!, ...(earlier === undefined ? {} : { earlier }) }),
+      )
+      expect(new Stock().run(e.lines, 3)).toEqual([])
+      expect(e.apart).toBe(true)
+      expect(e.warnings).toContainEqual(
+        expect.objectContaining({
+          rule: 'earlierUnfinished',
+          severity: 'warning',
+          planOperationId: second,
+        }),
+      )
+      // its lines and its estimate are the streamed program's
+      expect(e.operationLines.map((o) => o.planOperationId)).toEqual([second, third])
+      for (const o of e.operationLines) expect(e.lines[o.fromLine - 1]).toMatch(/Pocket/)
+      expect(e.stats.estimatedSeconds).toBeGreaterThan(ordered.stats.estimatedSeconds)
+    }
+    // proven: over the pocket really cut, the trimmed program is clean
+    const stock = new Stock()
+    const whole = expectOk(await exported(b, { earlier: cuts([]) }))
+    expect(whole.apart).toBe(false)
+    expect(stock.run(whole.lines, 3)).toEqual([])
+    expect(expectOk(await exported(b, {})).lines).toEqual(whole.lines)
+  })
+
+  it('a pocket elsewhere is exported as it was, without a warning', async () => {
+    const b = await nested()
+    await b.generate()
+    const [first, second, third] = ids(b)
+    const proven = expectOk(
+      await exported(b, { resumeFrom: third!, earlier: cuts([first!, second!]) }),
+    )
+    const not = expectOk(await exported(b, { resumeFrom: third!, earlier: cuts([]) }))
+    expect(not.lines).toEqual(proven.lines)
+    expect(not.warnings.filter((w) => w.rule === 'earlierUnfinished')).toEqual([])
+  })
+
+  it('a start at a line is refused when what follows counts on an unproven operation', async () => {
+    const b = await nested()
+    await b.generate()
+    const [first, second, third] = ids(b)
+    const e = expectOk(await exported(b, { earlier: cuts([]) }))
+    const lineIn = (id: string) =>
+      e.operationLines.find((o) => o.planOperationId === id)!.fromLine + 40
+    const at = (id: string, whole: boolean, c: EarlierCuts, until?: number) =>
+      e.startAtLine(lineIn(id), until, whole, c)
+    // inside pocket 1 from where it stopped: the program cuts the rest of it
+    expectOk(at(first!, true, cuts([])))
+    // inside pocket 1 at a line nobody proves: pocket 2 counts on all of it; pocket 1 alone is fine
+    const refused = at(first!, false, cuts([]))
+    expect(refused.isErr() && refused.unwrapErr().issues?.[0]?.rule).toBe('earlierUnfinished')
+    expectOk(at(first!, false, cuts([]), lineIn(first!)))
+    // inside pocket 2 with pocket 1 unproven, then proven
+    expect(at(second!, true, cuts([])).isErr()).toBe(true)
+    expectOk(at(second!, true, cuts([first!])))
+    // pocket 3 counts on neither
+    expectOk(at(third!, true, cuts([])))
+  })
+
+  it('an earlier setup never run: the next setup starts untrimmed', async () => {
+    const b = await built(
+      block(),
+      async (run, partId) => {
+        const pocket = (l: string, w: string, depth: string) =>
+          run('design.pocket.add', { partId, shape: rectangle('50', '30', l, w), depth })
+        await pocket('40', '30', '8')
+        await pocket('56', '40', '4')
+      },
+      async (s, planId) => {
+        const [setup] = s.plan(planId).setups
+        const wide = setup!.operations.at(-1)!
+        await s.run('plan.setup.split', {
+          planId,
+          setupId: setup!.id,
+          planOperationIds: [wide.id],
+        })
+      },
+    )
+    await b.generate()
+    const [one, two] = b.s.plan(b.planId).setups
+    const setupId = two!.id
+    const first = one!.operations[0]!.id
+    const proven = expectOk(await exported(b, { setupId, earlier: cuts([first]) }))
+    const not = expectOk(await exported(b, { setupId, earlier: cuts([]) }))
+    expect(new Stock().run(proven.lines, 3).length).toBeGreaterThan(0)
+    expect(new Stock().run(not.lines, 3)).toEqual([])
+    // a saved file is the plan in its order
+    expect(expectOk(await exported(b, { setupId })).lines).toEqual(proven.lines)
+  })
+
+  it.each([
+    ['offset rest (SM-13 links)', false],
+    ['seeded adaptive rest (SM-8)', true],
+  ])('the Ø 3 after an unfinished Ø 8 roughing: %s', async (_, adaptive) => {
+    const b = await lid(adaptive)
+    await b.generate()
+    const [rough, rest] = ids(b)
+    const ordered = expectOk(await exported(b, { resumeFrom: rest!, earlier: cuts([rough!]) }))
+    expect(new Stock().run(ordered.lines, 1.5).length).toBeGreaterThan(0)
+    const e = expectOk(await exported(b, { resumeFrom: rest!, earlier: cuts([]) }))
+    expect(new Stock().run(e.lines, 1.5)).toEqual([])
+    expect(e.warnings.map((w) => w.rule)).toContain('earlierUnfinished')
+    // the plan's own toolpath is untouched by it
+    expect(
+      expectOk(await exported(b, { resumeFrom: rest!, earlier: cuts([rough!]) })).lines,
+    ).toEqual(ordered.lines)
+  })
+
+  it('a rapid down to a faced floor that was never faced is refused', async () => {
+    const b = await built(block(), async (run, partId) => {
+      await run('design.facing.add', { partId, depth: '5' })
+      await run('design.pocket.add', {
+        partId,
+        shape: rectangle('35', '30', '16', '16'),
+        depth: '12',
+      })
+    })
+    await b.generate()
+    const [facing, pocket] = ids(b)
+    // made for the faced stock, its approach rapids into the unfaced one
+    const ordered = expectOk(await exported(b, { resumeFrom: pocket!, earlier: cuts([facing!]) }))
+    expect(new Stock().run(ordered.lines, 3).length).toBeGreaterThan(0)
+    const e = expectErrCode(
+      await exported(b, { resumeFrom: pocket!, earlier: cuts([]) }),
+      'plan.travel.collision',
+    )
+    expect(e.message).toContain('not known to be finished: Facing 1')
+  })
+
+  it('rapids between operations rise over a pocket that was not cut', async () => {
+    const b = await built(block(), async (run, partId) => {
+      const pocket = (cx: string, l: string, w: string, depth: string) =>
+        run('design.pocket.add', { partId, shape: rectangle(cx, '30', l, w), depth })
+      await pocket('50', '70', '40', '6')
+      await pocket('35', '16', '16', '10')
+      await pocket('65', '16', '16', '10')
+    })
+    await b.generate()
+    const [wide, next] = ids(b)
+    const ordered = expectOk(await exported(b, { resumeFrom: next!, earlier: cuts([wide!]) }))
+    const e = expectOk(await exported(b, { resumeFrom: next!, earlier: cuts([]) }))
+    expect([ordered.lowLinks, e.lowLinks]).toEqual([1, 0])
+    expect(new Stock().run(e.lines, 3)).toEqual([])
+  })
+})

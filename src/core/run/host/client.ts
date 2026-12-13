@@ -239,6 +239,8 @@ interface Job {
   position?: Vec3
   /** DF135 C2: a real run (or the test seam's virtual one), whose finished operations mark. */
   readonly real: boolean
+  /** DF691: on a serial connection (the virtual machine's record proves nothing on a real one). */
+  readonly serial: boolean
   /** DF135 C2: the finished operations of the run this one resumes (`carriedFinished`). */
   readonly carried: readonly string[]
   /**
@@ -296,7 +298,7 @@ function frameOf(about: JobAbout | FileJobAbout | undefined): RecordFrame {
       ...(resumed.until === undefined ? {} : { until: resumed.until }),
     }
   return about !== undefined && 'reentry' in about && about.reentry === true
-    ? { kind: 'reentry' }
+    ? { kind: 'reentry', ...('apart' in about && about.apart === true ? { apart: true } : {}) }
     : { kind: 'full' }
 }
 
@@ -988,6 +990,9 @@ export class MachineClient implements MachineService {
       job.ops,
       job.frame,
       job.about?.origin?.programHash,
+      job.about !== undefined && 'cuts' in job.about && job.about.cuts !== undefined
+        ? { ...job.about.cuts, real: job.serial }
+        : undefined,
     )
     this.updateRecord(job)
   }
@@ -1577,6 +1582,7 @@ export class MachineClient implements MachineService {
         ...(this.hostStatus === undefined ? {} : { start: this.hostStatus.wpos }),
       }),
       real: this.conn.target === 'serial' || this.opts.virtualCutMarks === true,
+      serial: this.conn.target === 'serial',
       carried:
         about !== undefined && 'operations' in about
           ? carriedFinished(

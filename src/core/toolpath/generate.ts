@@ -26,7 +26,13 @@ import type { Operation } from '../design/operation'
 import { airTrimFlag } from '../plan/flags'
 import { operationEnvelope } from '../plan/holder-stock'
 import type { StockSize } from '../geometry/face'
-import { AIR_MARGIN_XY, removalTouches, trimmablePass, trimRegion } from '../stock/air-trim'
+import {
+  AIR_MARGIN_XY,
+  removalTouches,
+  trimmablePass,
+  trimRegion,
+  type TrimBox,
+} from '../stock/air-trim'
 import { engagementFeedTool } from './engagement-feed'
 import { seedCell, setupsOf } from '../plan/truth-before'
 import { resolveSetupFrame } from './setup-frame'
@@ -285,6 +291,20 @@ function wcsOf(input: PlanOperationInput, stock: StockSize) {
   ).wcs
 }
 
+/** Whether an earlier operation's cuts can have reached `region` (in `input`'s WCS). */
+function reachTest(input: PlanOperationInput, region: TrimBox): (e: UpstreamEntry) => boolean {
+  const stock = {
+    length: input.stock.length.canonical,
+    width: input.stock.width.canonical,
+    thickness: input.stock.thickness.canonical,
+  }
+  const frame = wcsOf(input, stock)
+  return (e) => {
+    const radius = toolpathTool(e.input.tool, e.input.toolSnapshotId).diameter / 2
+    return removalTouches(e.toolpath, radius, wcsOf(e.input, stock), frame, stock, region)
+  }
+}
+
 /** A through cut: the piece it frees may lie in its kerf (T1's pinning). */
 const freesPieces = (op: Operation): boolean =>
   (op.kind === 'profile' && op.depth.isNone()) ||
@@ -332,6 +352,7 @@ async function airTrimmed(
   const frame = wcsOf(input, stock)
   const region = trimRegion(toolpath, tool.diameter / 2 + AIR_MARGIN_XY + 1)
   if (region === undefined) return Ok(toolpath)
+  const reaches = reachTest(input, region)
   // the early-out (before any truth is built): only the earlier operations whose cuts reach the
   // region are swept (leaving one out only leaves material: less air, never more); none and no
   // stamp, nothing to trim
@@ -340,10 +361,8 @@ async function airTrimmed(
   for (const e of inputs) {
     const tp = await ensureToolpath(cache, workers, e, quiet, region2d, upstream)
     if (tp.isErr()) return passedOn(tp.unwrapErr()) ? tp : Ok(toolpath)
-    const t = tp.unwrap().toolpath
-    const r = toolpathTool(e.tool, e.toolSnapshotId).diameter / 2
-    if (removalTouches(t, r, wcsOf(e, stock), frame, stock, region))
-      earlier.push({ input: e, toolpath: t })
+    const entry = { input: e, toolpath: tp.unwrap().toolpath }
+    if (reaches(entry)) earlier.push(entry)
   }
   if (earlier.length === 0 && stamps.length === 0) return Ok(toolpath)
   const first = (request.kind === 'group' ? request.parts[0] : request)?.inputs[0]
@@ -444,7 +463,7 @@ export async function ensureToolpath(
   let view: string | undefined
   // SM-10c: on a tilted setup the seed is not read (its field is a face frame's): the pass is cut
   // from its assumed rest (P3), as before SM-8
-  if (readsTruth(req) && input.setup.tilt === undefined) {
+  if (seeds(input, req)) {
     const got = await seeded(cache, workers, input, req, ctl, region2d, upstream)
     if (got.isErr() && passedOn(got.unwrapErr())) return got
     if (got.isOk()) {
@@ -656,3 +675,88 @@ export const toolpathGet = defineQuery({
     })
   },
 })
+
+/** What a served toolpath takes from the operations before it (hardening DF691). */
+export interface ReadsBefore {
+  /**
+   * Earlier plan operations (every setup) whose cuts its links or feeds count on: the trimmed
+   * links (SM-13) or the seed of an adaptive pass (SM-8). Right only once they are cut; without
+   * them the operation is cut by `ensureGeneration`. Whatever else is ever taken from the truth
+   * before an operation to change a feed or a link must be reported here too.
+   */
+  readonly relies: readonly string[]
+  /** Earlier plan operations that cut anywhere in the operation's own region. */
+  readonly meets: readonly string[]
+}
+
+const NOTHING_BEFORE: ReadsBefore = { relies: [], meets: [] }
+
+/**
+ * Which earlier operations the served `toolpath` of `input` was made after (DF691). By the same
+ * test as the trim's early-out (`removalTouches`), so an operation left out of `relies` never
+ * changed the toolpath.
+ * Doc: docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691
+ */
+export async function readsBefore(
+  cache: ToolpathCache,
+  workers: WorkerPort,
+  input: PlanOperationInput,
+  toolpath: Toolpath,
+  ctl: WorkerControl,
+  region2d: Region2dPort | undefined,
+  upstream: PlanUpstream,
+): AsyncAppResult<ReadsBefore> {
+  const before = upstream.before(input.planOperationId)
+  if (before.isErr()) return before
+  const { inputs } = before.unwrap()
+  if (inputs.length === 0) return Ok(NOTHING_BEFORE)
+  const reach = toolpathTool(input.tool, input.toolSnapshotId).diameter / 2 + AIR_MARGIN_XY + 1
+  const region = trimRegion(toolpath, reach, true)
+  if (region === undefined) return Ok(NOTHING_BEFORE)
+  const request = toGeneratorInputs(input, region2d)
+  if (request.isErr()) return request
+  const made = toolpath.trimmed !== undefined || seeds(input, request.unwrap())
+  const reaches = reachTest(input, region)
+  const meets: string[] = []
+  for (const e of inputs) {
+    const tp = await ensureToolpath(cache, workers, e, ctl, region2d, upstream)
+    if (tp.isErr()) return tp
+    if (reaches({ input: e, toolpath: tp.unwrap().toolpath })) meets.push(e.planOperationId)
+  }
+  return Ok({ relies: made ? meets : [], meets })
+}
+
+/** Whether `ensureToolpath` seeds the request from the truth (SM-8; not on a tilted setup). */
+const seeds = (input: PlanOperationInput, request: GeneratorRequest): boolean =>
+  readsTruth(request) && input.setup.tilt === undefined
+
+/**
+ * The operation's toolpath without the cuts before it (DF691): not trimmed (SM-13) and not seeded
+ * (SM-8, so the rest is P3's, assumed from the roughing tool), under the hash it is cached with.
+ * Its feeds know only the operation's own cuts (DF165).
+ * Doc: docs/architecture/stock-model.md#air-cut-trimming-sm-13
+ */
+export async function ensureGeneration(
+  cache: ToolpathCache,
+  workers: WorkerPort,
+  input: PlanOperationInput,
+  ctl: WorkerControl,
+  region2d: Region2dPort | undefined,
+  upstream: PlanUpstream,
+): AsyncAppResult<{ toolpath: Toolpath; hash: string }> {
+  const truthful = await withTiltTruth(cache, workers, input, ctl, region2d, upstream)
+  if (truthful.isErr()) return truthful
+  const request = toGeneratorInputs(truthful.unwrap(), region2d)
+  if (request.isErr()) return request
+  const req = request.unwrap()
+  const hash = seeds(input, req) ? `${input.generationHash}#unseeded` : input.generationHash
+  const hit = cache.get(hash)
+  if (hit !== undefined) return Ok({ toolpath: hit, hash })
+  const tp = await workers.run(toolpathGenerate, req, ctl)
+  if (tp.isErr()) return tp
+  const toolpath = tagPasses(tp.unwrap(), derivePasses(input), input.strategy.kind)
+  cache.set(input.planId, input.planOperationId, hash, toolpath)
+  // the plan still shows the operation's served toolpath
+  cache.remember(input.planId, input.planOperationId, input.inputHash)
+  return Ok({ toolpath, hash })
+}

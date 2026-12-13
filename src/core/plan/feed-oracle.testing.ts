@@ -8,10 +8,11 @@ import { expect } from 'vitest'
 import { fail, Ok } from '../../shared/result'
 import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers, type WorkerPort } from '../commands/jobs'
+import type { Services } from '../commands/context'
 import { uiSource } from '../commands/testing'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { simulateStock } from '../stock/simulate-stock'
-import { createToolpathCache } from '../toolpath/cache'
+import { createToolpathCache, type ToolpathCache } from '../toolpath/cache'
 import { toGeneratorInputs, toolpathTool } from '../toolpath/inputs'
 import type { ArcMove, LineMove, Move, Toolpath, Vec3 } from '../toolpath/model'
 import { generateRequest } from '../toolpath/request'
@@ -35,6 +36,8 @@ export interface Built {
   readonly inputs: () => readonly PlanOperationInput[]
   readonly toolpath: (i: PlanOperationInput) => Toolpath | undefined
   readonly generate: () => Promise<void>
+  /** The services of the plan's document, for `exportPlan`. */
+  readonly services: Pick<Services, 'workers' | 'region2d'> & { readonly toolpaths: ToolpathCache }
 }
 
 export const block = (length = '100', width = '60', thickness = '20') => ({
@@ -95,6 +98,7 @@ export async function built(
     s,
     planId,
     tasks,
+    services: { region2d, toolpaths, workers },
     inputs: () => expectOk(planOperationInputs(s.d.doc, planId, undefined, region2d)),
     toolpath: (i) => toolpaths.get(i.inputHash),
     generate: async () => {

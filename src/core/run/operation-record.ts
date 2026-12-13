@@ -69,6 +69,14 @@ export const RecordEntrySchema = z.object({
 })
 export type RecordEntry = z.output<typeof RecordEntrySchema>
 
+/** What is proven cut in one setup (hardening DF691). */
+export const StandsSchema = z.object({
+  setupId: z.string().max(200),
+  planHash: z.string().max(100),
+  ids: z.array(z.string().max(300)).readonly(),
+})
+export type Stands = z.output<typeof StandsSchema>
+
 export const OperationRecordSchema = z.object({
   /** What jobs carry it: the plan, setup and `planHash`, or the file and its SHA-256. */
   key: z.string().max(5000),
@@ -80,6 +88,16 @@ export const OperationRecordSchema = z.object({
    */
   programHash: z.string().max(100).exactOptional(),
   operations: z.array(RecordEntrySchema).readonly(),
+  /**
+   * Hardening DF691: what was proven cut when the last job started, of this and the earlier
+   * setups (plan operations and passes by id, per setup and its `planHash`), less what that job
+   * cuts itself; with its own done operations, what the next start may count on (`earlierCuts`).
+   */
+  stands: z.array(StandsSchema).readonly().exactOptional(),
+  /** DF691: the entry (`index`) the last job started inside, past the line it had stopped at. */
+  partial: z.number().int().exactOptional(),
+  /** DF691: the jobs ran on a real machine (a record of the virtual one proves nothing there). */
+  real: z.literal(true).exactOptional(),
 })
 export type OperationRecord = z.output<typeof OperationRecordSchema>
 
@@ -119,7 +137,8 @@ export type RecordFrame =
       /** DF226 RO5: the last origin line before a lead-out ("Stop after"). */
       readonly until?: number | undefined
     }
-  | { readonly kind: 'reentry' }
+  /** DF691 `apart`: exported past an unproven operation: no line of it is the origin's. */
+  | { readonly kind: 'reentry'; readonly apart?: true }
 
 /**
  * A file's operations when the job started it at a line (DF129 RC2): each takes the index, label
@@ -189,7 +208,7 @@ function toOrigin(line: number, frame: RecordFrame, p: Placed): number | undefin
   if (line <= 0) return undefined
   if (frame.kind === 'full') return line
   if (frame.kind === 'lines') return originalLine(line, frame)
-  if (p.first === undefined || p.last === undefined) return undefined
+  if (frame.apart === true || p.first === undefined || p.last === undefined) return undefined
   return Math.max(p.first, p.last - (p.op.last - Math.min(line, p.op.last)))
 }
 
@@ -227,6 +246,8 @@ export function startRecord(
   frame: RecordFrame,
   /** DF226 RO5: the origin program's hash as the job knows it (`RunOrigin.programHash`). */
   programHash?: string,
+  /** DF691: what the start counted on (`JobAbout.cuts`), and the kind of connection. */
+  cuts?: StartCuts,
 ): OperationRecord {
   const carried = before?.key === key ? before.operations : []
   // a re-entry streams the post's own program, not the origin: the hash before it stays
@@ -243,12 +264,33 @@ export function startRecord(
         : e,
     )
   for (const p of placed) operations.push(entryOf(p, jobId))
+  const first = placed.reduce<number | undefined>(
+    (a, p) => (a === undefined || p.index < a ? p.index : a),
+    undefined,
+  )
+  // what the job cuts itself is proven by its own statuses, not by what was there before
+  const recut = new Set(placed.flatMap((p) => [p.op.id, p.op.passId]))
+  const stands = (cuts?.stands ?? []).flatMap((s) => {
+    const ids = s.ids.filter((id) => !recut.has(id))
+    return ids.length === 0 ? [] : [{ ...s, ids }]
+  })
   return {
     key,
     jobId,
     ...(hash === undefined ? {} : { programHash: hash }),
     operations: operations.sort(byIndex),
+    ...(stands.length === 0 ? {} : { stands }),
+    ...(cuts?.partial === true && first !== undefined ? { partial: first } : {}),
+    ...(cuts?.real === true ? { real: true as const } : {}),
   }
+}
+
+/** DF691: what a start counted on, for its record. */
+export interface StartCuts {
+  readonly stands: readonly Stands[]
+  /** It started inside an operation, past the line that one had stopped at. */
+  readonly partial?: boolean
+  readonly real: boolean
 }
 
 /** The job's side of an update: its operations, how they map, its timeline. */
