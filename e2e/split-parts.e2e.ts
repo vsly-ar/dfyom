@@ -114,7 +114,12 @@ async function planAndRun(page: Page, dir: string, partId: string, machine: stri
       })
     }
     const topZero = (await call<RunStatus>('run.status.get')).workZero[2]
-    const { jobId } = await call<{ jobId: string }>('run.job.start', { planId, setupId: setup.id })
+    const { jobId } = await call<{ jobId: string }>('run.job.start', {
+      planId,
+      setupId: setup.id,
+      // DF694: the next setup counts on the one before it: the same blank, turned over
+      ...(n > 0 ? { piece: 'same' } : {}),
+    })
     for (;;) {
       const job = await call<{ state: string; outcome?: { ok: boolean } }>('job.wait', {
         jobId,
