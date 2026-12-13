@@ -90,11 +90,11 @@ function blockUnits(
 export function operationUnits(part: Pick<DesignPart, 'dto' | 'loaded'>): OperationUnit[] {
   const units = spannedUnits(part)
   // EB2: an edge break without chamfers (no targets, or none eligible) owns no operations: its
-  // row sits at the end of the design order, where its empty block is (core `mayOwnNone`)
-  const listed = new Set(units.map((u) => u.id))
+  // row sits at the end of the design order, where its empty block is (core `mayOwnNone`); one in
+  // a Clones' source is listed there (DF681)
   const end = part.dto.operations.length
   for (const feature of part.dto.features ?? [])
-    if (feature.kind === 'edgeBreak' && !listed.has(feature.id))
+    if (feature.kind === 'edgeBreak' && findUnit(units, feature.id) === undefined)
       units.push({
         kind: 'feature',
         id: feature.id,
@@ -169,6 +169,36 @@ export function findUnit(units: readonly OperationUnit[], id: string): Operation
     if (inner !== undefined) return inner
   }
   return undefined
+}
+
+/** A feature's own operations and where they stand, for its inspector. */
+export interface OwnedBlock {
+  readonly owned: readonly OperationDTO[]
+  /** A Clones' source as units; empty for the other kinds. */
+  readonly nested: readonly OperationUnit[]
+  /** The ids whose findings are the feature's: its own (F5 notes) and its operations'. */
+  readonly ownedIds: ReadonlySet<string>
+  /**
+   * Where its block starts in the design order (core `featureSpan`'s `ownedStart`): `on` choices
+   * and formula references are the surfaces before it. The end for a feature without operations.
+   */
+  readonly index: number
+}
+
+/**
+ * The owned block of feature `id` at any level: a feature that is a Clones source is nested in
+ * the Clones' unit, so a search of the top-level units alone misses it (DF681).
+ */
+export function ownedBlock(part: Pick<DesignPart, 'dto' | 'loaded'>, id: string): OwnedBlock {
+  const found = findUnit(operationUnits(part), id)
+  const unit = found?.kind === 'feature' ? found : undefined
+  const owned = unit?.ops ?? []
+  return {
+    owned,
+    nested: unit?.nested ?? [],
+    ownedIds: new Set([id, ...owned.map((o) => o.id)]),
+    index: unit?.ownedStart ?? part.dto.operations.length,
+  }
 }
 
 /** The disclosure key of a Clones row's instance group (ui store `expandedFeatures`). */

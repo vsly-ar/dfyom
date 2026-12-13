@@ -34,7 +34,7 @@ import {
   featureOfWarning,
   firstGeometricPath,
   FIXABLE_FIELDS,
-  operationUnits,
+  ownedBlock,
   roleLabel,
   warningFeatureField,
 } from './feature-view'
@@ -216,10 +216,7 @@ export function FeatureInspector({
   const focus = useUi((s) => s.featureFocus)
   const factsRef = useRef<HTMLDListElement>(null)
   const [summary, setSummary] = useState<AppErrorData | undefined>(undefined)
-  const unit = operationUnits(part).find((u) => u.id === feature.id)
-  const owned = unit?.kind === 'feature' ? unit.ops : []
-  const nested = unit?.kind === 'feature' ? unit.nested : []
-  const ownedIds = new Set([feature.id, ...owned.map((o) => o.id)])
+  const { owned, nested, ownedIds } = ownedBlock(part, feature.id)
   const findings = warnings.warnings.filter((w) => ownedIds.has(w.operation))
   const facts = featureFacts(part, feature)
 

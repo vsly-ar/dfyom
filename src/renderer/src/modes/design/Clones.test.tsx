@@ -10,7 +10,10 @@ import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
 import type { PartDTO } from '../../../../core/design/part.dto'
+import { partGeometryInput } from '../../../../core/design/load'
 import { loadRegion2dSync } from '../../../../core/geometry/2d/cavalier'
+import { evaluatePart } from '../../../../core/geometry/evaluate'
+import { loadManifold } from '../../../../core/geometry/manifold'
 import { len, libraryInput } from '../../../../core/library/library.fixture'
 import { flat6 } from '../../../../core/plan/plan.fixture'
 import { App } from '../../App'
@@ -546,5 +549,157 @@ describe('Clones UI (U3)', () => {
         within(inspector()).getAllByText('Bolt hole 1 · hex recess · 3').length,
       ).toBeGreaterThan(0),
     )
+  })
+})
+
+describe('the inspector of a feature that is a Clones source (DF681)', () => {
+  /** Two facings, then what `setup` adds, its feature `featureId` cloned once beside it. */
+  async function renderSource(
+    name: string,
+    source: object,
+    setup: (add: (command: string, args: object) => Promise<void>) => Promise<void>,
+  ) {
+    const port = nodeRegion2d()
+    const r = await renderDesign(
+      async (d) => {
+        const add = async (command: string, args: object) => {
+          ;(await d.dispatch(command, { partId: partId(d), ...args }, ui)).unwrap()
+        }
+        await add('design.facing.add', { depth: '1' })
+        await add('design.facing.add', { on: 'stock.bottom', depth: '1' })
+        await setup(add)
+        await add('design.clones.add', {
+          source,
+          rows: [{ kind: 'offset', count: 1, du: '50', dv: '0' }],
+        })
+      },
+      { region2d: port },
+    )
+    ;(await within(navigator()).findByRole('button', { name: /clones, ×2/ })).focus()
+    await r.user.keyboard('{ArrowRight}')
+    await r.user.click(
+      await within(navigator()).findByRole('button', { name: new RegExp(`^${name},`) }),
+    )
+    await within(inspector()).findByRole('heading', { name })
+    const open = async (field: string) => {
+      await r.user.click(within(inspector()).getByRole('combobox', { name: field }))
+      return screen.findByRole('listbox')
+    }
+    const on = (id: string) => r.part().operations.find((o) => o.id === id)?.on
+    return { ...r, port, open, on }
+  }
+  const optionNames = (list: HTMLElement) =>
+    within(list)
+      .getAllByRole('option')
+      .map((o) => o.textContent)
+  /** A 30 × 30 square, the area of a pattern or an engraving at (25, 30). */
+  const square = {
+    items: [{ kind: 'rectangle', op: 'add', center: ['0', '0'], length: '30', width: '30' }],
+  }
+  const boundary = { shapeId: 'shape1', center: ['25', '30'], rotation: '0' }
+
+  it('a bolt hole starts from an earlier facing’s floor: its clones follow, the cut-away warning goes', async () => {
+    const kernel = (await loadManifold()).expect('the solid kernel loads')
+    const { user, d, port, part, open, on } = await renderSource(
+      'Bolt hole 1',
+      { featureId: 'hole1' },
+      (add) =>
+        add('design.hole.add', {
+          on: 'stock.top',
+          center: ['20', '20'],
+          type: 'counterbore',
+          fastener: 'M5',
+        }),
+    )
+    const cutAway = () => {
+      const input = partGeometryInput(d.doc, partId(d), port).unwrap()
+      return kernel
+        .withSolids((solids) => evaluatePart(input, solids, undefined, port))
+        .unwrap()
+        .warnings.filter((w) => w.code === 'dfm.surfaceCutAway')
+        .map((w) => w.operation)
+    }
+    expect(cutAway()).toEqual(['hole1_counterbore', 'clones1_2_hole1_counterbore'])
+
+    const list = await open('On')
+    expect(optionNames(list)).toContain('Facing 1 floor')
+    await user.click(within(list).getByRole('option', { name: 'Facing 1 floor' }))
+    await waitFor(() => expect(on('hole1_counterbore')).toBe('facing1.floor'))
+    expect(on('clones1_2_hole1_counterbore')).toBe('facing1.floor')
+    expect(part().features?.map((f) => f.on)).toEqual(['facing1.floor', 'facing1.floor'])
+    expect(cutAway()).toEqual([])
+  })
+
+  it('a bolt hole shows the findings and tools of its own operations', async () => {
+    await renderSource('Bolt hole 1', { featureId: 'hole1' }, (add) =>
+      add('design.hole.add', { center: ['20', '20'], diameter: '1' }),
+    )
+    expect(within(inspector()).getByText(/The hole is 18 mm deep at Ø1 mm/)).toBeInTheDocument()
+    // its Tools group has the field of its own drilling
+    expect(within(inspector()).getByRole('combobox', { name: 'Drill' })).toBeVisible()
+  })
+
+  it.each([
+    ['Pattern 1', 'pattern1', 'pattern1_pocket', 'design.pattern.add'],
+    ['Engraved pattern 1', 'engraving1', 'engraving1_line', 'design.engraving.add'],
+  ])('%s starts from an earlier facing’s floor', async (name, featureId, op, command) => {
+    const { user, open, on } = await renderSource(name, { featureId }, async (add) => {
+      await add('design.shape.add', square)
+      await add(command, {
+        on: 'stock.top',
+        boundary,
+        ...(command === 'design.pattern.add'
+          ? { lattice: 'square', cell: { kind: 'circle', diameter: '8' } }
+          : { motif: { preset: 'seigaiha' } }),
+      })
+    })
+    const list = await open('On')
+    await user.click(within(list).getByRole('option', { name: 'Facing 1 floor' }))
+    await waitFor(() => expect(on(op)).toBe('facing1.floor'))
+    expect(on(`clones1_2_${op}`)).toBe('facing1.floor')
+  })
+
+  it('a chamfer feature cloned with its edge is one row and offers an earlier facing’s floor', async () => {
+    const { open } = await renderSource(
+      'Chamfer 1',
+      { featureIds: ['edgeBreak1'], operationIds: ['pocket1'] },
+      async (add) => {
+        await add('design.pocket.add', {
+          on: 'stock.top',
+          shape: { kind: 'circle', center: ['20', '30'], diameter: '10' },
+          depth: '5',
+        })
+        await add('design.edgeBreak.add', { targets: [{ edgeOf: 'pocket1' }] })
+      },
+    )
+    // one row, inside the Clones: not a second, empty one at the end of the list
+    expect(within(navigator()).getAllByRole('button', { name: /^Chamfer 1,/ })).toHaveLength(1)
+    expect(optionNames(await open('On'))).toContain('Facing 1 floor')
+  })
+
+  it('a layer joint never offers its own steps as walls', async () => {
+    const at = { center: ['25', '30'] }
+    const { open } = await renderSource('Layer joint 1', { featureId: 'joint1' }, async (add) => {
+      await add('design.shape.add', {
+        items: [{ kind: 'obround', op: 'add', center: ['0', '0'], length: '40', width: '30' }],
+      })
+      await add('design.shape.add', {
+        items: [
+          { kind: 'offset', op: 'add', shapeId: 'shape1', distance: '8', direction: 'inward' },
+        ],
+      })
+      await add('design.pocket.add', {
+        depth: '5',
+        shape: { kind: 'named', shapeId: 'shape2', ...at },
+      })
+      await add('design.profile.add', {
+        side: 'outside',
+        shape: { kind: 'named', shapeId: 'shape1', ...at },
+      })
+      await add('design.joint.set', { side: 'ridge', inner: 'pocket1' })
+    })
+    const names = optionNames(await open('Outline'))
+    expect(names).toEqual(expect.arrayContaining(['Pocket 1', 'Profile 1']))
+    expect(names.filter((n) => /^Layer joint 1 · [^·]+$/.test(n ?? ''))).toEqual([])
   })
 })

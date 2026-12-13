@@ -24,6 +24,7 @@ import {
   featureFieldOf,
   featureReadout,
   operationUnits,
+  ownedBlock,
   rolledUpCount,
   roleLabel,
   unitDropIndex,
@@ -304,6 +305,47 @@ describe('feature view', () => {
     ])
     // an outer instance opens the outer instance group only
     expect(disclosuresOf(units, 'clones2_2')).toEqual(['clones2', instancesKey('clones2')])
+  })
+
+  it('the owned block of a feature at any level: its operations, finding ids and place (DF681)', async () => {
+    const p = await nestedClones()
+    const at = (id: string) => p.dto.operations.findIndex((o) => o.id === id)
+    const hole = ownedBlock(p, 'hole1')
+    expect(hole.owned.map((o) => o.id)).toEqual(['hole1_counterbore', 'hole1_drill'])
+    expect([...hole.ownedIds]).toEqual(['hole1', 'hole1_counterbore', 'hole1_drill'])
+    expect(hole.index).toBe(at('hole1_counterbore'))
+    expect(hole.index).toBeGreaterThan(0)
+    // a Clones: its instances, after its source
+    const inner = ownedBlock(p, 'clones1')
+    expect(inner.nested.map((n) => n.id)).toEqual(['hole1'])
+    expect(inner.index).toBe(at('clones1_2_hole1_counterbore'))
+    expect(ownedBlock(p, 'nothing')).toMatchObject({
+      owned: [],
+      nested: [],
+      index: p.dto.operations.length,
+    })
+  })
+
+  it('an edge break: one unit inside its Clones; an empty one stands at the end (DF681)', async () => {
+    const p = await part(async (d, partId) => {
+      await ok(d, 'design.pocket.add', {
+        partId,
+        shape: { kind: 'circle', center: ['20', '30'], diameter: '10' },
+        depth: '4',
+      })
+      await ok(d, 'design.edgeBreak.add', { partId, targets: [{ edgeOf: 'pocket1' }] })
+      await ok(d, 'design.clones.add', {
+        partId,
+        source: { featureIds: ['edgeBreak1'], operationIds: ['pocket1'] },
+        rows: [{ kind: 'offset', count: 1, du: '40', dv: '0' }],
+      })
+      await ok(d, 'design.edgeBreak.add', { partId, targets: [] })
+    })
+    const units = operationUnits(p)
+    expect(units.map((u) => u.id)).toEqual(['clones1', 'edgeBreak2'])
+    expect((units[0] as FeatureUnit).nested.map((n) => n.id)).toEqual(['pocket1', 'edgeBreak1'])
+    expect(ownedBlock(p, 'edgeBreak1').index).toBe(1)
+    expect(ownedBlock(p, 'edgeBreak2').index).toBe(p.dto.operations.length)
   })
 
   it('Make Clones… of several top-level rows is one group source (Clones v2, DF40)', async () => {
