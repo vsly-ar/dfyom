@@ -56,6 +56,44 @@ export async function waitFor(cond: () => boolean, ms = 30_000): Promise<boolean
   return cond()
 }
 
+/**
+ * The test part without its facing, for starts at a later operation or line with nothing proven
+ * cut (hardening DF691): on a facing that was not cut they are refused.
+ */
+export async function unfacedPart(s: PlanSetup): Promise<void> {
+  const { partId } = s
+  await s.run('design.pocket.add', {
+    partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '30'],
+      length: '40',
+      width: '25',
+      cornerRadius: '4',
+    },
+    depth: '8',
+  })
+  await s.run('design.drilling.add', { partId, center: ['15', '15'], diameter: '6' })
+  await s.run('design.drilling.add', {
+    partId,
+    center: ['85', '15'],
+    diameter: '6',
+    bottom: 'flat',
+    depth: '12',
+  })
+  await s.run('design.profile.add', {
+    partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['50', '30'],
+      length: '84',
+      width: '44',
+      cornerRadius: '5',
+    },
+    side: 'outside',
+  })
+}
+
 export async function setup(
   opts: {
     machine?: boolean
@@ -100,7 +138,9 @@ export async function setup(
     await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
   const planId = await s.create({ machineLibraryItemId: s.machineId })
   const ops = s.plan(planId).setups.at(-1)!.operations
-  for (const op of ops.filter((o) => ops[1] !== undefined && o.tool === ops[1].tool))
+  // the drill (the facing is cut before it) has no speeds of its own
+  const drill = opts.part === unfacedPart ? ops[0] : ops[1]
+  for (const op of ops.filter((o) => drill !== undefined && o.tool === drill.tool))
     await s.run('plan.operation.update', {
       planId,
       planOperationId: op.id,

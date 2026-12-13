@@ -137,4 +137,23 @@ describe('starting past an unfinished operation (DF691)', () => {
     // every operation done: the next start may be a new piece
     expect(links((await checked(t, { setupId, from: second })).program.lines)).toBe(0)
   })
+
+  it('no record: past a facing, the profile starts at the stock top; on its floor, or at a line, refused', async () => {
+    // the test part: the pocket lies on the facing's floor, the profile round it at the stock top
+    const t = await setup()
+    expectOk(await t.open({ prepare: true }))
+    const s = t.s.plan(t.planId).setups.at(-1)!
+    const ops = s.operations
+    const start = (args: object) =>
+      t.run('run.job.check', { planId: t.planId, setupId: s.id, ...args }, ui)
+    expectOk(await start({ from: ops.at(-1)!.id }))
+    const pocket = expectErrCode(await start({ from: ops.at(-2)!.id }), 'plan.check')
+    expect(pocket.message).toContain('start at Facing 1, or mark them as already cut')
+    const { lines } = (await checked(t, { setupId: s.id })).program
+    const line = lines.findIndex((l) => l.includes('(Profile 1)')) + 1
+    expect(line).toBeGreaterThan(1)
+    const e = expectErrCode(await start({ fromLine: line }), 'plan.check')
+    expect(e.issues?.[0]?.rule).toBe('earlierUnfinished')
+    expect(e.message).toContain('Profile 1 would cut 1.5 mm deep')
+  })
 })

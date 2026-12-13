@@ -10,7 +10,7 @@ import { prepareGcodeFile } from './gcode-file'
 import { resumePoints, scanProgram, stopResumePoint, type ResumePoint } from './recovery'
 import type { RecordEntry } from './operation-record'
 import type { RunStatus } from './service'
-import { fs, ui, closeClients, waitFor, setup } from './commands.fixture'
+import { fs, ui, closeClients, waitFor, setup, unfacedPart } from './commands.fixture'
 
 afterEach(closeClients)
 
@@ -84,7 +84,7 @@ describe('run commands', () => {
     }
 
     it('records the skip, refuses keepTool for another tool and waits at its tool change', async () => {
-      const t = await setup()
+      const t = await setup({ part: unfacedPart })
       const setupId = setupOf(t)
       expectOk(await t.open({ prepare: true }))
       await scale(t, 20)

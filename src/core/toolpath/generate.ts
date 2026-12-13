@@ -751,7 +751,8 @@ const claimsOf = (i: PlanOperationInput): string =>
  * DF691: `input` as its plan would cut it without the operations `absent` (not known to be cut),
  * with the upstream to generate it by: the claims of `planOperationInputs`, the truths (SM-10h,
  * DF280), the seed (SM-8) and the trim (SM-13) all count the other operations only. Undefined when
- * the served toolpath counts on none of them. Whatever else ever takes something from the cuts
+ * the served toolpath counts on none of them; `truth`: it was made from the truth after one of them
+ * (fast links, levels), not only from their claims (start height, rest). Whatever else ever takes something from the cuts
  * before an operation must go through its input or its upstream, so that this covers it.
  * Err `plan.check` (rule `earlierUnfinished`) for a bevel's finishing pass without its roughing:
  * it has no other way to be cut.
@@ -762,7 +763,7 @@ export function withoutCutsOf(
   reads: ReadsBefore,
   absent: ReadonlySet<string>,
   region2d: Region2dPort | undefined,
-): AppResult<{ input: PlanOperationInput; upstream: PlanUpstream } | undefined> {
+): AppResult<{ input: PlanOperationInput; upstream: PlanUpstream; truth: boolean } | undefined> {
   const where = 'withoutCutsOf'
   if (absent.size === 0) return Ok(undefined)
   if (input.bevelRough?.role === 'finish' && absent.has(`${input.planOperationId}_rough`))
@@ -783,12 +784,13 @@ export function withoutCutsOf(
       // a tilted setup's start and a sloped floor's levels come from the truth itself
       const levels = input.setup.tilt !== undefined || mayReadSlopeTruth(input)
       const claims = levels || claimsOf(own) !== claimsOf(input)
-      if (!claims && !(reads.fromTruth && reads.meets.some((id) => absent.has(id))))
-        return undefined
+      const truth = levels || (reads.fromTruth && reads.meets.some((id) => absent.has(id)))
+      if (!claims && !truth) return undefined
       return {
         // the same claims: the cached generation, only trimmed by what is proven
         input: claims ? own : { ...own, generationHash: input.generationHash },
         upstream: planUpstream(doc, input.planId, region2d, absent),
+        truth,
       }
     },
   )

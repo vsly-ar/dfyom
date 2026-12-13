@@ -34,6 +34,7 @@ import {
   clients,
   closeClients,
   sleep,
+  unfacedPart,
   waitFor,
   setup,
   type PlanCompareView,
@@ -371,7 +372,7 @@ describe('run commands', () => {
   })
 
   it('records each operation stopped or done across a stop and a re-entry, with stop lines (DF226 RO3)', async () => {
-    const t = await setup()
+    const t = await setup({ part: unfacedPart })
     expectOk(await t.open({ prepare: true }))
     /** Continues waits until the job ends, or until `stopWhen` says to abort it. */
     const drive = async (
@@ -1345,7 +1346,7 @@ describe('run commands', () => {
       'G0 Z5',
       'M2',
     ]
-    const t = await setup({ files: new Map([[file, square.join('\n')]]) })
+    const t = await setup({ part: unfacedPart, files: new Map([[file, square.join('\n')]]) })
     expectOk(await t.open({ prepare: true }))
     type Outline = { hull: [number, number][]; rect: [number, number][] }
     const plan = expectOk(await t.run('run.job.check', { planId: t.planId })) as {
@@ -1476,7 +1477,7 @@ describe('run commands', () => {
   it('run.job.check { program: true } returns the checked program and its resume points (DF129 RC3)', async () => {
     const file = '/files/fusion-grbl.nc'
     const text = fs.readFileSync(new URL('./__fixtures__/fusion-grbl.nc', import.meta.url), 'utf8')
-    const t = await setup({ files: new Map([[file, text]]) })
+    const t = await setup({ part: unfacedPart, files: new Map([[file, text]]) })
     expectOk(await t.open({ prepare: true }))
     type Checked = {
       program?: {
@@ -1512,7 +1513,7 @@ describe('run commands', () => {
   it('starts a plan and a file at a line after a lead-in; refused when the program changed (DF129 RC2)', async () => {
     const file = '/files/fusion-grbl.nc'
     const text = fs.readFileSync(new URL('./__fixtures__/fusion-grbl.nc', import.meta.url), 'utf8')
-    const t = await setup({ files: new Map([[file, text]]) })
+    const t = await setup({ part: unfacedPart, files: new Map([[file, text]]) })
     expectOk(await t.open({ prepare: true }))
     const full = expectOk(await t.run('plan.export', { planId: t.planId, target: '/x.nc' })) as {
       lines: number

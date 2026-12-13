@@ -83,7 +83,7 @@ import {
   materialParams,
   setupMaterialCheck,
 } from '../plan/material-check'
-import type { MaterialHit } from '../toolpath/material-check'
+import { deeperThanPlanned, type CutDepths, type MaterialHit } from '../toolpath/material-check'
 
 /** The generator string of exported programs' header, without the app version. */
 export const PROGRAM_GENERATOR = 'DFYOM'
@@ -562,7 +562,7 @@ export async function exportPlan(
     u: Pick<MachiningUnits, 'all' | 'generated'>,
     k: readonly number[],
     over: typeof links,
-  ): AppResult<ReadonlyMap<number, number>> =>
+  ): AppResult<ReadonlyMap<number, CutDepths>> =>
     setupMaterialCheck(
       plan,
       k.map((i) => u.all[i]!),
@@ -589,9 +589,13 @@ export async function exportPlan(
     )
     if (now.isErr()) return now
     for (const i of among) {
-      const depth = now.unwrap().get(i) ?? 0
-      const limit = Math.max(full.unwrap().get(i) ?? 0, stepdownOf(all[i]!))
-      if (depth <= limit * 1.1 + DEPTH_SLACK) continue
+      const deeper = deeperThanPlanned(
+        now.unwrap().get(i),
+        full.unwrap().get(i),
+        stepdownOf(all[i]!),
+      )
+      if (deeper === undefined) continue
+      const { depth, limit } = deeper
       const names = stands.map((k) => label(all[k]!.planOperationId))
       const mm = (v: number) => Math.round(v * 10) / 10
       const message = `${generated[i]!.label} would cut ${mm(depth)} mm deep (planned ${mm(limit)} mm) where ${unfinishedAdvice(names)}`
@@ -947,7 +951,8 @@ export async function exportPlan(
           )
           const own = withoutCutsOf(doc, planned.ops[k]!, known, new Set(absent), services.region2d)
           const on = known.meets.find((id) => absent.includes(id)) ?? absent[0]
-          if (on !== undefined && (own.isErr() || own.unwrap() !== undefined))
+          // only its claims (a start height, a rest): what it cuts too deep is measured below
+          if (on !== undefined && (own.isErr() || own.unwrap()?.truth === true))
             return refuse(first, label(on))
         }
         // the links and travel from there on, with what is not proven standing
@@ -987,9 +992,6 @@ function unfinishedAdvice(labels: readonly string[]): string {
   const one = names.length === 1
   return `${names.join(', ')} ${one ? 'is' : 'are'} not known to be finished: start at ${names[0]}, or mark ${one ? 'it' : 'them'} as already cut`
 }
-
-/** DF691: how much deeper than planned a cut may read on the field (mm; its cells, `SLACK`). */
-const DEPTH_SLACK = 0.2
 
 /** The largest stepdown of an operation's passes (mm; 0: none). */
 const stepdownOf = (input: PlanOperationInput): number =>
