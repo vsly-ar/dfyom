@@ -14,7 +14,15 @@ import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { exportProgram, programToolChanges, type ProgramExport } from '../post/export'
 import { NO_ROLE, roleCode, roleOfCode } from '../post/program'
 import { ROLE_CLASS } from '../toolpath/model'
-import { OPTS, testMachine, testPartExport } from '../post/post.fixture'
+import { exportInput, operation, OPTS, testMachine, testPartExport } from '../post/post.fixture'
+import type { Loop } from '../geometry/2d/model'
+import { circle, hole, rect } from '../geometry/2d/testing/fixtures'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import { generatePocket } from '../toolpath/pocket'
+import { generateRegionPocket } from '../toolpath/region-pocket'
+import { cutting, endMill, HEIGHTS, pocketInput, RATES } from '../toolpath/testing/fixtures'
+import { Heightmap } from '../toolpath/testing/oracles'
+import { cuttingLevels } from '../toolpath/testing/rules'
 import { prepareGcodeFile } from './gcode-file'
 import { machineTopZ } from './goto'
 import { envelopeOf } from './grbl/envelope'
@@ -223,10 +231,13 @@ describe('resume points by role (DF225 U3)', () => {
   /** The moving line before `line` (1-based). */
   const movingBefore = (line: number) =>
     scan.slice(0, line - 1).findLast((l) => l.motion !== 'none')?.line ?? 0
+  /** The starts of levels that stay down (DF699 CM4, below): no travel before them. */
+  const stayDown = byRole.filter((l) => !travels(l) && !travels(movingBefore(l)))
+  const afterTravel = byRole.filter((l) => !stayDown.includes(l))
 
   it('every pass start is the first approach before an entry, else the entry right after travel', () => {
-    expect(byRole.length).toBeGreaterThan(3)
-    for (const line of byRole) {
+    expect(afterTravel.length).toBeGreaterThan(3)
+    for (const line of afterTravel) {
       const role = scan[line - 1]!.role
       if (role === 'approach') {
         // the first approach of its travel: the moving line before it travels and is no approach
@@ -246,9 +257,9 @@ describe('resume points by role (DF225 U3)', () => {
 
   it('moves a point only to the rapid approach before it (an operation start, a drill hole)', () => {
     // the same passes as the heuristics, each at or before its heuristic line in the same travel
-    expect(byRole).toHaveLength(byMotion.length)
-    const moved = byRole.filter((line, i) => line !== byMotion[i])
-    byRole.forEach((line, i) => {
+    expect(afterTravel).toHaveLength(byMotion.length)
+    const moved = afterTravel.filter((line, i) => line !== byMotion[i])
+    afterTravel.forEach((line, i) => {
       const h = byMotion[i]!
       expect(line).toBeLessThanOrEqual(h)
       for (let k = line; k < h; k++)
@@ -267,6 +278,56 @@ describe('resume points by role (DF225 U3)', () => {
     }
     // a file of the same text keeps the heuristics
     expect(byMotion).toContain(byRole.find((l) => !byMotion.includes(l))! + 1)
+  })
+
+  it('a level that stays down: its ramp or plunge, or the first link to it, is a pass start (CM4)', () => {
+    const C = roleCode('cut')
+    const program = (...moves: [string, number][]) =>
+      scanProgram(['G21 G90', 'G0 X0 Y0 Z5', ...moves.map(([l]) => l)], {
+        lineRoles: Uint8Array.from([NO_ROLE, roleCode('traverse'), ...moves.map(([, r]) => r)]),
+      })
+    const head: [string, number][] = [
+      ['G1 Z-1 F100', roleCode('plunge')],
+      ['G1 X10', C],
+    ]
+    const lines = (scan: ReturnType<typeof program>) => resumePoints(scan).map((p) => p.line)
+    // where the tool stands: a ramp of two lines, and a plunge
+    const ramp = program(
+      ...head,
+      ['G1 X20 Z-1.5', roleCode('ramp')],
+      ['G1 X30 Z-2', roleCode('ramp')],
+      ['G1 X10', C],
+      ['G1 Z-3', roleCode('plunge')],
+      ['G1 X0', C],
+    )
+    expect(lines(ramp)).toEqual([3, 5, 8])
+    expect(resumeFindings(ramp, 6)).toContainEqual({ rule: 'ramp', helix: false, from: 5 })
+    expect(resumeFindings(ramp, 5).filter((f) => f.rule === 'ramp')).toEqual([])
+    // over two links at the level above: the first of them, also as the ramp finding's start
+    const linked = program(
+      ...head,
+      ['G1 Y5', roleCode('link')],
+      ['G1 Y6', roleCode('link')],
+      ['G1 X20 Z-1.5', roleCode('ramp')],
+      ['G1 X30 Z-2', roleCode('ramp')],
+    )
+    expect(lines(linked)).toEqual([3, 5])
+    expect(resumeFindings(linked, 8)).toContainEqual({ rule: 'ramp', helix: false, from: 5 })
+    // a link inside a level is none
+    expect(lines(program(...head, ['G1 Y5', roleCode('link')], ['G1 X0', C]))).toEqual([3])
+    // a ramp that goes on after a tab: flat on the tab, then the drop from it
+    const tab = program(
+      ['G1 Z-1 F100', roleCode('plunge')],
+      ['G1 X10 Z-2', roleCode('ramp')],
+      ['G1 X14', C],
+      ['G1 Z-2.2', C],
+      ['G1 X20 Z-3', roleCode('ramp')],
+    )
+    expect(lines(tab)).toEqual([3])
+    // a link that changes Z is not at the level above
+    expect(
+      lines(program(...head, ['G1 Y5 Z-0.5', roleCode('link')], ['G1 X0 Z-2', roleCode('ramp')])),
+    ).toEqual([3])
   })
 
   it('a fed approach after a fed retract: a pass start by role, no ramp finding; a ramp still is one', () => {
@@ -334,6 +395,121 @@ describe('resume points by role (DF225 U3)', () => {
     )
     expect(file.program).not.toHaveProperty('lineRoles')
     expect(file.program).not.toHaveProperty('toolChanges')
+  })
+})
+
+/**
+ * Hardening DF699 CM4: pockets stay down between levels since DF241 (no approach, so no pass start
+ * by travel). Every level is a resume point, and the re-entry there meets only what the program
+ * itself had cut by that line (a heightmap cut line by line, arcs as the parser's chords).
+ */
+describe('levels that stay down (DF699 CM4)', () => {
+  const D6 = endMill(6)
+  const STOCK = { length: 70, width: 60, thickness: 12 }
+  const port = nodeRegion2d()
+  const CUT = { ...cutting(D6), stepdown: 1.5 }
+  const strategy = (entry: 'helix' | 'ramp' | 'plunge') => ({
+    entry,
+    helixDiameter: 4.8,
+    rampAngle: 3,
+    finishAllowance: 0.2,
+    finishStepdown: 6,
+    direction: 'climb' as const,
+  })
+  const rectangle = (entry: 'helix' | 'ramp' | 'plunge') =>
+    generatePocket({
+      ...pocketInput(
+        STOCK,
+        {
+          kind: 'pocket',
+          id: 'p',
+          shape: {
+            center: [35, 30],
+            contour: { kind: 'rectangle', length: 40, width: 30, cornerRadius: 4 },
+          },
+          onZ: 0,
+          depth: 6,
+          floorRadius: 0,
+        },
+        D6,
+      ),
+      cutting: CUT,
+      strategy: strategy(entry),
+    })
+  const region = (loops: Loop[]) =>
+    generateRegionPocket(
+      {
+        planOperationId: 'op-region',
+        tool: D6,
+        cutting: CUT,
+        heights: HEIGHTS,
+        stock: STOCK,
+        operation: { region: port.normalise(loops).unwrap(), onZ: 0, depth: 6 },
+        strategy: strategy('helix'),
+        maxFeedRate: RATES,
+      },
+      port,
+    )
+  const programs = {
+    'rectangle, helix': () => rectangle('helix'),
+    'rectangle, ramp': () => rectangle('ramp'),
+    'rectangle, plunge': () => rectangle('plunge'),
+    'region with an island': () => region([rect(10, 10, 50, 40, 4), hole(circle(35, 30, 5))]),
+  }
+
+  it.each(Object.entries(programs))('%s: each level, entered in cleared material', (_, make) => {
+    const tp = make().unwrap()
+    const program = mapped(expectOk(exportProgram(exportInput([operation(tp, D6)], machine), OPTS)))
+    const scan = scanProgram(program.lines, program)
+    const points = resumePoints(scan).map((p) => p.line)
+    const levels = cuttingLevels(tp, 'rough')
+    expect(levels).toHaveLength(4)
+    const at = (line: number) => scan[line - 1]!
+    const down = points.filter((l) => !['approach', 'traverse'].includes(at(l).role!))
+    // the levels below the first each start at one, from the level above
+    for (const z of levels.slice(0, -1))
+      expect(
+        points.some((l) => at(l).start[2] !== undefined && Math.abs(at(l).start[2]! - z) < 1e-6),
+        `the level under ${z}`,
+      ).toBe(true)
+    expect(down.length).toBeGreaterThan(0)
+
+    // cut line by line; at each point the lead-in's whole way down must be clear
+    const hm = new Heightmap(STOCK.length, STOCK.width, 0.1)
+    let state = initialModal()
+    let pos: V3 | undefined
+    program.lines.forEach((raw, i) => {
+      if (points.includes(i + 1)) {
+        const start = at(i + 1).start as V3
+        expect(hm.probe(D6, start), `line ${i + 1}`).toBeLessThan(1e-3)
+      }
+      const step = stepModal(state, raw, 0.002)
+      state = step.state
+      if (/G53/.test(raw) || step.parsed?.isOk() !== true) return
+      for (const a of step.parsed.unwrap().actions) {
+        if (a.kind !== 'move') continue
+        const from = pos ?? a.target
+        const n = Math.max(1, Math.ceil(Math.hypot(...a.target.map((v, k) => v - from[k]!)) / 0.1))
+        if (!a.rapid)
+          for (let k = 0; k <= n; k++)
+            hm.stamp(
+              D6,
+              [0, 1, 2].map((x) => from[x]! + ((a.target[x]! - from[x]!) * k) / n) as never,
+            )
+        pos = a.target
+      }
+    })
+  })
+
+  it('moves as the full program from each of them on', { timeout: 120_000 }, async () => {
+    for (const [name, make] of Object.entries(programs)) {
+      const tp = make().unwrap()
+      const program = mapped(
+        expectOk(exportProgram(exportInput([operation(tp, D6)], machine), OPTS)),
+      )
+      const points = resumePoints(scanProgram(program.lines, program)).map((p) => p.line)
+      await equivalence(program, points, name)
+    }
   })
 })
 

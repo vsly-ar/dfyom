@@ -11,7 +11,7 @@ import { closeClients, setup, ui, waitFor } from './commands.fixture'
 import { prepareWorkZero } from './commands'
 import type { MachineClient } from './host/client'
 import { launchRecord } from './launch'
-import { stopResumePoint, type ResumePoint } from './recovery'
+import { scanProgram, stopResumePoint, type ResumePoint } from './recovery'
 
 afterEach(closeClients)
 
@@ -276,6 +276,33 @@ describe('the same piece or a new one', () => {
     expectOk(await check(t, { fromLine, piece: 'same' }))
     // from the operation itself nothing is counted on
     expectOk(await check(t, { from: id }))
+  })
+
+  it('at a level that stays down (DF699 CM4): asked, and refused on a new piece', async () => {
+    const t = await facedPocket()
+    const pocket = t.s.plan(t.planId).setups.at(-1)!.operations[1]!.id
+    await connect(t, 'virtual')
+    await start(t, {}, pocket)
+    const { program } = expectOk(await check(t, { program: true })) as {
+      program: { points: ResumePoint[]; lines: string[] }
+    }
+    const own = t.status().operationRecord!.operations.find((o) => o.id === pocket)!
+    const scan = scanProgram(program.lines)
+    // the pocket's levels under its first: the point starts below the faced top (Z -1)
+    const down = program.points.filter(
+      (p) => p.line > own.first! && p.line <= own.last! && (scan[p.line - 1]!.start[2] ?? 0) < -1.1,
+    )
+    expect(down.length).toBeGreaterThan(0)
+    for (const { line } of down) {
+      const asked = expectAsked(await check(t, { fromLine: line }))
+      expect(asked.issues[0]!.params).toMatchObject({ finished: 'Facing 1' })
+      const refused = expectErrCode(await check(t, { fromLine: line, piece: 'new' }), 'plan.check')
+      expect(refused.issues[0]?.rule).toBe('earlierUnfinished')
+      const { resume } = expectOk(await check(t, { fromLine: line, piece: 'same' })) as {
+        resume: { findings: { rule: string }[] }
+      }
+      expect(resume.findings.map((f) => f.rule)).not.toContain('ramp')
+    }
   })
 
   it('a new piece refused by the start leaves the old record', async () => {

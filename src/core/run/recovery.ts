@@ -271,27 +271,53 @@ const hasRoles = (scan: readonly ScannedLine[]): boolean => scan.some((l) => l.r
 const travels = (l: ScannedLine): boolean =>
   l.role === undefined || (l.role !== 'drill' && ROLE_CLASS[l.role] === 'nonCutting')
 
+/** The roles of a level's own cut, after which the next level may be entered without travel. */
+const CUTS_LEVEL: ReadonlySet<MoveRole | undefined> = new Set(['cut', 'leadIn', 'leadOut'])
+
+/** A moving line at one known Z. */
+const level = (l: ScannedLine): boolean =>
+  l.start[2] !== undefined && l.end[2] !== undefined && Math.abs(l.end[2] - l.start[2]) <= EPS
+
 /**
  * Pass starts by role (DF225 U3): the moving lines that travel form a run, the next other moving
  * line is the entry; the pass start is the run's first `approach` with its start point known,
  * at or after the last of `bounds` (operation starts, tool changes) in the run, else the entry
  * itself. Never inside a ramp, lead-in or link: none of them travels.
+ *
+ * Levels that stay down (DF699 CM4) have no travel before them: their entry is the `ramp` or
+ * `plunge` that follows a level cut directly or over `link`s at the cut's Z. The pass start is the
+ * first of those links, else the entry: the tool stood there at the end of the cut, so the
+ * lead-in's column is clear down to it. A ramp that goes on after a tab follows the drop from the
+ * tab, not a level cut, so it is none.
  */
 function passStartsByRole(scan: readonly ScannedLine[], bounds: ReadonlySet<number>): number[] {
   const passes: number[] = []
   // before the first entry the program travels (the header's clearance moves)
   let travel = true
   let approach: number | undefined
+  // where a level cut ended and nothing but level links followed: the line after the cut
+  let after: 'cut' | 'other' | number = 'other'
   for (const l of scan) {
-    if (bounds.has(l.line)) approach = undefined
+    if (bounds.has(l.line)) {
+      approach = undefined
+      after = 'other'
+    }
     if (l.motion === 'none') continue
     if (travels(l)) {
       if (approach === undefined && l.role === 'approach' && known(l.start)) approach = l.line
       travel = true
+      after = 'other'
       continue
     }
-    const at = travel ? (approach ?? (known(l.start) ? l.line : undefined)) : undefined
-    if (at !== undefined) passes.push(at)
+    if (travel) {
+      const at = approach ?? (known(l.start) ? l.line : undefined)
+      if (at !== undefined) passes.push(at)
+    } else if ((l.role === 'ramp' || l.role === 'plunge') && after !== 'other' && known(l.start))
+      passes.push(after === 'cut' ? l.line : after)
+    if (l.role === 'link') {
+      if (!level(l)) after = 'other'
+      else if (after === 'cut') after = l.line
+    } else after = CUTS_LEVEL.has(l.role) && level(l) ? 'cut' : 'other'
     travel = false
     approach = undefined
   }
@@ -363,7 +389,7 @@ export function operationBounds(scan: readonly ScannedLine[]): OperationBound[] 
 /**
  * The resume points of a program (docs/modes/run-recovery.md#choosing-where-to-resume):
  * **pass starts** – with a line map's roles (a DFYOM program, DF225 U3) the first `approach`
- * before each entry (`passStartsByRole`), else the first feed move after a retract
+ * before each entry and the start of each level that stays down (`passStartsByRole`), else the first feed move after a retract
  * (`passStartsByMotion`); and **operation starts** – the first pass start at or after each
  * operation boundary: `operationStarts` (a plan's operation lines), else the tool-change markers
  * and the whole-line comments between passes (a file's operation comments, e.g. Fusion's
@@ -475,7 +501,7 @@ export function resumeFindings(scan: readonly ScannedLine[], line: number): Resu
 
 /**
  * The pass start of the entry whose first line is `scan[k]` (by role, DF225 U3): the pass start
- * in the travel right before it, else the entry's first line (1-based).
+ * in the travel or the links right before it, else the entry's first line (1-based).
  */
 function entryStart(scan: readonly ScannedLine[], k: number): number {
   const before = passStartsByRole(scan, new Set(toolLines(scan)))
@@ -484,7 +510,7 @@ function entryStart(scan: readonly ScannedLine[], k: number): number {
   if (before === undefined) return k + 1
   for (let j = before - 1; j < k; j++) {
     const l = scan[j]
-    if (l !== undefined && l.motion !== 'none' && !travels(l)) return k + 1
+    if (l !== undefined && l.motion !== 'none' && !travels(l) && l.role !== 'link') return k + 1
   }
   return before
 }
