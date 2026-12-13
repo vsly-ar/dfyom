@@ -137,8 +137,8 @@ export type RecordFrame =
       /** DF226 RO5: the last origin line before a lead-out ("Stop after"). */
       readonly until?: number | undefined
     }
-  /** DF691 `apart`: exported past an unproven operation: no line of it is the origin's. */
-  | { readonly kind: 'reentry'; readonly apart?: true }
+  /** DF691 `apart`: the operations an unproven one changed: no line of theirs is the origin's. */
+  | { readonly kind: 'reentry'; readonly apart?: readonly string[] }
 
 /**
  * A file's operations when the job started it at a line (DF129 RC2): each takes the index, label
@@ -208,7 +208,8 @@ function toOrigin(line: number, frame: RecordFrame, p: Placed): number | undefin
   if (line <= 0) return undefined
   if (frame.kind === 'full') return line
   if (frame.kind === 'lines') return originalLine(line, frame)
-  if (frame.apart === true || p.first === undefined || p.last === undefined) return undefined
+  if (p.first === undefined || p.last === undefined) return undefined
+  if (p.op.id !== undefined && frame.apart?.includes(p.op.id) === true) return undefined
   return Math.max(p.first, p.last - (p.op.last - Math.min(line, p.op.last)))
 }
 

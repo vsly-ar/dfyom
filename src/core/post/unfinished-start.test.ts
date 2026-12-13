@@ -159,7 +159,7 @@ describe('a start past an unfinished operation (DF691)', () => {
         await exported(b, { resumeFrom: second!, ...(earlier === undefined ? {} : { earlier }) }),
       )
       expect(new Stock().run(e.lines, 3)).toEqual([])
-      expect(e.apart).toBe(true)
+      expect(e.apart).toContain(second)
       expect(e.warnings).toContainEqual(
         expect.objectContaining({
           rule: 'earlierUnfinished',
@@ -175,7 +175,7 @@ describe('a start past an unfinished operation (DF691)', () => {
     // proven: over the pocket really cut, the trimmed program is clean
     const stock = new Stock()
     const whole = expectOk(await exported(b, { earlier: cuts([]) }))
-    expect(whole.apart).toBe(false)
+    expect(whole.apart).toEqual([])
     expect(stock.run(whole.lines, 3)).toEqual([])
     expect(expectOk(await exported(b, {})).lines).toEqual(whole.lines)
   })
@@ -188,6 +188,8 @@ describe('a start past an unfinished operation (DF691)', () => {
       await exported(b, { resumeFrom: third!, earlier: cuts([first!, second!]) }),
     )
     const not = expectOk(await exported(b, { resumeFrom: third!, earlier: cuts([]) }))
+    // its moves are the full program's: a stop in it keeps its line
+    expect(not.apart).toEqual([])
     expect(not.lines).toEqual(proven.lines)
     expect(not.warnings.filter((w) => w.rule === 'earlierUnfinished')).toEqual([])
   })
@@ -293,10 +295,11 @@ describe('a start past an unfinished operation (DF691)', () => {
       await pocket('65', '16', '16', '10')
     })
     await b.generate()
-    const [wide, next] = ids(b)
+    const [wide, next, last] = ids(b)
     const ordered = expectOk(await exported(b, { resumeFrom: next!, earlier: cuts([wide!]) }))
     const e = expectOk(await exported(b, { resumeFrom: next!, earlier: cuts([]) }))
     expect([ordered.lowLinks, e.lowLinks]).toEqual([1, 0])
+    expect([ordered.apart, e.apart]).toEqual([[], [next, last]])
     expect(new Stock().run(e.lines, 3)).toEqual([])
   })
 })

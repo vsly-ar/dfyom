@@ -1177,7 +1177,7 @@ async function checkAndStart(
     origin,
     ...(from === undefined || fromLine !== undefined
       ? {}
-      : { reentry: true as const, ...(e.apart ? { apart: true as const } : {}) }),
+      : { reentry: true as const, ...(e.apart.length === 0 ? {} : { apart: e.apart }) }),
     cuts: { stands: cuts.stands, ...(partial ? { partial } : {}) },
     // DF248: the run card's feature level
     ...featuresOf(plan, setupId),

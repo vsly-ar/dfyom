@@ -191,10 +191,11 @@ export interface PlanExport extends ProgramExport {
     readonly fromLine: number
   }[]
   /**
-   * DF691: the program is not the full program from its first operation on: it starts past an
-   * operation that is not proven finished, so its lines cannot be mapped to the full program's.
+   * DF691: the plan operations whose moves are not the full program's, because an operation not
+   * proven finished changed their toolpath or a link: their lines cannot be mapped to the full
+   * program's.
    */
-  readonly apart: boolean
+  readonly apart: readonly string[]
   /**
    * DF691: whether the program may start at `line` (1-based), up to line `until`: an operation
    * from there on that counts on one left out and not proven refuses it (`plan.check`, rule
@@ -362,6 +363,9 @@ export async function exportPlan(
   const inOrder = opts.earlier === undefined && resumeAt === undefined
   const earlier = opts.earlier ?? NOTHING_PROVEN
   const reads: ReadsBefore[] = []
+  // the operations as the full program cuts them, before any is exchanged below
+  const planned = { ops: [...ops], generated: [...generatedOps], reaches: [...reachesOps] }
+  let exchanged = false
   const quiet = { signal: opts.signal ?? neverAborted, progress: () => undefined }
   // the plan's own order, each operation in one piece: everything before it is cut first
   const inPlace = inOrder && wholeOperations(setup, sections)
@@ -398,6 +402,7 @@ export async function exportPlan(
       return Err(
         own.unwrapErr().withContext(where, { planId, planOperationId: input.planOperationId }),
       )
+    exchanged = true
     // the links' cache goes by the hash: this toolpath's own
     ops[i] = { ...input, inputHash: own.unwrap().hash }
     generatedOps[i] = { ...generatedOps[i]!, toolpath: own.unwrap().toolpath }
@@ -431,14 +436,14 @@ export async function exportPlan(
   // clearance height (safe-links.md#travel-pass-df225-t2). The travel pass runs with full
   // retraction too.
   const from = resumeFrom ?? 0
-  const travelSeed = (k: readonly number[]) =>
+  const travelSeed = (k: readonly number[], inputs: readonly PlanOperationInput[]) =>
     exportTravel(
       plan,
-      k.map((i) => all[i]!),
+      k.map((i) => inputs[i]!),
       before,
       services.region2d,
     )
-  const linksOver = (k: readonly number[], start: number) =>
+  const linksOver = (k: readonly number[], start: number, { all, generated } = units) =>
     indexedLinks(
       k,
       cachedSetupLinks(
@@ -448,7 +453,7 @@ export async function exportPlan(
         }),
         k.map((i) => generated[i]!.toolpath),
         settings,
-        travelSeed(k),
+        travelSeed(k, all),
       ),
     )
   // DF691: an operation left out that is not proven finished stands: it does not lower the field,
@@ -495,6 +500,29 @@ export async function exportPlan(
         ],
   )
   const linkedPath = (i: number) => links.toolpaths.get(i) ?? generated[i]!.toolpath
+  // the operations of `among` whose moves are others than with the links `over` the toolpaths `of`;
+  // the approach of the one at `start` is the re-entry's own
+  const differing = (
+    over: typeof links,
+    among: readonly number[],
+    start: number,
+    of: typeof generated = generated,
+  ) =>
+    among.filter(
+      (k) => !sameFrom(linkedPath(k), over.toolpaths.get(k) ?? of[k]!.toolpath, k === start),
+    )
+  const origin = exchanged
+    ? machiningUnits(setup, planned.ops, planned.generated, planned.reaches, plan, resumePass?.id)
+    : units
+  const apart =
+    exchanged || standing.length > 0
+      ? differing(
+          linksOver(every, from, origin),
+          program.filter((k) => k >= from),
+          from,
+          origin.generated,
+        ).map((k) => all[k]!.planOperationId)
+      : []
   // DF224, DF225 T1: no cutting or travel move into material still there (other tiles, earlier
   // setups); travel by role (TV-1), unplanned cuts of leads and links a warning (TV-2); after the
   // travel pass (T2) a travel hit of the check is a bug
@@ -814,7 +842,7 @@ export async function exportPlan(
       ...e,
       // TV-2's warnings (DF225 T1) after the machine checks; they never block
       warnings: [...e.warnings, ...engagements, ...unfinishedWarnings],
-      apart: standing.length > 0,
+      apart: [...new Set(apart)],
       startAtLine: (
         line: number,
         until: number | undefined,
@@ -856,11 +884,10 @@ export async function exportPlan(
           every.filter((i) => !stands.includes(i)),
           at,
         )
-        const i = program.find(
-          (k) =>
-            k >= at &&
-            k <= last &&
-            !sameFrom(linkedPath(k), over.toolpaths.get(k) ?? generated[k]!.toolpath, k === at),
+        const [i] = differing(
+          over,
+          program.filter((k) => k >= at && k <= last),
+          at,
         )
         return i === undefined ? Ok(undefined) : refuse(i, generated[stands[0]!]!.label)
       },

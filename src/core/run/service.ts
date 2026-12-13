@@ -319,8 +319,8 @@ export interface JobAbout {
    * map to the full program's from their ends (docs/modes/run-operations.md#stop-line).
    */
   readonly reentry?: true
-  /** DF691: with `reentry`, exported past an unproven operation (`PlanExport.apart`). */
-  readonly apart?: true
+  /** DF691: with `reentry`, the operations an unproven one changed (`PlanExport.apart`). */
+  readonly apart?: readonly string[]
   /** DF691: what the start counted on as cut, for the operation record. */
   readonly cuts?: Omit<StartCuts, 'real'>
   /**

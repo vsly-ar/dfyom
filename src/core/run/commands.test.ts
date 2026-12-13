@@ -449,18 +449,22 @@ describe('run commands', () => {
     expect(after.slice(at + 1).every((e) => e.status === 'done' && e.jobId === second.jobId)).toBe(
       true,
     )
-    // a stop inside the re-entry maps its line into the full program's numbering (from the end)
+    // a stop inside the re-entry maps its line into the full program's numbering (from the end);
+    // in the last operation: its moves are the full program's, the links over the stopped one are
+    // not (DF691)
+    const last = ops.at(-1)!.id
     await scale(20)
     const third = await t.job('run.job.start', { planId: t.planId, from: next.id })
-    expect(await drive(third.jobId, third.result, midway)).toBe('stopped')
+    expect(
+      await drive(third.jobId, third.result, (j) => midway(j) && j.operation?.id === last),
+    ).toBe('stopped')
     const again = t.status().operationRecord!.operations
     const inThird = again.find(
       (e) => e.jobId === third.jobId && (e.status === 'stopped' || e.status === 'completedStopped'),
     )
-    if (inThird !== undefined) {
-      expect(inThird.stopLine).toBeGreaterThanOrEqual(inThird.first!)
-      expect(inThird.stopLine).toBeLessThanOrEqual(inThird.last!)
-    }
+    expect(inThird?.id).toBe(last)
+    expect(inThird!.stopLine).toBeGreaterThanOrEqual(inThird!.first!)
+    expect(inThird!.stopLine).toBeLessThanOrEqual(inThird!.last!)
     expect(again[at]).toEqual(stopped)
   })
 

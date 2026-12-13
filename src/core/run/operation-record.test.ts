@@ -160,6 +160,16 @@ describe('across jobs', () => {
     expect(stopped(second, job('j2', re, frame, tl), 5).operations[2]!.stopLine).toBe(23)
   })
 
+  it('DF691: only the operations an unproven one changed lose their stop line', () => {
+    const re: RunOperation[] = [op(2, 4, 19, { id: 'x', seconds: 16 })]
+    const line = (apart: readonly string[]) => {
+      const frame: RecordFrame = { kind: 'reentry', apart }
+      return stopped(startRecord(first, KEY, 'j2', re, frame), job('j2', re, frame), 15)
+        .operations[2]!.stopLine
+    }
+    expect([line(['x']), line(['other'])]).toEqual([undefined, 28])
+  })
+
   it('a re-entry before any full run has no origin lines: statuses, no stop line', () => {
     const re: RunOperation[] = [op(1, 4, 19)]
     const frame: RecordFrame = { kind: 'reentry' }

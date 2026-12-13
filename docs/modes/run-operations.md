@@ -159,7 +159,7 @@ A setup whose operations are all done proves nothing for another start of the sa
 
 **A start at a line** must stream the program its line numbers belong to, so nothing can be exchanged in it: when an operation from the line on relies on an unproven one, the start is refused (`plan.check`, rule `earlierUnfinished`) and the message names the operation to start at instead. Resuming the stopped operation itself at or before its stop line is not affected: the record proves the part before the line.
 
-**Line numbers.** A re-entry exported past an unproven operation is not the origin program from some line on, so its operations have no [stop line](#stop-line) in the record; they resume from their start. Its operation lines, progress, estimate and resume points are those of the program streamed (they come from the same export).
+**Line numbers.** In a re-entry, an operation whose toolpath or links an unproven one changed is not the origin program's (`PlanExport.apart`), so it has no [stop line](#stop-line) in the record and resumes from its start. The others have the origin's moves and keep their stop lines. Its operation lines, progress, estimate and resume points are those of the program streamed (they come from the same export).
 
 **A program saved to a file** (`plan.export`) is the plan in its order from the setup's first operation: there is no export from an operation, and who runs the file and when is not known. Its header says which setup it is. A gCode **file** started at a later operation has no plan behind it: its links cannot be checked against what was cut (open).
 

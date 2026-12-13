@@ -298,7 +298,10 @@ function frameOf(about: JobAbout | FileJobAbout | undefined): RecordFrame {
       ...(resumed.until === undefined ? {} : { until: resumed.until }),
     }
   return about !== undefined && 'reentry' in about && about.reentry === true
-    ? { kind: 'reentry', ...('apart' in about && about.apart === true ? { apart: true } : {}) }
+    ? {
+        kind: 'reentry',
+        ...('apart' in about && about.apart !== undefined ? { apart: about.apart } : {}),
+      }
     : { kind: 'full' }
 }
 
