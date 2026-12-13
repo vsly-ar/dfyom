@@ -20,6 +20,15 @@ import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, softwareRenderer, test } from './app.fixture'
 
+/** Waits until the window has drawn some frames. */
+async function frames(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    // runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`
+    const g = globalThis as unknown as { requestAnimationFrame(f: () => void): number }
+    for (let n = 0; n < 6; n++) await new Promise<void>((r) => g.requestAnimationFrame(() => r()))
+  })
+}
+
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
   const r = await page.evaluate(
@@ -227,9 +236,14 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
     const maximise = page.getByRole('button', { name: 'Maximise dock' })
     for (const width of [...widths, 1440]) {
       await page.setViewportSize({ width, height: 860 })
-      await expect(maximise).toBeVisible()
-      if ((await maximise.getAttribute('aria-pressed')) !== 'true') await maximise.click()
-      await expect(maximise).toHaveAttribute('aria-pressed', 'true')
+      // the size class's own layout comes some frames after the resize: a press before it is lost
+      // or undoes the maximise, so read it settled, press, and read it settled again
+      await expect(async () => {
+        await frames(page)
+        if ((await maximise.getAttribute('aria-pressed')) !== 'true') await maximise.click()
+        await frames(page)
+        expect(await maximise.getAttribute('aria-pressed')).toBe('true')
+      }).toPass({ timeout: 15_000 })
     }
   }
 
