@@ -7,7 +7,7 @@
 // Doc: docs/modes/run-operations.md#stop-this-operation-and-start-the-next, #implementation-ro4
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RunOperation } from '../../../../core/run/operations'
 import type { OperationRecord } from '../../../../core/run/operation-record'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
@@ -18,7 +18,7 @@ import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { runStoreOf } from './run-store'
 import { RunOperations } from './RunOperations'
 import { SkipDialog } from './RunSkip'
-import { skipOffer, stopStatus } from './run-skip'
+import { skipOffer, stopAndStartNextFlag, stopStatus } from './run-skip'
 
 const op = (index: number, id: string, label: string, n: number, name: string): RunOperation => ({
   index,
@@ -148,6 +148,39 @@ async function renderSkip() {
   const called = (name: string) => bridge.calls.filter((c) => c.name === name)
   return { ...r, bridge, store, emit, button, findings, called }
 }
+
+// DF693: off in the app; its tests switch it on
+beforeEach(() => {
+  stopAndStartNextFlag.on = true
+})
+afterEach(() => {
+  stopAndStartNextFlag.on = false
+})
+
+describe('Run: Stop and start next is off (DF693)', () => {
+  it('the card has no button and no place for it, and nothing opens the dialog', async () => {
+    const t = await renderSkip()
+    t.emit(status(0, 0.5))
+    const offer = skipOffer({
+      program: PROGRAM,
+      job: status(0, 0.5).job,
+      record: undefined,
+      file: undefined,
+    })
+    if (offer.kind !== 'ready') throw new Error('expected an offer')
+    await t.button()
+    t.unmount()
+    stopAndStartNextFlag.on = false
+    const off = await renderSkip()
+    off.emit(status(0, 0.5))
+    const card = await screen.findByRole('region', { name: 'Current operation' })
+    expect(within(card).queryByText('Stop and start next')).toBeNull()
+    expect(card.querySelector('[data-reserved]')).toBeNull()
+    await act(() => off.store.getState().openSkip(offer.target))
+    expect(off.store.getState().skip).toBeUndefined()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
 
 describe('Run: Stop and start next (DF226 RO4)', () => {
   it('marks by the 90 % rule', () => {

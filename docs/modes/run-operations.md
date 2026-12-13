@@ -103,6 +103,8 @@ The current-operation card follows the executing line. Between operations (the h
 
 ### Stop this operation and start the next
 
+**Off since 2026-12-13** (hardening [DF693](../plans/hardening.md#intake-user-feedback-goes-here); the user: "not that useful in practice"): the app shows no button and opens no dialog (`stopAndStartNextFlag` in `run-skip.ts`), the card has no place for it. To leave an operation out: **Stop**, then **Resume from…** or **Start at** the next one. The code and its unit tests stay (they switch it on); its e2e is gone. What follows is the design for when it comes back.
+
 Offered while the current operation is running and a later operation exists in the program (not at the last operation: there the button is disabled with "This is the last operation: use Stop.").
 
 1. **Confirm** (one dialog, [OQ4](#questions-for-the-user)): "Stop Pocket 2 and start Profile 1?" with what happens, in order: "Pocket 2 stops at once and is marked **stopped at 62 %** (line 4,705 is remembered)" (or "**completed (stopped)** at 94 %"); "The spindle stops and the tool rises straight up out of the cut"; when the next operation uses another tool, "The run waits at tool change 2 for **Flat 3**" (else, the option "Wait at the tool first" unticked, [OQ2](#questions-for-the-user)); "The spindle starts, the machine moves to Profile 1's start at the clearance height and cuts." While the dialog is open, `run.job.check { from: next }` runs (soft limits and work area over the new program at the live G54, the settings check); a finding disables the primary button as in the pre-flight. Primary: **"Stop and start Profile 1"** (real machine: the same words; it is a start, [§ Safety](#safety)).

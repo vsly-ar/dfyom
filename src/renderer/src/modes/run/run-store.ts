@@ -28,7 +28,7 @@ import type { CallReply, PreloadApi, RunRecoveryAction } from '../../../../share
 import { useSettings, useShell } from '../../shell/ShellContext'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { activeJob, isConnected, isHeld } from './machine-state'
-import type { SkipTarget } from './run-skip'
+import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { runMessages } from '../../messages/run'
 import {
   guardedJog,
@@ -1737,6 +1737,8 @@ export function createRunStore(
       },
       setStopAfter: (stopAfter) => set({ stopAfter }),
       async openSkip(target) {
+        // DF693: off, whatever asks for it
+        if (!stopAndStartNextFlag.on) return
         if (get().skip !== undefined && get().skip?.phase !== 'confirm') return
         set({ skip: { target, phase: 'confirm', waitTool: false, check: { state: 'checking' } } })
         // the next operation's program at the live G54, while the run still streams

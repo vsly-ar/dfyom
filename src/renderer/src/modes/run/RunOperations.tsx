@@ -878,7 +878,7 @@ function PhaseText({ phase, hold }: { phase: string | undefined; hold: boolean }
 /**
  * The card of the operation the executing line is in (between operations the next one), else of
  * where the run ended or stands. RL3: every line keeps its place whether or not it has content
- * (the tool, the phase and time left, "Stop and start next" and its reason), so the card never
+ * (the tool, the phase and time left), so the card never
  * changes height and the sections below it never move (DF34).
  */
 function OperationCard({

@@ -472,90 +472,6 @@ test('run: a stopped operation keeps its percentage and stop line in the list (D
   expect(dfyom.rendererErrors).toEqual([])
 })
 
-test('run: Stop and start next stops the operation and starts the next one (DF226 RO4) @run', async ({
-  dfyom,
-}) => {
-  test.setTimeout(300_000)
-  const page = await dfyom.app.firstWindow()
-  const { navigator } = await startRun(page)
-  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
-  // DF228 RL3: at the top of the navigator, the card above the list
-  const list = navigator.getByRole('list', { name: 'Passes' })
-  const card = navigator.getByRole('region', { name: 'Current operation' })
-  await expect
-    .poll(
-      async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
-        if (!(await card.isVisible()) || (await card.getAttribute('data-cutting')) === null)
-          return 0
-        const text =
-          (await card
-            .getByText(/^\d+ %$/)
-            .first()
-            .textContent()) ?? '0'
-        return Number(text.split(' ')[0])
-      },
-      { timeout: 120_000 },
-    )
-    .toBeGreaterThan(5)
-  const skip = card.getByRole('button', { name: 'Stop and start next' })
-  await expect(skip).toBeEnabled()
-  await page.mouse.move(0, 0)
-  await list.evaluate((e) =>
-    (e as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }),
-  )
-  await capture(page, 'ro4-button', false)
-  await skip.click()
-  const dialog = page.getByRole('dialog', { name: /^Stop Pocket \d+ and start Chamfer \d+\?$/ })
-  await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText(/marked stopped at \d+ %/)
-  await expect(dialog).toContainText('The run waits at the tool change for Tool 2: Chamfer 6')
-  const confirm = dialog.getByRole('button', { name: /^Stop and start Chamfer \d+$/ })
-  await expect(confirm).toBeEnabled({ timeout: 30_000 })
-  await capture(page, 'ro4-confirm', false)
-  await confirm.click()
-  // the stop, then the next run job waits at the chamfer mill's tool change
-  await expect(waits()).toBeVisible({ timeout: 60_000 })
-  await expect(waits()).toContainText('Chamfer 6')
-  await expect(dialog).toBeHidden()
-  // the last operation at real time and a tenth of the feed, so it still runs while its card is
-  // read: at 10× it ended first on a software renderer (DF437); the Stop below ends it
-  await bridgeCall(page, 'run.timeScale.set', { scale: 1 })
-  await bridgeCall(page, 'run.override.set', { feed: 10 })
-  await waits().getByRole('button', { name: 'Continue' }).click()
-  await expect
-    .poll(
-      async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
-        return (await card.isVisible()) && (await card.getAttribute('data-cutting')) !== null
-      },
-      { timeout: 120_000 },
-    )
-    .toBe(true)
-  await expect(card.locator('strong[data-tool-name]')).toHaveText(/^Chamfer 6/)
-  // the record: the pocket stopped, with its line
-  const stopped = list.getByRole('button', { name: /^Pocket \d+, Stopped/ })
-  await expect(stopped).toBeVisible()
-  await expect(stopped).toHaveAttribute('aria-label', /Stopped at line [\d,]+/)
-  // the last operation: the button is disabled with its reason
-  const last = card.getByRole('button', { name: 'Stop and start next' })
-  await expect(last).toBeDisabled()
-  // RL3: a short reason; the sentence is the button's description (and the reason's (i))
-  await expect(card).toContainText('Last operation')
-  await expect(last).toHaveAccessibleDescription('This is the last operation: use Stop.')
-  await page.mouse.move(0, 0)
-  await list.evaluate((e) =>
-    (e as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }),
-  )
-  await capture(page, 'ro4-list-after-skip', false)
-  await page.getByRole('group', { name: 'Machine' }).getByRole('button', { name: 'Stop' }).click()
-  await expect(card).toHaveAttribute('data-phase', 'rest', { timeout: 30_000 })
-  await navigator.getByRole('button', { name: 'Stop simulation' }).click()
-  expect(dfyom.rendererErrors).toEqual([])
-})
-
 test('run: a stopped operation resumes from where it stopped and stops after it (DF226 RO5) @run', async ({
   dfyom,
 }) => {
@@ -583,6 +499,8 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
       { timeout: 120_000 },
     )
     .toBeGreaterThan(20)
+  // "Stop and start next" is off (DF693)
+  await expect(card.getByText('Stop and start next')).toHaveCount(0)
   await machine.getByRole('button', { name: 'Stop' }).click()
   // the stopped row's entry, once no job runs
   const resume = list.getByRole('button', { name: /^Resume Pocket \d+ from where it stopped…$/ })

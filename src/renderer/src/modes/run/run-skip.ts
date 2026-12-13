@@ -11,6 +11,13 @@ import { runMessages } from '../../messages/run'
 
 const m = runMessages.skip
 
+/**
+ * Off since 2026-12-13 (hardening DF693, the user: "not that useful in practice"): no button and
+ * no dialog. Code level, nothing persisted; its own tests switch it on.
+ * Doc: docs/modes/run-operations.md#stop-this-operation-and-start-the-next
+ */
+export const stopAndStartNextFlag = { on: false }
+
 type Tool = { readonly n: number; readonly name: string }
 
 /** The operation "Stop and start next" stops and the one it starts. */

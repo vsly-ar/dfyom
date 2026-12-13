@@ -1331,9 +1331,6 @@ describe('Run mode: operations at the top of the navigator (DF228 RL3)', () => {
     const card = await within(section).findByRole('region', { name: 'Current operation' })
     expect(card).toHaveTextContent('Up next')
     expect(card).toHaveTextContent(planResumePoints(plan, undefined)[0]!.label)
-    // "Stop and start next" keeps its place, hidden, until the program is timed
-    expect(within(card).queryByRole('button', { name: 'Stop and start next' })).toBeNull()
-    expect(card.querySelector('[data-reserved]')).not.toBeNull()
     expect(within(section).getAllByRole('button', { name: /, Pending/ }).length).toBeGreaterThan(1)
     // DF247: once the executing line is known the card never says "Up next": it names the plan
     // operation at that line from the program's first lines

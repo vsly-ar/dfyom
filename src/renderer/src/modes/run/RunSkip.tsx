@@ -16,7 +16,7 @@ import { Button, Checkbox, Dialog, ErrorMessage, Icon, Info, Tooltip } from '../
 import { activeJob } from './machine-state'
 import { useRun, useRunStore, useRunUnits } from './run-store'
 import { useReplica } from '../../shell/ShellContext'
-import { skipOffer, type SkipTarget } from './run-skip'
+import { skipOffer, stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { SoftLimitResult } from './RunDialogs'
 import { RunDialogFooter } from './RunStop'
 import { withToolName } from './ToolName'
@@ -33,11 +33,16 @@ const SHORT: ReadonlyMap<string, string> = new Map([
   [m.unknown, m.short.unknown],
 ])
 
+/** The button's place on the card: none while the feature is off (DF693). */
+export function SkipButton(props: { program: RunProgram | undefined }): React.JSX.Element | null {
+  return stopAndStartNextFlag.on ? <SkipControl {...props} /> : null
+}
+
 /**
  * The button under the current-operation card, with its reserved reason line. `program`
  * undefined (not timed yet) or no offer: the same box, invisible, so the card never changes height.
  */
-export function SkipButton({ program }: { program: RunProgram | undefined }): React.JSX.Element {
+function SkipControl({ program }: { program: RunProgram | undefined }): React.JSX.Element {
   const store = useRunStore()
   const job = useRun((s) => s.status.job)
   const record = useRun((s) => s.status.operationRecord)

@@ -10,7 +10,7 @@
 // Doc: docs/modes/run-operations.md#implementation-ro2, #implementation-ro3, #implementation-ro5,
 // docs/modes/run-layout.md#1-operations-at-the-top-of-the-navigator
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { analyseGcodeFile } from '../../../../core/run/gcode-file-analysis'
 import type { RunOperation } from '../../../../core/run/operations'
 import { closedStatus, type RunProgram, type RunStatus } from '../../../../core/run/service'
@@ -21,6 +21,11 @@ import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { runStoreOf } from './run-store'
 import { RunOperations, type RunOperationsProps } from './RunOperations'
+import { stopAndStartNextFlag } from './run-skip'
+
+afterEach(() => {
+  stopAndStartNextFlag.on = false
+})
 
 const OPS: RunOperation[] = [
   {
@@ -571,6 +576,7 @@ describe('Run: operations in the Run group (DF226 RO2)', () => {
   })
 
   it('RL3: the skip reason is short, its sentence the button’s description', async () => {
+    stopAndStartNextFlag.on = true // off in the app (DF693)
     const t = await renderOps()
     t.bridge.setRunProgram(program(true))
     t.emit(

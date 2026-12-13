@@ -231,8 +231,6 @@ test('run: a clone group’s passes cut in turns, the card follows the executing
     )
     .toBe(true)
   expect(seen.filter((t) => t.includes('Up next'))).toEqual([])
-  // "Stop and start next" never starts the walls of a pocket not cleared yet
-  await expect(card.getByText('Passes cut in turns')).toBeVisible()
 
   const complete = page.getByText(/^Run complete: \d+ lines in/)
   for (;;) {
