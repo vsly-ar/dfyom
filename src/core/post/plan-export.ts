@@ -77,6 +77,7 @@ import { itemSummary, lengthText } from '../plan/workholding/items'
 import { setupWorkholding } from '../plan/workholding/setup'
 import {
   earlierSetups,
+  type Before,
   holderBefore,
   engagementFinding,
   exportTravel,
@@ -440,19 +441,34 @@ export async function exportPlan(
     opts.signal ?? neverAborted,
     services.region2d,
   )
+  // DF696: an earlier setup's operation not proven stands, as one of this setup left out does
+  const provenBefore = (cuts: EarlierCuts): readonly Before[] | undefined =>
+    inOrder
+      ? before
+      : before?.filter((b) => b.input.cut === true || cuts.proven.has(b.input.planOperationId))
+  const under = provenBefore(earlier)
   // a section resume (M5): the operations left out are cut, so they lower the field and the
   // resumed operation's re-entry is planned over what they left; it starts as generated, from the
   // clearance height (safe-links.md#travel-pass-df225-t2). The travel pass runs with full
   // retraction too.
   const from = resumeFrom ?? 0
-  const travelSeed = (k: readonly number[], inputs: readonly PlanOperationInput[]) =>
+  const travelSeed = (
+    k: readonly number[],
+    inputs: readonly PlanOperationInput[],
+    setups: readonly Before[] | undefined,
+  ) =>
     exportTravel(
       plan,
       k.map((i) => inputs[i]!),
-      before,
+      setups,
       services.region2d,
     )
-  const linksOver = (k: readonly number[], start: number, { all, generated } = units) =>
+  const linksOver = (
+    k: readonly number[],
+    start: number,
+    setups: readonly Before[] | undefined,
+    { all, generated } = units,
+  ) =>
     indexedLinks(
       k,
       cachedSetupLinks(
@@ -462,7 +478,7 @@ export async function exportPlan(
         }),
         k.map((i) => generated[i]!.toolpath),
         settings,
-        travelSeed(k, all),
+        travelSeed(k, all, setups),
       ),
     )
   // DF691: an operation left out that is not proven finished stands: it does not lower the field,
@@ -470,18 +486,56 @@ export async function exportPlan(
   const every = all.map((_, i) => i)
   const standing = every.filter((i) => i < from && !order.proven(i, earlier))
   const there = every.filter((i) => !standing.includes(i))
-  const links = linksOver(there, from)
-  const notFinished =
-    standing.length === 0
-      ? ''
-      : ` where ${unfinishedAdvice(standing.map((i) => generated[i]!.label))}`
+  const links = linksOver(there, from, under)
+  const label = (id: string): string => {
+    const own = plan.setups.find((x) => x.operations.some((o) => o.id === id))
+    const o = own?.operations.find((x) => x.id === id)
+    if (own === undefined || o === undefined) return UNKNOWN_OPERATION
+    const name = planOpLabel(part, { ...o, ...aidName(plan.dto, id) })
+    return own.id === setup.id ? name : `${name} in ${own.name}`
+  }
+  const readsOf = (i: number) =>
+    reads[ops.findIndex((o) => o.planOperationId === all[i]!.planOperationId)]
+  // DF696: the earlier setups' operations not proven that cut in the region of one of `among`
+  const standingSetups = (among: readonly number[], cuts: EarlierCuts): string[] => {
+    const ids = new Set(among.flatMap((i) => readsOf(i)?.meets ?? []))
+    return inOrder
+      ? []
+      : plan.setups
+          .slice(0, setupIndex)
+          .flatMap((x) => x.operations.map((o) => o.id))
+          .filter((id) => ids.has(id) && !cuts.proven.has(id))
+  }
+  // what is not known to be finished where `among` cut, in the order it would be cut
+  const missing = (
+    among: readonly number[],
+    stands: readonly number[],
+    cuts: EarlierCuts,
+  ): string[] => {
+    const known = provenBefore(cuts) ?? []
+    const named = [
+      ...standingSetups(among, cuts).map(label),
+      ...stands.map((i) => generated[i]!.label),
+    ]
+    // a link may pass over an operation that none of them meets
+    const any = (before ?? [])
+      .filter((b) => !known.includes(b))
+      .map((b) => label(b.input.planOperationId))
+    return [...new Set(named.length > 0 ? named : any)]
+  }
+  const whereUnfinished = (names: readonly string[]): string =>
+    names.length === 0 ? '' : ` where ${unfinishedAdvice(names)}`
   // the same for a client's own words (the pre-flight's "Earlier operation not finished")
-  const after =
-    standing.length === 0
-      ? {}
-      : { after: [...new Set(standing.map((i) => generated[i]!.label))].join(', ') }
+  const afterOf = (names: readonly string[]) =>
+    names.length === 0 ? {} : { after: names.join(', ') }
   const linkHits = links.collisions.filter((c) => c.travel === undefined)
-  if (linkHits.length > 0)
+  if (linkHits.length > 0) {
+    const names = missing(
+      linkHits.map((c) => c.index),
+      standing,
+      earlier,
+    )
+    const notFinished = whereUnfinished(names)
     return fail(
       'plan.links.collision',
       `a link between operations would hit the material${notFinished}`,
@@ -492,27 +546,30 @@ export async function exportPlan(
           path: [all[c.index]!.planOperationId, 'link'],
           rule: 'collision',
           message: `the link into this operation runs at Z ${c.to[2]}, below the safe Z ${c.needed}${notFinished}`,
-          params: { z: c.to[2], needed: c.needed, ...after },
+          params: { z: c.to[2], needed: c.needed, ...afterOf(names) },
         })),
       },
     )
+  }
   // DF225 T2: a move of an operation's own that breaks TV-1 and that the travel pass cannot raise
   // (its descent ends in material, or it is fed): the export stops with the move
-  const stuck = links.collisions.flatMap((c): MaterialHit[] =>
-    c.travel === undefined
-      ? []
-      : [
-          {
-            index: c.index,
-            kind: 'travel',
-            role: c.travel.role,
-            rapid: c.travel.rapid,
-            at: c.to[2] <= c.from[2] ? c.to : c.from,
-            material: c.travel.material,
-            limit: Math.min(c.to[2], c.from[2]) - (c.needed - c.travel.material),
-          },
-        ],
-  )
+  const stuckIn = (over: typeof links): MaterialHit[] =>
+    over.collisions.flatMap((c): MaterialHit[] =>
+      c.travel === undefined
+        ? []
+        : [
+            {
+              index: c.index,
+              kind: 'travel',
+              role: c.travel.role,
+              rapid: c.travel.rapid,
+              at: c.to[2] <= c.from[2] ? c.to : c.from,
+              material: c.travel.material,
+              limit: Math.min(c.to[2], c.from[2]) - (c.needed - c.travel.material),
+            },
+          ],
+    )
+  const stuck = stuckIn(links)
   const linkedPath = (i: number) => links.toolpaths.get(i) ?? generated[i]!.toolpath
   // the operations of `among` whose moves are others than with the links `over` the toolpaths `of`;
   // the approach of the one at `start` is the re-entry's own
@@ -529,9 +586,9 @@ export async function exportPlan(
     ? machiningUnits(setup, planned.ops, planned.generated, planned.reaches, plan, resumePass?.id)
     : units
   const apart =
-    exchanged || standing.length > 0
+    exchanged || standing.length > 0 || under?.length !== before?.length
       ? differing(
-          linksOver(every, from, origin),
+          linksOver(every, from, before, origin),
           program.filter((k) => k >= from),
           from,
           origin.generated,
@@ -546,7 +603,7 @@ export async function exportPlan(
     there.map((i) => all[i]!),
     there.map((i) => (inProgramSet.has(i) ? linkedPath(i) : undefined)),
     there.map((i) => generated[i]!.toolpath),
-    before,
+    under,
     services.region2d,
   )
   if (materialResult.isErr())
@@ -558,17 +615,12 @@ export async function exportPlan(
   }
   // DF691: whatever an unproven operation was to clear, no cut goes deeper for it than planned:
   // than the operation goes in the full program, or than its stepdown
-  const label = (id: string): string => {
-    const o = plan.setups.flatMap((x) => x.operations).find((x) => x.id === id)
-    return o === undefined
-      ? UNKNOWN_OPERATION
-      : planOpLabel(part, { ...o, ...aidName(plan.dto, id) })
-  }
-  const deepest = (
+  const measured = (
     u: Pick<MachiningUnits, 'all' | 'generated'>,
     k: readonly number[],
     over: typeof links,
-  ): AppResult<ReadonlyMap<number, CutDepths>> =>
+    setups: readonly Before[] | undefined,
+  ): AppResult<{ hits: MaterialHit[]; deepest: ReadonlyMap<number, CutDepths> }> =>
     setupMaterialCheck(
       plan,
       k.map((i) => u.all[i]!),
@@ -576,35 +628,73 @@ export async function exportPlan(
         u.all[i]!.cut === true ? undefined : (over.toolpaths.get(i) ?? u.generated[i]!.toolpath),
       ),
       k.map((i) => u.generated[i]!.toolpath),
-      before,
+      setups,
       services.region2d,
       true,
-    ).map((c) => new Map([...(c.deepest ?? [])].map(([n, d]) => [k[n]!, d])))
-  const tooDeep = (
+    ).map((c) => ({
+      hits: c.hits.map((h) => ({ ...h, index: k[h.index]! })),
+      deepest: new Map([...(c.deepest ?? [])].map(([n, d]) => [k[n]!, d])),
+    }))
+  // a move into material still there (travel by TV-1, a cut above the cutting height)
+  const intoMaterial = (
+    blocked: readonly MaterialHit[],
+    stands: readonly number[],
+    cuts: EarlierCuts,
+  ): AppResult<void> => {
+    // a travel hit first: the code says what kind of move (plan.travel.collision, else plan.check)
+    const first = blocked.find((h) => h.kind === 'travel') ?? blocked[0]
+    if (first === undefined) return Ok(undefined)
+    const names = missing([first.index], stands, cuts)
+    return fail(
+      first.kind === 'travel' ? 'plan.travel.collision' : 'plan.check',
+      `${generated[first.index]!.label}: ${materialMessage(first)}${whereUnfinished(names)}`,
+      {
+        where,
+        data: { planId, setupId: setup.id },
+        issues: blocked.map((h) => ({
+          path: [all[h.index]!.planOperationId, h.kind === 'travel' ? 'travel' : 'cut'],
+          rule: h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial',
+          message: `${generated[h.index]!.label}: ${materialMessage(h)}`,
+          params: { ...materialParams(h), ...afterOf(names) },
+        })),
+      },
+    )
+  }
+  /** `among` in the stock as it stands without `stands` and the earlier setups not proven. */
+  const inStandingStock = (
     among: readonly number[],
     stands: readonly number[],
+    cuts: EarlierCuts,
     over: typeof links,
   ): AppResult<void> => {
-    if (stands.length === 0) return Ok(undefined)
-    const full = deepest(origin, every, linksOver(every, 0, origin))
+    const setups = provenBefore(cuts)
+    if (stands.length === 0 && setups?.length === before?.length) return Ok(undefined)
+    const full = measured(origin, every, linksOver(every, 0, before, origin), before)
     if (full.isErr()) return full
-    const now = deepest(
+    const now = measured(
       units,
       every.filter((i) => !stands.includes(i)),
       over,
+      setups,
     )
     if (now.isErr()) return now
+    const into = intoMaterial(
+      [...stuckIn(over), ...now.unwrap().hits].filter((h) => among.includes(h.index)),
+      stands,
+      cuts,
+    )
+    if (into.isErr()) return into
     for (const i of among) {
       const deeper = deeperThanPlanned(
-        now.unwrap().get(i),
-        full.unwrap().get(i),
+        now.unwrap().deepest.get(i),
+        full.unwrap().deepest.get(i),
         stepdownOf(all[i]!),
       )
       if (deeper === undefined) continue
       const { depth, limit } = deeper
-      const names = stands.map((k) => label(all[k]!.planOperationId))
+      const names = missing([i], stands, cuts)
       const mm = (v: number) => Math.round(v * 10) / 10
-      const message = `${generated[i]!.label} would cut ${mm(depth)} mm deep (planned ${mm(limit)} mm) where ${unfinishedAdvice(names)}`
+      const message = `${generated[i]!.label} would cut ${mm(depth)} mm deep (planned ${mm(limit)} mm)${whereUnfinished(names)}`
       return fail('plan.check', message, {
         where,
         data: { planId, setupId: setup.id },
@@ -613,33 +703,16 @@ export async function exportPlan(
             path: [all[i]!.planOperationId, 'cut'],
             rule: 'earlierUnfinished',
             message,
-            params: { depth: mm(depth), planned: mm(limit), after: [...new Set(names)].join(', ') },
+            params: { depth: mm(depth), planned: mm(limit), ...afterOf(names) },
           },
         ],
       })
     }
     return Ok(undefined)
   }
-  const deep = tooDeep([...inProgramSet], standing, links)
-  const blocked = [...stuck, ...material.hits]
-  // a travel hit first: the code says what kind of move (plan.travel.collision, else plan.check)
-  const firstMaterial =
-    blocked.find((h) => h.kind === 'travel') ?? (blocked.length > 0 ? blocked[0] : undefined)
-  if (firstMaterial !== undefined)
-    return fail(
-      firstMaterial.kind === 'travel' ? 'plan.travel.collision' : 'plan.check',
-      `${generated[firstMaterial.index]!.label}: ${materialMessage(firstMaterial)}${notFinished}`,
-      {
-        where,
-        data: { planId, setupId: setup.id },
-        issues: blocked.map((h) => ({
-          path: [all[h.index]!.planOperationId, h.kind === 'travel' ? 'travel' : 'cut'],
-          rule: h.kind === 'travel' ? 'travelIntoMaterial' : 'cutIntoMaterial',
-          message: `${generated[h.index]!.label}: ${materialMessage(h)}`,
-          params: { ...materialParams(h), ...after },
-        })),
-      },
-    )
+  const into = intoMaterial([...stuck, ...material.hits], standing, earlier)
+  if (into.isErr()) return Err(into.unwrapErr())
+  const deep = inStandingStock([...inProgramSet], standing, earlier, links)
   if (deep.isErr()) return Err(deep.unwrapErr().withContext(where, { planId }))
   // SM-9: the nut, body and a wider shank of the program's operations against the stock as cut
   // (the earlier setups of the face, what runs cut, the program's own moves in order); without
@@ -647,7 +720,7 @@ export async function exportPlan(
   const holder = holderStockCheck(
     plan,
     [
-      ...holderBefore(all[0]?.setup, before).map((b) => ({ ...b, check: false })),
+      ...holderBefore(all[0]?.setup, under).map((b) => ({ ...b, check: false })),
       ...there.map((i) => ({
         input: all[i]!,
         toolpath: inProgramSet.has(i) ? linkedPath(i) : generated[i]!.toolpath,
@@ -679,8 +752,11 @@ export async function exportPlan(
   // DF691: an operation whose region an unproven one was to cut first may meet more material
   const overStanding = [...new Set(program.filter((i) => i >= from))].flatMap((i) => {
     const id = all[i]!.planOperationId
-    const meets = reads[ops.findIndex((o) => o.planOperationId === id)]?.meets ?? []
-    const after = meets.filter((x) => standing.some((k) => all[k]!.planOperationId === x))
+    const meets = readsOf(i)?.meets ?? []
+    const after = [
+      ...standingSetups([i], earlier),
+      ...meets.filter((x) => standing.some((k) => all[k]!.planOperationId === x)),
+    ]
     return after.length === 0 ? [] : [unfinishedFinding(id, label(id), after.map(label))]
   })
   const unfinishedWarnings = overStanding.filter(
@@ -933,8 +1009,9 @@ export async function exportPlan(
         whole: boolean,
         cuts: EarlierCuts,
       ): AppResult<void> => {
-        const at = program[e.lineOps[line - 1] ?? -1]
-        // a line before the first operation: the whole program
+        // a line of no operation (before the first, in a tool change): the next one's
+        const at = program[e.lineOps.subarray(Math.max(0, line - 1)).find((k) => k >= 0) ?? -1]
+        // none after it: nothing is cut
         if (at === undefined) return Ok(undefined)
         const last = until === undefined ? all.length - 1 : (program[e.lineOps[until - 1]!] ?? at)
         const refuse = (i: number, on: string) =>
@@ -969,22 +1046,17 @@ export async function exportPlan(
         }
         // the links and travel from there on, with what is not proven standing
         const stands = every.filter((i) => i < at && !order.proven(i, cuts))
-        if (stands.length === 0) return Ok(undefined)
+        const setups = provenBefore(cuts)
+        if (stands.length === 0 && setups?.length === before?.length) return Ok(undefined)
         const over = linksOver(
           every.filter((i) => !stands.includes(i)),
           at,
+          setups,
         )
-        const [i] = differing(
-          over,
-          program.filter((k) => k >= at && k <= last),
-          at,
-        )
-        if (i !== undefined) return refuse(i, generated[stands[0]!]!.label)
-        return tooDeep(
-          program.filter((k) => k >= at && k <= last),
-          stands,
-          over,
-        )
+        const among = program.filter((k) => k >= at && k <= last)
+        const [i] = differing(over, among, at)
+        if (i !== undefined) return refuse(i, missing([i], stands, cuts)[0] ?? UNKNOWN_OPERATION)
+        return inStandingStock(among, stands, cuts, over)
       },
       setupId: setup.id,
       regenerated,
