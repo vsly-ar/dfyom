@@ -3,7 +3,7 @@
 // ~/Applications/DFYOM.app, replacing an older copy only while that copy is not running.
 // macOS only; no sudo. Doc: docs/conventions/packaging.md#install
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -18,6 +18,11 @@ function fail(message) {
 }
 
 if (process.platform !== 'darwin') fail('only macOS is packaged so far')
+// electron-builder leaves the transitive dependencies out of such a package: it does not start
+if (lstatSync(join(ROOT, 'node_modules')).isSymbolicLink())
+  fail(
+    'node_modules is a symlink: package from a real copy (docs/conventions/packaging.md#commands)',
+  )
 if (!existsSync(SOURCE)) fail(`${SOURCE} is missing; run \`npm run package\` first`)
 
 // pgrep exits 0 when a process's command line contains the installed app's path
