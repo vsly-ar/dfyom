@@ -73,7 +73,7 @@ If a finding could hurt the machine, the workpiece or data and the user did not 
 
 ### Intake (user feedback goes here)
 
-**Open items only.** Ids `DF1`, `DF2`, … (next free: **DF689**); severity per [Q54](#questions-for-the-user). A new finding gets a row here; when it is done, the row moves to the [hardening log](hardening-log.md#intake-rows), which holds the full text, links and notes of every row. Stages: [next.md](next.md).
+**Open items only.** Ids `DF1`, `DF2`, … (next free: **DF691**); severity per [Q54](#questions-for-the-user). A new finding gets a row here; when it is done, the row moves to the [hardening log](hardening-log.md#intake-rows), which holds the full text, links and notes of every row. Stages: [next.md](next.md).
 
 | Id                         | What is open                                                                                                                                                                                                                        | State              | Waits on     |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------ |
@@ -105,8 +105,7 @@ If a finding could hurt the machine, the workpiece or data and the user did not 
 | DF684                      | An edge break inside a Clones source can't be edited: every change is refused ("the nested operations of … are not right before its block")                                                                                         | stage 5            | –            |
 | DF685                      | A Clones source with several items can't move to another face: changing one item's On is refused because the source would sit on two faces                                                                                          | stage 5            | –            |
 | DF686                      | Clones in Clones: Make Clones is offered on an item two levels down and then refused; a mirror offers the outer Clones as its reference                                                                                             | stage 5            | –            |
-| DF687                      | CI: on a slow runner e2e shard 4 (nearly all the long Run tests) runs into its 30 min limit, and `run-operations` RO2 and `run-ux-audit-2` DF341–DF345 fail (run 49120130981; 21 min on the push before)                            | stage 1            | –            |
-| DF688                      | `tool-changes.e2e.ts:318` (DF69, dragging the touch-off spot) fails now and then: "Moved by you" missing after the drag (1 of 5 runs 2026-12-13), cause unknown                                                                     | stage 1            | –            |
+| DF690                      | Run on a slow or software-rendered display: every status report (ten a second) draws the 3D view, so once a frame takes over 100 ms the window stops answering (found with DF687)                                                   | stage 5            | –            |
 
 ## 3. Bugs (known before dogfood)
 

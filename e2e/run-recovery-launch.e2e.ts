@@ -15,6 +15,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunJournal } from '../src/core/run/journal'
+import { PLACE_FROM_ZERO } from '../src/core/run/place-from-zero'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { closeApp, expect, launchApp, test, zeroXyz } from './app.fixture'
@@ -156,6 +157,14 @@ test('after a crash: the next launch offers the panel; open the project, connect
   ).toHaveText('-61.000', { timeout: 30_000 })
   await expect(machine.getByText('Idle')).toBeVisible()
   await zeroXyz(page)
+  // the zero moves the stock placement 300 ms later (DF620): saved before that, the project is
+  // edited again and the next launch asks to restore it instead of opening it
+  await expect
+    .poll(async () => {
+      const { undo } = await bridgeCall<{ undo: { command: string }[] }>(page, 'history.list')
+      return undo.some((u) => u.command === PLACE_FROM_ZERO)
+    })
+    .toBe(true)
   await bridgeCall(page, 'project.save', { target: projectFile })
   const full = await bridgeCall<{ program: { lines: string[] } }>(page, 'run.job.check', {
     planId,

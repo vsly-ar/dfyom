@@ -1,5 +1,5 @@
 // Node-run TypeScript scripts (type stripping, `.ts` imports), not part of the app build; checked
-// by `npm run typecheck`. Today only the test-fixture generator (docs/conventions/testing.md#fixtures).
+// by `npm run typecheck`. E.g. the test-fixture generator (docs/conventions/testing.md#fixtures).
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {

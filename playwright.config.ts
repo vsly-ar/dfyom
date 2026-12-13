@@ -1,10 +1,15 @@
 import { defineConfig } from '@playwright/test'
+import { shardOf } from './scripts/e2e-shards'
 
 // End-to-end tests of the built Electron app: docs/conventions/testing.md#end-to-end
 // `npm run e2e` builds first (electron-vite → out/); no browsers are downloaded, Electron is the target.
+// DFYOM_E2E_SHARD=i/n (CI's shards): only shard i's files, split by measured time
+// (docs/conventions/testing.md#ci-e2e-job).
+const shard = process.env['DFYOM_E2E_SHARD']
+
 export default defineConfig({
   testDir: 'e2e',
-  testMatch: '**/*.e2e.ts',
+  testMatch: shard ? shardOf(shard).map((f) => `**/e2e/${f}`) : '**/*.e2e.ts',
   outputDir: 'node_modules/.cache/playwright',
   workers: 1,
   timeout: 60_000,

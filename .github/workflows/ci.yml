@@ -113,16 +113,18 @@ jobs:
       - run: npx vitest run --merge-reports
 
   # Playwright-for-Electron tests of the built app: docs/conventions/testing.md#ci-e2e-job
-  # e2e runs in 5 shards of one worker each (Playwright splits by file): one runner took over 20 min
-  # for the whole suite (45 min on the Mac), and two workers on one machine raced under load (TT6);
-  # with 4, shard 3 took 24–28.6 min of its 30 (DF437), so a fifth leaves headroom.
+  # e2e runs in shards of one worker each: one runner took over 20 min for the whole suite (45 min
+  # on the Mac), and two workers on one machine raced under load (TT6). The files are split by
+  # measured time (scripts/e2e-shards.ts, e2e/durations.json), not by Playwright's --shard, which
+  # put the long files in two shards (DF687). With 6, each takes ≈ 14 min of its 30: a runner
+  # can be 1.6× slower. The count comes from the matrix.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -138,8 +140,11 @@ jobs:
       # `npm run e2e` builds (electron-vite) and runs Playwright under a virtual display, larger
       # than xvfb's default 1280×1024 so the 1440 × 900 window fits and new windows cascade.
       # Each shard runs the skip guard over its own tests (docs/conventions/testing.md#ci).
-      - run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-      - if: failure()
+      - run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run e2e
+        env:
+          DFYOM_E2E_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+      # A shard that runs into its timeout ends `cancelled`, not failed: its traces are kept too.
+      - if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-e2e-${{ matrix.shard }}

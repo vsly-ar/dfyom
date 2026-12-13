@@ -219,6 +219,20 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
   const status = () => bridgeCall<RunStatus>(page, 'run.status.get')
   const widths: readonly number[] = (await softwareRenderer(page)) ? SOFTWARE_WIDTHS : WIDTHS
 
+  // the dock maximised (each window size class keeps its own layout): the 3D view under it is
+  // paused. A run moves the tool ten times a second; where a frame takes over 100 ms (a software
+  // renderer on a slow runner) the window draws without a pause, and the reads below took 3 min
+  // instead of 1 (DF687)
+  if (SHOTS === undefined) {
+    const maximise = page.getByRole('button', { name: 'Maximise dock' })
+    for (const width of [...widths, 1440]) {
+      await page.setViewportSize({ width, height: 860 })
+      await expect(maximise).toBeVisible()
+      if ((await maximise.getAttribute('aria-pressed')) !== 'true') await maximise.click()
+      await expect(maximise).toHaveAttribute('aria-pressed', 'true')
+    }
+  }
+
   const boxes = new Map<string, Box[]>()
   const measure = async (state: string): Promise<void> => {
     const at: Box[] = []
@@ -272,7 +286,9 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
   await expect(machine.getByText('Idle')).toBeVisible()
   await measure('idle')
 
-  // running: Feed hold beside Stop
+  // running: Feed hold beside Stop. At a 10 % feed the first pocket takes minutes: at 100 % its
+  // tool change came after about a minute, and its modal then hid Stop from the reads (DF687)
+  await bridgeCall(page, 'run.override.set', { feed: 10 })
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await page
     .getByRole('dialog', { name: 'Start run?' })
@@ -448,33 +464,29 @@ test('run: findings on screen, the stock kept across a lost connection, one card
   await expect(crash).toBeHidden()
   await expect(chip).toHaveCount(0)
 
-  // the run at 10×; DF345: the commanded 12000 rpm pressed while it runs
+  // the run at 100× to its tool change: the wait lasts until it is continued, the first pocket's
+  // cuts are in the stock. Then the second pocket at real time and a 10 % feed (minutes), so the
+  // run is still cutting however late the checks come: at 10× its two passes were over in 6 s and
+  // 2 s, between two looks at a stalled window (DF687, DF437)
   await page.keyboard.press('Escape')
   await expect(preflight).toBeHidden()
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
-  await page.getByRole('option', { name: '10×' }).click()
+  await page.getByRole('option', { name: '100×' }).click()
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
-  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
-  await expect
-    .poll(
-      async () => {
-        if (await waits().isVisible())
-          await waits().getByRole('button', { name: 'Continue' }).click()
-        const s = await status()
-        return s.state === 'Run' && s.spindle > 0 && (s.simulation?.removedVolume ?? 0) > 200
-      },
-      { timeout: 90_000 },
-    )
-    .toBe(true)
-  // the rest at real time: at 10× the run ended before the lost connection on a software
-  // renderer (DF437)
+  const wait = page.getByRole('dialog', { name: /^Tool change \d+$/ })
+  await expect(wait).toBeVisible({ timeout: 90_000 })
   await bridgeCall(page, 'run.timeScale.set', { scale: 1 })
-  // a wait that opens from here on is continued as it comes: its modal sheet hides the dock from
-  // role queries (DF437: at the software renderer's pace the next tool change came before a click)
-  await page.addLocatorHandler(waits(), (sheet) =>
-    sheet.getByRole('button', { name: 'Continue' }).click(),
-  )
+  await bridgeCall(page, 'run.override.set', { feed: 10 })
+  await wait.getByRole('button', { name: 'Continue' }).click()
+  await expect(wait).toBeHidden()
+  // DF345: the commanded 12000 rpm pressed while it runs
+  await expect
+    .poll(async () => {
+      const s = await status()
+      return s.state === 'Run' && s.spindle > 0 && (s.simulation?.removedVolume ?? 0) > 200
+    })
+    .toBe(true)
   await dock.getByRole('tab', { name: /^Spindle/ }).click()
   await expect(presets.getByRole('button', { name: '12000 rpm' })).toHaveAttribute(
     'aria-pressed',
