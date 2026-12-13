@@ -49,7 +49,7 @@ import { holeSection } from '../../viewport/hole-section'
 import { SketchView } from '../../viewport/SketchView'
 import { warningLabels, warningView } from './DesignInspector'
 import styles from './Design.module.css'
-import { FIXABLE_FIELDS, operationUnits, warningFeatureField } from './feature-view'
+import { FIXABLE_FIELDS, ownedBlock, warningFeatureField } from './feature-view'
 import {
   blindDepth,
   defaultSlotLength,
@@ -222,14 +222,8 @@ export function HoleInspector({
 
   const hole = holeRecord(feature)
   const units = part.units
-  const unit = operationUnits(part).find((u) => u.id === feature.id)
-  const owned = unit?.kind === 'feature' ? unit.ops : []
-  const ownedIds = new Set([feature.id, ...owned.map((o) => o.id)])
-  // where the hole's block starts: references and `on` choices are those before it
-  const index = Math.max(
-    0,
-    part.dto.operations.findIndex((o) => ownedIds.has(o.id)),
-  )
+  // references and `on` choices are those before the hole's block (`index`)
+  const { owned, ownedIds, index } = ownedBlock(part, feature.id)
   const table = part.table
   const resolver = table?.resolver(index)
   const choices = table ? referenceChoices(part.dto, table, index) : []

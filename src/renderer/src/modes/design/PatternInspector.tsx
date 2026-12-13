@@ -61,7 +61,7 @@ import {
 } from '../../ui'
 import { warningLabels, warningView } from './DesignInspector'
 import styles from './Design.module.css'
-import { operationUnits, warningFeatureField } from './feature-view'
+import { ownedBlock, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
 import { MiniOutline } from './ShapePicker'
@@ -310,13 +310,7 @@ export function PatternInspector({
   const cell = feature['cell'] as CellRecord
   const lattice = feature['lattice'] as Lattice
   const spacing = feature['spacing'] as { gap?: QuantityDTO; pitch?: [QuantityDTO, QuantityDTO] }
-  const unit = operationUnits(part).find((u) => u.id === feature.id)
-  const owned = unit?.kind === 'feature' ? unit.ops : []
-  const ownedIds = new Set([feature.id, ...owned.map((o) => o.id)])
-  const index = Math.max(
-    0,
-    part.dto.operations.findIndex((o) => ownedIds.has(o.id)),
-  )
+  const { owned, ownedIds, index } = ownedBlock(part, feature.id)
   const table = part.table
   const ons = table ? onChoices(part.dto, table, index, 'pocket') : []
   const closedShapes = (part.dto.shapes ?? []).filter(

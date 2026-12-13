@@ -71,7 +71,7 @@ import {
   targetOn,
   targetsOf,
 } from './edge-break-view'
-import { operationUnits, warningFeatureField } from './feature-view'
+import { ownedBlock, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
 import { stockOutlineLeft } from './edge-pick'
@@ -144,9 +144,7 @@ export function EdgeBreakInspector({
   const units = part.units
 
   const q = (k: string) => quantityOf(feature[k] as QuantityDTO)
-  const unit = operationUnits(part).find((u) => u.id === feature.id)
-  const owned = unit?.kind === 'feature' ? unit.ops : []
-  const ownedIds = new Set([feature.id, ...owned.map((o) => o.id)])
+  const { owned, ownedIds, index } = ownedBlock(part, feature.id)
   const targets = targetsOf(feature)
   const rows = edgeRows(part.dto, feature, units)
   const candidates = edgeCandidates(part.dto, feature, units, (face) =>
@@ -159,10 +157,6 @@ export function EdgeBreakInspector({
   const fillet = form === 'fillet'
   const roundingRadius = fillet ? q('radius')?.canonical : undefined
   // DF668: the surfaces On offers: those before the edge break on its face's direction
-  const index = Math.max(
-    0,
-    part.dto.operations.findIndex((o) => ownedIds.has(o.id)),
-  )
   const direction = part.table
     ?.get(feature.on ?? STOCK_TOP)
     .mapOr<string | undefined>(undefined, (x) => x.direction)

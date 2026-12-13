@@ -51,7 +51,7 @@ import { warningLabels, warningView } from './DesignInspector'
 import styles from './Design.module.css'
 import { EngravingPresetsDialog, MotifPreview } from './EngravingPresetsDialog'
 import { motifThumb, presetThumb } from './engraving-thumbs'
-import { operationUnits, warningFeatureField } from './feature-view'
+import { ownedBlock, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
 import { LoopsPreview, ShapePreview } from './ShapePreview'
@@ -128,13 +128,7 @@ export function EngravingInspector({
 
   const motif = feature['motif'] as Motif
   const preset = 'preset' in motif ? motif.preset : undefined
-  const unit = operationUnits(part).find((u) => u.id === feature.id)
-  const owned = unit?.kind === 'feature' ? unit.ops : []
-  const ownedIds = new Set([feature.id, ...owned.map((o) => o.id)])
-  const index = Math.max(
-    0,
-    part.dto.operations.findIndex((o) => ownedIds.has(o.id)),
-  )
+  const { owned, ownedIds, index } = ownedBlock(part, feature.id)
   const table = part.table
   const ons = table ? onChoices(part.dto, table, index, 'pocket') : []
   const named = (part.dto.shapes ?? []).filter((s) => SHAPE_ID_PATTERN.test(s.id))

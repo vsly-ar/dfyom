@@ -14,7 +14,6 @@ import { userPlaneFrame } from '../design/plane'
 import type { PlanWarning } from './checks'
 import { loadPlan } from './plan'
 import { planSetup } from './plan.fixture'
-import { chamferCuts } from './strategy'
 import { TILTED_STOCK, tiltedPlan } from './tilted.fixture'
 
 const ui = uiSource()
@@ -76,8 +75,7 @@ async function board(
     (w) => w.planOperationId === op.id && w.severity === 'error' && w.rule === 'recess',
   )
   const plan = expectOk(loadPlan(s.d.doc, planId, 'test'))
-  const design = plan.part.operations.find((o) => o.id === CS)!
-  return { recess, plan, design, op }
+  return { recess, plan }
 }
 
 // M5: hole 5.5, recess Ø12.6 × 2 deep; a Ø12 V-bit's ring moves 2.45 in, its tip 5.5 below the floor
@@ -105,18 +103,7 @@ describe('the moved ring in a through hole stays in the board (DF429)', () => {
     const { plan } = await board('6', '12', SLOT)
     const input = expectOk(toGeometryInput(plan.part, plan.stock, nodeRegion2d()))
     const g = input.operations.find((o) => o.id === CS)!
-    expect(g).toMatchObject({ recess: { tipLimit: 4.5 } })
-  }, 120_000)
-
-  it('a plunge keeps its entry and depth (not limited here)', async () => {
-    const { recess, plan, design } = await board('6', '12', { fastener: 'M5' })
-    expect(recess).toEqual([])
-    if (design.kind !== 'chamfer') throw new Error('not a chamfer')
-    const vbit = [...plan.tools.values()].find((t) => t.type === 'chamferMill')!
-    const cut = chamferCuts(design, plan.part.operations, plan.stock, vbit)!
-    expect(cut.plungeFits).toBe(true)
-    expect(cut.edgeDepth).toBe(Infinity)
-    expect(cut.plungeDepth).toBeCloseTo(5.8, 9)
+    expect(g).toMatchObject({ tipLimit: 4.5 })
   }, 120_000)
 
   it('on a plane: the least material under the hole', async () => {
@@ -144,13 +131,13 @@ describe('the moved ring in a through hole stays in the board (DF429)', () => {
     })
     const plan = expectOk(loadPlan(t.d.doc, t.planId, 'test'))
     const input = expectOk(toGeometryInput(plan.part, plan.stock, nodeRegion2d()))
-    const g = input.operations.find((o) => o.id === CS) as { recess?: { tipLimit?: number } }
+    const g = input.operations.find((o) => o.id === CS) as { tipLimit?: number }
     const least = depthUnder(
       userPlaneFrame(plan.part.planes![0]!, plan.stock),
       TILTED_STOCK,
       [78, 45],
       2.25,
     )!
-    expect(g.recess?.tipLimit).toBeCloseTo(least - 2 + 0.5, 5)
+    expect(g.tipLimit).toBeCloseTo(least - 2 + 0.5, 5)
   }, 120_000)
 })

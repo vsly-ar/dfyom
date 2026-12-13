@@ -22,6 +22,7 @@ import {
   recessDrop,
   recessShift,
   roundBevel,
+  tipWithin,
 } from '../geometry/chamfer-recess'
 import { noSteps, type Steps } from '../workers/steps'
 import { commonIssues, toolpath } from './common'
@@ -111,6 +112,27 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
         cuttingEdge: coneSlant(tip, tool.diameter, tool.angle),
         slant: coneSlant(op.edgeDiameter, op.diameter, op.angle),
       })
+    // DF678: in a through hole the tip stays in the board
+    const plungeDepth = chamferDepth({ ...op, edgeDiameter: tip })
+    if (st.entry === 'plunge' && !tipWithin(op, plungeDepth))
+      issues.rule(
+        'check',
+        'strategy.entry',
+        'plungeThrough',
+        'the plunged tip would go below the board: contour it, or use a smaller V-bit',
+        { depth: plungeDepth, limit: op.tipLimit },
+      )
+    if (st.entry === 'contour' && !tipWithin(op, chamferDepth(op)))
+      issues.rule(
+        'check',
+        'operation.diameter',
+        'through',
+        'the chamfer is deeper than the board',
+        {
+          depth: chamferDepth(op),
+          limit: op.tipLimit,
+        },
+      )
     // DF429: never cut the wall of the recess the chamfer stands in
     const plunged = st.entry === 'plunge'
     if (

@@ -257,6 +257,9 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
       // DF429: the cone above the rim would cut the wall of the recess around the hole
       case 'recess':
         return `The cone of the library's ${angle}° chamfer mills would cut into the wall of the recess around the hole. Use a smaller mill or widen the recess.`
+      // DF678: no entry keeps the tip in the board
+      case 'through':
+        return 'The chamfer is deeper than the board, so any chamfer mill would cut into what lies under it. Use a smaller chamfer or thicker stock.'
       case 'bore':
         return `The library's ${angle}° chamfer mills are smaller than Ø${L(p['diameter'])}, and cutting it in levels needs the hole's core removed first: the edge leaves it, so their shank would enter it. Make the hole a drilling or a circle pocket, or use a mill of at least Ø${L(p['diameter'])}.`
       case 'shank':
@@ -529,6 +532,11 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
     case 'recess':
       if (has('coneReach'))
         return `The ${tool} would cut into the recess wall: its cone reaches ${L(p['coneReach'])} past the hole's edge, and the wall is ${L(p['clearance'])} away. Use a smaller mill or widen the recess.`
+      break
+    // DF678: the chamfer itself is deeper than the board
+    case 'through':
+      if (has('limit'))
+        return `The ${tool} would cut into what lies under the board: the chamfer is ${L(p['depth'])} deep, and the tip may go ${L(p['limit'])} below its face. Use a smaller chamfer or thicker stock.`
       break
     // DF108: a pattern's roughing tool clears the cells' middles, so it is well under their width
     case 'roughingWidth':

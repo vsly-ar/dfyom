@@ -79,6 +79,27 @@ describe('QuantityInput in a modal dialog (R20)', () => {
     expect(panel()).toBeNull()
   })
 
+  it('the trap’s return is told from the user’s focus however long the blur takes (a loaded machine)', async () => {
+    const { user } = renderUi(<Host />)
+    const input = screen.getByRole('combobox', { name: 'Distance' })
+    await user.click(input)
+    expect(panel()).not.toBeNull()
+    // slow on purpose, after the field's blur (React's listener below the body) and before the
+    // trap's return (its listener on the document)
+    const slow = () => {
+      const end = performance.now() + 80
+      while (performance.now() < end);
+    }
+    document.body.addEventListener('focusout', slow)
+    try {
+      act(() => screen.getByRole('button', { name: 'Outside', hidden: true }).focus())
+    } finally {
+      document.body.removeEventListener('focusout', slow)
+    }
+    expect(input).toHaveFocus()
+    await waitFor(() => expect(panel()).toBeNull())
+  })
+
   it('Tab to another control in the dialog and back opens it as before', async () => {
     const { user } = renderUi(<Host />)
     const input = screen.getByRole('combobox', { name: 'Distance' })

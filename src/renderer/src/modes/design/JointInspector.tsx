@@ -30,7 +30,7 @@ import {
 import { warningLabels, warningView } from './DesignInspector'
 import styles from './Design.module.css'
 import { CutField } from './CutField'
-import { operationUnits, warningFeatureField } from './feature-view'
+import { ownedBlock, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
 import { ToolField } from './ToolField'
@@ -72,9 +72,7 @@ export function JointInspector({
   const outline = feature['outline'] as string
   const inner = feature['inner'] as string | undefined
   const q = (k: string) => quantityOf(feature[k] as QuantityDTO)
-  const unit = operationUnits(part).find((u) => u.id === feature.id)
-  const owned = unit?.kind === 'feature' ? unit.ops : []
-  const ownedIds = new Set([feature.id, ...owned.map((o) => o.id)])
+  const { owned, ownedIds } = ownedBlock(part, feature.id)
   // the walls a joint can follow: pockets and profiles that are not its own
   const walls = part.dto.operations.filter(
     (o) => (o.kind === 'pocket' || o.kind === 'profile') && !ownedIds.has(o.id),
