@@ -7,7 +7,9 @@
 // field) shows the note at its Edge field, and highlighting the floor in the On list raises its
 // outline in the viewport.
 // The scene is stubbed to record its props; the evaluation (mesh push) and the construction list
-// of `design.warning.list` are the core's for this part (construction.test.ts), pushed by the test.
+// of `design.warning.list` are the core's for this part (construction.test.ts), pushed by the test;
+// the chamfer's reference too, which the core gives only a chamfer that falls back to its `on`
+// face's Z (DF668).
 // Doc: docs/modes/construction-surfaces.md#ui, docs/conventions/ui.md#construction-surfaces-df118
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'

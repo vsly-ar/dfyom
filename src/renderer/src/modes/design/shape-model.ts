@@ -252,14 +252,15 @@ export function liveSource(dto: QuantityDTO | undefined, mm: number): string {
 }
 
 /**
- * The 1-2-5 step at or above `x` (> 0). DF667: `10 ** -4` and `Math.log10` may be an ulp off on
- * some platforms (Linux CI made 1e-4 a 2e-4 step), so a power of ten and the mantissa compare
- * with a tolerance.
+ * The 1-2-5 step at or above `x` (> 0), exactly the decimal literal. DF667: in some V8 versions
+ * `10 ** -4` is an ulp under 1e-4 (Node 22, CI's; not Node 26), so 1e-4 became a 2e-4 step: the
+ * exponent and the mantissa compare with a tolerance, and the step is read from its decimal text,
+ * never multiplied out of the power.
  */
 export function niceStep(x: number): number {
-  const e = 10 ** Math.floor(Math.log10(x) + 1e-9)
-  const m = x / e - 1e-9
-  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e
+  const exp = Math.floor(Math.log10(x) + 1e-9)
+  const m = x / Number(`1e${exp}`) - 1e-9
+  return Number(`${m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10}e${exp}`)
 }
 
 const sameNumber = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9

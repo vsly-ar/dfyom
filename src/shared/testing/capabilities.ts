@@ -13,6 +13,7 @@ export const SKIP = {
   allLinkSeeds: 'LINK_SEED selects one seed',
   devBuild: 'development builds only',
   reviewDir: 'review captures only: set DFYOM_REVIEW_DIR',
+  perfRun: 'timing runs only: set DFYOM_PERF=1',
 } as const
 
 export type CapabilityName = keyof typeof SKIP
@@ -43,6 +44,7 @@ export const can = {
   posixModes: capability('posixModes', platform !== undefined && platform !== 'win32'),
   allLinkSeeds: capability('allLinkSeeds', env['LINK_SEED'] === undefined),
   reviewDir: capability('reviewDir', !!env['DFYOM_REVIEW_DIR']),
+  perfRun: capability('perfRun', env['DFYOM_PERF'] === '1'),
 } as const satisfies Partial<Record<CapabilityName, Capability>>
 
 /** Vitest's `ctx.skip(condition, note)`: the note becomes the skipped test's reason in the report. */
@@ -63,7 +65,12 @@ export function need(ctx: SkipContext, c: Capability): void {
  * Skip reasons CI accepts (Linux runners, a production build for e2e). Every other reason, and a
  * skip without one, fails CI: coverage cannot drop silently ("worker bundle missing" is not here).
  */
-export const CI_ALLOWED: readonly SkipReason[] = [SKIP.macOrWindows, SKIP.devBuild, SKIP.reviewDir]
+export const CI_ALLOWED: readonly SkipReason[] = [
+  SKIP.macOrWindows,
+  SKIP.devBuild,
+  SKIP.reviewDir,
+  SKIP.perfRun,
+]
 
 /** A skipped test as a reporter saw it. */
 export interface Skipped {

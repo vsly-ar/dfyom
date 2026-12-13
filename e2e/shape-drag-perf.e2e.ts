@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
+import { can } from '../src/shared/testing/capabilities'
 import { expect, openPartSetup, shapeEditorWindow, test } from './app.fixture'
 
 const SEGMENTS = 160
@@ -48,7 +49,7 @@ const quantile = (xs: readonly number[], q: number): number => {
   return s[Math.min(s.length - 1, Math.floor(q * s.length))]!
 }
 
-test.skip(process.env['DFYOM_PERF'] !== '1', 'timing run: DFYOM_PERF=1')
+test.skip(!can.perfRun.available, can.perfRun.reason)
 
 test('a point drag on a 160-segment imported path in the built app (DF530) @design', async ({
   dfyom,

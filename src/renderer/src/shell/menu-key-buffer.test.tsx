@@ -1,7 +1,7 @@
 // QoL research 2026-12-12 Q9 (hardening DF659): letters typed before a shortcut's menu has focus
 // reach it in order; a shortcut ends the hold; without a menu the held keys are dropped.
 // Doc: docs/conventions/ui.md#keyboard-and-focus
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { holdKeysForMenu } from './menu-key-buffer'
 
 const press = (key: string, init: KeyboardEventInit = {}) =>
@@ -38,8 +38,8 @@ describe('holdKeysForMenu', () => {
     expect(page).toEqual(['Shift'])
     const m = menu()
     m.el.focus()
-    await tick(10)
-    expect(m.keys).toEqual(['p', 'Enter'])
+    // one key per task: on a loaded machine a fixed wait ended between the two
+    await vi.waitFor(() => expect(m.keys).toEqual(['p', 'Enter']))
   })
 
   it('ends at a shortcut: that key and the ones after it act as usual', async () => {
