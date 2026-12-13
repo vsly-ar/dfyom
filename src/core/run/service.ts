@@ -321,6 +321,11 @@ export interface JobAbout {
   readonly reentry?: true
   /** DF691: with `reentry`, the operations an unproven one changed (`PlanExport.apart`). */
   readonly apart?: readonly string[]
+  /**
+   * Hardening DF694: the run is of a new piece: its record begins anew, carrying nothing of the
+   * run before (docs/modes/run-operations.md#the-same-piece-or-a-new-one-hardening-df694).
+   */
+  readonly newPiece?: true
   /** DF691: what the start counted on as cut, for the operation record. */
   readonly cuts?: Omit<StartCuts, 'real' | 'plan'>
   /**

@@ -1042,13 +1042,16 @@ export class MachineClient implements MachineService {
           ? 'skip'
           : 'user'
         : 'failure'
-    const record = endRecord(job.record, this.recordJob(job, timeline), {
-      outcome,
-      by,
-      executing: job.executing?.line,
-      acknowledged: Math.max(job.done, rec?.snapshot().progress.acknowledged ?? 0),
-      atToolChange: job.atToolChange,
-    })
+    const record = {
+      ...endRecord(job.record, this.recordJob(job, timeline), {
+        outcome,
+        by,
+        executing: job.executing?.line,
+        acknowledged: Math.max(job.done, rec?.snapshot().progress.acknowledged ?? 0),
+        atToolChange: job.atToolChange,
+      }),
+      endedAt: new Date(this.now()).toISOString(),
+    }
     this.opRecord = record
     if (rec?.setOperationRecord(record) === true && this.record?.journaled === true)
       this.opts.journal?.save(rec.snapshot())
@@ -1568,6 +1571,7 @@ export class MachineClient implements MachineService {
       })
     let resolveEnd: (r: AppResult<RunSummary>) => void = () => {}
     const ended = new Promise<AppResult<RunSummary>>((resolve) => (resolveEnd = resolve))
+    const newPiece = about !== undefined && 'newPiece' in about && about.newPiece === true
     const job: Job = {
       jobId,
       listener,
@@ -1591,7 +1595,7 @@ export class MachineClient implements MachineService {
       real: this.conn.target === 'serial' || this.opts.virtualCutMarks === true,
       serial: this.conn.target === 'serial',
       carried:
-        about !== undefined && 'operations' in about
+        about !== undefined && 'operations' in about && !newPiece
           ? carriedFinished(
               this.lastRun,
               {
@@ -1614,9 +1618,10 @@ export class MachineClient implements MachineService {
       copies: programCopies(program.lines, program.lineOps),
     }
     this.job = job
-    // DF226 RO3: a run of another setup program or file starts a new record (back if refused)
+    // DF226 RO3: a run of another setup program or file starts a new record, DF694: so does one of
+    // a new piece (back if refused)
     const beforeRecord = this.opRecord
-    if (job.recordKey !== this.opRecord?.key) this.opRecord = undefined
+    if (newPiece || job.recordKey !== this.opRecord?.key) this.opRecord = undefined
     // a new run: "Reconnected" has done its job (DF129 RC4)
     if (this.reconnecting?.r.active === false) this.reconnecting = undefined
     // a new run replaces the record of the last one (back if the host refuses the start)

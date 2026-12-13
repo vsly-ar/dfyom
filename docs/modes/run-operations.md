@@ -36,8 +36,8 @@ The operations are computed once per job in main (with the program, where `Machi
 
 The user's flow spans several run jobs: the first run, a skip (a stop, then a new job from the next operation), a later resume. Today each job replaces `lastRun` and the journal, and only C2's `finished` is carried across a resume ([cut-state.md § Implementation (C2)](cut-state.md#implementation-c2)). DF226 generalises that carry into the **operation record** of a setup program:
 
-- **Key:** plan, setup and `planHash` (as M5 and C2); for a file, its path and SHA-256. A job of the same key carries the record of the job before it; any other run (another setup, plan or file, a changed plan) starts a new record.
-- **Content:** per operation of the origin program: `status`, `progress` (0–1 at its end), `stopLine` and `stopAcknowledged` (origin numbering, [§ Stop line](#stop-line)), `startedAt`, `endedAt`, `jobId`.
+- **Key:** plan, setup and `planHash` (as M5 and C2); for a file, its path and SHA-256. A job of the same key carries the record of the job before it; any other run (another setup, plan or file, a changed plan) starts a new record, and so does a plan run on the other kind of connection (virtual or real) or of a [new piece](#the-same-piece-or-a-new-one-hardening-df694).
+- **Content:** per operation of the origin program: `status`, `progress` (0–1 at its end), `stopLine` and `stopAcknowledged` (origin numbering, [§ Stop line](#stop-line)), `startedAt`, `endedAt`, `jobId`. The record itself holds `endedAt`, when its last job ended (after a crash: the journal's last write).
 - **Kept in** `RunStatus.operationRecord` (memory; RO3: not `lastRun.operations`, which is DF85's order, and the record lives during a run too while `lastRun` is cleared at each start) and the [run journal](run-recovery.md#what-dfyom-keeps) as a new optional field `operations` (the journal's own `format: 1` reads it as optional; no project `schemaVersion` is touched, pre-alpha rules hold). Where else it could live: [OQ7](#questions-for-the-user).
 - The virtual machine keeps the record in memory (for practising) and writes no journal, as today.
 
@@ -173,22 +173,44 @@ An operation none of this changes is exported as it is in the full program.
 
 ### The same piece or a new one (hardening DF694)
 
-**Status: accepted by delegation (2026-12-13), not built.** NPQ1–NPQ3 went unanswered for 10 minutes, so the recommended options (a) are taken; the user may veto.
+**Status: accepted by delegation (2026-12-13); core built, the choice in the app follows.** NPQ1–NPQ3 went unanswered for 10 minutes, so the recommended options (a) are taken; the user may veto.
 
 **The gap.** The record says what was cut, not in which blank. After a run stopped part-way the user may clamp a new blank and start at a later operation: the record still proves the earlier ones finished, so the start counts on cuts this blank never had. The same holds for the next setup, and for a duplicate of the plan (DF691).
 
 **Nothing can detect it.** A new blank against the same fences keeps the work zero, the homing and the plan. A changed zero does not mean a new blank either: Z is touched off again after a tool change. So the app asks, only when the answer matters.
 
-**When it asks.** The start counts on the record: leaving the record out would change the proof of an operation before the start (`earlierCuts`). A start from the setup's first operation with no earlier setup proven, and operations marked as already cut, ask nothing.
+**When it asks** (`pieceFacts`, `src/core/run/piece.ts`). Without an answer the program is exported with the record's proof, as before; the question comes when the start takes something from the record that the program does not cut itself:
 
-**What it shows.** One choice in the pre-flight, above Start, with nothing chosen at first: **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"). Start waits for the choice, and the choice is for this start only.
+- **a finished operation** (or pass) the record proves: one before the start, one of an earlier setup, or a later one left out by "Stop after" (the new record would carry it on as proof for the start after this one);
+- **a stop line**: the start is a line inside an operation, at or before where the record says it stopped; or the record would carry on the stop line of an operation left out, so that a later resume would continue a cut of the old blank.
 
-- **Same piece:** as today.
-- **New piece:** the record is not used as proof, so the start is exported or refused by the DF691 rules ("start at Facing 1, or mark it as already cut"). Once the job starts it begins a new record; until then the old one stays, so a wrong click loses nothing.
+So after a start without the question the record holds cuts of one piece only. A start from the setup's first operation with no earlier setup proven asks nothing, and neither do operations marked as already cut (the user's own word), a setup whose operations are all done (it proves nothing), a record of the other kind of connection, and a resume point before the operation's first cut.
 
-**Resume at a stop line** asks too: the line continues a cut only this piece has. With New piece it is refused, and the message names the operation to start at.
+**What it shows.** One choice in the pre-flight, above Start, with nothing chosen at first: **Piece: Same as the last run · New piece**, and under it what the record holds ("Facing 1 finished, 15:02"; the record's `endedAt`, with the date when it is not today). Start waits for the choice, and the choice is for this start only: another start point asks again.
 
-**Agents** must say it as well: `run.job.start` and `run.job.check` without the choice are refused when it matters (rule `pieceUnknown`), and the message names the input to pass.
+- **Same piece:** as before DF694.
+- **New piece:** the record is not used as proof, so the start is exported or refused by the DF691 rules ("start at Facing 1, or mark it as already cut"). Once the job starts it begins a new record that carries nothing over (`JobAbout.newPiece`); until then, and when the machine refuses the start, the old one stays, so a wrong click loses nothing.
+
+**Resume at a stop line** asks too: the line continues a cut only this piece has. With New piece a line past its operation's first cut is refused (`plan.check`, rule `earlierUnfinished`), and the message names the operation to start at: the first of the program.
+
+**Agents** must say it as well: `run.job.start` and `run.job.check` without the choice are refused when it matters (`run.state`, rule `pieceUnknown`), and the message names the input to pass: `piece`, `"same"` or `"new"`. The app's pre-flight shows the choice on the same refusal and does not decide itself. The check takes `untilOperationEnd` as the start does, since what is left out decides.
+
+**Files ask nothing.** The record of a gCode file proves nothing for a start: the file is streamed as it is, from its first line or from the line given, with the same lead-in and the same checks with and without a record (`startFile` never reads it). The record only suggests the line to resume at, which the user sees and picks. What a file's line counts on cannot be known at all (the open point of DF691 above).
+
+**Stop and start next** passes `same`: the run was stopped in this dialog a moment ago and the next operation starts without another step at the machine.
+
+**Every entry:**
+
+| Entry                                        | When it matters                                       | Test                                                                         |
+| -------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Start at an operation, Resume from (`from`)  | Asked                                                 | `commands.piece.test.ts` (virtual and serial); `run-piece.e2e.ts`            |
+| A start at a line, Resume from the stop line | Asked; New piece past the first cut is refused        | `commands.piece.test.ts`, also with nothing finished before                  |
+| After a crash or a lost connection           | Asked, from the journal's record                      | `commands.piece.test.ts`                                                     |
+| The next setup                               | Asked in the setup-change dialog or the pre-flight    | `commands.piece.test.ts`, `commands.test.ts` (E2); `RunPiece.test.tsx`       |
+| A duplicate of the plan                      | Asked: it inherits the proof (DF691)                  | `piece.test.ts`, `commands.piece.test.ts`, `commands.edited-restart.test.ts` |
+| Virtual and serial                           | Each on its own record; the other's is not carried on | `piece.test.ts`, `earlier-cuts.test.ts`, `operation-record.test.ts`          |
+| Stop and start next                          | `same`, not asked                                     | `commands.recovery.test.ts`, `RunSkip.test.tsx`                              |
+| A gCode file                                 | Never                                                 | `commands.recovery.test.ts`                                                  |
 
 | Id   | Question                                     | Options                                                                                                          |
 | ---- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |

@@ -1,0 +1,340 @@
+// @module-tag heavy
+// Hardening DF694 through the run commands (docs/modes/run-operations.md
+// #the-same-piece-or-a-new-one-hardening-df694): a start that counts on the last run's record is
+// refused until it says which piece it runs on; "new" uses no proof and begins a new record once
+// the job starts; "same" is the start as before. Entries: an operation, a line, the next setup, a
+// duplicate, after a crash; on a virtual and a real-type (loopback serial) connection.
+import { afterEach, describe, expect, it } from 'vitest'
+import type { AppResult } from '../../shared/result'
+import { expectErrCode, expectOk } from '../../shared/testing/result'
+import { closeClients, setup, ui, waitFor } from './commands.fixture'
+import { prepareWorkZero } from './commands'
+import type { MachineClient } from './host/client'
+import { launchRecord } from './launch'
+import { stopResumePoint, type ResumePoint } from './recovery'
+
+afterEach(closeClients)
+
+const PATH = '/dev/cu.usbmodem1101'
+type T = Awaited<ReturnType<typeof setup>>
+type StartJob = Parameters<MachineClient['startJob']>
+type Target = 'serial' | 'virtual'
+
+/** Facing 1 (1 mm), Pocket 1 in its floor (4 deep, several passes). */
+const facedPocket = () =>
+  setup({
+    region2d: true,
+    serial: (settings) => ({ emulator: { settings }, timeScale: 50 }),
+    part: async (s) => {
+      await s.run('design.facing.add', { partId: s.partId, on: 'stock.top', depth: '1' })
+      await s.run('design.pocket.add', {
+        partId: s.partId,
+        shape: { kind: 'rectangle', center: ['50', '30'], length: '40', width: '30' },
+        depth: '4',
+      })
+    },
+  })
+
+/** Two pockets beside each other: the second may start without the first. */
+const twoPockets = (bottom = false, moved = () => false) =>
+  setup({
+    wrap: (c) =>
+      new Proxy(c, {
+        get: (target, key) => {
+          if (key === 'startJob')
+            return (...[id, program, listener, expected, about]: StartJob) =>
+              target.startJob(
+                id,
+                program,
+                listener,
+                moved() ? { ...expected, workZero: [0, 0, 0] } : expected,
+                about,
+              )
+          const v = Reflect.get(target, key) as unknown
+          return typeof v === 'function' ? (v as () => unknown).bind(target) : v
+        },
+      }),
+    region2d: true,
+    part: async (s) => {
+      const pocket = (x: string, more = {}) =>
+        s.run('design.pocket.add', {
+          partId: s.partId,
+          shape: { kind: 'rectangle', center: [x, '30'], length: '25', width: '25' },
+          depth: '4',
+          ...more,
+        })
+      await pocket('25')
+      await pocket('75', bottom ? { on: 'stock.bottom' } : {})
+    },
+  })
+
+/** Connects and sets the work zero; the fixture's slow feeds are back to the calculator's. */
+async function connect(
+  t: T,
+  target: Target,
+  overrides: object = { spindleSpeed: null, feedRate: null, plungeRate: null },
+) {
+  for (const o of t.s.plan(t.planId).setups.flatMap((x) => x.operations))
+    expectOk(
+      await t.run(
+        'plan.operation.update',
+        { planId: t.planId, planOperationId: o.id, passes: [{ feeds: { overrides } }] },
+        ui,
+      ),
+    )
+  // a real machine runs finalized plans only
+  if (target === 'serial') await finalize(t, t.planId)
+  if (target === 'virtual') return void expectOk(await t.open({ prepare: true, timeScale: 50 }))
+  expectOk(await t.run('run.connection.open', { target, path: PATH, planId: t.planId }, ui))
+  const { jobId } = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
+  expectOk(await t.d.job(jobId).unwrap().result)
+  expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+  const wz = expectOk(prepareWorkZero(t.s.d.doc, t.planId, 'test'))
+  const values = t.status().mpos.map((v, i) => v - wz[i]!)
+  expectOk(await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values }, ui))
+}
+
+const finalize = async (t: T, planId: string) => {
+  for (const status of ['settledDesign', 'finalized'])
+    expectOk(await t.run('plan.status.set', { planId, status }, ui))
+}
+
+/** The result of a start: refused, or run to its end or until it is inside `stopIn`. */
+async function start(t: T, args: object, stopIn?: string, nth = -1): Promise<AppResult<unknown>> {
+  const { jobId } = expectOk(await t.run('run.job.start', { planId: t.planId, ...args }, ui)) as {
+    jobId: string
+  }
+  const { result } = t.d.job(jobId).unwrap()
+  let ended = false
+  void result.then(() => (ended = true))
+  const inside = () => {
+    const o = t.status().job?.operation
+    // an operation in passes: in its last one
+    const own = t.client.program(jobId)?.runOperations?.filter((x) => x.id === stopIn)
+    return (
+      o !== undefined &&
+      o.index === own?.at(nth)?.index &&
+      o.phase === 'running' &&
+      o.progress > (nth === 0 ? 0.6 : 0.1)
+    )
+  }
+  const waits = () => ['toolChange', 'programPause'].includes(t.status().job?.phase ?? '')
+  for (;;) {
+    expect(await waitFor(() => ended || waits() || inside())).toBe(true)
+    if (ended) break
+    if (inside()) {
+      expectOk(await t.run('job.abort', { jobId }, ui))
+      await result
+      expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+      break
+    }
+    expectOk(await t.run('run.job.continue', {}, ui))
+    await waitFor(() => ended || !waits())
+  }
+  expect(await waitFor(() => t.status().job === undefined)).toBe(true)
+  return result
+}
+
+const check = (t: T, args: object) => t.run('run.job.check', { planId: t.planId, ...args }, ui)
+
+/** Refused until the piece is named; the message names the input. */
+const expectAsked = (r: AppResult<unknown>) => {
+  const e = expectErrCode(r, 'run.state')
+  expect(e.issues[0]).toMatchObject({ path: ['piece'], rule: 'pieceUnknown' })
+  expect(e.message).toContain('pass piece "same"')
+  return e
+}
+
+/** The record's statuses; an operation cut in passes is done when all its passes are. */
+const statuses = (t: T) => {
+  const entries = t.status().operationRecord!.operations
+  return [...new Set(entries.map((o) => o.id))].map((id) => {
+    const own = entries.filter((o) => o.id === id).map((o) => o.status)
+    return own.every((x) => x === 'done')
+      ? 'done'
+      : own.some((x) => x === 'stopped' || x === 'completedStopped')
+        ? 'stopped'
+        : 'pending'
+  })
+}
+
+describe.each(['virtual', 'serial'] as const)('the same piece or a new one: %s', (target) => {
+  it('after a stop in the second operation: from it, and at its stop line', async () => {
+    const t = await facedPocket()
+    const s = t.s.plan(t.planId).setups.at(-1)!
+    const [facing, pocket] = s.operations.map((o) => o.id)
+    await connect(t, target)
+    // the first start has no record: nothing is asked, nor of the stop from the beginning
+    expectOk(await check(t, {}))
+    await start(t, {}, pocket)
+    const record = t.status().operationRecord!
+    expect(statuses(t)).toEqual(['done', 'stopped'])
+    expect(record.endedAt).toBeDefined()
+    expectOk(await check(t, {}))
+
+    // Start at / Resume from
+    const from = { from: pocket }
+    const asked = expectAsked(await check(t, from))
+    expect(asked.issues[0]!.params).toMatchObject({ finished: 'Facing 1', at: record.endedAt })
+    expectAsked(await start(t, from))
+    const advice = expectErrCode(await check(t, { ...from, piece: 'new' }), 'plan.check')
+    expect(advice.message).toContain('start at Facing 1')
+    expectErrCode(await start(t, { ...from, piece: 'new' }), 'plan.check')
+    expectOk(await check(t, { ...from, piece: 'same' }))
+
+    // a start at the stop line
+    const { program } = expectOk(await check(t, { program: true })) as {
+      program: { points: ResumePoint[] }
+    }
+    const entry = record.operations.find((o) => o.stopLine !== undefined)!
+    const line = { fromLine: stopResumePoint(program.points, entry)!.line }
+    const own = record.operations.find((o) => o.id === pocket)!
+    expect(line.fromLine).toBeGreaterThan(program.points.find((p) => p.line >= own.first!)!.line)
+    expectAsked(await check(t, line))
+    expectAsked(await start(t, line))
+    const refused = expectErrCode(await check(t, { ...line, piece: 'new' }), 'plan.check')
+    expect(refused.issues[0]?.rule).toBe('earlierUnfinished')
+    expect(refused.message).toContain('start at Facing 1')
+    expectErrCode(await start(t, { ...line, piece: 'new' }), 'plan.check')
+    expectOk(await check(t, { ...line, piece: 'same' }))
+
+    // none of the refused starts touched the record
+    expect(t.status().operationRecord).toEqual(record)
+
+    // a duplicate of the plan inherits the proof, and the question
+    if (target === 'virtual') await finalize(t, t.planId)
+    const copy = expectOk(await t.run('plan.duplicate', { planId: t.planId }, ui)) as {
+      planId: string
+    }
+    await finalize(t, copy.planId)
+    const inCopy = { planId: copy.planId, setupId: s.id, from: pocket }
+    expectAsked(await check(t, inCopy))
+    expectErrCode(await check(t, { ...inCopy, piece: 'new' }), 'plan.check')
+    expectOk(await check(t, { ...inCopy, piece: 'same' }))
+
+    // same piece: runs, and the record carries the facing on
+    expectOk((await start(t, { ...from, piece: 'same' })) as never)
+    expect(statuses(t)).toEqual(['done', 'done'])
+    expect(t.status().operationRecord!.operations[0]).toMatchObject({
+      id: facing,
+      jobId: record.jobId,
+    })
+  })
+})
+
+describe('the same piece or a new one', () => {
+  it('a new piece begins a new record; nothing of the old one is carried on', async () => {
+    const t = await twoPockets()
+    const s = t.s.plan(t.planId).setups.at(-1)!
+    const [first, second] = s.operations.map((o) => o.id)
+    await connect(t, 'virtual')
+    await start(t, {}, second)
+    const old = t.status().operationRecord!
+    expect(statuses(t)).toEqual(['done', 'stopped'])
+    expect(t.status().lastRun?.finished).toEqual([first])
+    expectAsked(await start(t, { from: second }))
+    expect(t.status().operationRecord).toEqual(old)
+
+    expectOk((await start(t, { from: second, piece: 'new' })) as never)
+    const record = t.status().operationRecord!
+    expect(record.stands).toBeUndefined()
+    expect(statuses(t).filter((x) => x === 'done')).toHaveLength(1)
+    // nor into the already-cut offer
+    expect(t.status().lastRun?.finished).toEqual([second])
+    // the first pocket is not proven by it
+    expect(record.operations.some((o) => o.id === first && o.status === 'done')).toBe(false)
+  })
+
+  it('a stop line in the first operation: nothing is finished, the cut itself is continued', async () => {
+    const t = await setup({
+      region2d: true,
+      part: async (s) => {
+        for (const x of ['20', '40', '60', '80'])
+          await s.run('design.hole.add', {
+            partId: s.partId,
+            center: [x, '30'],
+            diameter: '6',
+          })
+      },
+    })
+    const id = t.s.plan(t.planId).setups.at(-1)!.operations[0]!.id
+    // a drill has no calculator speed
+    await connect(t, 'virtual', { spindleSpeed: '3000', feedRate: '300', plungeRate: '300' })
+    await start(t, {}, id, 0)
+    const { program } = expectOk(await check(t, { program: true })) as {
+      program: { points: ResumePoint[] }
+    }
+    const [entry] = t.status().operationRecord!.operations
+    const fromLine = stopResumePoint(program.points, entry!)!.line
+    expect(fromLine).toBeGreaterThan(program.points.find((p) => p.line >= entry!.first!)!.line)
+    const asked = expectAsked(await check(t, { fromLine }))
+    expect(asked.issues[0]!.params).toMatchObject({ finished: '', stopped: entry!.label })
+    const refused = expectErrCode(await check(t, { fromLine, piece: 'new' }), 'plan.check')
+    expect(refused.message).toMatch(/start at .* instead of a line/)
+    expectOk(await check(t, { fromLine, piece: 'same' }))
+    // from the operation itself nothing is counted on
+    expectOk(await check(t, { from: id }))
+  })
+
+  it('a new piece refused by the start leaves the old record', async () => {
+    let moved = false
+    const t = await twoPockets(false, () => moved)
+    const second = t.s.plan(t.planId).setups.at(-1)!.operations[1]!.id
+    await connect(t, 'virtual')
+    await start(t, {}, second)
+    const old = t.status().operationRecord
+    const last = t.status().lastRun
+    // the host refuses the start: another work zero than the one it was checked with
+    moved = true
+    expectErrCode(await start(t, { from: second, piece: 'new' }), 'run.state')
+    expect(t.status().operationRecord).toEqual(old)
+    expect(t.status().lastRun).toEqual(last)
+  })
+
+  it('the next setup counts on the one before it', async () => {
+    const t = await twoPockets(true)
+    const [bottom, top] = t.s.plan(t.planId).setups
+    await connect(t, 'virtual')
+    expectOk((await start(t, { setupId: bottom!.id })) as never)
+    expectAsked(await check(t, { setupId: top!.id }))
+    expectAsked(await start(t, { setupId: top!.id }))
+    expectOk(await check(t, { setupId: top!.id, piece: 'new' }))
+    await start(t, { setupId: top!.id, piece: 'same' }, top!.operations[0]!.id)
+    expect(t.status().operationRecord!.stands?.map((x) => x.operationId)).toEqual(
+      bottom!.operations.map((o) => o.id),
+    )
+    // setup 2 again after a stop, now on a new piece: setup 1 is not carried on
+    expectAsked(await check(t, { setupId: top!.id }))
+    expectOk((await start(t, { setupId: top!.id, piece: 'new' })) as never)
+    expect(t.status().operationRecord!.stands).toBeUndefined()
+    expectOk(await check(t, { setupId: top!.id }))
+  })
+
+  it('after a crash: the record from the journal asks too', async () => {
+    const t = await facedPocket()
+    const s = t.s.plan(t.planId).setups.at(-1)!
+    const pocket = s.operations[1]!.id
+    await connect(t, 'virtual')
+    await start(t, {}, pocket)
+    // the journal as the crash left it: still running, no end written
+    const { endedAt: _end, ...operations } = t.status().operationRecord!
+    const journal = {
+      ...t.client.runRecord()!,
+      state: 'interrupted' as const,
+      reason: 'appCrashed' as const,
+      operations,
+    }
+    const restored = launchRecord({ journal })!
+    expect(restored.operations?.endedAt).toBe(journal.updatedAt)
+
+    // a fresh launch: the app has nothing but the journal
+    Object.assign(t.client, { lastRun: undefined, record: undefined, opRecord: undefined })
+    expect(t.status().operationRecord).toBeUndefined()
+    t.client.restoreLaunch(restored)
+    expect(statuses(t)).toEqual(['done', 'stopped'])
+    expectAsked(await check(t, { from: pocket }))
+    expectErrCode(await check(t, { from: pocket, piece: 'new' }), 'plan.check')
+    expectOk((await start(t, { from: pocket, piece: 'same' })) as never)
+    expect(statuses(t)).toEqual(['done', 'done'])
+  })
+})

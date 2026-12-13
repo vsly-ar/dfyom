@@ -101,7 +101,11 @@ describe('run commands', () => {
           target = { id: next!.id!, tool: next!.tool!.n }
           // the confirmation's check while the run streams: the next operation's re-entry
           const check = expectOk(
-            await t.run('run.job.check', { planId: t.planId, setupId, from: target.id }, ui),
+            await t.run(
+              'run.job.check',
+              { planId: t.planId, setupId, from: target.id, piece: 'same' },
+              ui,
+            ),
           ) as { findings: unknown[] }
           expect(check.findings).toEqual([])
           // without `from` a check during a run stays refused
@@ -125,6 +129,7 @@ describe('run commands', () => {
         planId: t.planId,
         setupId,
         from: target!.id,
+        piece: 'same',
         keepTool: true,
       })
       const e = expectErrCode(await refused.result, 'run.state')
@@ -134,7 +139,12 @@ describe('run commands', () => {
       const alone = await t.job('run.job.start', { planId: t.planId, keepTool: true })
       expectErrCode(await alone.result, 'input.malformed')
       // the next operation: Z up first, then the run waits at its tool
-      const second = await t.job('run.job.start', { planId: t.planId, setupId, from: target!.id })
+      const second = await t.job('run.job.start', {
+        planId: t.planId,
+        setupId,
+        from: target!.id,
+        piece: 'same',
+      })
       const waits: Job[] = []
       expect(await drive(t, second.jobId, second.result, { waits })).toBe('done')
       risesFirst(t.client.program(second.jobId)!.lines)
@@ -171,6 +181,7 @@ describe('run commands', () => {
         planId: t.planId,
         setupId,
         from: target!.id,
+        piece: 'same',
         keepTool: true,
       })
       const waits: Job[] = []

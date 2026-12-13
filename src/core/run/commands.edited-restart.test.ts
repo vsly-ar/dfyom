@@ -93,7 +93,8 @@ describe.each(['serial', 'virtual'] as const)('a feed changed after a stop: %s',
         .operationRecord!.operations.map((o) => o.status)
         .slice(0, 2),
     ).toEqual(['done', 'stopped'])
-    const check = (planId: string) => t.run('run.job.check', { planId, setupId, from: pocket }, ui)
+    const check = (planId: string) =>
+      t.run('run.job.check', { planId, setupId, from: pocket, piece: 'same' }, ui)
     expectOk(await check(t.planId))
     const copy = await edited(t, t.planId, pocket, '400')
     // "already cut" is not offered on the copy: the run was another plan's
@@ -102,7 +103,7 @@ describe.each(['serial', 'virtual'] as const)('a feed changed after a stop: %s',
     expect(marks).toEqual({ kind: 'none', reason: target === 'serial' ? 'notPlan' : 'notReal' })
     expectOk(await check(copy))
     // a second correction in a row: the proof is carried by the run before it
-    await runUntilPocket(t, { planId: copy, setupId, from: pocket }, pocket)
+    await runUntilPocket(t, { planId: copy, setupId, from: pocket, piece: 'same' }, pocket)
     const again = await edited(t, copy, pocket, '500')
     expectOk(await check(again))
     // the facing itself changed: not known to be the facing that was cut

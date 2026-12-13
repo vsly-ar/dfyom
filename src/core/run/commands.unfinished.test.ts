@@ -95,9 +95,10 @@ describe('starting past an unfinished operation (DF691)', () => {
       id: first,
       status: 'stopped',
     })
-    const check = await checked(t, { setupId, from: second })
+    const same = { setupId, from: second, piece: 'same' }
+    const check = await checked(t, same)
     expect(links(check.program.lines)).toBe(0)
-    const next = await drive(t, { setupId, from: second }, inside(second))
+    const next = await drive(t, same, inside(second))
     // what was checked is what is streamed
     expect(next.lines).toEqual(check.program.lines)
     // its lines are not the full program's: it resumes at its start, not at a line
@@ -110,12 +111,17 @@ describe('starting past an unfinished operation (DF691)', () => {
     // a line inside pocket 2 with pocket 1 unfinished: refused, before anything moves
     const line = whole.findIndex((l) => l.includes('(Pocket 2)')) + 40
     const e = expectErrCode(
-      await t.run('run.job.check', { planId: t.planId, setupId, fromLine: line }, ui),
+      await t.run(
+        'run.job.check',
+        { planId: t.planId, setupId, fromLine: line, piece: 'same' },
+        ui,
+      ),
       'plan.check',
     )
     expect(e.issues?.[0]?.rule).toBe('earlierUnfinished')
     // pocket 1 from where it stopped, then on: the full program, trimmed as made
-    expectOk(await t.run('run.job.check', { planId: t.planId, setupId, fromLine: a!.stopLine }, ui))
+    const resume = { planId: t.planId, setupId, fromLine: a!.stopLine, piece: 'same' }
+    expectOk(await t.run('run.job.check', resume, ui))
   })
 
   it('an agent starts at the second operation: trimmed only once the first is done', async () => {
@@ -131,7 +137,7 @@ describe('starting past an unfinished operation (DF691)', () => {
     const done = t.status().operationRecord!.operations.filter((x) => x.id === first)
     expect(done.map((x) => x.status)).toEqual(done.map(() => 'done'))
     expectOk(await t.run('run.timeScale.set', { scale: 'max' }))
-    const again = await drive(t, { setupId, from: second })
+    const again = await drive(t, { setupId, from: second, piece: 'same' })
     expectOk(again.result as never)
     expect(links(again.lines)).toBeGreaterThan(0)
     // every operation done: the next start may be a new piece

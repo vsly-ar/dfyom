@@ -82,8 +82,7 @@ function finishedIds(
 
 /**
  * Whether a start at `fromLine` continues the operation the line is in from where it had stopped
- * (or from its first line), so that everything of it before the line is cut. The stop line numbers
- * the program of `programHash` only.
+ * (or from its first line), so that everything of it before the line is cut.
  */
 export function continuesAt(
   record: OperationRecord | undefined,
@@ -91,17 +90,37 @@ export function continuesAt(
   programHash: string,
   operationLine: number,
   fromLine: number,
+  serial: boolean,
 ): boolean {
   if (fromLine <= operationLine) return true
-  if (record === undefined || record.key !== key || record.programHash !== programHash) return false
+  return stoppedAt(record, key, programHash, fromLine, serial) !== undefined
+}
+
+/**
+ * The record's stopped entry `fromLine` is in, when it was cut up to that line before it stopped.
+ * The stop line numbers the program of `programHash` only, and counts on the kind of connection
+ * (`serial`: a real machine) it was recorded on.
+ */
+export function stoppedAt(
+  record: OperationRecord | undefined,
+  key: string | undefined,
+  programHash: string,
+  fromLine: number,
+  serial: boolean,
+): RecordEntry | undefined {
+  if (record === undefined || record.key !== key || record.programHash !== programHash)
+    return undefined
+  if ((record.real === true) !== serial) return undefined
   const inside = record.operations.filter(
     (x) =>
       x.first !== undefined && x.last !== undefined && x.first <= fromLine && fromLine <= x.last,
   )
   const e = inside.find((x) => x.stopLine !== undefined && fromLine <= x.stopLine)
-  if (e === undefined || e.index === record.partial || e.status === 'pending') return false
+  if (e === undefined || e.index === record.partial || e.status === 'pending') return undefined
   // its passes before this one (cut in their own lines) are done
   return record.operations.every(
     (x) => x.id !== e.id || x.last === undefined || x.last >= fromLine || x.status === 'done',
   )
+    ? e
+    : undefined
 }
