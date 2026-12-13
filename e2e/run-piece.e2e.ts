@@ -132,7 +132,7 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
   await expect(go).toBeEnabled({ timeout: 60_000 })
   await expect(first.getByRole('radiogroup', { name: 'Piece' })).toHaveCount(0)
   await go.click()
-  await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
+  // at 10×: at 100× a slow renderer's pause comes after the pocket has ended (DF437, seen in CI)
   await untilFired(page, held)
   await machine.getByRole('button', { name: 'Stop' }).click()
   await expect(machine.getByText('Idle')).toBeVisible({ timeout: 30_000 })
@@ -192,6 +192,7 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
   await start.click()
   await expect(resume).toBeHidden()
   const complete = page.getByText(/^Run complete: [\d,]+ lines in/)
+  await bridgeCall(page, 'run.timeScale.set', { scale: 100 })
   await untilFired(page, () => complete.isVisible())
   await expect(
     navigator.getByRole('list', { name: 'Passes' }).getByRole('button', {
