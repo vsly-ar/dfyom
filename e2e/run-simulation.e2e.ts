@@ -30,7 +30,7 @@ import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, samePiece, test } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -688,6 +688,7 @@ test('run: the setup change turns the simulated stock; setup 2 finishes the pock
       await page.screenshot({ path: `${SHOTS}/sm6-setup-change-${theme}.png` })
     }
   await setTheme(page, 'light')
+  await samePiece(change)
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   await runToEnd()

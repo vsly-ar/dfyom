@@ -517,6 +517,8 @@ test('run: a stopped operation resumes from where it stopped and stops after it 
   )
   const start = preflight.getByRole('button', { name: /^Start at line [\d,]+$/ })
   await expect(start).toBeEnabled({ timeout: 60_000 })
+  // DF694: the first operation from its start counts on nothing cut before: the piece is not asked
+  await expect(preflight.getByRole('radiogroup', { name: 'Piece' })).toHaveCount(0)
   await capture(page, 'ro5-resume-from', false)
   // the chamfer is still pending: Continue by default; Stop after the pocket
   const then = preflight.getByRole('radiogroup', { name: 'Then' })

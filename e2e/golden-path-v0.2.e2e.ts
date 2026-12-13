@@ -26,6 +26,7 @@ import {
   openInspectorGroup,
   openReferencePanel,
   revealField,
+  samePiece,
   test,
   zeroXyz,
 } from './app.fixture'
@@ -467,6 +468,7 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
       name: new RegExp(`^Start (cutting )?setup ${i + 2}\\b`),
     })
     startedAtToolChange[i + 1] = /tool change/.test((await start.textContent()) ?? '')
+    await samePiece(change)
     await start.click()
     await expect(change).toBeHidden()
   }

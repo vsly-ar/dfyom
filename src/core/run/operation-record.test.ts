@@ -289,4 +289,18 @@ describe('interruptedRecord and sameStatuses', () => {
     expect(sameStatuses(live, r)).toBe(false)
     expect(sameStatuses(live, liveRecord(live, job('j1'), 21))).toBe(true)
   })
+
+  it('DF694: what the virtual machine cut is not carried into a real run, nor the other way round', () => {
+    const cuts = { stands: [], plan: { planId: 'p', setupId: 's' } }
+    const virtual = { ...cuts, real: false }
+    const serial = { ...cuts, real: true }
+    const first = stopped(startRecord(undefined, KEY, 'j1', OPS, FULL, 'h', virtual), job('j1'), 17)
+    expect(first.operations.some((e) => e.stopLine !== undefined)).toBe(true)
+    const re = OPS.slice(-1)
+    const kept = startRecord(first, KEY, 'j2', re, { kind: 'reentry' }, 'h', virtual)
+    expect(kept.operations.length).toBe(OPS.length)
+    const fresh = startRecord(first, KEY, 'j2', re, { kind: 'reentry' }, 'h', serial)
+    expect(fresh.operations.every((e) => e.jobId === 'j2')).toBe(true)
+    expect(fresh.programHash).toBeUndefined()
+  })
 })

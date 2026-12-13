@@ -60,6 +60,7 @@ export const RUN_ARTICLES = {
   resumeLine: { article: 'resume-from-line', anchor: 'where-it-stopped' },
   resumeCheck: { article: 'resume-from-line', anchor: 'before-resuming' },
   resumeMapped: { article: 'resume-from-line', anchor: 'after-the-plan-changed' },
+  piece: { article: 'resume-from-line', anchor: 'same-piece-or-new' },
   cutMarks: { article: 'resume-from-line', anchor: 'cut-marks' },
   quickCuts: { article: 'quick-cuts' },
   calibration: { article: 'run-calibration' },
@@ -2514,6 +2515,22 @@ export const runMessages = {
     startRun: 'Start run',
   },
 
+  /**
+   * DF694: the piece a start that counts on the last run is made on
+   * (docs/modes/run-operations.md#the-same-piece-or-a-new-one-hardening-df694).
+   */
+  piece: {
+    label: 'Piece',
+    same: 'Same as the last run',
+    new: 'New piece',
+    gate: 'Choose the piece',
+    info: 'This start counts on what the last run cut, and DFYOM cannot see whether that piece is still clamped. Same as the last run: the finished operations count as cut. New piece: nothing counts as cut, and the run starts a new record.',
+    /** What the last run's record holds ("Facing 1 finished · Pocket 1 stopped, 15:02"). */
+    facts: (finished: string, stopped: string, time: string | undefined) =>
+      [finished === '' ? '' : `${finished} finished`, stopped === '' ? '' : `${stopped} stopped`]
+        .filter((x) => x !== '')
+        .join(' · ') + (time === undefined ? '' : `, ${time}`),
+  },
   preflight: {
     title: 'Start run?',
     description: 'Check the run before the machine moves.',

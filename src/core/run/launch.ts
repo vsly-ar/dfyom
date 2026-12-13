@@ -78,7 +78,9 @@ function withToolSetter(r: LaunchRecord | undefined, j: RunJournal): LaunchRecor
 /** DF226 RO3: the record with the journal's operations (a running one: interrupted). */
 function withOperations(r: LaunchRecord | undefined, j: RunJournal): LaunchRecord | undefined {
   if (r === undefined || j.operations === undefined) return r
-  return { ...r, operations: interruptedRecord(j.operations) }
+  const operations = interruptedRecord(j.operations)
+  // DF694: a crash leaves no end: the journal's last write
+  return { ...r, operations: { ...operations, endedAt: operations.endedAt ?? j.updatedAt } }
 }
 
 function interruptedLaunch(

@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, openInspectorGroup, test, zeroXyz } from './app.fixture'
+import { expect, openInspectorGroup, samePiece, test, zeroXyz } from './app.fixture'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -273,6 +273,7 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run 
   await panel.getByRole('button', { name: 'Confirm alignment' }).click()
   await expect(panel.getByText('Alignment confirmed', { exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Back to the setup change (start setup 2)' }).click()
+  await samePiece(change)
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   await waitsUntil(page.getByText(/^Run complete: [\d,]+ lines in/))

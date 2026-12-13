@@ -440,7 +440,7 @@ describe('run commands', () => {
     const next = ops[at + 1]
     if (next === undefined) return
     // the next operation by M5's re-entry: the stopped one keeps its status and line
-    const second = await t.job('run.job.start', { planId: t.planId, from: next.id })
+    const second = await t.job('run.job.start', { planId: t.planId, from: next.id, piece: 'same' })
     await waitFor(() => t.status().operationRecord?.jobId === second.jobId, 3000)
     expect(await waitFor(() => t.status().operationRecord?.jobId === second.jobId)).toBe(true)
     expect(t.status().operationRecord!.operations[at]).toEqual(stopped)
@@ -455,7 +455,7 @@ describe('run commands', () => {
     // not (DF691)
     const last = ops.at(-1)!.id
     await scale(20)
-    const third = await t.job('run.job.start', { planId: t.planId, from: next.id })
+    const third = await t.job('run.job.start', { planId: t.planId, from: next.id, piece: 'same' })
     expect(
       await drive(third.jobId, third.result, (j) => midway(j) && j.operation?.id === last),
     ).toBe('stopped')
@@ -572,8 +572,8 @@ describe('run commands', () => {
     r = await t.job('run.job.start', { planId: t.planId, setupId: 'nope' })
     expectErrCode(await r.result, 'input.malformed')
     /** Runs a setup to its end, continuing every wait. */
-    const runSetup = async (setupId: string) => {
-      const { jobId, result } = await t.job('run.job.start', { planId: t.planId, setupId })
+    const runSetup = async (setupId: string, piece?: 'same') => {
+      const { jobId, result } = await t.job('run.job.start', { planId: t.planId, setupId, piece })
       let finished = false
       void result.then(() => (finished = true))
       for (;;) {
@@ -605,7 +605,10 @@ describe('run commands', () => {
       corner: 'front left',
     })
     // the bottom program alone: fewer lines than the top's
-    const second = await runSetup(top!.id)
+    // DF694: the next setup counts on this one, so the start must say which piece it is
+    const asked = await t.job('run.job.start', { planId: t.planId, setupId: top!.id })
+    expect(expectErrCode(await asked.result, 'run.state').issues[0]?.rule).toBe('pieceUnknown')
+    const second = await runSetup(top!.id, 'same')
     expect(second.setupId).toBe(top!.id)
     expect(second.next).toBeUndefined()
     expect(second.lines).toBeGreaterThan(first.lines)
@@ -661,8 +664,8 @@ describe('run commands', () => {
       )
     }
     /** Runs a setup to its end, continuing every wait. */
-    const runSetup = async (setupId: string) => {
-      const { result } = await t.job('run.job.start', { planId: t.planId, setupId })
+    const runSetup = async (setupId: string, piece?: 'same') => {
+      const { result } = await t.job('run.job.start', { planId: t.planId, setupId, piece })
       let finished = false
       void result.then(() => (finished = true))
       for (;;) {
@@ -710,7 +713,7 @@ describe('run commands', () => {
     // the bottom pocket alone does not go through
     expect(emptyAt(50, 30)).toBe(false)
     await zeroAtCorner()
-    await runSetup(top!.id)
+    await runSetup(top!.id, 'same')
     await settled()
     // starting the laid setup did not lay it again
     expect(messages.at(-1)!.header.id).toBe(turned.header.id)
@@ -1871,7 +1874,11 @@ describe('run commands', () => {
       'unknownOperation',
     )
     // resume: the run waits at the operation's tool first, even if it is in the spindle
-    const resumed = await t.job('run.job.start', { planId: t.planId, from: stoppedIn })
+    const resumed = await t.job('run.job.start', {
+      planId: t.planId,
+      from: stoppedIn,
+      piece: 'same',
+    })
     let finished = false
     void resumed.result.then(() => (finished = true))
     expect(await waitFor(() => t.status().job?.phase === 'toolChange')).toBe(true)
@@ -2003,7 +2010,11 @@ describe('run commands', () => {
     expect(runPlanHash(plan(), setupId)).toBe(hashNow)
     expectOk(await t.run('plan.status.set', { planId: t.planId, status: 'finalized' }, ui))
     // the resume is exported from the plan as it is now: the stopped operation at F137
-    const resumed = await t.job('run.job.start', { planId: t.planId, from: stoppedIn })
+    const resumed = await t.job('run.job.start', {
+      planId: t.planId,
+      from: stoppedIn,
+      piece: 'same',
+    })
     expect(await waitFor(() => t.status().job?.phase === 'toolChange')).toBe(true)
     const program = programs.at(-1)!
     expect(programs.length).toBe(2)
@@ -2061,7 +2072,7 @@ describe('run commands', () => {
     expect(isRunPlan(plan(), copy)).toBe(false)
     expect(runPlanHash(t.d.doc.plans[copy]!, setupId)).not.toBe(last.planHash)
     // the resume runs the copy from the stopped operation (its ids kept by the copy)
-    const resumed = await t.job('run.job.start', { planId: copy, from: stoppedIn })
+    const resumed = await t.job('run.job.start', { planId: copy, from: stoppedIn, piece: 'same' })
     expect(await waitFor(() => t.status().job?.phase === 'toolChange')).toBe(true)
     expect(t.status().job?.planOperationId).toBe(stoppedIn)
     expectOk(await t.run('job.abort', { jobId: resumed.jobId }))

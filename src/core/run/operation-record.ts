@@ -101,6 +101,8 @@ export const OperationRecordSchema = z.object({
   stands: z.array(StandsSchema).readonly().exactOptional(),
   /** DF691: the entry (`index`) the last job started inside, past the line it had stopped at. */
   partial: z.number().int().exactOptional(),
+  /** Hardening DF694: ISO time the last job ended (absent while it runs), for the piece choice. */
+  endedAt: z.string().max(40).exactOptional(),
   /** DF691: the jobs ran on a real machine (a record of the virtual one proves nothing there). */
   real: z.literal(true).exactOptional(),
 })
@@ -244,10 +246,11 @@ const byIndex = (a: RecordEntry, b: RecordEntry): number => a.index - b.index
  * The record a job starts (docs/modes/run-operations.md#the-run-record-across-jobs): the record
  * before it when the key matches (else a new one), with every operation the job streams pending
  * again and the ones it leaves out as they were — pending ones become skipped (left out by the
- * start point). `ops`: the job's operations (`programOperations`).
+ * start point). `ops`: the job's operations (`programOperations`). A plan's record of the other
+ * kind of connection is not carried (DF694): what the virtual machine cut is in no real piece.
  */
 export function startRecord(
-  before: OperationRecord | undefined,
+  last: OperationRecord | undefined,
   key: string,
   jobId: string,
   ops: readonly RunOperation[],
@@ -257,6 +260,7 @@ export function startRecord(
   /** DF691: what the start counted on (`JobAbout.cuts`), and the kind of connection. */
   cuts?: StartCuts,
 ): OperationRecord {
+  const before = cuts !== undefined && (last?.real === true) !== cuts.real ? undefined : last
   const carried = before?.key === key ? before.operations : []
   // a re-entry streams the post's own program, not the origin: the hash before it stays
   const hash =

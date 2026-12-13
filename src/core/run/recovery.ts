@@ -430,6 +430,17 @@ export function resumeLineOf(scan: readonly ScannedLine[], line: number): number
   return at
 }
 
+/**
+ * Whether a line of `from`..`to` − 1 (1-based) cuts: it moves and does not travel (by role; a
+ * program without roles: a feed move).
+ */
+export function cutsWithin(scan: readonly ScannedLine[], from: number, to: number): boolean {
+  const roles = hasRoles(scan)
+  return scan
+    .slice(Math.max(0, from - 1), Math.max(0, to - 1))
+    .some((l) => l.motion !== 'none' && (roles ? !travels(l) : l.motion === 'feed'))
+}
+
 /** The findings of a resume at `line` (docs/modes/run-recovery.md#choosing-where-to-resume). */
 export function resumeFindings(scan: readonly ScannedLine[], line: number): ResumeFinding[] {
   const out: ResumeFinding[] = []

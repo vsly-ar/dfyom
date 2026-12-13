@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
-import { expect, test } from './app.fixture'
+import { expect, samePiece, test } from './app.fixture'
 
 const SHOTS = process.env['DFYOM_SM10F_SHOTS'] ?? process.env['DFYOM_SM10E_SHOTS']
 
@@ -436,6 +436,7 @@ test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it l
   await page.mouse.move(1, 1)
   await shoot(page, 'run-setup-change')
   await shootUx(page, 'tilted-setup-change')
+  await samePiece(change)
   await change.getByRole('button', { name: /^Start (cutting )?setup 2\b/ }).click()
   await expect(change).toBeHidden()
   await expect

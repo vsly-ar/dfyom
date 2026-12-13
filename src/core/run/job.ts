@@ -43,11 +43,12 @@ import {
   type PlanExportOptions,
 } from '../post/plan-export'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
-import { continuesAt, earlierCuts, type ProvenCuts } from './earlier-cuts'
+import { continuesAt, earlierCuts, stoppedAt, type ProvenCuts } from './earlier-cuts'
 import { cutKeys } from '../plan/cut-keys'
 import type { Region2dPort } from '../geometry/2d/port'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
+import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
 import { passOperation } from '../plan/passes/sections'
 import type { SenderProgram } from './grbl/sender'
 import { RunSummarySchema } from './host/protocol'
@@ -58,6 +59,7 @@ import {
   programHash,
   resumeLineOf,
   resumePoints,
+  cutsWithin,
   resumeProgram,
   scanProgram,
   type ResumedProgram,
@@ -65,6 +67,7 @@ import {
 import { alignmentGate } from './alignment'
 import { runPlanHash } from './plan-hash'
 import { recordKey } from './operation-record'
+import { pieceFacts, PieceSchema, pieceUnknown, streamedIds, type Piece } from './piece'
 import { operationEndAt } from './operations'
 import { linePlace, planFeatures, programCopies } from './places'
 import type { RunOrigin } from './interruption'
@@ -178,6 +181,8 @@ interface StartAt {
    * line is in, with a generated lead-out (docs/modes/run-operations.md#resume-a-stopped-operation).
    */
   readonly untilOperationEnd?: boolean | undefined
+  /** DF694: the piece the start runs on; needed when it counts on the last run (`pieceFacts`). */
+  readonly piece?: Piece | undefined
 }
 
 const ResumeFindingSchema = z.discriminatedUnion('rule', [
@@ -278,6 +283,14 @@ export function toolChangeOf(values: MachineValuesDTO | undefined): ToolChangeAt
   return machine.isOk() ? machine.unwrap().toolChangeAt() : undefined
 }
 
+/** A start at a line: the resumed program, and its preview. */
+interface LineResume {
+  readonly resumed: ResumedProgram
+  readonly preview: ResumePreview
+  /** DF694: whether the program cuts something from line `from` up to the start. */
+  readonly cutsFrom: (from: number) => boolean
+}
+
 /**
  * The program resumed at `at.fromLine` (DF129 RC2): refused (`input.malformed`, rule
  * `programChanged`) when `at.programHash` names another program than this one, or a line the
@@ -296,7 +309,7 @@ async function resumeAt(
     readonly toolChange?: ToolChangeAt | undefined
   },
   where: string,
-): AsyncAppResult<{ resumed: ResumedProgram; preview: ResumePreview }> {
+): AsyncAppResult<LineResume> {
   const hash = await programHash(program.lines)
   if (at.programHash !== undefined && at.programHash !== hash) {
     const message =
@@ -343,6 +356,7 @@ async function resumeAt(
   const after = points.find((p) => p.line > r.fromLine)?.line
   return Ok({
     resumed: r,
+    cutsFrom: (from) => cutsWithin(scan, from, r.fromLine),
     preview: {
       fromLine: r.fromLine,
       programHash: hash,
@@ -1006,7 +1020,8 @@ async function runJobSteps(
 
 /**
  * DF691: what a start of the setup may count on as cut, from the run's operation record
- * (docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691).
+ * (docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691); DF694:
+ * nothing on a new piece.
  */
 function startCuts(
   doc: ProjectDoc,
@@ -1014,40 +1029,101 @@ function startCuts(
   setupId: string,
   m: MachineService,
   port: Region2dPort | undefined,
+  piece: Piece | undefined,
 ): ProvenCuts & { keys: Readonly<Record<string, string>> } {
   const plan = doc.plans[planId]
   if (plan === undefined) return { ...NOTHING_PROVEN, stands: [], keys: {} }
   const keys = cutKeys(doc, planId, port)
+  const record = piece === 'new' ? undefined : m.status().operationRecord
   return {
-    ...earlierCuts(plan, setupId, m.status().operationRecord, m.target === 'serial', keys),
+    ...earlierCuts(plan, setupId, record, m.target === 'serial', keys),
     keys: Object.fromEntries(keys),
   }
 }
 
 /**
+ * DF694: refuses a start that counts on the last run's record without the piece it runs on
+ * (`pieceUnknown`). `program`: as streamed, with its operations; `inside`: a start at a line its
+ * operation cuts something before.
+ */
+function pieceKnown(
+  plan: PlanDTO,
+  setupId: string,
+  piece: Piece | undefined,
+  cuts: ProvenCuts,
+  m: MachineService,
+  program: SenderProgram,
+  operations: readonly { readonly planOperationId: string }[],
+  inside: LineResume | undefined,
+  where: string,
+): AppResult<void> {
+  if (piece !== undefined) return Ok(undefined)
+  const record = m.status().operationRecord
+  const key = recordKey({
+    plan: { planId: plan.id, setupId },
+    planHash: runPlanHash(plan, setupId),
+  })
+  const serial = m.target === 'serial'
+  const facts = pieceFacts({
+    plan,
+    record,
+    key,
+    serial,
+    cuts,
+    streamed: streamedIds(program, operations),
+    resumes:
+      inside === undefined
+        ? undefined
+        : stoppedAt(record, key, inside.preview.programHash, inside.resumed.fromLine, serial),
+  })
+  return facts === undefined ? Ok(undefined) : pieceUnknown(facts, where)
+}
+
+/**
  * DF691: a start at a line streams the program its lines number: refused when an operation from
  * there on counts on an earlier one that is not proven. `whole`: the operation the line is in was
- * cut up to the line (it continues where that operation had stopped).
+ * cut up to the line (it continues where that operation had stopped). DF694: on a new piece
+ * (`piece`) nothing of it is, so a line past its first cut is refused.
  */
 function lineStart(
   e: PlanExport,
-  resumed: ResumedProgram,
+  { resumed, preview, cutsFrom }: LineResume,
   cuts: ProvenCuts,
   m: MachineService,
-  planId: string,
+  plan: PlanDTO,
   setupId: string,
-  planHash: string | undefined,
-  preview: ResumePreview,
-): AppResult<{ whole: boolean }> {
+  piece: Piece | undefined,
+): AppResult<{ whole: boolean; inside: boolean }> {
+  const planId = plan.id
+  const planHash = runPlanHash(plan, setupId)
   const holding = e.operationLines.filter((o) => o.fromLine <= resumed.fromLine).at(-1)
+  // DF694: the operation cuts something before the line, in its other passes too
+  const first = e.operationLines.find((o) => o.planOperationId === holding?.planOperationId)
+  const inside = first !== undefined && cutsFrom(first.fromLine)
+  if (piece === 'new' && inside && holding !== undefined) {
+    const label = (id: string): string => {
+      const op = plan.setups.flatMap((s) => s.operations).find((o) => o.id === id)
+      return op === undefined
+        ? UNKNOWN_OPERATION
+        : planOpLabel(plan.design.part, { ...op, ...aidName(plan, id) })
+    }
+    const start = label((e.operationLines[0] ?? holding).planOperationId)
+    const message = `${label(holding.planOperationId)} is not cut on a new piece: start at ${start} instead of a line`
+    return fail('plan.check', message, {
+      where: 'lineStart',
+      data: { planId, setupId, line: resumed.fromLine },
+      issues: [{ path: ['fromLine'], rule: 'earlierUnfinished', message }],
+    })
+  }
   const whole = continuesAt(
-    m.status().operationRecord,
+    piece === 'new' ? undefined : m.status().operationRecord,
     recordKey({ plan: { planId, setupId }, planHash }),
     preview.programHash,
     holding?.fromLine ?? resumed.fromLine,
     resumed.fromLine,
+    m.target === 'serial',
   )
-  return e.startAtLine(resumed.fromLine, resumed.until, whole, cuts).map(() => ({ whole }))
+  return e.startAtLine(resumed.fromLine, resumed.until, whole, cuts).map(() => ({ whole, inside }))
 }
 
 /** Steps 2–4 while the connection is reserved for the job. */
@@ -1076,7 +1152,8 @@ async function checkAndStart(
   // 2. program, exported with the live G54 (a resume: from an operation's start, M5)
   const box = connectedTravelBox(ctx.services)
   // DF691: what the program may count on as cut, as run.job.check read it
-  const cuts = startCuts(doc, planId, setupId, m, ctx.services.region2d)
+  const { piece } = run.at
+  const cuts = startCuts(doc, planId, setupId, m, ctx.services.region2d, piece)
   const exported = await exportPlan(doc, planId, ctx.services, {
     setupId,
     earlier: cuts,
@@ -1109,6 +1186,7 @@ async function checkAndStart(
   // DF129 RC5: what the run's lines refer to, so an interruption maps them back to this program
   let origin: RunOrigin = { programHash: await programHash(e.lines) }
   let partial = false
+  let inside: LineResume | undefined
   // a start at a line (DF129 RC2): the lead-in and the program from the line on, checked as a file
   const fromLine = run.at.fromLine
   if (fromLine !== undefined) {
@@ -1127,10 +1205,14 @@ async function checkAndStart(
       where,
     )
     if (r.isErr()) return Err(r.unwrapErr().withContext(where, { planId }))
-    const { resumed } = r.unwrap()
-    const proven = lineStart(e, resumed, cuts, m, planId, setupId, planHash, r.unwrap().preview)
-    if (proven.isErr()) return Err(proven.unwrapErr().withContext(where, { planId }))
-    partial = !proven.unwrap().whole
+    const line = r.unwrap()
+    const { resumed } = line
+    if (plan !== undefined) {
+      const proven = lineStart(e, line, cuts, m, plan, setupId, piece)
+      if (proven.isErr()) return Err(proven.unwrapErr().withContext(where, { planId }))
+      partial = !proven.unwrap().whole
+      if (proven.unwrap().inside) inside = line
+    }
     program = resumed.program
     operations = shiftOperations(e.operationLines, resumed)
     origin = {
@@ -1150,6 +1232,11 @@ async function checkAndStart(
       ...travelFrame(envelope.unwrap()),
       workArea: m.status().envelope?.workArea,
     })
+  }
+  // DF694: a start that counts on the last run says which piece it runs on
+  if (plan !== undefined) {
+    const known = pieceKnown(plan, setupId, piece, cuts, m, program, operations, inside, where)
+    if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
   }
   // 3. soft limits refuse the start (decision 8)
   if (soft.length > 0)
@@ -1186,6 +1273,7 @@ async function checkAndStart(
       ? {}
       : { reentry: true as const, ...(e.apart.length === 0 ? {} : { apart: e.apart }) }),
     cuts: { stands: cuts.stands, keys: cuts.keys, ...(partial ? { partial } : {}) },
+    ...(piece === 'new' ? { newPiece: true as const } : {}),
     // DF248: the run card's feature level
     ...featuresOf(plan, setupId),
     ...projectOf(ctx),
@@ -1274,6 +1362,9 @@ export const runJobStart = defineCommand({
     // DF226 RO5 "Stop after": with fromLine, end at that operation's end with a lead-out.
     // Undescribed (tools/list budget): docs/modes/run-operations.md#agent-api
     untilOperationEnd: z.boolean().optional(),
+    // DF694: the piece clamped, when the start counts on the last run. Undescribed (tools/list
+    // budget): the refusal (rule pieceUnknown) names it, docs/modes/run-operations.md#agent-api
+    piece: PieceSchema.optional(),
   }),
   result: RunJobResult,
   run: (doc, args, ctx) => {
@@ -1288,6 +1379,7 @@ export const runJobStart = defineCommand({
       toolChangeFirst: args.toolChangeFirst,
       keepTool: args.keepTool,
       untilOperationEnd: args.untilOperationEnd,
+      piece: args.piece,
     }
     if (args.file !== undefined) {
       const plain = noFileMap(args.surfaceMap, 'run.job.start')
@@ -1319,6 +1411,9 @@ export const runJobCheck = defineCommand({
     // setup runs (the "Stop and start next" confirmation). Undescribed (tools/list budget).
     from: ResumeFromSchema.optional(),
     fromLine: FromLineArg,
+    // DF694: as run.job.start's (what the program leaves out decides whether the piece matters)
+    untilOperationEnd: z.boolean().optional(),
+    piece: PieceSchema.optional(),
     // undescribed (tools/list budget): the pre-flight's "Start at" reads the program (DF129 RC3)
     program: z.boolean().optional(),
     file: FileArg,
@@ -1358,7 +1453,7 @@ export const runJobCheck = defineCommand({
         args.file,
         ctx.services,
         where,
-        { fromLine: args.fromLine },
+        { fromLine: args.fromLine, untilOperationEnd: args.untilOperationEnd },
         args.fromLine !== undefined,
       )
       return file.map((f) => ({
@@ -1384,7 +1479,8 @@ export const runJobCheck = defineCommand({
     const adopted = differs === undefined ? {} : { machineDiffers: [...differs] }
     const follow = followMap(args.surfaceMap, setup.id, workZero)
     if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
-    const cuts = startCuts(doc, planId, setup.id, m, ctx.services.region2d)
+    const { piece } = args
+    const cuts = startCuts(doc, planId, setup.id, m, ctx.services.region2d, piece)
     const exported = await exportPlan(doc, planId, ctx.services, {
       setupId: setup.id,
       earlier: cuts,
@@ -1403,6 +1499,18 @@ export const runJobCheck = defineCommand({
           }
         : {}
     if (args.fromLine === undefined) {
+      const known = pieceKnown(
+        plan,
+        setup.id,
+        piece,
+        cuts,
+        m,
+        senderProgram(e),
+        e.operationLines,
+        undefined,
+        where,
+      )
+      if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
       const findings = e.warnings.filter(blocksRun)
       return Ok({
         setupId: setup.id,
@@ -1417,7 +1525,7 @@ export const runJobCheck = defineCommand({
     if (envelope.isErr()) return envelope
     const r = await resumeAt(
       senderProgram(e),
-      { fromLine: args.fromLine },
+      { fromLine: args.fromLine, untilOperationEnd: args.untilOperationEnd },
       {
         kind: 'plan',
         envelope: envelope.unwrap(),
@@ -1428,17 +1536,21 @@ export const runJobCheck = defineCommand({
       where,
     )
     if (r.isErr()) return Err(r.unwrapErr().withContext(where, { planId }))
-    const proven = lineStart(
-      e,
-      r.unwrap().resumed,
+    const line = r.unwrap()
+    const proven = lineStart(e, line, cuts, m, plan, setup.id, piece)
+    if (proven.isErr()) return Err(proven.unwrapErr().withContext(where, { planId }))
+    const known = pieceKnown(
+      plan,
+      setup.id,
+      piece,
       cuts,
       m,
-      planId,
-      setup.id,
-      runPlanHash(plan, setup.id),
-      r.unwrap().preview,
+      line.resumed.program,
+      shiftOperations(e.operationLines, line.resumed),
+      proven.unwrap().inside ? line : undefined,
+      where,
     )
-    if (proven.isErr()) return Err(proven.unwrapErr().withContext(where, { planId }))
+    if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
     const findings = fileSoftLimits(r.unwrap().resumed.program.lines, {
       workZero,
       mpos: m.status().mpos,
@@ -1502,7 +1614,7 @@ async function fileChecks(
   workZero: readonly [number, number, number]
   findings: PlanWarning[]
   /** With `fromLine` (DF129 RC2): the resumed program, whose soft limits `findings` are. */
-  resume?: { resumed: ResumedProgram; preview: ResumePreview }
+  resume?: LineResume
 }> {
   const data = { file: path }
   if (!isRunnableGcodeFileName(path))

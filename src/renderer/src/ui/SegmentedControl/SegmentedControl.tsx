@@ -29,7 +29,8 @@ export interface SegmentedControlProps<V extends string> {
   /** Accessible name of the group (e.g. "Cut direction"). */
   label: string
   options: readonly SegmentedOption<V>[]
-  value: V
+  /** Undefined: nothing chosen yet (a choice the user must make, DF694). */
+  value: V | undefined
   onValueChange: (value: V) => void
   size?: 'sm' | 'md'
   disabled?: boolean
@@ -74,7 +75,7 @@ export function SegmentedControl<V extends string>({
       aria-label={label}
       {...(id === undefined ? {} : { id })}
       {...(describedBy === undefined ? {} : { 'aria-describedby': describedBy })}
-      value={value}
+      value={value ?? ''}
       // a single choice is always set: ignore Radix's deselect (empty value)
       onValueChange={(v) => {
         if (v) onValueChange(v as V)

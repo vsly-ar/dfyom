@@ -27,10 +27,11 @@ import {
   launchApp,
   openPartSetup,
   openReferencePanel,
+  revealField,
+  samePiece,
   shapeEditorWindow,
   test,
   zeroXyz,
-  revealField,
 } from './app.fixture'
 import { withoutAppVersion } from '../src/core/post/plan-export'
 import { DIALOG_TITLES } from '../src/main/dialog-titles'
@@ -808,6 +809,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
       name: new RegExp(`^Start (cutting )?setup ${i + 2}\\b`),
     })
     startedAtToolChange[i + 1] = /tool change/.test((await start.textContent()) ?? '')
+    await samePiece(change)
     await start.click()
     await expect(change).toBeHidden()
     // DF561: the Top setup is drawn as Design draws it, no chip

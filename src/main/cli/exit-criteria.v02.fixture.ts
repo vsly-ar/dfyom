@@ -387,7 +387,12 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
     expect(gcode.trimEnd().endsWith('M30')).toBe(true)
     programs.push(gcode)
 
-    const run = await ok<{ jobId: string }>('run.job.start', { planId, setupId })
+    const run = await ok<{ jobId: string }>('run.job.start', {
+      planId,
+      setupId,
+      // DF694: the next setup counts on the one before it
+      ...(i === 0 ? {} : { piece: 'same' }),
+    })
     const jobId = run.value.jobId
     const waits: string[] = []
     const ended = (await waitJob(jobId, async (job: RunJobStatus) => {
