@@ -44,6 +44,8 @@ import {
 } from '../post/plan-export'
 import { NOTHING_PROVEN } from '../plan/earlier-cuts'
 import { continuesAt, earlierCuts, type ProvenCuts } from './earlier-cuts'
+import { cutKeys } from '../plan/cut-keys'
+import type { Region2dPort } from '../geometry/2d/port'
 import { surfaceMapZero } from './surface-probe'
 import { cutTest } from '../plan/cut'
 import { passOperation } from '../plan/passes/sections'
@@ -1011,10 +1013,15 @@ function startCuts(
   planId: string,
   setupId: string,
   m: MachineService,
-): ProvenCuts {
+  port: Region2dPort | undefined,
+): ProvenCuts & { keys: Readonly<Record<string, string>> } {
   const plan = doc.plans[planId]
-  if (plan === undefined) return { ...NOTHING_PROVEN, stands: [] }
-  return earlierCuts(plan, setupId, m.status().operationRecord, m.target === 'serial')
+  if (plan === undefined) return { ...NOTHING_PROVEN, stands: [], keys: {} }
+  const keys = cutKeys(doc, planId, port)
+  return {
+    ...earlierCuts(plan, setupId, m.status().operationRecord, m.target === 'serial', keys),
+    keys: Object.fromEntries(keys),
+  }
 }
 
 /**
@@ -1069,7 +1076,7 @@ async function checkAndStart(
   // 2. program, exported with the live G54 (a resume: from an operation's start, M5)
   const box = connectedTravelBox(ctx.services)
   // DF691: what the program may count on as cut, as run.job.check read it
-  const cuts = startCuts(doc, planId, setupId, m)
+  const cuts = startCuts(doc, planId, setupId, m, ctx.services.region2d)
   const exported = await exportPlan(doc, planId, ctx.services, {
     setupId,
     earlier: cuts,
@@ -1178,7 +1185,7 @@ async function checkAndStart(
     ...(from === undefined || fromLine !== undefined
       ? {}
       : { reentry: true as const, ...(e.apart.length === 0 ? {} : { apart: e.apart }) }),
-    cuts: { stands: cuts.stands, ...(partial ? { partial } : {}) },
+    cuts: { stands: cuts.stands, keys: cuts.keys, ...(partial ? { partial } : {}) },
     // DF248: the run card's feature level
     ...featuresOf(plan, setupId),
     ...projectOf(ctx),
@@ -1377,7 +1384,7 @@ export const runJobCheck = defineCommand({
     const adopted = differs === undefined ? {} : { machineDiffers: [...differs] }
     const follow = followMap(args.surfaceMap, setup.id, workZero)
     if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
-    const cuts = startCuts(doc, planId, setup.id, m)
+    const cuts = startCuts(doc, planId, setup.id, m, ctx.services.region2d)
     const exported = await exportPlan(doc, planId, ctx.services, {
       setupId: setup.id,
       earlier: cuts,

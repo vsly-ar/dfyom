@@ -28,6 +28,8 @@ const plan = (retract = 2): PlanDTO =>
 const key = (setupId: string, p = plan()) =>
   recordKey({ plan: { planId: 'p', setupId }, planHash: runPlanHash(p, setupId) })!
 
+const keys = new Map(['a', 'b', 'c', 'd', 'e', 'f'].map((id) => [id, `k-${id}`]))
+
 const entry = (index: number, id: string, status: RecordStatus, more = {}): RecordEntry => ({
   index,
   id,
@@ -35,6 +37,7 @@ const entry = (index: number, id: string, status: RecordStatus, more = {}): Reco
   status,
   progress: status === 'done' ? 1 : 0.5,
   jobId: 'j1',
+  cutKey: `k-${id}`,
   ...more,
 })
 
@@ -42,10 +45,21 @@ const record = (
   setupId: string,
   operations: RecordEntry[],
   more: Partial<OperationRecord> = {},
-): OperationRecord => ({ key: key(setupId), jobId: 'j1', operations, ...more })
+): OperationRecord => ({
+  key: key(setupId),
+  jobId: 'j1',
+  plan: { planId: 'p', setupId },
+  operations,
+  ...more,
+})
 
-const proven = (setupId: string, r: OperationRecord | undefined, serial = false, p = plan()) =>
-  [...earlierCuts(p, setupId, r, serial).proven].sort()
+const proven = (
+  setupId: string,
+  r: OperationRecord | undefined,
+  serial = false,
+  now: ReadonlyMap<string, string> = keys,
+  p = plan(),
+) => [...earlierCuts(p, setupId, r, serial, now).proven].sort()
 
 const op = (index: number, id: string): RunOperation =>
   ({ index, id, label: id, first: index * 10 + 1, last: index * 10 + 10, seconds: 1 }) as never
@@ -57,7 +71,7 @@ describe('earlierCuts (DF691)', () => {
       entry(1, 'b', 'stopped'),
       entry(2, 'c', 'pending'),
     ])
-    const got = earlierCuts(plan(), 's1', r, false)
+    const got = earlierCuts(plan(), 's1', r, false, keys)
     expect([...got.proven]).toEqual(['a'])
   })
 
@@ -66,15 +80,19 @@ describe('earlierCuts (DF691)', () => {
       entry(0, 'a', 'completedStopped', { progress: 0.95 }),
       entry(1, 'b', 'done'),
     ])
-    const got = earlierCuts(plan(), 's1', r, false)
+    const got = earlierCuts(plan(), 's1', r, false, keys)
     expect([...got.proven]).toEqual(['b'])
   })
 
-  it('no record, a changed setup, another plan or another kind of connection prove nothing', () => {
+  it('no record, a changed operation, another plan or another kind of connection prove nothing', () => {
     const r = record('s1', [entry(0, 'a', 'done'), entry(1, 'b', 'stopped')])
     expect(proven('s1', undefined)).toEqual([])
-    expect(proven('s1', r, false, plan(3))).toEqual([])
-    expect(proven('s1', { ...r, key: 'file:x:y' })).toEqual([])
+    expect(proven('s1', r, false, new Map([...keys, ['a', 'edited']]))).toEqual([])
+    expect(proven('s1', r, false, new Map())).toEqual([])
+    const { plan: _, ...file } = r
+    expect(proven('s1', { ...file, key: 'file:x:y' })).toEqual([])
+    const other = { ...plan(), id: 'q' }
+    expect(proven('s1', r, false, keys, other)).toEqual([])
     expect(proven('s1', r, true)).toEqual([])
     expect(proven('s1', { ...r, real: true }, false)).toEqual([])
     expect(proven('s1', { ...r, real: true }, true)).toEqual(['a'])
@@ -92,13 +110,17 @@ describe('earlierCuts (DF691)', () => {
     const old = entry(0, 'a', 'done', { jobId: 'j0' })
     const r = record('s1', [old, entry(1, 'b', 'stopped')])
     expect(proven('s1', r)).toEqual([])
-    const hash = runPlanHash(plan(), 's1')
-    expect(proven('s1', { ...r, stands: [{ setupId: 's1', planHash: hash, ids: ['a'] }] })).toEqual(
-      ['a'],
-    )
-    expect(
-      proven('s1', { ...r, stands: [{ setupId: 's1', planHash: 'old', ids: ['a'] }] }),
-    ).toEqual([])
+    const stands = (cutKey: string) => [{ operationId: 'a', cutKey, ids: ['a'] }]
+    expect(proven('s1', { ...r, stands: stands('k-a') })).toEqual(['a'])
+    expect(proven('s1', { ...r, stands: stands('old') })).toEqual([])
+  })
+
+  it('a duplicate with a later operation changed keeps what is still the same cut', () => {
+    const copy = { ...plan(), id: 'q', duplicateOf: ['p'] }
+    const edited = new Map([...keys, ['b', 'k-b2'], ['c', 'k-c2']])
+    const r = record('s1', [entry(0, 'a', 'done'), entry(1, 'b', 'done'), entry(2, 'c', 'stopped')])
+    expect(proven('s1', r, false, keys, copy)).toEqual(['a', 'b'])
+    expect(proven('s1', r, false, edited, copy)).toEqual(['a'])
   })
 
   it('an operation started inside past its stop line is not proven by being done', () => {
@@ -121,7 +143,7 @@ describe('earlierCuts (DF691)', () => {
       entry(1, 'b', 'done'),
       entry(2, 'c', 'done'),
     ])
-    const cuts = earlierCuts(plan(), 's2', first, false)
+    const cuts = earlierCuts(plan(), 's2', first, false, keys)
     const second = startRecord(
       first,
       key('s2'),
@@ -131,6 +153,8 @@ describe('earlierCuts (DF691)', () => {
       'h',
       {
         stands: cuts.stands,
+        keys: Object.fromEntries(keys),
+        plan: { planId: 'p', setupId: 's2' },
         real: false,
       },
     )
@@ -152,7 +176,9 @@ describe('earlierCuts (DF691)', () => {
       { kind: 'full' },
       'h',
       {
-        stands: earlierCuts(plan(), 's2', stopped, false).stands,
+        stands: earlierCuts(plan(), 's2', stopped, false, keys).stands,
+        keys: Object.fromEntries(keys),
+        plan: { planId: 'p', setupId: 's2' },
         real: false,
       },
     )

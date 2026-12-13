@@ -994,7 +994,11 @@ export class MachineClient implements MachineService {
       job.frame,
       job.about?.origin?.programHash,
       job.about !== undefined && 'cuts' in job.about && job.about.cuts !== undefined
-        ? { ...job.about.cuts, real: job.serial }
+        ? {
+            ...job.about.cuts,
+            plan: { planId: job.about.plan.planId, setupId: job.about.plan.setupId },
+            real: job.serial,
+          }
         : undefined,
     )
     this.updateRecord(job)

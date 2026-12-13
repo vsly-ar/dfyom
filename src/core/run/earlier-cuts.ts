@@ -1,83 +1,83 @@
 /**
  * What is proven cut before a plan program starts (hardening DF691), from the run's operation
- * record: only what a run of this plan, as it is now, finished on this kind of connection. An
- * operation that stopped, even above 90 %, was skipped, or that no record knows is not proven.
- * Pure, headless. (Operations marked as already cut are the export's own, `PlanOperationInput.cut`.)
+ * record: only what a run of this plan, or of one it is a duplicate of, finished on this kind of
+ * connection, and that is still the same cut (`cutKeys`). An operation that stopped, even above
+ * 90 %, was skipped, or that no record knows is not proven. Pure, headless. (Operations marked as
+ * already cut are the export's own, `PlanOperationInput.cut`.)
  * Doc: docs/modes/run-operations.md#starting-past-an-unfinished-operation-hardening-df691
  */
 import type { EarlierCuts } from '../plan/earlier-cuts'
 import type { PlanDTO } from '../plan/plan.dto'
-import { recordKey, type OperationRecord, type RecordEntry, type Stands } from './operation-record'
-import { runPlanHash } from './plan-hash'
+import type { OperationRecord, RecordEntry, Stands } from './operation-record'
+import { isRunPlan } from './plan-hash'
 
 export interface ProvenCuts extends EarlierCuts {
-  /** The same per setup, for the record of the run that starts (`JobAbout.cuts`). */
+  /** The same per operation, for the record of the run that starts (`JobAbout.cuts`). */
   readonly stands: readonly Stands[]
 }
 
 const NONE: ProvenCuts = { proven: new Set(), stands: [] }
 
 /**
- * What a start of `setupId` may count on. `serial`: on a real machine. The record counts when it
- * is of this setup, or of one before it in the plan, with the setup unchanged since (`planHash`).
- * This setup's own record with every operation done proves nothing: the next start may be a new
- * piece.
+ * What a start of `setupId` may count on. `serial`: on a real machine; `keys`: the plan's
+ * `cutKeys` now. The record counts when it is of this setup, or of one before it in the plan. This
+ * setup's own record with every operation done proves nothing: the next start may be a new piece.
  */
 export function earlierCuts(
   plan: PlanDTO,
   setupId: string,
   record: OperationRecord | undefined,
   serial: boolean,
+  keys: ReadonlyMap<string, string>,
 ): ProvenCuts {
-  if (record === undefined || (record.real === true) !== serial) return NONE
-  const at = plan.setups.findIndex((s) => s.id === setupId)
-  const hashes = new Map(
-    plan.setups.slice(0, at + 1).map((s) => [s.id, runPlanHash(plan, s.id)] as const),
-  )
-  const of = [...hashes].find(
-    ([id, planHash]) =>
-      recordKey({ plan: { planId: plan.id, setupId: id }, planHash }) === record.key,
-  )
-  if (of === undefined) return NONE
-  const [recordSetup, recordHash] = of
-  const own = recordSetup === setupId
+  if (record?.plan === undefined || (record.real === true) !== serial) return NONE
+  if (!isRunPlan(plan, record.plan.planId)) return NONE
+  const place = (id: string) => plan.setups.findIndex((s) => s.id === id)
+  const ran = place(record.plan.setupId)
+  if (ran < 0 || ran > place(setupId)) return NONE
+  const own = record.plan.setupId === setupId
   if (own && record.operations.every((e) => e.status === 'done')) return NONE
-  const sets = new Map<string, Set<string>>()
+  const ids = new Map<string, Set<string>>()
   for (const s of record.stands ?? [])
-    if (hashes.get(s.setupId) === s.planHash) sets.set(s.setupId, new Set(s.ids))
-  const mine = sets.get(recordSetup) ?? new Set<string>()
-  sets.set(recordSetup, mine)
-  for (const id of finishedIds(record, mine)) mine.add(id)
-  const stands = [...sets].flatMap(([id, ids]) =>
-    ids.size === 0
-      ? []
-      : [
-          {
-            setupId: id,
-            planHash: id === recordSetup ? recordHash : hashes.get(id)!,
-            ids: [...ids],
-          },
-        ],
-  )
-  return {
-    proven: new Set(stands.flatMap((s) => s.ids)),
-    stands,
-  }
+    if (keys.get(s.operationId) === s.cutKey) ids.set(s.operationId, new Set(s.ids))
+  const before = new Set([...ids.values()].flatMap((x) => [...x]))
+  for (const [operationId, finished] of finishedIds(record, before, keys))
+    ids.set(operationId, new Set([...(ids.get(operationId) ?? []), ...finished]))
+  const stands = [...ids].map(([operationId, x]) => ({
+    operationId,
+    cutKey: keys.get(operationId)!,
+    ids: [...x],
+  }))
+  return { proven: new Set(stands.flatMap((s) => s.ids)), stands }
 }
 
-/** The passes the record's last job finished, and the operations whose every entry is proven. */
-function finishedIds(record: OperationRecord, stands: ReadonlySet<string>): string[] {
+/**
+ * By operation: the passes the record's last job finished, and the operation itself when its every
+ * entry is proven; only of operations that are still the same cut.
+ */
+function finishedIds(
+  record: OperationRecord,
+  stands: ReadonlySet<string>,
+  keys: ReadonlyMap<string, string>,
+): Map<string, string[]> {
   const proven = (e: RecordEntry): boolean =>
-    (e.status === 'done' && e.jobId === record.jobId && e.index !== record.partial) ||
-    (e.status === 'done' && e.passId !== undefined && stands.has(e.passId)) ||
-    (e.status === 'done' && e.id !== undefined && stands.has(e.id))
+    e.status === 'done' &&
+    ((e.jobId === record.jobId && e.index !== record.partial) ||
+      (e.passId !== undefined && stands.has(e.passId)) ||
+      (e.id !== undefined && stands.has(e.id)))
   const byOp = new Map<string, RecordEntry[]>()
   for (const e of record.operations)
     if (e.id !== undefined) byOp.set(e.id, [...(byOp.get(e.id) ?? []), e])
-  return [
-    ...record.operations.flatMap((e) => (e.passId !== undefined && proven(e) ? [e.passId] : [])),
-    ...[...byOp].flatMap(([id, entries]) => (entries.every(proven) ? [id] : [])),
-  ]
+  const out = new Map<string, string[]>()
+  for (const [id, entries] of byOp) {
+    if (!entries.every((e) => e.cutKey !== undefined && e.cutKey === keys.get(id))) continue
+    const found = [
+      ...entries.flatMap((e) => (e.passId !== undefined && proven(e) ? [e.passId] : [])),
+      ...(entries.every(proven) ? [id] : []),
+    ]
+    if (found.length > 0) out.set(id, found)
+  }
+  return out
 }
 
 /**

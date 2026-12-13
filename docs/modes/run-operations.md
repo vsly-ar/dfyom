@@ -134,12 +134,14 @@ A plan's toolpaths are made for the plan run in its order: where an operation st
 
 **Proven** (`earlierCuts`, `src/core/run/earlier-cuts.ts`):
 
-| Proven finished                                                                                      | Not proven                                                                                        |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| An operation marked as already cut ([cut-state.md](cut-state.md))                                    | Stopped, completed (stopped) above 90 %, skipped, pending, running                                |
-| One the [record](#the-run-record-across-jobs) of this setup program holds as done by its last job    | Done, but the job started inside it past the line where it had stopped                            |
-| One proven when that job started (the record carries them on: `stands`), an earlier setup's included | A record of another plan, of a setup changed since (`planHash`), or of another kind of connection |
-| For the next setup: what the record of the setup run before it proves                                | No record (a new session without a journal, a file or quick cut run in between)                   |
+| Proven finished                                                                                      | Not proven                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| An operation marked as already cut ([cut-state.md](cut-state.md))                                    | Stopped, completed (stopped) above 90 %, skipped, pending, running                                                                          |
+| One the [record](#the-run-record-across-jobs) of this setup holds as done by its last job            | Done, but the job started inside it past the line where it had stopped                                                                      |
+| One proven when that job started (the record carries them on: `stands`), an earlier setup's included | One edited since, or with an operation before it edited, added, removed or moved                                                            |
+| For the next setup: what the record of the setup run before it proves                                | A record of another plan, or of another kind of connection; no record (a new session without a journal, a file or quick cut run in between) |
+
+**An edit after the stop** keeps what it does not touch. Each finished operation is recorded with the key of its own cut (`cutKeys`, `src/core/plan/cut-keys.ts`: the toolpath's chained hash and the Z reference), and it stays proven while the plan, or a [duplicate](run-machine.md#section-resume-m5) of it, still has the same key. So after "facing done, pocket stopped, pocket feed changed" the run starts again at the pocket. The key covers the whole design and every operation before: a design change, or a change of the facing itself, proves nothing, and the start says where to begin instead.
 
 A setup whose operations are all done proves nothing for another start of the same setup: the next start may be a new piece. A run on the virtual machine proves nothing on a real one, nor the other way round.
 

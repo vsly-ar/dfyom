@@ -322,7 +322,7 @@ export interface JobAbout {
   /** DF691: with `reentry`, the operations an unproven one changed (`PlanExport.apart`). */
   readonly apart?: readonly string[]
   /** DF691: what the start counted on as cut, for the operation record. */
-  readonly cuts?: Omit<StartCuts, 'real'>
+  readonly cuts?: Omit<StartCuts, 'real' | 'plan'>
   /**
    * Hardening DF248: the design feature each plan operation cuts (`planFeatures`), for the run
    * card's feature level; absent: none (docs/modes/run-operations.md#levels-on-the-card-df248).
