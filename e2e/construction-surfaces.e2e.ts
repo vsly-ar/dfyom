@@ -3,8 +3,8 @@
 // it is under the viewport's centre from below). The slot's On field shows "Cut away by Chamfer 1"
 // and the viewport draws the floor as a dashed outline; in pick mode the outline takes a click,
 // which sets another operation's On to the cut-away floor. Follow-ups: Chamfer 1 (an edge chamfer,
-// no On field) shows the note at its Edge field, and highlighting the floor in Spot's On list
-// draws its outline. Windows stay hidden (fixture). With DFYOM_RENDERS=1 it writes
+// measured from its edge's real height, DF668) shows no note and no outline, and highlighting the
+// floor in Spot's On list draws its outline. Windows stay hidden (fixture). With DFYOM_RENDERS=1 it writes
 // construction-{note,edge,hover,pick}-{light,dark}.png to DFYOM_RENDERS_DIR (default
 // design/features/renders).
 // Docs: docs/modes/construction-surfaces.md#ui, docs/conventions/ui.md#construction-surfaces-df118
@@ -119,11 +119,15 @@ test('construction surfaces: the cut-away floor is noted at On, outlined and pic
   await expect(viewport).toHaveAccessibleDescription(/Part with 6 operations(, \d+ warnings?)?\./)
   const warnings = await bridgeCall<{
     warnings: { code: string }[]
-    construction: { surface: string; consumedBy: string[] }[]
+    construction: { surface: string; consumedBy: string[]; referencedBy: object[] }[]
   }>(page, 'design.warning.list', { partId })
   expect(warnings.warnings.map((w) => w.code)).not.toContain('dfm.surfaceCutAway')
   expect(warnings.construction).toEqual([
-    expect.objectContaining({ surface: 'pocket1.floor', consumedBy: ['pocket2', 'chamfer1'] }),
+    {
+      surface: 'pocket1.floor',
+      consumedBy: ['pocket2', 'chamfer1'],
+      referencedBy: [{ operationId: 'pocket2', param: 'on' }],
+    },
   ])
 
   const inspector = page.getByRole('complementary', { name: 'Inspector' })
@@ -157,13 +161,14 @@ test('construction surfaces: the cut-away floor is noted at On, outlined and pic
     await page.mouse.move(box.x + 20, box.y + box.height - 20)
   })
 
-  // the edge chamfer has no On field: the note sits at its Edge field and names the face
+  // DF668: the edge chamfer is measured from its edge's real height, so it refers to no cut-away
+  // surface: the slot's outline goes and its Edge field has no note
+  const outlined =
+    /Pocket for M5 floor, cut away by M5 long hole and Chamfer 1, shown as an outline\./
   await select('Chamfer 1')
-  await expect(
-    inspector.getByText(
-      'Pocket for M5 floor is cut away by M5 long hole · still measured from its level',
-    ),
-  ).toBeVisible()
+  await expect(viewport).not.toHaveAccessibleDescription(outlined)
+  await expect(inspector.getByRole('combobox', { name: /^Edge/ })).toBeVisible()
+  await expect(inspector.getByText(/still measured from its level/)).toHaveCount(0)
   await render(page, 'construction-edge', async () => {
     await expect(inspector.getByRole('heading', { name: 'Chamfer 1' })).toBeVisible()
     await page.mouse.move(box.x + 20, box.y + box.height - 20)
@@ -171,8 +176,6 @@ test('construction surfaces: the cut-away floor is noted at On, outlined and pic
 
   // highlighting the floor in Spot's On list draws its outline; closing the list drops it
   await select('Spot')
-  const outlined =
-    /Pocket for M5 floor, cut away by M5 long hole and Chamfer 1, shown as an outline\./
   await expect(viewport).not.toHaveAccessibleDescription(outlined)
   const hoverFloor = async () => {
     await inspector.getByRole('combobox', { name: /^On/ }).click()

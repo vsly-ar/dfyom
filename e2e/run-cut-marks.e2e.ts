@@ -44,8 +44,9 @@ const ALU = {
 
 /**
  * A block with a pocket and a chamfer on its rim. Returns the part and the plan. `slow` (RO6):
- * a larger pocket in half-millimetre steps, so its percentage moves slowly enough to stop above
- * 90 %.
+ * a large pocket at a low feed, so its walls' last long line, and not only the short lead-out and
+ * lift after it, runs between 92 and 100 %: the progress counts the executing line as cut
+ * (`operationProgress`), so it moves in steps of a line.
  */
 async function pocketPlan(page: Page, slow = false): Promise<{ partId: string; planId: string }> {
   const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
@@ -69,7 +70,7 @@ async function pocketPlan(page: Page, slow = false): Promise<{ partId: string; p
         overallLength: '50',
         fluteCount: '2',
         toolMaterial: 'carbide',
-        presets: [slow ? { ...ALU, feedRate: '600', stepdown: '0.5' } : ALU],
+        presets: [slow ? { ...ALU, feedRate: '300', stepdown: '1.5' } : ALU],
         ...tool,
       },
     })
@@ -94,8 +95,8 @@ async function pocketPlan(page: Page, slow = false): Promise<{ partId: string; p
     shape: {
       kind: 'rectangle',
       center: ['50', '30'],
-      length: slow ? '50' : '40',
-      width: slow ? '30' : '24',
+      length: slow ? '90' : '40',
+      width: slow ? '50' : '24',
       cornerRadius: '4',
     },
     depth: '3',
@@ -237,17 +238,18 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
     await zeroXyz(page)
     // ── the pocket's last pass (PW7: its walls, the roughing done) held past 92 %, then Stop ────
     // DF437: polled from the test, the pass's last 8 % ran out between a read and the click on a
-    // software renderer; held from the status pushes instead. The roughing (≈ 440 s) at 100×, its
-    // end at 10× and the walls (≈ 22 s) at real time: the time scale changes how fast the passes
-    // go, not what they cut
+    // software renderer; held from the status pushes instead. The roughing at 100×, its end at 10×
+    // and the walls at real time: the time scale changes how fast the passes go, not what they cut
     const card = navigator.getByRole('region', { name: 'Current operation' })
     const resume = machine.getByRole('button', { name: 'Resume', exact: true })
     const scale = (s: number) => ({ name: 'run.timeScale.set', args: { scale: s } })
     await atProgress(page, 'Pocket 1 · Clearing', 0.8, [scale(10)])
-    await atProgress(page, 'Pocket 1 · Clearing', 0.97, [scale(1)])
-    // DF667: the walls at a 25 % feed (≈ 90 s): at 100 % the last 7 % (≈ 1.5 s) ran out before
-    // the hold from a late status push on CI (runs 48969551505, 48982269561: 100 %)
-    await atProgress(page, 'Pocket 1 · Walls', 0, [
+    await atProgress(page, 'Pocket 1 · Clearing', 0.98, [scale(1)])
+    // DF667: the end of the walls at a 25 % feed: their last side (the step at 94 %) then runs
+    // ≈ 12 s and the lead-out ≈ 2.5 s before the progress reads 100 %, so a hold from a status push
+    // seconds late on CI still lands below it. (With the smaller pocket the only step past 93 % was
+    // the lift, ≈ 0.4 s at any feed override: runs 48969551505, 48982269561, 49035039855)
+    await atProgress(page, 'Pocket 1 · Walls', 0.7, [
       { name: 'run.override.set', args: { feed: 25 } },
     ])
     const held = await atProgress(page, 'Pocket 1 · Walls', 0.93, [

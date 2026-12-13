@@ -15,7 +15,7 @@ describe('unexpectedSkips', () => {
 
   it('accepts the allowlisted reasons', () => {
     expect(unexpectedSkips(CI_ALLOWED.map((r) => skip(r)))).toEqual([])
-    expect(CI_ALLOWED).toEqual([SKIP.macOrWindows, SKIP.devBuild, SKIP.reviewDir])
+    expect(CI_ALLOWED).toEqual([SKIP.macOrWindows, SKIP.devBuild, SKIP.reviewDir, SKIP.perfRun])
   })
 
   it('rejects an unlisted reason, a missing worker bundle among them', () => {

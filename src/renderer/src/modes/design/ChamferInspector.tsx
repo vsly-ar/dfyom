@@ -293,7 +293,8 @@ function EdgeField({
       })),
   ]
   // DF118 follow-up: an edge chamfer has no On field; the face it stands on (its edge's) may be a
-  // construction surface: the note, naming the face, sits at the Edge field
+  // construction surface: the note, naming the face, sits at the Edge field. DF668: only a chamfer
+  // that falls back to that face's Z refers to it, not one at its edge's real height
   const cut = constructionAt(ctx.part.dto, ctx.construction, op.id, 'on')
   if (
     cut !== undefined &&

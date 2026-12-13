@@ -73,9 +73,10 @@ describe('shape model', () => {
     expect(dragSource(len('1 in'), 50.8, 0.1)).toBe('2 in')
     expect(niceStep(0.13)).toBe(0.2)
     expect(niceStep(3)).toBe(5)
-    // DF667: an ulp over a power of ten is still that step (Linux CI made 1e-4 a 2e-4 step)
+    // DF667: an ulp over a power of ten is still that step (Node 22's 10 ** -4 is an ulp under 1e-4)
     expect(niceStep(1e-4 + 1e-19)).toBe(1e-4)
-    expect(niceStep(1e-4)).toBe(1e-4)
+    for (let k = -6; k <= 3; k++)
+      for (const m of [1, 2, 5]) expect(niceStep(Number(`${m}e${k}`))).toBe(Number(`${m}e${k}`))
   })
 
   it('sends only the quantities a drag changed', () => {
