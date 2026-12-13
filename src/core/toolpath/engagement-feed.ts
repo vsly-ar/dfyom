@@ -50,6 +50,32 @@ export interface EngagementFeedOptions {
   readonly stock?: StockGeometry
   /** The machine's X/Y feed limit (mm/min): no raised feed above it. */
   readonly maxFeed?: number
+  /**
+   * Tiling: the toolpath is cut to this range of the tool centre afterwards (`clipRange`, in this
+   * frame), so it removes nothing from beyond it.
+   */
+  readonly within?: AxisRange
+}
+
+/** A range of the tool centre along one axis (0 = X, 1 = Y). */
+export interface AxisRange {
+  readonly axis: 0 | 1
+  readonly lo: number
+  readonly hi: number
+}
+
+/** The part of segment a–b inside `r`; undefined: none. */
+function inRange(a: Vec2, b: Vec2, r: AxisRange | undefined): readonly [Vec2, Vec2] | undefined {
+  if (r === undefined) return [a, b]
+  const d = b[r.axis] - a[r.axis]
+  if (Math.abs(d) < 1e-12) return a[r.axis] >= r.lo && a[r.axis] <= r.hi ? [a, b] : undefined
+  const s = (r.lo - a[r.axis]) / d
+  const t = (r.hi - a[r.axis]) / d
+  const t0 = Math.max(0, Math.min(s, t))
+  const t1 = Math.min(1, Math.max(s, t))
+  if (!(t0 <= t1)) return undefined
+  const at = (u: number): Vec2 => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
+  return [t0 === 0 ? a : at(t0), t1 === 1 ? b : at(t1)]
 }
 
 /** Whether the rule can apply to this tool: flat and bull-nose end mills. */
@@ -299,10 +325,14 @@ export function engagementFeeds(
   const step = 3 * c
   const minPiece = Math.max(1, R)
 
+  const cut = (a: Vec2, b: Vec2, r: number, z: number) => {
+    const part = inRange(a, b, o.within)
+    if (part !== undefined) grid.capsule(part[0], part[1], r, z)
+  }
   /** Stamp the stretch u0–u1 of a path at z (arcs in chords of sagitta ≤ c/2). */
   const stamp = (path: Path, m: LineMove | ArcMove, u0: number, u1: number, z: number) => {
     if (m.kind === 'line') {
-      grid.capsule(path.point(u0), path.point(u1), R, z)
+      cut(path.point(u0), path.point(u1), R, z)
       return
     }
     const r = path.radius
@@ -315,7 +345,7 @@ export function engagementFeeds(
       const ub = u0 + ((u1 - u0) * (k + 1)) / n
       const delta = r > 0 ? (path.length * (ub - ua)) / r : 0
       const sag = r * (1 - Math.cos(delta / 2))
-      grid.capsule(path.point(ua), path.point(ub), R - sag, z)
+      cut(path.point(ua), path.point(ub), R - sag, z)
     }
   }
   /** The engagement bounds (degrees) at point p heading d at level z: [hi, lo]. */

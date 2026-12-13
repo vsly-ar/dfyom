@@ -338,9 +338,10 @@ function headOf(piece: Piece, len: number): { move: Move; at: Vec3; t: number } 
  * Re-entry into a feed piece at its start (TL-G): down to `above` over the start, ramp along the
  * piece's head to its own depth, back along it at depth, then the piece itself follows. A head
  * shorter than the ramp needs (a piece cut short by the range) is ramped back and forth along it,
- * each leg at most `RAMP_DEG` steep (IM10: one 33° ramp at the cutting feed).
+ * each leg at most `RAMP_DEG` steep (IM10: one 33° ramp at the cutting feed). The ramp and the
+ * retrace cut a slot, whatever the piece itself engages: never faster than `entryFeed` (DF692).
  */
-function reenter(out: Out, piece: Piece, step: number): void {
+function reenter(out: Out, piece: Piece, step: number, entryFeed: number): void {
   const s = piece.start
   const top = Math.min(out.clearance, s[2] + step + RAMP_ABOVE)
   out.link([s[0], s[1], top])
@@ -349,7 +350,7 @@ function reenter(out: Out, piece: Piece, step: number): void {
   const want = Math.min(RAMP_MAX, Math.max(RAMP_MIN, (top - s[2]) / tan))
   const head = headOf(piece, want)
   const m = head.move
-  const feed = (m as { feed: number }).feed
+  const feed = Math.min((m as { feed: number }).feed, entryFeed)
   const length = headLength(s, m)
   const legs = Math.min(
     MAX_RAMP_LEGS,
@@ -361,7 +362,7 @@ function reenter(out: Out, piece: Piece, step: number): void {
   for (let k = 1; k <= legs; k++) {
     const forward = k % 2 === 1
     const to: Vec3 = forward ? [head.at[0], head.at[1], at(k)] : [s[0], s[1], at(k)]
-    if (m.kind === 'arc') out.push({ ...m, to, cw: forward ? m.cw : !m.cw, role })
+    if (m.kind === 'arc') out.push({ ...m, to, cw: forward ? m.cw : !m.cw, feed, role })
     else out.push({ kind: 'line', to, feed, role })
   }
   // an odd count ends at the head's end: back at depth along the same path to the start (the
@@ -385,7 +386,8 @@ function headLength(start: Vec3, m: Move): number {
 
 /**
  * The toolpath clipped to the tile (docs/modes/tiling.md#ownership-and-clipping); stats
- * recomputed. A toolpath with nothing in the tile has no passes.
+ * recomputed. A toolpath with nothing in the tile has no passes. `entryFeed`: the unraised feed of
+ * a toolpath fed by engagement, the most its re-entries run at.
  */
 export function clipToolpath(
   tp: Toolpath,
@@ -394,15 +396,23 @@ export function clipToolpath(
   maxFeedRate?: AxisRates,
   toolRadius = 0,
   planner?: PlannerSettings,
+  entryFeed = Infinity,
 ): Toolpath {
   const out = new Out(clearanceOf(tp))
   if (mode === 'point') clipPoints(tp, clip, out, toolRadius)
-  else clipPaths(tp, clip, mode, out, toolRadius)
+  else clipPaths(tp, clip, mode, out, toolRadius, entryFeed)
   out.finish()
   return { ...tp, passes: out.passes, stats: toolpathStats(out.passes, maxFeedRate, planner) }
 }
 
-function clipPaths(tp: Toolpath, clip: TileClip, mode: ClipMode, out: Out, R: number): void {
+function clipPaths(
+  tp: Toolpath,
+  clip: TileClip,
+  mode: ClipMode,
+  out: Out,
+  R: number,
+  entryFeed: number,
+): void {
   const [lo, hi] = clipRange(clip, mode, R)
   const axis = clip.axis
   const step = levelStep(tp)
@@ -426,7 +436,7 @@ function clipPaths(tp: Toolpath, clip: TileClip, mode: ClipMode, out: Out, R: nu
             out.link(piece.start)
             out.push(piece.move)
           } else {
-            reenter(out, piece, step)
+            reenter(out, piece, step, entryFeed)
             out.push(piece.move)
           }
           connected = true

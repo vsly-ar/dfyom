@@ -50,10 +50,10 @@ import {
   RegionProfileInputSchema,
 } from './schemas'
 import { toolpathStats } from './stats'
-import { engagementFeeds, type PassRating } from './engagement-feed'
+import { engagementFeeds, type AxisRange, type PassRating } from './engagement-feed'
 import { toolpath } from './common'
-import { turnToolpath, type SetupWcs } from './wcs'
-import { clipModeOf, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
+import { faceAxisOf, fromWcs, turnToolpath, type SetupWcs } from './wcs'
+import { clipModeOf, clipRange, clipToolpath, TileClipSchema, type TileClip } from './tile-clip'
 import type { Unmachined } from './keep-out'
 import type { WidenKept } from './widen-slot'
 import { Vec2Schema, Vec3Schema } from '../geometry/schemas'
@@ -216,27 +216,41 @@ export function generateRequest(
   steps: Steps = noSteps,
   region2d: PortSource = noPort,
 ): AppResult<Toolpath> {
+  return generateOn(request, steps, region2d, {})
+}
+
+/** What feed by engagement knows of the stock beyond the request. */
+interface StockFacts {
+  /** Tiling: the range of the tool centre the toolpath is cut to afterwards (WCS). */
+  readonly within?: AxisRange
+}
+
+function generateOn(
+  request: GeneratorRequest,
+  steps: Steps,
+  region2d: PortSource,
+  facts: StockFacts,
+): AppResult<Toolpath> {
   const tile = request.tile
   if (tile !== undefined) {
     // tiling: generated whole, then clipped to the tile (the parts of a group are not clipped)
     const { tile: _tile, ...whole0 } = request
-    const whole = generateRequest(whole0 as GeneratorRequest, steps, region2d)
     const first = request.kind === 'group' ? request.parts[0] : request
     const mode = clipModeOf(first?.kind ?? 'profile')
     const input = first?.inputs[0]
+    const radius = (input?.tool.diameter ?? 0) / 2
+    const [lo, hi] = clipRange(tile, mode, radius)
+    const whole = generateOn(whole0 as GeneratorRequest, steps, region2d, {
+      ...facts,
+      within: { axis: tile.axis, lo, hi },
+    })
+    const entry = unraisedFeed(request)
     return whole.map((t) =>
-      clipToolpath(
-        t,
-        tile,
-        mode,
-        input?.maxFeedRate,
-        (input?.tool.diameter ?? 0) / 2,
-        input?.planner,
-      ),
+      clipToolpath(t, tile, mode, input?.maxFeedRate, radius, input?.planner, entry),
     )
   }
-  if (request.kind === 'group') return generateGroup(request, steps, region2d)
-  const tp = generateLocal(request, steps, region2d)
+  if (request.kind === 'group') return generateGroup(request, steps, region2d, facts)
+  const tp = generateLocal(request, steps, region2d, facts)
   const turn = request.wcs
   if (turn === undefined) return tp
   return tp.map((t) =>
@@ -252,13 +266,14 @@ function generateGroup(
   request: GroupRequest,
   steps: Steps,
   region2d: PortSource,
+  facts: StockFacts,
 ): AppResult<Toolpath> {
   const made: { tp: Toolpath; operationId: string | undefined }[] = []
   for (const [i, part] of request.parts.entries()) {
     const total = request.parts.length
     const step = steps.step({ done: i, total, label: `instance ${i + 1}/${total}` })
     if (step.isErr()) return Err(step.unwrapErr())
-    const tp = generateRequest(part, steps, region2d)
+    const tp = generateOn(part, steps, region2d, facts)
     if (tp.isErr()) return Err(tp.unwrapErr().withContext('generateRequest', { instance: i }))
     made.push({ tp: tp.unwrap(), operationId: request.operationIds[i] })
   }
@@ -336,8 +351,22 @@ function generateLocal(
   request: SingleRequest,
   steps: Steps,
   region2d: PortSource,
+  facts: StockFacts,
 ): AppResult<Toolpath> {
-  return generateFaceFrame(request, steps, region2d).map((tp) => byEngagement(request, tp))
+  return generateFaceFrame(request, steps, region2d).map((tp) => byEngagement(request, tp, facts))
+}
+
+/** The lowest feed rate DF165 may raise in the request; undefined: it raises none. */
+function unraisedFeed(request: GeneratorRequest): number | undefined {
+  if (request.kind === 'group') {
+    const feeds = request.parts.flatMap((p) => unraisedFeed(p) ?? [])
+    return feeds.length === 0 ? undefined : Math.min(...feeds)
+  }
+  if (!ENGAGEMENT_KINDS.has(request.kind)) return undefined
+  const feeds = (request.inputs as readonly MillingInput[]).flatMap((i) =>
+    i.cutting.engagementFeed === undefined ? [] : [i.cutting.feedRate],
+  )
+  return feeds.length === 0 ? undefined : Math.min(...feeds)
 }
 
 type MillingInput = GeneratorInput<unknown, unknown> & { readonly operation: object }
@@ -349,7 +378,8 @@ type MillingInput = GeneratorInput<unknown, unknown> & { readonly operation: obj
  * `finishRated` (a pocket's walls are DF241's). The stats are recomputed.
  * Doc: docs/architecture/feeds-speeds.md#feed-by-engagement-hardening-df165
  */
-function byEngagement(request: SingleRequest, tp: Toolpath): Toolpath {
+function byEngagement(request: SingleRequest, tp: Toolpath, facts: StockFacts): Toolpath {
+  const { within } = facts
   if (!ENGAGEMENT_KINDS.has(request.kind)) return tp
   const inputs = request.inputs as readonly MillingInput[]
   if (!inputs.some((i) => i.cutting.engagementFeed !== undefined)) return tp
@@ -375,9 +405,19 @@ function byEngagement(request: SingleRequest, tp: Toolpath): Toolpath {
   const passes = engagementFeeds(tp.passes, ratings, {
     tool: first.tool,
     ...(onPlane ? {} : { stock: first.stock }),
+    ...(within === undefined ? {} : { within: faceRange(within, request.wcs) }),
     ...(max === undefined ? {} : { maxFeed: Math.min(max[0], max[1]) }),
   })
   return { ...tp, passes, stats: toolpathStats(passes, first.maxFeedRate, first.planner) }
+}
+
+/** A WCS range of the tool centre in the face frame (quarter turns and shifts only). */
+function faceRange(r: AxisRange, wcs: SetupWcs | undefined): AxisRange {
+  if (wcs === undefined) return r
+  const axis = faceAxisOf(r.axis === 0 ? 'x' : 'y', wcs.rotation) === 'x' ? 0 : 1
+  const at = (v: number) => fromWcs(r.axis === 0 ? [v, 0] : [0, v], wcs)[axis]
+  const [a, b] = [at(r.lo), at(r.hi)]
+  return { axis, lo: Math.min(a, b), hi: Math.max(a, b) }
 }
 
 /** DF165: a joined toolpath's input index per pass (facing with its floor, region pocket parts). */
