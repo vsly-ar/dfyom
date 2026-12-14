@@ -108,3 +108,18 @@ describe('the Offset test’s own fire', () => {
     expect(emulator.nextEventAt()).toBeUndefined()
   })
 })
+
+describe('a jog made while a run waits (hardening DF820)', () => {
+  it('is no start for the checks of a jog after the run', async () => {
+    const t = await rig()
+    const run = await t.switched()
+    // near the top: a jog up from there would leave the travel
+    await t.jog([0, 0, -2 - t.client.status().mpos[2]!])
+    expectOk(await t.go(1, { start: true }))
+    await t.finish()
+    expectOk(await run.ended)
+    await t.idle()
+    expect(t.client.status().mpos[2]).toBeLessThan(-10)
+    await t.jog([0, 0, 5])
+  })
+})

@@ -150,6 +150,14 @@ describe('the place', () => {
     expect(r.t.status().job).toBeUndefined()
   })
 
+  it('not while the spindle turns: the tip could not stand on the piece', async () => {
+    const spindle = { control: 'gcode', minSpeed: '6000', maxSpeed: '24000' }
+    const r = await rig('virtual', { laser: { machine: { spindle } }, at: [0, 0, 20] })
+    expectOk(await r.t.run('run.machine.spindle', { on: true, rpm: 10000 }, ui))
+    expect(await waitFor(() => r.t.status().spindle > 0)).toBe(true)
+    expect(ruleOf(await r.check(OFFSET))).toBe('spindleOn')
+  })
+
   it('an unmeasured laser, a machine without one, and a problem at Start', async () => {
     const r = await rig('virtual', { laser: { laser: { offset: undefined } }, at: [0, 0, 0] })
     expect(ruleOf(await r.check(GRID, SCRAP))).toBe('unmeasured')
@@ -169,9 +177,14 @@ describe('on a real connection', () => {
   it('needs the safety list; measures, saves, and the connection follows', async () => {
     const r = await rig('serial', { at: [0, 0, 0] })
     const { t, made } = r
-    expect(ruleOf(await (await r.job('run.laserTest.start', { spec: OFFSET })).result)).toBe(
-      'laserSafety',
-    )
+    const refused = (
+      await (
+        await r.job('run.laserTest.start', { spec: OFFSET })
+      ).result
+    ).unwrapErr()
+    expect(refused.issues[0]?.rule).toBe('laserSafety')
+    // main refuses it itself: the machine host, which would too, is not asked
+    expect(refused.frames[0]?.where).toBe('run.laserTest.start')
     const tip = t.status().mpos
     const run = await r.job('run.laserTest.start', { spec: OFFSET, laserSafety: true })
     const stage = (s: string) => waitFor(() => t.status().job?.headChange?.stage === s, 10_000)
