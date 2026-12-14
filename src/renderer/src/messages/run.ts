@@ -65,6 +65,7 @@ export const RUN_ARTICLES = {
   piece: { article: 'resume-from-line', anchor: 'same-piece-or-new' },
   cutMarks: { article: 'resume-from-line', anchor: 'cut-marks' },
   quickCuts: { article: 'quick-cuts' },
+  laserTest: { article: 'laser-head', anchor: 'calibration' },
   calibration: { article: 'run-calibration' },
   checkAlignment: { article: 'run-calibration', anchor: 'check-alignment' },
   traceOutline: { article: 'run-calibration', anchor: 'trace-job-outline' },
@@ -3183,6 +3184,22 @@ export const runMessages = {
     startDescription:
       'The controller is in laser mode, the beam is off. Start laser burns the marks.',
     jog: 'Jog the laser',
+    /** DF234 LZ5: a calibration test's steps (docs/modes/run-laser-calibration.md). */
+    testDescription: 'The controller is in laser mode, the beam is off.',
+    offsetSteps: 'Beam onto the mark',
+    offsetStepsHint:
+      'Jog until the beam stands on the tool’s mark: first with the pointer, then with Test fire, a cross of 2 mm. Jog Z until the spot is smallest. Beam on mark takes X and Y, In focus takes Z.',
+    testStepsHint:
+      'Frame goes around the test with the beam off. Test fire burns a cross of 2 mm where the beam stands: jog over a free place first.',
+    firePower: 'Power (%)',
+    fireSpeed: (unit: string) => `Speed (${unit}/min)`,
+    onMark: 'Beam on mark',
+    inFocus: 'In focus',
+    notTaken: '–',
+    notFired: 'Not fired here',
+    notFiredHint:
+      'No test fire was made at this place. The pointer can stand beside the real beam: fire the cross, jog until it lies on the mark, then take it again.',
+    finish: 'Finish',
     badge: 'LASER',
     badgeHint: 'The controller is in laser mode ($32=1).',
     toSpindle: 'Continue with spindle',
@@ -3207,6 +3224,110 @@ export const runMessages = {
     file: 'Looks like a laser file',
     fileHint:
       'It changes the power inside cuts or uses M4 as laser files do, but the controller is in spindle mode: the spindle would turn at those values.',
+  },
+
+  /** DF234 LZ5: Run › Calibration › Laser… (docs/modes/run-laser-calibration.md). */
+  laserTest: {
+    button: 'Laser…',
+    title: 'Laser calibration',
+    description:
+      'Measure where the beam is and how high it must stand, and find a power and speed.',
+    info: 'About laser calibration',
+    test: 'Test',
+    tests: { offset: 'Offset', focus: 'Focus', grid: 'Grid' },
+    tip: {
+      offset: 'Tool tip on a mark, touching',
+      focus: 'Tool tip on the test piece, touching',
+      grid: 'Tool tip on the test piece, touching',
+    },
+    tipHint: {
+      offset:
+        'Make a small mark with the tool, or use a witness cross. Leave the tip on its centre, touching, the spindle stopped. The head then rises and you bring the beam to the same mark.',
+      focus:
+        'The tip stands at the front left corner of the test, touching the surface, the spindle stopped. Nine short lines burn behind and right of it, each at another height. The thinnest one is the focus.',
+      grid: 'The tip stands at the front left corner of the test, touching the surface, the spindle stopped. Squares burn behind and right of it: more power to the right, more speed to the back.',
+    },
+    notMeasured: 'Not measured',
+    offset: 'Offset',
+    focusBelowNose: 'Focus below nose',
+    offsetText: (x: string, y: string, unit: string) => `X ${x}  Y ${y} ${unit}`,
+    stickout: 'Stickout',
+    stickoutHint:
+      'From the spindle nose to the tool tip, measured now. The focus height is counted from the nose.',
+    power: 'Power (%)',
+    speed: (unit: string) => `Speed (${unit}/min)`,
+    powerFrom: 'Power (%)',
+    powerTo: 'to (%)',
+    columns: 'Columns',
+    speedFrom: (unit: string) => `Speed (${unit}/min)`,
+    speedTo: (unit: string) => `to (${unit}/min)`,
+    rows: 'Rows',
+    interval: 'Interval (mm)',
+    intervalHint: 'Between the lines that fill a square; the spot size gives a full area.',
+    passes: 'Passes',
+    limitsHint:
+      'The fields start at the limits of the laser and the machine. They are no advice for a material.',
+    place: 'Place',
+    places: { stock: 'Stock', scrap: 'Scrap' },
+    placeHint:
+      'Stock: the plan’s stock and workholding are checked. Scrap: enter how far the piece reaches to the right of the tip and behind it. Only that is checked, so look at the clamps yourself.',
+    scrapX: (unit: string) => `Right (${unit})`,
+    scrapY: (unit: string) => `Behind (${unit})`,
+    clear: 'No clamps in the way',
+    keepClear: (x0: string, x1: string, y0: string, y1: string, unit: string) =>
+      `X ${x0} to ${x1}, Y ${y0} to ${y1} ${unit} from the tip`,
+    keepClearHint:
+      'What the laser module and the spindle nose pass over, for a module of 40 × 40 mm and a nose of 60 mm.',
+    toolOut: 'Take the tool out first',
+    toolOutHint:
+      'The run stops and asks for the tool to be taken out before the laser works. Needed when the tool reaches below the focus.',
+    size: 'Test',
+    program: (w: string, h: string, unit: string, time: string) => `${w} × ${h} ${unit}, ${time}`,
+    start: 'Start',
+    close: 'Close',
+    noLaser: 'The machine has no laser head',
+    noMachine: 'Choose a library machine',
+    invalid: 'Not a number',
+    fields: 'Fill in the fields',
+    homeFirst: 'Home the machine first',
+    idleFirst: 'The machine is moving',
+    spindleFirst: 'Stop the spindle',
+    fixFirst: 'Fix the problems above',
+    checking: 'Checking…',
+    travel: 'The test leaves the travel or the work area',
+    nozzleUnchecked: 'Module height not checked',
+    nozzleUncheckedHint:
+      'The distance from the module’s lower face to its focus is not entered on the machine. Look at it yourself: the module must pass over everything.',
+    result: 'Result',
+    notFired: 'Not fired here',
+    notFiredHint:
+      'The beam was placed without a test fire at that spot. The pointer can stand beside the real beam. Save it only as a first value and check it with the Grid test.',
+    needStickout: 'Enter the stickout',
+    thinnest: 'Thinnest line',
+    thinnestHint:
+      'The front line is the longest, the middle one is the second longest. Count from them to the thinnest line.',
+    lineLabel: (n: number, focus: string, unit: string) =>
+      `Line ${n} from the front: ${focus} ${unit}`,
+    atEnd: 'Run the test again',
+    atEndHint:
+      'The thinnest line is at the edge of the test: the focus can lie beyond it. Save this one and repeat.',
+    best: 'Best square',
+    bestHint:
+      'Each column has as many short strokes in front of it, and each row as many at its left, as its number.',
+    cellLabel: (power: string, speed: string, unit: string) =>
+      `Power ${power} %, ${speed} ${unit}/min`,
+    reached: (speed: string, unit: string) => `Reached ${speed} ${unit}/min`,
+    reachedHint:
+      'The square is too short for the full speed. The power follows the speed, so the burn per millimetre is right.',
+    presetName: 'Preset name',
+    nameTaken: 'This preset exists',
+    material: 'Material',
+    noMaterial: 'Any',
+    finish: 'Finish',
+    save: 'Save',
+    savePreset: 'Save preset',
+    saved: 'Saved',
+    savedHint: 'A plan keeps its own copy of the machine: update it in Plan.',
   },
 
   pause: {

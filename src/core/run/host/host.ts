@@ -91,6 +91,7 @@ import {
   sameHeadSettings,
   writeHeadSettings,
   type HeadSettings,
+  type LaserTestKind,
   type RunLaser,
 } from '../laser-switch'
 import {
@@ -147,6 +148,8 @@ import {
   PROTOCOL_VERSION,
   type ConnectedInfo,
   type HostMessage,
+  type LaserFire,
+  type LaserReading,
   type LaserStep,
   type HostStatus,
   type MachineAction,
@@ -226,6 +229,10 @@ interface Job {
   readonly stretches: readonly LaserStretch[]
   /** The step running, and how far the focus was moved (mm). */
   laserStep?: LaserStep | undefined
+  /** DF234 LZ5: the calibration test this run is, where it started, the last test fire's place. */
+  laserTest?: LaserTestKind | undefined
+  startedAtPosition?: Vec3
+  firedAt?: Vec3
   focusShift?: number | undefined
   /** Settles when the run has ended and its settings were tried. */
   over?: Promise<void> | undefined
@@ -394,6 +401,8 @@ const OVERRIDE_ROUNDS = 3
 const LASER_AIM_FEED = 1000
 /** A test fire's lines are answered within its 10 s and the way there. */
 const TEST_FIRE_TIMEOUT_MS = 20_000
+/** A reading counts as fired at when the last test fire was this near (mm). */
+const FIRED_HERE_MM = 0.05
 const LASER_SAFETY_REFUSAL =
   'the program fires the laser: tick the laser safety list in the Run window first'
 
@@ -786,7 +795,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return {
       frame: s?.rect !== undefined,
       focus: s?.rect !== undefined && s.focusZ !== undefined,
-      testFire: s?.first !== undefined,
+      testFire: s?.first !== undefined || job.laserTest === 'offset',
+      ...(job.laserTest === undefined ? {} : { test: job.laserTest }),
       ...(s?.planned === undefined ? {} : { planned: s.planned }),
       ...(job.laserStep === undefined ? {} : { running: job.laserStep }),
       ...(job.focusShift === undefined ? {} : { focusShift: job.focusShift }),
@@ -3051,6 +3061,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     expect: { workZero: Vec3; machineKey: string; target: TargetKind },
     laser: RunLaser | undefined,
     laserSafety: boolean,
+    laserTest: LaserTestKind | undefined,
   ): Promise<AppResult<void>> {
     const where = 'machineHost.jobStart'
     const c = conn
@@ -3074,6 +3085,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       laser,
       lines: program.lines,
       stretches: heads.unwrap(),
+      laserTest,
     }
     c.job = job
     c.laserDark = undefined
@@ -3155,6 +3167,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             }),
             floor: -1,
           }
+    // LZ5: the tool tip stands on the mark: what `measure` counts from
+    job.startedAtPosition = fresh.mpos
     job.streaming = true
     log.info({ jobId, lines: program.lines.length }, 'job started')
     const ended = c.sender
@@ -3367,7 +3381,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   }
 
   /** A step before Start laser (docs/modes/run-laser.md#laser-steps). */
-  async function laserStep(jobId: string, n: number, step: LaserStep): Promise<AppResult<void>> {
+  async function laserStep(
+    jobId: string,
+    n: number,
+    step: LaserStep,
+    fire: LaserFire | undefined,
+  ): Promise<AppResult<LaserReading | undefined>> {
     const where = 'machineHost.laserStep'
     const c = conn
     if (c === undefined) return notConnected()
@@ -3384,22 +3403,57 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.sender.pausedAtWait) return refuse('the run is paused: resume it first', 'paused')
     const stretch = stretchOf(job)
     const can = laserStepsOf(job)
+    // LZ5: a calibration test measures the heights: shifting them would spoil the reading; and only
+    // the Offset test, which has no marks of its own, takes a power from the window
+    if (step === 'focusHere' && job.laserTest !== undefined)
+      return refuse('the focus is what this test measures', 'laserCalibration')
+    if ((fire !== undefined) !== (step === 'testFire' && job.laserTest === 'offset'))
+      return refuse(
+        fire === undefined
+          ? 'enter the power and the speed of the test fire'
+          : "a test fire has the program's own power",
+        'laserCalibration',
+      )
+    if (step === 'measure') return measure(c, job, refuse)
     if (stretch === undefined || !(step === 'focusHere' ? can.focus : can[step]))
       return refuse('the program does not say enough for this step', 'laserSteps')
     job.laserStep = step
+    // DF820: the step moves the machine itself: the next jog counts from a report again
+    c.jogEnd = undefined
     status.now()
     const over = () => {
       job.laserStep = undefined
       status.now()
     }
     const done = await (step === 'testFire'
-      ? testFire(c, stretch, refuse)
+      ? testFire(c, job, stretch, fire, refuse)
       : step === 'focusHere'
         ? focusHere(c, job, stretch, refuse)
         : aim(c, job, stretch, step, over))
     // Frame and Focus check are over when they stand still again (`aim`)
     if (done.isErr() || step === 'testFire' || step === 'focusHere') over()
-    return done.mapErr((e) => e.withContext(where))
+    return done.mapErr((e) => e.withContext(where)).map(() => undefined)
+  }
+
+  /**
+   * LZ5: the Offset test's reading: where the run started (the tool tip on the mark) and where the
+   * machine stands now (docs/modes/run-laser-calibration.md#the-reference).
+   */
+  async function measure(
+    c: Connection,
+    job: Job,
+    refuse: (message: string, rule: string) => AppResult<never>,
+  ): Promise<AppResult<LaserReading>> {
+    const tip = job.startedAtPosition
+    if (job.laserTest !== 'offset' || tip === undefined)
+      return refuse('only the Offset test measures', 'laserCalibration')
+    const fresh = await c.sender.freshStatus()
+    if (fresh?.state !== 'Idle')
+      return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
+    const [x, y, z] = fresh.mpos
+    const at = job.firedAt
+    const fired = at !== undefined && Math.hypot(at[0] - x, at[1] - y) <= FIRED_HERE_MM
+    return Ok({ tip: [tip[0], tip[1], tip[2]], beam: [x, y, z], fired })
   }
 
   /**
@@ -3504,9 +3558,23 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    */
   async function testFire(
     c: Connection,
-    stretch: LaserStretch,
+    job: Job,
+    own: LaserStretch,
+    fire: LaserFire | undefined,
     refuse: (message: string, rule: string) => AppResult<never>,
   ): Promise<AppResult<void>> {
+    let stretch = own
+    if (fire !== undefined) {
+      // the Offset test's: the window's power, inside the laser's own range
+      const range = job.laser!.settings
+      const s = Math.round(fire.power * range['30'])
+      if (s < Math.max(1, range['31']) || s > range['30'])
+        return refuse(
+          `S${s} is outside the laser's S${range['31']} to S${range['30']}`,
+          'laserRange',
+        )
+      stretch = { ...own, first: { at: [0, 0], s, feed: fire.feed } }
+    }
     const seconds = testFireSeconds(stretch.first!.feed)
     if (!(seconds <= TEST_FIRE.maxSeconds))
       return refuse(
@@ -3547,6 +3615,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       return Err(off.unwrapErr())
     }
     c.sender.feeding(false)
+    job.firedAt = fresh.mpos
     return Ok(undefined)
   }
 
@@ -3726,6 +3795,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
               data: { state: machineState(c), ...(c.job.phase ? { phase: c.job.phase } : {}) },
             },
           )
+        // DF820: the program moves on from here: the next jog counts from a report again
+        c.jogEnd = undefined
         if (wait !== undefined && 'headChange' in wait)
           return continueHead(c, c.job, expect?.powerOff === true, expect?.start === true, recorded)
         // decide on a report taken now: a jog or G10 just acknowledged may still be moving
@@ -3946,9 +4017,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       case 'machine':
         return machine(m.action)
       case 'jobStart':
-        return jobStart(m.jobId, m.program, m.expect, m.laser, m.laserSafety === true)
+        return jobStart(m.jobId, m.program, m.expect, m.laser, m.laserSafety === true, m.laserTest)
       case 'laserStep':
-        return laserStep(m.jobId, m.n, m.step)
+        return laserStep(m.jobId, m.n, m.step, m.fire)
       case 'jobControl':
         return jobControl(m.jobId, m.action, m.expect, m.recorded)
       case 'listPorts': {

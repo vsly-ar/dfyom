@@ -4108,3 +4108,131 @@ p.endNote {
   line-height: var(--lh-sm);
   font-variant-numeric: tabular-nums;
 }
+
+/* DF234 LZ5: the laser tests (LaserTestDialog.tsx; docs/modes/run-laser-calibration.md) */
+.laserTestForm {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
+.laserTestForm > .facts,
+.laserTestForm > .laserFields,
+.laserTestForm > .laserGrid,
+.laserTestForm > .laserLines {
+  justify-self: stretch;
+}
+
+/* a field alone: its container has no width of its own */
+.laserTestForm > .quickCutsCell {
+  inline-size: 9rem;
+}
+
+.laserTestForm[data-laser-result] {
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--border);
+}
+
+.laserFields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-2);
+}
+
+/* the Offset test's steps: the fire's fields and button, then the readings beside their buttons */
+.laserFire {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 9rem)) max-content;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.laserReadings {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.laserReadings > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* the squares as they lie on the piece, with the strokes that count the rows and columns */
+.laserGrid {
+  display: grid;
+  gap: var(--space-1);
+  max-inline-size: 13rem;
+}
+
+.laserCell {
+  aspect-ratio: 1;
+  max-block-size: 3.5rem;
+  inline-size: 100%;
+  padding: 0;
+  border: 1px solid var(--border-control);
+  border-radius: 2px;
+  background: color-mix(in oklab, black var(--burn), var(--vp-mat-plywood-cut));
+  cursor: pointer;
+}
+
+.laserCell[aria-pressed='true'],
+.laserLine[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.laserTicks {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.laserTicks[data-of='row'] {
+  flex-direction: column;
+}
+
+.laserStroke {
+  inline-size: 1px;
+  block-size: 6px;
+  background: var(--text-muted);
+}
+
+.laserTicks[data-of='row'] .laserStroke {
+  inline-size: 6px;
+  block-size: 1px;
+}
+
+.laserLines {
+  display: grid;
+  max-inline-size: 20rem;
+}
+
+.laserLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4rem;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--control-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text);
+  text-align: end;
+  cursor: pointer;
+}
+
+.laserLine:hover {
+  background: var(--bg-hover);
+}
+
+.laserLine > i {
+  block-size: 1px;
+  background: currentColor;
+}

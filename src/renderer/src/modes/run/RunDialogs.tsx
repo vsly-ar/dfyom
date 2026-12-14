@@ -108,6 +108,7 @@ import { useFinalizeAndStart } from './finalize-start'
 import { AllCutOffer, useRunCutMarks } from './CutMarks'
 import { useZeroAtStockCorner } from './sim-zero'
 import { simulationMessages } from '../../messages/simulation'
+import { LaserTestDialog } from './LaserTestDialog'
 import { useStockFollowsZero } from './useStockFollowsZero'
 import { PreflightPlacementRow } from './StockCorner'
 import styles from './Run.module.css'
@@ -144,6 +145,7 @@ export function RunDialogs(): React.JSX.Element {
       <WorkAreaDialog doc={doc} />
       <RepeatabilityDialog doc={doc} />
       <CalibrationDialog doc={doc} />
+      <LaserTestDialog doc={doc} />
       <SurfaceMapDialog doc={doc} />
       <FailureDialog doc={doc} />
       <Announcer doc={doc} />

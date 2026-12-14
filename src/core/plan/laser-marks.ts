@@ -590,7 +590,7 @@ function knownStickout(op: PlanOperationDTO, tool: Tool): number | undefined {
   return tool.stickout.mapOr<number | undefined>(undefined, (q) => q.canonical)
 }
 
-interface Way {
+export interface Way {
   readonly name: string
   readonly laser: Laser
   readonly strokes: readonly (readonly [Vec2, Vec2])[]
@@ -609,7 +609,7 @@ interface Way {
  * Whether the tool, the spindle nose and the laser module pass over the stock and the workholding
  * while the laser is at its focus height (docs/modes/alignment.md#the-way-checks).
  */
-function wayFindings(plan: LoadedPlan, setup: SetupDTO, w: Way): Finding[] {
+export function wayFindings(plan: LoadedPlan, setup: SetupDTO, w: Way): Finding[] {
   const out: Finding[] = []
   const { margin, noseRadius, moduleRadius } = LASER_CLEARANCE
   const at = samples(w.strokes)

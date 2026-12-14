@@ -250,6 +250,12 @@ export function CalibrationPanel({ doc }: { doc: ProjectDoc | undefined }): Reac
             {runMessages.calibration.button}
           </Button>
         ) : null}
+        {/* DF234 LZ5: the laser's offset, focus and material test (run-laser-calibration.md) */}
+        {status.laser === undefined ? null : (
+          <Button disabled={gate !== null} {...described} onClick={() => a.setLaserTestOpen(true)}>
+            {runMessages.laserTest.button}
+          </Button>
+        )}
       </div>
     </TabBody>
   )

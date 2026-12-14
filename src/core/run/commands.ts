@@ -45,6 +45,7 @@ import { SURFACE_DEFAULTS } from './surface-probe'
 import { STILL_STATES } from './grbl/sender'
 import { runCalibrationCheck, runCalibrationStart } from './calibration-job'
 import { runQuickCutCheck, runQuickCutStart } from './quick-cut-job'
+import { LASER_TEST_COMMANDS } from './laser-test-job'
 import { runScratchOutlineCheck } from './scratch-outline-check'
 import { machineOf, runJobCheck, runJobStart } from './job'
 import { machineKeyOf } from './machine-key'
@@ -73,6 +74,8 @@ import {
   WorkAreaSettingSchema,
   type MachineAction,
   LASER_STEPS,
+  LaserFireSchema,
+  LaserReadingSchema,
   type LaserStep,
 } from './host/protocol'
 import { overrideCap, overrideLimits } from './override'
@@ -957,6 +960,7 @@ export const runJobLaser = defineCommand({
       focus: 'Focus check',
       focusHere: 'Focus here',
       testFire: 'Test fire',
+      measure: 'Beam on mark',
       start: 'Start laser',
     })[(a as { step: LaserStep | 'start' }).step],
   machine: true,
@@ -965,8 +969,10 @@ export const runJobLaser = defineCommand({
     jobId: z.string().min(1),
     n: z.number().int(),
     step: z.enum([...LASER_STEPS, 'start']),
+    /** LZ5: the Offset test's own test fire (docs/modes/run-laser-calibration.md#offset). */
+    fire: LaserFireSchema.optional(),
   }),
-  result: Done,
+  result: z.object({ reading: LaserReadingSchema.optional() }),
   async run(_doc, args, ctx) {
     const where = 'run.job.laser'
     const m = machineOf(ctx.services, where)
@@ -978,7 +984,9 @@ export const runJobLaser = defineCommand({
       )
     const run = m.unwrap().laserStep?.bind(m.unwrap())
     if (run === undefined) return fail('run.state', 'no laser steps here', { where })
-    return (await run(jobId, n, step)).map(() => ({}))
+    return (await run(jobId, n, step, args.fire)).map((reading) =>
+      reading === undefined ? {} : { reading },
+    )
   },
 })
 
@@ -2179,6 +2187,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runCalibrationStart,
   runQuickCutCheck,
   runQuickCutStart,
+  ...LASER_TEST_COMMANDS,
   runSettingsWrite,
 ]
 export const RUN_QUERIES: readonly QueryDef[] = [runStatusGet, runSettingsCheck]
@@ -2234,6 +2243,8 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   // DF219: quick cuts need no plan (docs/modes/run-quick-cuts.md)
   runQuickCutCheck,
   runQuickCutStart,
+  // DF234 LZ5: on a scrap piece without a plan (docs/modes/run-laser-calibration.md)
+  ...LASER_TEST_COMMANDS,
   // DF233: settings writes need no plan
   runSettingsWrite,
 ]

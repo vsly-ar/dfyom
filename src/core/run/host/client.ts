@@ -46,6 +46,7 @@ import {
   type HeadMachine,
   type HeadRestorePort,
   type HeadSettings,
+  type LaserTestKind,
   type RunLaser,
 } from '../laser-switch'
 import { HeadKeeper } from './head-keeper'
@@ -110,6 +111,9 @@ import {
   type ConnectedInfo,
   type ConnectTarget,
   type HostStatus,
+  LaserReadingSchema,
+  type LaserFire,
+  type LaserReading,
   type LaserStep,
   type JobControlAction,
   type MachineAction,
@@ -1899,6 +1903,7 @@ export class MachineClient implements MachineService {
       readonly workZero: Vec3
       readonly machineKey: string
       readonly laserSafety?: boolean
+      readonly laserTest?: LaserTestKind
     },
     about?: JobAbout | FileJobAbout,
   ): AsyncAppResult<RunningJob> {
@@ -2052,6 +2057,7 @@ export class MachineClient implements MachineService {
       },
       ...(laser === undefined ? {} : { laser }),
       ...(expect.laserSafety === true ? { laserSafety: true } : {}),
+      ...(expect.laserTest === undefined ? {} : { laserTest: expect.laserTest }),
     })
     this.release(jobId)
     if (r.isErr()) {
@@ -2149,10 +2155,40 @@ export class MachineClient implements MachineService {
   }
 
   /** DF234 LZ4: a step before Start laser (docs/modes/run-laser.md#laser-steps). */
-  async laserStep(jobId: string, n: number, step: LaserStep): AsyncAppResult<void> {
+  async laserStep(
+    jobId: string,
+    n: number,
+    step: LaserStep,
+    fire?: LaserFire,
+  ): AsyncAppResult<LaserReading | undefined> {
     if (this.conn?.state !== 'open') return this.notConnected()
-    const r = await this.request({ type: 'laserStep', requestId: '', jobId, n, step })
-    return r.map(() => undefined)
+    const r = await this.request({
+      type: 'laserStep',
+      requestId: '',
+      jobId,
+      n,
+      step,
+      ...(fire === undefined ? {} : { fire }),
+    })
+    if (step !== 'measure') return r.map(() => undefined)
+    return r.andThen((v) => parseWith(LaserReadingSchema, v, `${WHERE}.laserStep`))
+  }
+
+  /**
+   * DF234 LZ5: the connection's library machine has a newly measured laser or preset: the next
+   * check, run and reconnect go by it (docs/modes/run-laser-calibration.md#who-and-when). Only the
+   * laser is taken: the rest of the copy is what the controller was connected with.
+   */
+  laserMeasured(machine: MachineValuesDTO): void {
+    if (this.conn?.state !== 'open' || this.conn.machine === undefined) return
+    const { laser } = machine
+    if (laser === undefined) return
+    const next = { ...this.conn.machine, laser }
+    this.conn = { ...this.conn, machine: next }
+    this.laser = runLaser(next)
+    if (this.reopen?.profile?.machine !== undefined)
+      this.reopen = { ...this.reopen, profile: { ...this.reopen.profile, machine: next } }
+    this.notify()
   }
 
   /**

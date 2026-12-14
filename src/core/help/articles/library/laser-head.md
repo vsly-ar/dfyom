@@ -39,6 +39,20 @@ DFYOM writes [[grbl-32|$32]], [[grbl-30|$30]] and [[grbl-31|$31]] for the laser 
 
 Before a spindle run the pre-flight reminds you of **Laser power off**. This line and the ticks are left out only when **Own signal measured** is set on the machine.
 
+## Calibration
+
+**Laser…** in Run's Calibration tab measures the laser and finds a power and speed. Do the three tests in this order. Each one starts with the tool tip on the test piece, touching it, with the spindle stopped, and asks for the **Laser safety** list.
+
+1. **Offset**: make a small mark with the tool, or use a witness cross, and leave the tip on its centre. After the switch to the laser, jog until the spot lies on the mark and is sharp. **Test fire** burns a cross of 2 mm, so you see the real beam and not only the pointer. **Beam on mark** takes X and Y, **In focus** takes the height. Enter the [[stickout]] and press **Save**.
+2. **Focus**: nine short lines burn, each at another height. Pick the thinnest. The front line is the longest and the middle one the second longest, so you can count from them.
+3. **Grid**: squares with more power to the right and more speed to the back. Short strokes count the columns and rows. Pick the square that looks right and save it as a preset.
+
+The fields of the grid start at the limits of the laser and the machine. They are no advice for a material.
+
+On **Stock** the plan's stock and workholding are checked. On **Scrap** only the size you enter is checked: look at the clamps yourself.
+
+Closing the dialog while the laser fires stops the run.
+
 ## The module
 
 - **Optical power**: the light that leaves the module. Sellers also quote the much higher electrical input.

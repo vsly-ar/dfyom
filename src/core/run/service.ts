@@ -25,6 +25,8 @@ import {
   type ConnectTarget,
   type MachineAction,
   type TargetKind,
+  type LaserFire,
+  type LaserReading,
   type LaserStep,
 } from './host/protocol'
 
@@ -32,6 +34,7 @@ import { AlignmentStepSchema, type AlignmentStep } from './alignment'
 import { RECONNECT_PHASES } from './host/reconnect'
 import { InterruptionSchema, type RunOrigin } from './interruption'
 import type { MachineValuesDTO } from '../library/machine.dto'
+import type { LaserTestKind } from './laser-switch'
 import type { WorkAreaSetting } from './work-area'
 import type { RunOperation } from './operations'
 import type { OperationFeature } from './places'
@@ -484,6 +487,8 @@ export interface MachineService {
       readonly machineKey: string
       /** DF234 LZ4: the laser safety list was ticked for this run. */
       readonly laserSafety?: boolean
+      /** DF234 LZ5: the program is this calibration test. */
+      readonly laserTest?: LaserTestKind
     },
     about?: JobAbout | FileJobAbout,
   ): AsyncAppResult<RunningJob>
@@ -510,7 +515,14 @@ export interface MachineService {
    * DF234 LZ4: a step before Start laser at head change `n`; resolves when it is done
    * (docs/modes/run-laser.md#laser-steps). Optional: test fakes.
    */
-  laserStep?(jobId: string, n: number, step: LaserStep): AsyncAppResult<void>
+  laserStep?(
+    jobId: string,
+    n: number,
+    step: LaserStep,
+    fire?: LaserFire,
+  ): AsyncAppResult<LaserReading | undefined>
+  /** DF234 LZ5: the connected library machine's laser was measured (tests' fakes: optional). */
+  laserMeasured?(machine: MachineValuesDTO): void
   /**
    * DF234 LZ3: the offered `pendingHeadRestore` written back (`restore`), or forgotten with the
    * controller left as it is (docs/modes/run-laser.md#the-restore). Optional: test fakes.
