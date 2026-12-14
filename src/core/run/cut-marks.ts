@@ -12,10 +12,17 @@
  * Doc: docs/modes/cut-state.md#marking, #implementation-c2,
  * docs/modes/run-operations.md#implementation-ro6
  */
-import { alreadyCutOperations, recutUnits, roughingOwnerOf } from '../design/already-cut'
+import {
+  alreadyCutOperations,
+  cutSkins,
+  recutUnits,
+  roughingOwnerOf,
+  standingSkins,
+} from '../design/already-cut'
 import { topLevelUnits, unitOfOperation } from '../design/disabled'
 import type { PartDTO } from '../design/part.dto'
 import { machiningDTO, ownerPlanOperation } from '../plan/passes/roughing'
+import { skinnedPlanOperation } from '../plan/passes/skin'
 import type { PlanDTO } from '../plan/plan.dto'
 import type { OperationRecord, RecordEntry } from './operation-record'
 import { runPlanHash } from './plan-hash'
@@ -93,20 +100,29 @@ export function carriedFinished(
  * is cut when each of its design operations (a roughing pass follows its owner) is already cut or
  * machined only by finished plan operations, and at least one by this run.
  */
-export function finishedUnits(plan: PlanDTO, finished: readonly string[], live: PartDTO): string[] {
-  return cutUnits(plan, finished, live).map((u) => u.unit)
+export function finishedUnits(
+  plan: PlanDTO,
+  finished: readonly string[],
+  live: PartDTO,
+  skins: readonly string[] = [],
+): string[] {
+  return cutUnits(plan, finished, live, skins).map((u) => u.unit)
 }
 
 /**
  * `finishedUnits` with, per unit, the plan operations of this run that machined it (for the
- * completed (stopped) ones' percentage).
+ * completed (stopped) ones' percentage). `skins`: the profiles whose skin this run cut; a unit
+ * already listed as cut to its skin is cut anew when they are its (docs/modes/onion-skin.md#run).
  */
 function cutUnits(
   plan: PlanDTO,
   finished: readonly string[],
   live: PartDTO,
+  skins: readonly string[] = [],
 ): { unit: string; by: string[] }[] {
   const part = plan.design.part
+  const standing = standingSkins(live)
+  const freed = new Set(skins.filter((d) => standing.has(d)))
   const done = new Set(finished)
   const cut = alreadyCutOperations(part)
   const machinedBy = new Map<string, string[]>()
@@ -120,11 +136,16 @@ function cutUnits(
   const known = new Set(topLevelUnits(live))
   const out: { unit: string; by: string[] }[] = []
   for (const unit of topLevelUnits(part)) {
-    if ((listed.has(unit) && !recut.has(unit)) || !known.has(unit)) continue
+    if (!known.has(unit)) continue
     const ops = part.operations.filter(
       (o) => unitOfOperation(part, o.id) === unit && roughingOwnerOf(o) === undefined,
     )
     if (ops.length === 0) continue
+    if (listed.has(unit) && !recut.has(unit)) {
+      const by = ops.filter((o) => freed.has(o.id)).flatMap((o) => machinedBy.get(o.id) ?? [])
+      if (by.length > 0) out.push({ unit, by })
+      continue
+    }
     const byRun: string[] = []
     const all = ops.every((o) => {
       if (cut.has(o.id)) return true
@@ -198,24 +219,37 @@ function partialUnits(
  * in the program, the run's record and `lastRun.finished`; the operation it roughs counts as
  * finished only when its roughing is too (its clearing cuts only the rest the roughing left), and
  * as completed (stopped) at the lower progress of the two when either stopped above 90 % and the
- * other finished. The `<op>_rough` ids themselves are dropped. `plan` is the stored plan (or its
- * machining view: the same result).
+ * other finished. The `<op>_rough` ids themselves are dropped. So are the skin pass's `<op>_skin`,
+ * which the profile does not wait for: it is cut, down to its skin; `skins` are the profiles whose
+ * skin is cut too, only when the skin's cut finished (a stopped one may still hold the part).
+ * `plan` is the stored plan (or its machining view: the same result).
  * Doc: docs/modes/cut-state.md#roughing-passes-pw8
  */
 export function foldRoughing(
   plan: PlanDTO,
   finished: readonly string[],
   stopped: ReadonlyMap<string, number>,
-): { finished: string[]; stopped: Map<string, number> } {
+): { finished: string[]; stopped: Map<string, number>; skins: string[] } {
+  const byOp = new Map(plan.setups.flatMap((s) => s.operations.map((o) => [o.id, o])))
+  const byDesign = new Map(plan.design.part.operations.map((d) => [d.id, d]))
+  const skins = finished.flatMap((id) =>
+    (byOp.get(skinnedPlanOperation(id) ?? '')?.designOperationIds ?? []).filter((d) => {
+      const x = byDesign.get(d)
+      return x?.kind === 'profile' && x.skin !== undefined && x.roughing !== true
+    }),
+  )
+  const isSkin = (id: string) => skinnedPlanOperation(id) !== undefined
+  finished = finished.filter((id) => !isSkin(id))
+  stopped = new Map([...stopped].filter(([id]) => !isSkin(id)))
   // PW14: a decorative pass's `<op>_<type>` folds the same way (the owner: all its own-tool ops)
   const roughOf = new Map<string, string[]>()
   for (const s of machiningDTO(plan).setups)
     for (const o of s.operations) {
-      const owner = ownerPlanOperation(o.id)
+      const owner = isSkin(o.id) ? undefined : ownerPlanOperation(o.id)
       if (owner !== undefined && s.operations.some((x) => x.id === owner))
         roughOf.set(owner, [...(roughOf.get(owner) ?? []), o.id])
     }
-  if (roughOf.size === 0) return { finished: [...finished], stopped: new Map(stopped) }
+  if (roughOf.size === 0) return { finished: [...finished], stopped: new Map(stopped), skins }
   const roughs = new Set([...roughOf.values()].flat())
   const done = new Set(finished)
   const progress = (id: string) => (done.has(id) ? 1 : stopped.get(id))
@@ -231,7 +265,7 @@ export function foldRoughing(
     const ps = all.map(progress)
     if (ps.every((x) => x !== undefined)) outStopped.set(owner, Math.min(...ps))
   }
-  return { finished: outFinished, stopped: outStopped }
+  return { finished: outFinished, stopped: outStopped, skins }
 }
 
 /** Why a run marks nothing (Run's notice says it where it helps). */
@@ -240,7 +274,13 @@ export type NoMarkReason = 'notReal' | 'notPlan' | 'changed' | 'nothing' | 'resu
 /** What Run does with the design marks after run `lastRun` (docs/modes/cut-state.md#marking). */
 export type RunCutMarks =
   /** A real `done` run of an unchanged program: mark at once, with Undo. */
-  | { readonly kind: 'mark'; readonly planId: string; readonly units: readonly string[] }
+  | {
+      readonly kind: 'mark'
+      readonly planId: string
+      readonly units: readonly string[]
+      /** The skinned profiles whose skin the run cut too (docs/modes/onion-skin.md#run). */
+      readonly skins?: readonly string[]
+    }
   /**
    * A stopped, failed or interrupted run, no resume pending: offer the finished operations
    * (`units`, ticked) and the completed (stopped) ones (`partial`, not ticked; DF226 RO6, OQ8).
@@ -250,6 +290,7 @@ export type RunCutMarks =
       readonly planId: string
       readonly units: readonly string[]
       readonly partial?: readonly PartialUnit[]
+      readonly skins?: readonly string[]
       /**
        * Hardening DF248: a real `done` run whose project does not mark by itself (Project
        * settings › Mark as cut after a run, off by default): the run end offers "Mark cut".
@@ -286,34 +327,50 @@ export function runCutMarks(
   if (lastRun.outcome !== 'done' && lastRun.interruption !== undefined)
     return { kind: 'none', reason: 'resumePending' }
   // PW8: a rough pass's `<op>_rough` counts toward the operation it roughs
-  const { finished, stopped } = foldRoughing(
+  const { finished, stopped, skins } = foldRoughing(
     plan,
     lastRun.finished ?? [],
     completedStoppedOperations(lastRun, record),
   )
-  const units = finishedUnits(plan, finished, live)
+  const units = finishedUnits(plan, finished, live, skins)
+  const freed = skins.length === 0 ? {} : { skins }
   const partial = partialUnits(plan, finished, stopped, live)
   if (units.length === 0 && partial.length === 0) return { kind: 'none', reason: 'nothing' }
   if (lastRun.outcome === 'done' && partial.length === 0)
     return autoMark
-      ? { kind: 'mark', planId: plan.id, units }
-      : { kind: 'offer', planId: plan.id, units, done: true }
-  return { kind: 'offer', planId: plan.id, units, ...(partial.length === 0 ? {} : { partial }) }
+      ? { kind: 'mark', planId: plan.id, units, ...freed }
+      : { kind: 'offer', planId: plan.id, units, ...freed, done: true }
+  return {
+    kind: 'offer',
+    planId: plan.id,
+    units,
+    ...freed,
+    ...(partial.length === 0 ? {} : { partial }),
+  }
 }
 
 /**
  * The `design.part.update` arguments that mark `units` (a run's, `runCutMarks`) on `live`: the
  * list with the new ones added, and the listed ones (recut units, C4) as `recut` so the run marks
- * them anew. Doc: docs/modes/cut-state.md#cutting-only-the-difference-c4
+ * them anew. `skins`: the profiles whose skin the run cut too, added to those known to be cut
+ * (`skinsCut`); without skins in the design the argument is left out.
+ * Doc: docs/modes/cut-state.md#cutting-only-the-difference-c4
  */
 export function runMarkUpdate(
   live: PartDTO,
   units: readonly string[],
-): { alreadyCut: string[]; recut?: string[] } {
+  skins: readonly string[] = [],
+): { alreadyCut: string[]; recut?: string[]; skinsCut?: string[] } {
   const list = live.alreadyCut ?? []
   const recut = units.filter((u) => list.includes(u))
+  const skinned = live.operations.some((o) => o.kind === 'profile' && o.skin !== undefined)
+  // a unit cut again after an edit is not in `cutSkins`: it stands at its skin until the run cut it
+  const marked = new Set(units)
+  const ran = skins.filter((d) => marked.has(unitOfOperation(live, d)))
+  const skinsCut = [...new Set([...cutSkins(live), ...ran])]
   return {
     alreadyCut: [...list, ...units.filter((u) => !list.includes(u))],
     ...(recut.length === 0 ? {} : { recut }),
+    ...(skinned ? { skinsCut } : {}),
   }
 }

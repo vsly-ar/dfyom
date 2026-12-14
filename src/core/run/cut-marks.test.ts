@@ -341,16 +341,23 @@ describe('completed (stopped) in the offer (DF226 RO6, OQ8)', () => {
     expect(foldRoughing(p, [rough, pocket], new Map())).toEqual({
       finished: [pocket],
       stopped: new Map(),
+      skins: [],
     })
-    expect(foldRoughing(p, [pocket], new Map())).toEqual({ finished: [], stopped: new Map() })
+    expect(foldRoughing(p, [pocket], new Map())).toEqual({
+      finished: [],
+      stopped: new Map(),
+      skins: [],
+    })
     expect(foldRoughing(p, [rough], new Map([[pocket, 0.95]]))).toEqual({
       finished: [],
       stopped: new Map([[pocket, 0.95]]),
+      skins: [],
     })
     // the machining view as the plan reads the same
     expect(foldRoughing(machiningDTO(p), [pocket], new Map([[rough, 0.93]]))).toEqual({
       finished: [],
       stopped: new Map([[pocket, 0.93]]),
+      skins: [],
     })
   })
 })
