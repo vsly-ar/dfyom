@@ -219,12 +219,16 @@ test('DF234 LZ4: a laser witness mark: planned, milled, switched, aimed, marked,
   const ready = step('Start laser')
   await expect(ready).toBeEnabled({ timeout: 60_000 })
   await expect(badge).toBeVisible()
-  await step('Frame').click()
-  await expect(ready).toBeDisabled()
-  await expect(ready).toBeEnabled({ timeout: 60_000 })
-  await step('Focus check').click()
-  await expect(ready).toBeDisabled()
-  await expect(ready).toBeEnabled({ timeout: 60_000 })
+  // real time while a step is watched: at 10x it is over before a slow machine looks (DF816)
+  const watched = async (name: string): Promise<void> => {
+    await call(page, 'run.timeScale.set', { scale: 1 })
+    await step(name).click()
+    await expect(ready).toBeDisabled()
+    await call(page, 'run.timeScale.set', { scale: 10 })
+    await expect(ready).toBeEnabled({ timeout: 60_000 })
+  }
+  await watched('Frame')
+  await watched('Focus check')
   // the spot of the first stroke: the spindle beside it by the laser's offset
   const at = (await status()).wpos
   expect(at[2]).toBeCloseTo(45 - 30, 2)
