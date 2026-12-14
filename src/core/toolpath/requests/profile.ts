@@ -11,7 +11,7 @@ import {
   type StockGeometry,
 } from '../../geometry/model'
 import { profileChain } from '../../geometry/outline'
-import { resolveProfileTabs } from '../../geometry/tab-hold'
+import { resolveProfileTabs, tabOutline } from '../../geometry/tab-hold'
 import type { DerivedPass, PassOfType } from '../../plan/passes/model'
 import type { RegionProfileOperation } from '../region-profile'
 import type { GeneratorRequest } from '../request'
@@ -46,6 +46,8 @@ export function regionProfileOperation(
 ): RegionProfileOperation {
   const { chain, closed } = profileChain(op)
   const through = op.depth === undefined
+  const tabbed = closed && through
+  const relieved = tabbed && op.relief !== undefined && op.relief.corners.length > 0
   return {
     chain,
     closed,
@@ -56,7 +58,8 @@ export function regionProfileOperation(
     depth: op.depth ?? op.throughDepth ?? stock.thickness,
     through,
     tabs: {
-      positions: closed && through ? [...resolveProfileTabs(op, stock).centres] : [],
+      positions: tabbed ? [...resolveProfileTabs(op, stock).centres] : [],
+      ...(relieved ? { bands: tabOutline(op, stock) } : {}),
       width: op.tabs.width,
       thickness: op.tabs.thickness,
     },

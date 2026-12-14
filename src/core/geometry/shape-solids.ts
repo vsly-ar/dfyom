@@ -24,7 +24,7 @@ import {
   type Vec3,
 } from './model'
 import { pocketRegion, profileChain, shapeOutline, type Outline } from './outline'
-import { tabStretches } from './tab-hold'
+import { tabOutline, tabStretches, type TabOutline } from './tab-hold'
 import {
   chordCount,
   flattenLoop,
@@ -209,8 +209,9 @@ export function shapeProfile(
     const stretches = [...tabStretches(op, stock)].sort((a, b) => a.from - b.from)
     const slots = stretches.length > 0 ? tabSlots(op, chain, port) : undefined
     if (slots?.isErr()) return Err(slots.unwrapErr())
+    const outline = tabOutline(op, stock)
     for (const [i, stretch] of stretches.entries()) {
-      const tab = shapeTab(op, chain, stretch, i, T, table, slots!.unwrap(), ctx)
+      const tab = shapeTab(op, outline, stretch, i, T, table, slots!.unwrap(), ctx)
       if (tab.isErr()) return Err(tab.unwrapErr().withContext('tab', { index: i }))
       retained.push({ mesh: tab.unwrap().band, at: ORIGIN })
       nominal.push({
@@ -348,7 +349,7 @@ const TAB_CLIP_MARGIN = 1e-3
 
 function shapeTab(
   op: Profile,
-  loop: Loop,
+  { chain: loop, into }: Pick<TabOutline, 'chain' | 'into'>,
   stretch: { readonly from: number; readonly to: number },
   index: number,
   T: number,
@@ -357,7 +358,10 @@ function shapeTab(
   ctx: ShapeSolidsContext,
 ): AppResult<{ band: LabelledMesh; nominal: LabelledMesh }> {
   const port = ctx.region2d
-  const [lo, hi] = slotOffsets(op).grown
+  const across = slotOffsets(op).grown
+  // the part is on the loop's left: past `hi` for an outside profile, past `lo` for an inside one
+  const lo = across[0] - (op.side === 'inside' ? into : 0)
+  const hi = across[1] + (op.side === 'outside' ? into : 0)
   const p0 = chainPointAt(loop, stretch.from, true)
   const p1 = chainPointAt(loop, stretch.to, true)
   if (p0.isErr()) return Err(p0.unwrapErr())

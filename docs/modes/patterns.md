@@ -90,6 +90,10 @@ cnc-code's layers (a fine lace standing on a coarse grid) become two features (Q
 - **One width for all cells.** cnc-code's per-pattern width shares (half-width on small holes) existed because its patterns were code. With user shapes, two widths means two patterns.
 - **Solid cost**, from the spike ([S7 § Cost](../research/2026-11-25-spike-s7-edge-chamfers.md#cost)): the loft costs ≈ 15–30 ms per 1 000 edge elements. Cells are disjoint loops, so the loft is built and **checked per loop**. Bevels of neighbouring cells that meet over a thin web make overlapping lofts, unioned in the kernel, not a topology change. This keeps the fast path where a whole-region check would send every cell to the sweep-union fallback, which grows superlinearly (1 000 elements ≈ 3.4 s). E1's check must run per loop before patterns ship ([P3](#slices)). S8 confirmed it: with bevels meeting over a 2 mm web the whole-region check sent 103 cells to the fallback (16 s, one step); per loop every cell lofted and the evaluation took 0.47 s. Checking per group of cells is not enough (a group of 50 neighbours falls back together). Per-cell meshes still cost ≈ 6–8 ms per cell; P3 puts the non-meeting loops in one mesh ([S8 § Recommendations](../research/2026-11-25-spike-s8-patterns.md#recommendations)). The fallback stays for a single cell whose own offset changes topology (a notch shorter than the width).
 
+### Corner reliefs
+
+A pattern takes `reliefs` for every cell ([corner-reliefs.md](corner-reliefs.md#patterns)).
+
 ## DFM
 
 | Code                  | When                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Kind    |

@@ -19,6 +19,7 @@ import {
   type Vec2,
   type Vec3,
 } from '../geometry/model'
+import { withoutReliefs } from '../geometry/relief'
 import { toGeometryInput } from './geometry-input'
 import { grooveWidth, lineMaxDepth } from '../geometry/line'
 import { wallBounds, wallChamferDepth } from '../geometry/wall-chamfer'
@@ -80,7 +81,8 @@ function outline(g: OperationGeometry, stock: StockGeometry): Bounds2 {
     }
     case 'pocket':
     case 'profile':
-      return shapeBounds(g.shape)
+      // where the user put it: without corner reliefs
+      return shapeBounds(withoutReliefs(g).shape)
     case 'line': {
       // every path's bounds, grown by half the groove's widest width
       const half = grooveWidth(g.cutter, lineMaxDepth(g)) / 2

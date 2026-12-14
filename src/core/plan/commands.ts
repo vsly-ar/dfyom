@@ -22,7 +22,12 @@ import {
 } from '../commands/define'
 import type { PlanApply } from '../commands/apply'
 import { listedAs } from '../commands/json-schema'
-import { OPERATION_UPDATE_ARGS, updateOperation, writeOperationList } from '../design/commands'
+import {
+  OPERATION_UPDATE_ARGS,
+  RELIEFS_LISTED,
+  updateOperation,
+  writeOperationList,
+} from '../design/commands'
 import { standingSkins } from '../design/already-cut'
 import { checkDisabledList } from '../design/disabled'
 import { fieldContext, partFromDTO } from '../design/operation'
@@ -689,6 +694,7 @@ const designOperationUpdate = defineCommand({
     shape: listedAs('object', 'design.pocket.add shape'),
     anchor: listedAs('object', 'design.pocket.add anchor'),
     region: listedAs('object', 'design.facing.add region'),
+    reliefs: RELIEFS_LISTED.other,
   },
   result: Empty,
   run(draft, rawArgs, ctx) {

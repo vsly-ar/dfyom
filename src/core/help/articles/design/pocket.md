@@ -22,7 +22,7 @@ A pocket deeper than about 4 × its narrowest size needs a long tool and is slow
 
 ## Corners
 
-A rotating cutter cannot make a sharp inside corner: the corner radius is at least the tool's radius. **Corner radius** sets it; **Round** makes it half the narrowest side, so the ends are fully round and follow size changes. A larger radius lets a larger, faster tool cut the pocket.
+A rotating cutter cannot make a sharp inside corner: the corner radius is at least the tool's radius. **Corner radius** sets it; **Round** makes it half the narrowest side, so the ends are fully round and follow size changes. A larger radius lets a larger, faster tool cut the pocket. **Relief** cuts past sharp corners with a [[corner-relief|dogbone or T-bone]], so a square-cornered part fits.
 
 Typical: 3 mm (a 6 mm end mill) · 1.6 mm (1/8″).
 

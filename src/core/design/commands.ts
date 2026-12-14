@@ -128,6 +128,10 @@ import { mapFeatureIssues, settleFeatures } from './feature-sync'
 import { dropRemovedTargets, followEdgeBreaks } from './edge-break-follow'
 import { derivedLength } from './hole'
 import { placedOperation, PlacedSchema } from './placed'
+import { insideCorners, RELIEF_KINDS, RELIEF_WALLS } from '../geometry/relief'
+import type { Reliefs } from './reliefs'
+import { plannedDiameter } from '../plan/relief-tools'
+import type { PlanDTO } from '../plan/plan.dto'
 import { AdjustedSchema, ROUND, settleRound, type Adjusted, type RoundPrev } from './round'
 
 /** The largest placement scale (as the record schema's, part.dto.ts). */
@@ -195,6 +199,60 @@ const SkinArg = z.object({
   pause: z.boolean().optional(),
 })
 
+// docs/modes/corner-reliefs.md#agent-api
+const CornerArg = z.number().int().nonnegative()
+export const ReliefsArg = z.strictObject({
+  kind: z.enum(RELIEF_KINDS).optional(),
+  corners: z.union([z.literal('all'), z.array(CornerArg)]).optional(),
+  tboneWall: z.enum(RELIEF_WALLS).optional(),
+  cornerWalls: z
+    .array(z.strictObject({ corner: CornerArg, wall: z.enum(RELIEF_WALLS) }))
+    .optional(),
+  clearance: Src.optional(),
+})
+/** `reliefs` in tools/list: in words on the pocket's add, by its name alone on every other tool. */
+export const RELIEFS_LISTED = {
+  add: z
+    .unknown()
+    .describe(
+      '{kind: dogbone|tbone, corners: all|[i], tboneWall: longer|shorter|a|b, clearance}; null = off',
+    ),
+  other: z.unknown(),
+}
+/** Corner reliefs from their arg (null: off; absent: `prev`); a value not given keeps the old. */
+export function reliefsOfArg(
+  a: z.output<typeof ReliefsArg> | null | undefined,
+  prev: Reliefs | undefined,
+  f: Fields,
+): { reliefs?: Reliefs } {
+  if (a === null || (a === undefined && prev === undefined)) return {}
+  if (a === undefined) return { reliefs: prev! }
+  const corners =
+    a.corners === undefined
+      ? prev?.corners
+      : a.corners === 'all'
+        ? undefined
+        : [...new Set(a.corners)].sort((x, y) => x - y)
+  const walls = a.cornerWalls ?? prev?.cornerWalls ?? []
+  return {
+    reliefs: {
+      kind: a.kind ?? prev?.kind ?? 'dogbone',
+      ...(corners === undefined ? {} : { corners }),
+      tboneWall: a.tboneWall ?? prev?.tboneWall ?? 'longer',
+      ...(walls.length === 0 ? {} : { cornerWalls: walls }),
+      clearance: f.pick(
+        'reliefs.clearance',
+        'length',
+        a.clearance,
+        prev?.clearance,
+        'reliefClearance',
+      ),
+      ...(prev?.toolRadius === undefined ? {} : { toolRadius: prev.toolRadius }),
+      ...(prev?.radiusOf === undefined ? {} : { radiusOf: prev.radiusOf }),
+    },
+  }
+}
+
 // DF145: the part of the face (docs/modes/design.md#facing-region-hardening-df145)
 const FacingRegionArg = z.union([
   z.object({ band: z.object({ edge: z.enum(BAND_EDGES), width: Src }) }),
@@ -224,6 +282,7 @@ const pocketParams = {
   // DF116: user-settable through (docs/modes/design.md#pocket)
   through: z.boolean().optional().describe('Cut through; depth kept, unused'),
   slope: SlopeArg,
+  reliefs: ReliefsArg.nullable().optional(),
 }
 const drillingParams = {
   on: OnArg.optional(),
@@ -252,6 +311,7 @@ const profileParams = {
     .describe(
       'Onion skin instead of tabs (through only), default 0.3 mm; pass (default): cut it last in the setup, after a pause (default); null = tabs',
     ),
+  reliefs: ReliefsArg.nullable().optional(),
 }
 
 /** A Line's paths and depth (engraved-patterns.md § Agent API, budget ≈ 1.4 K with update). */
@@ -1110,9 +1170,11 @@ const pocketSpec: KindSpec<typeof pocketParams, Extract<Operation, { kind: 'pock
   kind: 'pocket',
   params: pocketParams,
   required: ['shape', 'depth'],
+  addListed: { reliefs: RELIEFS_LISTED.add },
   updateListed: {
     shape: listedAs('object', 'design.pocket.add shape'),
     anchor: ANCHOR_LISTED,
+    reliefs: RELIEFS_LISTED.other,
   },
   build: (a, prev, { f, id, name, ops }) => {
     return {
@@ -1127,6 +1189,7 @@ const pocketSpec: KindSpec<typeof pocketParams, Extract<Operation, { kind: 'pock
       // DF116: through (P4's through pocket, settable on any pocket)
       ...((a.through ?? prev?.through) === true ? { through: true } : {}),
       ...slopeOf(a.slope, prev?.slope),
+      ...reliefsOfArg(a.reliefs, prev?.reliefs, f),
     }
   },
 }
@@ -1195,10 +1258,12 @@ const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'pr
   // the same shape union as the pocket's (≈ 0.8 K of tools/list): sketched
   addListed: {
     shape: listedAs('object', 'design.pocket.add shape'),
+    reliefs: RELIEFS_LISTED.other,
   },
   updateListed: {
     shape: listedAs('object', 'design.pocket.add shape'),
     anchor: ANCHOR_LISTED,
+    reliefs: RELIEFS_LISTED.other,
   },
   build: (a, prev, { f, id, name }) => {
     const shape = f.placedShape(a.shape, a.anchor, prev?.shape)
@@ -1237,6 +1302,7 @@ const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'pr
               : Some(a.tabs.positions.map((p, i) => f.q(`tabs.positions.${i}`, 'length', p))),
       },
       ...skinOf(a.skin, prev?.skin, f),
+      ...reliefsOfArg(a.reliefs, prev?.reliefs, f),
     }
   },
 }
@@ -1991,6 +2057,7 @@ const partUpdate = defineCommand({
       // C2: who marked each id and when; a run mark keeps the geometry as the run cut it (the
       // plan's design copy), so a later edit warns (cut-state.md#editing-an-already-cut-operation)
       let runPart: PartDTO | undefined
+      let runPlan: PlanDTO | undefined
       if (args.cutByRun !== undefined) {
         const plan = draft.plans[args.cutByRun]
         if (plan === undefined || plan.design.part.id !== args.partId)
@@ -2005,7 +2072,8 @@ const partUpdate = defineCommand({
             ],
             where,
           )
-        runPart = baseOf(plan.design.part)
+        runPlan = baseOf(plan)
+        runPart = runPlan.design.part
       }
       // C4: recut units the run cut again take a new run mark (cut-state.md#cutting-only-the-difference-c4)
       const marks = cutMarksFor(
@@ -2015,6 +2083,7 @@ const partUpdate = defineCommand({
         new Date(ctx.clock.now()).toISOString(),
         args.recut ?? [],
         args.skinsCut,
+        (id) => (runPlan === undefined ? undefined : plannedDiameter(runPlan, id)),
       )
       if (list.length === 0) delete target.alreadyCut
       else if (!deepEqual(target.alreadyCut, list)) target.alreadyCut = list
@@ -2358,6 +2427,48 @@ const partGet = defineQuery({
   },
 })
 
+/**
+ * The sharp inside corners of every operation with corner reliefs, relieved or not, for agents to
+ * pick from; none when the part does not resolve (its own errors say why).
+ */
+function relievedCorners(
+  doc: ProjectDoc,
+  part: PartDTO,
+  region2d: Region2dPort | undefined,
+): z.output<typeof RelievedCorner>[] {
+  if (!part.operations.some((o) => (o.kind === 'pocket' || o.kind === 'profile') && o.reliefs))
+    return []
+  const loaded = loadEnabledPart(doc, part.id, 'design.operation.list')
+  if (loaded.isErr()) return []
+  const l = loaded.unwrap()
+  const input = toGeometryInput(l.part, l.stock, region2d, l.snapshots)
+  if (input.isErr()) return []
+  return input.unwrap().operations.flatMap((g) =>
+    (g.kind === 'pocket' || g.kind === 'profile') && g.relief !== undefined
+      ? insideCorners(g).map((c) => {
+          const r = g.relief!.corners.find((x) => x.index === c.index)
+          return {
+            operation: g.id,
+            index: c.index,
+            at: [to3(c.at[0]), to3(c.at[1])] as [number, number],
+            ...(r === undefined ? {} : { kind: g.relief!.kind }),
+            ...(r?.wall === undefined ? {} : { wall: r.wall }),
+          }
+        })
+      : [],
+  )
+}
+
+const to3 = (v: number): number => Number(v.toFixed(3))
+
+const RelievedCorner = z.object({
+  operation: z.string(),
+  index: z.number(),
+  at: z.tuple([z.number(), z.number()]),
+  kind: z.enum(RELIEF_KINDS).optional(),
+  wall: z.enum(['a', 'b']).optional(),
+})
+
 const operationList = defineQuery({
   name: 'design.operation.list',
   summary: 'List the operations of a part in design order.',
@@ -2368,13 +2479,24 @@ const operationList = defineQuery({
       .array(z.string())
       .optional()
       .describe('Off: switched off or depending on a switched-off item (DF106); absent = none'),
+    reliefs: z
+      .array(RelievedCorner)
+      .optional()
+      .describe(
+        'The inside corners of operations with corner reliefs (index for corners, [u, v] on the face in mm); no kind = not relieved',
+      ),
   }),
-  run(doc, args) {
+  run(doc, args, ctx) {
     const part = Object.hasOwn(doc.parts, args.partId) ? doc.parts[args.partId] : undefined
     if (part === undefined) return unknownPart(args.partId, 'design.operation.list')
     const state = disabledState(part)
     const off = [...state.features, ...state.operations]
-    return Ok({ operations: part.operations, ...(off.length === 0 ? {} : { disabled: off }) })
+    const reliefs = relievedCorners(doc, part, ctx.services.region2d)
+    return Ok({
+      operations: part.operations,
+      ...(off.length === 0 ? {} : { disabled: off }),
+      ...(reliefs.length === 0 ? {} : { reliefs }),
+    })
   },
 })
 

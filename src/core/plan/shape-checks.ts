@@ -11,6 +11,8 @@
  */
 import { isGeneralShape, type Operation, type Part } from '../design/operation'
 import { placeShape } from '../design/placement'
+import { relieved, relievesCorners } from '../design/relief-tools'
+import { Ok } from '../../shared/result'
 import type { Region2dPort } from '../geometry/2d/port'
 import { localStock, type Direction } from '../geometry/face'
 import type { OperationGeometry, StockGeometry, Vec2 } from '../geometry/model'
@@ -49,17 +51,19 @@ export function generalShapeMeasure(
   face?: Pick<StockGeometry, 'length' | 'width'>,
 ): { readonly measure: ShapeMeasure; readonly centre: Vec2 } | undefined {
   if (op.kind !== 'pocket' && op.kind !== 'profile') return undefined
-  if (!isGeneralShape(op.shape)) return undefined
+  // a sharp rectangle with corner reliefs is measured as they leave it
+  const reliefs = relievesCorners(op)
+  if (!isGeneralShape(op.shape) && !reliefs) return undefined
   if (op.kind === 'profile' && op.side === 'on') return undefined
   const placed = placeShape(port, op.shape, part.shapes)
   if (placed.isErr()) return undefined
-  const { outline, centre } = placed.unwrap()
+  const { outline: bare, centre } = placed.unwrap()
   const shape = {
     center: centre,
     contour:
-      outline.kind === 'region'
-        ? ({ kind: 'region', region: outline.region } as const)
-        : ({ kind: 'path', path: outline.path } as const),
+      bare.kind === 'region'
+        ? ({ kind: 'region', region: bare.region } as const)
+        : ({ kind: 'path', path: bare.path } as const),
   }
   // only the fields the measure reads (kind, side, shape)
   const geometry: OperationGeometry =
@@ -73,7 +77,9 @@ export function generalShapeMeasure(
           slotWidth: op.slotWidth.canonical,
           tabs: { count: 0, width: 0, thickness: 0 },
         }
-  const measure = shapeMeasure(port, geometry, face)
+  const outline = relieved(op, shape, () => Ok(port), undefined)
+  if (outline.isErr()) return undefined
+  const measure = shapeMeasure(port, { ...geometry, ...outline.unwrap() }, face)
   return measure === undefined ? undefined : { measure, centre }
 }
 
@@ -132,7 +138,11 @@ export function shapeToolFindings(i: ShapeCheckInput, port: Region2dPort): Shape
       face === undefined
         ? m.smallestCornerRadius
         : smallestWallCorner(m, placed.centre, face, R, waste)
-    if ('shape' in op && op.shape.kind === 'named' && corner < R - CORNER_TOLERANCE) {
+    if (
+      'shape' in op &&
+      (op.shape.kind === 'named' || relievesCorners(op)) &&
+      corner < R - CORNER_TOLERANCE
+    ) {
       out.push({
         severity: 'warning',
         field: 'tool',

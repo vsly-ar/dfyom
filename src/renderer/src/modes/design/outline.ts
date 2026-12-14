@@ -53,7 +53,10 @@ export interface ShapeContext {
 }
 
 /** The points of an element chain (each element's start, then the arcs sampled), without its end. */
-function chainPoints(elements: readonly Element[], at: (u: number, v: number) => Vec3): Vec3[] {
+export function chainPoints(
+  elements: readonly Element[],
+  at: (u: number, v: number) => Vec3,
+): Vec3[] {
   const out: Vec3[] = []
   for (const e of elements) {
     out.push(at(e.a[0], e.a[1]))

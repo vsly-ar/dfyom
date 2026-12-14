@@ -10,4 +10,6 @@ A round tool leaves its radius in every inside corner. A T-bone runs the tool a 
 
 ## In DFYOM
 
+A [[pocket]] and an Inside or Outside [[profile]] can have T-bones or dogbones at their inside corners: **Relief** in the Corners group ([[corner-relief]]).
+
 A [[finger-joint|finger joint]] on a [[split-line|split line]] is T-boned for the outline tool: the read-out says "T-bones for the Ø6 mm outline tool", so the fingers go fully into their slots.

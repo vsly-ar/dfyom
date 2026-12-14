@@ -11,7 +11,7 @@ import { z } from 'zod'
 import { None, Some, type Option } from '../../../shared/result'
 import type { Quantity } from '../../quantity/quantity'
 import { listedAs } from '../../commands/json-schema'
-import { PointArg, Src } from '../commands'
+import { PointArg, ReliefsArg, RELIEFS_LISTED, reliefsOfArg, Src } from '../commands'
 import { featureKindCommands, type FeatureCommandSpec } from '../feature-commands'
 import { DEFAULTS } from '../operation'
 import { PATTERN_LATTICES, POLYGON_ACROSS, ShapeIdSchema } from '../shape.dto'
@@ -96,6 +96,8 @@ const params = {
     .describe(
       'Edge chamfer round each cell; default 0.5 mm, 90°, top (bottom: through); null = none',
     ),
+  // every cell's corners, so no single ones (docs/modes/corner-reliefs.md#patterns)
+  reliefs: ReliefsArg.omit({ corners: true, cornerWalls: true }).nullable(),
   fold: z
     .string()
     .nullable()
@@ -112,6 +114,7 @@ const spec: FeatureCommandSpec<typeof params, Pattern> = {
   // the heatsink recipe (pattern-presets.md § Agent API, Q210: no preset argument)
   addSummary:
     'Add a pattern feature and its operations at the end of the part. Heatsink fins: rectangle cell (length = face, width = slot, rotation 90°), square lattice, gap = fin, margin [wall, 0]; pins: pin cell (square/circle), square or staggered lattice, gap = channel, margin 0, invert; radial fins: slot cell, radial, radius = mid-slot.',
+  addParams: { reliefs: RELIEFS_LISTED.other },
   // listed as sketches: the full args are add's (tools/list budget, P2)
   updateParams: {
     cell: listedAs('object', 'design.pattern.add cell'),
@@ -119,6 +122,7 @@ const spec: FeatureCommandSpec<typeof params, Pattern> = {
     origin: z.unknown().describe('As design.pattern.add origin'),
     boundary: z.unknown().describe('As design.pattern.add boundary'),
     chamfer: z.unknown().describe('As design.pattern.add chamfer'),
+    reliefs: RELIEFS_LISTED.other,
   },
   /** Fields not given keep their previous value (add: the patterns.md defaults). */
   build(a: Args, prev, { f, id, name, on }): Pattern {
@@ -265,6 +269,7 @@ const spec: FeatureCommandSpec<typeof params, Pattern> = {
       depth: f.pick('depth', 'length', a.depth, prev?.depth, 'patternDepth'),
       through: a.through ?? prev?.through ?? false,
       chamfer: chamfer(),
+      ...reliefsOfArg(a.reliefs, prev?.reliefs, f),
       // DF274: one plane for now (stored as a list)
       fold: a.fold === undefined ? (prev?.fold ?? []) : a.fold === null ? [] : [a.fold],
     }

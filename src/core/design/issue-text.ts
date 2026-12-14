@@ -20,6 +20,8 @@ const WORDS: Readonly<Record<string, string>> = {
   'tabs.positions': 'tab positions',
   skin: 'onion skin',
   'skin.thickness': 'skin thickness',
+  reliefs: 'corner reliefs',
+  'reliefs.clearance': 'relief clearance',
 }
 
 /** `slotWidth` → "slot width". */

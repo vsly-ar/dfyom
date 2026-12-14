@@ -38,6 +38,12 @@ import { rectangleCorners, rectangleWallCorner } from './open-sides'
 import { FIT_SLACK, smallestWallCorner, type ShapeMeasure } from './shape-measure'
 import type { FaceWaste } from './waste'
 
+/** `m` without its sharp corners. */
+const withoutSharp = (m: ShapeMeasure): ShapeMeasure => ({
+  ...m,
+  corners: m.corners.filter((c) => c.radius > EPSILON),
+})
+
 /** Sizes compare within this (mm), as the DFM tool rules (`TOOL_MATCH_TOLERANCE` in dfm.ts). */
 const TOL = 0.01
 
@@ -225,7 +231,10 @@ export function toolFit(
   // corners whose leftover lies beyond the stock do not count (DF53)
   const shapeCorner = (m: ShapeMeasure): ToolUnfit | undefined => {
     if (!('shape' in op)) return undefined
-    const r = smallestWallCorner(m, op.shape.center, stock, dc / 2, waste)
+    // with corner reliefs a sharp corner left out keeps the tool's radius, as the user chose: it
+    // only warns (docs/modes/corner-reliefs.md#checks-dfm)
+    const of = 'relief' in op && op.relief !== undefined ? withoutSharp(m) : m
+    const r = smallestWallCorner(of, op.shape.center, stock, dc / 2, waste)
     return Number.isFinite(r) ? corner(r) : undefined
   }
   let unfit: ToolUnfit | undefined
@@ -278,21 +287,21 @@ export function toolFit(
       // smallest inside corner, from the 2D layer
       else
         unfit =
-          c.kind === 'rectangle' || c.kind === 'circle'
-            ? (wider(2 * inradius(c), 'pocket at its narrowest', 'pocket') ??
-              // a corner on or beyond the stock edge is open (DF61 follow-up)
-              (c.kind === 'rectangle' && rectangleWallCorner(op.shape.center, c, stock, onPart)
-                ? corner(c.cornerRadius)
-                : undefined))
-            : measure === undefined
-              ? undefined
-              : measure.fits(dc / 2 - FIT_SLACK)
-                ? shapeCorner(measure)
-                : wider(
-                    Math.min(measure.narrowest(), dc - 2 * TOL),
-                    'pocket at its narrowest',
-                    'pocket',
-                  )
+          measure !== undefined
+            ? measure.fits(dc / 2 - FIT_SLACK)
+              ? shapeCorner(measure)
+              : wider(
+                  Math.min(measure.narrowest(), dc - 2 * TOL),
+                  'pocket at its narrowest',
+                  'pocket',
+                )
+            : c.kind === 'rectangle' || c.kind === 'circle'
+              ? (wider(2 * inradius(c), 'pocket at its narrowest', 'pocket') ??
+                // a corner on or beyond the stock edge is open (DF61 follow-up)
+                (c.kind === 'rectangle' && rectangleWallCorner(op.shape.center, c, stock, onPart)
+                  ? corner(c.cornerRadius)
+                  : undefined))
+              : undefined
       if (unfit !== undefined) return unfit
       const f = op.floorRadius
       const re = tool.type === 'bullNoseEndMill' ? (tool.cornerRadius ?? 0) : 0

@@ -7,6 +7,7 @@
  * issues `keyFit` reports. Pure.
  * Doc: docs/modes/split-parts.md#implementation-4b, docs/modes/split-parts.md#joints
  */
+import { quarterPoints } from '../../geometry/2d/circle'
 import { regionContains } from '../../geometry/2d/measure'
 import { arcRadius, arcSweep, elementLength, type ArcElement } from '../../geometry/2d/model'
 import type { Vec2 } from '../../geometry/model'
@@ -772,17 +773,14 @@ function circlePath(
   P: (p: Vec2) => [number, number],
   mirrored: boolean,
 ): PathItem {
-  const at = (k: number): Vec2 => [
-    centre[0] + r * Math.cos((k * Math.PI) / 2),
-    centre[1] + r * Math.sin((k * Math.PI) / 2),
-  ]
+  const at = quarterPoints(centre, r)
   return {
     kind: 'path',
     op,
-    start: P(at(0)),
+    start: P(at[0]),
     segments: [1, 2, 3, 4].map((k) => ({
       kind: 'arc' as const,
-      to: P(at(k % 4)),
+      to: P(at[k % 4]!),
       radius: micro(r),
       cw: mirrored,
       large: false,

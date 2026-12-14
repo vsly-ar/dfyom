@@ -17,6 +17,7 @@ import {
   type Operation,
   type Part,
 } from '../design/operation'
+import { reliefsOf } from '../design/relief-tools'
 import { roughingSkin } from '../design/roughing'
 import type { OperationKind, PartDTO } from '../design/part.dto'
 import type { Direction } from '../geometry/face'
@@ -481,6 +482,12 @@ export function planOperationInputs(
     alreadyCutMarks: undefined,
     ...(Object.keys(recut).length === 0 ? {} : { recut }),
   })
+  // a relief's size comes from the tool of its own operation, whose other readers (a chamfer, a
+  // pocket beside it) hash only their own: it joins every operation's key
+  const reliefs = plan.part.operations.flatMap((o) => {
+    const r = reliefsOf(o)
+    return r === undefined ? [] : [[o.id, r.toolRadius ?? null]]
+  })
   const isCut = cutTest(plan.dto.design.part)
   // SM-13 (DF419): a facing's or pocket's served key adds what its trim reads from the truth
   const truth = truthKey(plan.dto.design.part)
@@ -507,6 +514,7 @@ export function planOperationInputs(
       previous: chain,
       index,
       part,
+      ...(reliefs.length === 0 ? {} : { reliefs }),
       // the Z reference (DF69) moves only the exported program, never the toolpath
       // the drawing's dimension layout (PW9) is not a toolpath input
       planOperation: { ...op, zRef: undefined, drawing: undefined },

@@ -69,6 +69,12 @@ export interface PickRequestState {
    * is not called.
    */
   readonly edgeBreak?: string | undefined
+  /**
+   * Pick corners (corner-reliefs.md § UI): the pocket or profile whose relieved corners the 3D
+   * view toggles, click by click, until Escape or its toggle again (`useCornerPick`); `onPick` is
+   * not called.
+   */
+  readonly cornersOf?: string | undefined
   /** Called with the picked surface id; pick mode then ends. */
   readonly onPick: (surface: string) => void
 }

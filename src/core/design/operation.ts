@@ -31,6 +31,7 @@ import { designToolFromDTO, designToolToDTO, type DesignTool } from './tool'
 import { deepEqual } from '../library/snapshot'
 import { baseOf, isFrozenRecord } from './frozen-memo'
 import { planesFromDTO, type UserPlane } from './plane'
+import { reliefsFromDTO, reliefsToDTO, type Reliefs } from './reliefs'
 import { oppositeDirection, STOCK_FACE, stockFaceDirection } from '../geometry/face'
 
 export type Point = readonly [Quantity, Quantity]
@@ -189,6 +190,8 @@ export interface Pocket extends Common {
   readonly leave?: RoughingMargins | undefined
   /** DF280: a sloped floor (as a facing's `slope`). Doc: docs/modes/sloped-floor.md#model */
   readonly slope?: string | undefined
+  /** Corner reliefs (docs/modes/corner-reliefs.md#model). */
+  readonly reliefs?: Reliefs | undefined
   /**
    * EB3c: an edge break's corner pocket: the through pocket that breaks this vertical stock corner
    * (its shape the corner wedge grown into the air). Its rim is no chamfer edge; a stock outline's
@@ -284,6 +287,8 @@ export interface Profile extends Common {
     /** Distances along the loop from its start point; Some replaces `count` (v0.3). */
     readonly positions: Option<readonly Quantity[]>
   }
+  /** Corner reliefs; never with `side: on` (docs/modes/corner-reliefs.md#model). */
+  readonly reliefs?: Reliefs | undefined
   /** Onion skin: holds the part instead of `tabs` (docs/modes/onion-skin.md#model). */
   readonly skin?: ProfileSkin | undefined
   /** Machining view only: the cut of profile `skinOf`'s onion skin (plan/passes/skin.ts). */
@@ -703,6 +708,7 @@ export const DEFAULTS = {
   tabWidth: { mm: '6 mm', inch: '1/4"' },
   tabThickness: { mm: '2 mm', inch: '1/16"' },
   skinThickness: { mm: '0.3 mm', inch: '0.012"' },
+  reliefClearance: { mm: '0.05 mm', inch: '0.002"' },
   tabCount: { mm: '4', inch: '4' },
   pointAngle: { mm: '118°', inch: '118°' },
   // hole feature (design-v0.4.md#parameters)
@@ -774,6 +780,7 @@ export function quantityParams(op: Operation): { path: string; value: Quantity }
       shape(op.shape)
       add('depth', op.depth)
       add('floorRadius', op.floorRadius)
+      if (op.reliefs !== undefined) add('reliefs.clearance', op.reliefs.clearance)
       break
     case 'drilling':
       add('center.0', op.center[0])
@@ -792,6 +799,7 @@ export function quantityParams(op: Operation): { path: string; value: Quantity }
       if (op.tabs.positions.isSome())
         op.tabs.positions.unwrap().forEach((p, i) => add(`tabs.positions.${i}`, p))
       if (op.skin !== undefined) add('skin.thickness', op.skin.thickness)
+      if (op.reliefs !== undefined) add('reliefs.clearance', op.reliefs.clearance)
       break
     case 'chamfer':
       add('width', op.width)
@@ -852,6 +860,8 @@ export function withParam(op: Operation, path: string, value: Quantity): Operati
     return { ...op, tabs: { ...op.tabs, [sub]: value } }
   if (op.kind === 'profile' && path === 'skin.thickness')
     return op.skin === undefined ? op : { ...op, skin: { ...op.skin, thickness: value } }
+  if ((op.kind === 'pocket' || op.kind === 'profile') && path === 'reliefs.clearance')
+    return op.reliefs === undefined ? op : { ...op, reliefs: { ...op.reliefs, clearance: value } }
   if ((op.kind === 'drilling' || op.kind === 'profile') && head === 'depth')
     return { ...op, depth: Some(value) }
   if (op.kind === 'drilling' && head === 'pointAngle') return { ...op, pointAngle: Some(value) }
@@ -1101,12 +1111,14 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
       const floorRadius = q(dto.floorRadius, 'floorRadius')
       const pass = dto.roughingPass && marginsFromDTO(dto.roughingPass, 'roughingPass')
       const leave = dto.leave && marginsFromDTO(dto.leave, 'leave')
+      const reliefs = dto.reliefs && reliefsFromDTO(dto.reliefs)
       return collect<unknown>([
         shape,
         depth,
         floorRadius,
         ...(pass === undefined ? [] : [pass]),
         ...(leave === undefined ? [] : [leave]),
+        ...(reliefs === undefined ? [] : [reliefs]),
       ]).map(() => ({
         ...base,
         kind: 'pocket',
@@ -1119,6 +1131,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         ...(dto.roughingOf === undefined ? {} : { roughingOf: dto.roughingOf }),
         ...(pass === undefined ? {} : { roughingPass: pass.unwrap() }),
         ...(leave === undefined ? {} : { leave: leave.unwrap() }),
+        ...(reliefs === undefined ? {} : { reliefs: reliefs.unwrap() }),
         ...(dto.slope === undefined ? {} : { slope: dto.slope }),
         ...(dto.stockCorner === undefined ? {} : { stockCorner: { ...dto.stockCorner } }),
       }))
@@ -1155,6 +1168,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
             )
       const pass = dto.roughingPass && marginsFromDTO(dto.roughingPass, 'roughingPass')
       const leave = dto.leave && marginsFromDTO(dto.leave, 'leave')
+      const reliefs = dto.reliefs && reliefsFromDTO(dto.reliefs)
       const skin = dto.skin && q(dto.skin.thickness, 'skin', 'thickness')
       return collect<unknown>([
         shape,
@@ -1167,6 +1181,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         positions,
         ...(pass === undefined ? [] : [pass]),
         ...(leave === undefined ? [] : [leave]),
+        ...(reliefs === undefined ? [] : [reliefs]),
       ]).map(() => ({
         ...base,
         kind: 'profile',
@@ -1191,6 +1206,7 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
         ...(dto.roughing === true ? { roughing: true as const } : {}),
         ...(dto.roughingOf === undefined ? {} : { roughingOf: dto.roughingOf }),
         ...(leave === undefined ? {} : { leave: leave.unwrap() }),
+        ...(reliefs === undefined ? {} : { reliefs: reliefs.unwrap() }),
       }))
     }
     case 'chamfer': {
@@ -1400,6 +1416,7 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.roughingPass === undefined ? {} : { roughingPass: marginsToDTO(op.roughingPass) }),
         ...(op.roughingOf === undefined ? {} : { roughingOf: op.roughingOf }),
         ...(op.leave === undefined ? {} : { leave: marginsToDTO(op.leave) }),
+        ...(op.reliefs === undefined ? {} : { reliefs: reliefsToDTO(op.reliefs) }),
         ...(op.slope === undefined ? {} : { slope: op.slope }),
         ...(op.stockCorner === undefined ? {} : { stockCorner: { ...op.stockCorner } }),
       } as OperationDTO
@@ -1445,6 +1462,7 @@ export function operationToDTO(op: Operation): OperationDTO {
         ...(op.roughing === true ? { roughing: true } : {}),
         ...(op.roughingOf === undefined ? {} : { roughingOf: op.roughingOf }),
         ...(op.leave === undefined ? {} : { leave: marginsToDTO(op.leave) }),
+        ...(op.reliefs === undefined ? {} : { reliefs: reliefsToDTO(op.reliefs) }),
       } as OperationDTO
     case 'chamfer':
       return {

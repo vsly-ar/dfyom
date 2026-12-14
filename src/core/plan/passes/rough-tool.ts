@@ -24,6 +24,7 @@ import { Stock } from '../../library/stock'
 import { Tool } from '../../library/tool'
 import type { UnitSystem } from '../../project/document'
 import type { PlanDTO } from '../plan.dto'
+import { withPlanReliefs } from '../relief-tools'
 import { Quantity } from '../../quantity/quantity'
 import { bevelRoughables, roughable } from './persisted'
 import { roughingFor } from './roughing'
@@ -73,12 +74,13 @@ export function roughingTool(
     }
   }
   if (roughIds.length === 0) return Ok(undefined)
-  const part = partFromDTO({ ...plan.design.part, operations: parts })
+  const dto = { ...plan.design.part, operations: parts }
+  const part = partFromDTO(dto)
   const stockDto = plan.snapshots.find((s) => s.id === plan.design.part.stock)
   const stock = stockDto === undefined ? undefined : Snapshot.fromDTO(stockDto)
   if (part.isErr() || stock?.isOk() !== true || !(stock.unwrap().values instanceof Stock))
     return Ok(undefined)
-  const p = part.unwrap()
+  const p = withPlanReliefs(plan, part.unwrap(), dto)
   const st = stock.unwrap().values as Stock
   const geometry = toGeometryInput(p, st, c.region2d)
   // DF630: a 2D-library trap is passed on, never read as "no tool fits"

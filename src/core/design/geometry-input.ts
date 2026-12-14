@@ -74,6 +74,7 @@ import type { ChamferRecess } from '../geometry/chamfer-recess'
 import { chamferWalls, recessOf } from '../geometry/chamfer-walls'
 import { filletRays } from '../geometry/fillet-rays'
 import { placeShape } from './placement'
+import { relieved } from './relief-tools'
 import { inlineGeometry } from './line-inline'
 import {
   operationBox,
@@ -348,6 +349,7 @@ function operationGeometry(
     ...(on.direction === '+z' ? {} : { direction: on.direction }),
     ...(plane === undefined ? {} : { plane }),
   }
+  const needsPort = () => requirePort(port, 'toGeometryInput')
   switch (op.kind) {
     case 'facing': {
       const base = { kind: 'facing', id: op.id, ...direction, depth: op.depth.canonical } as const
@@ -381,21 +383,23 @@ function operationGeometry(
               ...(cuts.length > 0 ? { cuts } : {}),
             }))
       if (corner.isErr()) return Err(corner.unwrapErr())
-      return shapeGeometry(op.shape, shapes, port).map((shape) => ({
+      const bare = shapeGeometry(op.shape, shapes, port)
+      if (bare.isErr()) return Err(bare.unwrapErr())
+      return relieved(op, bare.unwrap(), needsPort, ctx.snapshots).map((outline) => ({
         kind: 'pocket',
         id: op.id,
         ...direction,
         onZ: on.faceZ.toNumber(),
-        shape,
+        ...outline,
         // a through pocket (patterns P4): the material below `on`, read fresh
         ...(op.through === true
           ? { depth: on.faceZ.add(table.extent(on.direction)).toNumber(), through: true as const }
           : { depth: op.depth.canonical }),
         floorRadius: op.floorRadius.canonical,
-        // DF280: a sloped floor over the outline
+        // DF280: a sloped floor over the outline (its depth is not moved by corner reliefs)
         ...withSlope(
           op,
-          shape,
+          bare.unwrap(),
           localStock(on.direction, {
             length: ctx.stock.length.canonical,
             width: ctx.stock.width.canonical,
@@ -432,13 +436,15 @@ function operationGeometry(
         bottom: { kind: 'drillPoint', depth, pointAngle: op.pointAngle.unwrap().canonical },
       })
     }
-    case 'profile':
+    case 'profile': {
+      const bare = shapeGeometry(op.shape, shapes, port)
+      if (bare.isErr()) return Err(bare.unwrapErr())
       // v0.3 fields only when set, so v0.2 inputs (and their hashes) stay byte-identical
-      return shapeGeometry(op.shape, shapes, port).map((shape) => ({
+      return relieved(op, bare.unwrap(), needsPort, ctx.snapshots).map((outline) => ({
         kind: 'profile',
         id: op.id,
         ...direction,
-        shape,
+        ...outline,
         side: op.side,
         slotWidth: op.slotWidth.canonical,
         ...(op.depth.isSome() ? { depth: op.depth.unwrap().canonical } : {}),
@@ -456,6 +462,7 @@ function operationGeometry(
         ...(op.roughing === true ? { roughing: true as const } : {}),
         ...(op.roughingOf === undefined ? {} : { roughingOf: op.roughingOf }),
       }))
+    }
     case 'chamfer': {
       // EB3b: a stock face's outline, whole or single sides (an outside edge of the face's
       // rectangle, open past unpicked corners), where it survives in the finished part

@@ -8,6 +8,7 @@
 import { toGeometryInput } from '../../../../core/design/geometry-input'
 import { localStock, type StockSize } from '../../../../core/geometry/face'
 import { profileChain } from '../../../../core/geometry/outline'
+import { withoutReliefs } from '../../../../core/geometry/relief'
 import { resolveProfileTabs } from '../../../../core/geometry/tab-hold'
 import { chainLength, chainPointAt, closestOnChains } from '../../../../core/geometry/2d/measure'
 import { arcRadius, elementLength, type Loop } from '../../../../core/geometry/2d/model'
@@ -65,7 +66,7 @@ export function profileTabs(
   const out =
     // an onion skin holds the part instead: no tabs to show or place
     g?.kind === 'profile' && g.skin === undefined
-      ? tabsOf(g, localStock(g.direction ?? '+z', input.unwrap().stock))
+      ? tabsOf(withoutReliefs(g), localStock(g.direction ?? '+z', input.unwrap().stock))
       : undefined
   byOp.set(key, out ?? null)
   return out

@@ -181,6 +181,27 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     typeof p['material'] === 'number'
       ? `The skin of ${L(p['thickness'])} reaches the stock face: an earlier setup leaves only ${L(p['material'])} of material under the slot. Make it thinner.`
       : `A skin of ${L(p['thickness'])} is hard to cut by hand. Use at most ${L(p['limit'])}, or a skin pass.`,
+  // corner reliefs (docs/modes/corner-reliefs.md#checks-dfm)
+  'dfm.reliefNoTool': () =>
+    'The corner reliefs take their size from the tool. No tool is chosen yet: Apply chooses one, or pick it under Tool.',
+  'dfm.reliefBreaks': (p, L, name) => {
+    const beside =
+      p['to'] === 'outline'
+        ? 'another wall of the shape'
+        : p['to'] === 'stock'
+          ? 'the stock edge'
+          : name.item(String(p['to']))
+    const more = num(p['count']) > 1 ? ` (${num(p['count'])} corners)` : ''
+    const left =
+      num(p['left']) > 0 ? ' The corners keep the tool radius, or the part would fall apart.' : ''
+    return num(p['wall']) > 0
+      ? `A corner relief leaves a wall of only ${L(p['wall'])} to ${beside}${more}. Use a smaller tool, the other wall of a T-bone, or leave this corner out.`
+      : `A corner relief breaks through to ${beside}${more}.${left} Use a smaller tool, the other wall of a T-bone, or leave this corner out.`
+  },
+  'dfm.reliefGone': (p) =>
+    `${num(p['count'])} of the ${num(p['picked'])} picked corners ${num(p['count']) === 1 ? 'is' : 'are'} no longer a sharp inside corner of the shape. Pick the corners again.`,
+  'dfm.reliefUnneeded': () =>
+    'No corner takes a relief: the shape has no sharp inside corner, or none is picked.',
   // v0.4 TB1 (design-v0.4.md § Tabs relocate off free sides)
   'dfm.tabsRelocated': (p) =>
     `${num(p['moved'])} of ${num(p['count'])} tabs moved off sides where the slot leaves no stock beyond the cut.`,
@@ -596,6 +617,10 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.tabsTall': 'Tabs too tall',
   'dfm.skinThin': 'Skin too thin',
   'dfm.skinThick': 'Skin too thick',
+  'dfm.reliefNoTool': 'Corner reliefs without a tool',
+  'dfm.reliefBreaks': 'Thin wall at a corner relief',
+  'dfm.reliefGone': 'Picked corners gone',
+  'dfm.reliefUnneeded': 'No corner to relieve',
   'dfm.reach': 'No tool reaches',
   'dfm.setups': 'Several setups',
   'dfm.toolUnfit': 'Tool does not fit',

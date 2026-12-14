@@ -11,6 +11,7 @@ import { helpLibrary } from '../../../core/help/bundled'
 import { wikiLinks, wikiPlainText } from '../../../shared/wiki-link'
 import { grblNumbers, helpTipSpeech, tipSentence, type HelpTip } from '../ui/info/help-tip'
 import { chamferMessages } from './chamfer'
+import { cornerReliefMessages } from './corner-reliefs'
 import { designMessages } from './design'
 import { DESIGN_ARTICLES } from './design-help'
 import { grblHelp } from './grbl'
@@ -392,6 +393,12 @@ describe('help tips (DF229)', () => {
         name: 'chamfer',
         tips: chamferMessages.tips,
         label: labelOf(chamferMessages),
+        unitless: [],
+      },
+      {
+        name: 'corner reliefs',
+        tips: cornerReliefMessages.tips,
+        label: labelOf(cornerReliefMessages, { pattern: cornerReliefMessages.relief }),
         unitless: [],
       },
       {

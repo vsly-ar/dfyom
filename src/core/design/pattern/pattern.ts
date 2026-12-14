@@ -29,6 +29,8 @@ import { regionLoops } from '../../geometry/2d/model'
 import { quantityDto, quantityFromDTO } from '../../library/item'
 import type { QuantityDTO } from '../../quantity/quantity.dto'
 import { derivedLength } from '../hole'
+import { ReliefsDtoSchema } from '../part.dto'
+import { reliefsFromDTO, reliefsToDTO, type Reliefs } from '../reliefs'
 import { roundRadiusHolds } from '../round'
 import type { Stock } from '../../library/stock'
 import { Quantity } from '../../quantity/quantity'
@@ -154,6 +156,8 @@ export interface Pattern extends FeatureBase {
   readonly through: boolean
   /** P3: Some = the owned chamfer `<id>_chamfer` on the pocket's edge (off by default). */
   readonly chamfer: Option<PatternChamfer>
+  /** Corner reliefs of every cell. Doc: docs/modes/corner-reliefs.md#patterns */
+  readonly reliefs?: Reliefs | undefined
   /**
    * DF274 Fold: user planes hinged on an edge of `on` the lattice continues over (one for now;
    * [] = off), each portion cut by an owned pocket on its plane. Doc: docs/modes/patterns.md#model-fold
@@ -224,6 +228,7 @@ const PatternDtoSchema = FeatureDtoSchema.extend({
   chamfer: z
     .object({ width: length(), angle: angle(), side: z.enum(['bottom', 'both']).optional() })
     .optional(),
+  reliefs: ReliefsDtoSchema.optional(),
   fold: z.object({ planes: z.array(z.string()).min(1).max(1) }).optional(),
 })
 
@@ -274,6 +279,9 @@ function patternFromDTO(raw: FeatureDTO): AppResult<Pattern> {
           q(bd.center[1], 'boundary', 'center', 1),
           q(bd.rotation, 'boundary', 'rotation'),
         ]
+  const reliefs: AppResult<Reliefs | undefined> =
+    d.reliefs === undefined ? Ok(undefined) : reliefsFromDTO(d.reliefs)
+  if (reliefs.isErr()) return reliefs
   return collect([
     collect(cellQs),
     collect(spacingQs),
@@ -350,6 +358,7 @@ function patternFromDTO(raw: FeatureDTO): AppResult<Pattern> {
           chq.length === 0
             ? None
             : Some({ width: chq[0]!, angle: chq[1]!, side: d.chamfer?.side ?? 'top' }),
+        ...(d.reliefs === undefined ? {} : { reliefs: reliefs.unwrap() }),
         fold: d.fold?.planes ?? [],
       }
     })
@@ -433,6 +442,7 @@ function patternToDTO(p: Pattern): FeatureDTO {
           },
         }
       : {}),
+    ...(p.reliefs === undefined ? {} : { reliefs: reliefsToDTO(p.reliefs) }),
     ...(p.fold.length > 0 ? { fold: { planes: [...p.fold] } } : {}),
   }
 }
@@ -453,6 +463,13 @@ function patternInvariants(p: Pattern): Issue[] {
   const positive = (q: Quantity, ...path: (string | number)[]) =>
     check(q.exact.compare(ZERO) > 0, path, 'positive', 'must be greater than 0')
   positive(p.depth, 'depth')
+  if (p.reliefs !== undefined)
+    check(
+      p.reliefs.clearance.exact.compare(ZERO) >= 0,
+      ['reliefs', 'clearance'],
+      'nonNegative',
+      'must be 0 or more',
+    )
   // DF274: a fold's plane portion is a blind pocket without a chamfer (SM-10b's plane operations)
   for (const id of p.fold)
     check(
@@ -583,6 +600,7 @@ function expandPattern(p: Pattern, ctx: ExpansionContext): AppResult<readonly Ex
       depth: depth.unwrap(),
       floorRadius: zero,
       ...(p.through ? { through: true } : {}),
+      ...(p.reliefs === undefined ? {} : { reliefs: p.reliefs }),
     })
     return [
       // PW8: its roughing is Plan's rough pass (machining view role `roughing`)
@@ -818,7 +836,7 @@ function patternFieldOf(role: string, path: IssuePath): IssuePath | undefined {
   const head = String(path[0])
   // DF274: a fold pocket's surface is the fold's plane
   if (head === 'on' && foldRolePlane(role) !== undefined) return ['fold']
-  if (head === 'depth' || head === 'on') return [head, ...path.slice(1)]
+  if (head === 'depth' || head === 'on' || head === 'reliefs') return [head, ...path.slice(1)]
   // the owned shape's resolution (layout.ts) names the pattern's own fields
   if (head === 'shapes') return path.slice(2)
   if (head === 'shape') return ['cell']

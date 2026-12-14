@@ -11,6 +11,7 @@ import type { Path, Region } from './2d/model'
 import type { ChamferWall } from './wall-chamfer'
 import type { EdgeTop } from './edge-top'
 import type { ChamferRecess } from './chamfer-recess'
+import type { ReliefGeometry } from './relief'
 
 /** Coincidence, collapse and zero-length threshold (mm). */
 export const EPSILON = 1e-6
@@ -261,6 +262,8 @@ export type OperationGeometry = FacePlacement &
          * Doc: docs/plans/proposal-edge-finishes.md#implementation-eb3c
          */
         readonly stockCorner?: StockCornerPocket
+        /** Corner reliefs: `shape` has them, this keeps it without. docs/modes/corner-reliefs.md */
+        readonly relief?: ReliefGeometry
       }
     | {
         readonly kind: 'drilling'
@@ -312,6 +315,8 @@ export type OperationGeometry = FacePlacement &
          * pass removes it, the profile is through. docs/modes/onion-skin.md#geometry
          */
         readonly skin?: ProfileSkin
+        /** Corner reliefs: `shape` has them, this keeps it without. docs/modes/corner-reliefs.md */
+        readonly relief?: ReliefGeometry
       }
     | CircleChamferFields
     | LoopChamferFields
@@ -800,6 +805,11 @@ export const DFM_WARNING_CODES = [
   // onion skin: docs/modes/onion-skin.md#checks-and-findings
   'dfm.skinThin',
   'dfm.skinThick',
+  // corner reliefs: docs/modes/corner-reliefs.md#checks-dfm
+  'dfm.reliefNoTool',
+  'dfm.reliefBreaks',
+  'dfm.reliefGone',
+  'dfm.reliefUnneeded',
   // face access checks (v0.2): docs/modes/design-v0.2.md#dfm-access-checks
   'dfm.reach',
   'dfm.setups',
