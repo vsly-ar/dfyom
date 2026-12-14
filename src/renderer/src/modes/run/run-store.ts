@@ -312,7 +312,7 @@ export interface SoftLimitFinding {
   readonly params: Readonly<Record<string, number | string>>
 }
 
-/** DF234 LZ4: `run.job.check`'s laser: what the safety list names. */
+/** DF234 LZ4: the jog step of one wait before Start laser. */
 export interface AimStep {
   readonly wait: string
   /** mm. */
@@ -320,6 +320,7 @@ export interface AimStep {
   readonly custom?: number | undefined
 }
 
+/** DF234 LZ4: `run.job.check`'s laser: what the safety list names. */
 export interface LaserFactsView {
   readonly name: string
   /** nm. */
