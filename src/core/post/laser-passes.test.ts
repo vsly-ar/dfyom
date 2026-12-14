@@ -225,7 +225,7 @@ describe('the split files (DF792)', () => {
 
   it('a module taken off for the milling (DF832) is mounted again before the laser', async () => {
     const OFF = '(Take the laser module off before milling)'
-    const ON = 'Mount the laser module, check focus, keep Z0'
+    const ON = 'Laser supply off: mount the module, check focus, keep Z0'
     for (const toolOut of ['off', 'on']) {
       const p = await work()
       await p.passes('line1', { type: 'laserLine', params: { toolOut } })

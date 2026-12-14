@@ -50,7 +50,7 @@ Typical: clearance 10 mm, retract 2 mm, links Minimum.
 
 On a machine with a laser beside its spindle the module also hangs there while the spindle cuts. **Mounted** (the default) checks it against the stock and the workholding: a nozzle that hangs lower than the cut allows is an error, and a missing nozzle distance a warning when it could hit. DFYOM does not know the module's size: it takes 40 mm around the beam, solid from the nozzle up.
 
-More stickout, a module mounted higher or a moved clamp gives it room. When you take the module off for the milling, choose **Taken off**: the checks go away, the program says so at its start, and it stops before the laser works so you can mount the module and check its focus. Set it for each setup. See [[laser-passes]].
+More stickout, a module mounted higher or a moved clamp gives it room. When you take the module off for the milling, choose **Taken off**: the checks go away, the program says so at its start, and it stops before the laser works so you can mount the module, with its supply off, and check its focus. Set it for each setup. See [[laser-passes]].
 
 ## Z headroom
 
