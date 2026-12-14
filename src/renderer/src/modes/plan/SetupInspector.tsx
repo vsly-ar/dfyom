@@ -170,9 +170,6 @@ export function SetupInspector({
   // DF198 SP4: the stock on the machine (docs/modes/stock-placement.md#ui-sketch)
   const machine: Option<Machine> = loadedPlanOf(doc, plan)?.machine ?? None
   const reachOnStock = setupReach(machine, setup)
-  // DF832: a machine with a laser beside its spindle (docs/modes/module-clearance.md)
-  const hasLaser = machine.andThen((x) => x.laser).isSome()
-  const moduleState = setup.moduleOff === true ? 'off' : 'mounted'
   const ranRun = useStockCorner()
   const runCorner =
     ranRun !== undefined && ranRun.plan.id === plan.id && ranRun.setup.id === setup.id
@@ -190,6 +187,9 @@ export function SetupInspector({
       ),
     [machine, sources],
   )
+  // DF832: a machine with a laser beside its spindle (docs/modes/module-clearance.md)
+  const hasLaser = machine.mapOr(false, (x) => x.laser.isSome())
+  const moduleState = setup.moduleOff === true ? 'off' : 'mounted'
   const bedMemory = usePlanState((s) => s.bedPicks[setup.id])
   const planStore = usePlanStore()
   const previewPlacement = useCallback(
