@@ -48,8 +48,11 @@ const ALLOWANCE: Readonly<Partial<Record<MaterialClass, string>>> = {
   aluminum: '0.1 mm',
 }
 
-/** The pass types with feed built-ins per class (PW12); the decorative ones have fluting's (PW15). */
-type FeedPass = Exclude<PresetPassType, DecorType>
+/**
+ * The pass types with feed built-ins per class (PW12); the decorative ones have fluting's (PW15),
+ * a skin pass takes its profile's feeds.
+ */
+type FeedPass = Exclude<PresetPassType, DecorType | 'skin'>
 
 const PASS_WORD: Readonly<Record<FeedPass, string>> = {
   rough: 'Roughing',

@@ -27,6 +27,7 @@ import type { RapidMove, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, type PlannerSettings } from '../toolpath/motion-time'
 import { STICKOUT_CLEARANCE, type PlanWarning } from './checks'
 import type { PlanOperationInput } from './inputs'
+import { skinnedPlanOperation } from './passes/skin'
 import type { SetupTravel } from './material-check'
 import type { SetupDTO } from './plan.dto'
 import { setupWorkholding, type WorkholdingPlan } from './workholding/setup'
@@ -130,8 +131,10 @@ export function linkOperations(
       ...(margin === undefined || input.tool.holder.isNone()
         ? {}
         : { holder: linkHolderOf(input.tool.holder.unwrap(), margin) }),
+      // a skin pass frees parts: the tool travels over them at the clearance height, never lower
       pauseBefore:
         after === undefined ||
+        skinnedPlanOperation(input.planOperationId) !== undefined ||
         after.tool !== tp.tool ||
         (manual && after.spindleSpeed !== tp.spindleSpeed),
     }

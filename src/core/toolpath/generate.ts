@@ -17,6 +17,7 @@ import type { PlanOperationInput } from '../plan/inputs'
 import { defineCommand, defineQuery } from '../commands/define'
 import { planErrorSplit, planOperationInputs } from '../plan/inputs'
 import { aidName, planOpLabel, UNKNOWN_OPERATION } from '../plan/labels'
+import { leavesSkin } from '../plan/order'
 import { derivePasses } from '../plan/passes/derive'
 import { tagPasses } from '../plan/passes/tag'
 import { planPendingApply } from '../plan/pending'
@@ -317,7 +318,7 @@ function reachTest(input: PlanOperationInput, region: TrimBox): (e: UpstreamEntr
 
 /** A through cut: the piece it frees may lie in its kerf (T1's pinning). */
 const freesPieces = (op: Operation): boolean =>
-  (op.kind === 'profile' && op.depth.isNone()) ||
+  (op.kind === 'profile' && op.depth.isNone() && !leavesSkin(op)) ||
   (op.kind === 'pocket' && op.through === true) ||
   (op.kind === 'drilling' && op.bottom === 'through') ||
   (op.kind === 'line' && op.depth.kind === 'through')

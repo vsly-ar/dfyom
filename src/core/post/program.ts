@@ -120,6 +120,11 @@ export type Block = (
     }
   | DrillBlock
   | { readonly kind: 'comment'; readonly text: string; readonly op?: number }
+  /**
+   * A stop the plan asks for before its operation (the skin pass, docs/modes/onion-skin.md#plan):
+   * spindle off, up to the clearance height, then the program waits with `text`.
+   */
+  | { readonly kind: 'pause'; readonly text: string; readonly op?: number }
 ) & {
   /** Plan workbench PW7: the index of its pass in the export's passes (`ProgramExport.passes`). */
   readonly pass?: number

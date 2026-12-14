@@ -1,6 +1,6 @@
 # Onion skin: a thin skin instead of tabs on through profiles
 
-Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 6; model and geometry built 2026-12-14, the rest in progress; decisions [OSQ1–OSQ7](#open-questions)) · Base: [design.md § Profile with tabs](design.md#profile-with-tabs), [design.md § Retained regions](design.md#retained-regions-tabs-and-fillets), [geometry.md § Cutting-operation framework](../architecture/geometry.md#cutting-operation-framework) · Plan: [plan-v0.1.md § Profile with tabs](plan-v0.1.md#profile-with-tabs), [proposal-plan-workbench.md § Pass types](../plans/proposal-plan-workbench.md#pass-types) · Run: [run-operations.md](run-operations.md) · Terms: [Onion skin, Skin pass](../glossary.md)
+Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 6; model, plan and run built 2026-12-14, the inspector in progress; decisions [OSQ1–OSQ7](#open-questions)) · Base: [design.md § Profile with tabs](design.md#profile-with-tabs), [design.md § Retained regions](design.md#retained-regions-tabs-and-fillets), [geometry.md § Cutting-operation framework](../architecture/geometry.md#cutting-operation-framework) · Plan: [plan-v0.1.md § Profile with tabs](plan-v0.1.md#profile-with-tabs), [proposal-plan-workbench.md § Pass types](../plans/proposal-plan-workbench.md#pass-types) · Run: [run-operations.md](run-operations.md) · Terms: [Onion skin, Skin pass](../glossary.md)
 
 Plywood and MDF cut-outs on a spoilboard: instead of tabs, a through profile stops a thin **skin** (0.2–0.5 mm) above the bottom, so every part stays in the sheet while the program runs. Either a final **skin pass** cuts the skin at the end, with the parts held (vacuum, tape, screws, or the skin's own last grip), or the user frees the parts by hand (knife, sanding) with no tab stubs to clean up.
 
@@ -34,29 +34,62 @@ Plywood and MDF cut-outs on a spoilboard: instead of tabs, a through profile sto
 
 ## Plan
 
-- **Profile pass:** the cut depth of a skinned profile is `thickness − skin.thickness` measured as today (no `breakthrough`); depth levels as today, the last at the skin top. No tab lifts.
-- **`skin` pass** (new type, [pass types](../plans/proposal-plan-workbench.md#pass-types)): targets skinned profiles of the setup, **shareable** (one tool run for all of them), ordered **after every other pass of the setup** (the order rule refuses moving it earlier, `skinLast`). It cuts the skin in **one level** on the part side of the slot, to the stock bottom + `breakthrough`, with the profile's tool by default; params: breakthrough, direction, feed scale (default 100 %), _entry ramp/plunge_. Part order: smallest parts first (they move first when freed).
-- **Pause before it** (`skin.pause`, on by default when `pass`): one `M0 ;Skin pass next: check the hold-down` before the first skin cut, a [pause message](../architecture/grbl.md#pause-messages-hardening-df63), so the user can add tape or screws ([OSQ4](#open-questions)).
-- **Feeds:** a full-width slot at a depth of the skin plus breakthrough: the calculator's slot engagement at that depth.
+Code: [`skin.ts`](../../src/core/plan/passes/skin.ts) (the machining view, the pause, the findings), [`skin-order.ts`](../../src/core/plan/passes/skin-order.ts) (parts by area).
+
+- **Profile pass:** in the machining view a skinned profile is a blind one down to the skin's top (no `breakthrough`); depth levels, finishing and roughing passes as on any blind profile, the last at the skin's top. No tab lifts.
+- **`skin` pass** (type of its own, [pass types](../plans/proposal-plan-workbench.md#pass-types)): one per setup, its targets all the setup's profiles with `skin.pass`. Planning adds it and keeps it in step with the design; it can be switched off (`plan.skinByHand` then says what stays) but not removed, and is **always last**: an order that puts any pass after it is refused (`skinLast`). It cuts to the stock bottom + `breakthrough`. Params: breakthrough, direction, entry, ramp angle, feeds and an optional tool of its own ([OSQ5](#open-questions)); what is not set is the profile's.
+- **Machined as** one operation per part, `<op>_skin` (as a roughing pass's `<op>_rough`), so the program, Run's list, the run record and a resume know each part's skin by itself.
+- **Counts on the profile only when that is cut** ([DF691](run-operations.md#starting-past-an-unfinished-operation-hardening-df691)): with the profile cut before it or proven, the skin goes in one level; else the same pass cuts down from the stock top in the usual levels.
+- **Pause before it** (`skin.pause`, on when any part the rest of the pass frees asks for it): spindle off, up to the clearance height, `M0 ;Skin pass next: check the hold-down` ([pause messages](../architecture/grbl.md#pause-messages-hardening-df63)), then every mode and the spindle stated again. A manual spindle's message starts with "Stop the spindle." and the set-speed stop follows. A program that starts in the middle of the skin pass stops before its first cut too.
+- **Feeds:** the profile's with its tool; with a tool of its own, that pass's.
+- A **tiled** setup makes no skin pass (no tile knows the part is whole before the last): the skins stay, `plan.skinByHand` says so.
+
+### What keeps a freed part from being hit
+
+A part is loose from the moment its ring closes, with the tool still in the slot beside it. So:
+
+1. **Order:** by the area the profile encloses, smallest first. An opening or a part inside another always comes before the one around it: nothing is cut in a part that is already loose. The rest hang on their own skins meanwhile ([OSQ7](#open-questions)).
+2. **One ring.** The skin is cut one tool wide, on the part side of the slot. A second ring, in a slot wider than the tool, would run beside a part that the first one freed; the offcut side keeps the rest of its skin.
+3. **End of the ring:** the entry ramp is in the slot, over the skin; the ring closes over the ramp with nothing left to cut beside the freed part, and the tool goes straight up. No lead-out, no finishing lap, no spring pass.
+4. **Links** between parts are at the clearance height, also where other links stay low ([safe-links.md](safe-links.md)).
+
+What it cannot do: a part that tips or lifts can still touch the tool in the last millimetres of its own ring. That is what the pause and the hold-down are for.
 
 ## Checks and findings
 
-| Rule                      | Level   | When / text                                                                                                                                                               |
-| ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dfm.skinThin`            | warning | `thickness` < 0.2 mm / 0.008″: the tool may break through where the stock or spoilboard is low (a surface map is run data the design does not see, so it is not compared) |
-| `dfm.skinThick`           | warning | > 1 mm / 0.04″ without a skin pass: hard to free by hand; or the skin reaches the stock face (an earlier setup left no more under the slot)                               |
-| `plan.skinLoose`          | info    | With a skin pass: "Parts come loose in the skin pass (setup n): hold them down" – the counterpart of tabs' "the piece comes loose at the last pass"                       |
-| `plan.skinByHand`         | info    | Without a skin pass: "Free the parts by hand after the run; the bottom keeps a 0.3 mm skin"                                                                               |
-| existing `dfm.tabsUnused` | –       | Not raised while `skin` is set (tabs are off by design)                                                                                                                   |
+| Rule                      | Level   | When / text                                                                                                                                                                                           |
+| ------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dfm.skinThin`            | warning | `thickness` < 0.2 mm / 0.008″: the tool may break through where the stock or spoilboard is low (a surface map is run data the design does not see, so it is not compared)                             |
+| `dfm.skinThick`           | warning | > 1 mm / 0.04″ without a skin pass: hard to free by hand; or the skin reaches the stock face (an earlier setup left no more under the slot)                                                           |
+| `plan.skinLoose`          | info    | With a skin pass, unless a surface (tape, vacuum, glue) holds them: "Parts come loose in the skin pass (setup n): hold them down" – the counterpart of tabs' "the piece comes loose at the last pass" |
+| `plan.skinByHand`         | info    | Without a skin pass: "Free the parts by hand after the run; the bottom keeps a 0.3 mm skin"                                                                                                           |
+| existing `dfm.tabsUnused` | –       | Not raised while `skin` is set (tabs are off by design)                                                                                                                                               |
 
 Findings appear on the profile (Design) and in Plan's findings, grouped as other findings ([plan-v0.1.md](plan-v0.1.md#plan-record)).
 
 ## Run
 
-- The **operations list** ([run-operations.md](run-operations.md)) shows the skin pass as its own row, "Skin pass · 6 parts", so the user sees it come and may stop before it ("Stop operation" marks the skinned profiles cut to the skin, the skin pass not done).
-- The pause before the skin pass is a normal program pause with its message.
-- **Cut state** ([cut-state.md](cut-state.md)): a run that stops before the skin pass marks the profiles cut **to the skin**; a recut plans the skin pass only.
+- The **operations list** ([run-operations.md](run-operations.md)) shows the skin pass as a row per part, "Profile 1 · skin", last and in cutting order, so the user sees it come, may stop before it and start at any of them.
+- The pause before it is a normal program pause with its message. An [air pass](run-air-pass.md) keeps it.
+- **Cut state** ([cut-state.md](cut-state.md#onion-skin)): a run that stops before the skin pass marks the profiles cut **to the skin** (`toSkin`); the plan then holds only their skin pass. The skin counts as cut only when a run finished it, or the user says so.
+- **The same piece or a new one:** a start at the skin pass counts on the profiles only when the run record proves them in this piece; on a new piece the program cuts down in levels from the top ([Plan](#plan)).
 - **Simulation** ([run-simulation.md](run-simulation.md)): the simulated stock keeps the skin until the skin pass; with no skin pass the parts stay attached in the view.
+
+## With other features
+
+| Feature                                                                                     | With an onion skin                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Depth levels that stay down, lead-ins, finishing and spring passes, roughing of the profile | Work; all end at the skin's top. Adaptive widening is not used on a skinned profile                                                                                                           |
+| Chamfers, fillets on the top edge, walls around them                                        | Work; they run before the skin pass, their tips stay above the skin                                                                                                                           |
+| Chamfers, fillets on the bottom edge                                                        | Refused, rule `skinBevel` ([Model](#model))                                                                                                                                                   |
+| Pass sharing                                                                                | The skin pass is shared by the setup's profiles by itself; the profiles' other passes share as before                                                                                         |
+| Clones, patterns, split pieces, Test fit coupon                                             | Carry the skin; a clone group's skins are one operation. Outside profiles cannot be cloned, skin or not                                                                                       |
+| Two-sided jobs                                                                              | Work; planning puts the side that frees last. Moved before another setup it warns (`plan.cutoutBeforeSetup`): a setup after a skin pass works on loose parts                                  |
+| Tiling                                                                                      | The skins stay, to be freed by hand ([Plan](#plan))                                                                                                                                           |
+| User planes (tilted setups)                                                                 | Refused ([Model](#model)): the bottom of the slot is oblique there                                                                                                                            |
+| Workholding                                                                                 | Clamps, devices and plates are checked against the skin pass's own moves and depth. Parts no item holds: `plan.skinLoose` with the pause, the warning `plan.workholding.partLoose` without it |
+| Surface map, air pass                                                                       | Work, the pause kept                                                                                                                                                                          |
+| Corner reliefs                                                                              | Not built yet; a relief must end at the skin's top in the profile and go through in the skin pass                                                                                             |
 
 ## UI (sketch)
 
@@ -65,6 +98,11 @@ Profile inspector, group Tabs becomes **Hold**: a segmented control **Tabs | Oni
 ## Agent API
 
 `skin` on `design.profile.add/update` (one optional object); the `skin` pass in the plan pass commands as any pass type. ≤ 0.2 K of `tools/list`.
+
+## Testing
+
+- **Oracle** ([`skin.fixture.ts`](../../src/core/plan/skin.fixture.ts)): a sheet is planned by the commands, its toolpaths made behind the worker's zod schemas, its program exported; then only the program's text is read. Its moves sweep a height field of the sheet: the deepest point before the pause, the pieces the sheet falls into, and every point where the tool is over a part already loose.
+- `onion-skin.test.ts` (design): model, solid, checks. `onion-skin-plan.test.ts`, `onion-skin-combinations.test.ts` (plan): order, depth, links, every row of [the table above](#with-other-features). `onion-skin-run.test.ts` (run): marks, the next program, starts.
 
 ## Builds on
 

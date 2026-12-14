@@ -11,10 +11,11 @@ import { deepEqual } from '../../library/snapshot'
 import type { ProjectDoc } from '../../project/document'
 import type { PlanDTO } from '../plan.dto'
 import { syncPasses } from './persisted'
+import { orderSkins } from './skin-order'
 
 export const passesFollowHook: DocumentHook = {
   name: 'plan.passesFollow',
-  after: (draft: Draft<ProjectDoc>) => {
+  after: (draft: Draft<ProjectDoc>, _command, ctx) => {
     for (const id of Object.keys(draft.plans)) {
       const plan = draft.plans[id]!
       const before = isDraft(plan) ? (original(plan) as PlanDTO | undefined) : undefined
@@ -22,6 +23,7 @@ export const passesFollowHook: DocumentHook = {
       if (before !== undefined && current(plan) === before) continue
       const work = JSON.parse(JSON.stringify(plan)) as PlanDTO
       syncPasses(work, before)
+      orderSkins(work, ctx.services.region2d)
       work.setups.forEach((s, i) => {
         const target = plan.setups[i]
         if (target !== undefined && !deepEqual(target.passes, s.passes)) target.passes = s.passes

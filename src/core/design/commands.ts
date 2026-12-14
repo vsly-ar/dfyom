@@ -1903,6 +1903,10 @@ const partUpdate = defineCommand({
       .array(z.string().min(1))
       .optional()
       .describe('Listed ids that run cut again after an edit'),
+    skinsCut: z
+      .array(z.string().min(1))
+      .optional()
+      .describe('With alreadyCut: skinned profiles whose skin is cut too (replaces list)'),
   }),
   // the stock is listed on library.stock.add only (tools/list budget, DF95); validated in full
   listedArgs: {
@@ -2010,6 +2014,7 @@ const partUpdate = defineCommand({
         runPart,
         new Date(ctx.clock.now()).toISOString(),
         args.recut ?? [],
+        args.skinsCut,
       )
       if (list.length === 0) delete target.alreadyCut
       else if (!deepEqual(target.alreadyCut, list)) target.alreadyCut = list

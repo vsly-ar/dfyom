@@ -75,10 +75,19 @@ export const PASS_FAMILY: Readonly<Record<PresetPassType, string>> = {
   flute: 'flute',
   // DF280: the slope finish (no presets yet: its feeds are its tool's)
   slope: 'slope',
+  // a skin pass cuts as a profile does
+  skin: 'bulk',
 }
 
 /** The pass types whose feeds are the operation's cutting feeds (a tool preset applies there). */
-const CUTTING: readonly PresetPassType[] = ['clear', 'profile', 'drill', 'chamfer', 'engrave']
+const CUTTING: readonly PresetPassType[] = [
+  'clear',
+  'profile',
+  'drill',
+  'chamfer',
+  'engrave',
+  'skin',
+]
 
 /** Material classes cut much alike (the `neighbour` points). */
 const NEIGHBOURS: Readonly<Record<MaterialClass, readonly MaterialClass[]>> = {

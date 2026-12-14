@@ -1019,7 +1019,8 @@ function tabFindings(
     const R = c.toolRadius?.(op.id) ?? 0
     for (const id of op.designOperationIds) {
       const g = byId.get(id)
-      if (g?.kind !== 'profile' || g.roughing === true) continue
+      // an onion skin holds it: no tabs are built
+      if (g?.kind !== 'profile' || g.roughing === true || g.skin !== undefined) continue
       const map = faceToSetup(plan, leader, g.direction)
       const { chain, closed } = profileChain(g)
       if (map === undefined || !closed) continue

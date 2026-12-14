@@ -1942,6 +1942,7 @@ export const planMessages = {
       perlee: 'Perlée',
       flute: 'Fluting',
       slope: 'Slope finish',
+      skin: 'Skin pass',
     },
     /** EB7: a fillet group's `chamfer` pass (proposal-edge-finishes.md § Plan passes). */
     filletPass: 'Fillet',
@@ -1970,6 +1971,7 @@ export const planMessages = {
       perlee: 'Spots overlapping circles in rows: engine turning.',
       flute: 'Cuts parallel grooves with ramped ends.',
       slope: 'Finishes a sloped floor in rows across or along the slope.',
+      skin: 'Cuts the thin skin that holds the parts, last in the setup. The parts come loose: hold them with tape, vacuum or a push block. Switched off, the skin stays and you free the parts by hand.',
     } satisfies Record<PassType, string>,
     /** PW16: the pass (i)'s accessible name. */
     aboutPass: (pass: string) => `About the ${pass} pass`,
@@ -2345,7 +2347,19 @@ export function findingText(
       const next = str('nextSetupId')
       if (profile === undefined || setup === undefined || next === undefined)
         return sentence(message)
+      if (str('skin') !== undefined)
+        return `The skin pass of ${names.design(profile)} frees the part in setup ${names.setup(setup)} before setup ${names.setup(next)}: nothing holds it while re-fixtured.`
       return `${capital(names.design(profile))} cuts through in setup ${names.setup(setup)} before setup ${names.setup(next)}: held only by its tabs while re-fixtured.`
+    }
+    // onion skin (docs/modes/onion-skin.md#checks-and-findings)
+    case 'plan.skinLoose': {
+      const parts = typeof p['parts'] === 'number' ? p['parts'] : 1
+      return `${parts === 1 ? 'The part comes' : `${parts} parts come`} loose in the skin pass: hold ${parts === 1 ? 'it' : 'them'} with tape, vacuum or a push block.`
+    }
+    case 'plan.skinByHand': {
+      const skin = typeof p['thickness'] === 'number' ? p['thickness'] : undefined
+      if (skin === undefined) return sentence(message)
+      return `A skin of ${lengthText(skin, units)} stays after the run: free the part by hand.${str('tiled') === undefined ? '' : ' A tiled setup makes no skin pass.'}`
     }
     // DF136 H2 (Q208): thin webs or pins finished in deep levels
     case 'plan.thinWallFinish': {
@@ -2537,6 +2551,8 @@ export const FINDING_TITLES: Readonly<
     rules: { releaseFirst: 'Part released early', cutOffFirst: 'Stock cut in two early' },
   },
   'plan.cutoutBeforeSetup': { default: 'Cut out before the next setup' },
+  'plan.skinLoose': { default: 'Parts come loose' },
+  'plan.skinByHand': { default: 'Skin left to free by hand' },
   'plan.machine': {
     default: 'Machine limit',
     rules: {

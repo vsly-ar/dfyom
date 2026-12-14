@@ -253,6 +253,14 @@ export const ProfileDtoSchema = z.object({
   leave: RoughingMarginsDtoSchema.optional(),
 })
 
+/** A profile's tab count when nothing is to stand in its slot. */
+export const NO_TABS: z.output<typeof ProfileDtoSchema>['tabs']['count'] = {
+  kind: 'scalar',
+  source: '0',
+  defaultUnit: '1',
+  exact: { num: '0', den: '1' },
+}
+
 /**
  * v0.4: a conical bevel at the mouth of an earlier circular drilling, pocket or inside profile (`edgeOf`). `on`
  * is always the edge operation's `on` (commands keep it so; it is stored so every reader sees
@@ -514,6 +522,11 @@ export const CutMarkDtoSchema = z.object({
    * Absent: it stood on nothing outside (stock faces only), or the mark predates DF250.
    */
   context: z.string().optional(),
+  /**
+   * Onion skin (docs/modes/onion-skin.md#run): the unit's skinned profiles that are cut only down
+   * to their skin: it still holds the parts, and plans cut it in their skin pass. Absent: none.
+   */
+  toSkin: z.array(z.string()).optional(),
 })
 export type CutMarkDTO = z.output<typeof CutMarkDtoSchema>
 

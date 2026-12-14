@@ -364,6 +364,8 @@ export function applyHeightMap(
     }
     if (b.kind !== 'rapid' && b.kind !== 'feed' && b.kind !== 'arc') {
       out.push(b)
+      // a planned stop retracts to the clearance height, like a tool change
+      if (b.kind === 'pause') pos = undefined
       continue
     }
     const untouched = !below(b.to[2]) && (pos === undefined || !below(pos[2]))

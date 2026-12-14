@@ -37,6 +37,7 @@ import {
 } from './feeds'
 import { passShapes } from './passes/derive'
 import { decorIssues, resolveDecor } from './passes/decor'
+import { skinFindings } from './passes/skin'
 import type { DecorType } from './passes/model'
 import { toolpathTool } from '../toolpath/inputs'
 import { orderFindings } from './order'
@@ -794,6 +795,7 @@ export function planFindings(
       (w) => w.code !== 'plan.loosePiece' || !surface.has(w.planOperationId ?? ''),
     ),
   )
+  out.push(...skinFindings(plan.dto, holdsOnSurface))
   // TG #546: a tile frees a through profile only when it cuts the outline's last part
   const setupById = new Map(plan.setups.map((x) => [x.id, x]))
   out.push(

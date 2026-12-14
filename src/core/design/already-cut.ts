@@ -8,7 +8,7 @@
 import type { Issue } from '../../shared/errors/app-error'
 import { hashJson } from '../plan/snapshot'
 import { checkDisabledList, itemChainResolver, operationOfSurface } from './disabled'
-import type { CutMarkDTO, OperationDTO, PartDTO } from './part.dto'
+import { NO_TABS, type CutMarkDTO, type OperationDTO, type PartDTO } from './part.dto'
 
 /**
  * Whether item `x` (an operation or feature id) of `part` is part of listed id `id`: the unit
@@ -73,11 +73,49 @@ export function alreadyCutOperations(part: PartDTO): ReadonlySet<string> {
   // a nested id (marked before its item went into a Clones) cuts that item only, not its copies
   const chain = itemChainResolver(part)
   for (const op of part.operations) if (chain(op.id).some((x) => listed.has(x))) out.add(op.id)
+  let skins: ReadonlySet<string> | undefined
   for (const op of part.operations) {
     const owner = roughingOwner(op)
     if (owner !== undefined && out.has(owner)) out.add(op.id)
+    // the cut of a skin (a plan's machining view) is only where the skin is known to be gone
+    const of = op.kind === 'profile' ? op.skinOf : undefined
+    if (of !== undefined && out.has(of) && !(skins ??= standingSkins(part)).has(of)) out.add(op.id)
   }
   return out
+}
+
+/**
+ * The skinned profiles of `part` in an already-cut unit whose skin still stands: those its mark
+ * lists as `toSkin`, and every one of a unit without a mark (nothing says the skin is gone).
+ * Doc: docs/modes/onion-skin.md#run
+ */
+export function standingSkins(part: PartDTO): ReadonlySet<string> {
+  const listed = new Set(part.alreadyCut ?? [])
+  const out = new Set<string>()
+  if (listed.size === 0) return out
+  const chain = itemChainResolver(part)
+  for (const op of part.operations) {
+    if (op.kind !== 'profile' || op.skin === undefined) continue
+    const units = chain(op.id).filter((x) => listed.has(x))
+    if (units.length === 0) continue
+    const gone = units.some((id) => {
+      const mark = part.alreadyCutMarks?.[id]
+      return mark !== undefined && !(mark.toSkin ?? []).includes(op.id)
+    })
+    if (!gone) out.add(op.id)
+  }
+  return out
+}
+
+/** The skinned profiles of `part` whose skin a mark says is cut too. */
+export function cutSkins(part: PartDTO): string[] {
+  const standing = standingSkins(part)
+  const cut = alreadyCutOperations(part)
+  return part.operations.flatMap((o) =>
+    o.kind === 'profile' && o.skin !== undefined && cut.has(o.id) && !standing.has(o.id)
+      ? [o.id]
+      : [],
+  )
 }
 
 /** The roughing pass's owner of design operation `op` (DF122), if it is one. */
@@ -85,10 +123,15 @@ export function roughingOwnerOf(op: OperationDTO): string | undefined {
   return roughingOwner(op)
 }
 
-/** Without the display name: renaming re-describes nothing that was cut. */
+/**
+ * Without the display name: renaming re-describes nothing that was cut; nor does a change of what
+ * happens to the skin at the end (a skin pass, the pause before it): the profile itself is cut the
+ * same (docs/modes/onion-skin.md#run).
+ */
 function geometryOf<T extends object>(item: T): Omit<T, 'name'> {
-  const { name: _name, ...rest } = item as T & { name?: unknown }
-  return rest
+  const { name: _name, ...rest } = item as T & { name?: unknown; skin?: { thickness?: unknown } }
+  if (rest.skin?.thickness === undefined) return rest
+  return { ...rest, skin: { thickness: rest.skin.thickness } } as unknown as Omit<T, 'name'>
 }
 
 /**
@@ -207,7 +250,8 @@ export function cutMarkOf(part: PartDTO, id: string): CutMarkDTO | undefined {
  * ids the list adds – by `run` with the unit's fingerprint in `runPart` (the run's plan's design
  * copy, with its operations as `asCut`, C4) when given, else by `hand` – at ISO time `at`; listed
  * ids in `recut` (C4: the run cut a recut unit again) are marked by the run anew. `undefined` for
- * an empty list.
+ * an empty list. `skinsCut`: the skinned profiles whose skin is cut too; given, it says so for every
+ * listed unit; absent, a new mark's skins stand (`toSkin`) and a kept one is as it was.
  */
 export function cutMarksFor(
   part: PartDTO,
@@ -215,6 +259,7 @@ export function cutMarksFor(
   runPart: PartDTO | undefined,
   at: string,
   recut: readonly string[] = [],
+  skinsCut?: readonly string[],
 ): Record<string, CutMarkDTO> | undefined {
   if (list.length === 0) return undefined
   const before = new Set(part.alreadyCut ?? [])
@@ -222,14 +267,25 @@ export function cutMarksFor(
   const out: Record<string, CutMarkDTO> = {}
   for (const id of list) {
     const kept = before.has(id) && !again.has(id) ? part.alreadyCutMarks?.[id] : undefined
-    if (kept !== undefined) out[id] = kept
-    else if (before.has(id) && !again.has(id))
+    const toSkin = (of: PartDTO): { toSkin?: string[] } => {
+      const skins = unitOperations(of, id).flatMap((o) =>
+        o.kind === 'profile' && o.skin !== undefined && skinsCut?.includes(o.id) !== true
+          ? [o.id]
+          : [],
+      )
+      return skins.length === 0 ? {} : { toSkin: skins }
+    }
+    if (kept !== undefined) {
+      const { toSkin: _, ...rest } = kept
+      out[id] = skinsCut === undefined ? kept : { ...rest, ...toSkin(part) }
+    } else if (before.has(id) && !again.has(id) && skinsCut === undefined)
       continue // listed before marks were kept: when is unknown
-    else if (runPart === undefined) out[id] = { by: 'hand', at }
+    else if (runPart === undefined) out[id] = { by: 'hand', at, ...toSkin(part) }
     else {
       const inRun = memberTest(runPart)
       const source = runPart.operations.some((o) => inRun(o.id, id)) ? runPart : part
-      const asCut = asCutOperations(source, id)
+      const skins = toSkin(source)
+      const asCut = asCutOperations(source, id, new Set(skins.toSkin))
       // DF249: a recut's run keeps the earlier runs' as-cut geometry (the same stock)
       const earlier = again.has(id) ? earlierRuns(part.alreadyCutMarks?.[id], asCut) : []
       // DF250: what the unit stood on as the run cut it
@@ -241,6 +297,7 @@ export function cutMarksFor(
         asCut,
         ...(earlier.length === 0 ? {} : { earlier }),
         ...(context === undefined ? {} : { context }),
+        ...skins,
       }
     }
   }
@@ -322,10 +379,20 @@ export function withoutEarlierRuns(
   return out
 }
 
-/** The operations of unit `id` of `part` as a run mark keeps them (C4): roughing passes left out. */
-function asCutOperations(part: PartDTO, id: string): OperationDTO[] {
+/**
+ * The operations of unit `id` of `part` as a run mark keeps them (C4): roughing passes left out, a
+ * skinned profile as the run left it: ending at its skin (`toSkin`), else cut through without one.
+ */
+function asCutOperations(part: PartDTO, id: string, toSkin: ReadonlySet<string>): OperationDTO[] {
   const member = memberTest(part)
-  return part.operations.filter((o) => member(o.id, id) && roughingOwner(o) === undefined)
+  return part.operations
+    .filter((o) => member(o.id, id) && roughingOwner(o) === undefined)
+    .map((o): OperationDTO => {
+      if (o.kind !== 'profile' || o.skin === undefined) return o
+      if (toSkin.has(o.id)) return { ...o, skin: { ...o.skin, pass: false } }
+      const { skin: _, ...through } = o
+      return { ...through, tabs: { ...o.tabs, count: NO_TABS } }
+    })
 }
 
 /**

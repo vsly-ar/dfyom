@@ -395,15 +395,15 @@ export const PassDtoSchema = z
       .string()
       .min(1)
       .optional()
-      .describe("Roughing, decorative: id of its tool copy in the plan's snapshots"),
+      .describe("Roughing, decorative, skin: id of its tool copy in the plan's snapshots"),
   })
   .superRefine((p, ctx) => {
-    // PW14: a decorative pass has its own tool too
-    if (p.tool !== undefined && p.type !== 'rough' && !isDecorType(p.type))
+    // PW14: a decorative pass has its own tool too, a skin pass may
+    if (p.tool !== undefined && p.type !== 'rough' && p.type !== 'skin' && !isDecorType(p.type))
       ctx.addIssue({
         code: 'custom',
         path: ['tool'],
-        message: 'only a roughing or decorative pass has a tool',
+        message: 'only a roughing, decorative or skin pass has a tool',
       })
     // the params a type owns, the overridable ones per target (passes/fields.ts)
     const own = typeKeys(p.type)

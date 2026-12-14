@@ -103,14 +103,14 @@ export const PassArgSchema = z.object({
   feeds: PassFeedsArgSchema.optional(),
   separate: z.literal(true).optional().describe('Own pass for this operation'),
   join: z.string().min(1).max(200).optional().describe('Share this pass id instead'),
-  remove: z.literal(true).optional().describe('Not the cutting pass'),
+  remove: z.literal(true).optional().describe('Not the cutting or skin pass'),
   tool: z
     .string()
     .min(1)
     .max(200)
     .nullable()
     .optional()
-    .describe('Rough/decorative: library tool id; null = auto (a new one takes it)'),
+    .describe('Rough/decorative/skin: library tool id; null = auto (skin: the profile’s)'),
 })
 export type PassArg = z.output<typeof PassArgSchema>
 
@@ -203,6 +203,14 @@ export function editPasses(
     const cut = isCutType(p.type)
     if (a.remove === true) {
       if (cut) return lastCut(where, i, 'remove')
+      if (p.type === 'skin')
+        return refused(where, 'a skin pass comes with the profile: switch it off instead', [
+          {
+            path: ['passes', i, 'remove'],
+            rule: 'skinPass',
+            message: 'enabled: false leaves the skin; the profile’s skin sets whether there is one',
+          },
+        ])
       dropTarget(p)
       continue
     }

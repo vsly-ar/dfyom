@@ -17,6 +17,7 @@ import { loadPlan, type LoadedPlan } from '../plan/plan'
 import { setupAlignment, setupAlignmentErrors } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { SetupHeader } from './program'
+import { SKIN_PAUSE, skinPauseAt } from '../plan/passes/skin'
 import { aidName, planOpLabel, positionComment, UNKNOWN_OPERATION } from '../plan/labels'
 import { setupHeader, setupTiltLines } from '../plan/setup-header'
 import { setupFixtureHeight } from '../plan/posed-size'
@@ -840,6 +841,11 @@ export async function exportPlan(
     return r.operations.map(() => ({ needed, reason, stickouts, key }))
   })
   const programUnits = plan.machine.unwrap().programUnits
+  const pauseAt = skinPauseAt(
+    plan.dto,
+    inProgram.map((x) => x.planOperationId),
+    exportedFrom,
+  )
   const operations: ExportOperation[] = inProgram.map((input, i) => {
     const { needed: stickoutNeeded, reason: stickoutReason, stickouts, key } = runOf[i]!
     const { ids, label } = generated[program[i]!]!
@@ -890,6 +896,7 @@ export async function exportPlan(
       stickout: input.stickout,
       fluteLength: input.tool.fluteLength.canonical,
       label,
+      ...(i === pauseAt ? { pauseBefore: SKIN_PAUSE } : {}),
       ...programZRef(zRefs.get(input.planOperationId)?.zRef),
       ...(Object.keys(positions).length === 0 ? {} : { positions }),
       ...facingRows(input),

@@ -31,6 +31,7 @@ import { simulationCell, type SimPreset } from '../../run/sim/column-map'
 import { setupAlignment } from '../alignment'
 import { inProcessCell, type AsCutStamp, type CutToolpathEntry } from '../in-process-stock'
 import type { LoadedPlan } from '../plan'
+import { skinPlanOperationId } from '../passes/skin'
 import type { PlanDTO, SetupDTO } from '../plan.dto'
 import {
   decorPlanOperationId,
@@ -162,6 +163,8 @@ function inScope(
   const pass = persisted.setups.flatMap((s) => s.passes).find((p) => p.id === scope.passId)
   if (pass === undefined) return false
   if (pass.type === 'rough') return pass.targets.some((t) => roughPlanOperationId(t.op) === op)
+  // onion skin: a skin pass is its targets' `<op>_skin` operations
+  if (pass.type === 'skin') return pass.targets.some((t) => skinPlanOperationId(t.op) === op)
   // PW14: a decorative pass is its targets' `<op>_<type>` operations
   if (isDecorType(pass.type)) {
     const type = pass.type

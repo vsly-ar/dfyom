@@ -609,6 +609,13 @@ export const ICON_SET = {
     src: 'b22',
     parts: [{ d: 'M2.5 2.5v11M13.5 2.5v11' }, { d: 'M2.5 13.5h11M5 10.5h6', a: true }],
   },
+  // a through slot in section, the thin skin at its bottom the accent
+  'pass-skin': {
+    label: 'Skin pass',
+    group: 'operation',
+    src: 'b22',
+    parts: [{ d: 'M1.5 2.5h3.5v8M14.5 2.5H11v8' }, { d: 'M1.5 13.5h13M5 10.5h6', a: true }],
+  },
   // a sloped floor in section, the slope the accent
   'pass-slope': {
     label: 'Slope finish',

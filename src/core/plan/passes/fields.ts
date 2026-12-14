@@ -106,6 +106,9 @@ const FLUTE: readonly StrategyKey[] = ['depthMax', 'pitch', 'angle', 'ramp', 'bo
 /** DF280: the slope finish's keys (docs/modes/sloped-floor.md#finishing-the-slope-pass). */
 const SLOPE: readonly StrategyKey[] = ['scallop', 'angle', 'stockAxial']
 
+/** The skin pass's keys (docs/modes/onion-skin.md#plan). */
+const SKIN: readonly StrategyKey[] = ['direction', 'entry', 'rampAngle', 'breakthrough']
+
 /** The strategy keys a pass type owns, per operation kind it may appear in. */
 export const PASS_FIELDS: {
   readonly [T in PassType]: Readonly<Partial<Record<OperationKind, readonly StrategyKey[]>>>
@@ -154,6 +157,8 @@ export const PASS_FIELDS: {
   perlee: { pocket: PERLEE, facing: PERLEE },
   flute: { pocket: FLUTE, facing: FLUTE },
   slope: { pocket: SLOPE, facing: SLOPE },
+  // absent values are the profile pass's (passes/skin.ts)
+  skin: { profile: SKIN },
 }
 
 /** The strategy keys a pass type owns in an operation of `kind`. */
@@ -195,6 +200,7 @@ export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } =
   perlee: [],
   flute: [],
   slope: [],
+  skin: ['direction', 'entry', 'rampAngle', 'breakthrough'],
 }
 
 /**
@@ -220,6 +226,8 @@ export const SHAREABLE: { readonly [T in PassType]: boolean } = {
   perlee: false,
   flute: false,
   slope: false,
+  // one tool run over every skinned profile of the setup
+  skin: true,
 }
 
 /**
@@ -231,14 +239,13 @@ export const isFinishType = (t: PassType): boolean => t === 'walls' || t === 'fl
 
 /**
  * The types that cut an operation with its own tool (every type but the finishing ones and, PW8,
- * `rough` and, PW14, the decorative ones, whose tool is their own and which an operation may have
- * or not).
+ * `rough`, PW14, the decorative ones and `skin`, whose tool is their own and which an operation may
+ * have or not).
  */
-export const isCutType = (t: PassType): boolean =>
-  !isFinishType(t) && t !== 'rough' && !isDecorType(t)
+export const isCutType = (t: PassType): boolean => !isFinishType(t) && !ownsTool(t)
 
-/** The types with a tool of their own (PW8 `rough`, PW14 the decorative ones). */
-export const ownsTool = (t: PassType): boolean => t === 'rough' || isDecorType(t)
+/** The types with a tool of their own (PW8 `rough`, PW14 the decorative ones; `skin` may have). */
+export const ownsTool = (t: PassType): boolean => t === 'rough' || t === 'skin' || isDecorType(t)
 export const CUT_TYPES: readonly PassType[] = PASS_TYPES.filter(isCutType)
 
 /**

@@ -134,7 +134,8 @@ const PIECE_WORD = { outside: 'the part', inside: 'the slug', on: 'the piece ins
 /**
  * `plan.workholding.partLoose`: per setup with items but no `surface` hold, every through profile
  * of a closed loop without tabs whose piece (the part inside an outside profile, the slug inside
- * an inside one, the inside of a closed `on` cut) no screw, toe clamp or vise holds.
+ * an inside one, the inside of a closed `on` cut) no screw, toe clamp or vise holds. A skin pass
+ * with a pause is left to `plan.skinLoose`: the pause is when its parts are held.
  */
 function partLoose(
   plan: LoadedPlan,
@@ -145,11 +146,15 @@ function partLoose(
   if (h.items.some((i) => i.kind === 'surface')) return []
   const out: PlanWarning[] = []
   const byId = new Map(input.operations.map((o) => [o.id, o]))
+  const dto = (id: string) => plan.dto.design.part.operations.find((o) => o.id === id)
   const wcs = turnOf(setup, input)
   for (const op of setup.operations)
     for (const id of op.designOperationIds) {
       const g = byId.get(id)
       if (g === undefined || !isThroughGeometry(g) || !noTabs(g)) continue
+      const skinned = (dto(id) as { skinOf?: string } | undefined)?.skinOf
+      const skinOwner = skinned === undefined ? undefined : dto(skinned)
+      if (skinOwner?.kind === 'profile' && skinOwner.skin?.pause === true) continue
       if ((g.direction ?? '+z') !== setupDirection(setup)) continue
       const { chain, closed } = profileChain(g)
       const bounds = chainBounds(chain.elements)

@@ -29,6 +29,9 @@ export const PLAN_WARNING_CODES = [
   'plan.check',
   'plan.order',
   'plan.loosePiece',
+  // docs/modes/onion-skin.md#checks-and-findings
+  'plan.skinLoose',
+  'plan.skinByHand',
   'plan.cutoutBeforeSetup',
   'plan.machine',
   'plan.restMaterial',

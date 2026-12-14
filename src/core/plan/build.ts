@@ -66,6 +66,7 @@ import {
   syncPasses,
   targetOf,
 } from './passes/persisted'
+import { orderSkins } from './passes/skin-order'
 import { slopeOf, slopeTool } from './passes/slope'
 
 export interface BuildContext {
@@ -899,6 +900,8 @@ export function rebuildPlan(
   ])
   const slope = addSlopeFinishes(synced, part.unwrap(), slopeIds, c)
   if (slope.isErr()) return Err(slope.unwrapErr().withContext(where))
+  // the parts of a skin pass, smallest first (an Apply runs no document hook)
+  orderSkins(synced, c.region2d)
   return Ok(synced)
 }
 
