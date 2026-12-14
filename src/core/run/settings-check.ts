@@ -10,7 +10,9 @@ import type { MachineValuesDTO } from '../library/machine.dto'
 export const SettingsCheckSchema = z.object({
   /** The plan's machine copy, or the library machine (manual control). */
   against: z.enum(['plan', 'machine']),
-  /** No difference and homing enabled: a real run may start. */
+  /** `$32`: in laser mode a spindle loses its speed at every `G0` (DF234 LZ1). */
+  mode: z.enum(['spindle', 'laser']),
+  /** No difference, homing enabled and not in laser mode: a real run may start. */
   matches: z.boolean(),
   /** Settings the machine copy sets to another value than the controller: they block real runs. */
   differences: z.array(
@@ -30,6 +32,14 @@ export const SettingsCheckSchema = z.object({
   homingEnabled: z.boolean(),
 })
 export type SettingsCheck = z.output<typeof SettingsCheckSchema>
+
+/** Why a start is refused in laser mode (docs/modes/run-machine.md#settings-check). */
+export const LASER_MODE_REFUSAL =
+  'the controller is in laser mode ($32=1): a spindle loses its speed at every rapid move; write $32=0 first'
+
+/** Whether the controller's `$$` say laser mode (`$32`). */
+export const isLaserMode = (settings: Readonly<Record<string, number>>): boolean =>
+  (settings['32'] ?? 0) !== 0
 
 /** `settings`: the handshake's `$$` by setting number (`ControllerInfo.settings`). */
 export function settingsCheck(
@@ -51,8 +61,13 @@ export function settingsCheck(
     else if (c.from === null) notInMachine.push(c.setting)
     else differences.push({ setting: c.setting, field: c.field, controller: c.to, machine: c.from })
   const homingEnabled = (settings['22'] ?? 0) !== 0
+  // DF234: laser mode never matches, whatever the machine says: every run starts with the spindle
+  const mode = isLaserMode(settings) ? 'laser' : 'spindle'
+  if (mode === 'laser')
+    differences.unshift({ setting: '$32', field: 'laserMode', controller: 'on', machine: 'off' })
   return {
     against,
+    mode,
     matches: differences.length === 0 && homingEnabled,
     differences,
     notInMachine,

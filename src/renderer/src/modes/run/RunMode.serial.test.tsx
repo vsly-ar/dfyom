@@ -502,6 +502,45 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     expect(t.callsOf('run.connection.open')).toHaveLength(1)
   })
 
+  it('DF234: a controller in laser mode is named in the connection warning and refuses the start', async () => {
+    const t = await renderRun()
+    scriptSerial(t, true)
+    t.bridge.handle('run.connection.open', () => {
+      queueMicrotask(() =>
+        t.machine.push({
+          connection: {
+            state: 'open',
+            target: 'serial',
+            timeScale: 1,
+            port: { path: PORT, baud: 115200 },
+          },
+          state: 'Idle',
+          homed: true,
+          laserMode: true,
+        }),
+      )
+      return ok({
+        target: 'serial',
+        settingsCheck: {
+          against: 'plan',
+          mode: 'laser',
+          matches: false,
+          homingEnabled: true,
+          notInMachine: [],
+          differences: [{ setting: '$32', field: 'laserMode', controller: 'on', machine: 'off' }],
+        },
+      })
+    })
+    const nav = within(t.nav())
+    await t.user.click(nav.getByRole('radio', { name: 'Serial port' }))
+    await waitFor(() => expect(nav.getByRole('button', { name: 'Connect' })).toBeEnabled())
+    await t.user.click(nav.getByRole('button', { name: 'Connect' }))
+    const alert = await nav.findByRole('alert')
+    expect(alert).toHaveTextContent('Laser mode on ($32=1)')
+    expect(alert).toHaveTextContent('write $32=0 in Machine settings')
+    await expectNoAxeViolations(t.container)
+  })
+
   it('DF178: another plan may be chosen on the open serial connection; its copy is checked', async () => {
     const t = await renderRun()
     scriptSerial(t, true)

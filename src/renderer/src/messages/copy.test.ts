@@ -90,6 +90,7 @@ const RUN_EXEMPT: Readonly<Record<string, string>> = {
   'machineSettings.write.confirmVirtual': 'the Write settings confirmation dialog (DF233)',
   'machineSettings.write.warnings': 'the Write settings confirmation dialog’s warnings (DF233)',
   'serial.homingOff': 'the settings warning’s (i) and alert text',
+  'serial.laserMode': 'the settings warning’s (i) and alert text (DF234)',
   'probe.input': 'the Set X/Y zero dialog',
   'probe.check': 'the probe input’s (i), its description and the dialogs’ probe group',
   'probe.fresh': 'the Probe Z confirmation and the run dialogs’ touch group',

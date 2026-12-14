@@ -96,6 +96,21 @@ describe('machineSettingsDiff', () => {
     expect(d.ignored).toEqual([0, 1, 2, 3, 4, 5, 6, 10, 13, 21, 22, 24, 25, 26, 32])
   })
 
+  it('with $32=1 the laser range never reaches the spindle: skipped, with the hint (DF234)', () => {
+    const d = machineSettingsDiff(gcode(), settings({ 30: 1000, 31: 0, 32: 1 }))
+    expect(d.changes).toEqual([])
+    expect(d.skipped).toEqual([
+      { setting: '$30', field: 'spindle.maxSpeed', value: 1000, rule: 'laserMode' },
+      { setting: '$31', field: 'spindle.minSpeed', value: 0, rule: 'laserMode' },
+      { setting: '$32', field: 'laser', value: 1, rule: 'laserMode' },
+    ])
+    expect(d.ignored).toEqual([])
+    // off: as without the setting
+    const off = machineSettingsDiff(gcode(), settings({ 30: 1000, 32: 0 }))
+    expect(off.changes.map((c) => c.setting)).toEqual(['$30'])
+    expect(off.ignored).toEqual([32])
+  })
+
   it('maps travel without soft limits too, skips the spindle range of a manual spindle', () => {
     // hardening DF263: travel used to be skipped (`softLimitsOff`) with `$20=0`
     const d = machineSettingsDiff(

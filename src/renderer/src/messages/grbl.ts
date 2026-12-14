@@ -118,7 +118,7 @@ export const grblHelp: Readonly<Record<number, HelpTip>> = {
   }),
   32: tip(32, {
     what: 'Laser mode: the spindle output drives a laser and moves never stop for S changes.',
-    why: 'Off on a router; DFYOM’s spindle overrides are off in laser mode.',
+    why: 'Off on a router: a spindle stops at every rapid. Runs are refused while on.',
     typical: '0 (off) on a router',
   }),
   ...axes(100, (a) => ({

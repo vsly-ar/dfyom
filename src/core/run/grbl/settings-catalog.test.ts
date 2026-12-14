@@ -106,6 +106,17 @@ describe('controllerSettingsTable (v0.5 RV2)', () => {
     expect(rows[2]?.description).toBeUndefined()
   })
 
+  it('laser mode is a difference on any machine, with the line that ends it (DF234)', () => {
+    const on = controllerSettingsTable({ '30': 1000, '32': 1 }, machine())
+    expect(on.map((r) => [r.setting, r.differs, r.machine])).toEqual([
+      ['$30', false, '24000 rpm'],
+      ['$32', true, 'off'],
+    ])
+    expect(on[1]?.copy).toBe('$32=0')
+    expect(controllerSettingsTable({ '32': 0 }, machine())[0]).toMatchObject({ differs: false })
+    expect(controllerSettingsTable({ '32': 1 })[0]).toMatchObject({ differs: false })
+  })
+
   it('a manual spindle: $30 maps but is not compared (the import skips it)', () => {
     const m = { ...machineValues() } as MachineValuesDTO
     const rows = controllerSettingsTable({ '30': 1000, '110': 4000 }, m)

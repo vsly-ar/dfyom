@@ -57,3 +57,33 @@ describe('settingsCheck: travel (hardening DF263)', () => {
     expect(c.matches).toBe(false)
   })
 })
+
+describe('settingsCheck: laser mode (DF234 LZ1)', () => {
+  const ok = { '22': 1, '30': 24000, '31': 6200 }
+
+  it('never matches with $32=1, even when everything else does', () => {
+    expect(settingsCheck(machine(), { ...ok, '32': 0 }, 'plan')).toMatchObject({
+      mode: 'spindle',
+      matches: true,
+      differences: [],
+    })
+    const c = settingsCheck(machine(), { ...ok, '32': 1 }, 'plan')
+    expect(c.mode).toBe('laser')
+    expect(c.matches).toBe(false)
+    expect(c.differences).toEqual([
+      { setting: '$32', field: 'laserMode', controller: 'on', machine: 'off' },
+    ])
+  })
+
+  it("does not hold the laser's $30/$31 against the spindle", () => {
+    const c = settingsCheck(machine(), { '22': 1, '30': 1000, '31': 0, '32': 1 }, 'machine')
+    expect(c.differences.map((d) => d.setting)).toEqual(['$32'])
+  })
+
+  it('a $$ without $32 is spindle mode, as before', () => {
+    expect(settingsCheck(machine(), ok, 'machine')).toMatchObject({
+      mode: 'spindle',
+      matches: true,
+    })
+  })
+})

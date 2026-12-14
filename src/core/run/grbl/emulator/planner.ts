@@ -6,6 +6,8 @@
  * current speed, like GRBL re-planning the executing block from the stepper's current state.
  */
 
+import type { LaserBlock } from './laser'
+
 export type Vec3 = readonly [number, number, number]
 
 /** Free blocks of GRBL's planner (BLOCK_BUFFER_SIZE 16, one slot kept empty). */
@@ -42,6 +44,8 @@ export interface BlockInput {
   readonly lastOfLine: boolean
   /** The modal `T` word of its line, for the motion tap (DF227 SM2; default 0). */
   readonly tool?: number
+  /** Only in laser mode (`$32=1`): the power it runs with (DF234 LZ1). */
+  readonly laser?: LaserBlock
 }
 
 export interface Block extends BlockInput {

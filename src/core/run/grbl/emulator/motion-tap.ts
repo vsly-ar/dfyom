@@ -6,6 +6,7 @@
  * A segment is what the machine really moved: after overrides, cut short where a feed hold, a jog
  * cancel, a probe contact, a soft reset or an alarm stopped it. Arcs arrive as GRBL's `$12` chords.
  */
+import type { LaserMode } from './laser'
 import type { Vec3 } from './planner'
 
 /** What moved the machine: a program's `G0` (`rapid`) or `G1`–`G3` (`feed`), `$J=`, `G38.x`, `$H`. */
@@ -43,6 +44,21 @@ export interface MotionSegment {
    * simulation does not cut it (the plate's spring, the clip's give absorb it).
    */
   readonly overtravel?: true
+  /**
+   * DF234 LZ1, only in laser mode (`$32=1`): the output while the segment ran. `spindleOn` and
+   * `spindleRpm` then say whether it was on at all, and its peak.
+   */
+  readonly laser?: LaserPower
+}
+
+/** All in `S` units, 0 in a rapid, probe or homing segment; `mean` and `peak` after the override and `$31..$30`. */
+export interface LaserPower {
+  readonly mode: LaserMode
+  /** As programmed. */
+  readonly s: number
+  /** Over time: `mean` × (`t1` − `t0`) is the segment's energy, whatever its speed profile. */
+  readonly mean: number
+  readonly peak: number
 }
 
 /** Called synchronously, in the emulator's clock order, once per executed segment. */

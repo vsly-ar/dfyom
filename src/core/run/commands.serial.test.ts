@@ -299,6 +299,54 @@ describe('run commands on a serial target (loopback)', () => {
     expectOk(await t.run('run.connection.close', {}, ui))
   })
 
+  it('laser mode refuses every real start: a plan, a calibration cut, a file and a quick cut; $32=0 clears it (DF234)', async () => {
+    const file = '/files/a.nc'
+    const t = await setup({
+      serial: (settings) => ({ emulator: { settings: { ...settings, 32: 1 } } }),
+      files: new Map([[file, 'G21 G90\nG0 X1 Y1\nM30\n']]),
+    })
+    const info = expectOk(await serialOpen(t)) as { settingsCheck: object }
+    expect(info.settingsCheck).toMatchObject({ mode: 'laser', matches: false, homingEnabled: true })
+    await finalize(t)
+    const { jobId } = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
+    expectOk(await t.d.job(jobId).unwrap().result)
+    expectOk(await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values: [100, 100, 30] }, ui))
+    expect(t.status()).toMatchObject({ state: 'Idle', homed: true })
+    const refusedJob = async (name: string, args: object) => {
+      const started = await t.run(name, args, ui)
+      const r = started.isOk()
+        ? await t.d.job((started.unwrap() as { jobId: string }).jobId).unwrap().result
+        : started
+      const e = expectErrCode(r, 'run.state')
+      expect(e.issues[0]?.rule).toBe('settingsMismatch')
+      expect(e.message).toContain('laser mode ($32=1)')
+      expect(e.toJSON().frames[0]?.data?.['differences']).toMatchObject([{ setting: '$32' }])
+    }
+    await refusedJob('run.job.start', { planId: t.planId })
+    await refusedJob('run.calibration.start', { planId: t.planId, test: 'dimension', at: [50, 50] })
+    await refusedJob('run.job.start', { file })
+    await refusedJob('run.quickCut.start', {
+      cut: {
+        kind: 'drill',
+        tool: { diameter: 6, name: 'Flat 6' },
+        spindleSpeed: 12000,
+        feedRate: 1500,
+        plungeRate: 400,
+        at: [10, 10],
+        depth: 2,
+        method: 'peck',
+        peck: 1,
+      },
+    })
+    expect(t.status().job).toBeUndefined()
+    expectErrCode(await t.run('run.machine.spindle', { on: true, rpm: 10000 }, ui), 'run.state')
+    expectOk(await t.run('run.settings.write', { changes: [{ n: 32, value: 0 }] }, ui))
+    const { settingsCheck } = expectOk(t.d.query('run.settings.check', { planId: t.planId }, ui))
+      .value as { settingsCheck: object }
+    expect(settingsCheck).toMatchObject({ mode: 'spindle', matches: true, differences: [] })
+    expectOk(await t.run('run.connection.close', {}, ui))
+  })
+
   it('the settings check is asked again after the library machine changed (DF87)', async () => {
     const t = await setup({
       serial: (settings) => ({ emulator: { settings: { ...settings, 110: 1234 } } }),

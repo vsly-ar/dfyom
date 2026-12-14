@@ -106,8 +106,12 @@ export function SettingsWarning({
 }): React.JSX.Element | null {
   if (check.matches) return null
   // DF228: an error title on screen; the sentence is its (i) and the alert's announcement
-  const title = check.homingEnabled ? m.mismatchShort : m.homingOffShort
-  const text = check.homingEnabled ? m.mismatch(check.against, check.differences) : m.homingOff
+  const [title, text] =
+    check.mode === 'laser'
+      ? [m.laserModeShort, m.laserMode]
+      : check.homingEnabled
+        ? [m.mismatchShort, m.mismatch(check.against, check.differences)]
+        : [m.homingOffShort, m.homingOff]
   return (
     <div className={styles['settingsWarning']} role="alert">
       <Icon name="warning" />

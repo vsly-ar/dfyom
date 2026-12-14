@@ -22,7 +22,12 @@ import {
   type LibraryItem,
   type LibraryItemDTO,
 } from './library-item'
-import { applySettingsChanges, machineSettingsDiff, type SettingsDiff } from './grbl-import'
+import {
+  applySettingsChanges,
+  machineSettingsDiff,
+  SKIP_RULES,
+  type SettingsDiff,
+} from './grbl-import'
 import {
   ControllerSettingsBackupsSchema,
   ControllerSettingsDtoSchema,
@@ -447,9 +452,9 @@ const DiffSchema = z.object({
       field: z.string(),
       value: z.number(),
       rule: z
-        .enum(['manualSpindle', 'notPositive', 'allAxes', 'zHomesDown'])
+        .enum(SKIP_RULES)
         .describe(
-          'manualSpindle: $30/$31 need a gcode spindle; allAxes: all three axes or none; zHomesDown: $23 homes Z down, not supported',
+          'manualSpindle: $30/$31 need a gcode spindle; allAxes: all three axes or none; zHomesDown: $23 homes Z down, not supported; laserMode: $32=1, so $30/$31 are the laser range',
         ),
     }),
   ),

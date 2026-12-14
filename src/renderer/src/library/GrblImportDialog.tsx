@@ -63,6 +63,8 @@ export function settingFieldLabel(field: string): string {
         : field
     case 'pullOff':
       return m.pullOff
+    case 'laser':
+      return m.laserHead
     case 'softLimits':
       return m.softLimits
     case 'homingCorner':

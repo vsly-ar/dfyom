@@ -23,6 +23,8 @@ export const STATUS = {
   checkDoor: 13,
   travelExceeded: 15,
   invalidJogCommand: 16,
+  /** `$32=1` on a build without a variable spindle (STATUS_SETTING_DISABLED_LASER). */
+  settingDisabledLaser: 17,
   unsupportedCommand: 20,
   modalGroupViolation: 21,
   undefinedFeedRate: 22,
@@ -51,6 +53,8 @@ export type SpindleDir = 'off' | 'cw' | 'ccw'
  */
 export type MotionMode = 0 | 1 | 2 | 3 | 38.2 | 38.3 | 38.4 | 38.5 | 80
 const PROBE_MODES: ReadonlySet<number> = new Set([38.2, 38.3, 38.4, 38.5])
+/** G1–G3: the motions a laser may fire in (`$32=1`). */
+export const isCutting = (m: MotionMode): boolean => m === 1 || m === 2 || m === 3
 
 /** Modal parser state (gc_state) for the emulated subset. Lengths in mm, machine coordinates. */
 export interface ParserState {
@@ -252,7 +256,12 @@ function readWords(line: string): Result<Words, StatusCode> {
 export function parseBlock(
   line: string,
   state: ParserState,
-  opts: { readonly arcTolerance: number; readonly jog?: boolean },
+  opts: {
+    readonly arcTolerance: number
+    readonly jog?: boolean
+    /** `$32=1`: GRBL's laser rules for `S` (docs/architecture/grbl.md#laser-mode-df234-lz1). */
+    readonly laser?: boolean
+  },
 ): Result<ParsedBlock & { readonly jog?: JogBlock }, StatusCode> {
   const read = readWords(line)
   if (read.isErr()) return Err(read.unwrapErr())
@@ -379,13 +388,23 @@ export function parseBlock(
 
   // Step 4 order: S, M3/M4/M5, G4, …, G10, motion, M0/M2/M30.
   let spindle = state.spindle
-  if (spindleSpeed !== state.spindleSpeed && state.spindle !== 'off') {
-    actions.push({ kind: 'spindle', dir: state.spindle, rpm: spindleSpeed })
+  // Laser mode: the output is off outside G1–G3, and a line that moves hands its S to the planner
+  // without a stop; under M3 a line without axis words that enters or leaves G1–G3 stops too.
+  const laser = opts.laser === true
+  const moving = axisWords.length > 0 && axisCommand === 'motion'
+  const output = laser && !isCutting(motion) ? 0 : spindleSpeed
+  const switched = laser && state.spindle === 'cw' && isCutting(state.motion) !== isCutting(motion)
+  if (
+    state.spindle !== 'off' &&
+    (spindleSpeed !== state.spindleSpeed || switched) &&
+    !(laser && moving)
+  ) {
+    actions.push({ kind: 'spindle', dir: state.spindle, rpm: output })
   }
   const ms = w.m.get('spindle')
   if (ms !== undefined) {
     const dir: SpindleDir = ms === 3 ? 'cw' : ms === 4 ? 'ccw' : 'off'
-    if (dir !== state.spindle) actions.push({ kind: 'spindle', dir, rpm: spindleSpeed })
+    if (dir !== state.spindle) actions.push({ kind: 'spindle', dir, rpm: output })
     spindle = dir
   }
   if (nonModal === 4) actions.push({ kind: 'dwell', seconds: val('P') ?? 0 })

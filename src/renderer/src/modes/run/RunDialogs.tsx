@@ -259,7 +259,9 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       : plan.status !== 'finalized' && plan.status !== 'inUse'
         ? m.notFinalized
         : settingsCheck !== undefined && !settingsCheck.matches
-          ? m.settingsMismatch
+          ? settingsCheck.mode === 'laser'
+            ? m.laserMode
+            : m.settingsMismatch
           : null
   // DF135 Q199: a setup cut in full has no program; the offer to clear the marks shows instead
   const allCut =

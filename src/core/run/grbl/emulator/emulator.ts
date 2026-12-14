@@ -9,6 +9,7 @@
 import { Ok, type AppResult } from '../../../../shared/result'
 import {
   initialParserState,
+  isCutting,
   parseBlock,
   STATUS,
   type Action,
@@ -17,7 +18,15 @@ import {
   type StatusCode,
 } from './gcode'
 import { distance, Planner, PLANNER_BLOCKS, type Block, type Vec3 } from './planner'
-import type { MotionKind, MotionTap } from './motion-tap'
+import {
+  clampOutput,
+  powerOver,
+  rawPower,
+  type LaserBlock,
+  type LaserMode,
+  type PowerSpan,
+} from './laser'
+import type { LaserPower, MotionKind, MotionTap } from './motion-tap'
 import { hasBuildOption, type BuildOptions } from '../status'
 import {
   firstChange,
@@ -177,6 +186,9 @@ interface Exec {
 }
 
 const zero: Vec3 = [0, 0, 0]
+const noPower: PowerSpan = { area: 0, peak: 0 }
+
+const LASER_MODE: Readonly<Record<SpindleDir, LaserMode>> = { cw: 'M3', ccw: 'M4', off: 'M5' }
 
 /** A probe cycle in progress (G38.x). */
 interface Probing {
@@ -305,6 +317,7 @@ export class GrblEmulator {
   private readonly rxSize: number
   private seed = 1
 
+  /** In laser mode `rpm` is the output while standing: the last block's under `M3`, 0 under `M4`. */
   private spindle: { dir: SpindleDir; rpm: number } = { dir: 'off', rpm: 0 }
   private spindleSuspended = false
   private spindleStopOverride = false
@@ -321,6 +334,9 @@ export class GrblEmulator {
   private motionTap: MotionTap | undefined
   private tapAt: Vec3 = zero
   private tapTime = 0
+  /** DF234 LZ1: the output since the tap's last segment, counted up to `powerAt` (ms). */
+  private power: PowerSpan = noPower
+  private powerAt = 0
 
   private output: string[] = []
   private readonly rec: MutableTrace = emptyTrace()
@@ -667,7 +683,8 @@ export class GrblEmulator {
   setMotionTap(tap: MotionTap | undefined): void {
     this.motionTap = tap
     this.tapAt = this.position()
-    this.tapTime = this.now
+    this.tapTime = this.powerAt = this.now
+    this.power = noPower
   }
 
   /**
@@ -777,7 +794,10 @@ export class GrblEmulator {
     if (text.startsWith('$')) return this.system(index, text)
     if (this.state === 'Alarm' || this.state === 'Jog')
       return this.respond(index, STATUS.systemGcLock)
-    const parsed = parseBlock(text, this.parser, { arcTolerance: this.settings.get(12) })
+    const parsed = parseBlock(text, this.parser, {
+      arcTolerance: this.settings.get(12),
+      laser: this.laserMode(),
+    })
     if (parsed.isErr()) return this.respond(index, parsed.unwrapErr())
     const block = parsed.unwrap()
     this.parser = block.state
@@ -823,11 +843,21 @@ export class GrblEmulator {
         line: cur.line,
         lastOfLine,
         tool: this.parser.tool,
+        ...this.laserBlock(
+          s.kind === 'jog' || isCutting(this.parser.motion) ? this.parser.spindleSpeed : 0,
+        ),
       })
       cur.next++
       if (added) {
         if (this.exec) this.replan()
         else this.startMotion()
+      } else if (this.laserMode() && this.parser.spindle === 'cw') {
+        // GRBL mc_line(): an M3 move without length still sets the output, after a planner sync
+        const rpm = s.kind === 'move' && s.rapid ? 0 : this.parser.spindleSpeed
+        const set: Step = { kind: 'spindle', dir: 'cw', rpm }
+        const steps = [...cur.steps.slice(0, cur.next), set, ...cur.steps.slice(cur.next)]
+        const lastMove = cur.lastMove >= cur.next ? cur.lastMove + 1 : cur.lastMove
+        this.current = { ...cur, steps, lastMove }
       }
       return true
     }
@@ -840,7 +870,8 @@ export class GrblEmulator {
         if (!check) {
           // GRBL's spindle_set_state(): reported at once (`Ov` and `A:`, report_ovr_counter = 0)
           this.reportOv = 0
-          this.spindle = { dir: s.dir, rpm: s.rpm }
+          // (laser mode: M4 is dark at a standstill)
+          this.spindle = { dir: s.dir, rpm: this.laserMode() && s.dir === 'ccw' ? 0 : s.rpm }
         }
         return true
       case 'dwell': {
@@ -858,6 +889,7 @@ export class GrblEmulator {
         if (!check) {
           this.state = 'Hold'
           this.holdComplete = true
+          this.darkHold()
         }
         return true
       case 'probe':
@@ -916,6 +948,9 @@ export class GrblEmulator {
     // segment now, not when the machine last stopped
     if (this.motionTap !== undefined && distance(this.tapAt, b.start) < 1e-9)
       this.tapTime = this.now
+    this.powerAt = this.now
+    if (b.laser !== undefined)
+      this.spindle = { ...this.spindle, rpm: b.laser.mode === 'M3' ? b.laser.s : 0 }
     b.entrySq = v0 * v0
     this.planner.recalculate()
     const profile = this.stopping
@@ -931,6 +966,7 @@ export class GrblEmulator {
   private replan(): void {
     const b = this.planner.blocks[0]
     if (!this.exec || !b) return
+    this.notePower()
     const { s, v } = sampleProfile(this.exec.profile, (this.now - this.exec.startedAt) / 1000)
     b.start = add(b.start, b.unit, s)
     b.length = Math.max(0, b.length - s)
@@ -941,6 +977,7 @@ export class GrblEmulator {
     const exec = this.exec
     const b = this.planner.blocks[0]
     if (!exec || !b) return
+    this.notePower()
     const p = exec.profile
     this.exec = undefined
     if (p.length < b.length - 1e-9) {
@@ -978,6 +1015,7 @@ export class GrblEmulator {
     this.holdComplete = false
     const b = this.planner.blocks[0]
     if (!this.exec || !b) return this.stopped()
+    this.notePower()
     const { s, v } = sampleProfile(this.exec.profile, (this.now - this.exec.startedAt) / 1000)
     b.start = add(b.start, b.unit, s)
     b.length = Math.max(0, b.length - s)
@@ -1005,7 +1043,7 @@ export class GrblEmulator {
       this.doorAfterJog = false
     }
     if (reason === 'door') this.spindleSuspended = true
-    if (this.spindleStopInitiate && this.state === 'Hold') {
+    if ((this.spindleStopInitiate || this.laserMode()) && this.state === 'Hold') {
       this.spindleStopInitiate = false
       if (this.spindle.dir !== 'off') this.stopSpindleOverride()
     }
@@ -1054,6 +1092,7 @@ export class GrblEmulator {
       line,
       lastOfLine: true,
       tool: this.parser.tool,
+      ...this.laserBlock(0),
     })
     if (!added) {
       this.finishProbe(false)
@@ -1207,7 +1246,13 @@ export class GrblEmulator {
       this.pauseDwell()
       this.state = 'Hold'
       this.holdComplete = true
+      this.darkHold()
     }
+  }
+
+  /** Laser mode: a complete hold stops the output by itself (GRBL's DISABLE_LASER_DURING_HOLD). */
+  private darkHold(): void {
+    if (this.laserMode() && this.spindle.dir !== 'off') this.stopSpindleOverride()
   }
 
   private pauseDwell(): void {
@@ -1228,7 +1273,8 @@ export class GrblEmulator {
       this.restoreEndsAt === undefined
     ) {
       this.spindleSuspended = false
-      if (this.spindle.dir !== 'off') this.restoreEndsAt = this.now + DOOR_SPINDLE_DELAY
+      if (this.spindle.dir !== 'off' && !this.laserMode())
+        this.restoreEndsAt = this.now + DOOR_SPINDLE_DELAY
       else this.resume()
     }
   }
@@ -1305,6 +1351,7 @@ export class GrblEmulator {
 
   private extended(b: number): void {
     const clamp = (v: number) => Math.min(200, Math.max(10, v))
+    this.notePower()
     const before = { ...this.ov }
     switch (b) {
       case 0x84:
@@ -1499,7 +1546,13 @@ export class GrblEmulator {
     if (!v) return respond(STATUS.badNumberFormat)
     const id = Number(m[1])
     if ((v[2] ?? '') !== '' || id > 255) return respond(STATUS.invalidStatement)
+    // GRBL: laser mode needs a variable-spindle build (STATUS_SETTING_DISABLED_LASER)
+    if (Math.trunc(id) === 32 && !hasBuildOption(this.build, 'V'))
+      return respond(STATUS.settingDisabledLaser)
     const status = this.settings.store(Math.trunc(id), Number(v[1]))
+    // back to spindle mode with M3/M4 on: it turns again at the programmed S
+    if (status === 0 && Math.trunc(id) === 32 && !this.laserMode())
+      this.spindle = { ...this.spindle, rpm: this.parser.spindleSpeed }
     if (status === 0 && Math.trunc(id) === 10) this.reportWco = 0
     // GRBL's `limits_init()` on a `$21` write: the interrupt as the setting says (DF239)
     if (status === 0 && Math.trunc(id) === 21) this.hardLimitsArmed = undefined
@@ -1556,6 +1609,7 @@ export class GrblEmulator {
     }
     this.homingAxes = only === undefined ? [0, 1, 2] : [only]
     this.state = 'Home'
+    if (this.laserMode()) this.spindle = { ...this.spindle, rpm: 0 }
     this.homingPath = moves
     this.homingEndsAt = t
     this.current = current([], line)
@@ -1620,12 +1674,61 @@ export class GrblEmulator {
   /** sys.spindle_speed: programmed rpm × override, clamped to `$31…$30`; 0 when off. */
   private spindleRpm(): number {
     if (!this.spindleOn()) return 0
-    const rpm = (this.spindle.rpm * this.ov.spindle) / 100
-    const max = this.settings.get(30)
-    const min = this.settings.get(31)
-    if (min >= max || rpm >= max) return max
-    if (rpm <= min) return rpm === 0 ? 0 : min
-    return rpm
+    const b = this.planner.blocks[0]
+    const raw =
+      this.exec !== undefined && b?.laser !== undefined
+        ? this.powerAtSpeed(b, b.laser, this.speed())
+        : (this.spindle.rpm * this.ov.spindle) / 100
+    return clampOutput(raw, this.settings.outputRange)
+  }
+
+  // ── Laser mode (DF234 LZ1, docs/architecture/grbl.md#laser-mode-df234-lz1) ──────────────
+
+  /** `$32=1` on a variable-spindle build (a build without `V` refuses the write). */
+  private laserMode(): boolean {
+    return this.settings.get(32) !== 0 && hasBuildOption(this.build, 'V')
+  }
+
+  /** A new block's power: the modal state now, `s` as GRBL hands it to the planner. */
+  private laserBlock(s: number): { laser?: LaserBlock } {
+    return this.laserMode() ? { laser: { mode: LASER_MODE[this.parser.spindle], s } } : {}
+  }
+
+  /** The output before the clamp; `M4` compares with the programmed feed, not the overridden one. */
+  private powerAtSpeed(b: Block, laser: LaserBlock, speed: number): number {
+    return rawPower(laser, speed, b.feed / 60, this.ov.spindle)
+  }
+
+  /** Adds the output since the last call to the tap's running segment; before whatever changes it. */
+  private notePower(): void {
+    const from = this.powerAt
+    this.powerAt = this.now
+    const b = this.planner.blocks[0]
+    const laser = b?.laser
+    if (this.motionTap === undefined || this.exec === undefined || !b || laser === undefined) return
+    const t = (ms: number) => (ms - (this.exec?.startedAt ?? ms)) / 1000
+    const span = powerOver(
+      this.exec.profile,
+      t(from),
+      t(this.now),
+      (speed) => this.powerAtSpeed(b, laser, speed),
+      this.settings.outputRange,
+    )
+    this.power = {
+      area: this.power.area + span.area,
+      peak: Math.max(this.power.peak, span.peak),
+    }
+  }
+
+  /** The finished segment's output, and a new count. */
+  private takePower(kind: MotionKind, ms: number): { laser?: LaserPower } {
+    this.notePower()
+    const { area, peak } = this.power
+    this.power = noPower
+    if (!this.laserMode()) return {}
+    const b = kind === 'homing' ? undefined : this.planner.blocks[0]?.laser
+    const mode = b?.mode ?? LASER_MODE[this.spindle.dir]
+    return { laser: { mode, s: b?.s ?? 0, mean: ms > 0 ? (area * 1000) / ms : 0, peak } }
   }
 
   private statusReport(): void {
@@ -1676,7 +1779,8 @@ export class GrblEmulator {
     else {
       this.reportOv = busy ? 19 : 9
       parts.push(`Ov:${this.ov.feed},${this.ov.rapid},${this.ov.spindle}`)
-      if (this.spindleOn()) parts.push(`A:${this.spindle.dir === 'cw' ? 'S' : 'C'}`)
+      if (this.spindleOn() && (!this.laserMode() || this.spindleRpm() > 0))
+        parts.push(`A:${this.spindle.dir === 'cw' ? 'S' : 'C'}`)
     }
     this.emit(`<${parts.join('|')}>`)
   }
@@ -1757,6 +1861,7 @@ export class GrblEmulator {
     const t0 = this.tapTime
     this.tapAt = to
     this.tapTime = t1
+    const power = this.takePower(kind, t1 - t0)
     if (distance(from, to) < 1e-9) return
     tap({
       from,
@@ -1765,12 +1870,13 @@ export class GrblEmulator {
       t1,
       kind,
       rapid: kind === 'rapid',
-      spindleOn: this.spindleOn(),
-      spindleRpm: this.spindleRpm(),
+      spindleOn: power.laser === undefined ? this.spindleOn() : power.laser.peak > 0,
+      spindleRpm: power.laser?.peak ?? this.spindleRpm(),
       tool,
       tipOffset: this.tipOffset(),
       partial,
       ...(overtravel ? { overtravel: true as const } : {}),
+      ...power,
     })
   }
 

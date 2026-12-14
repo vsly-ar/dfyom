@@ -32,7 +32,7 @@ import { chooseSetup, setupDirection, setupRotation } from '../plan/setups'
 import { checkAllowed, statusError } from '../plan/status'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import { Machine, type ToolChangeAt } from '../library/machine'
-import { settingsCheck } from './settings-check'
+import { LASER_MODE_REFUSAL, settingsCheck } from './settings-check'
 import { programOutline } from './outline-trace'
 import type { ProjectDoc } from '../project/document'
 import { programToolChanges, type ProgramExport } from '../post/export'
@@ -700,14 +700,17 @@ function realMachineChecks(
     })
   const check = settingsCheck(snap.values as MachineValuesDTO, settings, 'plan')
   if (check.matches) return Ok(undefined)
-  const message = check.homingEnabled
-    ? `the controller's settings differ from the plan's machine: ${check.differences
-        .map(
-          (d) =>
-            `${d.setting} ${d.field} is ${d.controller} on the controller, ${d.machine} in the plan`,
-        )
-        .join('; ')}`
-    : 'homing is off on the controller ($22=0): DFYOM runs only on a homed machine'
+  const message =
+    check.mode === 'laser'
+      ? LASER_MODE_REFUSAL
+      : check.homingEnabled
+        ? `the controller's settings differ from the plan's machine: ${check.differences
+            .map(
+              (d) =>
+                `${d.setting} ${d.field} is ${d.controller} on the controller, ${d.machine} in the plan`,
+            )
+            .join('; ')}`
+        : 'homing is off on the controller ($22=0): DFYOM runs only on a homed machine'
   return fail('run.state', message, {
     where,
     data: { state, differences: check.differences, homingEnabled: check.homingEnabled },
@@ -2001,9 +2004,12 @@ function fileSettingsCheck(m: MachineService, state: string, where: string): App
     })
   const check = settingsCheck(values, settings, 'machine')
   if (check.matches) return Ok(undefined)
-  const message = check.homingEnabled
-    ? "the controller's settings differ from the connection's machine; fix them in the Library or on the controller"
-    : 'homing is off on the controller ($22=0): DFYOM runs only on a homed machine'
+  const message =
+    check.mode === 'laser'
+      ? LASER_MODE_REFUSAL
+      : check.homingEnabled
+        ? "the controller's settings differ from the connection's machine; fix them in the Library or on the controller"
+        : 'homing is off on the controller ($22=0): DFYOM runs only on a homed machine'
   return fail('run.state', message, {
     where,
     data: { state, differences: check.differences, homingEnabled: check.homingEnabled },

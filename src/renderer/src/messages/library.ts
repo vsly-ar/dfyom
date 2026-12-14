@@ -4,6 +4,7 @@
 // docs/glossary.md. Doc: docs/conventions/ui-library-window.md, docs/conventions/ui.md#plan-mode-task-37,
 // #internationalization
 import type { LibraryTabKind, MaterialClass } from '../../../core/library/item'
+import type { SkipRule } from '../../../core/library/grbl-import'
 import type { HolderSize } from '../../../core/library/holder'
 import type { HolderPresetId } from '../../../core/library/holder.dto'
 import type {
@@ -1171,7 +1172,9 @@ export const libraryMessages = {
         notPositive: 'Zero or less is not a usable value.',
         allAxes: 'All three axes are needed, and the paste does not give all of them.',
         zHomesDown: 'Z homes down on this controller ($23); DFYOM machines home Z up.',
-      } satisfies Record<'manualSpindle' | 'notPositive' | 'allAxes' | 'zHomesDown', string>,
+        laserMode:
+          'The controller is in laser mode ($32=1): this belongs to a laser head, not to the spindle.',
+      } satisfies Record<SkipRule, string>,
       onOff: { on: 'on', off: 'off' } as Record<string, string>,
       summary: (read: number, unchanged: number) =>
         `${read} ${read === 1 ? 'setting' : 'settings'} read, ${unchanged} unchanged.`,
@@ -1224,6 +1227,7 @@ export const libraryMessages = {
     /** A blocked action's chip when no shorter reason is known. */
     blocked: 'Blocked',
     softLimits: 'Soft limits',
+    laserHead: 'Laser head',
     zHeight: 'Z height',
     /** v0.5 RV2: the Run inspector's probe fields (variant `run`). */
     probe: 'Probe',

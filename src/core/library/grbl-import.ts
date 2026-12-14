@@ -94,7 +94,14 @@ export interface SettingsChange {
   readonly stored: QuantityDTO | boolean | HomingCorner
 }
 
-export type SkipRule = 'manualSpindle' | 'notPositive' | 'allAxes' | 'zHomesDown'
+export const SKIP_RULES = [
+  'manualSpindle',
+  'notPositive',
+  'allAxes',
+  'zHomesDown',
+  'laserMode',
+] as const
+export type SkipRule = (typeof SKIP_RULES)[number]
 
 export interface SettingsSkip {
   readonly setting: string
@@ -164,11 +171,17 @@ export function machineSettingsDiff(
   const changes: SettingsChange[] = []
   const unchanged: string[] = []
   const skipped: SettingsSkip[] = []
+  // DF234: in laser mode `$30`/`$31` are the laser's range, never the spindle's
+  const laser = (settings.get(32) ?? 0) !== 0
   for (const mapped of DEFS) {
     const def = controllerRange(machine, mapped)
     const v = settings.get(def.n)
     if (v === undefined) continue
     const base = { setting: name(def.n), field: def.path.join('.'), value: v }
+    if (laser && def.needs === 'gcodeSpindle') {
+      skipped.push({ ...base, rule: 'laserMode' })
+      continue
+    }
     if (def.needs === 'gcodeSpindle' && machine.spindle.control !== 'gcode') {
       skipped.push({ ...base, rule: 'manualSpindle' })
       continue
@@ -206,9 +219,10 @@ export function machineSettingsDiff(
     else skipped.push({ setting: c.setting, field: c.field, value: c.value, rule: 'allAxes' })
   }
   flagChanges(machine, settings, out, unchanged, skipped)
+  if (laser) skipped.push({ setting: '$32', field: 'laser', value: 1, rule: 'laserMode' })
   const mapped = new Set(DEFS.map((d) => d.n))
   const ignored = [...settings.keys()]
-    .filter((n) => !mapped.has(n) && !FLAGS.has(n))
+    .filter((n) => !mapped.has(n) && !FLAGS.has(n) && !(laser && n === 32))
     .sort((a, b) => a - b)
   return { read: settings.size, changes: out, unchanged, skipped, ignored }
 }

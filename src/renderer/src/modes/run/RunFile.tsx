@@ -212,7 +212,11 @@ export function FilePreflightDialog({
   const p = runMessages.preflight
   const serial = status.connection.target === 'serial'
   const realGate =
-    serial && settingsCheck !== undefined && !settingsCheck.matches ? p.fileSettingsMismatch : null
+    serial && settingsCheck !== undefined && !settingsCheck.matches
+      ? settingsCheck.mode === 'laser'
+        ? p.laserMode
+        : p.fileSettingsMismatch
+      : null
   const refused = file.prepared.refusalCount > 0 ? m.refusals(file.prepared.refusalCount) : null
   const machineGate = runGates(status, { planChosen: true }).start ?? realGate ?? refused
   const checkKey = `file|${file.path}|${status.workZero.join(',')}`

@@ -724,9 +724,12 @@ export const runMessages = {
           : ''
       }`,
     homingOff: 'Homing is off on the controller ($22=0): DFYOM runs only on a homed machine.',
+    laserMode:
+      'The controller is in laser mode ($32=1). The spindle output drops at every rapid move and can follow the feed, so a spindle would enter the cut slowing or stopped. Runs are refused: write $32=0 in Machine settings.',
     /** DF228: the warning's titles on screen; `mismatch` and `homingOff` are their (i). */
     mismatchShort: 'Settings differ',
     homingOffShort: 'Homing off ($22=0)',
+    laserModeShort: 'Laser mode on ($32=1)',
     review: 'Review',
   },
 
@@ -2758,6 +2761,7 @@ export const runMessages = {
     allCutCleared: (plan: string) =>
       `The marks are cleared in Design. ${plan} keeps its own copy until it is rebuilt in Plan (Settled design, then Rebuild).`,
     settingsMismatch: 'The controller’s settings differ from the plan’s machine (see Connection).',
+    laserMode: 'The controller is in laser mode (see Connection).',
     cancel: 'Cancel',
     /** Resume mode (M5, docs/modes/run-machine.md#section-resume-m5). */
     resumeTitle: 'Resume run?',

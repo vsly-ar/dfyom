@@ -7,6 +7,7 @@ import { homingMaskOf } from '../envelope'
 import { machinePlanner } from '../../../toolpath/motion-time'
 import { fail, Ok, type AppResult } from '../../../../shared/result'
 import type { Issue } from '../../../../shared/errors/app-error'
+import type { OutputRange } from './laser'
 
 interface SettingDef {
   readonly id: number
@@ -164,6 +165,11 @@ export class Settings {
     }
     this.values.set(id, v)
     return 0
+  }
+
+  /** `$31` and `$30`: the range `S` is clamped to. */
+  get outputRange(): OutputRange {
+    return { min: this.get(31), max: this.get(30) }
   }
 
   /** `$$` lines. */
