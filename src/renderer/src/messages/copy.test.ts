@@ -285,6 +285,7 @@ const DESIGN_EXEMPT: Readonly<Record<string, string>> = {
   'designMessages.navigator.cutByRunTitle': 'the cut marker’s tooltip; Already cut’s (i) (RL10)',
   'designMessages.navigator.cutChangedTitle': 'the cut marker’s tooltip; Already cut’s (i) (RL10)',
   'designMessages.navigator.cutFieldInfo': FIELD_TIP,
+  'designMessages.navigator.skinCutInfo': FIELD_TIP,
   'designMessages.navigator.multi.usedBy': REFUSAL,
   'designMessages.inspector.anchorFormula': 'the Anchor field’s (i) and description (RL10)',
   'designMessages.inspector.openNeedsOn':

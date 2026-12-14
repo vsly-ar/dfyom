@@ -39,7 +39,11 @@ export function PassOrder({
   if (setup.operations.length < 2 || setup.passes.length < 2) return null
   const passes = orderedPasses(setup)
   const canMove = allows(plan, 'plan.setup.update')
-  const together = wholeOperations(setup, machiningSections(setup))
+  const together = wholeOperations(
+    setup,
+    // a skin pass is last whatever the order
+    machiningSections({ ...setup, passes: setup.passes.filter((p) => p.type !== 'skin') }),
+  )
   // the core's own rule (its order checks included), so the button never offers a refusal
   const part = partFromDTO(plan.design.part)
   const shareable =

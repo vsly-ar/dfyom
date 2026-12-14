@@ -4,7 +4,8 @@
 // stored operations. Re-read with the plan data (a revision, a generation).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw9
 import { useEffect, useState } from 'react'
-import { isDecorType } from '../../../../../../core/plan/passes/model'
+import { ownsTool } from '../../../../../../core/plan/passes/fields'
+import type { PassType } from '../../../../../../core/plan/passes/model'
 import type { Toolpath } from '../../../../../../core/toolpath/model'
 import { useShell } from '../../../../shell/ShellContext'
 import type { ToolpathEntry } from '../../model'
@@ -45,8 +46,9 @@ export function useDrawingToolpaths(
   const { bridge } = useShell()
   const pending = data?.pendingApply === true
   const own = drawn(data?.toolpaths[opId], pending)
-  // PW14: a decorative pass is drawn as a roughing pass is: its targets' `<op>_<type>` operations
-  const roughing = type === 'rough' || (type !== undefined && isDecorType(type))
+  // PW14: a decorative pass (and a skin pass) is drawn as a roughing pass is: its targets'
+  // `<op>_<type>` operations
+  const roughing = type !== undefined && ownsTool(type as PassType)
   const targetKey = targets.join('|')
   const [rough, setRough] = useState<{
     key: string

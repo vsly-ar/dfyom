@@ -8,6 +8,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Dispatcher } from '../../../../core/commands/dispatcher'
+import { cutSkins } from '../../../../core/design/already-cut'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
@@ -1110,6 +1111,59 @@ describe('Design operations: help tips (DF229 HL6)', () => {
     expect(bridge.helpOpens.at(-1)).toBe(field.getAttribute('data-help-article'))
   })
 
+  it('onion skin: Hold with Onion skin takes the tabs away and back; its pause only with a skin pass', async () => {
+    const { user, addFromMenu, part } = await renderDesign()
+    await addFromMenu('Profile')
+    await within(inspector()).findByRole('heading', { name: /^Profile \d/ })
+    const hold = await openInspectorGroup(user, inspector(), 'Hold')
+    const profile = () => part().operations.find((o) => o.kind === 'profile')!
+    expect(profile()).not.toHaveProperty('skin')
+    await user.click(await within(hold).findByRole('radio', { name: 'Onion skin' }))
+    await waitFor(() => expect(profile()).toHaveProperty('skin.pass', true))
+    expect(profile()).toHaveProperty('skin.pause', true)
+    expect(within(hold).queryByRole('combobox', { name: 'Tab count' })).toBeNull()
+    const thickness = await within(hold).findByRole('combobox', { name: 'Skin thickness' })
+    await retype(user, thickness, '0.5{Enter}')
+    await waitFor(() => expect(profile()).toHaveProperty('skin.thickness.source', '0.5'))
+    expect(untipped(hold).missing).toEqual([])
+    await expectNoAxeViolations()
+    await user.click(within(hold).getByRole('switch', { name: 'Skin pass' }))
+    await waitFor(() => expect(profile()).toHaveProperty('skin.pass', false))
+    await waitFor(() =>
+      expect(within(hold).queryByRole('switch', { name: 'Pause before' })).toBeNull(),
+    )
+    await user.click(within(hold).getByRole('radio', { name: 'Tabs' }))
+    await waitFor(() => expect(profile()).not.toHaveProperty('skin'))
+    expect(await within(hold).findByRole('combobox', { name: 'Tab count' })).toBeInTheDocument()
+  })
+
+  it('onion skin: a profile already cut has Skin cut, off while its skin holds the part', async () => {
+    const { user, d, part } = await renderDesign()
+    const ui = { kind: 'ui', id: 'test' } as const
+    const added = await act(() =>
+      d.dispatch(
+        'design.profile.add',
+        {
+          partId: part().id,
+          shape: { kind: 'circle', center: ['50', '30'], diameter: '20' },
+          skin: { thickness: '0.3' },
+        },
+        ui,
+      ),
+    )
+    const id = (expectOk(added).value as { operationId: string }).operationId
+    await act(() => d.dispatch('design.part.update', { partId: part().id, alreadyCut: [id] }, ui))
+    await user.click(await within(navigator()).findByRole('button', { name: /^Profile 1/ }))
+    const cut = await within(inspector()).findByRole('switch', { name: 'Skin cut' })
+    expect(cut).not.toBeChecked()
+    await user.click(cut)
+    await waitFor(() => expect(cutSkins(part())).toEqual([id]))
+    expect(cut).toBeChecked()
+    await user.click(cut)
+    await waitFor(() => expect(cutSkins(part())).toEqual([]))
+    expect(part().alreadyCut).toEqual([id])
+  })
+
   it('every operation inspector control has its help tip (facing, pocket, profile, drilling)', async () => {
     const { user, addFromMenu, bridge } = await renderDesign()
     const missing: string[] = []
@@ -1117,7 +1171,7 @@ describe('Design operations: help tips (DF229 HL6)', () => {
     for (const kind of ['Facing', 'Pocket', 'Profile', 'Drilling']) {
       await addFromMenu(kind)
       await within(inspector()).findByRole('heading', { name: new RegExp(`^${kind} \\d`) })
-      for (const group of ['Tabs', 'Advanced'])
+      for (const group of ['Hold', 'Advanced'])
         if (within(inspector()).queryByRole('button', { name: group, expanded: false }) !== null)
           await openInspectorGroup(user, inspector(), group)
       const r = untipped(inspector(), (el) => {

@@ -67,6 +67,28 @@ describe('a sheet of skinned parts', () => {
     expect(s.findings('plan.skinByHand')).toEqual([])
   })
 
+  it('says once what the profile’s feeds do in both its cut and its skin’s', async () => {
+    const t = await skinSheet()
+    await t.outline([50, 60], 50, 40)
+    await t.planIt()
+    const op = opsOf(t.plan(t.planId))[0]!
+    const pass = passesOf(t).find((p) => p.type === 'profile')!
+    await t.run('plan.operation.update', {
+      planId: t.planId,
+      planOperationId: op.id,
+      passes: [{ id: pass.id, feeds: { overrides: { feedRate: '4000 mm/min' } } }],
+    })
+    const high = () => t.findings().filter((w) => /[cC]hip/.test(w.message))
+    expect(high().map((w) => w.planOperationId)).toEqual([op.id])
+    // feeds of its own are its own finding
+    await t.run('plan.operation.update', {
+      planId: t.planId,
+      planOperationId: op.id,
+      passes: [{ id: skinPass(t).id, feeds: { overrides: { feedRate: '4500 mm/min' } } }],
+    })
+    expect(high().map((w) => w.field)).toEqual([high()[0]!.field, 'passes.skin.feedRate'])
+  })
+
   it('goes nowhere below the skins before the pause, and through after it', () => {
     const pause = skinPauseLine(e.lines)
     expect(pause).toBeGreaterThan(0)

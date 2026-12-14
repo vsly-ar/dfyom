@@ -317,6 +317,18 @@ describe('design.reference.compare (enclosure fixture)', () => {
     expect(r.stats.missingVolume).toBe(0)
   }, 120_000)
 
+  it.each([true, false])(
+    'a frame held by an onion skin is an offcut too (skin pass %s)',
+    async (pass) => {
+      const s = await enclosure('56.338', undefined, undefined, { thickness: '12', pass })
+      const r = await compare(s, { limit: 20 })
+      expect(r.offcuts?.count).toBeGreaterThan(0)
+      for (const g of r.regions) expect(g.surfaces.some((x) => x.endsWith('.offcut'))).toBe(false)
+      expect(r.regions[0]!.maxDev).toBeCloseTo(4.27, 1)
+    },
+    120_000,
+  )
+
   it('a cavity 2 mm too deep ranks first, as missing material on the cavity pocket', async () => {
     const s = await enclosure('58.338')
     const r = await compare(s)

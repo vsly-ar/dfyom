@@ -1999,6 +1999,8 @@ export const planMessages = {
     // PW8: a roughing pass's own tool and stock to leave (RoughPass.tsx)
     roughTool: 'Roughing tool',
     roughAuto: 'Auto (largest that fits)',
+    skinTool: 'Skin pass tool',
+    skinToolProfile: 'Profile’s tool',
     roughDefault: 'Default',
     // PW14: a decorative pass's own tool (DecorPass.tsx)
     decorTool: 'Tool',
@@ -2106,6 +2108,11 @@ export const planMessages = {
         what: 'A larger end mill that clears the bulk first; the operation’s own tool cuts only what it left. On a chamfer: a flat end mill, terraces before the V-bit.',
         unset: 'Auto: the largest library end mill that fits; a chamfer’s: its edge’s end mill',
         more: PLAN_ARTICLES.roughingTool,
+      },
+      skinTool: {
+        what: 'The tool that cuts the [[onion-skin|skins]]. A down-cut bit leaves a clean bottom edge; another tool adds one tool change.',
+        unset: 'The profile’s tool, with its feeds',
+        more: { article: 'onion-skin', anchor: 'skin-pass' },
       },
       decorTool: {
         what: 'The pass’s own tool: a ball; also a bull nose (raster) or a V-bit (crosshatch, spiral, radial, fluting). Perlée takes a flat end mill; elsewhere it is refused.',

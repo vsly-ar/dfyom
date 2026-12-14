@@ -2190,7 +2190,9 @@ async function comparePlan(
       tabs: input.operations.some(
         (o) =>
           o.kind === 'profile' &&
-          o.tabs.positions.mapOr(o.tabs.count.canonical, (q) => q.length) > 0,
+          // an onion skin holds the offcut as tabs do
+          (o.skin !== undefined ||
+            o.tabs.positions.mapOr(o.tabs.count.canonical, (q) => q.length) > 0),
       ),
     })
     if (input.keepOut !== undefined && ctx.services.region2d !== undefined) {
@@ -2306,7 +2308,9 @@ async function compareSimulation(
       designOperations(plan, op).some(
         (o) =>
           o.kind === 'profile' &&
-          o.tabs.positions.mapOr(o.tabs.count.canonical, (q) => q.length) > 0,
+          // an onion skin holds the offcut as tabs do
+          (o.skin !== undefined ||
+            o.tabs.positions.mapOr(o.tabs.count.canonical, (q) => q.length) > 0),
       )
     )
       tabbed.add(op.tool)
@@ -2330,16 +2334,17 @@ async function compareSimulation(
 }
 
 /**
- * The offcut sides of the through profiles with tabs on the top face (DF90): their shapes'
+ * The offcut sides of the through profiles with tabs or an onion skin on the top face (DF90): their shapes'
  * rings in the part frame's XY (the top face frame is the part frame's XY), flattened away from
  * the part's side so its walls stay whole.
  */
 function wasteLoops(ops: readonly OperationGeometry[]): WasteLoops {
   const loops: WasteLoops['loops'][number][] = []
   for (const op of ops) {
-    if (op.kind !== 'profile' || op.side === 'on' || op.depth !== undefined) continue
+    if (op.kind !== 'profile' || op.side === 'on') continue
+    if (op.skin === undefined && op.depth !== undefined) continue
     if ((op.direction ?? '+z') !== '+z') continue
-    if ((op.tabs.positions?.length ?? op.tabs.count) === 0) continue
+    if (op.skin === undefined && (op.tabs.positions?.length ?? op.tabs.count) === 0) continue
     const outline = shapeOutline(op.shape)
     if (outline.kind !== 'region') continue
     const rings = flattenRegion(outline.region, op.side === 'outside' ? 'grow' : 'shrink').map(

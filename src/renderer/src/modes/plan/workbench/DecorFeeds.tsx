@@ -2,7 +2,8 @@
 // pass: its own feeds, not its operation's: the feeds of its machining operation `<op>_<type>`
 // (its own tool's preset or calculator, `plan.operation.list`), the level, spindle speed, feed and
 // plunge rate (what its generator reads) as the operation's Feeds group shows them. An edit goes
-// to the pass (`plan.operation.update { passes: [{ id, feeds }] }`: entered values, locks, preset,
+// to the pass (a skin pass with a tool of its own likewise, docs/modes/onion-skin.md#ui;
+// `plan.operation.update { passes: [{ id, feeds }] }`: entered values, locks, preset,
 // auto, level, load; a decorative pass's feeds are its own, as a cutting pass's).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw14b
 import type { PlanWarning } from '../../../../../core/plan/checks'
@@ -10,6 +11,7 @@ import type { PassArg, PassFeedsArgs } from '../../../../../core/plan/passes/edi
 import type { DecorType } from '../../../../../core/plan/passes/model'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
 import { decorPlanOperationId } from '../../../../../core/plan/passes/roughing'
+import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
 import type { FeedField, PassDTO, PlanDTO } from '../../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
 import { planMessages } from '../../../messages/plan'
@@ -19,7 +21,7 @@ import { machineFeedsLevel, type PlanOperationView } from '../model'
 import { usePlanData } from '../plan-store'
 import { passName } from './PassesTab'
 
-/** The feeds a decorative pass's generator reads (`requests/decor.ts`). */
+/** The feeds a decorative pass's generator reads (`requests/decor.ts`), and a skin pass's. */
 export const DECOR_FEED_FIELDS: readonly FeedField[] = ['spindleSpeed', 'feedRate', 'plungeRate']
 
 export function DecorFeeds({
@@ -40,14 +42,15 @@ export function DecorFeeds({
   /** Its row of `plan.operation.list`. */
   view: PlanOperationView | undefined
   pass: PassDTO
-  type: DecorType
+  type: DecorType | 'skin'
   units: UnitSystem
   readOnly: boolean
   findings: readonly PlanWarning[]
   onPasses: (passes: readonly PassArg[]) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
 }): React.JSX.Element {
-  const id = decorPlanOperationId(op.tileOf ?? op.id, type)
+  const target = op.tileOf ?? op.id
+  const id = type === 'skin' ? skinPlanOperationId(target) : decorPlanOperationId(target, type)
   const data = usePlanData(plan.id)
   // the decorative operation's row (absent while the pass is off or has no tool)
   const row = data?.operations?.find((o) => o.id === id)

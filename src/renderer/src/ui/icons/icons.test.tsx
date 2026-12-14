@@ -40,6 +40,7 @@ describe('field illustrations', () => {
       'slotWidth',
       'tabWidth',
       'tabThickness',
+      'skinThickness',
       'breakthrough',
       'counterboreDiameter',
       'counterboreDepth',

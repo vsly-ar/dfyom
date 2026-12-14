@@ -14,7 +14,7 @@
 // docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { fieldContext } from '../../../../../../core/design/operation'
-import { isCutType } from '../../../../../../core/plan/passes/fields'
+import { isCutType, ownsTool } from '../../../../../../core/plan/passes/fields'
 import { isDecorType } from '../../../../../../core/plan/passes/model'
 import { operationPasses } from '../../../../../../core/plan/passes/persisted'
 import type { PassArg } from '../../../../../../core/plan/passes/edit'
@@ -139,8 +139,9 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
     id === undefined ? 0 : (loaded?.tools.get(id)?.diameter.canonical ?? 0)
   const opRadius = toolD(op.tool) / 2
   // PW14: a decorative pass is drawn as a roughing pass: its own operation's toolpath and tool
-  const roughing = pass?.type === 'rough' || (pass !== undefined && isDecorType(pass.type))
-  const radius = roughing ? toolD(dto?.tool) / 2 : opRadius
+  const roughing = pass !== undefined && ownsTool(pass.type)
+  const ownTool = dto?.tool ?? (pass?.type === 'skin' ? op.tool : undefined)
+  const radius = roughing ? toolD(ownTool) / 2 : opRadius
   const cuttingId = passes.find((p) => isCutType(p.type) && p.enabled)?.id
 
   // ── the moves ────────────────────────────────────────────────────────────────────────────
@@ -407,7 +408,10 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
     [m.titleBlock.operation, props.operationName],
     [m.titleBlock.pass, props.passName],
     [m.titleBlock.setup, props.setupName],
-    [m.titleBlock.tool, roughing ? loaded?.tools.get(dto?.tool ?? '')?.name : view?.tool?.name],
+    [
+      m.titleBlock.tool,
+      roughing && ownTool !== undefined ? loaded?.tools.get(ownTool)?.name : view?.tool?.name,
+    ],
     [m.titleBlock.units, m.unitsOf(units)],
   ]
   return (

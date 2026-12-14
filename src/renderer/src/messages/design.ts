@@ -147,6 +147,25 @@ const operationTips = {
     typical: '1–3 mm on 6–18 mm sheet',
     more: { article: 'tabs', anchor: 'count-width-and-thickness' },
   },
+  hold: {
+    what: 'What keeps the part in the stock: [[tabs]], or an [[onion-skin|onion skin]], a thin layer under the whole slot.',
+    why: 'A skin leaves no stubs to trim.',
+    more: { article: 'onion-skin' },
+  },
+  skinThickness: {
+    what: 'How much the cut leaves at the bottom of the slot.',
+    why: 'Thinner is easier to cut or sand off, but breaks where the stock or the [[spoilboard]] is uneven.',
+    typical: '0.3 mm (0.012″) · 0.5 mm on uneven sheet',
+    more: { article: 'onion-skin', anchor: 'thickness' },
+  },
+  skinPass: {
+    what: 'Cuts the skin at the end of the setup, after everything else, the smallest part first. Off: the skin stays and you free the part by hand.',
+    more: { article: 'onion-skin', anchor: 'skin-pass' },
+  },
+  skinPause: {
+    what: 'Stops the program, spindle off, before the skin pass so you can hold the parts down: from there on they come loose.',
+    more: { article: 'onion-skin', anchor: 'holding-the-parts' },
+  },
   tabPosition: {
     what: 'This tab’s distance along the outline from its start; drag its marker in the view too.',
     more: { article: 'tabs', anchor: 'entered-positions' },
@@ -1835,6 +1854,10 @@ export const designMessages = {
     cutField: 'Already cut',
     cutFieldInfo:
       'The stock no longer has this material (cut by a program, by hand, or there when the stock arrived). Plans keep it as removed and export nothing for it.',
+    /** Onion skin: a cut profile whose skin still holds the part (docs/modes/onion-skin.md#run). */
+    skinCut: 'Skin cut',
+    skinCutInfo:
+      'Off: the [[onion-skin|onion skin]] under the slot still holds the part, so plans cut only their skin pass. On: the part is free.',
     cutChanged: 'Changed',
     /** A Clones whose source kept its mark from before Make Clones (cut-state.md#marks-on-clones). */
     cutPartly: 'Partly cut',
@@ -1911,6 +1934,8 @@ export const designMessages = {
       hole: 'Hole',
       slot: 'Slot',
       tabs: 'Tabs',
+      /** What holds a profile's part: tabs or an onion skin. */
+      hold: 'Hold',
       tolerance: 'Tolerance',
       tool: 'Tool',
       /** A profile's On, Side and Depth (DF110 target layout). */
@@ -1942,6 +1967,7 @@ export const designMessages = {
           : `r ${corner}${round ? ' (Round)' : ''} · Floor r ${floor}`,
       tabs: (count: string, entered: number | undefined) =>
         entered !== undefined ? `${entered} entered` : count === '1' ? '1 tab' : `${count} tabs`,
+      skin: (thickness: string) => `Skin ${thickness}`,
     },
     /** The More row of the Tabs group: the entered positions ("Add tab" while there are none). */
     tabPositions: 'Tab positions',
@@ -2007,6 +2033,11 @@ export const designMessages = {
     tabsCount: 'Tab count',
     tabsWidth: 'Tab width',
     tabsThickness: 'Tab thickness',
+    hold: 'Hold with',
+    holds: { tabs: 'Tabs', skin: 'Onion skin' },
+    skinThickness: 'Skin thickness',
+    skinPass: 'Skin pass',
+    skinPause: 'Pause before',
     commandFailed: 'Change not applied',
     /** The shape picker and placement of a pocket or profile (task U2, ui.md § Shapes v0.3). */
     picker: {

@@ -190,9 +190,9 @@ const TabsArg = z.object({
 })
 // docs/modes/onion-skin.md#model
 const SkinArg = z.object({
-  thickness: Src.optional().describe('Default 0.3 mm / 0.012"'),
+  thickness: Src.optional(),
   pass: z.boolean().optional(),
-  pause: z.boolean().optional().describe('Before the pass; default true'),
+  pause: z.boolean().optional(),
 })
 
 // DF145: the part of the face (docs/modes/design.md#facing-region-hardening-df145)
@@ -250,7 +250,7 @@ const profileParams = {
   skin: SkinArg.nullable()
     .optional()
     .describe(
-      'Onion skin instead of tabs (through only); pass: cut it last in the setup (default), else by hand; null = tabs',
+      'Onion skin instead of tabs (through only), default 0.3 mm; pass (default): cut it last in the setup, after a pause (default); null = tabs',
     ),
 }
 

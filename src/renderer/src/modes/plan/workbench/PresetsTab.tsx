@@ -8,6 +8,7 @@ import { useState } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import { isCutType, ownsTool } from '../../../../../core/plan/passes/fields'
 import { isDecorType } from '../../../../../core/plan/passes/model'
+import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import { operationPasses, type FlatOperation } from '../../../../../core/plan/passes/persisted'
 import { passPresets } from '../../../../../core/plan/passes/preset'
@@ -107,10 +108,14 @@ export function PresetsTab({
         ? roughPlanOperationId(op.tileOf ?? op.id)
         : isDecorType(pass.type)
           ? decorPlanOperationId(op.tileOf ?? op.id, pass.type)
-          : undefined
+          : pass.type === 'skin'
+            ? skinPlanOperationId(op.tileOf ?? op.id)
+            : undefined
   const rough = ownOp === undefined ? undefined : data?.operations?.find((o) => o.id === ownOp)
   const toolSnapshot =
-    pass !== undefined && ownsTool(pass.type) ? (rough?.tool?.snapshotId ?? pass.tool) : op.tool
+    pass !== undefined && ownsTool(pass.type)
+      ? (rough?.tool?.snapshotId ?? pass.tool ?? op.tool)
+      : op.tool
   const ranked =
     pass === undefined
       ? []

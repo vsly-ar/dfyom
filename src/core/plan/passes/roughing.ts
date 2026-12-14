@@ -354,10 +354,18 @@ function skinlessParams(f: PlanWarning): PlanWarning {
 
 /**
  * Findings of the machining view on the operation they belong to (PW8): a roughing operation's
- * (`<op>_rough`) go to the operation it roughs, its stock field to the pass's.
+ * (`<op>_rough`) go to the operation it roughs, its stock field to the pass's. A skin pass with
+ * the profile's tool and feeds finds what the profile's own cut does: said once.
  */
 export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
-  return findings.map((found) => {
+  const text = (f: PlanWarning, id: string | undefined) =>
+    JSON.stringify([id, f.code, f.message, f.field, skinlessParams(f).params])
+  const said = new Set(findings.map((f) => text(f, f.planOperationId)))
+  const own = findings.filter((f) => {
+    const of = f.planOperationId === undefined ? undefined : skinnedPlanOperation(f.planOperationId)
+    return of === undefined || !said.has(text(f, of))
+  })
+  return own.map((found) => {
     const f = skinlessParams(found)
     const id = f.planOperationId
     const owner = id === undefined ? undefined : roughedPlanOperation(id)

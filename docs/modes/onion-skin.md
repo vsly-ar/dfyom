@@ -1,6 +1,6 @@
 # Onion skin: a thin skin instead of tabs on through profiles
 
-Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 6; model, plan and run built 2026-12-14, the inspector in progress; decisions [OSQ1–OSQ7](#open-questions)) · Base: [design.md § Profile with tabs](design.md#profile-with-tabs), [design.md § Retained regions](design.md#retained-regions-tabs-and-fillets), [geometry.md § Cutting-operation framework](../architecture/geometry.md#cutting-operation-framework) · Plan: [plan-v0.1.md § Profile with tabs](plan-v0.1.md#profile-with-tabs), [proposal-plan-workbench.md § Pass types](../plans/proposal-plan-workbench.md#pass-types) · Run: [run-operations.md](run-operations.md) · Terms: [Onion skin, Skin pass](../glossary.md)
+Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 6; built 2026-12-14; decisions [OSQ1–OSQ7](#open-questions)) · Base: [design.md § Profile with tabs](design.md#profile-with-tabs), [design.md § Retained regions](design.md#retained-regions-tabs-and-fillets), [geometry.md § Cutting-operation framework](../architecture/geometry.md#cutting-operation-framework) · Plan: [plan-v0.1.md § Profile with tabs](plan-v0.1.md#profile-with-tabs), [proposal-plan-workbench.md § Pass types](../plans/proposal-plan-workbench.md#pass-types) · Run: [run-operations.md](run-operations.md) · Terms: [Onion skin, Skin pass](../glossary.md)
 
 Plywood and MDF cut-outs on a spoilboard: instead of tabs, a through profile stops a thin **skin** (0.2–0.5 mm) above the bottom, so every part stays in the sheet while the program runs. Either a final **skin pass** cuts the skin at the end, with the parts held (vacuum, tape, screws, or the skin's own last grip), or the user frees the parts by hand (knife, sanding) with no tab stubs to clean up.
 
@@ -91,13 +91,17 @@ Findings appear on the profile (Design) and in Plan's findings, grouped as other
 | Surface map, air pass                                                                       | Work, the pause kept                                                                                                                                                                          |
 | Corner reliefs                                                                              | Not built yet; a relief must end at the skin's top in the profile and go through in the skin pass                                                                                             |
 
-## UI (sketch)
+## UI
 
-Profile inspector, group Tabs becomes **Hold**: a segmented control **Tabs | Onion skin**. Onion skin shows Thickness, "Skin pass" (switch) and "Pause before" (switch). Plan's pass list shows the shared `Skin pass` last in the setup with the profiles it covers.
+- **Design, profile inspector:** the group Tabs is **Hold**, with "Hold with" **Tabs | Onion skin** on through profiles `outside` or `inside`. Onion skin shows Skin thickness, "Skin pass" and, with one, "Pause before". Switching back shows the tabs as they were.
+- **Design, a profile already cut:** "Skin cut" under "Already cut" says whether its skin is gone ([cut state](cut-state.md#onion-skin)).
+- **Plan, Passes tab** ([`SkinPass.tsx`](../../src/renderer/src/modes/plan/workbench/SkinPass.tsx)): the skin pass is last in each profile's list, with its enable box, the profiles it covers, its tool ("Profile's tool" or a flat or bull nose end mill of the library) and its direction, entry, ramp angle and breakthrough. The drawing, presets and statistics are those of its own cut. With a tool or a preset of its own, the Feeds tab holds its feeds; else it cuts with the profile's.
+- **Plan, Pass order:** the skin pass is listed last; moving it is refused.
+- **Run:** [above](#run); the marks of a finished run name a profile whose skin is left "Profile 1 · to the skin".
 
 ## Agent API
 
-`skin` on `design.profile.add/update` (one optional object); the `skin` pass in the plan pass commands as any pass type. ≤ 0.2 K of `tools/list`.
+`skin` on `design.profile.add/update` (one optional object, `null` for tabs again); `skinsCut` beside `alreadyCut` on `design.part.update`; the `skin` pass in the plan pass commands as any pass type (`tool: null` for the profile's). The plan summary gives each profile's `skinMetrics` beside its `metrics`. `tools/list` grew 0.7 K (the design said 0.2 K): the object is in three tools ([llm-api.md](../architecture/llm-api.md)).
 
 ## Testing
 

@@ -5,6 +5,7 @@
 // toolpath (the drawing's moves, a shared pass's other targets faint), and its article
 // (`reference`, the Help window). Views open on a click only; nothing shows by itself.
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw16
+import { ownsTool } from '../../../../../core/plan/passes/fields'
 import { isDecorType, type PassType } from '../../../../../core/plan/passes/model'
 import { operationPasses, type FlatOperation } from '../../../../../core/plan/passes/persisted'
 import { isFilletGroup } from '../../../../../core/plan/labels'
@@ -198,6 +199,7 @@ export function paramViews(
 /** The article a pass type's `reference` view opens (`id#anchor`). */
 export function passArticle(type: PassType): string {
   if (type === 'rough') return 'roughing'
+  if (type === 'skin') return 'onion-skin#skin-pass'
   if (type === 'slope') return 'pass-strategy'
   if (isDecorType(type)) {
     const anchor: Partial<Record<PassType, string>> = {
@@ -281,8 +283,9 @@ export function usePassLearning({
   const targets = dto?.targets.map((t) => t.op) ?? [op.id]
   const tps = useDrawingToolpaths(plan.id, data, op.id, shown?.type, targets)
   const type = shown?.type
-  const roughing = type === 'rough' || (type !== undefined && isDecorType(type))
-  const toolId = roughing ? dto?.tool : op.tool
+  // a pass of its own machining operation: roughing, a decorative pass, a skin pass
+  const roughing = type !== undefined && ownsTool(type)
+  const toolId = roughing ? (dto?.tool ?? (type === 'skin' ? op.tool : undefined)) : op.tool
   const tool = planTool(plan, units, toolId)
   const tp = roughing ? tps.rough?.toolpath : tps.own?.toolpath
   const moves =
