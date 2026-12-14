@@ -8,6 +8,7 @@
  * `exactOptionalPropertyTypes`).
  */
 import { z } from 'zod'
+import type { ChamferRecess, RecessWall } from './chamfer-recess'
 import type { PartEvaluation } from './evaluate'
 import { DIRECTIONS } from './face'
 import type { Element, Loop, Region } from './2d/model'
@@ -162,13 +163,24 @@ export const AnalyticProfileGeometrySchema = ProfileGeometrySchema.omit({ depth:
   tabs: z.object({ count: z.number(), width: z.number(), thickness: z.number() }),
 })
 
-/** DF429: the recess around a chamfer (chamfer-recess.ts). */
-const ChamferRecessSchema = z.object({
+/**
+ * The walls around a chamfer (chamfer-recess.ts). `satisfies Record<keyof …>`: a field missing here
+ * is dropped on the way to the worker, and the generator then cuts a wall it does not know (DF710).
+ */
+const recessWall = {
   clearance: z.number(),
   height: z.number().exactOptional(),
+  fillet: z.object({ radius: z.number(), from: z.number() }).exactOptional(),
+  across: z.literal(true).exactOptional(),
+} satisfies Record<keyof RecessWall, z.ZodType>
+const RecessWallSchema = z.object(recessWall)
+const ChamferRecessSchema = z.object({
+  ...recessWall,
+  more: z.array(RecessWallSchema).readonly().exactOptional(),
+  mitre: z.array(RecessWallSchema).readonly().exactOptional(),
   room: z.number().exactOptional(),
   bore: z.number().exactOptional(),
-})
+} satisfies Record<keyof ChamferRecess, z.ZodType>)
 
 export const ChamferGeometrySchema = z.object({
   kind: z.literal('chamfer'),

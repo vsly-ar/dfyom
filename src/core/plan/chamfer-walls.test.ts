@@ -128,6 +128,7 @@ async function cut(
   op: string,
   tool: object,
   build: (run: Run, partId: string) => Promise<unknown>,
+  params: object = {},
 ) {
   const s = await planSetup({
     part: false,
@@ -153,7 +154,10 @@ async function cut(
     planId,
     planOperationId: planOp.id,
     passes: [
-      { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+      {
+        params,
+        feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } },
+      },
     ],
   })
   const errors = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
@@ -339,6 +343,15 @@ describe('the walls around a chamfer (DF679)', () => {
       expect(yes.errors).toEqual([])
       expect(intoWalls(yes.toolpath!, yes.mill, c.walls)).toBeLessThanOrEqual(0.011)
     })
+
+  // DF710: the generator got the nearest wall only, so its ring stayed on the edge
+  it("a contour moves in for a nested recess's outer wall, not only for the nearest one", async () => {
+    const nested = CASES.find((c) => c.name === "a nested recess's outer wall")!
+    const r = await cut(nested.op, vbit('12'), nested.build, { entry: 'contour' })
+    expect(r.errors).toEqual([])
+    expect(r.strategy).toMatchObject({ kind: 'chamfer', entry: 'contour' })
+    expect(intoWalls(r.toolpath!, r.mill, nested.walls)).toBeLessThanOrEqual(0.011)
+  })
 
   it('a wall that an earlier pocket took, or that lies off the stock, refuses nothing', async () => {
     const gone = await cut('hole1_countersink', vbit('12'), async (run, p) => {
