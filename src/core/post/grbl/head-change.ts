@@ -12,6 +12,10 @@ export type Head = 'spindle' | 'laser'
 /** What the operator is asked when the tool must be out of the spindle for the laser. */
 export const TOOL_OUT_TEXT = 'Take the tool out for the laser, do not touch Z0'
 
+/** DF832, a module taken off for the milling: the header's line and the stop before the laser. */
+export const MODULE_OFF_TEXT = 'Take the laser module off before milling'
+export const MODULE_ON_TEXT = 'Mount the laser module again and check its focus, do not touch Z0'
+
 export interface HeadChange {
   /** 1-based, counted through the program. */
   readonly n: number

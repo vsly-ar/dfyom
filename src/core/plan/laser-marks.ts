@@ -714,7 +714,10 @@ const toolRadius = (tool: Tool): number =>
   ) / 2
 
 /** The stickout the plan or the library tool states; never the flute length as a guess. */
-function knownStickout(op: PlanOperationDTO, tool: Tool): number | undefined {
+export function knownStickout(
+  op: Pick<PlanOperationDTO, 'stickout'>,
+  tool: Pick<Tool, 'stickout'>,
+): number | undefined {
   const set = op.stickout === undefined ? undefined : Quantity.fromDTO(op.stickout)
   if (set?.isOk() === true) return set.unwrap().canonical
   return tool.stickout.mapOr<number | undefined>(undefined, (q) => q.canonical)

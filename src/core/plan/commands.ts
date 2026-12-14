@@ -145,6 +145,7 @@ import {
 } from './setup-links'
 import { currentSetupMaterial, currentSetupTravel, materialFindings } from './material-check'
 import { currentSetupHolder, dropCheckedReach, holderStockFindings } from './holder-stock'
+import { moduleFindings } from './module-clearance'
 import { RETRACTIONS } from '../toolpath/links'
 import { RapidMoveSchema } from '../toolpath/schemas'
 import { designChanged, hasPlanEdits, planStale, stockChangedFindings } from './snapshot'
@@ -1043,6 +1044,7 @@ const setupUpdate = defineCommand({
     retractHeight: Src.optional().describe("Up from operation's on surface; > 0"),
     retraction: z.enum(RETRACTIONS).optional().describe('full: links at clearance'),
     clampHeight: Src.nullable().optional().describe('Above stock top; null = unknown'),
+    moduleOff: z.boolean().optional().describe('Laser module taken off while milling'),
     zero: SetupZeroArgSchema.optional().describe(
       '[x, y] from up face front-left corner, or a point; null = corner',
     ),
@@ -1162,6 +1164,9 @@ const setupUpdate = defineCommand({
     else if (args.retraction !== undefined) target.retraction = args.retraction
     if (args.clampHeight === null) delete target.clampHeight
     else if (clamp !== undefined) target.clampHeight = lengthDTO(clamp.unwrap())
+    // DF832: mounted is stored as absent
+    if (args.moduleOff === false) delete target.moduleOff
+    else if (args.moduleOff === true) target.moduleOff = true
     if (args.name !== undefined && args.name !== target.name) target.name = args.name
     // 0° is stored as absent (v0.1 records)
     if (args.rotation === 0) delete target.rotation
@@ -3201,6 +3206,8 @@ const warningList = defineQuery({
             ),
           )
         }
+        // DF832: the laser module beside the spindle (docs/modes/module-clearance.md)
+        findings.push(...moduleFindings(plan, s, holder?.module ?? [], holder?.program ?? []))
         links.push({ setupId: s.id, links: own === undefined ? null : linksSummaryDTO(own, timed) })
       }
     }

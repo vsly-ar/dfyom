@@ -23,7 +23,7 @@ import {
   type ProgramZRef,
   type SetupHeader,
 } from '../program'
-import { headChangeLine, TOOL_OUT_TEXT } from './head-change'
+import { headChangeLine, MODULE_OFF_TEXT, MODULE_ON_TEXT, TOOL_OUT_TEXT } from './head-change'
 import {
   commentLine,
   fitName,
@@ -378,6 +378,7 @@ class Writer {
     if (f.zRef !== undefined && !f.zRef.top)
       this.comment(`Z0 stays as the last tool took it: on ${f.zRef.label}`)
     if (f.toolOut) this.comment(TOOL_OUT_TEXT)
+    if (f.moduleOn) this.comment(MODULE_ON_TEXT)
     if (this.p.spindleControl === 'manual') this.comment('Note your $30 and $31 first')
     for (const l of f.before) this.comment(`Send before this file: ${l}`)
     for (const l of f.after) this.comment(`Send after this file: ${l}`)
@@ -393,6 +394,7 @@ class Writer {
     this.comment(`Stock X ${x} Y ${y} Z ${z} ${this.p.units} on the machine`)
     this.comment(`Faces: ${h.up} up, ${h.front} towards you, ${h.right} on the right`)
     if (h.fromFirst !== undefined) this.comment(`From setup 1: ${h.fromFirst}`)
+    if (h.moduleOff && this.p.laserFile === undefined) this.comment(MODULE_OFF_TEXT)
     // SM-10c: a tilted setup: the fixture, the plane, the zero on the footprint, Z0 on the plane
     const tilt = h.tilt
     if (tilt !== undefined) {

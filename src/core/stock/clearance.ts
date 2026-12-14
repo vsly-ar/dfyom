@@ -224,6 +224,11 @@ export function moveHit(
   if (from === undefined) return pathHit(ctx, [m.to[0], m.to[1]], m.to[2], envelope)
   const tipZ = Math.min(from[2], m.to[2])
   if (m.kind !== 'arc') return pathHit(ctx, [from[0], from[1], m.to[0], m.to[1]], tipZ, envelope)
+  return pathHit(ctx, arcPath(from, m), tipZ, envelope, ARC_SAG)
+}
+
+/** An arc's XY chords within `ARC_SAG` of it, as flat x, y pairs from `from` to its end. */
+export function arcPath(from: Vec3, m: Extract<Move, { kind: 'arc' }>): number[] {
   const [cx, cy] = m.center
   const R = Math.hypot(from[0] - cx, from[1] - cy)
   const sweep = arcSweep(from, m)
@@ -234,7 +239,7 @@ export function moveHit(
   for (let k = 1; k < n; k++)
     path.push(cx + R * Math.cos(a0 + (sweep * k) / n), cy + R * Math.sin(a0 + (sweep * k) / n))
   path.push(m.to[0], m.to[1])
-  return pathHit(ctx, path, tipZ, envelope, ARC_SAG)
+  return path
 }
 
 /** The lowest bottom of the envelope's parts above the tip (mm); ∞ without parts. */
@@ -288,7 +293,7 @@ export interface IndexedHit {
  * the material before it (`moveHit`): the truth the parts meet is what the earlier moves left, so
  * a nut may follow the cut down into the cavity the same operation clears. A move whose lowest
  * part stays above the face is not read (the plane rule clears it). Returns the tip's end and the
- * hits by move index.
+ * hits by move index. `before` sees each move over the same material (the laser module's check).
  */
 export function sweepChecked(
   grid: CutGrid,
@@ -298,6 +303,7 @@ export function sweepChecked(
   envelope: readonly ClearanceSegment[],
   ctx: Omit<ClearanceContext, 'surface'>,
   first = 0,
+  before?: (from: Vec3 | undefined, move: Move, k: number) => void,
 ): { readonly at: Vec3 | undefined; readonly hits: IndexedHit[] } {
   const hits: IndexedHit[] = []
   const lowest = lowestPart(envelope)
@@ -310,6 +316,7 @@ export function sweepChecked(
       const hit = moveHit(context, at, m, envelope)
       if (hit !== undefined) hits.push({ index: first + k, hit })
     }
+    before?.(at, m, k)
     at = grid.cut(profile, at, [m])
   }
   return { at, hits }

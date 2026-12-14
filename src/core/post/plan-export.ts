@@ -12,11 +12,12 @@ import type { JobProgress, Services } from '../commands/context'
 import { PlanWarningSchema, type PlanWarning } from '../plan/checks'
 import { planOperationInputs, type PlanOperationInput } from '../plan/inputs'
 import { holderStockCheck, holderStockFindings } from '../plan/holder-stock'
+import { moduleFindings } from '../plan/module-clearance'
 import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
-import { laserMarks, laserMarksOf, millingPlan, type LaserMark } from '../plan/laser-marks'
+import { laserMarks, laserMarksOf, millingPlan, planLaser, type LaserMark } from '../plan/laser-marks'
 import { setupAlignment, setupAlignmentErrors } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { SetupHeader } from './program'
@@ -936,7 +937,7 @@ export async function exportPlan(
     }
   })
   opts.progress?.({ done: total, total })
-  const laser = exportLaser(laserOps, inProgram.at(-1))
+  const laser = exportLaser(laserOps, inProgram.at(-1), setup.moduleOff === true)
   if (laser.isErr()) return Err(laser.unwrapErr().withContext(where, { planId, setupId: setup.id }))
   // the export guard (WH-E): the final moves, links included, against the setup's workholding
   const guard = [
@@ -944,6 +945,17 @@ export async function exportPlan(
     // DF812: a cut into a standing dowel
     ...pinHoleFindings(plan, services.region2d, setup.id),
     ...moveFindings(plan, setup, checked, zero),
+    // DF832: the laser module beside the spindle (docs/modes/module-clearance.md)
+    ...moduleFindings(
+      plan,
+      setup,
+      holder.module,
+      inProgram.map((x, i) => ({ input: x, toolpath: finalPath(i) })),
+    ).map((f) =>
+      f.planOperationId === undefined
+        ? f
+        : { ...f, message: `${label(f.planOperationId)}: ${f.message}` },
+    ),
   ].filter((f) => f.severity === 'error')
   const firstHit = guard[0]
   if (firstHit !== undefined)
@@ -1018,6 +1030,8 @@ export async function exportPlan(
         ),
         ...clampLine(settings),
         ...setupTiltLines(plan, setup, all[0]?.setup.tilt),
+        // DF832: only where there is a module to take off
+        ...(setup.moduleOff === true && planLaser(plan).isSome() ? { moduleOff: true } : {}),
       },
     },
     operations,
@@ -1205,6 +1219,7 @@ function laserOfSetup(
 function exportLaser(
   marks: readonly LaserMark[],
   last: PlanOperationInput | undefined,
+  moduleOff: boolean,
 ): AppResult<{ laser?: ExportLaser }> {
   const first = marks[0]
   if (first === undefined) return Ok({})
@@ -1230,6 +1245,7 @@ function exportLaser(
       stickout: first.tool.stickout,
       travelZ: Math.max(...marks.map((m) => m.travelZ)),
       toolOut: marks.some((m) => m.toolOut),
+      ...(moduleOff ? { moduleOff } : {}),
       marks: marks.map((m) => ({
         toolpath: m.toolpath,
         label: m.name,

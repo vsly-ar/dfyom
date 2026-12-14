@@ -24,7 +24,7 @@ import { overshootHint, type FacingRows } from '../toolpath/facing'
 import type { Move, Pass, Toolpath, Vec3 } from '../toolpath/model'
 import { machinePlanner, PlannerTimer, type PlannerSettings } from '../toolpath/motion-time'
 import { markerText } from './grbl/format'
-import { focusComment, TOOL_OUT_TEXT } from './grbl/head-change'
+import { focusComment, MODULE_ON_TEXT, TOOL_OUT_TEXT } from './grbl/head-change'
 import { zeroFit, type ZeroFit } from '../run/grbl/envelope'
 import { DEFAULT_SPIN_UP_SECONDS, postGrblMapped, type PostOptions } from './grbl/post'
 import {
@@ -114,6 +114,8 @@ export interface ExportLaser {
   readonly travelZ: number
   /** The program stops for the tool to be taken out before the laser. */
   readonly toolOut: boolean
+  /** The module was off for the milling: the program stops for it to be mounted again (DF832). */
+  readonly moduleOff?: boolean
   readonly marks: readonly ExportLaserMark[]
 }
 
@@ -532,14 +534,16 @@ export function toMachiningProgram(
 export const TOOL_OUT_PAUSE = TOOL_OUT_TEXT
 
 /**
- * The laser stretch (DF234 LZ4, docs/architecture/grbl.md#laser-marks): the stop to take the tool
- * out, the head change, each mark with its facts as comments, and the change back.
+ * The laser stretch (DF234 LZ4, docs/architecture/grbl.md#laser-marks): the stops to take the tool
+ * out and to mount a module that was off for the milling (DF832), the head change, each mark with its facts as comments, and the change back.
  */
 function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
   const first = { op: op0, pass: pass0 }
   const out: Block[] = []
   if (l.toolOut)
     out.push({ kind: 'pause', text: TOOL_OUT_PAUSE, lift: true, z: l.travelZ, ...first })
+  if (l.moduleOff === true)
+    out.push({ kind: 'pause', text: MODULE_ON_TEXT, lift: true, z: l.travelZ, ...first })
   out.push({ kind: 'head', head: 'laser', n: 1, name: l.name, z: l.travelZ, ...first })
   const text = focusComment({ stickout: l.stickout, tool: l.tool })
   out.push({ kind: 'comment', text, ...first })
