@@ -135,6 +135,8 @@ export type Block = (
       readonly op?: number
       /** Up to the tool-change position (`toolChangeAt`) before it waits. */
       readonly lift?: boolean
+      /** The program stays at this height or above from here on, as from a `head` block on. */
+      readonly z?: number
     }
   /**
    * The working head changes (DF234 LZ4, docs/architecture/grbl.md#laser-marks): output off, up to

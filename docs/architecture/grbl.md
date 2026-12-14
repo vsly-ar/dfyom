@@ -123,7 +123,7 @@ M5
 - **Surface maps** leave the laser's part as it is; a program with laser marks has **no air pass** (`run.airPass`, rule `airPassHead`) and does not **start at a mark** (`plan.check`, rule `laserStart`): the cut before it gives Z0.
 - **Without laser marks** the output is unchanged, byte for byte.
 - **Fills** ([laser-passes.md](../modes/laser-passes.md#the-hatch)) write their overscan as `G1 … S0` before and after each line. A laser feed may therefore say `S0`, never no `S`.
-- **Travel height:** at least 2 mm above the focus (DF830), or Run's [laser steps](../modes/run-laser.md#laser-steps) could not tell the two heights apart.
+- **Travel height:** one for the whole laser part, the highest its drawings need, at least 2 mm above every focus (DF830): Run's [Focus here](../modes/run-laser.md#laser-steps) takes every lower height for a focus. From the stop that takes the tool out, or else the first marker, no Z beside the work is below it: the module's nozzle may hang lower than the tool's tip, so the milling's clearance says nothing about it.
 - **Other senders** do not know the marker and would run this part with the spindle: they get [split files](#split-files).
 
 ### Split files
@@ -131,7 +131,7 @@ M5
 A saved export never holds the head change (DF234 LZ6, DF792). `splitAtLaser` (`src/core/post/laser-split.ts`) writes the program of a setup with laser work as two files, each posted by itself:
 
 - **`<stem>.nc`**: everything up to the laser. Ends with `M30`; the stop that takes the tool out is not in it.
-- **`<stem>-laser.nc`** (`laserFilePath`): the setup header, then `LASER FILE` comments: after which file it runs, the spindle off and glasses on, the tool out when the pass asks for it, where Z0 was last taken, and the setting lines to send before and after. Then the laser's part, with every mode stated again.
+- **`<stem>-laser.nc`** (`laserFilePath`): the setup header, then `LASER FILE` comments: after which file it runs, the spindle off and glasses on, the tool out when the pass asks for it, where Z0 was last taken, and the setting lines to send before and after. Then the laser's part, with every mode stated again; its first Z move goes to the laser's travel height, never to the milling's clearance, as the module may be mounted only after the milling.
 
 **Settings** are comments and fields of the result (`sendBefore`, `sendAfter`), never lines of the program: GRBL takes `$` only when idle. Before: `$32=1`, `$30`, `$31` from the laser's `control`. After: the spindle's `$30`, `$31`, then `$32=0` last, as [Run's own switch](../modes/run-laser.md#the-switch). For a manual spindle the machine does not know the range: the header says to note your own.
 

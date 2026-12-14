@@ -19,9 +19,8 @@
 (Generator: DFYOM)
 G90 G94 G17 G21
 G54
-G0 Z10.5
+G0 Z25.5
 M5
-Z25.5
 M4 S0
 (Focus height: stickout 30 mm of Flat 6)
 (Line 1 - laser line)

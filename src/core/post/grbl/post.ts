@@ -364,6 +364,10 @@ class Writer {
       this.comment(`AIR PASS: spindle off, Z raised ${this.coord(p.airPass.lift)} ${p.units}`)
     this.comment(`Generator: ${this.opts.generator}`)
     this.modes()
+    // a laser file starts where its work does: the module may hang below the tool's tip, so the
+    // milling's clearance is no safe height for it
+    const [first] = p.blocks
+    if (p.laserFile !== undefined && first?.kind === 'head') this.keepZ = first.z
     this.clearance()
   }
 
@@ -555,6 +559,7 @@ class Writer {
       case 'spindle':
         return this.spindle(b.rpm)
       case 'pause':
+        if (b.z !== undefined) this.keepZ = Math.max(this.keepZ, b.z)
         return this.plannedPause(b.text, b.lift === true)
       case 'head':
         return this.headChange(b)

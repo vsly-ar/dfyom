@@ -1234,6 +1234,7 @@ function exportLaser(
         toolpath: m.toolpath,
         label: m.name,
         pass: { id: m.passId, label: m.name, planOperationId: m.planOperationId },
+        travelZ: m.travelZ,
         s: m.params.s,
         power: m.params.power,
         speed: m.params.speed,

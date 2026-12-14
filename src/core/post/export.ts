@@ -89,6 +89,8 @@ export interface ExportLaserMark {
   readonly toolpath: Toolpath
   readonly label: string
   readonly pass: ExportPass
+  /** Its toolpath's own travel height (mm); the program travels at the stretch's. */
+  readonly travelZ: number
   /** `S` of its feed moves. */
   readonly s: number
   /** Share of full power, for the comment. */
@@ -536,7 +538,8 @@ export const TOOL_OUT_PAUSE = TOOL_OUT_TEXT
 function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
   const first = { op: op0, pass: pass0 }
   const out: Block[] = []
-  if (l.toolOut) out.push({ kind: 'pause', text: TOOL_OUT_PAUSE, lift: true, ...first })
+  if (l.toolOut)
+    out.push({ kind: 'pause', text: TOOL_OUT_PAUSE, lift: true, z: l.travelZ, ...first })
   out.push({ kind: 'head', head: 'laser', n: 1, name: l.name, z: l.travelZ, ...first })
   const text = focusComment({ stickout: l.stickout, tool: l.tool })
   out.push({ kind: 'comment', text, ...first })
@@ -558,7 +561,14 @@ function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
     if (m.air !== undefined) out.push({ kind: 'air', on: m.air, ...at })
     for (const p of m.toolpath.passes)
       for (const v of p.moves)
-        if (v.kind === 'rapid') out.push({ kind: 'rapid', to: v.to, role: v.role, ...at })
+        if (v.kind === 'rapid')
+          out.push({
+            kind: 'rapid',
+            // one travel height for the whole part: Run's Focus here moves every lower one
+            to: v.to[2] === m.travelZ ? [v.to[0], v.to[1], l.travelZ] : v.to,
+            role: v.role,
+            ...at,
+          })
         else if (v.kind === 'line')
           out.push({
             kind: 'feed',

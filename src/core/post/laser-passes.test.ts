@@ -8,6 +8,7 @@ import { createInProcessWorkers } from '../commands/jobs'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { len, num, rpm } from '../library/library.fixture'
 import { laserWorkPlan, type LaserWorkPlan } from '../plan/laser-marks.fixture'
+import { laserMarks } from '../plan/laser-marks'
 import { loadPlan } from '../plan/plan'
 import { headChanges } from './grbl/head-change'
 import { focusRange, laserStretches } from '../run/laser-stretch'
@@ -226,12 +227,68 @@ describe('the split files (DF792)', () => {
     expect(laser.lines).toContain('Z15')
   })
 
-  it('Z is up before the first move beside', async () => {
-    const { laser } = await split()
-    const moves = laser.lines.filter((l) => /^(G0 |G1 )?[XYZ]/.test(l))
-    expect(moves[0]).toMatch(/Z/)
-    expect(moves[0]).not.toMatch(/X|Y/)
-  })
+  // the module may hang below the tool's tip, and may be mounted only after the milling
+  const CASES = ['mm', 'in'].flatMap((units) =>
+    [undefined, '12', '25'].flatMap((nozzle) =>
+      ['off', 'on'].map((toolOut) => ({ units, nozzle, toolOut })),
+    ),
+  )
+  const heightsOf = async ({ units, nozzle, toolOut }: (typeof CASES)[number]) => {
+    const p = await work({
+      machine: { programUnits: units },
+      laser: nozzle === undefined ? {} : { focusDistance: len(nozzle) },
+    })
+    await p.passes('line1', { type: 'laserLine', params: { toolOut } })
+    const marks = [...laserMarks(expectOk(loadPlan(p.s.d.doc, p.planId, 'test')), region2d)]
+    const travel = Math.max(...marks.map(([, m]) => m.mark.unwrap().travelZ))
+    const unit = units === 'in' ? 25.4 : 1
+    /** The work heights (mm) the lines move to (not `G53`: the machine's own, up). */
+    const heights = (lines: readonly string[]) =>
+      lines.flatMap((l) => {
+        const z = /^[^(;]*Z(-?[\d.]+)/.exec(l)
+        return z === null || l.startsWith('G53') ? [] : [Number(z[1]) * unit]
+      })
+    return { e: expectOk(await exportOf(p, { split: true })), travel: travel - 2e-3, heights }
+  }
+  const XY = /^(G[01] )?[XY]/
+
+  it.each(CASES)(
+    'the laser file is never below the travel height beside its work: $units, nozzle $nozzle, tool out $toolOut',
+    async (c) => {
+      const { e, travel, heights } = await heightsOf(c)
+      const { lines } = e.split!.laser
+      const before = heights(
+        lines.slice(
+          0,
+          lines.findIndex((l) => XY.test(l)),
+        ),
+      )
+      const after = heights(lines.slice(lines.findLastIndex((l) => XY.test(l)) + 1))
+      expect(before.length).toBeGreaterThan(0)
+      expect(after.length).toBeGreaterThan(0)
+      expect(Math.min(...before, ...after)).toBeGreaterThanOrEqual(travel)
+    },
+  )
+
+  it.each(CASES)(
+    'nor is the one program, from the stop for the tool on: $units, nozzle $nozzle, tool out $toolOut',
+    async (c) => {
+      const { e, travel, heights } = await heightsOf(c)
+      const head = e.lines.findIndex((l) => l.startsWith('(DFYOM HEAD CHANGE 1'))
+      const stop = e.lines.findLastIndex((l, i) => i < head && l.startsWith('M0'))
+      const from = c.toolOut === 'on' ? stop : head
+      const rest = e.lines.slice(from)
+      const before = heights(
+        rest.slice(
+          0,
+          rest.findIndex((l) => XY.test(l)),
+        ),
+      )
+      const after = heights(rest.slice(rest.findLastIndex((l) => XY.test(l)) + 1))
+      expect(before.length).toBeGreaterThan(0)
+      expect(Math.min(...before, ...after)).toBeGreaterThanOrEqual(travel)
+    },
+  )
 })
 
 describe('plan.export with laser work (DF792)', () => {

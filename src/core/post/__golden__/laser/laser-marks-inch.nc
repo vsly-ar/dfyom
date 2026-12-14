@@ -2,14 +2,14 @@ G1 X3.8741
 G0 Z0.0787
 Z0.3937
 M5
+Z0.9843
 G53 G0 Z-0.0394
 (Take the tool out for the laser, do not touch Z0)
 M0 ;Take the tool out for the laser, do not touch Z0
 G90 G94 G17 G20
 G54
-G0 Z0.3937
+G0 Z0.9843
 M5
-Z0.9843
 (DFYOM HEAD CHANGE 1: laser IR 2 W)
 G90 G94 G17 G20
 G54
