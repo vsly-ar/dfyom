@@ -378,6 +378,9 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4) @run', as
   await expect(stock.locator('[data-sim-removed]')).toHaveText('0.0 cm³')
   await expect(dock.getByRole('combobox', { name: 'Quality' })).toHaveText(/Balanced/)
 
+  // at 1× until the mid-run reading: at 10× a slow runner read it after the pocket was done
+  // (CI run 49254351771: 6 s between two reads)
+  await bridgeCall(page, 'run.timeScale.set', { scale: 1 })
   await inspector.getByRole('button', { name: 'Start run' }).click()
   await chooseCut(page)
   await page
@@ -401,6 +404,7 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4) @run', as
     .toBeGreaterThan(500)
   const mid = (await status()).simulation!
   expect(mid.revision).toBeGreaterThan(raw.revision)
+  await bridgeCall(page, 'run.timeScale.set', { scale: 10 })
   const frames = await frameTimes(page, 3000)
   if (process.env['DFYOM_SIM_FRAMES'] === '1') console.log('SM4 frames (10×, 1280×800):', frames)
   // held while the mid-run captures are taken (the run would end during them)

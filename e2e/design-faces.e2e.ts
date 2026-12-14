@@ -84,10 +84,16 @@ test('face picking and anchors: on by direction, side-face fields, anchor picker
 
   // pick mode over every face target, cancelled with Escape; DF740: also while a help tip still
   // fades out (slowed down here), which takes the key first
+  // the tip also shows for a while after typing in the field: let that one go first
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
   const slow = await page.addStyleTag({
     content: '[data-side][data-state="closed"] { animation-duration: 20s !important }',
   })
-  await inspector.getByText('Depth', { exact: true }).last().hover()
+  await inspector
+    .locator('label')
+    .filter({ has: page.getByText('Depth', { exact: true }) })
+    .getByTestId('field-info')
+    .hover()
   await expect(page.getByRole('tooltip')).toHaveCount(1)
   await inspector.getByRole('button', { name: 'Pick the surface in the viewport' }).click()
   await expect(viewport.getByRole('status')).toHaveText('Pick a surface for On · Esc to cancel')
