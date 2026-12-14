@@ -227,6 +227,7 @@ const testFit = defineCommand({
             ? literal(outlineDto.tabs.thickness, units)
             : L(units === 'inch' ? 1.5875 : 2),
         },
+        ...(outlineDto?.skin === undefined ? {} : { skin: literal(outlineDto.skin, units) }),
         ...(outlineDto?.tool === undefined ? {} : { tool: outlineDto.tool }),
         ...(outlineDto?.toolLocked === undefined ? {} : { toolLocked: outlineDto.toolLocked }),
       } as OperationDTO

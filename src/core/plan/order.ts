@@ -587,6 +587,13 @@ export function releaseProfiles(
   return out
 }
 
+/**
+ * Onion skin: a profile cut only to its skin, whose skin the operation itself leaves (the machining
+ * view's, or one freed by hand): it outlines the part but frees nothing.
+ */
+export const leavesSkin = (op: Operation | undefined): boolean =>
+  op?.kind === 'profile' && op.skin !== undefined && !op.skin.pass
+
 /** The through profiles of a plan operation. */
 function throughProfiles(p: PlanOperationDTO, byId: ReadonlyMap<string, Operation>): Profile[] {
   return p.designOperationIds
@@ -688,13 +695,17 @@ export function orderFindings(
               },
         )
   })
+  const none: ReadonlySet<string> = new Set()
   planOps.forEach((p, i) => {
-    for (const profile of freeingCuts(p, byId))
+    for (const profile of freeingCuts(p, byId).filter((x) => !leavesSkin(x))) {
+      // only other skins come after a skin's cut: each frees a part of its own, so a later one
+      // matters only inside it (docs/modes/onion-skin.md#plan)
+      const releases = profile.kind === 'profile' && profile.skinOf !== undefined ? none : release
       for (const later of planOps.slice(i + 1)) {
         if (direction.get(later.id) !== direction.get(p.id)) continue
         for (const d of later.designOperationIds) {
           const o = byId.get(d)
-          if (o !== undefined && frees(profile, o, part, port, release)) {
+          if (o !== undefined && frees(profile, o, part, port, releases)) {
             // DF147 SL3: after a cut-off both sides may move
             if (profile.kind === 'line') {
               out.push({
@@ -723,6 +734,7 @@ export function orderFindings(
           }
         }
       }
+    }
   })
   return out
 }

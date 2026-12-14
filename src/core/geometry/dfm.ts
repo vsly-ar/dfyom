@@ -51,7 +51,9 @@ import {
   applyPlacement,
   unapplyPlacement,
   isAnalyticOperation,
+  outlinesPart,
   type AnalyticOperation,
+  type ProfileSkin,
 } from './model'
 import { inradius, slotCoversOpening } from './operations'
 import { planeLocal } from './plane'
@@ -59,6 +61,7 @@ import { rectangleCorners, rectangleWallCorner } from './open-sides'
 import { pocketRegion, profileChain, regionPocket } from './outline'
 import { SHAPE_CHORD_BUDGET, shapeChords } from './shape-solids'
 import { resolveProfileTabs } from './tab-hold'
+import { skinTopDepth } from './through-depth'
 import { FIT_SLACK, shapeMeasure, wallCorners, type ShapeMeasure } from './shape-measure'
 import {
   chamferIncomplete,
@@ -919,7 +922,7 @@ function chamfer(
   const edge = all.find((o) => o.id === op.edgeOf)
   const through =
     (edge?.kind === 'drilling' && edge.bottom.kind === 'through') ||
-    (edge?.kind === 'profile' && edge.depth === undefined)
+    (edge?.kind === 'profile' && outlinesPart(edge))
   const edgeDepth =
     edge?.kind === 'pocket'
       ? edge.depth
@@ -928,7 +931,10 @@ function chamfer(
           ? edge.onZ + stock.thickness
           : edge.bottom.depth
         : edge?.kind === 'profile'
-          ? (edge.depth ?? op.onZ + stock.thickness)
+          ? (edge.depth ??
+            (edge.skin === undefined
+              ? op.onZ + stock.thickness
+              : skinTopDepth(edge.skin, edge.throughDepth)))
           : undefined
   const loop = isLoopChamfer(op)
   const depth = loop ? loopChamferDepth(op) : chamferDepth(op)
@@ -1441,6 +1447,61 @@ function tabRules(
   return out
 }
 
+/** Below this a skin may break where the stock or the spoilboard is low (mm). */
+const SKIN_MIN = { metric: 0.2, inch: 0.2032 } as const
+/** Above this a skin is hard to cut by hand (mm). */
+const SKIN_BY_HAND_MAX = { metric: 1, inch: 1.016 } as const
+
+/**
+ * An onion skin's rules (docs/modes/onion-skin.md#checks-and-findings): `dfm.skinThin`, and
+ * `dfm.skinThick` for a skin freed by hand or one an earlier setup left no material above.
+ */
+function skinRules(
+  op: Op<'profile'>,
+  skin: ProfileSkin,
+  unitSystem: 'metric' | 'inch',
+): DfmWarning[] {
+  const t = skin.thickness
+  const least = SKIN_MIN[unitSystem]
+  const most = SKIN_BY_HAND_MAX[unitSystem]
+  const material = op.throughDepth ?? skin.extent
+  if (t >= material - EPSILON)
+    return [
+      warning(
+        'dfm.skinThick',
+        op,
+        'skin.thickness',
+        `the ${mm(t)} skin reaches the stock face: an earlier setup leaves only ${mm(material)} ` +
+          `of material under the slot`,
+        { thickness: t, material },
+        { suggestion: atMost(material) },
+      ),
+    ]
+  if (t < least - EPSILON)
+    return [
+      warning(
+        'dfm.skinThin',
+        op,
+        'skin.thickness',
+        `a ${mm(t)} skin may break where the stock or the spoilboard is low: use at least ${mm(least)}`,
+        { thickness: t, limit: least },
+        { suggestion: atLeast(least) },
+      ),
+    ]
+  if (!skin.pass && t > most + EPSILON)
+    return [
+      warning(
+        'dfm.skinThick',
+        op,
+        'skin.thickness',
+        `a ${mm(t)} skin is hard to cut by hand: use at most ${mm(most)}, or a skin pass`,
+        { thickness: t, limit: most },
+        { suggestion: atMost(most) },
+      ),
+    ]
+  return []
+}
+
 // ── v0.3 shapes (K4): docs/modes/design-v0.3.md#dfm-checks-for-shapes ──────────────────────
 
 /** `[u, v]` in the face frame of a point of the shape's frame. */
@@ -1672,13 +1733,14 @@ function shapeProfile(
   const out: DfmWarning[] = []
   if (m !== undefined) {
     // a step (blind, DF53) running off the stock is a rebate, and has no tabs to hold
-    if (op.side === 'outside' && op.depth === undefined)
+    if (op.side === 'outside' && outlinesPart(op))
       out.push(...slotStock(op, boxMargins(op, placed(m.bounds, op.shape.center), stock)))
     out.push(...shapeCorners(op, m, lib, stock, waste))
   }
   out.push(...slotTool(op, lib))
   const { closed } = profileChain(op)
-  if (closed && op.depth === undefined) {
+  if (op.skin !== undefined) out.push(...skinRules(op, op.skin, unitSystem))
+  else if (closed && op.depth === undefined) {
     // the slot covers the opening when the loop's interior eroded by the slot is empty
     const covers =
       m !== undefined && op.side === 'inside' && !m.fits(op.slotWidth + CHORD_TOLERANCE)

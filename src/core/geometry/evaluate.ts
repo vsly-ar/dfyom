@@ -260,7 +260,13 @@ export function evaluatePart(
     .andThen((labelled) =>
       solids.volume(part).andThen((volume) =>
         geometryChecks(
-          { part, operations: ops.map((op) => composed.get(op)!), tables, keeps: keepsOf(input) },
+          {
+            part,
+            operations: ops.map((op) => composed.get(op)!),
+            tables,
+            keeps: keepsOf(input),
+            skins: skinsOf(input),
+          },
           solids,
           steps,
         ).andThen((checks) =>
@@ -404,6 +410,10 @@ function labelMesh(
   }
   return Ok({ positions: pos.slice(0, 3 * count), indices, triangleSurface, surfaces })
 }
+
+/** The profiles whose onion skin a skin pass cuts at the end. */
+const skinsOf = (input: PartGeometryInput): ReadonlySet<string> =>
+  new Set(input.operations.flatMap((op) => (op.kind === 'profile' && op.skin?.pass ? [op.id] : [])))
 
 /** DF160: each one-sided chamfer (SL4) → the Line whose side it keeps. */
 function keepsOf(input: PartGeometryInput): ReadonlyMap<string, string> {

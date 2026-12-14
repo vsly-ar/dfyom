@@ -472,6 +472,53 @@ describe('Plan workbench (v0.7 PW5)', () => {
     await expectNoAxeViolations()
   })
 
+  it('onion skin: the skin pass has the profile’s tool or its own, and its cut’s fields', async () => {
+    const t = await renderWorkbench(undefined, async (s) => {
+      await s.run('design.profile.add', {
+        partId: s.partId,
+        shape: { kind: 'circle', center: ['50', '30'], diameter: '50' },
+        skin: { thickness: '0.3' },
+      })
+      await s.run('project.apply', {})
+    })
+    const skin = () => t.s.plan(t.planId).setups[0]!.passes.find((p) => p.type === 'skin')!
+    await t.select('Profile 2')
+    const tab = await openDockTab('Passes')
+    const list = within(tab).getByRole('list', { name: 'Passes of the operation' })
+    await t.user.click(await within(list).findByRole('button', { name: /^Skin pass\b/ }))
+    const tool = await within(tab).findByRole('combobox', { name: 'Skin pass tool' })
+    expect(tool).toHaveTextContent('Profile’s tool')
+    expect(
+      untipped(tab, (el) => el.closest('[aria-label="Passes of the operation"]') !== null).missing,
+    ).toEqual([])
+    await expectNoAxeViolations()
+    // by keys: in jsdom the dock's separator takes the pointer (every box is empty)
+    const pick = async (name: string) => {
+      within(tab).getByRole('combobox', { name: 'Skin pass tool' }).focus()
+      await t.user.keyboard('{Enter}')
+      ;(await screen.findByRole('option', { name })).focus()
+      await t.user.keyboard('{Enter}')
+    }
+    await pick('Flat 4')
+    await waitFor(() => expect(skin().tool).toBeDefined())
+    // with its own tool, its own feeds
+    const feeds = await openDockTab('Feeds')
+    expect(
+      await within(feeds).findByRole('region', { name: 'Skin pass feeds' }),
+    ).toBeInTheDocument()
+    await expectNoAxeViolations()
+    await openDockTab('Passes')
+    await pick('Profile’s tool')
+    await waitFor(() => expect(skin().tool).toBeUndefined())
+    const field = within(await showPass(t.user, 'Skin pass')).getByRole('combobox', {
+      name: 'Breakthrough',
+    })
+    await t.user.clear(field)
+    await typeInDock(t.user, field, '0.4{Enter}')
+    await waitFor(() => expect(skin().params).toHaveProperty('breakthrough.source', '0.4'))
+    expect(within(await openDockTab('Presets')).getByText('Skin pass presets')).toBeInTheDocument()
+  })
+
   it('PW8: a Roughing pass shows the Clearing pass’s fields; an edit goes to the rough pass', async () => {
     const t = await renderWorkbench()
     const passId = await addRoughPass(t.s, t.planId, [t.pocket().id])

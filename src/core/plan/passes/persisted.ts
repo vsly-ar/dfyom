@@ -26,6 +26,7 @@ import { Quantity } from '../../quantity/quantity'
 import { SLOPE_LEAVE } from './slope'
 import { isCutType, SHAREABLE } from './fields'
 import { joinTarget, sameCutOf, separateUnlike } from './share'
+import { hasSkinPass } from './skin'
 import { DECOR_TYPES, isDecorType, type DecorType, type PassType } from './model'
 
 /**
@@ -168,6 +169,7 @@ export function optionalPassTypes(
   return [
     // PW8: a roughing pass with its own tool (pockets, inside/outside profiles)
     ...(roughable(d) && d.featureRole !== 'hex' ? (['rough'] as const) : []),
+    ...(hasSkinPass(plan, op) ? (['skin'] as const) : []),
     ...(floors ? (['floor'] as const) : []),
     // PW14: decorative finishes on a blind pocket's floor or a faced area
     ...(floors && !(d.kind === 'pocket' && d.through === true)
@@ -302,7 +304,8 @@ export function settingsOf(
   const passes = operationPasses(plan, op)
   for (const p of passes) {
     // PW8: a roughing pass's values are its roughing operation's (passes/roughing.ts)
-    if (p.type === 'rough') continue
+    // the skin pass's are `<op>_skin`'s (passes/skin.ts)
+    if (p.type === 'rough' || p.type === 'skin') continue
     // PW14: a decorative pass's are its own operation's; on that operation (its only pass) they
     // are its `decor` and the pass gives its feeds
     if (isDecorType(p.type)) {
@@ -403,6 +406,7 @@ export function clearPreset(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO)
   }
   for (const p of operationPasses(plan, op)) {
     if (p.type === 'rough' || p.feeds?.preset === undefined) continue
+    if (p.type === 'skin' && p.tool !== undefined) continue
     delete p.feeds.preset
     tidyFeeds(p)
   }
@@ -437,6 +441,8 @@ export const TYPE_RANK: Readonly<Record<PassType, number>> = {
   flute: 3,
   // DF280: the slope finish after the clearing and its walls
   slope: 3,
+  // after every other pass of the setup (`orderedPasses`)
+  skin: 4,
 }
 
 /**
@@ -472,9 +478,15 @@ function byOperation(setup: SetupDTO): PassDTO[] {
  * placed apart (`plan.setup.update { passOrder }`) stays apart while operations are added, moved
  * or removed, and a new pass added after its operation's last (`plan.operation.update`) stays
  * with it. When that would put a pass before its own operation's cutting pass (an operation moved
- * past one of its passes), the passes are regrouped by operation, as before PW7.
+ * past one of its passes), the passes are regrouped by operation, as before PW7. The skin passes
+ * come after all of them, whatever their place: no part may be loose while another pass cuts.
  */
 export function orderedPasses(setup: SetupDTO): PassDTO[] {
+  const skins = setup.passes.filter((p) => p.type === 'skin')
+  if (skins.length > 0) {
+    const others = setup.passes.filter((p) => p.type !== 'skin')
+    return [...orderedPasses({ ...setup, passes: others }), ...skins]
+  }
   const at = new Map(setup.operations.map((o, i) => [o.id, i]))
   const seen = new Set<string>()
   const keys: number[] = []
@@ -497,12 +509,12 @@ export function orderedPasses(setup: SetupDTO): PassDTO[] {
 
 /**
  * Where a pass added to operation `op` goes in `passes` (PW7): right after the operation's last
- * pass, else at the end.
+ * pass (its skin pass, the setup's last, aside), else at the end.
  */
 export function insertPass(passes: PassDTO[], pass: PassDTO, op: string): void {
   let last = -1
   passes.forEach((p, i) => {
-    if (targetOf(p, op) !== undefined) last = i
+    if (p.type !== 'skin' && targetOf(p, op) !== undefined) last = i
   })
   if (last < 0) passes.push(pass)
   else passes.splice(last + 1, 0, pass)
@@ -584,14 +596,15 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
     const entry = parked.get(id)!
     entry.passes ??= passes
   }
-  // PW8: an operation that no longer takes roughing (a profile turned `on`) leaves its rough pass
+  // PW8: an operation that no longer takes roughing (a profile turned `on`) leaves its rough pass,
+  // one without a skin pass in the design its skin pass
   for (const s of plan.setups) {
     const byId = new Map(s.operations.map((o) => [o.id, o]))
     const keep = s.passes.flatMap((p) => {
-      if (p.type !== 'rough') return [p]
+      if (p.type !== 'rough' && p.type !== 'skin') return [p]
       const targets = p.targets.filter((t) => {
         const o = byId.get(t.op)
-        return o !== undefined && passTypesOf(plan, o).includes('rough')
+        return o !== undefined && passTypesOf(plan, o).includes(p.type)
       })
       return targets.length === 0
         ? []
@@ -628,8 +641,30 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
         if (!shareDefault(s, own, s.operations[i - 1], o, sameCut)) s.passes.push(...own)
       }
     }
+    addSkinPasses(plan, s, sameCut)
     const ordered = orderedPasses(s)
     if (ordered.some((p, i) => p !== s.passes[i])) s.passes = ordered
+  }
+}
+
+/**
+ * Every profile whose design asks for a skin pass has one: in the setup's first skin pass it may
+ * share (one tool run for all the parts), else in one of its own. Mutates `setup`.
+ */
+function addSkinPasses(
+  plan: PlanDTO,
+  setup: SetupDTO,
+  sameCut: (a: string, b: string) => boolean,
+): void {
+  for (const o of setup.operations) {
+    if (o.tileOf !== undefined || !hasSkinPass(plan, o)) continue
+    const skins = setup.passes.filter((p) => p.type === 'skin')
+    if (skins.some((p) => targetOf(p, o.id) !== undefined)) continue
+    const into = skins.find(
+      (p) => p.enabled && (p.tool !== undefined || p.targets.every((t) => sameCut(t.op, o.id))),
+    )
+    if (into !== undefined) into.targets.push({ op: o.id })
+    else setup.passes.push(defaultPass(o, 'skin', new Set(setup.passes.map((p) => p.id))))
   }
 }
 

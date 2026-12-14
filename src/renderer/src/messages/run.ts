@@ -2475,6 +2475,8 @@ export const runMessages = {
     /** DF226 RO6 (OQ8): a completed (stopped) unit, offered not ticked, with its percentage. */
     offerPartial: (n: number) =>
       n === 1 ? 'Completed (stopped): 1 operation' : `Completed (stopped): ${n} operations`,
+    /** Onion skin: cut, its skin still holds the part. */
+    toSkin: (name: string) => `${name} · to the skin`,
     partial: (share: number) => `Completed (stopped) · ${Math.floor(share * 100)} %`,
     offerTickedHint: 'Mark the ticked operations as already cut?',
     partialHint:

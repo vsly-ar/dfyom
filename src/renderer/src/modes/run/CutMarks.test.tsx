@@ -7,6 +7,7 @@
 // Doc: docs/modes/cut-state.md#marking, #implementation-c2, docs/modes/run-operations.md#implementation-ro6
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { cutSkins } from '../../../../core/design/already-cut'
 import { planSetup } from '../../../../core/plan/plan.fixture'
 import { runPlanHash } from '../../../../core/run/plan-hash'
 import type { OperationRecord } from '../../../../core/run/operation-record'
@@ -17,8 +18,9 @@ import { createFakeBridge } from '../../test/bridge'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { runStoreOf } from './run-store'
 
-async function renderRun() {
+async function renderRun(design?: (s: Awaited<ReturnType<typeof planSetup>>) => Promise<void>) {
   const s = await planSetup()
+  if (design !== undefined) await design(s)
   const planId = await s.create()
   const bridge = createFakeBridge()
   bridge.bind(s.d)
@@ -150,6 +152,37 @@ describe('Run: already-cut marks (DF135 C2)', () => {
     await t.user.click(within(notice).getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(t.updates()).toHaveLength(3))
     expect(t.part().alreadyCut).toEqual(listed)
+  })
+
+  it('onion skin: cut up to the skin pass says so; a run through it marks the skin cut, Undo takes it back', async () => {
+    const t = await renderRun(async (s) => {
+      await s.run('design.profile.add', {
+        partId: s.partId,
+        shape: { kind: 'circle', center: ['50', '30'], diameter: '50' },
+        skin: { thickness: '0.3' },
+      })
+      await s.run('project.apply', {})
+    })
+    const profile = t.part().operations.find((o) => o.name === 'Profile 2')!.id
+    const op = t
+      .plan()
+      .setups[0]!.operations.find((o) => o.designOperationIds.includes(profile))!.id
+    // stopped at the pause: the profile is finished, its skin pass is not
+    t.ended({ outcome: 'stopped', planOperationId: `${op}_skin`, finished: [op] })
+    const offer = await screen.findByRole('group', { name: 'Already cut' })
+    expect(within(offer).getByRole('checkbox', { name: 'Profile 2 · to the skin' })).toBeChecked()
+    await t.user.click(within(offer).getByRole('button', { name: 'Mark as already cut' }))
+    await waitFor(() => expect(t.part().alreadyCut).toEqual([profile]))
+    expect(cutSkins(t.part())).toEqual([])
+    // the next run cuts the skin
+    t.ended({ jobId: 'job-2', operations: [`${op}_skin`], finished: [`${op}_skin`] })
+    const next = await screen.findByRole('group', { name: 'Already cut' })
+    expect(within(next).getByRole('checkbox', { name: 'Profile 2' })).toBeChecked()
+    await t.user.click(within(next).getByRole('button', { name: 'Mark cut' }))
+    await waitFor(() => expect(cutSkins(t.part())).toEqual([profile]))
+    const notice = await screen.findByRole('status', { name: 'Already cut' })
+    await t.user.click(within(notice).getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(cutSkins(t.part())).toEqual([]))
   })
 
   it('a stopped real run offers its finished operations only; Not now closes the offer', async () => {

@@ -209,6 +209,17 @@ export const DrillingDtoSchema = z.object({
   depth: length().optional().describe('Not for through holes'),
   pointAngle: quantityDto('angle').optional().describe('drillPoint only'),
 })
+/** Onion skin (docs/modes/onion-skin.md#model): what holds a through profile instead of tabs. */
+export const ProfileSkinDtoSchema = z.object({
+  /** Up from the slot's bottom, as a tab's. */
+  thickness: length(),
+  /** A skin pass cuts it at the end of the setup; false: it stays, to be cut by hand. */
+  pass: z.boolean(),
+  /** A program pause before the skin pass. */
+  pause: z.boolean(),
+})
+export type ProfileSkinDTO = z.output<typeof ProfileSkinDtoSchema>
+
 export const ProfileDtoSchema = z.object({
   kind: z.literal('profile'),
   ...common,
@@ -225,6 +236,13 @@ export const ProfileDtoSchema = z.object({
     /** Distances along the loop from its start point; replace `count` when present (v0.3). */
     positions: z.array(length()).optional(),
   }),
+  /** Onion skin: absent = tabs. Present, `tabs` is kept but not built. */
+  skin: ProfileSkinDtoSchema.optional(),
+  /**
+   * Machining view only (never stored): the through cut of this profile's skin, the `skin` pass's
+   * own operation (src/core/plan/passes/skin.ts).
+   */
+  skinOf: OperationIdSchema.optional(),
   /** DF122 R4: an `inside`/`outside` profile's roughing pass (as a pocket's `roughingPass`). */
   roughingPass: RoughingMarginsDtoSchema.optional(),
   /** DF122 R4: a roughing profile (no removal of its own, no finishing pass, no tabs). */
@@ -234,6 +252,14 @@ export const ProfileDtoSchema = z.object({
   /** DF122 R4: the roughing profile's stock to leave, copied from its owner. */
   leave: RoughingMarginsDtoSchema.optional(),
 })
+
+/** A profile's tab count when nothing is to stand in its slot. */
+export const NO_TABS: z.output<typeof ProfileDtoSchema>['tabs']['count'] = {
+  kind: 'scalar',
+  source: '0',
+  defaultUnit: '1',
+  exact: { num: '0', den: '1' },
+}
 
 /**
  * v0.4: a conical bevel at the mouth of an earlier circular drilling, pocket or inside profile (`edgeOf`). `on`
@@ -496,6 +522,11 @@ export const CutMarkDtoSchema = z.object({
    * Absent: it stood on nothing outside (stock faces only), or the mark predates DF250.
    */
   context: z.string().optional(),
+  /**
+   * Onion skin (docs/modes/onion-skin.md#run): the unit's skinned profiles that are cut only down
+   * to their skin: it still holds the parts, and plans cut it in their skin pass. Absent: none.
+   */
+  toSkin: z.array(z.string()).optional(),
 })
 export type CutMarkDTO = z.output<typeof CutMarkDtoSchema>
 

@@ -16,10 +16,12 @@ import {
   edgeDependencies,
   onDependencies,
   operationApproaches,
+  leavesSkin,
   orderFindings,
 } from './order'
 import type { UserPlane } from '../design/plane'
 import type { PlanDTO, PlanOperationDTO, SetupDTO, SetupRotation } from './plan.dto'
+import { skinnedPlanOperation } from './passes/skin'
 import { holdsOnSurface } from './workholding/items'
 
 /** Default setup order (decision 3), defined with the face model (design reads it too, DF50). */
@@ -345,10 +347,10 @@ export function setupStockSize(
 
 /**
  * A profile that cuts through (every v0.1/v0.2 profile; v0.3 `on` without `depth`); a roughing
- * profile (DF122 R4) leaves a skin.
+ * profile (DF122 R4) leaves a skin, an onion-skinned one its own (its skin pass cuts through).
  */
 const isThroughProfile = (op: Part['operations'][number] | undefined): boolean =>
-  (op?.kind === 'profile' && op.depth.isNone() && op.roughing !== true) ||
+  (op?.kind === 'profile' && op.depth.isNone() && op.roughing !== true && !leavesSkin(op)) ||
   // DF147 SL3: a through Line cuts the stock in two
   (op?.kind === 'line' && op.depth.kind === 'through')
 
@@ -366,15 +368,26 @@ export function setupFindings(setups: readonly SetupDTO[], part: Part): PlanWarn
     if (next === undefined || holdsOnSurface(s)) return
     for (const op of s.operations)
       for (const d of op.designOperationIds)
-        if (isThroughProfile(byId.get(d)))
+        if (isThroughProfile(byId.get(d))) {
+          // a skin pass: the profile it frees, which nothing holds any more
+          const skin = skinnedPlanOperation(d)
           out.push({
             code: 'plan.cutoutBeforeSetup',
             severity: 'warning',
-            message: `${d} cuts through in setup ${s.name} before setup ${next.name}: held only by its tabs while re-fixtured`,
+            message:
+              skin === undefined
+                ? `${d} cuts through in setup ${s.name} before setup ${next.name}: held only by its tabs while re-fixtured`
+                : `the skin pass of ${skin} frees the part in setup ${s.name} before setup ${next.name}: nothing holds it while re-fixtured`,
             planOperationId: op.id,
             rule: 'cutoutLast',
-            params: { profile: d, setupId: s.id, nextSetupId: next.id },
+            params: {
+              profile: skin ?? d,
+              setupId: s.id,
+              nextSetupId: next.id,
+              ...(skin === undefined ? {} : { skin: 'true' }),
+            },
           })
+        }
   })
   return out
 }

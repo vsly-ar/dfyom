@@ -7,7 +7,7 @@
  */
 import { deepEqual } from '../../library/snapshot'
 import type { PassDTO, PassTargetDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '../plan.dto'
-import { OVERRIDABLE, SHAREABLE } from './fields'
+import { OVERRIDABLE, ownsTool, SHAREABLE } from './fields'
 import { passTypesInOrder, targetOf, uniquePassId } from './persisted'
 
 export interface ShareContext {
@@ -19,7 +19,13 @@ export interface ShareContext {
 
 /** Why a pass can't join another (a `plan.pass` refusal's rule). */
 export type ShareRefusal =
-  'otherType' | 'notShareable' | 'otherCut' | 'otherParams' | 'wallsBeforeCut' | 'dependency'
+  | 'otherType'
+  | 'notShareable'
+  | 'otherCut'
+  | 'otherParams'
+  | 'wallsBeforeCut'
+  | 'dependency'
+  | 'skinLast'
 
 /**
  * The target operation `op` gets in pass `into` when its pass `own` joins it: its own params where
@@ -41,7 +47,7 @@ export function joinTarget(own: PassDTO, into: PassDTO, op: string): PassTargetD
     overrides[k] = mine[k]
   }
   if (!deepEqual(own.feeds ?? null, into.feeds ?? null)) return undefined
-  if (own.type === 'rough' && own.tool !== into.tool) return undefined
+  if (ownsTool(own.type) && own.tool !== into.tool) return undefined
   return {
     op,
     ...(Object.keys(overrides).length === 0
@@ -70,19 +76,23 @@ export function withJoin(
 
 /**
  * Whether `passes` (a setup's, in machining order) keep the order rules of `plan.setup.update
- * { passOrder }`: each operation's own passes' order (`wallsBeforeCut`), no pass before every pass
- * of an operation it starts from or chamfers (`dependency`).
+ * { passOrder }`: the skin passes after every other pass (`skinLast`), each operation's own passes'
+ * order (`wallsBeforeCut`), no pass before every pass of an operation it starts from or chamfers
+ * (`dependency`; a skin pass aside: nothing starts from a skin).
  */
 export function orderIssue(
   passes: readonly PassDTO[],
   deps: ReadonlyMap<string, Iterable<string>> | undefined,
-): 'wallsBeforeCut' | 'dependency' | undefined {
+): 'wallsBeforeCut' | 'dependency' | 'skinLast' | undefined {
+  const cuts = passes.findLastIndex((p) => p.type !== 'skin')
+  if (passes.slice(0, cuts).some((p) => p.type === 'skin')) return 'skinLast'
   if (!passTypesInOrder(passes)) return 'wallsBeforeCut'
   if (deps === undefined) return undefined
   for (const [i, p] of passes.entries())
     for (const t of p.targets)
       for (const d of deps.get(t.op) ?? [])
-        if (passes.slice(i + 1).some((q) => targetOf(q, d) !== undefined)) return 'dependency'
+        if (passes.slice(i + 1).some((q) => q.type !== 'skin' && targetOf(q, d) !== undefined))
+          return 'dependency'
   return undefined
 }
 
@@ -166,7 +176,8 @@ export function separateUnlike(setup: SetupDTO, sameCut: ShareContext['sameCut']
   const out: PassDTO[] = []
   let changed = false
   for (const p of setup.passes) {
-    if (p.targets.length < 2 || p.type === 'rough') {
+    // an own tool is the pass's, whatever its targets'
+    if (p.targets.length < 2 || p.type === 'rough' || (p.type === 'skin' && p.tool !== undefined)) {
       out.push(p)
       continue
     }

@@ -17,7 +17,12 @@ import { elementPointAt } from '../geometry/2d/measure'
 import { regionContains } from '../geometry/2d/measure'
 import { EDGE_LEVEL_TOLERANCE, type EdgeTop } from '../geometry/edge-top'
 import type { Direction } from '../geometry/face'
-import type { LoopChamferGeometry, OperationGeometry, Vec2 } from '../geometry/model'
+import {
+  outlinesPart,
+  type LoopChamferGeometry,
+  type OperationGeometry,
+  type Vec2,
+} from '../geometry/model'
 import { loopChamferEdgeLoops, shapeOutline } from '../geometry/outline'
 import { slopeZ } from '../geometry/slope'
 
@@ -87,7 +92,8 @@ function floorsOf(
     if (o.kind === 'profile' && o.roughing !== true && o.side !== 'on') {
       const r = region(o.shape)
       if (r === undefined) continue
-      const depth = o.depth
+      // an onion skin is no floor of the part either
+      const depth = outlinesPart(o) ? undefined : o.depth
       // a through outside profile leaves its offcut standing beside the part: no floor there
       if (o.side === 'outside' && depth === undefined) continue
       out.push({
@@ -106,7 +112,7 @@ function ownFloor(built: readonly OperationGeometry[], edgeOf: string): (p: Vec2
     const slope = o.slope
     return (p) => (slope === undefined ? o.onZ - o.depth : slopeZ(slope, p))
   }
-  const depth = o?.kind === 'profile' ? o.depth : undefined
+  const depth = o?.kind === 'profile' && !outlinesPart(o) ? o.depth : undefined
   return () => (depth === undefined ? -Infinity : -depth)
 }
 

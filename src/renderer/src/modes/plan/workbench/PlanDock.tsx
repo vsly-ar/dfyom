@@ -18,6 +18,7 @@ import { planTip } from '../../../messages/plan-help'
 import { useCancelGesture } from '../../../shell/hooks'
 import { ViewportDock, type DockTab } from '../../../shell/ViewportDock'
 import { ErrorMessage, InspectorGroup, LabelInfo, useFieldLabelWidth } from '../../../ui'
+import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
 import { engagementFeedApplies } from '../../../../../core/toolpath/engagement-feed'
 import { FeedsGroup } from '../FeedsGroup'
 import { revealPlanField, severityOf } from '../field-slot'
@@ -45,7 +46,7 @@ import styles from './Workbench.module.css'
 const w = planMessages.workbench
 const t = planMessages.inspector
 /** Passes that do not carry the operation's cutting feeds (PW11: the level's pass time). */
-const NOT_CUTTING = new Set(['walls', 'floor', 'rough'])
+const NOT_CUTTING = new Set(['walls', 'floor', 'rough', 'skin'])
 
 export function PlanDock({
   plan,
@@ -76,14 +77,25 @@ export function PlanDock({
   const chosen = usePlanState((s) => s.passChoice[op.id])
   const shown = shownPass(rows, chosen)
   // PW14b: a decorative pass shown: the Feeds tab shows its own feeds
-  const decorPass =
-    shown !== undefined && isDecorType(shown.type)
-      ? operationPasses(plan, op).find((p) => p.id === shown.id)
+  // (a skin pass with a tool or feeds of its own likewise; else it cuts with the profile's)
+  const ownType =
+    shown !== undefined && (isDecorType(shown.type) || shown.type === 'skin')
+      ? shown.type
       : undefined
+  const ownPass =
+    ownType === undefined ? undefined : operationPasses(plan, op).find((p) => p.id === shown?.id)
+  const decorPass =
+    ownType === 'skin' && ownPass?.tool === undefined && ownPass?.feeds === undefined
+      ? undefined
+      : ownPass
   const hasTool = view?.tool != null
   // PW11: the operation's toolpath, for the cutting pass's time at each feeds level
-  const toolpathEntry = usePlanData(plan.id)?.toolpaths[op.id]
+  const entries = usePlanData(plan.id)?.toolpaths
+  const toolpathEntry = entries?.[op.id]
   const toolpath = toolpathEntry?.toolpath
+  // a skin pass's numbers are its own operation's (docs/modes/onion-skin.md#plan)
+  const passEntry =
+    shown?.type === 'skin' ? entries?.[skinPlanOperationId(op.tileOf ?? op.id)] : toolpathEntry
   const toolpathOutdated =
     toolpathEntry !== undefined && (toolpathEntry.stale || toolpathEntry.pendingApply === true)
 
@@ -167,19 +179,19 @@ export function PlanDock({
         onPasses={passes}
         onUpdate={update}
         onCancelGesture={cancelGesture}
-        toolpath={toolpath}
-        toolpathOutdated={toolpathOutdated}
+        toolpath={passEntry?.toolpath}
+        toolpathOutdated={passEntry?.stale === true || passEntry?.pendingApply === true}
       />,
     ),
     feeds: tab(
       'feeds',
-      decorPass !== undefined && shown !== undefined && isDecorType(shown.type) ? (
+      decorPass !== undefined && ownType !== undefined ? (
         <DecorFeeds
           plan={plan}
           op={flat}
           view={view}
           pass={decorPass}
-          type={shown.type}
+          type={ownType}
           units={units}
           readOnly={readOnly}
           findings={findings}

@@ -17,6 +17,7 @@ import {
   type DfmWarning,
   type OperationGeometry,
   type PartGeometryInput,
+  type ProfileSkin,
   type StockGeometry,
 } from './model'
 
@@ -150,6 +151,14 @@ export const ProfileGeometrySchema = z.object({
     thickness: z.number(),
     positions: z.array(z.number()).readonly().exactOptional(),
   }),
+  // a field missing here is dropped on the way to the worker (DF710): the part would lose its skin
+  skin: z
+    .object({
+      thickness: z.number(),
+      pass: z.boolean(),
+      extent: z.number(),
+    } satisfies Record<keyof ProfileSkin, z.ZodType>)
+    .exactOptional(),
 })
 
 /** The generator input of `generatePocket` (v0.1 contours). */
@@ -157,7 +166,10 @@ export const AnalyticPocketGeometrySchema = PocketGeometrySchema.extend({
   shape: AnalyticShapeSchema,
 })
 /** The generator input of `generateProfile` (v0.1 contours, outside / inside through). */
-export const AnalyticProfileGeometrySchema = ProfileGeometrySchema.omit({ depth: true }).extend({
+export const AnalyticProfileGeometrySchema = ProfileGeometrySchema.omit({
+  depth: true,
+  skin: true,
+}).extend({
   shape: AnalyticShapeSchema,
   side: z.enum(['outside', 'inside']),
   tabs: z.object({ count: z.number(), width: z.number(), thickness: z.number() }),

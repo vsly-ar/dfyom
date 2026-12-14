@@ -51,7 +51,11 @@ const list = (items: readonly string[]): string =>
 const regionName = (key: string): string => {
   const tab = /^tab\[(\d+)\]$/.exec(key)
   if (tab) return `tab ${Number(tab[1]) + 1}`
-  return key === 'floorFillet' ? 'the floor fillet' : 'a retained region'
+  return key === 'floorFillet'
+    ? 'the floor fillet'
+    : key === 'skin'
+      ? 'the onion skin'
+      : 'a retained region'
 }
 
 /** A Clones warning's instance numbers: "3, 7 and 12". */
@@ -110,10 +114,13 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     const regions = ((p['regions'] as readonly string[] | undefined) ?? []).map(regionName)
     const what = regions.length > 0 ? list(regions) : 'retained regions'
     const remains = p['remains']
+    const skin = (p['regions'] as readonly string[] | undefined)?.includes('skin') === true
     if (typeof remains === 'number' && typeof p['height'] === 'number')
       return remains <= 1e-3
-        ? `${by} cuts through ${what} of this operation. Move ${by} off the tabs.`
-        : `${by} lowers ${what} of this operation from ${L(p['height'])} to ${L(remains)}. Make ${by} shallower or move it off the tabs.`
+        ? `${by} cuts through ${what} of this operation. Move ${by} off ${skin ? 'the slot' : 'the tabs'}.`
+        : skin
+          ? `${by} thins ${what} of this operation from ${L(p['height'])} to ${L(remains)}. Make ${by} shallower or move it off the slot.`
+          : `${by} lowers ${what} of this operation from ${L(p['height'])} to ${L(remains)}. Make ${by} shallower or move it off the tabs.`
     return `${by} cuts away ${what} of this operation. Move ${by}.`
   },
   // DF118: only a non-dependant cut raises it (docs/modes/construction-surfaces.md#check-dfmsurfacecutaway)
@@ -167,6 +174,13 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   // DF90: tabs are measured up from the slot's bottom, not from a face
   'dfm.tabsTall': (p, L) =>
     `Tabs ${L(p['thickness'])} thick are over half the ${L(p['material'])} of material the slot cuts. Tab thickness is measured up from the bottom of the slot: make them thinner.`,
+  // onion skin (docs/modes/onion-skin.md#checks-and-findings)
+  'dfm.skinThin': (p, L) =>
+    `A skin of ${L(p['thickness'])} may break where the stock or the spoilboard is low. Use at least ${L(p['limit'])}.`,
+  'dfm.skinThick': (p, L) =>
+    typeof p['material'] === 'number'
+      ? `The skin of ${L(p['thickness'])} reaches the stock face: an earlier setup leaves only ${L(p['material'])} of material under the slot. Make it thinner.`
+      : `A skin of ${L(p['thickness'])} is hard to cut by hand. Use at most ${L(p['limit'])}, or a skin pass.`,
   // v0.4 TB1 (design-v0.4.md § Tabs relocate off free sides)
   'dfm.tabsRelocated': (p) =>
     `${num(p['moved'])} of ${num(p['count'])} tabs moved off sides where the slot leaves no stock beyond the cut.`,
@@ -580,6 +594,8 @@ export const DFM_TITLES: Readonly<Record<DfmWarningCode, string>> = {
   'dfm.tabsThin': 'Tabs too thin',
   'dfm.tabsThick': 'Tabs reach the stock face',
   'dfm.tabsTall': 'Tabs too tall',
+  'dfm.skinThin': 'Skin too thin',
+  'dfm.skinThick': 'Skin too thick',
   'dfm.reach': 'No tool reaches',
   'dfm.setups': 'Several setups',
   'dfm.toolUnfit': 'Tool does not fit',

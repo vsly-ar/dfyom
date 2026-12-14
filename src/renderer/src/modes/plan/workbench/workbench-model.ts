@@ -177,7 +177,7 @@ export function roughPassArgs(
   const own = targetOf(pass, op)?.overrides ?? {}
   for (const [k, v] of Object.entries(strategy)) {
     if (v === undefined) continue
-    if (pass.targets.length > 1 && OVERRIDABLE.rough.includes(k as StrategyKey)) {
+    if (pass.targets.length > 1 && OVERRIDABLE[pass.type].includes(k as StrategyKey)) {
       if (v === null && (own as Record<string, unknown>)[k] === undefined) continue
       override[k] = v
     } else params[k] = v

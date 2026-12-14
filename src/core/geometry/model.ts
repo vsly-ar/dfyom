@@ -126,8 +126,20 @@ export function isAnalyticOperation<O extends Extract<OperationGeometry, { shape
 ): op is O & { readonly shape: AnalyticShape } {
   if (!isAnalytic(op.shape.contour)) return false
   if (op.kind === 'pocket') return true
-  return op.side !== 'on' && op.depth === undefined && op.tabs.positions === undefined
+  return (
+    op.side !== 'on' &&
+    op.depth === undefined &&
+    op.tabs.positions === undefined &&
+    op.skin === undefined
+  )
 }
+
+/**
+ * Onion skin: a through profile, one its skin still holds (`skin`, blind to the skin's top)
+ * included: what outlines the part, whoever frees it. docs/modes/onion-skin.md#geometry
+ */
+export const outlinesPart = (op: Extract<OperationGeometry, { kind: 'profile' }>): boolean =>
+  op.depth === undefined || op.skin !== undefined
 
 /** One level of an offset-loft: the contour offset by `offset` (> 0 = inward) at height `z`. */
 export interface Level {
@@ -294,12 +306,27 @@ export type OperationGeometry = FacePlacement &
          */
         readonly roughing?: true
         readonly roughingOf?: string
+        /**
+         * A through profile held by an onion skin (no tabs are built). `pass` false: the skin
+         * stays, so `depth` is set to its top and the profile reads as a blind one; true: a skin
+         * pass removes it, the profile is through. docs/modes/onion-skin.md#geometry
+         */
+        readonly skin?: ProfileSkin
       }
     | CircleChamferFields
     | LoopChamferFields
     | WallChamferFields
     | LineFields
   )
+
+/** The onion skin of a through profile (mm). docs/modes/onion-skin.md#model */
+export interface ProfileSkin {
+  readonly thickness: number
+  /** A skin pass cuts it: the finished part has none. */
+  readonly pass: boolean
+  /** The stock extent along the normal: the skin stands on it, or on `throughDepth` (DF50). */
+  readonly extent: number
+}
 
 /**
  * A Line's cutter (engraved-patterns.md § Line operation): the tool shape its groove takes, mm
@@ -770,6 +797,9 @@ export const DFM_WARNING_CODES = [
   'dfm.tabsThick',
   // tabs over half the material (DF90): docs/modes/design.md#profile-with-tabs
   'dfm.tabsTall',
+  // onion skin: docs/modes/onion-skin.md#checks-and-findings
+  'dfm.skinThin',
+  'dfm.skinThick',
   // face access checks (v0.2): docs/modes/design-v0.2.md#dfm-access-checks
   'dfm.reach',
   'dfm.setups',

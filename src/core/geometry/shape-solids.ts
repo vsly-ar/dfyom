@@ -137,7 +137,8 @@ export function shapeProfile(
   // a blind `on` groove, or a blind `outside`/`inside` slot: a step (DF53)
   const blind = op.depth !== undefined
   const offcut = op.side === 'on' ? AIR : table.add('offcut')
-  const floor = blind ? table.add('floor') : AIR
+  // an onion skin's top is no floor: nothing stands on it
+  const floor = blind ? table.add(op.skin === undefined ? 'floor' : 'skin') : AIR
   const roles = elementRoles(table, [chain])
   const shape = regionOf(chain)
   // removal: ov above the face down through (−T − ov) or to the blind floor
@@ -148,7 +149,9 @@ export function shapeProfile(
   // are `offcut`. Flattened `shrink`, the shape side (a reversed hole for `outside`) comes out
   // circumscribed and the offcut side inscribed, as removal − kept side would; one prism instead
   // of a 3D boolean of two full-area prisms
+  const rings: Region[] = []
   const ring = (region: Region, shapeAt: number, reversed: boolean): AppResult<LabelledMesh> => {
+    rings.push(region)
     const wall = (i: number): number => {
       const j = i - shapeAt
       if (j < 0 || j >= n) return offcut
@@ -217,6 +220,21 @@ export function shapeProfile(
         minusRemoval: false,
       })
     }
+  }
+  // onion skin: what holds the part while the program runs, whether it stays (`pass` false) or a
+  // skin pass cuts it at the end; another operation that cuts it frees the part early
+  if (op.skin !== undefined && rings[0] !== undefined) {
+    const under = -(op.throughDepth ?? T)
+    const skinTop = under + op.skin.thickness
+    const all = { wall: () => AIR, top: AIR, bottom: AIR }
+    const skin = prism(rings[0], 'shrink', skinTop, under, all, ctx)
+    if (skin.isErr()) return Err(skin.unwrapErr())
+    nominal.push({
+      region: 'skin',
+      parameter: 'skin',
+      mesh: { mesh: skin.unwrap(), at: ORIGIN },
+      minusRemoval: false,
+    })
   }
   return Ok(
     localSolids(op.id, table, {

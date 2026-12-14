@@ -132,7 +132,9 @@ describe('rank.ts', () => {
     const ids = BUILTIN_PRESETS.map((p) => p.id)
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids).toContain('builtin-walls-flatendmill-hardwood')
-    for (const t of PRESET_PASS_TYPES.filter((x) => !isDecorType(x) || x === 'flute'))
+    // a skin pass takes the profile's feeds, or its own tool's
+    const without = (t: string) => t === 'skin' || (isDecorType(t as never) && t !== 'flute')
+    for (const t of PRESET_PASS_TYPES.filter((x) => !without(x)))
       expect(
         BUILTIN_PRESETS.some((p) => p.key.passType === t),
         t,

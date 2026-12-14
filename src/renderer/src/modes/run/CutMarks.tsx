@@ -11,6 +11,8 @@
 // Doc: docs/modes/cut-state.md#marking, #implementation-c2, #a-new-blank-q199,
 // #mark-as-cut-after-a-run-df248, docs/modes/run-operations.md#implementation-ro6
 import { useEffect, useId, useState } from 'react'
+import { cutSkins } from '../../../../core/design/already-cut'
+import { unitOfOperation } from '../../../../core/design/disabled'
 import type { PartDTO } from '../../../../core/design/part.dto'
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { marksCutAfterRun, type ProjectDoc } from '../../../../core/project/document'
@@ -73,6 +75,7 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
         planId: r.planId,
         units: r.units,
         ...(r.kind === 'offer' && r.partial !== undefined ? { partial: r.partial } : {}),
+        ...(r.skins === undefined ? {} : { skins: r.skins }),
         ...(r.kind === 'offer' && r.done === true ? { done: true as const } : {}),
       })
       return
@@ -82,13 +85,14 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
       store.getState().setCutMarks({ jobId, kind: 'none' })
       return
     }
-    const update = runMarkUpdate(live, r.units)
+    const update = runMarkUpdate(live, r.units, r.skins)
     store.getState().setCutMarks({
       jobId,
       kind: 'marked',
       partId: live.id,
       units: r.units,
       ...(update.recut === undefined ? {} : { recut: update.recut }),
+      ...(r.skins === undefined ? {} : { skins: r.skins }),
     })
     void call('design.part.update', {
       partId: live.id,
@@ -100,9 +104,22 @@ export function useRunCutMarks(doc: ProjectDoc | undefined): void {
   }, [call, doc, lastRun, record, running, startedHere, state, store])
 }
 
-/** Names of `units` in `part`, for the notice. */
-function names(part: PartDTO | undefined, units: readonly string[]): string[] {
-  return units.map((id) => (part === undefined ? id : itemName(part, id)))
+/**
+ * Names of `units` in `part`, for the notice; a unit with an onion skin the run left standing
+ * (none of `skins`) says so (docs/modes/onion-skin.md#run).
+ */
+function names(
+  part: PartDTO | undefined,
+  units: readonly string[],
+  skins: readonly string[] = [],
+): string[] {
+  if (part === undefined) return [...units]
+  const standing = new Set(
+    part.operations
+      .filter((o) => o.kind === 'profile' && o.skin !== undefined && !skins.includes(o.id))
+      .map((o) => unitOfOperation(part, o.id)),
+  )
+  return units.map((id) => (standing.has(id) ? m.toSkin(itemName(part, id)) : itemName(part, id)))
 }
 
 /** The run section's notice of the last run's marks (none while a run streams). */
@@ -149,7 +166,7 @@ export function CutMarksView({
       </div>
     )
   if (state.kind !== 'marked' && state.kind !== 'offer') return null
-  const list = names(part, state.units)
+  const list = names(part, state.units, state.skins)
   // C4: Undo takes back the ids the run added; a recut unit keeps its new mark (without any it
   // would be cut in full again), Design's Undo takes that back
   const recut = state.kind === 'marked' ? (state.recut ?? []) : []
@@ -182,7 +199,14 @@ export function CutMarksView({
                   disabled={part === undefined}
                   onClick={() => {
                     if (part === undefined) return
-                    void call('design.part.update', { partId: part.id, alreadyCut: without })
+                    const skins = state.skins ?? []
+                    void call('design.part.update', {
+                      partId: part.id,
+                      alreadyCut: without,
+                      ...(skins.length === 0
+                        ? {}
+                        : { skinsCut: cutSkins(part).filter((d) => !skins.includes(d)) }),
+                    })
                     store.getState().setCutMarks({ ...state, undone: true })
                   }}
                 >
@@ -198,6 +222,7 @@ export function CutMarksView({
   const partialNames = names(
     part,
     partial.map((u) => u.unit),
+    state.skins,
   )
   const items = [
     ...state.units.map((unit, i) => ({ unit, name: list[i]!, share: undefined })),
@@ -257,7 +282,7 @@ export function CutMarksView({
             disabled={part === undefined || chosen.length === 0}
             onClick={() => {
               if (part === undefined || chosen.length === 0) return
-              const update = runMarkUpdate(part, chosen)
+              const update = runMarkUpdate(part, chosen, state.skins)
               void call('design.part.update', {
                 partId: part.id,
                 ...update,
@@ -269,6 +294,7 @@ export function CutMarksView({
                 partId: part.id,
                 units: chosen,
                 ...(update.recut === undefined ? {} : { recut: update.recut }),
+                ...(state.skins === undefined ? {} : { skins: state.skins }),
               })
             }}
           >

@@ -617,6 +617,10 @@ export function passDimensions(input: DimensionInput): Dimension[] {
         out.push(zDim(k('allowance'), 'allowance', x, clearLow, lowest, PARAM('floorAllowance')))
       break
     }
+    // one level, down through the skin
+    case 'skin':
+      out.push(depth())
+      break
     case 'profile':
       out.push(stepdown(FEED('stepdown')))
       out.push(depth())

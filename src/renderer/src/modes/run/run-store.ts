@@ -105,6 +105,8 @@ export type CutMarksState =
       readonly units: readonly string[]
       /** DF135 C4: the listed (recut) units among `units` the run marked anew; Undo keeps them. */
       readonly recut?: readonly string[]
+      /** Onion skin: the profiles whose skin the run cut; Undo leaves them standing again. */
+      readonly skins?: readonly string[]
       readonly undone?: boolean
     }
   | {
@@ -115,6 +117,7 @@ export type CutMarksState =
       readonly units: readonly string[]
       /** DF226 RO6 (OQ8): completed (stopped) units, offered not ticked with their percentage. */
       readonly partial?: readonly PartialUnit[]
+      readonly skins?: readonly string[]
       /** DF248: a run to the end whose project does not mark by itself ("Mark cut"). */
       readonly done?: true
     }

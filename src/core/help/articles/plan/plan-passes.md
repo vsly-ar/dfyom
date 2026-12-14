@@ -19,6 +19,7 @@ The Passes tab lists the selected operation's passes in machining order. Each ro
 | Walls                                  | The finishing ring along the walls, removing the [[finishing-allowance\|finishing allowance]].     |
 | Floor                                  | A last pass over the floor.                                                                        |
 | Profile                                | The cut along an outline.                                                                          |
+| Skin pass                              | The [[onion-skin\|onion skins]] that hold the parts, always last in the setup.                     |
 | Drilling                               | The holes.                                                                                         |
 | Chamfer                                | The bevel along an edge or round a hole.                                                           |
 | Engraving                              | A groove along a line.                                                                             |

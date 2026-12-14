@@ -22,6 +22,7 @@ import type {
   LoopChamferGeometry,
   LoopChamferTab,
   PartGeometryInput,
+  ProfileSkin as GeometrySkin,
   StockClip,
   StockCornerPocket,
   StockEdgeCut,
@@ -66,7 +67,7 @@ import {
   type Shape,
   roughingOwnerId,
 } from './operation'
-import { throughDepths, withThroughDepths } from '../geometry/through-depth'
+import { skinTopDepth, throughDepths, withThroughDepths } from '../geometry/through-depth'
 import { chamferHole } from './chamfer-recess'
 import { chamferTipLimit } from './chamfer-tip-limit'
 import type { ChamferRecess } from '../geometry/chamfer-recess'
@@ -294,6 +295,20 @@ function planeThrough(op: Operation, plane: string, table: SurfaceTable): number
   return table.extentThrough(e.unwrap(), box[0], box[1]).toNumber()
 }
 
+/**
+ * A through profile's onion skin: kept by a skin pass's finished part, else the profile is blind
+ * to the skin's top (docs/modes/onion-skin.md#geometry). A roughing profile leaves its owner's
+ * skin through `roughingSkin`.
+ */
+function skinFields(
+  op: Extract<Operation, { kind: 'profile' }>,
+  extent: number,
+): { skin?: GeometrySkin; depth?: number } {
+  if (op.skin === undefined || op.roughing === true) return {}
+  const skin = { thickness: op.skin.thickness.canonical, pass: op.skin.pass, extent }
+  return { skin, ...(op.skin.pass ? {} : { depth: skinTopDepth(skin) }) }
+}
+
 function operationGeometry(
   op: Operation,
   index: number,
@@ -427,11 +442,13 @@ function operationGeometry(
         side: op.side,
         slotWidth: op.slotWidth.canonical,
         ...(op.depth.isSome() ? { depth: op.depth.unwrap().canonical } : {}),
+        ...skinFields(op, localStock(on.direction, stockSize(ctx.stock)).thickness),
         tabs: {
-          count: op.tabs.count.canonical,
+          // the kept tab settings of a skinned profile are not built
+          count: op.skin === undefined ? op.tabs.count.canonical : 0,
           width: op.tabs.width.canonical,
           thickness: op.tabs.thickness.canonical,
-          ...(op.tabs.positions.isSome()
+          ...(op.tabs.positions.isSome() && op.skin === undefined
             ? { positions: op.tabs.positions.unwrap().map((q) => q.canonical) }
             : {}),
         },
@@ -554,7 +571,16 @@ function operationGeometry(
                     : { depth: edgeOp.depth.canonical }
                   : edgeOp.depth.isSome()
                     ? { depth: edgeOp.depth.unwrap().canonical }
-                    : {}),
+                    : // the bevel's tool stays above an onion skin, whoever cuts it later
+                      edgeOp.skin === undefined
+                      ? {}
+                      : {
+                          depth: skinTopDepth({
+                            thickness: edgeOp.skin.thickness.canonical,
+                            pass: edgeOp.skin.pass,
+                            extent: localStock(on.direction, stockSize(ctx.stock)).thickness,
+                          }),
+                        }),
                 ...(source === undefined
                   ? {}
                   : { within: { min: vec2(source.within.min), max: vec2(source.within.max) } }),

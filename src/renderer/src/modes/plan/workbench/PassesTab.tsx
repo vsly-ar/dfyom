@@ -17,6 +17,7 @@
 import { useRequestedMenu } from '../../../shell/useRequestedMenu'
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
+import { ownsTool } from '../../../../../core/plan/passes/fields'
 import { isDecorType, type PassType } from '../../../../../core/plan/passes/model'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO } from '../../../../../core/plan/plan.dto'
@@ -41,6 +42,7 @@ import { lengthText, type PlanOperationView } from '../model'
 import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
 import { RoughPass } from './RoughPass'
+import { SkinPass } from './SkinPass'
 import { DecorPass } from './DecorPass'
 import { PassStats } from './PassStats'
 import { usePassLearning } from './learning'
@@ -163,8 +165,9 @@ export function PassesTab({
             const selected = r.id === shown?.id
             // PW8: a roughing pass shows its own tool
             // PW14: so does a decorative pass
-            const tool =
-              r.type === 'rough' || isDecorType(r.type) ? roughToolName(plan, r.id) : opTool
+            const tool = ownsTool(r.type)
+              ? (roughToolName(plan, r.id) ?? (r.type === 'skin' ? opTool : undefined))
+              : opTool
             return (
               <li
                 key={r.id}
@@ -287,7 +290,17 @@ export function PassesTab({
                 <StatusChip>{w.reworkTip(rework)}</StatusChip>
               </LabelInfo>
             ) : null}
-            <ShareBar plan={plan} op={op} row={shown} readOnly={readOnly} onPasses={onPasses} />
+            {/* a skin pass takes in every skinned profile of the setup by itself */}
+            {shown.type === 'skin' && shown.targets < 2 ? null : (
+              <ShareBar
+                plan={plan}
+                op={op}
+                row={shown}
+                readOnly={readOnly}
+                separates={shown.type !== 'skin'}
+                onPasses={onPasses}
+              />
+            )}
             {shown.type === 'rough' ? (
               <RoughPass
                 plan={plan}
@@ -297,6 +310,20 @@ export function PassesTab({
                 units={units}
                 readOnly={readOnly || !shown.enabled}
                 title={passName('clear', kind, fillet)}
+                onPasses={onPasses}
+                onCancelGesture={onCancelGesture}
+                passInfo={learning.passInfo}
+                paramViews={learning.paramViews}
+              />
+            ) : shown.type === 'skin' ? (
+              <SkinPass
+                plan={plan}
+                op={op}
+                view={view}
+                pass={passOf(plan, shown.id)!}
+                units={units}
+                readOnly={readOnly || !shown.enabled}
+                title={passName('skin', kind)}
                 onPasses={onPasses}
                 onCancelGesture={onCancelGesture}
                 passInfo={learning.passInfo}
@@ -375,12 +402,15 @@ function ShareBar({
   op,
   row,
   readOnly,
+  separates = true,
   onPasses,
 }: {
   plan: PlanDTO
   op: FlatOperation
   row: PassRow
   readOnly: boolean
+  /** Whether this operation may leave the pass for one of its own. */
+  separates?: boolean
   onPasses: (passes: readonly PassArg[]) => void
 }): React.JSX.Element | null {
   if (row.targets > 1) {
@@ -420,15 +450,17 @@ function ShareBar({
             </Button>
           </Tooltip>
         ) : null}
-        <Tooltip content={w.separate} line={w.controlTips.separate}>
-          <Button
-            size="sm"
-            disabled={readOnly}
-            onClick={() => onPasses([{ id: row.id, separate: true }])}
-          >
-            {w.separate}
-          </Button>
-        </Tooltip>
+        {separates ? (
+          <Tooltip content={w.separate} line={w.controlTips.separate}>
+            <Button
+              size="sm"
+              disabled={readOnly}
+              onClick={() => onPasses([{ id: row.id, separate: true }])}
+            >
+              {w.separate}
+            </Button>
+          </Tooltip>
+        ) : null}
       </div>
     )
   }

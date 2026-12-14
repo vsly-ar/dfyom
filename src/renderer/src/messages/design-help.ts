@@ -23,6 +23,7 @@ const OPERATIONS = {
   tool: { article: 'tool-choice' },
   face: { article: 'face-target' },
   tabs: { article: 'tabs' },
+  onionSkin: { article: 'onion-skin' },
   alreadyCut: { article: 'face-target', anchor: 'already-cut' },
   construction: { article: 'construction-surface' },
   anchor: { article: 'face-target', anchor: 'anchor' },

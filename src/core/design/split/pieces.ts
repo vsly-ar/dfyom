@@ -751,6 +751,7 @@ function outlineOperation(
           width: literal(L(DEFAULTS_MM.tabWidth[c.units]), c.units),
           thickness: literal(L(DEFAULTS_MM.tabThickness[c.units]), c.units),
         },
+    ...(outlineDto?.skin === undefined ? {} : { skin: literal(outlineDto.skin, c.units) }),
     ...(outlineDto?.tool === undefined ? {} : { tool: outlineDto.tool }),
     ...(outlineDto?.toolLocked === undefined ? {} : { toolLocked: outlineDto.toolLocked }),
   })

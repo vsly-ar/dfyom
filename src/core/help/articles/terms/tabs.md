@@ -8,7 +8,7 @@ Tabs are short bridges a profile leaves uncut so the part stays held in the stoc
 
 ## In DFYOM
 
-An Outside or Inside [[profile]] cut through the stock leaves its tabs standing up from the bottom of the slot. Without them the part comes loose on the last pass and the tool can catch it. After the cut, break the part out and trim the tabs with a chisel, a knife or a flush-trim bit.
+An Outside or Inside [[profile]] cut through the stock leaves its tabs standing up from the bottom of the slot. Without them the part comes loose on the last pass and the tool can catch it. An [[onion-skin|onion skin]] holds the part without them. After the cut, break the part out and trim the tabs with a chisel, a knife or a flush-trim bit.
 
 ## Count, width and thickness
 
@@ -20,7 +20,7 @@ An Outside or Inside [[profile]] cut through the stock leaves its tabs standing 
 
 ## Place tabs
 
-**Place tabs…** in the Tabs group lays out all the tabs at once on a drawing of the outline. **Evenly** spaces a count of tabs; **Spacing** puts one every so many millimetres along the outline; **Sides** puts the same number of tabs on each straight side you tick, or click in the drawing. Click the outline to add a tab, click a tab to remove it, drag it to move it: the layout becomes **Custom**. A tab drawn in orange holds nothing (the slot runs off the stock there). **Apply** makes it one undo step.
+**Place tabs…** in the Hold group lays out all the tabs at once on a drawing of the outline. **Evenly** spaces a count of tabs; **Spacing** puts one every so many millimetres along the outline; **Sides** puts the same number of tabs on each straight side you tick, or click in the drawing. Click the outline to add a tab, click a tab to remove it, drag it to move it: the layout becomes **Custom**. A tab drawn in orange holds nothing (the slot runs off the stock there). **Apply** makes it one undo step.
 
 ## Typical values
 

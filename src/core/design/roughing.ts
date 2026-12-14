@@ -20,6 +20,9 @@ export const DEFAULT_SKIN: Readonly<Record<UnitSystem, number>> = { mm: 0.5, inc
 export function roughingSkin(op: Profile, units: UnitSystem): number {
   const set = op.leave?.floor?.canonical
   if (op.depth.isSome()) return set ?? 0
+  // an onion skin stays whole under the roughing, as tabs do
+  if (op.skin !== undefined)
+    return Math.max(set ?? DEFAULT_SKIN[units], op.skin.thickness.canonical)
   const tabs = op.tabs.positions.isSome()
     ? op.tabs.positions.unwrap().length > 0
     : op.tabs.count.canonical > 0

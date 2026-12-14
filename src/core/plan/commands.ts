@@ -23,6 +23,7 @@ import {
 import type { PlanApply } from '../commands/apply'
 import { listedAs } from '../commands/json-schema'
 import { OPERATION_UPDATE_ARGS, updateOperation, writeOperationList } from '../design/commands'
+import { standingSkins } from '../design/already-cut'
 import { checkDisabledList } from '../design/disabled'
 import { fieldContext, partFromDTO } from '../design/operation'
 import { OperationIdSchema, PartIdSchema } from '../design/part.dto'
@@ -916,6 +917,14 @@ function applyPassOrder(
       const own = setup.passes.filter((q) => q.enabled && q.targets[0]?.op === id).length
       return own > 1 ? `${depLabel(id)} · ${passName(p.type, kind)}` : depLabel(id)
     }
+    // docs/modes/onion-skin.md#plan: nothing is cut after the skin passes
+    const early = list.findIndex(
+      (p, i) => p.type === 'skin' && list.slice(i + 1).some((q) => q.type !== 'skin'),
+    )
+    if (early >= 0)
+      return refused(where, early, 'skinLast', 'the skin pass comes after every other pass', {
+        first: passLabel(list.findLast((q) => q.type !== 'skin')!),
+      })
     for (let i = 0; i < list.length; i++)
       if (!passTypesInOrder(list.slice(0, i + 1))) {
         // the pass placed after a later pass of its operation (its walls or floor)
@@ -935,7 +944,7 @@ function applyPassOrder(
     for (const [i, p] of list.entries())
       for (const t of p.targets)
         for (const d of deps.get(t.op) ?? [])
-          if (list.slice(i + 1).some((q) => targetOf(q, d) !== undefined))
+          if (list.slice(i + 1).some((q) => q.type !== 'skin' && targetOf(q, d) !== undefined))
             return refused(
               where,
               i,
@@ -1344,7 +1353,18 @@ const operationUpdate = defineCommand({
       args.passes === undefined &&
       args.stickout === undefined &&
       args.zRef === undefined
-    if (!layoutOnly && cutIds(plan.dto).has(args.planOperationId))
+    // a profile cut to its skin: what is left to cut, its skin pass, may change
+    const standing = standingSkins(plan.dto.design.part)
+    const skinOnly =
+      args.passes !== undefined &&
+      args.stickout === undefined &&
+      args.zRef === undefined &&
+      index.unwrap().op.designOperationIds.some((d) => standing.has(d)) &&
+      args.passes.every((a) => {
+        const named = plan.setups.flatMap((x) => x.passes).find((p) => p.id === a.id)
+        return (a.id === undefined ? a.type : named?.type) === 'skin'
+      })
+    if (!layoutOnly && !skinOnly && cutIds(plan.dto).has(args.planOperationId))
       return cutLocked(plan.dto, index.unwrap().op, where)
     const units = draft.unitSystem
     const op: PlanOperationDTO = plainCopy(index.unwrap().op)
@@ -1531,7 +1551,10 @@ const operationUpdate = defineCommand({
         // PW15: a decorative pass's preset is for its own tool, as a roughing pass's
         const passTool = ownsTool(pass.type)
           ? pass.tool === undefined
-            ? undefined
+            ? // a skin pass without a tool of its own takes the profile's
+              pass.type === 'skin'
+              ? tool
+              : undefined
             : plan.tools.get(pass.tool)
           : tool
         if (passTool === undefined)
@@ -1765,19 +1788,23 @@ const operationUpdate = defineCommand({
             : undefined
       if (p === undefined || !ownsTool(p.type)) {
         if (a.tool !== undefined)
-          return fail('plan.pass', 'only a roughing or decorative pass has a tool of its own', {
+          return fail('plan.pass', 'only a rough, skin or decorative pass has its own tool', {
             issues: [
               {
                 path: ['passes', ai, 'tool'],
                 rule: 'notForPass',
-                message: 'not a rough or decorative pass',
+                message: 'not a rough, skin or decorative pass',
               },
             ],
             where,
           })
         continue
       }
-      if (a.tool === undefined && p.tool !== undefined) continue
+      if (a.tool === undefined && (p.tool !== undefined || p.type === 'skin')) continue
+      if (p.type === 'skin' && a.tool === null) {
+        delete p.tool
+        continue
+      }
       const c = buildContext(ctx, units)
       if (typeof a.tool === 'string') {
         const item = libraryItem(ctx, 'tool', a.tool, `passes.${ai}.tool`, where)

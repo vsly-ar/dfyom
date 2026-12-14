@@ -26,6 +26,7 @@ import {
   EPSILON,
   onAxisFace,
   type OperationGeometry,
+  type ProfileSkin,
   type StockGeometry,
   type Vec2,
   type Vec3,
@@ -89,6 +90,14 @@ export const isThroughGeometry = (op: OperationGeometry): op is Profile =>
   // DF122 R4: a roughing profile stops above its skin (docs/modes/roughing.md#implementation-r4)
   op.kind === 'profile' && op.depth === undefined && op.roughing !== true
 
+/** A profile its onion skin holds: blind to the skin's top (docs/modes/onion-skin.md#geometry). */
+const isHeld = (op: OperationGeometry): op is Profile & { readonly skin: ProfileSkin } =>
+  op.kind === 'profile' && op.skin !== undefined && !op.skin.pass && op.roughing !== true
+
+/** How deep a profile cuts to leave its skin on `through` mm of material (nothing left: 0). */
+export const skinTopDepth = (skin: ProfileSkin, through = skin.extent): number =>
+  Math.max(0, through - skin.thickness)
+
 /** A pattern's through pocket (patterns P4). */
 const isThroughPocket = (op: OperationGeometry): op is Pocket =>
   op.kind === 'pocket' && op.through === true
@@ -99,6 +108,8 @@ const isThroughPocket = (op: OperationGeometry): op is Pocket =>
  */
 const isThroughCut = (op: OperationGeometry): op is Profile | Drilling | Pocket =>
   isThroughGeometry(op) ||
+  // an onion skin stands on what is left under its slot, as tabs do
+  isHeld(op) ||
   (op.kind === 'drilling' && op.bottom.kind === 'through') ||
   isThroughPocket(op)
 
@@ -538,11 +549,13 @@ export function withThroughDepths(
   return ops.map((o) => {
     if (o.kind !== 'profile' && o.kind !== 'drilling' && o.kind !== 'pocket') return o
     const d = depths.get(o.id)
+    // the skin's top follows the material left under the slot
+    const skinTop = isHeld(o) ? { depth: skinTopDepth(o.skin, d) } : {}
     if (d === undefined) {
       if (o.throughDepth === undefined) return o
       const { throughDepth: _, ...rest } = o
-      return rest
+      return { ...rest, ...skinTop }
     }
-    return o.throughDepth === d ? o : { ...o, throughDepth: d }
+    return o.throughDepth === d ? o : { ...o, throughDepth: d, ...skinTop }
   })
 }

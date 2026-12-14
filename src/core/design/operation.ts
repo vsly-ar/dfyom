@@ -262,6 +262,14 @@ export interface Drilling extends Common {
   readonly depth: Option<Quantity>
   readonly pointAngle: Option<Quantity>
 }
+/** docs/modes/onion-skin.md#model */
+export interface ProfileSkin {
+  readonly thickness: Quantity
+  /** A skin pass cuts it at the end of the setup; false: the part is freed by hand. */
+  readonly pass: boolean
+  /** A program pause before the skin pass. */
+  readonly pause: boolean
+}
 export interface Profile extends Common {
   readonly kind: 'profile'
   readonly shape: Shape
@@ -276,6 +284,10 @@ export interface Profile extends Common {
     /** Distances along the loop from its start point; Some replaces `count` (v0.3). */
     readonly positions: Option<readonly Quantity[]>
   }
+  /** Onion skin: holds the part instead of `tabs` (docs/modes/onion-skin.md#model). */
+  readonly skin?: ProfileSkin | undefined
+  /** Machining view only: the cut of profile `skinOf`'s onion skin (plan/passes/skin.ts). */
+  readonly skinOf?: string | undefined
   /**
    * DF122 R4: an `inside`/`outside` profile's roughing setting (as a pocket's): on, it owns the
    * roughing profile `<id>_roughing` (roughing.ts). Doc: docs/modes/roughing.md#implementation-r4
@@ -690,6 +702,7 @@ export const DEFAULTS = {
   slotWidth: { mm: '6 mm', inch: '1/4"' },
   tabWidth: { mm: '6 mm', inch: '1/4"' },
   tabThickness: { mm: '2 mm', inch: '1/16"' },
+  skinThickness: { mm: '0.3 mm', inch: '0.012"' },
   tabCount: { mm: '4', inch: '4' },
   pointAngle: { mm: '118°', inch: '118°' },
   // hole feature (design-v0.4.md#parameters)
@@ -778,6 +791,7 @@ export function quantityParams(op: Operation): { path: string; value: Quantity }
       add('tabs.thickness', op.tabs.thickness)
       if (op.tabs.positions.isSome())
         op.tabs.positions.unwrap().forEach((p, i) => add(`tabs.positions.${i}`, p))
+      if (op.skin !== undefined) add('skin.thickness', op.skin.thickness)
       break
     case 'chamfer':
       add('width', op.width)
@@ -836,6 +850,8 @@ export function withParam(op: Operation, path: string, value: Quantity): Operati
   }
   if (op.kind === 'profile' && head === 'tabs' && sub !== undefined)
     return { ...op, tabs: { ...op.tabs, [sub]: value } }
+  if (op.kind === 'profile' && path === 'skin.thickness')
+    return op.skin === undefined ? op : { ...op, skin: { ...op.skin, thickness: value } }
   if ((op.kind === 'drilling' || op.kind === 'profile') && head === 'depth')
     return { ...op, depth: Some(value) }
   if (op.kind === 'drilling' && head === 'pointAngle') return { ...op, pointAngle: Some(value) }
@@ -1139,10 +1155,12 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
             )
       const pass = dto.roughingPass && marginsFromDTO(dto.roughingPass, 'roughingPass')
       const leave = dto.leave && marginsFromDTO(dto.leave, 'leave')
+      const skin = dto.skin && q(dto.skin.thickness, 'skin', 'thickness')
       return collect<unknown>([
         shape,
         slotWidth,
         depth,
+        ...(skin === undefined ? [] : [skin]),
         count,
         width,
         thickness,
@@ -1163,6 +1181,12 @@ function parseOperation(dto: OperationDTO): AppResult<Operation> {
           thickness: thickness.unwrap(),
           positions: positions.unwrap(),
         },
+        ...(dto.skin === undefined || skin === undefined
+          ? {}
+          : {
+              skin: { thickness: skin.unwrap(), pass: dto.skin.pass, pause: dto.skin.pause },
+            }),
+        ...(dto.skinOf === undefined ? {} : { skinOf: dto.skinOf }),
         ...(pass === undefined ? {} : { roughingPass: pass.unwrap() }),
         ...(dto.roughing === true ? { roughing: true as const } : {}),
         ...(dto.roughingOf === undefined ? {} : { roughingOf: dto.roughingOf }),
@@ -1407,6 +1431,16 @@ export function operationToDTO(op: Operation): OperationDTO {
             ? { positions: op.tabs.positions.unwrap().map((p) => p.toDTO()) }
             : {}),
         },
+        ...(op.skin === undefined
+          ? {}
+          : {
+              skin: {
+                thickness: op.skin.thickness.toDTO(),
+                pass: op.skin.pass,
+                pause: op.skin.pause,
+              },
+            }),
+        ...(op.skinOf === undefined ? {} : { skinOf: op.skinOf }),
         ...(op.roughingPass === undefined ? {} : { roughingPass: marginsToDTO(op.roughingPass) }),
         ...(op.roughing === true ? { roughing: true } : {}),
         ...(op.roughingOf === undefined ? {} : { roughingOf: op.roughingOf }),

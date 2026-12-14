@@ -201,6 +201,7 @@ export async function enclosureDesign(
   cavityDepth: string,
   workers?: WorkerPort,
   outlineTabs: { count?: string; thickness?: string } = {},
+  outlineSkin?: { thickness?: string; pass?: boolean },
 ): Promise<CompareSetup> {
   SOURCES[ENCLOSURE] ??= enclosureFullStl()
   const s = await compareSetup({ ...testStock(), ...HARDWOOD }, workers)
@@ -231,6 +232,7 @@ export async function enclosureDesign(
     side: 'outside',
     ...named(outline),
     tabs: { ...tabs, ...outlineTabs },
+    ...(outlineSkin === undefined ? {} : { skin: outlineSkin }),
   })
   return s
 }

@@ -14,7 +14,7 @@ import { useEffect, useState } from 'react'
 import type { ConstructionEntry } from '../../../../core/design/evaluation'
 import type { FieldKind } from '../../../../core/design/operation'
 import { partIssueText } from '../../../../core/design/issue-text'
-import type { OperationDTO, PartDTO } from '../../../../core/design/part.dto'
+import type { OperationDTO, PartDTO, ProfileSkinDTO } from '../../../../core/design/part.dto'
 import { derivedLength } from '../../../../core/design/hole'
 import { STOCK_FACE } from '../../../../core/geometry/face'
 import { Rational } from '../../../../core/quantity/rational'
@@ -123,6 +123,7 @@ export function paramTip(kind: OperationDTO['kind'], path: string): HelpTip | un
     'tabs.count': tips.tabsCount,
     'tabs.width': tips.tabsWidth,
     'tabs.thickness': tips.tabsThickness,
+    'skin.thickness': tips.skinThickness,
     'region.band.width': tips.bandWidth,
     center: tips.centre,
     diameter: tips.holeDiameter,
@@ -233,6 +234,8 @@ export function warningPath(w: DfmWarning, op: OperationDTO): string | undefined
   const p = w.parameter
   if (p === undefined) return undefined
   if (p === 'center') return 'center.0'
+  // what cuts into an onion skin shows at its thickness
+  if (p === 'skin') return 'skin.thickness'
   if (p === 'tabs')
     return op.kind === 'profile' && op.tabs.positions !== undefined
       ? 'tabs.positions'
@@ -488,7 +491,7 @@ export function OperationFields({
           {toolGroup}
           {/* DF122 R4: inside/outside only (the caller leaves it out for `on`) */}
           {roughing}
-          <TabsGroup ctx={ctx} level={level} />
+          <HoldGroup ctx={ctx} level={level} />
           <InspectorGroup
             title={t.groups.slot}
             level={level}
@@ -841,36 +844,112 @@ function CornersGroup({
 }
 
 /**
- * A profile's Tabs accordion (open by default): count, width, thickness; the entered positions
- * ("Add tab" while there are none) behind More. Entered positions replace the count, so once there
- * are some they show in the group itself.
+ * A profile's Hold accordion (open by default): what holds the part, Tabs or an Onion skin
+ * (docs/modes/onion-skin.md#ui). Tabs: count, width, thickness; the entered positions ("Add tab"
+ * while there are none) behind More. Entered positions replace the count, so once there are some
+ * they show in the group itself.
  */
-function TabsGroup({
+function HoldGroup({
   ctx,
   level,
 }: {
   ctx: OperationFieldsContext
   level: 3 | 4
 }): React.JSX.Element | null {
-  const port = useRegion2d()
   const op = ctx.op
   if (op.kind !== 'profile') return null
   const entered = op.tabs.positions
-  const problem = problemAt(ctx, ['tabs'])
-  // no More row that would open on nothing (a plan copy, a blind profile: no "Add tab")
-  const tabs = profileTabs(ctx.part, op.id, port)
-  const addable = !ctx.readOnly && tabs?.allowed === true
+  const problem = problemAt(ctx, ['tabs', 'skin'])
   return (
     <InspectorGroup
-      title={t.groups.tabs}
+      title={t.groups.hold}
       level={level}
       collapsible
       defaultOpen
       rememberKey="profile.tabs"
-      summary={t.summaries.tabs(op.tabs.count.source, entered?.length)}
+      summary={
+        op.skin === undefined
+          ? t.summaries.tabs(op.tabs.count.source, entered?.length)
+          : t.summaries.skin(op.skin.thickness.source)
+      }
       severity={problem}
       forceOpen={problem !== undefined}
     >
+      {/* a blind cut holds its part: nothing to choose */}
+      {(op.depth === undefined && op.side !== 'on') || op.skin !== undefined ? (
+        <Field
+          label={t.hold}
+          kind="toggle"
+          info={tips.hold}
+          readOnly={ctx.readOnly}
+          messages={ctx.errors
+            .filter((e) => e.path === 'skin')
+            .map((e, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: e.text }))}
+        >
+          <SegmentedControl<'tabs' | 'skin'>
+            label={t.hold}
+            options={(['tabs', 'skin'] as const).map((v) => ({ value: v, label: t.holds[v] }))}
+            value={op.skin === undefined ? 'tabs' : 'skin'}
+            disabled={ctx.readOnly}
+            onValueChange={(v) => ctx.send({ skin: v === 'skin' ? {} : null }, 'skin')}
+          />
+        </Field>
+      ) : null}
+      {op.skin === undefined ? <TabFields ctx={ctx} /> : <SkinFields ctx={ctx} skin={op.skin} />}
+    </InspectorGroup>
+  )
+}
+
+/** The onion skin's thickness, its skin pass and the stop before it. */
+function SkinFields({
+  ctx,
+  skin,
+}: {
+  ctx: OperationFieldsContext
+  skin: ProfileSkinDTO
+}): React.JSX.Element {
+  const toggle = (key: 'pass' | 'pause', label: string) => (
+    <Switch
+      label={label}
+      hideLabel
+      checked={skin[key]}
+      disabled={ctx.readOnly}
+      onCheckedChange={(on) => ctx.send({ skin: { [key]: on } }, `skin.${key}`)}
+    />
+  )
+  return (
+    <>
+      <ParamField
+        ctx={ctx}
+        path="skin.thickness"
+        stepKind="small"
+        label={t.skinThickness}
+        kind="length"
+        icon="skinThickness"
+      />
+      <Field label={t.skinPass} kind="toggle" info={tips.skinPass} readOnly={ctx.readOnly}>
+        {toggle('pass', t.skinPass)}
+      </Field>
+      {skin.pass ? (
+        <Field label={t.skinPause} kind="toggle" info={tips.skinPause} readOnly={ctx.readOnly}>
+          {toggle('pause', t.skinPause)}
+        </Field>
+      ) : null}
+    </>
+  )
+}
+
+/** The tabs' count, width and thickness, their entered positions and the Place tabs dialog. */
+function TabFields({ ctx }: { ctx: OperationFieldsContext }): React.JSX.Element | null {
+  const port = useRegion2d()
+  const op = ctx.op
+  if (op.kind !== 'profile') return null
+  const entered = op.tabs.positions
+  // no More row that would open on nothing (a plan copy, a blind profile: no "Add tab")
+  const tabs = profileTabs(ctx.part, op.id, port)
+  const addable = !ctx.readOnly && tabs?.allowed === true
+  return (
+    <>
       {entered === undefined ? (
         <ParamField
           ctx={ctx}
@@ -905,7 +984,7 @@ function TabsGroup({
         </InspectorGroup.More>
       ) : null}
       {addable && tabs !== undefined ? <PlaceTabs ctx={ctx} tabs={tabs} /> : null}
-    </InspectorGroup>
+    </>
   )
 }
 

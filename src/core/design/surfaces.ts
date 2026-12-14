@@ -149,7 +149,7 @@ export function builtTabs(
   op: Extract<Operation, { kind: 'profile' }>,
   shapes?: Part['shapes'],
 ): number {
-  if (slotCoversOpening(op)) return 0
+  if (slotCoversOpening(op) || op.skin !== undefined) return 0
   if (op.depth.isSome() || isOpenShape(op.shape, shapes)) return 0
   if (op.tabs.positions.isSome()) return op.tabs.positions.unwrap().length
   const n = op.tabs.count.canonical

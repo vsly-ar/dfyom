@@ -73,6 +73,7 @@ import {
   type Point,
   type Operation,
   type Part,
+  type ProfileSkin,
   type Shape,
 } from './operation'
 import { planesFromDTO } from './plane'
@@ -187,6 +188,12 @@ const TabsArg = z.object({
     .optional()
     .describe('Along the loop from its start; replace count; null clears'),
 })
+// docs/modes/onion-skin.md#model
+const SkinArg = z.object({
+  thickness: Src.optional(),
+  pass: z.boolean().optional(),
+  pause: z.boolean().optional(),
+})
 
 // DF145: the part of the face (docs/modes/design.md#facing-region-hardening-df145)
 const FacingRegionArg = z.union([
@@ -240,6 +247,11 @@ const profileParams = {
       'Blind depth below on: groove (side on) or step/rebate (outside/inside); null = through',
     ),
   tabs: TabsArg.optional(),
+  skin: SkinArg.nullable()
+    .optional()
+    .describe(
+      'Onion skin instead of tabs (through only), default 0.3 mm; pass (default): cut it last in the setup, after a pause (default); null = tabs',
+    ),
 }
 
 /** A Line's paths and depth (engraved-patterns.md § Agent API, budget ≈ 1.4 K with update). */
@@ -1160,6 +1172,22 @@ const drillingSpec: KindSpec<typeof drillingParams, Extract<Operation, { kind: '
   },
 }
 
+/** A profile's onion skin from its arg (null: tabs again; absent: `prev`). */
+function skinOf(
+  a: z.output<typeof SkinArg> | null | undefined,
+  prev: ProfileSkin | undefined,
+  f: Fields,
+): { skin?: ProfileSkin } {
+  if (a === null || (a === undefined && prev === undefined)) return {}
+  return {
+    skin: {
+      thickness: f.pick('skin.thickness', 'length', a?.thickness, prev?.thickness, 'skinThickness'),
+      pass: a?.pass ?? prev?.pass ?? true,
+      pause: a?.pause ?? prev?.pause ?? true,
+    },
+  }
+}
+
 const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'profile' }>> = {
   kind: 'profile',
   params: profileParams,
@@ -1208,6 +1236,7 @@ const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'pr
               ? None
               : Some(a.tabs.positions.map((p, i) => f.q(`tabs.positions.${i}`, 'length', p))),
       },
+      ...skinOf(a.skin, prev?.skin, f),
     }
   },
 }
@@ -1874,6 +1903,10 @@ const partUpdate = defineCommand({
       .array(z.string().min(1))
       .optional()
       .describe('Listed ids that run cut again after an edit'),
+    skinsCut: z
+      .array(z.string().min(1))
+      .optional()
+      .describe('With alreadyCut: skinned profiles whose skin is cut too (replaces list)'),
   }),
   // the stock is listed on library.stock.add only (tools/list budget, DF95); validated in full
   listedArgs: {
@@ -1981,6 +2014,7 @@ const partUpdate = defineCommand({
         runPart,
         new Date(ctx.clock.now()).toISOString(),
         args.recut ?? [],
+        args.skinsCut,
       )
       if (list.length === 0) delete target.alreadyCut
       else if (!deepEqual(target.alreadyCut, list)) target.alreadyCut = list

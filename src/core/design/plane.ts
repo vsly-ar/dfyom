@@ -123,6 +123,8 @@ export function planeRefusal(op: Operation): string | undefined {
     // DF407: blind or through; a through cut's exit skin is oblique, so it holds no tabs
     // (stock-model.md#features-on-a-plane-df405df408)
     case 'profile':
+      // the slot's bottom is oblique there, so a skin has no one thickness
+      if (op.skin !== undefined) return 'a profile on a plane holds no onion skin: use tabs 0'
       return op.depth.isNone() && profileHasTabs(op)
         ? 'a through profile on a plane holds no tabs yet: set Tabs to 0'
         : undefined

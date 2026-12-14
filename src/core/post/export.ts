@@ -68,6 +68,8 @@ export interface ExportOperation {
   readonly stickout?: number
   /** The tool's flute length (mm), for that check's remedy (DF707). */
   readonly fluteLength?: number
+  /** The program stops before this operation with this text (the skin pass); absent = it does not. */
+  readonly pauseBefore?: string
   /** Z reference of the tool run this operation starts (DF69); absent = the up face, no spot. */
   readonly zRef?: ProgramZRef
   /** A facing's rows, for what to change when it alone spans more than the travel (DF176). */
@@ -403,7 +405,11 @@ export function toMachiningProgram(
     pass = tp.passes[0] === undefined ? undefined : passOf(tp.passes[0], undefined)
     const resume = k === resumeFrom && resumeFrom > 0
     blocks.push({ kind: 'comment', text: operation.label, op, ...tag() })
-    if (resume) blocks.push({ kind: 'spindle', rpm: 'off', op, ...tag() })
+    if (operation.pauseBefore !== undefined) {
+      // docs/modes/onion-skin.md#plan: the spindle starts again after it
+      blocks.push({ kind: 'pause', text: operation.pauseBefore, op, ...tag() })
+      rpm = undefined
+    } else if (resume) blocks.push({ kind: 'spindle', rpm: 'off', op, ...tag() })
     if (tp.tool !== tool || resume) {
       tool = tp.tool
       blocks.push({
@@ -602,7 +608,11 @@ function walk(
     onBlock?.(b)
     if (b.kind === 'rapid' || b.kind === 'feed' || b.kind === 'arc') go(b)
     else if (b.kind === 'drill') drillBlocks(b, p.units).forEach(go)
-    else if (b.kind === 'toolChange') {
+    // the plan's own stop: up to the clearance height and back to the same spot
+    else if (b.kind === 'pause') {
+      clearance()
+      assumed?.pause?.()
+    } else if (b.kind === 'toolChange') {
       const first = !loaded
       loaded = true
       if (!first) clearance()
@@ -731,7 +741,7 @@ function plannerSeconds(
       else timer.line(from, b.to, b.kind === 'feed' ? b.feed : undefined)
     },
     (b) => {
-      if (b.kind === 'spindle' || b.kind === 'toolChange') timer.stop()
+      if (b.kind === 'spindle' || b.kind === 'toolChange' || b.kind === 'pause') timer.stop()
     },
     { ...(lift === undefined ? {} : { lift }), pause: () => timer.stop() },
   )

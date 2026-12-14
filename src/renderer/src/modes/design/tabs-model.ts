@@ -63,7 +63,8 @@ export function profileTabs(
   const input = toGeometryInput(loaded.part, loaded.stock, port)
   const g = input.isOk() ? input.unwrap().operations.find((o) => o.id === operationId) : undefined
   const out =
-    g?.kind === 'profile'
+    // an onion skin holds the part instead: no tabs to show or place
+    g?.kind === 'profile' && g.skin === undefined
       ? tabsOf(g, localStock(g.direction ?? '+z', input.unwrap().stock))
       : undefined
   byOp.set(key, out ?? null)

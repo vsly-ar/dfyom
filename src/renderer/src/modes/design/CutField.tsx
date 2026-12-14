@@ -11,6 +11,7 @@ import {
   alreadyCutOperations,
   cutChangedUnits,
   cutMarkOf,
+  cutSkins,
   recutUnits,
 } from '../../../../core/design/already-cut'
 import { isDisabled, topLevelUnits, unitOfOperation } from '../../../../core/design/disabled'
@@ -63,7 +64,14 @@ export function CutField({ part, id }: { part: DesignPart; id: string }): React.
     : changed
       ? m.cutChangedTitle(markDay(mark.at), recutUnits(dto).has(id))
       : m.cutByRunTitle(markDay(mark.at))
-  return (
+  // onion skin: the profiles of the unit whose skin may still hold the part
+  const skinned = !cut
+    ? []
+    : dto.operations.filter(
+        (o) => o.kind === 'profile' && o.skin !== undefined && unitOfOperation(dto, o.id) === id,
+      )
+  const gone = cutSkins(dto)
+  const markField = (
     <Field
       label={m.cutField}
       kind="toggle"
@@ -85,6 +93,27 @@ export function CutField({ part, id }: { part: DesignPart; id: string }): React.
         }
       />
     </Field>
+  )
+  if (skinned.length === 0) return markField
+  const ids = skinned.map((o) => o.id)
+  return (
+    <>
+      {markField}
+      <Field label={m.skinCut} kind="toggle" info={designTip('onionSkin', m.skinCutInfo)}>
+        <Switch
+          label={m.skinCut}
+          hideLabel
+          checked={ids.every((x) => gone.includes(x))}
+          onCheckedChange={(on) =>
+            void call('design.part.update', {
+              partId: dto.id,
+              alreadyCut: list,
+              skinsCut: [...gone.filter((x) => !ids.includes(x)), ...(on ? ids : [])],
+            })
+          }
+        />
+      </Field>
+    </>
   )
 }
 

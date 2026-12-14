@@ -516,6 +516,8 @@ export class ResultShaper {
           ...(metricsOf.has(id) ? { metrics: metricsOf.get(id) } : {}),
           // PW8: its roughing pass's operation (`<op>_rough`)
           ...(metricsOf.has(`${id}_rough`) ? { roughMetrics: metricsOf.get(`${id}_rough`) } : {}),
+          // onion skin: its skin pass's operation (`<op>_skin`)
+          ...(metricsOf.has(`${id}_skin`) ? { skinMetrics: metricsOf.get(`${id}_skin`) } : {}),
           // PW14: its decorative passes' operations (`<op>_<type>`), by pass type
           ...decorMetricsOf(id, metricsOf),
           toolpath:

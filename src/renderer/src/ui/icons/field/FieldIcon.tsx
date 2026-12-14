@@ -234,6 +234,12 @@ const ICONS = {
       <path data-accent="" d="M13 10V15" />
     </>
   ),
+  skinThickness: (
+    <>
+      <path d="M2 5H6V13H14V5H18M2 15H18" />
+      <path data-accent="" d="M10 13V15M8.5 8L10 10.5L11.5 8M8.5 18.5L10 16.5L11.5 18.5" />
+    </>
+  ),
   breakthrough: (
     <>
       <path d="M2 4H18M2 14H5M9 14H18M5 4V14M9 4V14" />

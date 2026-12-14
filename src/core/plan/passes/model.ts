@@ -34,6 +34,8 @@ export const PASS_TYPES = [
   'flute',
   // DF280: the finish of a sloped floor (docs/modes/sloped-floor.md#finishing-the-slope-pass)
   'slope',
+  // the skins of onion-skinned profiles, last in their setup (docs/modes/onion-skin.md#plan)
+  'skin',
 ] as const
 export type PassType = (typeof PASS_TYPES)[number]
 
@@ -102,6 +104,10 @@ export type ClearParams =
 export interface RoughParams {
   readonly kind: 'rough'
 }
+/** The skin pass: machined through `<op>_skin` in the machining view, never by itself. */
+export interface SkinParams {
+  readonly kind: 'skin'
+}
 export type ProfileParams = Omit<Resolved<'profile'>, FinishKeys>
 export type DrillParams = Resolved<'drilling'>
 export type ChamferParams = Resolved<'chamfer'>
@@ -146,6 +152,7 @@ export type DerivedPass =
   | PassOf<'perlee', DecorParams>
   | PassOf<'flute', DecorParams>
   | PassOf<'slope', DecorParams>
+  | PassOf<'skin', SkinParams>
 
 export type PassOfType<T extends PassType> = Extract<DerivedPass, { type: T }>
 

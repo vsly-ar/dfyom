@@ -166,6 +166,7 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
       if (b.rpm !== 'off') num([...at, 'rpm'], b.rpm, 1, 0)
       spindleOn = b.rpm !== 'off'
     }
+    if (b.kind === 'pause') spindleOn = false
     if (b.kind === 'toolChange') {
       num([...at, 'tool', 'diameter'], b.tool.diameter)
       if (!Number.isInteger(b.number) || b.number < 1)
@@ -480,6 +481,8 @@ class Writer {
         return this.toolChange(b.number, b.tool, b.zRef)
       case 'spindle':
         return this.spindle(b.rpm)
+      case 'pause':
+        return this.plannedPause(b.text)
       case 'rapid':
         return this.move('G0', b.to, b.role)
       case 'feed':
@@ -618,6 +621,24 @@ class Writer {
     if (at.xy !== undefined)
       this.out(`G53 G0 X${this.coord(at.xy[0])} Y${this.coord(at.xy[1])}`, 'traverse')
     this.motion = 'G0'
+  }
+
+  /**
+   * A stop the plan asks for (`pause` block): spindle off, up, `M0`. The user may have jogged and
+   * changed modes meanwhile, so everything modal is stated again, as after a tool change; Z stays
+   * zeroed as it was.
+   */
+  private plannedPause(text: string): void {
+    this.out('M5')
+    this.clearance(false)
+    const manual = this.p.spindleControl === 'manual' && this.p.airPass === undefined
+    this.pause(manual ? `Stop the spindle. ${text}` : text)
+    this.text.fill(undefined)
+    this.pos.fill(undefined)
+    this.motion = undefined
+    this.feed = undefined
+    this.modes()
+    this.clearance()
   }
 
   private spindle(rpm: number | 'off'): void {

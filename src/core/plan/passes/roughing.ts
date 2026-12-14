@@ -16,6 +16,7 @@ import { fieldsOf, typeKeys } from './fields'
 import { DECOR_TYPES, isDecorType, type DecorType } from './model'
 import { BEVEL_LEAVE, bevelRoughables, defaultPassTypes, roughable, targetOf } from './persisted'
 import { mmLength } from '../aids'
+import { expandSkins, skinnedPlanOperation, skinPlanOperationId } from './skin'
 
 /** The plan operation a `rough` pass's target `op` is roughed by (in the machining view). */
 export const roughPlanOperationId = (op: string): string => `${op}_rough`
@@ -35,16 +36,17 @@ export function decoratedPlanOperation(id: string): string | undefined {
 
 /**
  * The stored plan operation a machining-view operation of its own tool belongs to: a roughing
- * pass's (`<op>_rough`, PW8) or a decorative pass's (`<op>_texture`, …, PW14); undefined for the
- * others.
+ * pass's (`<op>_rough`, PW8), a decorative pass's (`<op>_texture`, …, PW14) or a skin pass's
+ * (`<op>_skin`); undefined for the others.
  */
 export const ownerPlanOperation = (id: string): string | undefined =>
-  roughedPlanOperation(id) ?? decoratedPlanOperation(id)
+  roughedPlanOperation(id) ?? decoratedPlanOperation(id) ?? skinnedPlanOperation(id)
 
-/** The machining-view operation ids of `op`'s own-tool passes (its roughing, its decorations). */
+/** The machining-view operation ids of `op`'s own-tool passes (roughing, decorations, skin). */
 export const ownToolOperationIds = (op: string): string[] => [
   roughPlanOperationId(op),
   ...DECOR_TYPES.map((t) => decorPlanOperationId(op, t)),
+  skinPlanOperationId(op),
 ]
 
 /** The stock a roughing pass leaves (absent = the defaults: R1's finishing allowance, 0 / skin). */
@@ -122,16 +124,23 @@ const memo = new WeakMap<PlanDTO, PlanDTO>()
  * by its roughing operation's passes (clearing with the pass's clearing values and feeds, a
  * roughing profile's walls) at the pass's place; the roughing operations in the part and in the
  * setup's order (by their passes' places). The plan itself when it has no such pass. Memoized
- * per plan object.
+ * per plan object. Onion skin: its skinned profiles cut to the skin and its skin passes operations
+ * of their own, last in their setup (`expandSkins`).
  */
 export function machiningDTO(plan: PlanDTO): PlanDTO {
   const known = memo.get(plan)
   if (known !== undefined) return known
+  const out = expandSkins(expandOwnTools(plan))
+  memo.set(plan, out)
+  return out
+}
+
+/** `plan` with its `rough` and decorative passes as operations of their own. */
+function expandOwnTools(plan: PlanDTO): PlanDTO {
   const rough = (p: PassDTO) => p.type === 'rough' && p.enabled && p.tool !== undefined
   // PW14: a decorative pass with a tool is its own operation too (`<op>_<type>`)
   const decor = (p: PassDTO) => isDecorType(p.type) && p.enabled && p.tool !== undefined
   if (!plan.setups.some((s) => s.passes.some((p) => rough(p) || decor(p)))) {
-    memo.set(plan, plan)
     return plan
   }
   const part: PartDTO = { ...plan.design.part, operations: [...plan.design.part.operations] }
@@ -224,7 +233,6 @@ export function machiningDTO(plan: PlanDTO): PlanDTO {
     }
     out.setups.push(added.length === 0 ? setup : withOperations(setup, added, passes))
   }
-  memo.set(plan, out)
   return out
 }
 
@@ -336,12 +344,29 @@ export function roughPassFindings(
   return out
 }
 
+/** `f` with the skin cuts its params name as the profiles they cut. */
+function skinlessParams(f: PlanWarning): PlanWarning {
+  const of = (v: unknown) => (typeof v === 'string' ? skinnedPlanOperation(v) : undefined)
+  if (!Object.values(f.params).some((v) => of(v) !== undefined)) return f
+  const params = Object.fromEntries(Object.entries(f.params).map(([k, v]) => [k, of(v) ?? v]))
+  return { ...f, params }
+}
+
 /**
  * Findings of the machining view on the operation they belong to (PW8): a roughing operation's
- * (`<op>_rough`) go to the operation it roughs, its stock field to the pass's.
+ * (`<op>_rough`) go to the operation it roughs, its stock field to the pass's. A skin pass with
+ * the profile's tool and feeds finds what the profile's own cut does: said once.
  */
 export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
-  return findings.map((f) => {
+  const text = (f: PlanWarning, id: string | undefined) =>
+    JSON.stringify([id, f.code, f.message, f.field, skinlessParams(f).params])
+  const said = new Set(findings.map((f) => text(f, f.planOperationId)))
+  const own = findings.filter((f) => {
+    const of = f.planOperationId === undefined ? undefined : skinnedPlanOperation(f.planOperationId)
+    return of === undefined || !said.has(text(f, of))
+  })
+  return own.map((found) => {
+    const f = skinlessParams(found)
     const id = f.planOperationId
     const owner = id === undefined ? undefined : roughedPlanOperation(id)
     // PW14: a decorative operation's go to the operation it decorates, as its pass's fields
@@ -354,6 +379,13 @@ export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
         ...(f.field === undefined ? {} : { field: `passes.${type}.${f.field}` }),
       }
     }
+    const skinned = id === undefined ? undefined : skinnedPlanOperation(id)
+    if (skinned !== undefined)
+      return {
+        ...f,
+        planOperationId: skinned,
+        ...(f.field === undefined ? {} : { field: `passes.skin.${f.field}` }),
+      }
     if (owner === undefined) return f
     return {
       ...f,
