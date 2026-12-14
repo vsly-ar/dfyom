@@ -42,6 +42,7 @@ import {
   TruncatedText,
 } from '../../ui'
 import { useShell } from '../../shell/ShellContext'
+import { headOf } from './LaserHead'
 import { AirPassChip, AirPassEndNote } from './AirPass'
 import { AlignmentPanel } from './AlignmentPanel'
 import { ClearanceChip } from './ClearanceChip'
@@ -478,7 +479,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
                       m.waitingToolChange(job.toolChange.n, job.toolChange.name),
                       job.toolChange.name,
                     )
-                  : m.waitingPause(pauseMessage(progress?.label))}
+                  : job.phase === 'headChange' && job.headChange
+                    ? runMessages.laser.waiting(job.headChange.n, headOf(job.headChange))
+                    : m.waitingPause(pauseMessage(progress?.label))}
               </span>
               <Button size="sm" onClick={() => a.dismissWait(undefined)}>
                 {m.openWait}

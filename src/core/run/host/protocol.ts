@@ -10,6 +10,7 @@ import { PROBE_KINDS } from '../../library/machine.dto'
 import { MAX_TIME_SCALE } from '../clock'
 import { SerialPortInfoSchema } from '../serial'
 import { SETTINGS_WRITE_MAX, SettingChangeSchema } from '../grbl/settings-write'
+import { HeadSettingsSchema, RunLaserSchema } from '../laser-switch'
 import { SETTER_STALE_REASONS } from '../tool-setter'
 import {
   SIM_TURNS,
@@ -55,6 +56,7 @@ export const RUN_PHASES = [
   'held',
   'programPause',
   'toolChange',
+  'headChange',
   'stopping',
   'done',
   'failed',
@@ -77,6 +79,27 @@ export const ToolChangeSchema = z.object({
   stickoutReason: z.string().max(500).exactOptional(),
   /** DF169: the machine Z (mm) the program rose to before the marker (G53, the tool-change position). */
   raisedTo: Num.exactOptional(),
+})
+
+/** DF234 LZ3: the head change a run waits at (docs/modes/run-laser.md#the-marker). */
+export const HeadWaitSchema = z.object({
+  n: z.number().int(),
+  to: z.enum(['spindle', 'laser']),
+  name: z.string().max(200).exactOptional(),
+  line: z.number().int(),
+  /** The program ended in the laser head: the change back before the run ends. */
+  end: z.literal(true).exactOptional(),
+})
+/**
+ * How far it is: `confirm` (to the laser: waits for the operator, nothing written yet),
+ * `switching` (the settings are being written and read back), `power` (to the spindle: written
+ * back, waits for the operator).
+ */
+export const HEAD_STAGES = ['confirm', 'switching', 'power'] as const
+export const HeadChangeStatusSchema = HeadWaitSchema.extend({
+  stage: z.enum(HEAD_STAGES),
+  powerCheck: z.boolean(),
+  settings: z.array(z.string().max(30)).max(3),
 })
 
 export const RunSummarySchema = z.object({
@@ -119,6 +142,11 @@ export const ControllerInfoSchema = z.object({
   build: BuildOptionsSchema.exactOptional(),
   settings: z.record(z.string(), Num),
   workZero: Vec3Schema,
+  /**
+   * DF234 LZ3: the spindle's `$32`/`$30`/`$31` this connect wrote back after a laser run that
+   * could not (`settings` are the ones read back).
+   */
+  headRestored: z.array(z.string().max(30)).max(3).exactOptional(),
   modes: z.array(z.string()).readonly(),
   homed: z.boolean(),
 })
@@ -261,6 +289,12 @@ export const HostStatusSchema = z.object({
    */
   settingsRestored: z.array(z.string().max(20)).max(2).exactOptional(),
   /**
+   * DF234 LZ3: the spindle's settings this connection wrote back outside a head change of the
+   * program (after a stopped or failed run, or at its start), e.g. `$32=0`
+   * (docs/modes/run-laser.md#the-restore).
+   */
+  headRestored: z.array(z.string().max(30)).max(3).exactOptional(),
+  /**
    * Hardening DF233: settings writes on this connection; a window reads `$$` again when it changes
    * (docs/modes/run-grbl-settings.md#the-write).
    */
@@ -305,6 +339,8 @@ export const HostStatusSchema = z.object({
       /** DF129: GRBL's `Ln:` (the `N` number executing) in the last report, when it sends one. */
       reportedLine: z.number().int().exactOptional(),
       toolChange: ToolChangeSchema.exactOptional(),
+      /** In `headChange`: which, how far, what it writes and whether a supply must be ticked off. */
+      headChange: HeadChangeStatusSchema.exactOptional(),
       /** In `programPause`: which pause (1-based) `run.job.continue` ends. */
       pause: z.number().int().exactOptional(),
       elapsedSeconds: Num,
@@ -742,6 +778,11 @@ export const MachineActionSchema = z.discriminatedUnion('kind', [
     }),
   }),
   /**
+   * DF234 LZ3: the spindle's `$30`/`$31`/`$32` written back and read back (main's record of an
+   * interrupted laser run); Idle or Alarm, no job. Answers the lines (docs/modes/run-laser.md#the-restore).
+   */
+  z.object({ kind: z.literal('restoreHead'), settings: HeadSettingsSchema }),
+  /**
    * Hardening DF233: settings written `$N=v` one by one, then `$$` read back
    * (docs/modes/run-grbl-settings.md#the-write); Idle or Alarm, no job. Answers a
    * `SettingsWriteOutcome`.
@@ -798,6 +839,8 @@ export const MainMessage = z.discriminatedUnion('type', [
       machineKey: z.string().max(200),
       target: z.enum(TARGET_KINDS),
     }),
+    /** DF234 LZ3: the machine's laser; a program with head changes needs it. */
+    laser: RunLaserSchema.exactOptional(),
   }),
   request('jobControl', {
     jobId: Id,
@@ -807,10 +850,18 @@ export const MainMessage = z.discriminatedUnion('type', [
       .object({
         toolChange: z.number().int().exactOptional(),
         pause: z.number().int().exactOptional(),
+        headChange: z.number().int().exactOptional(),
+        /** DF234 LZ3: the operator ticked the other device's supply off. */
+        powerOff: z.boolean().exactOptional(),
         /** The wait's program line: a tool number comes back in a program (DF149). */
         line: z.number().int().exactOptional(),
       })
       .exactOptional(),
+    /**
+     * DF234 LZ3: the spindle's settings as main has just recorded them: the host switches to the
+     * laser only when they are the controller's own.
+     */
+    recorded: HeadSettingsSchema.exactOptional(),
   }),
   request('timeScale', { scale: TimeScaleSchema }),
 ])
@@ -839,7 +890,16 @@ export const HostMessage = z.discriminatedUnion('type', [
     /** In `held`: who held the run (`machine`: the hold button or the safety door, DF82). */
     heldBy: z.enum(HOLD_SOURCES).exactOptional(),
     toolChange: ToolChangeSchema.exactOptional(),
+    headChange: HeadWaitSchema.exactOptional(),
     message: z.string().max(500).exactOptional(),
+  }),
+  /**
+   * DF234 LZ3: `$$` as read back after a head switch or a restore: with the spindle's values in
+   * it main forgets its record.
+   */
+  z.object({
+    type: z.literal('headSettings'),
+    settings: z.record(z.string(), Num),
   }),
   z.object({ type: z.literal('jobEnd'), jobId: Id, result: ResultWireSchema }),
   /** Hardening DF227 SM4: the simulated stock's changed tiles (docs/modes/run-simulation.md#where-it-runs). */

@@ -12,6 +12,7 @@ import { useId, useState } from 'react'
 import type { RunStatus } from '../../../../core/run/service'
 import { runMessages, runTip } from '../../messages/run'
 import { Button, ConfirmDialog, LabelInfo, Slider } from '../../ui'
+import { LaserPowerLine } from './LaserHead'
 import { activeJob, spindleStartGate, spindleStopGate } from './machine-state'
 import type { MachineOverrideLimits } from './plan-info'
 import styles from './Run.module.css'
@@ -225,6 +226,7 @@ export function SpindleControl({
             onOpenChange={setConfirm}
             title={m.confirm.title}
             description={m.confirm.description(formatRpm(shown))}
+            extra={<LaserPowerLine status={status} />}
             confirmLabel={m.confirm.confirm}
             onConfirm={() => void onSpindle(true, shown)}
           />

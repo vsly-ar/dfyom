@@ -168,9 +168,12 @@ export const SESSION_TOOLS: readonly SessionToolDef[] = [
       timedOut: z.boolean(),
       waiting: z
         .object({
-          kind: z.enum(['toolChange', 'programPause', 'setupChange']),
+          kind: z.enum(['toolChange', 'programPause', 'headChange', 'setupChange']),
           toolChange: z.object({ n: z.number().int(), name: z.string() }).optional(),
           pause: z.number().int().optional(),
+          headChange: z
+            .object({ n: z.number().int(), to: z.enum(['spindle', 'laser']) })
+            .optional(),
           setup: z.record(z.string(), z.unknown()).optional().describe('The next setup'),
           next: z
             .object({ name: z.string(), args: z.record(z.string(), z.unknown()) })
@@ -188,9 +191,10 @@ const RUN_JOB = 'run.job.start'
 export const WAIT_POLL_MS = 250
 
 interface OperatorWait {
-  readonly kind: 'toolChange' | 'programPause' | 'setupChange'
+  readonly kind: 'toolChange' | 'programPause' | 'headChange' | 'setupChange'
   readonly toolChange?: { readonly n: number; readonly name: string }
   readonly pause?: number
+  readonly headChange?: { readonly n: number; readonly to: 'spindle' | 'laser' }
   readonly setup?: Record<string, unknown>
   readonly next: { readonly name: string; readonly args: Record<string, unknown> }
 }
@@ -204,6 +208,17 @@ function operatorWait(d: Dispatcher, source: Source, jobId: string): OperatorWai
   if (status.isErr()) return undefined
   const job = (status.unwrap().value as { job?: Record<string, unknown> } | null)?.job
   if (job?.['jobId'] !== jobId) return undefined
+  // DF234 LZ3: a virtual machine's head change (a real one is confirmed in the window)
+  const head = job['headChange'] as
+    { n: number; to: 'spindle' | 'laser'; stage: string } | undefined
+  if (job['phase'] === 'headChange' && head !== undefined)
+    return head.stage === 'switching'
+      ? undefined
+      : {
+          kind: 'headChange',
+          headChange: { n: head.n, to: head.to },
+          next: { name: 'run.job.continue', args: { jobId, line: job['line'] } },
+        }
   const tc = job['toolChange'] as { n: number; name: string } | undefined
   const which =
     job['phase'] === 'toolChange' && tc !== undefined

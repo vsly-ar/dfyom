@@ -7,6 +7,7 @@ import { MachineClient, type MachineHostFactory } from '../../core/run/host/clie
 import type { LogLevel, Logger } from '../../shared/logging'
 import type { ForwardReceiver } from '../logging/forward'
 import type { RunJournalPort } from '../../core/run/journal'
+import type { HeadRestorePort } from '../../core/run/laser-switch'
 import type { SettingsRestorePort } from '../../core/run/work-area-seek'
 import type { SpindleToolPort } from '../../core/run/spindle-tool'
 import { sha256 } from '../persistence/run-journal'
@@ -42,6 +43,8 @@ export interface MachineClientSetup {
   readonly autoReconnect?: () => boolean
   /** DF221: the pending `$20`/`$21` restore of Work area calibration (docs/modes/run.md#work-area-calibration-df221). */
   readonly settingsRestore?: SettingsRestorePort
+  /** DF234 LZ3: the spindle's `$32`/`$30`/`$31` during laser runs (docs/modes/run-laser.md#the-restore). */
+  readonly headRestore?: HeadRestorePort
   /** DF712: the tool in the real machine's spindle, kept across restarts (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712). */
   readonly spindleTool?: SpindleToolPort
   /** DF227 SM4b: the setting `simQuality`, the preset a new simulation lays (docs/modes/run-simulation.md#implementation-sm4b). */
@@ -59,6 +62,7 @@ export function createMachineClient(o: MachineClientSetup): MachineClient {
     ...(o.journal === undefined ? {} : { journal: o.journal, hashProgram: sha256 }),
     ...(o.keepAwake === undefined ? {} : { keepAwake: o.keepAwake }),
     ...(o.settingsRestore === undefined ? {} : { settingsRestore: o.settingsRestore }),
+    ...(o.headRestore === undefined ? {} : { headRestore: o.headRestore }),
     ...(o.spindleTool === undefined ? {} : { spindleTool: o.spindleTool }),
     ...(o.autoReconnect === undefined ? {} : { reconnect: { enabled: o.autoReconnect } }),
     ...(o.simPreset === undefined ? {} : { simPreset: o.simPreset }),

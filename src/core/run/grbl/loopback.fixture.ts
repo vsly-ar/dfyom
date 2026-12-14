@@ -46,6 +46,11 @@ export class LoopbackPort implements ControllerTransport {
   private unplugged = false
   /** Every byte DFYOM wrote, in order. */
   readonly written: number[] = []
+  /**
+   * DF234 LZ3: answers a written line in the controller's place (a setting it does not take, a
+   * reply that lies), or undefined: the emulator gets it.
+   */
+  answer?: ((line: string) => readonly string[] | undefined) | undefined
 
   constructor(
     readonly emulator: GrblEmulator,
@@ -74,6 +79,13 @@ export class LoopbackPort implements ControllerTransport {
       return Promise.resolve(fail('machine.connection', 'port closed', { where: 'LoopbackPort' }))
     this.written.push(...bytes)
     if (bytes.includes(0x18)) this.muted = false
+    const line = String.fromCharCode(...bytes)
+    const own = line.endsWith('\n') ? this.answer?.(line.trim()) : undefined
+    if (own !== undefined) {
+      const text = own.map((l) => `${l}\r\n`).join('')
+      setImmediate(() => this.deliver(Uint8Array.from(text, (c) => c.charCodeAt(0))))
+      return Promise.resolve(Ok(undefined))
+    }
     return this.inner.write(bytes)
   }
 

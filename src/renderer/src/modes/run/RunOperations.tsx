@@ -917,17 +917,19 @@ function OperationCard({
       ? undefined
       : job.phase === 'toolChange'
         ? m.phase.toolChange
-        : job.phase === 'programPause'
-          ? m.phase.programPause
-          : job.phase === 'held'
-            ? m.phase.held
-            : role !== undefined
-              ? runMessages.gcode.doing(role, undefined, job.airPass !== undefined)
-              : leadIn
-                ? m.phase.leadIn
-                : running
-                  ? undefined
-                  : m.phase.next
+        : job.phase === 'headChange'
+          ? m.phase.headChange
+          : job.phase === 'programPause'
+            ? m.phase.programPause
+            : job.phase === 'held'
+              ? m.phase.held
+              : role !== undefined
+                ? runMessages.gcode.doing(role, undefined, job.airPass !== undefined)
+                : leadIn
+                  ? m.phase.leadIn
+                  : running
+                    ? undefined
+                    : m.phase.next
   // announced once per operation (politely): the text changes only when the operation does
   const announced = running ? m.started(model.label) : ''
   const cutting = running && job?.phase === 'streaming'

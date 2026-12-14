@@ -1,0 +1,254 @@
+// @module-tag heavy
+// The head switch through the run commands (DF234 LZ3): a gCode file with head changes run by the
+// window on a real-type (loopback) connection and by an agent on the virtual machine, who may
+// confirm what, laser mode's refusals (DF770), "Switch to spindle mode" and the laser-looking file.
+// Spec: docs/modes/run-laser.md#testing
+import { afterEach, describe, expect, it } from 'vitest'
+import { Ok } from '../../shared/result'
+import { expectErrCode, expectOk } from '../../shared/testing/result'
+import { libraryInput, machineValues } from '../library/library.fixture'
+import { agent, closeClients, setup, ui, waitFor } from './commands.fixture'
+import type { SettingChange } from './grbl/settings-write'
+
+afterEach(closeClients)
+
+const PATH = '/dev/cu.usbmodem1101'
+const JOB = '/files/laser.nc'
+const FOREIGN = '/files/foreign.nc'
+const PLAIN = '/files/plain.nc'
+const ENDS_IN_LASER = '/files/ends.nc'
+const FILES = new Map([
+  [
+    ENDS_IN_LASER,
+    [
+      'G21 G90',
+      'G0 X0 Y0 Z5',
+      '(DFYOM HEAD CHANGE 1: laser IR 2 W)',
+      'M4 S300',
+      'G1 X3 F600',
+      'G0 X5',
+      'G1 X8',
+      'G0 X9',
+      'G1 X12',
+      'M5 S0',
+    ].join('\n'),
+  ],
+  [
+    JOB,
+    [
+      'G21 G90',
+      'G0 X0 Y0 Z5',
+      'M3 S12000',
+      'G1 X1 F1500',
+      'M5',
+      '(DFYOM HEAD CHANGE 1: laser IR 2 W)',
+      'G0 Z5',
+      'M4 S300',
+      'G0 X2 Y1',
+      'G1 X3',
+      'M5 S0',
+      '(DFYOM HEAD CHANGE 2: spindle)',
+      'M3 S12000',
+      'G1 X1',
+      'M5',
+      'M30',
+    ].join('\n'),
+  ],
+  [FOREIGN, 'G21 G90\nM4 S0\nG1 X1 F600 S200\nM5\nM30\n'],
+  [PLAIN, 'G21 G90\nM3 S12000\nG1 X1 F600\nM5\nM30\n'],
+])
+const CUT = {
+  kind: 'drill',
+  tool: { diameter: 6, name: 'Flat 6' },
+  spindleSpeed: 12000,
+  feedRate: 1500,
+  plungeRate: 400,
+  at: [10, 10],
+  depth: 2,
+  method: 'peck',
+  peck: 1,
+}
+
+type T = Awaited<ReturnType<typeof setup>>
+
+async function rig(laser = true): Promise<T> {
+  const t = await setup({
+    files: FILES,
+    serial: (settings) => ({
+      emulator: { settings: { ...settings, 30: 24000, 31: 6000 } },
+      timeScale: 50,
+    }),
+    client: { headRestore: memory() },
+  })
+  if (laser)
+    await t.s.run('library.machine.update', {
+      id: t.s.machineId,
+      revision: 1,
+      values: {
+        ...libraryInput(machineValues()),
+        spindle: { control: 'gcode', minSpeed: '6000', maxSpeed: '24000' },
+        laser: { name: 'IR 2 W', power: '2 W', wavelength: '1064' },
+      },
+    })
+  return t
+}
+/** A store that works; what it keeps is head-switch.test.ts's. */
+const memory = () => ({
+  load: () => Promise.resolve([]),
+  save: () => Promise.resolve(Ok(undefined)),
+  clear: () => Promise.resolve(),
+})
+
+async function connect(t: T, target: 'serial' | 'virtual') {
+  const source = target === 'serial' ? ui : agent
+  expectOk(
+    await t.run(
+      'run.connection.open',
+      {
+        target,
+        machineId: t.s.machineId,
+        ...(target === 'serial' ? { path: PATH } : { timeScale: 'max' }),
+      },
+      source,
+    ),
+  )
+  const { jobId } = expectOk(await t.run('run.machine.home', {}, source)) as { jobId: string }
+  expectOk(await t.d.job(jobId).unwrap().result)
+  expectOk(
+    await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values: [100, 100, 30] }, source),
+  )
+  return source
+}
+const started = async (t: T, args: object, source = ui, name = 'run.job.start') => {
+  const { jobId } = expectOk(await t.run(name, args, source)) as { jobId: string }
+  return { jobId, result: t.d.job(jobId).unwrap().result }
+}
+const atStage = (t: T, stage: string) => waitFor(() => t.status().job?.headChange?.stage === stage)
+const ruleOf = (r: { unwrapErr(): { issues: readonly { rule: string }[] } }) =>
+  r.unwrapErr().issues[0]?.rule
+
+describe('a program with head changes', () => {
+  it('on a real connection: the window confirms, not run.job.continue, and no agent', async () => {
+    const t = await rig()
+    await connect(t, 'serial')
+    expect(t.status().laser).toEqual({ name: 'IR 2 W', powerCheck: true })
+    const job = await started(t, { file: JOB })
+    expect(await atStage(t, 'confirm')).toBe(true)
+    const { jobId } = job
+    const wait = { jobId, n: 1, line: t.status().job!.line }
+    expect(ruleOf(await t.run('run.job.continue', { jobId }, ui))).toBe('headChange')
+    expectErrCode(
+      await t.run('run.job.headChange', { ...wait, powerOff: true }, agent),
+      'permission.denied',
+    )
+    expect(ruleOf(await t.run('run.job.headChange', wait, ui))).toBe('powerOff')
+    expectOk(await t.run('run.job.headChange', { ...wait, powerOff: true }, ui))
+    expect(await atStage(t, 'power')).toBe(true)
+    // a late click on the first dialog ends nothing
+    expectErrCode(await t.run('run.job.headChange', { ...wait, powerOff: true }, ui), 'run.state')
+    expectOk(await t.run('run.job.headChange', { jobId, n: 2, powerOff: true }, ui))
+    expectOk(await job.result)
+    expect(t.status().laserMode).toBeUndefined()
+    expectOk(await t.run('run.connection.close', {}, ui))
+  })
+
+  it('on the virtual machine an agent goes on with run.job.continue: no supply to switch off', async () => {
+    const t = await rig()
+    await connect(t, 'virtual')
+    const job = await started(t, { file: JOB }, agent)
+    expect(await atStage(t, 'confirm')).toBe(true)
+    expect(expectOk(await t.run('run.job.continue', { jobId: job.jobId }))).toMatchObject({
+      headChange: 1,
+    })
+    expect(await atStage(t, 'power')).toBe(true)
+    expectOk(await t.run('run.job.continue', { jobId: job.jobId }))
+    expectOk(await job.result)
+  })
+
+  it('is refused on a machine without a laser, from a line in the laser stretch, as an air pass', async () => {
+    const bare = await rig(false)
+    await connect(bare, 'virtual')
+    expect(ruleOf(await bare.run('run.job.check', { file: JOB }))).toBe('noLaser')
+    const t = await rig()
+    await connect(t, 'virtual')
+    expectOk(await t.run('run.job.check', { file: JOB }))
+    // in the laser stretch, also in a program with no marker after it; at and after a marker
+    const from = async (file: string, fromLine: number) =>
+      t.run('run.job.check', { file, fromLine })
+    for (const line of [7, 10]) expect(ruleOf(await from(JOB, line)), `${line}`).toBe('headOrder')
+    expect(ruleOf(await from(ENDS_IN_LASER, 9))).toBe('headOrder')
+    expectOk(await from(JOB, 6))
+    expectOk(await from(JOB, 13))
+    expectErrCode(
+      await t.run('run.job.check', { file: JOB, airPass: { stockTop: 0 } }),
+      'run.airPass',
+    )
+  })
+})
+
+describe('laser mode (DF770)', () => {
+  it('the virtual machine refuses a plan, a calibration cut, a file and a quick cut as a real one', async () => {
+    const t = await rig(false)
+    expectOk(await t.open({ prepare: true }))
+    expectOk(await t.run('run.settings.write', { changes: [{ n: 32, value: 1 }] }))
+    expect(await waitFor(() => t.status().laserMode === true)).toBe(true)
+    const refused = async (name: string, args: object) => {
+      const r = await t.run(name, args)
+      const end = r.isOk()
+        ? await t.d.job((r.unwrap() as { jobId: string }).jobId).unwrap().result
+        : r
+      expect(ruleOf(end), name).toBe('laserMode')
+    }
+    await refused('run.job.start', { planId: t.planId })
+    await refused('run.job.check', { planId: t.planId })
+    await refused('run.calibration.start', { planId: t.planId, test: 'dimension', at: [50, 50] })
+    await refused('run.job.start', { file: PLAIN })
+    await refused('run.quickCut.start', { cut: CUT })
+    expectOk(await t.run('run.settings.write', { changes: [{ n: 32, value: 0 }] }))
+    expect(await waitFor(() => t.status().laserMode === undefined)).toBe(true)
+    expectOk(await t.run('run.job.check', { file: PLAIN }))
+  })
+
+  it('"Switch to spindle mode" writes the machine’s spindle range and $32=0', async () => {
+    const t = await rig()
+    await connect(t, 'virtual')
+    const check = () =>
+      expectOk(t.d.query('run.settings.check', {}, ui)).value as { spindleMode?: SettingChange[] }
+    expect(check().spindleMode).toBeUndefined()
+    const laser = [
+      { n: 32, value: 1 },
+      { n: 30, value: 1000 },
+      { n: 31, value: 0 },
+    ]
+    expectOk(await t.run('run.settings.write', { changes: laser }))
+    expect(check().spindleMode).toEqual([
+      { n: 30, value: 24000 },
+      { n: 31, value: 6000 },
+      { n: 32, value: 0 },
+    ])
+    expectOk(await t.run('run.settings.write', { changes: check().spindleMode }, ui))
+    expect(check().spindleMode).toBeUndefined()
+  })
+})
+
+describe('external files', () => {
+  it('a laser-looking file is told in spindle mode; a spindle file and a DFYOM program are not', async () => {
+    const t = await rig()
+    await connect(t, 'virtual')
+    const check = async (file: string) =>
+      expectOk(await t.run('run.job.check', { file })) as { laserFile?: true }
+    expect((await check(FOREIGN)).laserFile).toBe(true)
+    expect((await check(PLAIN)).laserFile).toBeUndefined()
+    expect((await check(JOB)).laserFile).toBeUndefined()
+  })
+})
+
+describe('the pending restore', () => {
+  it('is not an agent’s on a real machine, and says when there is none', async () => {
+    const t = await rig()
+    await connect(t, 'serial')
+    expectErrCode(await t.run('run.head.restore', {}, agent), 'permission.denied')
+    expectErrCode(await t.run('run.head.restore', {}, ui), 'run.state')
+    expectOk(await t.run('run.connection.close', {}, ui))
+  })
+})

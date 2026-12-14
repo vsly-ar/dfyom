@@ -79,6 +79,7 @@ import {
   StatusChip,
   Tooltip,
 } from '../../ui'
+import { LaserPowerLine } from './LaserHead'
 import { follow } from './CheckAlignmentDialog'
 import { parseGoToField } from './GoToDialog'
 import { useJogControls, useMachineJog } from './JogPad'
@@ -1224,6 +1225,7 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
           unit,
           toolName,
         )}
+        extra={<LaserPowerLine status={status} />}
         confirmLabel={m.confirm.confirm}
         onConfirm={() => void start()}
       />

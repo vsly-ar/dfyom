@@ -32,7 +32,15 @@ import { chooseSetup, setupDirection, setupRotation } from '../plan/setups'
 import { checkAllowed, statusError } from '../plan/status'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import { Machine, type ToolChangeAt } from '../library/machine'
-import { LASER_MODE_REFUSAL, settingsCheck } from './settings-check'
+import {
+  headAt,
+  headChanges,
+  looksLikeLaserFile,
+  parseHeadChange,
+  type HeadChangeAt,
+} from '../post/grbl/head-change'
+import { runLaser } from './laser-switch'
+import { isLaserMode, LASER_MODE_REFUSAL, settingsCheck } from './settings-check'
 import { programOutline } from './outline-trace'
 import type { ProjectDoc } from '../project/document'
 import { programToolChanges, type ProgramExport } from '../post/export'
@@ -418,6 +426,18 @@ async function resumeAt(
   )
   if (resumed.isErr()) return Err(resumed.unwrapErr())
   const r = resumed.unwrap()
+  // DF234 LZ3: a start inside a laser stretch would run the laser's lines with the spindle (and
+  // with no marker after them nothing else would tell)
+  const heads = headChanges(program.lines, where)
+  if (heads.isErr()) return Err(heads.unwrapErr())
+  if (headAt(heads.unwrap(), r.fromLine) === 'laser') {
+    const message = `line ${r.fromLine} is in a laser stretch: start before its head change`
+    return fail('run.program', message, {
+      where,
+      data: { fromLine: r.fromLine },
+      issues: [{ path: ['fromLine'], rule: 'headOrder', message }],
+    })
+  }
   const points = resumePoints(
     scan,
     o.operationStarts === undefined ? {} : { operationStarts: o.operationStarts },
@@ -675,6 +695,40 @@ export function nextSetupOf(
 
 /** Plan statuses a real machine runs (run-machine.md amendment of decision 5). */
 const REAL_MACHINE_STATUSES: readonly string[] = ['finalized', 'inUse']
+
+/**
+ * DF770: no spindle program starts in laser mode, on the virtual machine either (on a real one the
+ * settings check says it). Doc: docs/modes/run-laser.md#refusals-in-laser-mode
+ */
+function notInLaserMode(m: MachineService, state: string, where: string): AppResult<void> {
+  if (m.target === 'serial' || !isLaserMode(m.controllerSettings ?? {})) return Ok(undefined)
+  return fail('run.state', LASER_MODE_REFUSAL, {
+    where,
+    data: { state },
+    issues: [{ path: [], rule: 'laserMode', message: LASER_MODE_REFUSAL }],
+  })
+}
+
+/**
+ * DF234 LZ3: the program's head changes: they read, the connection's machine has the laser, and
+ * the program is no air pass (docs/modes/run-laser.md#program-check; the host checks again).
+ */
+function headChangesOf(
+  m: MachineService,
+  lines: readonly string[],
+  airPass: boolean,
+  where: string,
+): AppResult<readonly HeadChangeAt[]> {
+  const heads = headChanges(lines, where)
+  if (heads.isErr() || heads.unwrap().length === 0) return heads
+  const refuse = (code: 'run.airPass' | 'run.program', message: string, rule: string) =>
+    fail(code, message, { where, issues: [{ path: ['file'], rule, message }] })
+  if (airPass)
+    return refuse('run.airPass', 'a program with head changes has no air pass', 'airPassHead')
+  if (runLaser(m.connectedMachine) === undefined)
+    return refuse('run.program', 'the program uses a laser; this machine has none', 'noLaser')
+  return heads
+}
 
 /** The real-machine rules of `run.job.start` beyond the virtual machine's (run.md § Safety 4). */
 function realMachineChecks(
@@ -946,6 +1000,8 @@ export function startChecks(
     const real = realMachineChecks(plan.unwrap(), m, planId, status.state, where)
     if (real.isErr()) return real
   }
+  const spindleMode = ofThisRun ? Ok(undefined) : notInLaserMode(m, status.state, where)
+  if (spindleMode.isErr()) return spindleMode
   if (!ofThisRun && (status.state !== 'Idle' || !status.homed))
     return fail(
       'run.state',
@@ -1593,6 +1649,11 @@ export const runJobCheck = defineCommand({
     program: CheckedProgramSchema.optional().describe(
       'With program: the lines checked, their sections and resume points',
     ),
+    // DF234 LZ3, output only: docs/modes/run-laser.md#files
+    laserFile: z
+      .literal(true)
+      .optional()
+      .describe('The file looks like a laser job, but the controller is in spindle mode'),
     machineDiffers: z
       .array(z.string())
       .optional()
@@ -1630,6 +1691,10 @@ export const runJobCheck = defineCommand({
       )
       return file.map((f) => ({
         findings: f.findings,
+        ...(!f.file.lines.some((l) => parseHeadChange(l) !== undefined) &&
+        looksLikeLaserFile(f.file.lines)
+          ? { laserFile: true as const }
+          : {}),
         outline: outlineOf(f.resume?.resumed.program.lines ?? f.lines, f.m, f.workZero),
         ...(f.resume === undefined ? {} : { resume: f.resume.preview }),
         ...(args.program === true
@@ -1908,6 +1973,8 @@ async function fileChecks(
     air = lifted.unwrap()
   }
   const lines = air?.lines ?? file.lines
+  const heads = headChangesOf(m, lines, air !== undefined, where)
+  if (heads.isErr()) return Err(heads.unwrapErr().withContext(where, data))
   const cut = air === undefined ? [] : limitsOf(file.lines)
   if (at.fromLine === undefined)
     return Ok({
@@ -1982,6 +2049,8 @@ export function machineReady(
     const real = fileSettingsCheck(m, status.state, where)
     if (real.isErr()) return real
   }
+  const spindleMode = notInLaserMode(m, status.state, where)
+  if (spindleMode.isErr()) return spindleMode
   if (status.state !== 'Idle' || !status.homed)
     return fail(
       'run.state',

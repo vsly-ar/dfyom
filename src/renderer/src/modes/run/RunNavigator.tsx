@@ -68,6 +68,7 @@ import {
 import { useGoToOptions } from './useJogHotkeys'
 import { firstRunSetup, runnablePlans } from './plan-info'
 import { NO_PLAN, useRun, useRunStore, useRunUnits, type Axis } from './run-store'
+import { LaserConnectionNotices } from './LaserHead'
 import { SerialPicker, SettingsWarning } from './SerialPicker'
 import { ConnectionLibraryDiffers } from './ConnectionLibraryDiffers'
 import { RunOperations } from './RunOperations'
@@ -736,6 +737,7 @@ export function RunNavigator({ doc }: { doc: ProjectDoc | undefined }): React.JS
             </span>
           </>
         )}
+        <LaserConnectionNotices />
       </Section>
 
       <ReasonChip reasons={reasons} next={next} />

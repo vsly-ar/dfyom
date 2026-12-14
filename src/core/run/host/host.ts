@@ -14,6 +14,7 @@ import {
   type Logger,
   type LogForwarder,
 } from '../../../shared/logging'
+import { AppError } from '../../../shared/errors/app-error'
 import { parseWith } from '../../../shared/parse'
 import { Err, fail, Ok, toWire, tryAsync, type AppResult } from '../../../shared/result'
 import type { Vec3 } from '../../toolpath/model'
@@ -26,6 +27,7 @@ import {
   preflight,
   REALTIME,
   type RealtimeCommand,
+  type HeadWait,
   type PhaseChange,
   type RunPhase,
   STILL_STATES,
@@ -80,6 +82,18 @@ import {
   type SeekPort,
   type SeekStep,
 } from '../work-area-seek'
+import {
+  confirmOff,
+  headSettingLines,
+  headSettings,
+  outputOff,
+  sameHeadSettings,
+  writeHeadSettings,
+  type HeadSettings,
+  type RunLaser,
+} from '../laser-switch'
+import { isLaserMode, LASER_MODE_REFUSAL } from '../settings-check'
+import { headChanges } from '../../post/grbl/head-change'
 import { overrideLimits, overrideSteps } from '../override'
 import { DEFAULT_SPIN_UP_SECONDS } from '../../post/grbl/post'
 import { runProbeCycle, type ProbeFloor, type ProbePort } from '../probe-cycle'
@@ -117,6 +131,7 @@ import { sortPorts, type SerialPorts } from '../serial'
 import type { ControllerTransport } from '../transport'
 import {
   AXES,
+  HEAD_STAGES,
   MainMessage,
   PROBE_DEFAULTS,
   PROTOCOL_VERSION,
@@ -181,6 +196,22 @@ interface Job {
   stopRequested: boolean
   /** Settles when the start has streamed or refused. */
   readonly checked: Promise<void>
+  /** DF234 LZ3: the machine's laser, for a program with head changes. */
+  readonly laser?: RunLaser | undefined
+  /** The head change waited at, and how far it is. */
+  headWait?: HeadWait | undefined
+  headStage?: (typeof HEAD_STAGES)[number] | undefined
+  /**
+   * The spindle's settings while the controller may have the laser's: from main's record until a
+   * read-back confirms them. The run does not end before they were tried.
+   */
+  spindleSettings?: HeadSettings | undefined
+  /** What the change back writes, for the dialog. */
+  headLines?: HeadSettings | undefined
+  /** The switch under way. */
+  switching?: Promise<unknown> | undefined
+  /** Settles when the run has ended and its settings were tried. */
+  over?: Promise<void> | undefined
 }
 
 interface Connection {
@@ -246,6 +277,14 @@ interface Connection {
   settingsRestored?: string[] | undefined
   /** `$32=1` at connect (DF85), or after a settings write (DF233). */
   laserMode: boolean
+  /** DF771: the output confirmed off (`M5`) in laser mode: a jog, homing or probe may move. */
+  laserDark?: boolean | undefined
+  /** DF771: resets, holds and jog cancels so far: one during the check drops the waiting move. */
+  moveStops?: number
+  /** The confirmation under way: moves asked for meanwhile wait for the same one. */
+  darkening?: Promise<AppResult<void>> | undefined
+  /** DF234 LZ3: the spindle's settings written back outside a head change (`$32=0`, …). */
+  headRestored?: string[] | undefined
   /** `$I`'s `[OPT:]` (DF174): the envelope's frame after a settings write (DF233). */
   build?: BuildOptions | undefined
   /** DF233: settings writes on this connection (`RunStatus.settingsWrites`). */
@@ -373,6 +412,21 @@ const fmt = (v: number) => {
 /** DF221: a virtual machine's time scale during Work area calibration, at most. */
 const CALIBRATION_TIME_SCALE = 5
 
+/** DF234 LZ3: machine time the controller may take to stand still before a restore. */
+const HEAD_RESTORE_WAIT_MS = 5000
+
+/** DF771: the actions that move the machine with the modal spindle state as it is. */
+const MOVES: ReadonlySet<MachineAction['kind']> = new Set([
+  'home',
+  'jog',
+  'workAreaCalibrate',
+  'probeZ',
+  'probeSetter',
+  'probeRoutine',
+  'targetProbe',
+  'surfacePoint',
+])
+
 /** DF221: the machine actions that pass while Work area calibration runs. */
 const DURING_CALIBRATION: ReadonlySet<MachineAction['kind']> = new Set([
   'reset',
@@ -398,6 +452,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
    * (`VirtualTarget.keepSimulation`); dropped by the next connect.
    */
   let lostSim: StockSimulation | undefined
+  /** DF234 LZ3: that machine's `$30`–`$32`, which its EEPROM keeps over the lost connection. */
+  let lostHead: { readonly machineKey: string; readonly settings: HeadSettings } | undefined
   let connecting = false
   /** DF227 SM2: the motion tap's listeners; the emulator taps only while there is one. */
   const motionListeners = new Set<MotionTap>()
@@ -654,6 +710,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       ...(conn.settingsRestored === undefined
         ? {}
         : { settingsRestored: [...conn.settingsRestored] }),
+      ...(conn.headRestored === undefined ? {} : { headRestored: [...conn.headRestored] }),
       ...(conn.settingsWrites === undefined ? {} : { settingsWrites: conn.settingsWrites }),
       ...(conn.zeroLevel === 0 ? {} : { zeroLevel: conn.zeroLevel }),
       ...(conn.setter === undefined ? {} : { toolSetter: setterStatus(conn, conn.setter) }),
@@ -669,12 +726,28 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
               ...(conn.ackedAtReport === undefined ? {} : { ackedAtReport: conn.ackedAtReport }),
               ...(s?.line === undefined ? {} : { reportedLine: s.line }),
               ...(job.toolChange === undefined ? {} : { toolChange: job.toolChange }),
+              ...headChangeStatus(job),
               ...(job.phase === 'programPause' && wait !== undefined && 'pause' in wait
                 ? { pause: wait.pause }
                 : {}),
               elapsedSeconds: (conn.clock.now() - job.startedAt) / 1000,
             },
           }),
+    }
+  }
+
+  /** DF234 LZ3: the head change the run waits at, for the dialog. */
+  function headChangeStatus(job: Job): Pick<NonNullable<HostStatus['job']>, 'headChange'> {
+    const { headWait: w, headStage: stage, laser } = job
+    if (job.phase !== 'headChange' || w === undefined || stage === undefined) return {}
+    const to = w.to === 'laser' ? laser?.settings : job.headLines
+    return {
+      headChange: {
+        ...w,
+        stage,
+        powerCheck: laser?.powerCheck !== false,
+        settings: to === undefined ? [] : headSettingLines(to),
+      },
     }
   }
 
@@ -735,6 +808,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     // DF134: hard limits on ($21=1) as on a router's controller, so a simulated limit switch alarms
     const settings: Record<number, number> = { 21: 1 }
     for (const [k, v] of Object.entries(target.settings)) settings[Number(k)] = v
+    if (lostHead?.machineKey === target.machineKey)
+      for (const [k, v] of Object.entries(lostHead.settings)) settings[Number(k)] = v
+    lostHead = undefined
     const created = GrblEmulator.create({
       settings,
       homing: target.homing,
@@ -817,7 +893,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       settings: { ...info.unwrap().settings },
       ...(info.unwrap().build === undefined ? {} : { build: info.unwrap().build }),
       ...(hasBuildOption(info.unwrap().build, 'H') ? { singleAxis: true } : {}),
-      laserMode: info.unwrap().settings['32'] === 1,
+      laserMode: isLaserMode(info.unwrap().settings),
       emulator,
       inches: info.unwrap().settings['13'] === 1,
       unplug,
@@ -878,6 +954,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
 
   /** Decision 7: home at `max` speed, then G54 at the given MPos. */
   async function prepare(c: Connection, workZero: Vec3): Promise<AppResult<void>> {
+    const dark = await laserDark(c)
+    if (dark.isErr()) return dark
     if (!c.homed) {
       const scale = c.clock.scale
       c.clock.setScale('max')
@@ -1050,7 +1128,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
   async function machine(action: MachineAction): Promise<AppResult<unknown>> {
     const c = conn
     if (c === undefined) return notConnected()
-    const state = machineState(c)
+    let state = machineState(c)
     const phase = c.job?.phase
     const jobBusy = c.job !== undefined && phase !== 'toolChange'
     // DF221: while the calibration runs only the ways to stop it and bookkeeping pass
@@ -1062,6 +1140,23 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     // a reset or jog cancel also ends it (between two jogs the reset alone would stop nothing)
     if (c.calibrating !== undefined && (action.kind === 'reset' || action.kind === 'jogCancel'))
       c.calibrating.stop = true
+    // DF771: in laser mode a jog, homing or probe keeps the modal `M3`/`M4` and its `S`, so it
+    // could fire the laser: the output is confirmed off before anything moves
+    if (action.kind === 'jogCancel' || action.kind === 'reset' || action.kind === 'feedHold')
+      c.moveStops = (c.moveStops ?? 0) + 1
+    if (c.laserMode && !jobBusy && MOVES.has(action.kind)) {
+      const stops = c.moveStops
+      const dark = await laserDark(c)
+      if (dark.isErr()) return Err(dark.unwrapErr().withContext('machineHost.machine'))
+      if (conn !== c) return notConnected()
+      // released or stopped meanwhile: the cancel had nothing to cancel yet
+      if (c.moveStops !== stops)
+        return fail('op.aborted', 'stopped before the move was sent', {
+          where: 'machineHost.machine',
+          data: { action: action.kind },
+        })
+      state = machineState(c)
+    }
     switch (action.kind) {
       case 'home':
         if (c.job !== undefined) return stateError('cannot home during a run', state)
@@ -1222,6 +1317,13 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         return c.sender.realtime(REALTIME.jogCancel)
       case 'restoreSettings':
         return restoreSettings(c, action.settings)
+      case 'restoreHead':
+        if (c.job !== undefined) return stateError('never during a run', state)
+        if (c.backingOff === true)
+          return fail('run.busy', 'backing off a limit switch', {
+            where: 'machineHost.restoreHead',
+          })
+        return restoreHead(c, action.settings)
       case 'writeSettings':
         return writeSettingsAction(c, action.changes)
       case 'jogCancel':
@@ -1468,7 +1570,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     const deadline = c.clock.now() + FEED_HOLD_MS
     for (;;) {
       const phase = c.sender.phase
-      if (phase === 'toolChange' || phase === 'programPause') return Ok(undefined)
+      if (phase === 'toolChange' || phase === 'programPause' || phase === 'headChange')
+        return Ok(undefined)
       if (conn !== c || c.job?.jobId !== jobId || phase !== 'held')
         return stateError(`the run did not hold (${phase ?? 'ended'})`, machineState(c))
       if (c.clock.now() >= deadline)
@@ -1986,6 +2089,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         const unlocked = await c.sender.command('$X')
         if (unlocked.isErr()) return Err(unlocked.unwrapErr().withContext(where))
         c.alarm = undefined
+        // DF771: the jog off the switch keeps the modal state too
+        const dark = await laserDark(c)
+        if (dark.isErr()) return Err(dark.unwrapErr().withContext(where))
         status.now()
         const v = move.unwrap()
         const pressed = limitSwitches(fresh?.pins)
@@ -2214,9 +2320,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     )
     if (conn !== c) return Ok(outcome)
     if (outcome.settings !== undefined) {
-      c.settings = { ...outcome.settings }
+      takeSettings(c, outcome.settings)
       c.envelope = envelopeOf(c.settings, c.build)
-      c.laserMode = c.settings['32'] === 1
       c.inches = c.settings['13'] === 1
     }
     const moved = outcome.results.some(
@@ -2385,6 +2490,12 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       })
     if (c.job !== undefined)
       return spindleRefused('the run controls the spindle', state, 'runSpindle')
+    if (c.laserMode)
+      return spindleRefused(
+        'the controller is in laser mode ($32=1): no spindle control',
+        state,
+        'laserMode',
+      )
     if (c.spindleStopping === true)
       return spindleRefused('the spindle is stopping', state, 'spindleStopping')
     if (state.startsWith('Jog')) {
@@ -2859,6 +2970,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     jobId: string,
     program: { lines: string[]; sections: { fromLine: number; label: string }[] },
     expect: { workZero: Vec3; machineKey: string; target: TargetKind },
+    laser: RunLaser | undefined,
   ): Promise<AppResult<void>> {
     const where = 'machineHost.jobStart'
     const c = conn
@@ -2868,6 +2980,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       return fail('run.busy', 'the work area calibration is running', { where })
     const pf = preflight(program.lines, where)
     if (pf.isErr()) return pf
+    const heads = headStart(c, program.lines, laser)
+    if (heads.isErr()) return heads
     let checked: () => void = () => {}
     const job: Job = {
       jobId,
@@ -2877,8 +2991,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       streaming: false,
       stopRequested: false,
       checked: new Promise<void>((r) => (checked = r)),
+      laser,
     }
     c.job = job
+    c.laserDark = undefined
+    c.headRestored = undefined
     c.jogEnd = undefined
     // RV1: the program sends its own M3
     c.manualSpindle = undefined
@@ -2958,7 +3075,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           }
     job.streaming = true
     log.info({ jobId, lines: program.lines.length }, 'job started')
-    void c.sender
+    const ended = c.sender
       .run(program, {
         progress: (p) => {
           lastProgress = { jobId, ...p }
@@ -2969,6 +3086,13 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           if (lastProgress?.jobId === jobId) progress.now()
           job.phase = p.phase
           job.toolChange = p.toolChange
+          job.headWait = p.headChange
+          job.headStage = p.headChange === undefined ? undefined : 'confirm'
+          if (p.headChange?.to === 'spindle') {
+            job.headStage = 'switching'
+            job.headLines = job.spindleSettings
+            job.switching = switchBack(c, job)
+          }
           // DF69: the tool run from this tool change on is in its surface's Z
           if (p.phase === 'toolChange') job.level = p.toolChange?.level ?? 0
           if (p.phase === 'toolChange') log.debug({ tool: p.toolChange?.n }, 'tool change')
@@ -2984,12 +3108,21 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             phase: p.phase,
             ...(p.heldBy === undefined ? {} : { heldBy: p.heldBy }),
             ...(p.toolChange === undefined ? {} : { toolChange: p.toolChange }),
+            ...(p.headChange === undefined ? {} : { headChange: p.headChange }),
             ...(p.message === undefined ? {} : { message: p.message }),
           })
           status.now()
         },
       })
-      .then((result) => {
+      .then(async (result) => {
+        // DF234 LZ3: the spindle's settings go back before the run is over; until then the job
+        // keeps every other machine action out
+        if (job.switching !== undefined) await job.switching
+        if (job.spindleSettings !== undefined && conn === c) {
+          const back = await restoreHead(c, job.spindleSettings)
+          if (back.isErr())
+            log.warn({ err: back.unwrapErr().toJSON() }, 'spindle settings not restored')
+        }
         if (lastProgress?.jobId === jobId) progress.now()
         progress.cancel()
         lastProgress = undefined
@@ -3007,13 +3140,221 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         post({ type: 'jobEnd', jobId, result: toWire(result) })
         status.now()
       })
+    job.over = ended
     return Ok(undefined)
+  }
+
+  // ── Head changes, DF234 LZ3 (docs/modes/run-laser.md) ────────────────────────────────────
+
+  /** A start's checks: never in laser mode (DF770); a program with head changes needs a laser. */
+  function headStart(
+    c: Connection,
+    lines: readonly string[],
+    laser: RunLaser | undefined,
+  ): AppResult<void> {
+    const where = 'machineHost.jobStart'
+    const refuse = (message: string, rule: string) =>
+      fail('run.state', message, {
+        where,
+        data: { state: machineState(c) },
+        issues: [{ path: [], rule, message }],
+      })
+    if (c.laserMode) return refuse(LASER_MODE_REFUSAL, 'laserMode')
+    const heads = headChanges(lines, where)
+    if (heads.isErr()) return Err(heads.unwrapErr())
+    if (heads.unwrap().length === 0) return Ok(undefined)
+    if (laser === undefined) return refuse('the machine has no laser head', 'noLaser')
+    if (headSettings(c.settings) === undefined)
+      return refuse('the controller has no laser mode ($32, $30, $31)', 'noLaserMode')
+    // `$I`'s `V`: without a variable spindle GRBL refuses `$32=1` (error:17)
+    if (c.build !== undefined && !hasBuildOption(c.build, 'V'))
+      return refuse('the controller has no variable spindle output', 'noVariableSpindle')
+    return Ok(undefined)
+  }
+
+  /** The controller's `$$` as read back: what the connection goes by. */
+  function takeSettings(c: Connection, settings: Readonly<Record<string, number>>): void {
+    c.settings = { ...settings }
+    c.laserMode = isLaserMode(c.settings)
+    c.laserDark = undefined
+  }
+
+  const settingsPort = (c: Connection) => ({
+    command: (line: string) =>
+      conn !== c ? Promise.resolve(notConnected()) : c.sender.command(line),
+    readSettings: () => (conn !== c ? Promise.resolve(notConnected()) : c.sender.readSettings()),
+  })
+
+  /** `to` written and read back; main hears the read-back. */
+  async function writeHead(c: Connection, to: HeadSettings): Promise<AppError | undefined> {
+    log.info({ lines: headSettingLines(to) }, 'writing the head settings')
+    const w = await writeHeadSettings(settingsPort(c), to, c.settings)
+    if (w.settings !== undefined && conn === c) {
+      takeSettings(c, w.settings)
+      c.settingsWrites = (c.settingsWrites ?? 0) + 1
+      post({ type: 'headSettings', settings: w.settings })
+    }
+    if (w.failure !== undefined)
+      log.warn({ err: w.failure.toJSON() }, 'the head settings are not confirmed')
+    return w.failure
+  }
+
+  /**
+   * The operator starts the laser at its head change: the record main just made must be the
+   * controller's own settings, then the output off (`M5`, confirmed), the laser's settings
+   * written and read back, and the program goes on. A switch that is not confirmed ends the run.
+   */
+  async function switchToLaser(
+    c: Connection,
+    job: Job,
+    laser: RunLaser,
+    recorded: HeadSettings | undefined,
+  ): Promise<AppResult<void>> {
+    const where = 'machineHost.headChange'
+    if (job.spindleSettings === undefined) {
+      if (
+        recorded === undefined ||
+        isLaserMode(recorded) ||
+        !sameHeadSettings(recorded, c.settings)
+      )
+        return fail('run.state', "the spindle's settings are not recorded: nothing was written", {
+          where,
+          data: { state: machineState(c) },
+          issues: [{ path: ['recorded'], rule: 'headNotRecorded', message: 'nothing was written' }],
+        })
+      job.spindleSettings = recorded
+    }
+    job.headStage = 'switching'
+    status.now()
+    const back = (r: AppResult<never>): AppResult<never> => {
+      if (job.phase === 'headChange') job.headStage = 'confirm'
+      status.now()
+      return r
+    }
+    const fresh = await c.sender.freshStatus()
+    if (fresh?.state !== 'Idle')
+      return back(stateError('the machine is not Idle', fresh?.state ?? 'Unknown'))
+    const off = await outputOff(c.sender)
+    if (off.isErr()) return back(Err(off.unwrapErr().withContext(where)))
+    // a stop meanwhile: the laser's settings are not written any more
+    if (c.sender.phase !== 'headChange')
+      return back(stateError('the run was stopped', machineState(c)))
+    const failure = await writeHead(c, laser.settings)
+    if (failure !== undefined) {
+      // not awaited: the run's end waits for this switch
+      void c.sender.failRun(failure)
+      return Err(failure)
+    }
+    await c.sender.freshStatus()
+    const on = c.sender.continueProgram()
+    return on.isErr() ? back(Err(on.unwrapErr())) : on
+  }
+
+  /**
+   * At the change back to the spindle (its marker, or the end of a program in the laser head):
+   * the output off and the spindle's settings back at once, without asking; then the laser's
+   * supply is ticked off by the operator, unless its signal is confirmed separate.
+   */
+  async function switchBack(c: Connection, job: Job): Promise<void> {
+    const to = job.spindleSettings
+    // a program is in the laser head only through `switchToLaser`, which keeps them
+    if (to === undefined) {
+      void c.sender.failRun(
+        new AppError('run.settings', "the spindle's settings are not known", {
+          where: 'machineHost.headChange',
+        }),
+      )
+      return
+    }
+    const off = await outputOff(c.sender)
+    const failure = off.isErr() ? off.unwrapErr() : await writeHead(c, to)
+    if (failure !== undefined) {
+      void c.sender.failRun(failure)
+      return
+    }
+    job.spindleSettings = undefined
+    if (job.laser?.powerCheck === false) {
+      await c.sender.freshStatus()
+      if (c.sender.continueProgram().isOk()) return
+    }
+    if (job.phase === 'headChange') job.headStage = 'power'
+    status.now()
+  }
+
+  /**
+   * The spindle's settings written back outside a head change (a run that ended in the laser head,
+   * a connect after one): Idle or Alarm only, a critical alarm reset first; `$$` is read before and
+   * after. Doc: docs/modes/run-laser.md#the-restore
+   */
+  async function restoreHead(c: Connection, to: HeadSettings): Promise<AppResult<unknown>> {
+    const where = 'machineHost.restoreHead'
+    await c.sender.bannerChecked()
+    const reset = await resetAfterLimit(c)
+    if (reset.isErr()) return Err(reset.unwrapErr().withContext(where))
+    const deadline = c.clock.now() + HEAD_RESTORE_WAIT_MS
+    for (;;) {
+      const s = await c.sender.freshStatus()
+      if (conn !== c) return notConnected()
+      if (s !== undefined && (s.state === 'Idle' || s.state.startsWith('Alarm'))) break
+      if (s === undefined || c.clock.now() >= deadline)
+        return stateError(
+          `cannot write settings in state ${machineState(c)}`,
+          s?.state ?? machineState(c),
+        )
+      await pause(c, 50)
+    }
+    // a controller that kept running over a lost connection may still have the output on
+    if (machineState(c) === 'Idle') {
+      const off = await outputOff(c.sender)
+      if (off.isErr()) return Err(off.unwrapErr().withContext(where))
+    }
+    const now = await c.sender.readSettings()
+    if (now.isErr()) return Err(now.unwrapErr().withContext(where))
+    c.settings = { ...now.unwrap() }
+    const differs = !sameHeadSettings(to, c.settings)
+    const failure = await writeHead(c, to)
+    if (failure !== undefined) return Err(failure.withContext(where))
+    const lines = headSettingLines(to)
+    // the values were there already: nothing to tell
+    if (!differs) return Ok({ lines: [] })
+    c.headRestored = lines
+    log.info({ lines }, `Restored spindle mode: ${lines.join(', ')}`)
+    status.now()
+    return Ok({ lines })
+  }
+
+  /**
+   * DF771: in laser mode, the output off before anything moves: `M5` where GRBL takes it (Idle),
+   * and `$G` must say `M5` in any state; else refused (`laserOn`). Asked again before every move
+   * from standstill (an offline pendant may have sent `M3` since); a jog queued on a running one
+   * goes by the answer before it.
+   */
+  function laserDark(c: Connection): Promise<AppResult<void>> {
+    if (!c.laserMode || (c.laserDark === true && machineState(c).startsWith('Jog')))
+      return Promise.resolve(Ok(undefined))
+    c.darkening ??= (async () => {
+      const state = (await c.sender.freshStatus())?.state ?? machineState(c)
+      const off = state === 'Idle' ? await outputOff(c.sender) : await confirmOff(c.sender)
+      if (off.isOk()) c.laserDark = true
+      c.darkening = undefined
+      return off
+    })()
+    return c.darkening
   }
 
   async function jobControl(
     jobId: string,
     action: 'hold' | 'resume' | 'continue' | 'stop',
-    expect: { toolChange?: number; pause?: number; line?: number } | undefined,
+    expect:
+      | {
+          toolChange?: number
+          pause?: number
+          headChange?: number
+          powerOff?: boolean
+          line?: number
+        }
+      | undefined,
+    recorded?: HeadSettings,
   ): Promise<AppResult<void>> {
     const c = conn
     if (c === undefined) return notConnected()
@@ -3059,19 +3400,23 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             ? undefined
             : ('toolChange' in wait
                 ? expect?.toolChange === wait.toolChange
-                : expect?.pause === wait.pause) &&
+                : 'headChange' in wait
+                  ? expect?.headChange === wait.headChange
+                  : expect?.pause === wait.pause) &&
               (expect?.line === undefined || expect.line === line)
         if (named !== true)
           return fail(
             'run.state',
             wait === undefined
               ? 'the run does not wait at a tool change or pause'
-              : `the run waits at ${'toolChange' in wait ? `tool change ${wait.toolChange}` : `pause ${wait.pause}`} (line ${line}), not the one given`,
+              : `the run waits at ${'toolChange' in wait ? `tool change ${wait.toolChange}` : 'headChange' in wait ? `head change ${wait.headChange}` : `pause ${wait.pause}`} (line ${line}), not the one given`,
             {
               where: 'machineHost.continue',
               data: { state: machineState(c), ...(c.job.phase ? { phase: c.job.phase } : {}) },
             },
           )
+        if (wait !== undefined && 'headChange' in wait)
+          return continueHead(c, c.job, expect?.powerOff === true, recorded)
         // decide on a report taken now: a jog or G10 just acknowledged may still be moving
         await c.sender.freshStatus()
         // DF683: the machine's cycle start may have passed that wait meanwhile, up to the next one
@@ -3096,12 +3441,47 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     }
   }
 
+  /** The operator's answer at a head change (docs/modes/run-laser.md#the-dialog). */
+  async function continueHead(
+    c: Connection,
+    job: Job,
+    powerOff: boolean,
+    recorded: HeadSettings | undefined,
+  ): Promise<AppResult<void>> {
+    const { headWait: w, headStage: stage, laser } = job
+    const refuse = (message: string, rule: string) =>
+      fail('run.state', message, {
+        where: 'machineHost.headChange',
+        data: { state: machineState(c), phase: job.phase },
+        issues: [{ path: ['powerOff'], rule, message }],
+      })
+    if (w === undefined || laser === undefined || stage === undefined)
+      return refuse('the run waits at no head change', 'notWaiting')
+    if (stage === 'switching') return refuse('the head is being switched', 'headSwitching')
+    if (laser.powerCheck && !powerOff)
+      return refuse(
+        `switch the ${w.to === 'laser' ? 'spindle' : 'laser'}'s supply off and tick it first`,
+        'powerOff',
+      )
+    if (c.sender.pausedAtWait) return refuse('the run is paused: resume it first', 'paused')
+    if (w.to === 'laser') {
+      const going = switchToLaser(c, job, laser, recorded)
+      job.switching = going
+      return going
+    }
+    await c.sender.freshStatus()
+    return c.sender.continueProgram()
+  }
+
   async function disconnect(): Promise<AppResult<void>> {
     const c = conn
     if (c === undefined) return Ok(undefined)
     const job = c.job
-    if (job?.streaming === true) await c.sender.stop()
-    else if (job !== undefined) {
+    if (job?.streaming === true) {
+      await c.sender.stop()
+      // DF234 LZ3: the spindle's settings go back before the connection does
+      if (job.spindleSettings !== undefined) await job.over
+    } else if (job !== undefined) {
       // a start still checking: let it refuse (op.aborted) before the sender closes under it
       job.stopRequested = true
       await job.checked
@@ -3121,6 +3501,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     switch (e.kind) {
       case 'alarm': {
         c.jogEnd = undefined
+        c.laserDark = undefined
         // GRBL's alarm stops the spindle (mc_reset)
         c.manualSpindle = undefined
         // DF143: a hard limit raised by a jog outside a run (in Jog, or right after a jog was
@@ -3169,6 +3550,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         break
       case 'reset':
         c.jogEnd = undefined
+        c.laserDark = undefined
         // a reset stops the spindle
         c.manualSpindle = undefined
         // DF134: a reset ends a critical alarm (GRBL then waits locked for `$H` or `$X`); the
@@ -3208,7 +3590,18 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         // the connection is gone: main closes it and starts a fresh host on the next open; the
         // virtual machine's host stays and keeps its simulated stock for the reconnect (DF342)
         if (conn === c) {
-          if (c.target === 'virtual') lostSim = c.sim
+          if (c.target === 'virtual') {
+            lostSim = c.sim
+            const head = headSettings(
+              Object.fromEntries(
+                [30, 31, 32].flatMap((n) => {
+                  const v = c.emulator?.setting(n)
+                  return v === undefined ? [] : [[n, v]]
+                }),
+              ),
+            )
+            if (head !== undefined) lostHead = { machineKey: c.machineKey, settings: head }
+          }
           conn = undefined
           status.cancel()
           c.clock.dispose()
@@ -3231,9 +3624,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       case 'machine':
         return machine(m.action)
       case 'jobStart':
-        return jobStart(m.jobId, m.program, m.expect)
+        return jobStart(m.jobId, m.program, m.expect, m.laser)
       case 'jobControl':
-        return jobControl(m.jobId, m.action, m.expect)
+        return jobControl(m.jobId, m.action, m.expect, m.recorded)
       case 'listPorts': {
         if (serial === undefined)
           return fail('machine.connection', 'serial ports are not available here', {

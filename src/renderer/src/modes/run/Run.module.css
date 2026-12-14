@@ -298,6 +298,12 @@
 }
 
 /* the settings check of a real connection failed: runs are refused (run-machine.md) */
+.headChange {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
 .settingsWarning {
   display: grid;
   grid-template-columns: var(--icon-sm) minmax(0, 1fr);

@@ -41,6 +41,14 @@ import {
 } from '../work-area-seek'
 import type { MachineValuesDTO } from '../../library/machine.dto'
 import { SettingsWriteOutcomeSchema, type SettingsWriteOutcome } from '../grbl/settings-write'
+import {
+  runLaser,
+  type HeadMachine,
+  type HeadRestorePort,
+  type HeadSettings,
+  type RunLaser,
+} from '../laser-switch'
+import { HeadKeeper } from './head-keeper'
 import type { SerialPortInfo } from '../serial'
 import { programmedRates, type ProgrammedRates } from '../override'
 import {
@@ -181,6 +189,12 @@ export interface MachineClientOptions {
    */
   readonly settingsRestore?: SettingsRestorePort
   /**
+   * DF234 LZ3: keeps the spindle's `$32`/`$30`/`$31` while a run has the laser's in the controller;
+   * absent (headless, tests): in memory for a virtual machine, no laser run on a real one
+   * (docs/modes/run-laser.md#the-restore).
+   */
+  readonly headRestore?: HeadRestorePort
+  /**
    * DF712: keeps which tool a real machine's spindle holds across restarts; absent (headless,
    * tests): in memory only, not known at first
    * (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712).
@@ -246,6 +260,8 @@ interface Job {
   done: number
   /** Waiting at a tool change (last phase). */
   atToolChange: boolean
+  /** DF234 LZ3: the head the change waited at goes to. */
+  headTo?: 'spindle' | 'laser' | undefined
   /** DF712: the program's tool changes with their tools' identities. */
   readonly tools: NonNullable<SenderProgram['toolChanges']>
   /** DF712: waiting at a tool change: the tool it asks for; `{}` = it has no identity. */
@@ -328,7 +344,13 @@ function zeroLevelAtStart(
 }
 
 /** Phases that say where a run is (the end phases keep the last of these). */
-const WAIT_OR_STREAM: readonly string[] = ['streaming', 'held', 'programPause', 'toolChange']
+const WAIT_OR_STREAM: readonly string[] = [
+  'streaming',
+  'held',
+  'programPause',
+  'toolChange',
+  'headChange',
+]
 
 /**
  * Motion lines GRBL may hold besides the one moving: its planner plans up to 15 blocks ahead
@@ -510,6 +532,10 @@ export class MachineClient implements MachineService {
    */
   private restoreOffer:
     { readonly settings: Partial<Record<SeekSetting, number>>; readonly at: string } | undefined
+  /** DF234 LZ3: the open connection's laser head, read once (the status is pushed often). */
+  private laser: RunLaser | undefined
+  /** DF234 LZ3: the spindle's settings while the laser's are in the controller. */
+  private readonly heads: HeadKeeper
   /** DF172 TS3: the open connection's host reported a setter reference (gone after it: Clear). */
   private setterSeen = false
   private timeScale: TimeScale = 1
@@ -526,6 +552,7 @@ export class MachineClient implements MachineService {
     this.now = opts.now ?? (() => Date.now())
     this.spindles = { serial: opts.spindleTool?.initial, virtual: undefined }
     this.reconnectTimers = opts.reconnect?.timers ?? systemTimerHost
+    this.heads = new HeadKeeper({ store: opts.headRestore, log: this.log, now: this.now })
   }
 
   /** As the host reported it on connect; undefined while connecting or closed. */
@@ -620,6 +647,8 @@ export class MachineClient implements MachineService {
               at: this.restoreOffer.at,
             },
           }),
+      ...this.laserHead(),
+      ...(this.heads.offer === undefined ? {} : { pendingHeadRestore: this.heads.offer }),
     }
   }
 
@@ -1418,6 +1447,7 @@ export class MachineClient implements MachineService {
     this.conn = { state: 'connecting', machineKey, target: target.kind }
     this.setterSeen = false
     this.restoreOffer = undefined
+    this.heads.drop()
     if (!auto) this.lost = undefined
     this.plannerCapacity = PLANNER_BLOCKS
     // a real controller always runs at 1× (docs/modes/run-machine.md#amendments-to-run-v01md)
@@ -1497,6 +1527,7 @@ export class MachineClient implements MachineService {
         ? {}
         : { libraryMachineId: profile.libraryMachineId }),
     }
+    this.laser = runLaser(profile?.machine)
     // v0.5 RV7: the work area goes to the host with every open (auto-reconnect included)
     if (profile?.workArea !== undefined) {
       const sent = await this.request({
@@ -1506,12 +1537,92 @@ export class MachineClient implements MachineService {
       })
       if (sent.isErr()) this.log.warn({ err: sent.unwrapErr() }, 'work area not sent to the host')
     }
-    await this.applyPendingRestore(machineKey, profile?.libraryMachineId, connected.settings)
+    const headRestored = await this.applyHeadRestore()
+    // what the controller has now: the settings check and the library's snapshot go by it
+    const settings = this.controllerSettings ?? connected.settings
+    await this.applyPendingRestore(machineKey, profile?.libraryMachineId, settings)
     // auto-reconnect kept the lost warning while trying (the user's connect cleared it at once)
     if (auto) this.lost = undefined
     this.log.info({ target: connected.target, version: connected.version }, 'connected')
     this.notify()
-    return info
+    return Ok({
+      ...connected,
+      settings: { ...settings },
+      ...(headRestored === undefined ? {} : { headRestored }),
+    })
+  }
+
+  // ── The spindle's settings after a laser run, DF234 LZ3 (docs/modes/run-laser.md#the-restore) ──
+
+  /** The connected machine's laser (status field). */
+  private laserHead(): Pick<RunStatus, 'laser'> {
+    const l = this.laser
+    return l === undefined ? {} : { laser: { name: l.name, powerCheck: l.powerCheck } }
+  }
+
+  /** The open connection's machine, as the records name it. */
+  private headMachine(): HeadMachine | undefined {
+    const c = this.conn
+    if (c?.state !== 'open' || c.target === undefined) return undefined
+    return {
+      target: c.target,
+      machineKey: c.machineKey,
+      ...(c.libraryMachineId === undefined ? {} : { libraryMachineId: c.libraryMachineId }),
+    }
+  }
+
+  /** At a connect: the machine's record written back, read back and forgotten; the lines written. */
+  private async applyHeadRestore(): Promise<string[] | undefined> {
+    const machine = this.headMachine()
+    const settings = this.controllerSettings
+    if (machine === undefined || settings === undefined) return undefined
+    if ((await this.heads.connected(machine, settings)) !== 'auto') return undefined
+    const r = await this.writeHeadBack()
+    return r.isOk() ? this.hostStatus?.headRestored : undefined
+  }
+
+  /** The record's values through the host; kept and offered when they are not confirmed. */
+  private async writeHeadBack(): AsyncAppResult<void> {
+    const pending = this.heads.pending
+    if (pending === undefined) return Ok(undefined)
+    const r = await this.request({
+      type: 'machine',
+      requestId: '',
+      action: { kind: 'restoreHead', settings: pending.settings },
+    })
+    if (r.isErr() && this.heads.pending === pending) {
+      this.heads.failed()
+      this.log.warn({ err: r.unwrapErr().toJSON() }, 'spindle settings not restored; kept')
+      this.notify()
+    }
+    return r.map(() => undefined)
+  }
+
+  async headRestore(restore: boolean): AsyncAppResult<void> {
+    if (this.conn?.state !== 'open') return this.notConnected()
+    if (this.heads.offer === undefined)
+      return fail('run.state', 'no laser run left settings to restore', {
+        where: `${WHERE}.headRestore`,
+      })
+    const r = restore ? await this.writeHeadBack() : Ok(undefined)
+    if (!restore) this.heads.forget()
+    this.notify()
+    return r
+  }
+
+  /** Before a head change to the laser: the record, durable, and the tick (asked before it). */
+  private async recordHead(job: Job, powerOff: boolean): AsyncAppResult<HeadSettings | undefined> {
+    if (job.headTo !== 'laser') return Ok(undefined)
+    if (!powerOff && this.laser?.powerCheck !== false) {
+      const message = "switch the spindle's supply off and tick it first"
+      return fail('run.state', message, {
+        where: `${WHERE}.controlJob`,
+        issues: [{ path: ['powerOff'], rule: 'powerOff', message }],
+      })
+    }
+    const machine = this.headMachine()
+    if (machine === undefined) return this.notConnected()
+    return this.heads.record(machine, this.controllerSettings)
   }
 
   /**
@@ -1667,6 +1778,7 @@ export class MachineClient implements MachineService {
     // the host may exit before its reply is read: gone is disconnected too
     const r = sent.isErr() && sent.unwrapErr().code === 'machine.connection' ? Ok(undefined) : sent
     this.conn = undefined
+    this.heads.drop()
     this.hostStatus = undefined
     this.step = undefined
     host.handle.terminate()
@@ -1721,6 +1833,7 @@ export class MachineClient implements MachineService {
       const settings = outcome.unwrap().settings
       if (settings !== undefined && this.conn?.state === 'open')
         this.conn = { ...this.conn, settings: { ...settings } }
+      if (settings !== undefined) this.heads.readBack(settings)
     }
     return outcome
   }
@@ -1777,6 +1890,14 @@ export class MachineClient implements MachineService {
       return fail('run.busy', `job ${this.job?.jobId ?? this.reserved} is running`, {
         where: `${WHERE}.startJob`,
       })
+    if (this.heads.pending !== undefined) {
+      const message = "the spindle's settings are not restored after the laser: restore them first"
+      return fail('run.state', message, {
+        where: `${WHERE}.startJob`,
+        issues: [{ path: [], rule: 'headRestorePending', message }],
+      })
+    }
+    const laser = this.laser
     let resolveEnd: (r: AppResult<RunSummary>) => void = () => {}
     const ended = new Promise<AppResult<RunSummary>>((resolve) => (resolveEnd = resolve))
     const air = airPassOf(about)
@@ -1912,6 +2033,7 @@ export class MachineClient implements MachineService {
         machineKey: expect.machineKey,
         target: this.conn.target,
       },
+      ...(laser === undefined ? {} : { laser }),
     })
     this.release(jobId)
     if (r.isErr()) {
@@ -1957,13 +2079,21 @@ export class MachineClient implements MachineService {
     asked?: {
       readonly toolChange?: number
       readonly pause?: number
+      readonly headChange?: number
       readonly line?: number
       readonly keepTool?: boolean
+      readonly powerOff?: boolean
     },
   ): AsyncAppResult<void> {
     if (this.conn?.state !== 'open') return this.notConnected()
     const { keepTool, ...expect } = asked ?? {}
     const job = this.job?.jobId === jobId ? this.job : undefined
+    let recorded: HeadSettings | undefined
+    if (action === 'continue' && expect.headChange !== undefined && job !== undefined) {
+      const r = await this.recordHead(job, expect.powerOff === true)
+      if (r.isErr()) return Err(r.unwrapErr())
+      recorded = r.unwrap()
+    }
     if (action === 'continue') {
       if (keepTool === true && (job === undefined || this.keepRaises(job) === undefined)) {
         const message = 'the tool in the spindle cannot be kept at this wait'
@@ -1985,6 +2115,7 @@ export class MachineClient implements MachineService {
       jobId,
       action,
       ...(asked === undefined ? {} : { expect }),
+      ...(recorded === undefined ? {} : { recorded }),
     })
     // refused (the wait it names is over): the tool is asked for as before
     if (r.isErr() && job !== undefined) delete job.keeps
@@ -2172,6 +2303,7 @@ export class MachineClient implements MachineService {
       case 'phase':
         if (this.job?.jobId === m.jobId && WAIT_OR_STREAM.includes(m.phase))
           this.job.atToolChange = m.phase === 'toolChange'
+        if (this.job?.jobId === m.jobId) this.job.headTo = m.headChange?.to
         if (this.job?.jobId === m.jobId) this.spindleAtPhase(this.job, m.phase, m.toolChange)
         if (this.job?.jobId === m.jobId)
           this.journal(
@@ -2185,6 +2317,7 @@ export class MachineClient implements MachineService {
             phase: m.phase,
             ...(m.heldBy === undefined ? {} : { heldBy: m.heldBy }),
             ...(m.toolChange === undefined ? {} : { toolChange: m.toolChange }),
+            ...(m.headChange === undefined ? {} : { headChange: m.headChange }),
             ...(m.message === undefined ? {} : { message: m.message }),
           })
         return
@@ -2195,10 +2328,21 @@ export class MachineClient implements MachineService {
         const r = fromWire(m.result).andThen((v) =>
           parseWith(RunSummarySchema, v, `${WHERE}.jobEnd`),
         )
-        job.end(r)
-        this.notify()
+        const end = () => {
+          job.end(r)
+          this.notify()
+        }
+        // DF234 LZ3: the host could not confirm the spindle's settings: once more, now that the
+        // run is over, then the offer; the run ends for its caller with that known
+        if (this.heads.pending === undefined) end()
+        else void this.writeHeadBack().then(end)
         return
       }
+      case 'headSettings':
+        if (this.conn?.state !== 'open') return
+        this.conn = { ...this.conn, settings: { ...m.settings } }
+        this.heads.readBack(m.settings)
+        return
       case 'simTiles':
         for (const l of [...this.simTileListeners]) l(m.tiles)
         return
@@ -2215,6 +2359,7 @@ export class MachineClient implements MachineService {
           // so the connect still in flight cannot reopen a connection that was let go of
           const keep = this.conn?.state === 'open' && this.conn.target === 'virtual'
           this.conn = undefined
+          this.heads.drop()
           this.hostStatus = undefined
           this.step = undefined
           this.reserved = undefined
@@ -2251,6 +2396,7 @@ export class MachineClient implements MachineService {
     }
     this.drop(host, e)
     this.conn = undefined
+    this.heads.drop()
     this.hostStatus = undefined
     this.step = undefined
     this.reserved = undefined
@@ -2296,6 +2442,7 @@ export class MachineClient implements MachineService {
   private connectFailed(e: AppError): AppResult<never> {
     const host = this.host
     this.conn = undefined
+    this.heads.drop()
     this.hostStatus = undefined
     this.step = undefined
     if (host !== undefined) {

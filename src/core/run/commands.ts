@@ -79,6 +79,7 @@ import { cornerZero, stockCorner, type StockCorner } from './stock-corner'
 import { placeFromZero } from './place-from-zero'
 import { runAlignGoto, runAlignTick } from './align-commands'
 import { DEFAULT_BAUD, SerialPortInfoSchema } from './serial'
+import { spindleModeChanges } from './laser-switch'
 import { settingsCheck, SettingsCheckSchema } from './settings-check'
 import {
   connectSnapshot,
@@ -836,6 +837,7 @@ export const runJobContinue = defineCommand({
       jobId: z.string(),
       toolChange: z.number().int().optional(),
       pause: z.number().int().optional(),
+      headChange: z.number().int().optional(),
       /** The program line the run waited at: a tool number can come back (llm-api.md A2). */
       line: z.number().int().optional(),
     })
@@ -845,7 +847,19 @@ export const runJobContinue = defineCommand({
     const m = machineOf(ctx.services, where)
     if (m.isErr()) return m
     const job = m.unwrap().status().job
-    const waiting = job?.phase === 'toolChange' || job?.phase === 'programPause'
+    const waiting =
+      job?.phase === 'toolChange' || job?.phase === 'programPause' || job?.phase === 'headChange'
+    // DF234 LZ3: on a real machine only a person at it can say that a supply is off: the window's
+    // head-change dialog (run.job.headChange). A virtual machine has none.
+    // Doc: docs/modes/run-laser.md#the-dialog
+    if (job?.phase === 'headChange' && m.unwrap().target === 'serial') {
+      const message = 'a head change is confirmed in the Run window'
+      return fail('run.state', message, {
+        where,
+        issues: [{ path: [], rule: 'headChange', message }],
+        data: { state: m.unwrap().status().state, phase: job.phase },
+      })
+    }
     if (job === undefined || !waiting || (args.jobId !== undefined && job.jobId !== args.jobId))
       return fail(
         'run.state',
@@ -875,17 +889,78 @@ export const runJobContinue = defineCommand({
           ? { pause: args.pause }
           : job.phase === 'toolChange'
             ? { toolChange: job.toolChange?.n ?? 0 }
-            : { pause: job.pause ?? 0 }
+            : job.phase === 'headChange'
+              ? { headChange: job.headChange?.n ?? 0 }
+              : { pause: job.pause ?? 0 }
     const expect = {
       ...which,
       ...(args.line === undefined ? {} : { line: args.line }),
       ...(args.keepTool === true ? { keepTool: true } : {}),
+      ...('headChange' in which ? { powerOff: true } : {}),
     }
     return (await m.unwrap().controlJob(job.jobId, 'continue', expect)).map(() => ({
       jobId: job.jobId,
       ...which,
       line: args.line ?? job.line,
     }))
+  },
+})
+
+/**
+ * DF234 LZ3: the head-change dialog's answer: into the laser the settings are written and read back
+ * before it resolves; back in the spindle the run goes on. `powerOff` is the operator's tick that
+ * the other device's supply is off; without it refused, unless the laser's signal is confirmed
+ * separate. Not an agent tool: a person at the machine confirms.
+ * Doc: docs/modes/run-laser.md#the-dialog
+ */
+export const runJobHeadChange = defineCommand({
+  kind: 'effect',
+  name: 'run.job.headChange',
+  summary: "Confirm a run's head change (spindle or laser): the other device's supply is off.",
+  title: () => 'Change head',
+  machine: true,
+  agentTool: false,
+  args: z.object({
+    jobId: z.string().min(1),
+    n: z.number().int(),
+    line: z.number().int().optional(),
+    powerOff: z.boolean().default(false),
+  }),
+  result: Done,
+  async run(_doc, args, ctx) {
+    const m = machineOf(ctx.services, 'run.job.headChange')
+    if (m.isErr()) return Err(m.unwrapErr())
+    const r = await m.unwrap().controlJob(args.jobId, 'continue', {
+      headChange: args.n,
+      powerOff: args.powerOff,
+      ...(args.line === undefined ? {} : { line: args.line }),
+    })
+    return r.map(() => ({}))
+  },
+})
+
+/**
+ * DF234 LZ3: the spindle's settings a laser run left in the status' `pendingHeadRestore`: written
+ * back and read back, or (`keep`) the controller stays as it is and the record goes. Not an agent
+ * tool. Doc: docs/modes/run-laser.md#the-restore
+ */
+export const runHeadRestore = defineCommand({
+  kind: 'effect',
+  name: 'run.head.restore',
+  summary: "Write back the spindle's $30, $31 and $32 a laser run left to restore, or keep them.",
+  title: (a) => ((a as { keep?: boolean }).keep === true ? 'Keep settings' : 'Restore spindle'),
+  machine: true,
+  agentTool: false,
+  args: z.object({ keep: z.boolean().default(false) }),
+  result: Done,
+  async run(_doc, args, ctx) {
+    const where = 'run.head.restore'
+    const m = machineOf(ctx.services, where)
+    if (m.isErr()) return Err(m.unwrapErr())
+    const restore = m.unwrap().headRestore?.bind(m.unwrap())
+    if (restore === undefined)
+      return fail('run.state', 'no settings are waiting to be written back', { where })
+    return (await restore(!args.keep)).map(() => ({})).mapErr((e) => e.withContext(where))
   },
 })
 
@@ -1037,6 +1112,11 @@ export const runSettingsCheck = defineQuery({
      */
     settings: z.record(z.string(), z.number()).optional(),
     /**
+     * DF234 LZ3: in laser mode, what "Switch to spindle mode" writes (`run.settings.write`): the
+     * connected machine's spindle range and `$32=0` (docs/modes/run-laser.md#laser-mode-at-connect).
+     */
+    spindleMode: z.array(SettingChangeSchema).optional(),
+    /**
      * DF174: the open connection's `$I`: version, user string and `[OPT:]` build options (the
      * controller info of the Run inspector, docs/architecture/grbl.md#build-options-df174).
      */
@@ -1053,7 +1133,13 @@ export const runSettingsCheck = defineQuery({
     const settings = m?.controllerSettings
     if (settings === undefined) return Ok({})
     const build = m?.controllerBuild
-    const all = { settings: { ...settings }, ...(build === undefined ? {} : { controller: build }) }
+    const spindleMode =
+      m?.connectedMachine === undefined ? [] : spindleModeChanges(m.connectedMachine, settings)
+    const all = {
+      settings: { ...settings },
+      ...(build === undefined ? {} : { controller: build }),
+      ...(spindleMode.length === 0 ? {} : { spindleMode }),
+    }
     if (m?.target !== 'serial' || (args.planId === undefined && args.machineId === undefined))
       return Ok(all)
     const chosen = connectionMachine(doc, ctx.services, args, 'run.settings.check')
@@ -2032,6 +2118,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runWorkAreaCalibrate,
   runWorkAreaCalibrateStop,
   runWorkAreaRestoreSettings,
+  runHeadRestore,
   runMachineSpindle,
   runMachineHoldSpindle,
   runOverrideSet,
@@ -2041,6 +2128,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runJobStart,
   runJobCheck,
   runJobContinue,
+  runJobHeadChange,
   runJobSkip,
   runTimeScaleSet,
   runCalibrationCheck,
@@ -2087,10 +2175,12 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runWorkAreaCalibrate,
   runWorkAreaCalibrateStop,
   runWorkAreaRestoreSettings,
+  runHeadRestore,
   runMachineSpindle,
   runMachineHoldSpindle,
   runOverrideSet,
   runJobContinue,
+  runJobHeadChange,
   runJobSkip,
   runTimeScaleSet,
   // DF93: with `file` only (`planId` answers noProject before it gets here)

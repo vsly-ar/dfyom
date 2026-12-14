@@ -65,6 +65,7 @@ import { RunDialogFooter } from './RunStop'
 import { SetupChangeDialog } from './SetupChangeDialog'
 import { ChangeLayout, StepCards } from './ChangeLayout'
 import { GoToDialog } from './GoToDialog'
+import { headOf, HeadChangeDialog, laserGate, LaserPowerRow } from './LaserHead'
 import { SetXyZeroDialog } from './SetXyZeroDialog'
 import { CheckAlignmentDialog } from './CheckAlignmentDialog'
 import { OutlineRow, OutlineTraceDialog } from './OutlineTraceDialog'
@@ -259,9 +260,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       : plan.status !== 'finalized' && plan.status !== 'inUse'
         ? m.notFinalized
         : settingsCheck !== undefined && !settingsCheck.matches
-          ? settingsCheck.mode === 'laser'
-            ? m.laserMode
-            : m.settingsMismatch
+          ? m.settingsMismatch
           : null
   // DF135 Q199: a setup cut in full has no program; the offer to clear the marks shows instead
   const allCut =
@@ -271,6 +270,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     info.cut.size === info.operations.length
   const machineGate =
     runGates(status, { planChosen: plan !== undefined }).start ??
+    laserGate(status) ??
     realGate ??
     (allCut ? m.allCutGate(info.setup.name) : null) ??
     // DF248: the stopped operation is gone: nothing maps until the user chooses a start
@@ -649,6 +649,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
             </LabelInfo>
           ) : null}
         </dd>
+        <LaserPowerRow status={status} />
         {plan === undefined || info === undefined ? null : (
           <PlanChecksRow plan={plan} setupId={info.setup.id} findings={findings} />
         )}
@@ -1027,6 +1028,21 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
     )
   }
 
+  if (job.phase === 'headChange' && job.headChange)
+    return (
+      <HeadChangeDialog
+        // a tick belongs to one change
+        key={key}
+        change={job.headChange}
+        open={open}
+        busy={pending.includes('run.job.headChange')}
+        error={refused}
+        onLater={later}
+        onOpen={() => a.dismissWait(undefined)}
+        onConfirm={(powerOff) => void a.changeHead(powerOff)}
+      />
+    )
+
   const m = runMessages.pause
   const message = pauseMessage(progress?.label)
   return (
@@ -1368,23 +1384,25 @@ function Announcer({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element 
   const text =
     job?.phase === 'toolChange' && job.toolChange
       ? runMessages.toolChange.announce(job.toolChange.n, job.toolChange.name)
-      : job?.phase === 'programPause'
-        ? runMessages.pause.announce(pauseMessage(progress?.label))
-        : status.alarm
-          ? // DF228 RL4: the panel shows the headline, the announcement reads what happened
-            [
-              `${runMessages.state.alarm(status.alarm.code)}.`,
-              runMessages.alarm.codes[status.alarm.code]?.what ?? '',
-              status.alarm.text,
-            ]
-              .filter((t) => t !== '')
-              .join(' ')
-          : next !== undefined && job === undefined
-            ? runMessages.setupChange.announce(
-                next.setups.findIndex((x) => x.id === next.setup.id) + 1,
-                next.setup.name,
-              )
-            : ''
+      : job?.phase === 'headChange' && job.headChange
+        ? runMessages.laser.announce(job.headChange.n, headOf(job.headChange))
+        : job?.phase === 'programPause'
+          ? runMessages.pause.announce(pauseMessage(progress?.label))
+          : status.alarm
+            ? // DF228 RL4: the panel shows the headline, the announcement reads what happened
+              [
+                `${runMessages.state.alarm(status.alarm.code)}.`,
+                runMessages.alarm.codes[status.alarm.code]?.what ?? '',
+                status.alarm.text,
+              ]
+                .filter((t) => t !== '')
+                .join(' ')
+            : next !== undefined && job === undefined
+              ? runMessages.setupChange.announce(
+                  next.setups.findIndex((x) => x.id === next.setup.id) + 1,
+                  next.setup.name,
+                )
+              : ''
   return (
     <div aria-live="assertive" className={styles['srOnly']}>
       {text}

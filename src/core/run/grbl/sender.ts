@@ -13,6 +13,13 @@ import { noopLogger, type Logger } from '../../../shared/logging'
 import { Err, fail, Ok, type AppResult, type AsyncAppResult } from '../../../shared/result'
 import type { Vec3 } from '../../toolpath/model'
 import type { ProgramToolChange } from '../../post/export'
+import {
+  headChangeLine,
+  parseHeadChange,
+  type Head,
+  type HeadChange,
+  type HeadChangeAt,
+} from '../../post/grbl/head-change'
 import type { Clock, TimerHost } from '../clock'
 import type { ControllerTransport } from '../transport'
 import {
@@ -198,7 +205,21 @@ export interface SenderProgram {
 }
 
 export type RunPhase =
-  'streaming' | 'held' | 'programPause' | 'toolChange' | 'stopping' | 'done' | 'failed' | 'stopped'
+  | 'streaming'
+  | 'held'
+  | 'programPause'
+  | 'toolChange'
+  /** DF234 LZ3: at a head-change marker (or a program's end in the laser head), Idle. */
+  | 'headChange'
+  | 'stopping'
+  | 'done'
+  | 'failed'
+  | 'stopped'
+
+/** The head change a run waits at: `end` when the program ended in the laser head. */
+export interface HeadWait extends HeadChangeAt {
+  readonly end?: true
+}
 
 export interface ToolChangeInfo {
   readonly n: number
@@ -277,6 +298,7 @@ export interface PhaseChange {
   /** In `held`: who held the run (`machine`: the hold button or the safety door, DF82). */
   readonly heldBy?: HoldSource
   readonly toolChange?: ToolChangeInfo
+  readonly headChange?: HeadWait
   /** The `M0`'s message (its preceding comment) in `programPause`. */
   readonly message?: string
 }
@@ -416,6 +438,14 @@ interface ActiveRun {
   /** Marker detected at `next`; waiting for every `ok` and `Idle`. */
   pendingToolChange?: ToolChangeInfo | undefined
   toolChange?: ToolChangeInfo | undefined
+  /** DF234 LZ3: the head change ahead, the one waited at, and the marker line that may stream. */
+  pendingHeadChange?: HeadWait | undefined
+  headChange?: HeadWait | undefined
+  headChangePassed?: number | undefined
+  /** The head the program is in. */
+  head: Head
+  /** The last head change's number. */
+  headChanges: number
   message?: string | undefined
   /** Start of the current wait for the user (clock ms). */
   waitingSince?: number | undefined
@@ -452,8 +482,12 @@ interface ActiveRun {
   heldMark?: number | undefined
 }
 
-/** Which wait `continueProgram()` would end: tool change `n`, or the `n`-th program pause. */
-export type RunWait = { readonly toolChange: number } | { readonly pause: number }
+/** Which wait `continueProgram()` would end: tool change `n`, the `n`-th pause, head change `n`. */
+export type RunWait =
+  { readonly toolChange: number } | { readonly pause: number } | { readonly headChange: number }
+
+/** The phases in which the run waits at Idle and the app may send commands. */
+const IDLE_WAITS: ReadonlySet<RunPhase> = new Set<RunPhase>(['toolChange', 'headChange'])
 
 const DWELL = /G0*4(?![0-9.])[^P]*P\s*([0-9.]+)/i
 const dwellMs = (line: string | undefined): number => {
@@ -634,7 +668,15 @@ export class GrblSender {
     if (run?.phase === 'toolChange' && run.toolChange !== undefined)
       return { toolChange: run.toolChange.n }
     if (run?.phase === 'programPause') return { pause: run.pauses + 1 }
+    if (run?.phase === 'headChange' && run.headChange !== undefined)
+      return { headChange: run.headChange.n }
     return undefined
+  }
+
+  /** `hold()` came during the wait: `continueProgram()` is refused until `resume()`. */
+  get pausedAtWait(): boolean {
+    const run = this.run_
+    return run?.holdAfterWait === 'resumeFirst' && this.wait !== undefined
   }
 
   /**
@@ -749,6 +791,12 @@ export class GrblSender {
     return Ok(Object.fromEntries([...settings].map(([k, v]) => [String(k), v])))
   }
 
+  /** `$G`: the modal words (`M5`, `S0`, …); GRBL answers it in Alarm too. */
+  async readModes(): AsyncAppResult<readonly string[]> {
+    const r = await this.request('$G')
+    return r.map((replies) => parseModes(replies))
+  }
+
   /** G54 in machine coordinates, read with `$#`. */
   async readWorkZero(): AsyncAppResult<Vec3> {
     const r = await this.request('$#')
@@ -822,6 +870,8 @@ export class GrblSender {
         toolChanges: 0,
         pauses: 0,
         answeredPause: -1,
+        head: 'spindle',
+        headChanges: 0,
         unprompted: [],
         label: '',
       }
@@ -840,7 +890,7 @@ export class GrblSender {
    */
   hold(): AppResult<void> {
     const run = this.run_
-    if (run !== undefined && (run.phase === 'toolChange' || run.phase === 'programPause')) {
+    if (run !== undefined && (IDLE_WAITS.has(run.phase) || run.phase === 'programPause')) {
       run.holdAfterWait = 'resumeFirst'
       return Ok(undefined)
     }
@@ -878,24 +928,38 @@ export class GrblSender {
     return Ok(undefined)
   }
 
-  /** Leaves `toolChange` (sends the marker, skips its `M0`) or `programPause` (`~`). */
+  /**
+   * Leaves `toolChange` (sends the marker, skips its `M0`), `headChange` (the marker streams as a
+   * comment: the host has switched the head) or `programPause` (`~`).
+   */
   continueProgram(): AppResult<void> {
     const run = this.run_
     if (
       run?.holdAfterWait === 'resumeFirst' &&
-      (run.phase === 'toolChange' || run.phase === 'programPause')
+      (IDLE_WAITS.has(run.phase) || run.phase === 'programPause')
     )
       return fail('run.state', 'the run is paused: resume it first', {
         where: 'GrblSender.continue',
         data: { phase: run.phase, paused: true },
       })
-    if (run?.phase === 'toolChange') {
+    if (run !== undefined && IDLE_WAITS.has(run.phase)) {
       // the user may have jogged or zeroed: continue only once all of it is done and acknowledged
       if (!this.idleNow() || this.inflight.length > 0 || this.commands.length > 0)
         return fail('run.state', 'wait until the machine is Idle and every command is done', {
           where: 'GrblSender.continue',
           data: { state: this.latest?.state ?? 'Unknown', phase: run.phase },
         })
+      if (run.headChange !== undefined) {
+        run.head = run.headChange.to
+        run.headChanges = run.headChange.n
+        if (run.headChange.end !== true) run.headChangePassed = run.next
+        run.headChange = undefined
+        this.setPhase(run, 'streaming')
+        // at the program's end no line follows: the next report ends the run
+        if (run.done >= run.program.lines.length) this.awaitFresh()
+        this.fill()
+        return Ok(undefined)
+      }
       run.toolChanges++
       run.toolChange = undefined
       run.sendMarker = true
@@ -910,6 +974,20 @@ export class GrblSender {
       return Ok(undefined)
     }
     return this.phaseError('continue')
+  }
+
+  /**
+   * Ends the run with `failure` by the controlled stop (DF234 LZ3: a head switch that could not be
+   * written or read back); resolves once it has ended.
+   */
+  failRun(failure: AppError): Promise<void> {
+    const run = this.run_
+    if (run === undefined) return Promise.resolve()
+    return new Promise((resolve) => {
+      run.onEnd.push(resolve)
+      // a stop already under way stays the user's stop
+      if (run.phase !== 'stopping') this.stopSequence(run, failure)
+    })
   }
 
   // ── Program pauses (docs/modes/run.md#a-pause-that-meets-a-program-pause-df683) ──────────
@@ -1022,7 +1100,7 @@ export class GrblSender {
     if (!this.connected)
       return Promise.resolve(fail('machine.connection', 'not connected', { where }))
     const run = this.run_
-    if (run !== undefined && run.phase !== 'toolChange')
+    if (run !== undefined && !IDLE_WAITS.has(run.phase))
       return Promise.resolve(
         fail('run.state', `no commands while a program is ${run.phase}`, {
           where,
@@ -1095,6 +1173,7 @@ export class GrblSender {
       }
       const run = this.run_
       if (run?.phase !== 'streaming' || run.pendingToolChange !== undefined) return
+      if (run.pendingHeadChange !== undefined) return
       const lines = run.program.lines
       if (run.sendMarker === true) {
         const marker = lines[run.next] ?? ''
@@ -1111,6 +1190,14 @@ export class GrblSender {
       if (m && MARKER_PAUSE.test(lines[run.next + 1] ?? '')) {
         run.pendingToolChange = toolChangeAt(lines, run.next, m)
         this.log.debug({ tool: run.pendingToolChange.n, line: run.next + 1 }, 'tool change ahead')
+        this.awaitFresh()
+        return
+      }
+      // DF234 LZ3: nothing from a head change on is sent before the host has switched the head
+      const head = run.headChangePassed === run.next ? undefined : parseHeadChange(line)
+      if (head !== undefined) {
+        run.pendingHeadChange = { ...head, line: run.next + 1 }
+        this.log.debug({ ...run.pendingHeadChange }, 'head change ahead')
         this.awaitFresh()
         return
       }
@@ -1226,7 +1313,11 @@ export class GrblSender {
     )
       run.unprompted.push(sent.index)
     this.emitProgress(run)
-    if (run.done >= run.program.lines.length || run.pendingToolChange !== undefined)
+    if (
+      run.done >= run.program.lines.length ||
+      run.pendingToolChange !== undefined ||
+      run.pendingHeadChange !== undefined
+    )
       if (this.programInflight() === 0) this.awaitFresh()
     this.fill()
   }
@@ -1364,7 +1455,25 @@ export class GrblSender {
       this.setPhase(run, 'toolChange')
       return
     }
-    if (run.done >= run.program.lines.length) this.finishOk(run)
+    if (run.pendingHeadChange === undefined && run.done >= run.program.lines.length) {
+      if (run.head === 'spindle') {
+        this.finishOk(run)
+        return
+      }
+      // a program that ends in the laser head: back to the spindle before the run ends
+      run.pendingHeadChange = {
+        n: run.headChanges + 1,
+        to: 'spindle',
+        line: run.program.lines.length,
+        end: true,
+      }
+    }
+    if (run.pendingHeadChange !== undefined) {
+      run.headChange = run.pendingHeadChange
+      run.pendingHeadChange = undefined
+      this.log.debug({ ...run.headChange }, 'head change')
+      this.setPhase(run, 'headChange')
+    }
   }
 
   private onAlarm(code: number): void {
@@ -1517,7 +1626,8 @@ export class GrblSender {
   private stopSequence(run: ActiveRun, failure: AppError | undefined): void {
     if (failure !== undefined) run.failure = failure
     run.pendingToolChange = undefined
-    const wasToolChange = run.phase === 'toolChange'
+    run.pendingHeadChange = undefined
+    const wasIdleWait = IDLE_WAITS.has(run.phase)
     this.setPhase(run, 'stopping')
     this.freshMark = undefined
     if (this.critical) {
@@ -1526,7 +1636,7 @@ export class GrblSender {
     }
     // a reset during motion loses the position (ALARM:3): at a tool change the user may be
     // jogging, so cancel the jog; otherwise feed-hold. Reset once a later report shows it stopped.
-    this.writeBytes(Uint8Array.of(wasToolChange ? REALTIME.jogCancel : REALTIME.hold))
+    this.writeBytes(Uint8Array.of(wasIdleWait ? REALTIME.jogCancel : REALTIME.hold))
     this.holdMark = this.pollsWritten
     this.requestStatus()
     this.cancelHoldTimeout = this.clock.schedule(
@@ -1592,7 +1702,7 @@ export class GrblSender {
 
   private setPhase(run: ActiveRun, phase: RunPhase): void {
     if (run.phase === phase) return
-    const waiting = (p: RunPhase) => p === 'held' || p === 'programPause' || p === 'toolChange'
+    const waiting = (p: RunPhase) => p === 'held' || p === 'programPause' || IDLE_WAITS.has(p)
     if (waiting(run.phase) && !waiting(phase)) this.endWait(run)
     if (!waiting(run.phase) && waiting(phase)) run.waitingSince = this.clock.now()
     if (phase === 'held') run.heldMark = this.pollsWritten
@@ -1619,6 +1729,9 @@ export class GrblSender {
       ...(run.phase === 'toolChange' && run.toolChange !== undefined
         ? { toolChange: run.toolChange }
         : {}),
+      ...(run.phase === 'headChange' && run.headChange !== undefined
+        ? { headChange: run.headChange }
+        : {}),
       ...(run.phase === 'programPause' && run.message !== undefined
         ? { message: run.message }
         : {}),
@@ -1631,7 +1744,9 @@ export class GrblSender {
         ? `Tool change ${run.toolChange.n}: ${run.toolChange.name}`
         : run.phase === 'programPause' && run.message !== undefined
           ? run.message
-          : sectionLabel(run.program, run.done + 1)
+          : run.phase === 'headChange' && run.headChange !== undefined
+            ? headChangeLabel(run.headChange)
+            : sectionLabel(run.program, run.done + 1)
     run.events.progress?.({ done: run.done, total: run.program.lines.length, label: run.label })
   }
 
@@ -1808,6 +1923,12 @@ function alarmError(code: number, run: ActiveRun): AppError {
     data: { code, line: run.done + 1, text: alarmText(code) },
   })
 }
+
+/** "Head change 1: laser IR 2 W", as the marker says. */
+const headChangeLabel = (c: HeadChange): string =>
+  headChangeLine(c)
+    .replace(/^\(DFYOM HEAD CHANGE/, 'Head change')
+    .slice(0, -1)
 
 function sectionLabel(program: SenderProgram, line: number): string {
   let label = ''

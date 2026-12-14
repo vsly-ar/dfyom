@@ -537,7 +537,10 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     await t.user.click(nav.getByRole('button', { name: 'Connect' }))
     const alert = await nav.findByRole('alert')
     expect(alert).toHaveTextContent('Laser mode on ($32=1)')
-    expect(alert).toHaveTextContent('write $32=0 in Machine settings')
+    expect(alert).toHaveTextContent('until it is in spindle mode')
+    // one notice, not the settings' difference beside it
+    expect(nav.getAllByRole('alert')).toHaveLength(1)
+    expect(nav.getByRole('button', { name: 'Switch to spindle mode' })).toBeEnabled()
     await expectNoAxeViolations(t.container)
   })
 

@@ -104,14 +104,12 @@ export function SettingsWarning({
   /** The library machine to review (manual control); with a plan the Library opens on machines. */
   machineId: string | undefined
 }): React.JSX.Element | null {
-  if (check.matches) return null
+  // laser mode has its own notice (LaserHead.tsx)
+  if (check.matches || check.mode === 'laser') return null
   // DF228: an error title on screen; the sentence is its (i) and the alert's announcement
-  const [title, text] =
-    check.mode === 'laser'
-      ? [m.laserModeShort, m.laserMode]
-      : check.homingEnabled
-        ? [m.mismatchShort, m.mismatch(check.against, check.differences)]
-        : [m.homingOffShort, m.homingOff]
+  const [title, text] = check.homingEnabled
+    ? [m.mismatchShort, m.mismatch(check.against, check.differences)]
+    : [m.homingOffShort, m.homingOff]
   return (
     <div className={styles['settingsWarning']} role="alert">
       <Icon name="warning" />

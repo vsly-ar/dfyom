@@ -333,6 +333,8 @@ export type PreflightCheck =
       readonly airPass?: AirPassView | undefined
       /** DF712: the first tool, when the run waits at it: not known to be in the spindle. */
       readonly waitsForTool?: { readonly n: number; readonly name: string } | undefined
+      /** DF234 LZ3: a file that looks like a laser job, in spindle mode. */
+      readonly laserFile?: true | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
   /** DF694: the start counts on the last run: which piece it is comes first. */
@@ -964,6 +966,8 @@ export interface RunState {
    */
   startFromHere(line: number, points: readonly ResumePoint[]): void
   dismissWait(key: string | undefined): void
+  /** DF234 LZ3: the head-change dialog's answer (`powerOff`: its power check is ticked). */
+  changeHead(powerOff: boolean): Promise<void>
   closeFailure(): void
   /** DF135 C2: records what Run did with the last run's already-cut marks. */
   setCutMarks(state: CutMarksState): void
@@ -1203,6 +1207,7 @@ export type RunStore = StoreApi<RunState> & {
 export function waitKey(status: RunStatus): string | undefined {
   const job = activeJob(status)
   if (job?.phase === 'toolChange' && job.toolChange) return `${job.jobId}:tc:${job.toolChange.n}`
+  if (job?.phase === 'headChange' && job.headChange) return `${job.jobId}:hc:${job.headChange.n}`
   if (job?.phase === 'programPause') return `${job.jobId}:pause:${job.pause ?? 0}`
   return undefined
 }
@@ -2630,6 +2635,7 @@ export function createRunStore(
           outline?: OutlineView
           airPass?: AirPassView
           waitsForTool?: { n: number; name: string }
+          laserFile?: true
         }
         set({
           preflightCheck: {
@@ -2642,6 +2648,7 @@ export function createRunStore(
             outline: value.outline,
             airPass: value.airPass,
             waitsForTool: value.waitsForTool,
+            laserFile: value.laserFile,
           },
           ...(value.program === undefined
             ? {}
@@ -2699,6 +2706,16 @@ export function createRunStore(
             pause: job.pause ?? 0,
             line: job.line,
           })
+      },
+      async changeHead(powerOff) {
+        const job = activeJob(get().status)
+        if (job?.phase !== 'headChange' || job.headChange === undefined) return
+        await call('run.job.headChange', {
+          jobId: job.jobId,
+          n: job.headChange.n,
+          line: job.line,
+          powerOff,
+        })
       },
     }
   })

@@ -95,7 +95,8 @@ export function MachineToolbar(): React.JSX.Element {
   const reopen =
     view.state !== 'action'
       ? undefined
-      : job?.phase === 'toolChange' && waitKey(status) !== undefined
+      : (job?.phase === 'toolChange' || job?.phase === 'headChange') &&
+          waitKey(status) !== undefined
         ? () => store.getState().dismissWait(undefined)
         : setupChange && job === undefined
           ? () => store.getState().setSetupChangeOpen(true)

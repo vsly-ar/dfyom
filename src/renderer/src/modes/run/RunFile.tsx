@@ -17,6 +17,7 @@ import {
   Tooltip,
   TruncatedText,
 } from '../../ui'
+import { LaserFileNotice, LaserPowerRow, laserGate } from './LaserHead'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
 import { SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
@@ -212,13 +213,10 @@ export function FilePreflightDialog({
   const p = runMessages.preflight
   const serial = status.connection.target === 'serial'
   const realGate =
-    serial && settingsCheck !== undefined && !settingsCheck.matches
-      ? settingsCheck.mode === 'laser'
-        ? p.laserMode
-        : p.fileSettingsMismatch
-      : null
+    serial && settingsCheck !== undefined && !settingsCheck.matches ? p.fileSettingsMismatch : null
   const refused = file.prepared.refusalCount > 0 ? m.refusals(file.prepared.refusalCount) : null
-  const machineGate = runGates(status, { planChosen: true }).start ?? realGate ?? refused
+  const machineGate =
+    runGates(status, { planChosen: true }).start ?? laserGate(status) ?? realGate ?? refused
   const checkKey = `file|${file.path}|${status.workZero.join(',')}`
   const canCheck = open && machineGate === null
   // DF129 RC3 (Q170): a file may start at a line too
@@ -319,6 +317,7 @@ export function FilePreflightDialog({
           </div>
         </div>
       ) : null}
+      {current?.state === 'done' && current.laserFile === true && !air ? <LaserFileNotice /> : null}
       <dl className={styles['facts']}>
         <dt>{p.file}</dt>
         <TruncatedText as="dd" full={file.path}>
@@ -335,6 +334,7 @@ export function FilePreflightDialog({
           {status.workZero.map((v) => formatLength(v, units)).join(' · ')}{' '}
           {runMessages.dro.units[units]}
         </dd>
+        <LaserPowerRow status={status} />
         <dt>{p.softLimits}</dt>
         <dd aria-live="polite">
           <SoftLimitResult check={current} units={units} />

@@ -1174,11 +1174,5 @@ describe('spindle stop during a feed hold (hardening DF243)', () => {
     expect(rule(await stopSpindle(h, true))).toBe('notHeld')
   })
 
-  it('refuses in laser mode', async () => {
-    const h = harness()
-    await heldRun(h, { settings: { ...SETTINGS, 32: 1 } })
-    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'hold' }))
-    expect(rule(await stopSpindle(h, true))).toBe('laserMode')
-    expectOk(await h.request({ type: 'jobControl', jobId: 'j1', action: 'stop' }))
-  })
+  // in laser mode: head-switch.test.ts (a hold in a laser stretch)
 })

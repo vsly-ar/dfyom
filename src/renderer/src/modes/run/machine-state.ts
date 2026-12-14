@@ -98,6 +98,7 @@ export function machineView(
     return { state: 'alarm', label: m.state.alarm(s.alarm?.code) }
   if (st.startsWith('Jog')) return { state: 'moving', label: m.state.jogging }
   if (job?.phase === 'toolChange') return { state: 'action', label: m.state.toolChange }
+  if (job?.phase === 'headChange') return { state: 'action', label: m.state.headChange }
   if (job?.phase === 'programPause') return { state: 'hold', label: m.state.paused }
   if (job?.phase === 'stopping') return { state: 'moving', label: m.state.stopping }
   if (st === 'Door:0') return { state: 'hold', label: m.state.doorClosed }

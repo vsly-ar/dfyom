@@ -23,6 +23,7 @@ import {
 } from './machine/electron'
 import { createRunJournalStore, readLaunchRecord } from './persistence/run-journal'
 import { createMachineClient } from './machine/spawn'
+import { createHeadRestoreStore } from './persistence/head-restore'
 import { createSettingsRestoreStore } from './persistence/settings-restore'
 import { openSpindleToolStore } from './persistence/spindle-tool'
 import { createLocalHttpControl, localHttpSetting } from './mcp/http'
@@ -355,6 +356,11 @@ void app.whenReady().then(async () => {
     settingsRestore: createSettingsRestoreStore({
       appData: app.getPath('userData'),
       log: log.child({ scope: 'run.settingsRestore' }),
+    }),
+    // DF234 LZ3: the spindle's $32/$30/$31 while a run has the laser's in the controller
+    headRestore: createHeadRestoreStore({
+      appData: app.getPath('userData'),
+      log: log.child({ scope: 'run.headRestore' }),
     }),
     keepAwake: keepAwake(),
     autoReconnect: () => autoReconnect(),

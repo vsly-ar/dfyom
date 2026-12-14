@@ -179,6 +179,38 @@ describe('job.wait on a run', () => {
     })
   })
 
+  it('returns at a head change, not while the head is being switched (DF234 LZ3)', async () => {
+    const t = setup()
+    const s = t.session
+    t.value((await s.call('project.create', { name: 'A', unitSystem: 'mm' })).result)
+    const { jobId } = t.value((await s.call('run.job.start', { planId: 'pl' })).result) as {
+      jobId: string
+    }
+    const at = (stage: 'switching' | 'confirm') => ({
+      jobId,
+      phase: 'headChange' as const,
+      line: 8,
+      headChange: { n: 1, to: 'laser' as const, line: 8, stage, powerCheck: true, settings: [] },
+    })
+    t.status.job = at('switching')
+    const wait = s.call('job.wait', { jobId, timeoutSeconds: 60 })
+    let done = false
+    void wait.then(() => (done = true))
+    t.timers.advance(WAIT_POLL_MS)
+    await settle()
+    expect(done).toBe(false)
+    t.status.job = at('confirm')
+    t.timers.advance(WAIT_POLL_MS)
+    expect(t.value((await wait).result)).toMatchObject({
+      timedOut: false,
+      waiting: {
+        kind: 'headChange',
+        headChange: { n: 1, to: 'laser' },
+        next: { name: 'run.job.continue', args: { jobId, line: 8 } },
+      },
+    })
+  })
+
   it('returns at the same tool again later in the program (T2, T3, T2)', async () => {
     const t = setup()
     const s = t.session

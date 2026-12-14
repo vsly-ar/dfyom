@@ -107,7 +107,7 @@ export function skipOffer(input: {
   // a re-entry's program may hold one operation; the record still knows the earlier ones
   if (now === undefined || (ops.length < 2 && (own?.operations.length ?? 0) < 2))
     return { kind: 'none' }
-  if (job.phase === 'toolChange' || job.phase === 'programPause')
+  if (job.phase === 'toolChange' || job.phase === 'programPause' || job.phase === 'headChange')
     return { kind: 'disabled', reason: m.waiting }
   if (job.phase !== 'streaming' && job.phase !== 'held') return { kind: 'none' }
   if (now.phase !== 'running') return { kind: 'disabled', reason: m.between }

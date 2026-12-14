@@ -468,6 +468,11 @@ export class GrblEmulator {
     this.advanceTo(this.now + ms)
   }
 
+  /** A setting as its EEPROM has it, whatever the sender heard of it. */
+  setting(n: number): number {
+    return this.settings.get(n)
+  }
+
   /** The work coordinate offset (MPos − WPos, mm) as the reports' `WCO:` give it (DF227 SM3). */
   get workCoordinateOffset(): Vec3 {
     return this.wco

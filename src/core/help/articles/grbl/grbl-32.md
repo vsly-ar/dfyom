@@ -19,7 +19,9 @@ Keep it off. In laser mode a spindle loses its output at every rapid move and ge
 
 ## In DFYOM
 
-DFYOM's programs are for routers. While the controller is in laser mode, DFYOM refuses every run on the real machine, the Spindle panel and the spindle speed overrides are off, and the connection shows **Laser mode on ($32=1)**. The write confirmation warns before you turn it on. The virtual machine plays laser mode as GRBL does.
+DFYOM turns laser mode on only for the laser part of a run and off after it ([[laser-head|Laser head]]). Every run starts with the spindle, so while the controller is in laser mode DFYOM refuses runs, calibration cuts and quick cuts, also in a simulation, and the Spindle panel and the spindle speed overrides are off.
+
+When the connection finds it on, **Laser mode on ($32=1)** shows with two choices. **Switch to spindle mode** writes the machine's spindle values and turns it off, after you confirm. **Keep** leaves it on: you can jog, and DFYOM confirms the output off before every move.
 
 [[grbl-30|$30]] and [[grbl-31|$31]] belong to the laser while `$32` is 1, so DFYOM does not compare them with the spindle's speeds or import them.
 

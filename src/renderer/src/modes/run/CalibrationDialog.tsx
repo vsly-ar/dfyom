@@ -35,6 +35,7 @@ import {
   SegmentedControl,
   Select,
 } from '../../ui'
+import { LaserPowerLine } from './LaserHead'
 import { useMachineJog } from './JogPad'
 import { isConnected, runGates } from './machine-state'
 import { useControllerSettings } from './MachineSettingsGroup'
@@ -477,6 +478,7 @@ function CalibrationOpen({ doc, planId }: { doc: ProjectDoc; planId: string }): 
         onOpenChange={setConfirm}
         title={m.confirm.title}
         description={m.confirm.description}
+        extra={<LaserPowerLine status={status} />}
         confirmLabel={m.confirm.confirm}
         onConfirm={() => void run()}
       />

@@ -8,7 +8,7 @@ A laser head is a laser module mounted beside the spindle, on the same Z carriag
 
 ## In DFYOM
 
-DFYOM keeps the module's data and presets. It does not make laser passes yet, and it refuses real runs while the controller is in [[grbl-32|laser mode]].
+DFYOM keeps the module's data and presets, and Run switches the controller between spindle and laser. It does not make laser passes in a plan yet.
 
 **Add LASER TREE R2** fills in what its maker states: 2 W, 1064 nm, a 0.03 mm spot and a pointer beam. Everything you have to measure stays empty.
 
@@ -17,6 +17,17 @@ DFYOM keeps the module's data and presets. It does not make laser passes yet, an
 A beam over 700 nm is invisible and still blinds, also as a reflection from metal. Wear glasses made for the module's wavelength, shield the machine and never leave it running alone.
 
 Switch the laser's supply off while you mill. On many boards the laser socket carries the spindle's signal, so a powered laser fires as soon as the spindle starts. Switch the supply off before you plug the module in or out.
+
+## In Run
+
+A program can change from the spindle to the laser and back (a head change). At each one the run waits with the output off:
+
+1. Switch the supply of the head that has finished off, and tick **Spindle power off** or **Laser power off**. Without the tick the run does not go on.
+2. Press **Switch to laser** or **Continue with spindle**.
+
+DFYOM writes [[grbl-32|$32]], [[grbl-30|$30]] and [[grbl-31|$31]] for the laser and reads them back before anything fires. It keeps the spindle's values first, and puts them back when the laser is done, after Stop, after an alarm, and at the next connection when the cable or the app failed in between. **Spindle settings not restored** means that this did not work: **Restore** tries again, **Keep** leaves the controller as it is.
+
+Before a spindle run the pre-flight reminds you of **Laser power off**. This line and the ticks are left out only when **Own signal measured** is set on the machine.
 
 ## The module
 
@@ -45,7 +56,7 @@ Standard GRBL 1.1 has one [[pwm|PWM]] output. A second socket labelled "laser" i
 
 About 0 V: the laser has its own signal. Choose **Own signal** and tick **Own signal measured**. A voltage that follows the spindle speed: it is the spindle's signal, so keep **Shared with spindle**.
 
-Choosing **Own signal** alone changes nothing about safety: until you tick that you measured it, DFYOM treats the signal as shared.
+Choosing **Own signal** alone changes nothing about safety: until you tick that you measured it, DFYOM treats the signal as shared and asks for the power checks.
 
 ## Presets
 

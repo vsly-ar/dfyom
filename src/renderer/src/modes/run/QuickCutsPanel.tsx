@@ -42,6 +42,7 @@ import {
   StatusChip,
   Tooltip,
 } from '../../ui'
+import { LaserPowerLine } from './LaserHead'
 import { formatLength, isConnected, runGates, type ReasonTone } from './machine-state'
 import { ReasonChip, useReasons } from './ReasonChip'
 import { contactItem, guardActive } from './run-guard'
@@ -991,6 +992,7 @@ export function QuickCutsPanel(): React.JSX.Element {
         onOpenChange={setConfirm}
         title={m.confirm.title}
         description={m.confirm.description(draft.spindle)}
+        extra={<LaserPowerLine status={status} />}
         confirmLabel={m.confirm.confirm}
         onConfirm={() => void start()}
       />

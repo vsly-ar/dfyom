@@ -33,6 +33,7 @@ export const RUN_ARTICLES = {
   door: { article: 'safety-door' },
   feedHold: { article: 'feed-hold' },
   holdSpindle: { article: 'feed-hold', anchor: 'spindle-off-while-held' },
+  laser: { article: 'laser-head', anchor: 'in-run' },
   overrides: { article: 'overrides' },
   feedOverride: { article: 'overrides', anchor: 'feed' },
   spindleOverride: { article: 'overrides', anchor: 'spindle' },
@@ -256,6 +257,7 @@ export const runMessages = {
     paused: 'Paused by program',
     needsHoming: 'Needs homing',
     toolChange: 'Tool change',
+    headChange: 'Head change',
     setupChange: 'Setup change',
     alarm: (code: number | undefined) =>
       code === undefined ? 'Alarm' : `Alarm ${code}: ${ALARM_NAMES[code] ?? 'unknown'}`,
@@ -725,7 +727,7 @@ export const runMessages = {
       }`,
     homingOff: 'Homing is off on the controller ($22=0): DFYOM runs only on a homed machine.',
     laserMode:
-      'The controller is in laser mode ($32=1). The spindle output drops at every rapid move and can follow the feed, so a spindle would enter the cut slowing or stopped. Runs are refused: write $32=0 in Machine settings.',
+      'The controller is in laser mode ($32=1). The spindle output drops at every rapid move and can follow the feed, so a spindle would enter the cut slowing or stopped. Runs are refused until it is in spindle mode.',
     /** DF228: the warning's titles on screen; `mismatch` and `homingOff` are their (i). */
     mismatchShort: 'Settings differ',
     homingOffShort: 'Homing off ($22=0)',
@@ -2323,6 +2325,7 @@ export const runMessages = {
     /** What the machine does between and inside operations, when no move role says it. */
     phase: {
       toolChange: 'Changing tool',
+      headChange: 'Changing head',
       programPause: 'Paused by program',
       held: 'Held',
       leadIn: 'Lead-in',
@@ -2762,6 +2765,7 @@ export const runMessages = {
       `The marks are cleared in Design. ${plan} keeps its own copy until it is rebuilt in Plan (Settled design, then Rebuild).`,
     settingsMismatch: 'The controller’s settings differ from the plan’s machine (see Connection).',
     laserMode: 'The controller is in laser mode (see Connection).',
+    headRestore: 'The spindle’s settings are not restored after the laser (see Connection).',
     cancel: 'Cancel',
     /** Resume mode (M5, docs/modes/run-machine.md#section-resume-m5). */
     resumeTitle: 'Resume run?',
@@ -3112,6 +3116,51 @@ export const runMessages = {
     later: 'Close (start later)',
     announce: (n: number, name: string) =>
       `Setup ${n - 1} done. Setup change to setup ${n}, ${name}: check the stock and set the work zero.`,
+  },
+
+  /** DF234 LZ3: a laser beside the spindle (docs/modes/run-laser.md). */
+  laser: {
+    laser: 'Laser',
+    spindle: 'spindle',
+    laserNamed: (name: string | undefined) => (name === undefined ? 'laser' : `laser ${name}`),
+    title: (n: number, head: string) => `Head change ${n}: ${head}`,
+    description: 'The run waits with the output off. Continue once the other device has no power.',
+    info: 'About head changes',
+    spindleOff: 'Spindle power off',
+    spindleOffHint:
+      'Switch the spindle’s supply off. Laser and spindle can share one signal, so the spindle would turn while the laser works.',
+    laserOff: 'Laser power off',
+    laserOffHint:
+      'Switch the laser’s supply off; never plug or unplug it under power. Laser and spindle can share one signal, so a powered laser would fire while the spindle runs.',
+    settings: 'the controller settings',
+    writes: 'Writes',
+    writesHint:
+      'Written to the controller and read back before the laser starts. The spindle’s own values are recorded first and go back when the laser is done, also after a stop, an alarm or a lost connection.',
+    restored: 'Back in spindle mode',
+    restoredHint: 'The spindle’s own values are in the controller again, read back.',
+    toLaser: 'Switch to laser',
+    toSpindle: 'Continue with spindle',
+    switching: 'Switching…',
+    waiting: (n: number, head: string) => `Waiting for head change ${n}: ${head}`,
+    announce: (n: number, head: string) => `Head change ${n}: ${head}`,
+    /** Laser mode found at the connection, without a run of ours behind it. */
+    toSpindleMode: 'Switch to spindle mode',
+    toSpindleModeTitle: 'Switch to spindle mode?',
+    toSpindleModeDescription:
+      'Writes the machine’s spindle settings to the controller and reads them back. Switch the laser’s supply off first.',
+    keep: 'Keep',
+    /** The spindle's settings a laser run left (`run.head.restore`). */
+    pending: 'Spindle settings not restored',
+    pendingHint:
+      'A laser run ended and the spindle’s settings were not written back, or were changed since. Runs wait until you restore them or keep the controller’s.',
+    restore: 'Restore',
+    restoredShort: 'Spindle mode restored',
+    restoredAtConnectHint: (lines: readonly string[]) =>
+      `A laser run ended early. The spindle’s settings are back: ${lines.join(', ')}.`,
+    /** A gCode file (`run.job.check` `laserFile`). */
+    file: 'Looks like a laser file',
+    fileHint:
+      'It changes the power inside cuts or uses M4 as laser files do, but the controller is in spindle mode: the spindle would turn at those values.',
   },
 
   pause: {

@@ -18,6 +18,7 @@ import {
   RUN_PHASES,
   HOLD_SOURCES,
   TimeScaleSchema,
+  HeadChangeStatusSchema,
   ToolChangeSchema,
   type ConnectedInfo,
   type JobControlAction,
@@ -160,6 +161,8 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
       phase: z.enum(RUN_PHASES),
       line: z.number().int(),
       toolChange: ToolChangeSchema.exactOptional(),
+      /** DF234 LZ3: in `headChange` (docs/modes/run-laser.md#the-dialog). */
+      headChange: HeadChangeStatusSchema.exactOptional(),
       /** In `programPause`: the pause's number, for `run.job.continue { pause }`. */
       pause: z.number().int().exactOptional(),
       /** ISO time, main's clock. */
@@ -277,6 +280,19 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
       at: z.string().max(40),
     })
     .exactOptional(),
+  /**
+   * DF234 LZ3: the connected machine's laser head; `powerCheck`: the other device's supply must be
+   * off before a run and at a head change (docs/modes/run-laser.md#the-dialog).
+   */
+  laser: z.object({ name: z.string().max(200), powerCheck: z.boolean() }).exactOptional(),
+  /**
+   * DF234 LZ3: the spindle's settings a laser run left to write back and this connection did not
+   * (the write failed, or `$30`/`$31` changed since): no run starts until `run.head.restore`
+   * (docs/modes/run-laser.md#the-restore).
+   */
+  pendingHeadRestore: z
+    .object({ lines: z.array(z.string().max(30)).max(3), at: z.string().max(40) })
+    .exactOptional(),
 })
 export type RunStatus = z.output<typeof RunStatusSchema>
 
@@ -301,6 +317,7 @@ export interface JobListener {
     /** In `held`: who held the run (`machine`: the hold button or the safety door, DF82). */
     heldBy?: (typeof HOLD_SOURCES)[number]
     toolChange?: { n: number; name: string }
+    headChange?: { n: number; to: 'spindle' | 'laser'; name?: string; line: number; end?: true }
     message?: string
   }) => void
 }
@@ -464,7 +481,8 @@ export interface MachineService {
   ): AsyncAppResult<RunningJob>
   /**
    * `continue` names the wait it ends (`toolChange` n or `pause` n, and its program `line`);
-   * `keepTool`: an air pass goes on with the tool in the spindle (`mayKeepTool`).
+   * `keepTool`: an air pass goes on with the tool in the spindle (`mayKeepTool`);
+   * `powerOff`: at a head change, the other device's supply is ticked off (DF234 LZ3).
    */
   controlJob(
     jobId: string,
@@ -472,10 +490,17 @@ export interface MachineService {
     expect?: {
       readonly toolChange?: number
       readonly pause?: number
+      readonly headChange?: number
       readonly line?: number
       readonly keepTool?: boolean
+      readonly powerOff?: boolean
     },
   ): AsyncAppResult<void>
+  /**
+   * DF234 LZ3: the offered `pendingHeadRestore` written back (`restore`), or forgotten with the
+   * controller left as it is (docs/modes/run-laser.md#the-restore). Optional: test fakes.
+   */
+  headRestore?(restore: boolean): AsyncAppResult<void>
   /**
    * Hardening DF226 RO4: the coming stop of run job `jobId` is "Stop and start next": its operation
    * record says `stoppedBy: 'skip'` (docs/modes/run-operations.md#stop-this-operation-and-start-the-next).
