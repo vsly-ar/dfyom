@@ -320,6 +320,9 @@ test('run: a gCode file as an air pass, keeping the tool, then from a line (AP2)
       await expect
         .poll(async () => (await status()).wpos[2], { timeout: 30_000 })
         .toBeCloseTo(20, 2)
+      // at 1×, so the run does not reach the next tool change, whose dialog hides the panel, before
+      // the panel is read (at 10× it did on CI, run 49235298449)
+      await call('run.timeScale.set', { scale: 1 })
     }
     await keep.click()
     await expect(wait).toBeHidden()
@@ -328,6 +331,7 @@ test('run: a gCode file as an air pass, keeping the tool, then from a line (AP2)
         page.getByRole('tabpanel', { name: 'gCode' }).locator('mark').first(),
       ).toHaveText(/^Z/)
       await shots(page, 'file-running')
+      await call('run.timeScale.set', { scale: 10 })
     }
   }
   await expect(complete).toBeVisible({ timeout: 120_000 })
