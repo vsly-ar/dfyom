@@ -44,6 +44,7 @@ interface Case {
   /** Of every operation; null: not entered. */
   readonly stickout?: number | null
   readonly laser?: Partial<LaserDTO> | null
+  readonly holder?: object
   readonly units?: 'mm' | 'in'
   readonly rotation?: number
   readonly zero?: readonly [string, string]
@@ -106,7 +107,13 @@ async function milled(c: Case) {
           ),
         }
   const machine = (await s.run('library.machine.add', {
-    values: libraryInput({ ...m, name: 'Router', programUnits: c.units ?? 'mm', ...laser }),
+    values: libraryInput({
+      ...m,
+      name: 'Router',
+      programUnits: c.units ?? 'mm',
+      ...laser,
+      ...(c.holder === undefined ? {} : { holder: c.holder }),
+    }),
   })) as { id: string }
   const planId = await s.create({ machineLibraryItemId: machine.id })
   for (const setup of s.plan(planId).setups) {
@@ -283,6 +290,38 @@ describe('other moves and setups', () => {
     expect(watch.hit()).toMatchObject({ inside: true, nozzleZ: -3, top: 0, lift: 5 })
   })
 
+  it('an arc counts along its bow, a rising move from its lower end', () => {
+    // 200 × 100, all cut 12 deep but for an island of 4 × 4 around (100, 90)
+    const watch = () => {
+      const grid = new CutGrid(200, 100, 0.5)
+      for (let k = 0; k < grid.h.length; k++) {
+        const x = ((k % grid.nu) + 0.5) * 0.5
+        const y = (Math.floor(k / grid.nu) + 0.5) * 0.5
+        if (Math.abs(x - 100) > 2 || Math.abs(y - 90) > 2) grid.h[k] = -12
+      }
+      const input = { planOperationId: 'op', setup: { rotation: 0 } } as PlanOperationInput
+      const pose = { offset: [0, 0], above: 0, lowest: false, stickoutKnown: true } as const
+      return new ModuleWatch(grid, -20, input, pose)
+    }
+    // a half circle R40 from (60, 40) over (100, 80) to (140, 40): both ends 64 mm from the island
+    const arc = watch()
+    const bow = { kind: 'arc', to: [140, 40, -5], center: [100, 40], cw: true, feed: 100 }
+    arc.see([60, 40, -5], bow as unknown as Move, [140, 40, -5])
+    expect(arc.hit()).toMatchObject({ inside: true, nozzleZ: -5, top: 0, lift: 7 })
+    // the straight way between the same ends is 50 mm off
+    const line = watch()
+    line.see(
+      [60, 40, -5],
+      { kind: 'line', to: [140, 40, -5], feed: 100 } as unknown as Move,
+      [140, 40, -5],
+    )
+    expect(line.hit()).toBeUndefined()
+    // from Z-5 far away up to Z5 over the island: at the move's lowest
+    const rising = watch()
+    rising.see([20, 90, -5], { kind: 'rapid', to: [100, 90, 5] } as unknown as Move, [100, 90, 5])
+    expect(rising.hit()).toMatchObject({ inside: true, nozzleZ: -5, top: 0, lift: 7 })
+  })
+
   it('a drilling cycle at its bottom', async () => {
     const p = await milled({ pockets: [], holes: [[150, 60]] })
     // a through hole in 20 mm: the point below the underside, the nozzle 6 above it
@@ -382,6 +421,22 @@ describe('the module against the workholding', () => {
     expect(await of(block('12', '74'))).toEqual([['moduleClamp', 'error', 9]])
   })
 
+  it('a moved work zero moves neither the module nor the block', async () => {
+    const of = async (x: string) =>
+      rows(
+        (
+          await milled({
+            pockets: [ONE],
+            nozzle: 28,
+            zero: ['30', '-20'],
+            items: [block('12', x)],
+          })
+        ).findings(),
+      )
+    expect(await of('67')).toEqual([])
+    expect(await of('74')).toEqual([['moduleClamp', 'error', 9]])
+  })
+
   it('a rapid at the clearance height counts: only the way between two pockets meets it', async () => {
     // at the pockets the module stays left of X44 and right of X96; the block is between, X65 to
     // X75. The nozzle hangs 14 below the tip and the travel is at Z14 (its top 12 + 2): at Z0
@@ -458,6 +513,14 @@ describe('the module taken off', () => {
     expect(rows(p.findings())).toEqual([['moduleStock', 'error', 4]])
     await p.s.undo()
     expect(p.setups()[0]!.moduleOff).toBe(true)
+  })
+
+  it('a check of the holder alone is not taken for one with the module', async () => {
+    const p = await milled({ pockets: [ONE], holder: { preset: 'er11' } })
+    await p.off(true)
+    expect(p.findings()).toEqual([])
+    await p.off(false)
+    expect(rows(p.findings())).toEqual([['moduleStock', 'error', 4]])
   })
 
   it('a split setup keeps it; a merged one only when all had it', async () => {
