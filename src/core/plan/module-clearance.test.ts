@@ -12,12 +12,12 @@ import type { LaserDTO } from '../library/laser.dto'
 import { len, libraryInput, machineValues } from '../library/library.fixture'
 import { exportPlan, withoutAppVersion } from '../post/plan-export'
 import { createToolpathCache } from '../toolpath/cache'
-import type { Move } from '../toolpath/model'
+import type { Move, Toolpath } from '../toolpath/model'
 import { CutGrid } from '../toolpath/simulate'
 import type { PlanWarning } from './checks'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
 import { laserHead } from './laser-marks.fixture'
-import { modulePose, ModuleWatch } from './module-clearance'
+import { moduleClampHits, modulePose, ModuleWatch } from './module-clearance'
 import { moduleOracle } from './module-clearance.testing'
 import { loadPlan } from './plan'
 import { planSetup } from './plan.fixture'
@@ -419,6 +419,29 @@ describe('the module against the workholding', () => {
     expect(await of(block('12', '67'))).toEqual([])
     expect(await of(block('12', '72'))).toEqual([['moduleClamp', 'warning', 9]])
     expect(await of(block('12', '74'))).toEqual([['moduleClamp', 'error', 9]])
+  })
+
+  it('an arc meets a block its ends are far from; just past its bow it does not', () => {
+    // R40 from (60, 40) over (100, 80) to (140, 40); the module's edge comes to Y100, close to Y102
+    const bow = { kind: 'arc', to: [140, 40, -5], center: [100, 40], cw: true, feed: 100 }
+    const moves = [{ kind: 'rapid', to: [60, 40, -5] }, bow]
+    const of = (y: number) => {
+      const footprint = { kind: 'circle', center: [100, y + 1], radius: 1 } as const
+      const [hit] = moduleClampHits(
+        [
+          {
+            input: { planOperationId: 'op', setup: {} } as PlanOperationInput,
+            toolpath: { passes: [{ kind: 'rough', moves }] } as unknown as Toolpath,
+            pose: { offset: [0, 0], above: 0, lowest: false, stickoutKnown: true },
+          },
+        ],
+        [{ itemId: 'post', footprint, zMin: 0, zMax: 5 }],
+      )
+      return hit === undefined ? undefined : [hit.inside, hit.lift]
+    }
+    expect(of(99.5)).toEqual([true, 12])
+    expect(of(101.5)).toEqual([false, 12])
+    expect(of(102.5)).toBeUndefined()
   })
 
   it('a moved work zero moves neither the module nor the block', async () => {

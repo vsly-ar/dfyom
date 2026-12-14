@@ -276,6 +276,15 @@ const movesOf = (input: PlanOperationInput, toolpath: Toolpath) =>
     moves: toolpath.passes.flatMap((p) => p.moves),
   })
 
+/** A footprint's bounds widened by `r`: x0, y0, x1, y1. */
+function boxOf(f: Prism['footprint'], r: number): readonly [number, number, number, number] {
+  const pts = f.kind === 'circle' ? [f.center] : f.points
+  const by = r + (f.kind === 'circle' ? f.radius : 0)
+  const xs = pts.map((p) => p[0])
+  const ys = pts.map((p) => p[1])
+  return [Math.min(...xs) - by, Math.min(...ys) - by, Math.max(...xs) + by, Math.max(...ys) + by]
+}
+
 /** What the module meets of the workholding: per operation the items, the worst one first. */
 export interface ModuleClampHit extends ModuleHit {
   readonly itemIds: readonly string[]
@@ -290,6 +299,7 @@ export function moduleClampHits(
   prisms: readonly Prism[],
 ): ModuleClampHit[] {
   const highest = Math.max(Number.NEGATIVE_INFINITY, ...prisms.map((p) => p.zMax))
+  const boxes = prisms.map((p) => boxOf(p.footprint, RADIUS + MARGIN))
   const out: ModuleClampHit[] = []
   let pos: Vec3 | undefined
   for (const { input, toolpath, pose } of entries) {
@@ -307,11 +317,21 @@ export function moduleClampHits(
       pos = m.to
       const nozzleZ = Math.min(start[2], m.to[2]) + pose.above
       if (highest + MARGIN <= nozzleZ) continue
+      // the module's way: a line's ends, an arc's whole circle
+      const arc = m.kind === 'arc' ? m.center : undefined
+      const r = arc === undefined ? 0 : Math.hypot(start[0] - arc[0], start[1] - arc[1])
+      const loX = (arc === undefined ? Math.min(start[0], m.to[0]) : arc[0] - r) + dx
+      const hiX = (arc === undefined ? Math.max(start[0], m.to[0]) : arc[0] + r) + dx
+      const loY = (arc === undefined ? Math.min(start[1], m.to[1]) : arc[1] - r) + dy
+      const hiY = (arc === undefined ? Math.max(start[1], m.to[1]) : arc[1] + r) + dy
       let segs: { a: Vec2; b: Vec2; slack: number }[] | undefined
-      for (const p of prisms) {
+      for (const [i, p] of prisms.entries()) {
         const w = worst.get(p.itemId)!
         const rise = p.zMax - nozzleZ
         if (rise <= w.near && rise <= w.inside) continue
+        // the exact distance only where the bounds meet: most moves are far from every item
+        const [x0, y0, x1, y1] = boxes[i]!
+        if (hiX < x0 || loX > x1 || hiY < y0 || loY > y1) continue
         segs ??= moveSegments(start, m).map((s) => ({
           a: [s.a[0] + dx, s.a[1] + dy],
           b: [s.b[0] + dx, s.b[1] + dy],

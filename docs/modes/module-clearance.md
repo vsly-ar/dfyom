@@ -51,4 +51,4 @@ Whether the module is mounted is a fact only the operator knows. It is stated pe
 
 ## Speed
 
-The truth is swept once for the holder and the module. A coarse map of the highest material decides most moves; only a move that could be worse than the worst so far is read cell by cell. When no part of the holder comes below the stock's top, the module alone is checked, with 0.5 mm cells instead of the holder's, well inside the 2 mm that are kept. Measured by `npm run perf` (`module-clearance.perf.ts`).
+The clamps are read exactly only where a move's bounds meet an item's. The truth is swept once for the holder and the module. A coarse map of the highest material decides most moves; only a move that could be worse than the worst so far is read cell by cell. When no part of the holder comes below the stock's top, the module alone is checked, with 0.5 mm cells instead of the holder's, well inside the 2 mm that are kept. Measured by `npm run perf` (`module-clearance.perf.ts`).
