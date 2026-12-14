@@ -225,7 +225,7 @@ describe('the split files (DF792)', () => {
 
   it('a module taken off for the milling (DF832) is mounted again before the laser', async () => {
     const OFF = '(Take the laser module off before milling)'
-    const ON = 'Laser supply off: mount the module, check focus, keep Z0'
+    const ON = 'Supply off, mount laser, check focus, keep Z0'
     for (const toolOut of ['off', 'on']) {
       const p = await work()
       await p.passes('line1', { type: 'laserLine', params: { toolOut } })
@@ -234,6 +234,7 @@ describe('the split files (DF792)', () => {
       const { lines, split } = expectOk(await exportOf(p, { split: true }))
       const at = (f: (l: string) => boolean) => lines.findIndex(f)
       expect(lines).toContain(OFF)
+      expect(lines.filter((l) => l.startsWith('M0') && l.endsWith(ON))).toHaveLength(1)
       // the stop: after the last cut and the stop for the tool, before the head change, up first
       const stop = at((l) => l.startsWith('M0') && l.includes(ON))
       const head = at((l) => l.startsWith('(DFYOM HEAD CHANGE 1'))

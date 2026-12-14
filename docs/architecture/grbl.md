@@ -119,7 +119,7 @@ M5
 - **`S`** = round(power × `maxS`), refused outside `minS..maxS`.
 - **After each marker** every mode and position is stated again, Z before X and Y: the sender may have moved the machine in between. Around both changes and to the program's end Z stays at or above the travel height of the marks.
 - **Manual spindle:** stopped by hand (`M0`) before the marker. **`toolOut`:** up to the [tool-change position](#tool-change-position-hardening-df169) and `M0 ;Take the tool out for the laser, do not touch Z0`.
-- **Module taken off for the milling** ([module-clearance.md](../modes/module-clearance.md#module-taken-off)): the header says `Take the laser module off before milling`, and after the stop above, before the marker, the program stops with `M0 ;Laser supply off: mount the module, check focus, keep Z0` (no hot plugging: the R2 allows none).
+- **Module taken off for the milling** ([module-clearance.md](../modes/module-clearance.md#module-taken-off)): the header says `Take the laser module off before milling`, and after the stop above, before the marker, the program stops with `M0 ;Supply off, mount laser, check focus, keep Z0` (no hot plugging: the R2 allows none).
 - **Offset:** in the coordinates. No `G55` and no `G10`.
 - **Surface maps** leave the laser's part as it is; a program with laser marks has **no air pass** (`run.airPass`, rule `airPassHead`) and does not **start at a mark** (`plan.check`, rule `laserStart`): the cut before it gives Z0.
 - **Without laser marks** the output is unchanged, byte for byte.

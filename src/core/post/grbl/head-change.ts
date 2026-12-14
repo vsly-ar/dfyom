@@ -14,7 +14,7 @@ export const TOOL_OUT_TEXT = 'Take the tool out for the laser, do not touch Z0'
 
 /** DF832, a module taken off for the milling: the header's line and the stop before the laser. */
 export const MODULE_OFF_TEXT = 'Take the laser module off before milling'
-export const MODULE_ON_TEXT = 'Laser supply off: mount the module, check focus, keep Z0'
+export const MODULE_ON_TEXT = 'Supply off, mount laser, check focus, keep Z0'
 
 export interface HeadChange {
   /** 1-based, counted through the program. */
