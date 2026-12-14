@@ -205,6 +205,29 @@ describe('what a laser pass draws (DF234 LZ6)', () => {
     expect(Math.max(...ys)).toBeLessThan(42.3 + 1e-3)
   })
 
+  it('a fill of an area over the stock’s edge stops at the edge', async () => {
+    const p = await laserWorkPlan({
+      design: (s) =>
+        s.run('design.pocket.add', {
+          partId: s.partId,
+          on: 'facing1.floor',
+          shape: {
+            kind: 'rectangle',
+            center: ['0', '30'],
+            length: '10',
+            width: '10',
+            cornerRadius: '3.5',
+          },
+          depth: '1',
+        }),
+    })
+    await p.passes('pocket2', FILL)
+    const [w] = works(p)
+    const xs = w!.strokes.flat().map((q) => q[0])
+    expect(Math.min(...xs)).toBeCloseTo(0, 6)
+    expect(Math.max(...xs)).toBeCloseTo(4.95, 2)
+  })
+
   it('a preset gives interval and angle, an entered one wins', async () => {
     const p = await laserWorkPlan({
       laser: {
@@ -274,7 +297,18 @@ describe('what a laser pass refuses (DF234 LZ6)', () => {
       type: 'laserFill',
       params: { laserPreset: 'Marks', lineInterval: '0.0005' },
     })
+    // counted before the lines are made: these would not fit in memory
+    await refused('tooDense', {}, 'pocket1', {
+      type: 'laserFill',
+      params: { laserPreset: 'Marks', lineInterval: '0.0000001' },
+    })
     expect(performance.now() - started).toBeLessThan(10_000)
+  })
+
+  it('laserInterval, laserOverscan: an interval of 0, an overscan below 0', async () => {
+    const fill = (params: object) => ({ ...FILL, params: { ...FILL.params, ...params } })
+    await refused('laserInterval', {}, 'pocket1', fill({ lineInterval: '0' }))
+    await refused('laserOverscan', {}, 'pocket1', fill({ overscan: '-1' }))
   })
 
   it('toolInTheWay, and taking the tool out clears it', async () => {
