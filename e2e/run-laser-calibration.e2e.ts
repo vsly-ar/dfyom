@@ -158,6 +158,30 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
     expect((await status()).laserMode).not.toBe(true)
   }
 
+  /**
+   * Clicks a laser step and waits for its end. The lock of `ready` is recorded as it happens, not
+   * polled for: a click takes 3 s on a slow machine, and the move is over by then (DF816).
+   */
+  const watched = async (name: string, ready: Locator): Promise<void> => {
+    await call(page, 'run.timeScale.set', { scale: 1 })
+    const lock = await ready.evaluateHandle((button) => {
+      const seen = { locked: false }
+      const { MutationObserver: Observer } = globalThis as unknown as {
+        MutationObserver: new (changed: () => void) => {
+          observe(node: unknown, options: { attributes: boolean; attributeFilter: string[] }): void
+        }
+      }
+      new Observer(() => {
+        if (button.hasAttribute('disabled')) seen.locked = true
+      }).observe(button, { attributes: true, attributeFilter: ['disabled'] })
+      return seen
+    })
+    await toLaser.getByRole('button', { name, exact: true }).click()
+    await expect.poll(() => lock.evaluate((seen) => seen.locked)).toBe(true)
+    await call(page, 'run.timeScale.set', { scale: 10 })
+    await expect(ready).toBeEnabled({ timeout: 60_000 })
+  }
+
   // Offset: the tip on a mark at X30 Y30; the beam stands 45 mm left of the spindle and 2 mm behind
   await goTo([30, 30, 0])
   await open('Offset')
@@ -167,9 +191,7 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
   await expect(finishOffset).toBeEnabled({ timeout: 60_000 })
   await goTo([75, 28, 15])
   await fill(toLaser, { 'Power (%)': '40', 'Speed (mm/min)': '300' })
-  await toLaser.getByRole('button', { name: 'Test fire' }).click()
-  await expect(toLaser.getByRole('button', { name: 'Firing…' })).toBeVisible()
-  await expect(finishOffset).toBeEnabled({ timeout: 60_000 })
+  await watched('Test fire', finishOffset)
   await toLaser.getByRole('button', { name: 'Beam on mark' }).click()
   await toLaser.getByRole('button', { name: 'In focus' }).click()
   await expect(toLaser.locator('[data-reading="xy"]')).toContainText('X 45.000')
@@ -220,12 +242,11 @@ test('DF234 LZ5: laser calibration: offset, focus lines, material grid, preset @
   await expect(dialog.locator('[data-problem]')).toHaveCount(0)
   await capture(page, 'grid-form')
   await begin()
-  await toLaser.getByRole('button', { name: 'Frame' }).click({ timeout: 60_000 })
-  await expect(toLaser.getByRole('button', { name: 'Start laser' })).toBeEnabled({
-    timeout: 60_000,
-  })
+  const startLaser = toLaser.getByRole('button', { name: 'Start laser' })
+  await expect(startLaser).toBeEnabled({ timeout: 60_000 })
+  await watched('Frame', startLaser)
   await capture(page, 'grid-steps')
-  await toLaser.getByRole('button', { name: 'Start laser' }).click()
+  await startLaser.click()
   // 25 squares of 167 lines each
   await call(page, 'run.timeScale.set', { scale: 100 })
   await finish()
