@@ -519,14 +519,15 @@ export const ShapeDtoSchema = z
             s.pattern === undefined &&
             s.engraving === undefined &&
             SHAPE_ID_PATTERN.test(s.id)
-          : // items: a hex recess's hexagon (DF180), a layer joint's offset loops (DF185, IM10)
+          : // items: a hex recess's hexagon (DF180), an edge break's corner wedge (EB3c, DF810), a
+            // layer joint's offset loops (DF185, IM10)
             OWNED_WITH_ITEMS.some((suffix) => s.id === `${s.owner}${suffix}`)
             ? s.items.length > 0 && s.pattern === undefined && s.engraving === undefined
             : s.items.length === 0 &&
               (s.pattern !== undefined
                 ? s.engraving === undefined && foldedId(s.id, s.owner, 'cells')
                 : s.engraving !== undefined && foldedId(s.id, s.owner, 'lines')),
-    'a named shape has items; an owned shape has no items and a pattern (<owner>_cells) or an engraving (<owner>_lines) or a text (<owner>_glyphs), or items (a hex recess, <owner>_hex; a layer joint, <owner>_outerStep, _innerStep, _groove)',
+    'a named shape has items; an owned shape has no items and a pattern (<owner>_cells) or an engraving (<owner>_lines) or a text (<owner>_glyphs), or items (a hex recess, <owner>_hex; an edge break corner, <owner>_corner; a layer joint, <owner>_outerStep, _innerStep, _groove)',
   )
 
 /** `<owner>_cells` (`_lines`), or (DF274 Fold) a plane's portion `<owner>_<plane>Cells` (`Lines`). */
@@ -537,7 +538,7 @@ function foldedId(id: string, owner: string, kind: 'cells' | 'lines'): boolean {
 }
 
 /** Owned shapes made of items (the rest hold a pattern or an engraving). */
-const OWNED_WITH_ITEMS = ['_hex', '_outerStep', '_innerStep', '_groove'] as const
+const OWNED_WITH_ITEMS = ['_hex', '_corner', '_outerStep', '_innerStep', '_groove'] as const
 export interface ShapeDTO {
   id: string
   name: string
