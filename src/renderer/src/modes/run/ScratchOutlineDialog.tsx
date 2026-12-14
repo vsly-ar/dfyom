@@ -85,6 +85,7 @@ import { useJogControls, useMachineJog } from './JogPad'
 import { useMoveGuard } from './MoveGuardFinding'
 import { traceGate } from './OutlineTraceDialog'
 import { formatLength, isConnected, runGates, withMinus } from './machine-state'
+import { holdsCopy } from '../../../../core/run/spindle-tool'
 import { setupChangeTools, setupClearance, setupPlacement, setupStock } from './plan-info'
 import { Fact } from './QuickCutsPanel'
 import { surfaceRange as mapRange } from './SurfaceHeatMap'
@@ -367,16 +368,20 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   // default (SOQ5, the offset depends on the Ø)
   // SO5: at a setup change to this setup, the last tool of the setup before (DF208)
   const changing = wh !== undefined && setupChange === wh.setup.id
-  const spindleTool = useMemo(() => {
+  const spindleToolId = useMemo(() => {
     if (wh === undefined) return undefined
-    const key = changing
+    return changing
       ? setupChangeTools(wh.plan.dto, wh.setup.id).inSpindle?.id
       : [...wh.plan.tools].find(([, t]) => t === wh.tool?.tool)?.[0]
+  }, [wh, changing])
+  const spindleTool = useMemo(() => {
+    if (wh === undefined) return undefined
+    const key = spindleToolId
     const t = key === undefined ? undefined : wh.plan.tools.get(key)
     if (t === undefined) return undefined
     const libraryId = wh.plan.dto.snapshots.find((s) => s.id === key)?.libraryItemId
     return planScratchTool(t, libraryId)
-  }, [wh, changing])
+  }, [wh, spindleToolId])
   const tools = useMemo(
     () => [...(spindleTool === undefined ? [] : [spindleTool]), ...library],
     [spindleTool, library],
@@ -384,6 +389,13 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
   const [toolId, setToolId] = useState<string>(() => (spindleTool === undefined ? '' : SPINDLE))
   const [diaText, setDiaText] = useState('')
   const chosen = tools.find((t) => t.id === toolId)
+  // DF712: scratched with the tool main knows is in: it still knows it afterwards
+  const copy = wh?.plan.dto.snapshots.find((s) => s.id === spindleToolId)
+  const known = status.toolInSpindle
+  const heldKey =
+    toolId === SPINDLE && copy !== undefined && known !== undefined && holdsCopy(known, copy)
+      ? known.tool?.key
+      : undefined
   const typedD = toolId === OTHER ? parseGoToField(diaText, units) : undefined
   const tool: QuickCutTool | undefined =
     chosen?.tool ?? (typedD !== undefined && typedD > 0 ? { diameter: typedD } : undefined)
@@ -712,7 +724,10 @@ function ScratchOpen({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elemen
     setError(undefined)
     setEnded(undefined)
     setTrace(undefined)
-    const r = await bridge.call('run.quickCut.start', args)
+    const r = await bridge.call('run.quickCut.start', {
+      ...args,
+      ...(heldKey === undefined ? {} : { toolKey: heldKey }),
+    })
     if (!r.ok) {
       setError(r.error)
       return

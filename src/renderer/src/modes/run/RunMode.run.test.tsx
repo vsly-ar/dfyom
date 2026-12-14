@@ -1096,6 +1096,44 @@ describe('Run mode', () => {
     })
   })
 
+  // DF712: docs/modes/run.md#the-tool-in-the-spindle-hardening-df712
+  it.each([
+    ['main does not know the tool in the spindle', { toolInSpindle: {} }, undefined, 'Unknown'],
+    ['the check waits at it (another stickout)', {}, { n: 1, name: 'Flat 6' }, 'Flat 6'],
+  ])(
+    'the same tool in both setups, but %s: starts at tool change 1',
+    async (_name, status, waitsForTool, shown) => {
+      const t = await renderRun({ bottom: true })
+      noPlanErrors(t)
+      const [bottom, top] = t.plan().setups
+      await connectAndHome(t)
+      t.machine.outcome = {
+        ok: true,
+        value: {
+          lines: 20,
+          seconds: 60,
+          elapsedSeconds: 65,
+          toolChanges: 0,
+          pauses: 0,
+          warnings: [],
+          setupId: bottom!.id,
+          next: { setupId: top!.id, name: 'Top', direction: '+z', rotation: 0 },
+        },
+      }
+      if (waitsForTool !== undefined) t.machine.waitsForTool = waitsForTool
+      t.machine.push({ state: 'Run', ...t.machine.job('streaming') })
+      t.machine.push({ state: 'Idle', ...status, ...t.machine.job('done') })
+      const prompt = await screen.findByRole('dialog', { name: 'Setup change: setup 2, Top' })
+      expect(prompt.querySelector('[data-spindle-tool]')).toHaveTextContent(shown)
+      const start = await within(prompt).findByRole('button', {
+        name: 'Start setup 2 at tool change 1',
+      })
+      await waitFor(() => expect(start).toBeEnabled())
+      await t.user.click(start)
+      expect(t.callsOf('run.job.start').at(-1)).toMatchObject({ toolChangeFirst: true })
+    },
+  )
+
   it('the Setup change badge opens the closed prompt again, in Run mode (DF210)', async () => {
     const t = await renderRun({ bottom: true })
     const [bottom, top] = t.plan().setups

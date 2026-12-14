@@ -6,6 +6,8 @@ aliases: M0, M6, tool change position
 
 On most hobby routers you change bits by hand. DFYOM's program stops with `M0` at each tool change; you swap the bit, re-zero Z (with the [[touch-plate|touch plate]] or a [[tool-setter|tool setter]]) and continue.
 
+**The first tool:** DFYOM remembers the last tool you confirmed with **Continue**, also after a restart. When a run starts with another tool, or DFYOM does not know which one is in, the run stops for it before it cuts. A file, a quick cut or a stopped tool change makes it not known.
+
 ## Tool-change position
 
 Before the stop, the spindle goes to the tool-change position, given in [[machine-coordinates|machine coordinates]] (`G53`), so it is the same place whatever the work zero.

@@ -33,6 +33,7 @@ import type { WorkAreaSetting } from './work-area'
 import type { RunOperation } from './operations'
 import type { OperationFeature } from './places'
 import { OperationRecordSchema, type StartCuts } from './operation-record'
+import { ToolInSpindleSchema } from './spindle-tool'
 
 export const CONNECTION_STATES = ['closed', 'connecting', 'open'] as const
 
@@ -222,10 +223,12 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
     })
     .exactOptional(),
   /**
-   * An air pass waited at a tool change: the spindle and G54 Z are a later tool's, so the next plan
-   * run waits at its first tool, until a cut started (docs/modes/run-air-pass.md#no-trace).
+   * Hardening DF712: what the spindle of the open connection's machine holds, as the operator last
+   * confirmed it; `{}` = not known. A plan run whose first tool it is not waits at that tool. Absent
+   * with no connection and on a virtual machine that has run nothing
+   * (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712).
    */
-  toolFromAirPass: z.literal(true).exactOptional(),
+  toolInSpindle: ToolInSpindleSchema.exactOptional(),
   /** The run that ended last; kept until the next run starts, across connections (M5). */
   lastRun: LastRunSchema.exactOptional(),
   /**

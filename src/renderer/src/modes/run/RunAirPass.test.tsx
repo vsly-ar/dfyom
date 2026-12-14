@@ -82,6 +82,19 @@ describe('Cut or Air pass in the pre-flight', () => {
     expect(t.callsOf('run.job.start')[0]).not.toHaveProperty('airPass')
   })
 
+  it('DF712: says that the run waits for its first tool when it is not known to be in', async () => {
+    const t = await renderRun()
+    await connectAndHome(t)
+    const d = await preflightOf(t)
+    await waitFor(() => expect(button(d, 'Start simulation')).toBeEnabled())
+    expect(d.querySelector('[data-preflight-waits-tool]')).toBeNull()
+    await t.user.keyboard('{Escape}')
+    t.machine.waitsForTool = { n: 1, name: 'Flat 6' }
+    const again = await preflightOf(t)
+    expect(await within(again).findByText('Waits for the first tool')).toBeVisible()
+    await expectNoAxeViolations()
+  })
+
   it('the check of a cut never lets an air pass start, nor the reverse', async () => {
     const t = await renderRun()
     await connectAndHome(t)

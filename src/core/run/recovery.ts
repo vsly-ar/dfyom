@@ -716,7 +716,10 @@ function shiftLineMap(
     const wait: ProgramToolChange[] = []
     leadIn.forEach((text, i) => {
       const m = markerOf(text, leadIn[i + 1])
-      if (m !== undefined) wait.push({ line: i + 1, ...m })
+      if (m === undefined) return
+      // DF712: the lead-in's tool is the one of the last change before the line
+      const key = program.toolChanges?.findLast((c) => c.line <= from && c.n === m.n)?.key
+      wait.push({ line: i + 1, ...m, ...(key === undefined ? {} : { key }) })
     })
     out.toolChanges = [
       ...wait,

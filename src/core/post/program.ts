@@ -20,6 +20,8 @@ import { expandDrill, PECK_CLEARANCE } from '../toolpath/stats'
 /** The tool snapshot as the header, tool-change marker and pause message show it. */
 export interface ProgramTool {
   readonly name: string
+  /** DF712: the tool's identity for Run's "tool in the spindle" (`spindleToolKey`); not written. */
+  readonly key?: string
   /** mm */
   readonly diameter: number
   /** For the tool-change message's type word (grbl.md#pause-messages-hardening-df63). */

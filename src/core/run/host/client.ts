@@ -53,6 +53,17 @@ import type { BuildInfo, BuildOptions } from '../grbl/status'
 import { reconcileStep, type AlignmentStep } from '../alignment'
 import { RunRecorder, type RunJournal, type RunJournalPort, type UsbIdentity } from '../journal'
 import { keepSetter, keptOffered, type KeptSetter } from '../tool-setter'
+import {
+  holdsTool,
+  SPINDLE_RECORD_FORMAT,
+  spindleMachine,
+  toolOn,
+  type SpindleMachine,
+  type SpindleRecord,
+  type SpindleTool,
+  type SpindleToolPort,
+  type ToolInSpindle,
+} from '../spindle-tool'
 import { interruptionOf, type InterruptionReason } from '../interruption'
 import type { LaunchRecord } from '../launch'
 import { carriedFinished, finishedOperations } from '../cut-marks'
@@ -169,6 +180,12 @@ export interface MachineClientOptions {
    */
   readonly settingsRestore?: SettingsRestorePort
   /**
+   * DF712: keeps which tool a real machine's spindle holds across restarts; absent (headless,
+   * tests): in memory only, not known at first
+   * (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712).
+   */
+  readonly spindleTool?: SpindleToolPort
+  /**
    * DF227 SM4b: the simulated stock's quality preset a new simulation lays (the app setting
    * `simQuality`, docs/modes/run-simulation.md#implementation-sm4b); absent: Balanced.
    */
@@ -228,6 +245,10 @@ interface Job {
   done: number
   /** Waiting at a tool change (last phase). */
   atToolChange: boolean
+  /** DF712: the program's tool changes with their tools' identities. */
+  readonly tools: NonNullable<SenderProgram['toolChanges']>
+  /** DF712: waiting at a tool change: the tool it asks for; `{}` = it has no identity. */
+  asked?: { readonly tool?: SpindleTool }
   /** The program's modal F (mm/min) and S (rpm, 0 = off) after each line (DF85). */
   readonly rates: ReturnType<typeof programmedRates>
   /** DF84: the program's planner blocks, traced in slices after the start. */
@@ -439,8 +460,11 @@ export class MachineClient implements MachineService {
    * setup program or file starts (docs/modes/run-operations.md#the-run-record-across-jobs).
    */
   private opRecord: OperationRecord | undefined
-  /** An air pass waited at a tool change and no cut started since (`status.toolFromAirPass`). */
-  private toolFromAirPass = false
+  /**
+   * Hardening DF712: the tool in the spindle of the real machine (kept on disk) and of the virtual
+   * one (this session's), apart (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712).
+   */
+  private readonly spindles: { [K in TargetKind]: SpindleRecord | undefined }
   /** An air pass ran after the last recorded run (its power loss is not that run's). */
   private airPassSince = false
   /** DF84: planner blocks when empty: the largest `Bf` free count seen on this connection. */
@@ -473,6 +497,7 @@ export class MachineClient implements MachineService {
   constructor(private readonly opts: MachineClientOptions) {
     this.log = (opts.log ?? noopLogger).child({ scope: 'run.client' })
     this.now = opts.now ?? (() => Date.now())
+    this.spindles = { serial: opts.spindleTool?.initial, virtual: undefined }
     this.reconnectTimers = opts.reconnect?.timers ?? systemTimerHost
   }
 
@@ -511,7 +536,6 @@ export class MachineClient implements MachineService {
     const last = {
       ...(this.lastRun === undefined ? {} : { lastRun: { ...this.lastRun } }),
       ...(this.opRecord === undefined ? {} : { operationRecord: this.opRecord }),
-      ...(this.toolFromAirPass ? { toolFromAirPass: true as const } : {}),
     }
     const reconnect = this.reconnectStatus()
     if (conn === undefined || h === undefined) {
@@ -558,6 +582,7 @@ export class MachineClient implements MachineService {
           }),
       ...last,
       ...(this.step === undefined ? {} : { alignment: structuredClone(this.step) }),
+      ...this.inSpindle(),
       ...this.keptOffer(conn.machineKey, h),
       ...(this.restoreOffer === undefined
         ? {}
@@ -569,6 +594,85 @@ export class MachineClient implements MachineService {
             },
           }),
     }
+  }
+
+  /** DF712: the open connection's machine, as the spindle record names it. */
+  private spindleOwner(): { target: TargetKind; machine: SpindleMachine } | undefined {
+    const c = this.conn
+    if (c?.state !== 'open' || c.target === undefined) return undefined
+    return { target: c.target, machine: spindleMachine(c) }
+  }
+
+  /**
+   * DF712: what its spindle holds (status field). A real machine's is always said, not known
+   * included; a virtual machine that has run nothing has the run's first tool in.
+   */
+  private inSpindle(): { toolInSpindle?: ToolInSpindle } {
+    const o = this.spindleOwner()
+    if (o === undefined) return {}
+    const record = this.spindles[o.target]
+    if (o.target === 'virtual' && record?.machine.id !== o.machine.id) return {}
+    return { toolInSpindle: toolOn(record, o.machine) }
+  }
+
+  /** DF712: the spindle now holds `tool` (undefined: not known); a real machine's goes to disk. */
+  private setSpindle(tool: SpindleTool | undefined): void {
+    const o = this.spindleOwner()
+    if (o === undefined) return
+    const record: SpindleRecord = {
+      format: SPINDLE_RECORD_FORMAT,
+      machine: o.machine,
+      ...(tool === undefined ? {} : { tool }),
+      at: new Date(this.now()).toISOString(),
+    }
+    this.spindles[o.target] = record
+    if (o.target === 'serial') this.opts.spindleTool?.save(record)
+  }
+
+  /**
+   * DF712: before a program starts. One whose first tool does not wait runs with it in the spindle
+   * (the start checked it); one without a tool change (a file, a quick cut) runs with a tool DFYOM
+   * cannot tell, unless it names the one known to be in. A simulated spindle changes only at a
+   * tool change.
+   */
+  private spindleAtStart(program: SenderProgram): void {
+    const now = this.inSpindle().toolInSpindle
+    const first = program.toolChanges?.[0]
+    if (first?.pauses === true) return
+    if (first !== undefined) {
+      if (now !== undefined && holdsTool(now, first.key)) return
+      const known = now === undefined && first.key !== undefined
+      this.setSpindle(known ? { key: first.key, name: first.name } : undefined)
+      return
+    }
+    if (this.conn?.target !== 'serial' || now?.tool === undefined) return
+    if (program.toolKey === undefined || now.tool.key !== program.toolKey)
+      this.setSpindle(undefined)
+  }
+
+  /**
+   * DF712: a wait at a tool change: from its start on the old tool may be out, and only Continue
+   * says the asked one is in. A wait that ends any other way leaves it not known.
+   */
+  private spindleAtPhase(
+    job: Job,
+    phase: string,
+    toolChange: { readonly n: number; readonly name: string } | undefined,
+  ): void {
+    if (phase === 'toolChange') {
+      // a tool number names one tool; its runs may differ in stickout, then nothing is claimed
+      const keys = new Set(job.tools.filter((t) => t.n === toolChange?.n).map((t) => t.key))
+      const [key] = keys
+      job.asked =
+        toolChange !== undefined && keys.size === 1 && key !== undefined
+          ? { tool: { key, name: toolChange.name } }
+          : {}
+      this.setSpindle(undefined)
+      return
+    }
+    const { asked } = job
+    delete job.asked
+    if (asked?.tool !== undefined && phase === 'streaming') this.setSpindle(asked.tool)
   }
 
   /** DF172 TS3: the kept setter reference, when offered on this connection (status field). */
@@ -1618,6 +1722,7 @@ export class MachineClient implements MachineService {
       about,
       done: 0,
       atToolChange: false,
+      tools: program.toolChanges ?? [],
       rates: programmedRates(program.lines),
       tracer: new ProgramTracer(program.lines, {
         arcTolerance: this.conn.settings?.['12'] ?? DEFAULT_ARC_TOLERANCE,
@@ -1703,6 +1808,9 @@ export class MachineClient implements MachineService {
       this.record?.recorder.setToolSetter(
         this.keptSetter?.machineKey === this.conn.machineKey ? this.keptSetter.kept : undefined,
       )
+    // DF712: recorded before anything moves (back if the host refuses the start)
+    const beforeSpindle = this.spindles[this.conn.target]
+    this.spindleAtStart(program)
     const r = await this.request({
       type: 'jobStart',
       requestId: '',
@@ -1717,6 +1825,11 @@ export class MachineClient implements MachineService {
     this.release(jobId)
     if (r.isErr()) {
       if (this.job === job) this.job = undefined
+      const t = serial ? 'serial' : 'virtual'
+      if (this.spindles[t] !== beforeSpindle) {
+        this.spindles[t] = beforeSpindle
+        if (serial && beforeSpindle !== undefined) this.opts.spindleTool?.save(beforeSpindle)
+      }
       // a refused start ran nothing: the last run's record stays
       if (this.record?.jobId === jobId) {
         this.record = previous
@@ -1735,8 +1848,6 @@ export class MachineClient implements MachineService {
       return Ok({ ended })
     }
     this.airPassSince = false
-    // a plan's cut waited at its first tool (`checkAndStart`): the spindle is its own again
-    if (about !== undefined && 'plan' in about) this.toolFromAirPass = false
     // DF129: a real run is journaled from its start (replacing the last journal) and keeps the
     // computer awake until it ends (docs/modes/run-recovery.md#what-dfyom-keeps)
     if (serial && this.record?.jobId === jobId && this.record.recorder.state === 'running') {
@@ -1919,12 +2030,7 @@ export class MachineClient implements MachineService {
       case 'phase':
         if (this.job?.jobId === m.jobId && WAIT_OR_STREAM.includes(m.phase))
           this.job.atToolChange = m.phase === 'toolChange'
-        if (
-          this.job?.jobId === m.jobId &&
-          m.phase === 'toolChange' &&
-          airPassOf(this.job.about) !== undefined
-        )
-          this.toolFromAirPass = true
+        if (this.job?.jobId === m.jobId) this.spindleAtPhase(this.job, m.phase, m.toolChange)
         if (this.job?.jobId === m.jobId)
           this.journal(
             this.recorder(m.jobId)?.phase(m.phase, this.now(), {

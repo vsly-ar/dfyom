@@ -31,6 +31,11 @@ const Args = z.object({
    * moved from the map's, `outlineOnly` for another kind.
    */
   surfaceMap: z.unknown().optional(),
+  /**
+   * DF712: the cut is made with the tool the status says is in the spindle (its key), so a start
+   * after it still knows it; absent: the spindle's tool is not known afterwards.
+   */
+  toolKey: z.string().max(400).optional(),
 })
 type Args = z.output<typeof Args>
 
@@ -235,7 +240,11 @@ async function startQuickCut(
   // (docs/modes/run-quick-cuts.md#checks-and-start)
   const started = await m.startJob(
     ctx.jobId,
-    { lines: p.lines, sections: [{ fromLine: 1, label: `Quick cut: ${p.summary.title}` }] },
+    {
+      lines: p.lines,
+      sections: [{ fromLine: 1, label: `Quick cut: ${p.summary.title}` }],
+      ...(args.toolKey === undefined ? {} : { toolKey: args.toolKey }),
+    },
     {
       progress: (q) => ctx.progress({ done: q.done, total: q.total, label: q.label }),
       phase: (q) => pause.phase(q),

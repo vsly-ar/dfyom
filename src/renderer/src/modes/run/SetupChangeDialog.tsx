@@ -146,8 +146,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   const n = info.setups.findIndex((s) => s.id === info.setup.id) + 1
   const header = instructions?.header
   const up = header?.up ?? DIRECTION_LABEL[info.setup.direction]
-  // DF208: the first tool against the one in the spindle
-  const tools = setupChangeTools(plan, info.setup.id)
+  // DF208: the first tool against the one in the spindle (DF712: as main knows it)
+  const tools = setupChangeTools(plan, info.setup.id, status.toolInSpindle)
   const placed = setupPlacement(plan, setupId, doc.unitSystem)
   // SM-10e: a tilted setup's fixture and tilt ("Wedge · 15° · Front edge · 25 mm")
   const tilted = tiltedFixtureText(plan, info.setup.id, doc.unitSystem)
@@ -195,7 +195,16 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
           formatHeight(tile.window - tile.overlap, units),
           tile.axis,
         )
-  const startCard = m.startCard(n, tools.first?.name, tools.inSpindle?.name, tools.change)
+  // DF712: also where the check says the run waits at its first tool (the same one, set to another
+  // stickout)
+  const waitsForTool = checked?.state === 'done' && checked.waitsForTool !== undefined
+  const toolChange = tools.change || waitsForTool
+  const startCard = m.startCard(
+    n,
+    tools.first?.name,
+    tools.change || !waitsForTool ? tools.inSpindle?.name : undefined,
+    toolChange,
+  )
   // SO5: the optional scratch card (proposal-scratch-outline.md#setup-change-dialog)
   const depth = scratchDepth(units)
   const scratchCard: StepCardView = {
@@ -258,11 +267,11 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                 info.setup.id,
                 undefined,
                 undefined,
-                tools.change ? { toolChangeFirst: true } : {},
+                toolChange ? { toolChangeFirst: true } : {},
               )
             }
           >
-            {m.start(n, tools.change)}
+            {m.start(n, toolChange)}
           </Button>
         </RunDialogFooter>
       }

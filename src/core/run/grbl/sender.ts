@@ -190,6 +190,11 @@ export interface SenderProgram {
   readonly passes?: readonly ProgramPass[]
   /** DF225 R2, DFYOM programs only: the tool changes from the line map; absent: read from the text. */
   readonly toolChanges?: readonly ProgramToolChange[]
+  /**
+   * DF712: a program without a tool change cuts with this tool (`spindleToolKey`); absent: the
+   * program does not say which tool it needs.
+   */
+  readonly toolKey?: string
 }
 
 export type RunPhase =

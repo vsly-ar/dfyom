@@ -1,0 +1,102 @@
+/**
+ * The tool in the spindle (hardening DF712): which tool the operator last confirmed at a tool
+ * change, so a run whose first tool is another one, or whose tool is not known, waits at it. A
+ * real machine's is kept on disk (`SpindleToolPort`) and survives a restart; the virtual
+ * machine's lives in memory and never mixes with it. One record only, of the machine used last:
+ * a second machine, or the same one under another library entry, reads as not known.
+ * Doc: docs/modes/run.md#the-tool-in-the-spindle-hardening-df712
+ */
+import { z } from 'zod'
+import type { SnapshotDTO } from '../library/snapshot'
+import { hashJson } from '../plan/snapshot'
+import type { UsbIdentity } from './journal'
+
+const ToolSchema = z.object({ key: z.string().min(1).max(400), name: z.string().max(500) })
+export type SpindleTool = Readonly<z.output<typeof ToolSchema>>
+
+/** The machine a record belongs to: its library machine (else its values) and the cable. */
+const SpindleMachineSchema = z.object({
+  id: z.string().min(1).max(250),
+  /** The controller's USB serial number; else (many have none) the port it is on. */
+  link: z.string().min(1).max(4200),
+})
+export type SpindleMachine = Readonly<z.output<typeof SpindleMachineSchema>>
+
+export const SPINDLE_RECORD_FORMAT = 1
+
+export const SpindleRecordSchema = z.object({
+  format: z.literal(SPINDLE_RECORD_FORMAT),
+  machine: SpindleMachineSchema,
+  /** Absent: not known (a tool change began and was not confirmed, or a program names no tool). */
+  tool: ToolSchema.exactOptional(),
+  /** ISO time of the change. */
+  at: z.string().max(40),
+})
+export type SpindleRecord = Readonly<z.output<typeof SpindleRecordSchema>>
+
+/**
+ * Main's store of the record (src/main/persistence/spindle-tool.ts): `initial` as read at launch
+ * (undefined: none or unreadable, not known); `save` never throws and never blocks a run, the
+ * latest record wins, and one that cannot be written removes the old one.
+ */
+export interface SpindleToolPort {
+  readonly initial: SpindleRecord | undefined
+  save(record: SpindleRecord): void
+}
+
+/** The status' view: `tool` absent = not known. */
+export const ToolInSpindleSchema = z.object({ tool: ToolSchema.exactOptional() })
+export type ToolInSpindle = z.output<typeof ToolInSpindleSchema>
+
+export function spindleMachine(c: {
+  readonly machineKey: string
+  readonly libraryMachineId?: string | undefined
+  readonly port?: { readonly path: string } | undefined
+  readonly usb?: UsbIdentity | undefined
+}): SpindleMachine {
+  const serial = c.usb?.serialNumber
+  return {
+    id:
+      c.libraryMachineId === undefined ? `values:${c.machineKey}` : `library:${c.libraryMachineId}`,
+    link: serial === undefined || serial === '' ? `port:${c.port?.path ?? '?'}` : `usb:${serial}`,
+  }
+}
+
+/** The record's tool for this machine: not known for another one or without a record. */
+export function toolOn(record: SpindleRecord | undefined, m: SpindleMachine): ToolInSpindle {
+  return record?.tool !== undefined && record.machine.id === m.id && record.machine.link === m.link
+    ? { tool: record.tool }
+    : {}
+}
+
+/** Identity of the tool itself: its library item and the plan copy's values. */
+const copyKey = (s: Pick<SnapshotDTO, 'libraryItemId' | 'values'>): string =>
+  hashJson({ item: s.libraryItemId ?? null, values: s.values })
+
+/**
+ * Identity of a tool as it sits in the spindle: the plan's tool copy (a tool changed in the
+ * library and copied again is another one) and the stickouts it was set to (mm).
+ */
+export function spindleToolKey(
+  snapshot: Pick<SnapshotDTO, 'libraryItemId' | 'values'>,
+  stickouts: readonly number[],
+): string {
+  const set = [...new Set(stickouts.map((v) => Math.round(v * 1000) / 1000))].sort((a, b) => a - b)
+  return `${copyKey(snapshot)}@${set.join(',')}`
+}
+
+/** Whether the spindle holds this tool copy, whatever its stickout. */
+export function holdsCopy(
+  spindle: ToolInSpindle,
+  snapshot: Pick<SnapshotDTO, 'libraryItemId' | 'values'>,
+): boolean {
+  return spindle.tool?.key.startsWith(`${copyKey(snapshot)}@`) === true
+}
+
+/**
+ * Whether a program may start with its first tool taken as in the spindle. `spindle` undefined:
+ * nothing is recorded and nothing needs to be (the virtual machine before its first run).
+ */
+export function holdsTool(spindle: ToolInSpindle | undefined, key: string | undefined): boolean {
+  return spindle === undefined || (key !== undefined && spindle.tool?.key === key)
+}

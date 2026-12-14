@@ -34,6 +34,7 @@ import { setupWorkholding } from '../../../../core/plan/workholding/setup'
 import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import { isRunPlan, runPlanHash } from '../../../../core/run/plan-hash'
 import type { RunStatus } from '../../../../core/run/service'
+import { holdsCopy, type ToolInSpindle } from '../../../../core/run/spindle-tool'
 import type { PlanStock } from '../../../../core/run/xy-zero'
 import {
   DEFAULT_WORK_AREA_MARGIN,
@@ -128,12 +129,14 @@ export interface RunTool {
  * Hardening DF208: the tools at a setup change: the first tool of `setupId`'s program and the tool
  * in the spindle, the last tool of the setup before it in machining order (the one that just ran;
  * its already-cut marks are not read: the run just marked them). `change`: they differ or either
- * is unknown, so the run waits at its first tool's change (`toolChangeFirst`).
+ * is unknown, so the run waits at its first tool's change (`toolChangeFirst`). `spindle`: what
+ * main knows of it (DF712, `status.toolInSpindle`), which wins over the plan's order.
  * Doc: docs/modes/plan-v0.2.md#setup-change-in-run
  */
 export function setupChangeTools(
   plan: PlanDTO,
   setupId: string,
+  spindle?: ToolInSpindle,
 ): { readonly first?: RunTool; readonly inSpindle?: RunTool; readonly change: boolean } {
   const tool = (id: string | undefined): RunTool | undefined => {
     const name = snapshotName(plan, id)
@@ -143,11 +146,17 @@ export function setupChangeTools(
   const isCut = cutTest(plan.design.part)
   const first = tool(plan.setups[i]?.operations.find((o) => !isCut(o) && o.tool)?.tool)
   const before = i > 0 ? plan.setups[i - 1] : undefined
-  const inSpindle = tool(before?.operations.findLast((o) => o.tool !== undefined)?.tool)
+  const holds = (t: RunTool | undefined): boolean => {
+    const copy = plan.snapshots.find((s) => s.id === t?.id)
+    return spindle === undefined || (copy !== undefined && holdsCopy(spindle, copy))
+  }
+  const last = tool(before?.operations.findLast((o) => o.tool !== undefined)?.tool)
+  const inSpindle = holds(last) ? last : undefined
   const same =
     first !== undefined &&
     inSpindle !== undefined &&
-    (first.id === inSpindle.id || first.name === inSpindle.name)
+    (first.id === inSpindle.id || first.name === inSpindle.name) &&
+    holds(first)
   return {
     ...(first === undefined ? {} : { first }),
     ...(inSpindle === undefined ? {} : { inSpindle }),
