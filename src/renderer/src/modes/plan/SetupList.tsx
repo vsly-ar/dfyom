@@ -28,7 +28,7 @@ import { DIRECTION_LABEL } from '../../../../core/geometry/face'
 import { cutIds } from '../../../../core/plan/cut'
 import { edgeBreakGroup, groupInstances } from '../../../../core/plan/labels'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from '../../../../core/plan/plan.dto'
-import type { ProjectDoc } from '../../../../core/project/document'
+import type { ProjectDoc, UnitSystem } from '../../../../core/project/document'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { formatHeight, planMessages } from '../../messages/plan'
 import {
@@ -70,6 +70,7 @@ import {
   snapshotName,
   toolpathState,
 } from './model'
+import { findingCards } from './plan-warnings'
 import { usePlanCommand, usePlanState, usePlanStore, type PlanData } from './plan-store'
 import styles from './Plan.module.css'
 import { findingsOf, useCurrentSetup, usePlanSelection } from './usePlan'
@@ -384,6 +385,7 @@ export function SetupList({
                     plan={plan}
                     setup={setup}
                     op={op}
+                    units={doc.unitSystem}
                     data={data}
                     failure={failures[op.id]}
                     selected={selected === op.id}
@@ -588,6 +590,7 @@ function OperationRow({
   plan,
   setup,
   op,
+  units,
   data,
   failure,
   selected,
@@ -616,6 +619,7 @@ function OperationRow({
   plan: PlanDTO
   setup: SetupDTO
   op: PlanOperationDTO
+  units: UnitSystem
   data: PlanData | undefined
   failure: AppErrorData | undefined
   selected: boolean
@@ -658,8 +662,9 @@ function OperationRow({
   const edges =
     op.aid === undefined ? edgeBreakGroup(plan.design.part, op.designOperationIds) : undefined
   const findings = findingsOf(data?.warnings ?? [], op.id)
-  const errors = findings.filter(isError).length
-  const warnings = findings.filter(isWarning).length
+  // the cards its Checks block shows, not the places (DF761)
+  const errors = findingCards(findings.filter(isError), plan, units)
+  const warnings = findingCards(findings.filter(isWarning), plan, units)
   const state = toolpathState(data?.toolpaths[op.id], failure)
   const stale = rowStale(data?.stale, op.designOperationIds)
   const tool = snapshotName(plan, op.tool)

@@ -23,7 +23,7 @@ import { fieldLabel } from './operation-fields'
 import styles from './Plan.module.css'
 import { PlanCopyGroup } from './PlanCopyGroup'
 import { usePlanCommand, usePlanState, usePlanStore } from './plan-store'
-import { planWarningLabels, planWarningView } from './plan-warnings'
+import { planWarningLabels, operationWarningViews } from './plan-warnings'
 import { findingFix, fixForAll, presetCapTarget } from './finding-fixes'
 import { useShell } from '../../shell/ShellContext'
 import type { MoreFix } from '../../ui'
@@ -101,69 +101,72 @@ export function OperationInspector({
   const current = view?.tool ?? null
 
   // the Checks block (DF67): every finding, errors first; "Unlock" on an inactive lock
-  const checks = [...findings]
-    .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
-    .map((w, i) => {
-      // the header names the operation: no subject
-      const { subject: _, ...card } = planWarningView(w, plan, undefined, i, units)
-      const field = w.field
-      // a finding about a field names it and reveals it (its tab, accordion, More row; S5)
-      const label = field === undefined ? undefined : fieldLabel(field)
-      // (DF182: a collapsed row without its own selection takes this one, WarningList)
-      const item =
-        label === undefined || field === undefined
-          ? card
-          : {
-              ...card,
-              subject: label,
-              onSelect: () => reveal(field),
-            }
-      if (w.code === 'feeds.lockInactive' && field !== undefined && !readOnly)
-        return {
-          ...item,
-          fix: { label: t.unlock, onApply: () => update({ locks: { [field]: false } }) },
-        }
-      const fix =
-        readOnly || apply === undefined
-          ? undefined
-          : findingFix(w, view === undefined ? [] : [view], units)
-      if (fix === undefined || apply === undefined) return item
-      // DF653 (QoL 2026-12-12 Q1): the same fix for every operation with the finding ("All 6",
-      // one undo step), and a preset above the machine capped where it comes from
-      const all = fixForAll(w, planFindings, operations, units)
-      const cap = presetCapTarget(w, view)
-      const more: MoreFix[] = [
-        ...(all === undefined
-          ? []
-          : [
-              {
-                label: fixes.all(all.operations),
-                tip: fixes.allTip(fix.label, all.operations),
-                onApply: () => apply(all.fix.edits),
-              },
-            ]),
-        ...(cap === undefined
-          ? []
-          : [
-              {
-                label: fixes.capPreset,
-                tip: fixes.capPresetTip(cap.preset, view?.tool?.name ?? ''),
-                link: { icon: 'library' as const },
-                onApply: () =>
-                  void bridge.library.open({
-                    kind: 'tool',
-                    itemId: cap.itemId,
-                    preset: { name: cap.preset, field: cap.field },
-                  }),
-              },
-            ]),
-      ]
+  const sorted = [...findings].sort(
+    (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
+  )
+  // (DF761: one cause in many places is one card; the navigator row's counts are these cards)
+  const views = operationWarningViews(sorted, plan, units)
+  const checks = sorted.map((w, i) => {
+    // the header names the operation: no subject
+    const { subject: _, ...card } = views[i]!
+    const field = w.field
+    // a finding about a field names it and reveals it (its tab, accordion, More row; S5)
+    const label = field === undefined ? undefined : fieldLabel(field)
+    // (DF182: a collapsed row without its own selection takes this one, WarningList)
+    const item =
+      label === undefined || field === undefined
+        ? card
+        : {
+            ...card,
+            subject: label,
+            onSelect: () => reveal(field),
+          }
+    if (w.code === 'feeds.lockInactive' && field !== undefined && !readOnly)
       return {
         ...item,
-        fix: { label: fix.label, onApply: () => apply(fix.edits) },
-        ...(more.length === 0 ? {} : { moreFixes: more }),
+        fix: { label: t.unlock, onApply: () => update({ locks: { [field]: false } }) },
       }
-    })
+    const fix =
+      readOnly || apply === undefined
+        ? undefined
+        : findingFix(w, view === undefined ? [] : [view], units)
+    if (fix === undefined || apply === undefined) return item
+    // DF653 (QoL 2026-12-12 Q1): the same fix for every operation with the finding ("All 6",
+    // one undo step), and a preset above the machine capped where it comes from
+    const all = fixForAll(w, planFindings, operations, units)
+    const cap = presetCapTarget(w, view)
+    const more: MoreFix[] = [
+      ...(all === undefined
+        ? []
+        : [
+            {
+              label: fixes.all(all.operations),
+              tip: fixes.allTip(fix.label, all.operations),
+              onApply: () => apply(all.fix.edits),
+            },
+          ]),
+      ...(cap === undefined
+        ? []
+        : [
+            {
+              label: fixes.capPreset,
+              tip: fixes.capPresetTip(cap.preset, view?.tool?.name ?? ''),
+              link: { icon: 'library' as const },
+              onApply: () =>
+                void bridge.library.open({
+                  kind: 'tool',
+                  itemId: cap.itemId,
+                  preset: { name: cap.preset, field: cap.field },
+                }),
+            },
+          ]),
+    ]
+    return {
+      ...item,
+      fix: { label: fix.label, onApply: () => apply(fix.edits) },
+      ...(more.length === 0 ? {} : { moreFixes: more }),
+    }
+  })
 
   const hasDesign = op.aid === undefined && op.designOperationIds.length > 0
 
