@@ -3,6 +3,7 @@
 // the preview, the snap of a line to the resume point at or before it, and the 3D view's skipped
 // segments (the toolpath before the start line, dimmed like the done part).
 // Doc: docs/modes/run-recovery.md#implementation-rc3, #the-lead-in
+import { toolChangeOnLine } from '../../../../core/run/grbl/sender'
 import { sectionName } from '../../../../core/run/operations'
 import type { LinePlace } from '../../../../core/run/places'
 import type { ResumePoint } from '../../../../core/run/recovery'
@@ -66,7 +67,14 @@ export function snapToPoint(points: readonly ResumePoint[], line: number): Resum
 /** One step of the lead-in as the pre-flight lists it (values as the program writes them). */
 export type LeadInStep =
   | { readonly kind: 'retract' }
-  | { readonly kind: 'toolWait'; readonly n: number; readonly name: string }
+  | {
+      readonly kind: 'toolWait'
+      readonly n: number
+      readonly name: string
+      /** DF718: the surface Z is zeroed on, when not the stock top, and where (program units). */
+      readonly surface?: string | undefined
+      readonly spot?: string | undefined
+    }
   | { readonly kind: 'coolant'; readonly flood: boolean }
   | {
       readonly kind: 'spindle'
@@ -79,7 +87,6 @@ export type LeadInStep =
   | { readonly kind: 'approach'; readonly z: string }
   | { readonly kind: 'plunge'; readonly z: string; readonly feed?: string | undefined }
 
-const TOOL = /^\(DFYOM TOOL CHANGE (\d+): ([^()]*)\)$/
 const word = (line: string, letter: string): string | undefined =>
   new RegExp(`${letter}(-?[\\d.]+)`).exec(line)?.[1]
 
@@ -98,9 +105,10 @@ export function leadInSteps(lines: readonly string[]): {
   let zMoves = 0
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]!.trim()
-    const tool = TOOL.exec(l)
+    const tool = toolChangeOnLine(lines, i + 1)
     if (tool) {
-      steps.push({ kind: 'toolWait', n: Number(tool[1]), name: tool[2]!.trim() })
+      const { n, name, surface, spot } = tool
+      steps.push({ kind: 'toolWait', n, name: name.trim(), surface, spot })
       continue
     }
     if (/^G53 G0 Z/.test(l)) {
@@ -145,7 +153,7 @@ export function stepText(s: LeadInStep, unit: 'mm' | 'in'): string {
     case 'retract':
       return m.steps.retract
     case 'toolWait':
-      return m.steps.toolWait(s.n)
+      return m.steps.toolWait(s.n, s.surface, s.spot)
     case 'coolant':
       return m.steps.coolant(s.flood)
     case 'spindle':

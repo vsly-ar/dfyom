@@ -839,6 +839,59 @@ describe('Plan mode', () => {
       expect(item).toHaveTextContent(/^Note:/)
   })
 
+  it('a row’s warning count is the number of cards its click shows; one cause in many places is one (DF761)', async () => {
+    // as a pocketed text reports it: one finding per place, each with its own sentence
+    const rest = (planOperationId: string, i: number) => ({
+      code: 'plan.restMaterial',
+      severity: 'warning',
+      planOperationId,
+      field: 'tool',
+      rule: 'restMaterial',
+      message: `${i + 1} mm² of pocket1 near (${i}, 5) stays uncut`,
+      params: { operation: 'pocket1', area: i + 1, u: i, v: 5 },
+    })
+    const t = await renderPlan({
+      before: (s, bridge) =>
+        bridge.handle('plan.warning.list', () => {
+          const op = s
+            .plan(Object.keys(s.d.doc.plans)[0]!)
+            .setups.flatMap((x) => x.operations)
+            .find((o) => o.designOperationIds[0] === 'pocket1')!
+          const rubs = { code: 'feeds.rubbing', severity: 'warning', planOperationId: op.id }
+          return ok({
+            warnings: [
+              ...Array.from({ length: 25 }, (_, i) => rest(op.id, i)),
+              // the same title at two fields: two cards, each reveals its own field
+              { ...rubs, field: 'feedRate', rule: 'feeds.rubbing', message: 'rubs', params: {} },
+              {
+                ...rubs,
+                field: 'spindleSpeed',
+                rule: 'finishRubbing',
+                message: 'rubs',
+                params: {},
+              },
+            ],
+          })
+        }),
+    })
+    const count = await waitFor(() => {
+      const el = t.nav().querySelector<HTMLElement>('[data-findings="warning"]')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(count).toHaveTextContent('33 warnings')
+    await t.user.click(count)
+    const checks = await within(t.inspector()).findByRole('region', { name: 'Checks' })
+    const cards = within(checks)
+      .getByRole('list', { name: 'Plan checks' })
+      .querySelectorAll<HTMLElement>(':scope > li')
+    expect(cards).toHaveLength(3)
+    // the one card has every place's sentence behind its (i)
+    expect(within(cards[0]!).getByText('Material left uncut')).toBeVisible()
+    expect(cards[0]!.textContent.match(/stays uncut/g)).toHaveLength(25)
+    await expectNoAxeViolations()
+  })
+
   it('shows a finalized plan read-only with the way out', async () => {
     const t = await renderPlan({
       setup: async (s) => s.toStatus(Object.keys(s.d.doc.plans)[0]!, 'finalized'),

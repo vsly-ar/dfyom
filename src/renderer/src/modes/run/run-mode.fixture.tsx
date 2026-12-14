@@ -82,6 +82,8 @@ export interface Machine {
   waitsForTool?: { n: number; name: string }
   /** DF129 RC3: a file's prepared lines, for `run.job.check { file, fromLine }`. */
   fileLines?: readonly string[]
+  /** The plan's program instead of `TWO_PASSES`. */
+  planLines?: readonly string[]
   /** DF248: the plan operations the check's program names, one operation start each (line 10 on). */
   placeOps?: readonly string[]
   /**
@@ -184,7 +186,7 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       m.pieceStarts?.includes(from ?? fromLine ?? '') === true
     )
       return { ok: false, error: piece === 'new' ? ADVICE : PIECE_UNKNOWN, retryable: false }
-    const lines = file !== undefined && m.fileLines !== undefined ? m.fileLines : TWO_PASSES
+    const lines = (file === undefined ? m.planLines : m.fileLines) ?? TWO_PASSES
     const points =
       m.placeOps === undefined
         ? resumePoints(scanProgram(lines))

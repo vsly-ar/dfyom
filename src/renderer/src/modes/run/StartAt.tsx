@@ -461,7 +461,7 @@ function StartPreview({
           <Icon name="flat-end-mill" />
           <div>
             <p className={styles['toolWaitTitle']}>{m.toolWaitTitle(wait.n, wait.name)}</p>
-            <p className={styles['why']}>{m.toolWaitText}</p>
+            <p className={styles['why']}>{m.toolWaitText(wait.surface, wait.spot)}</p>
           </div>
         </div>
       ) : null}

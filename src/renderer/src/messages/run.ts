@@ -171,6 +171,12 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const andList = (items: readonly string[]): string =>
   items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
 
+/** DF718: " on Facing 1 floor, 0.50 below the stock top, at X20 Y15", "" when nothing is said. */
+const zeroPlace = (surface: string | undefined, spot: string | undefined): string => {
+  if (surface !== undefined) return ` on ${surface}${spot === undefined ? '' : `, at ${spot}`}`
+  return spot === undefined ? '' : ` on the stock top at ${spot}`
+}
+
 /** DF226 RO2: an estimated duration in whole minutes ("< 1 min", "3 min", "1 h 05 min"). */
 export function duration(seconds: number): string {
   const min = Math.round(Math.max(0, seconds) / 60)
@@ -1626,11 +1632,14 @@ export const runMessages = {
     leadInCode: 'Show the lead-in gCode',
     /** Q167: every lead-in waits at the tool. */
     toolWaitTitle: (n: number, name: string) => `The run first waits at tool ${n}: ${name}`,
-    toolWaitText:
-      'Nothing cuts before you continue: check or change the bit, set Z zero (Probe Z or Set Z zero here), then Continue.',
+    toolWaitText: (surface: string | undefined, spot: string | undefined) =>
+      `Nothing cuts before you continue: check or change the bit, set Z zero${zeroPlace(surface, spot)} (Probe Z or Set Z zero here), then Continue.`,
     steps: {
       retract: 'Spindle and coolant off, then straight up to the tool-change height.',
-      toolWait: (n: number) => `Waits at tool ${n} (the tool-change dialog).`,
+      toolWait: (n: number, surface: string | undefined, spot: string | undefined) => {
+        const on = zeroPlace(surface, spot)
+        return `Waits at tool ${n} (the tool-change dialog)${on === '' ? '' : `: set Z zero${on}`}.`
+      },
       coolant: (flood: boolean) => (flood ? 'Coolant on (flood).' : 'Coolant on (mist).'),
       spindle: (rpm: string, ccw: boolean, dwell: string | undefined) =>
         `Spindle on at ${rpm} rpm${ccw ? ' (counter-clockwise)' : ''}${dwell === undefined ? '.' : `, then waits ${dwell} s for it to spin up.`}`,

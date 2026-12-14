@@ -6,11 +6,14 @@
 import { describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { uiSource } from '../commands/testing'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { DfmWarning } from '../geometry/model'
 import { hashJson } from '../plan/snapshot'
 import { buildTestPart, designSetup, type DesignSetup } from './design.fixture'
 import { disabledState, enabledPart, topLevelUnits } from './disabled'
 import { partGeometryInput } from './load'
+import { placedShapeIds } from './operation'
+import type { PartDTO } from './part.dto'
 
 const ui = uiSource()
 const opIds = (s: DesignSetup) =>
@@ -201,6 +204,67 @@ describe('disabling an operation (DF106)', () => {
     ])
     await disable(s, ['clones1'])
     expect(opIds(s)).toEqual([])
+  })
+})
+
+describe('operations on the owned shape of a disabled feature (DF106, DF760)', () => {
+  /** A pattern (its shape `pattern1_cells`) and a plain shape1 placed by a pocket, a Line and a facing. */
+  const withPattern = async () => {
+    const s = await designSetup({ services: { region2d: nodeRegion2d() } })
+    await s.run('design.pattern.add', { partId: s.partId, depth: '2' })
+    const { shapeId } = (await s.run('design.shape.add', {
+      partId: s.partId,
+      items: [{ kind: 'circle', op: 'add', center: ['0', '0'], diameter: '10' }],
+    })) as { shapeId: string }
+    const shape = { kind: 'named', shapeId, center: ['20', '20'] }
+    await s.run('design.pocket.add', { partId: s.partId, shape, depth: '2' })
+    await s.run('design.line.add', {
+      partId: s.partId,
+      paths: [{ shapeId, center: ['70', '20'] }],
+      depth: '0.2',
+    })
+    await s.run('design.facing.add', { partId: s.partId, depth: '0.5', region: { shape } })
+    return s
+  }
+  /** The stored part with every plain operation placing `pattern1_cells` instead of `shape1`. */
+  const onOwned = (part: PartDTO): PartDTO =>
+    JSON.parse(JSON.stringify(part).replaceAll('"shapeId":"shape1"', '"shapeId":"pattern1_cells"'))
+
+  it('are off with it: a pocket, a Line and a facing of its region', async () => {
+    const part = { ...onOwned((await withPattern()).part()), disabled: ['pattern1'] }
+    const state = disabledState(part)
+    expect([...state.dependants]).toEqual(['pocket1', 'line1', 'facing1'])
+    // what stays places no shape that left with the pattern
+    const rest = enabledPart(part)
+    const kept = new Set((rest.shapes ?? []).map((s) => s.id))
+    expect(
+      rest.operations.flatMap((o) => placedShapeIds(o)).filter((p) => !kept.has(p.id)),
+    ).toEqual([])
+  })
+
+  it('no command makes one: only a stored part can have it', async () => {
+    const s = await withPattern()
+    const at = { shapeId: 'pattern1_cells', center: ['70', '20'] }
+    await s.fail(
+      'design.line.add',
+      { partId: s.partId, paths: [at], depth: '0.2' },
+      'input.malformed',
+    )
+    await s.fail(
+      'design.pocket.add',
+      { partId: s.partId, shape: { kind: 'named', ...at }, depth: '2' },
+      'input.malformed',
+    )
+  })
+
+  it('a shape placed by a Line or a facing is not removed: the refusal names them', async () => {
+    const s = await withPattern()
+    const e = await s.fail(
+      'design.shape.remove',
+      { partId: s.partId, shapeId: 'shape1' },
+      'design.referenced',
+    )
+    expect(e.issues.map((i) => i.params?.['operationId'])).toEqual(['pocket1', 'line1', 'facing1'])
   })
 })
 

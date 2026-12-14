@@ -106,6 +106,34 @@ describe('Start at (DF129 RC3)', () => {
     expect(leadInSteps(r2.leadIn).unit).toBe('in')
   })
 
+  it('names the surface and spot to zero on at the tool wait (DF718)', () => {
+    const marker = TWO_PASSES.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE'))
+    /** The tool wait of a start at the last pass, with `touchOff` before the tool's marker. */
+    const wait = (...touchOff: string[]) => {
+      const lines = TWO_PASSES.toSpliced(marker, 0, ...touchOff)
+      const at = resumePoints(scanProgram(lines)).at(-1)!.line
+      const r = resumeProgram({ lines, sections: [] }, at, lead).unwrap()
+      const { steps, unit } = leadInSteps(r.leadIn)
+      const step = steps.find((s) => s.kind === 'toolWait')!
+      return { step, text: stepText(step, unit) }
+    }
+    const floor = wait(
+      '(Z0 for tool 1: Facing 1 floor, 0.50 below the stock top)',
+      '(Touch off Z here, X20 Y15: set Z0 on that surface)',
+    )
+    expect(floor.step).toMatchObject({
+      surface: 'Facing 1 floor, 0.50 below the stock top',
+      spot: 'X20 Y15',
+    })
+    expect(floor.text).toBe(
+      'Waits at tool 1 (the tool-change dialog): set Z zero on Facing 1 floor, 0.50 below the stock top, at X20 Y15.',
+    )
+    const top = wait('(Touch off Z here, X20 Y15: set Z0 on the stock top)')
+    expect(top.text).toBe(
+      'Waits at tool 1 (the tool-change dialog): set Z zero on the stock top at X20 Y15.',
+    )
+  })
+
   it('dims the moves the program makes before the start line', () => {
     const moves = fileMoves(TWO_PASSES)
     const lines: ToolpathLines = {

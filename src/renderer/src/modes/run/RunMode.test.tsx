@@ -16,6 +16,7 @@ import {
   openSettings,
   typeIn,
   connectAndHome,
+  TWO_PASSES,
 } from './run-mode.fixture'
 
 describe('Run mode', () => {
@@ -772,6 +773,35 @@ describe('Run mode', () => {
     await t.user.click(within(group).getByRole('button', { name: 'Stop' }))
     expect(t.callsOf('job.abort')).toEqual([{ jobId: 'run-1' }])
     expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('pre-flight "Start at": the tool wait names the floor its tool is zeroed on (DF718)', async () => {
+    const t = await renderRun()
+    const marker = TWO_PASSES.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE'))
+    t.machine.planLines = TWO_PASSES.toSpliced(
+      marker,
+      0,
+      '(Z0 for tool 1: Facing 1 floor, 0.50 below the stock top)',
+      '(Touch off Z here, X20 Y15: set Z0 on that surface)',
+    )
+    await connectAndHome(t)
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+    const preflight = within(screen.getByRole('dialog', { name: 'Start run?' }))
+    await preflight.findByText('Inside the travel at this work zero.')
+    await t.user.click(preflight.getByRole('combobox', { name: 'Start at' }))
+    await t.user.click(screen.getByRole('option', { name: /· Pass 2 · line 17$/ }))
+    const place = 'on Facing 1 floor, 0.50 below the stock top, at X20 Y15'
+    const leadIn = within(await preflight.findByRole('region', { name: 'Lead-in' }))
+    expect(leadIn.getAllByRole('listitem')[1]).toHaveTextContent(
+      `Waits at tool 1 (the tool-change dialog): set Z zero ${place}.`,
+    )
+    expect(
+      preflight.getByText(
+        `Nothing cuts before you continue: check or change the bit, set Z zero ${place} (Probe Z or Set Z zero here), then Continue.`,
+      ),
+    ).toBeInTheDocument()
   })
 
   it('pre-flight "Start at": a pass start, the lead-in with its tool wait, a risky line, the start (DF129 RC3)', async () => {

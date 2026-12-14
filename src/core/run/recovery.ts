@@ -23,7 +23,7 @@ import {
   type ParserState,
   type SpindleDir,
 } from './grbl/emulator/gcode'
-import type { ProgramPass, SenderProgram } from './grbl/sender'
+import { touchOffLines, type ProgramPass, type SenderProgram } from './grbl/sender'
 
 /** Spin-up dwell of a file's lead-in (Q172), s. A plan's is the post's spin-up. */
 export const FILE_SPIN_UP_SECONDS = 5
@@ -644,7 +644,9 @@ export function resumeProgram(
   if (opts.until !== undefined && !Number.isInteger(opts.until))
     return bad('range', `the last line ${opts.until} is not a line`)
   const until = opts.until === undefined ? undefined : Math.min(n, Math.max(from, opts.until))
-  const leadIn = leadInLines(at, opts)
+  // DF718: the surface and spot the line's tool is zeroed on, as its own tool change names them
+  const touchOff = at.tool === undefined ? [] : touchOffLines(program.lines, at.tool.line)
+  const leadIn = leadInLines(at, opts, touchOff)
   const end = until ?? n
   const leadOut = until === undefined ? [] : leadOutLines(scan, until, opts)
   const rest = program.lines.slice(from - 1, end)
@@ -756,7 +758,7 @@ function restateMotion(
 }
 
 /** The lead-in's lines in the program's units at the line (docs/modes/run-recovery.md#the-lead-in). */
-function leadInLines(at: ScannedLine, opts: LeadInOptions): string[] {
+function leadInLines(at: ScannedLine, opts: LeadInOptions, touchOff: readonly string[]): string[] {
   const s = at.before.parser
   const inch = !s.metric
   const per = inch ? 1 / MM_PER_INCH : 1
@@ -777,6 +779,7 @@ function leadInLines(at: ScannedLine, opts: LeadInOptions): string[] {
     ...(opts.toolChangeXY === undefined
       ? []
       : [`G53 G0 X${num(opts.toolChangeXY[0])} Y${num(opts.toolChangeXY[1])}`]),
+    ...touchOff,
     // the tool wait (Q167): the tool-change dialog – check or change the bit, set Z zero
     `(${fitName(`DFYOM TOOL CHANGE ${toolN}: `, toolName, '', 68)})`,
     pauseLine(fitName(`Check T${toolN} `, toolName, ', then zero Z', 66)),

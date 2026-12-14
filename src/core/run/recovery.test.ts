@@ -16,6 +16,7 @@ import { NO_ROLE, roleCode, roleOfCode } from '../post/program'
 import { ROLE_CLASS } from '../toolpath/model'
 import { exportInput, operation, OPTS, testMachine, testPartExport } from '../post/post.fixture'
 import type { Loop } from '../geometry/2d/model'
+import { len } from '../library/library.fixture'
 import { circle, hole, rect } from '../geometry/2d/testing/fixtures'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import { generatePocket } from '../toolpath/pocket'
@@ -598,6 +599,86 @@ describe('the lead-in', () => {
     const k = r.leadIn.findIndex((l) => l.startsWith('M0 ;'))
     expect(r.leadIn.slice(k + 3, k + 4)).toEqual(['G53 G0 Z-5'])
     expect(r.leadIn).toContain('G0 X30 Y3')
+  })
+
+  describe('names the surface its tool is zeroed on (DF718)', () => {
+    const ref = (label: string, level: number, at: readonly [number, number]) => ({
+      zRef: { label, level, at, top: level === 0 },
+    })
+    /** Tool 1 on the top, tool 2 on a floor, tool 1 on the top again, tool 3 on another floor. */
+    const floors = (m = machine) => {
+      const ops = testPartExport(m).operations
+      const [a, b, c] = [...new Map(ops.map((o) => [o.tool.name, o])).values()]
+      const input = exportInput(
+        [
+          { ...a!, ...ref('the top face', 0, [10, 10]) },
+          { ...b!, ...ref('Facing 1 floor', -0.5, [20, 15]) },
+          { ...a!, ...ref('the top face', 0, [10, 10]) },
+          { ...c!, ...ref('Pocket 2 floor', -3, [40, 30]) },
+        ],
+        m,
+      )
+      return mapped(expectOk(exportProgram(input, OPTS)))
+    }
+    /** A start at a pass of each tool run, in order. */
+    const starts = (program: SenderProgram) => {
+      const points = resumePoints(scanProgram(program.lines, program)).map((p) => p.line)
+      const markers = program.toolChanges!.map((c) => c.line)
+      return markers.map((m, i) =>
+        points.filter((p) => p > m && p < (markers[i + 1] ?? Infinity)).at(-1),
+      )
+    }
+    const named = (lines: readonly string[]) =>
+      lines.filter((l) => /^\((Z0 for tool|Touch off Z)/.test(l))
+
+    it('the lines of the tool run the start is in, right before its tool wait', () => {
+      const program = floors()
+      const [top, floor, again, deep] = starts(program)
+      const leadIn = (line: number) => expectOk(resumeProgram(program, line, OPTS_FILE)).leadIn
+      const at = leadIn(floor!)
+      expect(at.slice(5, 8)).toEqual([
+        'G53 G0 Z-1',
+        '(Z0 for tool 2: Facing 1 floor, 0.50 below the stock top)',
+        '(Touch off Z here, X20 Y15: set Z0 on that surface)',
+      ])
+      expect(at[8]).toMatch(/^\(DFYOM TOOL CHANGE 2: /)
+      expect(named(leadIn(deep!))).toEqual([
+        '(Z0 for tool 3: Pocket 2 floor, 3.00 below the stock top)',
+        '(Touch off Z here, X40 Y30: set Z0 on that surface)',
+      ])
+      // on the stock top nothing is said, also after a run on a floor
+      expect(named(leadIn(top!))).toEqual([])
+      expect(named(leadIn(again!))).toEqual([])
+      // the program after it is unchanged (its first line has its motion word restated)
+      const r = expectOk(resumeProgram(program, floor!, OPTS_FILE))
+      expect(r.program.lines.slice(r.leadIn.length + 1)).toEqual(program.lines.slice(floor!))
+    })
+
+    it('the stock-top spot too when the machine changes tools away from it (DF169)', () => {
+      const program = floors(
+        testMachine({ toolChange: { z: len('-2'), x: len('-400'), y: len('-700') } }),
+      )
+      const again = starts(program)[2]!
+      const r = expectOk(
+        resumeProgram(program, again, { ...OPTS_FILE, topZ: -2, toolChangeXY: [-400, -700] }),
+      )
+      expect(named(r.leadIn)).toEqual(['(Touch off Z here, X10 Y10: set Z0 on the stock top)'])
+    })
+
+    it.each(['mm', 'in'] as const)('so the run waits with it (%s)', async (units) => {
+      const program = floors(testMachine({ programUnits: units }))
+      const r = expectOk(resumeProgram(program, starts(program)[1]!, OPTS_FILE))
+      const emu = expectOk(GrblEmulator.create({ settings: machineSettings(machine) }))
+      const rig = await connected(emu)
+      expectOk(await drive(rig.clock, rig.sender.command('$H')))
+      void start(rig, r.program.lines)
+      expect(await until(rig.clock, () => rig.sender.phase === 'toolChange')).toBe(true)
+      const tc = rig.phases.at(-1)!.toolChange!
+      expect(tc).toMatchObject({ n: 2, surface: expect.stringMatching(/^Facing 1 floor, /) })
+      expect(tc.level).toBeCloseTo(-0.5, 2)
+      expect(tc.at?.[0]).toBeCloseTo(20, 2)
+      expect(tc.at?.[1]).toBeCloseTo(15, 2)
+    })
   })
 
   it('in material: approach at the rapid height, plunge at the plunge feed; the motion word restated', () => {

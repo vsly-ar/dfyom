@@ -7,6 +7,7 @@
  */
 import type { Issue } from '../../shared/errors/app-error'
 import type { FeatureDTO } from './feature.dto'
+import { placedShapeIds } from './operation'
 import type { OperationDTO, PartDTO } from './part.dto'
 
 /** The effective state of a part's items: what is off, and the units the user switched off. */
@@ -100,10 +101,11 @@ export function disabledState(part: PartDTO, extra: readonly string[] = []): Dis
         deps.add(operationOfSurface(feature.on))
         sourceReferences(feature, deps)
       }
-      const placed = 'shape' in op && op.shape.kind === 'named' ? op.shape.shapeId : undefined
-      const owner = placed === undefined ? undefined : shapeOwner.get(placed)
-      if ([...deps].some((d) => offOps.has(d)) || (owner !== undefined && off.has(unitOf(owner))))
-        off.add(unit)
+      const onOffShape = placedShapeIds(op).some(({ id }) => {
+        const owner = shapeOwner.get(id)
+        return owner !== undefined && off.has(unitOf(owner))
+      })
+      if (onOffShape || [...deps].some((d) => offOps.has(d))) off.add(unit)
     }
     if (off.has(unit)) offOps.add(op.id)
   }

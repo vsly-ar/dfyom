@@ -10,7 +10,12 @@ import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import { WarningList } from '../../ui'
 import { expectNoAxeViolations, renderUi } from '../../test/render'
 import { fieldMessages } from './fieldMessages'
-import { planWarningLabels, planWarningView } from './plan-warnings'
+import {
+  findingCards,
+  operationWarningViews,
+  planWarningLabels,
+  planWarningView,
+} from './plan-warnings'
 import { findingNames } from './model'
 
 const op = (id: string, name: string, featureId: string, featureRole: string) => ({
@@ -102,5 +107,34 @@ describe('plan findings of a clone group (DF182)', () => {
     )
     // without the part (other callers) nothing changes
     expect(fieldMessages(ids.map(corner), 'tool', 'mm', findingNames(plan))).toHaveLength(3)
+  })
+})
+
+describe('one cause in several places of an operation (DF761)', () => {
+  const rest = (operation: string, u: number): PlanWarning => ({
+    code: 'plan.restMaterial',
+    severity: 'warning',
+    rule: 'restMaterial',
+    field: 'tool',
+    planOperationId: 'op1',
+    message: `4 mm² of ${operation} near (${u}, 5) stays uncut`,
+    params: { operation, area: 4, u, v: 5 },
+  })
+
+  it('is one card, a clone with its source; another design operation, field or tier keeps its own', () => {
+    const places = [rest(ids[0]!, 1), rest(ids[0]!, 2), rest(ids[1]!, 30)]
+    expect(findingCards(places, plan, 'mm')).toBe(1)
+    expect(findingCards([...places, rest('pocket1', 1)], plan, 'mm')).toBe(2)
+    expect(findingCards([...places, { ...rest(ids[0]!, 1), field: 'depth' }], plan, 'mm')).toBe(2)
+    expect(findingCards([...places, { ...rest(ids[0]!, 1), severity: 'error' }], plan, 'mm')).toBe(
+      2,
+    )
+    expect(findingCards([], plan, 'mm')).toBe(0)
+  })
+
+  it('a repeat group of instances (DF182) keeps its row and list', () => {
+    const views = operationWarningViews(ids.map(corner), plan, 'mm')
+    expect(findingCards(ids.map(corner), plan, 'mm')).toBe(1)
+    expect(views.every((v) => v.group?.operations === undefined)).toBe(true)
   })
 })

@@ -284,10 +284,29 @@ function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): 
   }
 }
 
+/**
+ * DF718: the lines before the marker on 1-based line `line` that say where that tool run touches
+ * off (its Z reference surface and spot, DF69), as the program writes them; none on the stock top.
+ * A resume's lead-in repeats them before its own tool wait (docs/modes/run-recovery.md#the-lead-in).
+ */
+export function touchOffLines(lines: readonly string[], line: number): string[] {
+  return lines
+    .slice(Math.max(0, line - 1 - ZREF_LOOKBACK), line - 1)
+    .filter((l) => ZREF_LINE.test(l) || SPOT_LINE.test(l))
+}
+
+/** The tool change whose marker is on 1-based line `line` (DF718: also a lead-in's). */
+export function toolChangeOnLine(
+  lines: readonly string[],
+  line: number,
+): ToolChangeInfo | undefined {
+  const m = MARKER.exec(lines[line - 1] ?? '')
+  return m === null ? undefined : toolChangeAt(lines, line - 1, m)
+}
+
 /** The Z reference level (mm, ≤ 0) of the tool change whose marker is on 1-based line `line`. */
 export function zeroLevelAt(lines: readonly string[], line: number): number {
-  const m = MARKER.exec(lines[line - 1] ?? '')
-  return m === null ? 0 : (toolChangeAt(lines, line - 1, m).level ?? 0)
+  return toolChangeOnLine(lines, line)?.level ?? 0
 }
 
 /**

@@ -9,7 +9,7 @@ import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
 import { dfmMessages } from '../../messages/dfm'
 import { findingText, findingTitle, planMessages, type FindingNames } from '../../messages/plan'
-import type { WarningListLabels, WarningTier, WarningView } from '../../ui'
+import { groupRows, type WarningListLabels, type WarningTier, type WarningView } from '../../ui'
 import { withSourceFinding } from './fieldMessages'
 import styles from './Plan.module.css'
 import { findingFix, groupFix, type FindingEdit } from './finding-fixes'
@@ -100,6 +100,59 @@ function repeatGroup(
   }
 }
 
+/** The collapsed sentence of several findings: each one's own, as a list. */
+const sentences = (items: readonly { key: string; text: string }[]) =>
+  createElement(
+    'ul',
+    { className: styles['findingTexts'] },
+    items.map(({ key, text }) => createElement('li', { key }, text)),
+  )
+
+/**
+ * The views of one plan operation's findings (its Checks block), in their order. Hardening DF761:
+ * one cause in several places of a design operation ("Material left uncut" in each letter of a
+ * text) is one card with every place's sentence: the same code, rule, field and title, about the
+ * same design operation (a Clones instance counts as its source). A repeat group (DF182) stays.
+ */
+export function operationWarningViews(
+  findings: readonly PlanWarning[],
+  plan: PlanDTO,
+  units: UnitSystem = 'mm',
+): WarningView[] {
+  const views = findings.map((w, i) => planWarningView(w, plan, undefined, i, units))
+  const repeated = new Set(
+    groupRows(views, true).flatMap((r) => (r.members.length > 1 ? r.members : [])),
+  )
+  const byCause = new Map<string, number[]>()
+  views.forEach((v, i) => {
+    if (repeated.has(v)) return
+    const w = withSourceFinding(findings[i]!, plan.design.part)
+    const about = w.params?.['operation']
+    const cause = [v.tier, w.code, w.rule, w.field ?? '', v.title ?? '', String(about ?? '')]
+    const key = ['place', ...cause].join('\u0000')
+    byCause.set(key, [...(byCause.get(key) ?? []), i])
+  })
+  for (const [key, at] of byCause) {
+    if (at.length < 2) continue
+    const texts = new Set(at.map((i) => findingText(findings[i]!, units, findingNames(plan))))
+    const text = sentences([...texts].map((t) => ({ key: t, text: t })))
+    const group = { key, of: views[at[0]!]!.title ?? '', operations: true }
+    for (const i of at)
+      views[i] = { ...views[i]!, group: texts.size === 1 ? group : { ...group, text } }
+  }
+  return views
+}
+
+/** The cards `operationWarningViews` makes of these findings: a row's count (DF761). */
+export const findingCards = (
+  findings: readonly PlanWarning[],
+  plan: PlanDTO,
+  units: UnitSystem,
+): number =>
+  findings.length < 2
+    ? findings.length
+    : groupRows(operationWarningViews(findings, plan, units), true).length
+
 export interface PlanWarningViewOptions {
   /** A subject selects its plan operation (the finding it came from, for a field to reveal). */
   readonly onSelect?: ((planOperationId: string, w: PlanWarning) => void) | undefined
@@ -162,16 +215,11 @@ export function planWarningViews(
     // each operation's own sentence when they differ ("Pocket 1: …")
     const text = same
       ? undefined
-      : createElement(
-          'ul',
-          { className: styles['findingTexts'] },
-          members.map((m, k) =>
-            createElement(
-              'li',
-              { key: m.id },
-              m.subject === undefined ? texts[k] : `${m.subject}: ${texts[k]}`,
-            ),
-          ),
+      : sentences(
+          members.map((m, k) => ({
+            key: m.id,
+            text: m.subject === undefined ? texts[k]! : `${m.subject}: ${texts[k]}`,
+          })),
         )
     for (const i of at)
       views[i] = {

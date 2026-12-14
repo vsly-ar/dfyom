@@ -186,6 +186,7 @@ export { UndoRedo, type UndoRedoProps } from './UndoRedo/UndoRedo'
 export {
   WarningItem,
   WarningList,
+  groupRows,
   type MoreFix,
   type WarningGroupLabels,
   type WarningListLabels,
