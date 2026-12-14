@@ -208,7 +208,7 @@ function laserMark(
   if (aid?.kind !== 'witnessMark') return { mark: None, strokes: [], surfaceZ: 0, findings }
   const { name } = aid
   for (const f of aidPlacementFindings(plan, setup, op, port)) found(f)
-  const strokes = onStock(markStrokes(aid), setupXY(setup, stockSizeOf(plan)))
+  const strokes = laserStrokes(aid, setupXY(setup, stockSizeOf(plan)))
   const surface = surfaceAt(plan, setup, strokes, port)
   if (surface.high - surface.low > 0.05)
     found({
@@ -377,6 +377,12 @@ function laserMark(
 
 const r2 = (v: number) => Math.round(v * 100) / 100
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4 || 0
+
+/** What a laser mark burns (setup frame), for the views: the strokes of its check and toolpath. */
+export const laserStrokes = (
+  aid: Parameters<typeof markEnds>[0],
+  size: readonly [number, number],
+): readonly (readonly [Vec2, Vec2])[] => onStock(markStrokes(aid), size)
 
 /** A spot is a cross of its size, a line one stroke (setup frame). */
 function markStrokes(aid: Parameters<typeof markEnds>[0]): readonly (readonly [Vec2, Vec2])[] {

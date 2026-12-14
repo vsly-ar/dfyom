@@ -199,6 +199,14 @@ describe('what a laser program refuses (DF234 LZ4)', () => {
     expect(firstX(after)).not.toBe(firstX(before))
   })
 
+  it('the time estimate goes by the laser’s speed', async () => {
+    const seconds = async (speed: string) =>
+      expectOk(await exportOf(await laserPlan({ params: { power: '60', speed, passes: '1' } })))
+        .stats.estimatedSeconds
+    // two strokes of 4 mm: 24 s at 20 mm/min, 1.6 s at 300
+    expect((await seconds('20')) - (await seconds('300'))).toBeCloseTo(22.4, 0)
+  })
+
   it('a measured 0 is written as 0', async () => {
     const p = await laserPlan({ laser: { offset: { x: len('0'), y: len('0') } } })
     const { strokes } = beamOf(expectOk(await exportOf(p)).lines)

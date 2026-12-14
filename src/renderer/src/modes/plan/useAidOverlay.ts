@@ -8,6 +8,9 @@ import type { UnitSystem } from '../../../../core/project/document'
 import { lengthSource } from '../../messages/dfm'
 import { planMessages } from '../../messages/plan'
 import type { AidOverlay } from '../../viewport'
+import { isLaserMark, markDiameter, setupXY, stockSizeOf } from '../../../../core/plan/aids'
+import { laserStrokes } from '../../../../core/plan/laser-marks'
+import { loadPlanDTO } from '../../../../core/plan/plan'
 import { aidAnchor, movedAidArgs, snapAid } from './aid-drag'
 import { allows, setupZeroOf } from './model'
 import type { SetupAlignmentView } from './plan-store'
@@ -20,6 +23,17 @@ interface HeldAid {
   readonly at: ScenePoint
   readonly dragging: boolean
   readonly offAxis?: number | undefined
+}
+
+type WitnessMark = Extract<
+  NonNullable<SetupDTO['operations'][number]['aid']>,
+  { kind: 'witnessMark' }
+>
+
+/** The mark moved by `d` (setup frame), as it is dragged. */
+function movedAid(aid: WitnessMark, d: ScenePoint): WitnessMark {
+  const by = (p: ScenePoint): [number, number] => [p[0] + d[0], p[1] + d[1]]
+  return 'at' in aid ? { ...aid, at: by(aid.at) } : { ...aid, from: by(aid.from), to: by(aid.to) }
 }
 
 export function useAidOverlay({
@@ -49,6 +63,12 @@ export function useAidOverlay({
     const op = aidOps.find((o) => o.id === heldAid.id)
     if (op === undefined || samePoint(aidAnchor(op.aid!), heldAid.at)) setHeldAid(null)
   }, [heldAid, aidOps])
+  // DF234 LZ4: the stock's up face, which the laser's strokes end at
+  const size = useMemo(() => {
+    if (plan === undefined || setup === undefined || !aidOps.some(isLaserMark)) return undefined
+    const loaded = loadPlanDTO(plan, units, 'plan.scene.laserMarks')
+    return loaded.isErr() ? undefined : setupXY(setup, stockSizeOf(loaded.unwrap()))
+  }, [plan, setup, aidOps, units])
   return useMemo((): AidOverlay | undefined => {
     if (plan === undefined || setup === undefined || aidOps.length === 0) return undefined
     const zero = setupZeroOf(setup, info)
@@ -73,7 +93,7 @@ export function useAidOverlay({
           kind: aid.kind === 'registrationHole' ? 'hole' : line ? 'line' : 'spot',
           at: wcs(anchor),
           ...(line ? { to: wcs([aid.to[0] + shift[0], aid.to[1] + shift[1]]) } : {}),
-          radius: aid.kind === 'registrationHole' ? aid.diameter / 2 : (aid.markDiameter ?? 1) / 2,
+          radius: (aid.kind === 'registrationHole' ? aid.diameter : markDiameter(aid)) / 2,
           caption: m.dragCaption(
             aid.name,
             lengthSource(anchor[0], units),
@@ -86,6 +106,13 @@ export function useAidOverlay({
           ),
           selected: op.id === selected,
           dragging: mine?.dragging ?? false,
+          ...(size === undefined || aid.kind !== 'witnessMark' || !isLaserMark(op)
+            ? {}
+            : {
+                strokes: laserStrokes(movedAid(aid, shift), size).map(
+                  ([a, b]) => [wcs(a), wcs(b)] as const,
+                ),
+              }),
         }
       }),
       onSelect: (id) => selectPlan(id),
@@ -111,5 +138,5 @@ export function useAidOverlay({
         })
       },
     }
-  }, [plan, setup, aidOps, info, heldAid, selected, units, call, selectPlan])
+  }, [plan, setup, aidOps, info, heldAid, selected, units, size, call, selectPlan])
 }

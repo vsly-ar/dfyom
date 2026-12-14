@@ -99,6 +99,8 @@ Built with DF234 LZ4 ([proposal-laser.md § 4](../plans/proposal-laser.md#4-plan
 - program Z at the focus = `zs + focusBelowNose − stickout`; each further pass `zStepPerPass` lower
 - travel between marks: the setup's clearance height, raised by how far the nozzle hangs below the tip. With `focusDistance` not entered the nozzle is taken to reach the focus itself.
 
+**In the views** (token `--laser`): Plan and Run draw the strokes the beam burns, on the stock only and over the part; in Plan a drag moves them, and the selected mark keeps its handle in the selection colour. Run's program lines follow the spindle axis, so they lie beside the marks by `offset`. A mark removes no material, in Plan's and in Run's simulated stock ([run-simulation.md § The tool in the virtual spindle](run-simulation.md#the-tool-in-the-virtual-spindle)). The time estimate uses the mark's `speed`; the head changes are not timed, like tool changes.
+
 ### Laser mark checks
 
 Findings `plan.laser`. Errors leave the mark without a toolpath and refuse the export (`plan.check`).

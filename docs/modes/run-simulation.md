@@ -88,6 +88,8 @@ This is a Z-**dexel** with one material interval per column. It represents every
 - **At a tool change** the virtual operator installs the tool the program asks for: the plan's tool copy for that operation (the line map, DF225), or a file's `T` matched to a library tool by number. If nothing matches, the tool-change dialog asks "Which tool did you put in?" once per `T`. Continuing records it.
 - **Length:** with practice errors on ([SMQ5](#questions-for-the-user)), each installed tool gets a different length offset (seeded, 2–10 mm either way; the setup's first tool is the reference, 0). A Z zero kept from the previous tool then cuts too deep or in the air, as on the machine, until the user touches off or probes. With practice errors off every tool has the same length.
 
+- **In the laser's part of a run** (DF234 LZ4) the spindle does not turn and the beam takes no material: a tool that touches the stock there is the finding `spindleOff`. The stop "Take the tool out for the laser" takes the tool out; the next tool change puts one in.
+
 ### Findings
 
 Recorded on the simulated stock, listed in the simulation panel and marked in the 3D view ([SMQ8](#questions-for-the-user)):

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { fromWire, type AppResult } from '../../../shared/result'
 import { expectOk } from '../../../shared/testing/result'
 import { parseWith } from '../../../shared/parse'
+import { TOOL_OUT_PAUSE } from '../../post/export'
 import { endMill } from '../../toolpath/testing/fixtures'
 import { FakeTimers } from '../clock.fixture'
 import { FAST } from '../grbl/emulator.fixture'
@@ -163,6 +164,16 @@ describe('machine host: the simulated stock (hardening DF227 SM3)', () => {
     expect(done.removedVolume - atChange.removedVolume).toBeLessThan((20 * 3 + 3) * 1.1)
     expect(done.findings).toHaveLength(1)
     expect(done.revision).toBeGreaterThan(atChange.revision)
+  })
+
+  it('the stop before the laser takes the tool out of the simulated spindle (DF234 LZ4)', async () => {
+    const h = harness()
+    await h.connect()
+    const lines = ['G21 G90 G54', 'G0 Z5', `(${TOOL_OUT_PAUSE})`, `M0 ;${TOOL_OUT_PAUSE}`, 'G0 Z6']
+    expectOk(await h.request({ type: 'jobStart', jobId: 'j1', program: { lines, sections: [] } }))
+    expect(await h.pump(() => h.status()?.job?.phase === 'programPause')).toBe(true)
+    expect(h.simulation()).toMatchObject({ removedVolume: 0, findings: [] })
+    expect(h.simulation()?.tool).toBeUndefined()
   })
 
   it('a jog into the stock with the spindle off is a spindleOff finding without a line', async () => {

@@ -7,6 +7,7 @@
  * `worker_threads`: src/main/machine/node-worker.ts; tests: in-process) and call
  * `runMachineHost` once.
  */
+import { TOOL_OUT_PAUSE } from '../../post/export'
 import {
   createEntryLogger,
   createLogForwarder,
@@ -3171,6 +3172,11 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           // the wait measures it (its practice length)
           if (p.phase === 'toolChange' && p.toolChange !== undefined && c.sim !== undefined) {
             c.sim.install(p.toolChange.n)
+            syncToolLength(c)
+          }
+          // DF234 LZ4: the stop that asks for the tool out before the laser
+          if (p.phase === 'programPause' && p.message?.includes(TOOL_OUT_PAUSE) === true) {
+            c.sim?.takeOut()
             syncToolLength(c)
           }
           post({

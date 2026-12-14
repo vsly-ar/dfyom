@@ -18,7 +18,7 @@ import type { ToolpathTool } from '../../toolpath/model'
 import { CutGrid } from '../../toolpath/simulate'
 import { toolProfile, type ToolProfile } from '../../toolpath/tool-profile'
 import type { AppResult } from '../../../shared/result'
-import type { MotionKind, MotionSegment } from '../grbl/emulator/motion-tap'
+import { spindleTurns, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'
 import type { ProbeSurface } from '../grbl/emulator/probe-scene'
 import { FINDING_DEPTH } from './stock-simulation'
 import { machineFrame, posedBox, poseToStock, type StockPose } from './stock-pose'
@@ -194,7 +194,7 @@ export class PosedStockRun implements ProbeSurface {
     if (swept.isErr() || g.stats.removed === 0 || depth < FINDING_DEPTH) return
     const at: Vec3 = [seg.to[0], seg.to[1], seg.to[2]]
     if (seg.rapid) this.found('rapidInMaterial', seg.kind, at, tool.n, depth)
-    if (!seg.spindleOn && seg.kind !== 'probe')
+    if (!spindleTurns(seg) && seg.kind !== 'probe')
       this.found('spindleOff', seg.kind, at, tool.n, depth)
   }
 

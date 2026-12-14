@@ -41,6 +41,7 @@ import {
   type FlipAxisLine,
 } from './AlignmentLayer'
 import { AidHandles, type AidOverlay } from './AidHandles'
+import { LaserMarks, type LaserStrokes } from './LaserMarks'
 import { WorkholdingLayer, type WorkholdingOverlay } from './WorkholdingLayer'
 import { ZRefLayer, type ZRefOverlay } from './ZRefLayer'
 import { ToolMarker } from './ToolMarker'
@@ -138,6 +139,8 @@ export interface RunScene {
   readonly pickTargets?: PickTargets | undefined
   /** The setup's alignment aids as drag handles (plan scene, DF83), in work coordinates. */
   readonly aids?: AidOverlay | undefined
+  /** DF234 LZ4: the setup's laser marks (run scene), in work coordinates; absent: none. */
+  readonly laserMarks?: readonly LaserStrokes[] | undefined
   /**
    * The setup's workholding items, the open item's keep-out zone and collision hits (plan scene,
    * workholding.md#ui-summary; the run scene's read-only and maybe outlined, DF133 RW1), in work
@@ -572,6 +575,9 @@ export function RunLayer({
         {run.aids && run.aids.handles.length > 0 ? (
           <AidHandles aids={run.aids} palette={palette} />
         ) : null}
+        {run.laserMarks?.map((marks, i) => (
+          <LaserMarks key={i} marks={marks} palette={palette} />
+        ))}
         {run.alignment && run.alignment.length > 0 ? (
           <AlignmentLayer points={run.alignment} palette={palette} reducedMotion={reducedMotion} />
         ) : null}

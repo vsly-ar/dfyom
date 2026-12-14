@@ -172,6 +172,21 @@ describe('StockSimulation (DF227 SM3, run-simulation.md#model)', () => {
     expect(s.summary().findings).toHaveLength(2)
   })
 
+  it('in laser mode the tool cuts nothing: touching the stock is a crash, and no tool none (LZ4)', () => {
+    const laser = { mode: 'M4' as const, s: 600, mean: 600, peak: 600 }
+    const s = new StockSimulation(setup())
+    // a mark at its focus height: the beam takes no material
+    s.segment(seg([10, 20, 5], [20, 20, 5], { laser }), WCO)
+    expect(s.summary()).toMatchObject({ findings: [], removedVolume: 0 })
+    s.segment(seg([10, 20, -1], [20, 20, -1], { laser }), WCO, () => 9)
+    expect(s.summary().findings).toMatchObject([{ kind: 'spindleOff', line: 9, depth: 1 }])
+    const out = new StockSimulation(setup())
+    out.takeOut()
+    out.segment(seg([10, 20, -1], [20, 20, -1], { laser }), WCO)
+    expect(out.summary()).toMatchObject({ findings: [], removedVolume: 0 })
+    expect(out.install(2)).toBe(true)
+  })
+
   it("a probe's overtravel is no finding (it touches by design)", () => {
     const s = new StockSimulation(setup())
     s.segment(seg([10, 10, 5], [10, 10, -0.005], { kind: 'probe', spindleOn: false }), WCO)

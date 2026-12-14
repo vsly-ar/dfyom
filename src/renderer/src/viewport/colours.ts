@@ -37,6 +37,8 @@ export const PALETTE_TOKENS = {
   leadLink: '--vp-lead-link',
   /** Alignment aids and pickable alignment sources (DF78); falls back to `--vp-tool`. */
   aid: '--aid',
+  /** Laser marks (DF234 LZ4); falls back to `--aid`. */
+  laser: '--laser',
   // DF227 SM4b: the simulated stock's Material colours, raw and machined (`sim-looks.ts`);
   // each falls back to `--vp-stock`
   matSoftwood: '--vp-mat-softwood',
@@ -75,6 +77,7 @@ const OPTIONAL: Partial<Record<keyof typeof PALETTE_TOKENS, keyof typeof PALETTE
   plunge: 'feed',
   leadLink: 'feed',
   aid: 'tool',
+  laser: 'aid',
   matSoftwood: 'stock',
   matSoftwoodCut: 'stock',
   matHardwood: 'stock',

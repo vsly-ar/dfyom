@@ -12,6 +12,7 @@ import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Color, DoubleSide, Matrix4, SRGBColorSpace, type Group } from 'three'
 import type { Palette, Rgb } from './colours'
+import { LaserMarks, type LaserStroke } from './LaserMarks'
 import styles from './Viewport.module.css'
 
 type P = readonly [number, number]
@@ -32,6 +33,8 @@ export interface AidHandle {
   readonly caption: string
   readonly selected: boolean
   readonly dragging: boolean
+  /** DF234 LZ4: the laser draws it: these strokes (WCS mm) in the laser colour. */
+  readonly strokes?: readonly LaserStroke[] | undefined
 }
 
 /** What the run layer draws for the aids (`RunScene.aids`). */
@@ -281,11 +284,16 @@ export function AidHandles({
   aids: AidOverlay
   palette: Palette
 }): React.JSX.Element {
+  const burnt = useMemo(
+    () => ({ strokes: aids.handles.flatMap((h) => h.strokes ?? []), z: 0 }),
+    [aids],
+  )
   return (
     <group>
       {aids.handles.map((h) => (
         <Handle key={h.id} handle={h} overlay={aids} palette={palette} />
       ))}
+      <LaserMarks marks={burnt} palette={palette} />
     </group>
   )
 }

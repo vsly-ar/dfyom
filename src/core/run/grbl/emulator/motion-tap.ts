@@ -51,6 +51,10 @@ export interface MotionSegment {
   readonly laser?: LaserPower
 }
 
+/** In laser mode the output drives the laser, not the spindle: a tool in the stock is a crash. */
+export const spindleTurns = (s: Pick<MotionSegment, 'spindleOn' | 'laser'>): boolean =>
+  s.spindleOn && s.laser === undefined
+
 /** All in `S` units, 0 in a rapid, probe or homing segment; `mean` and `peak` after the override and `$31..$30`. */
 export interface LaserPower {
   readonly mode: LaserMode

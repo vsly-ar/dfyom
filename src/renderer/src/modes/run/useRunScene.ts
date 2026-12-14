@@ -62,6 +62,9 @@ import {
 import type { SetupLinksView, ZRefRunView } from '../plan/plan-store'
 import { useInProcessStock } from '../plan/useInProcessStock'
 import { activeJob, isConnected } from './machine-state'
+import { isLaserMark } from '../../../../core/plan/aids'
+import { setupZero } from '../../../../core/plan/alignment'
+import { laserMarks as laserMarksIn } from '../../../../core/plan/laser-marks'
 import { loadPlanDTO } from '../../../../core/plan/plan'
 import { fixtureGlyph } from '../plan/plan-scene-fixture'
 import { setupPose } from '../plan/plan-scene-pose'
@@ -500,6 +503,31 @@ export function useRunScene(mode: AppMode): RunScene | null {
       posed: setupPose(plan, setup, size),
     }
   }, [plan, runSetupId, units])
+  // DF234 LZ4: the setup's laser marks where they burn
+  const laserMarks = useMemo(() => {
+    const setup = plan && runSetupId ? plan.setups.find((s) => s.id === runSetupId) : undefined
+    if (plan === undefined || setup === undefined || !setup.operations.some(isLaserMark))
+      return undefined
+    const loaded = loadPlanDTO(plan, units, 'run laser marks')
+    if (loaded.isErr()) return undefined
+    const zero = setupZero(loaded.unwrap(), setup)
+    return [...laserMarksIn(loaded.unwrap())].flatMap(([id, m]) =>
+      setup.operations.some((o) => o.id === id)
+        ? [
+            {
+              z: m.surfaceZ,
+              strokes: m.strokes.map(
+                ([a, b]) =>
+                  [
+                    [a[0] - zero[0], a[1] - zero[1]],
+                    [b[0] - zero[0], b[1] - zero[1]],
+                  ] as const,
+              ),
+            },
+          ]
+        : [],
+    )
+  }, [plan, runSetupId, units])
   // DF227 SM4: the simulated stock at its pose and its findings (docs/modes/run-simulation.md#implementation-sm4)
   const simStore = useSimStockStore()
   const simulated = status.simulation
@@ -637,6 +665,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
             ...(workholding.ghostInside ? { ghostColliding: true } : {}),
             ...(inProcessStock === undefined ? {} : { inProcessStock }),
             ...(fixture === undefined ? {} : { fixture }),
+            ...(laserMarks === undefined ? {} : { laserMarks }),
             ...(posed === undefined ? {} : { pose: posed.pose, poseLabel: posed.label }),
             ...(simStock === undefined ? {} : { simStock }),
             ...(simFindings === undefined ? {} : { simFindings }),
@@ -665,6 +694,7 @@ export function useRunScene(mode: AppMode): RunScene | null {
       workholding,
       inProcessStock,
       fixture,
+      laserMarks,
       posed,
       simStock,
       simFindings,

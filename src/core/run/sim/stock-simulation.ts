@@ -34,7 +34,12 @@ import type { TriDexel } from '../../stock/tri-dexel'
 import { PosedStockRun } from './posed-run'
 import { columnsToTruth, truthToColumns } from './posed-columns'
 import { poseFromStock, poseMatrix, poseToStock, posedBox, type StockPose } from './stock-pose'
-import { MOTION_KINDS, type MotionKind, type MotionSegment } from '../grbl/emulator/motion-tap'
+import {
+  MOTION_KINDS,
+  spindleTurns,
+  type MotionKind,
+  type MotionSegment,
+} from '../grbl/emulator/motion-tap'
 import { seededRandom, type ProbeSurface } from '../grbl/emulator/probe-scene'
 import {
   ColumnMap,
@@ -721,6 +726,13 @@ export class StockSimulation implements ProbeSurface {
     return true
   }
 
+  /** The tool is taken out (the stop before the laser, DF234 LZ4): nothing cuts until the next `install`. */
+  takeOut(): void {
+    this.installed = undefined
+    this.open.clear()
+    this.dent = undefined
+  }
+
   /** A physical machine position (MPos + tip offset) in the stock frame. */
   toStock(p: Vec3): Vec3 {
     if (this.posed !== undefined) return poseToStock(this.posed.layout.pose, p)
@@ -830,7 +842,7 @@ export class StockSimulation implements ProbeSurface {
     const a = this.toStock([from[0] + off[0], from[1] + off[1], from[2] + off[2]])
     const b = this.toStock([seg.to[0] + off[0], seg.to[1] + off[1], seg.to[2] + off[2]])
     // a probe touches by design: no spindle-off finding for its overtravel
-    const spindleOff = !seg.spindleOn && seg.kind !== 'probe'
+    const spindleOff = !spindleTurns(seg) && seg.kind !== 'probe'
     const mark = (seg.rapid ? MARK_RAPID : 0) | (spindleOff ? MARK_SPINDLE_OFF : 0)
     // SM-9: the nut, body and a wider shank against the stock before the segment cuts it
     const holder = this.holderHit(tool.envelope, a, b)

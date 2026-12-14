@@ -98,6 +98,7 @@ const SEMANTIC = [
   ...[1, 2, 3, 4, 5, 6, 7, 8].map((i) => `--vp-cut-tool-${i}`),
   // alignment aids (alignment.md S13): their rows' edge and icon, the viewport's pick targets
   '--aid',
+  '--laser',
   '--shadow-1',
   '--shadow-2',
   '--shadow-3',
@@ -243,6 +244,8 @@ const PAIRS: [fg: string, bg: string, role: Role, where: string][] = [
   ['--vp-tool', '--bg-viewport', 'mark', 'tool marker'],
   ['--aid', '--bg-viewport', 'mark', 'alignment pick target'],
   ['--aid', '--bg-chrome', 'mark', 'alignment aid row icon'],
+  ['--laser', '--bg-viewport', 'mark', 'laser marks (DF234 LZ4)'],
+  ['--laser', '--vp-part', 'mark', 'laser marks over the part'],
   ['--vp-axis-x', '--bg-viewport', 'mark', 'X axis'],
   ['--vp-axis-y', '--bg-viewport', 'mark', 'Y axis'],
   ['--vp-axis-z', '--bg-viewport', 'mark', 'Z axis'],
@@ -343,6 +346,15 @@ describe('tokens.css', () => {
         expect(hueDistance(lead.h, hsl(v(other)).h), other).toBeGreaterThanOrEqual(12)
     },
   )
+
+  // DF234 LZ4: what the laser burns reads as no cut, aid, axis or error
+  it.each(['light', 'dark'] as const)('%s: the laser colour is a hue of its own', (t) => {
+    const v = (name: string): string => themes[t].get(name) ?? ''
+    const laser = hsl(v('--laser'))
+    expect(laser.s).toBeGreaterThanOrEqual(0.5)
+    for (const other of ['--vp-plunge', '--vp-lead-link', '--aid', '--vp-axis-x', '--danger'])
+      expect(hueDistance(laser.h, hsl(v(other)).h), other).toBeGreaterThanOrEqual(25)
+  })
 
   // DF227 SM1: the simulation colour can never read as a machine state or a feedback colour
   it.each(['light', 'dark'] as const)(
