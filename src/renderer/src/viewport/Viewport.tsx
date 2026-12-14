@@ -26,6 +26,7 @@ import {
   ToolbarButton,
   Icon,
   Tooltip,
+  escapeTakenOnlyByTooltip,
   useReducedMotion,
   type MenuEntry,
 } from '../ui'
@@ -865,7 +866,7 @@ export function Viewport({
   useEffect(() => {
     if (!coordOn) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.defaultPrevented) return
+      if (e.defaultPrevented && !escapeTakenOnlyByTooltip(e)) return
       const t = e.target
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return
       if (t instanceof Element && t.closest('[role="dialog"],[role="menu"]')) return
@@ -906,7 +907,7 @@ export function Viewport({
   useEffect(() => {
     if (!measureOn) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (e.key !== 'Escape' || (e.defaultPrevented && !escapeTakenOnlyByTooltip(e))) return
       const t = e.target
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return
       if (t instanceof Element && t.closest('[role="dialog"],[role="menu"]')) return
@@ -1026,11 +1027,12 @@ export function Viewport({
 
   // Escape cancels pick mode wherever focus is (the field that started it keeps focus). DF643:
   // not an Escape a menu, popover or dialog already took (Radix closes its layer and prevents
-  // the default first, in the capture phase): one Esc closes the "Add to" menu only.
+  // the default first, in the capture phase): one Esc closes the "Add to" menu only. DF740: one
+  // only a tooltip took still counts, here and for the tools above.
   useEffect(() => {
     if (!pick) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (e.key !== 'Escape' || (e.defaultPrevented && !escapeTakenOnlyByTooltip(e))) return
       e.preventDefault()
       onPickCancel?.()
     }

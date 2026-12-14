@@ -47,7 +47,8 @@ export interface TooltipProps {
  * Escape keydowns a control tooltip closed (Radix dismisses the topmost layer and marks the event
  * handled), and whether anything after it took the key as well. A control tooltip goes on any key
  * and the key still does its job, so a handler that skips handled Escapes may still act on one
- * only the tooltip took (`escapeTakenOnlyByTooltip`; the Clones draft, DF240 follow-up).
+ * only the tooltip took (`escapeTakenOnlyByTooltip`; the Clones draft, DF240 follow-up). A help
+ * tip counts only while it fades out: open, one Escape closes it and nothing else.
  */
 const tooltipEscapes = new WeakMap<Event, { others: boolean }>()
 
@@ -140,7 +141,8 @@ export function Tooltip({
           data-rich={rich || undefined}
           data-control={hoverable ? undefined : ''}
           data-line={line === undefined || line === null ? undefined : ''}
-          {...(hoverable ? {} : { onEscapeKeyDown: markEscape })}
+          // DF740: fading out it is still the topmost layer and takes the key, a help tip too
+          {...(hoverable && shown ? {} : { onEscapeKeyDown: markEscape })}
         >
           {line === undefined || line === null ? (
             <>

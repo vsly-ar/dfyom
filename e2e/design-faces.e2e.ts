@@ -82,12 +82,20 @@ test('face picking and anchors: on by direction, side-face fields, anchor picker
   await setField(inspector, 'Width (v)', '8')
   await setField(inspector, 'Depth', '5')
 
-  // pick mode over every face target, cancelled with Escape
+  // pick mode over every face target, cancelled with Escape; DF740: also while a help tip still
+  // fades out (slowed down here), which takes the key first
+  const slow = await page.addStyleTag({
+    content: '[data-side][data-state="closed"] { animation-duration: 20s !important }',
+  })
+  await inspector.getByText('Depth', { exact: true }).last().hover()
+  await expect(page.getByRole('tooltip')).toHaveCount(1)
   await inspector.getByRole('button', { name: 'Pick the surface in the viewport' }).click()
   await expect(viewport.getByRole('status')).toHaveText('Pick a surface for On · Esc to cancel')
+  await expect(page.locator('[data-side][data-state="closed"]')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(viewport.getByRole('status')).toHaveCount(0)
   await expect(viewport.getByText('Pick cancelled.')).toBeAttached()
+  await slow.evaluate((e) => (e as unknown as { remove(): void }).remove())
   // the pick button is a toggle: a second press cancels (DF10)
   const pickOn = inspector.getByRole('button', { name: 'Pick the surface in the viewport' })
   await pickOn.click()
