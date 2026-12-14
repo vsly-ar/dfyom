@@ -168,7 +168,8 @@ test('PW11: the dock keeps field labels on one line (Feeds and Walls) @plan', as
   const feeds = dock.locator('[data-plan-tab="feeds"]')
   await expect(feeds.getByLabel('Spindle speed', { exact: true }).first()).toBeVisible()
   await shoot(page, 'pw11-dock-feeds-labels')
-  const wrappedFeeds = await wrappedLabels(feeds)
+  // polled: the label column takes its width over a few frames (useFieldLabelWidth)
+  await expect.poll(() => wrappedLabels(feeds)).toEqual([])
 
   await dock.getByRole('tab', { name: /^Passes/ }).click()
   const passes = dock.getByRole('list', { name: 'Passes of the operation' })
@@ -176,8 +177,7 @@ test('PW11: the dock keeps field labels on one line (Feeds and Walls) @plan', as
   const walls = dock.getByRole('region', { name: 'Walls' })
   await expect(walls.getByLabel('Finishing allowance', { exact: true })).toBeVisible()
   await shoot(page, 'pw11-dock-walls-labels')
-  const wrappedWalls = await wrappedLabels(walls)
-  expect([...wrappedFeeds, ...wrappedWalls]).toEqual([])
+  await expect.poll(() => wrappedLabels(walls)).toEqual([])
   // the source tag still names where a value comes from, in the input's box
   await expect(walls.locator('[data-field-tag="Default"]').first()).toBeVisible()
 })
@@ -238,5 +238,5 @@ test('PW11: the Feeds tab’s level changes the cut; gauge, time, the levels cha
   await feeds.getByRole('button', { name: 'Why' }).click()
   await expect(feeds.locator('dl dt').first()).toHaveText(/^Level conservative/)
   await shoot(page, 'pw11-feeds-levels-why')
-  expect(await wrappedLabels(feeds)).toEqual([])
+  await expect.poll(() => wrappedLabels(feeds)).toEqual([])
 })
