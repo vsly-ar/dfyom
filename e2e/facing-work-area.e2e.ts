@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_DF256_SHOTS']
 
@@ -334,6 +335,7 @@ test('DF259: a facing clipped to the work area starts with the zero at the left 
   }
   await zeroAt([-299.5, y, -40])
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Inside the travel at this work zero.')).toBeVisible({
     timeout: 60_000,

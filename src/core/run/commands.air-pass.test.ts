@@ -364,6 +364,44 @@ describe('tool changes', () => {
     expect(t.status().job?.toolChange?.n ?? 2).toBe(2)
   })
 
+  it('a stopped cut’s record does not vouch for the tool once an air pass changed it', async () => {
+    const t = await part(kept(), true)
+    await connect(t, 'virtual')
+    await stopInPocket(t)
+    const pocket = t.s.plan(t.planId).setups.at(-1)!.operations[1]!.id
+    const keep = { from: pocket, keepTool: true, piece: 'same' }
+    // the record knows tool 1 is in: kept
+    const kept1 = await begin(t, keep)
+    // into its operation: the record then names its tool
+    const cutting = () => {
+      const o = t.status().job?.operation
+      return o?.id === pocket && o.phase === 'running' && o.progress > 0.1
+    }
+    while (!cutting()) {
+      expect(await waitFor(() => cutting() || kept1.over() || waits(t))).toBe(true)
+      expect(kept1.over()).toBe(false)
+      if (!waits(t)) continue
+      // the spindle is switched by hand here: its pause, not a wait at the tool
+      expect(t.status().job?.phase).toBe('programPause')
+      expectOk(await t.run('run.job.continue', {}, ui))
+      await waitFor(() => !waits(t))
+    }
+    expect(kept1.over()).toBe(false)
+    expectOk(await t.run('job.abort', { jobId: kept1.jobId }, ui))
+    await kept1.result
+    await waitFor(() => t.status().job === undefined && t.status().state === 'Idle')
+    const left = t.status().operationRecord!.operations.filter((o) => o.id === pocket)
+    expect(left.map((o) => o.status)).toContain('stopped')
+    // tool 2 goes in during an air pass
+    const air = await begin(t, AIR)
+    expect(await waitFor(() => t.status().job?.toolChange?.n === 2)).toBe(true)
+    expectOk(await t.run('job.abort', { jobId: air.jobId }, ui))
+    await air.result
+    await waitFor(() => t.status().job === undefined && t.status().state === 'Idle')
+    const e = expectErrCode(await (await begin(t, keep)).result, 'run.state')
+    expect(e.issues[0]?.rule).toBe('toolDiffers')
+  })
+
   it('Continue refuses a tool zeroed too high for the lifted moves, until it fits', async () => {
     const t = await part(kept(), true)
     await connect(t, 'virtual')
@@ -439,6 +477,19 @@ describe('what it checks and refuses', () => {
     expectOk(await run(t, AIR))
     const cut = await begin(t, {})
     expectErrCode(await cut.result, 'run.softLimit')
+  })
+
+  it('a move past the travel in X refuses the air pass itself', async () => {
+    const t = await part()
+    await connect(t, 'virtual')
+    // X0 10 mm from the right end: the part is wider
+    const [x] = t.status().mpos
+    expectOk(await t.run('run.workZero.set', { axes: ['x'], values: [x + 10, 0, 0] }, ui))
+    const r = expectOk(await check(t, AIR)) as { findings: { rule: string }[] }
+    expect(r.findings.map((f) => f.rule)).toContain('softLimit')
+    const at = t.status().mpos
+    expectErrCode(await (await begin(t, AIR)).result, 'run.softLimit')
+    expect(t.status().mpos).toEqual(at)
   })
 
   it('no room under the Z top is refused before anything moves', async () => {

@@ -10,6 +10,7 @@ import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test, zeroXyz } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -143,6 +144,7 @@ test('run: map the stock surface, follow it, run to the end (RV10) @run', async 
   await expect(dialog).toHaveCount(0)
 
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const follow = preflight.getByRole('checkbox', { name: 'Follow the surface map' })
   await expect(follow).not.toBeChecked()

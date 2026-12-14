@@ -84,6 +84,8 @@ interface Row {
   readonly seconds?: number | undefined
   /** RL3: before a run, the plan operation (3D focus) or the file's first line (gCode panel). */
   readonly preview?: { readonly id?: string; readonly first?: number }
+  /** In an air pass: a `done` row was passed over, not cut. */
+  readonly air?: boolean
 }
 
 /** PW7: a plan's rows are its passes (a file's are operations). */
@@ -423,7 +425,9 @@ export function RunOperationsView({
   const hintId = useId()
   const executing = job?.executing ?? (job === undefined ? lastLine : undefined)
   const finished = job === undefined && ended?.kind === 'done'
-  const rows = splitPasses(rowsOf(ops, record, job, executing, finished))
+  const rows = splitPasses(rowsOf(ops, record, job, executing, finished)).map((r) =>
+    job?.airPass === undefined ? r : { ...r, air: true },
+  )
   const now = job?.operation
   const current = now === undefined ? -1 : rows.findIndex((r) => r.op?.index === now.index)
   const focusedIndex = focus?.jobId === program.jobId ? focus.index : undefined
@@ -709,7 +713,7 @@ function OperationRow({
       aria-current={status === 'running' ? 'step' : undefined}
       aria-label={[
         row.label,
-        m.statusLabel[status],
+        row.air === true && status === 'done' ? m.passed : m.statusLabel[status],
         ...((status === 'pending' || status === 'running') && text !== '' ? [text] : []),
         ...(stop === undefined ? [] : [stop]),
         ...(tool === undefined ? [] : [m.tool(tool.n, tool.name)]),
@@ -773,7 +777,7 @@ function statusText(row: Row): string {
     case 'running':
       return m.status.running(row.progress)
     case 'done':
-      return m.status.done
+      return row.air === true ? m.passed : m.status.done
     case 'unfinished':
       return m.status.unfinished
     case 'stopped':
@@ -918,7 +922,7 @@ function OperationCard({
           : job.phase === 'held'
             ? m.phase.held
             : role !== undefined
-              ? runMessages.gcode.doing(role, undefined)
+              ? runMessages.gcode.doing(role, undefined, job.airPass !== undefined)
               : leadIn
                 ? m.phase.leadIn
                 : running

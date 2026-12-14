@@ -19,6 +19,7 @@ import { PLACE_FROM_ZERO } from '../src/core/run/place-from-zero'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { closeApp, expect, launchApp, test, zeroXyz } from './app.fixture'
+import { chooseCut } from './run-start'
 
 type Dfyom = { dfyom: PreloadApi }
 
@@ -174,6 +175,7 @@ test('after a crash: the next launch offers the panel; open the project, connect
   // minute of real time; at 10x it is a few seconds in and the run is still well short of the end
   await timeScale(page, '10×')
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
   // a few passes in (past any wait), then the record a serial run would have journaled

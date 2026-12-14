@@ -19,6 +19,7 @@ import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, softwareRenderer, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 /** Waits until the window has drawn some frames. */
 async function frames(page: Page): Promise<void> {
@@ -304,6 +305,7 @@ test('run: the main toolbar stays one row and Stop never moves in any machine st
   // tool change came after about a minute, and its modal then hid Stop from the reads (DF687)
   await bridgeCall(page, 'run.override.set', { feed: 10 })
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   await page
     .getByRole('dialog', { name: 'Start run?' })
     .getByRole('button', { name: 'Start simulation' })
@@ -465,6 +467,7 @@ test('run: findings on screen, the stock kept across a lost connection, one card
 
   // DF341: Start run? names the latest crash with Reset stock; DF343: one card per cause
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const crash = preflight.getByRole('group', { name: 'Simulated crash' })
   await expect(crash).toBeVisible()
@@ -487,6 +490,7 @@ test('run: findings on screen, the stock kept across a lost connection, one card
   await navigator.getByRole('combobox', { name: 'Time scale' }).click()
   await page.getByRole('option', { name: '100×' }).click()
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
   const wait = page.getByRole('dialog', { name: /^Tool change \d+$/ })
   await expect(wait).toBeVisible({ timeout: 90_000 })

@@ -42,6 +42,7 @@ import {
   TruncatedText,
 } from '../../ui'
 import { useShell } from '../../shell/ShellContext'
+import { AirPassChip, AirPassEndNote } from './AirPass'
 import { AlignmentPanel } from './AlignmentPanel'
 import { ClearanceChip } from './ClearanceChip'
 import { Dro } from './Dro'
@@ -257,7 +258,11 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
   const units = useRunUnits(doc)
   const overrideMachine = useMachineOverrideLimits(doc)
   const resumable =
-    file === undefined && setupChange === undefined && canResume(status.lastRun, plan, setupId)
+    file === undefined &&
+    setupChange === undefined &&
+    // after an air pass it would read as "resume the air pass", and cut
+    ended?.airPass !== true &&
+    canResume(status.lastRun, plan, setupId)
   // DF129 RC5: an interrupted run's record replaces "Start run" with the recovery panel
   const recovering = status.lastRun?.interruption !== undefined && job === undefined
   const readinessShown =
@@ -275,6 +280,16 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
     job === undefined &&
     (ended?.kind === 'stopped' || ended?.kind === 'failed') &&
     isConnected(status)
+  // an air pass of the chosen plan and setup ran to its end: the cut is next
+  const cutAfter =
+    file === undefined &&
+    setupChange === undefined &&
+    ended?.kind === 'done' &&
+    ended.airPass === true &&
+    ended.summary.planId === planId &&
+    (setupId === undefined || ended.summary.setupId === setupId)
+      ? ended.summary
+      : undefined
   const workholding = useRunWorkholding()
   const goToOptions = useGoToOptions()
   const zeroHover = useZeroHover(doc)
@@ -359,6 +374,9 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
         {doc === undefined ? null : <AlignmentPanel doc={doc} />}
 
         <InspectorGroup title={m.title}>
+          {job?.airPass === undefined ? null : (
+            <AirPassChip lift={job.airPass.lift} units={units} />
+          )}
           {job?.plan ? (
             <p className={styles['runOf']}>
               {m.runOf(job.plan.planName, job.plan.setup, job.plan.setups, job.plan.setupName)}
@@ -487,12 +505,14 @@ export function RunInspector({ doc }: { doc: ProjectDoc | undefined }): React.JS
                   : { 'aria-describedby': repeatsConnect && !ended ? idleId : startWhy })}
                 onClick={() =>
                   // between setups, Start goes through the setup-change prompt (task E2)
-                  setupChange === undefined || file !== undefined
-                    ? a.setPreflightOpen(true)
-                    : a.setSetupChangeOpen(true)
+                  cutAfter !== undefined
+                    ? a.openCut(cutAfter.planId, cutAfter.setupId)
+                    : setupChange === undefined || file !== undefined
+                      ? a.setPreflightOpen(true)
+                      : a.setSetupChangeOpen(true)
                 }
               >
-                {m.startRun}
+                {cutAfter === undefined ? m.startRun : runMessages.airPass.startCut}
               </Button>
               {resumable ? (
                 <Button
@@ -695,6 +715,7 @@ function CompletedNote({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
 }
 
 function EndNote({ ended }: { ended: RunEnd }): React.JSX.Element {
+  if (ended.airPass === true) return <AirPassEndNote ended={ended} />
   // DF563: a completed plan run's time beside the plan's estimate
   const planned = ended.kind === 'done' ? ended.summary.estimatedSeconds : undefined
   const text =

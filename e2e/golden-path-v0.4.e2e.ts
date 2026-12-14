@@ -45,6 +45,7 @@ import {
   zeroXyz,
 } from './app.fixture'
 import { withoutAppVersion } from '../src/core/post/plan-export'
+import { chooseCut } from './run-start'
 
 const SVG = resolve('src/core/design/__fixtures__/enclosure-sections.svg')
 /** X1's golden program: the same lid built through the UI exports the same bytes. */
@@ -668,6 +669,7 @@ test('v0.4 golden path through the UI: holes, fastener picker, Clones, chamfers,
   await expect(dro.getByRole('cell', { name: 'Work position Z' })).toHaveText(/^0\.000/)
 
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Router')).toBeVisible()
   await preflight.getByRole('button', { name: 'Start simulation' }).click()

@@ -16,7 +16,7 @@
 // docs/modes/run.md#spindle-stop-during-a-feed-hold-df243
 import { useEffect, useId, useRef } from 'react'
 import { runMessages } from '../../messages/run'
-import { Icon, Button, MachineStateBadge, Tooltip, TruncatedText } from '../../ui'
+import { Icon, Button, MachineStateBadge, StatusChip, Tooltip, TruncatedText } from '../../ui'
 import {
   activeJob,
   canResume,
@@ -124,6 +124,10 @@ export function MachineToolbar(): React.JSX.Element {
               </Tooltip>
             )}
           </span>
+          {/* in every state of the run: held, waiting or moving, it is no cut */}
+          {job?.airPass === undefined ? null : (
+            <StatusChip tone="info">{runMessages.airPass.name}</StatusChip>
+          )}
           {status.connection.target === 'virtual' ? (
             <VirtualChip scale={runMessages.timeScale(status.connection.timeScale)} />
           ) : status.connection.target === 'serial' && status.connection.port !== undefined ? (

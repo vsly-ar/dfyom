@@ -28,6 +28,7 @@ import type { PlanDTO } from '../src/core/plan/plan.dto'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, samePiece, selectDockTab, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -281,6 +282,7 @@ test('run: the setup change hands over to Scratch outline and back (SO5) @run', 
 
   // setup 1 (the bottom) runs to its end
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
   const start = preflight.getByRole('button', { name: 'Start simulation' })

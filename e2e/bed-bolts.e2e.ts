@@ -21,6 +21,7 @@
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, openInspectorGroup, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_BH4_SHOTS']
 const BH5_SHOTS = process.env['DFYOM_BH5_SHOTS']
@@ -294,6 +295,7 @@ test('bed bolts in Run (DF198 BH5): at the hole when the stock sits off the plan
   await shift(-6)
   await moveTo([start[0]!, start[1]!, -2])
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const go = preflight.getByRole('button', { name: 'Start simulation' })
   await expect(go).toBeEnabled({ timeout: 30_000 })

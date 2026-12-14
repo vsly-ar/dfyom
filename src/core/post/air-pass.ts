@@ -139,7 +139,8 @@ export function liftProgram(
       fits >= least
         ? `A lift of ${mm(lift)} mm does not fit under the Z top: ${mm(fits)} mm is the largest that fits here.`
         : `There is not enough Z travel above the stock for an air pass of this program: it needs ${mm(up(lift - room))} mm more.`,
-      { lift, fits, missing: lift - room },
+      // `fits` only when that lift may be used
+      { lift, missing: lift - room, ...(fits >= least ? { fits } : {}) },
     )
   }
 

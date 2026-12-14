@@ -2134,6 +2134,23 @@ p.endNote {
   max-width: 100%;
 }
 
+/* The pre-flight's air pass (docs/modes/run-air-pass.md#ui): the lift, then what it gives */
+.airPass {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.airPassFacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  min-height: 22px;
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 /* DF129 RC5: the recovery panel (docs/modes/run-recovery.md#the-recovery-panel): a neutral
    surface, an info icon, one open step at a time; the accent only on the current step's marker
    and the recommended option */

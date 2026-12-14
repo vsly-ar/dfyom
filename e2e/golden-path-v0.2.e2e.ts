@@ -30,6 +30,7 @@ import {
   test,
   zeroXyz,
 } from './app.fixture'
+import { chooseCut } from './run-start'
 
 const STL = resolve('src/core/design/__fixtures__/enclosure-wood-base.stl')
 
@@ -438,6 +439,7 @@ test('v0.2 golden path through the UI: reference, faces, setups, export and run 
   await expect(dro.getByRole('cell', { name: 'Work position Z' })).toHaveText(/^0\.000/)
 
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Bottom (1 of 3)')).toBeVisible()
   await expect(preflight.getByText('Router, tall Z')).toBeVisible()

@@ -125,7 +125,8 @@ describe('the lifted program, read independently', () => {
   })
 
   it('follows a surface map first, then lifts; the gap holds over its highest spot', () => {
-    const surf = (x: number, y: number) => 0.01 * x - 0.005 * y
+    // higher than Z0 under every cut: the stock there is nearer than Z0 says
+    const surf = (x: number, y: number) => 0.01 * x + 0.005 * y
     const z = [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => surf(c * 30, r * 30)))
     const heightMap = {
       map: { origin: [0, 0], spacing: [30, 30], cols: 3, rows: 3, z, workZero: [0, 0] } as const,

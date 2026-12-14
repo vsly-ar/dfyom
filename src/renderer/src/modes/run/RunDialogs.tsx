@@ -35,6 +35,7 @@ import { JogPad, useJogControls } from './JogPad'
 import { activeJob, formatLength, runGates, surfaceName, withMinus } from './machine-state'
 import {
   canResume,
+  manualSpindle,
   planRunInfo,
   resumeChanges,
   resumePoints,
@@ -74,7 +75,9 @@ import { followArg, SurfaceMapDialog, surfaceMapKey } from './SurfaceMapDialog'
 import { surfaceRange } from './SurfaceHeatMap'
 import { bedFollowArg, useBedMap } from './useBedMap'
 import { StartAtSection, usePreflightStart } from './StartAt'
+import { refusalLines, softLimitText } from './soft-limits'
 import { PieceChoice } from './PieceChoice'
+import { AirPassSettings, airPassFailure, CutFindings, RunKindChoice } from './AirPass'
 import { FilePreflightDialog } from './RunFile'
 import {
   LaterSetupChecks,
@@ -306,17 +309,40 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   const checkKey = `${planId ?? ''}|${info?.setup.id ?? ''}|${info?.cut.size ?? 0}|${status.workZero.join(',')}|${placed?.x ?? ''},${placed?.y ?? ''}|${followKind === '' ? '' : `${followKind}${maxRange}`}`
   const setupToCheck = info?.setup.id
   const canCheck = open && plan !== undefined && machineGate === null
-  const start = usePreflightStart(checkKey, setupToCheck, canCheck, resume ? from?.from : undefined)
+  // docs/modes/run-air-pass.md#ui: the whole program lifted over the stock instead of a cut
+  const runKind = useRun((s) => s.runKind)
+  const airLift = useRun((s) => s.airLift)
+  const airLowLift = useRun((s) => s.airLowLift)
+  const air = runKind === 'airPass' && !resume && !allCut
+  const start = usePreflightStart(
+    checkKey,
+    setupToCheck,
+    canCheck,
+    resume ? from?.from : undefined,
+    air ? { lift: airLift } : undefined,
+  )
   const { current } = start
   const passed = current?.state === 'done' && current.findings.length === 0
   const gate =
     machineGate ??
     (current?.state === 'done' && current.findings.length > 0 ? m.softLimitsFix : null) ??
     // DF694: which piece it is decides what the start may count on
-    (current?.state === 'piece' ? runMessages.piece.gate : null)
-  const startable = gate === null && passed && start.ready
+    (current?.state === 'piece' ? runMessages.piece.gate : null) ??
+    (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
+      ? runMessages.airPass.lowGate
+      : null)
+  const startable =
+    gate === null &&
+    passed &&
+    start.ready &&
+    // the check is the one of what starts
+    (current.airPass !== undefined) === air
   const doStart = () =>
-    void a.startRun(info?.setup.id, resume ? from?.from : undefined, resume ? undefined : start.at)
+    void (air
+      ? a.startRun(info?.setup.id, undefined, undefined, {
+          airPass: { lift: airLift, lowLift: airLowLift },
+        })
+      : a.startRun(info?.setup.id, resume ? from?.from : undefined, resume ? undefined : start.at))
   // DF143: a draft or settled plan on a real machine: "Finalize and start" instead of refusing
   const finalize = useFinalizeAndStart({
     open,
@@ -364,7 +390,11 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
               aria-describedby={whyId}
               onClick={() => void finalize.run()}
             >
-              {finalize.busy ? m.finalizing : m.finalizeStart}
+              {finalize.busy
+                ? m.finalizing
+                : air
+                  ? runMessages.airPass.finalizeStart
+                  : m.finalizeStart}
             </Button>
           ) : (
             <Button
@@ -387,13 +417,15 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
                 ? serial
                   ? m.resumeMachine
                   : m.resume
-                : start.at !== undefined
-                  ? serial
-                    ? runMessages.startAt.startMachineAtLine(start.at.fromLine)
-                    : runMessages.startAt.startAtLine(start.at.fromLine)
-                  : serial
-                    ? m.startMachine
-                    : m.startSimulation}
+                : air
+                  ? runMessages.airPass.start
+                  : start.at !== undefined
+                    ? serial
+                      ? runMessages.startAt.startMachineAtLine(start.at.fromLine)
+                      : runMessages.startAt.startAtLine(start.at.fromLine)
+                    : serial
+                      ? m.startMachine
+                      : m.startSimulation}
             </Button>
           )}
         </RunDialogFooter>
@@ -464,7 +496,15 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
       {allCut && plan !== undefined ? (
         <AllCutOffer doc={doc} plan={plan} setupName={info.setup.name} />
       ) : null}
-      {resume || allCut ? null : <StartAtSection current={current} units={units} />}
+      {resume || allCut || runKind === undefined ? null : <RunKindChoice />}
+      {air ? (
+        <AirPassSettings
+          check={current}
+          units={units}
+          manualSpindle={plan !== undefined && manualSpindle(plan)}
+        />
+      ) : null}
+      {resume || allCut || air ? null : <StartAtSection current={current} units={units} />}
       <PieceChoice />
       {resume || allCut || surfaceMap === undefined || surfaceMap === null ? null : (
         <div className={styles['notice']} role="group" aria-label={runMessages.surface.follow}>
@@ -532,14 +572,6 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           </div>
         </div>
       )}
-      {serial && !resume ? (
-        <div className={styles['notice']} role="note">
-          <Icon name="info" />
-          <div>
-            <p className={styles['why']}>{m.airCut}</p>
-          </div>
-        </div>
-      ) : null}
       {/* DF702: the plan cuts another stock than the design has, both sizes visible */}
       {plan !== undefined && info !== undefined ? (
         <StockChangedCheck plan={plan} setupId={info.setup.id} findings={findings} units={units} />
@@ -597,6 +629,16 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
               ))}
             </ol>
           )}
+          {/* a later tool may be in the spindle: the run waits at its first one */}
+          {status.toolFromAirPass === true && !resume && start.at === undefined ? (
+            <LabelInfo
+              as="span"
+              label={runMessages.about(runMessages.airPass.firstTool)}
+              info={runTip('airPass', runMessages.airPass.firstToolHint)}
+            >
+              {runMessages.airPass.firstTool}
+            </LabelInfo>
+          ) : null}
         </dd>
         {plan === undefined || info === undefined ? null : (
           <PlanChecksRow plan={plan} setupId={info.setup.id} findings={findings} />
@@ -609,6 +651,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
         <dt>{m.softLimits}</dt>
         <dd aria-live="polite">
           {allCut ? '–' : <SoftLimitResult check={current} units={units} />}
+          {air ? <CutFindings check={current} units={units} /> : null}
         </dd>
         {allCut ? null : (
           <OutlineRow
@@ -658,10 +701,6 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
   )
 }
 
-const AXIS_KEYS = { x: 'x', y: 'y', z: 'z' } as const
-const axisKey = (f: SoftLimitFinding): 'x' | 'y' | 'z' | undefined =>
-  AXIS_KEYS[String(f.params['axis'] ?? '') as keyof typeof AXIS_KEYS]
-
 /**
  * DF259: one `softLimit` finding: the program's span of the travel, compact; where the program
  * and the travel lie (machine coordinates) under its (i).
@@ -674,49 +713,13 @@ function softLimitLine(f: SoftLimitFinding, units: ProjectDoc['unitSystem']): Re
   const travel = Number(f.params['travel'])
   const min = f.params['rangeMin'] ?? -travel
   const max = f.params['rangeMax'] ?? 0
-  const details = m.softLimitsAxis(
-    axis,
-    len(f.params['min']),
-    len(f.params['max']),
-    len(min),
-    len(max),
-    unit,
-  )
+  const details = softLimitText(f, units)
   if (f.params['span'] === undefined) return <>{details}</>
   return (
     <LabelInfo as="span" label={m.softLimitsDetails(axis)} info={runTip('workZero', details)}>
       {m.softLimitsNeed(axis, len(f.params['span']), len(Number(max) - Number(min)), unit)}
     </LabelInfo>
   )
-}
-
-/**
- * DF259: the axes `softLimit` findings refuse the run on, compact: the overrun past an end and
- * the zero's move, or how much longer than the travel the program is.
- */
-export function refusalLines(
-  findings: readonly SoftLimitFinding[],
-  units: ProjectDoc['unitSystem'],
-): string[] {
-  const r = runMessages.preflight.refusal
-  const unit = runMessages.dro.units[units]
-  const len = (v: number) => formatLength(v, units)
-  return findings.flatMap((f) => {
-    const key = axisKey(f)
-    if (f.rule !== 'softLimit' || key === undefined) return []
-    const A = key.toUpperCase()
-    const shift = f.params['shift']
-    const span = Number(f.params['span'])
-    const room = Number(f.params['rangeMax']) - Number(f.params['rangeMin'])
-    if (typeof shift === 'number' && shift !== 0) {
-      // past the high end: the zero moves towards −
-      const high = shift < 0
-      const by = len(Math.abs(shift))
-      return [r.past(A, by, unit, r.ends[key][high ? 1 : 0], by, r.ways[key][high ? 0 : 1])]
-    }
-    if (Number.isFinite(span - room) && span > room) return [r.tooLong(A, len(span - room), unit)]
-    return []
-  })
 }
 
 /**
@@ -776,6 +779,7 @@ export function checkFailure(
   units: UnitSystem,
 ): { readonly title: string; readonly message: string } | undefined {
   const generic = FINDING_TITLES['plan.machine'].default
+  if (error.code === 'run.airPass') return airPassFailure(error, units)
   for (const i of error.issues) {
     // DF694: refused for an operation not known to be finished (`after`: which): the sentence with
     // the way out ("start at Facing 1, …"), not the issue's short one
@@ -834,22 +838,7 @@ export function SoftLimitResult({
     <ul className={styles['findings']}>
       {check.findings.map((f, i) => (
         <li key={i}>
-          {f.rule === 'toolChangeLow'
-            ? m.toolChangeLow(
-                len(f.params['toolChangeZ']),
-                len(f.params['clearanceZ']),
-                runMessages.dro.units[units],
-              )
-            : f.rule === 'workArea'
-              ? m.softLimitsArea(
-                  String(f.params['axis'] ?? '').toUpperCase(),
-                  len(f.params['min']),
-                  len(f.params['max']),
-                  len(f.params['areaMin']),
-                  len(f.params['areaMax']),
-                  runMessages.dro.units[units],
-                )
-              : softLimitLine(f, units)}
+          {f.rule === 'softLimit' ? softLimitLine(f, units) : softLimitText(f, units)}
           {f.rule === 'softLimit' && f.params['operationSize'] !== undefined
             ? ' ' +
               m.softLimitsTooLong(
@@ -882,6 +871,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   const dismissed = useRun((s) => s.dismissedWait)
   const jog = useJogControls(doc)
   const pending = useRun((s) => s.pending)
+  const refused = useRun((s) => s.actionError)
   const progress = useRun((s) => s.progress)
   // DF129 RC3: this window's run started at a line: its lead-in's tool wait
   const leadIn = useRun((s) => s.startedLeadIn)
@@ -899,6 +889,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
   const later = () => a.dismissWait(key)
   const continuing = pending.includes('run.job.continue')
   const gates = runGates(status, { planChosen: true })
+  const air = job.airPass !== undefined
 
   if (job.phase === 'toolChange' && job.toolChange) {
     // DF172 TS2: the cards follow the setter: re-zero on it with a valid reference, else measure;
@@ -926,7 +917,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
         primaryKey={zUnset ? false : 'armed'}
         initialFocus="dialog"
         onOpenChange={(o) => (o ? a.dismissWait(undefined) : later())}
-        title={m.title(tc.n)}
+        title={air ? runMessages.airPass.toolChange(tc.n) : m.title(tc.n)}
         description={m.description(tc.name)}
         about={{ label: m.info, more: { article: 'tool-change' } }}
         footer={
@@ -983,6 +974,10 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
             </>
           }
         >
+          {/* Continue refused: the lifted moves do not fit under the Z top at this tool's zero */}
+          {air && refused?.code === 'run.airPass' ? (
+            <ErrorMessage error={refused} {...airPassFailure(refused, units)} sentence="info" />
+          ) : null}
           {/* DF129 RC3 (Q167): the tool wait of a start at a line's lead-in */}
           {leadIn?.jobId === job.jobId && job.line <= leadIn.lines ? (
             <div className={styles['notice']} role="note">
@@ -1003,7 +998,7 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
           )}
           <StepCards
             label={m.steps}
-            cards={m.cards(tc.name, tc.surface, tc.spot, raisedTo, setterCard)}
+            cards={m.cards(tc.name, tc.surface, tc.spot, raisedTo, setterCard, air)}
             last={<ZUnsetLine />}
             note={status.connection.target === 'serial' ? runMessages.savedHere : undefined}
           />
@@ -1156,7 +1151,9 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
     )
   const plan = planId === undefined ? undefined : doc?.plans[planId]
   // M5: resume after the cause is fixed (the pre-flight gates still apply)
-  const resumable = canResume(status.lastRun, plan, setupId)
+  // (an air pass has none: the last run's is another run's)
+  const air = ended.airPass === true
+  const resumable = !air && canResume(status.lastRun, plan, setupId)
   const m = runMessages.failure
   const { error } = ended
   const data = failureData(error)
@@ -1184,7 +1181,9 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
             ? m.lostTitle
             : planError
               ? m.planTitle(setupNo)
-              : m.title
+              : air
+                ? runMessages.airPass.failed
+                : m.title
       }
       footer={
         <RunDialogFooter>
@@ -1219,7 +1218,12 @@ function FailureDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Elem
             units={doc.unitSystem}
           />
         ) : (
-          <ErrorMessage error={error} />
+          <ErrorMessage
+            error={error}
+            {...(error.code === 'run.airPass'
+              ? airPassFailure(error, doc?.unitSystem ?? 'mm')
+              : {})}
+          />
         )}
         {data.line === undefined ? null : <p>{m.line(data.line)}</p>}
         {error.code === 'machine.error' || alarm ? <p>{m.didHold}</p> : null}

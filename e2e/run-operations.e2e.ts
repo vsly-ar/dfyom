@@ -31,6 +31,7 @@ import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, samePiece, test, zeroXyz } from './app.fixture'
 import { atProgress, untilFired } from './run-pace'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -224,6 +225,7 @@ async function startRun(
   await zeroXyz(page)
   if (beforeStart !== undefined) await beforeStart()
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   await page
     .getByRole('dialog', { name: 'Start run?' })
     .getByRole('button', { name: 'Start simulation' })

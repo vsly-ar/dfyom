@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, openPartSetup, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 // with DFYOM_SHOTS=<dir>: Start run? with the changed stock
 const SHOTS = process.env['DFYOM_SHOTS']
@@ -175,6 +176,7 @@ test('a finalized plan for the old stock says so on export and before a run (DF7
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(page.getByRole('group', { name: 'Machine' }).getByText('Idle')).toBeVisible()
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const stock = preflight.getByRole('region', { name: 'Plan’s stock' })
   await expect(stock.getByText(sentence)).toBeInViewport({ timeout: 60_000 })

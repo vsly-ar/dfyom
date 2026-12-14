@@ -10,6 +10,7 @@ import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -136,6 +137,7 @@ test('run: Spindle off in a feed hold, Resume turns it on again (DF243) @run', a
   await expect(machine.getByText('Idle')).toBeVisible()
 
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   await page
     .getByRole('dialog', { name: 'Start run?' })
     .getByRole('button', { name: 'Start simulation' })

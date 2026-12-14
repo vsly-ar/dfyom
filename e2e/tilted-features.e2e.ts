@@ -7,6 +7,7 @@
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, samePiece, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -149,6 +150,7 @@ test('DF406–DF407: a hole and a through profile on a plane, planned and cut in
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
   await expect(offer).toBeVisible({ timeout: 30_000 })
@@ -250,6 +252,7 @@ test('DF410: a plan whose only setup is tilted runs: Start run lays the stock on
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   type Status = {
     state: string
     job?: { phase: string }

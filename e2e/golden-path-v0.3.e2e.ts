@@ -35,6 +35,7 @@ import {
 } from './app.fixture'
 import { withoutAppVersion } from '../src/core/post/plan-export'
 import { DIALOG_TITLES } from '../src/main/dialog-titles'
+import { chooseCut } from './run-start'
 
 const STL = resolve('src/core/design/__fixtures__/enclosure-wood-base.stl')
 const SVG = resolve('src/core/design/__fixtures__/enclosure-sections.svg')
@@ -741,6 +742,7 @@ test('v0.3 golden path through the UI: shapes, Shape Editor, snap and measure, t
   await expect(dro.getByRole('cell', { name: 'Work position Z' })).toHaveText(/^0\.000/)
 
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Bottom (1 of 2)')).toBeVisible()
   await expect(preflight.getByText('Router')).toBeVisible()

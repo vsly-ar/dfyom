@@ -14,6 +14,7 @@
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SP4_SHOTS']
 
@@ -199,6 +200,7 @@ test('stock placement (DF198 SP4, DF620): typed in Plan, follows the zero in Run
   await call(page, 'run.workZero.set', { axes: ['x', 'y'], values: [0, 0, 0] })
   await expect(line.getByText('X off by 260.000 mm')).toBeVisible()
   await runInspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const placementRow = preflight.locator('[data-preflight-placement]')
   await expect(placementRow).toContainText('X off by 260.000 mm')

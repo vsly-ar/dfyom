@@ -267,8 +267,13 @@ export function useRunScene(mode: AppMode): RunScene | null {
       done = advancePlayback(lines, 0, ghost)
     } else if (job !== undefined && tool !== null) {
       if (cursor.current.jobId !== job.jobId) cursor.current = { jobId: job.jobId, done: 0 }
-      cursor.current.done = advancePlayback(lines, cursor.current.done, tool)
+      // an air pass runs its lift above the toolpaths drawn
+      const at: typeof tool =
+        job.airPass === undefined ? tool : [tool[0], tool[1], tool[2] - job.airPass.lift]
+      cursor.current.done = advancePlayback(lines, cursor.current.done, at)
       done = cursor.current.done
+    } else if (ended?.airPass === true) {
+      done = 0 // nothing was cut
     } else if (ended?.kind === 'done' && ended.jobId === cursor.current.jobId) {
       done = lines.segments
     } else if (ended !== undefined && ended.jobId === cursor.current.jobId) {

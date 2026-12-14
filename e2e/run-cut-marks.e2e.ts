@@ -21,6 +21,7 @@ import type { PartDTO } from '../src/core/design/part.dto'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, launchApp, test, zeroXyz } from './app.fixture'
 import { atProgress, untilFired } from './run-pace'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -128,6 +129,7 @@ async function runToTheEnd(page: Page) {
   await jogToStart(page)
   await zeroXyz(page)
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   await page
     .getByRole('dialog', { name: 'Start run?' })
     .getByRole('button', { name: 'Start simulation' })
@@ -257,6 +259,7 @@ test('run: a Stop above 90 % offers the pocket not ticked, with its percentage (
       { name: 'job.pause', args: 'job' },
     ])
     await inspector.getByRole('button', { name: 'Start run' }).click()
+    await chooseCut(page)
     await page
       .getByRole('dialog', { name: 'Start run?' })
       .getByRole('button', { name: 'Start simulation' })

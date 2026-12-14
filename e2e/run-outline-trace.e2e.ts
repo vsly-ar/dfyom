@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, launchApp, test, zeroXyz } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -204,6 +205,7 @@ test('run: trace the outline from the pre-flight, then run (DF172 OT2) @run', as
     expect(checked.outline.hull.length).toBeGreaterThanOrEqual(3)
 
     await inspector.getByRole('button', { name: 'Start run' }).click()
+    await chooseCut(page)
     const preflight = page.getByRole('dialog', { name: 'Start run?' })
     const traceButton = preflight.getByRole('button', { name: 'Trace job outline…' })
     await expect(traceButton).toBeEnabled()

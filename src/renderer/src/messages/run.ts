@@ -14,6 +14,7 @@ export const RUN_ARTICLES = {
   operations: { article: 'run-mode', anchor: 'operations' },
   file: { article: 'run-mode', anchor: 'gcode-files' },
   change: { article: 'run-mode', anchor: 'while-it-cuts' },
+  airPass: { article: 'run-mode', anchor: 'air-pass' },
   machine: { article: 'library-machine' },
   connection: { article: 'connection' },
   lost: { article: 'connection', anchor: 'lost-connection' },
@@ -1574,7 +1575,9 @@ export const runMessages = {
       traverse: 'traverse',
       drill: 'drill',
     } satisfies Record<MoveRole, string>,
-    doing: (role: MoveRole, op: string | undefined): string => {
+    /** `air`: an air pass plunges into nothing and cuts nothing, whatever the line's role. */
+    doing: (role: MoveRole, op: string | undefined, air = false): string => {
+      if (air) return op === undefined || op === '' ? 'Air pass' : `Air pass · ${op}`
       const [alone, into] = DOING[role]
       return op === undefined || op === '' ? alone : `${into} ${op}`
     },
@@ -2322,6 +2325,8 @@ export const runMessages = {
       leadIn: 'Lead-in',
       next: 'Moving to it',
     },
+    /** In an air pass: an operation passed over, not cut. */
+    passed: 'Passed',
     list: 'Operations',
     /** Plan workbench PW7: a plan's rows are its setup's passes. */
     passList: 'Passes',
@@ -2531,6 +2536,61 @@ export const runMessages = {
         .filter((x) => x !== '')
         .join(' · ') + (time === undefined ? '' : `, ${time}`),
   },
+  /** docs/modes/run-air-pass.md#ui */
+  airPass: {
+    name: 'Air pass',
+    choice: 'Run',
+    cut: 'Cut',
+    info: 'Cut runs the program. Air pass runs the same program above the stock with the spindle and coolant off, to check the zero, the clamps and the travel. Nothing is cut and the work zero stays.',
+    start: 'Start air pass',
+    startCut: 'Start the cut',
+    finalizeStart: 'Finalize and start air pass',
+    lift: 'Lift',
+    liftHint:
+      'How far every Z of the program is raised. The default keeps the lowest point clear of the stock top. Empty: the default.',
+    liftInvalid: 'Not a length of 0 or more',
+    over: (gap: string, unit: string) => `Lowest point ${gap} ${unit} over the stock`,
+    into: (depth: string, unit: string) => `Lowest point ${depth} ${unit} into the stock`,
+    lowered: (n: number) => `${n} ${n === 1 ? 'retract' : 'retracts'} lowered to the Z top`,
+    loweredHint:
+      'These moves would pass the top of the Z travel, so they run just below it. They stay at or above their height in the cut.',
+    low: 'Low lift',
+    lowHint: (lift: string, unit: string) =>
+      `Below the default of ${lift} ${unit}: the tool can touch the stock with the spindle off.`,
+    lowConfirm: 'Run with this lift',
+    lowGate: 'Confirm the low lift',
+    spindle: 'Spindle off',
+    spindleHint: 'The program does not start the spindle, and stops one that is on.',
+    spindleManual: 'Switch the spindle off by hand',
+    spindleManualHint:
+      'This machine’s spindle has no command: DFYOM can neither stop it nor see it.',
+    cutFindings: 'The cut does not fit',
+    cutFindingsHint:
+      'The air pass fits the travel, the cut at this work zero does not. Start the cut will refuse until the zero or the plan changes.',
+    chip: (lift: string, unit: string) => `Air pass · Z +${lift} ${unit}`,
+    done: (time: string) => `Air pass complete · ${time}`,
+    doneHint: 'Nothing was cut. Start the cut checks everything again.',
+    stopped: 'Air pass stopped',
+    stoppedHint:
+      'Nothing was cut, so there is nothing to resume: start the air pass or the cut again.',
+    failed: 'Air pass failed',
+    toolChange: (n: number) => `Tool change ${n} · Air pass`,
+    firstTool: 'Waits for the first tool',
+    firstToolHint:
+      'An air pass changed tools, so another tool may be in the spindle. The run waits for its first tool and its Z zero before it moves down.',
+    failure: {
+      noRoomTitle: 'Not enough Z travel for the air pass',
+      noRoomHint: (missing: string, fits: string | undefined, unit: string) =>
+        `The lifted program needs ${missing} ${unit} more above the stock.${fits === undefined ? '' : ` A lift of ${fits} ${unit} fits.`}`,
+      /** Continue after a tool change. */
+      overHint: (by: string, unit: string) =>
+        `With this tool’s Z zero the air pass goes ${by} ${unit} over the Z top. Set Z zero again, or stop and start it with a lift ${by} ${unit} smaller.`,
+      tooLowTitle: 'Lift too low',
+      tooLowHint: (depth: string, unit: string) =>
+        `The tool would go ${depth} ${unit} into the stock with the spindle off. Raise the lift.`,
+    },
+  },
+
   preflight: {
     title: 'Start run?',
     description: 'Check the run before the machine moves.',
@@ -2741,6 +2801,8 @@ export const runMessages = {
        * tool still in the spindle; absent: no setter spot.
        */
       setter?: { readonly mode: 'rezero'; readonly since: string } | { readonly mode: 'measure' },
+      /** In an air pass: the spindle stays off, and a floor to touch off on is not cut yet. */
+      air = false,
     ): StepCard[] => [
       ...(setter?.mode === 'measure'
         ? [
@@ -2770,15 +2832,22 @@ export const runMessages = {
         : {
             bold: 'Touch off the new tool',
             rest: ` · ${surface === undefined ? (spot === undefined ? '' : `on the stock top at ${spot} · `) : `on ${surface}${spot === undefined ? '' : ` at ${spot}`} · `}set Z zero`,
+            ...(air && surface !== undefined
+              ? {
+                  info: `An air pass cuts nothing, so ${surface} may not be cut yet: touch off on the stock there. The tool then only runs higher.`,
+                }
+              : {}),
           },
       {
         bold: 'Continue',
-        rest:
-          raisedTo === undefined
+        rest: air
+          ? ' · spindle off, the air pass goes on'
+          : raisedTo === undefined
             ? ' · spindle on, the run goes on'
             : ` · spindle on, down from machine Z ${raisedTo}`,
-        info:
-          raisedTo === undefined
+        info: air
+          ? `Once ${name} is in and Z is set: the air pass goes on over the stock. The spindle stays off.`
+          : raisedTo === undefined
             ? `Once ${name} is in and Z is set: the spindle starts and the run goes on.`
             : `Once ${name} is in and Z is set: the spindle starts and goes back down from the tool-change height (machine Z ${raisedTo}; Machine settings › Tool change sets it).`,
       },

@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -187,6 +188,7 @@ test('run: measure on the tool setter, re-zero the next tool on it (DF172 TS2) @
     expect(after.workZero[2]).toBeCloseTo(zeroed.workZero[2]!, 3)
 
     await inspector.getByRole('button', { name: 'Start run' }).click()
+    await chooseCut(page)
     await page
       .getByRole('dialog', { name: 'Start run?' })
       .getByRole('button', { name: 'Start simulation' })
