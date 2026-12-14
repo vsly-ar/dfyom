@@ -172,7 +172,7 @@ Run edits a subset of these fields in its "Machine settings" (v0.5 RV2; the dock
 
 ### Laser head
 
-A laser module mounted beside the spindle ([proposal-laser.md](../plans/proposal-laser.md#2-library-the-laser-head), DF234 LZ2): the optional `laser` field, `LaserDtoSchema` in `src/core/library/laser.dto.ts`, the model in `laser.ts`. Not a GRBL setting but for `control`. A machine without it is stored as before.
+A laser module mounted beside the spindle ([proposal-laser.md](../plans/proposal-laser.md#2-library-the-laser-head), DF234 LZ2): the optional `laser` field, `LaserDtoSchema` in `src/core/library/laser.dto.ts`, the model in `laser.ts`. Not a GRBL setting but for `control`. `offset`, `focusBelowNose` and presets are measured and saved by [Laser…](../modes/run-laser-calibration.md) in Run. A machine without it is stored as before.
 
 | Field                     | Kind / type                  | Optional                     | Invariants                                            | Meaning                                                                                                                                                            |
 | ------------------------- | ---------------------------- | ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

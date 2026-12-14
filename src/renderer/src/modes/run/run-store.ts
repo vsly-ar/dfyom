@@ -31,7 +31,9 @@ import { activeJob, isConnected, isHeld } from './machine-state'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { runMessages } from '../../messages/run'
 import type { Piece } from '../../../../core/run/piece'
-import type { LaserStep } from '../../../../core/run/host/protocol'
+import type { LaserFire, LaserReading, LaserStep } from '../../../../core/run/host/protocol'
+import type { LaserTestKind } from '../../../../core/run/laser-switch'
+import type { FocusLine, LaserCell } from '../../../../core/run/laser-tests'
 import {
   guardedJog,
   plainJogArgs,
@@ -359,6 +361,22 @@ export type PreflightCheck =
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
   /** DF694: the start counts on the last run: which piece it is comes first. */
   | { readonly state: 'piece'; readonly key: string; readonly ask: PieceAsk }
+
+/** DF234 LZ5: a laser test this window started (docs/modes/run-laser-calibration.md). */
+export interface LaserTestRun {
+  readonly jobId: string
+  readonly test: LaserTestKind
+  /** The library machine it measures. */
+  readonly machineId: string
+  readonly cells?: readonly LaserCell[] | undefined
+  readonly focusLines?: readonly FocusLine[] | undefined
+  /** The grid's, for the preset. */
+  readonly passes?: number | undefined
+  readonly interval?: number | undefined
+  /** The Offset test's readings. */
+  readonly mark?: LaserReading | undefined
+  readonly focus?: LaserReading | undefined
+}
 
 /**
  * DF694: what the start takes from the last run's record, as `run.job.check` refuses it without
@@ -851,6 +869,10 @@ export interface RunState {
   readonly repeatOpen: boolean
   /** v0.5 RV9: the calibration cut dialog is open (run-calibration.md). */
   readonly calibrationOpen: boolean
+  /** DF234 LZ5: the laser test dialog is open (run-laser-calibration.md). */
+  readonly laserTestOpen: boolean
+  /** DF234 LZ5: the last laser test of this window: what its result is picked from. */
+  readonly laserTest: LaserTestRun | undefined
   /** v0.5 RV10: the Map stock surface dialog is open (run-surface.md). */
   readonly surfaceMapOpen: boolean
   /** v0.5 RV11: the Map bed dialog (the same dialog in bed mode) is open (run-surface.md). */
@@ -995,7 +1017,12 @@ export interface RunState {
   /** DF234 LZ3: the head-change dialog's answer (`powerOff`: its power check is ticked). */
   changeHead(powerOff: boolean): Promise<void>
   /** DF234 LZ4: a step before Start laser, or the start itself (`run.job.laser`). */
-  laserStep(step: LaserStep | 'start'): Promise<void>
+  laserStep(step: LaserStep | 'start', fire?: LaserFire): Promise<void>
+  setLaserTestOpen(open: boolean): void
+  /** DF234 LZ5: starts a test with the ticked safety list; false: refused (`actionError`). */
+  startLaserTest(args: object, run: Omit<LaserTestRun, 'jobId'>): Promise<boolean>
+  /** DF234 LZ5: the Offset test's reading: the beam on the mark (X/Y), or in focus (Z). */
+  measureLaser(part: 'mark' | 'focus'): Promise<void>
   /** DF234 LZ4: the whole safety list is ticked; only `LaserSafetyList` sets it. */
   laserSafety: boolean
   setLaserSafety(ticked: boolean): void
@@ -1621,6 +1648,8 @@ export function createRunStore(
       workAreaOpen: false,
       repeatOpen: false,
       calibrationOpen: false,
+      laserTestOpen: false,
+      laserTest: undefined,
       calibrationPreview: undefined,
       quickCutPreview: undefined,
       scratchPreview: undefined,
@@ -2756,10 +2785,48 @@ export function createRunStore(
           powerOff,
         })
       },
-      async laserStep(step) {
+      async laserStep(step, fire) {
         const job = activeJob(get().status)
         if (job?.phase !== 'headChange' || job.headChange === undefined) return
-        await call('run.job.laser', { jobId: job.jobId, n: job.headChange.n, step })
+        await call('run.job.laser', {
+          jobId: job.jobId,
+          n: job.headChange.n,
+          step,
+          ...(fire === undefined ? {} : { fire }),
+        })
+      },
+      setLaserTestOpen: (laserTestOpen) => set({ laserTestOpen }),
+      async startLaserTest(args, run) {
+        const safety = get().laserSafety ? { laserSafety: true } : {}
+        const r = await call('run.laserTest.start', { ...args, ...safety })
+        if (!r.ok) return false
+        const { jobId } = r.value as { jobId: string }
+        set({
+          laserTest: { ...run, jobId },
+          jobId,
+          startedHere: jobId,
+          progress: undefined,
+          ended: undefined,
+          failureOpen: false,
+        })
+        follow(jobId)
+        return true
+      },
+      async measureLaser(part) {
+        const job = activeJob(get().status)
+        if (job?.phase !== 'headChange' || job.headChange === undefined) return
+        const r = await call('run.job.laser', {
+          jobId: job.jobId,
+          n: job.headChange.n,
+          step: 'measure',
+        })
+        const reading = r.ok ? (r.value as { reading?: LaserReading }).reading : undefined
+        if (reading === undefined) return
+        set((s) =>
+          s.laserTest?.jobId === job.jobId
+            ? { laserTest: { ...s.laserTest, [part]: reading } }
+            : {},
+        )
       },
       laserSafety: false,
       setLaserSafety: (laserSafety) => set({ laserSafety }),

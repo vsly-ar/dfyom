@@ -17,15 +17,15 @@ With the tip on a mark at `T` and the beam in focus on the same mark at `L` (bot
 | `offset` X, Y    | `T − L`                | Beam axis minus spindle axis, as [LZ4 uses it](alignment.md#laser-witness-marks): `P = mark − offset` |
 | `focusBelowNose` | `L.z − T.z + stickout` | Below the nose is positive; LZ4: `focus Z = surface + focusBelowNose − stickout`                      |
 
-The **stickout** is measured and entered by the user at each test: nothing DFYOM stores says how the tool sits now.
+The **stickout** is measured by the user and entered in the dialog: nothing DFYOM stores says how the tool sits now.
 
 ## Offset
 
 1. Make a small mark with the tool (a V-bit is best) or use a witness cross. Leave the tip on its centre, touching. Spindle stopped. **Start**.
 2. The head rises; the [head change](run-laser.md#the-dialog) asks for the spindle's supply, then switches.
 3. Jog the beam to the mark. The module's focus aid or the sharpest spot gives the height. **Test fire** burns the 2 mm cross of LZ4 with the power and speed entered there; the fields start empty.
-4. **Beam on mark** takes X and Y. **In focus** takes Z with the stickout.
-5. **Finish** switches back. **Save** writes the values to the library machine.
+4. **Beam on mark** takes X and Y. **In focus** takes Z.
+5. **Finish** switches back. The dialog asks for the stickout when a height was taken; **Save** writes the values to the library machine.
 
 - **Pointer or cross:** whether the red pointer of a module meets its invisible beam is not known ([facts](../plans/proposal-laser.md#the-users-module-laser-tree-r2)). The reading says whether a test fire was made at that very place (within 0.05 mm); without one it shows **Not fired here**. It is a warning, not a refusal: the Grid shows an offset that is wrong.
 - **Implausible readings are refused** (`offsetRange`): under 5 mm (the machine was not moved) or over 300 mm on an axis; the same limit for the focus height (`focusRange`).
@@ -67,7 +67,7 @@ Focus here is refused in these programs (`laserCalibration`): it would shift the
 
 `run.laserTest.check` (moves nothing), `run.laserTest.start` (a job) and `run.laser.calibrate` (writes the library machine; the open connection follows) are window commands: `agentTool: false`, 0 characters of `tools/list`. `run.laserTest.start` needs the safety list on a real connection, as every laser run; main and the host each refuse without it. The step `measure` is part of `run.job.laser`, window only too.
 
-**Closing a dialog while it fires** stops the run: the beam is off and the spindle's settings go back. That holds for the steps of every laser run, not only these tests.
+**Closing a dialog while it fires** (**Close**, or Esc as everywhere) stops the run: the beam is off and the spindle's settings go back. A click beside the dialog does not close it then. That holds for the steps of every laser run, not only these tests.
 
 **Limit:** the readings and the picture last as long as the window; a restart before Save loses them.
 

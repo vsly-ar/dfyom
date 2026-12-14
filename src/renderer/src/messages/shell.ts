@@ -356,6 +356,7 @@ export const shellMessages = {
       'design.reference.compare': 'Compare with reference',
       'plan.toolpath.generate': 'Generate toolpaths',
       'run.job.start': 'Run plan',
+      'run.laserTest.start': 'Laser calibration',
       'run.machine.home': 'Home',
     } as Readonly<Record<string, string>>,
   },

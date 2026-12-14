@@ -5,7 +5,7 @@
 // main's and the host's; these only show them. Doc: docs/modes/run-laser.md
 import { useEffect, useId, useState } from 'react'
 import type { ProjectDoc } from '../../../../core/project/document'
-import type { HostStatus } from '../../../../core/run/host/protocol'
+import type { HostStatus, LaserReading } from '../../../../core/run/host/protocol'
 import type { RunStatus } from '../../../../core/run/service'
 import type { SettingChange } from '../../../../core/run/grbl/settings-write'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
@@ -17,6 +17,8 @@ import {
   ConfirmDialog,
   Dialog,
   ErrorMessage,
+  Field,
+  FieldInput,
   Icon,
   LabelInfo,
   StatusChip,
@@ -29,6 +31,7 @@ import {
   formatStep,
   fromMm,
   isConnected,
+  toMm,
   withMinus,
   type RunGates,
 } from './machine-state'
@@ -169,6 +172,25 @@ export function LaserStepsDialog({
     setTried(true)
     void store.getState().laserStep(step)
   }
+  /** LZ5: the Offset test brings its own power, entered here; nothing is filled in for it. */
+  const test = steps?.test
+  const run = useRun((s) => s.laserTest)
+  const [firePower, setFirePower] = useState('')
+  const [fireSpeed, setFireSpeed] = useState('')
+  const fire = {
+    power: numberOf(firePower) / 100,
+    feed: toMm(numberOf(fireSpeed), units),
+  }
+  const canFire = fire.power > 0 && fire.power <= 1 && fire.feed > 0
+  const measure = (part: 'mark' | 'focus') => {
+    setTried(true)
+    void store.getState().measureLaser(part)
+  }
+  /** Close while it fires ends the run: the beam never stays on behind a closed dialog. */
+  const leave = () => {
+    if (running === 'testFire') void store.getState().stop()
+    onLater()
+  }
   const button = (step: 'frame' | 'focus' | 'focusHere' | 'testFire', can: boolean | undefined) => (
     <Button disabled={busy || can !== true} data-laser-step={step} onClick={() => go(step)}>
       {step === 'testFire' && running === 'testFire' ? m.firing : m[step]}
@@ -180,37 +202,99 @@ export function LaserStepsDialog({
       open={open}
       primaryKey={false}
       initialFocus="dialog"
-      onOpenChange={(o) => (o ? onOpen() : onLater())}
+      // while it fires a click beside it leaves it open; Esc is the toolbar's Stop, which ends the run
+      onOpenChange={(o) => (o ? onOpen() : running === 'testFire' ? undefined : onLater())}
       title={m.title(change.n, headOf(change))}
-      description={m.startDescription}
+      description={test === undefined ? m.startDescription : m.testDescription}
       about={{ label: m.info, more: { article: 'laser-head', anchor: 'in-run' } }}
       footer={
         <RunDialogFooter>
-          <Button onClick={onLater}>{runMessages.toolChange.later}</Button>
+          <Button onClick={leave}>{runMessages.toolChange.later}</Button>
           <Button
             variant="primary"
             icon={<Icon name="run" />}
             disabled={busy}
             onClick={() => go('start')}
           >
-            {m.start}
+            {test === 'offset' ? m.finish : m.start}
           </Button>
         </RunDialogFooter>
       }
     >
       <div className={styles['headChange']} data-head-change="laser">
-        <LabelInfo as="span" label={runMessages.about(m.steps)} info={runTip('laser', m.stepsHint)}>
-          {m.steps}
-        </LabelInfo>
-        <div className={styles['buttons']} role="group" aria-label={m.steps}>
-          {button('frame', steps?.frame)}
-          {button('focus', steps?.focus)}
-          {button('focusHere', steps?.focus)}
-          {button('testFire', steps?.testFire)}
-          {running === 'frame' || running === 'focus' ? (
-            <Button onClick={jog.cancel}>{m.stopStep}</Button>
-          ) : null}
-        </div>
+        {test === 'offset' ? (
+          <>
+            <LabelInfo
+              as="span"
+              label={runMessages.about(m.offsetSteps)}
+              info={runTip('laserTest', m.offsetStepsHint)}
+            >
+              {m.offsetSteps}
+            </LabelInfo>
+            <div className={styles['laserFire']}>
+              <div className={styles['quickCutsCell']}>
+                <Field label={m.firePower}>
+                  <FieldInput
+                    inputMode="decimal"
+                    value={firePower}
+                    disabled={running !== undefined}
+                    onChange={(e) => setFirePower(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <div className={styles['quickCutsCell']}>
+                <Field label={m.fireSpeed(runMessages.dro.units[units])}>
+                  <FieldInput
+                    inputMode="decimal"
+                    value={fireSpeed}
+                    disabled={running !== undefined}
+                    onChange={(e) => setFireSpeed(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <Button
+                disabled={busy || !canFire}
+                data-laser-step="testFire"
+                onClick={() => {
+                  setTried(true)
+                  void store.getState().laserStep('testFire', fire)
+                }}
+              >
+                {running === 'testFire' ? m.firing : m.testFire}
+              </Button>
+            </div>
+            <div className={styles['laserReadings']} role="group" aria-label={m.offsetSteps}>
+              <Button disabled={busy} data-measure="mark" onClick={() => measure('mark')}>
+                {m.onMark}
+              </Button>
+              <Reading at={run?.mark} axes="xy" units={units} />
+              <Button disabled={busy} data-measure="focus" onClick={() => measure('focus')}>
+                {m.inFocus}
+              </Button>
+              <Reading at={run?.focus} axes="z" units={units} />
+            </div>
+          </>
+        ) : (
+          <LabelInfo
+            as="span"
+            label={runMessages.about(m.steps)}
+            info={runTip('laser', test === undefined ? m.stepsHint : m.testStepsHint)}
+          >
+            {m.steps}
+          </LabelInfo>
+        )}
+        {test === 'offset' ? null : (
+          <div className={styles['buttons']} role="group" aria-label={m.steps}>
+            {button('frame', steps?.frame)}
+            {button('focus', steps?.focus)}
+            {/* LZ5: a test measures the focus, so it never moves it */}
+            {test === undefined ? button('focusHere', steps?.focus) : null}
+            {button('testFire', steps?.testFire)}
+            {running === 'frame' || running === 'focus' ? (
+              <Button onClick={jog.cancel}>{m.stopStep}</Button>
+            ) : null}
+          </div>
+        )}
         {shift === undefined ? null : (
           <p role="status" className={styles['mono']} data-focus-shift="">
             {m.focusShift(
@@ -239,6 +323,42 @@ export function LaserStepsDialog({
         {refused === undefined || !tried ? null : <ErrorMessage error={refused} />}
       </div>
     </Dialog>
+  )
+}
+
+const numberOf = (text: string): number => (text.trim() === '' ? Number.NaN : Number(text))
+
+/** LZ5: a reading of the Offset test, from where the run began; a warning without a test fire. */
+function Reading({
+  at,
+  axes,
+  units,
+}: {
+  at: LaserReading | undefined
+  axes: 'xy' | 'z'
+  units: ProjectDoc['unitSystem']
+}): React.JSX.Element {
+  if (at === undefined) return <span className={styles['hint']}>{m.notTaken}</span>
+  const text = (['x', 'y', 'z'] as const)
+    .flatMap((a, i) =>
+      axes.includes(a)
+        ? [`${a.toUpperCase()} ${withMinus(formatLength(at.beam[i]! - at.tip[i]!, units))}`]
+        : [],
+    )
+    .join('  ')
+  return (
+    <span role="status" data-reading={axes}>
+      <span className={styles['mono']}>{text}</span>
+      {axes === 'xy' && !at.fired ? (
+        <LabelInfo
+          as="span"
+          label={runMessages.about(m.notFired)}
+          info={runTip('laserTest', m.notFiredHint)}
+        >
+          <StatusChip tone="warning">{m.notFired}</StatusChip>
+        </LabelInfo>
+      ) : null}
+    </span>
   )
 }
 
