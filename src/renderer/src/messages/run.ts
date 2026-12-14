@@ -2575,9 +2575,6 @@ export const runMessages = {
       'Nothing was cut, so there is nothing to resume: start the air pass or the cut again.',
     failed: 'Air pass failed',
     toolChange: (n: number) => `Tool change ${n} · Air pass`,
-    firstTool: 'Waits for the first tool',
-    firstToolHint:
-      'An air pass changed tools, so another tool may be in the spindle. The run waits for its first tool and its Z zero before it moves down.',
     failure: {
       noRoomTitle: 'Not enough Z travel for the air pass',
       noRoomHint: (missing: string, fits: string | undefined, unit: string) =>
@@ -2605,6 +2602,10 @@ export const runMessages = {
     serialTarget: (path: string, baud: number) => `Serial port ${path} at ${baud} baud`,
     workZero: 'Work zero (G54, machine coordinates)',
     tools: 'Tools in order',
+    /** DF712: the first tool is not known to be in the spindle. */
+    waitsForTool: 'Waits for the first tool',
+    waitsForToolHint:
+      'DFYOM does not know that this tool is in the spindle: another one was used last, a tool change was stopped, or nothing is recorded for this machine. The run stops at its first tool for the change and its Z zero before it moves down.',
     noTools: 'No tools assigned',
     /** Hardening DF292: the setup's open Plan findings (errors and warnings), a link to Plan. */
     planChecks: 'Plan checks',

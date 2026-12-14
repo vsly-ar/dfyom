@@ -6,156 +6,26 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { AppResult } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
 import { readGcode } from '../post/air-pass.fixture'
-import { agent, closeClients, setup, ui, waitFor } from './commands.fixture'
-import { prepareWorkZero } from './commands'
-import type { RunJournal } from './journal'
+import { agent, closeClients, ui, waitFor } from './commands.fixture'
+import {
+  AIR,
+  begin,
+  check,
+  connect,
+  finish,
+  home,
+  kept,
+  moving,
+  part,
+  PATH,
+  run,
+  stopInPocket,
+  waits,
+  type T,
+} from './commands.run.fixture'
 import { launchRecord } from './launch'
 
 afterEach(closeClients)
-
-const PATH = '/dev/cu.usbmodem1101'
-type T = Awaited<ReturnType<typeof setup>>
-type Target = 'serial' | 'virtual'
-
-/** What a real connection keeps beside the status. */
-const kept = () => {
-  const journal: RunJournal[] = []
-  const programs: (readonly string[])[] = []
-  const awake: boolean[] = []
-  return {
-    journal,
-    programs,
-    awake,
-    client: {
-      journal: {
-        save: (j: RunJournal) => void journal.push(structuredClone(j)),
-        saveProgram: (l: readonly string[]) => void programs.push(l),
-      },
-      keepAwake: (on: boolean) => void awake.push(on),
-    },
-  }
-}
-
-/** Facing 1, a pocket in its floor; with `two`, a drilling with another tool. */
-const part = (k = kept(), two = false, bottom = false, gcodeSpindle = false) =>
-  setup({
-    gcodeSpindle,
-    region2d: true,
-    client: k.client,
-    serial: (settings) => ({ emulator: { settings, trace: true }, timeScale: 50 }),
-    part: async (s) => {
-      await s.run('design.facing.add', { partId: s.partId, on: 'stock.top', depth: '1' })
-      await s.run('design.pocket.add', {
-        partId: s.partId,
-        shape: { kind: 'rectangle', center: ['50', '30'], length: '30', width: '24' },
-        depth: '3',
-      })
-      if (two)
-        await s.run('design.drilling.add', {
-          partId: s.partId,
-          center: ['15', '15'],
-          diameter: '6',
-          bottom: 'flat',
-          depth: '4',
-        })
-      if (bottom)
-        await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
-    },
-  })
-
-async function home(t: T) {
-  const { jobId } = expectOk(await t.run('run.machine.home', {}, ui)) as { jobId: string }
-  expectOk(await t.d.job(jobId).unwrap().result)
-  expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
-  const wz = expectOk(prepareWorkZero(t.s.d.doc, t.planId, 'test'))
-  const values = t.status().mpos.map((v, i) => v - wz[i]!)
-  expectOk(await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values }, ui))
-}
-
-async function connect(t: T, target: Target) {
-  for (const o of t.s.plan(t.planId).setups.flatMap((x) => x.operations))
-    expectOk(
-      await t.run(
-        'plan.operation.update',
-        {
-          planId: t.planId,
-          planOperationId: o.id,
-          passes: [
-            { feeds: { overrides: { spindleSpeed: '3000', feedRate: '900', plungeRate: '300' } } },
-          ],
-        },
-        ui,
-      ),
-    )
-  for (const status of ['settledDesign', 'finalized'])
-    expectOk(await t.run('plan.status.set', { planId: t.planId, status }, ui))
-  if (target === 'virtual') return void expectOk(await t.open({ prepare: true, timeScale: 50 }))
-  expectOk(
-    await t.run('run.connection.open', { target: 'serial', path: PATH, planId: t.planId }, ui),
-  )
-  await home(t)
-}
-
-interface Run {
-  readonly jobId: string
-  readonly result: Promise<AppResult<unknown>>
-  readonly over: () => boolean
-}
-
-async function begin(t: T, args: object): Promise<Run> {
-  const { jobId } = expectOk(await t.run('run.job.start', { planId: t.planId, ...args }, ui)) as {
-    jobId: string
-  }
-  const { result } = t.d.job(jobId).unwrap()
-  let done = false
-  void result.then(() => (done = true))
-  return { jobId, result, over: () => done }
-}
-
-const waits = (t: T) => ['toolChange', 'programPause'].includes(t.status().job?.phase ?? '')
-
-/** Runs to the end through every wait. */
-async function finish(t: T, r: Run): Promise<AppResult<unknown>> {
-  for (;;) {
-    expect(await waitFor(() => r.over() || waits(t))).toBe(true)
-    if (r.over()) break
-    expectOk(await t.run('run.job.continue', {}, ui))
-    await waitFor(() => r.over() || !waits(t))
-  }
-  expect(await waitFor(() => t.status().job === undefined)).toBe(true)
-  return r.result
-}
-const run = async (t: T, args: object = {}) => finish(t, await begin(t, args))
-
-/** Cuts the facing and stops inside the pocket. */
-async function stopInPocket(t: T): Promise<Run> {
-  const cut = await begin(t, {})
-  const pocket = t.s.plan(t.planId).setups.at(-1)!.operations[1]!.id
-  const inPocket = () => {
-    const o = t.status().job?.operation
-    return o?.id === pocket && o.phase === 'running'
-  }
-  while (!inPocket()) {
-    expect(await waitFor(() => cut.over() || inPocket() || waits(t))).toBe(true)
-    expect(cut.over()).toBe(false)
-    if (waits(t)) {
-      expectOk(await t.run('run.job.continue', {}, ui))
-      await waitFor(() => !waits(t))
-    }
-  }
-  expectOk(await t.run('job.abort', { jobId: cut.jobId }, ui))
-  await cut.result
-  expect(await waitFor(() => t.status().state === 'Idle' && t.status().job === undefined)).toBe(
-    true,
-  )
-  return cut
-}
-
-/** Runs until the tool moves inside the program, past its first lines. */
-const moving = (t: T) =>
-  waitFor(() => t.status().job?.phase === 'streaming' && (t.status().job?.line ?? 0) > 25)
-
-const check = (t: T, args: object = {}) => t.run('run.job.check', { planId: t.planId, ...args }, ui)
 
 /** Everything that says what was cut. */
 const traces = (t: T) => {
@@ -168,8 +38,6 @@ const traces = (t: T) => {
     plan: t.s.d.doc.plans[t.planId],
   })
 }
-
-const AIR = { airPass: {} }
 
 describe.each(['virtual', 'serial'] as const)('an air pass cuts nothing: %s', (target) => {
   it('on a plan never run it leaves no last run, record, journal or cut stock', async () => {
@@ -343,12 +211,12 @@ describe('tool changes', () => {
     expect(await waitFor(() => waits(t))).toBe(true)
     const first = t.status().job!.toolChange!.n
     expect(first).toBe(2)
-    expect(t.status().toolFromAirPass).toBe(true)
+    expect(t.status().toolInSpindle).toEqual({})
     // stopped at the wait: the tool may be out already
     expectOk(await t.run('job.abort', { jobId: r.jobId }, ui))
     await r.result
     await waitFor(() => t.status().job === undefined && t.status().state === 'Idle')
-    expect(t.status().toolFromAirPass).toBe(true)
+    expect(t.status().toolInSpindle).toEqual({})
     // keepTool is refused whatever the record says
     const keep = await begin(t, { from: ops[0], keepTool: true })
     expect(expectErrCode(await keep.result, 'run.state').issues[0]?.rule).toBe('toolDiffers')
@@ -356,12 +224,11 @@ describe('tool changes', () => {
     const cut = await begin(t, {})
     expect(await waitFor(() => waits(t) || cut.over())).toBe(true)
     expect(t.status().job?.toolChange?.n).toBe(1)
-    expect(t.status().toolFromAirPass).toBeUndefined()
     expectOk(await finish(t, cut))
-    // and the one after the cut does not
+    // so does the one after the cut, which left tool 2 in (DF712)
     const again = await begin(t, {})
     expect(await waitFor(() => waits(t) || again.over())).toBe(true)
-    expect(t.status().job?.toolChange?.n ?? 2).toBe(2)
+    expect(t.status().job?.toolChange?.n).toBe(1)
   })
 
   it('a stopped cut’s record does not vouch for the tool once an air pass changed it', async () => {

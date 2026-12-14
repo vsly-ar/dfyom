@@ -32,6 +32,7 @@ The archive holds no undo history and no action log in v0.1.
 | App settings   | `<appData>/settings.json`                            | GUI preferences ([ui.md](../conventions/ui.md#settings)).                                                                                |
 | App state      | `<appData>/app-state.json`                           | Window, dialog folders and recents ([ui.md](../conventions/ui.md#remembered-window-state-and-dialog-folders)).                           |
 | Run journal    | `<appData>/run-journal.json`                         | The last real run's record, for recovery ([run-recovery.md](../modes/run-recovery.md#what-dfyom-keeps)).                                 |
+| Spindle tool   | `<appData>/spindle-tool.json`                        | The tool known to be in the last real machine's spindle ([run.md](../modes/run.md#the-tool-in-the-spindle-hardening-df712)).             |
 | Run program    | `<appData>/run-program.nc`                           | The last real run's original program, for the suggestion after a crash ([run-recovery.md](../modes/run-recovery.md#implementation-rc6)). |
 
 - Documents are **JSON**, pretty-printed with stable key order, so they diff cleanly. They are the `ProjectDoc` DTOs ([commands.md](commands.md#project-state)).

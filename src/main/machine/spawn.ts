@@ -8,6 +8,7 @@ import type { LogLevel, Logger } from '../../shared/logging'
 import type { ForwardReceiver } from '../logging/forward'
 import type { RunJournalPort } from '../../core/run/journal'
 import type { SettingsRestorePort } from '../../core/run/work-area-seek'
+import type { SpindleToolPort } from '../../core/run/spindle-tool'
 import { sha256 } from '../persistence/run-journal'
 import { parseBuildOptions } from '../../core/run/grbl/status'
 
@@ -41,6 +42,8 @@ export interface MachineClientSetup {
   readonly autoReconnect?: () => boolean
   /** DF221: the pending `$20`/`$21` restore of Work area calibration (docs/modes/run.md#work-area-calibration-df221). */
   readonly settingsRestore?: SettingsRestorePort
+  /** DF712: the tool in the real machine's spindle, kept across restarts (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712). */
+  readonly spindleTool?: SpindleToolPort
   /** DF227 SM4b: the setting `simQuality`, the preset a new simulation lays (docs/modes/run-simulation.md#implementation-sm4b). */
   readonly simPreset?: () => SimPreset
   /** DF227 SM8: the setting `simPractice` (docs/modes/run-simulation.md#implementation-sm8). */
@@ -56,6 +59,7 @@ export function createMachineClient(o: MachineClientSetup): MachineClient {
     ...(o.journal === undefined ? {} : { journal: o.journal, hashProgram: sha256 }),
     ...(o.keepAwake === undefined ? {} : { keepAwake: o.keepAwake }),
     ...(o.settingsRestore === undefined ? {} : { settingsRestore: o.settingsRestore }),
+    ...(o.spindleTool === undefined ? {} : { spindleTool: o.spindleTool }),
     ...(o.autoReconnect === undefined ? {} : { reconnect: { enabled: o.autoReconnect } }),
     ...(o.simPreset === undefined ? {} : { simPreset: o.simPreset }),
     ...(o.simPractice === undefined ? {} : { simPractice: o.simPractice }),

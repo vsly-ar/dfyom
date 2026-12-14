@@ -324,6 +324,8 @@ export type PreflightCheck =
       /** DF172 OT1: the checked program's XY outline (work mm); empty: no cutting moves. */
       readonly outline?: OutlineView | undefined
       readonly airPass?: AirPassView | undefined
+      /** DF712: the first tool, when the run waits at it: not known to be in the spindle. */
+      readonly waitsForTool?: { readonly n: number; readonly name: string } | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
   /** DF694: the start counts on the last run: which piece it is comes first. */
@@ -1975,7 +1977,12 @@ export function createRunStore(
           if (get().planId !== target.run.planId) return failed(ms.startFailed(target.next.label))
           jobId = await get().startRun(target.run.setupId, target.next.id, undefined, {
             piece: 'same',
-            ...(target.sameTool && !now.waitTool ? { keepTool: true } : {}),
+            // DF712: a tool main does not know is waited for, never taken as in
+            ...(target.sameTool &&
+            !now.waitTool &&
+            (st.toolInSpindle === undefined || st.toolInSpindle.tool !== undefined)
+              ? { keepTool: true }
+              : {}),
           })
         } else {
           const resume = now.check.state === 'done' ? now.check.resume : undefined
@@ -2579,6 +2586,7 @@ export function createRunStore(
           machineDiffers?: string[]
           outline?: OutlineView
           airPass?: AirPassView
+          waitsForTool?: { n: number; name: string }
         }
         set({
           preflightCheck: {
@@ -2590,6 +2598,7 @@ export function createRunStore(
             machineDiffers: value.machineDiffers,
             outline: value.outline,
             airPass: value.airPass,
+            waitsForTool: value.waitsForTool,
           },
           ...(value.program === undefined
             ? {}

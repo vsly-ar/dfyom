@@ -24,6 +24,7 @@ import {
 import { createRunJournalStore, readLaunchRecord } from './persistence/run-journal'
 import { createMachineClient } from './machine/spawn'
 import { createSettingsRestoreStore } from './persistence/settings-restore'
+import { openSpindleToolStore } from './persistence/spindle-tool'
 import { createLocalHttpControl, localHttpSetting } from './mcp/http'
 import { libraryHandlesMenuAction } from './library-context'
 import { installAppMenu, type MenuHooks } from './menu'
@@ -325,6 +326,11 @@ void app.whenReady().then(async () => {
     log: log.child({ scope: 'run.journal' }),
   })
   const launchRun = await readLaunchRecord(app.getPath('userData'), log)
+  // DF712: the tool the last session left in the real machine's spindle
+  const spindleTool = await openSpindleToolStore({
+    appData: app.getPath('userData'),
+    log: log.child({ scope: 'run.spindleTool' }),
+  })
   if (launchRun !== undefined)
     log.info(
       { reason: launchRun.lastRun.interruption?.reason, jobId: launchRun.lastRun.jobId },
@@ -343,6 +349,7 @@ void app.whenReady().then(async () => {
     forward,
     proc: 'utility',
     journal: runJournal,
+    spindleTool,
     // DF221: the original $20/$21 while Work area calibration has them off
     settingsRestore: createSettingsRestoreStore({
       appData: app.getPath('userData'),
@@ -700,6 +707,7 @@ void app.whenReady().then(async () => {
       await host.shutdown()
       await machine.shutdown(3000)
       await runJournal.flush()
+      await spindleTool.flush()
       workers.terminate()
     })().finally(() => {
       stopped = true

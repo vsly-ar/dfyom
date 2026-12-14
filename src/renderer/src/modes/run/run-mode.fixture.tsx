@@ -78,6 +78,8 @@ export interface Machine {
   findings: { rule: string; params: Record<string, number | string> }[]
   /** `run.job.check { airPass }`'s answer for a lift (undefined: the default one), or a refusal. */
   air: (lift: number | undefined) => AirPassView | AppErrorData
+  /** DF712: the first tool `run.job.check` says the run waits at. */
+  waitsForTool?: { n: number; name: string }
   /** DF129 RC3: a file's prepared lines, for `run.job.check { file, fromLine }`. */
   fileLines?: readonly string[]
   /** DF248: the plan operations the check's program names, one operation start each (line 10 on). */
@@ -204,6 +206,7 @@ export function scriptMachine(bridge: FakeBridge): Machine {
       setupId: 's',
       findings: m.findings,
       ...(air === undefined ? {} : { airPass: air }),
+      ...(m.waitsForTool === undefined ? {} : { waitsForTool: m.waitsForTool }),
       ...(program === true
         ? { program: { lines, sections: [{ fromLine: 1, label: 'Pocket 1' }], points } }
         : {}),

@@ -70,6 +70,7 @@ import { runPlanHash } from './plan-hash'
 import { recordKey } from './operation-record'
 import { pieceFacts, PieceSchema, pieceUnknown, streamedIds, type Piece } from './piece'
 import { operationEndAt } from './operations'
+import { holdsTool } from './spindle-tool'
 import { linePlace, planFeatures, programCopies } from './places'
 import type { RunOrigin } from './interruption'
 import type {
@@ -1193,6 +1194,36 @@ function lineStart(
   return e.startAtLine(resumed.fromLine, resumed.until, whole, cuts).map(() => ({ whole, inside }))
 }
 
+/**
+ * DF712: exports the program a start at a line numbers. The wait at the first tool has lines of its
+ * own (`M0`, the lift), so the same setup has two programs: with it and without. The one meant is
+ * `programHash`'s, else the one the setup's last run streamed (its stop line and resume points
+ * number it), else the one a run from the start would stream now. A start at the beginning
+ * (no `fromLine`) always gets the last.
+ */
+function lineProgram(
+  doc: ProjectDoc,
+  planId: string,
+  setupId: string,
+  m: MachineService,
+  at: { readonly fromLine?: number | undefined; readonly programHash?: string | undefined },
+): (services: Services, opts: PlanExportOptions) => AsyncAppResult<PlanExport> {
+  return async (services, opts) => {
+    const exported = await exportPlan(doc, planId, services, opts)
+    const plan = doc.plans[planId]
+    if (exported.isErr() || at.fromLine === undefined || plan === undefined) return exported
+    const record = m.status().operationRecord
+    const key = recordKey({ plan: { planId, setupId }, planHash: runPlanHash(plan, setupId) })
+    const meant = at.programHash ?? (record?.key === key ? record?.programHash : undefined)
+    if (meant === undefined || (await programHash(exported.unwrap().lines)) === meant)
+      return exported
+    const { inSpindle: _asked, ...rest } = opts
+    const waits = programToolChanges(exported.unwrap())[0]?.pauses === true
+    const other = await exportPlan(doc, planId, services, { ...rest, firstToolLoaded: waits })
+    return other.isOk() && (await programHash(other.unwrap().lines)) === meant ? other : exported
+  }
+}
+
 /** Steps 2–4 while the connection is reserved for the job. */
 async function checkAndStart(
   doc: ProjectDoc,
@@ -1220,20 +1251,22 @@ async function checkAndStart(
   const box = connectedTravelBox(ctx.services)
   // DF691: what the program may count on as cut, as run.job.check read it
   const { piece, fromLine } = run.at
-  const toolFromAirPass = m.status().toolFromAirPass === true
+  const { toolInSpindle } = m.status()
   const cuts = startCuts(doc, planId, setupId, m, ctx.services.region2d, piece)
-  const exported = await exportPlan(doc, planId, ctx.services, {
+  const programOf = lineProgram(doc, planId, setupId, m, run.at)
+  const exported = await programOf(ctx.services, {
     setupId,
     earlier: cuts,
     workZero: status.workZero,
     ...(box === undefined ? {} : { travelBox: box }),
     ...follow.unwrap(),
     ...(from === undefined ? {} : { resumeFrom: from }),
-    // after an air pass with tool changes the spindle holds a later tool: a whole program waits at
-    // its first one (a start at an operation or a line always does)
-    ...(run.at.toolChangeFirst === true || (fromLine === undefined && toolFromAirPass)
-      ? { firstToolLoaded: false }
-      : {}),
+    // DF712: a program whose first tool is not known to be in the spindle waits at it (a start at
+    // an operation or a line always does; `keepTool` is checked below)
+    ...(run.at.toolChangeFirst === true ? { firstToolLoaded: false } : {}),
+    ...(toolInSpindle === undefined || run.at.keepTool === true
+      ? {}
+      : { inSpindle: toolInSpindle }),
     ...(run.at.airPass === undefined ? {} : airPassOptions(m, run.at.airPass)),
     ...(run.at.keepTool === true ? { keepTool: true } : {}),
     signal: ctx.signal,
@@ -1245,11 +1278,12 @@ async function checkAndStart(
   const plan = doc.plans[planId]
   const planHash = plan === undefined ? undefined : runPlanHash(plan, setupId)
   if (run.at.keepTool === true) {
+    const first = programToolChanges(e)[0]
     const kept = keptToolCheck(
-      // the record does not know the tool an air pass left in the spindle
-      toolFromAirPass ? undefined : m.status().operationRecord,
+      // the record does not know what an air pass, another program or a restart left in (DF712)
+      holdsTool(toolInSpindle, first?.key) ? m.status().operationRecord : undefined,
       recordKey({ plan: { planId, setupId }, planHash }) ?? '',
-      programToolChanges(e)[0],
+      first,
       where,
     )
     if (kept.isErr()) return Err(kept.unwrapErr().withContext(where, { planId }))
@@ -1516,6 +1550,9 @@ export const runJobCheck = defineCommand({
         cut: z.array(PlanWarningSchema).describe("The cut's own softLimit findings"),
       })
       .optional(),
+    // DF712, output only: the first tool is not known to be in the spindle, so the run waits at it
+    // (docs/modes/run.md#the-tool-in-the-spindle-hardening-df712)
+    waitsForTool: z.object({ n: z.number().int(), name: z.string() }).optional(),
     // RV10, output only: what following the map did (docs/modes/run-surface.md#following-the-map)
     surface: z.object({ maxDz: z.number(), range: z.number(), split: z.number() }).optional(),
     findings: z.array(PlanWarningSchema).describe('softLimit findings; empty = inside the travel'),
@@ -1585,29 +1622,49 @@ export const runJobCheck = defineCommand({
     if (follow.isErr()) return Err(follow.unwrapErr().withContext(where, { planId }))
     const { piece } = args
     const cuts = startCuts(doc, planId, setup.id, m, ctx.services.region2d, piece)
-    const exported = await exportPlan(doc, planId, ctx.services, {
+    const { toolInSpindle } = m.status()
+    const options: PlanExportOptions = {
       setupId: setup.id,
       earlier: cuts,
       workZero,
       ...follow.unwrap(),
       ...(args.from === undefined ? {} : { resumeFrom: args.from }),
-      // as the start: its first tool is zeroed again after an air pass with tool changes
-      ...(args.fromLine === undefined && m.status().toolFromAirPass === true
-        ? { firstToolLoaded: false }
-        : {}),
+      // DF712: as the start
+      ...(toolInSpindle === undefined ? {} : { inSpindle: toolInSpindle }),
       // a low lift is the start's to confirm: the check says `low`
       ...(args.airPass === undefined ? {} : airPassOptions(m, { ...args.airPass, lowLift: true })),
-    })
+    }
+    const numbered = (fromLine: number | undefined) =>
+      lineProgram(doc, planId, setup.id, m, { fromLine })(ctx.services, options)
+    const exported = await numbered(args.fromLine)
     if (exported.isErr()) return Err(exported.unwrapErr().withContext(where, { planId }))
     const e = exported.unwrap()
+    const first = programToolChanges(e)[0]
+    const waitsForTool =
+      args.from === undefined &&
+      args.fromLine === undefined &&
+      first !== undefined &&
+      !holdsTool(toolInSpindle, first.key)
+        ? { waitsForTool: { n: first.n, name: first.name } }
+        : {}
     const surface = e.surface === undefined ? {} : { surface: { ...e.surface } }
     const others = e.warnings.filter((w) => w.severity === 'warning' && !blocksRun(w))
     const warned = others.length === 0 ? {} : { warnings: others }
     const operationStarts = e.operationLines.map((o) => o.fromLine)
+    // DF712: the lines "Start at" offers are the ones a start at a line numbers
+    let lined = e
+    if (args.program === true && args.fromLine === undefined && args.from === undefined) {
+      const r = await numbered(1)
+      if (r.isOk()) lined = r.unwrap()
+    }
     const program =
       args.program === true
         ? {
-            program: checkedProgram(senderProgram(e), operationStarts, e.operationLines),
+            program: checkedProgram(
+              senderProgram(lined),
+              lined.operationLines.map((o) => o.fromLine),
+              lined.operationLines,
+            ),
           }
         : {}
     if (args.fromLine === undefined) {
@@ -1635,6 +1692,7 @@ export const runJobCheck = defineCommand({
         ...program,
         ...surface,
         ...adopted,
+        ...waitsForTool,
         ...(e.airPass === undefined
           ? {}
           : {

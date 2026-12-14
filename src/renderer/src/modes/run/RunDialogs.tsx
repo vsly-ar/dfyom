@@ -629,14 +629,18 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
               ))}
             </ol>
           )}
-          {/* a later tool may be in the spindle: the run waits at its first one */}
-          {status.toolFromAirPass === true && !resume && start.at === undefined ? (
+          {/* DF712: not known to be in the spindle: the run waits at its first tool */}
+          {current?.state === 'done' &&
+          current.waitsForTool !== undefined &&
+          !resume &&
+          start.at === undefined ? (
             <LabelInfo
               as="span"
-              label={runMessages.about(runMessages.airPass.firstTool)}
-              info={runTip('airPass', runMessages.airPass.firstToolHint)}
+              label={runMessages.about(m.waitsForTool)}
+              info={runTip('toolChange', m.waitsForToolHint)}
+              data-preflight-waits-tool=""
             >
-              {runMessages.airPass.firstTool}
+              {m.waitsForTool}
             </LabelInfo>
           ) : null}
         </dd>

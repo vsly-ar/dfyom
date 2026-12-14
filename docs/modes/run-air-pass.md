@@ -87,7 +87,7 @@ Below the default lift the start needs `lowLift: true` (the confirm box). A lift
 - `startJob` keeps `lastRun`, the operation record, the run record and the journal of the last cut untouched, and makes none for the air pass. **Departure:** no journal flag. The journal holds one run, so an air pass would overwrite the last cut's, and AP1 has no recovery that reads it.
 - After a Stop, an alarm, a crash or a lost connection nothing is offered for the air pass. What the last cut offered before it is still offered. "The machine lost power" after an air pass only forgets the homing.
 - The result has no `next`: the simulated stock is not turned and no setup change opens. No "already cut" offer.
-- **The tool left in the spindle:** after an air pass that waited at a tool change, the spindle holds a later tool and G54 Z is that tool's. The next plan run therefore waits at its first tool (`toolChangeFirst` is forced, `keepTool` refused) until a cut has started. Main keeps this, so it holds for agents and across reconnects, not across an app restart ([hardening](../plans/hardening.md), DF712).
+- **The tool left in the spindle:** after an air pass that waited at a tool change, the spindle holds a later tool and G54 Z is that tool's. The next plan run therefore waits at its first tool, as after a cut, also after an app restart ([run.md § The tool in the spindle](run.md#the-tool-in-the-spindle-hardening-df712)).
 - **The virtual machine** lays the stock lower than before (`laidTopZ` in [`plan-setup.ts`](../../src/core/run/sim/plan-setup.ts)): with the up face 5 mm under the Z top no program cutting through the stock had room for its air pass.
 
 ### Refused

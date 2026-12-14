@@ -59,6 +59,7 @@ import { gcodeFileStem } from './file-name'
 import { MAX_LINE_BYTES, sanitizeComment } from './grbl/format'
 import { machineKeyOf } from '../run/machine-key'
 import { travelBox } from '../run/grbl/envelope'
+import { holdsTool, spindleToolKey, type ToolInSpindle } from '../run/spindle-tool'
 import { cachedSetupLinks, linkSettings } from '../plan/setup-links'
 import type { LinkSettings, SetupLinks } from '../toolpath/links'
 import type { Toolpath } from '../toolpath/model'
@@ -166,6 +167,12 @@ export interface PlanExportOptions {
    * Doc: docs/modes/run-operations.md#stop-this-operation-and-start-the-next
    */
   readonly keepTool?: boolean
+  /**
+   * Hardening DF712: what the spindle holds, for a run from the program's start: another tool than
+   * the program's first, or none known, pauses at the first one as `firstToolLoaded: false` does.
+   * Doc: docs/modes/run.md#the-tool-in-the-spindle-hardening-df712
+   */
+  readonly inSpindle?: ToolInSpindle
   /**
    * Hardening DF691: what is proven cut before the program starts (a run's start: `earlierCuts`).
    * A toolpath counts on an earlier operation only when the program cuts it first or it is proven.
@@ -821,11 +828,20 @@ export async function exportPlan(
                 h.name === undefined ? {} : { holder: h.name },
               ) ?? {}),
           }
-    return r.operations.map(() => ({ needed, reason, stickouts }))
+    // DF712: which tool, set to which stickouts, sits in the spindle during the run
+    const copy = plan.dto.snapshots.find((s) => s.id === r.tool)
+    const key =
+      copy === undefined
+        ? undefined
+        : spindleToolKey(
+            copy,
+            r.operations.map((o) => o.stickout),
+          )
+    return r.operations.map(() => ({ needed, reason, stickouts, key }))
   })
   const programUnits = plan.machine.unwrap().programUnits
   const operations: ExportOperation[] = inProgram.map((input, i) => {
-    const { needed: stickoutNeeded, reason: stickoutReason, stickouts } = runOf[i]!
+    const { needed: stickoutNeeded, reason: stickoutReason, stickouts, key } = runOf[i]!
     const { ids, label } = generated[program[i]!]!
     const toolpath = finalPath(i)
     const positions: Record<string, string> = {}
@@ -854,6 +870,7 @@ export async function exportPlan(
       passes: units.passLabels(program[i]!),
       tool: {
         name: input.tool.name,
+        ...(key === undefined ? {} : { key }),
         diameter: input.tool.diameter.canonical,
         type: input.tool.type,
         ...(input.tool.type === 'taperedBallEndMill' && {
@@ -972,8 +989,10 @@ export async function exportPlan(
       generator: opts.generator ?? programGenerator(services.appVersion),
       // a resume always waits at its tool (run-machine.md#section-resume-m5) unless the tool is
       // still in the spindle (DF226 RO4 keepTool); so does a setup started with another tool in
-      // the spindle (DF208)
-      ...((exportedFrom === undefined || opts.keepTool === true) && opts.firstToolLoaded !== false
+      // the spindle (DF208) or with none known (DF712)
+      ...((exportedFrom === undefined || opts.keepTool === true) &&
+      opts.firstToolLoaded !== false &&
+      holdsTool(opts.inSpindle, operations[0]?.tool.key)
         ? {}
         : { firstToolLoaded: false }),
     },

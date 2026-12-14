@@ -499,6 +499,8 @@ export interface ProgramToolChange {
   readonly name: string
   /** The program waits (`M0`) after the marker. */
   readonly pauses: boolean
+  /** DF712: the tool's identity (`spindleToolKey`); absent: none known (a file, a lead-in's). */
+  readonly key?: string
 }
 
 /**
@@ -518,6 +520,7 @@ export function programToolChanges(
       n: b.number,
       name: markerText(e.lines[i] ?? '', b.number),
       pauses: e.lineBlocks[i + 1] === k,
+      ...(b.tool.key === undefined ? {} : { key: b.tool.key }),
     })
   })
   return out
