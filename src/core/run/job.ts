@@ -283,7 +283,7 @@ const ResumePreviewSchema = z.object({
 type ResumePreview = z.output<typeof ResumePreviewSchema>
 
 /** DF234 LZ4: the laser a program fires, for the pre-flight's safety list. Output only. */
-const LaserFactsSchema = z.object({
+export const LaserFactsSchema = z.object({
   name: z.string(),
   wavelength: z.number().describe('nm'),
   air: z.boolean().describe('The machine has an air assist output'),
@@ -746,13 +746,13 @@ function headChangesOf(
  * DF234 LZ4: a start that fires a real laser needs the safety list ticked for this run
  * (docs/modes/run-laser.md#laser-safety; the host asks again).
  */
-function laserSafetyGate(
+export function laserSafetyGate(
   m: MachineService,
-  heads: readonly HeadChangeAt[],
-  at: StartAt,
+  fires: boolean,
+  at: Pick<StartAt, 'laserSafety'>,
   where: string,
 ): AppResult<void> {
-  if (m.target !== 'serial' || heads.length === 0 || at.laserSafety === true) return Ok(undefined)
+  if (m.target !== 'serial' || !fires || at.laserSafety === true) return Ok(undefined)
   const message = 'the program fires the laser: tick the laser safety list in the Run window first'
   return fail('run.state', message, {
     where,
@@ -1499,7 +1499,7 @@ async function checkAndStart(
     const same = sameLaser(plan, m, where)
     if (same.isErr()) return Err(same.unwrapErr().withContext(where, { planId }))
   }
-  const safe = laserSafetyGate(m, heads.unwrap(), run.at, where)
+  const safe = laserSafetyGate(m, heads.unwrap().length > 0, run.at, where)
   if (safe.isErr()) return Err(safe.unwrapErr().withContext(where, { planId }))
   // 3. soft limits refuse the start (decision 8)
   if (soft.length > 0)
@@ -2223,7 +2223,7 @@ async function runFileSteps(
   }
   const heads = headChangesOf(m, program.lines, air !== undefined, where)
   if (heads.isErr()) return Err(heads.unwrapErr().withContext(where, data))
-  const safe = laserSafetyGate(m, heads.unwrap(), at, where)
+  const safe = laserSafetyGate(m, heads.unwrap().length > 0, at, where)
   if (safe.isErr()) return Err(safe.unwrapErr().withContext(where, data))
   if (findings.length > 0)
     return fail(

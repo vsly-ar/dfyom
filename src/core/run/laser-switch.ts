@@ -21,6 +21,10 @@ import { isLaserMode } from './settings-check'
 
 const Num = z.number().finite()
 
+/** DF234 LZ5: the calibration tests (docs/modes/run-laser-calibration.md). */
+export const LASER_TESTS = ['offset', 'focus', 'grid'] as const
+export type LaserTestKind = (typeof LASER_TESTS)[number]
+
 /** `$30`, `$31`, `$32` by number. */
 export const HeadSettingsSchema = z.object({ '30': Num, '31': Num, '32': Num })
 export type HeadSettings = z.output<typeof HeadSettingsSchema>
