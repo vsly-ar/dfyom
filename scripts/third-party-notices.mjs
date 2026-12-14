@@ -83,6 +83,26 @@ DEALINGS IN THE SOFTWARE.`,
 ]
 
 /**
+ * Shipped data under a licence of its own that SPDX does not name, checked by hand: the Hershey
+ * single-line fonts may be used by anyone for any purpose, commercial or not, when the
+ * acknowledgement goes with the data (the `notice` of `file`) and the data is not redistributed in
+ * the NTIS format (docs/modes/text.md#fonts-and-licences).
+ */
+export const DATA = [
+  {
+    name: 'Hershey fonts (single-line text)',
+    licence: 'Hershey distribution notice',
+    usedIn: 'text (src/core/text/hershey)',
+    source: 'https://github.com/techninja/hersheytextjs',
+    file: 'src/core/text/hershey/fonts.json',
+    terms:
+      'The data may be used by anyone for any purpose, commercial or otherwise, when this\n' +
+      'acknowledgement is distributed with it. It may not be redistributed in the format of the\n' +
+      'U.S. National Technical Information Service (NTIS).',
+  },
+]
+
+/**
  * Packages whose npm tarball has no licence file: the text of their repository's LICENSE (checked
  * by hand, keep the version in step), used only while package.json still says `licence`.
  */
@@ -330,6 +350,18 @@ export async function collectNotices({ outDir = OUT_DIR } = {}) {
           ? e.text.replace('{MIT}', MIT_TEXT)
           : readFileSync(join(ROOT, e.file), 'utf8').trim(),
       ],
+    })
+  }
+  for (const d of DATA) {
+    const notice = JSON.parse(readFileSync(join(ROOT, d.file), 'utf8')).notice ?? ''
+    if (notice === '') problems.push(`${d.name}: no notice in ${d.file}`)
+    byId.set(d.name, {
+      name: d.name,
+      version: 'data',
+      licence: d.licence,
+      usedIn: [d.usedIn],
+      source: d.source,
+      texts: [notice, d.terms],
     })
   }
   const entries = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
