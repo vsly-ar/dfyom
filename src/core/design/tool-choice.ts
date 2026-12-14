@@ -187,8 +187,11 @@ export function measureOf(input: ChoiceInput): ShapeMeasure | undefined {
   const g = input.geometry
   if (input.region2d === undefined || (g.kind !== 'pocket' && g.kind !== 'profile'))
     return undefined
-  // a pocket on the stock edge is measured with its open sides (DF61)
-  return isAnalyticOperation(g) ? undefined : shapeMeasure(input.region2d, g, localOf(input))
+  // a pocket on the stock edge is measured with its open sides (DF61); corner reliefs take any
+  // cutter into their corners, so those count by the measure even before there is a tool
+  return isAnalyticOperation(g) && g.relief === undefined
+    ? undefined
+    : shapeMeasure(input.region2d, g, localOf(input))
 }
 
 /** The failed fit rule of a tool for the operation, or undefined when it fits. */

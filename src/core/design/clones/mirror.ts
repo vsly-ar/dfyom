@@ -10,8 +10,15 @@ import { None, type AppResult } from '../../../shared/result'
 import { arc, line, type Bounds2, type Loop } from '../../geometry/2d/model'
 import { chainLength, chainPointAt, closestOnChains } from '../../geometry/2d/measure'
 import type { Region2dPort } from '../../geometry/2d/port'
-import type { Vec2 } from '../../geometry/model'
+import type { Shape as ShapeGeometry, Vec2 } from '../../geometry/model'
 import { shapeOutline } from '../../geometry/outline'
+import {
+  LENGTH_TIE,
+  reliefLoops,
+  reliefSense,
+  sharpCorners,
+  type ReliefWall,
+} from '../../geometry/relief'
 import type { Stock } from '../../library/stock'
 import { Quantity } from '../../quantity/quantity'
 import { Rational } from '../../quantity/rational'
@@ -24,12 +31,14 @@ import {
   type Anchor,
   type Operation,
   type Part,
+  type Pocket,
   type Profile,
   type Shape,
 } from '../operation'
 import { isInlinePath } from '../operation'
 import { inlineBounds } from '../line-inline'
 import { placeShape } from '../placement'
+import type { Reliefs } from '../reliefs'
 import type { ShapeDTO } from '../shape.dto'
 import type { Flip, UV } from './path'
 import { SAME_SPOT } from './path'
@@ -334,8 +343,12 @@ export function halfTurn(): AppResult<Quantity> {
 
 // ── tabs ───────────────────────────────────────────────────────────────────────────────────
 
-/** A shape's first loop about the centre of its placed box, as geometry and toolpaths take it. */
-function localLoop(s: Shape, shapes: Part['shapes'], port: Region2dPort): Loop | undefined {
+/** A shape about the centre of its placed box, as geometry and toolpaths take it. */
+function localShape(
+  s: Shape,
+  shapes: Part['shapes'],
+  port: Region2dPort,
+): ShapeGeometry | undefined {
   if (!isGeneralShape(s)) {
     const contour =
       s.kind === 'circle'
@@ -348,14 +361,17 @@ function localLoop(s: Shape, shapes: Part['shapes'], port: Region2dPort): Loop |
               cornerRadius: s.cornerRadius.canonical,
             }
           : undefined
-    if (contour === undefined) return undefined
-    const o = shapeOutline({ center: [0, 0], contour })
-    return o.kind === 'region' ? o.region.pieces[0]?.outer : undefined
+    return contour === undefined ? undefined : { center: [0, 0], contour }
   }
   const placed = placeShape(port, s, shapes)
-  if (placed.isErr()) return undefined
-  const o = placed.unwrap().outline
-  return o.kind === 'region' ? o.region.pieces[0]?.outer : undefined
+  return placed.isErr() ? undefined : { center: [0, 0], contour: placed.unwrap().outline }
+}
+
+/** Its first loop. */
+function localLoop(s: Shape, shapes: Part['shapes'], port: Region2dPort): Loop | undefined {
+  const shape = localShape(s, shapes, port)
+  const o = shape === undefined ? undefined : shapeOutline(shape)
+  return o?.kind === 'region' ? o.region.pieces[0]?.outer : undefined
 }
 
 /** Arc length along `l` from its start to the point closest to `p`. */
@@ -402,7 +418,71 @@ export function flippedTabs(
   return out
 }
 
-/** The named shapes for `flippedTabs` (loaded once per expansion). */
+/** Corner points of an instance and its source are one within this (mm). */
+const SAME_CORNER = 1e-4
+
+const OTHER_WALL = { a: 'b', b: 'a', longer: 'longer', shorter: 'shorter' } as const
+
+/**
+ * The corner reliefs of an instance with flips `f`: each picked corner on the mirror image of its
+ * source's (the mirrored outline is numbered from its own start point). One flip turns the wall
+ * that arrives at a corner into the one that leaves it, so `a` and `b` change places, and where
+ * the two walls are equally long (`longer` is then `a`) the corner gets its wall by name. A picked
+ * corner the source no longer has stays as it is. Undefined when the shapes cannot be resolved.
+ * Doc: docs/modes/corner-reliefs.md#clones-and-mirrors
+ */
+export function flippedReliefs(
+  src: Pocket | Profile,
+  moved: Pocket | Profile,
+  f: Flip,
+  env: { readonly shapes: Part['shapes']; readonly port: Region2dPort | undefined },
+): Reliefs | undefined {
+  const r = src.reliefs
+  const sense = reliefSense(src)
+  if (r === undefined || sense === undefined || env.port === undefined) return undefined
+  const from = localShape(src.shape, env.shapes, env.port)
+  const to = localShape(moved.shape, env.shapes, env.port)
+  if (from === undefined || to === undefined) return undefined
+  const su = f.u === true ? -1 : 1
+  const sv = f.v === true ? -1 : 1
+  const turned = su * sv < 0
+  const targets = sharpCorners(reliefLoops(to, moved.kind), sense)
+  const imageOf = new Map<number, number>()
+  const tied: number[] = []
+  for (const c of sharpCorners(reliefLoops(from, src.kind), sense)) {
+    const image = targets.find(
+      (t) => Math.hypot(t.at[0] - su * c.at[0], t.at[1] - sv * c.at[1]) < SAME_CORNER,
+    )
+    if (image === undefined) return undefined
+    imageOf.set(c.index, image.index)
+    if (Math.abs(c.walls[0] - c.walls[1]) <= LENGTH_TIE) tied.push(c.index)
+  }
+  const index = (i: number) => imageOf.get(i) ?? i
+  const wall = (w: ReliefWall): ReliefWall => (turned ? OTHER_WALL[w] : w)
+  const own = new Map((r.cornerWalls ?? []).map((w) => [w.corner, w.wall]))
+  const walls = new Map([...own].map(([i, w]) => [index(i), wall(w)]))
+  if (turned && r.kind === 'tbone')
+    for (const i of tied) {
+      const w = own.get(i) ?? r.tboneWall
+      // the source's tie is `a` for both: its mirror image is `b`
+      if (w === 'longer' || w === 'shorter') walls.set(index(i), 'b')
+    }
+  const { corners, cornerWalls: _, ...rest } = r
+  return {
+    ...rest,
+    ...(corners === undefined ? {} : { corners: corners.map(index).sort((x, y) => x - y) }),
+    tboneWall: wall(r.tboneWall),
+    ...(walls.size === 0
+      ? {}
+      : {
+          cornerWalls: [...walls]
+            .sort((x, y) => x[0] - y[0])
+            .map(([corner, w]) => ({ corner, wall: w })),
+        }),
+  }
+}
+
+/** The named shapes for `flippedTabs` and `flippedReliefs` (loaded once per expansion). */
 export function tabShapes(ops: readonly Operation[], shapes: readonly ShapeDTO[]): Part['shapes'] {
   return shapeMap(ops, shapes)
 }

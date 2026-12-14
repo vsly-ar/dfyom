@@ -6,6 +6,7 @@
  */
 import { z } from 'zod'
 import { effectiveTolerance, lineDeepest, type Operation, type Part } from '../design/operation'
+import { relievesCorners } from '../design/relief-tools'
 import { materialUnder, slopeDeepest } from '../design/slope-depth'
 import { operationBox, planeAbove, SurfaceTable } from '../design/surfaces'
 import { SLOPE_BREAKOUT } from '../geometry/slope'
@@ -293,6 +294,8 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
           s.kind === 'rectangle' &&
           // a roughing pocket leaves its corners to its owner (DF122)
           op.roughing !== true &&
+          // nor do relieved corners count; the rest of them only warn (shape-checks.ts)
+          !relievesCorners(op) &&
           D / 2 > s.cornerRadius.canonical + EPS &&
           // corners on or beyond the stock edge are open (DF61 follow-up)
           rectangleWallCorner(

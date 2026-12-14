@@ -25,6 +25,7 @@ import { findRestMaterial, type RestPiece } from './2d/rest-material'
 import type { OperationGeometry, StockGeometry, Vec2 } from './model'
 import { ON_EDGE, openReach, openRegion, opensStock } from './open-sides'
 import { pocketRegion, profileChain, shapeOutline } from './outline'
+import { reliefTakes, withoutReliefs } from './relief'
 import { slotSplit } from './slots'
 import type { FaceWaste } from './waste'
 
@@ -160,6 +161,19 @@ export function shapeMeasure(
   face?: Pick<StockGeometry, 'length' | 'width'>,
 ): ShapeMeasure | undefined {
   if (op.kind !== 'pocket' && op.kind !== 'profile') return undefined
+  // its width, corners and rest material are the outline's without reliefs, less the corners that
+  // have one: they take any cutter (docs/modes/corner-reliefs.md#the-cutters-radius)
+  if (op.relief !== undefined) {
+    const known = relievedMeasures.get(op)?.get(faceKey(face))
+    if (known !== undefined) return known
+    const before = trapCount(port)
+    const bare = shapeMeasure(port, withoutReliefs(op), face)
+    const m = bare && withoutCorners(bare, reliefTakes(op))
+    if (m === undefined || !keepable(port, before)) return m
+    if (!relievedMeasures.has(op)) relievedMeasures.set(op, new Map())
+    relievedMeasures.get(op)!.set(faceKey(face), m)
+    return m
+  }
   let m: ShapeMeasure | undefined
   const known = byGeometry.get(op)
   if (known !== undefined) m = known ?? undefined
@@ -172,7 +186,7 @@ export function shapeMeasure(
   if (m === undefined || face === undefined || op.kind !== 'pocket') return m
   let byFace = openByGeometry.get(op)
   if (byFace === undefined) openByGeometry.set(op, (byFace = new Map()))
-  const key = `${face.length}×${face.width}`
+  const key = faceKey(face)
   if (!byFace.has(key)) {
     const placed = pocketRegion(op).region
     const before = trapCount(port)
@@ -183,6 +197,24 @@ export function shapeMeasure(
   return byFace.get(key)
 }
 
+const faceKey = (face: Pick<StockGeometry, 'length' | 'width'> | undefined): string =>
+  face === undefined ? '' : `${face.length}×${face.width}`
+
+/** `m` without the corners at `taken`. */
+function withoutCorners(m: ShapeMeasure, taken: readonly Vec2[]): ShapeMeasure {
+  if (taken.length === 0) return m
+  const at = new Set(taken.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`))
+  const corners = m.corners.filter(
+    (c) => c.radius > 0 || !at.has(`${c.at[0].toFixed(5)},${c.at[1].toFixed(5)}`),
+  )
+  return {
+    ...m,
+    corners,
+    smallestCornerRadius: corners.reduce((s, c) => Math.min(s, c.radius), Infinity),
+  }
+}
+
+const relievedMeasures = new WeakMap<OperationGeometry, Map<string, ShapeMeasure>>()
 const openByGeometry = new WeakMap<OperationGeometry, Map<string, ShapeMeasure>>()
 
 /**

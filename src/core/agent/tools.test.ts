@@ -589,6 +589,7 @@ describe('agent tools', () => {
       'design.line.update',
       'design.part.add',
       'design.part.update',
+      'design.pattern.add',
       'design.pattern.update',
       'design.pocket.add',
       'design.pocket.update',
@@ -613,6 +614,16 @@ describe('agent tools', () => {
       >
       const full = expectOk(toolDescriptor(def)).inputSchema['properties'] as JsonObject
       for (const key of Object.keys(def.listedArgs)) {
+        // corner reliefs: in words on the pocket's add, by name alone elsewhere (the budget)
+        if (key === 'reliefs') {
+          const words = String(listed[key]?.['description'] ?? '')
+          expect(words.startsWith('{kind: dogbone'), def.name).toBe(
+            def.name === 'design.pocket.add',
+          )
+          const refused = parseArgs(def.args, { reliefs: { bogusKey: 1 } }, def.name)
+          expect(refused.isErr(), def.name).toBe(true)
+          continue
+        }
         // the sketch names the tool that lists the arg in full, and it exists
         const as = /^As ([a-z.]+[a-zA-Z.]*) /.exec(String(listed[key]?.['description']))
         expect(as, `${def.name}.${key}`).not.toBeNull()

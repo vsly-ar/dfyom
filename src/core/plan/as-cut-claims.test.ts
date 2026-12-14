@@ -17,20 +17,26 @@ import type { PlanWarning } from './checks'
 import { planSetup, type PlanSetup } from './plan.fixture'
 
 // a test-only wrong claim: Pocket 2's as-cut removal placed `drop` mm lower than the run cut it
-// (what DF250's placement guard prevents; injected here so the check is tested on its own)
+// (what DF250's placement guard prevents; injected here so the check is tested on its own). The
+// material bands (through.ts) keep the true claim: the toolpath rapids to what the run left and the
+// checked field alone is wrong. With the bands wrong too the pocket is recut from Pocket 1's floor,
+// which is safe and rightly exported
 const wrong = vi.hoisted(() => ({ drop: 0 }))
+const forBands = () => /[/\\]through\.ts/.test(new Error().stack ?? '')
 vi.mock('./as-cut', async (actual) => {
   const m = await actual<typeof import('./as-cut')>()
   return {
     ...m,
-    asCutRemovals: (...args: Parameters<typeof m.asCutRemovals>) =>
-      m
+    asCutRemovals: (...args: Parameters<typeof m.asCutRemovals>) => {
+      const drop = forBands() ? 0 : wrong.drop
+      return m
         .asCutRemovals(...args)
         .map((r) =>
-          wrong.drop !== 0 && r.geometry.id === 'pocket2#asCut' && r.geometry.kind === 'pocket'
-            ? { ...r, geometry: { ...r.geometry, onZ: r.geometry.onZ - wrong.drop } }
+          drop !== 0 && r.geometry.id === 'pocket2#asCut' && r.geometry.kind === 'pocket'
+            ? { ...r, geometry: { ...r.geometry, onZ: r.geometry.onZ - drop } }
             : r,
-        ),
+        )
+    },
   }
 })
 

@@ -1,0 +1,215 @@
+// Corner reliefs in the design: the checks, the cutter they take, the args and the records
+// (docs/modes/corner-reliefs.md). What the programs cut: plan/corner-reliefs*.test.ts.
+import { beforeEach, describe, expect, it } from 'vitest'
+import { expectOk } from '../../shared/testing/result'
+import { createInProcessWorkers } from '../commands/jobs'
+import { Ok } from '../../shared/result'
+import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
+import type { DfmWarning } from '../geometry/model'
+import { toGeometryInput } from './geometry-input'
+import { loadPart } from './load'
+import { planSetup, type PlanSetup } from '../plan/plan.fixture'
+
+const region2d = nodeRegion2d()
+let s: PlanSetup
+beforeEach(async () => {
+  s = await planSetup({
+    part: false,
+    services: { region2d, workers: createInProcessWorkers({ region2d: () => Ok(region2d) }) },
+    stock: {
+      name: 'Sheet',
+      shape: 'block',
+      length: '80 mm',
+      width: '60 mm',
+      thickness: '10 mm',
+      material: { name: '6061-T6', class: 'aluminum' },
+    },
+  })
+})
+
+const rect = (center: [number, number], length: number, width: number, cornerRadius = 0) => ({
+  kind: 'rectangle',
+  center: center.map((v) => `${v} mm`),
+  length: `${length} mm`,
+  width: `${width} mm`,
+  cornerRadius: `${cornerRadius} mm`,
+})
+const add = async (kind: 'pocket' | 'profile', args: object) =>
+  (
+    (await s.run(`design.${kind}.add`, {
+      partId: s.partId,
+      ...(kind === 'pocket' ? { depth: '4 mm' } : {}),
+      ...args,
+    })) as { operationId: string }
+  ).operationId
+const flat = () => ({ kind: 'specific', toolLibraryItemId: s.tools.flat6 })
+const reliefFindings = (): DfmWarning[] =>
+  (
+    s.query('design.warning.list', { partId: s.partId }) as { warnings: DfmWarning[] }
+  ).warnings.filter((w) => w.code.startsWith('dfm.relief'))
+const codes = () => reliefFindings().map((w) => w.code)
+const geometry = (id: string) => {
+  const l = expectOk(loadPart(s.d.doc, s.partId, 'test'))
+  const g = expectOk(toGeometryInput(l.part, l.stock, region2d, l.snapshots)).operations.find(
+    (o) => o.id === id,
+  )
+  if (g?.kind !== 'pocket' && g?.kind !== 'profile') throw new Error('no outline')
+  return g
+}
+
+describe('checks', () => {
+  it('clear of everything: nothing to say', async () => {
+    await add('pocket', { shape: rect([40, 30], 30, 20), reliefs: {}, tool: flat() })
+    expect(codes()).toEqual([])
+  })
+
+  it('no corner that takes one: an info, also without a tool', async () => {
+    await add('pocket', { shape: rect([40, 30], 30, 20, 4), reliefs: {}, tool: flat() })
+    expect(reliefFindings()).toMatchObject([{ code: 'dfm.reliefUnneeded', severity: 'info' }])
+  })
+
+  it('without a tool: reported, and the outline stays as it is', async () => {
+    const id = await add('pocket', { shape: rect([40, 30], 30, 20), reliefs: {} })
+    expect(codes()).toEqual(['dfm.reliefNoTool'])
+    expect(geometry(id).relief!.corners).toEqual([])
+    await s.run('project.apply', {})
+    expect(codes()).toEqual([])
+    expect(geometry(id).relief!.corners).toHaveLength(4)
+  })
+
+  it('the stock edge and another pocket nearer than the tool radius, by hand', async () => {
+    // a dogbone reaches (1 − 1/√2) r = 0.893 mm past the walls: the front wall left is 2 − 0.893
+    const id = await add('pocket', { shape: rect([40, 12], 30, 20), reliefs: {}, tool: flat() })
+    const [front] = reliefFindings()
+    expect(front).toMatchObject({ code: 'dfm.reliefBreaks', params: { to: 'stock' } })
+    expect(Number(front!.params!['wall'])).toBeCloseTo(2 - 3.05 * (1 - Math.SQRT1_2), 1)
+    // away from the edge, 3 mm from another pocket
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: id,
+      shape: rect([40, 20], 30, 20),
+    })
+    expect(codes()).toEqual([])
+    await add('pocket', { shape: rect([40, 43], 60, 20, 3), tool: flat() })
+    const [other] = reliefFindings()
+    expect(other).toMatchObject({ code: 'dfm.reliefBreaks', params: { to: 'pocket2' } })
+    expect(Number(other!.params!['wall'])).toBeCloseTo(3 - 3.05 * (1 - Math.SQRT1_2), 1)
+  })
+
+  it('a hole beside a T-bone: the wall left, and none where they meet', async () => {
+    const id = await add('pocket', {
+      shape: rect([40, 30], 30, 20),
+      reliefs: { kind: 'tbone' },
+      tool: flat(),
+    })
+    const hole = (v: string) =>
+      s.run('design.drilling.add', {
+        partId: s.partId,
+        center: ['28.05 mm', v],
+        diameter: '6 mm',
+        bottom: 'through',
+      })
+    expect(codes()).toEqual([])
+    // the notch ends at y = 20 − 3.05, the hole at 12 + 3
+    await hole('12 mm')
+    expect(Number(reliefFindings()[0]!.params!['wall'])).toBeCloseTo(1.95, 2)
+    await hole('14 mm')
+    expect(reliefFindings()).toMatchObject([
+      { code: 'dfm.reliefBreaks', params: { wall: 0, to: 'drill2' } },
+    ])
+    // along the other wall the notch is nowhere near
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: id,
+      reliefs: { cornerWalls: [{ corner: 0, wall: 'a' }] },
+    })
+    expect(codes()).toEqual([])
+  })
+})
+
+describe('where they apply', () => {
+  it('refused on a groove, and with a clearance below 0', async () => {
+    const refused = async (args: object) =>
+      (
+        await s.fail(
+          'design.profile.add',
+          { partId: s.partId, shape: rect([40, 30], 30, 20), ...args },
+          'model.invariant',
+        )
+      ).issues.map((i) => [i.path.join('.'), i.rule])
+    expect(await refused({ side: 'on', reliefs: {} })).toEqual([['reliefs', 'notForGroove']])
+    expect(await refused({ side: 'inside', reliefs: { clearance: '-0.1 mm' } })).toEqual([
+      ['reliefs.clearance', 'nonNegative'],
+    ])
+    await s.fail(
+      'design.profile.add',
+      { partId: s.partId, shape: rect([40, 30], 30, 20), reliefs: { radius: '3 mm' } },
+      'input.malformed',
+    )
+  })
+
+  it('an outside rectangle has no concave corner', async () => {
+    await add('profile', {
+      shape: rect([40, 30], 30, 20),
+      side: 'outside',
+      reliefs: {},
+      tool: flat(),
+    })
+    expect(codes()).toEqual(['dfm.reliefUnneeded'])
+  })
+})
+
+describe('the args', () => {
+  it('a value not given keeps the old; `all` clears the pick; cornerWalls replaces', async () => {
+    const id = await add('pocket', {
+      shape: rect([40, 30], 30, 20),
+      reliefs: { kind: 'tbone', corners: [2, 0, 2], cornerWalls: [{ corner: 0, wall: 'a' }] },
+    })
+    const now = () => (s.part().operations.find((o) => o.id === id) as { reliefs?: object }).reliefs
+    const update = (reliefs: unknown) =>
+      s.run('design.pocket.update', { partId: s.partId, operationId: id, reliefs })
+    expect(now()).toMatchObject({
+      kind: 'tbone',
+      corners: [0, 2],
+      cornerWalls: [{ corner: 0, wall: 'a' }],
+      clearance: { source: expect.stringMatching(/^0\.05/) as string },
+    })
+    await update({ clearance: '0.1 mm' })
+    expect(now()).toMatchObject({ kind: 'tbone', corners: [0, 2], clearance: { source: '0.1 mm' } })
+    await update({ corners: 'all', cornerWalls: [] })
+    expect(Object.keys(now()!).sort()).toEqual(['clearance', 'kind'])
+    // another field's edit leaves them alone
+    await s.run('design.pocket.update', { partId: s.partId, operationId: id, depth: '3 mm' })
+    expect(now()).toMatchObject({ kind: 'tbone', clearance: { source: '0.1 mm' } })
+  })
+})
+
+describe('the cutter', () => {
+  it('follows the operation’s tool; once cut, the tool the plan cut it with', async () => {
+    const id = await add('pocket', { shape: rect([40, 30], 30, 20), reliefs: {}, tool: flat() })
+    const r = () => geometry(id).relief!.radius
+    const tool = (t: string) =>
+      s.run('design.operation.tool.set', {
+        partId: s.partId,
+        operationId: id,
+        tool: { kind: 'specific', toolLibraryItemId: t },
+      })
+    expect(r()).toBeCloseTo(3.05, 9)
+    await tool(s.tools.flat4)
+    expect(r()).toBeCloseTo(2.05, 9)
+    await tool(s.tools.flat6)
+    await s.run('project.apply', {})
+    const planId = await s.create({ machineLibraryItemId: s.machineId })
+    await s.run('plan.tool.assign', {
+      planId,
+      planOperationId: s.plan(planId).setups[0]!.operations[0]!.id,
+      toolLibraryItemId: s.tools.flat4,
+    })
+    // the design shows its own tool's reliefs until the plan's have been cut
+    expect(r()).toBeCloseTo(3.05, 9)
+    await s.run('design.part.update', { partId: s.partId, alreadyCut: [id], cutByRun: planId })
+    expect(r()).toBeCloseTo(2.05, 9)
+    await s.run('design.part.update', { partId: s.partId, alreadyCut: [] })
+    expect(r()).toBeCloseTo(3.05, 9)
+  })
+})

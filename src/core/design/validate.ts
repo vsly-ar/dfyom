@@ -29,6 +29,7 @@ import {
 } from './operation'
 import { anchorOffset } from './anchor'
 import { planeRefusal } from './plane'
+import type { Reliefs } from './reliefs'
 import { roundRadiusHolds } from './round'
 import { circleThrough, INLINE_MIN_LENGTH } from './line-inline'
 import type { Vec2 } from '../geometry/model'
@@ -395,6 +396,7 @@ export function operationIssues(
       break
     case 'pocket': {
       checkShape(c, op.shape)
+      checkReliefs(c, op.reliefs)
       c.check(
         !factsOf(op, shapeFacts).open,
         'shape',
@@ -503,6 +505,7 @@ export function operationIssues(
         'a profile cuts one loop: use a pocket for a shape with holes or several pieces',
         { actual: facts.loops },
       )
+      checkReliefs(c, op.reliefs, !groove)
       const blind = op.depth.isSome()
       if (blind) {
         // any side may stop at a depth: a blind groove (`on`) or a step (DF53,
@@ -990,6 +993,25 @@ function chamferEdgeWhyNot(edge: Operation | undefined): string {
 }
 
 const round3 = (x: number): number => Math.round(x * 1000) / 1000
+
+/** Corner reliefs (docs/modes/corner-reliefs.md#model): a clearance ≥ 0, never on a groove. */
+function checkReliefs(c: Checker, reliefs: Reliefs | undefined, sides = true): void {
+  if (reliefs === undefined) return
+  c.check(
+    sides,
+    'reliefs',
+    'notForGroove',
+    'corner reliefs are for pockets and inside and outside profiles',
+    { allowed: ['inside', 'outside'] },
+  )
+  c.check(
+    reliefs.clearance.exact.compare(ZERO) >= 0,
+    'reliefs.clearance',
+    'nonNegative',
+    'must be 0 or more',
+    { actual: reliefs.clearance.canonical },
+  )
+}
 
 /**
  * Onion skin (docs/modes/onion-skin.md#model): only under a through profile with something left

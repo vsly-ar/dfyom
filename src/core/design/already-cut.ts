@@ -260,6 +260,8 @@ export function cutMarksFor(
   at: string,
   recut: readonly string[] = [],
   skinsCut?: readonly string[],
+  /** The Ø (mm) the run cut an operation with: the size its corner reliefs keep. */
+  cutDiameter?: (operationId: string) => number | undefined,
 ): Record<string, CutMarkDTO> | undefined {
   if (list.length === 0) return undefined
   const before = new Set(part.alreadyCut ?? [])
@@ -285,7 +287,7 @@ export function cutMarksFor(
       const inRun = memberTest(runPart)
       const source = runPart.operations.some((o) => inRun(o.id, id)) ? runPart : part
       const skins = toSkin(source)
-      const asCut = asCutOperations(source, id, new Set(skins.toSkin))
+      const asCut = asCutOperations(source, id, new Set(skins.toSkin), cutDiameter)
       // DF249: a recut's run keeps the earlier runs' as-cut geometry (the same stock)
       const earlier = again.has(id) ? earlierRuns(part.alreadyCutMarks?.[id], asCut) : []
       // DF250: what the unit stood on as the run cut it
@@ -381,12 +383,23 @@ export function withoutEarlierRuns(
 
 /**
  * The operations of unit `id` of `part` as a run mark keeps them (C4): roughing passes left out, a
- * skinned profile as the run left it: ending at its skin (`toSkin`), else cut through without one.
+ * skinned profile as the run left it: ending at its skin (`toSkin`), else cut through without one;
+ * corner reliefs with the Ø that cut them (docs/modes/corner-reliefs.md#the-cutters-radius).
  */
-function asCutOperations(part: PartDTO, id: string, toSkin: ReadonlySet<string>): OperationDTO[] {
+function asCutOperations(
+  part: PartDTO,
+  id: string,
+  toSkin: ReadonlySet<string>,
+  cutDiameter?: (operationId: string) => number | undefined,
+): OperationDTO[] {
   const member = memberTest(part)
   return part.operations
     .filter((o) => member(o.id, id) && roughingOwner(o) === undefined)
+    .map((o): OperationDTO => {
+      if ((o.kind !== 'pocket' && o.kind !== 'profile') || o.reliefs === undefined) return o
+      const d = cutDiameter?.(o.id)
+      return d === undefined ? o : { ...o, reliefs: { ...o.reliefs, cutDiameter: d } }
+    })
     .map((o): OperationDTO => {
       if (o.kind !== 'profile' || o.skin === undefined) return o
       if (toSkin.has(o.id)) return { ...o, skin: { ...o.skin, pass: false } }

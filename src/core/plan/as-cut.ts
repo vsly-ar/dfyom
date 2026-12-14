@@ -25,6 +25,7 @@ import {
 } from '../geometry/model'
 import type { MaterialBand } from '../geometry/through-depth'
 import type { LoadedPlan } from './plan'
+import { withPlanReliefs } from './relief-tools'
 
 /**
  * The id suffix of a hidden as-cut removal (never a design id: ids are word characters): the
@@ -111,7 +112,11 @@ export function asCutRemovals(plan: LoadedPlan, port: Region2dPort | undefined):
       ]
       const variant = partFromDTO({ ...dto, operations })
       if (variant.isErr()) return
-      const input = toGeometryInput(variant.unwrap(), plan.stock, port)
+      const input = toGeometryInput(
+        withPlanReliefs(plan.dto, variant.unwrap(), dto),
+        plan.stock,
+        port,
+      )
       if (input.isErr()) return
       const suffix = run === 0 ? SUFFIX : SUFFIX + String(run)
       for (const g of input.unwrap().operations)

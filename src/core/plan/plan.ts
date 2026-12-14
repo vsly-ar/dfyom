@@ -17,6 +17,7 @@ import { feedModeIssues } from './feeds'
 import { planOpLabel } from './labels'
 import { machiningDTO } from './passes/roughing'
 import type { PlanDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
+import { withPlanReliefs } from './relief-tools'
 
 export interface LoadedPlan {
   readonly dto: PlanDTO
@@ -181,7 +182,8 @@ export function loadPlanDTO(
   }
   const { setups } = plan
   const operations = setups.flatMap((x) => x.operations.filter((o) => o.tileOf === undefined))
-  return Ok({ dto: plan, part: part.unwrap(), stock, units, tools, machine, setups, operations })
+  const relieved = withPlanReliefs(plan, part.unwrap(), plan.design.part)
+  return Ok({ dto: plan, part: relieved, stock, units, tools, machine, setups, operations })
 }
 
 /**
@@ -273,5 +275,6 @@ export function planGeometryInput(
   if (!(values instanceof Stock)) return broken(plan, 'the stock copy is not a stock', where)
   // a Line's groove takes its tool's shape from the plan's copies (engraved-patterns.md E1)
   const snapshots = Object.fromEntries(plan.snapshots.map((s) => [s.id, s]))
-  return toGeometryInput(part.unwrap(), values, region2d, snapshots)
+  const relieved = withPlanReliefs(plan, part.unwrap(), plan.design.part)
+  return toGeometryInput(relieved, values, region2d, snapshots)
 }

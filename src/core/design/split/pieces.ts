@@ -32,6 +32,7 @@ import type {
   LinePathItemDTO,
   OperationDTO,
   OperationShapeDTO,
+  ReliefsDTO,
   PartDTO,
   PointDTO,
   SplitDTO,
@@ -40,6 +41,9 @@ import { orientedShape, shapeDefinition, shapeOrientation } from '../placement'
 import type { ShapeDefinition } from '../shape'
 import type { ShapeDTO, ShapeItemDTO } from '../shape.dto'
 import { SurfaceTable } from '../surfaces'
+import { reliefsToDTO } from '../reliefs'
+import { insideCorners, wallOf } from '../../geometry/relief'
+import { translateRegion } from '../../geometry/2d/place'
 import { oppositeDirection, STOCK_FACE, stockFaceDirection } from '../../geometry/face'
 import { operationTools } from '../tool-choice'
 import type { UnitSystem } from '../../project/document'
@@ -425,6 +429,8 @@ interface PieceBuild {
    * chamfer on them follows that within the cell (edge-chamfers.md E2, `sourceEdge`).
    */
   readonly clipped: Map<string, OperationShapeDTO>
+  /** Source operation ids whose shape the split clipped → their corner reliefs in the piece. */
+  readonly reliefs: Map<string, ReliefsDTO | undefined>
   nextShape: number
 }
 
@@ -491,6 +497,24 @@ function clippedShape(
     origin[0] + delta[0] + centreOf(bb)[0],
     origin[1] + delta[1] + centreOf(bb)[1],
   ]
+  if (op.reliefs !== undefined) {
+    const outline = clipped.unwrap().shape
+    const mid = centreOf(bb)
+    const moved =
+      outline.kind === 'region' ? translateRegion(outline.region, [-mid[0], -mid[1]]) : undefined
+    b.reliefs.set(
+      op.id,
+      moved === undefined
+        ? undefined
+        : clippedReliefs(
+            op,
+            g,
+            { ...g, shape: { center: centre, contour: { kind: 'region', region: moved } } },
+            delta,
+            c.units,
+          ),
+    )
+  }
   // the piece's shape record: the source items (or the inline shape as one item) and the cut
   const s = op.shape
   const L = (mm: number) => lengthDTO(mm, c.units)
@@ -539,6 +563,48 @@ function clippedShape(
     ...(s.kind === 'named' && s.mirror ? { mirror: true as const } : {}),
     ...(s.kind === 'named' && s.scale !== undefined ? { scale: s.scale } : {}),
   })
+}
+
+/** Corner points of a piece and its source are one within this (mm). */
+const SAME_CORNER = 1e-4
+
+/**
+ * The corner reliefs of a clipped shape: the source's relieved corners that are left, by their
+ * index in the piece, each T-bone in the wall it has in the source (the clip may shorten it). The
+ * corners the cut and its keys make get none.
+ * Doc: docs/modes/corner-reliefs.md#split-parts
+ */
+function clippedReliefs(
+  op: Extract<Operation, { kind: 'pocket' | 'profile' }>,
+  source: Extract<OperationGeometry, { kind: 'pocket' | 'profile' }>,
+  piece: Extract<OperationGeometry, { kind: 'pocket' | 'profile' }>,
+  delta: readonly [number, number],
+  units: UnitSystem,
+): ReliefsDTO | undefined {
+  const r = op.reliefs!
+  const { relief: _, ...plain } = piece
+  const left = insideCorners(plain as typeof piece)
+  const own = new Map((r.cornerWalls ?? []).map((w) => [w.corner, w.wall]))
+  const kept = insideCorners(source).flatMap((s) => {
+    if (r.corners?.includes(s.index) === false) return []
+    const at = left.find(
+      (p) => Math.hypot(p.at[0] - s.at[0] - delta[0], p.at[1] - s.at[1] - delta[1]) < SAME_CORNER,
+    )
+    return at === undefined
+      ? []
+      : [{ corner: at.index, wall: wallOf(s, own.get(s.index) ?? r.tboneWall) }]
+  })
+  if (kept.length === 0) return undefined
+  kept.sort((x, y) => x.corner - y.corner)
+  const { corners: _c, cornerWalls: _w, ...rest } = reliefsToDTO(r)
+  return literal(
+    {
+      ...rest,
+      corners: kept.map((k) => k.corner),
+      ...(r.kind === 'tbone' ? { cornerWalls: kept } : {}),
+    },
+    units,
+  )
 }
 
 /**
@@ -701,6 +767,7 @@ function outlineOperation(
   // shape lines (4e): the cut, exact, before the keys
   const keys = cell.cut === undefined ? keyItemsIn : [cutItem(cell.cut), ...keyItemsIn]
   let shape: OperationShapeDTO
+  let reliefs: ReliefsDTO | undefined
   if (
     (outline === undefined || outlineDto === undefined || outlineGeometry === undefined) &&
     (keys.length > 0 || lap !== undefined)
@@ -722,8 +789,10 @@ function outlineOperation(
     }
   } else {
     const whole = inside(c.footprintBounds, rect) && keys.length === 0
-    if (whole) shape = shiftedShape(literal(outlineDto.shape, c.units), delta, c.units)
-    else {
+    if (whole) {
+      shape = shiftedShape(literal(outlineDto.shape, c.units), delta, c.units)
+      if (outlineDto.reliefs !== undefined) reliefs = literal(outlineDto.reliefs, c.units)
+    } else {
       const clipped = clippedShape(c, outline, outlineGeometry, '+z', rect, 0, delta, b, keys)
       if (clipped.isErr()) return clipped
       if (clipped.unwrap() === undefined)
@@ -731,6 +800,7 @@ function outlineOperation(
           where: 'planPieces',
         })
       shape = clipped.unwrap()!
+      reliefs = b.reliefs.get(outline.id)
       b.clipped.set(id, shiftedShape(literal(outlineDto.shape, c.units), delta, c.units))
     }
   }
@@ -752,6 +822,7 @@ function outlineOperation(
           thickness: literal(L(DEFAULTS_MM.tabThickness[c.units]), c.units),
         },
     ...(outlineDto?.skin === undefined ? {} : { skin: literal(outlineDto.skin, c.units) }),
+    ...(reliefs === undefined ? {} : { reliefs }),
     ...(outlineDto?.tool === undefined ? {} : { tool: outlineDto.tool }),
     ...(outlineDto?.toolLocked === undefined ? {} : { toolLocked: outlineDto.toolLocked }),
   })
@@ -960,6 +1031,12 @@ function mapOperation(
           shape = clipped.unwrap()!
         }
         b.clipped.set(op.id, shiftedShape(base.shape, delta, c.units))
+        // a clipped shape has corners of its own; a pattern's stay all of them
+        if (base.reliefs !== undefined && !placesPattern(c, opS)) {
+          const reliefs = b.reliefs.get(op.id)
+          if (reliefs === undefined) delete base.reliefs
+          else base.reliefs = reliefs
+        }
       }
       if (base.kind === 'pocket' && z.capped) {
         // a pocket through the piece: a pocket must end above the stock bottom, so it becomes a
@@ -1119,6 +1196,7 @@ function pieceRoughing(loaded: LoadedPart, ops: OperationDTO[]): void {
             depth: g['depth'],
             floorRadius: g['floorRadius'],
             ...(g['through'] === true ? { through: true } : {}),
+            reliefs: g['reliefs'],
           }
         : {
             kind: 'profile',
@@ -1128,6 +1206,7 @@ function pieceRoughing(loaded: LoadedPart, ops: OperationDTO[]): void {
             side: g['side'],
             slotWidth: g['slotWidth'],
             tabs: g['tabs'],
+            reliefs: g['reliefs'],
           }
     const roughing = Object.fromEntries(
       Object.entries({ ...geometry, ...identity }).filter(([, v]) => v !== undefined),
@@ -1406,6 +1485,7 @@ export function planPieces(
       floors: new Map(),
       sameOn: new Set(),
       clipped: new Map(),
+      reliefs: new Map(),
       nextShape: shapeMax + 1,
     }
     for (let i = 0; i < loaded.part.operations.length; i++) {

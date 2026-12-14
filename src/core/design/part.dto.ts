@@ -10,6 +10,7 @@ import { FeatureDtoSchema, FeatureIdSchema, FeatureRoleSchema } from './feature.
 import { ShapeDtoSchema, ShapeIdSchema, StoredShapeIdSchema } from './shape.dto'
 import { DIRECTIONS } from '../geometry/face'
 import { PLANE_HINGES, PLANE_ID_PATTERN } from '../geometry/plane'
+import { RELIEF_KINDS, RELIEF_WALLS } from '../geometry/relief'
 
 const length = () => quantityDto('length')
 
@@ -164,6 +165,22 @@ export const RoughingMarginsDtoSchema = z.object({
   floor: length().optional(),
 })
 
+/** Corner reliefs (docs/modes/corner-reliefs.md#model) of a pocket or profile. */
+export const ReliefsDtoSchema = z.object({
+  kind: z.enum(RELIEF_KINDS),
+  /** The picked corners; absent: every sharp inside corner. */
+  corners: z.array(z.number().int().nonnegative()).optional(),
+  /** Absent: `longer`. */
+  tboneWall: z.enum(RELIEF_WALLS).optional(),
+  cornerWalls: z
+    .array(z.object({ corner: z.number().int().nonnegative(), wall: z.enum(RELIEF_WALLS) }))
+    .optional(),
+  clearance: length(),
+  /** Only in a run mark's as-cut operations: the cutter's Ø (mm), which sets the reliefs' size. */
+  cutDiameter: z.number().positive().optional(),
+})
+export type ReliefsDTO = z.output<typeof ReliefsDtoSchema>
+
 export const PocketDtoSchema = z.object({
   kind: z.literal('pocket'),
   ...common,
@@ -186,6 +203,7 @@ export const PocketDtoSchema = z.object({
   leave: RoughingMarginsDtoSchema.optional(),
   /** DF280: a sloped floor parallel to this user plane (absent: flat). Doc: docs/modes/sloped-floor.md#model */
   slope: z.string().optional(),
+  reliefs: ReliefsDtoSchema.optional(),
   /**
    * EB3c: an edge break's corner pocket: the vertical stock corner it breaks (0–3: front-left,
    * front-right, back-right, back-left), the setback in mm and a fillet's `round`.
@@ -238,6 +256,7 @@ export const ProfileDtoSchema = z.object({
   }),
   /** Onion skin: absent = tabs. Present, `tabs` is kept but not built. */
   skin: ProfileSkinDtoSchema.optional(),
+  reliefs: ReliefsDtoSchema.optional(),
   /**
    * Machining view only (never stored): the through cut of this profile's skin, the `skin` pass's
    * own operation (src/core/plan/passes/skin.ts).

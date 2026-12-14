@@ -10,6 +10,7 @@
  */
 import { toGeometryInput } from '../design/geometry-input'
 import { isGeneralShape, type Operation } from '../design/operation'
+import { relievesCorners } from '../design/relief-tools'
 import type { Region2dPort } from '../geometry/2d/port'
 import { isAnalyticOperation, type OperationGeometry } from '../geometry/model'
 import { pocketRegion } from '../geometry/outline'
@@ -50,6 +51,7 @@ export function shapeFindings(plan: LoadedPlan, port: Region2dPort): PlanWarning
   const isGeneral = (o: Operation) =>
     (o.kind === 'pocket' || o.kind === 'profile') &&
     (isGeneralShape(o.shape) ||
+      relievesCorners(o) ||
       (o.kind === 'profile' && (o.side === 'on' || o.depth.isSome() || o.tabs.positions.isSome())))
   if (!general.some((e) => e.ops.some(isGeneral))) return []
   const geometry = toGeometryInput(plan.part, plan.stock, port)

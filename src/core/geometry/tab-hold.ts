@@ -10,6 +10,7 @@ import { chainLength, chainSampler } from './2d/measure'
 import { chainBounds, signedArea, type Loop } from './2d/model'
 import { EPSILON, isAnalyticOperation, type OperationGeometry, type Vec2 } from './model'
 import { profileChain, tabCentres } from './outline'
+import { ontoRelieved, withoutReliefs } from './relief'
 
 /**
  * Stock that must remain beyond the slot (and of the part before it) for a tab to hold (mm): none,
@@ -218,6 +219,11 @@ export function resolveProfileTabs(
   op: Profile,
   stock: { readonly length: number; readonly width: number },
 ): ResolvedTabs {
+  if (op.relief !== undefined) {
+    // tabs are placed along the outline without corner reliefs, so these move none of them
+    const r = resolveProfileTabs(withoutReliefs(op), stock)
+    return { ...r, centres: ontoRelieved(op, r.centres), nominal: ontoRelieved(op, r.nominal) }
+  }
   const { chain, closed } = profileChain(op)
   if (!closed || op.depth !== undefined)
     return { centres: [], nominal: [], moved: [], unheld: [], anyHeld: true }

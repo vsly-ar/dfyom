@@ -278,21 +278,21 @@ export function toolFit(
       // smallest inside corner, from the 2D layer
       else
         unfit =
-          c.kind === 'rectangle' || c.kind === 'circle'
-            ? (wider(2 * inradius(c), 'pocket at its narrowest', 'pocket') ??
-              // a corner on or beyond the stock edge is open (DF61 follow-up)
-              (c.kind === 'rectangle' && rectangleWallCorner(op.shape.center, c, stock, onPart)
-                ? corner(c.cornerRadius)
-                : undefined))
-            : measure === undefined
-              ? undefined
-              : measure.fits(dc / 2 - FIT_SLACK)
-                ? shapeCorner(measure)
-                : wider(
-                    Math.min(measure.narrowest(), dc - 2 * TOL),
-                    'pocket at its narrowest',
-                    'pocket',
-                  )
+          measure !== undefined
+            ? measure.fits(dc / 2 - FIT_SLACK)
+              ? shapeCorner(measure)
+              : wider(
+                  Math.min(measure.narrowest(), dc - 2 * TOL),
+                  'pocket at its narrowest',
+                  'pocket',
+                )
+            : c.kind === 'rectangle' || c.kind === 'circle'
+              ? (wider(2 * inradius(c), 'pocket at its narrowest', 'pocket') ??
+                // a corner on or beyond the stock edge is open (DF61 follow-up)
+                (c.kind === 'rectangle' && rectangleWallCorner(op.shape.center, c, stock, onPart)
+                  ? corner(c.cornerRadius)
+                  : undefined))
+              : undefined
       if (unfit !== undefined) return unfit
       const f = op.floorRadius
       const re = tool.type === 'bullNoseEndMill' ? (tool.cornerRadius ?? 0) : 0

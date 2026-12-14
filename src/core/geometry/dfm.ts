@@ -57,6 +57,7 @@ import {
 } from './model'
 import { inradius, slotCoversOpening } from './operations'
 import { planeLocal } from './plane'
+import { thinReliefs } from './relief-checks'
 import { rectangleCorners, rectangleWallCorner } from './open-sides'
 import { pocketRegion, profileChain, regionPocket } from './outline'
 import { SHAPE_CHORD_BUDGET, shapeChords } from './shape-solids'
@@ -246,9 +247,15 @@ export function parameterChecks(
     // (no waste: through profiles stand on axis faces)
     if (op.plane !== undefined) {
       const local = planeLocal({ ...op, plane: op.plane }, input.stock)
-      return operationChecks(local.op, local.stock, undefined).map((w) => shifted(w, local.shift))
+      return [
+        ...operationChecks(local.op, local.stock, undefined),
+        ...reliefRules(local.op, sameFace(op, input), local.stock),
+      ].map((w) => shifted(w, local.shift))
     }
-    const found = operationChecks(op)
+    const found = [
+      ...operationChecks(op),
+      ...reliefRules(op, sameFace(op, input), localStock(directionOf(op), input.stock)),
+    ]
     const waste = wasteOf(directionOf(op))
     if (waste === undefined || !found.some(wasteSilent)) return found
     return whollyInWaste(op, waste, input.stock, options.region2d)
@@ -266,7 +273,7 @@ export function parameterChecks(
     // general shapes only: v0.1 contours keep their analytic rules
     const measure =
       options.region2d !== undefined && (op.kind === 'pocket' || op.kind === 'profile')
-        ? isAnalyticOperation(op)
+        ? isAnalyticOperation(op) && op.relief === undefined
           ? undefined
           : shapeMeasure(options.region2d, op, stock)
         : undefined
@@ -1500,6 +1507,97 @@ function skinRules(
       ),
     ]
   return []
+}
+
+/** The operations on `op`'s face or user plane, in that frame. */
+function sameFace(op: OperationGeometry, input: PartGeometryInput): readonly OperationGeometry[] {
+  if ((op.kind !== 'pocket' && op.kind !== 'profile') || op.relief === undefined) return []
+  if (op.plane === undefined)
+    return input.operations.filter(
+      (o) => o.plane === undefined && directionOf(o) === directionOf(op),
+    )
+  return input.operations.flatMap((o) =>
+    o.plane?.id === op.plane!.id ? [planeLocal({ ...o, plane: o.plane! }, input.stock).op] : [],
+  )
+}
+
+/**
+ * Corner reliefs (docs/modes/corner-reliefs.md#checks-dfm): `dfm.reliefNoTool`,
+ * `dfm.reliefGone` (picked corners the shape no longer has), `dfm.reliefUnneeded` and
+ * `dfm.reliefBreaks` (a wall thinner than the cutter's radius beside a relief).
+ */
+function reliefRules(
+  op: OperationGeometry,
+  others: readonly OperationGeometry[],
+  stock: StockGeometry,
+): DfmWarning[] {
+  if ((op.kind !== 'pocket' && op.kind !== 'profile') || op.relief === undefined) return []
+  if (op.roughing === true) return []
+  const { relief } = op
+  const out: DfmWarning[] = []
+  const gone = relief.missing ?? []
+  if (gone.length > 0)
+    out.push(
+      warning(
+        'dfm.reliefGone',
+        op,
+        'reliefs.corners',
+        `${gone.length} of the ${relief.picked!.length} picked corners ${gone.length === 1 ? 'is' : 'are'} ` +
+          'no longer a sharp inside corner of the shape: pick the corners again',
+        { corners: [...gone], count: gone.length, picked: relief.picked!.length },
+      ),
+    )
+  if (relief.toolRadius === undefined)
+    return [
+      ...out,
+      warning(
+        'dfm.reliefNoTool',
+        op,
+        'reliefs',
+        'no tool chosen: the corner reliefs take their size from the tool, so none are cut',
+        {},
+      ),
+    ]
+  if (relief.corners.length === 0 && relief.unjoined === undefined && gone.length === 0)
+    out.push(
+      warning(
+        'dfm.reliefUnneeded',
+        op,
+        'reliefs',
+        'no corner takes a relief: the shape has no sharp inside corner, or none is picked',
+        {},
+        { severity: 'info' },
+      ),
+    )
+  const thin = thinReliefs(op, others, stock)
+  const worst = thin.reduce<(typeof thin)[number] | undefined>(
+    (m, t) => (m === undefined || t.wall < m.wall ? t : m),
+    undefined,
+  )
+  if (worst !== undefined) {
+    const at = atFace(worst.corner.at, op.shape.center)
+    const beside = { outline: 'another wall of the shape', stock: 'the stock edge' }[worst.to]
+    out.push(
+      warning(
+        'dfm.reliefBreaks',
+        op,
+        'reliefs',
+        worst.wall > 0
+          ? `the corner relief at ${point(at)} leaves a ${mm(worst.wall)} wall to ${beside ?? worst.to}`
+          : `the corner relief at ${point(at)} breaks through to ${beside ?? worst.to}`,
+        {
+          wall: worst.wall,
+          limit: relief.toolRadius,
+          to: worst.to,
+          count: thin.length,
+          left: relief.unjoined?.length ?? 0,
+          at,
+          points: thin.flatMap((t) => atFace(t.corner.at, op.shape.center)),
+        },
+      ),
+    )
+  }
+  return out
 }
 
 // ── v0.3 shapes (K4): docs/modes/design-v0.3.md#dfm-checks-for-shapes ──────────────────────

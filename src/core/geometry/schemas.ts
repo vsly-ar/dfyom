@@ -20,6 +20,7 @@ import {
   type ProfileSkin,
   type StockGeometry,
 } from './model'
+import { RELIEF_KINDS, type CornerRelief, type ReliefGeometry } from './relief'
 
 export const Vec2Schema = z.tuple([z.number(), z.number()]).readonly()
 export const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]).readonly()
@@ -95,6 +96,27 @@ const StockEdgeCutSchema = z.object({
   gone: z.enum(['inside', 'outside']),
 })
 
+const CornerReliefSchema = z.object({
+  index: z.number(),
+  at: Vec2Schema,
+  centre: Vec2Schema,
+  from: Vec2Schema.exactOptional(),
+  wall: z.enum(['a', 'b']).exactOptional(),
+} satisfies Record<keyof CornerRelief, z.ZodType>)
+/** Corner reliefs: the tabs and checks read the outline without them. */
+const ReliefSchema = z
+  .object({
+    kind: z.enum(RELIEF_KINDS),
+    bare: ShapeSchema,
+    toolRadius: z.number().exactOptional(),
+    radius: z.number().exactOptional(),
+    corners: z.array(CornerReliefSchema).readonly(),
+    unjoined: z.array(CornerReliefSchema).readonly().exactOptional(),
+    picked: z.array(z.number()).readonly().exactOptional(),
+    missing: z.array(z.number()).readonly().exactOptional(),
+  } satisfies Record<keyof ReliefGeometry, z.ZodType>)
+  .exactOptional()
+
 export const FacingGeometrySchema = z.object({
   kind: z.literal('facing'),
   id: z.string(),
@@ -116,6 +138,7 @@ export const PocketGeometrySchema = z.object({
   through: z.literal(true).exactOptional(),
   throughDepth: z.number().exactOptional(),
   slope,
+  relief: ReliefSchema,
   // EB3c: an edge break's vertical stock corner
   stockCorner: z
     .object({
@@ -159,6 +182,7 @@ export const ProfileGeometrySchema = z.object({
       extent: z.number(),
     } satisfies Record<keyof ProfileSkin, z.ZodType>)
     .exactOptional(),
+  relief: ReliefSchema,
 })
 
 /** The generator input of `generatePocket` (v0.1 contours). */

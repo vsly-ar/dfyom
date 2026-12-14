@@ -13,6 +13,7 @@ import { baseOf, snapshotFromRecord } from './frozen-memo'
 import { toGeometryInput } from './geometry-input'
 import { partFromDTO, type Part } from './operation'
 import type { PartDTO } from './part.dto'
+import { withReliefTools } from './relief-tools'
 
 export interface LoadedPart {
   readonly dto: PartDTO
@@ -88,7 +89,7 @@ export function loadPart(
     return Err(features.unwrapErr().prefixIssues('parts', partId).withContext(where, { partId }))
   return Ok({
     dto,
-    part: part.unwrap(),
+    part: withReliefTools(part.unwrap(), { dto: records, snapshots: doc.snapshots }),
     stock: stock.unwrap(),
     units: doc.unitSystem,
     snapshots: doc.snapshots,

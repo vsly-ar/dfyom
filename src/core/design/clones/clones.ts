@@ -65,6 +65,7 @@ import {
 import {
   faceSizeOf,
   flippedRotation,
+  flippedReliefs,
   flippedTabs,
   flipShapeFlags,
   halfTurn,
@@ -791,6 +792,14 @@ function instanceOf(
         if (all.isErr()) return Err(all.unwrapErr().prefixIssues('tabs', 'positions'))
         moved = { ...moved, tabs: { ...moved.tabs, positions: Some(all.unwrap()) } }
       }
+    }
+    if (
+      (op.kind === 'pocket' || op.kind === 'profile') &&
+      (moved.kind === 'pocket' || moved.kind === 'profile') &&
+      op.reliefs !== undefined
+    ) {
+      const reliefs = flippedReliefs(op, moved, flip, tabs())
+      if (reliefs !== undefined) moved = { ...moved, reliefs }
     }
   }
   // DF147 SL4: a one-sided chamfer keeps the mirror image of its side: one flip turns an open
