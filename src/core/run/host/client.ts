@@ -725,7 +725,8 @@ export class MachineClient implements MachineService {
           ? { tool: { key, name: toolChange.name } }
           : {}
       const { about } = job
-      // a plan's start at a line waits first in its lead-in, which does not name the Z reference
+      // a plan's start at a line waits first in its lead-in, where Keep this tool is not offered
+      // (docs/modes/run-air-pass.md#keep-this-tool-ap2; DF801)
       const leadIn =
         job.waited !== true &&
         about !== undefined &&

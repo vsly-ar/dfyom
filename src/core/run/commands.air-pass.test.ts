@@ -659,6 +659,32 @@ describe('from a line (AP2)', () => {
     expectOk(await finish(t, r))
   })
 
+  it('a plan: the lead-in waits with the surface its tool is zeroed on (DF718)', async () => {
+    const t = await part(kept(), true, false, true)
+    await connect(t, 'virtual')
+    const { program } = expectOk(await check(t, { ...AIR, program: true })) as {
+      program: { lines: string[]; points: { line: number; kind: string }[] }
+    }
+    const own = program.lines.filter((l) => /^\((Z0 for tool 2|Touch off Z)/.test(l)).slice(0, 2)
+    expect(own[0]).toMatch(/^\(Z0 for tool 2: .+ floor, 1\.00 below the stock top\)$/)
+    const marker = program.lines.findIndex((l) => l.startsWith('(DFYOM TOOL CHANGE 2:')) + 1
+    const fromLine = program.points.find((p) => p.line > marker)!.line
+    const { resume } = expectOk(await check(t, { ...AIR, fromLine })) as {
+      resume: { programHash: string; leadIn: string[] }
+    }
+    expect(resume.leadIn).toEqual(expect.arrayContaining(own))
+    const r = await begin(t, { ...AIR, fromLine, programHash: resume.programHash })
+    expect(await waitFor(() => waits(t))).toBe(true)
+    const tc = t.status().job?.toolChange
+    expect(tc).toMatchObject({ n: 2, surface: own[0]!.slice('(Z0 for tool 2: '.length, -1) })
+    expect(tc?.level).toBeCloseTo(-1, 6)
+    expect(tc?.at).toHaveLength(2)
+    // Z set at the wait is the zero of that surface, as at the program's own tool change
+    expectOk(await t.run('run.workZero.set', { axes: ['z'], values: [0, 0, 20] }, ui))
+    expect(await waitFor(() => t.status().zeroLevel === tc?.level)).toBe(true)
+    expectOk(await finish(t, r))
+  })
+
   it('a plan: at the pocket with nothing cut before, where the cut is refused', async () => {
     const t = await part(kept(), false, false, true)
     await connect(t, 'virtual')
@@ -744,7 +770,7 @@ describe('Keep this tool (AP2)', () => {
     expectOk(await finish(t, r))
   })
 
-  it('is not offered after a start at a line: its lead-in does not name the surface zeroed on', async () => {
+  it('is not offered after a start at a line, at its lead-in or later', async () => {
     const t = await part(kept(), true, false, true)
     await connect(t, 'virtual')
     const { program } = expectOk(await check(t, { ...AIR, program: true })) as {
