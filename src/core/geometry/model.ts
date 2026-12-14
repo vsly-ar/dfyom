@@ -807,6 +807,8 @@ export const DFM_WARNING_CODES = [
   'dfm.tabsThick',
   // tabs over half the material (DF90): docs/modes/design.md#profile-with-tabs
   'dfm.tabsTall',
+  // tabs that merge on the tool path (DF811): docs/modes/design.md#tabs-that-merge-df811
+  'dfm.tabsMerge',
   // onion skin: docs/modes/onion-skin.md#checks-and-findings
   'dfm.skinThin',
   'dfm.skinThick',

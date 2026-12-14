@@ -14,6 +14,10 @@ An Outside or Inside [[profile]] cut through the stock leaves its tabs standing 
 
 **Tab count** spaces the tabs evenly round the outline, the first in the middle of the front wall. **Tab width** is each tab's length along the outline; **Tab thickness** is its height above the slot's bottom. Thicker and wider tabs hold better but take longer to trim. Over half the material the slot cuts, a tab holds more than it needs.
 
+## Small parts
+
+Between two tabs there must be room for the tool. Tabs closer than that merge into one on the tool's path, and the part is not cut free there: **Tabs merge**. Use fewer or narrower tabs. A new profile on a small outline starts with three or two tabs instead of four.
+
 ## Entered positions
 
 **Add tab** places tabs where you want them instead of by count: each at its distance along the outline from the start, also by dragging its marker in the view. **Space evenly** returns to the count.

@@ -62,6 +62,7 @@ import { thinReliefs } from './relief-checks'
 import { rectangleCorners, rectangleWallCorner } from './open-sides'
 import { pocketRegion, profileChain, regionPocket } from './outline'
 import { SHAPE_CHORD_BUDGET, shapeChords } from './shape-solids'
+import { fittingTabs, slotCovers, tabGaps } from './tab-gaps'
 import { resolveProfileTabs } from './tab-hold'
 import { skinTopDepth } from './through-depth'
 import { FIT_SLACK, shapeMeasure, wallCorners, type ShapeMeasure } from './shape-measure'
@@ -330,6 +331,7 @@ export function parameterChecks(
               : options.region2d === undefined
                 ? []
                 : shapeProfile(op, stock, lib, options.unitSystem, measure, waste)),
+          ...(own === undefined ? [] : tabsMerge(op, own, stock, options)),
           ...reach(op, stock, lib, own, options.unitSystem),
           ...heavy,
           ...tool,
@@ -1348,6 +1350,56 @@ function slotStock(op: Op<'profile'>, all: readonly [string, number][]): DfmWarn
       ),
     )
   return out
+}
+
+/** Tab widths offered when fewer tabs do not help, widest first (mm). */
+const TAB_WIDTHS = {
+  metric: Array.from({ length: 37 }, (_, i) => 20 - i / 2),
+  inch: Array.from({ length: 23 }, (_, i) => ((24 - i) * 25.4) / 32),
+} as const
+
+/** The tab widths a profile may be given instead of its own, widest first (mm). */
+export const tabWidths = (unitSystem: 'metric' | 'inch'): readonly number[] =>
+  TAB_WIDTHS[unitSystem]
+
+/**
+ * `dfm.tabsMerge` (DF811): the operation's tool does not reach full depth between two neighbouring
+ * tabs; the suggestion is fewer tabs, else narrower ones (none for entered positions).
+ */
+function tabsMerge(
+  op: Op<'profile'>,
+  own: OperationTool,
+  stock: StockGeometry,
+  options: ParameterCheckOptions,
+): DfmWarning[] {
+  const { diameter } = own.tool
+  if (!isEndMill(own.tool) || diameter > op.slotWidth + TOOL_MATCH_TOLERANCE) return []
+  const { count, merged } = tabGaps(op, stock, diameter / 2)
+  if (merged === 0 || slotCovers(op, options.region2d)) return []
+  const entered = op.tabs.positions !== undefined
+  const fits = entered
+    ? undefined
+    : fittingTabs(op, stock, diameter / 2, tabWidths(options.unitSystem))
+  const fewer = fits !== undefined && fits.width === op.tabs.width
+  const narrow =
+    entered || fewer
+      ? undefined
+      : fittingTabs(op, stock, diameter / 2, tabWidths(options.unitSystem), { count: true })
+  return [
+    warning(
+      'dfm.tabsMerge',
+      op,
+      entered ? 'tabs.positions' : fewer || narrow === undefined ? 'tabs.count' : 'tabs.width',
+      `the ${mm(diameter)} tool does not reach full depth in ${merged} of ${count} gaps between ` +
+        `tabs, so the piece is not cut free there`,
+      { merged, count, toolDiameter: diameter },
+      fewer
+        ? { suggestion: atMost(fits.count) }
+        : narrow === undefined
+          ? {}
+          : { suggestion: atMost(narrow.width) },
+    ),
+  ]
 }
 
 /** `dfm.slotNoTool`: the slot is narrower than the smallest end mill. */

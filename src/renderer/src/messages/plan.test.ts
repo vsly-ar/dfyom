@@ -61,6 +61,22 @@ describe('plan finding texts', () => {
     )
   })
 
+  it('tabs that merge (DF811): the gaps, the operation by name and the tool', () => {
+    expect(
+      findingText(
+        finding({
+          code: 'plan.tabsMerge',
+          rule: 'merge',
+          params: { operation: 'profile1', merged: 2, count: 4, toolDiameter: 6 },
+        }),
+        'mm',
+        { design: () => 'Outline', planOperation: () => 'Outline' } as never,
+      ),
+    ).toBe(
+      '2 of 4 gaps between tabs of Outline are too narrow for the 6.00 mm tool: not cut free there. Use fewer or narrower tabs.',
+    )
+  })
+
   it('names operations and setups by name in order, loose-piece, cut-out, corner and rest findings, never by id (DF43)', () => {
     const NAMES: Record<string, string> = {
       pocket1: 'Pocket 1',

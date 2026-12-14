@@ -2450,6 +2450,19 @@ export function findingText(
       if (typeof d !== 'number' || typeof own !== 'number') return sentence(message)
       return `The roughing tool (Ø ${lengthText(d, units)}) is not larger than the operation's (Ø ${lengthText(own, units)}): it only adds a tool change. Choose a larger roughing tool, or remove the pass.`
     }
+    // DF811
+    case 'plan.tabsMerge': {
+      const op = str('operation')
+      const [count, merged, d] = [p['count'], p['merged'], p['toolDiameter']]
+      if (
+        op === undefined ||
+        typeof count !== 'number' ||
+        typeof merged !== 'number' ||
+        typeof d !== 'number'
+      )
+        return sentence(message)
+      return `${merged} of ${count} gaps between tabs of ${names.design(op)} are too narrow for the ${lengthText(d, units)} tool: not cut free there. Use fewer or narrower tabs.`
+    }
     case 'plan.restMaterial': {
       const op = str('operation')
       const [area, u, v] = [p['area'], p['u'], p['v']]
@@ -2638,6 +2651,7 @@ export const FINDING_TITLES: Readonly<
     },
   },
   'plan.restMaterial': { default: 'Material left uncut' },
+  'plan.tabsMerge': { default: 'Tabs merge' },
   'plan.roughingWallThin': { default: 'Wall margin below the allowance' },
   'plan.roughingNoTool': { default: 'No roughing tool fits' },
   'plan.roughingNoGain': { default: 'Roughing tool not larger' },

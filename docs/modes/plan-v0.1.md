@@ -276,6 +276,8 @@ Drill tip Z = hole depth (to full diameter) + tip length from SIG, plus `breakth
 | `finishStepdown`  | length | cut depth²          | 0 < s ≤ `fluteLength` (DF76)           |
 | `cornerRadius`    | length | 0.25 D (0.5 R)      | ≥ 0; 0 = sharp; rough passes (DF220)   |
 
+Tabs so close that the tool stays up between them: `plan.tabsMerge` ([design.md](design.md#tabs-that-merge-df811)).
+
 ¹ ² As for the pocket ([Finishing defaults](#finishing-defaults-hardening-df75-df76)); the cut depth is the groove depth, else the stock thickness + `breakthrough`.
 
 Cut depth (DF23): a through profile (no `depth`) reaches the stock thickness + `breakthrough` below the stock top. `plan.operation.list` gives each plan operation `throughDepth` (mm: the thickness for a through profile, else `null`), so an agent or the inspector turns a wanted cut depth into the breakthrough (cut depth − `throughDepth`, at least 0); the plan inspector shows both, linked ([ui.md § Plan mode](../conventions/ui.md#plan-mode-task-37)). A blind profile (with `depth`) does not use `breakthrough`.

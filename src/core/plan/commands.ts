@@ -148,6 +148,7 @@ import { RETRACTIONS } from '../toolpath/links'
 import { RapidMoveSchema } from '../toolpath/schemas'
 import { designChanged, hasPlanEdits, planStale, stockChangedFindings } from './snapshot'
 import { shapeFindings } from './shape-findings'
+import { tabFindings } from './tab-findings'
 import { checkPart, sameValue } from './validity'
 import { StepSchema, stepToDTO } from '../feeds-speeds/commands'
 import { workholdingSet } from './workholding/commands'
@@ -3079,6 +3080,7 @@ const warningList = defineQuery({
           ...zRefFindings(loaded.unwrap(), ctx.services.region2d),
           ...alignmentFindings(loaded.unwrap(), ctx.services.region2d),
           ...pinHoleFindings(loaded.unwrap(), ctx.services.region2d),
+          ...tabFindings(loaded.unwrap(), ctx.services.region2d),
           ...planWorkholdingFindings(doc, loaded.unwrap(), ctx.services),
           ...(reach?.findings ?? []),
         ]

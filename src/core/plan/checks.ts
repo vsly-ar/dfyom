@@ -46,6 +46,8 @@ export const PLAN_WARNING_CODES = [
   // DF136 H2 (Q208): docs/modes/pattern-presets.md#implementation-h2
   'plan.thinWallFinish',
   'plan.stepoverClamped',
+  // DF811: docs/modes/design.md#tabs-that-merge-df811
+  'plan.tabsMerge',
   'plan.designToolReplaced',
   'plan.designToolFailed',
   'plan.toolUnresolved',
