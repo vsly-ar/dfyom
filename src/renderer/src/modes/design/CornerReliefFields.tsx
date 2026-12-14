@@ -26,19 +26,19 @@ type Kind = (typeof KINDS)[number]
 /** None, Dogbone or T-bone (also a pattern's, PatternInspector). */
 export function ReliefKindField({
   value,
-  info,
+  tip,
   messages,
   readOnly,
   onChange,
 }: {
   value: Kind
-  info: React.ComponentProps<typeof Field>['info']
+  tip: 'relief' | 'pattern'
   messages: readonly FieldMessage[]
   readOnly: boolean
   onChange(kind: Kind): void
 }): React.JSX.Element {
   return (
-    <Field label={t.relief} info={info} messages={messages} readOnly={readOnly}>
+    <Field label={t.relief} info={t.tips[tip]} messages={messages} readOnly={readOnly}>
       <Select<Kind>
         options={KINDS.map((k) => ({ value: k, label: t.kinds[k] }))}
         value={value}
@@ -104,7 +104,7 @@ export function CornerReliefFields({
     <>
       <ReliefKindField
         value={reliefs?.kind ?? 'none'}
-        info={t.tips.relief}
+        tip="relief"
         messages={messagesAt('reliefs')}
         readOnly={readOnly}
         onChange={(kind) => send(kind === 'none' ? null : { kind })}

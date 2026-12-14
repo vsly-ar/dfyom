@@ -1074,7 +1074,7 @@ export function PatternInspector({
           <div data-feature-field="reliefs">
             <ReliefKindField
               value={reliefs?.kind ?? 'none'}
-              info={cr.tips.pattern}
+              tip="pattern"
               messages={messagesAt('reliefs')}
               readOnly={false}
               onChange={(kind) =>

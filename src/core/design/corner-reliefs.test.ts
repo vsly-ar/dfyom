@@ -210,6 +210,67 @@ describe('tabs', () => {
     },
   )
 
+  it('a pocket 2 mm inside a wall with a tab: the same findings with a relief elsewhere', async () => {
+    const { shapeId } = (await s.run('design.shape.add', {
+      partId: s.partId,
+      name: 'Big L',
+      items: [
+        {
+          kind: 'path',
+          start: ['0 mm', '0 mm'],
+          closed: true,
+          segments: [
+            [50, 0],
+            [50, 20],
+            [25, 20],
+            [25, 40],
+            [0, 40],
+          ].map((to) => ({ kind: 'line', to: to.map((v) => `${v} mm`) })),
+        },
+      ],
+    })) as { shapeId: string }
+    // x 15 … 65, y 10 … 50; the concave corner at (40, 30), the tab at (30, 10) on the front wall
+    const id = await add('profile', {
+      shape: { kind: 'named', shapeId, center: ['40 mm', '30 mm'] },
+      side: 'outside',
+      slotWidth: '6.5 mm',
+      tool: flat(),
+      tabs: { positions: ['15 mm'], width: '6 mm', thickness: '2 mm' },
+    })
+    // deeper than the tab's top, 2 mm from the front wall
+    const pocket = await add('pocket', {
+      shape: rect([30, 16], 12, 8),
+      depth: '9 mm',
+      tool: flat(),
+    })
+    const found = () => {
+      const l = expectOk(loadPart(s.d.doc, s.partId, 'test'))
+      const input = expectOk(toGeometryInput(l.part, l.stock, region2d, l.snapshots))
+      const part = expectOk(kernel.withSolids((k) => evaluatePart(input, k, undefined, region2d)))
+      return part.warnings
+    }
+    const both = async () => {
+      const out = []
+      for (const reliefs of [null, {}, { kind: 'tbone' }]) {
+        await s.run('design.profile.update', { partId: s.partId, operationId: id, reliefs })
+        if (reliefs !== null) expect(geometry(id).relief!.corners).toHaveLength(1)
+        out.push(found())
+      }
+      return out
+    }
+    expect(await both()).toEqual([[], [], []])
+    // the check does see a pocket that reaches 1 mm into the tab, and the same each time
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: pocket,
+      shape: rect([30, 13], 12, 8),
+    })
+    const [bare, dogbone, tbone] = await both()
+    expect(bare).toMatchObject([{ code: 'dfm.retainedRemoved' }])
+    expect(dogbone).toEqual(bare)
+    expect(tbone).toEqual(bare)
+  })
+
   it('an opening: the same at each of its corners', async () => {
     const id = await add('profile', {
       shape: rect([40, 30], 30, 20),
