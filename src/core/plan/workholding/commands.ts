@@ -831,10 +831,12 @@ function autoItems(
         designOperationIds: pair?.input.operations.map((x) => x.id) ?? [],
       })
       const usable = pair === undefined ? undefined : usableStickout(pair.input.tool)
+      // DF707: a stickout named as the fix keeps the collet off the flutes
+      const out = Math.max(need, usable?.min ?? 0)
       const text =
         units === 'mm'
-          ? `${Math.ceil(need * 10 - 1e-6) / 10} mm`
-          : `${Math.ceil((need / 25.4) * 100 - 1e-6) / 100}"`
+          ? `${Math.ceil(out * 10 - 1e-6) / 10} mm`
+          : `${Math.ceil((out / 25.4) * 100 - 1e-6) / 100}"`
       return { id, label, need, usable, text }
     })
     const short = stickouts.filter((s) => s.usable !== undefined && s.need > s.usable.max + 1e-6)

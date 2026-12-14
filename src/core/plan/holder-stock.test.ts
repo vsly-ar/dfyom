@@ -146,7 +146,7 @@ describe('the ER11 nut dips into a wide cavity (SM-9)', () => {
       }),
     ])
     expect(hits[0]!.message).toMatch(
-      /the collet nut \(ER11, Ø19\) dips to Z-[\d.]+ and meets the stock as cut near X[\d.]+ Y[\d.]+: material up to Z0 lies within 1 mm of it \(tip Z-[\d.]+\).*chuck the tool with at least 25 mm out/,
+      /the collet nut \(ER11, Ø19\) dips to Z-[\d.]+ and meets the stock as cut near X[\d.]+ Y[\d.]+: material up to Z0 lies within 1 mm of it \(tip Z-[\d.]+\).*chuck the tool with at least 26 mm out \(clear of its flutes\)/,
     )
     const err = expectErrCode(await exportPlan(s.d.doc, planId, services()), 'plan.check')
     expect(err.message).toMatch(/^Pocket 2: the collet nut \(ER11, Ø19\)/)

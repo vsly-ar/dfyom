@@ -45,6 +45,16 @@ describe('zHeadroomFindings (DF68)', () => {
     expect(w!.message).toContain('Lower the clearance height, use a shorter stickout')
   })
 
+  it('DF707: no shorter stickout suggested where it would put the collet on the flutes', () => {
+    // 62 mm out, 10 mm short: 52 mm clears it
+    const at = (fluteLength: number) => check(machine(), [{ ...extralong, fluteLength }])[0]!
+    expect(at(51).message).toContain('use a shorter stickout')
+    expect(at(51).params).not.toHaveProperty('fluteLength')
+    expect(at(51.5).message).toContain('Lower the clearance height, use a tool with shorter flutes')
+    expect(at(51.5).message).not.toContain('shorter stickout')
+    expect(at(51.5).params).toMatchObject({ fluteLength: 51.5 })
+  })
+
   it('a shorter stickout or a lower clearance clears it', () => {
     expect(check(machine(), [{ ...extralong, stickout: 40 }])).toEqual([])
     expect(check(machine(), [extralong], 10)).toEqual([])

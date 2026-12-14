@@ -536,32 +536,71 @@ const SIDE_CUTTING: ReadonlySet<string> = new Set(['flatEndMill', 'bullNoseEndMi
 export const SLENDER_STICKOUT = 4
 
 /**
- * DF166 R3: `longStickout` when chucking at the needed stickout would make the tool at least this
+ * DF166 R3: `longStickout` when chucking at the suggested stickout would make the tool at least this
  * many times stiffer (bending stiffness ∝ 1/stickout³).
  */
 export const STIFFNESS_GAIN = 2
 
-/** The longest stickout a tool gives with `MIN_GRIP_SHANKS` in the collet (mm), and that grip. */
+/**
+ * Shank kept between the flutes and the collet nut face by every stickout suggestion (mm, hardening
+ * DF707): a collet on the flutes grips badly and is damaged by them.
+ * Doc: docs/modes/plan-v0.1.md#no-suggestion-on-the-flutes-hardening-df707
+ */
+export const FLUTE_COLLET_CLEARANCE = 1
+
+/** The shortest stickout ever suggested for a tool (mm, DF707): its flutes + the clearance. */
+export const shortestStickout = (fluteLength: number): number =>
+  fluteLength + FLUTE_COLLET_CLEARANCE
+
+/** What a stickout suggestion must keep to (mm, `usableStickout`). */
+export interface UsableStickout {
+  /** The shortest suggestion (DF707, `shortestStickout`), at most `max`. */
+  readonly min: number
+  /** The longest one, with `grip` in the collet (DF138 F2). */
+  readonly max: number
+  readonly grip: number
+  readonly overallLength: number
+}
+
+/**
+ * The stickouts a tool can be suggested (mm): clear of its flutes (DF707) up to the longest one
+ * with `MIN_GRIP_SHANKS` in the collet; where both do not fit, the grip decides.
+ */
 export function usableStickout(tool: {
   readonly diameter: Quantity
   readonly shankDiameter: Option<Quantity>
+  readonly fluteLength: Quantity
   readonly overallLength: Quantity
-}): { readonly max: number; readonly grip: number; readonly overallLength: number } {
+}): UsableStickout {
   const shank = tool.shankDiameter.mapOr(tool.diameter.canonical, (s) => s.canonical)
   const grip = MIN_GRIP_SHANKS * shank
   const overallLength = tool.overallLength.canonical
-  return { max: overallLength - grip, grip, overallLength }
+  const max = overallLength - grip
+  return {
+    min: Math.min(shortestStickout(tool.fluteLength.canonical), max),
+    max,
+    grip,
+    overallLength,
+  }
+}
+
+/**
+ * The remedy of a stickout that is too short (the collet nut meets or nears something): at least
+ * the needed one, never one that puts the collet on the flutes (DF707). Callers check `max` first.
+ */
+export function chuckAtLeastText(needed: number, usable: UsableStickout | undefined): string {
+  const up = (v: number) => Math.ceil(v * 10 - 1e-6) / 10
+  const min = usable?.min ?? 0
+  return up(min) > up(needed)
+    ? `chuck the tool with at least ${up(min)} mm out (clear of its flutes)`
+    : `chuck the tool with at least ${up(needed)} mm out`
 }
 
 /**
  * The remedy text when a needed stickout is beyond the tool's usable length (DF138 F2): "the tool
  * is too short for that (75 mm long, at most 57 mm out with 18 mm (3 x shank) in the collet)".
  */
-export function tooShortText(u: {
-  readonly max: number
-  readonly grip: number
-  readonly overallLength: number
-}): string {
+export function tooShortText(u: Omit<UsableStickout, 'min'>): string {
   const r = (v: number) => String(Math.floor(v * 10 + 1e-6) / 10)
   const g = (v: number) => String(Math.round(v * 10) / 10)
   return `the tool is too short for that (${g(u.overallLength)} mm long, at most ${r(Math.max(0, u.max))} mm out with ${g(u.grip)} mm (${MIN_GRIP_SHANKS} × shank Ø) in the collet)`
@@ -678,7 +717,8 @@ export function neededStickout(i: Omit<ToolCheckInput, 'stepdown'>): number {
  * The reach and rigidity warnings (hardening DF75, DF130): a pocket deeper than the flutes (the
  * shank rubs the wall) and a stickout that reaches the deepest cut but leaves the collet nut less
  * than `STICKOUT_CLEARANCE` above the stock top (`shortStickout`; shorter than the cut is the
- * `reach` error), and a small tool set out much longer than needed (`longStickout`, DF166 R3).
+ * `reach` error), and a small tool set out much longer than the cut and its flutes need
+ * (`longStickout`, DF166 R3, DF707).
  * Warnings: they never disqualify a tool. DF73's excess stickout warning for every tool is gone
  * (DF130: the minimum stickout is a read-out instead).
  * Doc: docs/modes/plan-v0.1.md#reach-and-rigidity-warnings-hardening-df73-df75
@@ -715,7 +755,7 @@ export function rigidityFindings(i: Omit<ToolCheckInput, 'stepdown'>): Finding[]
     const fix =
       needed > usable.max + EPS
         ? `${tooShortText(usable)}: use a longer tool`
-        : `chuck the tool with at least ${at} mm out`
+        : chuckAtLeastText(needed, usable)
     out.push({
       field: 'stickout',
       rule: 'shortStickout',
@@ -725,20 +765,27 @@ export function rigidityFindings(i: Omit<ToolCheckInput, 'stepdown'>): Finding[]
   }
   // DF166 R3: a small, slender tool set out much longer than the cut needs (warning only: no
   // derate of the feeds, plan-v0.1.md § Long stickout of a small tool)
-  const gain = (i.stickout / needed) ** 3
+  // DF707: the suggestion keeps the collet off the flutes
+  const clear = shortestStickout(flute)
+  const suggested = Math.max(needed, clear)
+  const gain = (i.stickout / suggested) ** 3
   if (
     SIDE_CUTTING.has(tool.type) &&
     D < SMALL_TOOL_DIAMETER &&
     i.stickout > SLENDER_STICKOUT * D + EPS &&
     gain >= STIFFNESS_GAIN
   ) {
-    const at = Math.ceil(needed * 10 - 1e-6) / 10
+    const at = Math.ceil(suggested * 10 - 1e-6) / 10
+    const why =
+      clear > needed + EPS
+        ? `but can go down to ${at} mm with the collet clear of its ${r2(flute)} mm flutes`
+        : `but the deepest cut needs ${at} mm`
     const r1 = (v: number) => String(Math.round(v * 10) / 10)
     out.push({
       field: 'stickout',
       rule: 'longStickout',
-      message: `the Ø${r2(D)} mm tool is set ${r2(i.stickout)} mm out (${r1(i.stickout / D)} × Ø) but the deepest cut needs ${at} mm: chucked at ${at} mm it is ${r1(gain)} × stiffer and deflects that much less; chuck it shorter and set the stickout, or set the stickout to how it is chucked`,
-      params: { stickout: i.stickout, needed, diameter: D, stiffnessGain: gain },
+      message: `the Ø${r2(D)} mm tool is set ${r2(i.stickout)} mm out (${r1(i.stickout / D)} × Ø) ${why}: chucked at ${at} mm it is ${r1(gain)} × stiffer and deflects that much less; chuck it shorter and set the stickout, or set the stickout to how it is chucked`,
+      params: { stickout: i.stickout, suggested, diameter: D, stiffnessGain: gain },
     })
   }
   return out

@@ -262,6 +262,23 @@ describe('plan status texts', () => {
     )
   })
 
+  it('zHeadroom: a shorter stickout only where the collet stays off the flutes (DF707)', () => {
+    const params = {
+      tool: 'Flat 1F',
+      stickout: 62,
+      clearanceHeight: 20,
+      needed: 21,
+      available: 11,
+      spoilboardThickness: 12,
+    }
+    const w = (p: PlanWarning['params']) =>
+      findingText(finding({ code: 'plan.machine', rule: 'zHeadroom', message: 'core', params: p }))
+    expect(w(params)).toContain('lower the clearance height or use a shorter stickout.')
+    expect(w({ ...params, fluteLength: 51.5 })).toContain(
+      'lower the clearance height or use a tool with shorter flutes.',
+    )
+  })
+
   it('zReach once per setup: the other tools short too, and what to measure (DF150)', () => {
     const w = finding({
       code: 'plan.machine',

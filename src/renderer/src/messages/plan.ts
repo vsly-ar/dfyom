@@ -2424,7 +2424,7 @@ export function findingText(
       if (named === undefined || num('stickout') === undefined) return sentence(message)
       const head = `${named} at ${len('stickout')} stickout`
       if (w.rule === 'zHeadroom' && num('needed') !== undefined && num('available') !== undefined)
-        return `${head}: the clearance height ${len('clearanceHeight')} needs ${len('needed')} above the stock top, but with Z homed the tool tip is only ${len('available')} above it. Retracts and tool changes would hit the Z+ limit: lower the clearance height or use a shorter stickout${num('spoilboardThickness') === undefined ? ', and enter the spoilboard thickness (checked as 0)' : ''}.`
+        return `${head}: the clearance height ${len('clearanceHeight')} needs ${len('needed')} above the stock top, but with Z homed the tool tip is only ${len('available')} above it. Retracts and tool changes would hit the Z+ limit: lower the clearance height or use a ${num('fluteLength') === undefined ? 'shorter stickout' : 'tool with shorter flutes'}${num('spoilboardThickness') === undefined ? ', and enter the spoilboard thickness (checked as 0)' : ''}.`
       if (w.rule === 'zReach' && num('zMin') !== undefined && num('lowest') !== undefined) {
         // DF150: once per setup; when every tool is short the profile is the likely error
         const n = num('toolsShort') ?? 1

@@ -869,6 +869,7 @@ export async function exportPlan(
           : {}),
       },
       stickout: input.stickout,
+      fluteLength: input.tool.fluteLength.canonical,
       label,
       ...programZRef(zRefs.get(input.planOperationId)?.zRef),
       ...(Object.keys(positions).length === 0 ? {} : { positions }),

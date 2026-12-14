@@ -8,7 +8,7 @@
  * Pure; values in mm. A live work zero's `softLimit` check (Run) stays authoritative.
  */
 import type { Machine } from '../library/machine'
-import type { PlanWarning } from './checks'
+import { shortestStickout, type PlanWarning } from './checks'
 
 /** Distance kept below the tip's height at Z home (mm). */
 export const Z_HEADROOM_MARGIN = 1
@@ -20,6 +20,8 @@ export interface ZHeadroomTool {
   readonly toolName: string
   /** Stickout below the spindle nose (mm). */
   readonly stickout: number
+  /** Flute length (mm): a shorter stickout is only suggested clear of the flutes (DF707). */
+  readonly fluteLength?: number
   /** Lowest program Z of the tool (mm, Z0 = stock top); undefined = not known (no toolpath). */
   readonly zMin?: number
 }
@@ -100,7 +102,11 @@ export function zHeadroomFindings(machine: Machine, input: ZHeadroomInput): Plan
       // absent: not entered, checked as 0
       ...(boardKnown ? { spoilboardThickness: board } : {}),
     }
-    if (needed > atHome + EPS)
+    if (needed > atHome + EPS) {
+      // DF707: only where the stickout that clears it keeps the collet off the flutes
+      const shorter =
+        t.fluteLength === undefined ||
+        t.stickout - (needed - atHome) >= shortestStickout(t.fluteLength) - EPS
       out.push({
         code: 'plan.machine',
         severity: 'warning',
@@ -111,10 +117,17 @@ export function zHeadroomFindings(machine: Machine, input: ZHeadroomInput): Plan
           `${t.toolName} at ${mm(t.stickout)} mm stickout: the clearance height ${mm(input.clearance)} mm ` +
           `needs ${mm(needed)} mm above the stock top, the machine has ${mm(atHome)} mm with Z homed ` +
           `(short by ${mm(needed - atHome)} mm): retracts and tool changes would hit the Z+ limit. ` +
-          `Lower the clearance height, use a shorter stickout` +
+          `Lower the clearance height, use a ${shorter ? 'shorter stickout' : 'tool with shorter flutes'}` +
           (boardKnown ? '' : ', or enter the spoilboard thickness (checked as if there were none)'),
-        params: { ...base, clearanceHeight: input.clearance, needed, available: atHome },
+        params: {
+          ...base,
+          clearanceHeight: input.clearance,
+          needed,
+          available: atHome,
+          ...(shorter ? {} : { fluteLength: t.fluteLength! }),
+        },
       })
+    }
     if (t.zMin === undefined || !boardKnown) continue
     const lowest = atHome - down
     if (t.zMin < lowest - EPS) short.push({ t, base, lowest, by: lowest - t.zMin })

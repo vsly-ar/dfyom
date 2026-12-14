@@ -15,7 +15,13 @@ import type { Toolpath } from '../../toolpath/model'
 import { toGeneratorInputs } from '../../toolpath/inputs'
 import { setupWcs, toWcs, turnToolpath } from '../../toolpath/wcs'
 import { setupZero } from '../alignment'
-import { STICKOUT_CLEARANCE, tooShortText, usableStickout, type PlanWarning } from '../checks'
+import {
+  chuckAtLeastText,
+  STICKOUT_CLEARANCE,
+  tooShortText,
+  usableStickout,
+  type PlanWarning,
+} from '../checks'
 import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../../library/holder'
 import type { Option } from '../../../shared/result'
 import type { PlanOperationInput } from '../inputs'
@@ -253,11 +259,11 @@ export function moveFindings(
   const holderOf = (id: string) => operations.find((o) => o.planOperationId === id)?.tool.holder
   // DF138 F2: a stickout remedy beyond the tool's usable length is replaced by moving the item
   // or a longer tool
-  const remedy = (id: string, needed: number, at: number) => {
+  const remedy = (id: string, needed: number) => {
     const usable = operations.find((o) => o.planOperationId === id)?.tool.usable
     return usable !== undefined && needed > usable.max + 1e-6
       ? `${tooShortText(usable)}: move the item further from the cut or use a longer tool`
-      : `chuck the tool with at least ${at} mm out or move the item`
+      : `${chuckAtLeastText(needed, usable)} or move the item`
   }
   // DF132 H3: the minimum stickout with the clamp term names the stickout that clears the holder
   const needs = stickoutsOf(h, operations, zero)
@@ -273,11 +279,10 @@ export function moveFindings(
         .join(', ')
       const part = PART_WORD[c.part]
       const needed = Math.max(c.needed ?? 0, needs?.get(c.planOperationId)?.needed ?? 0)
-      const at = shown(needed)
       out.push({
         code: 'plan.workholding.collision',
         severity: 'error',
-        message: `${label(c.planOperationId)}: the ${part}${what === '' ? '' : ` (${what})`} at Z${mm(c.partZ ?? 0)} hits ${name} near X${mm(x(c))} Y${mm(y(c))} (tip Z${mm(c.lowestZ)}, ${name} top Z${mm(maxTop(h, c.itemId))}, margin ${mm(h.margin)} mm): ${remedy(c.planOperationId, needed, at)}`,
+        message: `${label(c.planOperationId)}: the ${part}${what === '' ? '' : ` (${what})`} at Z${mm(c.partZ ?? 0)} hits ${name} near X${mm(x(c))} Y${mm(y(c))} (tip Z${mm(c.lowestZ)}, ${name} top Z${mm(maxTop(h, c.itemId))}, margin ${mm(h.margin)} mm): ${remedy(c.planOperationId, needed)}`,
         planOperationId: c.planOperationId,
         field: 'stickout',
         rule: 'holder',
@@ -317,7 +322,7 @@ export function moveFindings(
       message: `stickout ${mm(stickout)} mm is shorter than the ${at} mm ${itemName(h, itemId ?? '')} needs under the ${word}: the ${word} passes within ${STICKOUT_CLEARANCE} mm of its top; ${
         o.tool.usable !== undefined && need.needed > o.tool.usable.max + 1e-6
           ? `${tooShortText(o.tool.usable)}: move the item further from the cut or use a longer tool`
-          : `chuck the tool with at least ${at} mm out`
+          : chuckAtLeastText(need.needed, o.tool.usable)
       }`,
       planOperationId: o.planOperationId,
       field: 'stickout',

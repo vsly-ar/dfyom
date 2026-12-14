@@ -13,7 +13,7 @@
 import type { Vec2 } from '../../geometry/model'
 import type { Move, Vec3 } from '../../toolpath/model'
 import { arcSweep, expandDrill, PECK_CLEARANCE } from '../../toolpath/stats'
-import { STICKOUT_CLEARANCE } from '../checks'
+import { STICKOUT_CLEARANCE, type UsableStickout } from '../checks'
 import { toolEnvelope, type HolderSizes } from './envelope'
 import { segmentDistance, type Prism } from './obstacles'
 
@@ -32,10 +32,10 @@ export interface CheckTool {
   /** The holder the tool sits in (DF132); absent = the WH-F cylinder only. */
   readonly holder?: HolderSizes
   /**
-   * The longest stickout the tool gives with its minimum grip in the collet (DF138 F2,
-   * `usableStickout`): stickout remedies never go beyond it; absent = not bounded.
+   * The stickouts the tool can be suggested (`usableStickout`: DF138 F2's grip, DF707's flutes):
+   * remedies stay within them; absent = not bounded.
    */
-  readonly usable?: { readonly max: number; readonly grip: number; readonly overallLength: number }
+  readonly usable?: UsableStickout
 }
 
 /** One operation of the program, in machining order. */

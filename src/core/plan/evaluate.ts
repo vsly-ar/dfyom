@@ -775,6 +775,7 @@ export function planFindings(
         planOperationId: op.id,
         toolName: e.tool.unwrap().name,
         stickout: e.stickout.unwrap(),
+        fluteLength: e.tool.unwrap().fluteLength.canonical,
       })
   }
   out.push(...roughingFindings(plan))

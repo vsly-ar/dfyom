@@ -155,13 +155,13 @@ describe('the user\'s 1/8" bores (DF166)', () => {
     expect(tp.stats.estimatedSeconds).toBeLessThan(450)
   })
 
-  it('R3: the Ø 3.1 set 32 mm out for a 15.6 mm need warns with the stiffness to gain', async () => {
+  it('R3: the Ø 3.1 set 32 mm out, its 22 mm flutes clear at 23 mm, warns with the stiffness to gain', async () => {
     const { warnings } = await bores()
     const long = warnings.filter((w) => w.rule === 'longStickout')
     expect(long).toHaveLength(1)
     expect(long[0]).toMatchObject({ code: 'plan.check', severity: 'warning', field: 'stickout' })
     expect(long[0]!.message).toContain(
-      'the Ø3.1 mm tool is set 32 mm out (10.3 × Ø) but the deepest cut needs 15.6 mm: chucked at 15.6 mm it is 8.6 × stiffer and deflects that much less; chuck it shorter and set the stickout, or set the stickout to how it is chucked',
+      'the Ø3.1 mm tool is set 32 mm out (10.3 × Ø) but can go down to 23 mm with the collet clear of its 22 mm flutes: chucked at 23 mm it is 2.7 × stiffer and deflects that much less; chuck it shorter and set the stickout, or set the stickout to how it is chucked',
     )
     // no derate: the feeds stay the band minimum at the edge (R1) whatever the stickout
     const { explained } = await bores('17')
@@ -169,7 +169,7 @@ describe('the user\'s 1/8" bores (DF166)', () => {
   })
 
   it('R3: no warning chucked near the need, nor within 4 × Ø', async () => {
-    // (17/15.6)³ = 1.3 < 2
+    // 17 mm is below the 23 mm its flutes allow (DF707)
     expect((await bores('17')).warnings.filter((w) => w.rule === 'longStickout')).toEqual([])
     // 12.4 = 4 × Ø: not slender (and shorter than the need: shortStickout instead)
     const short = (await bores('12.4')).warnings

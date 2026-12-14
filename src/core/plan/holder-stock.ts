@@ -37,7 +37,7 @@ import type { TiltGeometry } from '../geometry/plane'
 import { groundTopOver, tiltGround, type TiltTruth } from '../toolpath/tilt'
 import { tiltTruth } from './tilt-truth'
 import { stockSizeOf } from './aids'
-import type { PlanWarning } from './checks'
+import { chuckAtLeastText, usableStickout, type PlanWarning } from './checks'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { PlanOperationInput } from './inputs'
 import type { LoadedPlan } from './plan'
@@ -389,8 +389,7 @@ export function holderStockMessage(h: HolderStockHit, input: PlanOperationInput)
   const what = [holder?.name, size === undefined ? undefined : `Ø${mm(size)}`]
     .filter((x) => x !== undefined)
     .join(', ')
-  const need = Math.ceil((h.neededStickout ?? 0) * 10 - 1e-6) / 10
-  return `the ${PART_WORD[h.part]}${what === '' ? '' : ` (${what})`} dips to Z${mm(h.partZ)} and meets the stock as cut ${where}: ${met}; chuck the tool with at least ${need} mm out, or cut it in a wider cavity`
+  return `the ${PART_WORD[h.part]}${what === '' ? '' : ` (${what})`} dips to Z${mm(h.partZ)} and meets the stock as cut ${where}: ${met}; ${chuckAtLeastText(h.neededStickout ?? 0, usableStickout(input.tool))}, or cut it in a wider cavity`
 }
 
 /** Plan's error per hit operation: `plan.check`, rule `holderStock` (the export refuses it). */
