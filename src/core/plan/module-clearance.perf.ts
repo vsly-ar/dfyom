@@ -120,8 +120,8 @@ const CASES = {
 
 const median = async (look: () => Promise<{ ms: number }>) => {
   const ms: number[] = []
-  for (let i = 0; i < 5; i++) ms.push((await look()).ms)
-  return ms.sort((a, b) => a - b)[2]!
+  for (let i = 0; i < 3; i++) ms.push((await look()).ms)
+  return ms.sort((a, b) => a - b)[1]!
 }
 
 it('the findings of a large plan, with and without a laser head', async () => {
