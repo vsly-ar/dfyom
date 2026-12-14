@@ -158,12 +158,19 @@ test('after a crash: the next launch offers the panel; open the project, connect
   ).toHaveText('-61.000', { timeout: 30_000 })
   await expect(machine.getByText('Idle')).toBeVisible()
   await zeroXyz(page)
-  // the zero moves the stock placement 300 ms later (DF620): saved before that, the project is
-  // edited again and the next launch asks to restore it instead of opening it
+  // the zero moves the stock placement 300 ms later (DF620), X and Y in one move or, set further
+  // apart than that, in two (DF627): saved before the last, the project is edited again and the
+  // next launch asks to restore it instead of opening it
   await expect
     .poll(async () => {
       const { undo } = await bridgeCall<{ undo: { command: string }[] }>(page, 'history.list')
-      return undo.some((u) => u.command === PLACE_FROM_ZERO)
+      const { plan } = await bridgeCall<{
+        plan: { setups: { placement?: { x?: number; y?: number } }[] }
+      }>(page, 'plan.get', { planId })
+      const at = plan.setups[0]?.placement
+      return (
+        undo.some((u) => u.command === PLACE_FROM_ZERO) && at?.x !== undefined && at.y !== undefined
+      )
     })
     .toBe(true)
   await bridgeCall(page, 'project.save', { target: projectFile })
