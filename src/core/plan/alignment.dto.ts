@@ -117,6 +117,8 @@ export type AidKind = (typeof AID_KINDS)[number]
 export const AID = {
   markDiameter: 1,
   markDiameterMax: 10,
+  /** A laser mark's cross at a spot: its size when none is entered (proposal-laser.md § 4.1). */
+  crossSize: 2,
   /** A line mark: this far inside the edge and past it (default 6 mm long). */
   lineInside: 4,
   linePast: 2,
@@ -135,11 +137,20 @@ export const AID = {
 } as const
 
 const xy = z.tuple([coord, coord])
+/**
+ * DF234 LZ4: a witness mark drawn by the machine's laser head instead of cut with a V-bit (no
+ * tool). `toolOut`: the program stops before the marks for the tool to be taken out of the spindle.
+ * Doc: docs/modes/alignment.md#laser-witness-marks
+ */
+const laserHead = {
+  head: z.literal('laser').optional(),
+  toolOut: z.literal(true).optional(),
+}
 const name = z.string().min(1).max(AID.nameMax)
 
 /**
  * An aid's parameters, in the setup frame of its setup (mm): a witness mark is a V-bit spot `at`
- * or a short line `from` → `to` (across an edge), a registration hole goes through the stock and
+ * (with the laser a cross, `markDiameter` wide) or a short line `from` → `to` (across an edge), a registration hole goes through the stock and
  * `spoilboardDepth` into the base. `name` is given on add ("Witness mark 1") and kept.
  */
 export const AidDtoSchema = z.union([
@@ -149,6 +160,7 @@ export const AidDtoSchema = z.union([
       name,
       at: xy,
       markDiameter: z.number().positive().max(AID.markDiameterMax).optional(),
+      ...laserHead,
     })
     .strict(),
   z
@@ -158,6 +170,7 @@ export const AidDtoSchema = z.union([
       from: xy,
       to: xy,
       markDiameter: z.number().positive().max(AID.markDiameterMax).optional(),
+      ...laserHead,
     })
     .strict(),
   z

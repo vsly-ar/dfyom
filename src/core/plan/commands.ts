@@ -51,6 +51,7 @@ import {
 } from './build'
 import { roughingTool } from './passes/rough-tool'
 import { ownerFindings, roughPassFindings } from './passes/roughing'
+import { isLaserMark } from './aids'
 import { PlanWarningSchema, trapFinding, type PlanWarning } from './checks'
 import { aidName, namedPlanMessages, planOpLabel } from './labels'
 import { evaluateOperation, planFindings, type EvaluatedOperation } from './evaluate'
@@ -1390,7 +1391,9 @@ const operationUpdate = defineCommand({
     // registration hole's breakthrough is its spoilboardDepth: both are set with plan.aid.set
     if (op.aid !== undefined) {
       const aid = op.aid
-      const fixed = entered.filter((e) => aid.kind === 'witnessMark' || e.k === 'breakthrough')
+      const fixed = entered.filter(
+        (e) => (aid.kind === 'witnessMark' && !isLaserMark(op)) || e.k === 'breakthrough',
+      )
       if (fixed.length > 0)
         return fail(
           'plan.aid',
@@ -1406,6 +1409,23 @@ const operationUpdate = defineCommand({
             })),
           },
         )
+    }
+    // DF234 LZ4: a laser mark has no tool, so nothing of a tool's
+    if (isLaserMark(op)) {
+      const paths = [
+        ...(args.stickout == null ? [] : [['stickout']]),
+        ...(args.zRef == null ? [] : [['zRef']]),
+        ...argPasses.flatMap((a, i) => (a.feeds === undefined ? [] : [['passes', i, 'feeds']])),
+      ]
+      if (paths.length > 0)
+        return fail('plan.aid', 'a laser mark has no tool, feeds or Z reference of its own', {
+          where,
+          issues: paths.map((path) => ({
+            path,
+            rule: 'laserMark',
+            message: 'set its power, speed and passes (passes[].params)',
+          })),
+        })
     }
     // DF122: a roughing pocket's wall margin is its owner's roughing setting (design), and it
     // has no finishing pass (docs/modes/roughing.md#stock-to-leave-wall-and-floor)
@@ -1970,6 +1990,17 @@ const toolAssign = defineCommand({
       if (index.isErr()) return index
       if (cutIds(loaded.unwrap().dto).has(id))
         return cutLocked(loaded.unwrap().dto, index.unwrap().op, where)
+      if (isLaserMark(index.unwrap().op))
+        return fail('plan.aid', 'the laser draws this mark: it takes no tool', {
+          where,
+          issues: [
+            {
+              path: ['planOperationId'],
+              rule: 'laserMark',
+              message: "a V-bit cuts it after plan.aid.set { aid: { head: 'spindle' } }",
+            },
+          ],
+        })
     }
     const item = libraryItem(ctx, 'tool', args.toolLibraryItemId, 'toolLibraryItemId', where)
     if (item.isErr()) return item

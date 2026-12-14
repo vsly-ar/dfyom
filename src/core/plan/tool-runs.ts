@@ -7,10 +7,13 @@
 import type { ClassStats } from '../toolpath/model'
 import { addClassStats, NO_CLASS_STATS } from '../toolpath/stats'
 import { machiningSections } from './passes/sections'
+import { isLaserMark } from './aids'
 import type { PassDTO, PlanOperationDTO, SetupDTO } from './plan.dto'
 
 /** What a run needs of an operation: its tool copy (plan DTOs, or the agent summary's rows). */
-type WithTool = { readonly tool?: string | undefined }
+type WithTool = { readonly tool?: string | undefined } & Partial<
+  Pick<PlanOperationDTO, 'source' | 'aid'>
+>
 
 /** Whether an operation is already cut (DF135: `cutTest` of the plan's part); default none. */
 type IsCut<T> = (op: T) => boolean
@@ -27,7 +30,8 @@ export interface ToolRun<T extends WithTool = PlanOperationDTO> {
 /**
  * Consecutive operations with the same tool; each operation without a tool is a run of its own.
  * Already-cut operations (DF135, `isCut`) are in no run: they are not in the program
- * (docs/modes/cut-state.md#what-a-cut-operation-means-in-its-plan).
+ * (docs/modes/cut-state.md#what-a-cut-operation-means-in-its-plan). Laser marks (DF234 LZ4) have no
+ * tool and need no tool change: the switch to the laser is the program's head change.
  */
 export function toolRuns<T extends WithTool>(
   operations: readonly T[],
@@ -35,7 +39,7 @@ export function toolRuns<T extends WithTool>(
 ): ToolRun<T>[] {
   const runs: { tool: string | undefined; operations: T[]; start: number }[] = []
   operations.forEach((op, i) => {
-    if (isCut(op)) return
+    if (isCut(op) || isLaserMark(op)) return
     const last = runs.at(-1)
     if (last !== undefined && op.tool !== undefined && last.tool === op.tool)
       last.operations.push(op)
@@ -74,7 +78,8 @@ export function carriedTool<T extends WithTool>(
   index: number,
   isCut: IsCut<T> = NONE_CUT,
 ): string | undefined {
-  const uncut = (i: number) => (setups[i]?.operations ?? []).filter((o) => !isCut(o))
+  const uncut = (i: number) =>
+    (setups[i]?.operations ?? []).filter((o) => !isCut(o) && !isLaserMark(o))
   const first = uncut(index)[0]?.tool
   const before = index > 0 ? uncut(index - 1).at(-1)?.tool : undefined
   return first !== undefined && first === before ? first : undefined

@@ -13,6 +13,7 @@ import { Snapshot, type SnapshotDTO } from '../library/snapshot'
 import { Stock } from '../library/stock'
 import { Tool } from '../library/tool'
 import type { ProjectDoc, UnitSystem } from '../project/document'
+import { isLaserMark } from './aids'
 import { feedModeIssues } from './feeds'
 import { planOpLabel } from './labels'
 import { machiningDTO } from './passes/roughing'
@@ -33,9 +34,15 @@ export interface LoadedPlan {
   /**
    * Every plan operation in machining order: the setups in order, each in its order; tile copies
    * (`tileOf`, DF184) left out: they machine tile 1's work again, after a push, so the in-process
-   * stock, order and findings are tile 1's (docs/modes/tiling.md#model).
+   * stock, order and findings are tile 1's (docs/modes/tiling.md#model). Laser marks (DF234 LZ4)
+   * too: they cut nothing and have no tool (laser-marks.ts).
    */
   readonly operations: readonly PlanOperationDTO[]
+  /**
+   * On a plan without its laser marks (`millingPlan`): the setups with them, so that alignment
+   * points and a zero on a laser mark still resolve (alignment.ts).
+   */
+  readonly withMarks?: readonly SetupDTO[]
 }
 
 /** Where a plan operation is: its setup and its index in that setup. */
@@ -181,7 +188,9 @@ export function loadPlanDTO(
     }
   }
   const { setups } = plan
-  const operations = setups.flatMap((x) => x.operations.filter((o) => o.tileOf === undefined))
+  const operations = setups.flatMap((x) =>
+    x.operations.filter((o) => o.tileOf === undefined && !isLaserMark(o)),
+  )
   const relieved = withPlanReliefs(plan, part.unwrap(), plan.design.part)
   return Ok({ dto: plan, part: relieved, stock, units, tools, machine, setups, operations })
 }

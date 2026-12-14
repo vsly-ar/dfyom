@@ -15,6 +15,8 @@ export const Z_HEADROOM_MARGIN = 1
 
 /** One tool as loaded for a setup: same name and stickout = one entry. */
 export interface ZHeadroomTool {
+  /** DF234 LZ4: the laser's way over this tool: a shorter stickout does not lower the head. */
+  readonly laser?: boolean
   /** The first plan operation with this tool (the finding names it). */
   readonly planOperationId: string
   readonly toolName: string
@@ -117,7 +119,9 @@ export function zHeadroomFindings(machine: Machine, input: ZHeadroomInput): Plan
           `${t.toolName} at ${mm(t.stickout)} mm stickout: the clearance height ${mm(input.clearance)} mm ` +
           `needs ${mm(needed)} mm above the stock top, the machine has ${mm(atHome)} mm with Z homed ` +
           `(short by ${mm(needed - atHome)} mm): retracts and tool changes would hit the Z+ limit. ` +
-          `Lower the clearance height, use a ${shorter ? 'shorter stickout' : 'tool with shorter flutes'}` +
+          (t.laser === true
+            ? `Lower the clearance height, or enter the laser's distance from its nozzle to the focus`
+            : `Lower the clearance height, use a ${shorter ? 'shorter stickout' : 'tool with shorter flutes'}`) +
           (boardKnown ? '' : ', or enter the spoilboard thickness (checked as if there were none)'),
         params: {
           ...base,

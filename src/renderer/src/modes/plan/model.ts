@@ -11,6 +11,7 @@ import { SurfaceTable } from '../../../../core/design/surfaces'
 import type { Direction, StockSize } from '../../../../core/geometry/face'
 import type { Placement } from '../../../../core/geometry/model'
 import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
+import { fieldsOf } from '../../../../core/plan/passes/fields'
 import { machiningDTO, roughPlanOperationId } from '../../../../core/plan/passes/roughing'
 import { feedFieldsOf } from '../../../../core/plan/plan.dto'
 import { planOpLabel } from '../../../../core/plan/labels'
@@ -900,6 +901,14 @@ export function strategyQuantity(
   value: number,
   units: UnitSystem,
 ): Quantity | undefined {
+  if (key === 'speed') {
+    // DF234 LZ4: a laser mark's feed
+    const q = Quantity.parse(
+      units === 'mm' ? `${trim(value, 1)} mm/min` : `${trim(value / 25.4, 2)} in/min`,
+      { kind: 'feedRate', defaultUnit: units === 'mm' ? 'mm/min' : 'in/min' },
+    )
+    return q.isOk() ? q.unwrap() : undefined
+  }
   const angle = ANGLE_KEYS.has(key)
   const unit: UnitId = angle ? 'deg' : units === 'mm' ? 'mm' : 'in'
   const text = angle
@@ -966,6 +975,8 @@ export function shownStrategyKeys(
       case 'chamfer':
         // EB7: the scallop of a fillet's ball end mill rings only
         if (key === 'scallop') return resolved['scallop'] !== undefined
+        // DF234 LZ4: a laser mark's are the dock's own group (LaserPass.tsx)
+        if (fieldsOf('laserMark', 'chamfer').includes(key)) return false
         return key !== 'rampAngle' || entry === 'contour'
       case 'line':
         // DF147 SL3: breakthrough for a through Line only

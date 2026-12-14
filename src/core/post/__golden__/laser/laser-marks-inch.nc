@@ -1,0 +1,50 @@
+G1 X3.8741
+G0 Z0.0787
+Z0.3937
+M5
+G53 G0 Z-0.0394
+(Take the tool out for the laser, do not touch Z0)
+M0 ;Take the tool out for the laser, do not touch Z0
+G90 G94 G17 G20
+G54
+G0 Z0.3937
+M5
+Z0.9843
+(DFYOM HEAD CHANGE 1: laser IR 2 W)
+G90 G94 G17 G20
+G54
+G0 Z0.9843
+M4 S0
+(Focus height: stickout 30 mm of Flat 6)
+(Witness mark 1)
+(Laser 60% S153, 300 mm/min, 1 pass)
+X2.1654 Y0.0787
+Z0.5709
+G1 Y-0.0787 F11.8 S153
+G0 Z0.9843 S0
+(Witness mark 2)
+(Laser 60% S153, 300 mm/min, 1 pass)
+X5.315 Y2.126
+Z0.5709
+G1 Y2.2835 S153
+G0 Z0.9843 S0
+(Witness mark 3)
+(Laser 25% S64, 600 mm/min, 2 passes)
+X2.874 Y0.315
+Z0.5709
+G1 X3.0315 F23.6 S64
+G0 X2.9528 Y0.2362 S0
+G1 Y0.3937 S64
+G0 X3.0315 Y0.315 S0
+Z0.5669
+G1 X2.874 S64
+G0 X2.9528 Y0.3937 S0
+G1 Y0.2362 S64
+G0 Z0.9843 S0
+M5
+(DFYOM HEAD CHANGE 2: spindle)
+G90 G94 G17 G20
+G54
+G0 Z0.9843
+M5
+M30

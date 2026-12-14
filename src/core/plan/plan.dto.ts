@@ -14,6 +14,7 @@ import {
 import { DIRECTIONS as FACE_DIRECTIONS } from '../geometry/face'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { NAME_MAX, quantityDto } from '../library/item'
+import { LASER_PASSES_MAX, LASER_TEXT_MAX } from '../library/laser.dto'
 import { FeedsLevelSchema } from '../library/machine.dto'
 import { LOAD_MAX, LOAD_MIN, LOAD_STEP } from '../feeds-speeds/levels'
 import { SnapshotDtoSchema } from '../library/snapshot'
@@ -49,7 +50,7 @@ export const PlanRecordIdSchema = z.string().regex(RECORD_ID_PATTERN)
  * A plan operation, or (Plan workbench PW7) one of its passes (`<planOperationId>.<type>`): where
  * `run.job.start { from }` resumes. Agents pass back ids from results (not listed, A8).
  */
-export const OPERATION_OR_PASS_PATTERN = /^[A-Za-z0-9_-]{1,128}(\.[a-z]{1,16})?$/
+export const OPERATION_OR_PASS_PATTERN = /^[A-Za-z0-9_-]{1,128}(\.[a-zA-Z]{1,16})?$/
 
 /** docs/modes/plan-v0.1.md#plan-status */
 export const PLAN_STATUSES = ['draft', 'settledDesign', 'finalized', 'inUse', 'archived'] as const
@@ -208,6 +209,12 @@ export const StrategyDtoSchema = z
     hub: length().optional(),
     spot: length().optional(),
     ramp: length().optional(),
+    // DF234 LZ4: a laser mark's (docs/modes/alignment.md#laser-witness-marks)
+    laserPreset: z.string().min(1).max(LASER_TEXT_MAX).optional(),
+    power: z.number().min(0).max(100).optional(),
+    speed: quantityDto('feedRate').optional(),
+    passes: z.number().int().min(1).max(LASER_PASSES_MAX).optional(),
+    zStepPerPass: length().optional(),
   })
   .describe('Pass strategy parameters set for this operation; omitted ones take defaults')
 export type StrategyDTO = z.output<typeof StrategyDtoSchema>

@@ -47,7 +47,7 @@ import { resolveSetupFrame } from '../toolpath/setup-frame'
 import { simulateTilt } from '../toolpath/simulate'
 import { tiltGround, type TiltTruth } from '../toolpath/tilt'
 import { tiltTruth } from './tilt-truth'
-import { stockSizeOf } from './aids'
+import { milledOperations, stockSizeOf } from './aids'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { PlanWarning } from './checks'
 import { planOperationInputs, type PlanOperationInput } from './inputs'
@@ -632,7 +632,7 @@ export function currentSetupMaterial(
   port?: Region2dPort,
 ): AppResult<MaterialCheck> | undefined {
   const own = inputs.filter((i) => i.setup.id === setup.id)
-  if (own.length === 0 || own.length !== setup.operations.length) return undefined
+  if (own.length === 0 || own.length !== milledOperations(setup).length) return undefined
   const generated: Toolpath[] = []
   for (const i of own) {
     const tp = toolpaths.get(i.inputHash)

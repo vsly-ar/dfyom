@@ -87,6 +87,8 @@ export const PASS_REGISTRY: { readonly [T in PassType]: PassTypeDef<T> } = {
   },
   // machined as `<op>_skin` by a profile pass (passes/skin.ts `expandSkins`), not by itself
   skin: { type: 'skin', fields: PASS_FIELDS.skin, generate: {} },
+  // computed without a generator: no tool, no material (plan/laser-marks.ts)
+  laserMark: { type: 'laserMark', fields: PASS_FIELDS.laserMark, generate: {} },
 }
 
 /** The strategy fields a pass type owns in an operation of `kind` (the renderer's contract, PW5). */

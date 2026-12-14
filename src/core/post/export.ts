@@ -83,6 +83,35 @@ export interface ExportOperation {
   readonly passes?: readonly ExportPass[]
 }
 
+/** A laser mark of the program (DF234 LZ4): its moves are the spindle axis and the tip of the tool. */
+export interface ExportLaserMark {
+  readonly toolpath: Toolpath
+  readonly label: string
+  readonly pass: ExportPass
+  /** `S` of its feed moves. */
+  readonly s: number
+  /** Share of full power, for the comment. */
+  readonly power: number
+  /** mm/min, for the comment. */
+  readonly speed: number
+  readonly passes: number
+  readonly air?: 'M7' | 'M8'
+}
+
+/** The laser stretch at the program's end (docs/architecture/grbl.md#laser-marks). */
+export interface ExportLaser {
+  /** The laser's name. */
+  readonly name: string
+  /** The tool Z0 was taken with, and its stickout (mm): the focus height counts from its tip. */
+  readonly tool: string
+  readonly stickout: number
+  /** mm: the tip stays at or above it between marks and to the program's end. */
+  readonly travelZ: number
+  /** The program stops for the tool to be taken out before the laser. */
+  readonly toolOut: boolean
+  readonly marks: readonly ExportLaserMark[]
+}
+
 export interface ExportInput {
   /** Plan name. */
   readonly name: string
@@ -108,6 +137,11 @@ export interface ExportInput {
     readonly placement?: { readonly at: PlacementDTO; readonly zero: readonly [number, number] }
   }
   readonly operations: readonly ExportOperation[]
+  /**
+   * DF234 LZ4: the marks the laser draws after every operation. In the line map they count on
+   * after the operations (`operations.length + k`), as do their passes.
+   */
+  readonly laser?: ExportLaser
   /** The plan's machine copy; export requires one (`post.noMachine`). */
   readonly machine: Option<Machine>
   /**
@@ -280,7 +314,10 @@ export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<
     lineRoles: role,
     lineOps: block.map((k) => (k < 0 ? -1 : (program.blocks[k]?.op ?? -1))),
     linePasses: block.map((k) => (k < 0 ? -1 : (program.blocks[k]?.pass ?? -1))),
-    passes: exportPasses(input.operations),
+    passes: [
+      ...exportPasses(input.operations),
+      ...(input.laser?.marks ?? []).map((m, k) => ({ ...m.pass, op: input.operations.length + k })),
+    ],
     stats: programStats(program, machine, opts, toolChangeLift(input, program, machine)),
     warnings,
     travelFit: travelFit(programExtent(program, opts.firstToolLoaded !== false), machine),
@@ -469,6 +506,10 @@ export function toMachiningProgram(
           : {}),
       })
   }
+  if (input.laser !== undefined)
+    blocks.push(
+      ...laserBlocks(input.laser, input.operations.length, exportPasses(input.operations).length),
+    )
   return Ok({
     name: input.name,
     ...(input.piece === undefined ? {} : { piece: input.piece }),
@@ -480,6 +521,46 @@ export function toMachiningProgram(
     toolChangeAt: machine.toolChangeAt(),
     blocks,
   })
+}
+
+/** What the program asks for when the tool must be out of the spindle for the laser. */
+export const TOOL_OUT_PAUSE = 'Take the tool out for the laser, do not touch Z0'
+
+/**
+ * The laser stretch (DF234 LZ4, docs/architecture/grbl.md#laser-marks): the stop to take the tool
+ * out, the head change, each mark with its facts as comments, and the change back.
+ */
+function laserBlocks(l: ExportLaser, op0: number, pass0: number): Block[] {
+  const first = { op: op0, pass: pass0 }
+  const out: Block[] = []
+  if (l.toolOut) out.push({ kind: 'pause', text: TOOL_OUT_PAUSE, lift: true, ...first })
+  out.push({ kind: 'head', head: 'laser', n: 1, name: l.name, z: l.travelZ, ...first })
+  const stickout = Math.round(l.stickout * 100) / 100
+  out.push({
+    kind: 'comment',
+    text: `Focus height: stickout ${stickout} mm of ${l.tool}`,
+    ...first,
+  })
+  l.marks.forEach((m, k) => {
+    const at = { op: op0 + k, pass: pass0 + k }
+    const percent = Math.round(m.power * 1000) / 10
+    out.push({ kind: 'comment', text: m.label, ...at })
+    out.push({
+      kind: 'comment',
+      text: `Laser ${percent}% S${m.s}, ${Math.round(m.speed * 10) / 10} mm/min, ${m.passes} pass${m.passes === 1 ? '' : 'es'}`,
+      ...at,
+    })
+    if (m.air !== undefined) out.push({ kind: 'air', on: m.air, ...at })
+    for (const p of m.toolpath.passes)
+      for (const v of p.moves)
+        if (v.kind === 'rapid') out.push({ kind: 'rapid', to: v.to, role: v.role, ...at })
+        else if (v.kind === 'line')
+          out.push({ kind: 'feed', to: v.to, feed: v.feed, power: m.s, role: v.role, ...at })
+    if (m.air !== undefined) out.push({ kind: 'air', on: 'off', ...at })
+  })
+  const last = { op: op0 + l.marks.length - 1, pass: pass0 + l.marks.length - 1 }
+  out.push({ kind: 'head', head: 'spindle', n: 2, z: l.travelZ, ...last })
+  return out
 }
 
 /** The index in `ProgramExport.passes` of each export operation's first pass (PW7). */
@@ -602,10 +683,12 @@ function walk(
     pos = [...b.to]
     lastOp = b.op
   }
+  // DF234 LZ4: from a head change on, never lower than the height it keeps
+  let top = p.clearanceZ
   const clearance = () => {
-    const to: Vec3 = [pos[0] ?? Number.NaN, pos[1] ?? Number.NaN, p.clearanceZ]
+    const to: Vec3 = [pos[0] ?? Number.NaN, pos[1] ?? Number.NaN, top]
     visit(pos, { kind: 'clearance', to })
-    pos = [pos[0], pos[1], p.clearanceZ]
+    pos = [pos[0], pos[1], top]
   }
   for (const b of p.blocks) {
     onBlock?.(b)
@@ -613,6 +696,10 @@ function walk(
     else if (b.kind === 'drill') drillBlocks(b, p.units).forEach(go)
     // the plan's own stop: up to the clearance height and back to the same spot
     else if (b.kind === 'pause') {
+      clearance()
+      assumed?.pause?.()
+    } else if (b.kind === 'head') {
+      top = Math.max(top, b.z)
       clearance()
       assumed?.pause?.()
     } else if (b.kind === 'toolChange') {
@@ -721,6 +808,9 @@ export function programStats(
   }
 }
 
+/** Blocks that empty the planner. */
+const STOPS: ReadonlySet<Block['kind']> = new Set(['spindle', 'toolChange', 'pause', 'head', 'air'])
+
 /**
  * The program's motion time with GRBL's planner (DF220 A7, plan-v0.1.md#time-estimate): every
  * move from where the operator left the tool (`walk`'s `assumed`); the planner empties at each
@@ -744,7 +834,7 @@ function plannerSeconds(
       else timer.line(from, b.to, b.kind === 'feed' ? b.feed : undefined)
     },
     (b) => {
-      if (b.kind === 'spindle' || b.kind === 'toolChange' || b.kind === 'pause') timer.stop()
+      if (STOPS.has(b.kind)) timer.stop()
     },
     { ...(lift === undefined ? {} : { lift }), pause: () => timer.stop() },
   )
@@ -819,8 +909,8 @@ export function machineChecks(
   // Per axis: the move's speed along it (feed × the axis' share of the direction), where GRBL
   // starts to slow the move down. An arc may run along X and along Y at its full XY speed.
   const worst = new Map<string, { feed: number; axis: string; speed: number; max: number }>()
-  for (const op of ops) {
-    const id = op.toolpath.planOperationId
+  for (const toolpath of [...ops, ...(input.laser?.marks ?? [])].map((o) => o.toolpath)) {
+    const id = toolpath.planOperationId
     let from: Vec3 | undefined
     const visit = (m: Exclude<Move, { kind: 'drill' }>) => {
       const start = from
@@ -848,7 +938,7 @@ export function machineChecks(
           worst.set(id, { feed: m.feed, axis: AXES[k]!, speed, max })
       })
     }
-    for (const pass of op.toolpath.passes)
+    for (const pass of toolpath.passes)
       for (const m of pass.moves)
         if (m.kind === 'drill') expandDrill(m).forEach(visit)
         else visit(m)

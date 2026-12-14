@@ -1497,6 +1497,45 @@ describe('review fixes', () => {
     }
   })
 
+  // DF234 LZ4: docs/architecture/grbl.md#laser-marks
+  it('refuses everything a laser stretch must not hold', () => {
+    const on: Block = { kind: 'head', head: 'laser', n: 1, name: 'IR', z: 20 }
+    const off: Block = { kind: 'head', head: 'spindle', n: 2, z: 20 }
+    const burn = (x: number, z: number, power?: number): Block => ({
+      kind: 'feed',
+      to: [x, 0, z],
+      feed: 300,
+      role: 'cut',
+      op: 0,
+      ...(power === undefined ? {} : { power }),
+    })
+    const rules = (...blocks: Block[]) => {
+      const r = postGrbl(program([tool(), spin(), rapid(0, 0, 5), ...blocks]), OPTS)
+      return r.isOk() ? [] : r.unwrapErr().issues.map((i) => i.rule)
+    }
+    expect(rules(on, rapid(0, 0, 5), burn(4, 5, 600), off)).toEqual([])
+    // a Z move with the beam on, also the first move after the change
+    expect(rules(on, rapid(0, 0, 5), burn(4, 4, 600), off)).toEqual(['laserZ'])
+    expect(rules(on, burn(4, 5, 600), off)).toEqual(['laserZ'])
+    // a feed without its own power, and a power for the spindle
+    expect(rules(on, rapid(0, 0, 5), burn(4, 5), off)).toEqual(['laserPower'])
+    expect(rules(burn(4, 5, 600))).toEqual(['laserPower'])
+    // nothing of the spindle's, and no arcs
+    expect(rules(on, spin(), off)).toEqual(['laserBlock'])
+    expect(
+      rules(
+        on,
+        rapid(0, 0, 5),
+        { kind: 'arc', to: [4, 0, 5], i: 2, j: 0, cw: true, feed: 300, role: 'cut', op: 0 },
+        off,
+      ),
+    ).toEqual(['laserBlock'])
+    // the heads alternate, counted from 1, and the spindle ends the program
+    expect(rules(on, { ...on, n: 2 }, { ...off, n: 3 })).toEqual(['headOrder'])
+    expect(rules({ ...on, n: 2 }, { ...off, n: 3 })).toEqual(['headNumber', 'headNumber'])
+    expect(rules(on)).toEqual(['headOrder'])
+  })
+
   it('reports only the bad arc, not every arc after it', () => {
     const blocks: Block[] = [
       tool(),

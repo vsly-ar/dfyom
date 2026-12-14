@@ -69,6 +69,8 @@ export const PLAN_WARNING_CODES = [
   'plan.travel.engagement',
   'plan.alignment',
   'plan.aid',
+  // DF234 LZ4: docs/modes/alignment.md#laser-witness-marks
+  'plan.laser',
   // tiling (DF184): docs/modes/tiling.md#findings
   'plan.tiling',
   'plan.workholding.none',

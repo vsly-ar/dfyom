@@ -14,6 +14,13 @@ import { holderStockCheck, holderStockFindings } from '../plan/holder-stock'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
+import {
+  LASER_PASS,
+  laserMarks,
+  laserMarksOf,
+  millingPlan,
+  type LaserMark,
+} from '../plan/laser-marks'
 import { setupAlignment, setupAlignmentErrors } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { SetupHeader } from './program'
@@ -57,6 +64,7 @@ import {
 import {
   exportProgram,
   type ExportInput,
+  type ExportLaser,
   type ExportOperation,
   type ExportPass,
   type ProgramExport,
@@ -247,7 +255,9 @@ export async function exportPlan(
   if (cache.isErr()) return cache
   const loaded = loadPlan(doc, planId, where)
   if (loaded.isErr()) return loaded
-  const plan = loaded.unwrap()
+  // DF234 LZ4: the laser marks are drawn after everything milled, which never sees them
+  const whole = loaded.unwrap()
+  const plan = millingPlan(whole)
   const allowed = checkAllowed(planId, plan.dto.status, where)
   if (allowed.isErr()) return allowed
   if (plan.machine.isNone())
@@ -266,11 +276,15 @@ export async function exportPlan(
   )
   if (inputs.isErr()) return inputs
   const ops = [...inputs.unwrap()]
+  const marked = laserOfSetup(whole, setup.id, opts, services.region2d)
   // PW7: a resume at an operation, or at one of its passes (that pass then starts a section)
   const resumePass = setup.passes.find((p) => p.id === opts.resumeFrom)
   const resumeOp = resumePass?.targets[0]?.op ?? opts.resumeFrom
   const resumeAt =
     opts.resumeFrom === undefined ? undefined : ops.findIndex((x) => x.planOperationId === resumeOp)
+  // (a resume at a laser mark has its own refusal)
+  if (resumeAt === -1 && marked.isErr())
+    return Err(marked.unwrapErr().withContext(where, { planId }))
   if (resumeAt === -1 || (resumeAt !== undefined && ops[resumeAt]!.cut === true))
     return fail('input.malformed', `operation ${opts.resumeFrom} is not in this setup`, {
       where,
@@ -300,6 +314,8 @@ export async function exportPlan(
         },
       ],
     })
+  if (marked.isErr()) return Err(marked.unwrapErr().withContext(where, { planId }))
+  const laserOps = marked.unwrap()
   // DF69: the setup's Z references; their errors block its program like a plan finding
   const zRefs = setupZReferences(plan, setup.id, services.region2d)
   const zErrors = [...zRefs.values()].flatMap((r) =>
@@ -910,6 +926,8 @@ export async function exportPlan(
     }
   })
   opts.progress?.({ done: total, total })
+  const laser = exportLaser(laserOps, inProgram.at(-1))
+  if (laser.isErr()) return Err(laser.unwrapErr().withContext(where, { planId, setupId: setup.id }))
   // the export guard (WH-E): the final moves, links included, against the setup's workholding
   const guard = [
     ...staticWorkholdingFindings(plan, setup.id),
@@ -992,6 +1010,7 @@ export async function exportPlan(
         },
       },
       operations,
+      ...laser.unwrap(),
       machine: plan.machine,
       ...(opts.workZero === undefined ? {} : { workZero: opts.workZero }),
       ...(opts.travelBox === undefined ? {} : { travelBox: opts.travelBox }),
@@ -1050,7 +1069,9 @@ export async function exportPlan(
         const at = program[e.lineOps.subarray(Math.max(0, line - 1)).find((k) => k >= 0) ?? -1]
         // none after it: nothing is cut
         if (at === undefined) return Ok(undefined)
-        const last = until === undefined ? all.length - 1 : (program[e.lineOps[until - 1]!] ?? at)
+        // (a laser mark's line comes after every operation)
+        const untilOp = until === undefined ? program.length : e.lineOps[until - 1]!
+        const last = untilOp >= program.length ? all.length - 1 : (program[untilOp] ?? at)
         const refuse = (i: number, on: string) =>
           fail(
             'plan.check',
@@ -1101,10 +1122,107 @@ export async function exportPlan(
       lowLinks: links.summary.low,
       operationLines: operationLines(
         e.lineOps,
-        inProgram.map((x) => x.planOperationId),
+        [...inProgram, ...laserOps].map((x) => x.planOperationId),
       ),
     }))
     .mapErr((e) => e.withContext(where, { planId }))
+}
+
+/**
+ * The laser marks of a setup for its program (DF234 LZ4, docs/architecture/grbl.md#laser-marks):
+ * every one must be runnable (its errors refuse the program, as a plan finding does), there is no
+ * air pass over a head change, and no start at a mark: Z0 and the focus come from the cut before.
+ */
+function laserOfSetup(
+  plan: LoadedPlan,
+  setupId: string,
+  opts: PlanExportOptions,
+  port: Region2dPort | undefined,
+): AppResult<readonly LaserMark[]> {
+  const setup = plan.setups.find((s) => s.id === setupId)
+  const ops = setup === undefined ? [] : laserMarksOf(setup)
+  if (setup === undefined || ops.length === 0) return Ok([])
+  const pass = setup.passes.find((p) => p.id === opts.resumeFrom)
+  if (pass?.type === LASER_PASS || ops.some((o) => o.id === opts.resumeFrom))
+    return fail('plan.check', 'a program does not start at a laser mark', {
+      data: { setupId },
+      issues: [
+        {
+          path: ['from'],
+          rule: 'laserStart',
+          message: 'start at the last cut of the setup: its tool gives the focus height',
+        },
+      ],
+    })
+  if (opts.airPass !== undefined)
+    return fail('run.airPass', 'a program with head changes has no air pass', {
+      data: { setupId },
+      issues: [
+        {
+          path: ['airPass'],
+          rule: 'airPassHead',
+          message: 'a program with head changes has no air pass',
+        },
+      ],
+    })
+  const all = laserMarks(plan, port)
+  const results = ops.map((o) => all.get(o.id)!)
+  const errors = results.flatMap((r) => r.findings.filter((f) => f.severity === 'error'))
+  const first = errors[0]
+  if (first !== undefined)
+    return fail('plan.check', first.message, {
+      data: { setupId },
+      issues: errors.map((f) => ({
+        path: [f.planOperationId ?? setupId, ...(f.field === undefined ? [] : [f.field])],
+        rule: f.rule,
+        message: f.message,
+        params: f.params,
+      })),
+    })
+  return Ok(results.flatMap((r) => r.mark.mapOr<LaserMark[]>([], (m) => [m])))
+}
+
+/** The laser stretch after the program's last operation, whose tool the focus heights count from. */
+function exportLaser(
+  marks: readonly LaserMark[],
+  last: PlanOperationInput | undefined,
+): AppResult<{ laser?: ExportLaser }> {
+  const first = marks[0]
+  if (first === undefined) return Ok({})
+  const other = marks.find(
+    (m) =>
+      m.tool.snapshotId !== last?.toolSnapshotId ||
+      Math.abs((m.tool.stickout ?? Number.NaN) - last.stickout) > 1e-6,
+  )
+  if (other !== undefined || first.tool.stickout === undefined)
+    return fail('plan.check', 'the tool before the laser marks is not the planned one', {
+      issues: [
+        {
+          path: [(other ?? first).planOperationId, 'stickout'],
+          rule: 'laserTool',
+          message: `the focus height was planned with ${first.tool.name}; the program ends with another tool or stickout`,
+        },
+      ],
+    })
+  return Ok({
+    laser: {
+      name: first.laser.name,
+      tool: first.tool.name,
+      stickout: first.tool.stickout,
+      travelZ: Math.max(...marks.map((m) => m.travelZ)),
+      toolOut: marks.some((m) => m.toolOut),
+      marks: marks.map((m) => ({
+        toolpath: m.toolpath,
+        label: m.name,
+        pass: { id: m.passId, label: m.name, planOperationId: m.planOperationId },
+        s: m.params.s,
+        power: m.params.power,
+        speed: m.params.speed,
+        passes: m.params.passes,
+        ...(m.params.air === undefined ? {} : { air: m.params.air }),
+      })),
+    },
+  })
 }
 
 /** DF691: what is not known to be finished (in program order), and what to do about it. */

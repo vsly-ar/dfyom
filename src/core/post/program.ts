@@ -105,6 +105,8 @@ export type Block = (
       readonly kind: 'feed'
       readonly to: Vec3
       readonly feed: number
+      /** The laser's `S` (DF234 LZ4): every feed while the laser is the head, and no other. */
+      readonly power?: number
       readonly role: FeedRole
       readonly op: number
     }
@@ -124,7 +126,30 @@ export type Block = (
    * A stop the plan asks for before its operation (the skin pass, docs/modes/onion-skin.md#plan):
    * spindle off, up to the clearance height, then the program waits with `text`.
    */
-  | { readonly kind: 'pause'; readonly text: string; readonly op?: number }
+  | {
+      readonly kind: 'pause'
+      readonly text: string
+      readonly op?: number
+      /** Up to the tool-change position (`toolChangeAt`) before it waits. */
+      readonly lift?: boolean
+    }
+  /**
+   * The working head changes (DF234 LZ4, docs/architecture/grbl.md#laser-marks): output off, up to
+   * `z`, then the marker line `n` (`grbl/head-change.ts`). Between `head: 'laser'` and `'spindle'`
+   * stand only rapids, feeds with a `power` and a constant Z, comments and air.
+   */
+  | {
+      readonly kind: 'head'
+      readonly head: 'laser' | 'spindle'
+      readonly n: number
+      /** The laser's name. */
+      readonly name?: string
+      /** mm: the tip stays at or above this Z around the change and to the program's end. */
+      readonly z: number
+      readonly op?: number
+    }
+  /** The laser's air assist; only while the laser is the head. */
+  | { readonly kind: 'air'; readonly on: 'M7' | 'M8' | 'off'; readonly op?: number }
 ) & {
   /** Plan workbench PW7: the index of its pass in the export's passes (`ProgramExport.passes`). */
   readonly pass?: number

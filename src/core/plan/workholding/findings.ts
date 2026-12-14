@@ -26,6 +26,7 @@ import { HOLDER_PRESET_NAMES, resolveHolder, type Holder } from '../../library/h
 import type { Option } from '../../../shared/result'
 import type { PlanOperationInput } from '../inputs'
 import { aidName, planOpLabel } from '../labels'
+import { milledOperations } from '../aids'
 import type { LoadedPlan } from '../plan'
 import type { PlanOperationDTO, SetupDTO } from '../plan.dto'
 import { offBedSide } from './bed-bolts'
@@ -73,7 +74,7 @@ export function staticWorkholdingFindings(plan: LoadedPlan, setupId?: string): P
       h.prisms.length > 0 &&
       plan.machine.mapOr(false, (m) => m.holder.isNone()) &&
       (setup.operations.length === 0 ||
-        setup.operations.some((op) => operationHolder(plan, op).isNone()))
+        milledOperations(setup).some((op) => operationHolder(plan, op).isNone()))
     )
       out.push({
         code: 'plan.holder.unknown',
@@ -535,7 +536,7 @@ export function planStickouts(
     })
     const zero = setupZero(plan, setup, port)
     const needs = setupStickouts(plan, setup, checkOperations(ready, zero), zero)
-    for (const op of setup.operations) {
+    for (const op of milledOperations(setup)) {
       // H6: an operation whose tool runs in no holder keeps DF130's number (nothing to check)
       if (operationHolder(plan, op).isNone()) continue
       const need = needs?.get(op.id)

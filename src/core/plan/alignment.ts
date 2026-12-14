@@ -35,7 +35,7 @@ import { portMemo } from '../geometry/2d/traps'
 import type { SetupDTO } from './plan.dto'
 import { setupCorner } from './setup-header'
 import { setupDirection, setupRotation } from './setups'
-import { aidOf, aidPoint, isAid } from './aids'
+import { aidOf, aidPoint, isAid, milledOperations } from './aids'
 import { setupOf } from './plan'
 
 /** Within this (mm) a point is on the up face or on the stock outline. */
@@ -68,9 +68,12 @@ export interface AlignmentPosition {
  * Whether a source is a spot witness mark (a line mark across an edge is an edge point by design,
  * S15: its notch is what the later setup sees).
  */
-const isSpotMarkSource = (plan: Pick<LoadedPlan, 'dto'>, source: AlignmentSourceDTO): boolean =>
+const isSpotMarkSource = (
+  plan: Pick<LoadedPlan, 'setups' | 'withMarks'>,
+  source: AlignmentSourceDTO,
+): boolean =>
   'aid' in source &&
-  plan.dto.setups.some((s) =>
+  setupsOf(plan).some((s) =>
     s.operations.some(
       (o) => o.id === source.aid && o.aid?.kind === 'witnessMark' && !('from' in o.aid),
     ),
@@ -85,6 +88,13 @@ export interface SetupAlignment {
   readonly zeroPoint?: string
   readonly points: readonly AlignmentPosition[]
 }
+
+/** The plan's setups with the laser's marks, also on a plan without them (`millingPlan`). */
+const setupsOf = (plan: Pick<LoadedPlan, 'setups' | 'withMarks'>) => plan.withMarks ?? plan.setups
+
+/** What the plan's setups make in order, the laser's marks with it (`LoadedPlan.operations` has none). */
+const sequence = (plan: Pick<LoadedPlan, 'setups' | 'withMarks'>) =>
+  setupsOf(plan).flatMap((s) => s.operations.filter((o) => o.tileOf === undefined))
 
 const stockSize = (plan: Pick<LoadedPlan, 'stock'>): StockSize => ({
   length: plan.stock.length.canonical,
@@ -161,7 +171,7 @@ const CAP = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
 
 /** The point's default name from its source (S1): "Top front-left corner", "Hole 2 of Drilling 3". */
 export function defaultPointName(
-  plan: Pick<LoadedPlan, 'dto'>,
+  plan: Pick<LoadedPlan, 'dto' | 'setups' | 'withMarks'>,
   source: AlignmentSourceDTO,
 ): string {
   if ('corner' in source) {
@@ -170,10 +180,14 @@ export function defaultPointName(
   }
   if ('edge' in source) return `${CAP(source.edge)} edge`
   if ('aid' in source) {
-    const aid = plan.dto.setups.flatMap((s) => s.operations).find((o) => o.id === source.aid)?.aid
+    const aid = setupsOf(plan)
+      .flatMap((s) => s.operations)
+      .find((o) => o.id === source.aid)?.aid
     return aid?.name ?? 'A removed aid'
   }
-  const op = plan.dto.setups.flatMap((s) => s.operations).find((o) => o.id === source.operation)
+  const op = setupsOf(plan)
+    .flatMap((s) => s.operations)
+    .find((o) => o.id === source.operation)
   const label = op === undefined ? 'a removed operation' : planOpLabel(plan.dto.design.part, op)
   return 'hole' in source
     ? `Hole ${source.hole + 1} of ${label}`
@@ -181,11 +195,11 @@ export function defaultPointName(
 }
 
 const kindOf = (
-  plan: Pick<LoadedPlan, 'dto' | 'stock'>,
+  plan: Pick<LoadedPlan, 'setups' | 'withMarks' | 'stock'>,
   source: AlignmentSourceDTO,
 ): AlignmentKind => {
   if ('aid' in source) {
-    for (const s of plan.dto.setups) {
+    for (const s of setupsOf(plan)) {
       const op = s.operations.find((o) => o.id === source.aid)
       if (op?.aid !== undefined) return aidPoint(plan, s, op.aid).kind
     }
@@ -219,19 +233,19 @@ function locate(plan: LoadedPlan, source: AlignmentSourceDTO, port?: Region2dPor
   }
   if ('aid' in source) {
     // S16: an aid's mark tip, line crossing or hole centre, cut in its own setup
-    const operationIndex = plan.operations.findIndex((o) => o.id === source.aid)
-    const op = plan.operations[operationIndex]
+    const operationIndex = sequence(plan).findIndex((o) => o.id === source.aid)
+    const op = sequence(plan)[operationIndex]
     const own = op === undefined ? undefined : aidOf(op)
     if (op === undefined || own === undefined) return {}
-    const p = aidPoint(plan, setupOf(plan, op.id), own)
+    const p = aidPoint(plan, setupOf({ setups: setupsOf(plan) }, op.id), own)
     return {
       part: p.part,
       operationIndex,
       ...(p.throughAxis === undefined ? {} : { throughAxis: p.throughAxis }),
     }
   }
-  const operationIndex = plan.operations.findIndex((o) => o.id === source.operation)
-  const op = plan.operations[operationIndex]
+  const operationIndex = sequence(plan).findIndex((o) => o.id === source.operation)
+  const op = sequence(plan)[operationIndex]
   if (op === undefined) return {}
   const input = geometry(plan, port)
   if (input === undefined) return { operationIndex }
@@ -274,8 +288,8 @@ function placePoints(
   const local = localStock(setupDirection(setup), stock)
   const turned = setupRotation(setup) % 180 !== 0
   const [L, W] = turned ? [local.width, local.length] : [local.length, local.width]
-  const first = plan.operations.findIndex((o) => setup.operations.some((x) => x.id === o.id))
-  const firstIndex = first < 0 ? plan.operations.length : first
+  const first = sequence(plan).findIndex((o) => setup.operations.some((x) => x.id === o.id))
+  const firstIndex = first < 0 ? sequence(plan).length : first
   return list.map((p): Placed => {
     const at = locate(plan, p.source, port)
     let point = at.part === undefined ? undefined : unapplyPlacement(frame, at.part)
@@ -386,10 +400,10 @@ export function alignmentSources(
     ...STOCK_CORNERS.map((corner) => ({ corner })),
     ...STOCK_EDGES.map((edge) => ({ edge })),
   ]
-  const first = plan.operations.findIndex((o) => setup.operations.some((x) => x.id === o.id))
+  const first = sequence(plan).findIndex((o) => setup.operations.some((x) => x.id === o.id))
   const input = geometry(plan, port)
   if (input !== undefined)
-    for (const op of plan.operations.slice(0, first < 0 ? plan.operations.length : first)) {
+    for (const op of sequence(plan).slice(0, first < 0 ? sequence(plan).length : first)) {
       const own = op.designOperationIds.flatMap((id) => input.operations.filter((g) => g.id === id))
       const holes = holeCentres({ ...input, operations: own }).length
       const vertices = own.reduce((n, g) => n + operationVertices(g).length, 0)
@@ -504,8 +518,10 @@ export function alignmentFindings(plan: LoadedPlan, port?: Region2dPort): PlanWa
           (later.alignment ?? []).flatMap((p) => ('aid' in p.source ? [p.source.aid] : [])),
         ),
     )
-    const marks = setup.operations.filter((o) => o.aid?.kind === 'witnessMark' && used.has(o.id))
-    const last = setup.operations.at(-1)
+    // (the laser's marks end their setup by themselves and need no tool change)
+    const milled = milledOperations(setup)
+    const marks = milled.filter((o) => o.aid?.kind === 'witnessMark' && used.has(o.id))
+    const last = milled.at(-1)
     const lastMark = marks.at(-1)
     if (
       lastMark !== undefined &&

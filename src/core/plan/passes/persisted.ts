@@ -21,7 +21,7 @@ import type {
   SetupDTO,
   StrategyDTO,
 } from '../plan.dto'
-import { mmLength } from '../aids'
+import { isLaserMark, lasersLast, mmLength } from '../aids'
 import { Quantity } from '../../quantity/quantity'
 import { SLOPE_LEAVE } from './slope'
 import { isCutType, SHAREABLE } from './fields'
@@ -120,14 +120,15 @@ export function operationKindOf(
  * The pass types an operation gets by default, in cutting order (proposal § Passes belong to
  * the setup, PW2's derivation): a pocket `clear` + `walls`, a profile `profile` + `walls` (an
  * owned roughing profile `clear` + `walls`), a facing `clear`, a drilling and a registration hole
- * `drill`, a chamfer `chamfer`, a Line `engrave`, a witness mark `mark`. None when its design
- * operation is missing.
+ * `drill`, a chamfer `chamfer`, a Line `engrave`, a witness mark `mark` (`laserMark` with the laser
+ * head). None when its design operation is missing.
  */
 export function defaultPassTypes(
   plan: Pick<PlanDTO, 'design'>,
   op: PlanOperationDTO,
 ): readonly PassType[] {
-  if (op.aid !== undefined) return op.aid.kind === 'witnessMark' ? ['mark'] : ['drill']
+  if (op.aid !== undefined)
+    return isLaserMark(op) ? ['laserMark'] : op.aid.kind === 'witnessMark' ? ['mark'] : ['drill']
   const d = plan.design.part.operations.find((o) => o.id === op.designOperationIds[0])
   switch (d?.kind) {
     case undefined:
@@ -200,7 +201,9 @@ export function defaultPass(op: PlanOperationDTO, type: PassType, taken: Set<str
     targets: [{ op: op.id }],
     enabled: true,
     params: {},
-    ...(op.aid !== undefined && isCutType(type) ? { feeds: { auto: true } } : {}),
+    ...(op.aid !== undefined && isCutType(type) && type !== 'laserMark'
+      ? { feeds: { auto: true } }
+      : {}),
   }
 }
 
@@ -443,6 +446,7 @@ export const TYPE_RANK: Readonly<Record<PassType, number>> = {
   slope: 3,
   // after every other pass of the setup (`orderedPasses`)
   skin: 4,
+  laserMark: 5,
 }
 
 /**
@@ -479,9 +483,20 @@ function byOperation(setup: SetupDTO): PassDTO[] {
  * or removed, and a new pass added after its operation's last (`plan.operation.update`) stays
  * with it. When that would put a pass before its own operation's cutting pass (an operation moved
  * past one of its passes), the passes are regrouped by operation, as before PW7. The skin passes
- * come after all of them, whatever their place: no part may be loose while another pass cuts.
+ * come after all of them, whatever their place: no part may be loose while another pass cuts. The
+ * laser marks come last of all: one change to the laser and back per setup (DF234 LZ4).
  */
 export function orderedPasses(setup: SetupDTO): PassDTO[] {
+  const lasers = setup.passes.filter((p) => p.type === 'laserMark')
+  if (lasers.length > 0) {
+    const others = setup.passes.filter((p) => p.type !== 'laserMark')
+    const at = new Map(setup.operations.map((o, i) => [o.id, i]))
+    const place = (p: PassDTO) => at.get(p.targets[0]?.op ?? '') ?? Number.MAX_SAFE_INTEGER
+    return [
+      ...orderedPasses({ ...setup, passes: others }),
+      ...lasers.sort((a, b) => place(a) - place(b)),
+    ]
+  }
   const skins = setup.passes.filter((p) => p.type === 'skin')
   if (skins.length > 0) {
     const others = setup.passes.filter((p) => p.type !== 'skin')
@@ -598,10 +613,12 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
   }
   // PW8: an operation that no longer takes roughing (a profile turned `on`) leaves its rough pass,
   // one without a skin pass in the design its skin pass
+  // DF234 LZ4: a mark whose head changed leaves the other head's pass and gets its own below
   for (const s of plan.setups) {
     const byId = new Map(s.operations.map((o) => [o.id, o]))
     const keep = s.passes.flatMap((p) => {
-      if (p.type !== 'rough' && p.type !== 'skin') return [p]
+      if (p.type !== 'rough' && p.type !== 'skin' && p.type !== 'mark' && p.type !== 'laserMark')
+        return [p]
       const targets = p.targets.filter((t) => {
         const o = byId.get(t.op)
         return o !== undefined && passTypesOf(plan, o).includes(p.type)
@@ -614,12 +631,22 @@ export function syncPasses(plan: PlanDTO, before?: PlanDTO): void {
   }
   const sameCut = sameCutOf(plan)
   for (const s of plan.setups) {
+    // the laser marks end their setup (docs/modes/alignment.md#laser-witness-marks)
+    const last = lasersLast(s.operations)
+    if (last !== s.operations) s.operations = last
     // PW8: a shared pass is one tool run (a target whose tool changed leaves it)
     separateUnlike(s, sameCut)
     for (const [i, o] of s.operations.entries()) {
       if (o.tileOf !== undefined) continue
       if (s.passes.some((p) => targetOf(p, o.id) !== undefined)) continue
-      const found = moved.get(o.id) ?? earlierPasses(before, o.id)
+      const found = (moved.get(o.id) ?? earlierPasses(before, o.id))?.filter(
+        (p) =>
+          (p.type !== 'mark' && p.type !== 'laserMark') || passTypesOf(plan, o).includes(p.type),
+      )
+      if (found !== undefined && found.length === 0) {
+        s.passes.push(...defaultPasses(plan, o, new Set(s.passes.map((p) => p.id))))
+        continue
+      }
       if (found !== undefined) addPasses(s, found)
       else if (!knownIn(before, o.id)) {
         let own = defaultPasses(plan, o, new Set(s.passes.map((p) => p.id)))

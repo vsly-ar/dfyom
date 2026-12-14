@@ -637,6 +637,16 @@ export const ICON_SET = {
     src: 'b22',
     parts: [{ d: 'M1.5 5.5H6M10 5.5h4.5M1.5 12.5h13' }, { d: 'M6 5.5l2 3 2-3', a: true }],
   },
+  // a beam onto an edge line (DF234 LZ4)
+  'pass-laserMark': {
+    label: 'Laser mark pass',
+    group: 'operation',
+    src: 'b22',
+    parts: [
+      { d: 'M1.5 12.5H6M10 12.5h4.5M5.5 2.5h5' },
+      { d: 'M8 5v7.5M5.5 9l1 1M10.5 9l-1 1', a: true },
+    ],
+  },
   // decorative finishes (PW14, PW15): a face with the pattern as the accent
   'pass-texture': {
     label: 'Texture',

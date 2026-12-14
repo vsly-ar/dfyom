@@ -1,7 +1,7 @@
 ---
 title: Alignment aids
 section: Plan
-aliases: alignment aid, flip alignment, alignment marks
+aliases: alignment aid, flip alignment, alignment marks, laser witness mark
 ---
 
 An alignment aid is a small cut made in the waste only so that a later setup, after the stock is flipped or moved, can find where it is.
@@ -13,6 +13,17 @@ Aids are cut in one setup and referenced as [[plan-setups#alignment-points|align
 A [[witness-mark]] is a shallow V-bit cut: a spot (one plunge) or a short line, by default across an edge so a flipped setup sees the notch on the side face. **Add witness marks** places two in the waste, as far apart as it can. They need a pointed V-bit and are cut last in their setup, so the V-bit is still in for the next setup's alignment.
 
 Typical: mark Ø 1 mm; line 6 mm, 2 mm past the edge.
+
+## Laser marks
+
+Set **Made by** to **Laser** and the machine's [[laser-head]] draws the mark instead of a V-bit: a cross for a spot, a stroke for a line. Nothing is cut, and no tool change is needed. The laser marks the surface only, so a line across an edge leaves no notch on the side face.
+
+Laser marks always come last in their setup. They are drawn at the focus height counted from the tip of the last tool, so the laser's **Offset** and **Focus below nose** and that tool's [[stickout]] must be entered. Without them the setup does not export: an empty value is never taken as 0.
+
+- **Laser preset**, or **Power** and **Speed**: how the mark is burnt. DFYOM suggests neither; test on scrap of the same material first.
+- **Take tool out first**: the program stops before the laser so you can take the tool out of the collet. Use it when **Tool in the way** says that the tool would reach the stock beside the beam. Do not zero again: the height still counts from that tool.
+
+Typical: cross 2 mm; line 6 mm, ending at the stock's edge.
 
 ## Registration holes
 

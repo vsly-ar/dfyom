@@ -23,6 +23,7 @@ import {
   type ProgramZRef,
   type SetupHeader,
 } from '../program'
+import { headChangeLine } from './head-change'
 import {
   commentLine,
   fitName,
@@ -136,8 +137,45 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
   if (!Number.isFinite(spin) || spin < 0 || spin > 3600)
     issues.push({ path: ['spinUpSeconds'], message: 'must be 0..3600 s', rule: 'range' })
   let spindleOn = false
+  // DF234 LZ4: what may stand while the laser is the head (docs/architecture/grbl.md#laser-marks)
+  let laser = false
+  let heads = 0
+  let height: number | undefined
+  const bad = (k: number, rule: string, message: string) =>
+    issues.push({ path: ['blocks', k], message, rule })
   p.blocks.forEach((b, k) => {
     const at = ['blocks', k]
+    if (b.kind === 'head') {
+      num([...at, 'z'], b.z)
+      heads++
+      if (b.n !== heads) bad(k, 'headNumber', `head change ${heads} is numbered ${b.n}`)
+      if ((b.head === 'laser') === laser) bad(k, 'headOrder', `the ${b.head} is the head already`)
+      if (p.airPass !== undefined) bad(k, 'airPassHead', 'a head change in an air pass')
+      laser = b.head === 'laser'
+      spindleOn = false
+      height = undefined
+      return
+    }
+    if (b.kind === 'air' && !laser) bad(k, 'laserAir', 'air assist without the laser')
+    if (laser) {
+      if (b.kind === 'feed') {
+        num([...at, 'feed'], b.feed, perMm, 1)
+        b.to.forEach((v, a) => num([...at, 'to', a], v))
+        if (b.power === undefined) bad(k, 'laserPower', 'a feed move without a laser power')
+        else num([...at, 'power'], b.power, 1, 0)
+        // the beam would burn one spot while Z moves
+        if (height === undefined || formatNumber(height, 4) !== formatNumber(b.to[2], 4))
+          bad(k, 'laserZ', 'a feed move with the laser on must keep its Z')
+        height = b.to[2]
+        return
+      }
+      if (b.kind === 'rapid') height = b.to[2]
+      else if (b.kind !== 'comment' && b.kind !== 'air') {
+        bad(k, 'laserBlock', `a ${b.kind} block while the laser is the head`)
+        return
+      }
+    } else if (b.kind === 'feed' && b.power !== undefined)
+      bad(k, 'laserPower', 'a laser power while the spindle is the head')
     if (b.kind === 'rapid' || b.kind === 'feed' || b.kind === 'arc')
       b.to.forEach((v, a) => num([...at, 'to', a], v))
     // DF225 P1: a drill cycle's values; its expanded moves lie between them
@@ -174,6 +212,8 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
       spindleOn = false
     }
   })
+  if (laser)
+    issues.push({ path: ['blocks'], message: 'the program ends on the laser', rule: 'headOrder' })
   return issues
 }
 
@@ -199,6 +239,12 @@ class Writer {
    * written shifted by −level, so Z0 is on the run's reference surface.
    */
   private level = 0
+  /** The spindle was started and not stopped since: a manual one still needs its stop. */
+  private turning = false
+  /** DF234 LZ4: the laser's last written `S` while it is the head; undefined: the spindle is. */
+  private power: string | undefined
+  /** The Z a head change asked to keep (mm): the post's own moves never go below it again. */
+  private keepZ = -Infinity
   private readonly issues: Issue[] = []
   /** Line map (DF225 R2): the block each line is written for (−1: the post's own) and its role. */
   private readonly blockOf: number[] = []
@@ -467,7 +513,12 @@ class Writer {
   private footer(): void {
     this.clearance(false)
     this.out('M5')
-    if (this.p.spindleControl === 'manual' && this.p.airPass === undefined) {
+    // (stopped by hand already before a laser stretch)
+    if (
+      this.p.spindleControl === 'manual' &&
+      this.p.airPass === undefined &&
+      this.keepZ === -Infinity
+    ) {
       this.pause('Stop the spindle')
     }
     this.out('M30')
@@ -482,11 +533,15 @@ class Writer {
       case 'spindle':
         return this.spindle(b.rpm)
       case 'pause':
-        return this.plannedPause(b.text)
+        return this.plannedPause(b.text, b.lift === true)
+      case 'head':
+        return this.headChange(b)
+      case 'air':
+        return this.out(b.on === 'off' ? 'M9' : b.on)
       case 'rapid':
         return this.move('G0', b.to, b.role)
       case 'feed':
-        return this.move('G1', b.to, b.role, b.feed)
+        return this.move('G1', b.to, b.role, b.feed, b.power)
       case 'arc':
         return this.arc(b, k)
       case 'drill':
@@ -574,12 +629,9 @@ class Writer {
     this.level = zRef?.level ?? 0
     // The user jogged and re-zeroed Z while paused: forget the position and modal motion/feed,
     // and go back to clearance in the new WCS before the spindle starts.
-    this.text.fill(undefined)
-    this.pos.fill(undefined)
-    this.motion = undefined
-    this.feed = undefined
-    // ... and may have left other modes (MDI in G91, another WCS): state them again.
-    this.modes()
+    // (or left other modes: MDI in G91, another WCS): `restate`.
+    this.turning = false
+    this.restate()
     this.clearance()
   }
 
@@ -628,17 +680,51 @@ class Writer {
    * changed modes meanwhile, so everything modal is stated again, as after a tool change; Z stays
    * zeroed as it was.
    */
-  private plannedPause(text: string): void {
+  private plannedPause(text: string, lift = false): void {
     this.out('M5')
     this.clearance(false)
+    if (lift) this.toolChangeLift()
     const manual = this.p.spindleControl === 'manual' && this.p.airPass === undefined
     this.pause(manual ? `Stop the spindle. ${text}` : text)
+    this.turning = false
+    this.restate()
+    this.clearance()
+  }
+
+  /** After a stop: nothing modal and no position is taken for granted. */
+  private restate(): void {
     this.text.fill(undefined)
     this.pos.fill(undefined)
     this.motion = undefined
     this.feed = undefined
     this.modes()
+  }
+
+  /**
+   * DF234 LZ4 (docs/architecture/grbl.md#laser-marks): output off, up to the height the block
+   * keeps, the marker, at which the sender switches GRBL's laser mode (never a `$` line here).
+   * Then everything modal again, Z before X and Y, and for the laser `M4 S0`: power comes only
+   * with a feed move's own `S`.
+   */
+  private headChange(b: Extract<Block, { kind: 'head' }>): void {
+    const block = this.at
+    this.at = -1
+    this.out('M5')
+    this.power = undefined
+    this.keepZ = Math.max(this.keepZ, b.z)
+    this.clearance(false)
+    if (b.head === 'laser' && this.turning && this.p.spindleControl === 'manual')
+      this.pause('Stop the spindle')
+    this.turning = false
+    this.at = block
+    this.out(
+      headChangeLine({ n: b.n, to: b.head, ...(b.name === undefined ? {} : { name: b.name }) }),
+    )
+    this.restate()
     this.clearance()
+    if (b.head !== 'laser') return
+    this.out('M4 S0')
+    this.power = '0'
   }
 
   private spindle(rpm: number | 'off'): void {
@@ -647,6 +733,7 @@ class Writer {
       return
     }
     const s = formatNumber(rpm, 0)
+    this.turning = true
     this.out(`M3 S${s}`)
     if (this.p.spindleControl === 'manual') {
       this.pause(`Set spindle to ${s} rpm`)
@@ -663,12 +750,12 @@ class Writer {
    * new WCS) writes it always; otherwise (before a tool change, footer) only when Z differs.
    */
   private clearance(force = true): void {
-    const z = this.p.clearanceZ
+    const z = Math.max(this.p.clearanceZ, this.keepZ)
     this.emit('G0', [this.pos[0], this.pos[1], z], [false, false, force], [], 'retract')
   }
 
-  private move(code: 'G0' | 'G1', to: Vec3, role: MoveRole, feed?: number): void {
-    this.emit(code, to, [false, false, false], [], role, feed)
+  private move(code: 'G0' | 'G1', to: Vec3, role: MoveRole, feed?: number, power?: number): void {
+    this.emit(code, to, [false, false, false], [], role, feed, power)
   }
 
   private arc(b: Extract<Block, { kind: 'arc' }>, k: number): void {
@@ -778,7 +865,8 @@ class Writer {
   /**
    * Writes a motion line: the motion code if it changed, the axis words that changed (or are
    * forced), `ij`, and F if it changed. Drops the line when no axis word is left (F stays
-   * pending, as it is compared with the last written F).
+   * pending, as it is compared with the last written F). While the laser is the head (DF234 LZ4)
+   * a feed writes its power and a rapid `S0`, each when it changed.
    */
   private emit(
     code: Motion,
@@ -787,6 +875,7 @@ class Writer {
     ij: readonly string[],
     role: MoveRole,
     feed?: number,
+    power?: number,
   ): void {
     const words: string[] = []
     const next = [...this.text]
@@ -802,7 +891,11 @@ class Writer {
       const f = feed === undefined ? undefined : formatNumber(feed * this.units.perMm, 1)
       const fw = f === undefined || f === this.feed ? [] : [`F${f}`]
       const head = code === this.motion ? [] : [code]
-      this.out([...head, ...words, ...ij, ...fw].join(' '), role)
+      const s =
+        this.power === undefined ? undefined : formatNumber(code === 'G0' ? 0 : (power ?? 0), 0)
+      const sw = s === this.power ? [] : [`S${s}`]
+      if (s !== undefined) this.power = s
+      this.out([...head, ...words, ...ij, ...fw, ...sw].join(' '), role)
       this.motion = code
       if (f !== undefined) this.feed = f
     }

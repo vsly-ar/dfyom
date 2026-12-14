@@ -1204,6 +1204,17 @@ export const planMessages = {
     onAxis: 'on the flip axis',
     offAxis: (d: string) => `${d} off the flip axis`,
     remove: 'Remove aid',
+    // DF234 LZ4: which head makes the mark
+    head: 'Made by',
+    heads: { spindle: 'V-bit', laser: 'Laser' },
+    headHint:
+      'The laser draws the mark after the setup’s last cut, at the machine’s measured offset and focus.',
+    crossSize: 'Cross size',
+    crossHint: 'Both strokes of the cross, 2 mm unless set.',
+    toolOut: 'Take tool out first',
+    toolOutHint:
+      'The program stops before the laser so the tool can come out: for a tool that would reach the stock or a clamp beside the beam. Z0 stays as it was.',
+    takeToolOut: 'Take tool out',
   },
   inspector: {
     plan: 'Plan',
@@ -1575,6 +1586,12 @@ export const planMessages = {
         hub: 'Hub radius',
         spot: 'Spot Ø',
         ramp: 'Ramp length',
+        // DF234 LZ4
+        laserPreset: 'Laser preset',
+        power: 'Power, %',
+        speed: 'Speed',
+        passes: 'Passes',
+        zStepPerPass: 'Focus step',
       } satisfies Record<StrategyKey, string>,
       choices: {
         direction: { climb: 'Climb', conventional: 'Conventional' },
@@ -1851,6 +1868,32 @@ export const planMessages = {
           unset: '3 × the flute’s width',
           more: PLAN_ARTICLES.decorFlute,
         },
+        // DF234 LZ4: a laser mark's
+        laserPreset: {
+          what: 'A preset of the machine’s laser: its power, speed, passes and focus step.',
+          unset: 'the values below',
+          more: PLAN_ARTICLES.laserMark,
+        },
+        power: {
+          what: 'Share of the laser’s full power while it marks. A value here wins over the preset.',
+          typical: '20–100 % · test on scrap first',
+          more: PLAN_ARTICLES.laserMark,
+        },
+        speed: {
+          what: 'Feed along the mark. Slower burns deeper and darker.',
+          typical: '300–1500 mm/min · test on scrap first',
+          more: PLAN_ARTICLES.laserMark,
+        },
+        passes: {
+          what: 'How often the laser runs over the mark.',
+          typical: 'one run',
+          more: PLAN_ARTICLES.laserMark,
+        },
+        zStepPerPass: {
+          what: 'How far the focus goes down before each further pass.',
+          typical: '0 mm for a mark',
+          more: PLAN_ARTICLES.laserMark,
+        },
         cutDepth: {
           what: 'From the stock face to the bottom of the through cut: the material plus the breakthrough.',
           typical: 'The material + 0.5 mm',
@@ -1943,7 +1986,9 @@ export const planMessages = {
       flute: 'Fluting',
       slope: 'Slope finish',
       skin: 'Skin pass',
+      laserMark: 'Laser mark',
     },
+    laserNoPreset: 'No preset',
     /** EB7: a fillet group's `chamfer` pass (proposal-edge-finishes.md § Plan passes). */
     filletPass: 'Fillet',
     filletPassTip:
@@ -1972,6 +2017,8 @@ export const planMessages = {
       flute: 'Cuts parallel grooves with ramped ends.',
       slope: 'Finishes a sloped floor in rows across or along the slope.',
       skin: 'Cuts the thin skin that holds the parts, last in the setup. The parts come loose: hold them with tape, vacuum or a push block. Switched off, the skin stays and you free the parts by hand.',
+      laserMark:
+        'Draws the mark with the machine’s laser, after everything the spindle cuts in the setup.',
     } satisfies Record<PassType, string>,
     /** PW16: the pass (i)'s accessible name. */
     aboutPass: (pass: string) => `About the ${pass} pass`,
@@ -2638,6 +2685,28 @@ export const FINDING_TITLES: Readonly<
       noBase: 'No spoilboard',
       offAxis: 'Off the flip axis',
       onlyAids: 'Only aids left',
+    },
+  },
+  'plan.laser': {
+    default: 'Laser mark',
+    rules: {
+      untargeted: 'Mark without a pass',
+      noHead: 'No laser head',
+      tiled: 'No laser on tiles',
+      tilted: 'No laser on a tilted setup',
+      offStock: 'Mark beside the stock',
+      unmeasured: 'Laser not measured',
+      unknownPreset: 'Laser preset gone',
+      noParams: 'Power and speed not set',
+      laserRange: 'Power out of range',
+      laserSpeed: 'Speed not set',
+      noZero: 'No cut before the marks',
+      stickoutUnknown: 'Stickout not set',
+      toolInTheWay: 'Tool in the way',
+      headInTheWay: 'Head too low',
+      clampInTheWay: 'Workholding in the way',
+      uneven: 'Mark over a step',
+      nozzleUnchecked: 'Module not checked',
     },
   },
   'plan.tiling': {

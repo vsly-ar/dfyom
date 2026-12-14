@@ -9,6 +9,7 @@
 // docs/modes/run-layout.md#311-implementation-notes
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
+import { isLaserMark } from '../../../../../core/plan/aids'
 import { isDecorType } from '../../../../../core/plan/passes/model'
 import { flatOperation, operationPasses } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
@@ -271,7 +272,10 @@ export function PlanDock({
     severityOf(
       findings.filter((f) => f.field !== undefined && dockTabOfField(f.field, FEED_FIELDS) === id),
     )
-  const tabs: DockTab[] = PLAN_DOCK_TABS.map((spec) => ({
+  // a laser mark has no tool: no feeds, no cutting presets
+  const laser = isLaserMark(op)
+  const specs = PLAN_DOCK_TABS.filter((spec) => !laser || spec.id === 'passes')
+  const tabs: DockTab[] = specs.map((spec) => ({
     ...spec,
     label: w.tabs[spec.id],
     severity: severity(spec.id),

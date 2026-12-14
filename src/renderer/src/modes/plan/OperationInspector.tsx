@@ -8,6 +8,7 @@
 // Docs: docs/conventions/ui.md#plan-mode-task-37, docs/conventions/inspector-layout.md#per-inspector-target-layout,
 // docs/plans/proposal-plan-workbench.md#inspector-versus-dock
 import { useEffect, useRef } from 'react'
+import { isLaserMark } from '../../../../core/plan/aids'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import { flatOperation } from '../../../../core/plan/passes/persisted'
@@ -123,6 +124,15 @@ export function OperationInspector({
           ...item,
           fix: { label: t.unlock, onApply: () => update({ locks: { [field]: false } }) },
         }
+      // DF234 LZ4: the tool comes out before the laser marks
+      if (w.code === 'plan.laser' && w.rule === 'toolInTheWay' && !readOnly)
+        return {
+          ...item,
+          fix: {
+            label: planMessages.aid.takeToolOut,
+            onApply: () => void send('plan.aid.set', { aid: { toolOut: true } }),
+          },
+        }
       const fix =
         readOnly || apply === undefined
           ? undefined
@@ -165,6 +175,8 @@ export function OperationInspector({
       }
     })
 
+  // a laser mark has no tool (DF234 LZ4)
+  const laser = isLaserMark(op)
   const hasDesign = op.aid === undefined && op.designOperationIds.length > 0
 
   return (
@@ -208,25 +220,27 @@ export function OperationInspector({
           />
         )}
 
-        <ToolGroup
-          plan={plan}
-          op={flat}
-          view={view}
-          units={units}
-          readOnly={readOnly}
-          findings={findings}
-          suggestions={suggestions}
-          designToolChanged={designToolChanged}
-          onAssign={(id) => void send('plan.tool.assign', { toolLibraryItemId: id })}
-          onAdded={async (id) => {
-            const r = await call('plan.tool.assign', {
-              planId: plan.id,
-              planOperationId: op.id,
-              toolLibraryItemId: id,
-            })
-            return r.ok ? undefined : r.error
-          }}
-        />
+        {laser ? null : (
+          <ToolGroup
+            plan={plan}
+            op={flat}
+            view={view}
+            units={units}
+            readOnly={readOnly}
+            findings={findings}
+            suggestions={suggestions}
+            designToolChanged={designToolChanged}
+            onAssign={(id) => void send('plan.tool.assign', { toolLibraryItemId: id })}
+            onAdded={async (id) => {
+              const r = await call('plan.tool.assign', {
+                planId: plan.id,
+                planOperationId: op.id,
+                toolLibraryItemId: id,
+              })
+              return r.ok ? undefined : r.error
+            }}
+          />
+        )}
 
         {current !== null ? (
           <ToolSetupGroup

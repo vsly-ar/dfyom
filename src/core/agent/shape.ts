@@ -9,6 +9,7 @@
 import type { z } from 'zod'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
 import { Warnings } from '../design/commands'
+import type { AidDTO } from '../plan/alignment.dto'
 import { cutIds } from '../plan/cut'
 import { planOperationLabel, withoutOperationName } from '../plan/labels'
 import type { PassDTO, PlanDTO } from '../plan/plan.dto'
@@ -401,6 +402,8 @@ export class ResultShaper {
       operations: ((s['operations'] as Obj[]) ?? []).map((o) => ({
         id: o['id'] as string,
         tool: typeof o['tool'] === 'string' ? o['tool'] : undefined,
+        // a laser mark is no tool run (tool-runs.ts)
+        ...(isObj(o['aid']) ? { source: 'aid' as const, aid: o['aid'] as unknown as AidDTO } : {}),
       })),
       // PW7: the pass order is the machining order (the tool changes count its sections)
       ...(Array.isArray(s['passes']) ? { passes: s['passes'] as unknown as PassDTO[] } : {}),

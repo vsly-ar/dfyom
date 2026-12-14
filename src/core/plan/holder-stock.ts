@@ -36,7 +36,7 @@ import { fromWcs, setupWcs } from '../toolpath/wcs'
 import type { TiltGeometry } from '../geometry/plane'
 import { groundTopOver, tiltGround, type TiltTruth } from '../toolpath/tilt'
 import { tiltTruth } from './tilt-truth'
-import { stockSizeOf } from './aids'
+import { milledOperations, stockSizeOf } from './aids'
 import { chuckAtLeastText, usableStickout, type PlanWarning } from './checks'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { PlanOperationInput } from './inputs'
@@ -317,7 +317,7 @@ export function currentSetupHolder(
   port?: Region2dPort,
 ): HolderStockResult | undefined {
   const own = inputs.filter((i) => i.setup.id === setup.id)
-  if (own.length === 0 || own.length !== setup.operations.length) return undefined
+  if (own.length === 0 || own.length !== milledOperations(setup).length) return undefined
   // nothing to check: no operation has a nut or a wider shank
   if (own.every((i) => operationEnvelope(i).length === 0)) return undefined
   const direction = own[0]!.setup.direction

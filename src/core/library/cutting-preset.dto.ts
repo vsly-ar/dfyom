@@ -13,11 +13,12 @@ import { RigiditySchema } from './machine.dto'
 import { PRESET_NAME_MAX, TOOL_TYPES } from './tool.dto'
 
 /**
- * The pass types a preset can be for: every type with feeds (a witness mark has none); since PW15
+ * The pass types a preset can be for: every type with feeds (a witness mark has none, a laser mark
+ * takes its laser's own presets); since PW15
  * the decorative ones too (their own tool's feeds and their params, fluting's built-ins).
  */
 export const PRESET_PASS_TYPES = PASS_TYPES.filter(
-  (t): t is Exclude<PassType, 'mark'> => t !== 'mark',
+  (t): t is Exclude<PassType, 'mark' | 'laserMark'> => t !== 'mark' && t !== 'laserMark',
 )
 export type PresetPassType = (typeof PRESET_PASS_TYPES)[number]
 

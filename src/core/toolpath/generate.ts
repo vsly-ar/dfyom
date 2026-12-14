@@ -40,6 +40,7 @@ import { resolveSetupFrame } from './setup-frame'
 import { simulateTilt } from './simulate'
 import { toolpathTool } from './inputs'
 import type { ProjectDoc } from '../project/document'
+import { laserError, laserMarks } from '../plan/laser-marks'
 import { loadPlan } from '../plan/plan'
 import { asCutStamps, type AsCutStamp } from '../plan/in-process-stock'
 import { truthBeforeInput, type UpstreamEntry } from '../plan/truth-before'
@@ -509,6 +510,22 @@ export async function ensureToolpath(
   return Ok({ toolpath, status: 'generated' })
 }
 
+/** The laser marks among `ids` (all by default) as outcomes: there, or failed with their errors. */
+function laserOutcomes(
+  doc: ProjectDoc,
+  planId: string,
+  ids: readonly string[] | undefined,
+  port: Region2dPort | undefined,
+): AppResult<OperationOutcome[]> {
+  return loadPlan(doc, planId, 'plan.toolpath.generate').map((plan) =>
+    [...laserMarks(plan, port)].flatMap(([id, m]): OperationOutcome[] => {
+      if (ids !== undefined && !ids.includes(id)) return []
+      if (m.mark.isSome()) return [{ planOperationId: id, status: 'cached' }]
+      return [failed(id, laserError(m))]
+    }),
+  )
+}
+
 export const toolpathGenerateJob = defineCommand({
   kind: 'job',
   name: 'plan.toolpath.generate',
@@ -550,6 +567,9 @@ export const toolpathGenerateJob = defineCommand({
     )
     if (inputs.isErr()) return inputs
     const all = inputs.unwrap()
+    // DF234 LZ4: the laser marks asked for; nothing to compute, their errors are their own
+    const laser = laserOutcomes(doc, args.planId, args.planOperationIds, ctx.services.region2d)
+    if (laser.isErr()) return laser
     const upstream = planUpstream(doc, args.planId, ctx.services.region2d)
     const total = all.length
     const operations: OperationOutcome[] = skipped.map((s) => ({
@@ -604,6 +624,8 @@ export const toolpathGenerateJob = defineCommand({
       completed.push(id)
     }
     ctx.progress({ done: total, total })
+    const known = new Set(operations.map((o) => o.planOperationId))
+    operations.push(...laser.unwrap().filter((o) => !known.has(o.planOperationId)))
     return Ok({ operations })
   },
 })
@@ -651,6 +673,20 @@ export const toolpathGet = defineQuery({
           },
         ],
         where,
+      })
+    // DF234 LZ4: a laser mark's moves are derived, never stale; null with an error finding
+    const laser = loadPlan(doc, args.planId, where).map((p) =>
+      laserMarks(p, ctx.services.region2d).get(args.planOperationId),
+    )
+    if (laser.isErr()) return laser
+    const marked = laser.unwrap()
+    if (marked !== undefined)
+      return Ok({
+        toolpath: marked.mark.mapOr<Toolpath | null>(null, (m) => m.toolpath),
+        stale: marked.mark.isNone(),
+        pendingApply: planPendingApply(plan, ctx.apply?.pending() ?? []),
+        overreach: marked.mark.isNone() ? null : { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+        rest: null,
       })
     // inputs with error findings have no current toolpath: fall back to the last one
     const inputs = planOperationInputs(

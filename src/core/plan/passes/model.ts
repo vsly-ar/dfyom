@@ -36,6 +36,9 @@ export const PASS_TYPES = [
   'slope',
   // the skins of onion-skinned profiles, last in their setup (docs/modes/onion-skin.md#plan)
   'skin',
+  // DF234 LZ4: a witness mark by the laser head, after everything the spindle cuts in the setup
+  // (docs/modes/alignment.md#laser-witness-marks)
+  'laserMark',
 ] as const
 export type PassType = (typeof PASS_TYPES)[number]
 
@@ -114,6 +117,11 @@ export type ChamferParams = Resolved<'chamfer'>
 export type EngraveParams = Resolved<'line'>
 /** A witness mark has no params (alignment aid, S14). */
 export type MarkParams = { readonly kind: 'mark' }
+/**
+ * A laser mark's params are resolved in its own lane (`laserMark`, plan/laser-marks.ts), never by
+ * a toolpath generator: it has no tool.
+ */
+export type LaserMarkParams = { readonly kind: 'laserMark' }
 /** PW14: a decorative pass's resolved params (its seed included). */
 export type DecorParams = DecorStrategy
 
@@ -153,6 +161,7 @@ export type DerivedPass =
   | PassOf<'flute', DecorParams>
   | PassOf<'slope', DecorParams>
   | PassOf<'skin', SkinParams>
+  | PassOf<'laserMark', LaserMarkParams>
 
 export type PassOfType<T extends PassType> = Extract<DerivedPass, { type: T }>
 

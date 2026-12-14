@@ -76,12 +76,59 @@ An aid is a plan operation cut only so a later setup can align: `{ id, source: '
 | `witnessMark` line | `from`, `to` `[u, v]` (a short line, default 6 mm, across an edge and 2 mm past it), `markDiameter` (1 mm: the groove width)        | One straight cut at depth `d`; across an edge it leaves a V notch on the side face that a flipped or turned setup sees                                         | As the spot                                                          |
 | `registrationHole` | `center` `[u, v]`, `diameter` (from a dowel size: dowel + 0.2 mm, e.g. 6.2 mm for a 6 mm dowel), `spoilboardDepth` (10 mm, ≤ 15 mm) | Through the stock plus `spoilboardDepth`: today's drilling (peck) with a drill of that Ø, or a helical bore with an end mill                                   | Drill or flat end mill, resolved as any drilling's tool              |
 
-- **Laser witness marks (accepted, DF234 LZ4, not built):** a `witnessMark` with `head: 'laser'` is drawn by the machine's [laser head](../architecture/library.md#laser-head), without a tool change: a cross (spot, default 2 mm) or the aid's line, on the surface only. A line across an edge then leaves **no notch on the side face**, so a flipped setup cannot see it ([proposal-laser.md § 4](../plans/proposal-laser.md#4-plan)).
+- **Laser witness marks (DF234 LZ4):** a `witnessMark` with `head: 'laser'` is drawn by the machine's laser head instead of a V-bit: [below](#laser-witness-marks).
 - **Waste only:** an aid whose footprint (mark Ø, hole Ø) touches the part's removal-free volume is the warning `plan.aid`, rule `inPart` ("Registration hole 2 cuts the part"); a line across an edge the design chamfers anyway is allowed.
 - **Into the supporting material** (proposal A6): a registration hole needs a sacrificial `base` in its setup ([workholding.md](workholding.md#model)): a fixture plate → the existing error `plan.workholding.breakthrough`; no base item → warning `plan.aid`, rule `noBase` ("Add a spoilboard to Top: Registration hole 1 goes 10 mm into the table", params `{ setupId, depth, setup, aid }`). Until workholding (v0.4 follow-up W1) is merged, `noBase` is the only check.
 - **Placement helpers** (UI and agents, proposal A4): "Add witness marks" places two line marks across the edges the two setups share, in the waste, as far apart as possible; "Add registration holes" places two holes in the waste: for a later setup that flips the stock, on the **flip axis**, one near each end (S25, Q106); otherwise near opposite corners (S17). Three or an asymmetric pair would make a wrong flip impossible (not built). Each also adds the matching alignment points to the next setup.
 - **Tool and feeds** (DF222): a new aid (`plan.aid.set` add or `place`, the UI's fields and "Add witness marks" / "Add registration holes") gets its tool by the plan's tool resolution (a pointed V-bit for a mark, a drill or end mill for a hole; none in the library: no tool and the error `pointedVBit`) and is created in **auto mode** (`auto: true`), as tiling's overlap aids are ([tiling.md § Overlap aids](tiling.md#overlap-aids-t4), DF192): its feeds come from the calculator at the aid's own cut, not from the tool's preset (a V-bit's is set for its usual chamfers and runs a thick chip on a Ø 1 mm spot). Without calculator data for the tool the preset applies; choosing a preset or entering feeds works as on any operation.
 - **Order:** an aid runs in a setup **before** every setup whose points reference it (else `notYetCut` on the point). Inside its setup the default order puts registration holes right after facing (before the part is cut free) and witness marks last ([V-bit sequencing](#v-bit-sequencing)).
+
+## Laser witness marks
+
+Built with DF234 LZ4 ([proposal-laser.md § 4](../plans/proposal-laser.md#4-plan)). Code: `src/core/plan/laser-marks.ts`; the program: [grbl.md § Laser marks](../architecture/grbl.md#laser-marks); the run: [run-laser.md](run-laser.md).
+
+- **The aid:** `plan.aid.set { aid: { head: 'laser' } }` on a witness mark, `head: 'spindle'` back to the V-bit. A spot is a cross, `markDiameter` its size (default 2 mm); a line is one stroke. It has no `markDepth`, no tool and no tool feeds (`plan.tool.assign`: `plan.aid`, rule `laserMark`). Registration holes stay the spindle's.
+- **On the stock only:** strokes end at the stock's outline. The beam never fires beside the stock, so a line across an edge leaves **no notch on the side face** and a flipped setup cannot see it from there. A mark wholly beside the stock is the error `offStock`.
+- **Its pass:** `laserMark`, one per mark, always there and never shared. `head` is not stored on a pass: the type says it. Params: `laserPreset` (a name of the machine's presets), `power` (1–100 %), `speed`, `passes` (default 1), `zStepPerPass` (default 0). A value entered on the pass wins over the preset's. Without a preset, `power` and `speed` must be entered: DFYOM makes up neither.
+- **Order:** laser marks are always the last operations of their setup, after every milled one, whatever is moved or added. So a setup switches the head once.
+- **Apart from the milling:** a laser mark is in `setup.operations` but not in `LoadedPlan.operations`: no tool run, stock, time claim, cut state or milled toolpath depends on it. A mark that cannot run never blocks the milling toolpaths; it blocks the **export of its setup**, as silently leaving it out would lose the next setup's alignment.
+
+**Positions.** The program drives the spindle axis and the tip of the tool that took Z0, the setup's last milled tool (the **carried tool**). For a mark on a surface at Z `zs` (the up face, or what the setup's facings and pockets left there):
+
+- spindle X, Y = mark − `offset`
+- program Z at the focus = `zs + focusBelowNose − stickout`; each further pass `zStepPerPass` lower
+- travel between marks: the setup's clearance height, raised by how far the nozzle hangs below the tip. With `focusDistance` not entered the nozzle is taken to reach the focus itself.
+
+### Laser mark checks
+
+Findings `plan.laser`. Errors leave the mark without a toolpath and refuse the export (`plan.check`).
+
+| Rule                                            | When                                                                                                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `noHead`                                        | The plan's machine has no laser                                                                                                          |
+| `unmeasured`                                    | The laser's `offset` or `focusBelowNose` is not entered. **Never taken as 0**; an entered 0 is a value                                   |
+| `stickoutUnknown`                               | Neither the plan nor the library says the carried tool's stickout: the focus height counts from its tip. Not taken from the flute length |
+| `noZero`                                        | The setup cuts nothing before its marks, so no tool has taken Z0                                                                         |
+| `noParams`, `unknownPreset`                     | No power or speed; a preset name the laser does not have                                                                                 |
+| `laserRange`, `laserSpeed`                      | `S` outside the laser's `minS..maxS`; a speed of 0                                                                                       |
+| `offStock`, `tiled`, `tilted`                   | Beside the stock; a tiled or a tilted setup ([DF790](../plans/hardening.md#intake-user-feedback-goes-here)): use a V-bit there           |
+| `toolInTheWay`, `headInTheWay`, `clampInTheWay` | [The way checks](#the-way-checks)                                                                                                        |
+| `uneven` (warning)                              | The mark crosses a step of more than 0.05 mm: in focus on the upper surface only                                                         |
+| `nozzleUnchecked` (warning)                     | Workholding in the setup and no `focusDistance`: the module is not checked against it                                                    |
+
+Reach and Z travel use the findings of the milled toolpaths (`outsideReach`, `zHeadroom`, `zReach`), for the spindle beside the mark.
+
+Stricter than [§ 4.2](../plans/proposal-laser.md#42-main-tool-not-in-the-way), which warned about an unmeasured laser and fell back to the minimum stickout: both would burn a mark in a place, or at a height, that nobody measured.
+
+### The way checks
+
+While the laser is at its lowest focus, with 2 mm kept:
+
+- **Tool** (carried tool, its widest radius) above the stock, or above the base where it hangs beside the stock: `toolInTheWay`, with the longest stickout that clears. Fix **Take tool out** (`toolOut: true`): the program stops before the marks, at the tool-change position. Z0 is not touched, so the focus height stays right. One mark that asks takes the tool out for all marks of the setup.
+- **Nose** (Ø 60 mm) and **module** (40 × 40 mm, at `focusDistance` above the focus) above the stock or base: `headInTheWay`.
+- All three above each [workholding](workholding.md#obstacles) item under their way: `clampInTheWay`.
+
+The Ø 60 mm and 40 mm are assumptions: the library has no size of the spindle body or the module ([DF791](../plans/hardening.md#intake-user-feedback-goes-here)).
 
 ## V-bit sequencing
 

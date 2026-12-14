@@ -152,7 +152,7 @@ describe('own icon set (B22)', () => {
     const page = readFileSync(`${process.cwd()}/docs/conventions/ui-design-system.html`, 'utf8')
     const block = page.slice(page.indexOf('/* icons:begin'), page.indexOf('/* icons:end */'))
     const shown = ICON_NAMES.filter((n) => !('reserved' in ICON_SET[n]))
-    expect([...block.matchAll(/^ {2}'([a-z-]+)': \[/gm)].map((m) => m[1])).toEqual(shown)
+    expect([...block.matchAll(/^ {2}'([a-zA-Z-]+)': \[/gm)].map((m) => m[1])).toEqual(shown)
     for (const name of shown) {
       const parts = ICON_SET[name].parts as readonly IconPart[]
       for (const p of parts) {

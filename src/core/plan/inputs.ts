@@ -44,6 +44,7 @@ import type { TiltGeometry } from '../geometry/plane'
 import type { TiltTruth } from '../toolpath/tilt'
 import type { SlopeTruth } from '../toolpath/slope-truth'
 import { setupTilt } from './setup-frame'
+import { isLaserMark } from './aids'
 import { loadPlan, setupOf, type LoadedPlan } from './plan'
 import {
   planMaterialBands,
@@ -417,8 +418,13 @@ export function planOperationInputs(
       if (o.tileOf !== undefined && asked(o.id))
         copies.set(o.tileOf, [...(copies.get(o.tileOf) ?? []), { op: o, setup: s }])
   const wanted = (id: string) => asked(id) || copies.has(id)
+  // DF234 LZ4: a laser mark has no inputs, and its errors stop the export, never a milled toolpath
+  const lasers = new Set(
+    plan.setups.flatMap((s) => s.operations.filter(isLaserMark).map((o) => o.id)),
+  )
   const errors = planFindings(plan, undefined, port).filter(
-    (f) => f.severity === 'error' && refuses(plan, f, wanted),
+    (f) =>
+      f.severity === 'error' && !lasers.has(f.planOperationId ?? '') && refuses(plan, f, wanted),
   )
   if (errors.length > 0) return findingsError(plan, errors, where)
   // another tile's copy of an operation says nothing about the cut in this one's tile

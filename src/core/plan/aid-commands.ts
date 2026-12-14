@@ -6,6 +6,7 @@
  */
 import { z } from 'zod'
 import { Err, fail, Ok, type AppResult } from '../../shared/result'
+import type { CommandContext } from '../commands/context'
 import { defineCommand } from '../commands/define'
 import { fieldContext } from '../design/operation'
 import { Tool } from '../library/tool'
@@ -14,6 +15,7 @@ import { Quantity } from '../quantity/quantity'
 import {
   flipPartner,
   isAid,
+  isLaserMark,
   markDiameterAt,
   nextAidName,
   pointedVBitAngle,
@@ -33,6 +35,7 @@ import {
 } from './alignment.dto'
 import { resolveAndAssign } from './build'
 import { evaluateOperation } from './evaluate'
+import { laserFindings } from './laser-marks'
 import { loadPlanDTO, type LoadedPlan } from './plan'
 import {
   PlanIdSchema,
@@ -113,6 +116,11 @@ const AidArgSchema = z
     diameter: Src.optional().describe('Hole Ø; default 6.2 mm (6 mm dowel)'),
     markDiameter: Src.optional().describe('Mark Ø at face; default 1 mm'),
     markDepth: Src.optional().describe("Or mark's depth (sets markDiameter by V-bit angle)"),
+    head: z
+      .enum(['spindle', 'laser'])
+      .optional()
+      .describe("Mark's head; laser: no tool, its values in passes[].params"),
+    toolOut: z.boolean().optional().describe('Laser: stop first to take the tool out'),
     spoilboardDepth: Src.optional().describe('Below stock; default 10 mm, max 15'),
   })
   .strict()
@@ -175,6 +183,21 @@ function applyAidArg(
       where,
       issues: [{ path: ['aid', 'markDepth'], rule: 'notForKind', message: 'witness marks only' }],
     })
+  const laser =
+    arg.head === undefined
+      ? current?.kind === 'witnessMark' && current.head === 'laser'
+      : arg.head === 'laser'
+  const notHere = (key: string, message: string) =>
+    fail('plan.aid', message, {
+      where,
+      issues: [{ path: ['aid', key], rule: 'notForKind', message }],
+    })
+  if (kind !== 'witnessMark' && (arg.head === 'laser' || arg.toolOut === true))
+    return notHere(arg.head === 'laser' ? 'head' : 'toolOut', 'the laser draws witness marks only')
+  if (!laser && arg.toolOut === true)
+    return notHere('toolOut', "toolOut is for a laser mark (head: 'laser')")
+  if (laser && arg.markDepth !== undefined)
+    return notHere('markDepth', 'a laser mark has no depth: its size is markDiameter')
   const missing = (key: string, message: string) =>
     fail('plan.aid', message, {
       where,
@@ -185,7 +208,12 @@ function applyAidArg(
   if (kind === 'witnessMark') {
     const prev = current?.kind === 'witnessMark' ? current : undefined
     const md = markD ?? prev?.markDiameter
-    const extra = md === undefined ? {} : { markDiameter: md }
+    const out1 = laser && (arg.toolOut ?? prev?.toolOut === true)
+    const extra = {
+      ...(md === undefined ? {} : { markDiameter: md }),
+      ...(laser ? { head: 'laser' as const } : {}),
+      ...(out1 ? { toolOut: true as const } : {}),
+    }
     const line =
       from !== undefined ||
       to !== undefined ||
@@ -290,6 +318,35 @@ function aidIndex(setup: SetupDTO, plan: LoadedPlan, aid: AidDTO): number {
 
 const mmText = (v: number) => `${Math.round(v * 1e6) / 1e6 || 0} mm`
 
+/** A laser mark has no tool and none of a tool's values. */
+function clearTool(op: PlanOperationDTO): void {
+  delete op.tool
+  delete op.toolSource
+  delete op.designToolChanged
+  delete op.stickout
+  delete op.zRef
+}
+
+/** Tools for new aids, as a rebuild resolves them. */
+function resolveTools(
+  plan: PlanDTO,
+  ids: readonly string[],
+  units: UnitSystem,
+  ctx: CommandContext,
+): AppResult<unknown> {
+  const { library, region2d } = ctx.services
+  return resolveAndAssign(plan, ids, {
+    ids: ctx.ids,
+    now: new Date(ctx.clock.now()).toISOString(),
+    units,
+    tools:
+      library === undefined
+        ? []
+        : library.list('tool').items.filter((i) => i.values instanceof Tool),
+    ...(region2d === undefined ? {} : { region2d }),
+  })
+}
+
 export const planAidSet = defineCommand({
   kind: 'document',
   name: 'plan.aid.set',
@@ -393,8 +450,14 @@ export const planAidSet = defineCommand({
         const old = op.aid
         const next = applyAidArg(old, args.aid, () => old.name, units, where)
         if (next.isErr()) return next
+        const was = isLaserMark(op)
         op.aid = next.unwrap()
         touched.push(op.id)
+        if (isLaserMark(op)) clearTool(op)
+        else if (was) {
+          const tool = resolveTools(target as PlanDTO, [op.id], units, ctx)
+          if (tool.isErr()) return Err(tool.unwrapErr().withContext(where))
+        }
       }
     } else {
       if (args.setupId === undefined)
@@ -433,6 +496,8 @@ export const planAidSet = defineCommand({
               ...(args.aid?.markDiameter === undefined
                 ? {}
                 : { markDiameter: args.aid.markDiameter }),
+              head: args.aid?.head,
+              toolOut: args.aid?.toolOut,
             },
             nameOf,
             units,
@@ -493,16 +558,13 @@ export const planAidSet = defineCommand({
         touched.push(op.id)
       })
       // tools as a rebuild resolves them: a drilling's for holes, a pointed V-bit for marks
-      const resolved = resolveAndAssign(target as PlanDTO, touched, {
-        ids: ctx.ids,
-        now: new Date(ctx.clock.now()).toISOString(),
+      // (the laser's marks have none)
+      const resolved = resolveTools(
+        target as PlanDTO,
+        setup.operations.flatMap((o) => (touched.includes(o.id) && !isLaserMark(o) ? [o.id] : [])),
         units,
-        tools:
-          ctx.services.library === undefined
-            ? []
-            : ctx.services.library.list('tool').items.filter((i) => i.values instanceof Tool),
-        ...(port === undefined ? {} : { region2d: port }),
-      })
+        ctx,
+      )
       if (resolved.isErr()) return Err(resolved.unwrapErr().withContext(where))
       if (args.forSetupId !== undefined) {
         const later = target.setups[fi]!
@@ -545,6 +607,7 @@ export const planAidSet = defineCommand({
         .filter((o) => touched.includes(o.id))
         .flatMap((o) => evaluateOperation(a, o, undefined, undefined, port).findings)
         .filter((f) => f.code === 'plan.aid' || f.severity === 'error'),
+      ...laserFindings(a, port).filter((f) => touched.includes(f.planOperationId ?? '')),
       ...alignmentFindings(a, port).filter(
         (f) =>
           mine.has(String(f.params['alignmentPointId'])) ||

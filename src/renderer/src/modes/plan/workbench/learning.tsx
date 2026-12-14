@@ -214,6 +214,7 @@ export function passArticle(type: PassType): string {
     const a = anchor[type]
     return a === undefined ? 'decorative-finishes' : `decorative-finishes#${a}`
   }
+  if (type === 'laserMark') return 'alignment-aids#laser-marks'
   if (type === 'drill') return 'pass-strategy#drilling-cycle'
   if (type === 'walls') return 'pass-strategy#walls-direction-and-leads'
   return 'plan-passes#pass-types'

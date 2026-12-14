@@ -54,11 +54,13 @@ import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from './z-hea
 import { checkPartFits } from './validity'
 import { shapeToolFindings } from './shape-checks'
 import type { Region2dPort } from '../geometry/2d/port'
+import { laserFindings } from './laser-marks'
 import { designOperations, setupOf, type LoadedPlan } from './plan'
 import {
   aidDrilling,
   aidOf,
   aidPlacementFindings,
+  isLaserMark,
   markDepthWith,
   mmLength,
   spoilboardDepth,
@@ -355,8 +357,10 @@ export function evaluateOperation(
       // a tile's overlap aid on the part is tiling's `markOnPart` (or on an island, TG #246)
       if (f.rule !== 'inPart' || setup.tile === undefined || !isTileAid(op))
         findings.push({ ...f, planOperationId: op.id })
-  if (tool.isNone()) {
-    push({ field: 'tool', rule: 'noTool', message: 'no tool assigned', params: {} })
+  // DF234 LZ4: the laser draws it without a tool; its checks are `laserFindings`
+  const laser = isLaserMark(op)
+  if (tool.isNone() || laser) {
+    if (!laser) push({ field: 'tool', rule: 'noTool', message: 'no tool assigned', params: {} })
     return {
       planOperation: op,
       kind,
@@ -786,6 +790,8 @@ export function planFindings(
       })
   }
   out.push(...roughingFindings(plan))
+  // DF234 LZ4: the laser's marks are no machining operations
+  out.push(...laserFindings(plan, port))
   // W5: an operation in a setup held on a surface (tape, vacuum, glue) works on held pieces
   const surface = new Set(
     plan.setups.filter(holdsOnSurface).flatMap((s) => s.operations.map((o) => o.id)),

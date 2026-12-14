@@ -117,6 +117,7 @@ const SETUP = {
   setupTime: { article: 'plan-setups', anchor: 'setup-time' },
   aids: { article: 'alignment-aids' },
   witnessMarks: { article: 'alignment-aids', anchor: 'witness-marks' },
+  laserMark: { article: 'alignment-aids', anchor: 'laser-marks' },
   registrationHoles: { article: 'alignment-aids', anchor: 'registration-holes' },
   toolChanges: { article: 'tool-changes' },
   toolRuns: { article: 'tool-changes', anchor: 'tool-runs' },

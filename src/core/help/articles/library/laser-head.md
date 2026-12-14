@@ -8,7 +8,7 @@ A laser head is a laser module mounted beside the spindle, on the same Z carriag
 
 ## In DFYOM
 
-DFYOM keeps the module's data and presets, and Run switches the controller between spindle and laser. It does not make laser passes in a plan yet.
+DFYOM keeps the module's data and presets. A plan can draw [[alignment-aids#laser-marks|witness marks]] with the laser, and Run switches the controller between spindle and laser.
 
 **Add LASER TREE R2** fills in what its maker states: 2 W, 1064 nm, a 0.03 mm spot and a pointer beam. Everything you have to measure stays empty.
 

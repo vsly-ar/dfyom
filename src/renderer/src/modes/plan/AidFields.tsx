@@ -7,7 +7,7 @@
 // Doc: docs/modes/alignment.md#implementation-slice-2, docs/conventions/ui.md#design-and-plan-controls-v02
 import type { AidDTO } from '../../../../core/plan/alignment.dto'
 import { AID } from '../../../../core/plan/alignment.dto'
-import { markDepth } from '../../../../core/plan/aids'
+import { isLaserMark, markDepth, markDiameter } from '../../../../core/plan/aids'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type { PlanDTO, PlanOperationDTO } from '../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -21,9 +21,12 @@ import {
   Button,
   FieldIcon,
   Icon,
+  Field,
   InspectorGroup,
   LabelInfo,
   QuantityInput,
+  SegmentedControl,
+  Switch,
   type FieldMessage,
   type StepKind,
 } from '../../ui'
@@ -128,7 +131,9 @@ export function AidFields({
   )
   // DF83: the mark's depth by its V-bit (sets the width), or a note to assign one
   const angle = aid.kind === 'witnessMark' ? vBitAngle(plan, op) : undefined
-  const width = aid.kind === 'witnessMark' ? (aid.markDiameter ?? AID.markDiameter) : 0
+  const width = aid.kind === 'witnessMark' ? markDiameter(aid) : 0
+  // DF234 LZ4: the laser draws the mark: a cross of its size, or a line as wide as the beam
+  const laser = isLaserMark(op)
   const depthField =
     angle === undefined ? (
       // RL10: the label, what to do behind the (i)
@@ -146,6 +151,29 @@ export function AidFields({
         m.markDepthHint(`${Math.round(angle * 100) / 100}°`),
       )
     )
+  const head = (
+    <Field label={m.head} kind="toggle" readOnly={readOnly} info={planTip('laserMark', m.headHint)}>
+      <SegmentedControl<'spindle' | 'laser'>
+        label={m.head}
+        options={(['spindle', 'laser'] as const).map((v) => ({ value: v, label: m.heads[v] }))}
+        value={laser ? 'laser' : 'spindle'}
+        disabled={readOnly}
+        onValueChange={(v) => {
+          if ((v === 'laser') !== laser) onSet({ head: v })
+        }}
+      />
+    </Field>
+  )
+  const toolOut = (
+    <LabelInfo label={planMessages.about(m.toolOut)} info={planTip('laserMark', m.toolOutHint)}>
+      <Switch
+        label={m.toolOut}
+        checked={aid.kind === 'witnessMark' && aid.toolOut === true}
+        disabled={readOnly}
+        onCheckedChange={(on) => onSet({ toolOut: on })}
+      />
+    </LabelInfo>
+  )
   const lineLength = (from: XY, to: XY) => {
     const len = Math.hypot(to[0] - from[0], to[1] - from[1])
     return size('lineLength', m.lineLength, len, m.lineLengthHint, (v) => {
@@ -180,14 +208,31 @@ export function AidFields({
           {point('from', m.from, aid.from, false)}
           {point('to', m.to, aid.to, true)}
           {lineLength(aid.from, aid.to)}
-          {size('markDiameter', m.markDiameter, width, m.markHint)}
-          {depthField}
+          {head}
+          {laser ? (
+            toolOut
+          ) : (
+            <>
+              {size('markDiameter', m.markDiameter, width, m.markHint)}
+              {depthField}
+            </>
+          )}
         </>
       ) : (
         <>
           {point('at', m.at, aid.at, true)}
-          {size('markDiameter', m.markDiameter, width, m.markHint)}
-          {depthField}
+          {head}
+          {laser ? (
+            <>
+              {size('markDiameter', m.crossSize, width, m.crossHint)}
+              {toolOut}
+            </>
+          ) : (
+            <>
+              {size('markDiameter', m.markDiameter, width, m.markHint)}
+              {depthField}
+            </>
+          )}
         </>
       )}
       {readOnly ? null : <p className={styles['muted']}>{m.dragHint}</p>}

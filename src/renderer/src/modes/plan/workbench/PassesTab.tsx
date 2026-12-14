@@ -42,6 +42,7 @@ import { lengthText, type PlanOperationView } from '../model'
 import { StrategyGroup } from '../StrategyGroup'
 import { passKeys, shareChoices, type PassRow } from './workbench-model'
 import { RoughPass } from './RoughPass'
+import { LaserPass } from './LaserPass'
 import { SkinPass } from './SkinPass'
 import { DecorPass } from './DecorPass'
 import { PassStats } from './PassStats'
@@ -328,6 +329,17 @@ export function PassesTab({
                 onCancelGesture={onCancelGesture}
                 passInfo={learning.passInfo}
                 paramViews={learning.paramViews}
+              />
+            ) : shown.type === 'laserMark' ? (
+              <LaserPass
+                plan={plan}
+                pass={passOf(plan, shown.id)!}
+                units={units}
+                readOnly={readOnly || !shown.enabled}
+                title={passName('laserMark', kind)}
+                findings={findings}
+                onPasses={onPasses}
+                onCancelGesture={onCancelGesture}
               />
             ) : isDecorType(shown.type) ? (
               <DecorPass

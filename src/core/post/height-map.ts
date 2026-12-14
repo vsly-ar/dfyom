@@ -353,7 +353,15 @@ export function applyHeightMap(
   const blocks = program.blocks.flatMap((b) =>
     b.kind === 'drill' ? drillBlocks(b, program.units) : [b],
   )
+  // DF234 LZ4: the laser marks keep their planned height (docs/architecture/grbl.md#laser-marks)
+  let laser = false
   for (const b of blocks) {
+    if (b.kind === 'head') laser = b.head === 'laser'
+    if (laser || b.kind === 'head') {
+      out.push(b)
+      pos = undefined
+      continue
+    }
     if (b.kind === 'toolChange') {
       anchorAt = b.zRef?.at ?? WORK_ZERO_SPOT
       anchor = undefined

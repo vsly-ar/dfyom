@@ -118,12 +118,17 @@ type QuantityStrategyKey = Exclude<
   | 'finishDirection'
   | 'lead'
   | 'order'
-  | DecorNumberKey
+  | 'laserPreset'
+  | NumberKey
 >
 
 /** PW14: a decorative pass's plain numbers (percent, the seed): a scalar field. */
 type DecorNumberKey = 'depthMin' | 'strokeMin' | 'overlap' | 'variation' | 'seed' | 'waves'
-const NUMBER_STEP: Record<DecorNumberKey, StepKind> = {
+/** DF234 LZ4: and a laser mark's power (percent) and runs. */
+type NumberKey = DecorNumberKey | 'power' | 'passes'
+const NUMBER_STEP: Record<NumberKey, StepKind> = {
+  power: 'small',
+  passes: 'small',
   depthMin: 'small',
   strokeMin: 'small',
   overlap: 'small',
@@ -131,7 +136,7 @@ const NUMBER_STEP: Record<DecorNumberKey, StepKind> = {
   seed: 'small',
   waves: 'small',
 }
-const isNumberKey = (key: StrategyKey): key is DecorNumberKey => key in NUMBER_STEP
+const isNumberKey = (key: StrategyKey): key is NumberKey => key in NUMBER_STEP
 
 /** Adjust steps per strategy length (inspector-layout.md § Step assignment per field). */
 const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
@@ -166,6 +171,8 @@ const STRATEGY_STEP: Record<QuantityStrategyKey, StepKind> = {
   hub: 'small',
   spot: 'small',
   ramp: 'small',
+  speed: 'small',
+  zStepPerPass: 'fit',
 }
 const isQuantityKey = (key: StrategyKey): key is QuantityStrategyKey => key in STRATEGY_STEP
 
@@ -486,7 +493,7 @@ function quantityDefault(
  * PW14: a decorative pass's percent or seed: a bare number, the entered value or the resolved
  * default (tagged), "Use default" on an entered one.
  */
-function StrategyNumber({
+export function StrategyNumber({
   strategyKey,
   label,
   stored,
@@ -496,7 +503,7 @@ function StrategyNumber({
   onSet,
   onCancelGesture,
 }: {
-  strategyKey: DecorNumberKey
+  strategyKey: NumberKey
   label: string
   stored: number | undefined
   resolved: number | undefined
@@ -510,7 +517,10 @@ function StrategyNumber({
     shown === undefined
       ? undefined
       : Quantity.parse(String(+shown.toFixed(2)), { kind: 'scalar', defaultUnit: '1' })
-  const tag = stored === undefined ? { text: s.defaultTag, title: s.defaultTip } : undefined
+  const tag =
+    stored === undefined && resolved !== undefined
+      ? { text: s.defaultTag, title: s.defaultTip }
+      : undefined
   const messages: FieldMessage[] =
     stored === undefined || readOnly
       ? findings
@@ -663,7 +673,7 @@ function CycleField({
   )
 }
 
-function StrategyQuantity({
+export function StrategyQuantity({
   strategyKey,
   label,
   stored,
@@ -687,7 +697,8 @@ function StrategyQuantity({
   onSet: (source: string | null, gesture?: string) => void
   onCancelGesture: (gesture: string) => Promise<boolean>
 }): React.JSX.Element {
-  const angle = ANGLE_KEYS.has(strategyKey)
+  const kind =
+    strategyKey === 'speed' ? 'feedRate' : ANGLE_KEYS.has(strategyKey) ? 'angle' : 'length'
   const value =
     stored !== undefined
       ? quantityOf(stored)
@@ -701,7 +712,11 @@ function StrategyQuantity({
   // a default is a tag on the title row; an entered value keeps its line with "Use default"
   // (docs/conventions/inspector-layout.md#info-tips-df105 rule 3)
   const note: FieldMessage = { id: 'strategy.source', severity: 'note', text: s.entered }
-  const tag = stored === undefined ? { text: s.defaultTag, title: s.defaultTip } : undefined
+  // (no value at all, a laser mark's without a preset, is no default)
+  const tag =
+    stored === undefined && value !== undefined
+      ? { text: s.defaultTag, title: s.defaultTip }
+      : undefined
   // Only the top message shows its fix: a finding about the entered value carries "Use default".
   const host = fix === undefined ? -1 : findings.findIndex((m) => m.fix === undefined)
   const messages: FieldMessage[] =
@@ -715,8 +730,10 @@ function StrategyQuantity({
   return (
     <QuantityInput
       label={label}
-      kind={angle ? 'angle' : 'length'}
-      defaultUnit={angle ? 'deg' : defaultUnit('length', units)}
+      kind={kind}
+      defaultUnit={
+        kind === 'feedRate' ? (units === 'mm' ? 'mm/min' : 'in/min') : defaultUnit(kind, units)
+      }
       value={value}
       stepKind={STRATEGY_STEP[strategyKey]}
       stepKey={`plan.strategy.${strategyKey}`}

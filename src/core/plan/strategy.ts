@@ -24,10 +24,11 @@ import { recessDrop, recessShift, tipWithin, type ChamferRecess } from '../geome
 import { SurfaceTable } from '../design/surfaces'
 import { chamferDepth, chamferTerraces, loopChamferDepth, type Vec2 } from '../geometry/model'
 import type { MaterialClass } from '../library/item'
+import { LASER_PASSES_MAX } from '../library/laser.dto'
 import type { Stock } from '../library/stock'
 import type { CuttingPreset, Tool } from '../library/tool'
 import type { UnitSystem } from '../project/document'
-import { Quantity } from '../quantity/quantity'
+import { Quantity, type ParseContext } from '../quantity/quantity'
 import { defaultCornerRadius } from '../toolpath/corner-rounding'
 import { edgeChamferPasses, FILLET_SCALLOP } from '../toolpath/edge-chamfer'
 import {
@@ -155,7 +156,18 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
   // plan-v0.4.md § Chamfer toolpath; `dwell` is later (needs a dwell move, T1); DF601: a bevel
   // roughing's stock to leave, normal to the bevel (its `rough` pass's)
   // EB7: a fillet's ball end mill rings' scallop (resolved only then)
-  chamfer: ['entry', 'rampAngle', 'stockAxial', 'scallop'],
+  chamfer: [
+    'entry',
+    'rampAngle',
+    'stockAxial',
+    'scallop',
+    // DF234 LZ4: a laser mark's (plan/laser-marks.ts)
+    'laserPreset',
+    'power',
+    'speed',
+    'passes',
+    'zStepPerPass',
+  ],
   // Line (engraved-patterns.md § Toolpath): ramp-back (default) or plunge (V-bits, tapered balls)
   line: ['entry', 'rampAngle', 'breakthrough'],
 }
@@ -186,6 +198,7 @@ const LENGTH_KEYS = [
   'hub',
   'spot',
   'ramp',
+  'zStepPerPass',
 ] as const
 type LengthKey = (typeof LENGTH_KEYS)[number]
 
@@ -203,7 +216,13 @@ const NUMBER_KEYS: Readonly<Partial<Record<StrategyKey, readonly [number, number
   variation: [0, 100],
   seed: [0, 999_999, true],
   waves: [0, 72, true],
+  // a laser mark's: % of full power, how often it runs over the mark
+  power: [0, 100],
+  passes: [1, LASER_PASSES_MAX, true],
 }
+
+/** Strategy parameters entered as a feed rate. */
+const FEED_KEYS: ReadonlySet<StrategyKey> = new Set(['speed'])
 
 const Src = z.string().min(1).max(256)
 const clear = <S extends z.ZodType>(s: S) => s.nullable().optional()
@@ -304,6 +323,11 @@ export const StrategyArgSchema = z
     ramp: clear(Src).describe(
       'Fluting: ramp in/out length at each flute end; default 3 × flute width',
     ),
+    laserPreset: clear(Src).describe("Laser mark: preset name of the machine's laser"),
+    power: clear(Src).describe('Laser mark: % of full power; default the preset'),
+    speed: clear(Src).describe('Laser mark: feed rate; default the preset'),
+    passes: clear(Src).describe('Laser mark: runs over the mark; default the preset, else 1'),
+    zStepPerPass: clear(Src).describe('Laser mark: focus lowered per run; default the preset, 0'),
   })
   .describe('Pass strategy parameters; omitted keys stay, null resets to the default')
 export type StrategyArgs = z.output<typeof StrategyArgSchema>
@@ -346,11 +370,17 @@ export function applyStrategyArgs(
           params: { min, max },
         })
       else next[key] = n
-    } else if (ANGLE_KEYS.has(key) || (LENGTH_KEYS as readonly string[]).includes(key)) {
-      const q = Quantity.parse(
-        value as string,
-        fieldContext(ANGLE_KEYS.has(key) ? 'angle' : 'length', units),
-      ).mapErr((e) => e.prefixIssues('strategy', key))
+    } else if (
+      ANGLE_KEYS.has(key) ||
+      FEED_KEYS.has(key) ||
+      (LENGTH_KEYS as readonly string[]).includes(key)
+    ) {
+      const context: ParseContext = FEED_KEYS.has(key)
+        ? { kind: 'feedRate', defaultUnit: units === 'mm' ? 'mm/min' : 'in/min' }
+        : fieldContext(ANGLE_KEYS.has(key) ? 'angle' : 'length', units)
+      const q = Quantity.parse(value as string, context).mapErr((e) =>
+        e.prefixIssues('strategy', key),
+      )
       parsed.push(q)
       if (q.isOk()) next[key] = q.unwrap().toDTO()
     } else next[key] = value

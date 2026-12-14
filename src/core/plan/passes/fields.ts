@@ -109,6 +109,15 @@ const SLOPE: readonly StrategyKey[] = ['scallop', 'angle', 'stockAxial']
 /** The skin pass's keys (docs/modes/onion-skin.md#plan). */
 const SKIN: readonly StrategyKey[] = ['direction', 'entry', 'rampAngle', 'breakthrough']
 
+/** DF234 LZ4: a laser mark's keys; an entered value wins over its laser preset's. */
+const LASER_MARK: readonly StrategyKey[] = [
+  'laserPreset',
+  'power',
+  'speed',
+  'passes',
+  'zStepPerPass',
+]
+
 /** The strategy keys a pass type owns, per operation kind it may appear in. */
 export const PASS_FIELDS: {
   readonly [T in PassType]: Readonly<Partial<Record<OperationKind, readonly StrategyKey[]>>>
@@ -159,6 +168,8 @@ export const PASS_FIELDS: {
   slope: { pocket: SLOPE, facing: SLOPE },
   // absent values are the profile pass's (passes/skin.ts)
   skin: { profile: SKIN },
+  // planned as a witness mark's chamfer-kind operation, without a tool
+  laserMark: { chamfer: LASER_MARK },
 }
 
 /** The strategy keys a pass type owns in an operation of `kind`. */
@@ -201,6 +212,7 @@ export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } =
   flute: [],
   slope: [],
   skin: ['direction', 'entry', 'rampAngle', 'breakthrough'],
+  laserMark: [],
 }
 
 /**
@@ -228,6 +240,7 @@ export const SHAREABLE: { readonly [T in PassType]: boolean } = {
   slope: false,
   // one tool run over every skinned profile of the setup
   skin: true,
+  laserMark: false,
 }
 
 /**

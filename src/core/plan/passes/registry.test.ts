@@ -115,8 +115,10 @@ describe('pass registry', () => {
       // PW8: a roughing pass's stock to leave belongs to the roughing pass (never derived)
       // PW14: so do a decorative pass's params (its own machining operation; PW15's too)
       const decor = new Set(DECOR_TYPES.flatMap((t) => fieldsOf(t, kind)))
+      // DF234 LZ4: a laser mark's are its own pass's (a witness mark, never derived)
+      const laser = new Set(fieldsOf('laserMark', kind))
       const own = STRATEGY_KEYS[kind].filter(
-        (k) => k !== 'stockRadial' && k !== 'stockAxial' && !decor.has(k),
+        (k) => k !== 'stockRadial' && k !== 'stockAxial' && !decor.has(k) && !laser.has(k),
       )
       expect([...owned].sort(), kind).toEqual([...own].sort())
     }

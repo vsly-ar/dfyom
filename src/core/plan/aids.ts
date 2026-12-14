@@ -38,6 +38,29 @@ export const isAid = (op: Pick<PlanOperationDTO, 'source'>): boolean => op.sourc
 export const aidOf = (op: Pick<PlanOperationDTO, 'source' | 'aid'>): AidDTO | undefined =>
   op.source === 'aid' ? op.aid : undefined
 
+/** Whether a plan operation is a witness mark the laser head draws (DF234 LZ4): it has no tool. */
+export const isLaserMark = (op: Pick<PlanOperationDTO, 'source' | 'aid'>): boolean => {
+  const aid = aidOf(op)
+  return aid?.kind === 'witnessMark' && aid.head === 'laser'
+}
+
+/** The setup's plan operations that are machined: all but the laser marks. */
+export const milledOperations = <T extends Pick<PlanOperationDTO, 'source' | 'aid'>>(setup: {
+  readonly operations: readonly T[]
+}): readonly T[] =>
+  setup.operations.some(isLaserMark)
+    ? setup.operations.filter((o) => !isLaserMark(o))
+    : setup.operations
+
+/** `operations` with the laser marks at the end (the same array when they are there already). */
+export function lasersLast<T extends Pick<PlanOperationDTO, 'source' | 'aid'>>(
+  operations: T[],
+): T[] {
+  const first = operations.findIndex(isLaserMark)
+  if (first < 0 || operations.slice(first).every(isLaserMark)) return operations
+  return [...operations.filter((o) => !isLaserMark(o)), ...operations.filter(isLaserMark)]
+}
+
 /** A witness mark's kind: a spot (`at`) or a line (`from` → `to`). */
 export const isLineMark = (
   aid: AidDTO,
@@ -57,9 +80,12 @@ export function markEnds(aid: Extract<AidDTO, { kind: 'witnessMark' }>): [Vec2, 
       ]
 }
 
-/** The mark Ø (mm) of a witness mark: the spot's Ø at the face, the line's groove width. */
+/**
+ * The mark Ø (mm) of a witness mark: the spot's Ø at the face, the line's groove width; a laser
+ * spot's cross size (a laser line is as wide as the beam: no default Ø matters there).
+ */
 export const markDiameter = (aid: Extract<AidDTO, { kind: 'witnessMark' }>): number =>
-  aid.markDiameter ?? AID.markDiameter
+  aid.markDiameter ?? (aid.head === 'laser' && 'at' in aid ? AID.crossSize : AID.markDiameter)
 
 /** A registration hole's depth into the base below the stock (mm). */
 export const spoilboardDepth = (aid: Extract<AidDTO, { kind: 'registrationHole' }>): number =>
@@ -639,7 +665,7 @@ export function aidPlacementFindings(
       severity: 'warning',
       field: 'aid',
       rule: 'inPart',
-      message: `${aid.name} cuts the part: place it in the waste`,
+      message: `${aid.name} ${isLaserMark(op) ? 'marks' : 'cuts'} the part: place it in the waste`,
       params: { setupId: setup.id },
     })
   if (aid.kind === 'registrationHole' && !hasBase(setup))
