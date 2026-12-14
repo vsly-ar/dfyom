@@ -87,6 +87,8 @@ export interface RunIndices {
   readonly sent: number
   /** The run ended successfully: every line has run. */
   readonly finished?: boolean
+  /** An air pass: the header never says a line cuts. */
+  readonly air?: boolean
 }
 
 export type LineState = 'done' | 'executing' | 'planned' | 'sent' | 'pending'

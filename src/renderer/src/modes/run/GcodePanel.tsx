@@ -95,6 +95,7 @@ export function runIndices(status: RunStatus, jobId: string | undefined): RunInd
     sent: job.sent ?? job.line,
     executing: job.executing,
     finished: job.phase === 'done',
+    ...(job.airPass === undefined ? {} : { air: true }),
   }
 }
 
@@ -274,12 +275,11 @@ function useGcodeHeading({ program, run, start, interrupted }: GcodePanelViewPro
     run !== undefined && run.finished !== true && current !== undefined && start === undefined
       ? roleOfCode(p?.lineRoles?.[current - 1] ?? 0)
       : undefined
-  const air = useRun((s) => s.status.job?.airPass !== undefined)
   const parts = sectionParts(section)
   const phrase =
     role === undefined
       ? section
-      : [m.doing(role, parts.op, air), parts.tool].filter((x) => x !== undefined).join(' · ')
+      : [m.doing(role, parts.op, run?.air), parts.tool].filter((x) => x !== undefined).join(' · ')
   // held while a run streams; a start line, a stop or the end shows at once
   const streaming = run !== undefined && run.finished !== true && start === undefined
   const shownPhrase = useDwell(`${role ?? ''}\n${phrase ?? ''}`, PHRASE_DWELL_MS, streaming)
