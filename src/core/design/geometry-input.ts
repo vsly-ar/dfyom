@@ -9,7 +9,7 @@ import { collect, Err, fail, Ok, type AppResult } from '../../shared/result'
 import type { ProjectDoc } from '../project/document'
 import { lineCutter } from './tool-choice'
 import type { Quantity } from '../quantity/quantity'
-import { definitionOf, requirePort } from './shape'
+import { definitionOf, requirePort, shapeChains } from './shape'
 import { pathLevelProfile } from './shape-items'
 import type { EngravingRecord, ShapeItem } from './shape.dto'
 import { resolveEngraving } from './engraving/resolve'
@@ -106,13 +106,15 @@ function shapeGeometry(
   if (isGeneralShape(s)) {
     const p = requirePort(port, 'toGeometryInput')
     if (p.isErr()) return p
-    return placeShape(p.unwrap(), s, shapes).map((placed) => ({
-      center: placed.centre,
-      contour:
-        placed.outline.kind === 'region'
-          ? { kind: 'region', region: placed.outline.region }
-          : { kind: 'path', path: placed.outline.path },
-    }))
+    const r = placeShape(p.unwrap(), s, shapes)
+    if (r.isErr()) return Err(r.unwrapErr())
+    const { outline, centre } = r.unwrap()
+    // a single-line text: only a Line takes it, one path per stroke (`textPaths`)
+    if (outline.kind === 'paths')
+      return fail('internal.unexpected', 'a single-line text has no outline', {
+        where: 'toGeometryInput',
+      })
+    return Ok({ center: centre, contour: outline })
   }
   return Ok(analyticShape(s as Extract<Shape, { kind: 'rectangle' | 'circle' }>))
 }
@@ -408,6 +410,9 @@ function operationGeometry(
           on.faceZ.toNumber(),
           ctx.slopes,
         ),
+        ...(op.shape.kind === 'named' && shapes?.get(op.shape.shapeId)?.text !== undefined
+          ? { letters: true as const }
+          : {}),
         ...(op.roughing === true ? { roughing: true as const } : {}),
         ...(roughingOwnerId(op) === undefined ? {} : { roughingOf: roughingOwnerId(op)! }),
         // DF180: a hex recess's main tool (any Clones instance of it too)
@@ -661,6 +666,8 @@ function operationGeometry(
             return engravingPaths(p, rec, shapes, port) as AppResult<
               { shape: ShapeGeometry; levels: LinePathLevels | null | undefined }[]
             >
+          if (shapes?.get(p.shapeId)?.text?.font.singleLine === true)
+            return textPaths(p, shapes, port)
           return shapeGeometry(p, shapes, port).map(
             (g): { shape: ShapeGeometry; levels: LinePathLevels | null | undefined }[] => [
               // E2's `scale` is the placement's (placement.ts `shapeOrientation`)
@@ -708,6 +715,22 @@ function operationGeometry(
       })
     }
   }
+}
+
+/** A single-line text's strokes on a Line (docs/modes/text.md#geometry), each an open path. */
+function textPaths(
+  p: NamedPlacement,
+  shapes: Part['shapes'],
+  port: Region2dPort | undefined,
+): AppResult<{ shape: ShapeGeometry; levels: undefined }[]> {
+  const pt = requirePort(port, 'toGeometryInput')
+  if (pt.isErr()) return pt
+  return placeShape(pt.unwrap(), p, shapes).map(({ outline, centre }) =>
+    shapeChains(outline).map((path) => ({
+      shape: { center: centre, contour: { kind: 'path', path } },
+      levels: undefined,
+    })),
+  )
 }
 
 /**

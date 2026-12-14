@@ -27,6 +27,7 @@ export const DIALOG_KINDS = [
   'project',
   'gcode-export',
   'reference-import',
+  'font-import',
   'svg-import',
   'import',
   'gcode-run',

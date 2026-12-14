@@ -38,6 +38,7 @@ const FEATURES = {
   pattern: { article: 'pattern' },
   patternPresets: { article: 'pattern-presets' },
   engraving: { article: 'engraved-pattern' },
+  text: { article: 'text' },
   joint: { article: 'layer-joint' },
   clones: { article: 'clones' },
 } as const satisfies Readonly<Record<string, More>>

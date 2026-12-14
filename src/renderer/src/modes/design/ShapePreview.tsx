@@ -39,10 +39,12 @@ export function shapeLoops(
   const s = r.unwrap()
   return s.kind === 'path'
     ? [{ elements: s.path.elements, closed: false }]
-    : s.region.pieces.flatMap((piece) => [
-        { elements: piece.outer.elements, closed: true },
-        ...piece.holes.map((h) => ({ elements: h.elements, closed: true })),
-      ])
+    : s.kind === 'paths'
+      ? s.paths.map((p) => ({ elements: p.elements, closed: false }))
+      : s.region.pieces.flatMap((piece) => [
+          { elements: piece.outer.elements, closed: true },
+          ...piece.holes.map((h) => ({ elements: h.elements, closed: true })),
+        ])
 }
 
 // one resolution per shape and revision: a revision's replica gives a new shapes array

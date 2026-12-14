@@ -167,6 +167,7 @@ export const IPC = {
   fileShowInFolder: 'dfyom:file.showInFolder',
   /** Renderer → main (invoke): the native "Import reference" dialog (STL); the path or null (R3). */
   fileChooseReference: 'dfyom:file.chooseReference',
+  fileChooseFont: 'dfyom:file.chooseFont',
   /** Renderer → main (invoke): the native "Import SVG" dialog; the path or null (I1). */
   fileChooseSvg: 'dfyom:file.chooseSvg',
   fileChooseImport: 'dfyom:file.chooseImport',
@@ -743,6 +744,8 @@ export interface PreloadApi {
     ): Promise<{ readonly targets: readonly string[]; readonly existing: readonly string[] } | null>
     /** An STL to import as a reference (R3); the window then calls `design.reference.import`. */
     chooseReference(): Promise<string | null>
+    /** The font file dialog of a text (docs/modes/text.md#parameters); null when cancelled. */
+    chooseFont(): Promise<string | null>
     /** An SVG to import as shapes (I1); the window then calls `design.shape.import`. */
     chooseSvg(): Promise<string | null>
     /** File › Import… (IM9): an SVG, DXF, STL or STEP; the window picks the import by extension. */

@@ -364,7 +364,10 @@ function localShape(
     return contour === undefined ? undefined : { center: [0, 0], contour }
   }
   const placed = placeShape(port, s, shapes)
-  return placed.isErr() ? undefined : { center: [0, 0], contour: placed.unwrap().outline }
+  if (placed.isErr()) return undefined
+  const { outline } = placed.unwrap()
+  // a single-line text has no loop to start on or hold tabs at
+  return outline.kind === 'paths' ? undefined : { center: [0, 0], contour: outline }
 }
 
 /** Its first loop. */

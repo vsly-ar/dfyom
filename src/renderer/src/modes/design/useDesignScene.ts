@@ -202,18 +202,23 @@ export function useDesignScene(): SceneProps {
   const pattern = part?.dto.features?.find((f) => f.id === shown && f.kind === 'pattern')
   // a selected engraved pattern shows its owned Line (its grooves and thin-wall rings)
   const engraving = part?.dto.features?.find((f) => f.id === shown && f.kind === 'engraving')
+  // a selected text shows the operation that cuts its letters
+  const text = part?.dto.features?.find((f) => f.id === shown && f.kind === 'text')
   const selectedOp = ops?.find(
     (o) =>
       o.id === shown ||
       (pattern !== undefined && o.id === `${pattern.id}_pocket`) ||
-      (engraving !== undefined && o.id === `${engraving.id}_line`),
+      (engraving !== undefined && o.id === `${engraving.id}_line`) ||
+      (text !== undefined && (o.id === `${text.id}_line` || o.id === `${text.id}_pocket`)),
   )
   // U9 P4: a pattern's cells (its owned pocket and chamfer) are selected by their outlines, not
   // a fill: hundreds of cells filled amber would be a block of accent
   const dto = part?.dto
   const outlineOnly = useMemo(() => {
     const patterns = new Set(
-      (dto?.features ?? []).filter((f) => f.kind === 'pattern').map((f) => f.id),
+      (dto?.features ?? [])
+        .filter((f) => f.kind === 'pattern' || f.kind === 'text')
+        .map((f) => f.id),
     )
     return new Set(
       (dto?.operations ?? [])

@@ -747,6 +747,12 @@ export const DEFAULTS = {
   lineBlend: { mm: '1 mm', inch: '0.04"' },
   // engraved pattern (docs/modes/engraved-patterns.md#engraved-pattern-feature)
   engravingMargin: { mm: '3 mm', inch: '1/8"' },
+  // text (docs/modes/text.md#parameters)
+  textHeight: { mm: '10 mm', inch: '3/8"' },
+  textLetterSpacing: { mm: '0 mm', inch: '0"' },
+  textLineSpacing: { mm: '1.6', inch: '1.6' },
+  textEngraveDepth: { mm: '0.5 mm', inch: '0.02"' },
+  textPocketDepth: { mm: '1.5 mm', inch: '1/16"' },
 } as const satisfies Record<string, Record<UnitSystem, string>>
 
 /**

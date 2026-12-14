@@ -36,6 +36,7 @@ import {
   chooseExportFile,
   chooseOpenFile,
   chooseReferenceFile,
+  chooseFontFile,
   chooseSvgFile,
   chooseImportFile,
   chooseSaveFile,
@@ -341,6 +342,10 @@ export function registerProjectIpc(
   ipcMain.handle(IPC.fileChooseReference, (event) => {
     const ws = sessionOf(event)
     return ws === undefined ? null : chooseReferenceFile(ws.win, folders)
+  })
+  ipcMain.handle(IPC.fileChooseFont, (event) => {
+    const ws = sessionOf(event)
+    return ws === undefined ? null : chooseFontFile(ws.win, folders)
   })
   ipcMain.handle(IPC.fileChooseSvg, (event) => {
     const ws = sessionOf(event)

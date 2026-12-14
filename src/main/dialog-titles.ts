@@ -11,4 +11,6 @@ export const DIALOG_TITLES = {
   importDrawing: 'Import drawing',
   /** File › Import… (IM9): every format; the window picks the flow by the extension. */
   importAny: 'Import',
+  /** A text's font file (docs/modes/text.md#parameters). */
+  chooseFont: 'Choose font',
 } as const

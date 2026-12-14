@@ -60,10 +60,12 @@ function drawingOfResolved(r: ResolvedShape): FlatDrawing {
   const loops =
     r.kind === 'path'
       ? [{ elements: r.path.elements, closed: false, hole: false }]
-      : r.region.pieces.flatMap((p) => [
-          { elements: p.outer.elements, closed: true, hole: false },
-          ...p.holes.map((h) => ({ elements: h.elements, closed: true, hole: true })),
-        ])
+      : r.kind === 'paths'
+        ? r.paths.map((p) => ({ elements: p.elements, closed: false, hole: false }))
+        : r.region.pieces.flatMap((p) => [
+            { elements: p.outer.elements, closed: true, hole: false },
+            ...p.holes.map((h) => ({ elements: h.elements, closed: true, hole: true })),
+          ])
   return { loops, bounds: chainBounds(loops.flatMap((l) => l.elements)) }
 }
 

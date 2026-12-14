@@ -2796,3 +2796,136 @@
   stroke: var(--text-muted);
   stroke-width: 1.5;
 }
+
+/* Text (docs/modes/text.md#ui): the text box and the font picker, looking as the other fields. */
+.textBox {
+  width: 100%;
+  min-height: 48px;
+  resize: vertical;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.fontButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  height: var(--control-md);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fontButton > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--text-faint);
+}
+
+.textBox:focus-visible,
+.fontSearch:focus-visible,
+.fontButton:focus-visible,
+.fontButton[data-state='open'] {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+.fontName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fontBadge {
+  flex: none;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  color: var(--text-muted);
+}
+
+.fontPicker {
+  display: grid;
+  gap: var(--space-2);
+  width: 276px;
+}
+
+.fontSearch {
+  width: 100%;
+  height: var(--control-md);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  color: var(--text);
+  font: inherit;
+}
+
+.fontList,
+.fontList ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fontList {
+  height: 260px;
+  overflow-y: auto;
+}
+
+.fontGroup {
+  padding: 2px var(--space-2);
+  font-size: var(--text-xs);
+  line-height: var(--lh-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+}
+
+.fontRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: 4px;
+  cursor: pointer;
+  /* hundreds of installed fonts: a sample's font is loaded when its row comes into view */
+  content-visibility: auto;
+  contain-intrinsic-height: 26px;
+}
+
+.fontRow:hover,
+.fontRow[data-active] {
+  background: var(--bg-hover);
+}
+
+.fontRow > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.fontSample {
+  flex: none;
+  max-width: 48px;
+  overflow: hidden;
+  font-size: var(--text-md);
+  color: var(--text-muted);
+}

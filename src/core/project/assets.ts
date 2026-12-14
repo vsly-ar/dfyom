@@ -12,17 +12,18 @@ export const ASSET_DIR = 'assets'
 
 /**
  * Lower-case hex sha256 of the file bytes plus the extension: `.stl` (v0.2), `.step` (v0.6, the
- * STEP file a reference's meshes come from, ADR 0022).
+ * STEP file a reference's meshes come from, ADR 0022), `.ttf` and `.otf` (a text's outline font,
+ * docs/modes/text.md).
  */
-export const ASSET_NAME = /^[0-9a-f]{64}\.(stl|step)$/
+export const ASSET_NAME = /^[0-9a-f]{64}\.(stl|step|ttf|otf)$/
 
-/** `assets/<sha256>.<stl|step>`, the path records and the manifest use. */
-export const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(stl|step)$/
+/** `assets/<sha256>.<stl|step|ttf|otf>`, the path records and the manifest use. */
+export const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(stl|step|ttf|otf)$/
 
 /** A mesh asset: what a reference's `asset.path` names. */
 export const STL_ASSET_PATH = /^assets\/[0-9a-f]{64}\.stl$/
 
-export type AssetFormat = 'stl' | 'step'
+export type AssetFormat = 'stl' | 'step' | 'ttf' | 'otf'
 
 /**
  * Largest asset a project stores: the import limit, and the per-asset limit when an archive is
@@ -75,9 +76,23 @@ export function assetPathsIn(value: unknown, into: Set<string> = new Set()): Set
   return into
 }
 
-/** Assets the document's records reference (v0.2: `references/*.asset.path`). */
-export function referencedAssets(doc: { readonly references?: unknown }): Set<string> {
-  return assetPathsIn(doc.references)
+/**
+ * Assets the document's records reference: `references/*.asset.path` (v0.2) and the font of a
+ * text feature (docs/modes/text.md). A feature's other fields are not scanned: its text is the
+ * user's and may say anything.
+ */
+export function referencedAssets(doc: {
+  readonly references?: unknown
+  readonly parts?: unknown
+}): Set<string> {
+  const out = assetPathsIn(doc.references)
+  for (const part of Object.values((doc.parts ?? {}) as Record<string, unknown>)) {
+    const features = (part as { features?: unknown } | null)?.features
+    if (!Array.isArray(features)) continue
+    for (const f of features as ({ kind?: unknown; font?: unknown } | null)[])
+      if (f?.kind === 'text') assetPathsIn(f.font, out)
+  }
+  return out
 }
 
 /**

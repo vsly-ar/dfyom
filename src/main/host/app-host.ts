@@ -19,6 +19,7 @@ import { buildAgentTools, type AgentTool } from '../../core/agent/tools'
 import {
   sourceKey,
   type Clock,
+  type FontCatalog,
   type IdGenerator,
   type Services,
   type Source,
@@ -117,6 +118,8 @@ export interface AppHostOptions {
   readonly gcodeFiles?: GcodeFiles
   /** Fingerprints linked import sources (IM5); absent = their state is unknown. */
   readonly sourceFiles?: SourceFiles
+  /** The installed fonts of every project's texts. */
+  readonly fonts?: FontCatalog
   /** The 2D port of the instance (`services.region2d` of every project). */
   readonly region2d?: Region2dPort
   /** Defaults: storage under `appData`, library under `<appData>/library`. */
@@ -641,6 +644,7 @@ class Host implements AppHost {
       ...(this.o.exportFiles === undefined ? {} : { exportFiles: this.o.exportFiles }),
       ...(this.o.gcodeFiles === undefined ? {} : { gcodeFiles: this.o.gcodeFiles }),
       ...(this.o.sourceFiles === undefined ? {} : { sourceFiles: this.o.sourceFiles }),
+      ...(this.o.fonts === undefined ? {} : { fonts: this.o.fonts }),
       ...(this.o.region2d === undefined ? {} : { region2d: this.o.region2d }),
       appVersion: this.o.appVersion,
     }

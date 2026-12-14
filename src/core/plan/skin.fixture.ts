@@ -43,13 +43,14 @@ export interface SkinSheet extends PlanSetup {
 }
 
 export async function skinSheet(
-  opts: { units?: UnitSystem; stock?: object } = {},
+  opts: { units?: UnitSystem; stock?: object; services?: object } = {},
 ): Promise<SkinSheet> {
   const region2d = nodeRegion2d()
   const services = {
     region2d,
     toolpaths: createToolpathCache(),
     workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    ...opts.services,
   }
   const s = await planSetup({
     part: false,

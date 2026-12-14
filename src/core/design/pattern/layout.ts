@@ -111,7 +111,7 @@ export interface PatternCells extends PatternFacts {
   readonly pitch: Vec2
 }
 
-type CellResult = AppResult<{ kind: 'region'; region: Region } | { kind: 'path' }>
+type CellResult = AppResult<{ kind: 'region'; region: Region } | { kind: 'path' | 'paths' }>
 
 const issue = (path: (string | number)[], rule: string, message: string, params?: object) =>
   ({

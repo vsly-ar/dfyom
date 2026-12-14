@@ -29,6 +29,7 @@ import {
 import { HOLE_COMMANDS } from '../design/hole-commands'
 import { PATTERN_COMMANDS } from '../design/pattern/commands'
 import { ENGRAVING_COMMANDS } from '../design/engraving/commands'
+import { TEXT_COMMANDS } from '../design/text/commands'
 import { JOINT_COMMANDS } from '../design/joint/commands'
 import { EDGE_BREAK_COMMANDS, edgeBreakFollowHook } from '../design/edge-break-commands'
 import { PLANE_COMMANDS } from '../design/plane-commands'
@@ -100,6 +101,7 @@ export const PROJECT_COMMANDS: readonly AnyCommand[] = [
   ...CLONES_COMMANDS,
   ...PATTERN_COMMANDS,
   ...ENGRAVING_COMMANDS,
+  ...TEXT_COMMANDS,
   ...JOINT_COMMANDS,
   ...EDGE_BREAK_COMMANDS,
   ...PLANE_COMMANDS,
