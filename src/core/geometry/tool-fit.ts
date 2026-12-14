@@ -24,14 +24,15 @@ import { inradius } from './operations'
 import { lineMaxDepth } from './line'
 import { wallChamferDepth, type ChamferWall } from './wall-chamfer'
 import {
-  contourReach,
-  plungeClears,
-  plungeReach,
+  contourHit,
+  filletHit,
+  plungeHit,
   recessDrop,
   recessShift,
   tipWithin,
   roundBevel,
   type ChamferRecess,
+  type WallHit,
 } from './chamfer-recess'
 import { rectangleCorners, rectangleWallCorner } from './open-sides'
 import { FIT_SLACK, smallestWallCorner, type ShapeMeasure } from './shape-measure'
@@ -516,6 +517,8 @@ export type ChamferFitInput =
       readonly angle: number
       /** EB6: a fillet (round-over) of this radius; width = radius, angle 90°. */
       readonly radius?: number
+      /** EB7: the scallop a ball end mill steps a fillet's rings by (mm); absent: the default. */
+      readonly scallop?: number
       readonly recess?: ChamferRecess
       /** DF678: how deep the tip may go in a through hole. */
       readonly tipLimit?: number
@@ -576,6 +579,25 @@ export function filletFit(tool: DfmTool, radius: number): ToolUnfit | undefined 
       }
 }
 
+/** DF679: a fillet's tool keeps off the walls around the edge (rule `recess`). */
+function filletWallFit(
+  tool: DfmTool,
+  radius: number,
+  recess: ChamferRecess | undefined,
+  scallop: number | undefined,
+): ToolUnfit | undefined {
+  const hit = filletHit(recess, radius, { ...tool, ball: tool.type === 'ballEndMill' }, scallop)
+  return hit === undefined ? undefined : recessUnfit(tool, hit)
+}
+
+const recessUnfit = (tool: DfmTool, hit: WallHit): ToolUnfit => ({
+  rule: 'recess',
+  detail:
+    `the tool reaches ${mm(hit.reach)} beyond the chamfer's edge, the wall around it is only ` +
+    `${mm(hit.clearance)} from it`,
+  values: { toolDiameter: tool.diameter, coneReach: hit.reach, clearance: hit.clearance },
+})
+
 /**
  * The fit row of a circular chamfer (design-v0.4.md § Chamfer operation, Fit): a `chamferMill`
  * whose angle equals the chamfer's within 0.5°, whose tip is smaller than the edge Ø, and that
@@ -583,8 +605,8 @@ export function filletFit(tool: DfmTool, radius: number): ToolUnfit | undefined 
  * DC) at least the chamfer's slant height (one ring), or else cuts it in levels (DF142,
  * plan-v0.4.md § Chamfers wider than the cutting edge): its shank no wider than DC (rule
  * `shank`) and the edge's bore cleared (rule `bore`). A general edge (E4a) is cut in levels by
- * any cutting edge, with the same shank rule. On a recess's floor the cone must also clear the
- * recess wall (rule `recess`, DF429), in a through hole the tip stays in the board (rule `through`,
+ * any cutting edge, with the same shank rule. With walls around it the cone must also clear
+ * them (rule `recess`, DF429, DF679), in a through hole the tip stays in the board (rule `through`,
  * DF678): by the plan's `entry` when known, else by either one (`entryFit`). First
  * failed rule, or undefined. Reach is checked by `toolFit`, which knows the depth below the face.
  */
@@ -593,7 +615,8 @@ export function chamferFit(
   c: ChamferFitInput,
   entry?: 'plunge' | 'contour',
 ): ToolUnfit | undefined {
-  if (c.radius !== undefined) return filletFit(tool, c.radius)
+  if (c.radius !== undefined)
+    return filletFit(tool, c.radius) ?? filletWallFit(tool, c.radius, c.recess, c.scallop)
   if (c.edgeDiameter !== undefined && c.stepdown !== undefined) return steppedFit(tool, c)
   if (tool.type !== 'chamferMill' || tool.angle === undefined)
     return {
@@ -674,19 +697,12 @@ function entryFit(
       detail: `the chamfer is ${mm(depth)} deep, the tip may go ${mm(c.tipLimit!)} below its face`,
       values: { depth, limit: c.tipLimit! },
     }
-  if (
-    recess === undefined ||
-    (plunge ? plungeClears(c, tool) : recessShift(bevel, tool) !== undefined)
-  )
-    return undefined
-  const reach = plunge ? plungeReach(c, tool) : contourReach(bevel, tool)
-  return {
-    rule: 'recess',
-    detail:
-      `the cone reaches ${mm(reach)} beyond the chamfer's edge, the recess wall is only ` +
-      `${mm(recess.clearance)} from it`,
-    values: { toolDiameter: tool.diameter, coneReach: reach, clearance: recess.clearance },
-  }
+  const hit = plunge
+    ? plungeHit(c, tool)
+    : recessShift(bevel, tool) === undefined
+      ? contourHit(bevel, tool)
+      : undefined
+  return hit === undefined ? undefined : recessUnfit(tool, hit)
 }
 
 /** DF429: how much deeper the tip of a contour goes to keep off a recess wall (mm). */

@@ -2618,7 +2618,14 @@ const operationFeedsGet = defineQuery({
     const plan = loaded.unwrap()
     const index = findPlanOperation(plan, args.planOperationId, where)
     if (index.isErr()) return index
-    const e = evaluateOperation(plan, index.unwrap().op)
+    const e = evaluateOperation(
+      plan,
+      index.unwrap().op,
+      undefined,
+      undefined,
+      undefined,
+      ctx.services.region2d,
+    )
     const auto = e.feeds.mapOr<z.output<typeof AutoDTO>>(e.autoRequested ? 'on' : 'off', (r) =>
       typeof r.auto === 'string' ? r.auto : { unavailable: r.auto.unavailable },
     )

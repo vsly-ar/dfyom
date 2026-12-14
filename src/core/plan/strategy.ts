@@ -19,7 +19,6 @@ import {
 } from '../design/operation'
 import type { OperationKind } from '../design/part.dto'
 import { chamferEdge } from '../design/geometry-input'
-import { chamferRecess } from '../design/chamfer-recess'
 import { chamferTipLimit } from '../design/chamfer-tip-limit'
 import { recessDrop, recessShift, tipWithin, type ChamferRecess } from '../geometry/chamfer-recess'
 import { SurfaceTable } from '../design/surfaces'
@@ -546,7 +545,12 @@ export interface StrategyContext {
    * machine axis the stock's length lies on.
    */
   readonly rotation?: 0 | 90 | 180 | 270
+  /** DF679: the walls around the part's chamfers (`planRecesses`). */
+  readonly recesses?: ChamferRecesses
 }
+
+/** The walls around chamfers, by design operation id; one without walls is absent. */
+export type ChamferRecesses = ReadonlyMap<string, ChamferRecess>
 
 const mm = (
   dto: StrategyDTO[LengthKey] | StrategyDTO['rampAngle'] | StrategyDTO['helixAngle'],
@@ -748,7 +752,7 @@ export function resolveStrategy(
       const tool = c.tool.isSome() ? c.tool.unwrap() : undefined
       const plunge = c.ops.every((op) => {
         if (op.kind !== 'chamfer' || tool === undefined) return false
-        const cut = chamferCuts(op, c.allOps, c.stock, tool, c.planes)
+        const cut = chamferCuts(op, c.allOps, c.stock, tool, c.planes, c.recesses)
         return (
           cut !== undefined &&
           cut.plungeFits &&
@@ -774,13 +778,13 @@ export function resolveStrategy(
                 : 'contour'
       const cut =
         op?.kind === 'chamfer' && tool !== undefined
-          ? chamferCuts(op, c.allOps, c.stock, tool, c.planes)
+          ? chamferCuts(op, c.allOps, c.stock, tool, c.planes, c.recesses)
           : undefined
       const cutDepth =
         terraces !== null
           ? (terraces?.height ?? 0)
           : loop
-            ? (loopCut(op, c.allOps, c.stock, tool, c.planes) ?? 0)
+            ? (loopCut(op, c.allOps, c.stock, tool, c.planes, c.recesses) ?? 0)
             : cut === undefined
               ? 0
               : entry === 'plunge'
@@ -852,10 +856,14 @@ export function loopCut(
   stock: Stock,
   tool: Tool | undefined,
   planes?: Part['planes'],
+  recesses?: ChamferRecesses,
 ): number | undefined {
   if (!isLoopChamferOp(op, allOps)) return undefined
   const bevel = { width: op.width.canonical, angle: op.angle.canonical }
-  return loopChamferDepth(bevel) + contourDrop(bevel, toolRoom(op, allOps, stock, planes), tool)
+  return (
+    loopChamferDepth(bevel) +
+    contourDrop(bevel, toolRoom(op, allOps, stock, planes, recesses), tool)
+  )
 }
 
 /** Where a chamfer's tool may go: the recess around it (DF429), its tip's limit (DF678). */
@@ -869,8 +877,9 @@ export function toolRoom(
   allOps: readonly Operation[],
   stock: Stock,
   planes?: Part['planes'],
+  recesses?: ChamferRecesses,
 ): ToolRoom {
-  const recess = chamferRecess(op, allOps)
+  const recess = recesses?.get(op.id)
   const tipLimit = chamferTipLimit(op, allOps, SurfaceTable.of(allOps, stock, planes))
   return {
     ...(recess === undefined ? {} : { recess }),
@@ -914,6 +923,7 @@ export function chamferCuts(
   stock: Stock,
   tool: Tool,
   planes?: Part['planes'],
+  recesses?: ChamferRecesses,
 ): ChamferCuts | undefined {
   const edgeOp = allOps.find((o) => o.id === op.edgeOf)
   const edge = chamferEdge(allOps, op.edgeOf)
@@ -928,7 +938,7 @@ export function chamferCuts(
       : edgeOp.kind === 'pocket'
         ? edgeOp.depth.canonical
         : Infinity // an inside circle profile cuts through
-  const room = toolRoom(op, allOps, stock, planes)
+  const room = toolRoom(op, allOps, stock, planes, recesses)
   return {
     edgeDiameter: edge.diameter,
     diameter: D,
@@ -1063,7 +1073,7 @@ export function strategyIssues(
     tool.map((t) => {
       for (const op of c.ops) {
         if (op.kind !== 'chamfer') continue
-        const cut = chamferCuts(op, c.allOps, c.stock, t, c.planes)
+        const cut = chamferCuts(op, c.allOps, c.stock, t, c.planes, c.recesses)
         if (cut === undefined) continue
         if (!cut.plungeFits)
           bad('entry', 'plungeSize', 'a plunge needs a tool diameter ≥ the chamfer diameter', {

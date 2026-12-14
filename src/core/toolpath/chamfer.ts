@@ -16,9 +16,8 @@ import {
   type Vec3,
 } from '../geometry/model'
 import {
-  contourReach,
-  plungeClears,
-  plungeReach,
+  contourHit,
+  plungeHit,
   recessDrop,
   recessShift,
   roundBevel,
@@ -133,15 +132,18 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
           limit: op.tipLimit,
         },
       )
-    // DF429: never cut the wall of the recess the chamfer stands in
-    const plunged = st.entry === 'plunge'
-    if (
-      op.recess !== undefined &&
-      !(plunged ? plungeClears(op, tool) : recessShift(roundBevel(op), tool) !== undefined)
-    )
+    // DF429, DF679: never cut a wall around the chamfer
+    const bevel = roundBevel(op)
+    const hit =
+      st.entry === 'plunge'
+        ? plungeHit(op, tool)
+        : recessShift(bevel, tool) === undefined
+          ? contourHit(bevel, tool)
+          : undefined
+    if (hit !== undefined)
       issues.rule('check', 'tool.diameter', 'recess', 'the cone would cut the recess wall', {
-        coneReach: plunged ? plungeReach(op, tool) : contourReach(roundBevel(op), tool),
-        clearance: op.recess.clearance,
+        coneReach: hit.reach,
+        clearance: hit.clearance,
       })
   }
   const ok = issues.result('generateChamfer', input.planOperationId).andThen(() => steps.step())

@@ -60,7 +60,10 @@ import type {
 } from './model'
 import {
   bevelLevels,
-  contourReach,
+  contourHit,
+  FILLET_SCALLOP,
+  filletBallStands,
+  filletHit,
   recessDrop,
   recessShift,
   tipWithin,
@@ -112,8 +115,7 @@ export interface EdgeChamferStrategy {
   readonly scallop?: number
 }
 
-/** EB6: a ball end mill's default scallop on a fillet (mm), the slope finish's. */
-export const FILLET_SCALLOP = 0.02
+export { FILLET_SCALLOP }
 
 /** EB6: a corner rounding end mill's radius matches the fillet's within this (mm). */
 export const ROUND_RADIUS_TOLERANCE = 0.02
@@ -125,35 +127,19 @@ export const filletRoundingPasses = (radius: number, tipDiameter: number): EdgeC
 
 /**
  * EB6: a fillet's constant-Z rings for a ball end mill of radius `rb` (proposal-edge-finishes.md
- * § Toolpaths and tools): the ball's centre on the round's offset arc (radius ρ = R + rb about the
- * round's centre, R in and R down from the edge), at angles θ_k = k·(π/2)/n from the face (θ = 0)
- * to the wall (θ = π/2): axis offset into the air ρ·sin θ − R, tip depth ρ·(1 − cos θ). The step
- * is the largest whose scallop on the round is at most `scallop` (two balls ρ apart on the arc
- * meet R + h from the centre: cos(Δθ/2) = (ρ² + (R + h)² − rb²) / (2ρ(R + h))). Rings deeper than
- * `floor` (a blind edge's depth below the face) are left out: the ball would cut the floor. Every
- * ring touches the round (a `finish` ring).
+ * § Toolpaths and tools): where the ball stands on the round by its scallop (`filletBallStands`).
+ * Rings deeper than `floor` (a blind edge's depth below the face) are left out: the ball would cut
+ * the floor. Every ring touches the round (a `finish` ring).
  */
-export function filletBallPasses(
+export const filletBallPasses = (
   R: number,
   rb: number,
   scallop: number,
-  floor?: number,
-): EdgeChamferRing[][] {
-  if (!(R > 0) || !(rb > 0)) return []
-  const rho = R + rb
-  const h = Math.max(1e-6, scallop)
-  const cos = (rho * rho + (R + h) ** 2 - rb * rb) / (2 * rho * (R + h))
-  const step = 2 * Math.acos(Math.min(1, Math.max(-1, cos)))
-  const n = Math.max(1, Math.ceil(Math.PI / 2 / Math.max(step, 1e-6) - 1e-9))
-  const levels: EdgeChamferRing[][] = []
-  for (let k = 1; k <= n; k++) {
-    const theta = (Math.PI / 2) * (k / n)
-    const depth = rho * (1 - Math.cos(theta))
-    if (floor !== undefined && depth > floor + 1e-9) break
-    levels.push([{ offset: rho * Math.sin(theta) - R, depth, bevel: true }])
-  }
-  return levels
-}
+  floor = Infinity,
+): EdgeChamferRing[][] =>
+  filletBallStands(R, rb, scallop)
+    .filter((s) => s.depth <= floor + 1e-9)
+    .map((s) => [{ ...s, bevel: true }])
 
 /** EB3b: one workholding item's keep-out zone a stock bevel lifts over (face frame). */
 export interface StockKeepOut {
@@ -530,16 +516,24 @@ export function generateEdgeChamfer(
         cuttingEdge: Math.max(0, (tool.diameter - tip) / 2),
       })
   }
-  // DF429: never cut a recess wall (a roughing's terraces and a fillet's rings are not checked)
+  // DF429, DF679: never cut a wall around the edge (a roughing's terraces stay within the bevel)
   const cone = {
     diameter: tool.diameter,
-    tipDiameter: tip,
+    tipDiameter: ball ? 0 : tip,
     ...(tool.angle === undefined ? {} : { angle: tool.angle }),
   }
-  if (rough === undefined && fillet === undefined && recessShift(op, cone) === undefined)
-    issues.rule('check', 'tool.diameter', 'recess', 'the cone would cut the recess wall', {
-      coneReach: contourReach(op, cone),
-      clearance: op.recess!.clearance,
+  const hit =
+    rough !== undefined
+      ? undefined
+      : fillet !== undefined
+        ? filletHit(op.recess, fillet, { ...cone, ball }, st.scallop)
+        : recessShift(op, cone) === undefined
+          ? contourHit(op, cone)
+          : undefined
+  if (hit !== undefined)
+    issues.rule('check', 'tool.diameter', 'recess', 'the tool would cut the recess wall', {
+      coneReach: hit.reach,
+      clearance: hit.clearance,
     })
   // DF678: a slotted through hole's tip stays in the board
   if (rough === undefined && fillet === undefined && !tipWithin(op, loopChamferDepth(op)))

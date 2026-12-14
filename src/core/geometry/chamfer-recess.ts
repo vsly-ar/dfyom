@@ -1,18 +1,35 @@
 /**
- * A chamfer at the bottom of a recess (hardening DF429): the chamfer mill's cone goes on widening
- * above the chamfer's rim, up to DC, so on the floor of a recess it can reach the recess wall.
- * Here: how far the tool reaches, and how far the one ring of a contour moves into the hole (its
- * tip deeper, the cone staying on the chamfer's) to keep off the wall. Pure, headless; the fit
- * rule (`recess`, tool-fit.ts), the plan's depths and both chamfer generators read it.
- * Doc: docs/modes/hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429
+ * The walls around a chamfer (hardening DF429, DF679): a chamfer mill's cone goes on widening above
+ * the chamfer's rim, up to DC, so on the floor of a recess or a pocket it can reach a wall. Here:
+ * where a tool meets a wall, how high the cone may widen, how far the one ring of a contour moves
+ * into the hole (its tip deeper, the cone staying on the chamfer's) and how deep the first level of
+ * a bevel cut in levels goes (DF680) to keep off it. Pure, headless; the fit rule (`recess`,
+ * tool-fit.ts), the plan's depths and both chamfer generators read it.
+ * Doc: docs/modes/hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429,
+ * docs/modes/hole-slots-and-round-corners.md#the-walls-around-a-chamfer-df679
  */
 
-/** The recess around a chamfer, as `design/chamfer-recess.ts` finds it (mm). */
-export interface ChamferRecess {
-  /** Least distance from the chamfer's edge out to the recess wall. */
+/**
+ * One wall around a chamfer (mm). A wall farther out that reaches higher is a wall of its own
+ * (DF679): the tool keeps off every one.
+ */
+export interface RecessWall {
+  /** Least distance from the chamfer's edge out to the wall. */
   readonly clearance: number
   /** The wall's height above the chamfer's face; absent = up through all the stock above it. */
   readonly height?: number
+  /** Its floor fillet: the radius, and the foot's height above the chamfer's face. */
+  readonly fillet?: { readonly radius: number; readonly from: number }
+  /** An outside edge's wall on the far side of the air beside it (the other side of a slot). */
+  readonly across?: true
+}
+
+/** The walls around a chamfer, as `chamfer-walls.ts` finds them: the nearest one (mm). */
+export interface ChamferRecess extends RecessWall {
+  /** The others: farther out and higher, or with a floor fillet of their own. */
+  readonly more?: readonly RecessWall[]
+  /** Of a corner lift (E4a): the walls around the mitres' ends, their clearance from there. */
+  readonly mitre?: readonly RecessWall[]
   /**
    * How far the edge can move into its hole and stay whole: the hole's radius, a slot's corner
    * radius. Absent = not at all (sharp corners, a core left in the hole).
@@ -34,7 +51,7 @@ export interface RecessedBevel {
 export const tipWithin = (op: { readonly tipLimit?: number }, depth: number): boolean =>
   depth <= (op.tipLimit ?? Infinity) + 1e-9
 
-interface Cone {
+export interface Cone {
   readonly diameter: number
   readonly tipDiameter?: number
   /** Included angle (°); absent = the chamfer's. */
@@ -48,6 +65,16 @@ const LEAST_RING = 0.1
 
 const tanHalf = (angle: number): number => Math.tan((angle * Math.PI) / 360)
 
+/** Half of what the cutting edge spans across: (DC − dt) / 2 (mm). */
+const edgeSpan = (tool: Cone): number => (tool.diameter - (tool.tipDiameter ?? 0)) / 2
+
+/** The most one level of a bevel may go below the one before (E4a): Δ = c / t − cusp (mm). */
+export function levelStep(op: { readonly angle: number }, tool: Cone): number {
+  const c = edgeSpan(tool)
+  const t = tanHalf(op.angle)
+  return c / t - Math.max(0, c - (tool.tipDiameter ?? 0)) / (2 * t)
+}
+
 /**
  * The number of levels a bevel is cut in (E4a, DF142): 1 when the cutting edge c = (DC − dt) / 2
  * covers the width, else ⌈h / Δ⌉ with Δ = c / t − cusp; 0 without a cutting edge.
@@ -56,42 +83,156 @@ export function bevelLevels(
   op: { readonly width: number; readonly angle: number },
   tool: Cone,
 ): number {
-  const dt = tool.tipDiameter ?? 0
-  const c = (tool.diameter - dt) / 2
+  const c = edgeSpan(tool)
   if (!(c > 0)) return 0
   if (op.width <= c + TOL) return 1
-  const t = tanHalf(op.angle)
-  const cusp = Math.max(0, c - dt) / (2 * t)
-  return Math.ceil(op.width / t / (c / t - cusp) - 1e-9)
+  return Math.ceil(op.width / tanHalf(op.angle) / levelStep(op, tool) - 1e-9)
+}
+
+// ── where a tool meets a wall ────────────────────────────────────────────────────────────────
+
+/** Where a tool stands at a chamfer: its axis' offset from the edge into the air, its tip depth. */
+export interface ToolStand {
+  readonly offset: number
+  readonly depth: number
+}
+
+/** A tool's radius (mm) `h` above its tip. */
+type HalfWidth = (h: number) => number
+
+/** A chamfer mill's radius: the cone over its tip, then the body, DC / 2. */
+function coneHalfWidth(tool: Cone, angle: number): HalfWidth {
+  const t = tanHalf(tool.angle ?? angle)
+  const tip = (tool.tipDiameter ?? 0) / 2
+  return (h) => Math.min(tool.diameter / 2, tip + h * t)
+}
+
+const wallsOf = (r: ChamferRecess | undefined): readonly RecessWall[] =>
+  r === undefined ? [] : [r, ...(r.more ?? [])]
+
+/** Steps a floor fillet is read in. */
+const FILLET_STEPS = 32
+
+interface WallPoint {
+  readonly y: number
+  readonly clearance: number
+  /** 1: beyond the edge from the axis; −1: across the air, which the axis' offset brings nearer. */
+  readonly side: 1 | -1
 }
 
 /**
- * How far beyond the chamfer's edge the tool reaches below the recess's top when it is contoured
- * as it would be without a recess: the cone `height` above the face, at most DC / 2 from the axis.
- * In levels the first one reaches farthest (its bevel ring is the outermost).
+ * The points of a wall a tool can meet first, as heights above the chamfer's face with the wall's
+ * clearance there: its top (a tool only widens upwards), and its floor fillet from the foot up.
  */
-export function contourReach(op: RecessedBevel, tool: Cone): number {
-  const c = (tool.diameter - (tool.tipDiameter ?? 0)) / 2
+function wallPoints(w: RecessWall): WallPoint[] {
+  const top = w.height ?? Infinity
+  const side = w.across === true ? -1 : 1
+  const out: WallPoint[] = [{ y: top, clearance: w.clearance, side }]
+  if (w.fillet !== undefined) {
+    const { radius: r, from } = w.fillet
+    // from the chamfer's face up: a foot below it starts within the round
+    const foot = Math.min(r, Math.max(0, -from))
+    for (let i = 0; i <= FILLET_STEPS; i++) {
+      const up = foot + ((r - foot) * i) / FILLET_STEPS
+      if (from + up <= top)
+        out.push({
+          y: from + up,
+          clearance: w.clearance - (r - Math.sqrt(Math.max(0, r * r - (r - up) ** 2))),
+          side,
+        })
+    }
+  }
+  return out
+}
+
+/** A wall a tool goes into: how far beyond the chamfer's edge the tool and the wall are there. */
+export interface WallHit {
+  readonly reach: number
+  readonly clearance: number
+}
+
+/**
+ * The wall a tool standing at `stands` goes deepest into (by more than 0.01 mm); undefined when it
+ * keeps off every wall. Going round the edge the axis passes the wall's nearest point straight
+ * across the edge, so the tool meets the wall exactly when its radius there, less the axis' offset
+ * into the air, is more than the clearance.
+ */
+function wallHit(
+  walls: readonly RecessWall[],
+  stands: readonly ToolStand[],
+  halfWidth: HalfWidth,
+): WallHit | undefined {
+  let into = TOL
+  let worst: WallHit | undefined
+  for (const { y, clearance, side } of walls.flatMap(wallPoints))
+    for (const s of stands) {
+      const reach = halfWidth(s.depth + y) - side * s.offset
+      if (reach - clearance <= into) continue
+      into = reach - clearance
+      worst = { reach, clearance }
+    }
+  return worst
+}
+
+// ── a contoured bevel ────────────────────────────────────────────────────────────────────────
+
+/**
+ * The wall a chamfer mill would go into contouring the bevel as it does without walls: the one
+ * ring, or the first level's bevel ring (it reaches farthest); else the one a corner lift's end
+ * would, the tip at the face on the mitre.
+ */
+export function contourHit(op: RecessedBevel, tool: Cone): WallHit | undefined {
   const t = tanHalf(op.angle)
+  const tip = (tool.tipDiameter ?? 0) / 2
   const z = op.width / t / Math.max(1, bevelLevels(op, tool))
-  // the ring's axis (less the tip radius) beyond the edge, and its cone's reach from there
-  const ring = op.width - z * t
-  return ring + Math.min(c, (z + (op.recess?.height ?? Infinity)) * tanHalf(tool.angle ?? op.angle))
+  const cone = coneHalfWidth(tool, op.angle)
+  const stands = [
+    { offset: tip - (op.width - z * t), depth: z },
+    { offset: tip, depth: op.width / t },
+  ]
+  return (
+    wallHit(wallsOf(op.recess), stands, cone) ??
+    wallHit(op.recess?.mitre ?? [], [{ offset: 0, depth: 0 }], cone)
+  )
+}
+
+/**
+ * How high above the chamfer's face a cone lying on the chamfer's may go on widening before it
+ * meets a wall (mm): the tool's widest part may stand no higher while it touches the bevel.
+ * Infinity when the cone passes every wall; undefined when the chamfer's rim itself does not.
+ */
+export function coneRise(op: RecessedBevel): number | undefined {
+  if (op.recess === undefined) return Infinity
+  const t = tanHalf(op.angle)
+  let rise = Infinity
+  for (const { y, clearance, side } of wallsOf(op.recess).flatMap(wallPoints)) {
+    // a wall across the air is not the cone's on the chamfer: the ring's place decides there
+    if (side < 0 || op.width + y * t <= clearance + TOL) continue
+    // the cone is as wide as the wall is far `free` above the face, below the point
+    const free = (clearance - op.width) / t
+    if (free < -TOL / t) return undefined
+    rise = Math.min(rise, Math.max(0, free))
+  }
+  return rise
 }
 
 /**
  * How far (mm) the one contour ring moves into the hole, off its usual place (the tip on the
- * edge), so the tool keeps off the recess wall; its tip goes `recessDrop` deeper, so the cone still
- * lies on the chamfer's. 0 without a recess or when the usual ring clears it. Undefined when no
- * ring does: the hole has no room, its bottom is in the way, or the bevel needs levels.
+ * edge), so the tool keeps off the walls; its tip goes `recessDrop` deeper, so the cone still lies
+ * on the chamfer's. 0 without walls, when the usual ring clears them, and for a bevel cut in
+ * levels (`recessLevels` places those). Undefined when no ring does: the hole has no room, its
+ * bottom is in the way, or the chamfer's rim itself meets a wall.
  */
 export function recessShift(op: RecessedBevel, tool: Cone): number | undefined {
   const r = op.recess
-  if (r === undefined || contourReach(op, tool) <= r.clearance + TOL) return 0
+  if (r === undefined || contourHit(op, tool) === undefined) return 0
+  const rise = coneRise(op)
+  // a corner lift ends at the mitre's end: its cone cannot be moved
+  if (rise === undefined || r.mitre !== undefined || r.more?.some((w) => w.across) || r.across)
+    return undefined
   if (bevelLevels(op, tool) !== 1) return undefined
-  const tip = (tool.tipDiameter ?? 0) / 2
-  const shift = tool.diameter / 2 - tip - r.clearance
-  if (tip + shift > (r.room ?? 0) - LEAST_RING) return undefined
+  const shift = edgeSpan(tool) - op.width - rise * tanHalf(op.angle)
+  if ((tool.tipDiameter ?? 0) / 2 + shift > (r.room ?? 0) - LEAST_RING) return undefined
   const depth = op.width / tanHalf(op.angle) + recessDrop(op, shift)
   return depth <= (r.bore ?? Infinity) + 1e-9 && tipWithin(op, depth) ? shift : undefined
 }
@@ -114,8 +255,8 @@ export const roundBevel = (c: {
   ...(c.tipLimit === undefined ? {} : { tipLimit: c.tipLimit }),
 })
 
-/** How far beyond the edge a tool plunged at the centre of a round chamfer reaches (mm). */
-export function plungeReach(
+/** The wall a tool plunged at the centre of a round chamfer would go into; undefined: none. */
+export const plungeHit = (
   c: {
     readonly edgeDiameter: number
     readonly diameter: number
@@ -123,11 +264,60 @@ export function plungeReach(
     readonly recess?: ChamferRecess
   },
   tool: Cone,
-): number {
-  const cone = c.diameter / 2 + (c.recess?.height ?? Infinity) * tanHalf(tool.angle ?? c.angle)
-  return Math.min(tool.diameter / 2, cone) - c.edgeDiameter / 2
+): WallHit | undefined =>
+  wallHit(
+    wallsOf(c.recess),
+    [
+      {
+        offset: c.edgeDiameter / 2,
+        depth: (c.diameter - (tool.tipDiameter ?? 0)) / 2 / tanHalf(c.angle),
+      },
+    ],
+    coneHalfWidth(tool, c.angle),
+  )
+
+// ── a fillet (EB6) ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * EB6: where a ball end mill of radius `rb` stands on a fillet of radius `R`, from the face down:
+ * the ball's centre on the round's offset arc (radius ρ = R + rb about the round's centre, R in
+ * and R down from the edge), at angles θ_k = k·(π/2)/n from the face to the wall: axis offset
+ * ρ·sin θ − R, tip depth ρ·(1 − cos θ). The step is the largest whose scallop on the round is at
+ * most `scallop` (two balls ρ apart on the arc meet R + h from the centre:
+ * cos(Δθ/2) = (ρ² + (R + h)² − rb²) / (2ρ(R + h))).
+ */
+export function filletBallStands(R: number, rb: number, scallop: number): ToolStand[] {
+  if (!(R > 0) || !(rb > 0)) return []
+  const rho = R + rb
+  const h = Math.max(1e-6, scallop)
+  const cos = (rho * rho + (R + h) ** 2 - rb * rb) / (2 * rho * (R + h))
+  const step = 2 * Math.acos(Math.min(1, Math.max(-1, cos)))
+  const n = Math.max(1, Math.ceil(Math.PI / 2 / Math.max(step, 1e-6) - 1e-9))
+  return Array.from({ length: n }, (_, i) => {
+    const theta = (Math.PI / 2) * ((i + 1) / n)
+    return { offset: rho * Math.sin(theta) - R, depth: rho * (1 - Math.cos(theta)) }
+  })
 }
 
-/** Whether a tool plunged at the centre keeps off the recess wall (true without a recess). */
-export const plungeClears = (c: Parameters<typeof plungeReach>[0], tool: Cone): boolean =>
-  c.recess === undefined || plungeReach(c, tool) <= c.recess.clearance + TOL
+/** EB6: a ball end mill's default scallop on a fillet (mm), the slope finish's. */
+export const FILLET_SCALLOP = 0.02
+
+/**
+ * DF679: the wall the tool of a fillet of radius `radius` would go into: a ball end mill (`ball`)
+ * on its rings, else a corner rounding end mill, its pilot on the edge and its round `radius`
+ * under its shoulder of DC. Undefined: none.
+ */
+export function filletHit(
+  recess: ChamferRecess | undefined,
+  radius: number,
+  tool: Cone & { readonly ball: boolean },
+  scallop: number = FILLET_SCALLOP,
+): WallHit | undefined {
+  const R = tool.diameter / 2
+  const tip = (tool.tipDiameter ?? 0) / 2
+  return tool.ball
+    ? wallHit(wallsOf(recess), filletBallStands(radius, R, scallop), (h) =>
+        h >= R ? R : Math.sqrt(Math.max(0, R * R - (R - h) ** 2)),
+      )
+    : wallHit(wallsOf(recess), [{ offset: tip, depth: radius }], () => R)
+}

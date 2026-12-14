@@ -7,7 +7,7 @@ import { generateChamfer } from '../toolpath/chamfer'
 import type { ChamferOperation } from '../toolpath/model'
 import { chamferInput, chamferMill } from '../toolpath/testing/fixtures'
 import { expectOk } from '../../shared/testing/result'
-import { contourReach, plungeReach, recessShift, type ChamferRecess } from './chamfer-recess'
+import { contourHit, filletHit, plungeHit, recessShift, type ChamferRecess } from './chamfer-recess'
 import { chamferFit, toolFit } from './tool-fit'
 import type { DfmTool } from './dfm'
 
@@ -33,7 +33,8 @@ describe('recessShift', () => {
     expect(recessShift(bevel(), { diameter: 5.8 })).toBe(0)
     // a shallow recess: the cone is still within the wall where it leaves the recess
     expect(recessShift(bevel({ height: 0.4 }), { diameter: 12 })).toBe(0)
-    expect(contourReach(bevel({ height: 0.4 }), { diameter: 12 })).toBeCloseTo(2.83, 9)
+    expect(contourHit(bevel({ height: 0.4 }), { diameter: 12 })).toBeUndefined()
+    expect(contourHit(bevel({ height: 0.6 }), { diameter: 12 })?.reach).toBeCloseTo(3.03, 9)
   })
 
   it('moves the ring so DC just meets the wall', () => {
@@ -57,7 +58,8 @@ describe('recessShift', () => {
 
 describe('chamferFit, rule recess', () => {
   it('a plunged V-bit fits a recess at least its DC wide', () => {
-    expect(plungeReach(m4, { diameter: 10 })).toBeCloseTo(2.75, 9)
+    expect(plungeHit(m4, { diameter: 10 })).toBeUndefined()
+    expect(plungeHit(m4, { diameter: 10.5 })?.reach).toBeCloseTo(3, 9)
     expect(chamferFit(vbit(10), m4)).toBeUndefined()
     expect(chamferFit(vbit(12), m4)).toMatchObject({
       rule: 'recess',
@@ -86,6 +88,48 @@ describe('chamferFit, rule recess', () => {
     const stock = { length: 50, width: 50, thickness: 10 }
     expect(toolFit(vbit(8, { reach: 5.6 }), op, stock, 'metric')).toBeUndefined()
     expect(toolFit(vbit(8, { reach: 5.4 }), op, stock, 'metric')?.rule).toBe('reach')
+  })
+})
+
+describe('more walls than one (DF679)', () => {
+  it('each keeps the cone off at its own height', () => {
+    // a low wall 2.93 away, 0.4 high; above it one 3.5 away
+    const more = { height: 0.4, more: [{ clearance: 3.5 }] }
+    expect(contourHit(bevel(more), { diameter: 6.9 })).toBeUndefined()
+    expect(contourHit(bevel(more), { diameter: 8 })).toMatchObject({ clearance: 3.5 })
+    expect(recessShift(bevel(more), { diameter: 8 })).toBeCloseTo(0.5, 9)
+  })
+
+  it('a floor fillet brings the wall nearer towards its foot', () => {
+    const round = (clearance: number) => ({
+      ...m4,
+      recess: { clearance, height: 4, room: 2.25, fillet: { radius: 2, from: 0 } },
+    })
+    // the rim (2.43 from the edge) on the round's foot, and just off it
+    expect(plungeHit(round(4.3), { diameter: 9.4 })).toMatchObject({
+      reach: expect.closeTo(2.43, 9) as number,
+    })
+    expect(plungeHit(round(4.5), { diameter: 9.4 })).toBeUndefined()
+    expect(recessShift(bevel(round(4.3).recess), { diameter: 9.4 })).toBeUndefined()
+  })
+
+  it('a wall across the air is nearer to a ring farther into it', () => {
+    const across = bevel({ clearance: 3.5, across: true, room: 9 })
+    expect(contourHit(across, { diameter: 6.9 })).toBeUndefined()
+    expect(contourHit(across, { diameter: 6.9, tipDiameter: 1 })?.reach).toBeCloseTo(3.95, 9)
+    expect(recessShift(across, { diameter: 8 })).toBeUndefined()
+  })
+
+  it("a fillet's tools: the shoulder of one, the first ring of the other", () => {
+    const at = (clearance: number, height = 4): ChamferRecess => ({ clearance, height })
+    const mill = { diameter: 10, tipDiameter: 4, ball: false }
+    expect(filletHit(at(3), 2, mill)).toBeUndefined()
+    expect(filletHit(at(2.9), 2, mill)).toMatchObject({ reach: 3, clearance: 2.9 })
+    const ball = { diameter: 6, ball: true }
+    expect(filletHit(at(5), 2, ball)).toBeUndefined()
+    expect(filletHit(at(3), 2, ball)!.reach).toBeGreaterThan(4)
+    // under the ball's middle: only its round reaches a low wall
+    expect(filletHit(at(3, 0.1), 2, ball)).toBeUndefined()
   })
 })
 

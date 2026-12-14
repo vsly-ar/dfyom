@@ -17,7 +17,7 @@ import type { Quantity } from '../quantity/quantity'
 import type { Option } from '../../shared/result'
 import type { AppError } from '../../shared/errors/app-error'
 import type { ResolvedFeeds } from './feeds'
-import type { ResolvedStrategy } from './strategy'
+import type { ChamferRecesses, ResolvedStrategy } from './strategy'
 import { chamferCuts, holeDepth, loopCut, materialBelow, toolRoom } from './strategy'
 import { chamferFit } from '../geometry/tool-fit'
 import { localStock, type Direction } from '../geometry/face'
@@ -186,6 +186,8 @@ export interface ToolCheckInput {
    * (`planThroughDepths`); the others cut the stock thickness.
    */
   readonly throughDepths?: ReadonlyMap<string, number>
+  /** DF679: the walls around the part's chamfers (`planRecesses`). */
+  readonly recesses?: ChamferRecesses
   readonly tool: Tool
   /** Resolved stickout, mm. */
   readonly stickout: number
@@ -418,7 +420,7 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
       case 'chamfer': {
         // plan-v0.4.md § Tool checks for chamfer mills: the design's fit row (angle, tip; shank
         // and bore when cut in levels, DF142), then reach to the tip of the resolved entry
-        const loop = loopCut(op, part.operations, stock, tool, part.planes)
+        const loop = loopCut(op, part.operations, stock, tool, part.planes, i.recesses)
         if (loop !== undefined && i.bevelRough === 'rough') {
           // DF601: the terraces reach the bevel's depth with the flutes (BR-B)
           const depth = belowTop(table, op.on) + loop
@@ -454,7 +456,10 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
               width: op.width.canonical,
               angle: op.angle.canonical,
               ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
-              ...toolRoom(op, part.operations, stock, part.planes),
+              ...(i.strategy.kind === 'chamfer' && i.strategy.scallop !== undefined
+                ? { scallop: i.strategy.scallop }
+                : {}),
+              ...toolRoom(op, part.operations, stock, part.planes, i.recesses),
             },
           )
           if (unfit !== undefined) add('tool', unfit.rule, unfit.detail, numeric(unfit.values))
@@ -466,7 +471,7 @@ export function toolFindings(i: ToolCheckInput): Finding[] {
             })
           break
         }
-        const cut = chamferCuts(op, part.operations, stock, tool, part.planes)
+        const cut = chamferCuts(op, part.operations, stock, tool, part.planes, i.recesses)
         if (cut === undefined) break
         const plunged = i.strategy.kind === 'chamfer' && i.strategy.entry === 'plunge'
         const unfit = chamferFit(
@@ -666,9 +671,9 @@ function reachDepth(op: Operation, i: ToolCheckInput, table: SurfaceTable): numb
       return aboveOf(op, part, table) + op.depth.mapOr(material + breakthrough, (d) => d.canonical)
     }
     case 'chamfer': {
-      const loop = loopCut(op, part.operations, stock, tool, part.planes)
+      const loop = loopCut(op, part.operations, stock, tool, part.planes, i.recesses)
       if (loop !== undefined) return belowTop(table, op.on) + loop
-      const cut = chamferCuts(op, part.operations, stock, tool, part.planes)
+      const cut = chamferCuts(op, part.operations, stock, tool, part.planes, i.recesses)
       if (cut === undefined) return 0
       const plunged = i.strategy.kind === 'chamfer' && i.strategy.entry === 'plunge'
       return belowTop(table, op.on) + (plunged ? cut.plungeDepth : cut.contourDepth)

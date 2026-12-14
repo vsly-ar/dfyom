@@ -280,7 +280,7 @@ describe('dfm messages', () => {
       'The 6 mm flat end mill would cut into what lies under the board: the chamfer is 3.05 mm deep, and the tip may go 3 mm below its face. Use a smaller chamfer or thicker stock.',
     )
     expect(text({ rule: 'recess', toolDiameter: 12, coneReach: 3.75, clearance: 2.93 })).toBe(
-      "The 6 mm flat end mill would cut into the recess wall: its cone reaches 3.75 mm past the hole's edge, and the wall is 2.93 mm away. Use a smaller mill or widen the recess.",
+      "The 6 mm flat end mill would cut into the wall around the chamfer: it reaches 3.75 mm past the chamfer's edge, and the wall is 2.93 mm away. Use a smaller tool or widen the recess.",
     )
     expect(text({ rule: 'bore', edgeDiameter: 6.4, diameter: 13.84 })).toContain(
       "needs the hole's core removed first",
@@ -295,8 +295,20 @@ describe('dfm messages', () => {
       'The library has no 90° chamfer mill that cuts Ø6.4 mm to Ø13.84 mm.',
     )
     expect(noTool({ ...m6, reason: 'shank' })).toContain('their shank is wider than their cone')
-    expect(noTool({ ...m6, reason: 'recess' })).toContain('the wall of the recess')
+    expect(noTool({ ...m6, reason: 'recess' })).toContain('the wall around the chamfer')
     expect(noTool({ ...m6, reason: 'through' })).toContain('deeper than the board')
+    // DF679: a fillet's tools at a wall
+    expect(
+      dfmMessages.text(
+        w({
+          code: 'dfm.filletNoTool',
+          parameter: 'radius',
+          params: { radius: 2, reason: 'recess' },
+        }),
+        'mm',
+        names,
+      ),
+    ).toContain('the wall around the edge')
     expect(noTool({ ...m6, reason: 'bore' })).toContain(
       'Make the hole a drilling or a circle pocket',
     )

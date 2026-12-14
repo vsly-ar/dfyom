@@ -16,18 +16,20 @@ import { SurfaceTable } from '../design/surfaces'
 import type { Region2dPort } from '../geometry/2d/port'
 import { keepable, keepUnlessTrapped, trapCount } from '../geometry/2d/traps'
 import type { Direction } from '../geometry/face'
-import type { OperationGeometry } from '../geometry/model'
+import { isWallChamfer, type OperationGeometry } from '../geometry/model'
 import { truthStackSource, type TruthBefore } from '../stock/region-stack'
 import { faceWaste, type FaceWaste } from '../geometry/waste'
 import { materialBands, throughDepths, type MaterialCover } from '../geometry/through-depth'
 import { asCutRemovals, asCutTops } from './as-cut'
 import { regionStackFlag } from './flags'
 import type { LoadedPlan } from './plan'
+import type { ChamferRecesses } from './strategy'
 
 interface Derived {
   readonly through: ReadonlyMap<string, number>
   readonly bands: ReadonlyMap<string, MaterialCover>
   readonly waste: (direction: Direction) => FaceWaste | undefined
+  readonly recesses: ChamferRecesses
 }
 
 const memo = new WeakMap<LoadedPlan, Map<Region2dPort | undefined, Derived>>()
@@ -76,7 +78,12 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         index++
       }
     })
-    const none: Derived = { through: new Map(), bands: new Map(), waste: () => undefined }
+    const none: Derived = {
+      through: new Map(),
+      bands: new Map(),
+      waste: () => undefined,
+      recesses: new Map(),
+    }
     out = toGeometryInput(plan.part, plan.stock, port).mapOr(none, (input): Derived => {
       const wastes = new Map<Direction, FaceWaste | undefined>()
       // DF135 C4: recut units' as-cut operations, hidden removals just before their first plan
@@ -114,6 +121,13 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         through: visible(throughDepths(ops, input.stock, port, earlier(setupOf), asCut)),
         // openings count from the next setup on (the slug may still sit in its slot in its own)
         bands,
+        recesses: new Map(
+          input.operations.flatMap((o) =>
+            o.kind === 'chamfer' && !isWallChamfer(o) && o.recess !== undefined
+              ? [[o.id, o.recess] as const]
+              : [],
+          ),
+        ),
         waste: (d) =>
           wastes.has(d)
             ? wastes.get(d)
@@ -158,6 +172,15 @@ export function planThroughDepths(
   port?: Region2dPort,
 ): ReadonlyMap<string, number> {
   return derived(plan, port).through
+}
+
+/**
+ * DF679: the walls around the part's chamfers, as their geometry has them (`chamferWalls`), so the
+ * plan's depths and checks and the generators read the same. A part with named or general shapes
+ * needs the 2D port.
+ */
+export function planRecesses(plan: LoadedPlan, port?: Region2dPort): ChamferRecesses {
+  return derived(plan, port).recesses
 }
 
 /**

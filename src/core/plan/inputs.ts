@@ -513,7 +513,7 @@ export function planOperationInputs(
     const previousPlanOperationId = previous
     previous = op.id
     if (!wanted(op.id)) return
-    const e = evaluateOperation(plan, op)
+    const e = evaluateOperation(plan, op, undefined, undefined, undefined, port)
     const served = (key: string) => {
       const generationHash = absentKey === undefined ? key : hashJson({ key, absent: absentKey })
       return {

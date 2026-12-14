@@ -48,7 +48,7 @@ import type { Machine } from '../library/machine'
 import { clipShortfall, setupWindow } from '../toolpath/facing-clip'
 import { bothAxesFinding, freesProfileInTile, isTileAid, tileReach, tilingFindings } from './tiling'
 import { holdsOnSurface } from './workholding/items'
-import { planFaceWaste, planThroughDepths } from './through'
+import { planFaceWaste, planRecesses, planThroughDepths } from './through'
 import { zHeadroomFindings, zHeadroomUnknown, type ZHeadroomTool } from './z-headroom'
 import { checkPartFits } from './validity'
 import { shapeToolFindings } from './shape-checks'
@@ -210,7 +210,8 @@ function roughingWall(plan: LoadedPlan, op: Operation | undefined): number | und
 
 /**
  * Evaluates one plan operation with `tool` (its own, or a candidate for `plan.tool.suggest`).
- * With the 2D port the tool checks of general shapes run too (`shapeToolFindings`).
+ * With the 2D port the tool checks of general shapes run too (`shapeToolFindings`); `wallsPort`
+ * alone reads the walls around chamfers of parts with such shapes (DF679), without those checks.
  */
 /**
  * DF601 (BR-F): `roughSlot` when chamfer `op`'s edge is a profile cut by a tool narrower than the
@@ -243,6 +244,7 @@ export function evaluateOperation(
   candidate?: Tool,
   data?: readonly MaterialRow[],
   port?: Region2dPort,
+  wallsPort: Region2dPort | undefined = port,
 ): OperationEvaluation {
   // PW4: the values live in the setup's passes (an operation's view: `settingsOf`)
   const settings = op.settings ?? settingsOf(plan.dto, op)
@@ -293,6 +295,8 @@ export function evaluateOperation(
           )
           .andThen((t) => helixPitchCap({ tool: t, materialClass, machine }, data))
       : None
+  const recesses =
+    kind === 'chamfer' && aid === undefined ? planRecesses(plan, wallsPort) : undefined
   const sctx: StrategyContext = {
     ops,
     allOps: plan.part.operations,
@@ -305,6 +309,7 @@ export function evaluateOperation(
     ...(settings.floor === true ? { floor: true } : {}),
     // DF671: a facing's default rows follow the stock's length on the machine
     rotation: setupRotation(setup ?? setupOf(plan, op.id)),
+    ...(recesses === undefined ? {} : { recesses }),
   }
   const markDepth =
     aid?.kind === 'witnessMark'
@@ -563,6 +568,7 @@ export function evaluateOperation(
     part: plan.part,
     stock: plan.stock,
     throughDepths: planThroughDepths(plan, port),
+    ...(recesses === undefined ? {} : { recesses }),
     tool: t,
     stickout,
     strategy,

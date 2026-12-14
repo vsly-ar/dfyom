@@ -28,7 +28,7 @@ import type {
   Shape as ShapeGeometry,
   SurfaceReference,
 } from '../geometry/model'
-import { OVERSHOOT } from '../geometry/model'
+import { isWallChamfer, OVERSHOOT } from '../geometry/model'
 import { HEX_ROUGHING_SHARE } from '../geometry/tool-fit'
 import {
   faceToFace,
@@ -66,9 +66,9 @@ import {
   roughingOwnerId,
 } from './operation'
 import { throughDepths, withThroughDepths } from '../geometry/through-depth'
-import { chamferRecess } from './chamfer-recess'
+import { chamferHole } from './chamfer-recess'
 import { chamferTipLimit } from './chamfer-tip-limit'
-import type { ChamferRecess } from '../geometry/chamfer-recess'
+import { chamferWalls, recessOf } from '../geometry/chamfer-walls'
 import { placeShape } from './placement'
 import { inlineGeometry } from './line-inline'
 import {
@@ -163,7 +163,7 @@ export function toGeometryInput(
       ...(snapshots === undefined ? {} : { snapshots }),
     })
     if (g.isErr()) return Err(g.unwrapErr())
-    operations.push(g.unwrap())
+    operations.push(withRecess(g.unwrap(), op, part.operations, operations, stock))
     const refs = operationReferences(op)
     if (refs.isErr()) return Err(refs.unwrapErr().withContext('toGeometryInput'))
     // one entry per (parameter, surface): `z` and `z.max` of one surface are one reference
@@ -574,7 +574,7 @@ function operationGeometry(
               angle: op.angle.canonical,
               ...(op.cornerLift ? { cornerLift: true as const } : {}),
               ...(op.radius === undefined ? {} : { radius: op.radius.canonical }),
-              ...toolRoom(op, ops, table),
+              ...tipRoom(op, ops, table),
             },
             edgeOnZ,
           ),
@@ -602,7 +602,7 @@ function operationGeometry(
         ...(ops.find((o) => o.id === op.edgeOf)?.kind === 'profile'
           ? { edgeCore: true as const }
           : {}),
-        ...toolRoom(op, ops, table),
+        ...tipRoom(op, ops, table),
       })
     }
     case 'line': {
@@ -1061,21 +1061,29 @@ export function chamferEdge(
   return undefined
 }
 
-/**
- * DF429, DF678: the recess a chamfer stands in and its tip's limit in a through hole, as geometry
- * fields (each absent without one).
- */
-function toolRoom(
+/** DF678: a chamfer's tip limit in a through hole, as a geometry field (absent without one). */
+function tipRoom(
   op: Extract<Operation, { kind: 'chamfer' }>,
   ops: readonly Operation[],
   table: SurfaceTable,
-): { recess?: ChamferRecess; tipLimit?: number } {
-  const recess = chamferRecess(op, ops)
+): { tipLimit?: number } {
   const tipLimit = chamferTipLimit(op, ops, table)
-  return {
-    ...(recess === undefined ? {} : { recess }),
-    ...(tipLimit === undefined ? {} : { tipLimit }),
-  }
+  return tipLimit === undefined ? {} : { tipLimit }
+}
+
+/** DF429, DF679: `g` with the walls around it that the operations `built` before it left. */
+function withRecess(
+  g: OperationGeometry,
+  op: Operation,
+  ops: readonly Operation[],
+  built: readonly OperationGeometry[],
+  stock: Stock,
+): OperationGeometry {
+  // a stepped chamfer's end mill stays within its chamfer
+  if (g.kind !== 'chamfer' || isWallChamfer(g)) return g
+  if (op.kind !== 'chamfer' || op.stepdown.isSome()) return g
+  const recess = recessOf(chamferWalls(g, built, stockSize(stock)), chamferHole(op, ops))
+  return recess === undefined ? g : { ...g, recess }
 }
 
 function bug(op: Operation, message: string): AppResult<never> {

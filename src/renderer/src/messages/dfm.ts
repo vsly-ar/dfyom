@@ -254,9 +254,9 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
     // DF142: the library has mills of the angle; name what stops them
     const angle = num(p['angle'])
     switch (p['reason']) {
-      // DF429: the cone above the rim would cut the wall of the recess around the hole
+      // DF429: the cone above the rim would cut a wall around the chamfer
       case 'recess':
-        return `The cone of the library's ${angle}° chamfer mills would cut into the wall of the recess around the hole. Use a smaller mill or widen the recess.`
+        return `The cone of the library's ${angle}° chamfer mills would cut into the wall around the chamfer. Use a smaller mill or widen the recess.`
       // DF678: no entry keeps the tip in the board
       case 'through':
         return 'The chamfer is deeper than the board, so any chamfer mill would cut into what lies under it. Use a smaller chamfer or thicker stock.'
@@ -290,7 +290,10 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
   'dfm.filletTooDeep': (p, L, name) =>
     `The fillet is ${L(p['depth'])} deep, deeper than ${name.item(String(p['edgeOf']))} (${L(p['edgeDepth'])}).`,
   'dfm.filletNoTool': (p, L) =>
-    `The library has no corner rounding end mill of R${L(p['radius'])} and no ball end mill: Plan has no tool to cut it.`,
+    // DF679: a tool of the kind is there, a wall around the edge is in its way
+    p['reason'] === 'recess'
+      ? `The library's rounding tools for R${L(p['radius'])} would cut into the wall around the edge. Use a smaller tool or widen the recess.`
+      : `The library has no corner rounding end mill of R${L(p['radius'])} and no ball end mill: Plan has no tool to cut it.`,
   'dfm.filletMeets': (p, L) => {
     const max = L(p['max'] !== undefined ? num(p['max']) : num(p['wall']) / 2)
     return p['oneSided'] !== undefined
@@ -528,10 +531,10 @@ function toolUnfitText(p: DfmWarning['params'], L: (mm: unknown) => string): str
       break
     case 'bore':
       return `The ${tool} is smaller than the Ø ${L(p['diameter'])} chamfer, and cutting it in levels needs the hole's core removed first: the edge leaves it, so the shank would enter it.`
-    // DF429: a recessed countersink's V-bit and the recess wall
+    // DF429, DF679: the chamfer's tool and a wall around it
     case 'recess':
       if (has('coneReach'))
-        return `The ${tool} would cut into the recess wall: its cone reaches ${L(p['coneReach'])} past the hole's edge, and the wall is ${L(p['clearance'])} away. Use a smaller mill or widen the recess.`
+        return `The ${tool} would cut into the wall around the chamfer: it reaches ${L(p['coneReach'])} past the chamfer's edge, and the wall is ${L(p['clearance'])} away. Use a smaller tool or widen the recess.`
       break
     // DF678: the chamfer itself is deeper than the board
     case 'through':
