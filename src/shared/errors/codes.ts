@@ -246,6 +246,14 @@ export const ERROR_CODES = {
     userMessage: 'The surface map cannot be followed for this program.',
     retryable: false,
   },
+  // DF234 LZ3: docs/modes/run-laser.md#the-switch
+  'run.settings': {
+    severity: 'error',
+    title: 'Laser mode not switched',
+    userMessage:
+      'The controller did not take the settings for the head change; the run was stopped.',
+    retryable: false,
+  },
   // docs/modes/run-air-pass.md#implementation-ap1
   'run.airPass': {
     severity: 'warn',
