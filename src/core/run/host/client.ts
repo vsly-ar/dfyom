@@ -26,8 +26,6 @@ import {
   type LastRun,
   type MachineService,
   type RunningJob,
-  type RunPlan,
-  type RunFile,
   type RunProgram,
   type RunStatus,
 } from '../service'
@@ -78,6 +76,7 @@ import {
   type RecordFrame,
   type StoppedBy,
 } from '../operation-record'
+import { machineTopZ } from '../goto'
 import { Reconnector, type ReconnectProgress } from './reconnect'
 import type { SimTiles } from '../sim/tiles'
 import { simulationCell, type SimPreset } from '../sim/column-map'
@@ -275,6 +274,11 @@ interface Job {
 /** Lines traced per slice (DF84): ~25 ms of main's time each. */
 const TRACE_SLICE = 5000
 
+/** What makes a job an air pass (docs/modes/run-air-pass.md#no-trace); undefined for a cut. */
+function airPassOf(about: JobAbout | FileJobAbout | undefined): JobAbout['airPass'] {
+  return about !== undefined && 'airPass' in about ? about.airPass : undefined
+}
+
 /** Phases that say where a run is (the end phases keep the last of these). */
 const WAIT_OR_STREAM: readonly string[] = ['streaming', 'held', 'programPause', 'toolChange']
 
@@ -435,6 +439,10 @@ export class MachineClient implements MachineService {
    * setup program or file starts (docs/modes/run-operations.md#the-run-record-across-jobs).
    */
   private opRecord: OperationRecord | undefined
+  /** An air pass waited at a tool change and no cut started since (`status.toolFromAirPass`). */
+  private toolFromAirPass = false
+  /** An air pass ran after the last recorded run (its power loss is not that run's). */
+  private airPassSince = false
   /** DF84: planner blocks when empty: the largest `Bf` free count seen on this connection. */
   private plannerCapacity: number = PLANNER_BLOCKS
   /** DF78: the alignment step (docs/modes/alignment.md#state); dropped with the connection. */
@@ -503,6 +511,7 @@ export class MachineClient implements MachineService {
     const last = {
       ...(this.lastRun === undefined ? {} : { lastRun: { ...this.lastRun } }),
       ...(this.opRecord === undefined ? {} : { operationRecord: this.opRecord }),
+      ...(this.toolFromAirPass ? { toolFromAirPass: true as const } : {}),
     }
     const reconnect = this.reconnectStatus()
     if (conn === undefined || h === undefined) {
@@ -767,12 +776,17 @@ export class MachineClient implements MachineService {
   private aboutJob(
     job: Job,
     line: number,
-  ): { plan?: RunPlan; planOperationId?: string; file?: RunFile } {
+  ): Pick<NonNullable<RunStatus['job']>, 'plan' | 'planOperationId' | 'file' | 'airPass'> {
     const about = job.about
     if (about === undefined) return {}
     if ('file' in about) return { file: { ...about.file } }
     const op = operationAt(about, Math.max(1, line))
-    return { plan: { ...about.plan }, ...(op === undefined ? {} : { planOperationId: op }) }
+    const air = about.airPass
+    return {
+      plan: { ...about.plan },
+      ...(op === undefined ? {} : { planOperationId: op }),
+      ...(air === undefined ? {} : { airPass: { lift: air.lift, gap: air.gap } }),
+    }
   }
 
   /** Records how a job ended (M5); an interrupted run with its interruption (DF129 RC5). */
@@ -783,7 +797,7 @@ export class MachineClient implements MachineService {
       rec?.state === 'interrupted' && rec.reason !== undefined
         ? this.interruptionOf(rec, rec.reason, job.atToolChange)
         : undefined
-    if (about === undefined) return
+    if (about === undefined || airPassOf(about) !== undefined) return
     // a file run keeps a record only when interrupted (DF93's runs end with the file loaded)
     if ('file' in about) {
       if (interruption !== undefined)
@@ -855,7 +869,8 @@ export class MachineClient implements MachineService {
     if (this.job !== undefined)
       return fail('run.state', 'not while a run is going', { where, data: { state: 'run' } })
     // the DRO menu while idle (no ended run to recover): only the position is lost
-    if (rec === undefined || !rec.recorder.markPowerLost(this.now())) {
+    // (an air pass ran since: the power was not lost in the recorded run)
+    if (rec === undefined || this.airPassSince || !rec.recorder.markPowerLost(this.now())) {
       if (this.conn?.state !== 'open') return this.notConnected()
       await this.forgetHoming()
       this.notify()
@@ -1571,6 +1586,14 @@ export class MachineClient implements MachineService {
       })
     let resolveEnd: (r: AppResult<RunSummary>) => void = () => {}
     const ended = new Promise<AppResult<RunSummary>>((resolve) => (resolveEnd = resolve))
+    const air = airPassOf(about)
+    const serial = this.conn.target === 'serial'
+    // a new run replaces the record of the last one (back if the host refuses the start)
+    const before = {
+      lastRun: this.lastRun,
+      lastAbout: this.lastAbout,
+      lastProgram: this.lastProgram,
+    }
     const newPiece = about !== undefined && 'newPiece' in about && about.newPiece === true
     const real = this.conn.target === 'serial' || this.opts.virtualCutMarks === true
     const job: Job = {
@@ -1578,6 +1601,13 @@ export class MachineClient implements MachineService {
       listener,
       startedAt: new Date(this.now()).toISOString(),
       end: (r) => {
+        if (air !== undefined) {
+          // an air pass cut nothing: the last cut's program and records are still the last
+          this.lastProgram = before.lastProgram
+          if (serial) this.opts.keepAwake?.(false)
+          resolveEnd(r)
+          return
+        }
         // the record's final state first: an interrupted run's lastRun carries it (RC5)
         this.recordEnd(jobId, r)
         // DF226 RO3: the operation it was in stops with its line (after the end: interrupted?)
@@ -1594,7 +1624,7 @@ export class MachineClient implements MachineService {
         ...(this.hostStatus === undefined ? {} : { start: this.hostStatus.wpos }),
       }),
       real,
-      serial: this.conn.target === 'serial',
+      serial,
       carried:
         about !== undefined && 'operations' in about && !newPiece
           ? carriedFinished(
@@ -1609,7 +1639,7 @@ export class MachineClient implements MachineService {
             )
           : [],
       ...this.jobOperations(program, about),
-      recordKey: recordKey(about),
+      recordKey: air === undefined ? recordKey(about) : undefined,
       frame: frameOf(about),
       lineCount: program.lines.length,
       passAt: (line) => {
@@ -1623,13 +1653,15 @@ export class MachineClient implements MachineService {
     // DF226 RO3: a run of another setup program or file starts a new record, DF694: so does one of
     // a new piece (back if refused)
     const beforeRecord = this.opRecord
-    if (newPiece || job.recordKey !== this.opRecord?.key) this.opRecord = undefined
+    if (air === undefined && (newPiece || job.recordKey !== this.opRecord?.key))
+      this.opRecord = undefined
     // a new run: "Reconnected" has done its job (DF129 RC4)
     if (this.reconnecting?.r.active === false) this.reconnecting = undefined
-    // a new run replaces the record of the last one (back if the host refuses the start)
-    const before = { lastRun: this.lastRun, lastAbout: this.lastAbout }
-    if (about !== undefined) this.lastRun = undefined
-    this.lastAbout = about
+    // an air pass leaves the last cut's record, run and journal (docs/modes/run-air-pass.md#no-trace)
+    if (air === undefined) {
+      if (about !== undefined) this.lastRun = undefined
+      this.lastAbout = about
+    }
     this.lastProgram = {
       jobId,
       lines: program.lines,
@@ -1640,34 +1672,37 @@ export class MachineClient implements MachineService {
     }
     this.traceSlices(job)
     const previous = this.record
-    const serial = this.conn.target === 'serial'
-    this.record = {
-      jobId,
-      journaled: false,
-      recorder: new RunRecorder({
+    if (air === undefined)
+      this.record = {
         jobId,
-        program,
-        about,
-        machine: {
-          target: this.conn.target,
-          port: this.conn.port,
-          usb: this.conn.usb,
-          machineKey: this.conn.machineKey,
-          envelope: this.hostStatus?.envelope,
-          // DF174: a larger planner than GRBL's 15 widens the executing-line margin
-          ...(this.plannerCapacity > PLANNER_BLOCKS ? { plannerBlocks: this.plannerCapacity } : {}),
-        },
-        workZero: expect.workZero,
-        programHash: this.opts.hashProgram?.(program.lines.join('\n')),
-        origin: about?.origin,
-        arcTolerance: this.conn.settings?.['12'],
-        now: this.now(),
-      }),
-    }
+        journaled: false,
+        recorder: new RunRecorder({
+          jobId,
+          program,
+          about,
+          machine: {
+            target: this.conn.target,
+            port: this.conn.port,
+            usb: this.conn.usb,
+            machineKey: this.conn.machineKey,
+            envelope: this.hostStatus?.envelope,
+            // DF174: a larger planner than GRBL's 15 widens the executing-line margin
+            ...(this.plannerCapacity > PLANNER_BLOCKS
+              ? { plannerBlocks: this.plannerCapacity }
+              : {}),
+          },
+          workZero: expect.workZero,
+          programHash: this.opts.hashProgram?.(program.lines.join('\n')),
+          origin: about?.origin,
+          arcTolerance: this.conn.settings?.['12'],
+          now: this.now(),
+        }),
+      }
     // DF172 TS3: the kept setter reference goes into the new run's journal from its start
-    this.record.recorder.setToolSetter(
-      this.keptSetter?.machineKey === this.conn.machineKey ? this.keptSetter.kept : undefined,
-    )
+    if (air === undefined)
+      this.record?.recorder.setToolSetter(
+        this.keptSetter?.machineKey === this.conn.machineKey ? this.keptSetter.kept : undefined,
+      )
     const r = await this.request({
       type: 'jobStart',
       requestId: '',
@@ -1689,8 +1724,19 @@ export class MachineClient implements MachineService {
         this.lastRun = before.lastRun
         this.lastAbout = before.lastAbout
       }
+      // the last program too, unless another job's came since
+      if (air !== undefined && this.lastProgram?.jobId === jobId)
+        this.lastProgram = before.lastProgram
       return Err(r.unwrapErr())
     }
+    if (air !== undefined) {
+      this.airPassSince = true
+      if (serial && this.job === job) this.opts.keepAwake?.(true)
+      return Ok({ ended })
+    }
+    this.airPassSince = false
+    // a plan's cut waited at its first tool (`checkAndStart`): the spindle is its own again
+    if (about !== undefined && 'plan' in about) this.toolFromAirPass = false
     // DF129: a real run is journaled from its start (replacing the last journal) and keeps the
     // computer awake until it ends (docs/modes/run-recovery.md#what-dfyom-keeps)
     if (serial && this.record?.jobId === jobId && this.record.recorder.state === 'running') {
@@ -1709,6 +1755,10 @@ export class MachineClient implements MachineService {
     expect?: { readonly toolChange?: number; readonly pause?: number; readonly line?: number },
   ): AsyncAppResult<void> {
     if (this.conn?.state !== 'open') return this.notConnected()
+    if (action === 'continue') {
+      const room = this.airPassRoom(jobId)
+      if (room.isErr()) return room
+    }
     const r = await this.request({
       type: 'jobControl',
       requestId: '',
@@ -1717,6 +1767,32 @@ export class MachineClient implements MachineService {
       ...(expect === undefined ? {} : { expect: { ...expect } }),
     })
     return r.map(() => undefined)
+  }
+
+  /**
+   * Before an air pass goes on after a tool change: its moves up to the next one, above the zero
+   * the new tool was given, stay under the machine top (the export could only estimate that zero;
+   * docs/modes/run-air-pass.md#program).
+   */
+  private airPassRoom(jobId: string): AppResult<void> {
+    const h = this.hostStatus
+    const air = this.job?.jobId === jobId ? airPassOf(this.job.about) : undefined
+    if (air === undefined || h === undefined || this.job?.atToolChange !== true)
+      return Ok(undefined)
+    // the wait's line is its marker's or its M0's, one further
+    const line = h.job?.phase === 'toolChange' ? h.job.line + 1 : 0
+    const here = air.waits.filter((w) => w.line <= line).at(-1)
+    // not known yet which wait it is: the highest of all
+    const top = here?.top ?? Math.max(...air.waits.map((w) => w.top))
+    const over = h.workZero[2] + top - machineTopZ(h.envelope)
+    if (!(over > 1e-6)) return Ok(undefined)
+    const mm = String(Math.ceil(over * 100) / 100)
+    const message = `With this tool's zero the air pass goes ${mm} mm over the Z top: zero Z again, or stop and start it with a lift at least ${mm} mm smaller.`
+    return fail('run.airPass', message, {
+      where: `${WHERE}.airPassRoom`,
+      data: { over },
+      issues: [{ path: ['airPass', 'lift'], rule: 'airPassNoRoom', message, params: { over } }],
+    })
   }
 
   markSkip(jobId: string): void {
@@ -1843,6 +1919,12 @@ export class MachineClient implements MachineService {
       case 'phase':
         if (this.job?.jobId === m.jobId && WAIT_OR_STREAM.includes(m.phase))
           this.job.atToolChange = m.phase === 'toolChange'
+        if (
+          this.job?.jobId === m.jobId &&
+          m.phase === 'toolChange' &&
+          airPassOf(this.job.about) !== undefined
+        )
+          this.toolFromAirPass = true
         if (this.job?.jobId === m.jobId)
           this.journal(
             this.recorder(m.jobId)?.phase(m.phase, this.now(), {

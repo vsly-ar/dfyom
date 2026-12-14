@@ -17,7 +17,7 @@ import {
   zHeadroomUnknown,
   type ZHeadroomTool,
 } from '../plan/z-headroom'
-import { fail, Ok, type AppResult, type Option } from '../../shared/result'
+import { Err, fail, Ok, type AppResult, type Option } from '../../shared/result'
 import { arcSweep, expandDrill } from '../toolpath/stats'
 import { arcBounds, toolpathSpan } from '../toolpath/span'
 import { overshootHint, type FacingRows } from '../toolpath/facing'
@@ -35,6 +35,7 @@ import {
   type ProgramZRef,
   type SetupHeader,
 } from './program'
+import { liftProgram, type AirPassOptions, type AirPassSummary } from './air-pass'
 import { applyHeightMap, type HeightMap, type SurfaceSummary } from './height-map'
 
 /**
@@ -130,6 +131,24 @@ export interface ExportInput {
    * is the follow limit (mm). Refused with `run.surfaceMap`.
    */
   readonly heightMap?: { readonly map: HeightMap; readonly maxRange?: number }
+  /**
+   * An air pass: the program, after the surface map, raised above the stock with the spindle off
+   * (docs/modes/run-air-pass.md#program). Refused with `run.airPass`.
+   */
+  readonly airPass?: AirPassOptions
+}
+
+/** What an air pass did, and what its lifted lines hide of the program it stands for. */
+export interface AirPassExport extends AirPassSummary {
+  /** The original program's lines (the cut), for checks on its text. */
+  readonly cutLines: readonly string[]
+  /** Findings of the original that depend on the height (`softLimit`, `toolChangeLow`). */
+  readonly cut: readonly PlanWarning[]
+  /**
+   * Per tool change that waits: its marker's line (1-based) and the highest Z (mm, above the zero
+   * of the tool put in there) up to the next one.
+   */
+  readonly waits: readonly { readonly line: number; readonly top: number }[]
 }
 
 export interface ProgramStats {
@@ -162,6 +181,8 @@ export interface ProgramExport {
   readonly travelFit: readonly TravelFit[]
   /** With `ExportInput.heightMap`: what the compensation did (RV10). */
   readonly surface?: SurfaceSummary
+  /** With `ExportInput.airPass`: the lift and the original's own findings. */
+  readonly airPass?: AirPassExport
   /**
    * Hardening DF225 R2, the line map (docs/architecture/grbl.md#line-map-hardening-df225-r2): per
    * line of `lines` the index of the `program` block it was written for (−1: the header, the footer
@@ -218,8 +239,36 @@ export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<
     program = followed.unwrap().program
     surface = followed.unwrap().surface
   }
+  const loaded = opts.firstToolLoaded !== false
+  const original = program
+  let warnings = machineChecks(input, original, machine, loaded)
+  let air: Omit<AirPassExport, 'waits'> | undefined
+  let tops: readonly { readonly block: number; readonly top: number }[] = []
+  if (input.airPass !== undefined) {
+    // the original must be writable as it is: an air pass never hides its errors
+    const cut = postGrblMapped(original, opts)
+    if (cut.isErr()) return Err(cut.unwrapErr())
+    const lifted = liftProgram(original, input.airPass, {
+      // the risen surface of a followed map counts as stock
+      stockTop: (input.setup.header?.tilt?.top ?? 0) + (surface?.maxDz ?? 0),
+      workZeroZ: input.workZero?.[2],
+      stickout: (op) => input.operations[op]?.stickout,
+      pauses: (b, first) => toolChangePauses(b, first, loaded),
+    })
+    if (lifted.isErr()) return Err(lifted.unwrapErr())
+    const l = lifted.unwrap()
+    program = l.program
+    tops = l.tops
+    air = { ...l.summary, cutLines: cut.unwrap().lines, cut: warnings.filter(atHeight) }
+    // what depends on the height is the lifted program's, everything else the original's
+    warnings = [
+      ...warnings.filter((w) => !atHeight(w)),
+      ...machineChecks(input, program, machine, loaded).filter(atHeight),
+    ]
+  }
   return postGrblMapped(program, opts).map(({ lines, block, role }) => ({
     program,
+    ...(air === undefined ? {} : { airPass: { ...air, waits: airPassWaits(lines, block, tops) } }),
     ...(surface === undefined ? {} : { surface }),
     lines,
     text: `${lines.join('\n')}\n`,
@@ -229,9 +278,27 @@ export function exportProgram(input: ExportInput, opts: PostOptions): AppResult<
     linePasses: block.map((k) => (k < 0 ? -1 : (program.blocks[k]?.pass ?? -1))),
     passes: exportPasses(input.operations),
     stats: programStats(program, machine, opts, toolChangeLift(input, program, machine)),
-    warnings: machineChecks(input, program, machine, opts.firstToolLoaded !== false),
+    warnings,
     travelFit: travelFit(programExtent(program, opts.firstToolLoaded !== false), machine),
   }))
+}
+
+/** Findings that depend on how high the program runs at the work zero (`blocksRun` of a run). */
+const atHeight = (w: PlanWarning): boolean => w.rule === 'softLimit' || w.rule === 'toolChangeLow'
+
+/** The stretches of an air pass whose tool change waits, by their marker's line. */
+function airPassWaits(
+  lines: readonly string[],
+  lineBlocks: Int32Array,
+  tops: readonly { readonly block: number; readonly top: number }[],
+): AirPassExport['waits'] {
+  return tops.flatMap(({ block, top }) => {
+    const i = lineBlocks.indexOf(block)
+    // a tool change that waits has its `M0` on the block's next line (`programToolChanges`)
+    return i >= 0 && i + 1 < lines.length && lineBlocks[i + 1] === block
+      ? [{ line: i + 1, top }]
+      : []
+  })
 }
 
 /**

@@ -633,6 +633,12 @@ function limitsOf(values: unknown): MachineOverrideLimits | undefined {
   }
 }
 
+/** Whether the plan's machine has a spindle switched by hand: no program line stops it. */
+export function manualSpindle(plan: PlanDTO): boolean {
+  const copy = plan.snapshots.find((x) => x.id === plan.machine)
+  return limitsOf(copy?.values)?.spindleControl === 'manual'
+}
+
 /**
  * The override limits of the plan's machine copy, else of the chosen library machine (without a
  * plan); empty when neither is known.

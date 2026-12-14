@@ -147,7 +147,8 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
     }
     if (b.kind === 'feed' || b.kind === 'arc' || b.kind === 'drill') {
       num([...at, 'feed'], b.feed, perMm, 1)
-      if (!spindleOn)
+      // an air pass runs with the spindle off (docs/modes/run-air-pass.md#program)
+      if (!spindleOn && p.airPass === undefined)
         issues.push({ path: at, message: 'feed move with the spindle off', rule: 'spindleOff' })
     }
     if (b.kind === 'arc') {
@@ -160,6 +161,8 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
         issues.push({ path: at, message: 'arc without a radius', rule: 'arcRadius' })
     }
     if (b.kind === 'spindle') {
+      if (p.airPass !== undefined)
+        issues.push({ path: at, message: 'spindle block in an air pass', rule: 'airPassSpindle' })
       if (b.rpm !== 'off') num([...at, 'rpm'], b.rpm, 1, 0)
       spindleOn = b.rpm !== 'off'
     }
@@ -302,6 +305,8 @@ class Writer {
         this.comment(more + line)
       }
     }
+    if (p.airPass !== undefined)
+      this.comment(`AIR PASS: spindle off, Z raised ${this.coord(p.airPass.lift)} ${p.units}`)
     this.comment(`Generator: ${this.opts.generator}`)
     this.modes()
     this.clearance()
@@ -454,12 +459,14 @@ class Writer {
   private modes(): void {
     this.out(`G90 G94 G17 ${this.p.units === 'in' ? 'G20' : 'G21'}`)
     this.out('G54')
+    // an air pass: before any move, and again after each wait: a spindle started by hand stops
+    if (this.p.airPass !== undefined) this.out('M5')
   }
 
   private footer(): void {
     this.clearance(false)
     this.out('M5')
-    if (this.p.spindleControl === 'manual') {
+    if (this.p.spindleControl === 'manual' && this.p.airPass === undefined) {
       this.pause('Stop the spindle')
     }
     this.out('M30')
@@ -499,7 +506,7 @@ class Writer {
   private toolChange(number: number, tool: ProgramTool, zRef: ProgramZRef | undefined): void {
     const first = !this.toolLoaded
     this.toolLoaded = true
-    const manual = this.p.spindleControl === 'manual'
+    const manual = this.p.spindleControl === 'manual' && this.p.airPass === undefined
     // DF69: a first tool whose Z0 is off the up face pauses like a tool change
     const pauses =
       !first || this.opts.firstToolLoaded === false || (zRef !== undefined && !zRef.top)

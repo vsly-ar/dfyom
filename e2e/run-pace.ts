@@ -109,7 +109,8 @@ export async function untilFired(
   fired: () => Promise<boolean>,
   timeout = 180_000,
 ): Promise<void> {
-  const waits = () => page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+$/ })
+  const waits = () =>
+    page.getByRole('dialog', { name: /^(Tool change|Program pause) \d+( · Air pass)?$/ })
   await expect
     .poll(
       async () => {

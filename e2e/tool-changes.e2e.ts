@@ -25,6 +25,7 @@ import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, openInspectorGroup, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -420,6 +421,7 @@ test('run: the later tool touches off on the faced floor, moves to its spot and 
   await expect(machine.getByText('Idle')).toBeVisible()
   // the work zero on the laid stock's corner: the pre-flight's Zero at stock corner (DF227 SM4b)
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const start = preflight.getByRole('button', { name: 'Start simulation' })
   await preflight

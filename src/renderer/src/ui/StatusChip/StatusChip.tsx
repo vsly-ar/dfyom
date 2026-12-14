@@ -4,10 +4,11 @@ import { Icon, type IconName } from '../icons/Icon'
 import type { ReactNode } from 'react'
 import styles from './StatusChip.module.css'
 
-export type StatusTone = 'neutral' | 'success' | 'busy' | 'warning' | 'danger'
+export type StatusTone = 'neutral' | 'info' | 'success' | 'busy' | 'warning' | 'danger'
 
 const ICONS: Record<StatusTone, IconName | null> = {
   neutral: null,
+  info: 'info',
   success: 'check',
   busy: 'busy',
   warning: 'warning',

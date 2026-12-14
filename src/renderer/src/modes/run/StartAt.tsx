@@ -60,6 +60,8 @@ export function usePreflightStart(
   canCheck: boolean,
   /** Resume from this operation or pass (M5): checked as it will start. */
   from?: string,
+  /** An air pass with this lift (mm; undefined: the default one). */
+  airPass?: { readonly lift: number | undefined },
 ): {
   readonly current: Exclude<PreflightCheck, { state: 'idle' }> | undefined
   readonly startAt: StartAt
@@ -88,13 +90,18 @@ export function usePreflightStart(
   // (`useStartPreview`)
   const piece = useRun((s) => s.piece)
   const until = line !== undefined && stopAfter && thenOf(points, line) !== undefined
-  const key = `${baseKey}|${from ?? ''}|${until ? 'until' : ''}|${piece ?? ''}|${line ?? ''}`
+  const air = airPass !== undefined
+  const lift = airPass?.lift
+  const key = `${baseKey}|${air ? `air${lift ?? ''}` : ''}|${from ?? ''}|${until ? 'until' : ''}|${piece ?? ''}|${line ?? ''}`
   useEffect(() => {
     if (canCheck)
-      void store
-        .getState()
-        .checkRun(setupId, key, { fromLine: line, from, untilOperationEnd: until })
-  }, [canCheck, key, setupId, line, from, until, store])
+      void store.getState().checkRun(setupId, key, {
+        fromLine: line,
+        from,
+        untilOperationEnd: until,
+        ...(air ? { airPass: { lift } } : {}),
+      })
+  }, [canCheck, key, setupId, line, from, until, air, lift, store])
   const current = check.state !== 'idle' && check.key === key ? check : undefined
   const preview = current?.state === 'done' ? current.resume : undefined
   // a start from the recovery panel refers to the interrupted run's program (DF129 RC5)

@@ -156,6 +156,21 @@ describe('role marks (DF225 U1)', () => {
     await expectNoAxeViolations(region)
   })
 
+  it('an air pass: the header never says a line cuts (run-air-pass.md#ui)', () => {
+    renderUi(
+      <Panel
+        initial={{}}
+        run={{ executing: 46, acknowledged: 50, sent: 53, air: true }}
+        lineRoles={roles(200)}
+      />,
+    )
+    const region = gcodeRoot()
+    expect(
+      within(region).getByText('Air pass · pocket1 · tool 1: Flat 6', { selector: 'span' }),
+    ).toBeInTheDocument()
+    expect(within(region).queryByText(/^Cutting/)).toBeNull()
+  })
+
   it('the header follows the executing line: a ramp, and a line without a move', () => {
     const { unmount } = renderUi(
       <Panel

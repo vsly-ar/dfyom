@@ -31,6 +31,7 @@ import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, samePiece, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -214,6 +215,7 @@ test('run: Simulate, the banner and frame, Restart and Stop simulation (DF227 SM
 
   // the pre-flight: "Start simulation" and the tag; the real machine's wording never shows
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Simulated', { exact: true })).toBeVisible()
   await expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeVisible()
@@ -377,6 +379,7 @@ test('run: the simulated stock is cut by the run and drawn (DF227 SM4) @run', as
   await expect(dock.getByRole('combobox', { name: 'Quality' })).toHaveText(/Balanced/)
 
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   await page
     .getByRole('dialog', { name: 'Start run?' })
     .getByRole('button', { name: 'Start simulation' })
@@ -489,6 +492,7 @@ for (const look of [
 
     // Start run: refused (G54 is not on the stock), the refusal offers Zero at stock corner
     await inspector.getByRole('button', { name: 'Start run' }).click()
+    await chooseCut(page)
     const preflight = page.getByRole('dialog', { name: 'Start run?' })
     const start = preflight.getByRole('button', { name: 'Start simulation' })
     const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
@@ -649,6 +653,7 @@ test('run: the setup change turns the simulated stock; setup 2 finishes the pock
 
   // setup 1, the bottom: zero at the stock corner from the pre-flight's refusal, run it
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
   await expect(offer).toBeVisible({ timeout: 30_000 })
@@ -801,6 +806,7 @@ test('run: practice errors misplace the simulated stock; probing finds it, Lay s
 
   // the run cuts the pocket in the stock where it lies, with no finding
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   await page
     .getByRole('dialog', { name: 'Start run?' })
     .getByRole('button', { name: 'Start simulation' })

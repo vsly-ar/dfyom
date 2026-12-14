@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, launchApp, selectDockTab, test, zeroXyz } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -158,6 +159,7 @@ test('run: a tool change waits at the machine tool-change Z and says so (DF169) 
     await jogToStart(page)
     await zeroXyz(page)
     await inspector.getByRole('button', { name: 'Start run' }).click()
+    await chooseCut(page)
     await page
       .getByRole('dialog', { name: 'Start run?' })
       .getByRole('button', { name: 'Start simulation' })

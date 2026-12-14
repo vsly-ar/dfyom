@@ -15,6 +15,7 @@ import { scanProgram } from '../src/core/run/recovery'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, test, zeroXyz } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -148,6 +149,7 @@ test('run: start a plan at a pass start, with the lead-in and its tool wait (DF1
   })
 
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Inside the travel at this work zero.')).toBeVisible()
   const startAt = preflight.getByRole('combobox', { name: 'Start at' })

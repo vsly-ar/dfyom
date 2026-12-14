@@ -19,6 +19,7 @@ import { join, resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { PreloadApi } from '../src/shared/preload-api'
 import { closeDialog, expect, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_C1_DIR']
 const C5_SHOTS = process.env['DFYOM_C5_DIR']
@@ -228,6 +229,7 @@ test('cut state: mark a pocket already cut in Design, add a pocket in it, export
   await offer.getByRole('button', { name: 'Clear marks' }).click()
   // the draft plan follows: a program again, checked against the travel
   await expect(offer).toBeHidden({ timeout: 30_000 })
+  await chooseCut(page)
   await expect(
     preflight.getByText(/^(Inside the travel|[XYZ] leaves|[XYZ] needs)/).first(),
   ).toBeVisible({

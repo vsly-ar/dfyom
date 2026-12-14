@@ -19,6 +19,14 @@
   flex: none;
 }
 
+.chip[data-tone='info'] {
+  background: var(--info-subtle);
+}
+
+.chip[data-tone='info'] svg {
+  color: var(--info);
+}
+
 .chip[data-tone='success'] svg {
   color: var(--success);
 }

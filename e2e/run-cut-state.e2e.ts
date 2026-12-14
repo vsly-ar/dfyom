@@ -11,6 +11,7 @@ import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, test, zeroXyz } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -175,6 +176,7 @@ test('run: an already-cut pocket is neither drawn nor streamed; only the chamfer
 
   // the run: one tool (the chamfer mill), and the panel's program is the export's
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   // TG #456: the tool list is the program's (the chamfer mill only, not the pocket's end mill)
   await expect(preflight.getByText('Chamfer 6')).toBeVisible()

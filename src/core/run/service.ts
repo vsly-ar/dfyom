@@ -170,6 +170,11 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
        * absent for a plan run.
        */
       file: RunFileSchema.exactOptional(),
+      /**
+       * The run is an air pass: every Z raised by `lift`, the lowest point `gap` over the stock top
+       * (mm), the spindle off; it cuts nothing (docs/modes/run-air-pass.md#no-trace).
+       */
+      airPass: z.object({ lift: z.number(), gap: z.number() }).exactOptional(),
       /** The operation of the line being acknowledged (M7). */
       planOperationId: z.string().exactOptional(),
       /**
@@ -216,6 +221,11 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
       secondsLeft: z.number().exactOptional(),
     })
     .exactOptional(),
+  /**
+   * An air pass waited at a tool change: the spindle and G54 Z are a later tool's, so the next plan
+   * run waits at its first tool, until a cut started (docs/modes/run-air-pass.md#no-trace).
+   */
+  toolFromAirPass: z.literal(true).exactOptional(),
   /** The run that ended last; kept until the next run starts, across connections (M5). */
   lastRun: LastRunSchema.exactOptional(),
   /**
@@ -338,6 +348,16 @@ export interface JobAbout {
    * after a crash can offer "Open project" (docs/modes/run-recovery.md#implementation-rc6).
    */
   readonly project?: { readonly id: string; readonly path?: string }
+  /**
+   * The job is an air pass: it leaves no record, no last run and no journal. `waits` are its tool
+   * changes with the highest Z that follows each (mm above that tool's zero), checked at Continue
+   * (docs/modes/run-air-pass.md#program).
+   */
+  readonly airPass?: {
+    readonly lift: number
+    readonly gap: number
+    readonly waits: readonly { readonly line: number; readonly top: number }[]
+  }
 }
 
 /** DF93: what `run.job.start { file }` tells the machine port about a file run. */

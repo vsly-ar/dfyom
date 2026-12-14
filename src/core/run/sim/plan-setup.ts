@@ -31,14 +31,33 @@ import { setupFrameOf } from '../../plan/setup-frame'
 import type { SetupFrame } from '../../stock/query'
 import { posedBox, tiltedPose, type StockPose } from './stock-pose'
 
-/** The up face lies this far (mm) below the travel's top, plus the workholding's clearance. */
+/** The up face lies at least this far (mm) below the travel's top, plus the workholding's clearance. */
 export const STOCK_TOP_MARGIN = 5
+/**
+ * Room over the up face for an air pass of a cut through the stock (docs/modes/run-air-pass.md):
+ * the stock's height plus this (mm): the gap, the cut into the spoilboard and the margin to the top.
+ */
+const AIR_PASS_ROOM = 5
+/** The stock's underside stays this far (mm) above the travel's bottom: cuts through it fit. */
+const STOCK_BOTTOM_MARGIN = 5
+
+/**
+ * Machine Z of the stock's highest point as the virtual operator lays it: low enough for an air
+ * pass of a cut through it (`height` mm), as far as the travel goes, and never higher than
+ * `STOCK_TOP_MARGIN` + the workholding's clearance below the top.
+ */
+function laidTopZ(machine: Machine, clearance: number, height: number): number {
+  const highest = -STOCK_TOP_MARGIN - clearance
+  const pullOff = machine.pullOff.mapOr(1, (q) => q.canonical)
+  const lowest = -machine.travel.z.canonical + height + STOCK_BOTTOM_MARGIN
+  return Math.min(highest, Math.max(-pullOff - height - AIR_PASS_ROOM, lowest))
+}
 
 /**
  * Where the virtual operator lays `setup`'s stock: the setup frame's origin (the up face's
  * front-left corner, on the up face) in machine coordinates, mm. X/Y at the setup's placement
  * (the travel's min end + placement, plan's `[−travel, 0]` frame) or centred on the travel; Z at
- * `STOCK_TOP_MARGIN` + the workholding's clearance below the travel's top.
+ * `laidTopZ`.
  */
 export function simulatedStockCorner(plan: LoadedPlan, machine: Machine, setup: SetupDTO): Vec3 {
   const size = setupStockSize(plan.stock, setup)
@@ -47,7 +66,7 @@ export function simulatedStockCorner(plan: LoadedPlan, machine: Machine, setup: 
     const placed = setup.placement?.[axis]
     return placed === undefined ? -travel / 2 - size[axis][1] / 2 : -travel + placed
   }
-  return [at('x'), at('y'), -STOCK_TOP_MARGIN - setupWorkholding(setup, plan).clearance]
+  return [at('x'), at('y'), laidTopZ(machine, setupWorkholding(setup, plan).clearance, size.z[1])]
 }
 
 /**
@@ -189,8 +208,7 @@ export function simulationSetupOf(
  * Stock model SM-10d: how the virtual operator lays a tilted setup's stock on its fixture
  * (docs/architecture/stock-model.md#sm-10d-implemented): the pose as the flat lay and the
  * fixture's turn about the hinge edge (`tiltedPose`), the posed stock centred on the travel in X/Y
- * (or at its placement), its highest point `STOCK_TOP_MARGIN` + the clearance below the travel's
- * top, and the work zero (G54 MPos) where the setup frame's origin lies (the footprint's lowest
+ * (or at its placement), its highest point at `laidTopZ`, and the work zero (G54 MPos) where the setup frame's origin lies (the footprint's lowest
  * (u, v) corner, Z0 on the plane). `angleError` (degrees): the fixture holds the stock that much
  * steeper (negative: flatter) about the same hinge edge, while the work zero stays where the plan
  * puts it (a wrong angle). Undefined for an axis setup.
@@ -235,7 +253,8 @@ export function tiltedRunOf(
       : -travel + placed - b.min[axis]
   }
   const clearance = setupWorkholding(setup, plan).clearance
-  const workZero: Vec3 = [place(0), place(1), -STOCK_TOP_MARGIN - clearance - b.max[2]]
+  const top = laidTopZ(machine, clearance, b.max[2] - b.min[2])
+  const workZero: Vec3 = [place(0), place(1), top - b.max[2]]
   const tools = setupTools(plan, setup)
   return {
     pose: at(workZero, opts.angleError ?? 0),

@@ -17,6 +17,7 @@ import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, openDockTab, openInspectorGroup, samePiece, test, zeroXyz } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -329,6 +330,7 @@ test('alignment phase 1: aids for the flipped setup, picking, the alignment step
   }
   await zeroXyz(page)
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await expect(preflight.getByText('Top (1 of 2)')).toBeVisible()
   await preflight.getByRole('button', { name: 'Start simulation' }).click()

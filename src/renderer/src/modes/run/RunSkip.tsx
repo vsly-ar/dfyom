@@ -50,7 +50,8 @@ function SkipControl({ program }: { program: RunProgram | undefined }): React.JS
   const busy = useRun((s) => s.skip !== undefined && s.skip.phase !== 'confirm')
   const reasonId = useId()
   const offer = skipOffer({ program, job, record, file })
-  if (offer.kind === 'none')
+  // an air pass is of the whole program: core refuses a skip in it (run-air-pass.md#refused)
+  if (offer.kind === 'none' || job?.airPass !== undefined)
     return (
       <div className={styles['opSkip']} data-reserved="" aria-hidden="true">
         <Button size="sm" icon={<Icon name="skip-forward" />} disabled tabIndex={-1}>

@@ -9,6 +9,7 @@ import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, jogToStart, samePiece, test, zeroXyz } from './app.fixture'
 import { atProgress, untilFired } from './run-pace'
+import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SHOTS']
 
@@ -127,6 +128,7 @@ test('run: a start after a stopped run asks which piece it is; a new one is sent
     { name: 'job.pause', args: 'job' },
   ])
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const first = page.getByRole('dialog', { name: 'Start run?' })
   const go = first.getByRole('button', { name: 'Start simulation' })
   await expect(go).toBeEnabled({ timeout: 60_000 })

@@ -16,6 +16,7 @@ import { App } from '../../App'
 import { createShell, ShellProvider } from '../../shell/ShellContext'
 import { createFakeBridge, type FakeBridge } from '../../test/bridge'
 import { renderUi } from '../../test/render'
+import { runStoreOf, type AirPassView } from './run-store'
 
 export const ok = (value: unknown = {}): CallReply => ({ ok: true, value, revision: 0 })
 
@@ -75,6 +76,8 @@ export interface Machine {
   outcome: { ok: true; value: unknown } | { ok: false; error: AppErrorData } | undefined
   /** `softLimit` findings `run.job.check` answers (DF46). */
   findings: { rule: string; params: Record<string, number | string> }[]
+  /** `run.job.check { airPass }`'s answer for a lift (undefined: the default one), or a refusal. */
+  air: (lift: number | undefined) => AirPassView | AppErrorData
   /** DF129 RC3: a file's prepared lines, for `run.job.check { file, fromLine }`. */
   fileLines?: readonly string[]
   /** DF248: the plan operations the check's program names, one operation start each (line 10 on). */
@@ -97,6 +100,14 @@ export function scriptMachine(bridge: FakeBridge): Machine {
     progress: { done: 0, total: 20, label: 'facing1 · tool 1: Flat 6' },
     outcome: undefined,
     findings: [],
+    air: (lift) => ({
+      lift: lift ?? 20.5,
+      defaultLift: 20.5,
+      gap: (lift ?? 20.5) - 18.5,
+      low: (lift ?? 20.5) < 20.5,
+      lowered: 0,
+      cut: [],
+    }),
   }
   const job = (phase: NonNullable<RunStatus['job']>['phase'], extra = {}) => ({
     job: {
@@ -155,14 +166,21 @@ export function scriptMachine(bridge: FakeBridge): Machine {
   bridge.handle('run.job.continue', () => ok({}))
   // DF129 RC3: the program and the start's preview, from core on a small two-pass program
   bridge.handle('run.job.check', (a) => {
-    const { fromLine, program, file, from, piece } = a as {
+    const { fromLine, program, file, from, piece, airPass } = a as {
+      airPass?: { lift?: number }
       fromLine?: number
       program?: boolean
       file?: string
       from?: string
       piece?: 'same' | 'new'
     }
-    if (piece !== 'same' && m.pieceStarts?.includes(from ?? fromLine ?? '') === true)
+    const air = airPass === undefined ? undefined : m.air(airPass.lift)
+    if (air !== undefined && 'code' in air) return { ok: false, error: air, retryable: false }
+    if (
+      airPass === undefined &&
+      piece !== 'same' &&
+      m.pieceStarts?.includes(from ?? fromLine ?? '') === true
+    )
       return { ok: false, error: piece === 'new' ? ADVICE : PIECE_UNKNOWN, retryable: false }
     const lines = file !== undefined && m.fileLines !== undefined ? m.fileLines : TWO_PASSES
     const points =
@@ -185,6 +203,7 @@ export function scriptMachine(bridge: FakeBridge): Machine {
     return ok({
       setupId: 's',
       findings: m.findings,
+      ...(air === undefined ? {} : { airPass: air }),
       ...(program === true
         ? { program: { lines, sections: [{ fromLine: 1, label: 'Pocket 1' }], points } }
         : {}),
@@ -276,6 +295,8 @@ export async function renderRun(
     lastPort?: RememberedPort
     /** DF655: the first setup's operations at 50000 rpm, above the machine's spindle. */
     spindleOver?: boolean
+    /** A plan never run on this machine: the pre-flight preselects Air pass (APQ7). Default: it ran. */
+    neverRun?: boolean
   } = {},
 ) {
   const s = await planSetup()
@@ -352,6 +373,12 @@ export async function renderRun(
   await within(nav()).findByRole('button', { name: 'Connect' })
   // a serial port is the default (DF101); these tests run the virtual machine unless they choose
   await r.user.click(within(nav()).getByRole('radio', { name: 'Simulation' }))
+  if (opts.neverRun !== true)
+    act(() =>
+      runStoreOf(bridge).setState({
+        ranPlans: new Set([`virtual:${planId}`, `serial:${planId}`]),
+      }),
+    )
   const callsOf = (name: string) => bridge.calls.filter((c) => c.name === name).map((c) => c.args)
   return { ...r, bridge, shell, machine, nav, dock, callsOf, plan: () => s.plan(planId), s }
 }

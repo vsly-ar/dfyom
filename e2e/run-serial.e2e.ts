@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { closeApp, expect, launchApp, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
 const rendersDir = resolve(__dirname, '../design/features/renders')
@@ -234,12 +235,13 @@ test('real machine (M2, M3): alarm panel, home, hold to jog, the real-machine pr
     expect(x).toBeLessThan(-2)
     expect(x).toBeGreaterThan(-150)
 
-    // M2: the real-machine pre-flight names the plan status and the air cut; a draft does not run
+    // M2: the real-machine pre-flight names the plan status and offers the air pass; a draft does not run
     // as it is: DF143 offers "Finalize and start" instead of Start on the machine
     await inspector.getByRole('button', { name: 'Start run' }).click()
     const preflight = page.getByRole('dialog', { name: 'Start run?' })
     await expect(preflight.getByText(`Serial port ${PORT} at 115200 baud`)).toBeVisible()
-    await expect(preflight.getByText(/Run it in the air/)).toBeVisible()
+    await expect(preflight.getByRole('button', { name: /start air pass$/ })).toBeVisible()
+    await chooseCut(page)
     await expect(preflight.getByText('Draft')).toBeVisible()
     await expect(preflight.getByRole('button', { name: 'Start on the machine' })).toHaveCount(0)
     await expect(preflight.getByText(/Finalize and start finalizes this plan/)).toBeVisible()

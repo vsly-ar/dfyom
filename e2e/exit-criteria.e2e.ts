@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, launchApp, openDockTab, revealField, test, zeroXyz } from './app.fixture'
+import { chooseCut } from './run-start'
 
 const RENDERS = process.env['DFYOM_RENDERS'] === '1'
 
@@ -308,7 +309,12 @@ test('exit criteria through the UI: design, plan, export, run, save, close and r
   await expect(preflight.getByText('Inside the travel at this work zero.')).toBeVisible({
     timeout: 30_000,
   })
-  await expect(preflight.getByRole('button', { name: 'Start simulation' })).toBeFocused()
+  // the primary has the focus: for a plan never run, the air pass (run-air-pass.md, APQ7)
+  await expect(preflight.getByRole('button', { name: 'Start air pass' })).toBeFocused()
+  await chooseCut(page)
+  await expect(preflight.getByText('Inside the travel at this work zero.')).toBeVisible({
+    timeout: 30_000,
+  })
   await render(page, 'df46-run-preflight')
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
 

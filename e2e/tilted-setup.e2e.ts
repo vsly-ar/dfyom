@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, samePiece, test } from './app.fixture'
+import { chooseCut } from './run-start'
 
 const SHOTS = process.env['DFYOM_SM10F_SHOTS'] ?? process.env['DFYOM_SM10E_SHOTS']
 
@@ -361,6 +362,7 @@ test('STQ10: Run’s setup change to a tilted setup names the fixture, lays it l
   await navigator.getByRole('button', { name: 'Home' }).click()
   await expect(machine.getByText('Idle')).toBeVisible()
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   const offer = preflight.getByRole('group', { name: 'Zero at stock corner' })
   await expect(offer).toBeVisible({ timeout: 30_000 })

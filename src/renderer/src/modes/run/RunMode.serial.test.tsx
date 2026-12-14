@@ -553,7 +553,7 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     await expectNoAxeViolations()
   })
 
-  it('the real-machine pre-flight: plan status, air-cut hint, "Start on the machine" (M2)', async () => {
+  it('the real-machine pre-flight: plan status, the air pass choice, "Start on the machine" (M2)', async () => {
     const t = await renderRun()
     scriptSerial(t, true)
     const nav = within(t.nav())
@@ -567,7 +567,9 @@ describe('Run mode: serial port (docs/modes/run-machine.md#ports-and-the-port-pi
     await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
     const preflight = screen.getByRole('dialog', { name: 'Start run?' })
     expect(within(preflight).getByText(`Serial port ${PORT} at 115200 baud`)).toBeInTheDocument()
-    expect(within(preflight).getByText(/Run it in the air: spindle off/)).toBeInTheDocument()
+    // docs/modes/run-air-pass.md: the choice replaces the hint to raise Z zero by hand
+    expect(within(preflight).getByRole('radiogroup', { name: 'Run' })).toBeInTheDocument()
+    expect(within(preflight).queryByText(/Run it in the air/)).toBeNull()
     expect(within(preflight).getByText('Plan status')).toBeInTheDocument()
     expect(within(preflight).getByText('Draft')).toBeInTheDocument()
     // a draft plan does not run on a real machine as it is (said before the click); DF143:

@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
 import { expect, openInspectorGroup, samePiece, test, zeroXyz } from './app.fixture'
+import { chooseCut } from './run-start'
 
 async function bridgeCall<T>(page: Page, name: string, args: object = {}): Promise<T> {
   // Runs in the renderer; this tsconfig has no DOM lib, hence `globalThis`.
@@ -232,6 +233,7 @@ test('tiling: a stock longer than the travel cut in two tiles, exported and run 
   await toZero(3, 1)
   await bridgeCall(page, 'run.workZero.set', { axes: ['x'], values: [24 - zx, 0, 0] })
   await inspector.getByRole('button', { name: 'Start run' }).click()
+  await chooseCut(page)
   const preflight = page.getByRole('dialog', { name: 'Start run?' })
   await preflight.getByRole('button', { name: 'Start simulation' }).click()
   const waitsUntil = async (end: ReturnType<Page['getByRole']>) => {
