@@ -95,6 +95,14 @@ describe('settingsCheck: laser mode (DF234 LZ1)', () => {
     ])
   })
 
+  it("DF782: the spindle's range left in laser mode: refused for $32 alone", () => {
+    const laser = { name: 'IR', power: watt('2'), wavelength: num('1064') }
+    const m = { ...machine(), laser: { ...laser, control: { maxS: num('1000'), minS: num('0') } } }
+    const c = settingsCheck(m, { ...ok, '32': 1 }, 'plan')
+    expect(c.matches).toBe(false)
+    expect(c.differences.map((d) => d.setting)).toEqual(['$32'])
+  })
+
   it('a $$ without $32 is spindle mode, as before', () => {
     expect(settingsCheck(machine(), ok, 'machine')).toMatchObject({
       mode: 'spindle',

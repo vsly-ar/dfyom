@@ -72,6 +72,7 @@ Before the first write main saves the controller's own `$30`, `$31`, `$32` with 
 `$32=1` without a record: nothing is written. The connection shows **Laser mode on ($32=1)** with
 
 - **Switch to spindle mode:** lists the lines, asks, then writes through `run.settings.write` (backup and read-back). The lines come from `run.settings.check` (`spindleMode`): the machine's `$30`/`$31` where they differ, and `$32=0` last; a manual spindle's range is not written.
+- The spindle's `$30`/`$31` still in the controller are not offered as the laser's range by "Library machine differs" or the `$$` import ([library.md](../architecture/library.md#grbl--import), hardening DF782). Runs stay refused for `$32`.
 - **Keep:** the notice stays, without the choice, until the next connect.
 
 ## Refusals in laser mode

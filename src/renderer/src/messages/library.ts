@@ -1174,6 +1174,8 @@ export const libraryMessages = {
         zHomesDown: 'Z homes down on this controller ($23); DFYOM machines home Z up.',
         laserMode:
           'The controller is in laser mode ($32=1): this belongs to a laser head, not to the spindle.',
+        spindleRange:
+          'This is the spindle’s range: the controller is in laser mode ($32=1) without the laser’s.',
       } satisfies Record<SkipRule, string>,
       onOff: { on: 'on', off: 'off' } as Record<string, string>,
       summary: (read: number, unchanged: number) =>
