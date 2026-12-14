@@ -13,6 +13,7 @@ import type { Region2dPort } from '../geometry/2d/port'
 import { faceFrame, localStock, STOCK_FACE, type StockSize } from '../geometry/face'
 import {
   applyPlacement,
+  outlinesPart,
   unapplyPlacement,
   type PartGeometryInput,
   type Vec2,
@@ -458,7 +459,7 @@ export function partOutlineLoops(
   const frame = cornerFrame(setup, stock)
   const out: { operationId: string; points: Vec2[] }[] = []
   for (const g of input.operations) {
-    if (g.kind !== 'profile' || g.side !== 'outside' || g.depth !== undefined) continue
+    if (g.kind !== 'profile' || g.side !== 'outside' || !outlinesPart(g)) continue
     const face = faceFrame(g.direction ?? '+z', input.stock)
     // only profiles along the setup's axis outline the part from above
     const along = Math.abs(face.n[0] * frame.n[0] + face.n[1] * frame.n[1] + face.n[2] * frame.n[2])

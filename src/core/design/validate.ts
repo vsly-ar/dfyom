@@ -8,7 +8,7 @@
  */
 import { type Issue, issueSummary } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
-import { DIRECTION, type Direction } from '../geometry/face'
+import { DIRECTION, oppositeDirection, stockFaceDirection, type Direction } from '../geometry/face'
 import type { Stock } from '../library/stock'
 import type { Quantity } from '../quantity/quantity'
 import { Rational } from '../quantity/rational'
@@ -23,6 +23,7 @@ import {
   type Point,
   type Operation,
   type Part,
+  type ProfileSkin,
   type RoughingMargins,
   type Shape,
 } from './operation'
@@ -519,7 +520,10 @@ export function operationIssues(
             { max: T.canonical, actual: depth.canonical },
           )
       }
-      checkTabPositions(c, op.tabs, facts, blind, op.tabs.width.canonical)
+      // the tabs of a skinned profile are kept, not built: their rules wait until they are back
+      const skinned = op.skin !== undefined
+      if (op.skin !== undefined) checkSkin(c, op, op.skin, facts, T)
+      if (!skinned) checkTabPositions(c, op.tabs, facts, blind, op.tabs.width.canonical)
       // DF122 R4: roughing for inside/outside profiles (a groove is the tool's width); a through
       // profile's floor margin (its skin) under the stock extent
       if (op.roughingPass !== undefined) {
@@ -554,6 +558,7 @@ export function operationIssues(
         integer &&
         count.canonical > 0 &&
         op.tabs.positions.isNone() &&
+        !skinned &&
         !blind &&
         !facts.open &&
         facts.length !== undefined &&
@@ -568,7 +573,7 @@ export function operationIssues(
           { max: perimeter / count.canonical, actual: op.tabs.width.canonical },
         )
       }
-      if (c.positive(op.tabs.thickness, 'tabs.thickness'))
+      if (c.positive(op.tabs.thickness, 'tabs.thickness') && !skinned)
         c.check(
           op.tabs.thickness.exact.compare(T.exact) < 0,
           'tabs.thickness',
@@ -681,6 +686,14 @@ export function operationIssues(
         c.check(op.stepdown.isNone(), 'stepdown', 'chamferStepped', 'a fillet is not stepped')
         c.check(!op.cornerLift, 'cornerLift', 'chamferLift', 'a fillet has no corner lift')
       }
+      const held = skinUnderEdge(op, ops)
+      c.check(
+        held === undefined,
+        'edgeOf',
+        'skinBevel',
+        `cuts through the onion skin of ${held ?? ''}: hold that profile by tabs, or break its other edge`,
+        { profile: held ?? '' },
+      )
       // EB3b: a stock face's outline (an edge break's owned chamfer): on that face, whole or
       // single sides, no loops, groove side, corner lift or terraces; never through the stock
       if (isStockEdgeId(op.edgeOf)) {
@@ -977,6 +990,53 @@ function chamferEdgeWhyNot(edge: Operation | undefined): string {
 }
 
 const round3 = (x: number): number => Math.round(x * 1000) / 1000
+
+/**
+ * Onion skin (docs/modes/onion-skin.md#model): only under a through profile with something left
+ * inside its slot, thinner than the stock.
+ */
+function checkSkin(
+  c: Checker,
+  op: Extract<Operation, { kind: 'profile' }>,
+  skin: ProfileSkin,
+  facts: { readonly open: boolean },
+  T: Pick<Quantity, 'exact' | 'canonical'>,
+): void {
+  c.check(
+    op.depth.isNone() && op.side !== 'on' && !facts.open && !slotCoversOpening(op),
+    'skin',
+    'skinNotThrough',
+    'an onion skin holds an inside or outside profile cut through, with an offcut inside its slot',
+  )
+  if (c.positive(skin.thickness, 'skin.thickness'))
+    c.check(
+      skin.thickness.exact.compare(T.exact) < 0,
+      'skin.thickness',
+      'lessThanStockThickness',
+      'must be less than the stock',
+      { max: T.canonical, actual: skin.thickness.canonical },
+    )
+}
+
+/**
+ * The skinned profile whose skin chamfer or fillet `op` would cut: a bevel of the profile's bottom
+ * edge, or of the stock outline on the face the skin lies on, runs along the part's outline from
+ * below and severs the skin, so the part would come loose in the middle of a setup.
+ */
+function skinUnderEdge(
+  op: Extract<Operation, { kind: 'chamfer' }>,
+  ops: readonly Operation[],
+): string | undefined {
+  const d = stockFaceDirection(op.on)
+  if (d === undefined) return undefined
+  return ops.find(
+    (o) =>
+      o.kind === 'profile' &&
+      o.skin !== undefined &&
+      (o.id === op.edgeOf ? op.on !== o.on : isStockEdgeId(op.edgeOf) && o.side === 'outside') &&
+      stockFaceDirection(o.on) === oppositeDirection(d),
+  )?.id
+}
 
 /**
  * DF147 SL4: the wall height of a groove a one-sided chamfer bevels (mm below its face): a Line's

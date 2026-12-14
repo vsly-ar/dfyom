@@ -47,6 +47,11 @@ export interface CheckInput {
    * piece its bevel bounds is the part, the Line's other piece the offcut.
    */
   readonly keeps?: ReadonlyMap<string, string>
+  /**
+   * Profiles whose onion skin a skin pass cuts at the end: the finished solid is without it, but
+   * until then it holds both sides together (docs/modes/onion-skin.md#geometry).
+   */
+  readonly skins?: ReadonlySet<string>
 }
 
 export interface CheckResult {
@@ -186,6 +191,7 @@ function loosePieces(
     largest(pieces.filter((p) => !p.offcut && keptBy(p).length > 0)) ??
     largest(pieces.filter((p) => !p.offcut)) ??
     largest(pieces)!
+  const free = withoutSkinned(pieces, part, input.skins)
   // the cut-offs whose kept side is the part: their other piece is the offcut
   const kept = new Set(keptBy(part))
 
@@ -194,42 +200,70 @@ function loosePieces(
   const cutOffs = new Set(
     input.operations.filter((c) => c.op.surfaces.includes('cutOff')).map((c) => c.op.id),
   )
-  const warnings = pieces
-    .filter((p) => p !== part)
-    .map((p): DfmWarning => {
-      const cutOff = p.operations.find((id) => cutOffs.has(id))
-      if (!p.offcut && cutOff !== undefined) {
-        const offcut = kept.has(cutOff)
-        const what = offcut ? 'the offcut' : 'a piece'
-        return {
-          code: 'dfm.loosePiece',
-          severity: 'warning',
-          message: `${cutOff}: cuts ${what} (${mm3(p.volume)}) off the part; it comes loose on the last pass, so hold both sides of the line`,
-          operation: cutOff,
-          parameter: 'depth',
-          params: {
-            volume: p.volume,
-            offcut: false,
-            operations: p.operations,
-            cutOff: true,
-            ...(offcut ? { kept: true } : {}),
-          },
-        }
-      }
-      const operation = p.operations.find((id) => profiles.has(id)) ?? p.operations[0] ?? 'stock'
-      const what = p.offcut ? 'an offcut' : 'a piece of the part'
+  const warnings = free.map((p): DfmWarning => {
+    const cutOff = p.operations.find((id) => cutOffs.has(id))
+    if (!p.offcut && cutOff !== undefined) {
+      const offcut = kept.has(cutOff)
+      const what = offcut ? 'the offcut' : 'a piece'
       return {
         code: 'dfm.loosePiece',
         severity: 'warning',
-        message:
-          `${operation}: ${what} (${mm3(p.volume)}) is not held and comes loose; ` +
-          (p.offcut ? 'add tabs or make them thicker' : 'check the cut that separates it'),
-        operation,
-        parameter: 'tabs',
-        params: { volume: p.volume, offcut: p.offcut, operations: p.operations },
+        message: `${cutOff}: cuts ${what} (${mm3(p.volume)}) off the part; it comes loose on the last pass, so hold both sides of the line`,
+        operation: cutOff,
+        parameter: 'depth',
+        params: {
+          volume: p.volume,
+          offcut: false,
+          operations: p.operations,
+          cutOff: true,
+          ...(offcut ? { kept: true } : {}),
+        },
       }
-    })
+    }
+    const operation = p.operations.find((id) => profiles.has(id)) ?? p.operations[0] ?? 'stock'
+    const what = p.offcut ? 'an offcut' : 'a piece of the part'
+    return {
+      code: 'dfm.loosePiece',
+      severity: 'warning',
+      message:
+        `${operation}: ${what} (${mm3(p.volume)}) is not held and comes loose; ` +
+        (p.offcut ? 'add tabs or make them thicker' : 'check the cut that separates it'),
+      operation,
+      parameter: 'tabs',
+      params: { volume: p.volume, offcut: p.offcut, operations: p.operations },
+    }
+  })
   return Ok({ count: pieces.length, warnings: groupOffcuts(warnings) })
+}
+
+/**
+ * The loose pieces among `pieces` (all but `part`) once onion skins hold: the pieces a skinned
+ * profile of `skins` bounds hang together until the skin pass, so those joined to the part are
+ * not loose, and a group joined to itself only is one loose piece (its largest).
+ */
+function withoutSkinned(
+  pieces: readonly Piece[],
+  part: Piece,
+  skins: ReadonlySet<string> | undefined,
+): readonly Piece[] {
+  if (skins === undefined || skins.size === 0) return pieces.filter((p) => p !== part)
+  const group = pieces.map((_, i) => i)
+  for (const id of skins) {
+    const held = pieces.flatMap((p, i) => (p.operations.includes(id) ? [i] : []))
+    const into = held[0]
+    if (into === undefined) continue
+    const joined = new Set(held.map((i) => group[i]!))
+    for (const [i, k] of group.entries()) if (joined.has(k)) group[i] = group[into]!
+  }
+  const own = group[pieces.indexOf(part)]
+  return pieces.filter(
+    (p, i) =>
+      group[i] !== own &&
+      !pieces.some(
+        (q, j) =>
+          group[j] === group[i] && (q.volume > p.volume || (q.volume === p.volume && j < i)),
+      ),
+  )
 }
 
 /**
@@ -301,7 +335,12 @@ function retainedRemoved(
     for (const region of a.op.nominal) {
       const box = boxOf([region.mesh])
       const others = input.operations.filter(
-        (b) => b !== a && boxesOverlap(box, b.box) && !clearOf(region, a.op, b),
+        (b) =>
+          b !== a &&
+          boxesOverlap(box, b.box) &&
+          !clearOf(region, a.op, b) &&
+          // a skin pass cuts its skins in one tool run, after everything: no skin goes early
+          !(region.parameter === 'skin' && input.skins?.has(b.op.id) === true),
       )
       if (others.length === 0) continue
       const solid = placed(region, a.originalId, solids)
@@ -321,7 +360,7 @@ function retainedRemoved(
         const hit = hits.get(b) ?? { regions: [], parameter: region.parameter, volume: 0 }
         hit.regions.push(region.region)
         hit.volume += volume
-        if (region.parameter === 'tabs') {
+        if (region.parameter === 'tabs' || region.parameter === 'skin') {
           const left = heightLeft(a.op.frame, box, cut, solids)
           if (left.isErr()) return Err(left.unwrapErr())
           const { height, remains } = left.unwrap()
@@ -380,12 +419,20 @@ function retainedText(
     return {
       message:
         `${a}: ${by} cuts into ${regionWords(hit.regions)} (${volume}); change ${by}: move it ` +
-        `off ${hit.parameter === 'tabs' ? 'the tabs' : 'the fillet'}`,
+        `off ${hit.parameter === 'tabs' ? 'the tabs' : hit.parameter === 'skin' ? 'the slot' : 'the fillet'}`,
       params,
     }
-  const tabs = tabList(hit.regions)
   const remains = Math.max(0, hit.remains)
   const lowered = { ...params, height: hit.height, remains }
+  if (hit.parameter === 'skin')
+    return {
+      message:
+        remains <= REMAINS_NONE
+          ? `${a}: ${by} cuts through the onion skin (${volume}), so the part comes loose early; change ${by}: move it off the slot`
+          : `${a}: ${by} thins the onion skin from ${mmText(hit.height)} to ${mmText(remains)} (${volume}); change ${by}: make it shallower or move it off the slot`,
+      params: lowered,
+    }
+  const tabs = tabList(hit.regions)
   if (remains <= REMAINS_NONE)
     return {
       message: `${a}: ${by} cuts through ${tabs} (${volume}); change ${by}: move it off the tabs`,
@@ -407,7 +454,7 @@ function regionWords(regions: readonly string[]): string {
   const words = [
     ...regions
       .filter((r) => !tabs.includes(r))
-      .map((r) => (r === 'floorFillet' ? 'the floor fillet' : r)),
+      .map((r) => (r === 'floorFillet' ? 'the floor fillet' : r === 'skin' ? 'the onion skin' : r)),
     ...(tabs.length > 0 ? [tabList(tabs)] : []),
   ]
   return words.join(' and ')

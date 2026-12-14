@@ -73,6 +73,7 @@ import {
   type Point,
   type Operation,
   type Part,
+  type ProfileSkin,
   type Shape,
 } from './operation'
 import { planesFromDTO } from './plane'
@@ -187,6 +188,12 @@ const TabsArg = z.object({
     .optional()
     .describe('Along the loop from its start; replace count; null clears'),
 })
+// docs/modes/onion-skin.md#model
+const SkinArg = z.object({
+  thickness: Src.optional().describe('Default 0.3 mm / 0.012"'),
+  pass: z.boolean().optional(),
+  pause: z.boolean().optional().describe('Before the pass; default true'),
+})
 
 // DF145: the part of the face (docs/modes/design.md#facing-region-hardening-df145)
 const FacingRegionArg = z.union([
@@ -240,6 +247,11 @@ const profileParams = {
       'Blind depth below on: groove (side on) or step/rebate (outside/inside); null = through',
     ),
   tabs: TabsArg.optional(),
+  skin: SkinArg.nullable()
+    .optional()
+    .describe(
+      'Onion skin instead of tabs (through only); pass: cut it last in the setup (default), else by hand; null = tabs',
+    ),
 }
 
 /** A Line's paths and depth (engraved-patterns.md § Agent API, budget ≈ 1.4 K with update). */
@@ -1160,6 +1172,22 @@ const drillingSpec: KindSpec<typeof drillingParams, Extract<Operation, { kind: '
   },
 }
 
+/** A profile's onion skin from its arg (null: tabs again; absent: `prev`). */
+function skinOf(
+  a: z.output<typeof SkinArg> | null | undefined,
+  prev: ProfileSkin | undefined,
+  f: Fields,
+): { skin?: ProfileSkin } {
+  if (a === null || (a === undefined && prev === undefined)) return {}
+  return {
+    skin: {
+      thickness: f.pick('skin.thickness', 'length', a?.thickness, prev?.thickness, 'skinThickness'),
+      pass: a?.pass ?? prev?.pass ?? true,
+      pause: a?.pause ?? prev?.pause ?? true,
+    },
+  }
+}
+
 const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'profile' }>> = {
   kind: 'profile',
   params: profileParams,
@@ -1208,6 +1236,7 @@ const profileSpec: KindSpec<typeof profileParams, Extract<Operation, { kind: 'pr
               ? None
               : Some(a.tabs.positions.map((p, i) => f.q(`tabs.positions.${i}`, 'length', p))),
       },
+      ...skinOf(a.skin, prev?.skin, f),
     }
   },
 }

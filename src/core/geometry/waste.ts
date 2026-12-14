@@ -11,7 +11,7 @@
  * open paths do not bound the part. Loose pieces (evaluation) are not waste here. Pure; point
  * queries use exact measures, `holds` the 2D port.
  */
-import { frameMap, isThroughGeometry, mapRegion, OPPOSITE, rectangle } from './through-depth'
+import { frameMap, mapRegion, OPPOSITE, rectangle } from './through-depth'
 import type { Direction } from './face'
 import { localStock } from './face'
 import { closestOnChains, regionContains } from './2d/measure'
@@ -19,7 +19,7 @@ import { regionArea, reverseLoop, signedArea, type Loop, type Region } from './2
 import type { Region2dPort } from './2d/port'
 import { keepable, trapCount } from './2d/traps'
 import { Ok, type AppResult } from '../../shared/result'
-import type { OperationGeometry, StockGeometry, Vec2 } from './model'
+import { outlinesPart, type OperationGeometry, type StockGeometry, type Vec2 } from './model'
 import { profileChain } from './outline'
 
 /** Where a face's material is waste (face frame of one direction). */
@@ -58,7 +58,8 @@ export function faceWaste(
   const outs: Loop[] = []
   const ins: Loop[] = []
   for (const o of operations) {
-    if (!isThroughGeometry(o) || o.side === 'on') continue
+    // a skinned outline is the part's as well: whoever frees it, the rest is offcut
+    if (o.kind !== 'profile' || o.roughing === true || !outlinesPart(o) || o.side === 'on') continue
     const from = o.direction ?? '+z'
     if (from !== direction && from !== OPPOSITE[direction]) continue
     const { chain, closed } = profileChain(o)

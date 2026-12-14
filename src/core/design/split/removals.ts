@@ -6,7 +6,7 @@
  */
 import type { Region } from '../../geometry/2d/model'
 import { regionContains } from '../../geometry/2d/measure'
-import type { OperationGeometry } from '../../geometry/model'
+import { outlinesPart, type OperationGeometry } from '../../geometry/model'
 import type { LoadedPart } from '../load'
 import { SurfaceTable } from '../surfaces'
 import { operationTools } from '../tool-choice'
@@ -69,8 +69,8 @@ export function removals(
         })
         break
       case 'profile':
-        if (g.depth === undefined) through = true
-        else depth = g.depth
+        if (outlinesPart(g)) through = true
+        else depth = g.depth ?? depth
         region = shapeRegion(g.shape)
         if (region === undefined) return
         if (g.side === 'outside') mode = 'out'

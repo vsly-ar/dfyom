@@ -1,6 +1,6 @@
 # Onion skin: a thin skin instead of tabs on through profiles
 
-Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 6; not built yet; decisions [OSQ1–OSQ7](#open-questions)) · Base: [design.md § Profile with tabs](design.md#profile-with-tabs), [design.md § Retained regions](design.md#retained-regions-tabs-and-fillets), [geometry.md § Cutting-operation framework](../architecture/geometry.md#cutting-operation-framework) · Plan: [plan-v0.1.md § Profile with tabs](plan-v0.1.md#profile-with-tabs), [proposal-plan-workbench.md § Pass types](../plans/proposal-plan-workbench.md#pass-types) · Run: [run-operations.md](run-operations.md) · Terms: [Onion skin, Skin pass](../glossary.md)
+Status: accepted (2026-12-13: the user took every recommendation; drafted 2026-12-09, from the feature research of 2026-12-09, candidate 6; model and geometry built 2026-12-14, the rest in progress; decisions [OSQ1–OSQ7](#open-questions)) · Base: [design.md § Profile with tabs](design.md#profile-with-tabs), [design.md § Retained regions](design.md#retained-regions-tabs-and-fillets), [geometry.md § Cutting-operation framework](../architecture/geometry.md#cutting-operation-framework) · Plan: [plan-v0.1.md § Profile with tabs](plan-v0.1.md#profile-with-tabs), [proposal-plan-workbench.md § Pass types](../plans/proposal-plan-workbench.md#pass-types) · Run: [run-operations.md](run-operations.md) · Terms: [Onion skin, Skin pass](../glossary.md)
 
 Plywood and MDF cut-outs on a spoilboard: instead of tabs, a through profile stops a thin **skin** (0.2–0.5 mm) above the bottom, so every part stays in the sheet while the program runs. Either a final **skin pass** cuts the skin at the end, with the parts held (vacuum, tape, screws, or the skin's own last grip), or the user frees the parts by hand (knife, sanding) with no tab stubs to clean up.
 
@@ -12,19 +12,25 @@ Plywood and MDF cut-outs on a spoilboard: instead of tabs, a through profile sto
 
 ## Model
 
-| Field            | Kind / values                                                                                                                          | Default         |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| `skin`           | Absent = tabs (today). Present: `{ thickness, pass }`; tabs are not built (their fields are kept, so switching back restores them)     | absent          |
-| `skin.thickness` | Length > 0, < the slot's material; measured up from the slot's bottom (the stock bottom, or what an earlier setup left, DF50, as tabs) | 0.3 mm / 0.012″ |
-| `skin.pass`      | Boolean: add the `skin` pass in Plan                                                                                                   | `true`          |
+| Field            | Kind / values                                                                                                                                           | Default         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `skin`           | Absent = tabs. Present: `{ thickness, pass, pause }`; tabs are not built (their fields are kept and not checked, so switching back restores them)       | absent          |
+| `skin.thickness` | Length > 0, < the stock along the profile's normal; measured up from the slot's bottom (the stock bottom, or what an earlier setup left, DF50, as tabs) | 0.3 mm / 0.012″ |
+| `skin.pass`      | Boolean: a [skin pass](#plan) cuts the skin at the end of the setup; `false`: it stays, the user frees the part by hand                                 | `true`          |
+| `skin.pause`     | Boolean: a program pause before the skin pass (unused without one)                                                                                      | `true`          |
 
-- Only for **through** profiles (`outside` or `inside` without `depth`). A blind profile, a profile `on`, or an `inside` profile whose slot clears the whole opening (no offcut, [design.md](design.md#profile-with-tabs)) refuses `skin` (`model.invariant`, rule `skinNotThrough`).
+- Only for **through** profiles (`outside` or `inside` without `depth`). A blind profile, a profile `on`, or an `inside` profile whose slot clears the whole opening (no offcut, [design.md](design.md#profile-with-tabs)) refuses `skin` (`model.invariant`, rule `skinNotThrough`). A named or turned opening that its slot covers is accepted: its width is a 2D-layer check, and the skin then covers the whole opening.
+- A profile on a user plane refuses it (the slot's bottom is oblique there, as for tabs, [stock-model.md](../architecture/stock-model.md#features-on-a-plane-df405df408)).
+- **Bevels from below:** a chamfer or fillet of the profile's bottom edge, or of the stock outline on that face, runs along the skin and would free the part in the middle of a setup: refused whichever comes second (rule `skinBevel`). Breaks of the top edge are free; their tool stays above the skin.
+- Clones, patterns of profiles, split pieces (from the source's outline) and the Test fit coupon carry `skin` along.
 - Absent `skin` keeps old records byte-identical; no `schemaVersion` change (pre-alpha rule).
 
 ## Geometry
 
-- **`skin.pass: false`** – the skin is a **retained region** like a tab, the full slot footprint from its bottom up to `thickness` ([geometry.md](../architecture/geometry.md#cutting-operation-framework)). The design solid shows the part joined to its surround by the skin, and the loose-piece check finds no loose piece.
-- **`skin.pass: true`** – the design solid is the finished part (no skin): the skin is a plan-time **stage**, as roughing stock is. Plan's in-process stock and the simulation keep the skin until the `skin` pass runs.
+- **`skin.pass: false`**: the profile is read as a **blind** one that ends at the skin's top (`skinTopDepth`, [`through-depth.ts`](../../src/core/geometry/through-depth.ts)), so every reader of a blind cut (tool reach, material bands, in-process stock, toolpaths) leaves the skin without a rule of its own. The design solid shows the part joined to its surround, and the loose-piece check finds no loose piece. It still counts as the part's outline (`outlinesPart`: waste, edge heights, part outline).
+- **`skin.pass: true`**: the design solid is the finished part (no skin): the skin is a plan-time **stage**, as roughing stock is. The loose-piece check joins the pieces a skinned profile separates (they hang together until the skin pass), and reports only what nothing holds.
+- **Retained region:** either way the slot footprint one skin thick is checked as tabs are (`dfm.retainedRemoved`, region `skin`): another operation that cuts it frees the part early. Another skin pass does not count, it runs at the end too.
+- `skin` crosses the worker boundary in `ProfileGeometrySchema` (typed against `ProfileSkin`, so a missing field does not compile).
 
 ## Plan
 
@@ -35,14 +41,13 @@ Plywood and MDF cut-outs on a spoilboard: instead of tabs, a through profile sto
 
 ## Checks and findings
 
-| Rule                      | Level   | When / text                                                                                                                                                                                    |
-| ------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dfm.skinThin`            | warning | `thickness` < 0.2 mm / 0.008″, or less than the stock's flatness when a surface map exists ([run-surface.md](run-surface.md)): the tool may break through where the stock or spoilboard is low |
-| `dfm.skinThick`           | warning | > 1 mm / 0.04″ without a skin pass: hard to free by hand                                                                                                                                       |
-| `plan.skinLoose`          | info    | With a skin pass: "Parts come loose in the skin pass (setup n): hold them down" – the counterpart of tabs' "the piece comes loose at the last pass"                                            |
-| `plan.skinByHand`         | info    | Without a skin pass: "Free the parts by hand after the run; the bottom keeps a 0.3 mm skin"                                                                                                    |
-| `dfm.skinNotThrough`      | error   | As the model rule above                                                                                                                                                                        |
-| existing `dfm.tabsUnused` | –       | Not raised while `skin` is set (tabs are off by design)                                                                                                                                        |
+| Rule                      | Level   | When / text                                                                                                                                                               |
+| ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dfm.skinThin`            | warning | `thickness` < 0.2 mm / 0.008″: the tool may break through where the stock or spoilboard is low (a surface map is run data the design does not see, so it is not compared) |
+| `dfm.skinThick`           | warning | > 1 mm / 0.04″ without a skin pass: hard to free by hand; or the skin reaches the stock face (an earlier setup left no more under the slot)                               |
+| `plan.skinLoose`          | info    | With a skin pass: "Parts come loose in the skin pass (setup n): hold them down" – the counterpart of tabs' "the piece comes loose at the last pass"                       |
+| `plan.skinByHand`         | info    | Without a skin pass: "Free the parts by hand after the run; the bottom keeps a 0.3 mm skin"                                                                               |
+| existing `dfm.tabsUnused` | –       | Not raised while `skin` is set (tabs are off by design)                                                                                                                   |
 
 Findings appear on the profile (Design) and in Plan's findings, grouped as other findings ([plan-v0.1.md](plan-v0.1.md#plan-record)).
 
