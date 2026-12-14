@@ -1695,6 +1695,9 @@ export const runMessages = {
     title: 'Overrides',
     feed: 'Feed',
     spindle: 'Spindle',
+    /** DF234 LZ4: the same override while the laser is the head (run-laser.md#laser-steps). */
+    laserPower: 'Power',
+    capLaserHint: 'In laser mode it scales the power of the marks, at most 100 %.',
     rapids: 'Rapids',
     minus: '−10 %',
     plus: '+10 %',
@@ -3139,6 +3142,32 @@ export const runMessages = {
     restored: 'Back in spindle mode',
     restoredHint: 'The spindle’s own values are in the controller again, read back.',
     toLaser: 'Switch to laser',
+    /** DF234 LZ4: the pre-flight's safety list (docs/modes/run-laser.md#laser-safety). */
+    safety: 'Laser safety',
+    safetyInfo: 'the laser safety list',
+    safetyHint:
+      'Asked at every run. A beam over 700 nm is invisible and blinds, also as a reflection. DFYOM cannot see goggles or a shield: you confirm them.',
+    goggles: (nm: string) => `Goggles for ${nm} nm on, for everyone in the room`,
+    enclosure: 'Enclosure or shield closed',
+    air: 'Air assist and extraction on',
+    safetyGate: 'Tick the laser safety list',
+    /** The steps before Start laser (docs/modes/run-laser.md#laser-steps). */
+    steps: 'Before the laser fires',
+    stepsHint:
+      'All optional. Frame goes around the marks with the beam off. Focus check goes to the first mark; jog Z until the spot is sharp, then Focus here moves all marks by that much. Test fire burns a cross of 2 mm where the beam stands, with the power and speed of the first mark: jog over scrap first. A step is off when the program does not say enough for it.',
+    frame: 'Frame',
+    focus: 'Focus check',
+    focusHere: 'Focus here',
+    testFire: 'Test fire',
+    firing: 'Firing…',
+    stopStep: 'Stop move',
+    focusShift: (text: string) => `Focus moved ${text}`,
+    start: 'Start laser',
+    startDescription:
+      'The controller is in laser mode, the beam is off. Start laser burns the marks.',
+    jog: 'Jog the laser',
+    badge: 'LASER',
+    badgeHint: 'The controller is in laser mode ($32=1).',
     toSpindle: 'Continue with spindle',
     switching: 'Switching…',
     waiting: (n: number, head: string) => `Waiting for head change ${n}: ${head}`,

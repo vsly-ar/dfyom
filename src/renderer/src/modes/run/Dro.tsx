@@ -193,10 +193,12 @@ export function Dro({
           </dd>
         </div>
         <div>
-          <dt>{m.spindle}</dt>
+          <dt>{status.laserMode === true ? runMessages.laser.laser : m.spindle}</dt>
           {/* v0.5 RV1: accent while the spindle turns */}
           <dd data-on={status.spindle > 0 ? '' : undefined}>
-            {status.spindle.toFixed(0)} {m.rpm}
+            {status.laserMode === true
+              ? `S ${status.spindle.toFixed(0)}`
+              : `${status.spindle.toFixed(0)} ${m.rpm}`}
           </dd>
         </div>
       </dl>

@@ -25,6 +25,7 @@ import {
   type ConnectTarget,
   type MachineAction,
   type TargetKind,
+  type LaserStep,
 } from './host/protocol'
 
 import { AlignmentStepSchema, type AlignmentStep } from './alignment'
@@ -476,7 +477,12 @@ export interface MachineService {
     jobId: string,
     program: SenderProgram,
     listener: JobListener,
-    expect: { readonly workZero: readonly [number, number, number]; readonly machineKey: string },
+    expect: {
+      readonly workZero: readonly [number, number, number]
+      readonly machineKey: string
+      /** DF234 LZ4: the laser safety list was ticked for this run. */
+      readonly laserSafety?: boolean
+    },
     about?: JobAbout | FileJobAbout,
   ): AsyncAppResult<RunningJob>
   /**
@@ -494,8 +500,15 @@ export interface MachineService {
       readonly line?: number
       readonly keepTool?: boolean
       readonly powerOff?: boolean
+      /** DF234 LZ4: Start laser; on the virtual machine also the switch before it. */
+      readonly start?: boolean
     },
   ): AsyncAppResult<void>
+  /**
+   * DF234 LZ4: a step before Start laser at head change `n`; resolves when it is done
+   * (docs/modes/run-laser.md#laser-steps). Optional: test fakes.
+   */
+  laserStep?(jobId: string, n: number, step: LaserStep): AsyncAppResult<void>
   /**
    * DF234 LZ3: the offered `pendingHeadRestore` written back (`restore`), or forgotten with the
    * controller left as it is (docs/modes/run-laser.md#the-restore). Optional: test fakes.

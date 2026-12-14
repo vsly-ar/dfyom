@@ -137,6 +137,15 @@ export function canResume(s: RunStatus): boolean {
   return !isHolding(s) && !/^Door:[123]/.test(s.state)
 }
 
+/**
+ * DF234 LZ4: a run before Start laser, with no step under way: the host takes jogs then
+ * (docs/modes/run-laser.md#laser-steps).
+ */
+export const laserAiming = (job: RunStatus['job']): boolean =>
+  job?.phase === 'headChange' &&
+  job.headChange?.stage === 'laser' &&
+  job.headChange.steps?.running === undefined
+
 /** A held machine (feed hold or safety door), whoever held it. */
 export const isHeld = (s: RunStatus): boolean => /^(Hold|Door)/.test(s.state)
 
@@ -164,6 +173,7 @@ export function runGates(s: RunStatus, opts: { planChosen: boolean }): RunGates 
   const job = activeJob(s)
   const st = s.state
   const atToolChange = job?.phase === 'toolChange'
+  const aiming = laserAiming(job)
   const critical = isCriticalAlarm(s) ? m.why.criticalAlarm : null
   const alarm = st.startsWith('Alarm')
   const idle = st === 'Idle'
@@ -190,7 +200,7 @@ export function runGates(s: RunStatus, opts: { planChosen: boolean }): RunGates 
     unlock: critical ?? (job ? m.why.running : alarm ? door : moving ? m.why.busy : null),
     jog:
       critical ??
-      (job && !atToolChange
+      (job && !atToolChange && !aiming
         ? m.why.running
         : alarm
           ? m.why.homeFirst

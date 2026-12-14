@@ -97,6 +97,7 @@ import {
   type StoppedBy,
 } from '../operation-record'
 import { machineTopZ } from '../goto'
+import { TOOL_OUT_PAUSE } from '../../post/export'
 import { Reconnector, type ReconnectProgress } from './reconnect'
 import type { SimTiles } from '../sim/tiles'
 import { simulationCell, type SimPreset } from '../sim/column-map'
@@ -109,6 +110,7 @@ import {
   type ConnectedInfo,
   type ConnectTarget,
   type HostStatus,
+  type LaserStep,
   type JobControlAction,
   type MachineAction,
   type SimulatedInput,
@@ -1882,7 +1884,11 @@ export class MachineClient implements MachineService {
     jobId: string,
     program: SenderProgram,
     listener: JobListener,
-    expect: { readonly workZero: Vec3; readonly machineKey: string },
+    expect: {
+      readonly workZero: Vec3
+      readonly machineKey: string
+      readonly laserSafety?: boolean
+    },
     about?: JobAbout | FileJobAbout,
   ): AsyncAppResult<RunningJob> {
     if (this.conn?.state !== 'open' || this.conn.target === undefined) return this.notConnected()
@@ -2034,6 +2040,7 @@ export class MachineClient implements MachineService {
         target: this.conn.target,
       },
       ...(laser === undefined ? {} : { laser }),
+      ...(expect.laserSafety === true ? { laserSafety: true } : {}),
     })
     this.release(jobId)
     if (r.isErr()) {
@@ -2083,13 +2090,21 @@ export class MachineClient implements MachineService {
       readonly line?: number
       readonly keepTool?: boolean
       readonly powerOff?: boolean
+      readonly start?: boolean
     },
   ): AsyncAppResult<void> {
     if (this.conn?.state !== 'open') return this.notConnected()
     const { keepTool, ...expect } = asked ?? {}
     const job = this.job?.jobId === jobId ? this.job : undefined
     let recorded: HeadSettings | undefined
-    if (action === 'continue' && expect.headChange !== undefined && job !== undefined) {
+    // Start laser (LZ4) is after the switch: what is recorded is recorded
+    const switched = this.hostStatus?.job?.headChange?.stage === 'laser'
+    if (
+      action === 'continue' &&
+      expect.headChange !== undefined &&
+      job !== undefined &&
+      !switched
+    ) {
       const r = await this.recordHead(job, expect.powerOff === true)
       if (r.isErr()) return Err(r.unwrapErr())
       recorded = r.unwrap()
@@ -2119,6 +2134,13 @@ export class MachineClient implements MachineService {
     })
     // refused (the wait it names is over): the tool is asked for as before
     if (r.isErr() && job !== undefined) delete job.keeps
+    return r.map(() => undefined)
+  }
+
+  /** DF234 LZ4: a step before Start laser (docs/modes/run-laser.md#laser-steps). */
+  async laserStep(jobId: string, n: number, step: LaserStep): AsyncAppResult<void> {
+    if (this.conn?.state !== 'open') return this.notConnected()
+    const r = await this.request({ type: 'laserStep', requestId: '', jobId, n, step })
     return r.map(() => undefined)
   }
 
@@ -2305,6 +2327,13 @@ export class MachineClient implements MachineService {
           this.job.atToolChange = m.phase === 'toolChange'
         if (this.job?.jobId === m.jobId) this.job.headTo = m.headChange?.to
         if (this.job?.jobId === m.jobId) this.spindleAtPhase(this.job, m.phase, m.toolChange)
+        // DF234 LZ4: the pause that asks for the tool out before the laser: not known any more
+        if (
+          this.job?.jobId === m.jobId &&
+          m.phase === 'programPause' &&
+          m.message?.includes(TOOL_OUT_PAUSE) === true
+        )
+          this.setSpindle(undefined)
         if (this.job?.jobId === m.jobId)
           this.journal(
             this.recorder(m.jobId)?.phase(m.phase, this.now(), {

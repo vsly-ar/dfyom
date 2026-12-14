@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Ok } from '../../shared/result'
 import { expectErrCode, expectOk } from '../../shared/testing/result'
-import { libraryInput, machineValues } from '../library/library.fixture'
+import { libraryInput, machineValues, num } from '../library/library.fixture'
+import { laserHead, laserPlan } from '../plan/laser-marks.fixture'
 import { agent, closeClients, setup, ui, waitFor } from './commands.fixture'
 import type { SettingChange } from './grbl/settings-write'
 
@@ -132,7 +133,15 @@ describe('a program with head changes', () => {
     const t = await rig()
     await connect(t, 'serial')
     expect(t.status().laser).toEqual({ name: 'IR 2 W', powerCheck: true })
-    const job = await started(t, { file: JOB })
+    // the safety list, ticked for this run; an agent starts nothing here, ticked or not
+    const unticked = await started(t, { file: JOB })
+    expect(ruleOf(await unticked.result)).toBe('laserSafety')
+    expectErrCode(
+      await t.run('run.job.start', { file: JOB, laserSafety: true }, agent),
+      'permission.denied',
+    )
+    expect(t.status().job).toBeUndefined()
+    const job = await started(t, { file: JOB, laserSafety: true })
     expect(await atStage(t, 'confirm')).toBe(true)
     const { jobId } = job
     const wait = { jobId, n: 1, line: t.status().job!.line }
@@ -143,6 +152,15 @@ describe('a program with head changes', () => {
     )
     expect(ruleOf(await t.run('run.job.headChange', wait, ui))).toBe('powerOff')
     expectOk(await t.run('run.job.headChange', { ...wait, powerOff: true }, ui))
+    expect(await atStage(t, 'laser')).toBe(true)
+    // the steps and Start laser are a person's in the window
+    for (const step of ['frame', 'focus', 'focusHere', 'testFire', 'start'])
+      expectErrCode(await t.run('run.job.laser', { jobId, n: 1, step }, agent), 'permission.denied')
+    expect(ruleOf(await t.run('run.job.continue', { jobId }, ui))).toBe('headChange')
+    expectErrCode(await t.run('run.job.continue', { jobId }, agent), 'permission.denied')
+    expectOk(await t.run('run.job.laser', { jobId, n: 1, step: 'testFire' }, ui))
+    expect(t.status().job?.headChange?.stage).toBe('laser')
+    expectOk(await t.run('run.job.laser', { jobId, n: 1, step: 'start' }, ui))
     expect(await atStage(t, 'power')).toBe(true)
     // a late click on the first dialog ends nothing
     expectErrCode(await t.run('run.job.headChange', { ...wait, powerOff: true }, ui), 'run.state')
@@ -183,6 +201,96 @@ describe('a program with head changes', () => {
       await t.run('run.job.check', { file: JOB, airPass: { stockTop: 0 } }),
       'run.airPass',
     )
+  })
+})
+
+describe('a plan with laser marks (LZ4)', () => {
+  const planned = async (target: 'serial' | 'virtual', differs = false) => {
+    const made = await laserPlan()
+    const t = await setup({
+      made,
+      serial: (settings) => ({ emulator: { settings }, timeScale: 50 }),
+      client: { headRestore: memory() },
+    })
+    if (differs) {
+      // its power range changed after the plan copied it
+      const { kind: _, ...values } = machineValues()
+      await made.s.run('library.machine.update', {
+        id: made.machineId,
+        revision: 1,
+        values: libraryInput({
+          ...values,
+          name: 'Laser router',
+          laser: laserHead({ control: { maxS: num('255'), minS: num('0') } }),
+        }),
+      })
+    }
+    const source = target === 'serial' ? ui : agent
+    if (target === 'serial')
+      for (const status of ['settledDesign', 'finalized'])
+        expectOk(await t.run('plan.status.set', { planId: made.planId, status }, ui))
+    expectOk(
+      await t.run(
+        'run.connection.open',
+        {
+          target,
+          machineId: made.machineId,
+          ...(target === 'serial' ? { path: PATH } : { timeScale: 'max' }),
+        },
+        source,
+      ),
+    )
+    const home = expectOk(await t.run('run.machine.home', {}, source)) as { jobId: string }
+    expectOk(await t.d.job(home.jobId).unwrap().result)
+    expectOk(
+      await t.run('run.workZero.set', { axes: ['x', 'y', 'z'], values: [200, 150, 60] }, source),
+    )
+    return { t, source, args: { planId: made.planId, setupId: made.setupId } }
+  }
+
+  it('the check names the laser for the safety list', async () => {
+    const { t, args } = await planned('virtual')
+    expect(expectOk(await t.run('run.job.check', args))).toMatchObject({
+      laser: { name: 'IR 2 W', wavelength: 1064, air: false },
+    })
+  })
+
+  it('a real run needs the list ticked', async () => {
+    const { t, args } = await planned('serial')
+    const job = await started(t, args)
+    expect(ruleOf(await job.result)).toBe('laserSafety')
+  })
+
+  it('a connected laser with another S range is refused: the power was computed for the plan’s', async () => {
+    const { t, args } = await planned('serial', true)
+    const job = await started(t, { ...args, laserSafety: true })
+    expect(ruleOf(await job.result)).toBe('laserDiffers')
+    expect(ruleOf(await t.run('run.job.check', args, ui))).toBe('laserDiffers')
+  })
+
+  it('an agent mills, marks and goes on with the spindle on the virtual machine', async () => {
+    const { t, args } = await planned('virtual')
+    const job = await started(t, args, agent)
+    const { jobId } = job
+    const seen: string[] = []
+    let over = false
+    void job.result.then(() => (over = true))
+    for (let i = 0; i < 12 && !over; i++) {
+      const waits = () => {
+        const j = t.status().job
+        return (
+          over ||
+          ['toolChange', 'programPause'].includes(j?.phase ?? '') ||
+          ['confirm', 'laser', 'power'].includes(j?.headChange?.stage ?? '')
+        )
+      }
+      expect(await waitFor(waits)).toBe(true)
+      if (over) break
+      const r = expectOk(await t.run('run.job.continue', { jobId })) as object
+      seen.push(Object.keys(r).find((k) => k !== 'jobId' && k !== 'line') ?? '')
+    }
+    expectOk(await job.result)
+    expect(seen.filter((k) => k === 'headChange')).toHaveLength(2)
   })
 })
 

@@ -72,12 +72,16 @@ export function useGoToHotkey(): void {
 
 /**
  * Whether the run's job lets the machine jog: no job, or a job waiting at a tool change (the host
- * jogs there, Idle; DF612). Never while streaming, held or at a program pause (`M0`: GRBL is in
+ * jogs there, Idle; DF612) or before Start laser (DF234 LZ4). Never while streaming, held or at a program pause (`M0`: GRBL is in
  * Hold and refuses `$J`).
  */
 export function jobAllowsJog(status: RunStatus): boolean {
   const job = activeJob(status)
-  return job === undefined || job.phase === 'toolChange'
+  return (
+    job === undefined ||
+    job.phase === 'toolChange' ||
+    (job.phase === 'headChange' && job.headChange?.stage === 'laser')
+  )
 }
 
 /**

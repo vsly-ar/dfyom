@@ -1,17 +1,30 @@
-// A laser beside the spindle, in Run (DF234 LZ3): the head-change dialog with its power checklist,
+// A laser beside the spindle, in Run (DF234 LZ3, LZ4): the pre-flight's laser safety list, the
+// head-change dialog with its power checklist, the steps before Start laser, the LASER badge,
 // the "Laser power off" line before spindle runs, laser mode found at the connection ("Switch to
 // spindle mode", "Keep") and the spindle's settings a laser run left to restore. The rules are
 // main's and the host's; these only show them. Doc: docs/modes/run-laser.md
-import { useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import type { ProjectDoc } from '../../../../core/project/document'
 import type { HostStatus } from '../../../../core/run/host/protocol'
 import type { RunStatus } from '../../../../core/run/service'
 import type { SettingChange } from '../../../../core/run/grbl/settings-write'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
 import { runMessages, runTip } from '../../messages/run'
 import { useShell } from '../../shell/ShellContext'
-import { Button, Checkbox, ConfirmDialog, Dialog, ErrorMessage, Icon, LabelInfo } from '../../ui'
-import { activeJob, isConnected } from './machine-state'
-import { useRun, useRunStore } from './run-store'
+import {
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Dialog,
+  ErrorMessage,
+  Icon,
+  LabelInfo,
+  StatusChip,
+  Tooltip,
+} from '../../ui'
+import { JogPad, type JogControls } from './JogPad'
+import { activeJob, formatLength, isConnected, withMinus, type RunGates } from './machine-state'
+import { useRun, useRunStore, type LaserFactsView, type PreflightCheck } from './run-store'
 import { RunDialogFooter } from './RunStop'
 import styles from './Run.module.css'
 
@@ -109,6 +122,200 @@ export function HeadChangeDialog({
         {error === undefined || !tried ? null : <ErrorMessage error={error} />}
       </div>
     </Dialog>
+  )
+}
+
+/**
+ * The run waits before Start laser: laser mode is on, the beam off. Frame, focus and a test fire
+ * are offered, none is asked; no key starts the laser. Stop ends the run, Stop move only the move.
+ * Doc: docs/modes/run-laser.md#laser-steps
+ */
+export function LaserStepsDialog({
+  change,
+  open,
+  jog,
+  gates,
+  units,
+  onLater,
+  onOpen,
+}: {
+  change: HeadChangeView
+  open: boolean
+  jog: JogControls
+  gates: RunGates
+  units: ProjectDoc['unitSystem']
+  onLater: () => void
+  onOpen: () => void
+}): React.JSX.Element {
+  const store = useRunStore()
+  const jogId = useId()
+  const refused = useRun((s) => s.actionError)
+  const starting = useRun((s) => s.pending.includes('run.job.laser'))
+  const idle = useRun((s) => s.status.state === 'Idle')
+  /** An error from before this dialog's own click is not about it. */
+  const [tried, setTried] = useState(false)
+  const steps = change.steps
+  const running = steps?.running
+  const busy = running !== undefined || starting || !idle
+  const go = (step: Parameters<ReturnType<typeof store.getState>['laserStep']>[0]) => {
+    setTried(true)
+    void store.getState().laserStep(step)
+  }
+  const button = (step: 'frame' | 'focus' | 'focusHere' | 'testFire', can: boolean | undefined) => (
+    <Button disabled={busy || can !== true} data-laser-step={step} onClick={() => go(step)}>
+      {step === 'testFire' && running === 'testFire' ? m.firing : m[step]}
+    </Button>
+  )
+  const shift = steps?.focusShift
+  return (
+    <Dialog
+      open={open}
+      primaryKey={false}
+      initialFocus="dialog"
+      onOpenChange={(o) => (o ? onOpen() : onLater())}
+      title={m.title(change.n, headOf(change))}
+      description={m.startDescription}
+      about={{ label: m.info, more: { article: 'laser-head', anchor: 'in-run' } }}
+      footer={
+        <RunDialogFooter>
+          <Button onClick={onLater}>{runMessages.toolChange.later}</Button>
+          <Button
+            variant="primary"
+            icon={<Icon name="run" />}
+            disabled={busy}
+            onClick={() => go('start')}
+          >
+            {m.start}
+          </Button>
+        </RunDialogFooter>
+      }
+    >
+      <div className={styles['headChange']} data-head-change="laser">
+        <LabelInfo as="span" label={runMessages.about(m.steps)} info={runTip('laser', m.stepsHint)}>
+          {m.steps}
+        </LabelInfo>
+        <div className={styles['buttons']} role="group" aria-label={m.steps}>
+          {button('frame', steps?.frame)}
+          {button('focus', steps?.focus)}
+          {button('focusHere', steps?.focus)}
+          {button('testFire', steps?.testFire)}
+          {running === 'frame' || running === 'focus' ? (
+            <Button onClick={jog.cancel}>{m.stopStep}</Button>
+          ) : null}
+        </div>
+        {shift === undefined ? null : (
+          <p role="status" className={styles['mono']} data-focus-shift="">
+            {m.focusShift(
+              `${shift > 0 ? '+' : ''}${withMinus(formatLength(shift, units))} ${runMessages.dro.units[units]}`,
+            )}
+          </p>
+        )}
+        <section aria-label={m.jog}>
+          <JogPad controls={jog} disabledReason={gates.jog} reasonId={jogId} hintShown={false} />
+        </section>
+        {refused === undefined || !tried ? null : <ErrorMessage error={refused} />}
+      </div>
+    </Dialog>
+  )
+}
+
+export interface LaserSafety {
+  /** The laser the program fires; undefined: no laser in it, or not checked yet. */
+  readonly laser: LaserFactsView | undefined
+  readonly ticks: ReadonlySet<SafetyItem>
+  toggle(item: SafetyItem): void
+  /** Why Start waits: not everything is ticked. */
+  readonly gate: string | null
+}
+type SafetyItem = 'goggles' | 'enclosure' | 'air'
+const safetyItems = (laser: LaserFactsView): readonly SafetyItem[] =>
+  laser.air ? ['goggles', 'enclosure', 'air'] : ['goggles', 'enclosure']
+
+/**
+ * The laser safety list of a start (docs/modes/run-laser.md#laser-safety): asked at each opening
+ * of the dialog, kept while it checks again. The store carries the answer to the start.
+ */
+export function useLaserSafety(
+  check: Exclude<PreflightCheck, { state: 'idle' }> | undefined,
+  open: boolean,
+): LaserSafety {
+  const store = useRunStore()
+  const [ticks, setTicks] = useState<ReadonlySet<SafetyItem>>(new Set())
+  const [known, setKnown] = useState<LaserFactsView | undefined>(undefined)
+  const [wasOpen, setWasOpen] = useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    setTicks(new Set())
+    setKnown(undefined)
+  }
+  // while it checks again the list stays; a finished check says whether there is one
+  const checked = check?.state === 'done' ? check.laser : known
+  if (open && JSON.stringify(checked) !== JSON.stringify(known)) setKnown(checked)
+  const laser = open ? checked : undefined
+  const all = laser !== undefined && safetyItems(laser).every((i) => ticks.has(i))
+  useEffect(() => {
+    if (!open) return
+    store.getState().setLaserSafety(all)
+    return () => store.getState().setLaserSafety(false)
+  }, [open, all, store])
+  return {
+    laser,
+    ticks,
+    toggle: (item) =>
+      setTicks((was) => {
+        const next = new Set(was)
+        if (!next.delete(item)) next.add(item)
+        return next
+      }),
+    gate: laser !== undefined && !all ? m.safetyGate : null,
+  }
+}
+
+/** The list itself; nothing for a program without a laser stretch. */
+export function LaserSafetyList({ safety }: { safety: LaserSafety }): React.JSX.Element | null {
+  const { laser } = safety
+  if (laser === undefined) return null
+  const label = {
+    goggles: m.goggles(String(laser.wavelength)),
+    enclosure: m.enclosure,
+    air: m.air,
+  }
+  return (
+    <div
+      className={styles['notice']}
+      data-tone="warning"
+      role="group"
+      aria-label={m.safety}
+      data-laser-safety=""
+    >
+      <Icon name="warning" />
+      <div className={styles['laserSafety']}>
+        <LabelInfo label={runMessages.about(m.safetyInfo)} info={runTip('laser', m.safetyHint)}>
+          <strong>{m.safety}</strong>
+        </LabelInfo>
+        {safetyItems(laser).map((i) => (
+          <Checkbox
+            key={i}
+            label={label[i]}
+            checked={safety.ticks.has(i)}
+            onCheckedChange={() => safety.toggle(i)}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** The status bar's LASER, in every mode, as long as the controller is in laser mode. */
+export function LaserBadge(): React.JSX.Element | null {
+  const on = useRun((s) => isConnected(s.status) && s.status.laserMode === true)
+  if (!on) return null
+  return (
+    <Tooltip content={m.badgeHint}>
+      <span data-laser-badge="">
+        <StatusChip tone="warning">{m.badge}</StatusChip>
+      </span>
+    </Tooltip>
   )
 }
 

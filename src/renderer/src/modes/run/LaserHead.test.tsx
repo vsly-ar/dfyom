@@ -142,4 +142,119 @@ describe('the pre-flight', () => {
     t.machine.push({ laserMode: true })
     expect(dialog).toHaveTextContent('The controller is in laser mode (see Connection).')
   })
+
+  /** The pre-flight of a program with laser marks. */
+  const withLaser = async (air: boolean) => {
+    const t = await connected()
+    t.bridge.handle('run.job.check', () =>
+      ok({ findings: [], laser: { name: 'IR 2 W', wavelength: 1064, air } }),
+    )
+    t.machine.push({ workZero: [1, 1, 1] })
+    await t.user.click(screen.getByRole('button', { name: 'Inspector' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const open = async () => {
+      await t.user.click(within(inspector).getByRole('button', { name: 'Start run' }))
+      const dialog = await screen.findByRole('dialog')
+      const list = await within(dialog).findByRole('group', { name: 'Laser safety' })
+      const start = within(dialog).getByRole('button', { name: 'Start simulation' })
+      return { dialog, list, start, ticks: within(list).getAllByRole('checkbox') }
+    }
+    return { t, open }
+  }
+
+  it('Start waits for the laser safety list, asked at every opening', async () => {
+    const { t, open } = await withLaser(false)
+    const first = await open()
+    // no air output on the machine: not asked for
+    expect(first.ticks).toHaveLength(2)
+    expect(first.list).toHaveTextContent('Goggles for 1064 nm on')
+    expect(first.list).not.toHaveTextContent('Air assist')
+    expect(first.start).toBeDisabled()
+    expect(first.dialog).toHaveTextContent('Tick the laser safety list')
+    await t.user.click(first.ticks[0]!)
+    expect(first.start).toBeDisabled()
+    await t.user.click(first.ticks[1]!)
+    await waitFor(() => expect(first.start).toBeEnabled())
+    await expectNoAxeViolations(first.dialog)
+    await t.user.keyboard('{Escape}')
+    const again = await open()
+    for (const c of again.ticks) expect(c).not.toBeChecked()
+    expect(again.start).toBeDisabled()
+    for (const c of again.ticks) await t.user.click(c)
+    await waitFor(() => expect(again.start).toBeEnabled())
+    expect(t.callsOf('run.job.start')).toEqual([])
+    await t.user.click(again.start)
+    await waitFor(() => expect(t.callsOf('run.job.start')).toMatchObject([{ laserSafety: true }]))
+  })
+
+  it('with an air output its line is asked too', async () => {
+    const { open } = await withLaser(true)
+    const { list, ticks } = await open()
+    expect(ticks).toHaveLength(3)
+    expect(list).toHaveTextContent('Air assist and extraction on')
+  })
+})
+
+describe('before Start laser', () => {
+  const STEPS = { frame: true, focus: true, testFire: true }
+  const atLaser = async (steps: object = {}) => {
+    const t = await connected()
+    t.bridge.handle('run.job.laser', () => ok({}))
+    const push = (s: object, over: object = {}) =>
+      t.machine.push({
+        ...t.machine.job('headChange', change({ stage: 'laser', steps: { ...STEPS, ...s } })),
+        laserMode: true,
+        state: 'Idle',
+        ...over,
+      })
+    push(steps)
+    const dialog = await screen.findByRole('dialog', { name: 'Head change 1: laser IR 2 W' })
+    const button = (name: string) => within(dialog).getByRole('button', { name })
+    return { t, push, dialog, button }
+  }
+
+  it('each step and the start are clicks; Enter starts nothing; LASER in the status bar', async () => {
+    const { t, push, dialog, button } = await atLaser()
+    expect(document.querySelector('[data-laser-badge]')).toHaveTextContent('LASER')
+    await expectNoAxeViolations(dialog)
+    await new Promise((r) => setTimeout(r, PRIMARY_KEY_ARM_MS))
+    dialog.focus()
+    await t.user.keyboard('{Enter}')
+    expect(t.callsOf('run.job.laser')).toEqual([])
+    for (const name of ['Frame', 'Focus check', 'Focus here', 'Test fire', 'Start laser']) {
+      await waitFor(() => expect(button(name)).toBeEnabled())
+      await t.user.click(button(name))
+    }
+    await waitFor(() => expect(t.callsOf('run.job.laser')).toHaveLength(5))
+    expect(t.callsOf('run.job.laser').map((c) => (c as { step: string }).step)).toEqual([
+      'frame',
+      'focus',
+      'focusHere',
+      'testFire',
+      'start',
+    ])
+    push({ focusShift: -0.5 })
+    expect(dialog).toHaveTextContent('Focus moved −0.500 mm')
+  })
+
+  it('a moving step can only be stopped; a test fire stops the run with Esc', async () => {
+    const { t, push, button } = await atLaser()
+    push({ running: 'frame' }, { state: 'Jog' })
+    expect(button('Start laser')).toBeDisabled()
+    expect(button('Test fire')).toBeDisabled()
+    await t.user.click(button('Stop move'))
+    expect(t.callsOf('run.machine.jogCancel')).toHaveLength(1)
+    expect(t.callsOf('job.abort')).toEqual([])
+    push({ running: 'testFire' }, { state: 'Run' })
+    expect(button('Firing…')).toBeDisabled()
+    await t.user.keyboard('{Escape}')
+    await waitFor(() => expect(t.callsOf('job.abort')).toHaveLength(1))
+  })
+
+  it('a step the program says too little for is not offered', async () => {
+    const { button } = await atLaser({ focus: false })
+    expect(button('Focus check')).toBeDisabled()
+    expect(button('Focus here')).toBeDisabled()
+    expect(button('Frame')).toBeEnabled()
+  })
 })

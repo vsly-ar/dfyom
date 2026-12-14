@@ -20,10 +20,20 @@ Switch the laser's supply off while you mill. On many boards the laser socket ca
 
 ## In Run
 
-A program can change from the spindle to the laser and back (a head change). At each one the run waits with the output off:
+Before a program with [[alignment-aids#laser-marks|laser marks]] starts, the pre-flight asks for the **Laser safety** list: goggles for the wavelength, the shield closed, and the air running when the machine has an air output. It is asked at every run, and **Start** waits for it.
+
+The program changes from the spindle to the laser and back (a head change). At each one the run waits with the output off:
 
 1. Switch the supply of the head that has finished off, and tick **Spindle power off** or **Laser power off**. Without the tick the run does not go on.
 2. Press **Switch to laser** or **Continue with spindle**.
+
+Nothing burns yet. Before **Start laser** you can check where the marks go:
+
+- **Frame** goes around the marks with the beam off. With a pointer beam you see the path.
+- **Focus check** goes to the first mark at its planned height. Jog Z until the spot is sharp, then press **Focus here**: all marks move by that much.
+- **Test fire** burns a cross of 2 mm where the beam stands, with the power and speed of the first mark. Jog over scrap first. Stop or Esc ends it, and the run with it.
+
+**LASER** stands in the status bar as long as the controller is in laser mode. The spindle override is the laser's **Power** then, at most 100 %.
 
 DFYOM writes [[grbl-32|$32]], [[grbl-30|$30]] and [[grbl-31|$31]] for the laser and reads them back before anything fires. It keeps the spindle's values first, and puts them back when the laser is done, after Stop, after an alarm, and at the next connection when the cable or the app failed in between. **Spindle settings not restored** means that this did not work: **Restore** tries again, **Keep** leaves the controller as it is.
 

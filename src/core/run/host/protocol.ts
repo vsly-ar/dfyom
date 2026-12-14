@@ -92,14 +92,28 @@ export const HeadWaitSchema = z.object({
 })
 /**
  * How far it is: `confirm` (to the laser: waits for the operator, nothing written yet),
- * `switching` (the settings are being written and read back), `power` (to the spindle: written
- * back, waits for the operator).
+ * `switching` (the settings are being written and read back), `laser` (LZ4: laser mode confirmed,
+ * the output off: the steps until Start laser), `power` (to the spindle: written back, waits for
+ * the operator).
  */
-export const HEAD_STAGES = ['confirm', 'switching', 'power'] as const
+export const HEAD_STAGES = ['confirm', 'switching', 'laser', 'power'] as const
+/** DF234 LZ4: the steps before Start laser (docs/modes/run-laser.md#laser-steps). */
+export const LASER_STEPS = ['frame', 'focus', 'focusHere', 'testFire'] as const
+export type LaserStep = (typeof LASER_STEPS)[number]
 export const HeadChangeStatusSchema = HeadWaitSchema.extend({
   stage: z.enum(HEAD_STAGES),
   powerCheck: z.boolean(),
   settings: z.array(z.string().max(30)).max(3),
+  /** In stage `laser`: which steps the program allows, the one running, the focus moved (mm). */
+  steps: z
+    .object({
+      frame: z.boolean(),
+      focus: z.boolean(),
+      testFire: z.boolean(),
+      running: z.enum(LASER_STEPS).exactOptional(),
+      focusShift: Num.exactOptional(),
+    })
+    .exactOptional(),
 })
 
 export const RunSummarySchema = z.object({
@@ -841,7 +855,11 @@ export const MainMessage = z.discriminatedUnion('type', [
     }),
     /** DF234 LZ3: the machine's laser; a program with head changes needs it. */
     laser: RunLaserSchema.exactOptional(),
+    /** DF234 LZ4: the safety list was ticked for this run; a real laser run needs it. */
+    laserSafety: z.boolean().exactOptional(),
   }),
+  /** DF234 LZ4: a step before Start laser; Frame and Focus check answer once they move. */
+  request('laserStep', { jobId: Id, n: z.number().int(), step: z.enum(LASER_STEPS) }),
   request('jobControl', {
     jobId: Id,
     action: z.enum(JOB_CONTROLS),
@@ -853,6 +871,8 @@ export const MainMessage = z.discriminatedUnion('type', [
         headChange: z.number().int().exactOptional(),
         /** DF234 LZ3: the operator ticked the other device's supply off. */
         powerOff: z.boolean().exactOptional(),
+        /** DF234 LZ4: Start laser; on the virtual machine also the switch before it. */
+        start: z.boolean().exactOptional(),
         /** The wait's program line: a tool number comes back in a program (DF149). */
         line: z.number().int().exactOptional(),
       })

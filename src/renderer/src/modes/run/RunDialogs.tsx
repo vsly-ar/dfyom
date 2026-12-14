@@ -65,7 +65,15 @@ import { RunDialogFooter } from './RunStop'
 import { SetupChangeDialog } from './SetupChangeDialog'
 import { ChangeLayout, StepCards } from './ChangeLayout'
 import { GoToDialog } from './GoToDialog'
-import { headOf, HeadChangeDialog, laserGate, LaserPowerRow } from './LaserHead'
+import {
+  headOf,
+  HeadChangeDialog,
+  laserGate,
+  LaserPowerRow,
+  LaserSafetyList,
+  LaserStepsDialog,
+  useLaserSafety,
+} from './LaserHead'
 import { SetXyZeroDialog } from './SetXyZeroDialog'
 import { CheckAlignmentDialog } from './CheckAlignmentDialog'
 import { OutlineRow, OutlineTraceDialog } from './OutlineTraceDialog'
@@ -325,6 +333,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     air ? { lift: airLift } : undefined,
   )
   const { current } = start
+  const safety = useLaserSafety(current, open)
   const passed = current?.state === 'done' && current.findings.length === 0
   const gate =
     machineGate ??
@@ -333,7 +342,8 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
     (current?.state === 'piece' ? runMessages.piece.gate : null) ??
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
-      : null)
+      : null) ??
+    safety.gate
   const startable =
     gate === null &&
     passed &&
@@ -577,6 +587,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           </div>
         </div>
       )}
+      <LaserSafetyList safety={safety} />
       {/* DF702: the plan cuts another stock than the design has, both sizes visible */}
       {plan !== undefined && info !== undefined ? (
         <StockChangedCheck plan={plan} setupId={info.setup.id} findings={findings} units={units} />
@@ -1028,6 +1039,19 @@ function WaitDialog({ doc }: { doc: ProjectDoc | undefined }): React.JSX.Element
     )
   }
 
+  if (job.phase === 'headChange' && job.headChange?.stage === 'laser')
+    return (
+      <LaserStepsDialog
+        key={key}
+        change={job.headChange}
+        open={open}
+        jog={jog}
+        gates={gates}
+        units={units}
+        onLater={later}
+        onOpen={() => a.dismissWait(undefined)}
+      />
+    )
   if (job.phase === 'headChange' && job.headChange)
     return (
       <HeadChangeDialog

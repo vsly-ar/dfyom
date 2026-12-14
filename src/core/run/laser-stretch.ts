@@ -1,0 +1,192 @@
+/**
+ * A program's laser stretches as the steps before **Start laser** need them (DF234 LZ4): where the
+ * marks are, the first mark, its focus height and the travel height, all in work coordinates (mm)
+ * read from the program text; the stretch with its focus moved; the test fire's lines. Headless:
+ * the machine host moves and fires. Doc: docs/modes/run-laser.md#laser-steps
+ */
+import { fail, Ok, type AppResult } from '../../shared/result'
+import { initialParserState, parseBlock, type ParserState } from './grbl/emulator/gcode'
+import { headChanges } from '../post/grbl/head-change'
+import { normalize } from './gcode-file'
+import { boundingRect, OUTLINE_TRACE } from './outline-trace'
+
+type XY = readonly [number, number]
+
+/** How far below the planned focus **Focus here** may go: the way checks keep 2 mm. */
+export const FOCUS_DROP_MM = 1.5
+/** The test fire's cross (mm) and its longest burn. */
+export const TEST_FIRE = { size: 2, maxSeconds: 10 } as const
+const EPS = 1e-6
+
+export interface LaserStretch {
+  /** The head change it starts at. */
+  readonly n: number
+  /** Index of its first line (after the marker) and of the line after its last one. */
+  readonly from: number
+  readonly to: number
+  /** The first stroke that burns: its start, `S` and feed (mm/min). */
+  readonly first?: { readonly at: XY; readonly s: number; readonly feed: number }
+  /** The rectangle of the strokes; undefined when the program does not say both X and Y. */
+  readonly rect?: readonly XY[]
+  /** The first stroke's height and the stretch's highest: undefined when it says no such two. */
+  readonly focusZ?: number
+  readonly travelZ?: number
+  /** The lowest and the highest stroke height. */
+  readonly lowZ?: number
+  readonly highZ?: number
+  /** The modal state at the marker, for the lines after a test fire. */
+  readonly metric: boolean
+  readonly feed: number
+}
+
+/** Words that would move a stretch out of the frame the steps read it in. */
+const FOREIGN = /G0*(18|19|10|28|30|43\.1|5[3-9](?:\.\d)?|9[12])(?![0-9.])/
+const codeOf = (line: string): string => normalize(line).toUpperCase()
+/** `G54` is the frame every program runs in; `G91.1` only says how arcs read. */
+const foreignWord = (code: string): string | undefined =>
+  FOREIGN.exec(code.replace(/G0*54(?![0-9.])/g, ''))?.[0]
+
+/** Every laser stretch; `run.program` (rule `laserStretch`) for one the steps could misplace. */
+export function laserStretches(
+  lines: readonly string[],
+  where = 'laserStretches',
+): AppResult<readonly LaserStretch[]> {
+  const heads = headChanges(lines, where)
+  if (heads.isErr()) return heads.map(() => [])
+  const changes = heads.unwrap()
+  const starts = changes.filter((c) => c.to === 'laser')
+  if (starts.length === 0) return Ok([])
+  const out: LaserStretch[] = []
+  /** Axes whose work position the program itself has said. */
+  const known = [false, false, false]
+  let state = initialParserState([0, 0, 0], [0, 0, 0])
+  let line = 0
+  /** One line; its feed moves with the height and the axes known at each. */
+  const read = (
+    i: number,
+    each?: (from: XY, to: XY, z: number, feed: number, modes: ParserState) => void,
+  ): void => {
+    const code = codeOf(lines[i] ?? '')
+    if (code === '' || code.startsWith('$')) return
+    const parsed = parseBlock(code, state, { arcTolerance: OUTLINE_TRACE.arcTolerance })
+    if (parsed.isErr()) return
+    const block = parsed.unwrap()
+    const away = foreignWord(code) !== undefined
+    if (away) known.fill(false)
+    else if (block.state.absolute)
+      for (const [k, a] of (['X', 'Y', 'Z'] as const).entries())
+        if (code.includes(a)) known[k] = true
+    let at = state.position
+    for (const a of block.actions) {
+      if (a.kind !== 'move') continue
+      if (!a.rapid)
+        each?.([at[0], at[1]], [a.target[0], a.target[1]], a.target[2], a.feed, block.state)
+      at = a.target
+    }
+    state = block.state
+  }
+  for (const change of starts) {
+    const from = change.line
+    const to = (changes.find((c) => c.line > change.line)?.line ?? lines.length + 1) - 1
+    for (; line < from; line++) read(line)
+    const { metric, feed } = state
+    for (let i = from; i < to; i++) {
+      const bad = foreignWord(codeOf(lines[i] ?? ''))
+      if (bad === undefined) continue
+      const message = `line ${i + 1}: ${bad} in a laser stretch: its marks cannot be framed`
+      return fail('run.program', message, {
+        where,
+        issues: [{ path: ['lines', i], rule: 'laserStretch', message, params: { line: i + 1 } }],
+      })
+    }
+    const points: XY[] = []
+    const heights: number[] = []
+    let first: LaserStretch['first']
+    let placed = true
+    let travel = -Infinity
+    for (; line < to; line++) {
+      read(line, (a, b, z, f, modes) => {
+        const s = modes.spindleSpeed
+        if (modes.spindle === 'off' || !(s > 0)) return
+        if (known[0] !== true || known[1] !== true) placed = false
+        if (known[2] === true) heights.push(z)
+        points.push(a, b)
+        first ??= { at: a, s, feed: f }
+      })
+      if (known[2] === true) travel = Math.max(travel, state.position[2])
+    }
+    const high = Math.max(...heights)
+    out.push({
+      n: change.n,
+      from,
+      to,
+      metric,
+      feed,
+      ...(first === undefined ? {} : { first }),
+      ...(placed && points.length > 0 ? { rect: boundingRect(points) } : {}),
+      ...(heights.length > 0 && travel > high + EPS
+        ? { focusZ: heights[0]!, travelZ: travel, lowZ: Math.min(...heights), highZ: high }
+        : {}),
+    })
+  }
+  return Ok(out)
+}
+
+/**
+ * The stretch's lines with every height below its travel height moved by `dz` (mm). `lines` are the
+ * program's own, never already moved ones, so a second focus does not add to the first.
+ */
+export function focusedLines(
+  lines: readonly string[],
+  stretch: LaserStretch,
+  dz: number,
+): string[] {
+  const { travelZ } = stretch
+  let { metric } = stretch
+  return lines.slice(stretch.from, stretch.to).map((raw) => {
+    const code = codeOf(raw)
+    if (/G0*20(?![0-9.])/.test(code)) metric = false
+    else if (/G0*21(?![0-9.])/.test(code)) metric = true
+    if (travelZ === undefined || dz === 0 || raw.trimStart().startsWith('(')) return raw
+    const unit = metric ? 1 : 25.4
+    return raw.replace(/Z(-?[0-9]*\.?[0-9]+)/i, (word, v: string) => {
+      const z = Number(v) * unit
+      if (z > travelZ - 1e-3) return word
+      return `Z${Number(((z + dz) / unit).toFixed(metric ? 3 : 4))}`
+    })
+  })
+}
+
+/** Why a focus height is refused: the range `Focus here` takes, as a shift of the stretch (mm). */
+export function focusRange(stretch: LaserStretch): { min: number; max: number } | undefined {
+  const { travelZ, highZ } = stretch
+  if (travelZ === undefined || highZ === undefined) return undefined
+  return { min: -FOCUS_DROP_MM, max: travelZ - highZ }
+}
+
+/** The seconds the cross burns at `feed` (mm/min). */
+export const testFireSeconds = (feed: number): number => (2 * TEST_FIRE.size * 60) / feed
+
+/**
+ * The test fire: a cross around the spot the machine stands at, relative and in mm, each stroke
+ * with its own `S`, every link dark, `M5 S0` before the program's own modes come back.
+ */
+export function testFireLines(stretch: LaserStretch): string[] {
+  const { first, metric, feed } = stretch
+  if (first === undefined) return []
+  const h = TEST_FIRE.size / 2
+  const d = TEST_FIRE.size
+  const num = (v: number) => String(Number(v.toFixed(3)))
+  const back = metric ? feed : feed / 25.4
+  return [
+    'G91G21G94',
+    'M4S0',
+    `G0X-${h}`,
+    `G1X${d}F${num(first.feed)}S${num(first.s)}`,
+    `G0X-${h}Y-${h}S0`,
+    `G1Y${d}S${num(first.s)}`,
+    `G0Y-${h}S0`,
+    'M5S0',
+    `${metric ? 'G21' : 'G20'}G90${back > 0 ? `F${num(back)}` : ''}`,
+  ]
+}

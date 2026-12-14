@@ -47,6 +47,25 @@ export function runLaser(machine: MachineValuesDTO | undefined): RunLaser | unde
   }
 }
 
+/**
+ * What a program's laser part was computed from (power range, beam position, focus, air), as one
+ * comparable text; undefined without a laser.
+ */
+export function laserGeometry(machine: MachineValuesDTO | undefined): string | undefined {
+  if (machine?.laser === undefined) return undefined
+  const laser = laserFromDTO(machine.laser, 'laser')
+  if (laser.isErr()) return undefined
+  const l = laser.unwrap()
+  const mm = (q: { readonly canonical: number }) => q.canonical
+  return JSON.stringify([
+    mm(l.control.maxS),
+    mm(l.control.minS),
+    l.offset.mapOr(null, (o) => [mm(o.x), mm(o.y)] as const),
+    l.focusBelowNose.mapOr(null, mm),
+    l.airAssist.mapOr(null, String),
+  ])
+}
+
 /** The three settings of a `$$`; undefined when the controller does not print all of them. */
 export function headSettings(
   settings: Readonly<Record<string, number>> | undefined,

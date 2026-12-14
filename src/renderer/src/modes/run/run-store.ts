@@ -31,6 +31,7 @@ import { activeJob, isConnected, isHeld } from './machine-state'
 import { stopAndStartNextFlag, type SkipTarget } from './run-skip'
 import { runMessages } from '../../messages/run'
 import type { Piece } from '../../../../core/run/piece'
+import type { LaserStep } from '../../../../core/run/host/protocol'
 import {
   guardedJog,
   plainJogArgs,
@@ -311,6 +312,15 @@ export interface SoftLimitFinding {
   readonly params: Readonly<Record<string, number | string>>
 }
 
+/** DF234 LZ4: `run.job.check`'s laser: what the safety list names. */
+export interface LaserFactsView {
+  readonly name: string
+  /** nm. */
+  readonly wavelength: number
+  /** The machine has an air assist output. */
+  readonly air: boolean
+}
+
 /**
  * The pre-flight dialog's soft-limit check (`run.job.check`, DF46): `key` names what was checked
  * (plan, setup, work zero), so a changed work zero checks again.
@@ -335,6 +345,8 @@ export type PreflightCheck =
       readonly waitsForTool?: { readonly n: number; readonly name: string } | undefined
       /** DF234 LZ3: a file that looks like a laser job, in spindle mode. */
       readonly laserFile?: true | undefined
+      /** DF234 LZ4: the laser the program fires, for the safety list. */
+      readonly laser?: LaserFactsView | undefined
     }
   | { readonly state: 'failed'; readonly key: string; readonly error: AppErrorData }
   /** DF694: the start counts on the last run: which piece it is comes first. */
@@ -968,6 +980,11 @@ export interface RunState {
   dismissWait(key: string | undefined): void
   /** DF234 LZ3: the head-change dialog's answer (`powerOff`: its power check is ticked). */
   changeHead(powerOff: boolean): Promise<void>
+  /** DF234 LZ4: a step before Start laser, or the start itself (`run.job.laser`). */
+  laserStep(step: LaserStep | 'start'): Promise<void>
+  /** DF234 LZ4: the whole safety list is ticked; only `LaserSafetyList` sets it. */
+  laserSafety: boolean
+  setLaserSafety(ticked: boolean): void
   closeFailure(): void
   /** DF135 C2: records what Run did with the last run's already-cut marks. */
   setCutMarks(state: CutMarksState): void
@@ -2456,6 +2473,7 @@ export function createRunStore(
         const file = get().file
         const airPass = opts?.airPass
         const piece = airPass === undefined ? (opts?.piece ?? get().piece) : undefined
+        const safety = get().laserSafety ? { laserSafety: true } : {}
         const startAt =
           at === undefined
             ? {}
@@ -2475,6 +2493,7 @@ export function createRunStore(
           preflightCheck: { state: 'idle' } as const,
           stopResume: undefined,
           stopAfter: false,
+          laserSafety: false,
           ...NO_PIECE,
           ...NO_AIR_PASS,
         }
@@ -2483,6 +2502,7 @@ export function createRunStore(
           const r = await call('run.job.start', {
             file: file.path,
             ...startAt,
+            ...safety,
             ...(airPass === undefined ? {} : { airPass: airPassArg(airPass) }),
           })
           if (!r.ok) return undefined
@@ -2509,6 +2529,7 @@ export function createRunStore(
           ...(setupId === undefined ? {} : { setupId }),
           ...(from === undefined || from === '' ? {} : { from }),
           ...startAt,
+          ...safety,
           ...(surfaceMap === undefined ? {} : { surfaceMap }),
           ...(opts?.toolChangeFirst === true ? { toolChangeFirst: true } : {}),
           ...(opts?.keepTool === true ? { keepTool: true } : {}),
@@ -2636,6 +2657,7 @@ export function createRunStore(
           airPass?: AirPassView
           waitsForTool?: { n: number; name: string }
           laserFile?: true
+          laser?: LaserFactsView
         }
         set({
           preflightCheck: {
@@ -2649,6 +2671,7 @@ export function createRunStore(
             airPass: value.airPass,
             waitsForTool: value.waitsForTool,
             laserFile: value.laserFile,
+            laser: value.laser,
           },
           ...(value.program === undefined
             ? {}
@@ -2717,6 +2740,13 @@ export function createRunStore(
           powerOff,
         })
       },
+      async laserStep(step) {
+        const job = activeJob(get().status)
+        if (job?.phase !== 'headChange' || job.headChange === undefined) return
+        await call('run.job.laser', { jobId: job.jobId, n: job.headChange.n, step })
+      },
+      laserSafety: false,
+      setLaserSafety: (laserSafety) => set({ laserSafety }),
     }
   })
 

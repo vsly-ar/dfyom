@@ -424,7 +424,8 @@ type Sent =
   | { readonly bytes: number; readonly kind: 'command'; readonly cmd: PendingCommand }
 
 interface ActiveRun {
-  readonly program: SenderProgram
+  /** Its lines not yet sent may be replaced at a head change (`replaceLines`). */
+  program: SenderProgram
   readonly events: RunEvents
   readonly resolve: (r: AppResult<RunSummary>) => void
   /** Called after `resolve` (stop() waiters). */
@@ -442,6 +443,8 @@ interface ActiveRun {
   pendingHeadChange?: HeadWait | undefined
   headChange?: HeadWait | undefined
   headChangePassed?: number | undefined
+  /** DF234 LZ4: commands move in feed at this wait (a test fire): a stop holds, then resets. */
+  feeding?: boolean | undefined
   /** The head the program is in. */
   head: Head
   /** The last head change's number. */
@@ -832,6 +835,28 @@ export class GrblSender {
         resolve(s)
       })
     })
+  }
+
+  /**
+   * DF234 LZ4: at a head change, program lines from index `from` on replaced one for one (the focus
+   * moved); only lines not sent yet. Doc: docs/modes/run-laser.md#laser-steps
+   */
+  replaceLines(from: number, lines: readonly string[]): AppResult<void> {
+    const where = 'GrblSender.replaceLines'
+    const run = this.run_
+    if (run?.phase !== 'headChange' || from <= run.next) return this.phaseError('replaceLines')
+    const pf = preflight(lines, where)
+    if (pf.isErr()) return Err(pf.unwrapErr())
+    const all = [...run.program.lines]
+    all.splice(from, lines.length, ...lines)
+    if (all.length !== run.program.lines.length) return this.phaseError('replaceLines')
+    run.program = { ...run.program, lines: all }
+    return Ok(undefined)
+  }
+
+  /** DF234 LZ4: a test fire's feed moves begin or end at a head change. */
+  feeding(on: boolean): void {
+    if (this.run_ !== undefined) this.run_.feeding = on
   }
 
   /** Writes a real-time byte at once. */
@@ -1627,7 +1652,8 @@ export class GrblSender {
     if (failure !== undefined) run.failure = failure
     run.pendingToolChange = undefined
     run.pendingHeadChange = undefined
-    const wasIdleWait = IDLE_WAITS.has(run.phase)
+    // a jog cancel stops no test fire: that is a program's feed move
+    const wasIdleWait = IDLE_WAITS.has(run.phase) && run.feeding !== true
     this.setPhase(run, 'stopping')
     this.freshMark = undefined
     if (this.critical) {

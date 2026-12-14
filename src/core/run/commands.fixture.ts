@@ -122,11 +122,15 @@ export async function setup(
     client?: Partial<MachineClientOptions>
     /** DF227 SM6: builds the part instead of the test part (on a plan setup without one). */
     part?: (s: PlanSetup) => Promise<void>
+    /** DF234 LZ4: a plan made elsewhere (laser-marks.fixture.ts) in place of the test plan. */
+    made?: { s: PlanSetup; planId: string; machineId: string }
     /** DF227 SM7: plans' parts evaluated in-process (the compare with the simulated stock). */
     evaluations?: boolean
   } = {},
 ) {
-  const s: PlanSetup = await planSetup(opts.part === undefined ? {} : { part: false })
+  const s: PlanSetup =
+    opts.made?.s ?? (await planSetup(opts.part === undefined ? {} : { part: false }))
+  const machineId = opts.made?.machineId ?? s.machineId
   if (opts.part !== undefined) {
     await opts.part(s)
     await s.run('project.apply', {})
@@ -157,8 +161,8 @@ export async function setup(
   // a bottom facing too: setups Bottom, Top (task E2)
   if (opts.bottom === true)
     await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
-  const planId = await s.create({ machineLibraryItemId: s.machineId })
-  const ops = s.plan(planId).setups.at(-1)!.operations
+  const planId = opts.made?.planId ?? (await s.create({ machineLibraryItemId: s.machineId }))
+  const ops = opts.made === undefined ? s.plan(planId).setups.at(-1)!.operations : []
   // the drill (the facing is cut before it) has no speeds of its own
   const drill = opts.part === unfacedPart ? ops[0] : ops[1]
   for (const op of ops.filter((o) => drill !== undefined && o.tool === drill.tool))
@@ -169,7 +173,7 @@ export async function setup(
         { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
       ],
     })
-  const found = s.library.lookup('machine', s.machineId)
+  const found = s.library.lookup('machine', machineId)
   const libMachine =
     found.state === 'found' && found.item.values instanceof Machine ? found.item.values : undefined
   const serial =

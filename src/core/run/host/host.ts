@@ -92,6 +92,15 @@ import {
   type HeadSettings,
   type RunLaser,
 } from '../laser-switch'
+import {
+  focusedLines,
+  focusRange,
+  laserStretches,
+  TEST_FIRE,
+  testFireLines,
+  testFireSeconds,
+  type LaserStretch,
+} from '../laser-stretch'
 import { isLaserMode, LASER_MODE_REFUSAL } from '../settings-check'
 import { headChanges } from '../../post/grbl/head-change'
 import { overrideLimits, overrideSteps } from '../override'
@@ -137,6 +146,7 @@ import {
   PROTOCOL_VERSION,
   type ConnectedInfo,
   type HostMessage,
+  type LaserStep,
   type HostStatus,
   type MachineAction,
   type ConnectTarget,
@@ -210,6 +220,12 @@ interface Job {
   headLines?: HeadSettings | undefined
   /** The switch under way. */
   switching?: Promise<unknown> | undefined
+  /** DF234 LZ4: the program as started and its laser stretches (the steps before Start laser). */
+  readonly lines: readonly string[]
+  readonly stretches: readonly LaserStretch[]
+  /** The step running, and how far the focus was moved (mm). */
+  laserStep?: LaserStep | undefined
+  focusShift?: number | undefined
   /** Settles when the run has ended and its settings were tried. */
   over?: Promise<void> | undefined
 }
@@ -372,6 +388,13 @@ type OverrideToAction = Extract<MachineAction, { kind: 'overrideTo' }>
 export const OVERRIDE_BYTE_GAP_MS = 25
 /** Rounds of steps and read-back for one override target. */
 const OVERRIDE_ROUNDS = 3
+
+/** Frame and Focus check (mm/min): slow enough to watch the pointer; GRBL caps it per axis. */
+const LASER_AIM_FEED = 1000
+/** A test fire's lines are answered within its 10 s and the way there. */
+const TEST_FIRE_TIMEOUT_MS = 20_000
+const LASER_SAFETY_REFUSAL =
+  'the program fires the laser: tick the laser safety list in the Run window first'
 
 /** Feed and spindle steps → their real-time bytes; rapids by percent. */
 const OVERRIDE_BYTES: Readonly<
@@ -747,7 +770,24 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
         stage,
         powerCheck: laser?.powerCheck !== false,
         settings: to === undefined ? [] : headSettingLines(to),
+        ...(stage === 'laser' ? { steps: laserStepsOf(job) } : {}),
       },
+    }
+  }
+
+  /** The laser stretch of the head change waited at. */
+  const stretchOf = (job: Job): LaserStretch | undefined =>
+    job.stretches.find((s) => s.n === job.headWait?.n && s.from === job.headWait.line)
+
+  /** What the stretch says enough for (docs/modes/run-laser.md#laser-steps). */
+  function laserStepsOf(job: Job) {
+    const s = stretchOf(job)
+    return {
+      frame: s?.rect !== undefined,
+      focus: s?.rect !== undefined && s.focusZ !== undefined,
+      testFire: s?.first !== undefined,
+      ...(job.laserStep === undefined ? {} : { running: job.laserStep }),
+      ...(job.focusShift === undefined ? {} : { focusShift: job.focusShift }),
     }
   }
 
@@ -1130,7 +1170,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c === undefined) return notConnected()
     let state = machineState(c)
     const phase = c.job?.phase
-    const jobBusy = c.job !== undefined && phase !== 'toolChange'
+    // DF234 LZ4: before Start laser the operator jogs over the marks, and only that
+    const aiming =
+      c.job?.headStage === 'laser' && c.job.laserStep === undefined && action.kind === 'jog'
+    const jobBusy = c.job !== undefined && phase !== 'toolChange' && !aiming
     // DF221: while the calibration runs only the ways to stop it and bookkeeping pass
     if (c.calibrating !== undefined && !DURING_CALIBRATION.has(action.kind))
       return fail('run.busy', 'the work area calibration is running', {
@@ -2747,6 +2790,17 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     return Ok({ spindle: after.spindle })
   }
 
+  /** DF234 LZ4: in laser mode the spindle override is the laser's power: never over 100 %. */
+  function laserPowerCap(c: Connection, where: string): AppResult<never> | undefined {
+    if (!c.laserMode) return undefined
+    const message = 'the laser power override goes no higher than 100 %'
+    return fail('run.state', message, {
+      where,
+      data: { state: machineState(c) },
+      issues: [{ path: ['spindle'], rule: 'laserPower', message }],
+    })
+  }
+
   /** One override byte (docs/modes/run-machine.md#overrides-m6); answers the overrides reported. */
   async function override(c: Connection, a: OverrideAction): Promise<AppResult<unknown>> {
     const where = 'machineHost.override'
@@ -2767,6 +2821,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       })
     if (inCriticalAlarm(c))
       return stateError('the controller is in a critical alarm: reset it first', machineState(c))
+    const up = a.action === '+10' ? 10 : a.action === '+1' ? 1 : 0
+    if (
+      a.which === 'spindle' &&
+      (c.sender.status?.overrides?.spindle ?? 100) + up > 100 &&
+      up > 0
+    ) {
+      const over = laserPowerCap(c, where)
+      if (over !== undefined) return over
+    }
     const sent = c.sender.realtime(byte)
     if (sent.isErr()) return sent
     // GRBL reports `Ov` on the next status after a change
@@ -2798,6 +2861,10 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       })
     if (inCriticalAlarm(c))
       return stateError('the controller is in a critical alarm: reset it first', machineState(c))
+    if (a.which === 'spindle' && a.percent > 100) {
+      const over = laserPowerCap(c, where)
+      if (over !== undefined) return over
+    }
     for (let round = 0; round < OVERRIDE_ROUNDS; round++) {
       const steps = overrideSteps(c.sender.status?.overrides?.[a.which], a.percent, range, limits)
       if (steps.length === 0) break
@@ -2971,6 +3038,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     program: { lines: string[]; sections: { fromLine: number; label: string }[] },
     expect: { workZero: Vec3; machineKey: string; target: TargetKind },
     laser: RunLaser | undefined,
+    laserSafety: boolean,
   ): Promise<AppResult<void>> {
     const where = 'machineHost.jobStart'
     const c = conn
@@ -2980,8 +3048,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       return fail('run.busy', 'the work area calibration is running', { where })
     const pf = preflight(program.lines, where)
     if (pf.isErr()) return pf
-    const heads = headStart(c, program.lines, laser)
-    if (heads.isErr()) return heads
+    const heads = headStart(c, program.lines, laser, laserSafety)
+    if (heads.isErr()) return Err(heads.unwrapErr())
     let checked: () => void = () => {}
     const job: Job = {
       jobId,
@@ -2992,6 +3060,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       stopRequested: false,
       checked: new Promise<void>((r) => (checked = r)),
       laser,
+      lines: program.lines,
+      stretches: heads.unwrap(),
     }
     c.job = job
     c.laserDark = undefined
@@ -3088,6 +3158,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           job.toolChange = p.toolChange
           job.headWait = p.headChange
           job.headStage = p.headChange === undefined ? undefined : 'confirm'
+          job.focusShift = undefined
           if (p.headChange?.to === 'spindle') {
             job.headStage = 'switching'
             job.headLines = job.spindleSettings
@@ -3151,7 +3222,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     c: Connection,
     lines: readonly string[],
     laser: RunLaser | undefined,
-  ): AppResult<void> {
+    laserSafety: boolean,
+  ): AppResult<readonly LaserStretch[]> {
     const where = 'machineHost.jobStart'
     const refuse = (message: string, rule: string) =>
       fail('run.state', message, {
@@ -3162,14 +3234,16 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (c.laserMode) return refuse(LASER_MODE_REFUSAL, 'laserMode')
     const heads = headChanges(lines, where)
     if (heads.isErr()) return Err(heads.unwrapErr())
-    if (heads.unwrap().length === 0) return Ok(undefined)
+    if (heads.unwrap().length === 0) return Ok([])
     if (laser === undefined) return refuse('the machine has no laser head', 'noLaser')
     if (headSettings(c.settings) === undefined)
       return refuse('the controller has no laser mode ($32, $30, $31)', 'noLaserMode')
     // `$I`'s `V`: without a variable spindle GRBL refuses `$32=1` (error:17)
     if (c.build !== undefined && !hasBuildOption(c.build, 'V'))
       return refuse('the controller has no variable spindle output', 'noVariableSpindle')
-    return Ok(undefined)
+    // LZ4: a real beam: never without the list ticked for this run
+    if (c.target === 'serial' && !laserSafety) return refuse(LASER_SAFETY_REFUSAL, 'laserSafety')
+    return laserStretches(lines, where)
   }
 
   /** The controller's `$$` as read back: what the connection goes by. */
@@ -3245,9 +3319,216 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       void c.sender.failRun(failure)
       return Err(failure)
     }
+    powerReset(c)
     await c.sender.freshStatus()
-    const on = c.sender.continueProgram()
-    return on.isErr() ? back(Err(on.unwrapErr())) : on
+    // LZ4: laser mode on, the output off: the operator frames, focuses and tests, then starts it
+    if (job.phase === 'headChange') job.headStage = 'laser'
+    status.now()
+    return Ok(undefined)
+  }
+
+  /** At a head change: the spindle override is the other head's, so it starts at 100 % again. */
+  function powerReset(c: Connection): void {
+    c.sender.realtime(OVERRIDE_BYTES.spindle.reset)
+  }
+
+  /** Start laser: the output confirmed off and the power not raised, then the stretch streams. */
+  async function startLaser(c: Connection, job: Job): Promise<AppResult<void>> {
+    const where = 'machineHost.startLaser'
+    const off = await confirmOff(c.sender)
+    if (off.isErr()) return Err(off.unwrapErr().withContext(where))
+    const fresh = await c.sender.freshStatus()
+    if (fresh?.state !== 'Idle')
+      return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
+    if ((fresh.overrides?.spindle ?? 100) > 100) {
+      const over = laserPowerCap(c, where)
+      if (over !== undefined) return over
+    }
+    if (!c.laserMode || job.headStage !== 'laser')
+      return stateError('the controller is not in laser mode', machineState(c))
+    return c.sender.continueProgram()
+  }
+
+  /** A step before Start laser (docs/modes/run-laser.md#laser-steps). */
+  async function laserStep(jobId: string, n: number, step: LaserStep): Promise<AppResult<void>> {
+    const where = 'machineHost.laserStep'
+    const c = conn
+    if (c === undefined) return notConnected()
+    const job = c.job
+    const refuse = (message: string, rule: string): AppResult<never> =>
+      fail('run.state', message, {
+        where,
+        data: { state: machineState(c), step },
+        issues: [{ path: ['step'], rule, message }],
+      })
+    if (job?.jobId !== jobId || job.headStage !== 'laser' || job.headWait?.n !== n)
+      return refuse('the run does not wait before the laser starts', 'notWaiting')
+    if (job.laserStep !== undefined) return refuse('another step is running', 'laserBusy')
+    if (c.sender.pausedAtWait) return refuse('the run is paused: resume it first', 'paused')
+    const stretch = stretchOf(job)
+    const can = laserStepsOf(job)
+    if (stretch === undefined || !(step === 'focusHere' ? can.focus : can[step]))
+      return refuse('the program does not say enough for this step', 'laserSteps')
+    job.laserStep = step
+    status.now()
+    const over = () => {
+      job.laserStep = undefined
+      status.now()
+    }
+    const done = await (step === 'testFire'
+      ? testFire(c, stretch, refuse)
+      : step === 'focusHere'
+        ? focusHere(c, job, stretch, refuse)
+        : aim(c, job, stretch, step, over))
+    // Frame and Focus check are over when they stand still again (`aim`)
+    if (done.isErr() || step === 'testFire' || step === 'focusHere') over()
+    return done.mapErr((e) => e.withContext(where))
+  }
+
+  /**
+   * Frame and Focus check: jogs with the output confirmed off. Ok once they are sent; `ended` when
+   * the machine stands again, also after a jog cancel or the run's stop.
+   */
+  async function aim(
+    c: Connection,
+    job: Job,
+    stretch: LaserStretch,
+    step: 'frame' | 'focus',
+    ended: () => void,
+  ): Promise<AppResult<void>> {
+    const stops = c.moveStops
+    const stopped = () => c.moveStops !== stops || c.sender.phase !== 'headChange'
+    const fresh = await c.sender.freshStatus()
+    if (fresh?.state !== 'Idle')
+      return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
+    const wco = fresh.mpos.map((v, i) => v - fresh.wpos[i]!) as unknown as Vec3
+    const here = fresh.mpos
+    // an external file without a travel height is framed at the height the machine is at
+    const z = stretch.travelZ === undefined ? here[2] : stretch.travelZ + wco[2]
+    const over = (xy: readonly [number, number], h: number): Vec3 => [
+      xy[0] + wco[0],
+      xy[1] + wco[1],
+      h,
+    ]
+    const rect = stretch.rect ?? []
+    const way =
+      step === 'frame'
+        ? [...rect, ...rect.slice(0, 1)].map((p) => over(p, z))
+        : [
+            over(stretch.first!.at, z),
+            over(stretch.first!.at, stretch.focusZ! + (job.focusShift ?? 0) + wco[2]),
+          ]
+    const start = way[0]!
+    // up first, across at the higher of the two, then down
+    const high = Math.max(here[2], z)
+    const moves: Vec3[] = [[here[0], here[1], high], [start[0], start[1], high], ...way]
+    for (const [i, to] of moves.entries()) {
+      const outside = jogViolation(c, to, i === 0 ? here : moves[i - 1])
+      if (outside !== undefined) return travelError(outside)
+    }
+    const dark = await laserDark(c)
+    if (dark.isErr()) return dark
+    for (const to of moves) {
+      if (stopped()) break
+      const sent = await c.sender.command(
+        `$J=G21 G53 G90 X${fmt(to[0])} Y${fmt(to[1])} Z${fmt(to[2])} F${LASER_AIM_FEED}`,
+      )
+      if (sent.isErr()) return Err(sent.unwrapErr())
+    }
+    const standing = async (): Promise<void> => {
+      for (;;) {
+        // a jog sent after the cancel would run on: cancelled again
+        if (stopped() && c.sender.phase === 'headChange') c.sender.realtime(REALTIME.jogCancel)
+        const s = await c.sender.freshStatus()
+        if (conn !== c || s === undefined || !s.state.startsWith('Jog')) return ended()
+        await pause(c, 50)
+      }
+    }
+    void standing()
+    return Ok(undefined)
+  }
+
+  /** Focus here: the height now is the first mark's focus; the stretch not yet sent moves with it. */
+  async function focusHere(
+    c: Connection,
+    job: Job,
+    stretch: LaserStretch,
+    refuse: (message: string, rule: string) => AppResult<never>,
+  ): Promise<AppResult<void>> {
+    const fresh = await c.sender.freshStatus()
+    if (fresh?.state !== 'Idle')
+      return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
+    const range = focusRange(stretch)!
+    const shift = Number((fresh.wpos[2] - stretch.focusZ!).toFixed(3))
+    if (shift < range.min - 1e-6 || shift > range.max + 1e-6)
+      return refuse(
+        `the focus is ${fmt(shift)} mm from the planned height; ${fmt(range.min)} to ${fmt(range.max)} mm is possible: check the stickout and the laser's focus`,
+        'focusRange',
+      )
+    const [x, y, mz] = fresh.mpos
+    const low: Vec3 = [x, y, stretch.lowZ! + shift + mz - fresh.wpos[2]]
+    const outside = jogViolation(c, low, undefined)
+    if (outside !== undefined) return travelError(outside)
+    const lines = focusedLines(job.lines, stretch, shift)
+    const set = c.sender.replaceLines(stretch.from, lines)
+    if (set.isErr()) return set
+    c.simLines?.tracer.replace(stretch.from, lines)
+    job.focusShift = shift
+    log.info({ shift }, 'laser focus moved')
+    return Ok(undefined)
+  }
+
+  /**
+   * Test fire: the cross at the spot the machine stands at. Every line goes out at once and the
+   * last motion is followed by `M5`, so nothing that fails here leaves the beam on; a cross whose
+   * `M5` is not confirmed ends the run by the controlled stop.
+   */
+  async function testFire(
+    c: Connection,
+    stretch: LaserStretch,
+    refuse: (message: string, rule: string) => AppResult<never>,
+  ): Promise<AppResult<void>> {
+    const seconds = testFireSeconds(stretch.first!.feed)
+    if (!(seconds <= TEST_FIRE.maxSeconds))
+      return refuse(
+        `the test fire would burn ${fmt(seconds)} s; ${TEST_FIRE.maxSeconds} s is the most`,
+        'testFireTooLong',
+      )
+    const dark = await laserDark(c)
+    if (dark.isErr()) return dark
+    const fresh = await c.sender.freshStatus()
+    if (fresh?.state !== 'Idle')
+      return stateError('the machine is not Idle', fresh?.state ?? 'Unknown')
+    if (!c.laserMode) return stateError('the controller is not in laser mode', fresh.state)
+    if ((fresh.overrides?.spindle ?? 100) > 100) {
+      const over = laserPowerCap(c, 'machineHost.testFire')
+      if (over !== undefined) return over
+    }
+    const h = TEST_FIRE.size / 2
+    const [x, y, z] = fresh.mpos
+    for (const to of [
+      [x - h, y - h, z],
+      [x + h, y + h, z],
+    ] as const) {
+      const outside = jogViolation(c, to, undefined)
+      if (outside !== undefined) return travelError(outside)
+    }
+    // a stop that came while this was checked: nothing fires any more
+    if (c.sender.phase !== 'headChange')
+      return fail('op.aborted', 'stopped', { where: 'machineHost.testFire' })
+    c.sender.feeding(true)
+    const answers = await Promise.all(
+      testFireLines(stretch).map((l) => c.sender.command(l, { timeoutMs: TEST_FIRE_TIMEOUT_MS })),
+    )
+    const failed = answers.find((r) => r.isErr())
+    const off = failed === undefined ? await confirmOff(c.sender) : failed.map(() => undefined)
+    if (off.isErr()) {
+      // a stop by the operator ends as one; anything else is the run's failure
+      void c.sender.failRun(off.unwrapErr())
+      return Err(off.unwrapErr())
+    }
+    c.sender.feeding(false)
+    return Ok(undefined)
   }
 
   /**
@@ -3273,6 +3554,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       return
     }
     job.spindleSettings = undefined
+    powerReset(c)
     if (job.laser?.powerCheck === false) {
       await c.sender.freshStatus()
       if (c.sender.continueProgram().isOk()) return
@@ -3351,6 +3633,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
           pause?: number
           headChange?: number
           powerOff?: boolean
+          start?: boolean
           line?: number
         }
       | undefined,
@@ -3365,6 +3648,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       })
     switch (action) {
       case 'hold': {
+        // DF234 LZ4: a pause during a step stops what moves: a test fire ends the run
+        if (c.job.laserStep === 'testFire') {
+          void c.sender.stop()
+          return Ok(undefined)
+        }
+        if (c.job.laserStep !== undefined) {
+          c.moveStops = (c.moveStops ?? 0) + 1
+          c.sender.realtime(REALTIME.jogCancel)
+        }
         // already held (a hold we did not send, or an earlier one not yet confirmed): wait on it
         if (c.sender.phase !== 'held') {
           const sent = c.sender.hold()
@@ -3416,7 +3708,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
             },
           )
         if (wait !== undefined && 'headChange' in wait)
-          return continueHead(c, c.job, expect?.powerOff === true, recorded)
+          return continueHead(c, c.job, expect?.powerOff === true, expect?.start === true, recorded)
         // decide on a report taken now: a jog or G10 just acknowledged may still be moving
         await c.sender.freshStatus()
         // DF683: the machine's cycle start may have passed that wait meanwhile, up to the next one
@@ -3446,6 +3738,7 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     c: Connection,
     job: Job,
     powerOff: boolean,
+    start: boolean,
     recorded: HeadSettings | undefined,
   ): Promise<AppResult<void>> {
     const { headWait: w, headStage: stage, laser } = job
@@ -3458,6 +3751,15 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (w === undefined || laser === undefined || stage === undefined)
       return refuse('the run waits at no head change', 'notWaiting')
     if (stage === 'switching') return refuse('the head is being switched', 'headSwitching')
+    if (stage === 'laser') {
+      if (!start) return refuse('the laser is started with Start laser', 'laserStart')
+      if (job.laserStep !== undefined) return refuse('a laser step is running', 'laserBusy')
+      if (c.sender.pausedAtWait) return refuse('the run is paused: resume it first', 'paused')
+      return startLaser(c, job)
+    }
+    // a real laser is started by a second, deliberate click; the virtual machine may do both
+    if (start && c.target === 'serial')
+      return refuse('the laser is started after the switch', 'laserStart')
     if (laser.powerCheck && !powerOff)
       return refuse(
         `switch the ${w.to === 'laser' ? 'spindle' : 'laser'}'s supply off and tick it first`,
@@ -3467,7 +3769,8 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
     if (w.to === 'laser') {
       const going = switchToLaser(c, job, laser, recorded)
       job.switching = going
-      return going
+      const switched = await going
+      return start && switched.isOk() ? startLaser(c, job) : switched
     }
     await c.sender.freshStatus()
     return c.sender.continueProgram()
@@ -3624,7 +3927,9 @@ export function runMachineHost(endpoint: Endpoint, opts: MachineHostOptions): Ma
       case 'machine':
         return machine(m.action)
       case 'jobStart':
-        return jobStart(m.jobId, m.program, m.expect, m.laser)
+        return jobStart(m.jobId, m.program, m.expect, m.laser, m.laserSafety === true)
+      case 'laserStep':
+        return laserStep(m.jobId, m.n, m.step)
       case 'jobControl':
         return jobControl(m.jobId, m.action, m.expect, m.recorded)
       case 'listPorts': {

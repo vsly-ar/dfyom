@@ -196,7 +196,11 @@ async function start(c: { client: MachineClient }, lines: readonly string[], id 
     id,
     program(lines),
     { progress: () => {}, phase: () => {} },
-    { workZero: c.client.status().workZero, machineKey: c.client.machineKey ?? '' },
+    {
+      workZero: c.client.status().workZero,
+      machineKey: c.client.machineKey ?? '',
+      laserSafety: true,
+    },
   )
   return r.map((running) => {
     let end: AppResult<RunSummary> | undefined
@@ -208,8 +212,13 @@ async function start(c: { client: MachineClient }, lines: readonly string[], id 
 const head = (c: { client: MachineClient }) => c.client.status().job?.headChange
 const atHead = (c: { client: MachineClient }, n: number, stage: 'confirm' | 'power') =>
   waitFor(() => head(c)?.n === n && head(c)?.stage === stage)
-const go = (c: { client: MachineClient }, n: number, powerOff = true, id = 'job-1') =>
-  c.client.controlJob(id, 'continue', { headChange: n, powerOff })
+/** The dialog's answer; into the laser also Start laser (LZ4; its steps: laser-steps.test.ts). */
+const go = async (c: { client: MachineClient }, n: number, powerOff = true, id = 'job-1') => {
+  const r = await c.client.controlJob(id, 'continue', { headChange: n, powerOff })
+  return r.isOk() && head(c)?.stage === 'laser'
+    ? c.client.controlJob(id, 'continue', { headChange: n, start: true })
+    : r
+}
 const ruleOf = (r: AppResult<unknown>): string | undefined => r.unwrapErr().issues[0]?.rule
 /** The lines written since `from`, without polls. */
 const writtenSince = (p: LoopbackPort, from: number): string[] =>

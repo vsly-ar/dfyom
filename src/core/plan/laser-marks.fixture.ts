@@ -22,6 +22,8 @@ type Over = { readonly [K in keyof LaserDTO]?: LaserDTO[K] | undefined }
 export interface LaserPlan {
   readonly s: PlanSetup
   readonly planId: string
+  /** The library machine with the laser. */
+  readonly machineId: string
   /** The setup the laser marks (its first). */
   readonly setupId: string
   /** The marks' plan operations. */
@@ -118,6 +120,7 @@ export async function laserPlan(
   return {
     s,
     planId,
+    machineId: machine.id,
     setupId: first!.id,
     marks,
     last,

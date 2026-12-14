@@ -2,6 +2,7 @@
 // jobs, unit system, agent connection. Doc: docs/conventions/ui.md#app-shell
 import { shellMessages } from '../messages/shell'
 import { ModeStatus } from '../modes/ModePanels'
+import { LaserBadge } from '../modes/run/LaserHead'
 import { isDirty } from '../state/replica'
 import { Info, JobIndicator, tipArticle } from '../ui'
 import { AgentIndicator } from './AgentIndicator'
@@ -49,6 +50,7 @@ export function StatusBar(): React.JSX.Element {
         onCancel={jobs.cancel}
       />
       <span className={styles['statusSpacer']} />
+      <LaserBadge />
       {open ? (
         <span className={styles['statusItem']} data-help-article={tipArticle(m.unitsTip)}>
           <span className={styles['srOnly']}>{m.unitsLabel(open.doc.unitSystem)}</span>

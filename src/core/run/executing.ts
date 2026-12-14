@@ -67,7 +67,7 @@ export class ProgramTracer {
   private at: Vec3
 
   constructor(
-    private readonly lines: readonly string[],
+    private lines: readonly string[],
     opts: { readonly arcTolerance?: number; readonly start?: Vec3 } = {},
   ) {
     this.arcTolerance = opts.arcTolerance ?? DEFAULT_ARC_TOLERANCE
@@ -82,6 +82,14 @@ export class ProgramTracer {
   /** Whether every line is traced. */
   get finished(): boolean {
     return this.done >= this.lines.length
+  }
+
+  /** DF234 LZ4: lines from index `from` on replaced one for one (a laser's focus); not traced yet. */
+  replace(from: number, lines: readonly string[]): void {
+    if (from < this.done) return
+    const all = [...this.lines]
+    all.splice(from, lines.length, ...lines)
+    this.lines = all
   }
 
   /** Traces up to `n` more lines; returns `finished`. */

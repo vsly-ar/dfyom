@@ -17,7 +17,13 @@ import {
   Tooltip,
   TruncatedText,
 } from '../../ui'
-import { LaserFileNotice, LaserPowerRow, laserGate } from './LaserHead'
+import {
+  LaserFileNotice,
+  LaserPowerRow,
+  LaserSafetyList,
+  laserGate,
+  useLaserSafety,
+} from './LaserHead'
 import { formatLength, runGates } from './machine-state'
 import { useRun, useRunStore, useRunUnits, type RunFileView } from './run-store'
 import { SoftLimitRefusal, SoftLimitResult } from './RunDialogs'
@@ -235,13 +241,15 @@ export function FilePreflightDialog({
     air ? { lift: airLift, stockTop: airStockTop } : undefined,
   )
   const { current } = start
+  const safety = useLaserSafety(current, open)
   const passed = current?.state === 'done' && current.findings.length === 0
   const gate =
     machineGate ??
     (current?.state === 'done' && current.findings.length > 0 ? p.softLimitsFix : null) ??
     (air && current?.state === 'done' && current.airPass?.low === true && !airLowLift
       ? runMessages.airPass.lowGate
-      : null)
+      : null) ??
+    safety.gate
   const startable =
     gate === null &&
     passed &&
@@ -318,6 +326,7 @@ export function FilePreflightDialog({
         </div>
       ) : null}
       {current?.state === 'done' && current.laserFile === true && !air ? <LaserFileNotice /> : null}
+      <LaserSafetyList safety={safety} />
       <dl className={styles['facts']}>
         <dt>{p.file}</dt>
         <TruncatedText as="dd" full={file.path}>

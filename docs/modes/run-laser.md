@@ -1,30 +1,44 @@
 # Run: the laser head
 
-Status: implemented (hardening [DF234](../plans/hardening.md#intake-user-feedback-goes-here), slice LZ3 of [proposal-laser.md](../plans/proposal-laser.md#7-slices); the post writes no head changes before LZ4, so only external files carry them) · Facts: [proposal-laser.md § 1](../plans/proposal-laser.md#1-grbl-11-laser-facts) · The machine's laser: [library.md § Laser head](../architecture/library.md#laser-head) · Rules: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine) · Code: `src/core/post/grbl/head-change.ts`, `src/core/run/laser-switch.ts`, `src/core/run/host/head-keeper.ts`, `src/core/run/host/host.ts`
+Status: implemented (hardening [DF234](../plans/hardening.md#intake-user-feedback-goes-here), slices LZ3 and LZ4 of [proposal-laser.md](../plans/proposal-laser.md#7-slices); the program's laser part: [grbl.md § Laser marks](../architecture/grbl.md#laser-marks)) · Facts: [proposal-laser.md § 1](../plans/proposal-laser.md#1-grbl-11-laser-facts) · The machine's laser: [library.md § Laser head](../architecture/library.md#laser-head) · Rules: [run.md § 7](run.md#7-what-dfyom-never-does-on-a-real-machine) · Code: `src/core/post/grbl/head-change.ts`, `src/core/run/laser-switch.ts`, `src/core/run/laser-stretch.ts`, `src/core/run/host/head-keeper.ts`, `src/core/run/host/host.ts`
 
 A laser on GRBL 1.1 uses the spindle's output: `$32=1` turns laser mode on and `$30`/`$31` become its `S` range. A run that uses both heads switches these three settings at each **head change** and leaves the controller as it was. Assumed: standard GRBL 1.1 with one PWM output. No second output and no other command is used, whatever `wiring` says ([§ 2.1](../plans/proposal-laser.md#21-wiring-a-separate-signal-not-a-separate-connector)).
 
 ## The marker
 
-`(DFYOM HEAD CHANGE n: laser <name>)` and `(DFYOM HEAD CHANGE n: spindle)`, a comment line of its own. `headChangeLine` writes it and `parseHeadChange` reads it, both in `head-change.ts`: the post (LZ4) and the sender share that file. A `$` line never stands in a program.
+`(DFYOM HEAD CHANGE n: laser <name>)` and `(DFYOM HEAD CHANGE n: spindle)`, a comment line of its own. `headChangeLine` writes it and `parseHeadChange` reads it, both in `head-change.ts`: the post and the sender share that file. A `$` line never stands in a program.
 
 ## Program check
 
 `headChanges(lines)`, in the checks of a file run and again in the machine host before a start. Refused with `run.program`, one issue per line:
 
-| Rule                | When                                                                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `headMarker`        | A line meant as a marker that does not read: it would stream as a comment                                                 |
-| `headOrder`         | Two changes to the same head in a row, or a start at a line inside a laser stretch (its lines would run with the spindle) |
-| `headOff`           | No `M5` before the change                                                                                                 |
-| `headTool`          | A tool change while the laser is the head                                                                                 |
-| `headConstantPower` | `M3` in a laser stretch: it fires at a standstill                                                                         |
-| `headSpeed`         | The first spindle start after the laser has no `S`: the modal one is the laser's power                                    |
-| `noLaser`           | The connected machine has no laser head                                                                                   |
+| Rule                | When                                                                                                                                                                                                            |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `headMarker`        | A line meant as a marker that does not read: it would stream as a comment                                                                                                                                       |
+| `headOrder`         | Two changes to the same head in a row, or a start at a line inside a laser stretch (its lines would run with the spindle)                                                                                       |
+| `headOff`           | No `M5` before the change                                                                                                                                                                                       |
+| `headTool`          | A tool change while the laser is the head                                                                                                                                                                       |
+| `headConstantPower` | `M3` in a laser stretch: it fires at a standstill                                                                                                                                                               |
+| `headSpeed`         | The first spindle start after the laser has no `S`: the modal one is the laser's power                                                                                                                          |
+| `noLaser`           | The connected machine has no laser head                                                                                                                                                                         |
+| `laserStretch`      | A laser stretch with `G91`, `G18`/`G19`, a machine or other work coordinate move (`G53`–`G59`, `G28`, `G30`) or an offset (`G10`, `G43.1`, `G92`): [the steps](#laser-steps) could not tell where its marks are |
 
 An air pass of a program with head changes is refused (`run.airPass`, rule `airPassHead`). The host also refuses (`run.state`) a controller without `$30`–`$32` (`noLaserMode`) or built without `V` (`noVariableSpindle`).
 
 A program may end in the laser head: the run changes back by itself before it ends.
+
+On a real connection, when the plan's machine copy is not the connected machine, a laser with another `S` range, offset or focus is refused (`run.state`, rule `laserDiffers`): the program's power and positions were computed for the plan's.
+
+## Laser safety
+
+A program with a laser stretch asks for the **Laser safety** list at every run; the ticks are kept nowhere:
+
+- Goggles for the laser's wavelength on everyone in the room (over 700 nm: the beam is invisible)
+- Enclosure or shield closed
+- Air assist and extraction on: only when the machine has an air output
+- The supply line of [the dialog](#the-dialog) stays the dialog's: it is true only at the head change
+
+`run.job.check` says `laser` (name, wavelength, air) when the program has a laser stretch, and the pre-flight and the setup change show the list, in a simulation too. **Start run** waits for the ticks, asked again at every opening. "Stop and start next" has no list: on a real connection it is refused for an operation with the laser. `run.job.start { laserSafety: true }` carries them; on a real connection main and the host each refuse a start without it (`run.state`, rule `laserSafety`). Only the window can start a run there, so an agent or the CLI cannot say it. The virtual machine has no beam and asks nothing of an agent.
 
 ## The switch
 
@@ -34,6 +48,7 @@ The sender stops streaming before the marker, waits until every line is answered
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `confirm`   | Waits for the operator; nothing is written                                                                                                                                                                                            | –                                                                                                                          |
 | `switching` | Main saves the [record](#the-restore); the host compares it with the controller's `$$`; a new report must say Idle; `M5 S0`, then `$G` must answer `M5`; the settings that differ, in the order `$32=1`, `$30`, `$31`; `$$` read back | At once, without asking: `M5 S0` confirmed, then `$30`, `$31`, `$32=0`, those that differ; `$$` read back; the record goes |
+| `laser`     | Laser mode confirmed, output off: [the steps](#laser-steps), until **Start laser**                                                                                                                                                    | –                                                                                                                          |
 | `power`     | –                                                                                                                                                                                                                                     | Waits for the laser's supply to be ticked off; skipped with a confirmed separate signal                                    |
 
 - **Order:** `$32=1` is written first and `$32=0` last, so a controller left half way always says laser mode and no run starts on it.
@@ -46,6 +61,34 @@ The sender stops streaming before the marker, waits until every line is answered
 Every head change of a machine whose signal is not confirmed separate (`laserNeedsPowerCheck`) has a tick: **Spindle power off** on the way to the laser, **Laser power off** on the way back. Main and the host each refuse a change without it (`run.state`, rule `powerOff`), so a window that forgets it changes nothing. The button is not the dialog's default: no key confirms a head change. The text says to switch the supply off, never to unplug.
 
 **Who may tick.** On a real connection only a person in the window: `run.job.headChange { jobId, n, line?, powerOff }`, `machine: true` and not an agent tool. [§ 5.1](../plans/proposal-laser.md#51-who-may-do-what) left the tick open; the safer reading was taken, as DFYOM cannot see which device has power. `run.job.continue` is refused there (rule `headChange`), from the window too. On the virtual machine there is no supply: `run.job.continue` ends a head change for every source, and `job.wait` names it (`waiting.kind: 'headChange'`).
+
+## Laser steps
+
+In stage `laser` the controller is in laser mode with the output confirmed off, and nothing of the stretch is sent. The dialog offers what checks the marks before they burn. One command for all, `run.job.laser { jobId, n, step }`: window only, as `run.job.headChange`.
+
+| Step        | What it does                                                                                                                                                                                                                                                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frame`     | Jogs around the rectangle of the stretch's marks, output off, at the stretch's own travel height, where the [way checks](alignment.md#the-way-checks) were made (not focus + 5 mm as [§ 5.2](../plans/proposal-laser.md#52-pre-flight-framing-and-focus) planned: a clamp may be higher). The pointer beam shows the path                               |
+| `focus`     | Up to the travel height, over the start of the first mark, down to its focus height                                                                                                                                                                                                                                                                     |
+| `focusHere` | The height the user jogged to becomes the focus: the difference to the first mark's height moves every mark of this stretch; the travel height stays. From 1.5 mm lower (the way checks keep 2 mm) up to the travel height (rule `focusRange`), and inside the travel. Nothing is stored and no work zero changes: the lines not yet sent are rewritten |
+| `testFire`  | A cross of 2 mm around the spot the user jogged to, with the power and speed of the first mark: `M4`, two `G1` strokes, dark links, `M5 S0`, then `$G` must say `M5`                                                                                                                                                                                    |
+| `start`     | **Start laser**: `$G` must say `M5`, the power override is 100 %, and the stretch streams                                                                                                                                                                                                                                                               |
+
+- **Jogging** works in this stage (step, hold, go-to), each move with the output confirmed off first ([DF771](#refusals-in-laser-mode)). Nothing else does: no work zero, no probe, no spindle.
+- **Test fire is bounded:** the cross lies inside the travel and the work area, and takes at most 10 s (rule `testFireTooLong`: below 24 mm/min). All its lines go out at once and end with `M5`, so a window, main process or cable that fails then leaves no laser on. Stop and Esc hold the motion, then reset; Pause does the same. A cross that is not confirmed off ends the run.
+- **Stopping a step:** Stop in the dialog (`run.machine.jogCancel`) ends Frame or Focus check and leaves the run waiting. During a test fire there is only the run's Stop.
+- **Refused** while the run is paused (`paused`), while another step runs (`laserBusy`), and for a step the program does not say enough for (`laserSteps`): an external file without its own X and Y, or without a travel height above the focus.
+- **On the virtual machine** the window has the same steps. `run.job.continue` switches and starts in one, for every source.
+
+**Override.** The spindle override scales the laser's power, so every head change resets it to 100 %. In laser mode it is called **Power** and goes no higher than 100 % (rule `laserPower`).
+
+The first Spindle row of the DRO says **Laser** with its `S` while laser mode is on.
+
+**Tool in the spindle.** After the pause that asks for the tool to be taken out for the laser, DFYOM no longer knows what is in the spindle: the next program waits at its first tool.
+
+**LASER** stands in the status bar, in the warning colour, as long as the controller is in laser mode.
+
+## Before a spindle run
 
 **Before a spindle run** on a machine with a laser, the pre-flight and the confirmations of a spindle start, a quick cut, a calibration cut and a stock outline scratch show the line **Laser power off**, under the same condition, in simulations too. It is a reminder, not a tick ([§ 3.3](../plans/proposal-laser.md#33-the-shared-output-interlock)).
 
@@ -85,8 +128,8 @@ In laser mode (rule `laserMode`), on the virtual machine as on a real one (harde
 An external file with markers runs as a program with head changes. Without markers it runs with the spindle, so:
 
 - **Looks like a laser job** (`looksLikeLaserFile`: `M4`, or `S` changing three times inside feed moves; never with `M6`): `run.job.check` says `laserFile` and the file check shows a warning. It is a guess, so it refuses nothing.
-- **With `$32=1`** every file is refused, a laser job too: DFYOM cannot yet frame or watch a whole laser run (hardening DF781).
+- **With `$32=1`** every file is refused, a laser job too: its safety list and steps would need a program DFYOM knows to be a laser's from its first line (hardening DF781).
 
 ## Testing
 
-`head-change.test.ts` (marker, program check), `host/head-switch.test.ts` (main and host on the emulator, over a loopback serial line and the virtual connection: switch and back, every [restore](#the-restore) case, the record before the first write, lying and refusing controllers, every move of [DF771](#refusals-in-laser-mode)), `commands.laser.test.ts` (who may confirm, refusals, `spindleMode`, `laserFile`), `main/persistence/head-restore.test.ts`, `LaserHead.test.tsx` (the window), `e2e/run-laser-head.e2e.ts`. The motion tap proves the beam: power only in feed moves of a laser stretch, and no spindle run with `$32=1`.
+`head-change.test.ts` (marker, program check), `host/head-switch.test.ts` (main and host on the emulator, over a loopback serial line and the virtual connection: switch and back, every [restore](#the-restore) case, the record before the first write, lying and refusing controllers, every move of [DF771](#refusals-in-laser-mode)), `commands.laser.test.ts` (who may confirm, refusals, `spindleMode`, `laserFile`), `main/persistence/head-restore.test.ts`, `LaserHead.test.tsx` (the window), `e2e/run-laser-head.e2e.ts`. LZ4: `laser-stretch.test.ts` (reading, shifting, the cross), `host/laser-steps.test.ts` (safety, every step, its limits and its stop, over the loopback serial line), `e2e/run-laser-marks.e2e.ts` (mill, switch, mark, switch back). The motion tap proves the beam: power only in feed moves of a laser stretch, and no spindle run with `$32=1`.

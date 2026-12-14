@@ -39,7 +39,9 @@ import {
   parseHeadChange,
   type HeadChangeAt,
 } from '../post/grbl/head-change'
-import { runLaser } from './laser-switch'
+import { laserGeometry, runLaser } from './laser-switch'
+import { laserStretches } from './laser-stretch'
+import { laserFromDTO } from '../library/laser'
 import { isLaserMode, LASER_MODE_REFUSAL, settingsCheck } from './settings-check'
 import { programOutline } from './outline-trace'
 import type { ProjectDoc } from '../project/document'
@@ -258,6 +260,8 @@ interface StartAt {
   readonly piece?: Piece | undefined
   /** The run is an air pass (docs/modes/run-air-pass.md). */
   readonly airPass?: AirPassArg
+  /** DF234 LZ4: the laser safety list was ticked for this run. */
+  readonly laserSafety?: boolean | undefined
 }
 
 const ResumeFindingSchema = z.discriminatedUnion('rule', [
@@ -277,6 +281,13 @@ const ResumePreviewSchema = z.object({
   after: z.number().int().optional().describe('The nearest resume point after the line'),
 })
 type ResumePreview = z.output<typeof ResumePreviewSchema>
+
+/** DF234 LZ4: the laser a program fires, for the pre-flight's safety list. Output only. */
+const LaserFactsSchema = z.object({
+  name: z.string(),
+  wavelength: z.number().describe('nm'),
+  air: z.boolean().describe('The machine has an air assist output'),
+})
 
 /**
  * `run.job.check { program: true }`'s program (DF129 RC3): the lines it checked, their sections and
@@ -727,7 +738,60 @@ function headChangesOf(
     return refuse('run.airPass', 'a program with head changes has no air pass', 'airPassHead')
   if (runLaser(m.connectedMachine) === undefined)
     return refuse('run.program', 'the program uses a laser; this machine has none', 'noLaser')
-  return heads
+  const stretches = laserStretches(lines, where)
+  return stretches.isErr() ? Err(stretches.unwrapErr()) : heads
+}
+
+/**
+ * DF234 LZ4: a start that fires a real laser needs the safety list ticked for this run
+ * (docs/modes/run-laser.md#laser-safety; the host asks again).
+ */
+function laserSafetyGate(
+  m: MachineService,
+  heads: readonly HeadChangeAt[],
+  at: StartAt,
+  where: string,
+): AppResult<void> {
+  if (m.target !== 'serial' || heads.length === 0 || at.laserSafety === true) return Ok(undefined)
+  const message = 'the program fires the laser: tick the laser safety list in the Run window first'
+  return fail('run.state', message, {
+    where,
+    data: { state: m.status().state },
+    issues: [{ path: ['laserSafety'], rule: 'laserSafety', message }],
+  })
+}
+
+/**
+ * DF234 LZ4: a plan's program computed the laser's power and positions from the plan's machine
+ * copy; a connected machine whose laser has other values would burn elsewhere or stronger.
+ */
+function sameLaser(plan: PlanDTO, m: MachineService, where: string): AppResult<void> {
+  const copy = plan.machine === undefined ? undefined : snapshotById(plan, plan.machine)?.values
+  const planned = laserGeometry(copy as MachineValuesDTO | undefined)
+  const connected = laserGeometry(m.connectedMachine)
+  if (planned === connected) return Ok(undefined)
+  const message =
+    "the connected machine's laser differs from the plan's (offset, focus or S range): update the plan's machine"
+  return fail('run.state', message, {
+    where,
+    data: { state: m.status().state },
+    issues: [{ path: ['planId'], rule: 'laserDiffers', message }],
+  })
+}
+
+/** The facts the pre-flight's laser safety list names (docs/modes/run-laser.md#laser-safety). */
+function laserFacts(
+  m: MachineService,
+  heads: readonly HeadChangeAt[],
+): { laser?: z.output<typeof LaserFactsSchema> } {
+  const values = m.connectedMachine?.laser
+  if (heads.length === 0 || values === undefined) return {}
+  const laser = laserFromDTO(values, 'laser')
+  if (laser.isErr()) return {}
+  const l = laser.unwrap()
+  return {
+    laser: { name: l.name, wavelength: l.wavelength.canonical, air: l.airAssist.isSome() },
+  }
 }
 
 /** The real-machine rules of `run.job.start` beyond the virtual machine's (run.md § Safety 4). */
@@ -1428,6 +1492,15 @@ async function checkAndStart(
     const known = pieceKnown(plan, setupId, piece, cuts, m, program, operations, inside, where)
     if (known.isErr()) return Err(known.unwrapErr().withContext(where, { planId }))
   }
+  // DF234 LZ4: the laser part of what streams, and its safety list
+  const heads = headChangesOf(m, program.lines, run.at.airPass !== undefined, where)
+  if (heads.isErr()) return Err(heads.unwrapErr().withContext(where, { planId }))
+  if (heads.unwrap().length > 0 && plan !== undefined) {
+    const same = sameLaser(plan, m, where)
+    if (same.isErr()) return Err(same.unwrapErr().withContext(where, { planId }))
+  }
+  const safe = laserSafetyGate(m, heads.unwrap(), run.at, where)
+  if (safe.isErr()) return Err(safe.unwrapErr().withContext(where, { planId }))
   // 3. soft limits refuse the start (decision 8)
   if (soft.length > 0)
     return fail('run.softLimit', `${soft.length} soft-limit finding(s) at the current work zero`, {
@@ -1478,7 +1551,7 @@ async function checkAndStart(
       progress: (p) => ctx.progress({ done: p.done, total: p.total, label: `${prefix}${p.label}` }),
       phase: (p) => pause.phase(p),
     },
-    { workZero, machineKey },
+    { workZero, machineKey, ...(run.at.laserSafety === true ? { laserSafety: true } : {}) },
     about,
   )
   pause.started(started.isOk())
@@ -1560,6 +1633,9 @@ export const runJobStart = defineCommand({
     piece: PieceSchema.optional(),
     // undescribed (tools/list budget): docs/modes/run-air-pass.md#agent-api
     airPass: AirPassArg,
+    // DF234 LZ4: the window's laser safety list, ticked; only a real laser run needs it, and an
+    // agent cannot start one. Undescribed: docs/modes/run-laser.md#laser-safety
+    laserSafety: z.boolean().optional(),
   }),
   result: RunJobResult,
   run: (doc, args, ctx) => {
@@ -1578,6 +1654,7 @@ export const runJobStart = defineCommand({
       untilOperationEnd: args.untilOperationEnd,
       piece: args.piece,
       airPass: args.airPass,
+      laserSafety: args.laserSafety,
     }
     if (args.file !== undefined) {
       const plain = noFileMap(args.surfaceMap, 'run.job.start')
@@ -1654,6 +1731,8 @@ export const runJobCheck = defineCommand({
       .literal(true)
       .optional()
       .describe('The file looks like a laser job, but the controller is in spindle mode'),
+    // DF234 LZ4, output only: docs/modes/run-laser.md#laser-safety
+    laser: LaserFactsSchema.optional().describe('The program fires this laser'),
     machineDiffers: z
       .array(z.string())
       .optional()
@@ -1696,6 +1775,7 @@ export const runJobCheck = defineCommand({
           ? { laserFile: true as const }
           : {}),
         outline: outlineOf(f.resume?.resumed.program.lines ?? f.lines, f.m, f.workZero),
+        ...laserFacts(f.m, f.heads),
         ...(f.resume === undefined ? {} : { resume: f.resume.preview }),
         ...(args.program === true
           ? { program: checkedProgram({ lines: f.lines, sections: f.file.sections }) }
@@ -1751,6 +1831,13 @@ export const runJobCheck = defineCommand({
     const others = e.warnings.filter((w) => w.severity === 'warning' && !blocksRun(w))
     const warned = others.length === 0 ? {} : { warnings: others }
     const operationStarts = e.operationLines.map((o) => o.fromLine)
+    const heads = headChangesOf(m, e.lines, args.airPass !== undefined, where)
+    if (heads.isErr()) return Err(heads.unwrapErr().withContext(where, { planId }))
+    if (heads.unwrap().length > 0) {
+      const same = sameLaser(plan, m, where)
+      if (same.isErr()) return Err(same.unwrapErr().withContext(where, { planId }))
+    }
+    const laser = laserFacts(m, heads.unwrap())
     // DF712: the lines "Start at" offers are the ones a start at a line numbers
     let lined = e
     if (args.program === true && args.fromLine === undefined && args.from === undefined) {
@@ -1805,6 +1892,7 @@ export const runJobCheck = defineCommand({
         ...program,
         ...surface,
         ...adopted,
+        ...laser,
         ...waitsForTool,
         ...airPass,
       })
@@ -1858,6 +1946,7 @@ export const runJobCheck = defineCommand({
       ...program,
       ...surface,
       ...adopted,
+      ...laser,
       ...airPass,
     })
   },
@@ -1908,6 +1997,8 @@ async function fileChecks(
   workZero: readonly [number, number, number]
   /** The lines a run from the start streams: the file's, an air pass's raised ones. */
   lines: readonly string[]
+  /** DF234: the file's head changes. */
+  heads: readonly HeadChangeAt[]
   findings: PlanWarning[]
   /** An air pass: the raised file, its waits in the program streamed. */
   air?: AirPassFile
@@ -1982,6 +2073,7 @@ async function fileChecks(
       file,
       workZero,
       lines,
+      heads: heads.unwrap(),
       findings: limitsOf(lines),
       cut,
       ...(air === undefined ? {} : { air }),
@@ -2012,6 +2104,7 @@ async function fileChecks(
     file,
     workZero,
     lines,
+    heads: heads.unwrap(),
     findings: limitsOf(resumed),
     cut,
     ...(air === undefined ? {} : { air }),
@@ -2128,6 +2221,10 @@ async function runFileSteps(
           },
         }),
   }
+  const heads = headChangesOf(m, program.lines, air !== undefined, where)
+  if (heads.isErr()) return Err(heads.unwrapErr().withContext(where, data))
+  const safe = laserSafetyGate(m, heads.unwrap(), at, where)
+  if (safe.isErr()) return Err(safe.unwrapErr().withContext(where, data))
   if (findings.length > 0)
     return fail(
       'run.softLimit',
@@ -2151,7 +2248,7 @@ async function runFileSteps(
           },
         }),
   }
-  const started = await startFile(path, program, ctx, m, workZero, pause, about)
+  const started = await startFile(path, program, ctx, m, workZero, pause, about, at)
   m.release(ctx.jobId)
   if (started.isErr()) return started
   const unbind = bindJobAbort(m, ctx)
@@ -2175,6 +2272,7 @@ async function startFile(
   workZero: readonly [number, number, number],
   pause: RunPause,
   about: FileJobAbout,
+  at: StartAt,
 ): AsyncAppResult<RunningJob> {
   const where = 'run.job.start'
   // a pause before the stream parks the job here, before anything moves (DF82)
@@ -2193,7 +2291,11 @@ async function startFile(
       progress: (p) => ctx.progress({ done: p.done, total: p.total, label: `${prefix}${p.label}` }),
       phase: (p) => pause.phase(p),
     },
-    { workZero, machineKey: m.machineKey ?? '' },
+    {
+      workZero,
+      machineKey: m.machineKey ?? '',
+      ...(at.laserSafety === true ? { laserSafety: true } : {}),
+    },
     about,
   )
   pause.started(started.isOk())

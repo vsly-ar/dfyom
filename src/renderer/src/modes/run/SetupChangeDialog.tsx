@@ -41,6 +41,7 @@ import { runMessages, runTip, type SetupZero } from '../../messages/run'
 import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
 import { Icon, Button, Dialog, Info } from '../../ui'
+import { LaserSafetyList, useLaserSafety } from './LaserHead'
 import { JogPad, useJogControls } from './JogPad'
 import { formatLength, hhmm, runGates } from './machine-state'
 import {
@@ -140,6 +141,8 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
   useEffect(() => {
     if (canCheck) void store.getState().checkRun(setupId, checkKey, { program: false })
   }, [canCheck, setupId, checkKey, store])
+  const checked = canCheck && check.state !== 'idle' && check.key === checkKey ? check : undefined
+  const safety = useLaserSafety(checked, open)
   if (setupId === undefined || plan === undefined) return null
   const a = store.getState()
   const info = planRunInfo(plan, setupId)
@@ -157,11 +160,10 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
     gates.start ??
     (errors.length > 0 ? m.planErrors(n, errors.length) : null) ??
     (aligned ? null : m.align.pending)
-  const checked = canCheck && check.state !== 'idle' && check.key === checkKey ? check : undefined
   // the start's own refusals (the soft limits) stay the start's; the piece and what a new one
   // refuses are said here
   const refused = checked?.state === 'failed' && piece === 'new' ? checked : undefined
-  const pieceGate = checked?.state === 'piece' ? runMessages.piece.gate : null
+  const pieceGate = checked?.state === 'piece' ? runMessages.piece.gate : safety.gate
   const waits =
     startGate === null &&
     (checked === undefined || checked.state === 'checking' || refused !== undefined)
@@ -433,6 +435,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
                 </section>
               )}
               <PieceChoice />
+              <LaserSafetyList safety={safety} />
               {refused === undefined ? null : <SoftLimitResult check={refused} units={units} />}
               {startGate === null && pieceGate === null ? null : (
                 <p id={ids.start} className={styles['why']}>

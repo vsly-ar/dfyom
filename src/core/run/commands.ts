@@ -72,6 +72,8 @@ import {
   VirtualStockSchema,
   WorkAreaSettingSchema,
   type MachineAction,
+  LASER_STEPS,
+  type LaserStep,
 } from './host/protocol'
 import { overrideCap, overrideLimits } from './override'
 import { closedStatus, RunStatusSchema, type MachineService, type RunStatus } from './service'
@@ -896,7 +898,7 @@ export const runJobContinue = defineCommand({
       ...which,
       ...(args.line === undefined ? {} : { line: args.line }),
       ...(args.keepTool === true ? { keepTool: true } : {}),
-      ...('headChange' in which ? { powerOff: true } : {}),
+      ...('headChange' in which ? { powerOff: true, start: true } : {}),
     }
     return (await m.unwrap().controlJob(job.jobId, 'continue', expect)).map(() => ({
       jobId: job.jobId,
@@ -936,6 +938,47 @@ export const runJobHeadChange = defineCommand({
       ...(args.line === undefined ? {} : { line: args.line }),
     })
     return r.map(() => ({}))
+  },
+})
+
+/**
+ * DF234 LZ4: what the head-change dialog offers before the laser starts: Frame, Focus check, Focus
+ * here, Test fire, and Start laser. Not an agent tool: a person at the machine watches.
+ * `run.machine.jogCancel` ends a Frame or Focus check, `job.abort` a test fire with its run.
+ * Doc: docs/modes/run-laser.md#laser-steps
+ */
+export const runJobLaser = defineCommand({
+  kind: 'effect',
+  name: 'run.job.laser',
+  summary: 'A step before the laser starts at a head change, or start it.',
+  title: (a) =>
+    ({
+      frame: 'Frame',
+      focus: 'Focus check',
+      focusHere: 'Focus here',
+      testFire: 'Test fire',
+      start: 'Start laser',
+    })[(a as { step: LaserStep | 'start' }).step],
+  machine: true,
+  agentTool: false,
+  args: z.object({
+    jobId: z.string().min(1),
+    n: z.number().int(),
+    step: z.enum([...LASER_STEPS, 'start']),
+  }),
+  result: Done,
+  async run(_doc, args, ctx) {
+    const where = 'run.job.laser'
+    const m = machineOf(ctx.services, where)
+    if (m.isErr()) return Err(m.unwrapErr())
+    const { jobId, n, step } = args
+    if (step === 'start')
+      return (await m.unwrap().controlJob(jobId, 'continue', { headChange: n, start: true })).map(
+        () => ({}),
+      )
+    const run = m.unwrap().laserStep?.bind(m.unwrap())
+    if (run === undefined) return fail('run.state', 'no laser steps here', { where })
+    return (await run(jobId, n, step)).map(() => ({}))
   },
 })
 
@@ -2129,6 +2172,7 @@ export const RUN_COMMANDS: readonly AnyCommand[] = [
   runJobCheck,
   runJobContinue,
   runJobHeadChange,
+  runJobLaser,
   runJobSkip,
   runTimeScaleSet,
   runCalibrationCheck,
@@ -2181,6 +2225,7 @@ export const MANUAL_RUN_COMMANDS: readonly AnyCommand[] = [
   runOverrideSet,
   runJobContinue,
   runJobHeadChange,
+  runJobLaser,
   runJobSkip,
   runTimeScaleSet,
   // DF93: with `file` only (`planId` answers noProject before it gets here)

@@ -67,10 +67,12 @@ export function OverridesSection({
   const disabled =
     status.alarm !== undefined && (status.alarm.code === 1 || status.alarm.code === 2)
   const programmed = status.job?.programmed
+  // DF234 LZ4: in a run's laser part it scales the marks' power, never above what they say
+  const laserRun = status.laserMode === true && status.job !== undefined
   const noSpindle =
-    machine.spindleControl === 'manual'
+    machine.spindleControl === 'manual' && !laserRun
       ? m.noSpindleManualHint
-      : status.laserMode === true
+      : status.laserMode === true && !laserRun
         ? m.noSpindleLaserHint
         : undefined
   const rapid = String(ov?.rapid ?? 100) as Rapid
@@ -90,12 +92,13 @@ export function OverridesSection({
       />
       <OverrideRow
         which="spindle"
-        label={m.spindle}
+        label={laserRun ? m.laserPower : m.spindle}
         value={ov?.spindle}
-        range={controller.spindle}
-        programmed={programmed?.spindle}
-        machineMax={machine.maxSpindle}
-        machineMin={machine.minSpindle}
+        range={laserRun ? { ...controller.spindle, max: 100 } : controller.spindle}
+        programmed={laserRun ? undefined : programmed?.spindle}
+        machineMax={laserRun ? undefined : machine.maxSpindle}
+        machineMin={laserRun ? undefined : machine.minSpindle}
+        {...(laserRun ? { note: m.capLaserHint } : {})}
         disabled={disabled}
         units={units}
         onChange={onChange}
@@ -134,6 +137,7 @@ function OverrideRow({
   machineMin,
   disabled,
   unavailable,
+  note,
   units,
   onChange,
 }: {
@@ -149,6 +153,8 @@ function OverrideRow({
   disabled: boolean
   /** Why this override does not exist on the machine. */
   unavailable?: string
+  /** What it scales here, when that is not the spindle. */
+  note?: string
   units: UnitSystem
   onChange: (change: OverrideChange) => Promise<void> | void
 }): React.JSX.Element {
@@ -254,13 +260,21 @@ function OverrideRow({
               label={runMessages.about(label)}
               align="start"
               testId={`override-${which}-info`}
-              active={overrideViews(
-                { which, range, programmed, machineMax, machineMin, value },
-                units,
-              )}
-              infoId={which === 'feed' ? RUN_INFO.feed : RUN_INFO.spindle}
+              {...(note === undefined
+                ? {
+                    active: overrideViews(
+                      { which, range, programmed, machineMax, machineMin, value },
+                      units,
+                    ),
+                    infoId: which === 'feed' ? RUN_INFO.feed : RUN_INFO.spindle,
+                  }
+                : {})}
             >
-              {which === 'feed' ? runTips.feedOverride : runTips.spindleOverride}
+              {which === 'feed'
+                ? runTips.feedOverride
+                : note === undefined
+                  ? runTips.spindleOverride
+                  : runTip('laser', note)}
             </Info>
           </InfoSlot>
         </span>

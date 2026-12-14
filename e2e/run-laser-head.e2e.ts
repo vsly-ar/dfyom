@@ -1,7 +1,7 @@
 // DF234 LZ3: a run that changes from the spindle to the laser and back, in the real app over the
 // loopback serial port (DFYOM_LOOPBACK_SERIAL=1: a GRBL emulator behind a serial-like stream, no
 // hardware). The head-change dialog waits for its tick both ways; $32/$30/$31 are the laser's
-// between the two and the spindle's after; Stop in a laser stretch restores them; laser mode found
+// between the two and the spindle's after; the laser starts by its own click (LZ4); Stop in a laser stretch restores them; laser mode found
 // on the controller is switched off with Switch to spindle mode. Windows stay hidden (fixture).
 // With DFYOM_SHOTS=<dir>: lz3-{preflight,to-laser,to-spindle,laser-mode}-{light,dark}.png there at
 // 1280×800. Doc: docs/modes/run-laser.md#testing
@@ -134,8 +134,14 @@ test('DF234 LZ3: a run switches to the laser and back with its checklist; Stop r
       await inspector.getByRole('button', { name: 'Start run' }).click()
       const preflight = page.getByRole('dialog', { name: 'Start run?' })
       await expect(preflight.getByText('Laser power off')).toBeVisible()
-      if (shot !== undefined) await capture(page, shot)
+      // DF234 LZ4: the safety list, asked at every run
       const go = preflight.getByRole('button', { name: /^Start/ })
+      const safety = preflight.getByRole('group', { name: 'Laser safety' })
+      const ticks = safety.getByRole('checkbox')
+      await expect(ticks).toHaveCount(2)
+      await expect(go).toBeDisabled()
+      if (shot !== undefined) await capture(page, shot)
+      for (const t of await ticks.all()) await t.click()
       await expect(go).toBeEnabled()
       await go.click()
     }
@@ -146,11 +152,13 @@ test('DF234 LZ3: a run switches to the laser and back with its checklist; Stop r
     await start('preflight')
     await expect(toLaser).toBeVisible({ timeout: 60_000 })
     const laserOn = toLaser.getByRole('button', { name: 'Switch to laser' })
+    const startLaser = toLaser.getByRole('button', { name: 'Start laser' })
     await expect(laserOn).toBeDisabled()
     expect(await controller()).toEqual(SPINDLE)
     await capture(page, 'to-laser')
     await toLaser.getByRole('checkbox', { name: 'Spindle power off' }).click()
     await laserOn.click()
+    await startLaser.click()
     await expect(toLaser).toBeHidden()
     expect(await controller()).toEqual(LASER)
 
@@ -171,6 +179,7 @@ test('DF234 LZ3: a run switches to the laser and back with its checklist; Stop r
     await start()
     await toLaser.getByRole('checkbox', { name: 'Spindle power off' }).click({ timeout: 60_000 })
     await laserOn.click()
+    await startLaser.click()
     await expect(toLaser).toBeHidden()
     expect(await controller()).toEqual(LASER)
     await machine.getByRole('button', { name: /^Stop/ }).click()

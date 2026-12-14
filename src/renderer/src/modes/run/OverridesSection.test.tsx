@@ -168,6 +168,25 @@ describe('OverridesSection (DF85)', () => {
         <OverridesSection status={statusWith({ laserMode: true })} onChange={onChange} />
       </UiProvider>,
     )
+    // DF234 LZ4: in a run's laser part it is the marks' power, never above 100 %
+    const power = group('Power')
+    expect(power.getByRole('slider', { name: 'Power override' })).toHaveAttribute(
+      'aria-valuemax',
+      '100',
+    )
+    expect(power.getByRole('button', { name: 'Increase power override by 10 %' })).toBeDisabled()
+    expect(
+      power.getByRole('button', { name: 'Decrease power override by 10 %' }),
+    ).not.toBeDisabled()
+    expect(power.queryByText(/rpm/)).toBeNull()
+    view.rerender(
+      <UiProvider>
+        <OverridesSection
+          status={statusWith({ laserMode: true, job: undefined } as never)}
+          onChange={onChange}
+        />
+      </UiProvider>,
+    )
     expect(
       group('Spindle').getByText('Laser mode is on ($32=1): no spindle override.'),
     ).toBeInTheDocument()
