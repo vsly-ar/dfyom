@@ -61,6 +61,35 @@ describe('plan finding texts', () => {
     )
   })
 
+  it('says where the laser module meets the stock or a clamp while milling, and what helps (DF832)', () => {
+    const at = { setupId: 's', x: 65, y: 30, nozzleZ: -2, top: 0, missing: 4, neededStickout: 34 }
+    const text = (rule: string, params: object, units: 'mm' | 'inch' = 'mm') =>
+      findingText(finding({ code: 'plan.laser', rule, params: { ...at, ...params } }), units)
+    expect(text('moduleStock', { inside: 1 })).toBe(
+      'With the tool at X 65.00 mm, Y 30.00 mm the nozzle is at Z -2.00 mm and the stock under it at Z 0.00 mm: 4.00 mm short of a 2.00 mm gap. Use at least 34.00 mm stickout, raise the module or take it off.',
+    )
+    const inch = text(
+      'moduleStock',
+      { x: 50.8, y: 25.4, nozzleZ: -2.54, neededStickout: 38.1 },
+      'inch',
+    )
+    expect(inch).toContain('X 2.000 in, Y 1.000 in')
+    expect(inch).toContain('Z -0.100 in')
+    expect(inch).toContain('1.500 in stickout')
+    expect(inch).not.toContain('mm')
+    const clamp = text('moduleClamp', { items: 'Clamp 1', maxStickout: 32, assumedStickout: 20 })
+    expect(clamp).toContain('and Clamp 1 under it')
+    expect(clamp).toContain('Stickout not entered: 20.00 mm assumed.')
+    expect(clamp).toContain('too short (at most 32.00 mm stickout)')
+    expect(clamp).toContain('or move Clamp 1.')
+    expect(text('moduleUnchecked', { missing: 'focusDistance' })).toContain(
+      'Nozzle to focus is not entered',
+    )
+    expect(text('moduleUnchecked', { missing: 'offset,focusBelowNose' })).toBe(
+      'Not entered in the machine: the laser’s offset and the focus below the nose.',
+    )
+  })
+
   it('tabs that merge (DF811): the gaps, the operation by name and the tool', () => {
     expect(
       findingText(

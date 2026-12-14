@@ -4,6 +4,7 @@
 // spindle mode", "Keep") and the spindle's settings a laser run left to restore. The rules are
 // main's and the host's; these only show them. Doc: docs/modes/run-laser.md
 import { useEffect, useId, useState } from 'react'
+import type { PlanDTO } from '../../../../core/plan/plan.dto'
 import type { ProjectDoc } from '../../../../core/project/document'
 import type { HostStatus, LaserReading } from '../../../../core/run/host/protocol'
 import type { RunStatus } from '../../../../core/run/service'
@@ -500,6 +501,33 @@ export function LaserPowerRow({ status }: { status: RunStatus }): React.JSX.Elem
       <dt>{m.laser}</dt>
       <dd>
         <LaserPowerLine status={status} />
+      </dd>
+    </>
+  )
+}
+
+/** DF832: the module is off while the setup is milled, as the plan says: a row of the facts. */
+export function ModuleOffRow({
+  plan,
+  setupId,
+}: {
+  plan: PlanDTO | undefined
+  setupId: string | undefined
+}): React.JSX.Element | null {
+  if (plan?.setups.find((s) => s.id === setupId)?.moduleOff !== true) return null
+  const machine = plan.snapshots.find((s) => s.id === plan.machine)?.values
+  if (machine === undefined || !('laser' in machine) || machine.laser === undefined) return null
+  return (
+    <>
+      <dt>{m.module}</dt>
+      <dd data-module-off="">
+        <LabelInfo
+          as="span"
+          label={runMessages.about(m.module)}
+          info={runTip('laser', m.moduleOffHint)}
+        >
+          {m.moduleOff}
+        </LabelInfo>
       </dd>
     </>
   )

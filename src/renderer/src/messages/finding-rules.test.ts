@@ -21,6 +21,7 @@ const SOURCES = [
   'passes/decor.ts',
   'passes/slope.ts',
   'holder-stock.ts',
+  'module-clearance.ts',
   'material-check.ts',
   'setup-links.ts',
   'placement.ts',

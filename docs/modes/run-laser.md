@@ -98,7 +98,7 @@ The first Spindle row of the DRO says **Laser** with its `S` while laser mode is
 
 ## Before a spindle run
 
-**Before a spindle run** on a machine with a laser, the pre-flight and the confirmations of a spindle start, a quick cut, a calibration cut and a stock outline scratch show the line **Laser power off**, under the same condition, in simulations too. It is a reminder, not a tick ([§ 3.3](../plans/proposal-laser.md#33-the-shared-output-interlock)).
+**Before a spindle run** on a machine with a laser, the pre-flight and the confirmations of a spindle start, a quick cut, a calibration cut and a stock outline scratch show the line **Laser power off**, under the same condition, in simulations too. It is a reminder, not a tick ([§ 3.3](../plans/proposal-laser.md#33-the-shared-output-interlock)). When the plan says the [module is taken off](module-clearance.md#module-taken-off) for the setup, the pre-flight and the setup change also show **Laser module: Take off before milling**.
 
 ## The restore
 

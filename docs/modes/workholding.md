@@ -81,6 +81,7 @@ Cutting moves are feed moves below Z0 + margin; none may enter a keep-out zone b
 - **Screws inside the part:** a `screw` whose footprint meets the part's final solid in that setup is `plan.workholding.inPart` (warning): it would leave a hole in the part.
 - **Held pieces:** with a `surface` item, pieces cut free count as held, so `plan.cutoutBeforeSetup` and the loose-piece warnings ([glossary: Loose piece](../glossary.md)) are suppressed for that setup; without one, a piece cut free with no tabs is `plan.workholding.partLoose` (warning).
 - How the last two are decided (W5): [Held pieces and screws in the part](#held-pieces-and-screws-in-the-part-w5).
+- A laser module beside the spindle is checked against the same items, as findings of its own: [module-clearance.md](module-clearance.md).
 - Errors block `plan.export` of that setup and `run.job.start` on it, as every error finding does ([plan-v0.2.md § Export](plan-v0.2.md)); the result names the first collision so an agent can act in one step.
 
 ## Program and Run

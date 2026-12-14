@@ -68,9 +68,17 @@ async function largePlan(laser: object | null) {
       stickout: '30',
       passes: [{ feeds: { overrides: { stepdown: '0.25', stepover: '1' } } }],
     })
-  await s.run('plan.workholding.set', { planId, setupId: setup.id, auto: 'toeClamps' }).catch(
-    () => undefined,
-  )
+  // four blocks around the stock, higher than it
+  await s.run('plan.workholding.set', {
+    planId,
+    setupId: setup.id,
+    items: [
+      ['-12', '50'],
+      ['262', '50'],
+      ['60', '-12'],
+      ['190', '112'],
+    ].map((center) => ({ kind: 'block', center, length: '16', width: '16', top: '6' })),
+  })
   const generate = async () => {
     const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))
       .value as { jobId: string }

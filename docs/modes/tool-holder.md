@@ -63,6 +63,8 @@ Presets are built-in constants that fill the fields. They are not library items 
 - **Material under the nut ([Q177](#open-questions-for-the-user), option 3 since stock model SM-9):** the check reads the stock **as cut**: the nut, the body and a shank wider than the cut, each at the move's lowest point, against the material within its radius + 1 mm. The nut may dip into a cavity wide enough for it; a wall within the margin is a hit (`holderStock`). The truth is the face's earlier operations swept in machining order, the operation's own moves before the one checked, and what runs cut ([stock-model.md § Holder and shank vs stock](../architecture/stock-model.md#holder-and-shank-vs-stock-sm-9)).
 - **The plane rule is the fallback:** without a holder the `reach` error (depth > stickout) stays and blocks generation. With a holder, `reach` is a warning ("checked against the stock as cut once the toolpath is generated") until the toolpaths are current; then the check decides. The read-out's minimum stickout keeps DF130's plane rule (the deepest cut + 5).
 
+A laser module beside the spindle is checked in the same sweep: [module-clearance.md](module-clearance.md).
+
 ### Holder against the workholding
 
 - The workholding collision check ([workholding.md § Collision check](workholding.md#collision-check)) walks every move with the envelope instead of the cylinder: feeds, links, hops, rapids, leads, pecks and tool-change moves.

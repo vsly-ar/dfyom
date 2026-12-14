@@ -17,7 +17,13 @@ import { pinHoleFindings } from '../plan/pin-holes'
 import { asCutStamps } from '../plan/in-process-stock'
 import { PlanIdSchema, PlanRecordIdSchema, type SetupDTO } from '../plan/plan.dto'
 import { loadPlan, type LoadedPlan } from '../plan/plan'
-import { laserMarks, laserMarksOf, millingPlan, planLaser, type LaserMark } from '../plan/laser-marks'
+import {
+  laserMarks,
+  laserMarksOf,
+  millingPlan,
+  planLaser,
+  type LaserMark,
+} from '../plan/laser-marks'
 import { setupAlignment, setupAlignmentErrors } from '../plan/alignment'
 import type { Region2dPort } from '../geometry/2d/port'
 import type { SetupHeader } from './program'

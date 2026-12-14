@@ -43,6 +43,7 @@ import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { PlanOperationInput } from './inputs'
 import { LASER_CLEARANCE } from './laser-marks'
 import {
+  MODULE_CELL,
   modulePose,
   ModuleWatch,
   tiltedModuleHit,
@@ -165,7 +166,9 @@ export function holderStockCheck(
   const direction = first.input.setup.direction
   const size = stockSizeOf(plan)
   const face = localStock(direction, size)
-  const grid = new CutGrid(face.length, face.width, holderCell(face))
+  // the wide module alone is read on larger cells: the sweep is most of the time
+  const cell = dips.includes(true) ? holderCell(face) : Math.max(MODULE_CELL, holderCell(face))
+  const grid = new CutGrid(face.length, face.width, cell)
   for (const st of stamps)
     if (st.direction === direction) stampSurface(grid, face.thickness, [0, 0], st)
   const ctx = { face: 0, floor: -face.thickness, margin: HOLDER_STOCK_MARGIN }
@@ -197,8 +200,7 @@ export function holderStockCheck(
     }
     const profile = toolProfile(toolpathTool(e.input.tool, e.input.toolSnapshotId))
     const own: { hit: IndexedHit; end: readonly [number, number] }[] = []
-    const watch =
-      pose === undefined ? undefined : new ModuleWatch(grid, ctx.floor, e.input, pose)
+    const watch = pose === undefined ? undefined : new ModuleWatch(grid, ctx.floor, e.input, pose)
     const envelope = dips[i] ? envelopes[i]! : []
     let at: Vec3 | undefined
     let index = 0

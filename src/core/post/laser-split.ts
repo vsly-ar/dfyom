@@ -94,7 +94,10 @@ export function splitAtLaser(
       text: `${lines.join('\n')}\n`,
       stats: programStats(p, machine, opts, toolChangeLift(input, p, machine)),
     }))
-  const milling = file({ ...program, blocks: program.blocks.slice(0, toolOut ? before - 1 : before) })
+  const milling = file({
+    ...program,
+    blocks: program.blocks.slice(0, toolOut ? before - 1 : before),
+  })
   if (milling.isErr()) return milling
   return file({
     ...program,

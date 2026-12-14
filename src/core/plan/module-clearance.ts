@@ -108,6 +108,8 @@ class Worst {
 
 // ── Stock ─────────────────────────────────────────────────────────────────────────────────
 
+/** The truth's cell (mm) when nothing but the module is checked on it. */
+export const MODULE_CELL = 0.5
 /** Cells of the truth along a side of a coarse one. */
 const COARSE = 8
 /** Fine reads before the coarse map is read again from what is cut since. */
@@ -400,7 +402,7 @@ export function moduleFindings(
     const needed = input.stickout + h.lift
     const short = needed > usable.max + 1e-9
     const what = itemIds === undefined ? 'the stock or its base' : itemIds.map(name).join(', ')
-    const where = `near X${mm(h.at[0])} Y${mm(h.at[1])}`
+    const where = `with the tool at X${mm(h.at[0])} Y${mm(h.at[1])}`
     const guess = h.pose.stickoutKnown
       ? ''
       : `; the stickout is not entered, ${mm(input.stickout)} mm (the flute length) is assumed`

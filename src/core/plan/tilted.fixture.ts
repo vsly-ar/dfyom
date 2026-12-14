@@ -44,6 +44,8 @@ export async function tiltedPlan(
     readonly innerRadius?: string
     /** A machine with this holder (`{ preset: 'er11' }`); absent = the test machine, none. */
     readonly holder?: object
+    /** A machine with this laser head (DF832). */
+    readonly laser?: object
     /** A through outside profile 84 × 44 about the top's centre (the part's outline). */
     readonly profile?: boolean
     /** Hardening DF291: a Ø8 pocket 3 mm deep on the front face (a side setup before the tilt). */
@@ -62,11 +64,18 @@ export async function tiltedPlan(
   const s = await planSetup({ part: false, stock: testStock('30') })
   const { kind: _, ...m } = machineValues()
   const machineId =
-    opts.holder === undefined
+    opts.holder === undefined && opts.laser === undefined
       ? s.machineId
       : (
           (await s.run('library.machine.add', {
-            values: { ...libraryInput({ ...m, name: 'ER11 router' }), holder: opts.holder },
+            values: {
+              ...libraryInput({
+                ...m,
+                name: 'ER11 router',
+                ...(opts.laser === undefined ? {} : { laser: opts.laser }),
+              }),
+              ...(opts.holder === undefined ? {} : { holder: opts.holder }),
+            },
           })) as { id: string }
         ).id
   const doc = s.d.doc

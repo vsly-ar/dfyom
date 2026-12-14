@@ -617,6 +617,41 @@ describe('Setup panel', () => {
   })
 
   // DF68: docs/architecture/grbl.md#z-headroom-hardening-df68
+  it('says whether the laser module is on while the setup is milled, only with a laser head (DF832)', async () => {
+    const plain = await renderSetups()
+    await plain.user.click(plain.setupRows()[0]!)
+    await openInspectorGroup(plain.user, plain.inspector(), 'Links and heights')
+    expect(
+      within(plain.inspector()).queryByRole('radiogroup', { name: 'Laser module' }),
+    ).not.toBeInTheDocument()
+    plain.unmount()
+
+    const t = await renderSetups(undefined, {
+      laser: {
+        name: 'IR',
+        power: '2 W',
+        wavelength: '1064',
+        offset: { x: '-45', y: '0' },
+        spotSize: '0.1',
+      },
+    })
+    await t.user.click(t.setupRows()[0]!)
+    const insp = t.inspector()
+    await openInspectorGroup(t.user, insp, 'Links and heights')
+    const module = within(insp).getByRole('radiogroup', { name: 'Laser module' })
+    expect(within(module).getByRole('radio', { name: 'Mounted' })).toBeChecked()
+    expect(module).toHaveAccessibleDescription(/as 40 mm wide from its nozzle up/)
+    await t.user.click(within(module).getByRole('radio', { name: 'Taken off' }))
+    await waitFor(() => expect(t.plan().setups[0]!.moduleOff).toBe(true))
+    expect(t.plan().setups[1]).not.toHaveProperty('moduleOff')
+    await waitFor(() =>
+      expect(module).toHaveAccessibleDescription(/stops before the laser works, to mount it again/),
+    )
+    await expectNoAxeViolations()
+    await t.user.click(within(module).getByRole('radio', { name: 'Mounted' }))
+    await waitFor(() => expect(t.plan().setups[0]).not.toHaveProperty('moduleOff'))
+  })
+
   it('shows the Z headroom: what to enter, too little for a tool, or enough', async () => {
     const headroom = async (t: Awaited<ReturnType<typeof renderSetups>>) => {
       await t.user.click(t.setupRows()[0]!)

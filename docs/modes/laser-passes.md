@@ -60,6 +60,8 @@ Those of the [marks](alignment.md#laser-mark-checks), findings `plan.laser`, plu
 | `laserOverscan`               | The overscan is below 0                                            |
 | `tooDense`                    | More than 40,000 lines                                             |
 
+The milled operations of the setup are checked against the module too: [module-clearance.md](module-clearance.md).
+
 The way checks and the travel (`outsideReach`, `plan.machine` `travel`) count the overscan: the head really goes there. The surface under a fill is read along its own lines or, for a dense one, a coarser raster of at least 0.5 mm. A setup whose operations are all drawn has no tool that took Z0 and is refused (`noZero`, [DF831](../plans/hardening.md#intake-user-feedback-goes-here)); so are tiled and tilted setups ([DF790](../plans/hardening.md#intake-user-feedback-goes-here)).
 
 ## Run
