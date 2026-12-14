@@ -9,7 +9,6 @@ import { chamferInput, chamferMill } from '../toolpath/testing/fixtures'
 import { expectOk } from '../../shared/testing/result'
 import {
   contourHit,
-  filletHit,
   levelDepths,
   plungeHit,
   recessShift,
@@ -17,6 +16,7 @@ import {
   type Cone,
   type RecessedBevel,
 } from './chamfer-recess'
+import { filletHit, type FilletTool } from './fillet-tool'
 import { chamferFit, toolFit } from './tool-fit'
 import type { DfmTool } from './dfm'
 
@@ -197,10 +197,10 @@ describe('more walls than one (DF679)', () => {
 
   it("a fillet's tools: the shoulder of one, the first ring of the other", () => {
     const at = (clearance: number, height = 4): ChamferRecess => ({ clearance, height })
-    const mill = { diameter: 10, tipDiameter: 4, ball: false }
+    const mill: FilletTool = { diameter: 10, tipDiameter: 4, shape: 'rounding' }
     expect(filletHit(at(3), 2, mill)).toBeUndefined()
     expect(filletHit(at(2.9), 2, mill)).toMatchObject({ reach: 3, clearance: 2.9 })
-    const ball = { diameter: 6, ball: true }
+    const ball: FilletTool = { diameter: 6, shape: 'ball' }
     expect(filletHit(at(5), 2, ball)).toBeUndefined()
     expect(filletHit(at(3), 2, ball)!.reach).toBeGreaterThan(4)
     // under the ball's middle: only its round reaches a low wall

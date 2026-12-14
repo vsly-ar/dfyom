@@ -25,7 +25,6 @@ import { lineMaxDepth } from './line'
 import { wallChamferDepth, type ChamferWall } from './wall-chamfer'
 import {
   contourHit,
-  filletHit,
   plungeHit,
   recessDrop,
   recessShift,
@@ -34,6 +33,7 @@ import {
   type ChamferRecess,
   type WallHit,
 } from './chamfer-recess'
+import { filletHit } from './fillet-tool'
 import { rectangleCorners, rectangleWallCorner } from './open-sides'
 import { FIT_SLACK, smallestWallCorner, type ShapeMeasure } from './shape-measure'
 import type { FaceWaste } from './waste'
@@ -586,7 +586,8 @@ function filletWallFit(
   recess: ChamferRecess | undefined,
   scallop: number | undefined,
 ): ToolUnfit | undefined {
-  const hit = filletHit(recess, radius, { ...tool, ball: tool.type === 'ballEndMill' }, scallop)
+  const shape = tool.type === 'ballEndMill' ? 'ball' : 'rounding'
+  const hit = filletHit(recess, radius, { ...tool, shape }, scallop)
   return hit === undefined ? undefined : recessUnfit(tool, hit)
 }
 

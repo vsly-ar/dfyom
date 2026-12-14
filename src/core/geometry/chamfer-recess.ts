@@ -9,6 +9,7 @@
  * docs/modes/hole-slots-and-round-corners.md#the-walls-around-a-chamfer-df679
  */
 import { SIDE_RAMP } from './loop-sides'
+import type { Vec2 } from './model'
 
 /**
  * One wall around a chamfer (mm). A wall farther out that reaches higher is a wall of its own
@@ -39,6 +40,8 @@ export interface RecessWall {
 export interface RampPlace {
   readonly along: number
   readonly turn: number
+  /** On a rounded corner: its radius. An axis farther into the air never comes beside it (DF714). */
+  readonly room?: number
 }
 
 /**
@@ -51,6 +54,11 @@ export interface AheadWall {
   readonly to: number
   /** The tool runs on past the end (a convex corner), by `runOutOf`. */
   readonly runOut?: true
+  /**
+   * DF714: the run ends at an inside corner: an axis farther into the air than the corner's radius
+   * `room` (0: sharp) stops short of the end by `short` for every mm more.
+   */
+  readonly corner?: { readonly room: number; readonly short: number }
 }
 
 /** How far a run goes on straight past a convex corner (mm): DC / 2 + width + 1. */
@@ -69,6 +77,30 @@ export interface ChamferRecess extends RecessWall {
   readonly room?: number
   /** The hole's depth below the chamfer's face; absent = through. */
   readonly bore?: number
+  /** DF714: of a fillet whose edge lies on a sloped face: the face and the round beside it. */
+  readonly slope?: readonly FilletRay[]
+}
+
+/**
+ * DF714: the finished part along one line from a fillet's edge straight into the material, as far as
+ * one face goes (`fillet-rays.ts`; mm, the chamfer's face frame).
+ */
+export interface FilletRay {
+  /** The place on the edge, and the way into the material (unit). */
+  readonly at: Vec2
+  readonly into: Vec2
+  /** The height of the round's top at `at`, and how much of it a ramp there makes. */
+  readonly edge: number
+  readonly up: number
+  /** How far into the air `at` is the edge's nearest point: an axis farther out stands elsewhere. */
+  readonly room: number
+  /** Where along the ray the face lies, its height at the ray's start and its rise along it. */
+  readonly from: number
+  readonly to: number
+  readonly face: number
+  readonly rise: number
+  /** The face's slope (mm per mm), whichever way it goes. */
+  readonly steep: number
 }
 
 /** What the rules below read of a chamfer: its width at the face and its included angle (°). */
@@ -130,7 +162,7 @@ export interface ToolStand {
 }
 
 /** A tool's radius (mm) `h` above its tip. */
-type HalfWidth = (h: number) => number
+export type HalfWidth = (h: number) => number
 
 /** A chamfer mill's radius: the cone over its tip, then the body, DC / 2. */
 function coneHalfWidth(tool: Cone, angle: number): HalfWidth {
@@ -142,7 +174,7 @@ function coneHalfWidth(tool: Cone, angle: number): HalfWidth {
 /** Whether the tool passes the wall along the edge itself, not at or past an end of its run. */
 const isBeside = (w: RecessWall): boolean => w.ahead === undefined && w.ramp === undefined
 
-const wallsOf = (r: ChamferRecess | undefined): readonly RecessWall[] =>
+export const wallsOf = (r: ChamferRecess | undefined): readonly RecessWall[] =>
   r === undefined ? [] : [r, ...(r.more ?? [])]
 
 /** Steps a floor fillet is read in. */
@@ -209,7 +241,7 @@ export interface WallHit {
  * into the air, is more than the clearance. Where a run ends it passes nothing: a wall ahead is as
  * far as it lies from the axis' last place, `runOut` past the end at a convex corner.
  */
-function wallHit(
+export function wallHit(
   walls: readonly RecessWall[],
   stands: readonly ToolStand[],
   halfWidth: HalfWidth,
@@ -219,6 +251,7 @@ function wallHit(
   let worst: WallHit | undefined
   for (const { y, clearance, side, ahead, ramp } of walls.flatMap(wallPoints))
     for (const s of stands) {
+      if (s.offset > (ramp?.room ?? Infinity) + TOL) continue
       const up = ramp === undefined ? 0 : Math.max(0, ramp.along - s.offset * ramp.turn)
       const depth = s.depth - up / SIDE_RAMP
       if (ramp !== undefined && depth <= 0) continue
@@ -236,10 +269,13 @@ function wallHit(
 
 /**
  * How far a wall ahead is from an axis `offset` into the air, at the end of its run. A ring within
- * the material (a level's, `offset` < 0) goes on that much past an inside corner.
+ * the material (a level's, `offset` < 0) goes on that much past an inside corner; one in the air
+ * stops short of it. Before a run-out such a ring ends no later than the edge does.
  */
 function aheadDistance(w: AheadWall, offset: number, runOut: number): number {
-  const along = Math.max(0, w.along - (w.runOut === true ? runOut : 0) - Math.max(0, -offset))
+  const short = w.corner === undefined ? 0 : w.corner.short * Math.max(0, offset - w.corner.room)
+  const past = w.runOut === true ? runOut : Math.max(0, -offset)
+  const along = Math.max(0, w.along - past) + short
   return Math.hypot(along, Math.max(0, w.from + offset, -offset - w.to))
 }
 
@@ -400,59 +436,3 @@ export const plungeHit = (
     coneHalfWidth(tool, c.angle),
     0,
   )
-
-// ── a fillet (EB6) ───────────────────────────────────────────────────────────────────────────
-
-/**
- * EB6: where a ball end mill of radius `rb` stands on a fillet of radius `R`, from the face down:
- * the ball's centre on the round's offset arc (radius ρ = R + rb about the round's centre, R in
- * and R down from the edge), at angles θ_k = k·(π/2)/n from the face to the wall: axis offset
- * ρ·sin θ − R, tip depth ρ·(1 − cos θ). The step is the largest whose scallop on the round is at
- * most `scallop` (two balls ρ apart on the arc meet R + h from the centre:
- * cos(Δθ/2) = (ρ² + (R + h)² − rb²) / (2ρ(R + h))).
- */
-export function filletBallStands(R: number, rb: number, scallop: number): ToolStand[] {
-  if (!(R > 0) || !(rb > 0)) return []
-  const rho = R + rb
-  const h = Math.max(1e-6, scallop)
-  const cos = (rho * rho + (R + h) ** 2 - rb * rb) / (2 * rho * (R + h))
-  const step = 2 * Math.acos(Math.min(1, Math.max(-1, cos)))
-  const n = Math.max(1, Math.ceil(Math.PI / 2 / Math.max(step, 1e-6) - 1e-9))
-  return Array.from({ length: n }, (_, i) => {
-    const theta = (Math.PI / 2) * ((i + 1) / n)
-    return { offset: rho * Math.sin(theta) - R, depth: rho * (1 - Math.cos(theta)) }
-  })
-}
-
-/** EB6: a ball end mill's default scallop on a fillet (mm), the slope finish's. */
-export const FILLET_SCALLOP = 0.02
-
-/**
- * DF679: the wall the tool of a fillet of radius `radius` would go into: a ball end mill (`ball`)
- * on its rings, else a corner rounding end mill, its pilot on the edge and its round `radius`
- * under its shoulder of DC. Undefined: none.
- */
-export function filletHit(
-  recess: ChamferRecess | undefined,
-  radius: number,
-  tool: Cone & { readonly ball: boolean },
-  scallop: number = FILLET_SCALLOP,
-): WallHit | undefined {
-  const R = tool.diameter / 2
-  const tip = (tool.tipDiameter ?? 0) / 2
-  const runOut = runOutOf(tool.diameter, radius)
-  return tool.ball
-    ? wallHit(
-        wallsOf(recess),
-        filletBallStands(radius, R, scallop),
-        (h) => (h >= R ? R : Math.sqrt(Math.max(0, R * R - (R - h) ** 2))),
-        runOut,
-      )
-    : // under the shoulder the concave round, from the pilot out
-      wallHit(
-        wallsOf(recess),
-        [{ offset: tip, depth: radius }],
-        (h) => (h >= radius ? R : tip + radius - Math.sqrt(Math.max(0, radius ** 2 - h * h))),
-        runOut,
-      )
-}

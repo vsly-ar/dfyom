@@ -130,8 +130,9 @@ The same rule, with walls it did not see before:
 - **Open ends** (`ahead`). Along the edge a wall is measured straight across, less the axis' distance from the edge. Where a run along single sides or a groove ends, the tool passes nothing more: a wall ahead is measured from the axis itself.
 - **Run-out past a convex corner** (`runOut`). The tool runs on by DC / 2 + width + 1 mm, so the walls ahead come that much nearer. The opposite rim of the edge's own pocket counts too, at the face: a run-out would cut a groove across it.
 - **Ramp past a rounded corner** (`ramp`). The tool climbs 1 mm in 4 along the next side. A wall beside or ahead of it counts only for a tool that is still down there, at its depth there.
-- **Entries, exits and rapids** need no rule of their own: measured over 405 combinations of design, gap and tool, no accepted toolpath went into a wall anywhere on its way.
-- **Refused for nothing.** A slanted wall ahead is read as small boxes, and a groove's end without the cone's setback. That refuses some tools that would pass a ramp or a groove's end by less than about 0.6 mm.
+- **Stop at an inside corner** (`corner`, DF714). A tool whose axis stands farther into the air than the corner's radius (a corner rounding mill's pilot, a ball's lower rings) stops short of the corner and never comes beside the round, so a wall ahead is that much farther off.
+- **Entries, exits and rapids** need no rule of their own: measured over 405 combinations of design, gap and V-bit and 432 with fillet tools, no accepted toolpath went into a wall anywhere on its way. A cut of both sweeps is a test (`plan/chamfer-walls-sweep.test.ts`).
+- **Refused for nothing.** A slanted wall ahead is read as small boxes, and a groove's end without the cone's setback. That refuses some tools that would pass a ramp or a groove's end by less than about 0.6 mm. A large ball (Ø6 for R 3) beside a wall ahead of a single side can be refused with up to 1.1 mm to spare (DF714): its rings inside the material are taken to go on past the corner.
 
 ### A bevel in levels beside a wall (DF680)
 

@@ -8,7 +8,7 @@
  * `exactOptionalPropertyTypes`).
  */
 import { z } from 'zod'
-import type { AheadWall, ChamferRecess, RampPlace, RecessWall } from './chamfer-recess'
+import type { AheadWall, ChamferRecess, FilletRay, RampPlace, RecessWall } from './chamfer-recess'
 import type { PartEvaluation } from './evaluate'
 import { DIRECTIONS } from './face'
 import type { Element, Loop, Region } from './2d/model'
@@ -178,10 +178,15 @@ const recessWall = {
       from: z.number(),
       to: z.number(),
       runOut: z.literal(true).exactOptional(),
+      corner: z.object({ room: z.number(), short: z.number() }).exactOptional(),
     } satisfies Record<keyof AheadWall, z.ZodType>)
     .exactOptional(),
   ramp: z
-    .object({ along: z.number(), turn: z.number() } satisfies Record<keyof RampPlace, z.ZodType>)
+    .object({
+      along: z.number(),
+      turn: z.number(),
+      room: z.number().exactOptional(),
+    } satisfies Record<keyof RampPlace, z.ZodType>)
     .exactOptional(),
 } satisfies Record<keyof RecessWall, z.ZodType>
 const RecessWallSchema = z.object(recessWall)
@@ -191,6 +196,23 @@ const ChamferRecessSchema = z.object({
   mitre: z.array(RecessWallSchema).readonly().exactOptional(),
   room: z.number().exactOptional(),
   bore: z.number().exactOptional(),
+  slope: z
+    .array(
+      z.object({
+        at: Vec2Schema,
+        into: Vec2Schema,
+        edge: z.number(),
+        up: z.number(),
+        room: z.number(),
+        from: z.number(),
+        to: z.number(),
+        face: z.number(),
+        rise: z.number(),
+        steep: z.number(),
+      } satisfies Record<keyof FilletRay, z.ZodType>),
+    )
+    .readonly()
+    .exactOptional(),
 } satisfies Record<keyof ChamferRecess, z.ZodType>)
 
 export const ChamferGeometrySchema = z.object({

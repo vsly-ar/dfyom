@@ -110,6 +110,44 @@ export function intoWalls(tp: Toolpath, tool: ToolpathTool, walls: readonly Wall
   return worst
 }
 
+/**
+ * How the surface the moves leave lies over the points `part` of the designed part (DF714): the
+ * deepest cut below one and the most left over one (mm; Infinity: the tool never came there).
+ */
+export function surfaceOver(
+  tp: Toolpath,
+  tool: ToolpathTool,
+  part: readonly Point[],
+): { below: number; left: number } {
+  const { radius, surface } = toolProfile(tool)
+  const cell = (v: number) => Math.floor(v / radius)
+  const near = new Map<string, Point[]>()
+  walk(
+    tp,
+    1,
+    (p) => {
+      const key = `${cell(p[0])},${cell(p[1])}`
+      const list = near.get(key)
+      if (list === undefined) near.set(key, [p])
+      else list.push(p)
+    },
+    true,
+  )
+  let [below, left] = [-Infinity, -Infinity]
+  for (const [x, y, z] of part) {
+    let low = Infinity
+    for (const i of [-1, 0, 1])
+      for (const j of [-1, 0, 1])
+        for (const p of near.get(`${cell(x) + i},${cell(y) + j}`) ?? []) {
+          const d = Math.hypot(p[0] - x, p[1] - y)
+          if (d < radius - 1e-9) low = Math.min(low, p[2] + surface(d))
+        }
+    below = Math.max(below, z - low)
+    left = Math.max(left, low - z)
+  }
+  return { below, left }
+}
+
 export type Run = (name: string, args: object) => Promise<unknown>
 
 export const vbit = (diameter: string, extra: object = {}) => ({
@@ -128,6 +166,14 @@ export const rounding = {
   tipDiameter: '4',
   fluteLength: '10',
 }
+/** A corner rounding end mill of DC `diameter`, its round `radius` over a pilot of Ø `tip`. */
+export const roundingMill = (diameter: number, radius: number, tip: number) => ({
+  ...rounding,
+  name: `Round-over R${radius} Ø${diameter}`,
+  diameter: String(diameter),
+  cornerRadius: String(radius),
+  tipDiameter: String(tip),
+})
 export const ball = (diameter: string) => ({
   name: `Ball ${diameter}`,
   type: 'ballEndMill',
