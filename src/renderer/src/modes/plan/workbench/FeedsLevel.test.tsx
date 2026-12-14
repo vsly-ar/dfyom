@@ -66,6 +66,70 @@ async function renderFeeds(o: { adaptive?: boolean } = {}) {
   return { ...r, s, planId, bridge, shell, feeds, pocket }
 }
 
+/** A 40 × 30 pocket with the Flat 6's preset and real toolpaths; its Feeds tab. */
+async function renderPocket(o: { generated: boolean }) {
+  const fs = (
+    globalThis as unknown as {
+      process: { getBuiltinModule(id: 'node:fs'): { readFileSync(p: string): Uint8Array } }
+    }
+  ).process.getBuiltinModule('node:fs')
+  const region2d = loadRegion2dSync(
+    fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
+  ).expect('the vendored 2D module loads')
+  const s = await planSetup({
+    part: false,
+    services: {
+      region2d,
+      toolpaths: createToolpathCache(),
+      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
+    },
+  })
+  await s.run('design.pocket.add', {
+    partId: s.partId,
+    shape: {
+      kind: 'rectangle',
+      center: ['40', '30'],
+      length: '40',
+      width: '30',
+      cornerRadius: '4',
+    },
+    depth: '2',
+    floorRadius: '0',
+  })
+  await s.run('project.apply', {})
+  const planId = await s.create({ machineLibraryItemId: s.machineId })
+  const op = s.plan(planId).setups[0]!.operations[0]!
+  await s.run('plan.tool.assign', {
+    planId,
+    planOperationId: op.id,
+    toolLibraryItemId: s.tools.flat6,
+  })
+  const generate = async () => {
+    const { jobId } = expectOk(await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()))
+      .value as { jobId: string }
+    expectOk(await s.d.job(jobId).unwrap().result)
+  }
+  if (o.generated) await generate()
+  const bridge = createFakeBridge()
+  bridge.bind(s.d)
+  const shell = createShell(bridge)
+  shell.ui.getState().setMode('plan')
+  const r = renderUi(
+    <ShellProvider shell={shell}>
+      <App />
+    </ShellProvider>,
+  )
+  const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
+  const rows = () =>
+    within(nav())
+      .getByRole('list', { name: 'Plan operations in machining order' })
+      .querySelectorAll(':scope > li > button')
+  await waitFor(() => expect(rows().length).toBeGreaterThan(0))
+  await r.user.click([...rows()].find((b) => (b.textContent ?? '').startsWith('Pocket 1'))!)
+  const feeds = await openDockTab('Feeds')
+  return { ...r, s, planId, op, generate, feeds }
+}
+
 describe('Feeds level in the Plan dock (PW11)', () => {
   it('shows the machine’s level, sets the cutting pass’s own, the gauge, chart and Why', async () => {
     const t = await renderFeeds()
@@ -228,67 +292,33 @@ describe('Feeds level in the Plan dock (PW11)', () => {
     expect(speed).toHaveAccessibleDescription(/preset|calculator|default|Entered/i)
   })
 
-  it('DF357: after switching the clearing strategy the Time line shows the other one’s time', async () => {
-    const fs = (
-      globalThis as unknown as {
-        process: { getBuiltinModule(id: 'node:fs'): { readFileSync(p: string): Uint8Array } }
-      }
-    ).process.getBuiltinModule('node:fs')
-    const region2d = loadRegion2dSync(
-      fs.readFileSync('vendor/cavalier-contours/cavalier_contours.wasm'),
-    ).expect('the vendored 2D module loads')
-    const s = await planSetup({
-      part: false,
-      services: {
-        region2d,
-        toolpaths: createToolpathCache(),
-        workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
-      },
+  it('DF403: the line shows the rule’s limit, and the factors of a current toolpath only', async () => {
+    const { s, planId, op, generate, feeds } = await renderPocket({ generated: false })
+    const line = () => within(feeds).getByTestId('feed-by-engagement')
+    await waitFor(() => expect(line()).toHaveTextContent('Feed by engagement up to × 1.5'))
+    await act(async () => {
+      await generate()
     })
-    await s.run('design.pocket.add', {
-      partId: s.partId,
-      shape: {
-        kind: 'rectangle',
-        center: ['40', '30'],
-        length: '40',
-        width: '30',
-        cornerRadius: '4',
-      },
-      depth: '2',
-      floorRadius: '0',
-    })
-    await s.run('project.apply', {})
-    const planId = await s.create({ machineLibraryItemId: s.machineId })
-    const op = s.plan(planId).setups[0]!.operations[0]!
-    await s.run('plan.tool.assign', {
-      planId,
-      planOperationId: op.id,
-      toolLibraryItemId: s.tools.flat6,
-    })
-    const generate = async () => {
-      const { jobId } = expectOk(
-        await s.d.dispatch('plan.toolpath.generate', { planId }, uiSource()),
-      ).value as { jobId: string }
-      expectOk(await s.d.job(jobId).unwrap().result)
-    }
-    await generate()
-    const bridge = createFakeBridge()
-    bridge.bind(s.d)
-    const shell = createShell(bridge)
-    shell.ui.getState().setMode('plan')
-    const r = renderUi(
-      <ShellProvider shell={shell}>
-        <App />
-      </ShellProvider>,
+    // slower in the corners, faster on the lighter laps
+    await waitFor(() =>
+      expect(line()).toHaveTextContent(
+        /^Feed by engagement × 0\.\d+–1(\.\d+)? · (< )?\d+ % raised/,
+      ),
     )
-    const nav = () => screen.getByRole('navigation', { name: 'Navigator' })
-    const rows = () =>
-      within(nav())
-        .getByRole('list', { name: 'Plan operations in machining order' })
-        .querySelectorAll(':scope > li > button')
-    await waitFor(() => expect(rows().length).toBeGreaterThan(0))
-    await r.user.click([...rows()].find((b) => (b.textContent ?? '').startsWith('Pocket 1'))!)
-    const feeds = await openDockTab('Feeds')
+    await expectNoAxeViolations()
+    // outdated by a change: no number of the old toolpath
+    await act(async () => {
+      await s.run('plan.operation.update', {
+        planId,
+        planOperationId: op.id,
+        passes: [{ id: `${op.id}.clear`, feeds: { overrides: { stepover: '2' } } }],
+      })
+    })
+    await waitFor(() => expect(line()).toHaveTextContent('Feed by engagement up to × 1.5'))
+  })
+
+  it('DF357: after switching the clearing strategy the Time line shows the other one’s time', async () => {
+    const { s, planId, op, generate, feeds } = await renderPocket({ generated: true })
     const time = () => feeds.querySelector('[data-level-time]')!
     await waitFor(() => expect(time()).toHaveTextContent(/^Time ≈ \S/))
     const offset = /≈ (.+)$/.exec(time().textContent ?? '')![1]!

@@ -202,6 +202,10 @@ test('PW11: the Feeds tab’s level changes the cut; gauge, time, the levels cha
   await expect(level.locator('[data-field-tag="Machine"]')).toBeVisible()
   await expect(feeds.getByRole('meter', { name: 'Load' })).toBeVisible()
   await expect(feeds.locator('[data-level-time]')).toContainText('≈')
+  // DF403: the factors the generated toolpath uses, on one line
+  const engagement = feeds.getByTestId('feed-by-engagement')
+  await expect(engagement).toContainText(/× 0\.\d+–1(?!\d)/)
+  expect((await engagement.boundingBox())!.height).toBeLessThan(40)
   const stepdown = feeds.getByLabel('Stepdown', { exact: true }).first()
   const stepover = feeds.getByLabel('Stepover', { exact: true }).first()
   const num = async (l: Locator) => parseFloat((await l.inputValue()).replace(',', '.'))
@@ -217,6 +221,7 @@ test('PW11: the Feeds tab’s level changes the cut; gauge, time, the levels cha
   expect(await num(stepover)).toBeCloseTo(before.so * 0.75, 1)
   // the outdated toolpath was cut at Normal: the time is estimated for Conservative (longer)
   await expect(time).not.toHaveText(before.time)
+  await expect(engagement).toContainText('up to × 1.5')
 
   // the level's (i): the chart of the four levels
   await feeds.getByRole('button', { name: 'About levels' }).click()

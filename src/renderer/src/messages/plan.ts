@@ -1341,9 +1341,16 @@ export const planMessages = {
       /** DF165: feed by engagement on an offset facing, pocket or profile. */
       byEngagement: 'Feed by engagement',
       byEngagementValue: (k: number) => `up to × ${k}`,
+      /** DF403: the generated toolpath's factors and the share of its cut length fed faster. */
+      byEngagementRange: (min: number, max: number, raised: number) => {
+        const k = (v: number) => String(Math.round(v * 100) / 100)
+        const range = k(min) === k(max) ? `× ${k(max)}` : `× ${k(min)}–${k(max)}`
+        if (!(raised > 0)) return range
+        return `${range} · ${raised < 0.01 ? '< 1' : Math.round(raised * 100)} % raised`
+      },
       byEngagementAbout: 'feed by engagement',
       byEngagementHint:
-        'Each stretch feeds by how much of the tool is in the material: lighter cuts faster at the same chip, up to the factor shown and the machine’s limit; heavier finishing corners slower. A full-width slot keeps its feed.',
+        'Each stretch feeds by how much of the tool is in the material: lighter cuts faster at the same chip, up to the factor shown and the machine’s limit; heavier finishing corners slower. A full-width slot keeps its feed. Once generated: the factors the toolpath uses, slowed inside corners included, and the share of its cut length fed faster.',
       /** SM-13: the time air-cut trimming saved on the operation. */
       airTrimmed: 'Air trimmed',
       airTrimmedAbout: 'air trimmed',

@@ -7,7 +7,7 @@
 // sketch and the chip thinning chart (explain/AdaptiveViews).
 // Doc: docs/plans/proposal-plan-workbench.md#implementation-pw11, #levels,
 // docs/plans/proposal-adaptive-clearing.md#load-slider-acq1
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { FEEDS_LEVELS, type FeedsLevel } from '../../../../core/library/machine.dto'
 import {
   LEVEL_LOAD,
@@ -18,6 +18,7 @@ import {
 } from '../../../../core/feeds-speeds/levels'
 import { levelSeconds } from '../../../../core/plan/feeds'
 import { FEED_RAISE_MAX } from '../../../../core/toolpath/engagement-feed'
+import { feedRange, type FeedRange } from '../../../../core/toolpath/feed-range'
 import { passSeconds } from '../../../../core/plan/passes/sections'
 import type { Toolpath } from '../../../../core/toolpath/model'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -153,6 +154,15 @@ export function FeedsLevel({
   }
   // the thumb while dragging (committed on release or key press)
   const [dragged, setDragged] = useState<number | undefined>(undefined)
+  // DF403: the factors of the current toolpath; none of an outdated or missing one
+  const rated = view.feeds.feedRate?.value
+  const range = useMemo(
+    () =>
+      byEngagement && toolpath != null && !outdated && passType !== undefined && rated !== undefined
+        ? feedRange(toolpath, passType, rated)
+        : undefined,
+    [byEngagement, toolpath, outdated, passType, rated],
+  )
   const level = view.level
   const clearing = clearingOf(view)
   if (toolpath != null && level != null && !outdated)
@@ -276,7 +286,7 @@ export function FeedsLevel({
       ) : null}
       {byEngagement ? (
         <InfoSlot value={host.el}>
-          <ByEngagement />
+          <ByEngagement range={range} />
         </InfoSlot>
       ) : null}
       {toolpath?.trimmed !== undefined && !outdated ? (
@@ -359,13 +369,18 @@ function OptimalLoad({
   )
 }
 
-/** DF165: "Feed by engagement · up to × 1.5", its (i) the rule in one line. */
-function ByEngagement(): React.JSX.Element {
+/**
+ * DF165: "Feed by engagement", its (i) the rule; DF403: the factors the current toolpath uses and
+ * the share of its cut fed faster ("× 0.6–1.5 · 18 % raised"), else the rule's "up to × 1.5".
+ */
+function ByEngagement({ range }: { range: FeedRange | undefined }): React.JSX.Element {
   return (
     <div className={styles['levelLine']} data-testid="feed-by-engagement">
       <span className={styles['levelTime']}>
         <span className={styles['muted']}>{l.byEngagement}</span>{' '}
-        {l.byEngagementValue(FEED_RAISE_MAX)}
+        {range === undefined
+          ? l.byEngagementValue(FEED_RAISE_MAX)
+          : l.byEngagementRange(range.min, range.max, range.raised)}
       </span>
       <Info
         label={m.about(l.byEngagementAbout)}
