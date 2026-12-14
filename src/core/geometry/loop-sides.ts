@@ -23,6 +23,8 @@ export type SideEndKind = 'convex' | 'concave' | 'tangent'
 export interface SideEnd {
   readonly v: Vec2
   readonly kind: SideEndKind
+  /** How far the edge turns at `v` (rad). */
+  readonly turn: number
   /** Unit tangent of the chosen element at `v`, pointing out of the chosen side. */
   readonly out: Vec2
   /** Unit normal of the chosen element at `v`, into the air. */
@@ -75,6 +77,7 @@ export function loopSideEnds(op: Pick<LoopChamferGeometry, 'edge'>, local = fals
       out.push({
         v: els[i]!.b,
         kind,
+        turn: Math.abs(turn),
         out: flags[i] ? te : [-tf[0], -tf[1]],
         air: [-t[1], t[0]],
         next: flags[i] ? { loop: k, element: j, step: 1 } : { loop: k, element: i, step: -1 },

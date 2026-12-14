@@ -602,6 +602,36 @@ describe('drapePasses (DF668)', () => {
     expect(moves.at(-1)).toEqual({ kind: 'rapid', to: [0, 10, 5], role: 'retract' })
   })
 
+  it('DF714: stays above the least height, between two points too; rapids stay', () => {
+    // a ridge across the way, 0.5 mm wide at its foot: no point of the 0.5 mm steps lies on it
+    const least = ([, y]: readonly [number, number]) => -1 + Math.max(0, 1 - 4 * Math.abs(y - 5.25))
+    const passes = drapePasses(
+      [
+        {
+          kind: 'finish',
+          moves: [
+            { kind: 'rapid', to: [0, 0, 5], role: 'approach' },
+            { kind: 'line', to: [0, 0, -2], feed: 100, role: 'plunge' },
+            { kind: 'line', to: [0, 10, -2], feed: 300, role: 'cut' },
+          ],
+        },
+      ],
+      undefined,
+      0,
+      least,
+    )
+    const pts = passes[0]!.moves.flatMap((m) => ('to' in m ? [m.to] : []))
+    expect(pts[0]).toEqual([0, 0, 5])
+    expect(pts[1]![2]).toBe(-1)
+    expect(Math.max(...pts.slice(1).map((p) => p[2]))).toBeCloseTo(0, 1)
+    for (let i = 2; i < pts.length; i++)
+      for (let t = 0; t <= 1; t += 0.1) {
+        const [a, b] = [pts[i - 1]!, pts[i]!]
+        const at = (k: 0 | 1 | 2) => a[k] + (b[k] - a[k]) * t
+        expect(at(2)).toBeGreaterThan(least([0, at(1)]) - 0.02)
+      }
+  })
+
   it('an arc becomes chords on the arc, each draped', () => {
     const passes = drapePasses(
       [

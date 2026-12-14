@@ -76,10 +76,10 @@ const RAMP_FAR = 40
 /** No tool's axis runs further than this from the edge (mm). */
 const AXIS_FAR = 50
 
-type ChamferGeometry = Extract<OperationGeometry, { kind: 'chamfer' }>
+export type ChamferGeometry = Extract<OperationGeometry, { kind: 'chamfer' }>
 
 /** An earlier cut: the air it leaves down to `floor` (the chamfer's frame; −∞: through). */
-interface Air {
+export interface Air {
   readonly id: string
   readonly region: Region
   readonly elements: readonly Boxed[]
@@ -92,18 +92,21 @@ interface Air {
 }
 
 /** A place where an open run ends: the edge's last point, the way on and the way into the air. */
-interface RunEnd {
+export interface RunEnd {
   readonly v: Vec2
   readonly out: Vec2
   readonly air: Vec2
   readonly runOut?: true
   readonly ramp?: RampPlace
+  readonly corner?: AheadWall['corner']
 }
 
 /** A piece of the edge, `ramp` along a ramp past a rounded corner (absent: the edge itself). */
-interface EdgePart {
+export interface EdgePart {
   readonly e: Element
   readonly ramp?: RampPlace
+  /** `e` runs against its loop's own direction (a ramp back along it). */
+  readonly back?: true
 }
 
 /** What of the edge lies at one height. */
@@ -378,7 +381,11 @@ const meets = (e: Element, v: Vec2): boolean =>
 /** A wall ahead of `end`; its clearance is its distance from the edge's last point. */
 const aheadWall = (w: AheadWall, end: RunEnd): RecessWall => ({
   clearance: Math.hypot(w.along, Math.max(0, w.from, -w.to)),
-  ahead: { ...w, ...(end.runOut === true ? { runOut: true } : {}) },
+  ahead: {
+    ...w,
+    ...(end.runOut === true ? { runOut: true } : {}),
+    ...(end.corner === undefined ? {} : { corner: end.corner }),
+  },
 })
 
 /** The parts of the wall `x` ahead of `end`, each as the box around it in the run's own axes. */
@@ -449,13 +456,17 @@ function inStock(e: Element, z: number, frame: Placement, stock: StockSize): boo
 }
 
 /** The top of the material around and the earlier cuts of the chamfer's own face or plane. */
-interface Cuts {
+export interface Cuts {
   readonly top: number
   readonly airs: readonly Air[]
 }
 
 /** `face`: the whole face, on a stock side. */
-function airsOf(op: ChamferGeometry, built: readonly OperationGeometry[], face?: Shape): Cuts {
+export function airsOf(
+  op: ChamferGeometry,
+  built: readonly OperationGeometry[],
+  face?: Shape,
+): Cuts {
   const airs: Air[] = []
   // on a plane that is not faced the stock above it has no known top
   let top = op.plane === undefined ? 0 : Infinity
@@ -549,7 +560,7 @@ function edgeElements(op: Exclude<ChamferGeometry, WallChamferGeometry>): Elemen
  * single sides, the ramps past their rounded corners and their ends (`loopSideEnds`). A stock
  * side's run ends off the stock, where nothing stands.
  */
-function edgeOfRun(op: ChamferGeometry): {
+export function edgeOfRun(op: ChamferGeometry): {
   readonly parts: readonly EdgePart[]
   readonly ends: readonly RunEnd[]
 } {
@@ -573,10 +584,25 @@ function edgeOfRun(op: ChamferGeometry): {
   const parts: EdgePart[] = edgeElements(op).map((e) => ({ e }))
   const ends: RunEnd[] = []
   if (isLoopChamfer(op) && op.edge.sides !== undefined)
-    for (const { v, kind, out, air, next } of loopSideEnds(op)) {
-      ends.push({ v, out, air, ...(kind === 'convex' ? { runOut: true as const } : {}) })
-      if (kind !== 'tangent') continue
+    for (const { v, kind, turn, out, air, next } of loopSideEnds(op)) {
       const { loop, elements: flags } = loopChamferEdgeLoops(op)[next.loop]!
+      const e = loop.elements[next.element]!
+      // an inside corner, sharp or round: a tool wider than it stops short of it
+      const round = kind === 'tangent' && e.kind === 'arc' && e.ccw ? arcRadius(e) : undefined
+      const corner =
+        kind === 'concave'
+          ? { room: 0, short: Math.tan(turn / 2) }
+          : round === undefined
+            ? undefined
+            : { room: round, short: Math.tan(Math.min(Math.PI, elementLength(e) / round) / 2) }
+      ends.push({
+        v,
+        out,
+        air,
+        ...(kind === 'convex' ? { runOut: true as const } : {}),
+        ...(corner === undefined ? {} : { corner }),
+      })
+      if (kind !== 'tangent') continue
       const ramp = rampAlong(loop.elements, flags!, next)
       parts.push(...ramp.parts)
       ends.push(...ramp.ends)
@@ -599,7 +625,7 @@ function rampAlong(
   for (let i = next.element; !chosen[i] && sides.length < n; i = (i + next.step + n) % n)
     sides.push(elements[i]!)
   let left = Math.min(RAMP_FAR, sides.reduce((sum, e) => sum + elementLength(e), 0) / 2)
-  let up: RampPlace = { along: 0, turn: 0 }
+  let gone = { along: 0, turn: 0 }
   const parts: EdgePart[] = []
   const ends: RunEnd[] = []
   for (const e of sides) {
@@ -607,7 +633,8 @@ function rampAlong(
     // the air is on a loop's left: an arc about a centre there turns towards it
     const bend = e.kind === 'arc' ? (e.ccw ? 1 : -1) / arcRadius(e) : 0
     for (let s = 0; s < whole - PROBE && left > PROBE;) {
-      const d = Math.min(Math.max(RAMP_STEP, up.along * RAMP_SHARE), whole - s, left)
+      const up: RampPlace = bend > 0 ? { ...gone, room: 1 / bend } : gone
+      const d = Math.min(Math.max(RAMP_STEP, gone.along * RAMP_SHARE), whole - s, left)
       const at = (x: number) => elementPointAt(e, next.step > 0 ? x / whole : 1 - x / whole)
       const { point, tangent: t } = at(s + d)
       const from = at(s).point
@@ -617,6 +644,7 @@ function rampAlong(
             ? line(from, point)
             : arc(from, point, e.centre, e.ccw === next.step > 0),
         ramp: up,
+        ...(next.step < 0 ? { back: true as const } : {}),
       })
       ends.push({
         v: point,
@@ -624,7 +652,7 @@ function rampAlong(
         air: [-t[1], t[0]],
         ramp: up,
       })
-      up = { along: up.along + d, turn: up.turn + d * bend }
+      gone = { along: gone.along + d, turn: gone.turn + d * bend }
       left -= d
       s += d
     }
@@ -865,13 +893,18 @@ function nearestWalls(walls: readonly RecessWall[]): RecessWall[] {
         o.across === w.across &&
         (o.ramp === undefined ||
           (w.ramp !== undefined &&
+            (o.ramp.room ?? Infinity) >= (w.ramp.room ?? Infinity) &&
             [0, AXIS_FAR].every((d) => upAt(o.ramp!, d) <= upAt(w.ramp!, d) + SAME))) &&
         (o.ahead === undefined || w.ahead === undefined
           ? o.ahead === w.ahead && o.clearance <= w.clearance + SAME
           : o.ahead.along <= w.ahead.along + SAME &&
             o.ahead.from <= w.ahead.from + SAME &&
             o.ahead.to >= w.ahead.to - SAME &&
-            (o.ahead.runOut === true || w.ahead.runOut !== true)) &&
+            (o.ahead.runOut === true || w.ahead.runOut !== true) &&
+            (o.ahead.corner === undefined ||
+              (w.ahead.corner !== undefined &&
+                o.ahead.corner.room >= w.ahead.corner.room &&
+                o.ahead.corner.short <= w.ahead.corner.short))) &&
         top(o) >= top(w) - SAME &&
         (w.fillet === undefined ||
           (o.fillet !== undefined &&
@@ -883,18 +916,25 @@ function nearestWalls(walls: readonly RecessWall[]): RecessWall[] {
   return out
 }
 
-/** The walls as a chamfer's `recess`, with its edge's `room` and `bore`; undefined without any. */
+/**
+ * The walls as a chamfer's `recess`, with its edge's `room` and `bore`, and DF714 the sloped face a
+ * fillet's edge lies on; undefined without any of them.
+ */
 export function recessOf(
   walls: ChamferWalls,
   hole: Pick<ChamferRecess, 'room' | 'bore'>,
+  slope?: ChamferRecess['slope'],
 ): ChamferRecess | undefined {
   // a corner lift's mitres lie nearer the walls than the edge does
-  const [nearest, ...more] = walls.edge
+  const [first, ...more] = walls.edge
+  // a slope without a wall: one no tool reaches
+  const nearest = first ?? (slope === undefined ? undefined : { clearance: FAR, height: 0 })
   if (nearest === undefined) return undefined
   return {
     ...nearest,
     ...(more.length === 0 ? {} : { more }),
     ...(walls.mitre.length === 0 ? {} : { mitre: walls.mitre }),
     ...hole,
+    ...(slope === undefined ? {} : { slope }),
   }
 }

@@ -71,6 +71,7 @@ import { chamferHole } from './chamfer-recess'
 import { chamferTipLimit } from './chamfer-tip-limit'
 import type { ChamferRecess } from '../geometry/chamfer-recess'
 import { chamferWalls, recessOf } from '../geometry/chamfer-walls'
+import { filletRays } from '../geometry/fillet-rays'
 import { placeShape } from './placement'
 import { inlineGeometry } from './line-inline'
 import {
@@ -1099,7 +1100,11 @@ export function chamferRecess(
 ): ChamferRecess | undefined {
   // a stepped chamfer's end mill stays within its chamfer
   if (g.kind !== 'chamfer' || op.kind !== 'chamfer' || op.stepdown.isSome()) return undefined
-  return recessOf(chamferWalls(g, built, stock, cut), chamferHole(op, ops))
+  return recessOf(
+    chamferWalls(g, built, stock, cut),
+    chamferHole(op, ops),
+    filletRays(g, built, stock),
+  )
 }
 
 function bug(op: Operation, message: string): AppResult<never> {

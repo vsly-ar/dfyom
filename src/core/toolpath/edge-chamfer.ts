@@ -61,9 +61,6 @@ import type {
 import {
   bevelLevels,
   contourHit,
-  FILLET_SCALLOP,
-  filletBallStands,
-  filletHit,
   levelDepths,
   recessDrop,
   recessShift,
@@ -72,6 +69,13 @@ import {
   type RecessedBevel,
 } from '../geometry/chamfer-recess'
 import { EdgeTopIndex, type EdgeTop } from '../geometry/edge-top'
+import {
+  FILLET_SCALLOP,
+  filletBallStands,
+  filletHit,
+  filletLift,
+  type FilletTool,
+} from '../geometry/fillet-tool'
 import {
   flat,
   MoveBuilder,
@@ -525,11 +529,15 @@ export function generateEdgeChamfer(
     tipDiameter: ball ? 0 : tip,
     ...(tool.angle === undefined ? {} : { angle: tool.angle }),
   }
+  const filletTool: FilletTool = {
+    ...cone,
+    shape: ball ? 'ball' : rough !== undefined ? 'flat' : 'rounding',
+  }
   const hit =
     rough !== undefined
       ? undefined
       : fillet !== undefined
-        ? filletHit(op.recess, fillet, { ...cone, ball }, st.scallop)
+        ? filletHit(op.recess, fillet, filletTool, st.scallop)
         : recessShift(op, cone) === undefined
           ? contourHit(op, cone)
           : undefined
@@ -764,7 +772,17 @@ export function generateEdgeChamfer(
   // DF668: an edge that is not level: every fed move follows the edge's height beside it
   const top = op.edge.top
   const passes = b.build()
-  return Ok(toolpath(input, top === undefined ? passes : drapePasses(passes, top, op.onZ)))
+  // DF714: a fillet on a sloped face: the tool lifted off everything but what the round takes
+  const slope = fillet === undefined ? undefined : op.recess?.slope
+  const lift =
+    slope === undefined ? undefined : filletLift(slope, fillet!, filletTool, rough?.leave ?? 0)
+  const least = lift === undefined ? undefined : (p: Vec2) => lift(p)?.z
+  return Ok(
+    toolpath(
+      input,
+      top === undefined && least === undefined ? passes : drapePasses(passes, top, op.onZ, least),
+    ),
+  )
 }
 
 /** Longest fed move of a draped pass (mm): the edge's height is read this often along it. */
@@ -774,11 +792,18 @@ export const DRAPE_STEP = 0.5
  * DF668: the passes of a bevel built at its edge's highest point (`onZ`) moved down to the edge's
  * height beside each point: every fed move (plunge, cut, lead-in, lift) split into moves of at most
  * `DRAPE_STEP` (an arc into chords within 0.005 mm), each end lowered by height − `onZ`. Rapids stay
- * (they run above `onZ`).
+ * (they run above `onZ`). `least` (DF714): the lowest the tip may stand at a place. An edge without a
+ * `top` is level at `onZ`.
  */
-export function drapePasses(passes: readonly Pass[], top: EdgeTop, onZ: number): Pass[] {
-  const index = new EdgeTopIndex(top)
-  const dz = (x: number, y: number) => (index.at([x, y]) ?? onZ) - onZ
+export function drapePasses(
+  passes: readonly Pass[],
+  top: EdgeTop | undefined,
+  onZ: number,
+  least?: (p: Vec2) => number | undefined,
+): Pass[] {
+  const index = top === undefined ? undefined : new EdgeTopIndex(top)
+  const heightOf = (x: number, y: number, z: number) =>
+    Math.max(z + ((index?.at([x, y]) ?? onZ) - onZ), least?.([x, y]) ?? -Infinity)
   let at: Vec3 = [0, 0, 0]
   return passes.map((pass) => {
     const moves: Move[] = []
@@ -826,18 +851,54 @@ export function drapePasses(passes: readonly Pass[], top: EdgeTop, onZ: number):
           )
         }
       }
-      for (const p of pts)
+      const add = (to: Vec3) =>
         moves.push({
           kind: 'line',
-          to: [p[0], p[1], p[2] + dz(p[0], p[1])],
+          to,
           feed: m.feed,
           role: m.role,
           ...(m.engagement === undefined ? {} : { engagement: m.engagement }),
         })
+      let last = from
+      let low: Vec3 = [from[0], from[1], heightOf(...from)]
+      for (const p of pts) {
+        const to: Vec3 = [p[0], p[1], heightOf(...p)]
+        // DF714: between two points the tip stands no lower than it may either
+        if (least !== undefined) climb(last, p, low, to, heightOf, add)
+        add(to)
+        last = p
+        low = to
+      }
       at = m.to
     }
     return { ...pass, moves }
   })
+}
+
+/** DF714: how far below its least height the tip may pass between two points (mm), and the splits. */
+const LIFT_SAG = 0.005
+const LIFT_SPLITS = 5
+
+/**
+ * The points a lifted move from `a` to `b` (draped: `low`, `to`) needs between its ends, so that it
+ * stays at `heightOf` within `LIFT_SAG` where that is higher than the straight way.
+ */
+function climb(
+  a: Vec3,
+  b: Vec3,
+  low: Vec3,
+  to: Vec3,
+  heightOf: (x: number, y: number, z: number) => number,
+  add: (p: Vec3) => void,
+  splits = LIFT_SPLITS,
+): void {
+  if (splits === 0 || Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3) return
+  const mid: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]
+  const at: Vec3 = [mid[0], mid[1], heightOf(...mid)]
+  if (at[2] <= (low[2] + to[2]) / 2 + LIFT_SAG) return
+  climb(a, mid, low, at, heightOf, add, splits - 1)
+  add(at)
+  climb(mid, b, at, to, heightOf, add, splits - 1)
 }
 
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1])
