@@ -47,6 +47,10 @@ The cells fill the [[face-target|face]] the pattern is on, or a closed **boundar
 
 A **through** pattern cuts every cell through the stock and clears it with the pocket, so no loose piece is left to fly out. How far the tool goes below the stock bottom (the breakthrough) is set in Plan. Otherwise the **depth** is the cells' depth below the face, 1–3 mm for a decorative one.
 
+## Corner relief
+
+**Relief** gives every sharp inside corner of every cell a [[corner-relief|dogbone or T-bone]], so square-cornered parts fit.
+
 ## Chamfer
 
 A pattern can add an edge [[chamfer]] round every cell (round every island when inverted), cut with a [[v-angle|V-bit]] after the pocket. Through cells can have their bottom edges chamfered too, cut from a flipped setup. A 0.5–1 mm chamfer at 90° softens the edges of a grille.

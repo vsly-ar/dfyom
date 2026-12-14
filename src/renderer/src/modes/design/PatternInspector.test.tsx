@@ -122,6 +122,23 @@ describe('pattern inspector layout (DF110 S4)', () => {
     await expectNoAxeViolations()
   })
 
+  it('Corners: reliefs for every cell, None unless chosen; no picking', async () => {
+    const { user, pattern } = await renderPattern()
+    await user.click(within(insp()).getByRole('button', { name: /^Corners/ }))
+    await user.click(within(insp()).getByRole('combobox', { name: 'Relief' }))
+    await user.click(await screen.findByRole('option', { name: 'T-bone' }))
+    await waitFor(() => expect(pattern()['reliefs']).toMatchObject({ kind: 'tbone' }))
+    await user.click(await within(insp()).findByRole('radio', { name: 'Shorter' }))
+    await waitFor(() => expect(pattern()['reliefs']).toMatchObject({ tboneWall: 'shorter' }))
+    expect(within(insp()).getByLabelText('Clearance', { selector: 'input' })).toBeVisible()
+    expect(within(insp()).queryByRole('radio', { name: 'Pick' })).toBeNull()
+    expect(untippedFeature(insp()).missing).toEqual([])
+    // the library has no tool here: the finding shows at Relief
+    const field = insp().querySelector<HTMLElement>('[data-feature-field="reliefs"]')!
+    expect(await within(field).findAllByText(/No tool is chosen yet/)).not.toHaveLength(0)
+    await expectNoAxeViolations()
+  })
+
   it('H3: Radial shows Count and Radius in place of the spacing; the first gets 8 cells', async () => {
     const { user, pattern } = await renderPattern()
     const lattice = within(insp()).getByRole('combobox', { name: 'Lattice' })

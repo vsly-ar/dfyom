@@ -75,6 +75,7 @@ A help tip is structured data (`HelpTip`, `src/renderer/src/ui/info/help-tip.ts`
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
 | `what`    | one compact sentence: what it does in DFYOM; never starts with the label's words                                                    | first paragraph                   |
 | `why`     | optional short clause: what changes when it changes                                                                                 | same paragraph, after `what`      |
+| `drawing` | optional small line drawing with captions, only where a picture says it shorter (a dogbone beside a T-bone; `TipDrawing.tsx`)       | under the text                    |
 | `typical` | usual values with units from hobby machines (a 3020-class and a Shapeoko-class router): "1500–3000 mm/min (3020) · 5000 (Shapeoko)" | muted line "Typical"              |
 | `unset`   | what empty means, with the value it takes ("1 mm, GRBL's default"); replaces every "Optional: …"                                    | muted line "Unset"                |
 | `grbl`    | the GRBL setting numbers it mirrors                                                                                                 | muted line "GRBL" with `$N` chips |

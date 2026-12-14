@@ -7,6 +7,7 @@
  * other or another wall.
  */
 import { Ok, type AppResult } from '../../shared/result'
+import { BoxGrid, growBox } from './2d/box-grid'
 import { quarterPoints, tBoneCentre } from './2d/circle'
 import { intersect } from './2d/crossings'
 import { closestOnChains, elementPointAt } from './2d/measure'
@@ -14,7 +15,6 @@ import {
   arc,
   arcRadius,
   arcSweep,
-  boundsOverlap,
   chainBounds,
   elementLength,
   line,
@@ -65,6 +65,8 @@ export interface SharpCorner {
   readonly angle: number
   /** The length of the wall that arrives (`a`) and of the one that leaves (`b`). */
   readonly walls: readonly [number, number]
+  /** The walls' unit directions at the corner: arriving along `a`, leaving along `b`. */
+  readonly along: readonly [Vec2, Vec2]
 }
 
 /** One corner's relief: the cutter's path from the corner's rounding into it. */
@@ -129,9 +131,7 @@ interface CornerAt extends SharpCorner {
   readonly loop: number
   /** The leaving wall's index in its loop. */
   readonly element: number
-  /** Unit directions: arriving along `a`, leaving along `b`, and the bisector into the air. */
-  readonly tin: Vec2
-  readonly tout: Vec2
+  /** The bisector into the air (unit). */
   readonly bisector: Vec2
 }
 
@@ -163,8 +163,7 @@ function cornersOf(loops: readonly Loop[], sense: ReliefSense): CornerAt[] {
         walls: [elementLength(a), elementLength(b)],
         loop,
         element,
-        tin,
-        tout,
+        along: [tin, tout],
         bisector: [d[0] / len, d[1] / len],
       })
     })
@@ -258,8 +257,8 @@ function reliefOf(
     wall === undefined
       ? add(c.at, c.bisector, r)
       : wall === 'a'
-        ? alongWall(a, false, c.at, [-c.tin[0], -c.tin[1]], r)
-        : alongWall(b, true, c.at, c.tout, r)
+        ? alongWall(a, false, c.at, [-c.along[0][0], -c.along[0][1]], r)
+        : alongWall(b, true, c.at, c.along[1], r)
   const straight = a.kind === 'line' && b.kind === 'line'
   const from = straight && c.angle >= RIGHT_ANGLE ? undefined : cornerPosition(c, a, b, sense, r)
   return {
@@ -272,7 +271,7 @@ function reliefOf(
 }
 
 /** The area a relief's cutter sweeps, as a counter-clockwise loop: a circle, or a slot's outline. */
-function reliefLoop(c: CornerRelief, r: number): Loop {
+export function reliefLoop(c: CornerRelief, r: number): Loop {
   if (c.from === undefined) {
     const p = quarterPoints(c.centre, r)
     return { elements: p.map((q, k) => arc(q, p[(k + 1) % 4]!, c.centre, true)) }
@@ -450,15 +449,12 @@ function spliced(
     kept.push(...walls)
   }
   // a relief that reaches anything but its own two walls
-  const all = [...kept, ...added.map(({ e }) => e)]
-    .map((e) => ({ e, box: chainBounds([e])! }))
-    .sort((x, y) => x.box.min[0] - y.box.min[0])
+  const all = new BoxGrid<Element>(4 * r)
+  for (const e of [...kept, ...added.map((x) => x.e)]) all.add(chainBounds([e])!, e)
   for (const x of added) {
-    const box = chainBounds([x.e])!
-    for (const y of all) {
-      if (y.box.min[0] > box.max[0] + EPS) break
-      if (x.of.has(y.e) || !boundsOverlap(box, y.box)) continue
-      const hits = intersect(x.e, y.e)
+    for (const y of all.near(growBox(chainBounds([x.e])!, EPS))) {
+      if (x.of.has(y)) continue
+      const hits = intersect(x.e, y)
       if (hits === 'overlap' || hits.length > 0) return undefined
     }
   }
@@ -542,6 +538,33 @@ export function insideCorners(op: Relieved): SharpCorner[] {
   }))
 }
 
+/**
+ * The relief corner `index` of a relieved operation has, or would have (a T-bone on `wall`), in its
+ * face frame: for the markers shown while picking. `toolRadius`: while no cutter gives the radius.
+ */
+export function reliefAt(
+  op: Relieved,
+  index: number,
+  wall: 'a' | 'b' | undefined,
+  toolRadius: number,
+): { readonly relief: CornerRelief; readonly radius: number } | undefined {
+  const sense = reliefSense(op)
+  if (op.relief === undefined || sense === undefined) return undefined
+  const { bare, kind } = op.relief
+  const loops = reliefLoops(bare, op.kind)
+  const corner = cornersOf(loops, sense).find((c) => c.index === index)
+  if (corner === undefined) return undefined
+  const radius = op.relief.radius ?? toolRadius
+  const r = reliefOf(corner, loops, sense, radius, { kind, wall: wall ?? 'longer', clearance: 0 })
+  const relief: CornerRelief = {
+    ...r,
+    at: add(r.at, bare.center),
+    centre: add(r.centre, bare.center),
+    ...(r.from === undefined ? {} : { from: add(r.from, bare.center) }),
+  }
+  return { relief, radius }
+}
+
 /** The corners (about the shape's centre) that take a relief whatever the cutter. */
 export function reliefTakes(op: Relieved): Vec2[] {
   const sense = reliefSense(op)
@@ -566,6 +589,22 @@ export function withoutReliefs<O extends Relieved>(op: O): O {
 }
 
 const bares = new WeakMap<Relieved, Relieved>()
+
+/** How far (mm) a profile's reliefs reach into the part from its outline without them. */
+export function reliefDepth(op: Extract<OperationGeometry, { kind: 'profile' }>): number {
+  if (op.relief === undefined || op.relief.corners.length === 0) return 0
+  const bare = profileChain(withoutReliefs(op)).chain
+  const steps = 16
+  let depth = 0
+  for (const e of profileChain(op).chain.elements)
+    for (let i = 0; i < steps; i++)
+      depth = Math.max(
+        depth,
+        closestOnChains([bare], elementPointAt(e, i / steps).point)?.distance ?? 0,
+      )
+  // between two samples an arc goes on by less than a sixteenth of itself
+  return depth === 0 ? 0 : depth * 1.05
+}
 
 /**
  * Distances along a profile's outline without its reliefs as distances along the relieved one

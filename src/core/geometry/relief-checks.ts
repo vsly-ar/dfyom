@@ -4,8 +4,9 @@
  * Doc: docs/modes/corner-reliefs.md#checks-dfm. Pure and headless.
  */
 import { closestOnChains, regionContains } from './2d/measure'
+import { BoxGrid, growBox } from './2d/box-grid'
 import { quarterPoints } from './2d/circle'
-import { arc, chainBounds, regionLoops, type Bounds2, type Element, type Region } from './2d/model'
+import { arc, chainBounds, regionLoops, type Element, type Region } from './2d/model'
 import type { OperationGeometry, StockGeometry, Vec2 } from './model'
 import { pocketRegion, profileChain, shapeOutline } from './outline'
 import { outsideRelief, reliefSense, type CornerRelief } from './relief'
@@ -22,7 +23,6 @@ type Relieved = Extract<OperationGeometry, { kind: 'pocket' | 'profile' }>
 
 interface Wall {
   readonly e: Element
-  readonly box: Bounds2
   readonly to: string
   /** The outline's loop (its own walls only). */
   readonly loop?: number
@@ -112,11 +112,21 @@ export function thinReliefs(
       ? { pieces: [{ outer: regionLoops(bare.region)[0]!, holes: [] }] }
       : bare.region
   const loops = regionLoops(own)
-  const solid = (p: Vec2) => regionContains(own, p) !== (sense === 1)
-  const walls: Wall[] = []
+  const cell = 4 * (r + limit)
+  // the pieces round a point, the walls and the reliefs round a relief (a pattern has thousands)
+  const pieces = new BoxGrid<Region['pieces'][number]>(cell)
+  for (const p of own.pieces) pieces.add(growBox(chainBounds(p.outer.elements)!, 10 * EPS), p)
+  const solid = (p: Vec2) =>
+    regionContains({ pieces: pieces.near({ min: p, max: p }) }, p) !== (sense === 1)
+  const walls = new BoxGrid<Wall>(cell)
   const put = (elements: readonly Element[], to: string, reach: number, loop?: number) => {
     for (const e of elements)
-      walls.push({ e, box: chainBounds([e])!, to, reach, ...(loop === undefined ? {} : { loop }) })
+      walls.add(growBox(chainBounds([e])!, reach), {
+        e,
+        to,
+        reach,
+        ...(loop === undefined ? {} : { loop }),
+      })
   }
   loops.forEach((l, k) => put(l.elements, 'outline', 0, k))
   const airs = new Map<string, (p: Vec2) => boolean>()
@@ -128,27 +138,26 @@ export function thinReliefs(
   }
   const ends: number[] = []
   for (const l of loops) ends.push((ends.at(-1) ?? 0) + l.elements.length)
-  const loopOf = (c: CornerRelief) => ends.findIndex((n) => c.index < n)
+  const loopOf = new Map(relief.corners.map((c) => [c, ends.findIndex((n) => c.index < n)]))
+  const centres = new BoxGrid<CornerRelief>(cell)
+  for (const c of relief.corners) centres.add({ min: c.centre, max: c.centre }, c)
   const edges = (p: Vec2) => Math.min(p[0], stock.length - p[0], p[1], stock.width - p[1])
   for (const corner of relief.corners) {
     const at = toFace(corner.at)
     const c = toFace(corner.centre)
     const span = r + limit + (corner.from === undefined ? 0 : dist(corner.from, corner.centre))
-    const near = walls.filter(
+    const near = walls.near(growBox({ min: c, max: c }, span)).filter(
       (w) =>
-        w.box.min[0] - w.reach <= c[0] + span &&
-        w.box.max[0] + w.reach >= c[0] - span &&
-        w.box.min[1] - w.reach <= c[1] + span &&
-        w.box.max[1] + w.reach >= c[1] - span &&
         // not the corner's own two walls
         !(w.to === 'outline' && (dist(w.e.a, at) < EPS || dist(w.e.b, at) < EPS)) &&
         // nor a cut the corner already opens into
         airs.get(w.to)?.(at) !== true,
     )
     // another loop's reliefs reach into the same web
-    const facing = relief.corners.filter(
-      (o) => loopOf(o) !== loopOf(corner) && dist(o.centre, corner.centre) < 2 * span + r,
-    )
+    const reach = 2 * span + r
+    const facing = centres
+      .near(growBox({ min: corner.centre, max: corner.centre }, reach))
+      .filter((o) => loopOf.get(o) !== loopOf.get(corner) && dist(o.centre, corner.centre) < reach)
     let worst: ThinRelief | undefined
     const take = (wall: number, to: string) => {
       const left = Math.max(0, wall)

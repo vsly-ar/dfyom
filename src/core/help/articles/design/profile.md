@@ -26,4 +26,4 @@ Typical: 6 mm (1/4″ end mill) on 12–18 mm sheet · 3.2 mm (1/8″) on thin m
 
 ## Corner radius
 
-A rectangle's corner radius, as a [[pocket#corners|pocket's]]: the inside corners of an Inside profile are at least the tool radius. **Round** makes the ends fully round.
+A rectangle's corner radius, as a [[pocket#corners|pocket's]]: the inside corners of an Inside profile are at least the tool radius. **Round** makes the ends fully round. **Relief** in the Corners group gives the inside corners of an Inside or Outside profile a [[corner-relief|dogbone or T-bone]].

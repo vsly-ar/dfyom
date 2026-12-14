@@ -57,6 +57,7 @@ import {
 } from './model'
 import { inradius, slotCoversOpening } from './operations'
 import { planeLocal } from './plane'
+import { reliefTakes } from './relief'
 import { thinReliefs } from './relief-checks'
 import { rectangleCorners, rectangleWallCorner } from './open-sides'
 import { pocketRegion, profileChain, regionPocket } from './outline'
@@ -733,7 +734,11 @@ function corners(
   const c = op.shape.contour
   if (c.kind !== 'rectangle') return []
   const min = lib.minEndMill === undefined ? undefined : lib.minEndMill / 2
-  const onPart = (p: readonly [number, number]) => !(waste?.covers(p, min ?? 0) ?? false)
+  // corners that take a relief are cut, also while no tool gives it its size
+  const taken = reliefTakes(op).map((p) => atFace(p, op.shape.center))
+  const onPart = (p: readonly [number, number]) =>
+    !(waste?.covers(p, min ?? 0) ?? false) &&
+    !taken.some((t) => Math.hypot(t[0]! - p[0], t[1]! - p[1]) < EPSILON)
   if (stock !== undefined && !rectangleWallCorner(op.shape.center, c, stock, onPart)) return []
   if (stock === undefined && !rectangleCorners(op.shape.center, c).some(onPart)) return []
   const suggestion = min === undefined ? undefined : atLeast(min)

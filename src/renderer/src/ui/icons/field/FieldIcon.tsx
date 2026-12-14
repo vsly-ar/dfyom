@@ -240,6 +240,13 @@ const ICONS = {
       <path data-accent="" d="M10 13V15M8.5 8L10 10.5L11.5 8M8.5 18.5L10 16.5L11.5 18.5" />
     </>
   ),
+  // a corner with its dogbone; the gap it is wider than the tool
+  reliefClearance: (
+    <>
+      <path d="M3 17V9.5M10.5 17H17M3 9.5A5.3 5.3 0 1 1 10.5 17" />
+      <path data-accent="" d="M10.5 9.5L14.5 5.5" />
+    </>
+  ),
   breakthrough: (
     <>
       <path d="M2 4H18M2 14H5M9 14H18M5 4V14M9 4V14" />

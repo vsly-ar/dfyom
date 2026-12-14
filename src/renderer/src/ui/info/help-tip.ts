@@ -22,6 +22,8 @@ export interface HelpTip {
   readonly unset?: string
   /** The GRBL settings it mirrors (110 → "$110"); chips that link to the settings' articles. */
   readonly grbl?: number | readonly number[]
+  /** A small drawing under the text (`TipDrawing.tsx`); the text says the same without it. */
+  readonly drawing?: 'cornerRelief'
   /** The field's own help article (and heading); "More ›" opens it. */
   readonly more?: { readonly article: HelpArticleId; readonly anchor?: string }
 }

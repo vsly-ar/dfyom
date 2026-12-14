@@ -17,6 +17,19 @@
   margin-bottom: 2px;
 }
 
+/* a tip's small drawings side by side, each over its name */
+.drawings {
+  display: flex;
+  gap: var(--space-3);
+  margin-block: var(--space-1);
+}
+
+.drawing {
+  display: grid;
+  justify-items: center;
+  font-size: var(--text-xs);
+}
+
 .line {
   display: grid;
   grid-template-columns: 4.5rem minmax(0, 1fr) auto;

@@ -10,7 +10,7 @@ import { chainLength, chainSampler } from './2d/measure'
 import { chainBounds, signedArea, type Loop } from './2d/model'
 import { EPSILON, isAnalyticOperation, type OperationGeometry, type Vec2 } from './model'
 import { profileChain, tabCentres } from './outline'
-import { ontoRelieved, withoutReliefs } from './relief'
+import { ontoRelieved, reliefDepth, withoutReliefs } from './relief'
 
 /**
  * Stock that must remain beyond the slot (and of the part before it) for a tab to hold (mm): none,
@@ -232,16 +232,42 @@ export function resolveProfileTabs(
   return resolveTabs(input, nominal, op.tabs.positions !== undefined)
 }
 
+/** Where a profile's tab bands are built: an outline, the centres along it, and how deep. */
+export interface TabOutline {
+  readonly chain: Loop
+  readonly positions: readonly number[]
+  /** The bands go this far (mm) past the outline into the part, to the walls of its reliefs. */
+  readonly into: number
+}
+
+/**
+ * With corner reliefs the bands are built across the slot from the outline without them: straight
+ * tabs of full width, as without reliefs, that also fill the relief they cross. On the relieved
+ * outline a band would turn with the relief's arc and not reach across the slot.
+ * Doc: docs/modes/corner-reliefs.md#tabs-and-onion-skin
+ */
+export function tabOutline(
+  op: Profile,
+  stock: { readonly length: number; readonly width: number },
+): TabOutline {
+  const bare = withoutReliefs(op)
+  return {
+    chain: profileChain(bare).chain,
+    positions: resolveProfileTabs(bare, stock).centres,
+    into: reliefDepth(op),
+  }
+}
+
 /**
  * Tab stretches `[from, to]` (distances along the loop from its start point, mm) of the resolved
- * centres: what geometry evaluation builds as tab bands.
+ * centres, on `tabOutline`'s chain: what geometry evaluation builds as tab bands.
  */
 export function tabStretches(
   op: Profile,
   stock: { readonly length: number; readonly width: number },
 ): { readonly from: number; readonly to: number }[] {
   const w = op.tabs.width
-  return resolveProfileTabs(op, stock).centres.map((c) => ({ from: c - w / 2, to: c + w / 2 }))
+  return tabOutline(op, stock).positions.map((c) => ({ from: c - w / 2, to: c + w / 2 }))
 }
 
 /**

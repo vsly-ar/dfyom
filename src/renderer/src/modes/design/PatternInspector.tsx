@@ -38,6 +38,8 @@ import { chainBounds } from '../../../../core/geometry/2d/model'
 import type { DfmWarning } from '../../../../core/geometry/model'
 import type { QuantityDTO } from '../../../../core/quantity/quantity.dto'
 import type { AppErrorData } from '../../../../shared/errors/app-error'
+import type { ReliefsDTO } from '../../../../core/design/part.dto'
+import { cornerReliefMessages } from '../../messages/corner-reliefs'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
 import { dfmMessages, lengthSource } from '../../messages/dfm'
@@ -61,6 +63,7 @@ import {
 } from '../../ui'
 import { warningLabels, warningView } from './DesignInspector'
 import styles from './Design.module.css'
+import { ReliefKindField, ReliefWallField } from './CornerReliefFields'
 import { ownedBlock, warningFeatureField } from './feature-view'
 import { NameField } from './NameField'
 import { placeErrors, refusalText, type FieldError } from './OperationFields'
@@ -83,6 +86,7 @@ import { CutField } from './CutField'
 
 const m = designMessages
 const t = m.inspector
+const cr = cornerReliefMessages
 const p = m.features.pattern
 
 type CellKind = 'circle' | 'rectangle' | 'obround' | 'polygon' | 'shape'
@@ -362,6 +366,7 @@ export function PatternInspector({
     'depth',
     'through',
     'chamfer',
+    'reliefs',
     'tool',
   ])
   const unplaced = findings.filter((w) => {
@@ -515,6 +520,8 @@ export function PatternInspector({
   )
   const clip = feature['fit'] === 'clip'
   const inverted = feature['invert'] === true
+  const reliefs = feature['reliefs'] as ReliefsDTO | undefined
+  const reliefProblem = problemAt(['reliefs', 'reliefs.clearance'])
   const chamferProblem = problemAt(['chamfer', 'chamfer.width', 'chamfer.angle', 'chamfer.side'])
   // H1: the margin per side, the face for the heatsink step and the heatsink read-out
   const marginPair = Array.isArray(feature['margin'])
@@ -1049,6 +1056,54 @@ export function PatternInspector({
                 op={pocketOp}
                 warnings={warnings.warnings.filter((w) => w.operation === pocketOp.id)}
                 label={p.tool}
+              />
+            </div>
+          )}
+        </InspectorGroup>
+
+        {/* corner reliefs of every cell (docs/modes/corner-reliefs.md#patterns); corners are not picked */}
+        <InspectorGroup
+          title={t.groups.corners}
+          collapsible
+          rememberKey={reliefs === undefined ? 'pattern.corners.off' : 'pattern.corners.on'}
+          defaultOpen={reliefs !== undefined}
+          summary={reliefs === undefined ? cr.kinds.none : cr.summary(reliefs.kind, undefined)}
+          severity={reliefProblem}
+          forceOpen={reliefProblem !== undefined}
+        >
+          <div data-feature-field="reliefs">
+            <ReliefKindField
+              value={reliefs?.kind ?? 'none'}
+              info={cr.tips.pattern}
+              messages={messagesAt('reliefs')}
+              readOnly={false}
+              onChange={(kind) =>
+                void update({ reliefs: kind === 'none' ? null : { kind } }, 'reliefs')
+              }
+            />
+          </div>
+          {reliefs?.kind === 'tbone' ? (
+            <ReliefWallField
+              value={reliefs.tboneWall ?? 'longer'}
+              readOnly={false}
+              onChange={(tboneWall) => void update({ reliefs: { tboneWall } }, 'reliefs')}
+            />
+          ) : null}
+          {reliefs === undefined ? null : (
+            <div data-feature-field="reliefs.clearance">
+              <QuantityInput
+                label={cr.clearance}
+                kind="length"
+                defaultUnit={defaultUnit('length', units)}
+                value={quantityOf(reliefs.clearance)}
+                stepKind="small"
+                stepKey="pattern.reliefs.clearance"
+                onCommit={(q, gesture) =>
+                  void update({ reliefs: { clearance: q.source } }, 'reliefs.clearance', gesture)
+                }
+                onCancelGesture={cancelGesture}
+                info={cr.tips.clearance}
+                messages={messagesAt('reliefs.clearance')}
               />
             </div>
           )}

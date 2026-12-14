@@ -40,6 +40,7 @@ import { overlayView } from './reference-overlay'
 import { ghostMatrix, referencePlacement, sectionMatrix, stockSizeOf } from './reference-view'
 import { useTabMarkers } from './useTabMarkers'
 import { useEdgeSideArrow } from './useEdgeSideArrow'
+import { NO_SURFACES, useCornerPick } from './useCornerPick'
 import { useEdgePick } from './useEdgePick'
 import { useEdgeSelect } from './useEdgeSelect'
 import { useReferenceCompare } from './useReferenceCompare'
@@ -64,7 +65,6 @@ import {
 } from './useDesign'
 
 /** EB4: the Edges filter picks no surface. */
-const NO_SURFACES: ReadonlySet<string> = new Set()
 
 export type SceneProps = Omit<ViewportProps, 'className' | 'mousePreset'>
 
@@ -420,6 +420,8 @@ export function useDesignScene(): SceneProps {
 
   // EB3 Pick edges: an edge break's loops, toggled by clicks
   const edgePick = useEdgePick(part, selected)
+  // corner reliefs: the corners of a pocket or profile, toggled by clicks (corner-reliefs.md § UI)
+  const cornerPick = useCornerPick(part, selected)
   // EB4: the Edges filter's loops, selected by clicks (a field's pick wins while it lasts)
   const edgeSelect = useEdgeSelect(part)
   // edge chamfers E3: an edge pick draws each candidate operation's edge loops, not its surfaces
@@ -503,6 +505,7 @@ export function useDesignScene(): SceneProps {
               ? undefined
               : designMessages.pickEdges(pickEdges.map((e) => itemName(part.dto, e.operation))),
             edgePick?.summary,
+            cornerPick?.summary,
             pick === null ? edgeSelect?.summary : undefined,
             constructionSummary,
             face === undefined ? undefined : designMessages.face.summary(face.label),
@@ -558,6 +561,9 @@ export function useDesignScene(): SceneProps {
             noneFacing: pick.noneFacing,
             ...(pickEdges === undefined ? {} : { edges: pickEdges }),
             ...(edgePick === undefined ? {} : { loops: edgePick.loops, banner: edgePick.banner }),
+            ...(cornerPick === undefined
+              ? {}
+              : { loops: cornerPick.loops, banner: cornerPick.banner }),
           },
     onPick: (target) => {
       pick?.onPick(target.surface)

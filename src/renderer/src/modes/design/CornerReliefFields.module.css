@@ -1,0 +1,18 @@
+/* The Corners group's list of corners (docs/modes/corner-reliefs.md#ui): a check box by name, a
+   T-bone's wall at the row's end. */
+.corners {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.corner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-sm);
+}

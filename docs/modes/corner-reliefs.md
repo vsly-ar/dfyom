@@ -1,6 +1,6 @@
 # Dogbone and T-bone corner reliefs on pockets and profiles
 
-Status: accepted (2026-12-13: the user took every recommendation; decisions [CRQ1–CRQ7](#open-questions)); CR1 and CR2: core built, the UI follows · Candidate: [features.md § Candidate features](features.md#candidate-features) row 7 · Built from: the split joints' T-bones ([split-parts.md § Implementation (4d)](split-parts.md#implementation-4d)) · Related: [hole-slots-and-round-corners.md § Round corners](hole-slots-and-round-corners.md#round-corners-df120), [hex-recess.md](hex-recess.md) (corner relief of a hexagon by widening) · Terms: [Dogbone, T-bone, Corner relief](../glossary.md)
+Status: accepted (2026-12-13: the user took every recommendation; decisions [CRQ1–CRQ7](#open-questions)); CR1 and CR2 built 2026-12-14 · Candidate: [features.md § Candidate features](features.md#candidate-features) row 7 · Built from: the split joints' T-bones ([split-parts.md § Implementation (4d)](split-parts.md#implementation-4d)) · Related: [hole-slots-and-round-corners.md § Round corners](hole-slots-and-round-corners.md#round-corners-df120), [hex-recess.md](hex-recess.md) (corner relief of a hexagon by widening) · Terms: [Dogbone, T-bone, Corner relief](../glossary.md)
 
 A router leaves its radius in every inside corner seen from the top. A square-cornered part (plywood tenon, inlay, a square nut, a second part's square corner) then does not go into the pocket. A **corner relief** cuts past the corner so the square mate fits: a **dogbone** along the bisector, a **T-bone** along one wall (hidden on the other).
 
@@ -63,12 +63,14 @@ One rule, so that everything reading the region agrees ([`design/relief-tools.ts
 
 ### Tabs and onion skin
 
-- **Tabs** keep their places along the outline without reliefs. A tab over a relieved corner stands in the relief too; nothing is cut deeper there. No finding: the tab is drawn.
+- **Tabs** keep their places and their width along the outline without reliefs: the band goes straight across the slot from that outline and on to the relief's wall (`tabOutline` in `tab-hold.ts`, for the solid and the toolpath). Built on the relieved outline it would turn with the relief's arc and not reach across. A tab over a relieved corner stands in the relief too; nothing is cut deeper there. No finding: the tab is drawn.
 - **Onion skin** ([onion-skin.md](onion-skin.md)): the relief stops at the skin's top in the main passes and goes through in the skin pass.
 
 ### Patterns
 
 `reliefs` on a pattern gives every cell its reliefs, those on a fold's plane too. Corners cannot be picked (`corners` and `cornerWalls` are refused): the cells come from a rule, so an index would move with the spacing.
+
+1,305 square cells (5,220 reliefs, the limit is 2,000 cells): outline 0.06 s, warnings 0.3 s, measured 2026-12-14; neighbours come from a bucket grid (`2d/box-grid.ts`).
 
 ### Clones and mirrors
 
@@ -86,7 +88,7 @@ A piece keeps the reliefs of the source corners it still has, with the source's 
 | `dfm.reliefBreaks`      | A relief leaves less than the tool radius to another part of the outline, another loop's relief, the stock edge or another cut of the same face. One finding per operation, with the worst corner. Also when reliefs would cut an outside profile's part in two: those are left out |
 | `dfm.reliefGone`        | A picked corner is no longer a sharp inside corner                                                                                                                                                                                                                                  |
 | `dfm.reliefUnneeded`    | Info: `reliefs` on but no corner qualifies                                                                                                                                                                                                                                          |
-| existing corner warning | Unchanged for corners left without a relief ("the corner keeps radius r"). On a rectangle with reliefs, unpicked sharp corners only warn in Plan                                                                                                                                    |
+| existing corner warning | Unchanged for corners left without a relief ("the corner keeps radius r"); none for corners that take one, also while there is no tool. With reliefs on, a sharp corner left out only warns, in Design and Plan: it does not keep a tool from being chosen                          |
 
 Not checked: two reliefs of one loop close to each other, and cuts from other faces. Edges are sampled every 10°, so a wall can read about 0.02 mm thick.
 
@@ -95,9 +97,10 @@ Not checked: two reliefs of one loop close to each other, and cuts from other fa
 Pocket, inside and outside profile inspectors, accordion **Corners** (where Round lives):
 
 - **Relief:** None | Dogbone | T-bone; its (i) draws both.
-- **Wall** (T-bone): Longer | Shorter.
-- **Corners:** All | Pick, with **Pick corners** (Alt+P): the 3D view draws a marker at every sharp inside corner; a click adds or removes it. For a T-bone a relieved corner also has a wall marker that moves its notch to the other wall. One undo step per click; Escape or Done ends.
-- The picked corners are also a list of check boxes by name ("Front left", "Corner 5"), with the wall for a T-bone, so all of it works from the keyboard.
+- **Notch wall** (T-bone): Longer | Shorter; choosing one drops the walls set at single corners.
+- **Relieved:** All | Pick. Pick starts from all corners and starts picking; **Pick corners** starts it again. The 3D view draws a ring at every sharp inside corner, amber where it has a relief; a click adds or removes it. A relieved T-bone has a second ring on its other wall, which moves the notch there. One undo step per click; Escape, Done or another selection ends.
+- With Pick or a T-bone the corners are also a list of check boxes by name ("Front left" on an unrotated rectangle on the top face, else "Corner 5"), with the notch's wall (X or Y, else 1 or 2) for a T-bone, so all of it works from the keyboard. Changing the pick drops corners that no longer exist.
+- Before Apply chooses a tool there is no radius: no relief is drawn, `dfm.reliefNoTool` says so, and the rings take a Ø6 cutter's place.
 - **Clearance.**
 
 A pattern has the same accordion without picking.
@@ -108,17 +111,18 @@ A pattern has the same accordion without picking.
 
 ## Testing
 
-- `geometry/relief.test.ts`: corners and centres by hand. `design/corner-reliefs.test.ts`: findings, refusals, args.
+- `geometry/relief.test.ts`: corners and centres by hand. `design/corner-reliefs.test.ts`: findings, refusals, args, tabs slid past a relieved corner.
 - `plan/corner-reliefs.test.ts`: reads the **program's text** ([`plan/relief.fixture.ts`](../../src/core/plan/relief.fixture.ts)), sweeps the cutter over a 0.1 mm grid and compares with reliefs computed by the test itself: the square mate fits with Ø3, Ø6 and Ø6.35 in both kinds, and nothing outside the relieved region is cut.
 - `plan/corner-reliefs-combinations.test.ts`: onion skin, tabs, finishing allowance, roughing with a larger tool, adaptive, side face, inch project, chamfer, mirrored clones, patterns, split, a corner that is gone, cut state.
+- `plan/stock-consistency.test.ts`: the simulated cut agrees with the claims for a pocket cut with another tool than the design's, and for one recut deeper.
 - `e2e/corner-reliefs.e2e.ts`: dogbone, T-bone with a flipped wall, picked corners.
 
 ## Slices
 
-| Slice | Scope                                                                                                                      | State      |
-| ----- | -------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| CR1   | Model, corner detection, dogbone and T-bone circles, pockets and inside profiles, DFM, agent args, Corners select with All | core built |
-| CR2   | Outside profiles' concave corners, picked corners and the per-corner T-bone wall in the viewport, patterns                 | core built |
+| Slice | Scope                                                                                                                      | State            |
+| ----- | -------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| CR1   | Model, corner detection, dogbone and T-bone circles, pockets and inside profiles, DFM, agent args, Corners select with All | built 2026-12-14 |
+| CR2   | Outside profiles' concave corners, picked corners and the per-corner T-bone wall in the viewport, patterns                 | built 2026-12-14 |
 
 ## Open questions
 

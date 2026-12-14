@@ -66,6 +66,7 @@ import {
   ringStart,
   type RingPoint,
 } from './region-rings'
+import type { TabOutline } from '../geometry/tab-hold'
 import { diskHitsGeneralBands, generalTabBands, type GeneralTabBand } from '../geometry/tab-bands'
 import { liftOverTabs } from './tabs'
 
@@ -96,6 +97,8 @@ export interface RegionProfileOperation {
      * no tabs.
      */
     readonly positions: readonly number[]
+    /** With corner reliefs: where the bands are built instead of on `chain` (`tabOutline`). */
+    readonly bands?: TabOutline | undefined
     readonly width: number
     /** Up from the bottom of the cut (`onZ − depth`). */
     readonly thickness: number
@@ -262,10 +265,11 @@ function checkProfile(input: RegionProfileInput, port: Region2dPort): AppResult<
           { position: s, length },
         )
     })
-    const sorted = [...tabs.positions].sort((a, b) => a - b)
+    const sorted = [...(tabs.bands?.positions ?? tabs.positions)].sort((a, b) => a - b)
+    const turn = tabs.bands === undefined ? length : chainLength(tabs.bands.chain)
     for (let i = 0; i < sorted.length && sorted.length > 1; i++) {
       const gap =
-        i + 1 < sorted.length ? sorted[i + 1]! - sorted[i]! : sorted[0]! + length - sorted[i]!
+        i + 1 < sorted.length ? sorted[i + 1]! - sorted[i]! : sorted[0]! + turn - sorted[i]!
       if (gap < tabs.width - 1e-9) {
         issues.rule('invariant', 'operation.tabs.positions', 'tabsOverlap', 'tabs overlap', {
           width: tabs.width,
@@ -386,7 +390,15 @@ function profileCut(
       : (op.side === 'outside') === ccw
         ? [-sw, 0]
         : [0, sw]
-    bands = generalTabBands(op.chain, tabs.positions, tabs.width, lo, hi)
+    const { chain, positions, into } = tabs.bands ?? { ...tabs, chain: op.chain, into: 0 }
+    // the part side is offset 0: the bands go on to the walls of the reliefs
+    bands = generalTabBands(
+      chain,
+      positions,
+      tabs.width,
+      lo === 0 ? -into : lo,
+      hi === 0 ? into : hi,
+    )
   }
   const tabTop = op.onZ - op.depth + tabs.thickness
   const hits = (p: Vec2) => diskHitsGeneralBands(p, R, bands)

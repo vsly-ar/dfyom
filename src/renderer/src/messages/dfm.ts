@@ -183,7 +183,7 @@ const TEXT: Readonly<Record<DfmWarningCode, Render>> = {
       : `A skin of ${L(p['thickness'])} is hard to cut by hand. Use at most ${L(p['limit'])}, or a skin pass.`,
   // corner reliefs (docs/modes/corner-reliefs.md#checks-dfm)
   'dfm.reliefNoTool': () =>
-    'The corner reliefs take their size from the tool. No tool is chosen, so none are cut.',
+    'The corner reliefs take their size from the tool. No tool is chosen yet: Apply chooses one, or pick it under Tool.',
   'dfm.reliefBreaks': (p, L, name) => {
     const beside =
       p['to'] === 'outline'

@@ -78,16 +78,25 @@ describe('a square pocket', () => {
     expect(columns(field, (p, z) => inBox(p, MIN, MAX) && z > -1e-3).length).toBeGreaterThan(700)
   }, 60_000)
 
-  it('the plan tool decides: another tool in Plan cuts, shows and hashes its own reliefs', async () => {
+  it('the plan tool decides: another tool in Plan cuts its own reliefs, the old toolpath is outdated', async () => {
     const s = await reliefSheet([3])
     await pocket(s, { reliefs: {}, tool: specific(s.mills.get(6)!) })
     await s.planIt()
     const op = s.plan(s.planId).setups[0]!.operations[0]!.id
+    const outdated = () =>
+      (
+        s.query('plan.toolpath.get', { planId: s.planId, planOperationId: op }) as {
+          stale: boolean
+        }
+      ).stale
+    await s.program()
+    expect(outdated()).toBe(false)
     await s.run('plan.tool.assign', {
       planId: s.planId,
       planOperationId: op,
       toolLibraryItemId: s.mills.get(3)!,
     })
+    expect(outdated()).toBe(true)
     const field = swept((await s.program()).lines)
     const r = 1.55
     expect(columns(field, (p, z) => inBox(p, MIN, MAX) && z > -DEPTH + 1e-3)).toEqual([])

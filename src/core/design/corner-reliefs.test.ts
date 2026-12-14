@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { expectOk } from '../../shared/testing/result'
 import { createInProcessWorkers } from '../commands/jobs'
 import { Ok } from '../../shared/result'
+import { evaluatePart } from '../geometry/evaluate'
+import { loadManifold } from '../geometry/manifold'
+import { signedVolume } from '../geometry/testing/mesh-oracles'
 import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
 import type { DfmWarning } from '../geometry/model'
 import { toGeometryInput } from './geometry-input'
@@ -11,6 +14,7 @@ import { loadPart } from './load'
 import { planSetup, type PlanSetup } from '../plan/plan.fixture'
 
 const region2d = nodeRegion2d()
+const kernel = expectOk(await loadManifold())
 let s: PlanSetup
 beforeEach(async () => {
   s = await planSetup({
@@ -77,6 +81,24 @@ describe('checks', () => {
     expect(geometry(id).relief!.corners).toHaveLength(4)
   })
 
+  it('a corner left out warns and keeps its radius; it does not keep a tool away', async () => {
+    const sharp = () =>
+      (
+        s.query('design.warning.list', { partId: s.partId }) as { warnings: DfmWarning[] }
+      ).warnings.filter((w) => w.code === 'dfm.cornerSharp' || w.code === 'dfm.toolUnfit')
+    const id = await add('pocket', { shape: rect([40, 30], 30, 20), reliefs: {} })
+    expect(sharp()).toEqual([])
+    await s.run('design.pocket.update', {
+      partId: s.partId,
+      operationId: id,
+      reliefs: { corners: [0, 1, 3] },
+    })
+    expect(sharp().map((w) => w.code)).toEqual(['dfm.cornerSharp'])
+    await s.run('project.apply', {})
+    expect(geometry(id).relief!.corners.map((c) => c.index)).toEqual([0, 1, 3])
+    expect(sharp()).toMatchObject([{ code: 'dfm.cornerSharp', params: { at: [55, 40] } }])
+  })
+
   it('the stock edge and another pocket nearer than the tool radius, by hand', async () => {
     // a dogbone reaches (1 − 1/√2) r = 0.893 mm past the walls: the front wall left is 2 − 0.893
     const id = await add('pocket', { shape: rect([40, 12], 30, 20), reliefs: {}, tool: flat() })
@@ -124,6 +146,82 @@ describe('checks', () => {
       reliefs: { cornerWalls: [{ corner: 0, wall: 'a' }] },
     })
     expect(codes()).toEqual([])
+  })
+})
+
+describe('tabs', () => {
+  const volume = () => {
+    const l = expectOk(loadPart(s.d.doc, s.partId, 'test'))
+    const input = expectOk(toGeometryInput(l.part, l.stock, region2d, l.snapshots))
+    const part = expectOk(kernel.withSolids((k) => evaluatePart(input, k, undefined, region2d)))
+    return signedVolume({ positions: Float64Array.from(part.positions), triangles: part.indices })
+  }
+  /** What tabs at `at` add to the part, with and without reliefs. */
+  const tabVolume = async (id: string, at: number, reliefs: object | null) => {
+    const set = (tabs: object) =>
+      s.run('design.profile.update', { partId: s.partId, operationId: id, reliefs, tabs })
+    await set({ positions: [] })
+    const none = volume()
+    await set({ positions: [`${at} mm`] })
+    return volume() - none
+  }
+
+  it.each([
+    ['dogbone', 'longer'],
+    ['tbone', 'longer'],
+    ['tbone', 'shorter'],
+  ])(
+    'slid past a relieved corner, %s %s: never less than without reliefs',
+    async (kind, tboneWall) => {
+      const { shapeId } = (await s.run('design.shape.add', {
+        partId: s.partId,
+        name: 'L',
+        items: [
+          {
+            kind: 'path',
+            start: ['0 mm', '0 mm'],
+            closed: true,
+            segments: [
+              [20, 0],
+              [20, 16],
+              [10, 16],
+              [10, 36],
+              [0, 36],
+            ].map((to) => ({ kind: 'line', to: to.map((v) => `${v} mm`) })),
+          },
+        ],
+      })) as { shapeId: string }
+      const id = await add('profile', {
+        shape: { kind: 'named', shapeId, center: ['46 mm', '30 mm'] },
+        side: 'outside',
+        slotWidth: '6.5 mm',
+        tool: flat(),
+        tabs: { positions: [], width: '6 mm', thickness: '2 mm' },
+      })
+      // the corner is 46 mm along
+      for (const at of [40, 41, 42, 43, 44.5, 46, 47.5, 49, 50, 51, 52]) {
+        const bare = await tabVolume(id, at, null)
+        const relieved = await tabVolume(id, at, {
+          kind,
+          ...(kind === 'tbone' ? { tboneWall } : {}),
+        })
+        expect(relieved, `at ${at}`).toBeGreaterThan(bare - 0.05)
+      }
+    },
+  )
+
+  it('an opening: the same at each of its corners', async () => {
+    const id = await add('profile', {
+      shape: rect([40, 30], 30, 20),
+      side: 'inside',
+      slotWidth: '6.5 mm',
+      tool: flat(),
+      tabs: { positions: [], width: '6 mm', thickness: '2 mm' },
+    })
+    for (const at of [0, 12, 15, 17, 26, 30, 32, 34, 36, 50, 65, 80, 98]) {
+      const bare = await tabVolume(id, at, null)
+      expect(await tabVolume(id, at, {}), `at ${at}`).toBeGreaterThan(bare - 0.05)
+    }
   })
 })
 

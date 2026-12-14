@@ -897,10 +897,40 @@ async function plate(length = 16, width = 9.82) {
   return new Job(s, svc)
 }
 
+/** A relieved square pocket (docs/modes/corner-reliefs.md), cut in Plan with a narrower tool. */
+async function relievedPocket(kind: 'dogbone' | 'tbone') {
+  const { s, svc } = await start(BLOCK)
+  await s.run('design.pocket.add', {
+    partId: s.partId,
+    on: 'stock.top',
+    shape: rect(40, 25, 30, 20),
+    depth: '4',
+    reliefs: { kind },
+    tool: { kind: 'specific', toolLibraryItemId: s.tools.flat6 },
+  })
+  const job = new Job(s, svc)
+  await job.plan()
+  await s.run('plan.tool.assign', {
+    planId: job.planId,
+    planOperationId: opsOf(s.plan(job.planId))[0]!.id,
+    toolLibraryItemId: s.tools.flat4,
+  })
+  await job.plan()
+  return job
+}
+
 const pocketUpdate = (job: Job, operationId: string, args: object) =>
   job.s.run('design.pocket.update', { partId: job.s.partId, operationId, ...args })
 
 export const SCENARIOS: Record<string, Scenario> = {
+  'corner reliefs of the plan’s tool, not the design’s': () => relievedPocket('tbone'),
+  'run, then a pocket with corner reliefs deepened (recut)': async () => {
+    const job = await relievedPocket('dogbone')
+    await job.run(['pocket1'])
+    await pocketUpdate(job, 'pocket1', { depth: '7' })
+    await job.plan()
+    return job
+  },
   'stacked pockets and a partial cover (DF61)': async () => {
     const job = await blockWithPocket()
     const { s } = job

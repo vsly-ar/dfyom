@@ -164,6 +164,47 @@ describe('through profiles', () => {
     for (const w of tabs) expect(w).toBeGreaterThan(5.5)
   }, 60_000)
 
+  it('a tab that starts on a relief reaches straight across the slot', async () => {
+    const s = await reliefSheet()
+    const { shapeId } = (await s.run('design.shape.add', {
+      partId: s.partId,
+      name: 'L',
+      items: [
+        {
+          kind: 'path',
+          start: ['0 mm', '0 mm'],
+          closed: true,
+          segments: [
+            [20, 0],
+            [20, 16],
+            [10, 16],
+            [10, 36],
+            [0, 36],
+          ].map((to) => ({ kind: 'line', to: to.map((v) => `${v} mm`) })),
+        },
+      ],
+    })) as { shapeId: string }
+    // the corner at (46, 28), 46 mm along the outline: its relief takes the 4.3 mm before and after
+    await s.run('design.profile.add', {
+      partId: s.partId,
+      shape: { kind: 'named', shapeId, center: ['46 mm', '30 mm'] },
+      side: 'outside',
+      slotWidth: '6.5 mm',
+      reliefs: {},
+      tool: specific(s.tools.flat6),
+      tabs: { positions: ['14 mm', '42 mm', '70 mm', '98 mm'], width: '6 mm', thickness: '2 mm' },
+    })
+    await s.planIt()
+    expect(errors(s)).toEqual([])
+    const field = swept((await s.program()).lines)
+    // 42 mm along: x = 50 on the wall y = 28; the tab is x 47 … 53 from the part to the stock
+    for (const x of [47.2, 50, 52.8])
+      for (const y of [28.1, 30, 32, 34.4])
+        expect(field.at(x, y)).toBeGreaterThanOrEqual(-T + 2 - 1e-3)
+    // and beside it the slot goes through
+    expect(field.at(57, 31)).toBeLessThanOrEqual(-T + 1e-6)
+  }, 60_000)
+
   it('a finishing allowance: the walls pass goes into the reliefs too', async () => {
     const s = await reliefSheet()
     await opening(s, { slotWidth: '8 mm' })

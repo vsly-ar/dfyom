@@ -24,6 +24,7 @@ import type { UnitSystem } from '../../../../core/project/document'
 import type { QuantityKind } from '../../../../core/quantity/units'
 import type { AppErrorData, Issue } from '../../../../shared/errors/app-error'
 import { chamferMessages } from '../../messages/chamfer'
+import { cornerReliefMessages } from '../../messages/corner-reliefs'
 import { designMessages } from '../../messages/design'
 import { designTip } from '../../messages/design-help'
 import { lineMessages } from '../../messages/line'
@@ -49,6 +50,7 @@ import {
   type StepKind,
 } from '../../ui'
 import { ChamferInspector } from './ChamferInspector'
+import { CornerReliefFields } from './CornerReliefFields'
 import { surfaceFace } from './outline'
 import { LineInspector } from './LineInspector'
 import { isOpenNamed } from './operation-shape'
@@ -268,6 +270,23 @@ export function problemAt(
   if (ctx.errors.some((e) => at(e.path))) return 'error'
   if (ctx.warnings.some((w) => at(warningPath(w, ctx.op)))) return 'warning'
   return undefined
+}
+
+/** The errors and findings shown at `path` as a field's messages, without a fix. */
+function messagesAt(ctx: OperationFieldsContext, path: string): FieldMessage[] {
+  return [
+    ...ctx.errors
+      .filter((e) => e.path === path)
+      .map((e, i): FieldMessage => ({ id: `error-${i}`, severity: 'error', text: e.text })),
+    ...ctx.warnings
+      .filter((w) => warningPath(w, ctx.op) === path)
+      .map((w): FieldMessage => ({
+        id: w.code,
+        severity: dfmMessages.tier(w),
+        title: dfmMessages.title(w),
+        text: dfmMessages.text(w, ctx.part.units, dfmNames(ctx.part.dto)),
+      })),
+  ]
 }
 
 /** One edited parameter as an update command. */
@@ -491,6 +510,7 @@ export function OperationFields({
           {toolGroup}
           {/* DF122 R4: inside/outside only (the caller leaves it out for `on`) */}
           {roughing}
+          {op.side === 'on' ? null : <CornersGroup ctx={ctx} level={level} />}
           <HoldGroup ctx={ctx} level={level} />
           <InspectorGroup
             title={t.groups.slot}
@@ -786,8 +806,9 @@ function CornerRadiusFields({ ctx }: { ctx: OperationFieldsContext }): React.JSX
 }
 
 /**
- * A pocket's Corners accordion (open by default): Corner radius of a rectangle, the Floor fillet
- * radius behind More (directly, when it is the group's only field).
+ * The Corners accordion of a pocket (open by default) and of an inside or outside profile: a
+ * pocket rectangle's Corner radius, the corner reliefs (docs/modes/corner-reliefs.md#ui) and a
+ * pocket's Floor fillet radius behind More (directly, when it would be the group's first field).
  */
 function CornersGroup({
   ctx,
@@ -797,37 +818,60 @@ function CornersGroup({
   level: 3 | 4
 }): React.JSX.Element | null {
   const op = ctx.op
-  if (op.kind !== 'pocket') return null
-  const corner = op.shape.kind === 'rectangle' ? op.shape.cornerRadius : undefined
-  const problem = problemAt(ctx, ['shape.cornerRadius', 'floorRadius'])
-  const floor = (
-    <ParamField
-      ctx={ctx}
-      path="floorRadius"
-      stepKind="small"
-      label={t.floorRadius}
-      kind="length"
-      icon="floorRadius"
-    />
-  )
+  if (op.kind !== 'pocket' && op.kind !== 'profile') return null
+  const pocket = op.kind === 'pocket' ? op : undefined
+  const corner = pocket?.shape.kind === 'rectangle' ? pocket.shape.cornerRadius : undefined
+  const problem = problemAt(ctx, ['shape.cornerRadius', 'floorRadius', 'reliefs'])
+  const reliefs = <CornerReliefFields ctx={ctx} messagesAt={(path) => messagesAt(ctx, path)} />
+  const floor =
+    pocket === undefined ? null : (
+      <ParamField
+        ctx={ctx}
+        path="floorRadius"
+        stepKind="small"
+        label={t.floorRadius}
+        kind="length"
+        icon="floorRadius"
+      />
+    )
+  const relief =
+    op.reliefs === undefined
+      ? undefined
+      : cornerReliefMessages.summary(op.reliefs.kind, op.reliefs.corners?.length)
+  const summary =
+    pocket === undefined
+      ? (relief ?? cornerReliefMessages.kinds.none)
+      : [
+          relief,
+          t.summaries.corners(
+            corner?.source,
+            pocket.floorRadius.source,
+            pocket.shape.kind === 'rectangle' && pocket.shape.round === true,
+          ),
+        ]
+          .filter((x) => x !== undefined)
+          .join(' · ')
   return (
     <InspectorGroup
       title={t.groups.corners}
       level={level}
       collapsible
-      defaultOpen
-      rememberKey="pocket.corners"
-      summary={t.summaries.corners(
-        corner?.source,
-        op.floorRadius.source,
-        op.shape.kind === 'rectangle' && op.shape.round === true,
-      )}
+      defaultOpen={pocket !== undefined || relief !== undefined}
+      rememberKey={
+        pocket !== undefined
+          ? 'pocket.corners'
+          : relief === undefined
+            ? 'profile.corners.off'
+            : 'profile.corners.on'
+      }
+      summary={summary}
       severity={problem}
       forceOpen={problem !== undefined}
     >
       {corner !== undefined ? (
         <>
           <CornerRadiusFields ctx={ctx} />
+          {reliefs}
           <InspectorGroup.More
             fields={[t.floorRadius]}
             rememberKey="pocket.corners.more"
@@ -837,7 +881,10 @@ function CornersGroup({
           </InspectorGroup.More>
         </>
       ) : (
-        floor
+        <>
+          {floor}
+          {reliefs}
+        </>
       )}
     </InspectorGroup>
   )

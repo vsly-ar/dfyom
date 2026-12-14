@@ -38,6 +38,12 @@ import { rectangleCorners, rectangleWallCorner } from './open-sides'
 import { FIT_SLACK, smallestWallCorner, type ShapeMeasure } from './shape-measure'
 import type { FaceWaste } from './waste'
 
+/** `m` without its sharp corners. */
+const withoutSharp = (m: ShapeMeasure): ShapeMeasure => ({
+  ...m,
+  corners: m.corners.filter((c) => c.radius > EPSILON),
+})
+
 /** Sizes compare within this (mm), as the DFM tool rules (`TOOL_MATCH_TOLERANCE` in dfm.ts). */
 const TOL = 0.01
 
@@ -225,7 +231,10 @@ export function toolFit(
   // corners whose leftover lies beyond the stock do not count (DF53)
   const shapeCorner = (m: ShapeMeasure): ToolUnfit | undefined => {
     if (!('shape' in op)) return undefined
-    const r = smallestWallCorner(m, op.shape.center, stock, dc / 2, waste)
+    // with corner reliefs a sharp corner left out keeps the tool's radius, as the user chose: it
+    // only warns (docs/modes/corner-reliefs.md#checks-dfm)
+    const of = 'relief' in op && op.relief !== undefined ? withoutSharp(m) : m
+    const r = smallestWallCorner(of, op.shape.center, stock, dc / 2, waste)
     return Number.isFinite(r) ? corner(r) : undefined
   }
   let unfit: ToolUnfit | undefined

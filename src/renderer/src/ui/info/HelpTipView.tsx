@@ -19,6 +19,7 @@ import {
   type HelpTip,
   type TipContent,
 } from './help-tip'
+import { TipDrawing } from './TipDrawing'
 import styles from './HelpTip.module.css'
 
 /** How term links reach the Help window; provided by the shell (HL1b). */
@@ -124,6 +125,7 @@ export function HelpTipView({ tip }: { tip: HelpTip }): React.JSX.Element {
           </>
         )}
       </span>
+      {tip.drawing === undefined ? null : <TipDrawing name={tip.drawing} />}
       {tip.typical === undefined ? null : (
         <span className={styles['line']}>
           <span className={styles['key']}>{t.typical}</span>

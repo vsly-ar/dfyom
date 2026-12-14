@@ -836,7 +836,7 @@ function patternFieldOf(role: string, path: IssuePath): IssuePath | undefined {
   const head = String(path[0])
   // DF274: a fold pocket's surface is the fold's plane
   if (head === 'on' && foldRolePlane(role) !== undefined) return ['fold']
-  if (head === 'depth' || head === 'on') return [head, ...path.slice(1)]
+  if (head === 'depth' || head === 'on' || head === 'reliefs') return [head, ...path.slice(1)]
   // the owned shape's resolution (layout.ts) names the pattern's own fields
   if (head === 'shapes') return path.slice(2)
   if (head === 'shape') return ['cell']

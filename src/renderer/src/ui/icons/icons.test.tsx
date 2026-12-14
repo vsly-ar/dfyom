@@ -41,6 +41,7 @@ describe('field illustrations', () => {
       'tabWidth',
       'tabThickness',
       'skinThickness',
+      'reliefClearance',
       'breakthrough',
       'counterboreDiameter',
       'counterboreDepth',
