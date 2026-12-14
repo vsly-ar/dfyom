@@ -823,6 +823,9 @@ export const runJobContinue = defineCommand({
         .describe(
           "Wait's program line (job.line): a late retry naming it never ends a later wait at same tool",
         ),
+      // air pass only, when job.mayKeepTool; undescribed (tools/list budget):
+      // docs/modes/run-air-pass.md#keep-this-tool-ap2
+      keepTool: z.boolean().optional(),
     })
     .refine(
       (a) => a.toolChange === undefined || a.pause === undefined,
@@ -873,7 +876,11 @@ export const runJobContinue = defineCommand({
           : job.phase === 'toolChange'
             ? { toolChange: job.toolChange?.n ?? 0 }
             : { pause: job.pause ?? 0 }
-    const expect = args.line === undefined ? which : { ...which, line: args.line }
+    const expect = {
+      ...which,
+      ...(args.line === undefined ? {} : { line: args.line }),
+      ...(args.keepTool === true ? { keepTool: true } : {}),
+    }
     return (await m.unwrap().controlJob(job.jobId, 'continue', expect)).map(() => ({
       jobId: job.jobId,
       ...which,

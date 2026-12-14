@@ -60,12 +60,16 @@ export function AirPassSettings({
   check,
   units,
   manualSpindle,
+  ofFile = false,
 }: {
   check: Check
   units: UnitSystem
   manualSpindle: boolean
+  /** A gCode file: its stock top is the user's to say. */
+  ofFile?: boolean
 }): React.JSX.Element {
   const store = useRunStore()
+  const stockTop = useRun((s) => s.airStockTop)
   const lift = useRun((s) => s.airLift)
   const confirmed = useRun((s) => s.airLowLift)
   const unit = runMessages.dro.units[units]
@@ -73,12 +77,27 @@ export function AirPassSettings({
   const air = check?.state === 'done' ? check.airPass : undefined
   return (
     <section className={styles['airPass']} aria-label={m.name}>
-      <LiftField
+      {ofFile ? (
+        <LengthField
+          key={`top ${stockTop ?? ''}`}
+          label={m.stockTop}
+          info={runTip('airPass', m.stockTopHint)}
+          invalidText={m.stockTopInvalid}
+          value={stockTop ?? 0}
+          units={units}
+          onChange={(mm) => store.getState().setAirStockTop(mm)}
+        />
+      ) : null}
+      <LengthField
         // the default lift, once the check knows it, shows in the field
         key={`${lift ?? ''}|${air?.lift ?? ''}`}
-        lift={lift ?? air?.lift}
+        label={m.lift}
+        info={runTip('airPass', m.liftHint)}
+        invalidText={m.liftInvalid}
+        min={0}
+        value={lift ?? air?.lift}
         units={units}
-        onLift={(mm) => store.getState().setAirLift(mm)}
+        onChange={(mm) => store.getState().setAirLift(mm)}
       />
       <div className={styles['airPassFacts']} aria-live="polite">
         {air === undefined ? null : (
@@ -135,29 +154,37 @@ export function AirPassSettings({
   )
 }
 
-/** Kept as typed until Enter or the field is left; empty: the default lift. */
-function LiftField({
-  lift,
+/** Kept as typed until Enter or the field is left; empty: the default. */
+function LengthField({
+  label,
+  info,
+  invalidText,
+  min = -Infinity,
+  value,
   units,
-  onLift,
+  onChange,
 }: {
-  lift: number | undefined
+  label: string
+  info: ReturnType<typeof runTip>
+  invalidText: string
+  min?: number
+  value: number | undefined
   units: UnitSystem
-  onLift(mm: number | undefined): void
+  onChange(mm: number | undefined): void
 }): React.JSX.Element {
-  const shown = lift === undefined ? '' : formatLength(lift, units)
+  const shown = value === undefined ? '' : formatLength(value, units)
   const [text, setText] = useState(shown)
   const mm = parseGoToField(text, units)
-  const invalid = text.trim() !== '' && (mm === undefined || mm < 0)
+  const invalid = text.trim() !== '' && (mm === undefined || mm < min)
   const commit = () => {
     if (invalid || text === shown) return
-    onLift(mm)
+    onChange(mm)
   }
   return (
     <Field
-      label={m.lift}
-      info={runTip('airPass', m.liftHint)}
-      messages={invalid ? [{ id: 'lift', severity: 'error', text: m.liftInvalid }] : []}
+      label={label}
+      info={info}
+      messages={invalid ? [{ id: 'length', severity: 'error', text: invalidText }] : []}
     >
       <FieldInput
         unit={runMessages.dro.units[units]}
@@ -167,7 +194,7 @@ function LiftField({
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          // Enter takes the lift; it never starts the machine
+          // Enter takes the value; it never starts the machine
           if (e.key !== 'Enter') return
           e.preventDefault()
           commit()
@@ -228,6 +255,13 @@ export function airPassFailure(
   const f = m.failure
   if (issue?.rule === 'airPassTooLow')
     return { title: f.tooLowTitle, message: f.tooLowHint(up(-Number(p['gap'])), unit) }
+  if (issue?.rule === 'airPassRaise')
+    return { title: f.raiseTitle, message: f.raiseHint(up(p['least']), unit) }
+  if (issue?.rule === 'airPassMachineLow')
+    return { title: f.machineLowTitle, message: f.machineLowHint(up(p['under']), unit) }
+  // a line of a file it cannot raise: the message names it
+  if (typeof p['line'] === 'number')
+    return { title: f.lineTitle(p['line']), message: issue!.message }
   if (issue?.rule === 'airPassNoRoom' && typeof p['over'] === 'number')
     return { title: f.noRoomTitle, message: f.overHint(up(p['over']), unit) }
   if (issue?.rule === 'airPassNoRoom') {

@@ -179,6 +179,48 @@ async function headerLine(panel: Locator): Promise<number> {
   return Number(((await count.textContent()) ?? '').split(' ')[1]!.replace(/,/g, ''))
 }
 
+interface StripBox {
+  readonly left: number
+  readonly right: number
+}
+
+/**
+ * DF717: the dock's collapsed strip as laid out (px): the tabs shown, "More tabs", the gCode line
+ * with its count ("Line 115 / 399"; undefined when it is left out) and the button after it.
+ */
+function stripBoxes(dock: Locator): Promise<{
+  readonly tabs: readonly StripBox[]
+  readonly more: StripBox | undefined
+  readonly line: StripBox
+  readonly count: StripBox | undefined
+  readonly end: StripBox
+}> {
+  return dock.evaluate((el) => {
+    // runs in the renderer; this tsconfig has no DOM lib
+    interface El {
+      getBoundingClientRect(): StripBox
+      querySelector(s: string): El | null
+      querySelectorAll(s: string): Iterable<El>
+      checkVisibility(o: { visibilityProperty: boolean }): boolean
+    }
+    const root = el as unknown as El
+    const box = (e: El) => {
+      const { left, right } = e.getBoundingClientRect()
+      return { left, right }
+    }
+    const more = [...root.querySelectorAll('button[aria-label="More tabs"]')].at(-1)
+    const count = root.querySelector('[data-strip-keep]')
+    const shown = count?.checkVisibility({ visibilityProperty: true }) === true
+    return {
+      tabs: [...root.querySelectorAll('[role="tab"]:not([data-overflow])')].map(box),
+      more: more === undefined ? undefined : box(more),
+      line: box(root.querySelector('[role="status"][aria-label="gCode place"] button')!),
+      count: count !== null && shown ? box(count) : undefined,
+      end: box(root.querySelector('button[aria-label="Maximise dock"]')!),
+    }
+  })
+}
+
 test('run: the gCode panel follows the executing line and stops following on a scroll (DF84) @run', async ({
   dfyom,
 }) => {
@@ -347,6 +389,29 @@ test('run: the gCode panel follows the executing line and stops following on a s
     )
     .toBeGreaterThan(hiddenAt + 2)
   await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+  // DF717: the line count is whole at every width, and no tab lies over it
+  const size = page.viewportSize() ?? { width: 1280, height: 800 }
+  for (const width of [1920, 1600, 1440, 1360, 1320, 1280, 1240, 1080, 1024, 900, 800]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect
+      .poll(async () => {
+        const b = await stripBoxes(dock)
+        const tabsEnd = Math.max(...b.tabs.map((t) => t.right), b.more?.right ?? 0)
+        if (b.count === undefined) return 'no line'
+        if (b.count.left < tabsEnd) return `the tabs (to ${tabsEnd}) lie over it (${b.count.left})`
+        if (b.count.right > b.line.right || b.line.right > b.end.left) return 'cut off'
+        return 'whole'
+      }, `the gCode line at ${width} px`)
+      .toBe('whole')
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+  if (SHOTS !== undefined)
+    for (const theme of ['light', 'dark'] as const) {
+      await setTheme(page, theme)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${SHOTS}/df717-strip-1280-${theme}.png` })
+    }
+  await page.setViewportSize(size)
   await summary.click()
   await expect(panel).toBeVisible()
   // maximised: the 3D view hides under the dock; restored
@@ -400,7 +465,10 @@ test('run: the gCode panel follows the executing line and stops following on a s
   await expect(list.locator('[aria-current="step"]')).toHaveCount(0)
   await disclosure.click()
   await expect(list).toBeHidden()
+  // DF717: with no run it takes only the room the tabs leave
+  await page.setViewportSize({ width: 1920, height: 1080 })
   await expect(dock.getByRole('status', { name: 'gCode place' })).toHaveText(/^[\d,]+ lines$/)
+  await page.setViewportSize(size)
   await navigator.getByRole('button', { name: 'Stop simulation' }).click()
   expect(dfyom.rendererErrors).toEqual([])
 })

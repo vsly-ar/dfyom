@@ -2543,12 +2543,17 @@ export const runMessages = {
     cut: 'Cut',
     info: 'Cut runs the program. Air pass runs the same program above the stock with the spindle and coolant off, to check the zero, the clamps and the travel. Nothing is cut and the work zero stays.',
     start: 'Start air pass',
+    startAtLine: (n: number) => `Start air pass at line ${n.toLocaleString('en-GB')}`,
     startCut: 'Start the cut',
     finalizeStart: 'Finalize and start air pass',
     lift: 'Lift',
     liftHint:
       'How far every Z of the program is raised. The default keeps the lowest point clear of the stock top. Empty: the default.',
     liftInvalid: 'Not a length of 0 or more',
+    stockTop: 'Stock top',
+    stockTopHint:
+      'The highest point of the stock above the work zero. A file does not say it. 0: Z is zeroed on the stock top.',
+    stockTopInvalid: 'Not a length',
     over: (gap: string, unit: string) => `Lowest point ${gap} ${unit} over the stock`,
     into: (depth: string, unit: string) => `Lowest point ${depth} ${unit} into the stock`,
     lowered: (n: number) => `${n} ${n === 1 ? 'retract' : 'retracts'} lowered to the Z top`,
@@ -2575,6 +2580,11 @@ export const runMessages = {
       'Nothing was cut, so there is nothing to resume: start the air pass or the cut again.',
     failed: 'Air pass failed',
     toolChange: (n: number) => `Tool change ${n} · Air pass`,
+    /** docs/modes/run-air-pass.md#keep-this-tool-ap2 */
+    keepTool: 'Keep this tool',
+    keepToolHint: 'Goes on with the tool in the spindle and its Z zero',
+    /** The gCode panel's mark of a raised Z. */
+    liftedDescription: 'Marked heights are raised by the air pass.',
     failure: {
       noRoomTitle: 'Not enough Z travel for the air pass',
       noRoomHint: (missing: string, fits: string | undefined, unit: string) =>
@@ -2582,6 +2592,13 @@ export const runMessages = {
       /** Continue after a tool change. */
       overHint: (by: string, unit: string) =>
         `With this tool’s Z zero the air pass goes ${by} ${unit} over the Z top. Set Z zero again, or stop and start it with a lift ${by} ${unit} smaller.`,
+      raiseTitle: 'Tool too low',
+      raiseHint: (z: string, unit: string) =>
+        `The program moves across before it gives a height. Raise the tool to Z ${z} ${unit} or more.`,
+      machineLowTitle: 'Machine move too low',
+      machineLowHint: (by: string, unit: string) =>
+        `A G53 move of the program goes ${by} ${unit} too low over the stock with this tool’s Z zero. Set Z zero again, or stop.`,
+      lineTitle: (n: number) => `No air pass: line ${n.toLocaleString('en-GB')}`,
       tooLowTitle: 'Lift too low',
       tooLowHint: (depth: string, unit: string) =>
         `The tool would go ${depth} ${unit} into the stock with the spindle off. Raise the lift.`,
@@ -2711,8 +2728,7 @@ export const runMessages = {
     /** DF227 SM1: the simulation's primary (docs/modes/run-simulation.md#ui-sketch). */
     startSimulation: 'Start simulation',
     planStatus: 'Plan status',
-    airCut:
-      'First run of this program? Run it in the air: spindle off, Z zero raised above the stock, or trace the outline first.',
+    airCut: 'First run of this program? Choose Air pass, or trace the outline first.',
     /** DF172 OT1: the pre-flight's outline row (docs/modes/run-tool-setter-outline.md#ui-sketch). */
     outline: 'Outline',
     outlineHint: (height: string, unit: string) =>

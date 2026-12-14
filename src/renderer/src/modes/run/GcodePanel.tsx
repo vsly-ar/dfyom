@@ -216,12 +216,7 @@ export function GcodeSummary({ onReveal }: { onReveal(): void }): React.JSX.Elem
   const heading = useGcodeHeading(useGcodeView())
   const text = [heading.count, heading.heading].filter((x) => x !== undefined).join(' · ')
   return (
-    <span
-      role="status"
-      aria-label={m.summary}
-      className={styles['gcodeSummary']}
-      data-strip-fill=""
-    >
+    <span role="status" aria-label={m.summary} className={styles['gcodeSummary']}>
       {text === '' ? null : (
         <Tooltip content={m.summaryHint}>
           <button
@@ -230,7 +225,16 @@ export function GcodeSummary({ onReveal }: { onReveal(): void }): React.JSX.Elem
             data-role={heading.headingRole}
             onClick={onReveal}
           >
-            {text}
+            {/* DF717: where a run is, stopped or starts is never cut: the phrase after it gives
+                way; a program only loaded takes the room the tabs leave */}
+            {heading.count === undefined || heading.current === undefined ? (
+              text
+            ) : (
+              <>
+                <span data-strip-keep="">{heading.count}</span>
+                {text.slice(heading.count.length)}
+              </>
+            )}
           </button>
         </Tooltip>
       )}
@@ -357,6 +361,7 @@ export function GcodePanelView(props: GcodePanelViewProps): React.JSX.Element {
                   ? m.interruptedLegendDescription
                   : m.legendDescription}
               {p.lineRoles !== undefined ? ` ${m.roleLegendDescription}` : ''}
+              {p.lifted !== undefined ? ` ${runMessages.airPass.liftedDescription}` : ''}
             </p>
             <ProgramList
               program={p}
@@ -404,6 +409,7 @@ function ProgramList({
   onStartFromHere: ((line: number) => void) | undefined
   reveal: { readonly line: number; readonly seq: number } | undefined
 }): React.JSX.Element {
+  const lifted = useMemo(() => new Set(program.lifted), [program.lifted])
   // the row a context menu was opened on (DF129 RC3)
   const [menuLine, setMenuLine] = useState<number | undefined>(undefined)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -539,7 +545,13 @@ function ProgramList({
         </span>
         <span className={styles['gcodeMark']} aria-hidden="true" />
         {roles !== undefined ? <RoleMark code={roles[row.line - 1] ?? 0} /> : null}
-        <span className={styles['gcodeText']}>{program.lines[row.line - 1]}</span>
+        <span className={styles['gcodeText']}>
+          {lifted.has(row.line) ? (
+            <LiftedLine text={program.lines[row.line - 1] ?? ''} />
+          ) : (
+            program.lines[row.line - 1]
+          )}
+        </span>
       </div>,
     )
   }
@@ -599,6 +611,20 @@ function ProgramList({
     >
       {list}
     </ContextMenu>
+  )
+}
+
+/** A file's air pass: the line with its raised Z marked (docs/modes/run-air-pass.md#files-ap2). */
+function LiftedLine({ text }: { text: string }): React.JSX.Element {
+  const z = /^([^(;]*?)(Z-?[\d.]+)/.exec(text)
+  if (z === null) return <>{text}</>
+  const at = z[1]!.length
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className={styles['gcodeLifted']}>{z[2]}</mark>
+      {text.slice(at + z[2]!.length)}
+    </>
   )
 }
 

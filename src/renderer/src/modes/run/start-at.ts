@@ -171,12 +171,14 @@ export function skippedSegments(
   program: readonly string[] | readonly ScannedLine[],
   fromLine: number,
   zLevel = 0,
+  /** Searched from this segment on (an air pass's raised ones). */
+  first = 0,
 ): number {
   const scan: readonly ScannedLine[] =
     typeof program[0] === 'string'
       ? scanProgram(program as readonly string[])
       : (program as readonly ScannedLine[])
-  let at = 0
+  let at = first
   let found = false
   for (const l of scan) {
     if (l.line >= fromLine) break

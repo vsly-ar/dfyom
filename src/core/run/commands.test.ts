@@ -1335,6 +1335,41 @@ describe('run commands', () => {
   })
 
   // docs/modes/run-tool-setter-outline.md#tests-plan (Commands)
+  it('DF713: the check finds the soft limits the start refuses, where the travel is not [−travel, 0]', async () => {
+    // HOMING_FORCE_SET_ORIGIN, homed front left: X and Y span [0, 800] (DF174)
+    const t = await setup({
+      homingCorner: 'frontLeft',
+      virtualBuild: { letters: 'VMZHL', blocks: 35, rx: 254 },
+    })
+    const { planId, run, status } = t
+    expectOk(await t.open({ prepare: true }))
+    expect(status()).toMatchObject({ envelope: { forcedOrigin: true }, mpos: [0, 0, 0] })
+    const z = status().workZero![2]
+    type Found = { rule: string; params?: { axis?: string } }[]
+    const at = async (x: number, y: number) => {
+      const values = [-x, -y, -z]
+      expectOk(await run('run.workZero.set', { axes: ['x', 'y', 'z'], values }))
+      expect(status().workZero).toEqual([x, y, z])
+      const checked = expectOk(await run('run.job.check', { planId })) as { findings: Found }
+      const job = await t.job('run.job.start', { planId })
+      return { found: checked.findings, job }
+    }
+    // inside [−800, 0], outside the travel: both find X and Y
+    const out = await at(-450, -430)
+    const refused = expectErrCode(await out.job.result, 'run.softLimit')
+    const { findings } = refused.toJSON().frames[0]?.data as { findings: Found }
+    expect(findings.map((f) => f.params?.axis)).toEqual(['x', 'y'])
+    expect(out.found).toEqual(findings)
+    // inside the travel, outside [−800, 0]: neither
+    const inside = await at(350, 370)
+    expect(inside.found).toEqual([])
+    expect(
+      await waitFor(() => ['streaming', 'toolChange'].includes(status().job?.phase ?? '')),
+    ).toBe(true)
+    expectOk(await run('job.abort', { jobId: inside.job.jobId }))
+    expectErrCode(await inside.job.result, 'op.aborted')
+  })
+
   it('DF172 OT1: run.job.check returns the outline; the trace visits every vertex at the trace height', async () => {
     const file = '/files/square.nc'
     const square = [

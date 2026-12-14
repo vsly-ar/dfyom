@@ -3,6 +3,7 @@
  * mirrors for queries, the UI and agents. Implemented by `MachineClient` (host/client.ts).
  * Doc: docs/modes/run-v0.1.md#commands-and-queries, #status
  */
+import type { AirPassWait } from './air-pass-file'
 import { z } from 'zod'
 import type { AppResult, AsyncAppResult } from '../../shared/result'
 import type { TimeScale } from './clock'
@@ -175,7 +176,19 @@ export const RunStatusSchema = HostStatusSchema.omit({ job: true, timeScale: tru
        * The run is an air pass: every Z raised by `lift`, the lowest point `gap` over the stock top
        * (mm), the spindle off; it cuts nothing (docs/modes/run-air-pass.md#no-trace).
        */
-      airPass: z.object({ lift: z.number(), gap: z.number() }).exactOptional(),
+      airPass: z
+        .object({
+          lift: z.number(),
+          gap: z.number(),
+          /** The tool was kept on a higher zero: it runs this much higher still (mm). */
+          raised: z.number().exactOptional(),
+        })
+        .exactOptional(),
+      /**
+       * An air pass waits at a tool change it can go on from with the tool and Z zero in the spindle
+       * (`run.job.continue { keepTool }`, docs/modes/run-air-pass.md#keep-this-tool-ap2).
+       */
+      mayKeepTool: z.literal(true).exactOptional(),
       /** The operation of the line being acknowledged (M7). */
       planOperationId: z.string().exactOptional(),
       /**
@@ -308,6 +321,8 @@ export interface RunProgram {
    * program's is shifted, its lead-in without roles, DF225 U3).
    */
   readonly lineRoles?: Uint8Array
+  /** A file's air pass: the lines whose Z was raised (docs/modes/run-air-pass.md#files-ap2). */
+  readonly lifted?: readonly number[]
   /**
    * Hardening DF226 RO2: the program's operations in machining order (`programOperations`), once
    * main has timed the program (a refetch after `job.secondsLeft` appears gets them); absent
@@ -356,11 +371,16 @@ export interface JobAbout {
    * changes with the highest Z that follows each (mm above that tool's zero), checked at Continue
    * (docs/modes/run-air-pass.md#program).
    */
-  readonly airPass?: {
-    readonly lift: number
-    readonly gap: number
-    readonly waits: readonly { readonly line: number; readonly top: number }[]
-  }
+  readonly airPass?: AirPassAbout
+}
+
+/** What the machine port is told about an air pass (mm). */
+export interface AirPassAbout {
+  readonly lift: number
+  readonly gap: number
+  readonly waits: readonly AirPassWait[]
+  /** A file's: the 1-based lines of the program streamed whose Z was raised. */
+  readonly lifted?: readonly number[]
 }
 
 /** DF93: what `run.job.start { file }` tells the machine port about a file run. */
@@ -368,6 +388,8 @@ export interface FileJobAbout {
   readonly file: RunFile
   /** DF129 RC5: what the run's lines refer to (the original program of a start at a line). */
   readonly origin?: RunOrigin
+  /** As a plan's (`JobAbout.airPass`). */
+  readonly airPass?: AirPassAbout
 }
 
 export interface RunningJob {
@@ -440,11 +462,19 @@ export interface MachineService {
     expect: { readonly workZero: readonly [number, number, number]; readonly machineKey: string },
     about?: JobAbout | FileJobAbout,
   ): AsyncAppResult<RunningJob>
-  /** `continue` names the wait it ends (`toolChange` n or `pause` n, and its program `line`). */
+  /**
+   * `continue` names the wait it ends (`toolChange` n or `pause` n, and its program `line`);
+   * `keepTool`: an air pass goes on with the tool in the spindle (`mayKeepTool`).
+   */
   controlJob(
     jobId: string,
     action: JobControlAction,
-    expect?: { readonly toolChange?: number; readonly pause?: number; readonly line?: number },
+    expect?: {
+      readonly toolChange?: number
+      readonly pause?: number
+      readonly line?: number
+      readonly keepTool?: boolean
+    },
   ): AsyncAppResult<void>
   /**
    * Hardening DF226 RO4: the coming stop of run job `jobId` is "Stop and start next": its operation

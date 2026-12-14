@@ -171,6 +171,29 @@ describe('role marks (DF225 U1)', () => {
     expect(within(region).queryByText(/^Cutting/)).toBeNull()
   })
 
+  it("marks the heights a file's air pass raised, on those lines only (run-air-pass.md#files-ap2)", () => {
+    const value: RunProgram = {
+      jobId: 'run-1',
+      lines: ['G0 X0 Z15.000 (Z5 in the file)', 'G53 G0 Z-1', 'G1 X9 Y0'],
+      sections: [],
+      operations: [],
+      lifted: [1],
+    }
+    renderUi(
+      <GcodePanelView
+        program={{ state: 'ready', value }}
+        run={undefined}
+        state={{ follow: true }}
+        onChange={() => undefined}
+      />,
+    )
+    const marks = [...gcodeRoot().querySelectorAll('mark')]
+    expect(marks.map((x) => x.textContent)).toEqual(['Z15.000'])
+    expect(gcodeRoot().querySelector('[data-line="1"]')).toHaveTextContent(
+      'G0 X0 Z15.000 (Z5 in the file)',
+    )
+  })
+
   it('the header follows the executing line: a ramp, and a line without a move', () => {
     const { unmount } = renderUi(
       <Panel

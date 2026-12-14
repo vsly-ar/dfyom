@@ -31,25 +31,50 @@ export const kept = () => {
   }
 }
 
-/** Facing 1, a pocket in its floor; with `two`, a drilling with another tool. */
-export const part = (k = kept(), two = false, bottom = false, gcodeSpindle = false) =>
+/**
+ * Facing 1, a pocket in its floor; with `two`, a drilling with another tool. `band`: the front
+ * faced only, a drilling in it and one with the facing's tool on the stock top behind it.
+ */
+export const part = (
+  k = kept(),
+  two: boolean | 'band' = false,
+  bottom = false,
+  gcodeSpindle = false,
+  files: ReadonlyMap<string, string> = new Map(),
+) =>
   setup({
     gcodeSpindle,
+    files,
     region2d: true,
     client: k.client,
     serial: (settings) => ({ emulator: { settings, trace: true }, timeScale: 50 }),
     part: async (s) => {
-      await s.run('design.facing.add', { partId: s.partId, on: 'stock.top', depth: '1' })
-      await s.run('design.pocket.add', {
+      const band = two === 'band' ? { region: { band: { edge: 'front', width: '30' } } } : {}
+      await s.run('design.facing.add', {
         partId: s.partId,
-        shape: { kind: 'rectangle', center: ['50', '30'], length: '30', width: '24' },
-        depth: '3',
+        on: 'stock.top',
+        depth: '1',
+        ...band,
       })
-      if (two)
+      if (two !== 'band')
+        await s.run('design.pocket.add', {
+          partId: s.partId,
+          shape: { kind: 'rectangle', center: ['50', '30'], length: '30', width: '24' },
+          depth: '3',
+        })
+      if (two !== false)
         await s.run('design.drilling.add', {
           partId: s.partId,
           center: ['15', '15'],
           diameter: '6',
+          bottom: 'flat',
+          depth: '4',
+        })
+      if (two === 'band')
+        await s.run('design.drilling.add', {
+          partId: s.partId,
+          center: ['85', '45'],
+          diameter: '10',
           bottom: 'flat',
           depth: '4',
         })
@@ -98,7 +123,8 @@ export interface Run {
 }
 
 export async function begin(t: T, args: object): Promise<Run> {
-  const { jobId } = expectOk(await t.run('run.job.start', { planId: t.planId, ...args }, ui)) as {
+  const of = 'file' in args ? {} : { planId: t.planId }
+  const { jobId } = expectOk(await t.run('run.job.start', { ...of, ...args }, ui)) as {
     jobId: string
   }
   const { result } = t.d.job(jobId).unwrap()
@@ -158,6 +184,6 @@ export async function moving(t: T): Promise<boolean> {
 }
 
 export const check = (t: T, args: object = {}) =>
-  t.run('run.job.check', { planId: t.planId, ...args }, ui)
+  t.run('run.job.check', { ...('file' in args ? {} : { planId: t.planId }), ...args }, ui)
 
 export const AIR = { airPass: {} }

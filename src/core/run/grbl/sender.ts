@@ -260,6 +260,12 @@ function toolChangeAt(lines: readonly string[], i: number, m: RegExpExecArray): 
   }
 }
 
+/** The Z reference level (mm, ≤ 0) of the tool change whose marker is on 1-based line `line`. */
+export function zeroLevelAt(lines: readonly string[], line: number): number {
+  const m = MARKER.exec(lines[line - 1] ?? '')
+  return m === null ? 0 : (toolChangeAt(lines, line - 1, m).level ?? 0)
+}
+
 /**
  * Who held the machine (hardening DF82): `app` – DFYOM sent the `!`; `machine` – a hold DFYOM did
  * not send (the controller's feed-hold button or pin, or its safety door).

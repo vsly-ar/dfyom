@@ -61,7 +61,10 @@ export function usePreflightStart(
   /** Resume from this operation or pass (M5): checked as it will start. */
   from?: string,
   /** An air pass with this lift (mm; undefined: the default one). */
-  airPass?: { readonly lift: number | undefined },
+  airPass?: {
+    readonly lift: number | undefined
+    readonly stockTop?: number | undefined
+  },
 ): {
   readonly current: Exclude<PreflightCheck, { state: 'idle' }> | undefined
   readonly startAt: StartAt
@@ -92,16 +95,17 @@ export function usePreflightStart(
   const until = line !== undefined && stopAfter && thenOf(points, line) !== undefined
   const air = airPass !== undefined
   const lift = airPass?.lift
-  const key = `${baseKey}|${air ? `air${lift ?? ''}` : ''}|${from ?? ''}|${until ? 'until' : ''}|${piece ?? ''}|${line ?? ''}`
+  const stockTop = airPass?.stockTop
+  const key = `${baseKey}|${air ? `air${lift ?? ''} ${stockTop ?? ''}` : ''}|${from ?? ''}|${until ? 'until' : ''}|${piece ?? ''}|${line ?? ''}`
   useEffect(() => {
     if (canCheck)
       void store.getState().checkRun(setupId, key, {
         fromLine: line,
         from,
         untilOperationEnd: until,
-        ...(air ? { airPass: { lift } } : {}),
+        ...(air ? { airPass: { lift, stockTop } } : {}),
       })
-  }, [canCheck, key, setupId, line, from, until, air, lift, store])
+  }, [canCheck, key, setupId, line, from, until, air, lift, stockTop, store])
   const current = check.state !== 'idle' && check.key === key ? check : undefined
   const preview = current?.state === 'done' ? current.resume : undefined
   // a start from the recovery panel refers to the interrupted run's program (DF129 RC5)
@@ -140,6 +144,8 @@ export function StartAtSection({
   const stopResume = useRun((s) => s.stopResume)
   const stopAfter = useRun((s) => s.stopAfter)
   const file = useRun((s) => (s.file?.state === 'ready' ? s.file : undefined))
+  // an air pass runs to the program's end
+  const air = useRun((s) => s.runKind === 'airPass')
   const program = useStartProgram()
   // DF226 RO5: the stop line's resume point, once the program's points are known
   useEffect(() => {
@@ -159,7 +165,7 @@ export function StartAtSection({
   const asked = startLineOf(startAt)
   const from =
     current?.state === 'done' && current.resume !== undefined ? current.resume.fromLine : asked
-  const then = from === undefined ? undefined : thenOf(points, from)
+  const then = from === undefined || air ? undefined : thenOf(points, from)
   const thenLabel = then === undefined ? undefined : (stopResume?.label ?? then.label)
   // a point the program does not list (the recovery panel's start of a run that itself started
   // at a line, DF129 RC5) shows as a chosen line
@@ -544,10 +550,11 @@ export function useStartPreview():
   const check = useRun((s) => s.preflightCheck)
   const file = useRun((s) => s.file)
   const planProgram = useRun((s) => s.startProgram)
+  const air = useRun((s) => s.runKind === 'airPass')
   const line = startLineOf(startAt)
   if (!open || running || line === undefined) return undefined
   const program =
-    file?.state === 'ready'
+    file?.state === 'ready' && !air
       ? { lines: file.prepared.lines, sections: file.prepared.sections }
       : planProgram
   if (program === undefined) return undefined

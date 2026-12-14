@@ -83,6 +83,8 @@ export interface RunSummaryView {
   /** The plan and setup the run machined, and the setup after it (task E2). */
   readonly planId?: string
   readonly setupId?: string
+  /** The gCode file run. */
+  readonly file?: string
   readonly next?: { readonly setupId: string; readonly name: string }
   /** An air pass: nothing was cut (docs/modes/run-air-pass.md). */
   readonly airPass?: true
@@ -136,6 +138,8 @@ export type RunKind = 'cut' | 'airPass'
 /** `run.job.start { airPass }` (mm); absent `lift`: the default one. */
 export interface AirPassStart {
   readonly lift?: number | undefined
+  /** A file's stock top above the work zero (mm); absent: at it. */
+  readonly stockTop?: number | undefined
   /** The lift is below the default one, confirmed. */
   readonly lowLift?: boolean | undefined
 }
@@ -360,7 +364,18 @@ function pieceAskOf(error: AppErrorData): PieceAsk | undefined {
 const NO_PIECE = { piece: undefined, pieceAsk: undefined } as const
 
 /** No choice of an air pass: the start is a cut. */
-const NO_AIR_PASS = { runKind: undefined, airLift: undefined, airLowLift: false } as const
+const NO_AIR_PASS = {
+  runKind: undefined,
+  airLift: undefined,
+  airLowLift: false,
+} as const
+
+/** `run.job.start`/`check { airPass }`'s argument. */
+const airPassArg = ({ lift, stockTop, lowLift }: AirPassStart) => ({
+  ...(lift === undefined ? {} : { lift }),
+  ...(stockTop === undefined ? {} : { stockTop }),
+  ...(lowLift === true ? { lowLift: true } : {}),
+})
 
 /** A plan on the kind of machine connected: a simulation says nothing about the real one. */
 export const ranKey = (planId: string, status: RunStatus): string =>
@@ -374,7 +389,9 @@ function preselectedKind(
   s: Pick<RunState, 'file' | 'planId' | 'status' | 'ranPlans'>,
 ): RunKind | undefined {
   const { planId, status } = s
-  if (s.file !== undefined || planId === undefined || planId === NO_PLAN) return undefined
+  // a file has no history to tell a first run by, and its stock top is the user's to say
+  if (s.file !== undefined) return 'cut'
+  if (planId === undefined || planId === NO_PLAN) return undefined
   const serial = status.connection.target === 'serial'
   const { lastRun, operationRecord: record } = status
   const ran =
@@ -395,7 +412,8 @@ export interface CheckStart {
   /** Read the program for "Start at" (default true). */
   readonly program?: boolean | undefined
   /** The check of an air pass with this lift (mm; absent: the default one). */
-  readonly airPass?: { readonly lift?: number | undefined } | undefined
+  readonly airPass?:
+    { readonly lift?: number | undefined; readonly stockTop?: number | undefined } | undefined
 }
 
 /** v0.5 RV10: `run.job.check`'s `surface` (docs/modes/run-surface.md#following-the-map). */
@@ -636,10 +654,12 @@ export interface RunState {
   /** Key of the tool change / pause wait the user put off with "Later". */
   readonly dismissedWait: string | undefined
   readonly preflightOpen: boolean
-  /** The pre-flight's Cut | Air pass; undefined: not offered (a resume, a start at a line, a file). */
+  /** The pre-flight's Cut | Air pass; undefined: not offered (a resume). */
   readonly runKind: RunKind | undefined
   /** The air pass's lift as entered (mm); undefined: the default one. */
   readonly airLift: number | undefined
+  /** The file's stock top as entered (mm over the work zero), kept while the file is open; undefined: at it. */
+  readonly airStockTop: number | undefined
   /** A lift below the default one is confirmed. */
   readonly airLowLift: boolean
   /** The last run job followed that is an air pass. */
@@ -1145,6 +1165,7 @@ export interface RunState {
   /** Cut | Air pass; an air pass is of the whole program. */
   setRunKind(kind: RunKind): void
   setAirLift(mm: number | undefined): void
+  setAirStockTop(mm: number | undefined): void
   setAirLowLift(confirmed: boolean): void
   /** "Start the cut" after an air pass: the pre-flight with Cut chosen, everything checked again. */
   openCut(planId: string | undefined, setupId: string | undefined): void
@@ -1159,7 +1180,8 @@ export interface RunState {
    */
   holdSpindle(stop: boolean, opts?: { readonly auto?: boolean }): Promise<void>
   stop(): Promise<void>
-  continueWait(): Promise<void>
+  /** `keepTool`: an air pass goes on with the tool and Z zero in the spindle. */
+  continueWait(opts?: { readonly keepTool?: boolean }): Promise<void>
 }
 
 /** One override change (docs/modes/run-machine.md#overrides-m6): a step or a target % (DF85). */
@@ -1586,6 +1608,7 @@ export function createRunStore(
       gcodeReveal: undefined,
       focusedOperation: undefined,
       file: undefined,
+      airStockTop: undefined,
       recentFiles: [],
       goTo: undefined,
       goToLiftTop: false,
@@ -1603,7 +1626,11 @@ export function createRunStore(
         const name = fileNameOf(path)
         const load = ++fileLoad
         preparer.cancel()
-        set({ file: { state: 'loading', path, name }, preflightCheck: { state: 'idle' } })
+        set({
+          file: { state: 'loading', path, name },
+          airStockTop: undefined,
+          preflightCheck: { state: 'idle' },
+        })
         const r = await bridge.run.readFile(path)
         if (load !== fileLoad) return // closed, or another file meanwhile
         if (!r.ok) {
@@ -1797,6 +1824,7 @@ export function createRunStore(
         set({
           ...NO_PIECE,
           ...NO_AIR_PASS,
+          runKind: 'cut',
           preflightOpen: true,
           resumeFrom: undefined,
           startAt:
@@ -2008,15 +2036,23 @@ export function createRunStore(
           ...(s.preflightCheck.state === 'piece' ? { pieceAsk: s.preflightCheck.ask } : {}),
         })),
       setRunKind: (runKind) =>
-        set({
+        set((s) => ({
           ...NO_PIECE,
           ...NO_AIR_PASS,
           runKind,
-          startAt: { kind: 'beginning' },
+          // a raised file keeps its line numbers, a plan's air pass is another program
+          ...(s.file === undefined ? { startAt: { kind: 'beginning' } as const } : {}),
+          startProgram: undefined,
           startHash: undefined,
           stopAfter: false,
-        }),
-      setAirLift: (airLift) => set({ airLift, airLowLift: false }),
+        })),
+      setAirLift: (airLift) =>
+        set((s) => ({
+          airLift,
+          airLowLift: false,
+          ...(s.file === undefined ? { startAt: { kind: 'beginning' } as const } : {}),
+        })),
+      setAirStockTop: (airStockTop) => set({ airStockTop, airLowLift: false }),
       setAirLowLift: (airLowLift) => set({ airLowLift }),
       openCut(planId, setupId) {
         set({
@@ -2436,7 +2472,11 @@ export function createRunStore(
         }
         if (file?.state === 'ready') {
           set(closed)
-          const r = await call('run.job.start', { file: file.path, ...startAt })
+          const r = await call('run.job.start', {
+            file: file.path,
+            ...startAt,
+            ...(airPass === undefined ? {} : { airPass: airPassArg(airPass) }),
+          })
           if (!r.ok) return undefined
           const { jobId } = r.value as { jobId: string }
           set({
@@ -2446,6 +2486,7 @@ export function createRunStore(
             progress: undefined,
             ended: undefined,
             failureOpen: false,
+            ...(airPass === undefined ? {} : { airPassJob: jobId }),
           })
           follow(jobId)
           return jobId
@@ -2464,14 +2505,7 @@ export function createRunStore(
           ...(opts?.toolChangeFirst === true ? { toolChangeFirst: true } : {}),
           ...(opts?.keepTool === true ? { keepTool: true } : {}),
           ...(piece === undefined ? {} : { piece }),
-          ...(airPass === undefined
-            ? {}
-            : {
-                airPass: {
-                  ...(airPass.lift === undefined ? {} : { lift: airPass.lift }),
-                  ...(airPass.lowLift === true ? { lowLift: true } : {}),
-                },
-              }),
+          ...(airPass === undefined ? {} : { airPass: airPassArg(airPass) }),
         })
         if (!r.ok) return undefined
         const { jobId } = r.value as { jobId: string }
@@ -2502,12 +2536,15 @@ export function createRunStore(
         const followed = surfaceMap === undefined ? '' : 'setupId' in surfaceMap ? 'map' : 'bed'
         // DF694: on a new piece the program is made without what the last run's record proves
         const { piece } = get()
-        const programKey = `${planId ?? ''}|${setupId ?? ''}|${followed}|${piece === 'new' ? 'new' : ''}`
-        // an air pass has no "Start at"
+        // an air pass's is the raised one, a file's too (its own lines are known)
+        const air =
+          airPass === undefined
+            ? ''
+            : `|air ${airPass.lift ?? ''} ${airPass.stockTop ?? ''}${ofFile ? ` ${file.path}` : ''}`
+        const programKey = `${planId ?? ''}|${setupId ?? ''}|${followed}|${piece === 'new' ? 'new' : ''}${air}`
         const readProgram =
-          !ofFile &&
+          (!ofFile || airPass !== undefined) &&
           program !== false &&
-          airPass === undefined &&
           get().startProgram?.key !== programKey
         const at =
           fromLine === undefined
@@ -2555,15 +2592,18 @@ export function createRunStore(
         const r = await bridge.call(
           'run.job.check',
           ofFile
-            ? { file: file.path, ...at }
+            ? {
+                file: file.path,
+                ...at,
+                ...(airPass === undefined ? {} : { airPass: airPassArg(airPass) }),
+                ...(readProgram ? { program: true } : {}),
+              }
             : {
                 ...planArgs,
                 ...at,
                 ...(from === undefined ? (readProgram ? { program: true } : {}) : { from }),
                 ...(piece === undefined || airPass !== undefined ? {} : { piece }),
-                ...(airPass === undefined
-                  ? {}
-                  : { airPass: airPass.lift === undefined ? {} : { lift: airPass.lift } }),
+                ...(airPass === undefined ? {} : { airPass: airPassArg(airPass) }),
               },
         )
         if (closed()) return
@@ -2639,7 +2679,7 @@ export function createRunStore(
         if (s.state.startsWith('Jog')) await call('run.machine.jogCancel')
         else if (/^(Home|Run|Hold|Door)/.test(s.state)) await call('run.machine.reset')
       },
-      async continueWait() {
+      async continueWait(opts = {}) {
         const job = activeJob(get().status)
         if (job === undefined) return
         set({ dismissedWait: undefined })
@@ -2648,6 +2688,7 @@ export function createRunStore(
             jobId: job.jobId,
             toolChange: job.toolChange.n,
             line: job.line,
+            ...(opts.keepTool === true ? { keepTool: true } : {}),
           })
         else if (job.phase === 'programPause')
           await call('run.job.continue', {

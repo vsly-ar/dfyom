@@ -370,22 +370,31 @@ describe('what it checks and refuses', () => {
     expect(t.status().mpos[2]).toBe(z)
   })
 
-  it('parts of a program and files are refused, not ignored', async () => {
+  it('parts of a program are refused, not ignored', async () => {
     const t = await part()
     await connect(t, 'virtual')
     const op = t.s.plan(t.planId).setups.at(-1)!.operations[0]!.id
-    const cases: [object, string][] = [
-      [{ planId: t.planId, from: op }, 'from'],
-      [{ planId: t.planId, fromLine: 30 }, 'fromLine'],
-      [{ file: '/a.nc' }, 'file'],
+    const cases: [object, (string | number)[], string][] = [
+      [{ planId: t.planId, from: op }, ['from'], 'airPassWhole'],
+      [
+        { planId: t.planId, fromLine: 30, untilOperationEnd: true },
+        ['untilOperationEnd'],
+        'airPassWhole',
+      ],
+      [
+        { file: '/a.nc', fromLine: 30, untilOperationEnd: true },
+        ['untilOperationEnd'],
+        'airPassWhole',
+      ],
+      [{ planId: t.planId, airPass: { stockTop: 1 } }, ['airPass', 'stockTop'], 'airPassStockTop'],
     ]
-    for (const [args, path] of cases) {
+    for (const [args, path, rule] of cases) {
       const e = expectErrCode(
-        await t.run('run.job.check', { ...args, ...AIR }, ui),
+        await t.run('run.job.check', { ...AIR, ...args }, ui),
         'input.malformed',
       )
-      expect(e.issues[0]).toMatchObject({ path: [path], rule: 'airPassWhole' })
-      const { jobId } = expectOk(await t.run('run.job.start', { ...args, ...AIR }, ui)) as {
+      expect(e.issues[0]).toMatchObject({ path, rule })
+      const { jobId } = expectOk(await t.run('run.job.start', { ...AIR, ...args }, ui)) as {
         jobId: string
       }
       expectErrCode(await t.d.job(jobId).unwrap().result, 'input.malformed')
@@ -404,5 +413,477 @@ describe('what it checks and refuses', () => {
     // the cut of the same setup then goes on to the next one
     expect(expectOk(await run(t, { setupId: a!.id }))).toMatchObject({ next: { setupId: b!.id } })
     expect(laid()!.removedVolume).toBeGreaterThan(0)
+  })
+})
+
+const FILE = '/files/part.nc'
+/** Two tools, 3 mm deep, the spindle and coolant on, as another CAM writes it. */
+const NC = [
+  'G90 G94',
+  'G17',
+  'G21',
+  '(T1 D=6 - flat end mill)',
+  'T1 M6',
+  'S12000 M3',
+  'M8',
+  'G0 X10 Y10 Z5',
+  ...[-1, -2, -3].flatMap((z) => [`G1 Z${z} F300`, 'G1 X40 F900', 'Y30', 'X10', 'Y10']),
+  'G0 Z5',
+  '(T2 D=3 - flat end mill)',
+  'T2 M6',
+  'S10000 M3',
+  'G0 X20 Y20 Z5',
+  'G1 Z-2 F200',
+  'G1 X30 F600',
+  'G0 Z5',
+  'M30',
+]
+const withFile = (k = kept(), lines: readonly string[] = NC) =>
+  part(k, false, false, true, new Map([[FILE, `${lines.join('\n')}\n`]]))
+
+/** The lowest work Z while a job's line is streamed, and every spindle speed seen. */
+const watch = (t: T) => {
+  const z: number[] = []
+  const spindle = new Set<number>()
+  t.client.onStatus((s) => {
+    if (s.job === undefined) return
+    z.push(s.mpos[2])
+    spindle.add(s.spindle)
+  })
+  return { low: () => Math.min(...z), spindle }
+}
+
+describe('files (AP2)', () => {
+  it.each(['virtual', 'serial'] as const)(
+    'runs the raised file with the spindle off and leaves no trace: %s',
+    async (target) => {
+      const k = kept()
+      const t = await withFile(k)
+      await connect(t, target)
+      const before = traces(t)
+      const zero = t.status().workZero[2]
+      const seen = watch(t)
+      const r = await begin(t, { file: FILE, ...AIR })
+      expect(await moving(t)).toBe(true)
+      expect(t.status().job).toMatchObject({ airPass: { lift: 5, gap: 2 }, file: { path: FILE } })
+      const shown = t.client.program(r.jobId)!
+      for (const l of shown.lifted!) expect(shown.lines[l - 1]).toMatch(/Z/)
+      expect(shown.lifted!.length).toBeGreaterThan(4)
+      expect(expectOk(await finish(t, r))).toMatchObject({ airPass: true, file: FILE })
+      expect(seen.low()).toBeGreaterThanOrEqual(zero + 2 - 1e-6)
+      expect([...seen.spindle]).toEqual([0])
+      expect(traces(t)).toEqual(before)
+      expect(k.journal).toEqual([])
+      expect(k.programs).toEqual([])
+      // the file itself still cuts: an air pass changes nothing of it
+      const cut = watch(t)
+      expectOk(await run(t, { file: FILE }))
+      expect(cut.low()).toBeLessThan(zero - 2.9)
+      expect(t.client.runRecord()).toMatchObject({ state: 'done' })
+    },
+  )
+
+  it('run.job.check tells the lift over the stock top given; what it streams is raised', async () => {
+    const t = await withFile()
+    await connect(t, 'virtual')
+    const of = async (airPass: object) =>
+      expectOk(await check(t, { file: FILE, airPass, program: true })) as {
+        findings: unknown[]
+        airPass: object
+        program: { lines: string[] }
+      }
+    const r = await of({})
+    expect(r.findings).toEqual([])
+    expect(r.airPass).toEqual({
+      lift: 5,
+      defaultLift: 5,
+      gap: 2,
+      low: false,
+      lowered: expect.any(Number) as number,
+      cut: [],
+    })
+    expect(r.program.lines.some((l) => /M0?[378]\b/.test(l.replace(/\(.*/, '')))).toBe(false)
+    expect(await of({ stockTop: 3 })).toMatchObject({ airPass: { lift: 8, gap: 2 } })
+    // a low lift: told by the check, confirmed by the start
+    expect(await of({ lift: 4 })).toMatchObject({ airPass: { gap: 1, low: true } })
+    const low = async (airPass: object) => (await begin(t, { file: FILE, airPass })).result
+    expect(expectErrCode(await low({ lift: 4 }), 'run.airPass').issues[0]?.rule).toBe('airPassLow')
+    expect(
+      expectErrCode(await low({ lift: 1, lowLift: true }), 'run.airPass').issues[0]?.rule,
+    ).toBe('airPassTooLow')
+  })
+
+  it('the cut’s own soft limits are told and do not block; the raised file’s do', async () => {
+    // without a tool change: after one the zero is another
+    const t = await withFile(
+      kept(),
+      NC.filter((l) => !l.endsWith('M6')),
+    )
+    await connect(t, 'virtual')
+    const [x, , z] = t.status().mpos
+    const bottom = -t.client.controllerSettings!['132']!
+    expectOk(await t.run('run.workZero.set', { axes: ['z'], values: [0, 0, z - (bottom + 1)] }, ui))
+    const r = expectOk(await check(t, { file: FILE, ...AIR })) as {
+      findings: unknown[]
+      airPass: { cut: { rule: string }[] }
+    }
+    expect(r.findings).toEqual([])
+    expect(r.airPass.cut.map((f) => f.rule)).toContain('softLimit')
+    expectOk(await t.run('run.workZero.set', { axes: ['x'], values: [x + 10, 0, 0] }, ui))
+    expectErrCode(await (await begin(t, { file: FILE, ...AIR })).result, 'run.softLimit')
+  })
+
+  it('a construct it cannot raise is refused with its line, before anything moves', async () => {
+    const t = await withFile(kept(), [
+      'G90 G94',
+      'G17',
+      'G21',
+      'S1000 M3',
+      'G0 X10 Y10 Z5',
+      'G53 G0 Z-120',
+      'M30',
+    ])
+    await connect(t, 'virtual')
+    const at = t.status().mpos
+    const e = expectErrCode(await check(t, { file: FILE, ...AIR }), 'run.airPass')
+    expect(e.issues[0]).toMatchObject({ rule: 'airPassBelow', path: ['file', 6] })
+    expectErrCode(await (await begin(t, { file: FILE, ...AIR })).result, 'run.airPass')
+    expect(t.status().mpos).toEqual(at)
+  })
+})
+
+describe('from a line (AP2)', () => {
+  /** After the lead-in's wait, before anything moves: a spindle started by hand there stops. */
+  const offAfterWait = (lines: readonly string[]) => {
+    const after = lines.slice(lines.findIndex((l) => /^M0\b/.test(l)) + 1)
+    const codes = after.filter((l) => l.replace(/\([^)]*\)/g, '').trim() !== '')
+    expect(codes[0]).toMatch(/^M5 M9\b/)
+  }
+  /** Z zero this far under the machine top, the tool staying where it is. */
+  const zeroUnderTop = async (t: T, under: number) => {
+    const values = [0, 0, t.status().mpos[2] + under]
+    expectOk(await t.run('run.workZero.set', { axes: ['z'], values }, ui))
+  }
+
+  it('a file: the lead-in and the rest stay over the stock, the spindle off, no trace', async () => {
+    const k = kept()
+    const t = await withFile(k)
+    await connect(t, 'serial')
+    const file = (
+      expectOk(await check(t, { file: FILE, ...AIR, program: true })) as {
+        program: { lines: string[] }
+      }
+    ).program.lines
+    const fromLine = file.findIndex((l) => /^G1 Z3\b/.test(l.replace(/Z3\.000/, 'Z3'))) + 1
+    expect(fromLine).toBeGreaterThan(5)
+    const preview = expectOk(await check(t, { file: FILE, ...AIR, fromLine })) as {
+      resume: { fromLine: number; programHash: string }
+      airPass: object
+    }
+    expect(preview.airPass).toMatchObject({ lift: 5, gap: 2 })
+    const before = traces(t)
+    const zero = t.status().workZero[2]
+    const seen = watch(t)
+    const { programHash } = preview.resume
+    const r = await begin(t, { file: FILE, ...AIR, fromLine, programHash })
+    expect(await waitFor(() => waits(t))).toBe(true)
+    const shown = t.client.program(r.jobId)!
+    for (const l of shown.lifted!) expect(shown.lines[l - 1]).toMatch(/Z/)
+    offAfterWait(shown.lines)
+    expect(expectOk(await finish(t, r))).toMatchObject({ airPass: true })
+    expect(seen.low()).toBeGreaterThanOrEqual(zero + 2 - 1e-6)
+    expect([...seen.spindle]).toEqual([0])
+    expect(traces(t)).toEqual(before)
+    expect(k.journal).toEqual([])
+    // the same start as a cut is another program: its hash differs
+    const e = await (await begin(t, { file: FILE, fromLine, programHash })).result
+    expect(e.isErr()).toBe(true)
+  })
+
+  it('a file: Continue checks the moves after the lead-in, not those of the lines skipped', async () => {
+    const t = await withFile(kept(), [
+      'G90 G94',
+      'G17',
+      'G21',
+      'T1 M6',
+      'G0 X10 Y10 Z40',
+      'G1 Z-3 F300',
+      'G0 Z40',
+      'G0 Z5', // the lead-in comes down to the last retract before the line
+      'T2 M6',
+      'G0 X20 Y20 Z5',
+      'G1 Z-2 F300',
+      'G0 Z5',
+      'M30',
+    ])
+    await connect(t, 'virtual')
+    await zeroUnderTop(t, 60)
+    const { program } = expectOk(await check(t, { file: FILE, ...AIR, program: true })) as {
+      program: { lines: string[]; points: { line: number }[] }
+    }
+    const last = program.lines.findIndex((l) => l.includes('X20'))
+    const fromLine = last + 1
+    const c = expectOk(await check(t, { file: FILE, ...AIR, fromLine })) as {
+      resume: { programHash: string }
+    }
+    const { programHash } = c.resume
+    const r = await begin(t, { file: FILE, ...AIR, fromLine, programHash })
+    expect(await waitFor(() => waits(t))).toBe(true)
+    // no room for this stretch
+    await zeroUnderTop(t, 5)
+    const e = expectErrCode(await t.run('run.job.continue', {}, ui), 'run.airPass')
+    expect(e.issues[0]?.rule).toBe('airPassNoRoom')
+    // room for it, though not for the skipped one
+    await zeroUnderTop(t, 25)
+    expectOk(await finish(t, r))
+  })
+
+  it('a plan: Continue checks the lead-in’s wait, which the whole program does not have', async () => {
+    const t = await part(kept(), false, false, true)
+    await connect(t, 'virtual')
+    const { program } = expectOk(await check(t, { ...AIR, program: true })) as {
+      program: { points: { line: number; kind: string }[] }
+    }
+    const fromLine = program.points.filter((p) => p.kind === 'operation').at(-1)!.line
+    const c = expectOk(await check(t, { ...AIR, fromLine })) as {
+      resume: { programHash: string }
+    }
+    const r = await begin(t, { ...AIR, fromLine, programHash: c.resume.programHash })
+    expect(await waitFor(() => waits(t))).toBe(true)
+    offAfterWait(t.client.program(r.jobId)!.lines)
+    const zero = t.status().workZero[2]
+    await zeroUnderTop(t, 3)
+    const e = expectErrCode(await t.run('run.job.continue', {}, ui), 'run.airPass')
+    expect(e.issues[0]?.rule).toBe('airPassNoRoom')
+    await zeroUnderTop(t, -zero)
+    expectOk(await finish(t, r))
+  })
+
+  it('a plan: at the pocket with nothing cut before, where the cut is refused', async () => {
+    const t = await part(kept(), false, false, true)
+    await connect(t, 'virtual')
+    const { program } = expectOk(await check(t, { ...AIR, program: true })) as {
+      program: { points: { line: number; kind: string }[] }
+    }
+    const fromLine = program.points.filter((p) => p.kind === 'operation').at(-1)!.line
+    const cut = expectOk(await check(t, { program: true })) as typeof program extends infer P
+      ? { program: P }
+      : never
+    const cutLine = cut.program.points.filter((p) => p.kind === 'operation').at(-1)!.line
+    expect((await check(t, { fromLine: cutLine })).isErr()).toBe(true)
+    const c = expectOk(await check(t, { ...AIR, fromLine })) as {
+      resume: { programHash: string }
+      airPass: object
+    }
+    expect(c.airPass).toMatchObject({ gap: 2 })
+    const before = traces(t)
+    const zero = t.status().workZero[2]
+    const seen = watch(t)
+    const { programHash } = c.resume
+    expectOk(await run(t, { ...AIR, fromLine, programHash }))
+    expect(seen.low()).toBeGreaterThanOrEqual(zero + 2 - 1e-6)
+    expect([...seen.spindle]).toEqual([0])
+    expect(traces(t)).toEqual(before)
+  })
+})
+
+describe('Keep this tool (AP2)', () => {
+  const keep = (t: T) => t.run('run.job.continue', { keepTool: true }, ui)
+  /** Z zero set again, the tool touching this far over the zero it has (mm). */
+  const touch = async (t: T, up: number) => {
+    const { mpos, workZero } = t.status()
+    const values = [0, 0, mpos[2] - workZero[2] - up]
+    expectOk(await t.run('run.workZero.set', { axes: ['z'], values }, ui))
+  }
+  const atTool = (t: T, n: number) => waitFor(() => t.status().job?.toolChange?.n === n)
+
+  it('goes on with the tool in the spindle, which stays the known one', async () => {
+    const t = await part(kept(), true, false, true)
+    await connect(t, 'virtual')
+    const r = await begin(t, AIR)
+    expect(await atTool(t, 2)).toBe(true)
+    // tool 2 is to touch the faced floor, 1 mm lower: with the zero on the top it runs higher
+    expect(t.status().job?.toolChange?.level).toBeCloseTo(-1, 6)
+    expect(t.status().job?.mayKeepTool).toBe(true)
+    const zero = t.status().workZero
+    const seen = watch(t)
+    expectOk(await keep(t))
+    expect(await waitFor(() => t.status().job?.phase === 'streaming')).toBe(true)
+    expect(t.status().job?.airPass?.raised).toBeCloseTo(1, 6)
+    expectOk(await finish(t, r))
+    expect(seen.low()).toBeGreaterThanOrEqual(zero[2] + 3 - 1e-6)
+    expect(t.status().workZero).toEqual(zero)
+    const inNow = t.status().toolInSpindle?.tool
+    expect(inNow?.name).toMatch(/^Flat 6/)
+    // the cut after it has its first tool in: it does not wait for it
+    const cut = await begin(t, {})
+    expect(await waitFor(() => t.status().job?.phase === 'toolChange' || cut.over())).toBe(true)
+    expect(t.status().job?.toolChange?.n).toBe(2)
+    // a cut never keeps the tool
+    expect(t.status().job?.mayKeepTool).toBeUndefined()
+    expect(expectErrCode(await keep(t), 'run.state').issues[0]?.rule).toBe('keepTool')
+    expect(t.status().job?.phase).toBe('toolChange')
+  })
+
+  it('is not offered at a first tool not known to be in: its zero may be another one', async () => {
+    const t = await part(kept(), true, false, true)
+    await connect(t, 'virtual')
+    expectOk(await run(t, AIR))
+    const r = await begin(t, AIR)
+    expect(await atTool(t, 1)).toBe(true)
+    expect(t.status().job?.mayKeepTool).toBeUndefined()
+    expectErrCode(await keep(t), 'run.state')
+    // zeroed for tool 1 now: kept at the next
+    await touch(t, 0)
+    expectOk(await t.run('run.job.continue', {}, ui))
+    expect(await atTool(t, 2)).toBe(true)
+    expect(t.status().job?.mayKeepTool).toBe(true)
+    // set on the lower floor already: for the kept tool it is as for the next one
+    await touch(t, -1)
+    expect(t.status().job?.mayKeepTool).toBe(true)
+    expectOk(await finish(t, r))
+  })
+
+  it('is not offered after a start at a line: its lead-in does not name the surface zeroed on', async () => {
+    const t = await part(kept(), true, false, true)
+    await connect(t, 'virtual')
+    const { program } = expectOk(await check(t, { ...AIR, program: true })) as {
+      program: { points: { line: number; kind: string }[] }
+    }
+    const fromLine = program.points.find((p) => p.kind === 'operation')!.line
+    const c = expectOk(await check(t, { ...AIR, fromLine })) as {
+      resume: { programHash: string }
+    }
+    const r = await begin(t, { ...AIR, fromLine, programHash: c.resume.programHash })
+    expect(await atTool(t, 1)).toBe(true)
+    expect(t.status().job?.mayKeepTool).toBeUndefined()
+    expectOk(await t.run('run.job.continue', {}, ui))
+    expect(await atTool(t, 2)).toBe(true)
+    expect(t.status().job?.mayKeepTool).toBeUndefined()
+    expectErrCode(await keep(t), 'run.state')
+    expectOk(await finish(t, r))
+  })
+
+  it('is refused where the zero is on a lower surface: every Z would be too low', async () => {
+    // tool 1 faces the band, tool 2 drills in it and touches its floor, tool 1 then the stock top
+    const t = await part(kept(), 'band', false, true)
+    const setup1 = t.s.plan(t.planId).setups.at(-1)!
+    const op = (design: string) =>
+      setup1.operations.find((o) => o.designOperationIds.includes(design))!.id
+    const [facing, drilling] = [op('facing1'), op('drill1')]
+    const passOrder = [facing, drilling, op('drill2')].flatMap((id) =>
+      setup1.passes.filter((p) => p.targets[0]?.op === id).map((p) => p.id),
+    )
+    expectOk(
+      await t.run('plan.setup.update', { planId: t.planId, setupId: setup1.id, passOrder }, ui),
+    )
+    const zRef = { surface: `${facing}.floor` }
+    expectOk(
+      await t.run(
+        'plan.operation.update',
+        { planId: t.planId, planOperationId: drilling, zRef },
+        ui,
+      ),
+    )
+    await connect(t, 'virtual')
+    const r = await begin(t, AIR)
+    expect(await atTool(t, 2)).toBe(true)
+    expect(t.status().job?.toolChange?.level).toBeCloseTo(-1, 6)
+    await touch(t, -1)
+    expectOk(await t.run('run.job.continue', {}, ui))
+    expect(await atTool(t, 1)).toBe(true)
+    expect(t.status().job?.toolChange?.level ?? 0).toBe(0)
+    expect(t.status().job?.mayKeepTool).toBeUndefined()
+    expectErrCode(await keep(t), 'run.state')
+    expect(t.status().job?.phase).toBe('toolChange')
+    expectOk(await t.run('job.abort', { jobId: r.jobId }, ui))
+    await r.result
+  })
+
+  it('a file: at every wait; a cut of the same file never', async () => {
+    const t = await withFile()
+    await connect(t, 'virtual')
+    const seen = watch(t)
+    const zero = t.status().workZero[2]
+    const r = await begin(t, { file: FILE, ...AIR })
+    for (const n of [1, 2]) {
+      expect(await atTool(t, n)).toBe(true)
+      expect(t.status().job?.mayKeepTool).toBe(true)
+      expectOk(await keep(t))
+      await waitFor(() => !waits(t))
+    }
+    expectOk(await finish(t, r))
+    expect(seen.low()).toBeGreaterThanOrEqual(zero + 2 - 1e-6)
+    const cut = await begin(t, { file: FILE })
+    expect(await atTool(t, 1)).toBe(true)
+    expect(t.status().job?.mayKeepTool).toBeUndefined()
+    expectErrCode(await keep(t), 'run.state')
+    expectOk(await t.run('job.abort', { jobId: cut.jobId }, ui))
+    await cut.result
+  })
+})
+
+describe('Continue in a file’s air pass (AP2)', () => {
+  it('refuses a tool too low for a file that moves across before it gives a Z', async () => {
+    const t = await withFile(kept(), [
+      'G90 G94',
+      'G17',
+      'G21',
+      'S1000 M3',
+      'G0 X10 Y10 Z5',
+      'G1 Z-3 F300',
+      'G0 Z5',
+      'T2 M6',
+      'G0 X20 Y20',
+      'G0 Z5',
+      'G1 Z-1 F300',
+      'G0 Z5',
+      'M30',
+    ])
+    await connect(t, 'virtual')
+    const r = await begin(t, { file: FILE, ...AIR })
+    expect(await waitFor(() => t.status().job?.toolChange?.n === 2)).toBe(true)
+    // the tool's tip 0.5 mm over the new zero: across would be through the clamps
+    expectOk(await t.run('run.workZero.set', { axes: ['z'], values: [0, 0, 0.5] }, ui))
+    const e = expectErrCode(await t.run('run.job.continue', {}, ui), 'run.airPass')
+    expect(e.issues[0]).toMatchObject({ rule: 'airPassRaise', params: { least: 2 } })
+    expect(t.status().job?.phase).toBe('toolChange')
+    expectOk(await t.run('run.workZero.set', { axes: ['z'], values: [0, 0, 10] }, ui))
+    expectOk(await finish(t, r))
+  })
+
+  it('refuses a zero with which the file’s G53 height comes too near the stock', async () => {
+    const t = await withFile(kept(), [
+      'G90 G94',
+      'G17',
+      'G21',
+      'G0 X10 Y10 Z5',
+      'G1 Z-3 F300',
+      'G0 Z5',
+      'T2 M6',
+      'G53 G0 Z-30',
+      'G0 X20 Y20',
+      'G0 Z5',
+      'G1 Z-1 F300',
+      'G0 Z5',
+      'M30',
+    ])
+    await connect(t, 'virtual')
+    // Z zero at this machine Z, the tool staying where it is
+    const zeroAt = async (z: number) => {
+      const values = [0, 0, t.status().mpos[2] - z]
+      expectOk(await t.run('run.workZero.set', { axes: ['z'], values }, ui))
+    }
+    await zeroAt(-60)
+    const r = await begin(t, { file: FILE, ...AIR })
+    expect(await waitFor(() => t.status().job?.toolChange?.n === 2)).toBe(true)
+    // 1 mm over this zero, where the stock top and the gap ask for 2
+    await zeroAt(-31)
+    const e = expectErrCode(await t.run('run.job.continue', {}, ui), 'run.airPass')
+    expect(e.issues[0]).toMatchObject({ rule: 'airPassMachineLow' })
+    expect(e.issues[0]?.params?.['under']).toBeCloseTo(1, 2)
+    expect(t.status().job?.phase).toBe('toolChange')
+    await zeroAt(-60)
+    expectOk(await finish(t, r))
   })
 })

@@ -17,9 +17,10 @@ import {
 } from '../../../shared/result'
 import { systemTimerHost, type TimerHost, type TimeScale } from '../clock'
 import type { Vec3 } from '../../toolpath/model'
-import type { RunSummary, SenderProgram } from '../grbl/sender'
+import { zeroLevelAt, type RunSummary, type SenderProgram } from '../grbl/sender'
 import {
   closedStatus,
+  type AirPassAbout,
   type FileJobAbout,
   type JobAbout,
   type JobListener,
@@ -249,6 +250,19 @@ interface Job {
   readonly tools: NonNullable<SenderProgram['toolChanges']>
   /** DF712: waiting at a tool change: the tool it asks for; `{}` = it has no identity. */
   asked?: { readonly tool?: SpindleTool }
+  /**
+   * An air pass: the Z reference level (mm, ≤ 0) the last tool was to touch; undefined: not known
+   * (`keepRaises`).
+   */
+  zeroLevel?: number | undefined
+  /** An air pass waiting at a tool change: its level, and the tool known before the wait. */
+  waiting?: { readonly level: number | undefined; readonly before?: SpindleTool | undefined }
+  /** A tool change has waited in this job. */
+  waited?: true
+  /** The user keeps the tool at the wait being continued: how much higher it then runs (mm). */
+  keeps?: number | undefined
+  /** The stretch running is this much higher than the lifted program: the tool was kept (mm). */
+  raised?: number
   /** The program's modal F (mm/min) and S (rpm, 0 = off) after each line (DF85). */
   readonly rates: ReturnType<typeof programmedRates>
   /** DF84: the program's planner blocks, traced in slices after the start. */
@@ -296,8 +310,21 @@ interface Job {
 const TRACE_SLICE = 5000
 
 /** What makes a job an air pass (docs/modes/run-air-pass.md#no-trace); undefined for a cut. */
-function airPassOf(about: JobAbout | FileJobAbout | undefined): JobAbout['airPass'] {
-  return about !== undefined && 'airPass' in about ? about.airPass : undefined
+function airPassOf(about: JobAbout | FileJobAbout | undefined): AirPassAbout | undefined {
+  return about?.airPass
+}
+
+/**
+ * The level the live Z zero was set at when a plan's air pass starts: its first tool's when the
+ * program runs with it in the spindle, else not known.
+ */
+function zeroLevelAtStart(
+  program: SenderProgram,
+  about: JobAbout | FileJobAbout | undefined,
+): number | undefined {
+  if (airPassOf(about) === undefined) return undefined
+  const first = program.toolChanges?.[0]
+  return first === undefined || first.pauses ? undefined : zeroLevelAt(program.lines, first.line)
 }
 
 /** Phases that say where a run is (the end phases keep the last of these). */
@@ -657,8 +684,9 @@ export class MachineClient implements MachineService {
   private spindleAtPhase(
     job: Job,
     phase: string,
-    toolChange: { readonly n: number; readonly name: string } | undefined,
+    toolChange: { readonly n: number; readonly name: string; readonly level?: number } | undefined,
   ): void {
+    const level = toolChange?.level
     if (phase === 'toolChange') {
       // a tool number names one tool; its runs may differ in stickout, then nothing is claimed
       const keys = new Set(job.tools.filter((t) => t.n === toolChange?.n).map((t) => t.key))
@@ -667,12 +695,39 @@ export class MachineClient implements MachineService {
         toolChange !== undefined && keys.size === 1 && key !== undefined
           ? { tool: { key, name: toolChange.name } }
           : {}
+      const { about } = job
+      // a plan's start at a line waits first in its lead-in, which does not name the Z reference
+      const leadIn =
+        job.waited !== true &&
+        about !== undefined &&
+        !('file' in about) &&
+        about.origin?.resumed !== undefined
+      job.waiting = {
+        level: leadIn ? undefined : (level ?? 0),
+        before: this.inSpindle().toolInSpindle?.tool,
+      }
+      job.waited = true
       this.setSpindle(undefined)
       return
     }
-    const { asked } = job
+    const { asked, waiting, keeps } = job
     delete job.asked
-    if (asked?.tool !== undefined && phase === 'streaming') this.setSpindle(asked.tool)
+    delete job.waiting
+    delete job.keeps
+    if (waiting === undefined) return
+    if (phase !== 'streaming') {
+      // the wait ended another way: what the zero then refers to is not known
+      job.zeroLevel = undefined
+      return
+    }
+    if (keeps !== undefined) {
+      job.raised = keeps
+      this.setSpindle(waiting.before)
+      return
+    }
+    delete job.raised
+    job.zeroLevel = waiting.level
+    if (asked?.tool !== undefined) this.setSpindle(asked.tool)
   }
 
   /** DF172 TS3: the kept setter reference, when offered on this connection (status field). */
@@ -880,17 +935,51 @@ export class MachineClient implements MachineService {
   private aboutJob(
     job: Job,
     line: number,
-  ): Pick<NonNullable<RunStatus['job']>, 'plan' | 'planOperationId' | 'file' | 'airPass'> {
+  ): Pick<
+    NonNullable<RunStatus['job']>,
+    'plan' | 'planOperationId' | 'file' | 'airPass' | 'mayKeepTool'
+  > {
     const about = job.about
     if (about === undefined) return {}
-    if ('file' in about) return { file: { ...about.file } }
-    const op = operationAt(about, Math.max(1, line))
     const air = about.airPass
+    const pass = {
+      ...(air === undefined
+        ? {}
+        : {
+            airPass: {
+              lift: air.lift,
+              gap: air.gap,
+              ...(job.raised === undefined || job.raised === 0 ? {} : { raised: job.raised }),
+            },
+          }),
+      ...(this.keepRaises(job) === undefined ? {} : { mayKeepTool: true as const }),
+    }
+    if ('file' in about) return { file: { ...about.file }, ...pass }
+    const op = operationAt(about, Math.max(1, line))
     return {
       plan: { ...about.plan },
       ...(op === undefined ? {} : { planOperationId: op }),
-      ...(air === undefined ? {} : { airPass: { lift: air.lift, gap: air.gap } }),
+      ...pass,
     }
+  }
+
+  /**
+   * How much higher an air pass runs when it goes on with the tool and the Z zero in the spindle
+   * (mm ≥ 0): its zero may be on a higher surface than the one the next tool is to touch. Undefined
+   * where it cannot: no such wait, a zero nobody vouches for, or one on a lower surface, with which
+   * every Z would be too low (docs/modes/run-air-pass.md#keep-this-tool-ap2).
+   */
+  private keepRaises(job: Job): number | undefined {
+    const { about, waiting } = job
+    if (airPassOf(about) === undefined || !job.atToolChange || waiting === undefined)
+      return undefined
+    // a file's Z always refers to the one live zero
+    if (about !== undefined && 'file' in about) return 0
+    if (waiting.level === undefined || job.zeroLevel === undefined) return undefined
+    // where the run's last tool was to touch, or where Z was really set last: the lower one
+    const live = Math.min(job.zeroLevel, this.hostStatus?.zeroLevel ?? 0)
+    const higher = live - waiting.level
+    return higher < -1e-6 ? undefined : Math.max(0, higher)
   }
 
   /** Records how a job ended (M5); an interrupted run with its interruption (DF129 RC5). */
@@ -1753,6 +1842,7 @@ export class MachineClient implements MachineService {
       },
       lineOps: program.lineOps,
       copies: programCopies(program.lines, program.lineOps),
+      zeroLevel: zeroLevelAtStart(program, about),
     }
     this.job = job
     // DF226 RO3: a run of another setup program or file starts a new record, DF694: so does one of
@@ -1774,6 +1864,7 @@ export class MachineClient implements MachineService {
       operations: about !== undefined && 'operations' in about ? about.operations : [],
       // DF225 U1: the gCode panel's role marks (renderer only)
       ...(program.lineRoles === undefined ? {} : { lineRoles: program.lineRoles }),
+      ...(air?.lifted === undefined ? {} : { lifted: air.lifted }),
     }
     this.traceSlices(job)
     const previous = this.record
@@ -1863,27 +1954,47 @@ export class MachineClient implements MachineService {
   async controlJob(
     jobId: string,
     action: JobControlAction,
-    expect?: { readonly toolChange?: number; readonly pause?: number; readonly line?: number },
+    asked?: {
+      readonly toolChange?: number
+      readonly pause?: number
+      readonly line?: number
+      readonly keepTool?: boolean
+    },
   ): AsyncAppResult<void> {
     if (this.conn?.state !== 'open') return this.notConnected()
+    const { keepTool, ...expect } = asked ?? {}
+    const job = this.job?.jobId === jobId ? this.job : undefined
     if (action === 'continue') {
+      if (keepTool === true && (job === undefined || this.keepRaises(job) === undefined)) {
+        const message = 'the tool in the spindle cannot be kept at this wait'
+        return fail('run.state', message, {
+          where: `${WHERE}.controlJob`,
+          issues: [{ path: ['keepTool'], rule: 'keepTool', message }],
+        })
+      }
       const room = this.airPassRoom(jobId)
       if (room.isErr()) return room
+      if (job !== undefined) {
+        if (keepTool === true) job.keeps = this.keepRaises(job)
+        else delete job.keeps
+      }
     }
     const r = await this.request({
       type: 'jobControl',
       requestId: '',
       jobId,
       action,
-      ...(expect === undefined ? {} : { expect: { ...expect } }),
+      ...(asked === undefined ? {} : { expect }),
     })
+    // refused (the wait it names is over): the tool is asked for as before
+    if (r.isErr() && job !== undefined) delete job.keeps
     return r.map(() => undefined)
   }
 
   /**
    * Before an air pass goes on after a tool change: its moves up to the next one, above the zero
-   * the new tool was given, stay under the machine top (the export could only estimate that zero;
-   * docs/modes/run-air-pass.md#program).
+   * the tool now has, stay under the machine top and over the stock (the export could only estimate
+   * that zero; docs/modes/run-air-pass.md#program, #files-ap2).
    */
   private airPassRoom(jobId: string): AppResult<void> {
     const h = this.hostStatus
@@ -1892,18 +2003,49 @@ export class MachineClient implements MachineService {
       return Ok(undefined)
     // the wait's line is its marker's or its M0's, one further
     const line = h.job?.phase === 'toolChange' ? h.job.line + 1 : 0
-    const here = air.waits.filter((w) => w.line <= line).at(-1)
-    // not known yet which wait it is: the highest of all
-    const top = here?.top ?? Math.max(...air.waits.map((w) => w.top))
-    const over = h.workZero[2] + top - machineTopZ(h.envelope)
-    if (!(over > 1e-6)) return Ok(undefined)
-    const mm = String(Math.ceil(over * 100) / 100)
-    const message = `With this tool's zero the air pass goes ${mm} mm over the Z top: zero Z again, or stop and start it with a lift at least ${mm} mm smaller.`
-    return fail('run.airPass', message, {
-      where: `${WHERE}.airPassRoom`,
-      data: { over },
-      issues: [{ path: ['airPass', 'lift'], rule: 'airPassNoRoom', message, params: { over } }],
-    })
+    const at = air.waits.filter((w) => w.line <= line).at(-1)
+    // not known yet which wait it is: all of them
+    const here = at === undefined ? air.waits : [at]
+    const refuse = (path: string, rule: string, message: string, params: { [k: string]: number }) =>
+      fail('run.airPass', message, {
+        where: `${WHERE}.airPassRoom`,
+        data: params,
+        issues: [{ path: ['airPass', path], rule, message, params }],
+      })
+    const mm = (v: number) => String(Math.ceil(v * 100 - 1e-6) / 100)
+    const over = h.workZero[2] + Math.max(...here.map((w) => w.top)) - machineTopZ(h.envelope)
+    if (over > 1e-6)
+      return refuse(
+        'lift',
+        'airPassNoRoom',
+        `With this tool's zero the air pass goes ${mm(over)} mm over the Z top: zero Z again, or stop and start it with a lift at least ${mm(over)} mm smaller.`,
+        { over },
+      )
+    // a file that goes across before it gives a Z: at the height the tool has now
+    const least = Math.max(...here.map((w) => w.start ?? -Infinity))
+    if (h.wpos[2] < least - 1e-6)
+      return refuse(
+        'start',
+        'airPassRaise',
+        `The program moves across first: raise the tool to at least Z ${mm(least)} mm.`,
+        { least, z: h.wpos[2] },
+      )
+    // a file's G53 heights over this tool's zero
+    const under = Math.max(
+      ...here.map((w) =>
+        w.machineLow === undefined
+          ? -Infinity
+          : h.workZero[2] + w.machineLow.above - w.machineLow.z,
+      ),
+    )
+    if (under > 1e-6)
+      return refuse(
+        'start',
+        'airPassMachineLow',
+        `With this tool's zero a machine move (G53) of the program goes ${mm(under)} mm too low over the stock.`,
+        { under },
+      )
+    return Ok(undefined)
   }
 
   markSkip(jobId: string): void {

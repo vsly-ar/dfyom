@@ -4,7 +4,11 @@
 // a run. "Start the cut" opens the pre-flight again with Cut chosen, and the cut turns the spindle
 // and goes into the stock. With DFYOM_SHOTS=<dir> the pre-flight, the running state and the end
 // go to <dir>/air-pass-{preflight,running,end}-{light,dark}.png. Windows stay hidden (fixture).
+// AP2: a gCode file without a project as an air pass: its stock top typed, the raised path over the
+// dimmed original, "Keep this tool" at both tool changes, nothing cut; then an air pass from a line
+// (air-pass-file-{preflight,running,wait,line}-{light,dark}.png).
 // Doc: docs/modes/run-air-pass.md, docs/conventions/testing.md#end-to-end
+import { resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { RunStatus } from '../src/core/run/service'
 import type { CallReply, PreloadApi } from '../src/shared/preload-api'
@@ -43,6 +47,8 @@ async function shots(page: Page, name: string): Promise<void> {
 interface Trace {
   /** Lowest work Z. */
   minZ: number
+  /** Lowest work Z away from the work zero in X or Y (a file's start stands on its zero). */
+  minAway: number
   maxSpindle: number
   readonly states: string[]
 }
@@ -51,13 +57,14 @@ type Traced = { dfyom: PreloadApi; airTrace?: { air: Trace; cut: Trace } }
 async function trace(page: Page): Promise<void> {
   await page.evaluate(() => {
     const g = globalThis as unknown as Traced
-    const none = (): Trace => ({ minZ: Infinity, maxSpindle: 0, states: [] })
+    const none = (): Trace => ({ minZ: Infinity, minAway: Infinity, maxSpindle: 0, states: [] })
     const t = { air: none(), cut: none() }
     g.airTrace = t
     g.dfyom.run.onStatus((s: RunStatus) => {
       if (s.job?.phase !== 'streaming') return
       const of = s.job.airPass === undefined ? t.cut : t.air
       of.minZ = Math.min(of.minZ, s.wpos[2])
+      if (Math.hypot(s.wpos[0], s.wpos[1]) > 0.01) of.minAway = Math.min(of.minAway, s.wpos[2])
       of.maxSpindle = Math.max(of.maxSpindle, s.spindle)
       if (!of.states.includes(s.state)) of.states.push(s.state)
     })
@@ -231,4 +238,128 @@ test('run: an air pass to its end, Start the cut, then the cut (AP1) @run', asyn
   expect(cut.maxSpindle).toBeGreaterThan(0)
   expect(cut.minZ).toBeLessThan(-1.9)
   expect((await status()).lastRun).toMatchObject({ planId, outcome: 'done' })
+})
+
+test('run: a gCode file as an air pass, keeping the tool, then from a line (AP2) @run', async ({
+  dfyom,
+}) => {
+  test.setTimeout(240_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  const call = <T>(name: string, args: object = {}) => bridgeCall<T>(page, name, args)
+  await call('library.machine.add', {
+    values: {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '800', y: '600', z: '100' },
+      maxFeedRate: { x: '5000', y: '5000', z: '1000' },
+      spindle: { control: 'manual', maxSpeed: '24000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+      homingCorner: 'backRight',
+      pullOff: '1',
+      softLimits: true,
+    },
+  })
+  const file = resolve(__dirname, '../src/core/run/__fixtures__/fusion-grbl.nc')
+  await page.evaluate(
+    (path) => (globalThis as unknown as { dfyom: PreloadApi }).dfyom.run.openFile(path),
+    file,
+  )
+  await expect(page.getByRole('radio', { name: 'Run', exact: true })).toBeChecked()
+  const navigator = page.getByRole('navigation', { name: 'Navigator' })
+  const inspector = page.getByRole('complementary', { name: 'Inspector' })
+  if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Inspector' }).click()
+  const machine = page.getByRole('group', { name: 'Machine' })
+  await navigator.getByRole('radio', { name: 'Simulation' }).click()
+  await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(machine.getByText(/^Simulation/)).toBeVisible()
+  await call('run.timeScale.set', { scale: 10 })
+  await navigator.getByRole('button', { name: 'Home' }).click()
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await call('run.machine.jog', { by: [-400, -300, -60], feed: 5000 })
+  const status = () => call<RunStatus>('run.status.get')
+  await expect.poll(async () => (await status()).mpos[2], { timeout: 30_000 }).toBeCloseTo(-61, 2)
+  await expect(machine.getByText('Idle')).toBeVisible()
+  await call('run.workZero.set', { axes: ['x', 'y', 'z'] })
+  await trace(page)
+
+  // ── Cut is chosen; Air pass takes the stock top, the view shows both paths ───────────────────
+  const view = page.locator('[data-toolpath-segments]')
+  await expect(view).toHaveAttribute('data-toolpath-segments', /^[1-9]/)
+  const planned = Number(await view.getAttribute('data-toolpath-segments'))
+  await inspector.getByRole('button', { name: 'Start run' }).click()
+  const preflight = page.getByRole('dialog', { name: 'Start run?' })
+  const kind = (name: string) =>
+    preflight.getByRole('radiogroup', { name: 'Run', exact: true }).getByRole('radio', { name })
+  await expect(kind('Cut')).toBeChecked()
+  await kind('Air pass').click()
+  await preflight.getByRole('textbox', { name: 'Stock top' }).fill('1.5')
+  await preflight.getByRole('textbox', { name: 'Stock top' }).press('Enter')
+  const startAir = preflight.getByRole('button', { name: 'Start air pass', exact: true })
+  await expect(preflight.getByText('Lowest point 2.000 mm over the stock')).toBeVisible()
+  await expect(startAir).toBeEnabled()
+  await expect(view).toHaveAttribute('data-toolpath-segments', String(2 * planned))
+  await expect(view).toHaveAttribute('data-toolpath-done', String(planned))
+  await shots(page, 'file-preflight')
+
+  // ── Both tool changes keep the tool ─────────────────────────────────────────────────────────
+  await startAir.click()
+  const complete = inspector.getByText(/^Air pass complete/)
+  for (const n of [1, 2]) {
+    const wait = page.getByRole('dialog', { name: `Tool change ${n} · Air pass` })
+    await expect(wait).toBeVisible({ timeout: 60_000 })
+    const keep = wait.getByRole('button', { name: 'Keep this tool' })
+    if (n === 1) {
+      // the tool still touches the zero surface and the file goes across first: refused
+      await keep.click()
+      await expect(wait.getByRole('alert')).toContainText('Raise the tool to Z 3.500 mm or more')
+      await shots(page, 'file-wait')
+      await call('run.machine.jog', { by: [0, 0, 20], feed: 1000 })
+      await expect
+        .poll(async () => (await status()).wpos[2], { timeout: 30_000 })
+        .toBeCloseTo(20, 2)
+    }
+    await keep.click()
+    await expect(wait).toBeHidden()
+    if (n === 1) {
+      await expect(
+        page.getByRole('tabpanel', { name: 'gCode' }).locator('mark').first(),
+      ).toHaveText(/^Z/)
+      await shots(page, 'file-running')
+    }
+  }
+  await expect(complete).toBeVisible({ timeout: 120_000 })
+  const { air } = await traced(page)
+  expect(air.maxSpindle).toBe(0)
+  expect(air.minAway).toBeGreaterThanOrEqual(3.5 - 1e-3)
+  expect((await status()).lastRun).toBeUndefined()
+
+  // ── From a line: the lead-in and the rest stay up too ───────────────────────────────────────
+  await inspector.getByRole('button', { name: 'Start the cut' }).click()
+  await expect(kind('Cut')).toBeChecked()
+  await kind('Air pass').click()
+  await expect(preflight.getByRole('textbox', { name: 'Stock top' })).toHaveValue('1.500')
+  const startAt = preflight.getByRole('combobox', { name: 'Start at' })
+  await startAt.click()
+  await page.getByRole('option').nth(2).click()
+  const fromLine = preflight.getByRole('button', { name: /^Start air pass at line \d+$/ })
+  await expect(fromLine).toBeEnabled({ timeout: 30_000 })
+  await shots(page, 'file-line')
+  await fromLine.click()
+  for (;;) {
+    const wait = page.getByRole('dialog', { name: /^Tool change \d+ · Air pass$/ })
+    await expect(wait.or(complete)).toBeVisible({ timeout: 60_000 })
+    if (await complete.isVisible()) break
+    const keep = wait.getByRole('button', { name: 'Keep this tool' })
+    await keep.click()
+    await expect(wait).toBeHidden()
+  }
+  const second = await traced(page)
+  expect(second.air.maxSpindle).toBe(0)
+  expect(second.air.minAway).toBeGreaterThanOrEqual(3.5 - 1e-3)
+  expect(second.cut.states).toEqual([])
+  expect((await status()).lastRun).toBeUndefined()
+  expect(dfyom.rendererErrors).toEqual([])
 })
