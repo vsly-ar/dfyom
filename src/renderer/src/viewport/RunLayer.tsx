@@ -139,7 +139,7 @@ export interface RunScene {
   readonly pickTargets?: PickTargets | undefined
   /** The setup's alignment aids as drag handles (plan scene, DF83), in work coordinates. */
   readonly aids?: AidOverlay | undefined
-  /** DF234 LZ4: the setup's laser marks (run scene), in work coordinates; absent: none. */
+  /** DF234 LZ4, LZ6: what the laser draws in the setup, in work coordinates; absent: nothing. */
   readonly laserMarks?: readonly LaserStrokes[] | undefined
   /**
    * The setup's workholding items, the open item's keep-out zone and collision hits (plan scene,

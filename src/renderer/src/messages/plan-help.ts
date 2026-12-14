@@ -118,6 +118,10 @@ const SETUP = {
   aids: { article: 'alignment-aids' },
   witnessMarks: { article: 'alignment-aids', anchor: 'witness-marks' },
   laserMark: { article: 'alignment-aids', anchor: 'laser-marks' },
+  // DF234 LZ6
+  laserPasses: { article: 'laser-passes' },
+  laserFill: { article: 'laser-passes', anchor: 'laser-fill' },
+  laserExport: { article: 'laser-passes', anchor: 'export' },
   registrationHoles: { article: 'alignment-aids', anchor: 'registration-holes' },
   toolChanges: { article: 'tool-changes' },
   toolRuns: { article: 'tool-changes', anchor: 'tool-runs' },

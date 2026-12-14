@@ -12,13 +12,16 @@ import type { Direction, StockSize } from '../../../../core/geometry/face'
 import type { Placement } from '../../../../core/geometry/model'
 import { loadPlanDTO, type LoadedPlan } from '../../../../core/plan/plan'
 import { fieldsOf } from '../../../../core/plan/passes/fields'
+import { isLaserType } from '../../../../core/plan/passes/model'
 import { machiningDTO, roughPlanOperationId } from '../../../../core/plan/passes/roughing'
 import { feedFieldsOf } from '../../../../core/plan/plan.dto'
+import { isLaserMark } from '../../../../core/plan/aids'
 import { planOpLabel } from '../../../../core/plan/labels'
 import { sameValue } from '../../../../core/plan/validity'
 import type { PlanWarning } from '../../../../core/plan/checks'
 import type {
   FeedField,
+  LaserWork,
   PlanDTO,
   PlanOperationDTO,
   PlanStatus,
@@ -192,6 +195,34 @@ export function roughingBefore(
   if (rough < 0 || rough >= at) return undefined
   return { id: order[rough]!.id, name: planOperationName(view, order[rough]!) }
 }
+
+/**
+ * LZ6: what an enabled laser line or fill pass of `op` draws (the machining view's laser
+ * operation); `instead` when nothing is cut. Doc: docs/modes/laser-passes.md#model
+ */
+export function laserWorkOf(plan: PlanDTO, op: PlanOperationDTO): LaserWork | undefined {
+  const view = machiningDTO(plan)
+  return view === plan
+    ? undefined
+    : allPlanOperations(view).find((o) => o.laser?.of === (op.tileOf ?? op.id))?.laser
+}
+
+/** Whether the laser head makes `op` and no tool does: a laser mark, or a drawn line or area. */
+export const laserDrawn = (plan: PlanDTO, op: PlanOperationDTO): boolean =>
+  isLaserMark(op) || laserWorkOf(plan, op)?.instead === true
+
+/**
+ * The ids the toolpaths of `setup`'s laser work have: its laser marks, what is drawn instead of
+ * its cut, and the fills beside a cut (`<op>_laserFill`).
+ */
+export const laserOperationIds = (plan: PlanDTO, setup: SetupDTO): string[] =>
+  machiningDTO(plan)
+    .setups.filter((s) => s.id === setup.id)
+    .flatMap((s) => s.operations.filter(isLaserMark).map((o) => o.id))
+
+/** Whether `setup` has laser work, so its export comes with a laser file. */
+export const hasLaserWork = (setup: SetupDTO): boolean =>
+  setup.passes.some((p) => isLaserType(p.type) && p.enabled)
 
 /** The setup a plan operation belongs to. */
 export const setupOf = (plan: PlanDTO, planOperationId: string | null): SetupDTO | undefined =>
@@ -522,6 +553,8 @@ export interface PlanOperationView {
   readonly id: string
   readonly kind: OperationKind
   readonly designOperationIds: readonly string[]
+  /** LZ6: the toolpath of a laser fill beside its cut (`<op>_laserFill`). */
+  readonly laserFill?: string
   readonly tool: { snapshotId: string; libraryItemId: string; name: string } | null
   readonly presetName: string | null
   /** Auto mode (calculator): on, off (a preset is used), or unavailable with the reason. */
@@ -920,6 +953,11 @@ export function strategyQuantity(
   return q.isOk() ? q.unwrap() : undefined
 }
 
+/** DF234 LZ4, LZ6: a laser pass's own keys are the dock's own group (LaserPass.tsx). */
+const LASER_ONLY: ReadonlySet<StrategyKey> = new Set(
+  fieldsOf('laserFill', 'pocket').filter((k) => k !== 'angle' && k !== 'bothWays'),
+)
+
 /**
  * The strategy parameters the inspector shows for a kind, in table order, given the resolved
  * values (docs/conventions/ui.md#plan-mode-task-37: only parameters that apply). `through`: a
@@ -977,8 +1015,6 @@ export function shownStrategyKeys(
       case 'chamfer':
         // EB7: the scallop of a fillet's ball end mill rings only
         if (key === 'scallop') return resolved['scallop'] !== undefined
-        // DF234 LZ4: a laser mark's are the dock's own group (LaserPass.tsx)
-        if (fieldsOf('laserMark', 'chamfer').includes(key)) return false
         return key !== 'rampAngle' || entry === 'contour'
       case 'line':
         // DF147 SL3: breakthrough for a through Line only
@@ -988,7 +1024,7 @@ export function shownStrategyKeys(
         return key !== 'floorAllowance' || resolved['floorAllowance'] !== undefined
     }
   }
-  return STRATEGY_KEYS[kind].filter(applies)
+  return STRATEGY_KEYS[kind].filter((k) => !LASER_ONLY.has(k) && applies(k))
 }
 
 /** DF258: the tool copy's diameter (mm) from the plan's snapshot; undefined without one. */

@@ -161,6 +161,11 @@ export const IPC = {
    */
   fileChooseExportAll: 'dfyom:file.chooseExportAll',
   /**
+   * Renderer → main (invoke): DF234 LZ6: which of the given paths exist, of the exports this window
+   * chose and their laser files (`laserFilePath`): the OS dialog asked only about the chosen name.
+   */
+  fileExistingExports: 'dfyom:file.existingExports',
+  /**
    * Renderer → main (invoke): reveal an exported file in Finder / the file manager (DF48); only a
    * path this window chose in its "Export gCode" dialog. Whether it was shown.
    */
@@ -742,6 +747,8 @@ export interface PreloadApi {
       defaultName: string,
       count: number,
     ): Promise<{ readonly targets: readonly string[]; readonly existing: readonly string[] } | null>
+    /** LZ6: the files among `paths` that are there: chosen exports and their laser files only. */
+    existingExports(paths: readonly string[]): Promise<readonly string[]>
     /** An STL to import as a reference (R3); the window then calls `design.reference.import`. */
     chooseReference(): Promise<string | null>
     /** The font file dialog of a text (docs/modes/text.md#parameters); null when cancelled. */

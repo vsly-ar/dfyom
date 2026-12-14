@@ -4,7 +4,7 @@
 // clearance radius). Pure.
 // Doc: docs/modes/z-reference.md#implementation-notes-df69
 import type { PlanDTO } from '../../../../core/plan/plan.dto'
-import { cutTest } from '../../../../core/plan/cut'
+import { unmilledTest } from '../../../../core/plan/passes/laser'
 import { toolRuns } from '../../../../core/plan/tool-runs'
 import type { ZRefPolygonView } from './plan-store'
 
@@ -21,7 +21,7 @@ export function shownZRefRun(
   preview: string | undefined,
 ): string | undefined {
   // DF135: already-cut operations are in no tool run
-  const isCut = cutTest(plan.design.part)
+  const isCut = unmilledTest(plan)
   for (const setup of plan.setups) {
     const runs = toolRuns(setup.operations, isCut)
     if (preview !== undefined && runs.some((r) => r.operations[0]?.id === preview)) return preview

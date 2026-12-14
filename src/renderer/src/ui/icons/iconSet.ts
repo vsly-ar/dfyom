@@ -647,6 +647,25 @@ export const ICON_SET = {
       { d: 'M8 5v7.5M5.5 9l1 1M10.5 9l-1 1', a: true },
     ],
   },
+  // a beam that draws a curve; a hatched area under a beam (DF234 LZ6)
+  'pass-laserLine': {
+    label: 'Laser line pass',
+    group: 'operation',
+    src: 'b22',
+    parts: [
+      { d: 'M5.5 2.5h5M1.5 13.5c2-4 4.5-4 6.5-2' },
+      { d: 'M8 5v6.5c2 2 4.5 2 6.5-2', a: true },
+    ],
+  },
+  'pass-laserFill': {
+    label: 'Laser fill pass',
+    group: 'operation',
+    src: 'b22',
+    parts: [
+      { d: 'M5.5 1.5h5M2.5 6.5h11v8h-11z' },
+      { d: 'M8 3.5v5.5h3.5M4.5 9H8M4.5 12h7', a: true },
+    ],
+  },
   // decorative finishes (PW14, PW15): a face with the pattern as the accent
   'pass-texture': {
     label: 'Texture',

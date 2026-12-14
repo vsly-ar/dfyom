@@ -1390,6 +1390,44 @@ button.deviationRow[aria-pressed='true'] {
   font-weight: 500;
 }
 
+/* LZ6: the laser's file in the export dialog, with the settings to send around it */
+.laserFile {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.exportFiles .laserFile {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+}
+
+.laserSends {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.laserSend {
+  display: grid;
+  grid-template-columns: 4rem 1fr;
+  gap: var(--space-2);
+}
+
+.laserSend dt {
+  color: var(--text-muted);
+}
+
+.laserSend dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  user-select: text;
+}
+
 /* DF300: a group's sentences, one per operation */
 .findingTexts {
   margin: 0;

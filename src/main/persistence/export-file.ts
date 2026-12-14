@@ -4,7 +4,7 @@
  * Doc: docs/architecture/grbl.md#plan-export-command
  */
 import { randomBytes } from 'node:crypto'
-import path, { dirname } from 'node:path'
+import path, { basename, dirname } from 'node:path'
 import type { ExportFiles } from '../../core/post/plan-export'
 import { Err, fail, Ok, tryAsync } from '../../shared/result'
 import { canonicalPath, nodeFs, renameWithRetry, type PersistFs } from './fs'
@@ -54,6 +54,18 @@ export function createExportFiles(fs: PersistFs = nodeFs): ExportFiles {
           'confirmOverwrite',
           'set confirm: true',
         )
+      if (!opts.confirm)
+        for (const other of opts.free ?? []) {
+          const there = await tryAsync(() => fs.lstat(other), 'persist.io', 'stat failed')
+          if (there.isErr()) return Err(there.unwrapErr().withContext(where, { target: other }))
+          if (there.unwrap() !== undefined)
+            return invalid(
+              `${basename(other)}, which is written too, exists; confirm to replace it`,
+              'confirm',
+              'confirmOverwrite',
+              'set confirm: true',
+            )
+        }
       // like Save As: write the real file a symlink points to, never replace the link
       const real = await tryAsync(() => canonicalPath(fs, target), 'persist.io', 'resolve failed')
       if (real.isErr()) return Err(real.unwrapErr().withContext(where, data))

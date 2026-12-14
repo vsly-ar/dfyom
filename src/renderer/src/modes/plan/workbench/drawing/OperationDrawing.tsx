@@ -12,13 +12,22 @@
 // limit, the other layers quiet, a legend with each band's share of the cut.
 // Doc: docs/plans/proposal-plan-workbench.md#2d-drawing-view, #implementation-pw9,
 // docs/plans/proposal-adaptive-clearing.md#ac6-implementation-notes
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react'
 import { fieldContext } from '../../../../../../core/design/operation'
 import { isCutType, ownsTool } from '../../../../../../core/plan/passes/fields'
-import { isDecorType } from '../../../../../../core/plan/passes/model'
+import { isDecorType, isLaserType } from '../../../../../../core/plan/passes/model'
 import { operationPasses } from '../../../../../../core/plan/passes/persisted'
 import type { PassArg } from '../../../../../../core/plan/passes/edit'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../../core/plan/plan.dto'
+import { loadMachiningPlan } from '../../../../../../core/plan/plan'
 import type { ProjectDoc } from '../../../../../../core/project/document'
 import { Quantity } from '../../../../../../core/quantity/quantity'
 import type { Toolpath } from '../../../../../../core/toolpath/model'
@@ -45,9 +54,17 @@ import {
   type Size,
 } from '../../../../viewport/FlatCanvas'
 import { fitView } from '../../../../viewport/flat-view'
-import { blockingErrors, findingNames, loadedPlanOf, type PlanOperationView } from '../../model'
+import { beamToolpaths } from '../../laser-scene'
+import {
+  blockingErrors,
+  findingNames,
+  laserDrawn,
+  loadedPlanOf,
+  type PlanOperationView,
+} from '../../model'
 import { ZOOM_IN_SHORTCUT, ZOOM_OUT_SHORTCUT } from '../../../../viewport/canvas-zoom'
 import { viewportMessages } from '../../../../messages/viewport'
+import { useRegion2d } from '../../../../shell/ShellContext'
 import { usePlanData, usePlanState, usePlanStore } from '../../plan-store'
 import { useOperationUpdate } from '../../useOperationUpdate'
 import type { PassRow } from '../workbench-model'
@@ -124,6 +141,7 @@ export interface OperationDrawingProps {
 export function OperationDrawing(props: OperationDrawingProps): React.JSX.Element {
   const { doc, plan, op, view, pass } = props
   const units = doc.unitSystem
+  const region2d = useRegion2d()
   const data = usePlanData(plan.id)
   const planStore = usePlanStore()
   const generating = usePlanState((s) => s.generating !== undefined)
@@ -137,16 +155,25 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
   const loaded = loadedPlanOf(doc, plan)
   const toolD = (id: string | undefined) =>
     id === undefined ? 0 : (loaded?.tools.get(id)?.diameter.canonical ?? 0)
-  const opRadius = toolD(op.tool) / 2
+  const drawnOnly = laserDrawn(plan, op)
+  const opRadius = drawnOnly ? 0 : toolD(op.tool) / 2
   // PW14: a decorative pass is drawn as a roughing pass: its own operation's toolpath and tool
-  const roughing = pass !== undefined && ownsTool(pass.type)
+  // LZ6: a laser pass is drawn where its beam runs, with the cut beside it (none: instead of it)
+  const beams = useMemo(() => {
+    if (!isLaserType(pass?.type ?? 'clear') && !laserDrawn(plan, op)) return undefined
+    const r = loadMachiningPlan(plan, units, 'plan laser drawing')
+    return r.isOk() ? beamToolpaths(r.unwrap(), region2d) : undefined
+  }, [plan, op, pass?.type, units, region2d])
+  const lasered = pass !== undefined && isLaserType(pass.type)
+  const roughing = pass !== undefined && (ownsTool(pass.type) || lasered)
   const ownTool = dto?.tool ?? (pass?.type === 'skin' ? op.tool : undefined)
-  const radius = roughing ? toolD(ownTool) / 2 : opRadius
+  const radius = lasered ? 0 : roughing ? toolD(ownTool) / 2 : opRadius
   const cuttingId = passes.find((p) => isCutType(p.type) && p.enabled)?.id
 
   // ── the moves ────────────────────────────────────────────────────────────────────────────
-  const own = tps.own?.toolpath
-  const shownTp = roughing ? tps.rough?.toolpath : own
+  const own = drawnOnly ? beams?.get(op.id) : tps.own?.toolpath
+  const fill = view?.laserFill === undefined ? undefined : beams?.get(view.laserFill)
+  const shownTp = lasered ? (drawnOnly ? own : fill) : roughing ? tps.rough?.toolpath : own
   const passId = pass?.id
   const passType = pass?.type
   // PW14b: a decorative pass's relief (its pattern shaded) under its toolpath
@@ -410,7 +437,11 @@ export function OperationDrawing(props: OperationDrawingProps): React.JSX.Elemen
     [m.titleBlock.setup, props.setupName],
     [
       m.titleBlock.tool,
-      roughing && ownTool !== undefined ? loaded?.tools.get(ownTool)?.name : view?.tool?.name,
+      lasered || drawnOnly
+        ? loaded?.machine.andThen((x) => x.laser).mapOr('', (l) => l.name)
+        : roughing && ownTool !== undefined
+          ? loaded?.tools.get(ownTool)?.name
+          : view?.tool?.name,
     ],
     [m.titleBlock.units, m.unitsOf(units)],
   ]
@@ -869,7 +900,7 @@ function sheetModel({
     roughing ? passMoves(t.toolpath, () => true) : movesOfPass(t.toolpath, passType),
   )
   const dims =
-    passId === undefined || passType === undefined || shownTp === undefined
+    passId === undefined || passType === undefined || shownTp === undefined || isLaserType(passType)
       ? []
       : passDimensions({
           passId,

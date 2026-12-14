@@ -38,14 +38,20 @@ export const isAid = (op: Pick<PlanOperationDTO, 'source'>): boolean => op.sourc
 export const aidOf = (op: Pick<PlanOperationDTO, 'source' | 'aid'>): AidDTO | undefined =>
   op.source === 'aid' ? op.aid : undefined
 
-/** Whether a plan operation is a witness mark the laser head draws (DF234 LZ4): it has no tool. */
-export const isLaserMark = (op: Pick<PlanOperationDTO, 'source' | 'aid'>): boolean => {
+/**
+ * Whether the laser head draws a plan operation, which then has no tool: a witness mark (DF234
+ * LZ4) or, in a plan's machining view, a laser pass's operation (LZ6, passes/laser.ts).
+ */
+export const isLaserMark = (op: Pick<PlanOperationDTO, 'source' | 'aid' | 'laser'>): boolean => {
+  if (op.laser !== undefined) return true
   const aid = aidOf(op)
   return aid?.kind === 'witnessMark' && aid.head === 'laser'
 }
 
-/** The setup's plan operations that are machined: all but the laser marks. */
-export const milledOperations = <T extends Pick<PlanOperationDTO, 'source' | 'aid'>>(setup: {
+/** The setup's plan operations that are machined: all but the laser's. */
+export const milledOperations = <
+  T extends Pick<PlanOperationDTO, 'source' | 'aid' | 'laser'>,
+>(setup: {
   readonly operations: readonly T[]
 }): readonly T[] =>
   setup.operations.some(isLaserMark)
@@ -53,7 +59,7 @@ export const milledOperations = <T extends Pick<PlanOperationDTO, 'source' | 'ai
     : setup.operations
 
 /** `operations` with the laser marks at the end (the same array when they are there already). */
-export function lasersLast<T extends Pick<PlanOperationDTO, 'source' | 'aid'>>(
+export function lasersLast<T extends Pick<PlanOperationDTO, 'source' | 'aid' | 'laser'>>(
   operations: T[],
 ): T[] {
   const first = operations.findIndex(isLaserMark)

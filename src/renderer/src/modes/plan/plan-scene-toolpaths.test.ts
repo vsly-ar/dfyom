@@ -27,6 +27,7 @@ const path = (x: number): Toolpath =>
 const setup = {
   id: 's1',
   operations: ['a', 'b', 'c'].map((id) => ({ id, designOperationIds: [id] })),
+  passes: [],
 } as unknown as SetupDTO
 const plan = { design: { part: { operations: [] } }, setups: [setup] } as unknown as PlanDTO
 
@@ -130,6 +131,7 @@ describe('sceneToolpaths: raised travel (hardening DF225)', () => {
     const two = {
       id: 's1',
       operations: ['a', 'b'].map((id) => ({ id, designOperationIds: [id] })),
+      passes: [],
     } as unknown as SetupDTO
     const out = sceneToolpaths(
       { design: { part: { operations: [] } }, setups: [two] } as unknown as PlanDTO,

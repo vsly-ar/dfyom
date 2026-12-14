@@ -4,6 +4,16 @@
 // (which registers and checks them) and the renderer's test bridge share it.
 // Doc: docs/conventions/ui.md#plan-mode-task-37
 
+/**
+ * DF234 LZ6: the laser's file beside a setup's milling file, `<stem>-laser.<ext>`
+ * (docs/architecture/grbl.md#split-files).
+ */
+export function laserFilePath(chosen: string): string {
+  const dot = chosen.lastIndexOf('.')
+  const cut = Math.max(chosen.lastIndexOf('/'), chosen.lastIndexOf('\\'))
+  return dot > cut + 1 ? `${chosen.slice(0, dot)}-laser${chosen.slice(dot)}` : `${chosen}-laser.nc`
+}
+
 /** The `count` setups' files beside `chosen`. */
 export function setupExportPaths(chosen: string, count: number): string[] {
   const cut = Math.max(chosen.lastIndexOf('/'), chosen.lastIndexOf('\\')) + 1

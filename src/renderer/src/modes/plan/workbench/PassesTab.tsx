@@ -18,7 +18,7 @@ import { useRequestedMenu } from '../../../shell/useRequestedMenu'
 import type { PlanWarning } from '../../../../../core/plan/checks'
 import type { PassArg } from '../../../../../core/plan/passes/edit'
 import { ownsTool } from '../../../../../core/plan/passes/fields'
-import { isDecorType, type PassType } from '../../../../../core/plan/passes/model'
+import { isDecorType, isLaserType, type PassType } from '../../../../../core/plan/passes/model'
 import type { FlatOperation } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO } from '../../../../../core/plan/plan.dto'
 import type { UnitSystem } from '../../../../../core/project/document'
@@ -90,6 +90,8 @@ const PASS_GROUPS: readonly (readonly [keyof typeof w.passGroups, readonly PassT
   ['finishing', ['walls', 'floor', 'slope', 'chamfer', 'mark']],
   ['decorative', ['texture', 'raster', 'crosshatch', 'spiral', 'radial', 'perlee', 'flute']],
   ['drilling', ['drill']],
+  // LZ6: offered with a laser head only (`addablePassTypes`)
+  ['laser', ['laserLine', 'laserFill']],
 ]
 
 /**
@@ -330,16 +332,18 @@ export function PassesTab({
                 passInfo={learning.passInfo}
                 paramViews={learning.paramViews}
               />
-            ) : shown.type === 'laserMark' ? (
+            ) : isLaserType(shown.type) ? (
               <LaserPass
                 plan={plan}
+                type={shown.type}
                 pass={passOf(plan, shown.id)!}
                 units={units}
                 readOnly={readOnly || !shown.enabled}
-                title={passName('laserMark', kind)}
+                title={passName(shown.type, kind)}
                 findings={findings}
                 onPasses={onPasses}
                 onCancelGesture={onCancelGesture}
+                passInfo={learning.passInfo}
               />
             ) : isDecorType(shown.type) ? (
               <DecorPass

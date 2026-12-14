@@ -8,7 +8,7 @@
 import type { Tool } from '../../../../core/library/tool'
 import type { UnitSystem } from '../../../../core/project/document'
 import { resolveHolder } from '../../../../core/library/holder'
-import { cutTest } from '../../../../core/plan/cut'
+import { unmilledTest } from '../../../../core/plan/passes/laser'
 import { overridesOf, stickoutOf } from '../../../../core/plan/evaluate'
 import { pickPreset } from '../../../../core/plan/feeds'
 import type { LoadedPlan } from '../../../../core/plan/plan'
@@ -98,7 +98,7 @@ export function guardTool(
   const firsts: { op: SetupDTO['operations'][number]; tool: Tool | undefined }[] = []
   const seen = new Set<string>()
   // DF137: already-cut operations are not in the program, so they number no tool
-  const isCut = cutTest(plan.dto.design.part)
+  const isCut = unmilledTest(plan.dto)
   for (const op of setup.operations) {
     if (op.tool === undefined || seen.has(op.tool) || isCut(op)) continue
     seen.add(op.tool)

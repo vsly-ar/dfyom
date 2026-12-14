@@ -15,7 +15,7 @@ import {
 } from '../../../../../core/plan/passes/fields'
 import { planOpLabel } from '../../../../../core/plan/labels'
 import { joinTarget, sameCutOf } from '../../../../../core/plan/passes/share'
-import type { PassType } from '../../../../../core/plan/passes/model'
+import { isLaserType, type PassType } from '../../../../../core/plan/passes/model'
 import {
   operationPasses,
   passSetupOf,
@@ -111,12 +111,20 @@ export function passRows(plan: Pick<PlanDTO, 'setups'>, op: PlanOperationDTO): P
   }))
 }
 
-/** The pass shown: the one chosen for the operation while it targets it, else the first. */
+/**
+ * The pass shown: the one chosen for the operation while it targets it, else the first; LZ6: the
+ * laser's when the laser draws the operation instead of cutting it.
+ */
 export function shownPass(
   rows: readonly PassRow[],
   chosen: string | undefined,
 ): PassRow | undefined {
-  return rows.find((r) => r.id === chosen) ?? rows[0]
+  const drawn = !rows.some((r) => r.enabled && isCutType(r.type))
+  return (
+    rows.find((r) => r.id === chosen) ??
+    (drawn ? rows.find((r) => r.enabled && isLaserType(r.type)) : undefined) ??
+    rows[0]
+  )
 }
 
 /** `[` (−1) / `]` (+1): the previous or next pass of the list, stopping at its ends. */
@@ -139,9 +147,11 @@ export function stepPass(
 export function addablePassTypes(
   plan: Pick<PlanDTO, 'setups' | 'design'>,
   op: PlanOperationDTO,
+  /** The machine has a laser head: without one a laser pass could only be refused (LZ6). */
+  laser = false,
 ): PassType[] {
   const have = new Set(operationPasses(plan, op).map((p) => p.type))
-  return passTypesOf(plan, op).filter((t) => !have.has(t))
+  return passTypesOf(plan, op).filter((t) => !have.has(t) && (laser || !isLaserType(t)))
 }
 
 /** The strategy keys a pass shows in an operation of `kind` (`fieldsOf`, PW2). */

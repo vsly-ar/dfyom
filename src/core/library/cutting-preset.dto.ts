@@ -7,7 +7,7 @@
  * Doc: docs/architecture/library.md#cutting-presets-library-kind-v07-pw12
  */
 import { z } from 'zod'
-import { PASS_TYPES, type PassType } from '../plan/passes/model'
+import { isLaserType, PASS_TYPES, type LaserWorkType, type PassType } from '../plan/passes/model'
 import { ItemIdSchema, MaterialClassSchema, NOTES_MAX, quantityDto } from './item'
 import { RigiditySchema } from './machine.dto'
 import { PRESET_NAME_MAX, TOOL_TYPES } from './tool.dto'
@@ -18,7 +18,8 @@ import { PRESET_NAME_MAX, TOOL_TYPES } from './tool.dto'
  * the decorative ones too (their own tool's feeds and their params, fluting's built-ins).
  */
 export const PRESET_PASS_TYPES = PASS_TYPES.filter(
-  (t): t is Exclude<PassType, 'mark' | 'laserMark'> => t !== 'mark' && t !== 'laserMark',
+  (t): t is Exclude<PassType, 'mark' | 'laserMark' | LaserWorkType> =>
+    t !== 'mark' && !isLaserType(t),
 )
 export type PresetPassType = (typeof PRESET_PASS_TYPES)[number]
 

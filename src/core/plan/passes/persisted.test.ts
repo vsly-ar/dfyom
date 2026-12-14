@@ -393,6 +393,8 @@ describe('plan.pass.types', () => {
       'engrave',
       'floor',
       'flute',
+      'laserFill',
+      'laserLine',
       'laserMark',
       'mark',
       'perlee',

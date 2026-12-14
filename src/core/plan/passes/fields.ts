@@ -6,7 +6,7 @@
  */
 import type { OperationKind } from '../../design/part.dto'
 import type { FeedField, StrategyDTO } from '../plan.dto'
-import { isDecorType, PASS_TYPES, type PassType } from './model'
+import { isDecorType, isLaserWorkType, PASS_TYPES, type PassType } from './model'
 
 export type StrategyKey = keyof StrategyDTO
 
@@ -118,6 +118,18 @@ const LASER_MARK: readonly StrategyKey[] = [
   'zStepPerPass',
 ]
 
+/** LZ6: the laser passes' keys (docs/modes/laser-passes.md#parameters). */
+const LASER_LINE: readonly StrategyKey[] = [...LASER_MARK, 'toolOut']
+const LASER_FILL: readonly StrategyKey[] = [
+  ...LASER_MARK,
+  'lineInterval',
+  'angle',
+  'overscan',
+  'bothWays',
+  'outline',
+  'toolOut',
+]
+
 /** The strategy keys a pass type owns, per operation kind it may appear in. */
 export const PASS_FIELDS: {
   readonly [T in PassType]: Readonly<Partial<Record<OperationKind, readonly StrategyKey[]>>>
@@ -170,6 +182,8 @@ export const PASS_FIELDS: {
   skin: { profile: SKIN },
   // planned as a witness mark's chamfer-kind operation, without a tool
   laserMark: { chamfer: LASER_MARK },
+  laserLine: { line: LASER_LINE, profile: LASER_LINE },
+  laserFill: { pocket: LASER_FILL, facing: LASER_FILL },
 }
 
 /** The strategy keys a pass type owns in an operation of `kind`. */
@@ -213,6 +227,8 @@ export const OVERRIDABLE: { readonly [T in PassType]: readonly StrategyKey[] } =
   slope: [],
   skin: ['direction', 'entry', 'rampAngle', 'breakthrough'],
   laserMark: [],
+  laserLine: [],
+  laserFill: [],
 }
 
 /**
@@ -241,6 +257,8 @@ export const SHAREABLE: { readonly [T in PassType]: boolean } = {
   // one tool run over every skinned profile of the setup
   skin: true,
   laserMark: false,
+  laserLine: false,
+  laserFill: false,
 }
 
 /**
@@ -253,9 +271,10 @@ export const isFinishType = (t: PassType): boolean => t === 'walls' || t === 'fl
 /**
  * The types that cut an operation with its own tool (every type but the finishing ones and, PW8,
  * `rough`, PW14, the decorative ones and `skin`, whose tool is their own and which an operation may
- * have or not).
+ * have or not; LZ6, the laser's, which has none).
  */
-export const isCutType = (t: PassType): boolean => !isFinishType(t) && !ownsTool(t)
+export const isCutType = (t: PassType): boolean =>
+  !isFinishType(t) && !ownsTool(t) && !isLaserWorkType(t)
 
 /** The types with a tool of their own (PW8 `rough`, PW14 the decorative ones; `skin` may have). */
 export const ownsTool = (t: PassType): boolean => t === 'rough' || t === 'skin' || isDecorType(t)

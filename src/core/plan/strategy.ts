@@ -37,6 +37,7 @@ import {
   FACING_AXES,
   FACING_PATTERNS,
   ENTRIES,
+  OFF_ON,
   SPRING_PASS,
   CLEARINGS,
   BOTH_WAYS,
@@ -47,6 +48,11 @@ import {
 } from './plan.dto'
 
 export type StrategyKey = keyof StrategyDTO
+
+/** DF234 LZ4: the keys of every laser pass (plan/laser-marks.ts). */
+const LASER_KEYS = ['laserPreset', 'power', 'speed', 'passes', 'zStepPerPass'] as const
+/** LZ6: a laser fill's beside `angle` and `bothWays` (docs/modes/laser-passes.md#parameters). */
+const LASER_FILL_KEYS = [...LASER_KEYS, 'lineInterval', 'overscan', 'outline', 'toolOut'] as const
 
 /** Strategy parameters each operation kind accepts. */
 export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[]>> = {
@@ -77,6 +83,7 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'hub',
     'spot',
     'ramp',
+    ...LASER_FILL_KEYS,
   ],
   pocket: [
     // AC1: first, the Passes tab's Strategy select heads the clearing pass
@@ -123,6 +130,7 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'hub',
     'spot',
     'ramp',
+    ...LASER_FILL_KEYS,
   ],
   drilling: [
     'cycle',
@@ -152,24 +160,15 @@ export const STRATEGY_KEYS: Readonly<Record<OperationKind, readonly StrategyKey[
     'cornerRadius',
     'stockRadial',
     'stockAxial',
+    ...LASER_KEYS,
+    'toolOut',
   ],
   // plan-v0.4.md § Chamfer toolpath; `dwell` is later (needs a dwell move, T1); DF601: a bevel
   // roughing's stock to leave, normal to the bevel (its `rough` pass's)
   // EB7: a fillet's ball end mill rings' scallop (resolved only then)
-  chamfer: [
-    'entry',
-    'rampAngle',
-    'stockAxial',
-    'scallop',
-    // DF234 LZ4: a laser mark's (plan/laser-marks.ts)
-    'laserPreset',
-    'power',
-    'speed',
-    'passes',
-    'zStepPerPass',
-  ],
+  chamfer: ['entry', 'rampAngle', 'stockAxial', 'scallop', ...LASER_KEYS],
   // Line (engraved-patterns.md § Toolpath): ramp-back (default) or plunge (V-bits, tapered balls)
-  line: ['entry', 'rampAngle', 'breakthrough'],
+  line: ['entry', 'rampAngle', 'breakthrough', ...LASER_KEYS, 'toolOut'],
 }
 
 const LENGTH_KEYS = [
@@ -199,6 +198,8 @@ const LENGTH_KEYS = [
   'spot',
   'ramp',
   'zStepPerPass',
+  'lineInterval',
+  'overscan',
 ] as const
 type LengthKey = (typeof LENGTH_KEYS)[number]
 
@@ -268,7 +269,7 @@ export const StrategyArgSchema = z
       'Pocket/profile clearing: offset (default) or adaptive (engagement held at the stepover)',
     ),
     bothWays: clear(z.enum(BOTH_WAYS)).describe(
-      'Adaptive clearing: on cuts back conventional at half the optimal load where a pass ends instead of linking back (faster in narrow channels and round islands); default off (climb only)',
+      'Adaptive clearing: on cuts back conventional at half the optimal load where a pass ends instead of linking back (faster in narrow channels and round islands); default off (climb only). Laser fill: lines in both directions; default on',
     ),
     cycle: clear(z.enum(DRILL_CYCLES)).describe(
       'Drilling; helix with an end mill, the rest a drill',
@@ -301,7 +302,7 @@ export const StrategyArgSchema = z
       'Raster/crosshatch/spiral/radial: target scallop height, sets the pitch when no pitch; default 50 % (crosshatch, radial 80 %) of max depth. Fillet with a ball end mill: between its rings, default 0.02 mm',
     ),
     angle: clear(Src).describe(
-      'Decorative: row angle from machine X (spiral: its start, radial: the first ray); default 0°, crosshatch 45°',
+      'Decorative, laser fill: row angle from machine X (spiral: its start, radial: the first ray); default 0° (laser: the preset), crosshatch 45°',
     ),
     angle2: clear(Src).describe('Crosshatch: second angle; default angle + 90°'),
     strokeLength: clear(Src).describe('Texture: longest stroke; default 5 × contact radius'),
@@ -323,11 +324,19 @@ export const StrategyArgSchema = z
     ramp: clear(Src).describe(
       'Fluting: ramp in/out length at each flute end; default 3 × flute width',
     ),
-    laserPreset: clear(Src).describe("Laser mark: preset name of the machine's laser"),
-    power: clear(Src).describe('Laser mark: % of full power; default the preset'),
-    speed: clear(Src).describe('Laser mark: feed rate; default the preset'),
-    passes: clear(Src).describe('Laser mark: runs over the mark; default the preset, else 1'),
-    zStepPerPass: clear(Src).describe('Laser mark: focus lowered per run; default the preset, 0'),
+    laserPreset: clear(Src).describe("Laser: preset name of the machine's laser"),
+    power: clear(Src).describe('Laser: % of full power; default the preset'),
+    speed: clear(Src).describe('Laser: feed rate; default the preset'),
+    passes: clear(Src).describe('Laser: runs over the work; default the preset, else 1'),
+    zStepPerPass: clear(Src).describe('Laser: focus lowered per run; default the preset, 0'),
+    lineInterval: clear(Src).describe(
+      "Laser fill: between lines; default the preset, else the laser's spot size",
+    ),
+    overscan: clear(Src).describe('Laser fill: dark run past each line end; default 1 mm'),
+    outline: clear(z.enum(OFF_ON)).describe('Laser fill: the outline drawn too; default off'),
+    toolOut: clear(z.enum(OFF_ON)).describe(
+      'Laser: the program stops for the tool to be taken out first; default off',
+    ),
   })
   .describe('Pass strategy parameters; omitted keys stay, null resets to the default')
 export type StrategyArgs = z.output<typeof StrategyArgSchema>

@@ -33,9 +33,13 @@
 // docs/modes/bed-hole-pattern.md#2-see-the-bed, docs/modes/safe-links.md#where-it-runs
 import { useCallback, useMemo } from 'react'
 import type { AppMode } from '../../../../core/modes'
-import { useReplica, useUi } from '../../shell/ShellContext'
+import { laserMarksOf } from '../../../../core/plan/laser-marks'
+import { isLaserWorkType } from '../../../../core/plan/passes/model'
+import { loadMachiningPlan, type LoadedPlan } from '../../../../core/plan/plan'
+import { useRegion2d, useReplica, useUi } from '../../shell/ShellContext'
 import { toolpathLines, type RunScene } from '../../viewport'
 import { simStockBox } from '../../viewport/sim-surface'
+import { burntShare, laserDrawings } from './laser-scene'
 import { currentSetup, planStockSize, setupZeroOf, shownRest } from './model'
 import { fixtureGlyph } from './plan-scene-fixture'
 import { usePlanSelection } from './usePlan'
@@ -171,6 +175,40 @@ export function usePlanScene(mode: AppMode): RunScene | null {
       job.units.some((u) => u.planOperationId === d.id && u.end <= simTime + 1e-6),
     )
   }, [decorAll, simActive, simTilted, simStockId, simTime, sim])
+  // LZ6: what the laser passes draw (a mark's strokes come with its aid's handle): in the
+  // Simulation view as far as the playhead has run
+  const region2d = useRegion2d()
+  const zero = setup === undefined ? undefined : setupZeroOf(setup, info)
+  const [zeroX, zeroY] = zero ?? [0, 0]
+  const machining = useMemo(
+    () =>
+      plan?.setups.some((s) => s.passes.some((p) => isLaserWorkType(p.type) && p.enabled)) === true
+        ? loadMachiningPlan(plan, units, 'plan laser drawings').mapOr<LoadedPlan | undefined>(
+            undefined,
+            (p) => p,
+          )
+        : undefined,
+    [plan, units],
+  )
+  const laserShares = useMemo(() => {
+    if (machining === undefined) return ''
+    const job = simActive ? sim.job() : undefined
+    return machining.setups
+      .flatMap((s) => laserMarksOf(s))
+      .map((o) =>
+        o.laser === undefined
+          ? `${o.id} 0`
+          : `${o.id} ${job === undefined ? (simActive ? 0 : 1) : burntShare(job.units, o.id, simTime)}`,
+      )
+      .join('|')
+  }, [machining, simActive, simTime, sim])
+  const laser = useMemo(() => {
+    if (machining === undefined || setup === undefined) return []
+    const shares = new Map(laserShares.split('|').map((s) => s.split(' ') as [string, string]))
+    return laserDrawings(machining, setup.id, [zeroX, zeroY], region2d, (o) =>
+      Number(shares.get(o.id) ?? 0),
+    )
+  }, [machining, setup, zeroX, zeroY, region2d, laserShares])
   // PW15b: a decorated floor's clearing lines hidden while its decorative pass is the one shown,
   // or (Simulation) once the playhead has cut it (DF280 slice 3: or the scope starts after it)
   const passChoice = usePlanState((s) => s.passChoice)
@@ -254,9 +292,11 @@ export function usePlanScene(mode: AppMode): RunScene | null {
         ? {}
         : { simFindings: { points: simMarks } }),
       ...(decor.length === 0 ? {} : { decor }),
+      ...(laser.length === 0 ? {} : { laserMarks: laser }),
     }
   }, [
     decor,
+    laser,
     simMarks,
     floors,
     inProcessStock,

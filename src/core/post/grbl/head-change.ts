@@ -9,6 +9,9 @@ import { fail, Ok, type AppResult } from '../../../shared/result'
 
 export type Head = 'spindle' | 'laser'
 
+/** What the operator is asked when the tool must be out of the spindle for the laser. */
+export const TOOL_OUT_TEXT = 'Take the tool out for the laser, do not touch Z0'
+
 export interface HeadChange {
   /** 1-based, counted through the program. */
   readonly n: number

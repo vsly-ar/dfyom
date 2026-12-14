@@ -31,6 +31,20 @@ describe('createExportFiles', () => {
     expect(await readFile(target, 'utf8')).toBe('new')
   })
 
+  it('DF234 LZ6: writes nothing while a file written with it (`free`) is there, unless confirmed', async () => {
+    const target = join(tmp.dir, 'plan.nc')
+    const laser = join(tmp.dir, 'plan-laser.nc')
+    await writeFile(laser, 'old')
+    const write = (confirm: boolean) =>
+      createExportFiles().write(target, 'new', { confirm, free: [laser] })
+    const e = expectErrCode(await write(false), 'input.malformed')
+    expect(e.issues[0]).toMatchObject({ path: ['confirm'], rule: 'confirmOverwrite' })
+    expect(e.message).toContain('plan-laser.nc')
+    expect(await readdir(tmp.dir)).toEqual(['plan-laser.nc'])
+    expectOk(await write(true))
+    expect(await readFile(target, 'utf8')).toBe('new')
+  })
+
   it('rejects relative paths and directories; errors name the target', async () => {
     const files = createExportFiles()
     const rel = expectErrCode(

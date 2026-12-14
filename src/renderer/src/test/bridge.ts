@@ -545,6 +545,8 @@ export function createFakeBridge(
           existing: targets.filter((t) => fileChoice.existing.includes(t)),
         })
       },
+      existingExports: (paths) =>
+        Promise.resolve(paths.filter((p) => fileChoice.existing.includes(p))),
       chooseFont: () => Promise.resolve(fileChoice.font),
       chooseReference: () => Promise.resolve(fileChoice.reference),
       chooseSvg: () => Promise.resolve(fileChoice.svg),

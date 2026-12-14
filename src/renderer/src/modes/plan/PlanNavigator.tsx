@@ -46,6 +46,7 @@ import {
   designStaleBesidesStock,
   editable,
   erroredOperations,
+  hasLaserWork,
   isError,
   pickerPlans,
   planEditCount,
@@ -784,6 +785,7 @@ function ToolpathSection({
                 ? {
                     id: setup.id,
                     label: m.export.setup(setup.name, index + 1, plan.setups.length),
+                    laser: hasLaserWork(setup),
                   }
                 : undefined,
               // DF303: the outcome offers every setup, one file each
@@ -794,9 +796,11 @@ function ToolpathSection({
                     setups: plan.setups.map((s, i) => ({
                       id: s.id,
                       label: m.export.setup(s.name, i + 1, plan.setups.length),
+                      laser: hasLaserWork(s),
                     })),
                   }
                 : undefined,
+              hasLaserWork(setup),
             )
           }
         >

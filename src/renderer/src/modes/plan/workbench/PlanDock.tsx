@@ -9,7 +9,6 @@
 // docs/modes/run-layout.md#311-implementation-notes
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PlanWarning } from '../../../../../core/plan/checks'
-import { isLaserMark } from '../../../../../core/plan/aids'
 import { isDecorType } from '../../../../../core/plan/passes/model'
 import { flatOperation, operationPasses } from '../../../../../core/plan/passes/persisted'
 import type { PlanDTO, PlanOperationDTO } from '../../../../../core/plan/plan.dto'
@@ -19,11 +18,19 @@ import { planTip } from '../../../messages/plan-help'
 import { useCancelGesture } from '../../../shell/hooks'
 import { ViewportDock, type DockTab } from '../../../shell/ViewportDock'
 import { ErrorMessage, InspectorGroup, LabelInfo, useFieldLabelWidth } from '../../../ui'
+import { laserPlanOperationId } from '../../../../../core/plan/passes/laser'
 import { skinPlanOperationId } from '../../../../../core/plan/passes/skin'
 import { engagementFeedApplies } from '../../../../../core/toolpath/engagement-feed'
 import { FeedsGroup } from '../FeedsGroup'
 import { revealPlanField, severityOf } from '../field-slot'
-import { editable, feedFields, machineFeedsLevel, type PlanOperationView } from '../model'
+import {
+  editable,
+  feedFields,
+  laserDrawn,
+  machineFeedsLevel,
+  type PlanOperationView,
+} from '../model'
+import { machineValues } from '../snapshot-values'
 import type { AdaptiveInput } from '../../../explain'
 import { FeedsLevel } from '../FeedsLevel'
 import { FEED_FIELDS } from '../operation-fields'
@@ -47,7 +54,7 @@ import styles from './Workbench.module.css'
 const w = planMessages.workbench
 const t = planMessages.inspector
 /** Passes that do not carry the operation's cutting feeds (PW11: the level's pass time). */
-const NOT_CUTTING = new Set(['walls', 'floor', 'rough', 'skin'])
+const NOT_CUTTING = new Set(['walls', 'floor', 'rough', 'skin', 'laserLine', 'laserFill'])
 
 export function PlanDock({
   plan,
@@ -93,10 +100,17 @@ export function PlanDock({
   // PW11: the operation's toolpath, for the cutting pass's time at each feeds level
   const entries = usePlanData(plan.id)?.toolpaths
   const toolpathEntry = entries?.[op.id]
+  // a laser mark, or a line or area the laser draws instead of the cut, has no tool
+  const drawn = laserDrawn(plan, op)
   const toolpath = toolpathEntry?.toolpath
   // a skin pass's numbers are its own operation's (docs/modes/onion-skin.md#plan)
   const passEntry =
-    shown?.type === 'skin' ? entries?.[skinPlanOperationId(op.tileOf ?? op.id)] : toolpathEntry
+    shown?.type === 'skin'
+      ? entries?.[skinPlanOperationId(op.tileOf ?? op.id)]
+      : // LZ6: a fill beside the cut is an operation of its own too
+        shown?.type === 'laserFill' && !drawn
+        ? entries?.[laserPlanOperationId(op.id, 'laserFill')]
+        : toolpathEntry
   const toolpathOutdated =
     toolpathEntry !== undefined && (toolpathEntry.stale || toolpathEntry.pendingApply === true)
 
@@ -172,7 +186,7 @@ export function PlanDock({
         view={view}
         rows={rows}
         shown={shown}
-        addable={addablePassTypes(plan, op)}
+        addable={addablePassTypes(plan, op, machineValues(plan)?.laser !== undefined)}
         units={units}
         readOnly={readOnly}
         findings={findings}
@@ -272,9 +286,8 @@ export function PlanDock({
     severityOf(
       findings.filter((f) => f.field !== undefined && dockTabOfField(f.field, FEED_FIELDS) === id),
     )
-  // a laser mark has no tool: no feeds, no cutting presets
-  const laser = isLaserMark(op)
-  const specs = PLAN_DOCK_TABS.filter((spec) => !laser || spec.id === 'passes')
+  // no tool: no feeds, no cutting presets
+  const specs = PLAN_DOCK_TABS.filter((spec) => !drawn || spec.id === 'passes')
   const tabs: DockTab[] = specs.map((spec) => ({
     ...spec,
     label: w.tabs[spec.id],

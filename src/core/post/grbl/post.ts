@@ -23,7 +23,7 @@ import {
   type ProgramZRef,
   type SetupHeader,
 } from '../program'
-import { headChangeLine } from './head-change'
+import { headChangeLine, TOOL_OUT_TEXT } from './head-change'
 import {
   commentLine,
   fitName,
@@ -162,7 +162,8 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
         num([...at, 'feed'], b.feed, perMm, 1)
         b.to.forEach((v, a) => num([...at, 'to', a], v))
         if (b.power === undefined) bad(k, 'laserPower', 'a feed move without a laser power')
-        else num([...at, 'power'], b.power, 1, 0)
+        // a fill's overscan feeds dark (LZ6); a stroke's power must not round to that
+        else if (b.power !== 0) num([...at, 'power'], b.power, 1, 0)
         // the beam would burn one spot while Z moves
         if (height === undefined || formatNumber(height, 4) !== formatNumber(b.to[2], 4))
           bad(k, 'laserZ', 'a feed move with the laser on must keep its Z')
@@ -212,7 +213,9 @@ function validate(p: MachiningProgram, opts: PostOptions): Issue[] {
       spindleOn = false
     }
   })
-  if (laser)
+  if (p.laserFile !== undefined && (heads !== 1 || p.blocks[0]?.kind !== 'head'))
+    issues.push({ path: ['blocks'], message: 'a laser file is the laser alone', rule: 'headOrder' })
+  if (laser && p.laserFile === undefined)
     issues.push({ path: ['blocks'], message: 'the program ends on the laser', rule: 'headOrder' })
   return issues
 }
@@ -261,7 +264,7 @@ class Writer {
 
   write(): AppResult<PostedProgram> {
     const head = this.p.blocks.find((b) => b.kind === 'toolChange')
-    this.level = head?.zRef?.level ?? 0
+    this.level = (head?.zRef ?? this.p.laserFile?.zRef)?.level ?? 0
     this.header()
     this.p.blocks.forEach((b, k) => {
       this.at = k
@@ -295,8 +298,13 @@ class Writer {
     this.comment(`Program: ${p.name}`)
     if (p.piece !== undefined) this.comment(p.piece)
     if (p.setup === undefined) this.comment(`Setup: ${p.setupName}`)
-    else this.setupComments(p.setup)
+    else {
+      // (a laser file has no tool that reaches anywhere)
+      const { overreach: _, ...laser } = p.setup
+      this.setupComments(p.laserFile === undefined ? p.setup : laser)
+    }
     this.comment(`Units: ${p.units === 'in' ? 'inch' : 'mm'}`)
+    if (p.laserFile !== undefined) this.laserFileComments(p.laserFile)
     const seen = new Set<number>()
     // DF130: a tool's minimum stickout over all its runs in the program
     const needed = new Map<number, number>()
@@ -357,6 +365,20 @@ class Writer {
     this.comment(`Generator: ${this.opts.generator}`)
     this.modes()
     this.clearance()
+  }
+
+  /** What the operator does around a laser file: docs/architecture/grbl.md#split-files. */
+  private laserFileComments(f: NonNullable<MachiningProgram['laserFile']>): void {
+    this.comment('LASER FILE: run it after the milling file, with the same X Y Z zero')
+    this.comment('Spindle at rest and switched off, laser safety glasses on')
+    if (f.zRef !== undefined && !f.zRef.top)
+      this.comment(`Z0 stays as the last tool took it: on ${f.zRef.label}`)
+    if (f.toolOut) this.comment(TOOL_OUT_TEXT)
+    if (this.p.spindleControl === 'manual') this.comment('Note your $30 and $31 first')
+    for (const l of f.before) this.comment(`Send before this file: ${l}`)
+    for (const l of f.after) this.comment(`Send after this file: ${l}`)
+    if (this.p.spindleControl === 'manual')
+      this.comment('Send after this file: your own $30 and $31')
   }
 
   /** The setup instructions (DF58): docs/architecture/grbl.md#setup-header-hardening-df58. */
@@ -713,6 +735,13 @@ class Writer {
     this.power = undefined
     this.keepZ = Math.max(this.keepZ, b.z)
     this.clearance(false)
+    if (this.p.laserFile !== undefined) {
+      // a file of its own: the settings were sent by hand, no marker
+      this.at = block
+      this.out('M4 S0')
+      this.power = '0'
+      return
+    }
     if (b.head === 'laser' && this.turning && this.p.spindleControl === 'manual')
       this.pause('Stop the spindle')
     this.turning = false

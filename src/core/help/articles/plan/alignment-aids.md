@@ -23,6 +23,8 @@ Laser marks always come last in their setup. They are drawn at the focus height 
 - **Laser preset**, or **Power** and **Speed**: how the mark is burnt. DFYOM suggests neither; test on scrap of the same material first.
 - **Take tool out first**: the program stops before the laser so you can take the tool out of the collet. Use it when **Tool in the way** says that the tool would reach the stock beside the beam. Do not zero again: the height still counts from that tool.
 
+An export writes the laser's work to [[laser-passes#export|its own file]].
+
 Typical: cross 2 mm; line 6 mm, ending at the stock's edge.
 
 ## Registration holes

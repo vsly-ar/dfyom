@@ -13,9 +13,10 @@ import type { LengthDTO, PassDTO, PlanDTO, PlanOperationDTO, SetupDTO } from '..
 import type { PlanWarning } from '../checks'
 import { seedOf } from '../../toolpath/decorative'
 import { fieldsOf, typeKeys } from './fields'
-import { DECOR_TYPES, isDecorType, type DecorType } from './model'
+import { DECOR_TYPES, isDecorType, LASER_WORK_TYPES, type DecorType } from './model'
 import { BEVEL_LEAVE, bevelRoughables, defaultPassTypes, roughable, targetOf } from './persisted'
 import { mmLength } from '../aids'
+import { expandLasers, laseredPlanOperation, laserPlanOperationId } from './laser'
 import { expandSkins, skinnedPlanOperation, skinPlanOperationId } from './skin'
 
 /** The plan operation a `rough` pass's target `op` is roughed by (in the machining view). */
@@ -36,17 +37,21 @@ export function decoratedPlanOperation(id: string): string | undefined {
 
 /**
  * The stored plan operation a machining-view operation of its own tool belongs to: a roughing
- * pass's (`<op>_rough`, PW8), a decorative pass's (`<op>_texture`, …, PW14) or a skin pass's
- * (`<op>_skin`); undefined for the others.
+ * pass's (`<op>_rough`, PW8), a decorative pass's (`<op>_texture`, …, PW14), a skin pass's
+ * (`<op>_skin`) or a laser fill's on its floor (`<op>_laserFill`, LZ6); undefined for the others.
  */
 export const ownerPlanOperation = (id: string): string | undefined =>
-  roughedPlanOperation(id) ?? decoratedPlanOperation(id) ?? skinnedPlanOperation(id)
+  roughedPlanOperation(id) ??
+  decoratedPlanOperation(id) ??
+  skinnedPlanOperation(id) ??
+  laseredPlanOperation(id)
 
-/** The machining-view operation ids of `op`'s own-tool passes (roughing, decorations, skin). */
+/** The machining-view operation ids of `op`'s own-tool passes (roughing, decorations, skin, laser). */
 export const ownToolOperationIds = (op: string): string[] => [
   roughPlanOperationId(op),
   ...DECOR_TYPES.map((t) => decorPlanOperationId(op, t)),
   skinPlanOperationId(op),
+  ...LASER_WORK_TYPES.map((t) => laserPlanOperationId(op, t)),
 ]
 
 /** The stock a roughing pass leaves (absent = the defaults: R1's finishing allowance, 0 / skin). */
@@ -118,6 +123,13 @@ function stockOf(pass: PassDTO, op: string): RoughingStock {
 }
 
 const memo = new WeakMap<PlanDTO, PlanDTO>()
+const uncut = new WeakMap<PlanDTO, PartDTO>()
+
+/**
+ * The part of a machining view before the units the laser draws instead of a cut left it (LZ6,
+ * passes/laser.ts): where the laser's lines and areas are. Undefined when none did.
+ */
+export const uncutPartOf = (view: PlanDTO): PartDTO | undefined => uncut.get(view)
 
 /**
  * The plan as it is machined: each enabled `rough` pass with a tool replaced, target by target,
@@ -125,12 +137,15 @@ const memo = new WeakMap<PlanDTO, PlanDTO>()
  * roughing profile's walls) at the pass's place; the roughing operations in the part and in the
  * setup's order (by their passes' places). The plan itself when it has no such pass. Memoized
  * per plan object. Onion skin: its skinned profiles cut to the skin and its skin passes operations
- * of their own, last in their setup (`expandSkins`).
+ * of their own, last in their setup (`expandSkins`). LZ6: the laser's passes operations of its
+ * lane, after all of them (`expandLasers`).
  */
 export function machiningDTO(plan: PlanDTO): PlanDTO {
   const known = memo.get(plan)
   if (known !== undefined) return known
-  const out = expandSkins(expandOwnTools(plan))
+  const lasers = expandLasers(plan)
+  const out = expandSkins(expandOwnTools(lasers.plan))
+  if (lasers.uncut !== undefined) uncut.set(out, lasers.uncut)
   memo.set(plan, out)
   return out
 }
@@ -385,6 +400,15 @@ export function ownerFindings(findings: PlanWarning[]): PlanWarning[] {
         ...f,
         planOperationId: skinned,
         ...(f.field === undefined ? {} : { field: `passes.skin.${f.field}` }),
+      }
+    const drawn = id === undefined ? undefined : laseredPlanOperation(id)
+    if (drawn !== undefined)
+      return {
+        ...f,
+        planOperationId: drawn,
+        ...(f.field === undefined
+          ? {}
+          : { field: `passes.${id!.slice(drawn.length + 1)}.${f.field}` }),
       }
     if (owner === undefined) return f
     return {

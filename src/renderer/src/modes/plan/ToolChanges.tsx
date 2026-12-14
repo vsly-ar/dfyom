@@ -28,7 +28,7 @@ import {
   shownStickout,
   toolRuns,
 } from '../../../../core/plan/tool-runs'
-import { cutTest } from '../../../../core/plan/cut'
+import { unmilledTest } from '../../../../core/plan/passes/laser'
 import type { ClassStats } from '../../../../core/toolpath/model'
 import { addClassStats, NO_CLASS_STATS } from '../../../../core/toolpath/stats'
 import type { UnitSystem } from '../../../../core/project/document'
@@ -52,7 +52,13 @@ import {
   Tooltip,
 } from '../../ui'
 import { quantityOf } from '../design/model'
-import { allows, planOperationName, toolpathState, type ToolpathEntry } from './model'
+import {
+  allows,
+  laserOperationIds,
+  planOperationName,
+  toolpathState,
+  type ToolpathEntry,
+} from './model'
 import {
   usePlanCommand,
   usePlanState,
@@ -139,8 +145,8 @@ export function runTotals(
 }
 
 /**
- * The setup's totals (DF225 U2): the sum of its tool runs' (links never cross a tool change), or
- * undefined while one is unknown.
+ * The setup's totals (DF225 U2): the sum of its tool runs' (links never cross a tool change) and of
+ * its laser work, or undefined while one is unknown.
  */
 export function setupTotals(
   plan: PlanDTO,
@@ -150,11 +156,18 @@ export function setupTotals(
 ): RunTotals | undefined {
   let seconds = 0
   let classes = NO_CLASS_STATS
-  for (const r of toolRuns(setup.operations, cutTest(plan.design.part))) {
+  for (const r of toolRuns(setup.operations, unmilledTest(plan))) {
     const t = runTotals(r.operations, setup, toolpaths, links)
     if (t === undefined) return undefined
     seconds += t.seconds
     classes = addClassStats(classes, t.classes)
+  }
+  // LZ6: the laser comes after them
+  for (const id of laserOperationIds(plan, setup)) {
+    const e = toolpaths[id]
+    if (e === undefined || e.toolpath === null) return undefined
+    seconds += e.toolpath.stats.estimatedSeconds
+    classes = addClassStats(classes, e.toolpath.stats.byClass)
   }
   return { seconds, classes }
 }
@@ -180,9 +193,10 @@ export function planTotals(
     if (t === undefined) return undefined
     setups.push({ name: s.name, seconds: t.seconds })
   }
+  const unmilled = unmilledTest(plan)
   const tools = new Set(
     plan.setups.flatMap((s) => [
-      ...s.operations.flatMap((o) => (o.tool === undefined ? [] : [o.tool])),
+      ...s.operations.flatMap((o) => (o.tool === undefined || unmilled(o) ? [] : [o.tool])),
       ...s.passes.flatMap((p) => (p.tool === undefined ? [] : [p.tool])),
     ]),
   )
@@ -427,7 +441,7 @@ export function ToolChanges({
   const call = usePlanCommand()
   const index = plan.setups.findIndex((s) => s.id === setup.id)
   // DF135: already-cut operations are in no tool run (not in the program)
-  const isCut = cutTest(plan.design.part)
+  const isCut = unmilledTest(plan)
   const runs = toolRuns(setup.operations, isCut)
   const carried = carriedTool(plan.setups, index, isCut)
   const before = plan.setups[index - 1]

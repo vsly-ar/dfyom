@@ -23,7 +23,7 @@ import { topLevelUnits, unitOfOperation } from '../design/disabled'
 import type { PartDTO } from '../design/part.dto'
 import { machiningDTO, ownerPlanOperation } from '../plan/passes/roughing'
 import { skinnedPlanOperation } from '../plan/passes/skin'
-import type { PlanDTO } from '../plan/plan.dto'
+import type { PlanDTO, PlanOperationDTO } from '../plan/plan.dto'
 import type { OperationRecord, RecordEntry } from './operation-record'
 import { runPlanHash } from './plan-hash'
 import type { LastRun } from './service'
@@ -222,6 +222,7 @@ function partialUnits(
  * other finished. The `<op>_rough` ids themselves are dropped. So are the skin pass's `<op>_skin`,
  * which the profile does not wait for: it is cut, down to its skin; `skins` are the profiles whose
  * skin is cut too, only when the skin's cut finished (a stopped one may still hold the part).
+ * A laser pass's operation is dropped too (docs/modes/laser-passes.md#run).
  * `plan` is the stored plan (or its machining view: the same result).
  * Doc: docs/modes/cut-state.md#roughing-passes-pw8
  */
@@ -238,14 +239,24 @@ export function foldRoughing(
       return x?.kind === 'profile' && x.skin !== undefined && x.roughing !== true
     }),
   )
+  const view = machiningDTO(plan)
+  // LZ6: the laser removes nothing: what it drew is not cut, also where it stands for the cut
+  const drawn = new Set(
+    view.setups.flatMap((s) =>
+      (s.operations as readonly PlanOperationDTO[]).flatMap((o) =>
+        o.laser === undefined ? [] : [o.id],
+      ),
+    ),
+  )
   const isSkin = (id: string) => skinnedPlanOperation(id) !== undefined
-  finished = finished.filter((id) => !isSkin(id))
-  stopped = new Map([...stopped].filter(([id]) => !isSkin(id)))
+  const apart = (id: string) => isSkin(id) || drawn.has(id)
+  finished = finished.filter((id) => !apart(id))
+  stopped = new Map([...stopped].filter(([id]) => !apart(id)))
   // PW14: a decorative pass's `<op>_<type>` folds the same way (the owner: all its own-tool ops)
   const roughOf = new Map<string, string[]>()
-  for (const s of machiningDTO(plan).setups)
+  for (const s of view.setups)
     for (const o of s.operations) {
-      const owner = isSkin(o.id) ? undefined : ownerPlanOperation(o.id)
+      const owner = apart(o.id) ? undefined : ownerPlanOperation(o.id)
       if (owner !== undefined && s.operations.some((x) => x.id === owner))
         roughOf.set(owner, [...(roughOf.get(owner) ?? []), o.id])
     }
