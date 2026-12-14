@@ -13,7 +13,7 @@ import { fakeClock, fakeIds, uiSource } from '../commands/testing'
 import { Library } from '../library/library'
 import { createMemoryLibraryStorage } from '../library/memory-storage'
 import { newProjectDoc, type UnitSystem } from '../project/document'
-import type { OperationDTO, PartDTO } from './part.dto'
+import { PartDtoSchema, type OperationDTO, type PartDTO } from './part.dto'
 
 const ui = uiSource()
 
@@ -78,7 +78,16 @@ export async function designSetup(
     d,
     library,
     partId,
-    run,
+    run: async (name, args) => {
+      const value = await run(name, args)
+      // DF810: what a command writes must also open again: saving reads the file back with this
+      // schema, and a part it refuses can neither be saved nor restored
+      for (const p of Object.values(d.doc.parts)) {
+        const read = PartDtoSchema.safeParse(JSON.parse(JSON.stringify(p)))
+        expect(read.error, `${name}: the part can be saved`).toBeUndefined()
+      }
+      return value
+    },
     fail: async (name, args, code) => expectErrCode(await d.dispatch(name, args, ui), code),
     part,
     op: (id) => {
