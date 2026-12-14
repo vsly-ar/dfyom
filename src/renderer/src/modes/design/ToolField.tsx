@@ -207,6 +207,8 @@ export function autoChangeReason(
       return w.flutes(from)
     case 'roughingWidth':
       return w.roughingWidth(from)
+    case 'letters':
+      return w.letters(from)
     case 'libraryFits':
       return w.libraryFits(from)
     case 'libraryRemoved':
@@ -249,6 +251,8 @@ export function unfitWhy(
       return w.angle
     case 'roughingWidth':
       return w.roughingWidth
+    case 'letters':
+      return w.letters
     default:
       return w.other
   }

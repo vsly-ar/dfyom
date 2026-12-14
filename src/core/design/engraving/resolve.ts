@@ -123,6 +123,8 @@ function shapeMotifLines(
       { elements: s.path.elements, closed: false, ...(prof === undefined ? {} : { levels: prof }) },
     ])
   }
+  // a text's strokes (a motif is a named shape, so never reached)
+  if (s.kind === 'paths') return Ok(s.paths.map((p) => ({ elements: p.elements, closed: false })))
   // a closed shape takes one level, its items' deepest (engraved-patterns.md E2)
   const all = paths.flatMap((i) => (typeof i.levels === 'number' ? [i.levels] : i.levels!))
   const level = all.length === 0 ? 1 : Math.max(...all)

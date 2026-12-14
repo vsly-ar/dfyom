@@ -11,6 +11,7 @@ import { z } from 'zod'
 import { NAME_MAX, quantityDto } from '../library/item'
 import { ImportSourceSchema, type ImportSource } from './import-source.dto'
 import type { QuantityDTO } from '../quantity/quantity.dto'
+import { TEXT_ALIGNS, TEXT_MAX, TextFontSchema, type TextFont, type TextLayout } from '../text/font'
 
 /** `shape1`, `shape2`, …: immutable (design.md § Implementation). */
 export const SHAPE_ID_PATTERN = /^shape[1-9][0-9]{0,5}$/
@@ -21,12 +22,13 @@ export const ShapeIdSchema = z.string().regex(SHAPE_ID_PATTERN)
  * `<featureId>_cells`; an engraved pattern's (engraved-patterns.md E3) `<featureId>_lines`; a
  * hex recess hole's (DF180, docs/modes/hex-recess.md#expansion) `<featureId>_hex`, with items; a
  * layer joint's (DF185, docs/modes/layer-joints.md#model) `_outerStep`, `_innerStep`, `_groove`.
+ * A text's letters (docs/modes/text.md#geometry) `<featureId>_glyphs`.
  * An edge break's corner wedge (EB3c, proposal-edge-finishes.md) `<featureId>_corner`.
  * Stored and placed like a named shape, never an argument of the shape tools (which take
  * `ShapeIdSchema`).
  */
 export const OWNED_SHAPE_ID_PATTERN =
-  /^[a-z][a-zA-Z]*[1-9]\d*_(cells|lines|hex|corner|outerStep|innerStep|groove|plane[1-9]\d*(Cells|Lines))$/
+  /^[a-z][a-zA-Z]*[1-9]\d*_(cells|lines|glyphs|hex|corner|outerStep|innerStep|groove|plane[1-9]\d*(Cells|Lines))$/
 /** Any stored shape id: a named shape's or a feature's owned shape's. */
 export const StoredShapeIdSchema = z
   .string()
@@ -469,10 +471,29 @@ export const EngravingRecordSchema: z.ZodType<EngravingRecord> = z.object({
   fold: FoldRecordSchema.optional(),
 }) as unknown as z.ZodType<EngravingRecord>
 
+// ── text (owned shape of a text feature, docs/modes/text.md) ────────────────────────────────
+
+/**
+ * The text record of an owned shape `<featureId>_glyphs`: the layout in mm and the glyphs it uses
+ * in font units, so a project opens, draws and cuts without the font (docs/modes/text.md#geometry).
+ */
+export interface TextRecord extends TextLayout {
+  font: TextFont
+}
+
+export const TextRecordSchema: z.ZodType<TextRecord> = z.object({
+  text: z.string().min(1).max(TEXT_MAX),
+  height: num.positive(),
+  letterSpacing: num,
+  lineSpacing: num.positive(),
+  align: z.enum(TEXT_ALIGNS),
+  font: TextFontSchema,
+})
+
 /**
  * A part's named shape (docs/modes/design-v0.3.md#what-a-shape-is), or a feature's owned shape
  * (`owner`, patterns P1): read-only, no items, its geometry in `pattern` (`<owner>_cells`) or
- * `engraving` (`<owner>_lines`, engraved-patterns.md E3).
+ * `engraving` (`<owner>_lines`, engraved-patterns.md E3) or `text` (`<owner>_glyphs`, text.md).
  */
 export const ShapeDtoSchema = z
   .object({
@@ -483,22 +504,29 @@ export const ShapeDtoSchema = z
     owner: z.string().optional().describe('The feature owning this shape (read-only)'),
     pattern: PatternRecordSchema.optional(),
     engraving: EngravingRecordSchema.optional(),
+    text: TextRecordSchema.optional(),
   })
   .refine(
     (s) =>
-      s.owner === undefined
-        ? s.items.length > 0 &&
+      s.text !== undefined
+        ? s.owner !== undefined &&
+          s.id === `${s.owner}_glyphs` &&
+          s.items.length === 0 &&
           s.pattern === undefined &&
-          s.engraving === undefined &&
-          SHAPE_ID_PATTERN.test(s.id)
-        : // items: a hex recess's hexagon (DF180), a layer joint's offset loops (DF185, IM10)
-          OWNED_WITH_ITEMS.some((suffix) => s.id === `${s.owner}${suffix}`)
-          ? s.items.length > 0 && s.pattern === undefined && s.engraving === undefined
-          : s.items.length === 0 &&
-            (s.pattern !== undefined
-              ? s.engraving === undefined && foldedId(s.id, s.owner, 'cells')
-              : s.engraving !== undefined && foldedId(s.id, s.owner, 'lines')),
-    'a named shape has items; an owned shape has no items and a pattern (<owner>_cells) or an engraving (<owner>_lines), or items (a hex recess, <owner>_hex; a layer joint, <owner>_outerStep, _innerStep, _groove)',
+          s.engraving === undefined
+        : s.owner === undefined
+          ? s.items.length > 0 &&
+            s.pattern === undefined &&
+            s.engraving === undefined &&
+            SHAPE_ID_PATTERN.test(s.id)
+          : // items: a hex recess's hexagon (DF180), a layer joint's offset loops (DF185, IM10)
+            OWNED_WITH_ITEMS.some((suffix) => s.id === `${s.owner}${suffix}`)
+            ? s.items.length > 0 && s.pattern === undefined && s.engraving === undefined
+            : s.items.length === 0 &&
+              (s.pattern !== undefined
+                ? s.engraving === undefined && foldedId(s.id, s.owner, 'cells')
+                : s.engraving !== undefined && foldedId(s.id, s.owner, 'lines')),
+    'a named shape has items; an owned shape has no items and a pattern (<owner>_cells) or an engraving (<owner>_lines) or a text (<owner>_glyphs), or items (a hex recess, <owner>_hex; a layer joint, <owner>_outerStep, _innerStep, _groove)',
   )
 
 /** `<owner>_cells` (`_lines`), or (DF274 Fold) a plane's portion `<owner>_<plane>Cells` (`Lines`). */
@@ -519,6 +547,7 @@ export interface ShapeDTO {
   owner?: string | undefined
   pattern?: PatternRecord | undefined
   engraving?: EngravingRecord | undefined
+  text?: TextRecord | undefined
 }
 
 /**

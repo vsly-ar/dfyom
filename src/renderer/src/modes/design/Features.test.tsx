@@ -99,6 +99,7 @@ describe('feature UI (U1)', () => {
       'Fillet',
       'Pattern',
       'Engraved pattern',
+      'Text',
       'Layer joint',
     ])
     expect(within(menu).queryByRole('menuitem', { name: /Make Clones/ })).toBeNull()

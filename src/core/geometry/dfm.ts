@@ -1761,7 +1761,9 @@ function shapePocket(
       ),
     )
   }
-  out.push(...shapeCorners(op, m, lib, stock, waste), ...floorRadiusRule(op, lib))
+  // every letter has sharp corners that take the tool's radius: no finding says so per corner
+  if (op.letters !== true) out.push(...shapeCorners(op, m, lib, stock, waste))
+  out.push(...floorRadiusRule(op, lib))
   return out
 }
 

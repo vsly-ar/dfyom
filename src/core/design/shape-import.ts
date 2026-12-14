@@ -9,7 +9,7 @@
  * radius is never rounded below half its rounded chord (`arcRadius`).
  */
 import { collect, Err, fail, Ok, type AppResult } from '../../shared/result'
-import { arcSweep, type Element } from '../geometry/2d/model'
+import { arcSweep, signedArea, type Element, type Path, type Region } from '../geometry/2d/model'
 import type { Vec2 } from '../geometry/model'
 import type { SvgShape } from '../import/svg'
 import type { KeptCurves } from '../import/svg/keep-curves'
@@ -73,6 +73,33 @@ function pathItem(
 ): ShapeItem<number> {
   const segments = elements.map(elementSegment)
   return { kind: 'path', op, start: pt(elements[0]!.a), segments, closed }
+}
+
+/**
+ * A region's contours as closed `path` items, by decreasing area, so a piece inside another's hole
+ * is added after the hole was subtracted (a text's letters: split pieces, Detach).
+ */
+export function regionItems(region: Region): ShapeItem<number>[] {
+  return region.pieces
+    .flatMap((p) => [
+      { loop: p.outer, op: 'add' as const },
+      ...p.holes.map((loop) => ({ loop, op: 'subtract' as const })),
+    ])
+    .map((x) => ({ ...x, area: Math.abs(signedArea(x.loop)) }))
+    .sort((a, b) => b.area - a.area)
+    .map((x) => pathItem(x.loop.elements, x.op, true))
+}
+
+/** One open path as the only item of its shape (a text's stroke). */
+export const strokeItem = (p: Path): ShapeItem<number> => pathItem(p.elements, 'add', false)
+
+/** Items in mm with their quantities written out. */
+export function itemQuantities(
+  items: readonly ShapeItem<number>[],
+  units: UnitSystem,
+): AppResult<ShapeItem<Quantity>[]> {
+  const q = quantities(units)
+  return collect(items.map((i) => toQuantities(i, q)))
 }
 
 /**

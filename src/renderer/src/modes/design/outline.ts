@@ -20,6 +20,7 @@ import {
 import { chamferEdge, cutEdgeLoops } from '../../../../core/design/geometry-input'
 import { stockSide } from '../../../../core/geometry/stock-edge'
 import { placeShape } from '../../../../core/design/placement'
+import { shapeChains } from '../../../../core/design/shape'
 import { inlineBounds, inlineElement } from '../../../../core/design/line-inline'
 import { resolveEngraving } from '../../../../core/design/engraving/resolve'
 import type { EngravingRecord } from '../../../../core/design/shape.dto'
@@ -87,13 +88,13 @@ function generalLoops(shape: Shape, w: number, ctx: ShapeContext): OutlineLoop[]
   if (placed.isErr()) return []
   const { outline, centre } = placed.unwrap()
   const at = (u: number, v: number): Vec3 => [centre[0] + u, centre[1] + v, w]
-  if (outline.kind === 'path') {
-    const els = outline.path.elements
-    const pts = chainPoints(els, at)
-    const last = els.at(-1)
-    if (last !== undefined) pts.push(at(last.b[0], last.b[1]))
-    return [Object.assign(pts, { open: true as const })]
-  }
+  if (outline.kind !== 'region')
+    return shapeChains(outline).map(({ elements }) => {
+      const pts = chainPoints(elements, at)
+      const last = elements.at(-1)
+      if (last !== undefined) pts.push(at(last.b[0], last.b[1]))
+      return Object.assign(pts, { open: true as const })
+    })
   const loops: Loop[] = outline.region.pieces.flatMap((p) => [p.outer, ...p.holes])
   return loops.map((l) => chainPoints(l.elements, at))
 }

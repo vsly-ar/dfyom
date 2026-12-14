@@ -16,7 +16,7 @@ const f = designMessages.features
 /** An operation kind Add makes from the stock (not a chamfer: it needs an edge). */
 export type AddKind = Exclude<OperationKind, 'chamfer'>
 export type AddItemId =
-  AddKind | 'chamfer' | 'fillet' | 'hole' | 'pattern' | 'engraving' | 'joint' | 'plane'
+  AddKind | 'chamfer' | 'fillet' | 'hole' | 'pattern' | 'engraving' | 'text' | 'joint' | 'plane'
 /** Where Add items are offered. */
 export type AddSurface = 'menu' | 'empty' | 'face'
 
@@ -42,6 +42,8 @@ export const ADD_ITEMS: readonly AddItem[] = [
   { id: 'fillet', group: 'features', icon: 'edge-fillet', command: 'design.edgeBreak.add' },
   { id: 'pattern', group: 'features', icon: 'pattern', command: 'design.pattern.add' },
   { id: 'engraving', group: 'features', icon: 'engraving', command: 'design.engraving.add' },
+  // docs/modes/text.md#ui
+  { id: 'text', group: 'features', icon: 'text', command: 'design.text.set' },
   // DF185 (layer-joints.md § UI): one folded tool adds it
   { id: 'joint', group: 'features', icon: 'layer-joint', command: 'design.joint.set' },
   // SM-10e (stock-model.md § UI minimum): a stock face tilted about an edge, one folded tool
@@ -106,6 +108,12 @@ export function addItemLabel(id: AddItemId, surface: AddSurface): string {
       : surface === 'empty'
         ? m.navigator.empty.addEngraving
         : m.face.addEngraving
+  if (id === 'text')
+    return surface === 'menu'
+      ? f.addText
+      : surface === 'empty'
+        ? m.navigator.empty.addText
+        : m.face.addText
   return surface === 'menu' ? m.kinds[id] : surface === 'empty' ? m.add(id) : m.face.addHere(id)
 }
 
@@ -133,6 +141,7 @@ export function runAddItem(add: AddOperation, id: AddItemId): Promise<void> {
   if (id === 'hole') return add.addHole()
   if (id === 'pattern') return add.addPattern()
   if (id === 'engraving') return add.addEngraving()
+  if (id === 'text') return add.addText()
   if (id === 'joint') return add.addJoint()
   if (id === 'plane') return add.addPlane()
   return add.add(id)

@@ -20,6 +20,8 @@ export const MAIN_EXTERNALS = [
   // code mode's script sandbox (QuickJS-wasm), loaded only in its worker; ADR 0023
   '@jitl/quickjs-wasmfile-release-sync',
   'quickjs-emscripten-core',
+  // outline fonts of a text, read in the import worker (docs/modes/text.md#reading-font-files)
+  'opentype.js',
   'oxide.ts',
   'pino',
   'pino-roll',

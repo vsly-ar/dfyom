@@ -1188,6 +1188,10 @@ Code: core `geometry/snap.ts` (the pure snap engine, moved from the renderer in 
 
 The inspector: name, Cut, the read-out "Height 2 mm · inner glue flat 1 mm" (the second part only with an inner wall), then **Joint** (Side: segmented Ridge / Groove; Outline and Inner wall: selects of the part's pockets and profiles, Inner wall with None) and **Profile** (Width, Angle, Glue flat; Clearance on a groove only), each with an (i) tip, then **Cut** with one tool field per owned operation (Outer step, Inner step, Outer bevel, Inner bevel; Groove), and Findings. `dfm.jointWallThin` shows at Width. Every edit is one `design.joint.set` (one undo step). The feature row reads "ridge · 4 mm · 90°".
 
+#### Text inspector
+
+**Add → Features → Text** (icon `text`) and its inspector, with the text box sent while typing and the font picker: [text.md § UI](../modes/text.md#ui). Two patterns to reuse: a **live text field** is one undo step from focus to blur (`TextBox.tsx`), and a **searchable picker** with groups is a popover with a search field over a `listbox` (`FontPicker.tsx`).
+
 #### Owned operations and clone instances
 
 - **Owned operation inspector** (`OwnedOperationNote` over the usual `OperationFields`): the header names the operation with a breadcrumb "Hole 1 › counterbore" (each crumb selects), then a note "Edited through **Hole 1**" whose link selects the feature and focuses the field that drives the first geometric field shown. The geometric fields are read-only ([panels](#panels-and-inspectors): desaturated illustration, dimmed support area, lock icon with "Part of Hole 1: change it in the hole."). Editable here: name, general tolerance and the [tool field](#design-and-plan-controls-v02) with its lock (A4). No remove, move or Convert to shape.

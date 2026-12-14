@@ -139,6 +139,18 @@ export function chooseReferenceFile(
   })
 }
 
+/** The font file of a text (docs/modes/text.md#parameters), starting in the last one's folder. */
+export function chooseFontFile(
+  win: BrowserWindow | null,
+  folders: DialogFolders,
+): Promise<string | null> {
+  return showOpen(win, folders, 'font-import', {
+    title: DIALOG_TITLES.chooseFont,
+    filters: [{ name: 'Fonts', extensions: ['ttf', 'otf', 'ttc', 'otc'] }],
+    properties: ['openFile'],
+  })
+}
+
 const SVG_FILTERS = [
   { name: 'Import drawing (SVG, DXF)', extensions: ['svg', 'dxf'] },
   { name: 'SVG drawing', extensions: ['svg'] },

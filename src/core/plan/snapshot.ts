@@ -5,6 +5,7 @@
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
 import { disabledState, enabledPart } from '../design/disabled'
+import { placedShapeIds } from '../design/operation'
 import type { PartDTO } from '../design/part.dto'
 import type { LibraryItemKind } from '../library/item'
 import { withBuiltinWorkholding } from '../library/workholding-builtins'
@@ -305,12 +306,8 @@ export function stockChangedFindings(
   ]
 }
 
-/** The named shape `op` places (design.shape.* keeps every referenced id existing). */
-const namedShapeId = (op: PartDTO['operations'][number]): string | undefined =>
-  'shape' in op && op.shape.kind === 'named' ? op.shape.shapeId : undefined
-
 /**
- * Whether the definition of the named shape the design's `op` places differs between the plan's
+ * Whether the definition of a named shape the design's `op` places differs between the plan's
  * taken part and the current one: a shape-only edit changes the operation's cut (v0.3, K3 known
  * issue "stale indicators miss shape-only edits"). Doc: docs/modes/plan-v0.3.md#wiring-t1-t2
  */
@@ -319,10 +316,8 @@ function shapeChanged(
   taken: PartDTO,
   current: PartDTO | undefined,
 ): boolean {
-  const id = namedShapeId(op)
-  if (id === undefined) return false
-  const find = (p: PartDTO | undefined) => p?.shapes?.find((x) => x.id === id)
-  return !sameValue(find(taken), find(current))
+  const find = (p: PartDTO | undefined, id: string) => p?.shapes?.find((x) => x.id === id)
+  return placedShapeIds(op).some(({ id }) => !sameValue(find(taken, id), find(current, id)))
 }
 
 /**

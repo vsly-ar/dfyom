@@ -59,6 +59,8 @@ export interface ExportOperation {
   readonly tool: ProgramTool
   /** Comment text before the operation, e.g. the operation's name. */
   readonly label: string
+  /** What a text operation writes, for that comment only (docs/modes/text.md#cutting). */
+  readonly note?: string
   /**
    * Position comments by design operation id (clone positions, plan-v0.4.md P-E): written before
    * the passes naming that operation (`Pass.operationId`) whenever it changes.
@@ -404,7 +406,8 @@ export function toMachiningProgram(
     // the operation's own lines (label, tool change, spindle) belong to its first pass
     pass = tp.passes[0] === undefined ? undefined : passOf(tp.passes[0], undefined)
     const resume = k === resumeFrom && resumeFrom > 0
-    blocks.push({ kind: 'comment', text: operation.label, op, ...tag() })
+    const note = operation.note === undefined ? '' : `: ${operation.note}`
+    blocks.push({ kind: 'comment', text: operation.label + note, op, ...tag() })
     if (operation.pauseBefore !== undefined) {
       // docs/modes/onion-skin.md#plan: the spindle starts again after it
       blocks.push({ kind: 'pause', text: operation.pauseBefore, op, ...tag() })

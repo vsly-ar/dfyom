@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  DATA,
   bundledPackageDirs,
   licenceAllowed,
   packageLicence,
@@ -40,6 +41,16 @@ describe('vendored assets', () => {
       expect(readFileSync(notices, 'utf8').trim()).not.toBe('')
       expect(licenceAllowed(v.licence), v.licence).toBe(true)
     }
+  })
+})
+
+describe('shipped data', () => {
+  it('the Hershey fonts carry their acknowledgement and terms', () => {
+    const hershey = DATA.find((d) => d.file.endsWith('hershey/fonts.json'))
+    const { notice } = JSON.parse(readFileSync(join(ROOT, hershey.file), 'utf8'))
+    expect(notice).toMatch(/Dr\. A\. V\. Hershey/)
+    expect(notice).toMatch(/James Hurt/)
+    expect(hershey.terms).toMatch(/any purpose/)
   })
 })
 

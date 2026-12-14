@@ -6,6 +6,7 @@
 import type { PlanOperationDTO } from './plan.dto'
 import { instanceOf, stepOf } from '../design/feature'
 import type { PartDTO } from '../design/part.dto'
+import { commentText } from '../text/font'
 
 type OpDTO = PartDTO['operations'][number]
 
@@ -206,6 +207,29 @@ export function planOpLabel(
   },
 ): string {
   return op.aid?.name ?? planOperationLabel(part, op.designOperationIds)
+}
+
+/**
+ * What the plan operation of a text writes, for its gCode comment: the text's first line as ASCII
+ * (`commentText`); undefined for any other operation. Clones and mirrored copies cut the same
+ * text. Doc: docs/modes/text.md#cutting
+ */
+export function planOpText(
+  part: PartDTO,
+  designOperationIds: readonly string[],
+): string | undefined {
+  for (const id of designOperationIds) {
+    const op = operationOf(part, id)
+    const place =
+      op?.kind === 'pocket' ? [op.shape] : op?.kind === 'line' ? (op.paths as object[]) : []
+    for (const p of place) {
+      const shapeId = (p as { shapeId?: string }).shapeId
+      const text = part.shapes?.find((s) => s.id === shapeId)?.text?.text
+      const line = text === undefined ? '' : commentText(text)
+      if (line !== '') return line
+    }
+  }
+  return undefined
 }
 
 /** One design operation of a plan operation group, as its read-only row (DF146 G2). */

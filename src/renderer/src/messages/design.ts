@@ -231,8 +231,12 @@ export const designMessages = {
     hole: 'A hole for a screw or bolt: simple, counterbored or countersunk (also in a recess), sized from the fastener.',
     pattern: 'Many copies of a cell laid on a lattice over a face, cut as one pocket.',
     engraving: 'A decorative motif of V-bit grooves over a face, from a preset or your shapes.',
+    text: 'Letters cut into a face: engraved along their strokes, or pocketed in a font of yours.',
     joint: 'A V ridge or V-bit groove along the cut-out, so glued layers line up.',
-  } satisfies Record<OperationKind | 'fillet' | 'hole' | 'pattern' | 'engraving' | 'joint', string>,
+  } satisfies Record<
+    OperationKind | 'fillet' | 'hole' | 'pattern' | 'engraving' | 'text' | 'joint',
+    string
+  >,
 
   /** Features in the navigator and inspector (v0.4 task U1, ui.md § Features (v0.4)). */
   features: {
@@ -243,6 +247,8 @@ export const designMessages = {
     addPattern: 'Pattern',
     /** Engraved patterns E3 (engraved-patterns.md § UI). */
     addEngraving: 'Engraved pattern',
+    /** Text (docs/modes/text.md#ui). */
+    addText: 'Text',
     /** Layer joints DF185 (layer-joints.md § UI). */
     addJoint: 'Layer joint',
     /** EB7: Add › Fillet, an edge break of the fillet form (proposal-edge-finishes.md § Entry points). */
@@ -1831,6 +1837,7 @@ export const designMessages = {
       /** DF98: every Add item is offered here too (add-items.ts). */
       addPattern: 'Add pattern',
       addEngraving: 'Add engraved pattern',
+      addText: 'Add text',
     },
     /** The row menu's Remove (DF16). */
     removeItem: 'Remove',
@@ -2235,6 +2242,7 @@ export const designMessages = {
       angle: 'another angle',
       /** DF108: a pattern's roughing tool over 0.6 × the widest cell. */
       roughingWidth: 'too wide to rough the cells',
+      letters: 'too wide for the letters',
       other: 'too small for the chamfer',
     },
     /** `dfm.toolNotInLibrary`'s fix: the library's nearest tool of the type (DF42). */
@@ -2283,6 +2291,7 @@ export const designMessages = {
       reach: (tool: string) => `the ${tool} didn’t reach the depth`,
       flutes: (tool: string) => `the flutes of the ${tool} were too short for the walls`,
       roughingWidth: (tool: string) => `the ${tool} was too wide to rough the cells`,
+      letters: (tool: string) => `the ${tool} was too wide for the letters`,
       unresolved: 'the previous tool could not be read',
       /** DF54: a fitting generalized tool gave way to a library tool. */
       libraryFits: (tool: string) => `a library tool fits now instead of the ${tool}`,
@@ -2335,6 +2344,7 @@ export const designMessages = {
     addFillet: 'Add fillet here',
     addPattern: 'Add pattern here',
     addEngraving: 'Add engraved pattern here',
+    addText: 'Add text here',
     /** The empty part inspector: no face selected (RL10: a label; `emptyHint` is its (i)). */
     empty: 'No face selected',
     /** How operations get onto a face: the (i) of `empty`. */

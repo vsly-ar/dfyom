@@ -71,6 +71,7 @@ import { MultiInspector, useDesignMulti } from './MultiSelection'
 import { ReferencePanel } from './ReferencePanel'
 import { useOpenShape } from './useOpenShape'
 import { PieceInspector, PieceOperationNote, SplitSection } from './SplitSection'
+import { TextInspector } from './TextInspector'
 import { ToolField } from './ToolField'
 import {
   defaultUnit,
@@ -293,6 +294,7 @@ function featureInspector(
   if (feature.kind === 'clones') return <ClonesInspector key={feature.id} {...props} />
   if (feature.kind === 'pattern') return <PatternInspector key={feature.id} {...props} />
   if (feature.kind === 'engraving') return <EngravingInspector key={feature.id} {...props} />
+  if (feature.kind === 'text') return <TextInspector key={feature.id} {...props} />
   if (feature.kind === 'joint') return <JointInspector key={feature.id} {...props} />
   if (feature.kind === 'edgeBreak') return <EdgeBreakInspector key={feature.id} {...props} />
   return <FeatureInspector key={feature.id} {...props} />

@@ -123,6 +123,8 @@ The module has no imports (ADR 0019), so one loader serves all hosts. The `.wasm
 3. Validate: no crossings, area > ε (K2: the area rule replaces "every loop ≥ 3 elements or a circle", since a two-arc lens – the intersection of two circles – is a valid loop; normalise already drops lobes of < 2 elements).
 4. Place: shape frame → face frame by the operation's anchor, scale ([D2](../modes/design-llm-first.md#placement-scale)), rotation and mirror; anchors use the placed bounding box of the exact elements (arc extremes included).
 
+A shape with a **text record** instead of items (the owned shape of a [text](../modes/text.md#geometry)) resolves the same way from its glyphs: an outline font to a region, a single-line font to `paths`, several open paths in one shape, which only a Line takes.
+
 Results are cached per (definition hash, placement): commands, the geometry mapper and the toolpath mapper call it many times per edit.
 
 ### Validity

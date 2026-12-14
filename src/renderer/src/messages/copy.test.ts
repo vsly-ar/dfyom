@@ -196,6 +196,7 @@ const DESIGN_CATALOGUES: Readonly<Record<string, string>> = {
   'chamfer.ts': 'chamferMessages',
   'corner-reliefs.ts': 'cornerReliefMessages',
   'engraving.ts': 'engravingMessages',
+  'text.ts': 'textMessages',
   'line.ts': 'lineMessages',
   'snap.ts': 'snapMessages',
   'reference.ts': 'referenceMessages',

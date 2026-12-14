@@ -598,6 +598,7 @@ describe('agent tools', () => {
       'design.profile.update',
       'design.shape.item.update',
       'design.shape.update',
+      'design.text.set',
       'library.cuttingPreset.update',
       'library.machine.add',
       'library.machine.update',
@@ -638,6 +639,12 @@ describe('agent tools', () => {
             expect(words, f).toContain(f)
           const refused = parseArgs(def.args, { values: { laser: { bogusKey: 1 } } }, def.name)
           expect(refused.isErr()).toBe(true)
+          continue
+        }
+        // a text's args: the primer says what they take (the budget, text.md#agent-api)
+        if (def.name === 'design.text.set') {
+          expect(full[key], key).toBeDefined()
+          expect(PRIMER.split('\n').find((l) => l.startsWith('- design_text_set'))).toContain(key)
           continue
         }
         // the sketch names the tool that lists the arg in full, and it exists

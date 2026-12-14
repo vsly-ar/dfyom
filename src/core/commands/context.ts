@@ -105,6 +105,8 @@ export interface Services {
    * absent = imports record no fingerprint and every source's state is `unknown`.
    */
   readonly sourceFiles?: SourceFiles
+  /** Installed fonts for text (docs/modes/text.md); absent = built-in and project fonts only. */
+  readonly fonts?: FontCatalog
   /**
    * The app host, for the app-scope `project.*` lifecycle commands
    * (docs/architecture/llm-api.md#app-scope-and-project-scope); absent = they fail.
@@ -120,6 +122,24 @@ export interface Services {
    * (docs/architecture/grbl.md#plan-export-command); absent (core tests) = `DFYOM` alone.
    */
   readonly appVersion?: string
+}
+
+/** An installed outline font (docs/modes/text.md#fonts-and-licences). */
+export interface InstalledFont {
+  /** `installed:<family>/<style>`. */
+  readonly id: string
+  /** "Arial Bold". */
+  readonly name: string
+}
+
+/**
+ * The fonts installed on this computer. Only listed fonts have a file: an id is looked up, never
+ * taken as a path. Doc: docs/modes/text.md#reading-font-files
+ */
+export interface FontCatalog {
+  list(): AsyncAppResult<readonly InstalledFont[]>
+  /** The file and face of a listed font's id; undefined when it is not listed. */
+  find(id: string): AsyncAppResult<{ readonly path: string; readonly face: number } | undefined>
 }
 
 export interface CommandContext {

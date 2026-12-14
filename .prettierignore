@@ -7,3 +7,4 @@ docs/conventions/ui-design-system.html
 .continuous/
 temp/
 .vitest/
+src/core/text/hershey/fonts.json

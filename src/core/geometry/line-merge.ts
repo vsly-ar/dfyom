@@ -31,6 +31,9 @@ const AHEAD_REACH = 4
 /** A joint turning back by more than 150° is a cusp. */
 const CUSP_COS = Math.cos((150 * Math.PI) / 180)
 
+/** The key of a pair of lines, by their indexes, the lower first. */
+const pairKey = (a: number, b: number): string => (a < b ? `${a}:${b}` : `${b}:${a}`)
+
 const neg = (v: Vec2): Vec2 => [-v[0], -v[1]]
 
 /** One thin wall: where (face frame), its thickness (negative: the grooves overlap) and lines. */
@@ -124,8 +127,10 @@ export function lineMerges(
     }
   })
   const cell = Math.max(reach, step)
-  const grid = new Map<string, number[]>()
-  const key = (x: number, y: number) => `${x},${y}`
+  // number keys (one per cell, for cells within a million of the origin): a long text is checked
+  // with every typed character, and text keys were half of its time
+  const grid = new Map<number, number[]>()
+  const key = (x: number, y: number) => x * 2 ** 21 + y
   samples.forEach((q, i) => {
     const k = key(Math.floor(q.p[0] / cell), Math.floor(q.p[1] / cell))
     const list = grid.get(k)
@@ -145,9 +150,13 @@ export function lineMerges(
           const b = samples[j]!
           const vx = b.p[0] - a.p[0]
           const vy = b.p[1] - a.p[1]
-          const pair = a.line < b.line ? `${a.line}:${b.line}` : `${b.line}:${a.line}`
-          if (a.line !== b.line && Math.hypot(vx, vy) < meetAt)
-            meet(pair, [(a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2])
+          if (
+            a.line !== b.line &&
+            Math.abs(vx) < meetAt &&
+            Math.abs(vy) < meetAt &&
+            Math.hypot(vx, vy) < meetAt
+          )
+            meet(pairKey(a.line, b.line), [(a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2])
           if (a.ahead === true || b.ahead === true) continue
           // side by side: b lies across a's tangent (not along it), the two run parallel
           const along = Math.abs(a.t[0] * vx + a.t[1] * vy)
@@ -168,6 +177,7 @@ export function lineMerges(
             wall,
             lines: [Math.min(a.line, b.line), Math.max(a.line, b.line)],
           }
+          const pair = pairKey(a.line, b.line)
           const list = found.get(pair)
           if (list === undefined) found.set(pair, [m])
           else list.push(m)

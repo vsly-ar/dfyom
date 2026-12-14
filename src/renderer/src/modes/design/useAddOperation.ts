@@ -7,6 +7,7 @@ import { engravingAddArgs, patternAddArgs } from '../../../../core/design/patter
 import { STOCK_TOP } from '../../../../core/design/surfaces'
 import { useSettings, useUi } from '../../shell/ShellContext'
 import { chamferMessages } from '../../messages/chamfer'
+import { textMessages } from '../../messages/text'
 import { addTarget, faceSelectionId, selectedFace, type SelectedFace } from './face-selection'
 import { facingDepthSuggestion } from './facing-depth'
 import { lineAcross } from './line-geometry'
@@ -37,6 +38,8 @@ export interface AddOperation {
   addChamfer(form?: 'chamfer' | 'fillet'): Promise<void>
   /** A pattern with the core defaults on the selected face (patterns P1). */
   addPattern(): Promise<void>
+  /** A text on the selected face, else the top (docs/modes/text.md#ui). */
+  addText(): Promise<void>
   /** An engraved pattern (engraved-patterns.md E3) on the selected face, else the top. */
   addEngraving(): Promise<void>
   /** DF185: a ridge along the cut-out profile (layer-joints.md § UI). */
@@ -151,6 +154,15 @@ export function useAddOperation(part: DesignPart): AddOperation {
     })
     if (r.ok) select((r.value as { featureId: string }).featureId)
   }
+  // a text to type over, in the middle of the selected face (docs/modes/text.md#ui)
+  const addText = async () => {
+    const r = await call('design.text.set', {
+      partId: part.dto.id,
+      ...(face !== undefined ? { on: face.id } : {}),
+      text: textMessages.text,
+    })
+    if (r.ok) select((r.value as { featureId: string }).featureId)
+  }
   // DF185: a ridge on the cut-out profile's face; core picks the outline and the face
   const addJoint = async () => {
     const r = await call('design.joint.set', { partId: part.dto.id, side: 'ridge' })
@@ -164,5 +176,5 @@ export function useAddOperation(part: DesignPart): AddOperation {
     })
     if (r.ok) select(faceSelectionId((r.value as { planeId: string }).planeId))
   }
-  return { face, add, addHole, addChamfer, addPattern, addEngraving, addJoint, addPlane }
+  return { face, add, addHole, addChamfer, addPattern, addEngraving, addText, addJoint, addPlane }
 }
