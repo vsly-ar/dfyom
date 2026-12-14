@@ -65,6 +65,7 @@ Status: implemented (2026-11-28; hardening [DF142](../plans/hardening.md#2-dogfo
 - **Auto choice.** Among library tools that fit, one that cuts the chamfer **in one pass** (plunge or one ring) ranks before one that needs levels (a new key after the Line keys); the rest of the ranking is unchanged. Generalized tools are tried only when no library tool fits, as before. So the user's library V-bit is taken over a generalized Ø12 mill, and a library chamfer mill that covers the chamfer still wins over a smaller V-bit.
 - **Messages.** `dfm.toolUnfit` gets texts for the chamfer rules (`angle`, `tip`, `slant`, `shank`, `bore`; they fell back to "does not fit"). `dfm.chamferNoTool` names the reason in a `reason` param: `angle` (no chamfer mill of that angle: the old text), `tip`, `shank` or `bore` (the first failed rule of the library's chamfer mills of the angle, in that order of preference: bore, shank, tip).
 - **Edge chamfers** (general loops) get the same `shank` rule for levels; the E4a argument assumed it too.
+- **Beside a wall** (a recessed countersink) the levels are placed where the cone keeps off it: [hole-slots-and-round-corners.md § A bevel in levels beside a wall](hole-slots-and-round-corners.md#a-bevel-in-levels-beside-a-wall-df680).
 - **Not changed.** Nothing stored, no `schemaVersion` bump; the plunge and one-ring paths and their goldens; stepped chamfers (F7).
 
 ## Tool checks for chamfer mills

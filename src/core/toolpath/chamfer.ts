@@ -201,10 +201,10 @@ export function generateChamfer(input: ChamferInput, steps: Steps = noSteps): Ap
  * at offset o has its axis on the circle of radius d / 2 − o.
  */
 export function chamferLevels(
-  op: Pick<ChamferInput['operation'], 'edgeDiameter' | 'diameter' | 'angle'>,
-  tool: { readonly diameter: number; readonly tipDiameter?: number },
+  op: Pick<ChamferInput['operation'], 'edgeDiameter' | 'diameter' | 'angle' | 'recess'>,
+  tool: { readonly diameter: number; readonly tipDiameter?: number; readonly angle?: number },
 ): EdgeChamferRing[][] {
-  return edgeChamferPasses({ width: (op.diameter - op.edgeDiameter) / 2, angle: op.angle }, tool)
+  return edgeChamferPasses(roundBevel(op), tool)
 }
 
 /**

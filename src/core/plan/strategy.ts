@@ -796,13 +796,20 @@ export function resolveStrategy(
         : cut === undefined
           ? 0
           : (cut.diameter - cut.edgeDiameter) / 2
+      const bevel = { width, angle: op?.kind === 'chamfer' ? op.angle.canonical : 90 }
+      const recess =
+        op !== undefined && tool?.type === 'chamferMill' ? c.recesses?.get(op.id) : undefined
       const levels =
-        entry === 'contour' && tool !== undefined && op?.kind === 'chamfer' && width > 0
+        entry === 'contour' && tool !== undefined && width > 0
           ? edgeChamferPasses(
-              { width, angle: op.angle.canonical },
-              { diameter: tool.diameter.canonical, tipDiameter: tool.tipDiameterMm },
-            ).length
-          : 1
+              { ...bevel, ...(recess === undefined ? {} : { recess }) },
+              coneOf(tool),
+            ).map((rings) => rings[0]!.depth)
+          : []
+      const equal = cutDepth / Math.max(1, levels.length)
+      // DF680: beside a wall the levels need not be equal: the deepest step
+      const deepest = Math.max(0, ...levels.map((z, i) => z - (levels[i - 1] ?? 0)))
+      const passDepth = levels.length > 1 && deepest > equal + EPS ? deepest : equal
       // EB7: a fillet's ball end mill steps its rings by the scallop
       const ballFillet =
         tool?.type === 'ballEndMill' &&
@@ -813,7 +820,7 @@ export function resolveStrategy(
         entry,
         rampAngle,
         cutDepth,
-        passDepth: levels > 1 ? cutDepth / levels : cutDepth,
+        passDepth,
         ...(ballFillet ? { scallop: mm(s.scallop).unwrapOr(FILLET_SCALLOP) } : {}),
       }
     }
@@ -894,13 +901,14 @@ function contourDrop(
   tool: Tool | undefined,
 ): number {
   if (room.recess === undefined || tool?.type !== 'chamferMill') return 0
-  const cone = {
-    diameter: tool.diameter.canonical,
-    tipDiameter: tool.tipDiameterMm,
-    ...(tool.angle.isSome() ? { angle: tool.angle.unwrap().canonical } : {}),
-  }
-  return recessDrop(bevel, recessShift({ ...bevel, ...room }, cone) ?? 0)
+  return recessDrop(bevel, recessShift({ ...bevel, ...room }, coneOf(tool)) ?? 0)
 }
+
+const coneOf = (tool: Tool) => ({
+  diameter: tool.diameter.canonical,
+  tipDiameter: tool.tipDiameterMm,
+  ...(tool.angle.isSome() ? { angle: tool.angle.unwrap().canonical } : {}),
+})
 
 /** A chamfer's cuts with `tool` (mm below its face); undefined when the edge is not round. */
 export interface ChamferCuts extends ToolRoom {

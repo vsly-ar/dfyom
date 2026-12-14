@@ -64,6 +64,7 @@ import {
   FILLET_SCALLOP,
   filletBallStands,
   filletHit,
+  levelDepths,
   recessDrop,
   recessShift,
   tipWithin,
@@ -203,7 +204,8 @@ export interface EdgeChamferRing {
  * level of one ring (the E1 ring) when the cutting edge c = (DC − dt) / 2 covers the width; else
  * n levels of tip depth k·h/n, Δ = c/t − cusp apart, each from the edge's ring (dt/2 in the air)
  * out into the material in steps ≤ c to the ring touching the bevel. Empty without a cutting edge.
- * On a recess's floor the one ring moves into the hole, deeper, to keep off the wall (DF429).
+ * Beside a wall the one ring moves into the hole, deeper (DF429), and the levels go where their
+ * cone keeps off it (DF680, `levelDepths`).
  */
 export function edgeChamferPasses(
   op: RecessedBevel,
@@ -219,19 +221,19 @@ export function edgeChamferPasses(
     const shift = recessShift(op, tool) ?? 0
     return [[{ offset: r0 + shift, depth: h + recessDrop(op, shift), bevel: true }]]
   }
-  const t = Math.tan(((op.angle / 2) * Math.PI) / 180)
   const levels: EdgeChamferRing[][] = []
-  for (let k = 1; k <= n; k++) {
-    const z = (h * k) / n
+  // refused by the checks before (rule `recess`) when no levels keep off the walls
+  for (const level of levelDepths(op, tool) ?? []) {
+    const z = level.depth
     // the bevel ring's axis: width − z·t − dt/2 into the material
-    const bevel = r0 - (op.width - z * t)
+    const bevel = r0 - level.out
     const m = Math.max(0, Math.ceil((r0 - bevel) / c - 1e-9))
     const rings: EdgeChamferRing[] = []
     for (let j = 0; j <= m; j++)
       rings.push({
         offset: m === 0 ? bevel : r0 - ((r0 - bevel) * j) / m,
         depth: z,
-        bevel: j === m,
+        bevel: level.bevel && j === m,
       })
     levels.push(rings)
   }

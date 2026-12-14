@@ -17,6 +17,7 @@ import { toolpathTool } from '../toolpath/inputs'
 import type { Toolpath, ToolpathTool } from '../toolpath/model'
 import { toolProfile } from '../toolpath/tool-profile'
 import type { PlanWarning } from './checks'
+import { evaluateOperation } from './evaluate'
 import { loadPlan } from './plan'
 import { planSetup } from './plan.fixture'
 
@@ -57,23 +58,16 @@ function halfWidth(tool: ToolpathTool, h: number): number {
   return lo
 }
 
-/** The deepest the tool goes into the walls on its fed moves (mm; negative: it stays clear). */
-function intoWalls(tp: Toolpath, tool: ToolpathTool, walls: readonly WallPoints[]): number {
-  let worst = -Infinity
-  let from: readonly [number, number, number] | undefined
-  const visit = (p: readonly [number, number, number]) => {
-    for (const w of walls) {
-      if (w.z < p[2]) continue
-      const r = halfWidth(tool, w.z - p[2])
-      for (const q of w.at) worst = Math.max(worst, r - Math.hypot(q[0] - p[0], q[1] - p[1]))
-    }
-  }
+type Point = readonly [number, number, number]
+
+/** Visits points of the tip along the fed moves, `n` + 1 a move. */
+function walk(tp: Toolpath, n: number, visit: (p: Point) => void): void {
+  let from: Point | undefined
   for (const pass of tp.passes)
     for (const m of pass.moves) {
       if (m.kind === 'drill') continue
       const to = m.to
-      if (m.kind !== 'rapid' && from !== undefined) {
-        const n = 24
+      if (m.kind !== 'rapid' && from !== undefined)
         for (let i = 0; i <= n; i++) {
           const z = from[2] + ((to[2] - from[2]) * i) / n
           if (m.kind === 'arc') {
@@ -87,9 +81,20 @@ function intoWalls(tp: Toolpath, tool: ToolpathTool, walls: readonly WallPoints[
           } else
             visit([from[0] + ((to[0] - from[0]) * i) / n, from[1] + ((to[1] - from[1]) * i) / n, z])
         }
-      }
       from = to
     }
+}
+
+/** The deepest the tool goes into the walls on its fed moves (mm; negative: it stays clear). */
+function intoWalls(tp: Toolpath, tool: ToolpathTool, walls: readonly WallPoints[]): number {
+  let worst = -Infinity
+  walk(tp, 24, (p) => {
+    for (const w of walls) {
+      if (w.z < p[2]) continue
+      const r = halfWidth(tool, w.z - p[2])
+      for (const q of w.at) worst = Math.max(worst, r - Math.hypot(q[0] - p[0], q[1] - p[1]))
+    }
+  })
   return worst
 }
 
@@ -160,19 +165,20 @@ async function cut(
     .find((o) => o.id === planOp.id)!
   const plan = expectOk(loadPlan(s.d.doc, planId, 'test'))
   const mill = toolpathTool(plan.tools.get(used.tool!)!, used.tool!)
+  const { strategy } = evaluateOperation(plan, used, undefined, undefined, region2d)
   const out = await s.d.dispatch(
     'plan.toolpath.generate',
     { planId, planOperationIds: [planOp.id] },
     ui,
   )
-  if (out.isErr()) return { errors, mill }
+  if (out.isErr()) return { errors, mill, strategy }
   const { jobId } = out.unwrap().value as { jobId: string }
   const job = await s.d.job(jobId).unwrap().result
-  if (job.isErr()) return { errors, mill }
+  if (job.isErr()) return { errors, mill, strategy }
   const { toolpath } = s.query('plan.toolpath.get', { planId, planOperationId: planOp.id }) as {
     toolpath: Toolpath
   }
-  return { errors, mill, toolpath }
+  return { errors, mill, strategy, toolpath }
 }
 
 const pocket = (run: Run, partId: string, shape: object, depth: string, extra: object = {}) =>
@@ -355,5 +361,87 @@ describe('the walls around a chamfer (DF679)', () => {
     })
     expect(open.errors).toEqual([])
     expect(open.toolpath).toBeDefined()
+  })
+})
+
+/** The lowest the tool's surface comes over `q` on the fed moves (∞: never over it). */
+function cutDownTo(tp: Toolpath, tool: ToolpathTool, q: Vec2): number {
+  const p = toolProfile(tool)
+  let low = Infinity
+  walk(tp, 2880, ([x, y, z]) => {
+    const r = Math.hypot(q[0] - x, q[1] - y)
+    if (r <= p.radius) low = Math.min(low, z + p.surface(r))
+  })
+  return low
+}
+
+describe('a bevel in levels beside a wall (DF680)', () => {
+  const quarter = vbit('1/4"', { name: 'V-bit 1/4' })
+  const depths = (tp: Toolpath) => [
+    ...new Set(
+      tp.passes
+        .flatMap((p) => p.moves)
+        .flatMap((m) =>
+          (m.kind === 'line' || m.kind === 'arc') && m.role === 'cut' ? [m.to[2]] : [],
+        ),
+    ),
+  ]
+
+  // M6: hole Ø6.4, countersink Ø13.84, recess Ø14.84 × 2
+  it.each([
+    ['round', {}, [0, 1], undefined],
+    ['slotted', { slotLength: '10' }, [0, 1], undefined],
+    ['in a recess as wide as the countersink', { cbDiameter: '13.84' }, [0, 1], 6.92],
+  ] as const)(
+    'M6 with the 1/4" V-bit, %s: the designed cone, the wall untouched',
+    async (_name, hole, dir, wide) => {
+      const recess = wide ?? 7.42
+      const r = await cut('hole1_countersink', quarter, async (run, p) => {
+        await run('design.hole.add', {
+          partId: p,
+          type: 'recessedCountersink',
+          fastener: 'M6',
+          fit: 'close',
+          center: ['50', '30'],
+          ...hole,
+        })
+      })
+      expect(r.errors).toEqual([])
+      const at = (rho: number): Vec2 => [50 + dir[0] * rho, 30 + dir[1] * rho]
+      for (let i = 0; i <= 60; i++) {
+        const rho = 3.2 + (3.72 * i) / 60
+        // the cone: from 3.72 below the recess floor at the hole up to the floor at the rim
+        const z = -2 - 3.72 + (rho - 3.2)
+        expect(Math.abs(cutDownTo(r.toolpath!, r.mill, at(rho)) - z), `at ${rho}`).toBeLessThan(
+          0.02,
+        )
+      }
+      // the wall and everything outside it: never below the face
+      for (const out of [0.011, 0.1, 0.5, 1, 2])
+        expect(cutDownTo(r.toolpath!, r.mill, at(recess + out))).toBeGreaterThanOrEqual(0)
+      const z = depths(r.toolpath!)
+      expect(z.at(-1)).toBeCloseTo(-5.72, 6)
+      if (r.strategy.kind !== 'chamfer') throw new Error('no chamfer')
+      expect(r.strategy.cutDepth).toBeCloseTo(3.72, 6)
+      // no level deeper than the cutting edge less its cusp: the body stays out of the material
+      const steps = [...z].sort((a, b) => b - a).map((x, i, all) => (all[i - 1] ?? -2) - x)
+      expect(Math.max(...steps)).toBeLessThanOrEqual(3.175 / 2 + 1e-6)
+      // the feeds see the deepest level
+      expect(r.strategy.passDepth).toBeCloseTo(Math.max(...steps), 6)
+    },
+  )
+
+  it('a plain countersink keeps its equal levels', async () => {
+    const r = await cut('hole1_countersink', quarter, async (run, p) => {
+      await run('design.hole.add', {
+        partId: p,
+        type: 'countersink',
+        fastener: 'M6',
+        fit: 'close',
+        center: ['50', '30'],
+      })
+    })
+    expect(r.errors).toEqual([])
+    expect(depths(r.toolpath!).map((z) => +z.toFixed(4))).toEqual([-1.24, -2.48, -3.72])
   })
 })

@@ -190,10 +190,7 @@ export function contourHit(op: RecessedBevel, tool: Cone): WallHit | undefined {
     { offset: tip - (op.width - z * t), depth: z },
     { offset: tip, depth: op.width / t },
   ]
-  return (
-    wallHit(wallsOf(op.recess), stands, cone) ??
-    wallHit(op.recess?.mitre ?? [], [{ offset: 0, depth: 0 }], cone)
-  )
+  return wallHit(wallsOf(op.recess), stands, cone) ?? mitreHit(op, cone)
 }
 
 /**
@@ -220,22 +217,78 @@ export function coneRise(op: RecessedBevel): number | undefined {
  * How far (mm) the one contour ring moves into the hole, off its usual place (the tip on the
  * edge), so the tool keeps off the walls; its tip goes `recessDrop` deeper, so the cone still lies
  * on the chamfer's. 0 without walls, when the usual ring clears them, and for a bevel cut in
- * levels (`recessLevels` places those). Undefined when no ring does: the hole has no room, its
+ * levels (`levelDepths` places those). Undefined when no ring does: the hole has no room, its
  * bottom is in the way, or the chamfer's rim itself meets a wall.
  */
 export function recessShift(op: RecessedBevel, tool: Cone): number | undefined {
   const r = op.recess
   if (r === undefined || contourHit(op, tool) === undefined) return 0
+  if (bevelLevels(op, tool) !== 1) return levelDepths(op, tool) === undefined ? undefined : 0
   const rise = coneRise(op)
   // a corner lift ends at the mitre's end: its cone cannot be moved
   if (rise === undefined || r.mitre !== undefined || r.more?.some((w) => w.across) || r.across)
     return undefined
-  if (bevelLevels(op, tool) !== 1) return undefined
   const shift = edgeSpan(tool) - op.width - rise * tanHalf(op.angle)
   if ((tool.tipDiameter ?? 0) / 2 + shift > (r.room ?? 0) - LEAST_RING) return undefined
   const depth = op.width / tanHalf(op.angle) + recessDrop(op, shift)
   return depth <= (r.bore ?? Infinity) + 1e-9 && tipWithin(op, depth) ? shift : undefined
 }
+
+/** One level of a bevel cut in levels: its tip depth, and whether its last ring cuts the bevel. */
+export interface BevelLevel {
+  readonly depth: number
+  readonly bevel: boolean
+  /** How far into the material the level's rings go from the edge's ring (mm). */
+  readonly out: number
+}
+
+/**
+ * The levels of a bevel wider than the cutting edge (E4a, DF142): equal ones when they keep off
+ * the walls; else (DF680) the first on the bevel has the cone's widest part, c / t − z above the
+ * face, midway between the rim and the height where it would meet a wall (`coneRise`), with levels
+ * above it that only clear its way and levels below it down to the bevel's depth, all at steps of
+ * at most `levelStep`. Undefined when no levels keep off the walls.
+ * Doc: docs/modes/hole-slots-and-round-corners.md#a-bevel-in-levels-beside-a-wall-df680
+ */
+export function levelDepths(op: RecessedBevel, tool: Cone): BevelLevel[] | undefined {
+  const t = tanHalf(op.angle)
+  const h = op.width / t
+  const at = (depth: number): BevelLevel => ({ depth, bevel: true, out: op.width - depth * t })
+  if (contourHit(op, tool) === undefined) {
+    const n = bevelLevels(op, tool)
+    return Array.from({ length: n }, (_, i) => at((h * (i + 1)) / n))
+  }
+  const rise = coneRise(op)
+  if (rise === undefined || !Number.isFinite(rise)) return undefined
+  const step = levelStep(op, tool)
+  const first = at(edgeSpan(tool) / t - rise / 2)
+  const clear = Math.ceil(first.depth / step - 1e-9)
+  const rest = Math.ceil((h - first.depth) / step - 1e-9)
+  const levels = [
+    ...Array.from({ length: clear - 1 }, (_, i) => ({
+      ...first,
+      depth: (first.depth * (i + 1)) / clear,
+      bevel: false,
+    })),
+    first,
+    ...Array.from({ length: rest }, (_, i) =>
+      at(i === rest - 1 ? h : first.depth + ((h - first.depth) * (i + 1)) / rest),
+    ),
+  ]
+  const tip = (tool.tipDiameter ?? 0) / 2
+  const cone = coneHalfWidth(tool, op.angle)
+  const stands = levels.flatMap(({ depth, out }) => [
+    { offset: tip - out, depth },
+    { offset: tip, depth },
+  ])
+  return (wallHit(wallsOf(op.recess), stands, cone) ?? mitreHit(op, cone)) === undefined
+    ? levels
+    : undefined
+}
+
+/** The wall the end of a corner lift would go into, the tip at the face on the mitre. */
+const mitreHit = (op: RecessedBevel, cone: HalfWidth): WallHit | undefined =>
+  wallHit(op.recess?.mitre ?? [], [{ offset: 0, depth: 0 }], cone)
 
 /** How much deeper the tip goes for a ring moved by `shift` (mm). */
 export const recessDrop = (op: { readonly angle: number }, shift: number): number =>

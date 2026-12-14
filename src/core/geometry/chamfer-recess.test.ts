@@ -7,7 +7,16 @@ import { generateChamfer } from '../toolpath/chamfer'
 import type { ChamferOperation } from '../toolpath/model'
 import { chamferInput, chamferMill } from '../toolpath/testing/fixtures'
 import { expectOk } from '../../shared/testing/result'
-import { contourHit, filletHit, plungeHit, recessShift, type ChamferRecess } from './chamfer-recess'
+import {
+  contourHit,
+  filletHit,
+  levelDepths,
+  plungeHit,
+  recessShift,
+  type ChamferRecess,
+  type Cone,
+  type RecessedBevel,
+} from './chamfer-recess'
 import { chamferFit, toolFit } from './tool-fit'
 import type { DfmTool } from './dfm'
 
@@ -44,7 +53,7 @@ describe('recessShift', () => {
     expect(recessShift(bevel(), { diameter: 8, tipDiameter: 1 })).toBeCloseTo(3.5 - 2.93, 9)
   })
 
-  it('undefined when no ring clears it: too wide, no room, the bottom in the way, levels', () => {
+  it('undefined when no ring clears it: too wide, no room, the bottom in the way', () => {
     expect(recessShift(bevel(), { diameter: 12 })).toBeUndefined()
     expect(recessShift({ ...bevel(), recess: { clearance: 2.93 } }, { diameter: 8 })).toBe(
       undefined,
@@ -52,7 +61,8 @@ describe('recessShift', () => {
     // the tip goes to 2.43 + 1.07 = 3.5
     expect(recessShift(bevel({ bore: 3.5 }), { diameter: 8 })).toBeCloseTo(1.07, 9)
     expect(recessShift(bevel({ bore: 3.4 }), { diameter: 8 })).toBeUndefined()
-    expect(recessShift(bevel(), { diameter: 4 })).toBeUndefined()
+    // cut in levels: no ring moves
+    expect(recessShift(bevel(), { diameter: 4 })).toBe(0)
   })
 })
 
@@ -88,6 +98,71 @@ describe('chamferFit, rule recess', () => {
     const stock = { length: 50, width: 50, thickness: 10 }
     expect(toolFit(vbit(8, { reach: 5.6 }), op, stock, 'metric')).toBeUndefined()
     expect(toolFit(vbit(8, { reach: 5.4 }), op, stock, 'metric')?.rule).toBe('reach')
+  })
+})
+
+describe('levelDepths (DF680)', () => {
+  // M6: bevel 3.72 wide, recess wall 4.22 from the hole's edge, 2 high; a 1/4" V-bit
+  const tool = { diameter: 6.35 }
+  const m6 = (r: Partial<ChamferRecess> = {}) => ({
+    width: 3.72,
+    angle: 90,
+    recess: { clearance: 4.22, height: 2, ...r },
+  })
+  const depths = (op: RecessedBevel, t: Cone = tool) =>
+    levelDepths(op, t)?.map((l) => [+l.depth.toFixed(4), l.bevel])
+
+  it('equal levels without a wall, and when they keep off it', () => {
+    const equal = [
+      [1.24, true],
+      [2.48, true],
+      [3.72, true],
+    ]
+    expect(depths({ width: 3.72, angle: 90 })).toEqual(equal)
+    expect(depths(m6({ clearance: 5.7 }))).toEqual(equal)
+    expect(depths(m6({ height: 0.4 }))).toEqual(equal)
+  })
+
+  it("the first level on the bevel: the cone's widest part midway between rim and wall", () => {
+    expect(depths(m6())).toEqual([
+      [1.4625, false],
+      [2.925, true],
+      [3.72, true],
+    ])
+    // the recess as wide as the countersink: at the rim
+    expect(depths(m6({ clearance: 3.72 }))?.find((l) => l[1])).toEqual([3.175, true])
+    // a tip: the cutting edge is (DC − dt) / 2
+    const tipped = { diameter: 6.35, tipDiameter: 0.4 }
+    expect(depths(m6(), tipped)?.find((l) => l[1])).toEqual([2.725, true])
+  })
+
+  it('every level at most a step below the one before, for any angle and size', () => {
+    for (const angle of [60, 82, 90, 120])
+      for (const diameter of [2, 3, 6.35])
+        for (const ledge of [0, 0.2, 0.5, 1]) {
+          const levels = levelDepths(
+            { width: 4, angle, recess: { clearance: 4 + ledge, height: 9 } },
+            { diameter },
+          )!
+          const t = Math.tan((angle * Math.PI) / 360)
+          const edge = diameter / 2 / t
+          levels.forEach((l, i) =>
+            expect(l.depth - (levels[i - 1]?.depth ?? 0)).toBeLessThanOrEqual(edge / 2 + 1e-9),
+          )
+          expect(levels.at(-1)!.depth).toBeCloseTo(4 / t, 9)
+          // the first level on the bevel reaches the rim, its widest part short of the wall
+          const first = levels.find((l) => l.bevel)!.depth
+          expect(first).toBeLessThanOrEqual(edge + 1e-9)
+          expect((edge - first) * t).toBeLessThanOrEqual(ledge + 1e-9)
+        }
+  })
+
+  it('refused: the rim past the wall, a mitre at it, a wall across the air', () => {
+    expect(levelDepths(m6({ clearance: 3.6 }), tool)).toBeUndefined()
+    expect(recessShift(m6({ clearance: 3.6 }), tool)).toBeUndefined()
+    expect(levelDepths(m6({ mitre: [{ clearance: 0.5, height: 2 }] }), tool)).toBeUndefined()
+    const across = { clearance: 3, across: true as const }
+    expect(levelDepths(m6({ more: [across] }), tool)).toBeUndefined()
   })
 })
 
