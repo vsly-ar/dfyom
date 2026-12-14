@@ -3147,6 +3147,11 @@ export const runMessages = {
     spindleOff: 'Spindle power off',
     spindleOffHint:
       'Switch the spindle’s supply off. Laser and spindle can share one signal, so the spindle would turn while the laser works.',
+    /** DF832: the plan says the module is off while this setup is milled (module-clearance.md). */
+    module: 'Laser module',
+    moduleOff: 'Take off before milling',
+    moduleOffHint:
+      'The plan says the laser module is off while this setup is milled, so it is not checked against the stock and the clamps. The run stops before the laser works, to mount it again.',
     laserOff: 'Laser power off',
     laserOffHint:
       'Switch the laser’s supply off; never plug or unplug it under power. Laser and spindle can share one signal, so a powered laser would fire while the spindle runs.',

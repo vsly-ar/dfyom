@@ -6,6 +6,7 @@
  * into a cavity wide enough for it, and a wall it meets is a hit. Plan shows the hits once the
  * toolpaths are current (`currentSetupHolder`, `holderStockFindings`); the export refuses them
  * (`holderStockCheck` over the final moves). Without a holder or a toolpath the plane rule stays.
+ * The laser module beside the spindle (module-clearance.ts) is checked in the same sweep.
  * Doc: docs/modes/tool-holder.md#holder-against-the-stock,
  * docs/architecture/stock-model.md#holder-and-shank-vs-stock-sm-9
  *
@@ -40,6 +41,15 @@ import { milledOperations, stockSizeOf } from './aids'
 import { chuckAtLeastText, usableStickout, type PlanWarning } from './checks'
 import { asCutStamps, type AsCutStamp } from './in-process-stock'
 import type { PlanOperationInput } from './inputs'
+import { LASER_CLEARANCE } from './laser-marks'
+import {
+  MODULE_CELL,
+  modulePose,
+  ModuleWatch,
+  tiltedModuleHit,
+  type ModuleEntry,
+  type ModuleHit,
+} from './module-clearance'
 import type { LoadedPlan } from './plan'
 import type { SetupDTO } from './plan.dto'
 import { stockEnvelope } from './workholding/envelope'
@@ -87,6 +97,8 @@ export interface HolderStockResult {
   readonly checked: ReadonlySet<string>
   /** The truth was swept (some part went below the face); false: the plane rule cleared all. */
   readonly swept: boolean
+  /** What the laser module meets of the stock (docs/modes/module-clearance.md). */
+  readonly module: readonly ModuleHit[]
 }
 
 /** The envelope parts of an operation checked against the stock (`stockEnvelope`). */
@@ -134,20 +146,29 @@ export function holderStockCheck(
   if (own !== undefined && tilt !== undefined) {
     const earlier = entries.filter((e) => e.input.setup.id !== own.id)
     const truth = tiltTruth(own, stockSizeOf(plan), earlier)
-    return tiltedHolderCheck(entries, envelopes, checked, tilt, truth)
+    return tiltedHolderCheck(plan, entries, envelopes, checked, tilt, truth)
   }
   const dips = entries.map(
     (e, i) =>
       envelopes[i]!.length > 0 &&
       lowestTip(e.toolpath) + lowestPart(envelopes[i]!) < -CLEARANCE_TOL,
   )
-  const last = dips.lastIndexOf(true)
+  // DF832: the laser module beside them, where it comes near the face
+  const poses = entries.map((e) => {
+    const pose = e.check ? modulePose(plan, e.input) : undefined
+    return pose !== undefined && lowestTip(e.toolpath) + pose.above < LASER_CLEARANCE.margin
+      ? pose
+      : undefined
+  })
+  const last = entries.findLastIndex((_, i) => dips[i] === true || poses[i] !== undefined)
   const first = entries[0]
-  if (last < 0 || first === undefined) return { hits: [], checked, swept: false }
+  if (last < 0 || first === undefined) return { hits: [], checked, swept: false, module: [] }
   const direction = first.input.setup.direction
   const size = stockSizeOf(plan)
   const face = localStock(direction, size)
-  const grid = new CutGrid(face.length, face.width, holderCell(face))
+  // the wide module alone is read on larger cells: the sweep is most of the time
+  const cell = dips.includes(true) ? holderCell(face) : Math.max(MODULE_CELL, holderCell(face))
+  const grid = new CutGrid(face.length, face.width, cell)
   for (const st of stamps)
     if (st.direction === direction) stampSurface(grid, face.thickness, [0, 0], st)
   const ctx = { face: 0, floor: -face.thickness, margin: HOLDER_STOCK_MARGIN }
@@ -168,19 +189,32 @@ export function holderStockCheck(
   // what runs cut lies before this program
   for (const e of entries) if (e.input.cut === true) cut(e)
   const hits: HolderStockHit[] = []
+  const module: ModuleHit[] = []
   for (let i = 0; i <= last; i++) {
     const e = entries[i]!
     if (e.input.cut === true) continue
-    if (!dips[i]) {
+    const pose = poses[i]
+    if (!dips[i] && pose === undefined) {
       cut(e)
       continue
     }
     const profile = toolProfile(toolpathTool(e.input.tool, e.input.toolSnapshotId))
     const own: { hit: IndexedHit; end: readonly [number, number] }[] = []
+    const watch = pose === undefined ? undefined : new ModuleWatch(grid, ctx.floor, e.input, pose)
+    const envelope = dips[i] ? envelopes[i]! : []
     let at: Vec3 | undefined
     let index = 0
     for (const p of facePasses(e)) {
-      const swept = sweepChecked(grid, profile, at, p.face, envelopes[i]!, ctx, index)
+      const swept = sweepChecked(
+        grid,
+        profile,
+        at,
+        p.face,
+        envelope,
+        ctx,
+        index,
+        watch === undefined ? undefined : (from, m, k) => watch.see(from, m, moveEnd(p.wcs[k]!)),
+      )
       for (const h of swept.hits) {
         const end = moveEnd(p.wcs[h.index - index]!)
         own.push({ hit: h, end: [end[0], end[1]] })
@@ -188,10 +222,12 @@ export function holderStockCheck(
       at = swept.at
       index += p.face.length
     }
+    const met = watch?.hit()
+    if (met !== undefined) module.push(met)
     if (own.length === 0) continue
     hits.push(operationHit(e, own))
   }
-  return { hits, checked, swept: true }
+  return { hits, checked, swept: true, module }
 }
 
 /** One operation's `HolderStockHit` from its moves' hits: the worst, the stickout that clears all. */
@@ -229,6 +265,7 @@ function operationHit(
  * stickout). Doc: docs/architecture/stock-model.md#sm-10c-implemented, #sm-10h-implemented
  */
 function tiltedHolderCheck(
+  plan: LoadedPlan,
   entries: readonly HolderEntry[],
   envelopes: readonly ClearanceSegment[][],
   checked: ReadonlySet<string>,
@@ -236,12 +273,20 @@ function tiltedHolderCheck(
   truth: TiltTruth | undefined,
 ): HolderStockResult {
   const hits: HolderStockHit[] = []
+  const module: ModuleHit[] = []
   let swept = false
   for (const [i, e] of entries.entries()) {
     const env = envelopes[i]!
-    if (!e.check || e.input.cut === true || env.length === 0) continue
+    if (!e.check || e.input.cut === true) continue
     const s = e.input.setup
     const g = tiltGround(tilt, s.rotation, s.zero, truth)
+    const pose = modulePose(plan, e.input)
+    const met =
+      pose === undefined
+        ? undefined
+        : tiltedModuleHit(e.input, e.toolpath, pose, tilt.top, (lo, hi) => groundTopOver(g, lo, hi))
+    if (met !== undefined) module.push(met)
+    if (env.length === 0) continue
     const own: { hit: IndexedHit; end: readonly [number, number] }[] = []
     let at: Vec3 | undefined
     let index = 0
@@ -284,7 +329,7 @@ function tiltedHolderCheck(
       }
     if (own.length > 0) hits.push(operationHit(e, own))
   }
-  return { hits, checked, swept }
+  return { hits, checked, swept, module }
 }
 
 /** The corners of an arc's box (its circle's: conservative). */
@@ -299,27 +344,28 @@ function arcBox(from: Vec3, to: Vec3, c: readonly [number, number]): [number, nu
 
 // ── Plan findings ─────────────────────────────────────────────────────────────────────────
 
+/** The check's result with the operations of the program it walked. */
+export interface CurrentSetupHolder extends HolderStockResult {
+  readonly program: readonly ModuleEntry[]
+}
+
 const CACHE_SIZE = 16
 const cache = new Map<string, { paths: readonly Toolpath[]; result: HolderStockResult }>()
 
 /**
- * The check of a setup for Plan's findings, from the toolpath cache and the setup's current links
- * (undefined with full retraction): the earlier setups of its face and the setup's own toolpaths
- * must all be current, else undefined (the plane rule's warning stays). Cached by the toolpath
- * objects, like the material check.
+ * What a setup's check walks for Plan, from the toolpath cache and the setup's current links
+ * (undefined with full retraction): the earlier setups of its face, then its own operations as the
+ * program runs them. Undefined while one of their toolpaths is not current.
  */
-export function currentSetupHolder(
+function setupEntries(
   plan: LoadedPlan,
   inputs: readonly PlanOperationInput[],
   toolpaths: ToolpathCache,
   setup: SetupDTO,
   links: SetupLinks | undefined,
-  port?: Region2dPort,
-): HolderStockResult | undefined {
+): HolderEntry[] | undefined {
   const own = inputs.filter((i) => i.setup.id === setup.id)
   if (own.length === 0 || own.length !== milledOperations(setup).length) return undefined
-  // nothing to check: no operation has a nut or a wider shank
-  if (own.every((i) => operationEnvelope(i).length === 0)) return undefined
   const direction = own[0]!.setup.direction
   const plane = own[0]!.setup.tilt?.plane.id
   const index = plan.setups.findIndex((s) => s.id === setup.id)
@@ -348,24 +394,48 @@ export function currentSetupHolder(
       check: program,
     })
   }
+  return entries
+}
+
+/**
+ * The check of a setup for Plan's findings (`setupEntries`); undefined when it did not run (the
+ * plane rule's warning stays). Cached by the toolpath objects, like the material check.
+ */
+export function currentSetupHolder(
+  plan: LoadedPlan,
+  inputs: readonly PlanOperationInput[],
+  toolpaths: ToolpathCache,
+  setup: SetupDTO,
+  links: SetupLinks | undefined,
+  port?: Region2dPort,
+): CurrentSetupHolder | undefined {
+  const own = inputs.filter((i) => i.setup.id === setup.id)
+  const poses = own.map((i) => modulePose(plan, i))
+  // nothing to check: no operation has a nut, a wider shank or a laser module beside it
+  if (own.every((i, k) => poses[k] === undefined && operationEnvelope(i).length === 0))
+    return undefined
+  const entries = setupEntries(plan, inputs, toolpaths, setup, links)
+  if (entries === undefined) return undefined
+  const program = entries.filter((e) => e.check)
   const stamps = asCutStamps(plan, port)
   const key = JSON.stringify([
     setup.id,
     entries.map((e) => [e.input.inputHash, e.check]),
     stamps.length === 0 ? null : JSON.stringify(stamps),
+    poses,
   ])
   const objects = entries.map((e) => e.toolpath)
   const hit = cache.get(key)
   if (hit !== undefined && hit.paths.every((t, i) => t === objects[i])) {
     cache.delete(key)
     cache.set(key, hit)
-    return hit.result
+    return { ...hit.result, program }
   }
   const result = holderStockCheck(plan, entries, stamps)
   cache.delete(key)
   cache.set(key, { paths: objects, result })
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!)
-  return result
+  return { ...result, program }
 }
 
 const mm = (v: number): string => String(Math.round(v * 100) / 100 || 0)

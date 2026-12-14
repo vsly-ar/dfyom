@@ -537,6 +537,12 @@ export const SetupDtoSchema = z
     clampHeight: length()
       .optional()
       .describe('How far clamps rise above the stock top (DF64); absent = unknown'),
+    moduleOff: z
+      .literal(true)
+      .optional()
+      .describe(
+        'The laser module is taken off while this setup is milled (docs/modes/module-clearance.md#module-taken-off); absent = mounted',
+      ),
     workholding: z
       .array(WorkholdingItemDtoSchema)
       .optional()

@@ -377,6 +377,13 @@ const ICONS = {
       <path data-accent="" d="M10 15V4" />
     </>
   ),
+  // DF832: the spindle with its tool, the laser module beside it
+  laserModule: (
+    <>
+      <path d="M3 2H10V9H3ZM5 9V15H8V9M2 18H18" />
+      <path data-accent="" d="M13 4H17V11H13ZM15 11V15" />
+    </>
+  ),
   retract: (
     <>
       <path d="M2 15H18" />

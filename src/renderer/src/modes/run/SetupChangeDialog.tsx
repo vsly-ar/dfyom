@@ -41,7 +41,7 @@ import { runMessages, runTip, type SetupZero } from '../../messages/run'
 import { scratchDepth } from '../../../../core/run/scratch-outline'
 import { setupChangeWords } from './setup-change'
 import { Icon, Button, Dialog, Info } from '../../ui'
-import { LaserSafetyList, useLaserSafety } from './LaserHead'
+import { LaserSafetyList, ModuleOffRow, useLaserSafety } from './LaserHead'
 import { JogPad, useJogControls } from './JogPad'
 import { formatLength, hhmm, runGates } from './machine-state'
 import {
@@ -386,6 +386,7 @@ export function SetupChangeDialog({ doc }: { doc: ProjectDoc }): React.JSX.Eleme
               <dd data-bed-bolts="">{bolts.join(', ')}</dd>
             </>
           )}
+          <ModuleOffRow plan={plan} setupId={info.setup.id} />
           {/* DF208: the tools, named before Start */}
           <dt>{m.firstTool}</dt>
           {/* DF216: the tool names in bold */}

@@ -654,6 +654,8 @@ export class ResultShaper {
         retractHeight: s['retractHeight'],
         retraction: s['retraction'] ?? 'minimum',
         clampHeight: s['clampHeight'] ?? null,
+        // DF832: the laser module is off while this setup is milled
+        ...(s['moduleOff'] === true ? { moduleOff: true } : {}),
         links: linksOf.get(s['id'] as string) ?? null,
         overreach: reach === null ? null : overreachIn(reach, inch),
         operations,

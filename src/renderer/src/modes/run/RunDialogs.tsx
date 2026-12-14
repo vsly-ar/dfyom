@@ -70,6 +70,7 @@ import {
   HeadChangeDialog,
   laserGate,
   LaserPowerRow,
+  ModuleOffRow,
   LaserSafetyList,
   LaserStepsDialog,
   useLaserSafety,
@@ -666,6 +667,7 @@ function PreflightDialog({ doc }: { doc: ProjectDoc }): React.JSX.Element {
           ) : null}
         </dd>
         <LaserPowerRow status={status} />
+        <ModuleOffRow plan={plan} setupId={info?.setup.id} />
         {plan === undefined || info === undefined ? null : (
           <PlanChecksRow plan={plan} setupId={info.setup.id} findings={findings} />
         )}

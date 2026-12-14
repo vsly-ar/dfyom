@@ -139,6 +139,8 @@ describe('laser lines and fills in a program (DF234 LZ6)', () => {
   it('DF830: with the nozzle height entered the focus steps still have their room', async () => {
     // the nozzle 25 mm over its focus passes the stock at the focus height itself
     const p = await work({ laser: { focusDistance: len('25') } })
+    // mounted, it would meet the stock beside the outline (DF832)
+    await p.s.run('plan.setup.update', { planId: p.planId, setupId: p.topId, moduleOff: true })
     const [stretch] = expectOk(laserStretches(expectOk(await exportOf(p)).lines))
     expect(stretch!.focusZ).toBeDefined()
     expect(focusRange(stretch!)!.max).toBeCloseTo(2)
@@ -221,6 +223,40 @@ describe('the split files (DF792)', () => {
     expect(laser.text).toContain('(Take the tool out for the laser, do not touch Z0)')
   })
 
+  it('a module taken off for the milling (DF832) is mounted again before the laser', async () => {
+    const OFF = '(Take the laser module off before milling)'
+    const ON = 'Supply off, mount laser, check focus, keep Z0'
+    for (const toolOut of ['off', 'on']) {
+      const p = await work()
+      await p.passes('line1', { type: 'laserLine', params: { toolOut } })
+      const mounted = expectOk(await exportOf(p)).lines
+      await p.s.run('plan.setup.update', { planId: p.planId, setupId: p.topId, moduleOff: true })
+      const { lines, split } = expectOk(await exportOf(p, { split: true }))
+      const at = (f: (l: string) => boolean) => lines.findIndex(f)
+      expect(lines).toContain(OFF)
+      expect(lines.filter((l) => l.startsWith('M0') && l.endsWith(ON))).toHaveLength(1)
+      // the stop: after the last cut and the stop for the tool, before the head change, up first
+      const stop = at((l) => l.startsWith('M0') && l.includes(ON))
+      const head = at((l) => l.startsWith('(DFYOM HEAD CHANGE 1'))
+      const tool = at((l) => l.startsWith('M0') && l.includes('Take the tool out'))
+      expect(stop).toBeGreaterThan(toolOut === 'on' ? tool : 0)
+      expect(tool > 0).toBe(toolOut === 'on')
+      expect(head).toBeGreaterThan(stop)
+      expect(lines.slice(stop, head).filter((l) => /^(G[01] )?[XY]/.test(l))).toEqual([])
+      expect(lines.findLastIndex((l, i) => i < stop && /^M5/.test(l))).toBeGreaterThan(0)
+      // the beam draws the same
+      expect(beamOf(lines, { overscan: 1 })).toEqual(beamOf(mounted, { overscan: 1 }))
+      // split: each file says its own part of it
+      expect(split!.milling.text).toContain(OFF)
+      expect(split!.milling.text).not.toContain(ON)
+      expect(split!.milling.text).not.toContain('Take the tool out')
+      expect(split!.laser.text).toContain(`(${ON})`)
+      expect(split!.laser.text).not.toContain(OFF)
+      expect(split!.laser.text.includes('Take the tool out')).toBe(toolOut === 'on')
+      for (const l of [...lines, ...split!.laser.lines]) expect(l.length).toBeLessThan(81)
+    }
+  })
+
   it('Z0 is where the last tool took it: the same heights as the one program', async () => {
     const { laser } = await split()
     expect(laser.text).toContain('(Z0 stays as the last tool took it: on Facing 1 floor)')
@@ -239,6 +275,9 @@ describe('the split files (DF792)', () => {
       laser: nozzle === undefined ? {} : { focusDistance: len(nozzle) },
     })
     await p.passes('line1', { type: 'laserLine', params: { toolOut } })
+    // mounted, it would meet the stock beside the outline (DF832)
+    if (nozzle !== undefined)
+      await p.s.run('plan.setup.update', { planId: p.planId, setupId: p.topId, moduleOff: true })
     const marks = [...laserMarks(expectOk(loadPlan(p.s.d.doc, p.planId, 'test')), region2d)]
     const travel = Math.max(...marks.map(([, m]) => m.mark.unwrap().travelZ))
     const unit = units === 'in' ? 25.4 : 1

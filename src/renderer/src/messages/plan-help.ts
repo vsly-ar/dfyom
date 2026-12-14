@@ -112,6 +112,7 @@ const SETUP = {
   rotation: { article: 'plan-setups', anchor: 'rotation' },
   points: { article: 'plan-setups', anchor: 'alignment-points' },
   links: { article: 'plan-setups', anchor: 'links-and-heights' },
+  laserModule: { article: 'plan-setups', anchor: 'laser-module' },
   zHeadroom: { article: 'plan-setups', anchor: 'z-headroom' },
   pastStock: { article: 'plan-setups', anchor: 'past-the-stock' },
   setupTime: { article: 'plan-setups', anchor: 'setup-time' },

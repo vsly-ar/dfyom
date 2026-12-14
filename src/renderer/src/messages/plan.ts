@@ -8,6 +8,7 @@ import { FEED_FIELD_LABEL } from '../../../core/plan/feeds'
 import { withoutOperationName } from '../../../core/plan/labels'
 import type { FeedField, PlanStatus } from '../../../core/plan/plan.dto'
 import type { StrategyKey } from '../../../core/plan/strategy'
+import { LASER_CLEARANCE } from '../../../core/plan/laser-marks'
 import type { PassType } from '../../../core/plan/passes/model'
 import type { UnitSystem } from '../../../core/project/document'
 import type { WarningTier } from '../ui'
@@ -475,11 +476,17 @@ export const planMessages = {
     /** S5: the setup inspector's groups (inspector-layout.md § Per-inspector target layout). */
     setupGroup: 'Overview',
     linksGroup: 'Links and heights',
-    linksSummary: (retract: string | undefined, full: boolean, rotation: number) =>
+    linksSummary: (
+      retract: string | undefined,
+      full: boolean,
+      rotation: number,
+      moduleOff: boolean,
+    ) =>
       [
         retract === undefined ? undefined : `Retract ${retract}`,
         full ? 'Full' : 'Minimum',
         `${rotation}°`,
+        moduleOff ? 'Laser module off' : undefined,
       ]
         .filter((x) => x !== undefined)
         .join(' · '),
@@ -624,6 +631,16 @@ export const planMessages = {
     clampHeightNoteUnknownHint:
       'Unknown: links stay inside the cut area or at the clearance height.',
     clampHeightNoteItemsHint: 'Not used: links keep clear of the workholding items instead.',
+    /** DF832: whether the laser module is on while this setup is milled (module-clearance.md). */
+    module: 'Laser module',
+    moduleMounted: 'Mounted',
+    moduleOff: 'Taken off',
+    moduleHint: {
+      mounted:
+        'The module hangs beside the spindle while this setup is milled: it is checked against the stock and the workholding, as 40 mm wide from its nozzle up.',
+      off: 'You take the module off before this setup is milled: it is not checked. The program says so at its start and stops before the laser works, to mount it again.',
+    },
+    moduleOffFix: 'Take module off',
     /** DF64: the setup's links as a fact. */
     links: 'Link time',
     linksValue: (low: number, count: number, saved: string | undefined) =>
@@ -2397,6 +2414,31 @@ export function findingText(
         return sentence(message)
       return `The work zero and alignment points span X ${lengthText(x, units)} × Y ${lengthText(y, units)}, more than the machine travel.`
     }
+    case 'plan.laser': {
+      // DF832: the module beside the spindle while milling, in project units
+      const mm = (k: string) => (typeof p[k] === 'number' ? lengthText(p[k], units) : undefined)
+      if (w.rule === 'moduleUnchecked')
+        return p['missing'] === 'focusDistance'
+          ? 'Nozzle to focus is not entered: the module may hang low enough to hit. Enter it in the machine, or take the module off.'
+          : `Not entered in the machine: ${String(p['missing'])
+              .split(',')
+              .map((f) => (f === 'offset' ? 'the laser’s offset' : 'the focus below the nose'))
+              .join(' and ')}.`
+      if (w.rule !== 'moduleStock' && w.rule !== 'moduleClamp') return sentence(message)
+      const items = str('items')
+      const what = items ?? 'the stock'
+      const head = `With the tool at X ${mm('x')}, Y ${mm('y')} the nozzle is at Z ${mm('nozzleZ')} and ${what} under it at Z ${mm('top')}: ${mm('missing')} short of a ${lengthText(LASER_CLEARANCE.margin, units)} gap.`
+      const guess =
+        mm('assumedStickout') === undefined
+          ? ''
+          : ` Stickout not entered: ${mm('assumedStickout')} assumed.`
+      const stickout =
+        mm('maxStickout') === undefined
+          ? `Use at least ${mm('neededStickout')} stickout`
+          : `The tool is too short (at most ${mm('maxStickout')} stickout): use a longer one`
+      const tilted = p['tilted'] === 1 ? ' Checked against the whole block.' : ''
+      return `${head}${guess}${tilted} ${stickout}, raise the module or take it off${items === undefined ? '' : `, or move ${items}`}.`
+    }
     case 'plan.aid': {
       // DF78 S17: the depth into the table in project units; the other rules carry no length
       const depth = p['depth']
@@ -2793,6 +2835,10 @@ export const FINDING_TITLES: Readonly<
       clampInTheWay: 'Workholding in the way',
       uneven: 'Laser over a step',
       nozzleUnchecked: 'Module not checked',
+      // DF832
+      moduleStock: 'Laser module too low',
+      moduleClamp: 'Laser module meets workholding',
+      moduleUnchecked: 'Laser module not checked',
       // LZ6
       cutToo: 'Cut and laser line',
       throughFill: 'No floor to fill',

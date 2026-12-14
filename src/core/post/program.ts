@@ -256,6 +256,8 @@ export interface SetupHeader {
   }
   /** Alignment points in cycle order: name and WCS X, Y (mm); absent or empty = none. */
   readonly alignment?: readonly { readonly name: string; readonly at: readonly [number, number] }[]
+  /** DF832: the laser module is off while this setup is milled (docs/modes/module-clearance.md). */
+  readonly moduleOff?: true
   /**
    * How far the program's tools reach past the stock sides (mm, hardening DF59); absent = no
    * reach lines.
@@ -338,6 +340,8 @@ export interface MachiningProgram {
     readonly after: readonly string[]
     /** The tool comes out of the spindle first. */
     readonly toolOut: boolean
+    /** The laser module is mounted again first (it was off for the milling). */
+    readonly moduleOn?: true
     /** What Z0 is on since the milling's last tool (DF69); absent = the up face. */
     readonly zRef?: ProgramZRef
   }

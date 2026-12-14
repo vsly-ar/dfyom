@@ -187,6 +187,9 @@ export function SetupInspector({
       ),
     [machine, sources],
   )
+  // DF832: a machine with a laser beside its spindle (docs/modes/module-clearance.md)
+  const hasLaser = machine.mapOr(false, (x) => x.laser.isSome())
+  const moduleState = setup.moduleOff === true ? 'off' : 'mounted'
   const bedMemory = usePlanState((s) => s.bedPicks[setup.id])
   const planStore = usePlanStore()
   const previewPlacement = useCallback(
@@ -407,6 +410,7 @@ export function SetupInspector({
                   quantityOf(setup.retractHeight)?.source,
                   retraction === 'full',
                   setup.rotation ?? 0,
+                  hasLaser && setup.moduleOff === true,
                 )}
                 severity={
                   errors.some((i) => i.path[0] === 'retractHeight' || i.path[0] === 'clampHeight')
@@ -470,6 +474,28 @@ export function SetupInspector({
                     onCancelGesture={cancelGesture}
                   />
                 )}
+                {hasLaser ? (
+                  <Field
+                    label={m.module}
+                    kind="toggle"
+                    illustration={<FieldIcon name="laserModule" />}
+                    readOnly={readOnly}
+                    info={planTip('laserModule', m.moduleHint[moduleState])}
+                  >
+                    <SegmentedControl<'mounted' | 'off'>
+                      label={m.module}
+                      options={[
+                        { value: 'mounted', label: m.moduleMounted },
+                        { value: 'off', label: m.moduleOff },
+                      ]}
+                      value={moduleState}
+                      disabled={readOnly}
+                      onValueChange={(v) => {
+                        if (v !== moduleState) void update({ moduleOff: v === 'off' })
+                      }}
+                    />
+                  </Field>
+                ) : null}
                 <Field
                   label={m.rotation}
                   kind="toggle"
@@ -558,6 +584,12 @@ export function SetupInspector({
                           ],
                         }
                       : {}),
+                  }
+                // DF832: the operator states that the module is off while this setup is milled
+                if (w.rule === 'moduleUnchecked' && w.severity === 'warning' && !readOnly)
+                  return {
+                    ...item,
+                    fix: { label: m.moduleOffFix, onApply: () => void update({ moduleOff: true }) },
                   }
                 // DF78 markLast: "Move to end" moves the setup's last witness mark to the end
                 const mark = w.params['planOperationId']

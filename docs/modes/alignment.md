@@ -151,6 +151,8 @@ While the laser is at its lowest focus, with 2 mm kept:
 - **Nose** (Ø 60 mm) and **module** (40 × 40 mm, at `focusDistance` above the focus) above the stock or base: `headInTheWay`.
 - All three above each [workholding](workholding.md#obstacles) item under their way: `clampInTheWay`.
 
+The **milled** operations are checked against the mounted module in [module-clearance.md](module-clearance.md). These checks here always count it as mounted.
+
 The Ø 60 mm and 40 mm are assumptions: the library has no size of the spindle body or the module ([DF791](../plans/hardening.md#intake-user-feedback-goes-here)).
 
 ## V-bit sequencing

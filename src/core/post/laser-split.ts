@@ -18,6 +18,7 @@ import {
   type ExportInput,
   type ProgramStats,
 } from './export'
+import { MODULE_ON_TEXT } from './grbl/head-change'
 import { postGrblMapped, type PostOptions } from './grbl/post'
 import type { MachiningProgram } from './program'
 
@@ -76,9 +77,15 @@ export function splitAtLaser(
       issues: [{ path: ['blocks', at], rule: 'headOrder', message: 'cannot be split here' }],
     })
   const settings = laserFileSettings(machine.laser.unwrap(), machine)
-  // the stop to take the tool out is the laser file's first instruction instead
-  const stop = program.blocks[at - 1]
-  const toolOut = stop?.kind === 'pause' && stop.text === TOOL_OUT_PAUSE
+  // the stops to take the tool out and to mount the module are the laser file's first
+  // instructions instead
+  const stopAt = (k: number, text: string) => {
+    const b = program.blocks[k]
+    return b?.kind === 'pause' && b.text === text
+  }
+  const moduleOn = stopAt(at - 1, MODULE_ON_TEXT)
+  const before = moduleOn ? at - 1 : at
+  const toolOut = stopAt(before - 1, TOOL_OUT_PAUSE)
   const last = program.blocks.findLast((b) => b.kind === 'toolChange')
   const zRef = last?.kind === 'toolChange' ? last.zRef : undefined
   const file = (p: MachiningProgram): AppResult<SplitFile> =>
@@ -87,7 +94,10 @@ export function splitAtLaser(
       text: `${lines.join('\n')}\n`,
       stats: programStats(p, machine, opts, toolChangeLift(input, p, machine)),
     }))
-  const milling = file({ ...program, blocks: program.blocks.slice(0, toolOut ? at - 1 : at) })
+  const milling = file({
+    ...program,
+    blocks: program.blocks.slice(0, toolOut ? before - 1 : before),
+  })
   if (milling.isErr()) return milling
   return file({
     ...program,
@@ -95,6 +105,7 @@ export function splitAtLaser(
     laserFile: {
       ...settings,
       toolOut,
+      ...(moduleOn ? { moduleOn } : {}),
       // Z0 stays where the last tool took it: the file's heights count from there
       ...(zRef === undefined ? {} : { zRef }),
     },

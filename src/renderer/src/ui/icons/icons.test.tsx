@@ -63,6 +63,8 @@ describe('field illustrations', () => {
       'finishStepdown',
       'chipBreak',
       'clearance',
+      // DF832
+      'laserModule',
       'retract',
       'arcTolerance',
       // DF47: the Clones row fields (ui.md#clones)

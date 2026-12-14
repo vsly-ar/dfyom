@@ -140,6 +140,21 @@ export function OperationInspector({
               : void passes([{ id: laserPass.id, params: { toolOut: 'on' } }]),
         },
       }
+    // DF832: the operator states that the module is off while this setup is milled
+    const setupId = w.params['setupId']
+    if (
+      (w.rule === 'moduleStock' || w.rule === 'moduleClamp') &&
+      typeof setupId === 'string' &&
+      !readOnly
+    )
+      return {
+        ...item,
+        fix: {
+          label: planMessages.setup.moduleOffFix,
+          onApply: () =>
+            void call('plan.setup.update', { planId: plan.id, setupId, moduleOff: true }),
+        },
+      }
     const fix =
       readOnly || apply === undefined
         ? undefined

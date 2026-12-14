@@ -289,6 +289,7 @@ export function splitSetup(
   if (source.plane !== undefined) created.plane = source.plane
   if (source.fixture !== undefined) created.fixture = source.fixture
   if (source.fixtureHeight !== undefined) created.fixtureHeight = source.fixtureHeight
+  if (source.moduleOff !== undefined) created.moduleOff = source.moduleOff
   created.operations = source.operations.filter((o) => chosen.has(o.id))
   const setups = [...plan.setups]
   setups[at] = { ...source, operations: source.operations.filter((o) => !chosen.has(o.id)) }
@@ -311,12 +312,16 @@ export function mergeSetups(
       return directionMismatch(setupApproach(into), setupApproach(s), 'setupIds', where)
   // alignment phase 1: the points of all, the first setup's zero (docs/modes/plan-v0.2.md#alignment-phase-1)
   const alignment = merged.flatMap((s) => s.alignment ?? []).slice(0, ALIGNMENT_POINTS_MAX)
+  // DF832: the laser module is off only where every one of them said so
+  const { moduleOff, ...first } = into
+  const off = moduleOff === true && merged.every((s) => s.moduleOff === true)
   return Ok(
     plan.setups.flatMap((s) =>
       s === into
         ? [
             {
-              ...s,
+              ...first,
+              ...(off ? { moduleOff } : {}),
               operations: allOperations(merged),
               ...(alignment.length === 0 ? {} : { alignment }),
             },
