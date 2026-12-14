@@ -219,11 +219,24 @@ test('DF234 LZ4: a laser witness mark: planned, milled, switched, aimed, marked,
   const ready = step('Start laser')
   await expect(ready).toBeEnabled({ timeout: 60_000 })
   await expect(badge).toBeVisible()
-  // real time while a step is watched: at 10x it is over before a slow machine looks (DF816)
+  // a step's lock is recorded as it happens: a click takes 3 s on a slow machine, and the short
+  // move is over by then, even in real time (DF816)
   const watched = async (name: string): Promise<void> => {
     await call(page, 'run.timeScale.set', { scale: 1 })
+    const lock = await ready.evaluateHandle((button) => {
+      const seen = { locked: false }
+      const { MutationObserver: Observer } = globalThis as unknown as {
+        MutationObserver: new (changed: () => void) => {
+          observe(node: unknown, options: { attributes: boolean; attributeFilter: string[] }): void
+        }
+      }
+      new Observer(() => {
+        if (button.hasAttribute('disabled')) seen.locked = true
+      }).observe(button, { attributes: true, attributeFilter: ['disabled'] })
+      return seen
+    })
     await step(name).click()
-    await expect(ready).toBeDisabled()
+    await expect.poll(() => lock.evaluate((seen) => seen.locked)).toBe(true)
     await call(page, 'run.timeScale.set', { scale: 10 })
     await expect(ready).toBeEnabled({ timeout: 60_000 })
   }
