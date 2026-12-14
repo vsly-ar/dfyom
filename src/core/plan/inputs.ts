@@ -11,7 +11,6 @@
 import type { AppError } from '../../shared/errors/app-error'
 import { fail, Ok, type AppResult, type Option } from '../../shared/result'
 import {
-  chamferEdgeKind,
   isStockEdgeId,
   roughingIdOf,
   roughingOwnerId,
@@ -45,13 +44,19 @@ import type { TiltTruth } from '../toolpath/tilt'
 import type { SlopeTruth } from '../toolpath/slope-truth'
 import { setupTilt } from './setup-frame'
 import { loadPlan, setupOf, type LoadedPlan } from './plan'
-import { planMaterialBands, planThroughDepths, withoutCuts } from './through'
+import {
+  planMaterialBands,
+  planRecesses,
+  planThroughDepths,
+  wallSlot,
+  withoutCuts,
+} from './through'
 import type { MaterialBand, MaterialCover } from '../geometry/through-depth'
 import { airTrimFlag } from './flags'
 import { hashJson } from './snapshot'
 import { setupZero } from './alignment'
 import type { Vec2 } from '../geometry/model'
-import type { ResolvedStrategy } from './strategy'
+import type { ChamferRecesses, ResolvedStrategy } from './strategy'
 import type { KeepOut } from '../toolpath/keep-out'
 import { setupWorkholding } from './workholding/setup'
 import { SINGLE_KINDS } from '../toolpath/inputs'
@@ -150,6 +155,11 @@ export interface PlanOperationInput {
    * (`planThroughDepths`). Absent or not listed = the stock extent.
    */
   readonly throughDepths?: ReadonlyMap<string, number>
+  /**
+   * A chamfer's: the walls around it as this plan's order leaves them (`planRecesses`, DF709);
+   * one not listed has none. Absent = the design's order.
+   */
+  readonly recesses?: ChamferRecesses
   /**
    * The material earlier cuts of the plan left over the region of a facing, pocket or profile
    * (DF61, `planMaterialBands`): its toolpath skips the passes that lie wholly in air. Absent =
@@ -513,7 +523,9 @@ export function planOperationInputs(
     const previousPlanOperationId = previous
     previous = op.id
     if (!wanted(op.id)) return
-    const e = evaluateOperation(plan, op, undefined, undefined, undefined, port)
+    // DF709: a chamfer keeps off the walls that cuts not known to be made would have taken
+    const chamfers = op.designOperationIds.some((id) => byId.get(id)?.kind === 'chamfer')
+    const e = evaluateOperation(chamfers ? before : plan, op, undefined, undefined, undefined, port)
     const served = (key: string) => {
       const generationHash = absentKey === undefined ? key : hashJson({ key, absent: absentKey })
       return {
@@ -629,6 +641,7 @@ export function planOperationInputs(
         : { slopeLeave: settingsOf(plan.dto, op).slopeLeave }),
       machine: plan.machine,
       ...(throughDepths.size === 0 ? {} : { throughDepths }),
+      ...(chamfers && op.aid === undefined ? { recesses: planRecesses(before, port) } : {}),
       ...(material === undefined ? {} : { material }),
       ...(materials.size === 0 ? {} : { materials }),
       ...(previousPlanOperationId === undefined ? {} : { previousPlanOperationId }),
@@ -785,19 +798,6 @@ function bevelRoughOf(plan: LoadedPlan, op: PlanOperationDTO): BevelRoughInput |
     leave: own.leave,
     diameter: d,
   }
-}
-
-function wallSlot(plan: LoadedPlan, op: Operation | undefined): number | undefined {
-  if (op?.kind !== 'chamfer') return undefined
-  const edge = plan.part.operations.find((o) => o.id === op.edgeOf)
-  // a Line's groove is as wide as its tool (a profile `on`'s is its slot width)
-  if (edge?.kind !== 'line' || chamferEdgeKind(edge) !== 'wall') return undefined
-  const cut = plan.setups
-    .flatMap((s) => s.operations)
-    .find((p) => p.designOperationIds.includes(edge.id))
-  if (cut === undefined) return undefined
-  const tool = evaluateOperation(plan, cut).tool
-  return tool.isSome() ? tool.unwrap().diameter.canonical : undefined
 }
 
 export { setupFrameOf, setupTilt } from './setup-frame'

@@ -5,8 +5,9 @@
  * material: the stock face (z = 0 in the chamfer's face frame) lowered by every earlier removal
  * of the same direction whose region holds the sample (a facing, whole or a region, flat or
  * sloped; a pocket's floor, flat or sloped; a blind inside profile's floor, a blind outside
- * profile's step). A sample inside a through cut has no material: it is left out. Level within
- * `EDGE_LEVEL_TOLERANCE`: one height; else the samples as an `EdgeTop` the bevel follows.
+ * profile's step). A sample inside a through cut, or in one as deep as the edge's own cut, has
+ * no edge: it is left out. Level within `EDGE_LEVEL_TOLERANCE`: one height; else the samples as an
+ * `EdgeTop` the bevel follows.
  * Doc: docs/modes/edge-chamfers.md#edge-height-df668
  *
  * Pure, headless.
@@ -49,7 +50,7 @@ function floorsOf(
   built: readonly OperationGeometry[],
   direction: Direction,
   self: string | undefined,
-  facingsOnly: boolean,
+  outline: boolean,
 ): Floor[] {
   const out: Floor[] = []
   const region = (shape: Parameters<typeof shapeOutline>[0]): Region | undefined => {
@@ -58,6 +59,9 @@ function floorsOf(
   }
   for (const o of built) {
     if (o.id === self || o.plane !== undefined || directionOf(o) !== direction) continue
+    // a stock outline is gone within a cut of a region (`stockEdgeLeft`): what is left of it lies
+    // at the height of the whole facings
+    if (outline && (o.kind !== 'facing' || o.region !== undefined)) continue
     if (o.kind === 'facing') {
       const r = o.region === undefined ? undefined : region(o.region)
       if (o.region !== undefined && r === undefined) continue
@@ -68,7 +72,6 @@ function floorsOf(
       })
       continue
     }
-    if (facingsOnly) continue
     if (o.kind === 'pocket') {
       if (o.roughing === true) continue
       const r = region(o.shape)
@@ -96,16 +99,28 @@ function floorsOf(
   return out
 }
 
+/** The floor of the edge's own blind cut at a point; −∞ when it goes through or is not known. */
+function ownFloor(built: readonly OperationGeometry[], edgeOf: string): (p: Vec2) => number {
+  const o = built.find((x) => x.id === edgeOf)
+  if (o?.kind === 'pocket' && o.through !== true) {
+    const slope = o.slope
+    return (p) => (slope === undefined ? o.onZ - o.depth : slopeZ(slope, p))
+  }
+  const depth = o?.kind === 'profile' ? o.depth : undefined
+  return () => (depth === undefined ? -Infinity : -depth)
+}
+
 /**
  * The material's top just inside the material at `p`: the stock face lowered by every floor
- * holding it; undefined when a through cut holds it.
+ * holding it; undefined when a through cut holds it, or (DF709) a cut as deep as the edge's own
+ * (`own`): no edge is left there.
  */
-function topAt(floors: readonly Floor[], p: Vec2): number | undefined {
+function topAt(floors: readonly Floor[], own: (p: Vec2) => number, p: Vec2): number | undefined {
   let z = 0
   for (const f of floors) {
     if (!f.contains(p)) continue
     const fz = f.z(p)
-    if (fz === undefined) return undefined
+    if (fz === undefined || fz <= own(p) + EDGE_LEVEL_TOLERANCE) return undefined
     z = Math.min(z, fz)
   }
   return z
@@ -117,7 +132,8 @@ const round4 = (x: number): number => Math.round(x * 1e4) / 1e4
  * The height of chamfer `op`'s edge (its chosen loops, EB3d its chosen sides) in its face frame,
  * from the earlier operations `built` (geometry inputs, design order) of its direction.
  * `edgeOf` is left out (its own cut lies on the air side). A stock outline's height (EB3b) reads
- * facings only: a pocket or profile crossing the outline takes the edge off there (stock-edge.ts).
+ * whole facings only: any cut of a region crossing the outline takes the edge off there
+ * (stock-edge.ts), and the tool must not follow that cut's floor (DF709).
  */
 export function edgeHeight(
   op: Pick<LoopChamferGeometry, 'edge' | 'edgeOf'> & {
@@ -128,6 +144,7 @@ export function edgeHeight(
 ): EdgeHeight {
   if (op.plane !== undefined) return { kind: 'unknown' }
   const floors = floorsOf(built, op.direction ?? '+z', op.edgeOf, op.edge.stock !== undefined)
+  const own = ownFloor(built, op.edgeOf)
   const loops = loopChamferEdgeLoops(op).filter((l) => l.chosen)
   const total = loops.reduce(
     (s, l) => s + l.loop.elements.reduce((t, e) => t + elementLength(e), 0),
@@ -156,7 +173,7 @@ export function edgeHeight(
           point[0] + tangent[1] * EDGE_HEIGHT_PROBE,
           point[1] - tangent[0] * EDGE_HEIGHT_PROBE,
         ]
-        const z = topAt(floors, probe)
+        const z = topAt(floors, own, probe)
         if (z === undefined) {
           flush()
           continue

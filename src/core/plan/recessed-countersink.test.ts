@@ -146,6 +146,43 @@ describe('the V-bit of a recessed countersink keeps off the recess wall (DF429)'
     240_000,
   )
 
+  // DF680: M6, hole Ø6.4, countersink Ø13.84, recess Ø14.84 × 2; the tool starts above a plane that
+  // no facing made, so its levels begin there and not at the recess floor
+  it('on an unfaced plane, in levels: a 1/4" V-bit, the recess wall untouched', async () => {
+    const hole = { fastener: 'M6', fit: 'close', bottom: 'flat', depth: '9' }
+    const t = await planned('1/4"', { ...hole, center: ['78', '45'], on: 'plane1' })
+    await t.run('plan.tool.assign', {
+      planId: t.planId,
+      planOperationId: t.countersink.id,
+      toolLibraryItemId: t.vbit,
+    })
+    const solid = await truth(t)
+    expect(findings(t)).toEqual([])
+    const { toolpath } = expectOk(
+      t.d.query('plan.toolpath.get', { planId: t.planId, planOperationId: t.countersink.id }, ui),
+    ).value as { toolpath: Toolpath }
+    const levels = new Set(
+      toolpath.passes
+        .flatMap((p) => p.moves)
+        .flatMap((m) =>
+          (m.kind === 'line' || m.kind === 'arc') && m.role === 'cut' ? [m.to[2].toFixed(3)] : [],
+        ),
+    )
+    expect(levels.size).toBeGreaterThan(1)
+    for (const a of AROUND) {
+      const at = (r: number, w: number) => solid(78 + r * Math.cos(a), 45 + r * Math.sin(a), w)
+      for (const w of [5, 1, -0.3, -1, -1.8]) {
+        expect(at(7.42 - 0.4, w), `in the recess at ${a}, w ${w}`).toBe(false)
+        expect(at(7.42 + 0.4, w), `the recess wall at ${a}, w ${w}`).toBe(true)
+      }
+      // the cone below the floor: r 6.92 at w −2, r 3.2 at w −5.72
+      for (const r of [6, 5, 4]) {
+        expect(at(r, -2 - (6.92 - r) + 0.5), `in the cone at ${a}, r ${r}`).toBe(false)
+        expect(at(r, -2 - (6.92 - r) - 0.5), `below the cone at ${a}, r ${r}`).toBe(true)
+      }
+    }
+  }, 240_000)
+
   it('a slotted hole on the top face: a Ø12 V-bit, its ring inside the slot', async () => {
     // M5: slot 5.5 wide, recess 12.6 wide, 10 mm travel along X
     const t = await planned('12', { fastener: 'M5', slotLength: '10', center: ['75', '45'] })

@@ -132,4 +132,13 @@ describe('one-sided chamfer along a through Line (DF147 SL4)', () => {
     expect(r.isErr()).toBe(true)
     expect(r.unwrapErr().issues?.[0]?.rule).toBe('otherWall')
   })
+  it('refuses a cone that reaches a wall around the groove (DF709)', () => {
+    const op = chamfer(line([0, 30], [100, 30]), 0.5, 'left')
+    const rings = (clearance: number) =>
+      wallChamferRings({ ...op, recess: { clearance, height: 4 } }, chamferMill(6, 90), STOCK)
+    expect(rings(9).isOk()).toBe(true)
+    const r = rings(1)
+    expect(r.isErr()).toBe(true)
+    expect(r.unwrapErr().issues?.[0]?.rule).toBe('recess')
+  })
 })

@@ -352,3 +352,75 @@ describe('generateChamfer on a recess floor', () => {
     }
   })
 })
+
+// DF709, by hand: a 1 × 45° bevel, its wall 2 high. The Ø8 V-bit with a flat tip Ø2 runs 1 into the
+// air and 1 deep: its radius is 2 at the edge's height and 4 at the wall's top
+describe('walls at the end of a run', () => {
+  const at = (w: Partial<ChamferRecess>) =>
+    contourHit(
+      { width: 1, angle: 90, recess: { clearance: 0, height: 2, ...w } },
+      { diameter: 8, tipDiameter: 2 },
+    )
+
+  it('a wall ahead gets no credit for the axis beside the edge', () => {
+    // as far as the radius, whatever lies beside: 4
+    const hit = at({ ahead: { along: 3.98, from: -10, to: 10 } })!
+    expect(hit.reach).toBeCloseTo(4, 9)
+    expect(hit.clearance).toBeCloseTo(3.98, 9)
+    expect(at({ ahead: { along: 4, from: -10, to: 10 } })).toBeUndefined()
+    // beside the edge 3 is clear: the axis is 1 off
+    expect(at({ clearance: 3 })).toBeUndefined()
+    // it starts 1 beyond the edge, 2 from the axis
+    expect(at({ ahead: { along: 3.5, from: 1, to: 10 } })).toBeUndefined()
+    expect(at({ ahead: { along: 3, from: 1, to: 10 } })?.clearance).toBeCloseTo(Math.hypot(3, 2), 9)
+  })
+
+  it('past a convex corner the tool runs on by DC / 2 + width + 1', () => {
+    const runOut = true as const
+    expect(at({ ahead: { along: 9.98, from: -10, to: 10, runOut } })?.clearance).toBeCloseTo(
+      3.98,
+      9,
+    )
+    expect(at({ ahead: { along: 10, from: -10, to: 10, runOut } })).toBeUndefined()
+  })
+
+  it('up a ramp the tool is narrower, and off the edge after four times its depth', () => {
+    const wallAt = { clearance: 0.5, height: 0 }
+    // at the face it reaches 1 − along / 4 over the edge
+    expect(at({ ...wallAt, ramp: { along: 1.9, turn: 0 } })?.reach).toBeCloseTo(0.525, 9)
+    expect(at({ ...wallAt, ramp: { along: 2, turn: 0 } })).toBeUndefined()
+    // round a corner that turns into the air the axis has the shorter way: 1 · 0.5 less
+    expect(at({ ...wallAt, ramp: { along: 2.4, turn: 0.5 } })).toBeDefined()
+    expect(at({ ...wallAt, ramp: { along: 2.5, turn: 0.5 } })).toBeUndefined()
+    expect(at({ clearance: -9, height: 0, ramp: { along: 3.9, turn: 0 } })).toBeDefined()
+    expect(at({ clearance: -9, height: 0, ramp: { along: 4.01, turn: 0 } })).toBeUndefined()
+  })
+
+  it("a level's ring within the material goes that much further at an inside corner", () => {
+    // 3 wide with the sharp Ø4: the first of three levels 1 deep, its axis 2 inside the edge, radius 2
+    const levels = (along: number) =>
+      contourHit(
+        {
+          width: 3,
+          angle: 90,
+          recess: { clearance: 0, height: 2, ahead: { along, from: -9, to: 9 } },
+        },
+        { diameter: 4 },
+      )
+    expect(levels(3.9)?.clearance).toBeCloseTo(1.9, 9)
+    expect(levels(4)).toBeUndefined()
+  })
+
+  it('a ring cannot move into the material past an open end', () => {
+    expect(
+      recessShift(
+        {
+          width: 2.43,
+          angle: 90,
+          recess: { ...recess, more: [{ clearance: 9, ahead: { along: 9, from: 0, to: 1 } }] },
+        },
+        { diameter: 12 },
+      ),
+    ).toBeUndefined()
+  })
+})

@@ -135,6 +135,42 @@ describe('edge height (DF668)', () => {
     expect(removed).toBeLessThan(1.1 * 120)
   })
 
+  // DF709: the tool followed the other cut's floor, down its wall
+  it('no edge, no height: a stock outline past a step, a rim through a pocket as deep', async () => {
+    const s = await setup()
+    await s.run('design.facing.add', {
+      partId: s.partId,
+      depth: '4',
+      region: { band: { edge: 'right', width: '40' } },
+    })
+    await s.run('design.edgeBreak.add', { partId: s.partId, targets: [{ edgeOf: 'stock.top' }] })
+    expect(chamfer(s).onZ).toBeCloseTo(0, 9)
+    expect(chamfer(s).edge.top).toBeUndefined()
+
+    const rims = async (first: string, second: string) => {
+      const t = await setup()
+      for (const [x, depth] of [
+        ['40', first],
+        ['60', second],
+      ] as const)
+        await t.run('design.pocket.add', {
+          partId: t.partId,
+          shape: rect([x, '30'], '30', x === '40' ? '30' : '20'),
+          depth,
+        })
+      await t.run('design.edgeBreak.add', {
+        partId: t.partId,
+        width: '0.5',
+        targets: [{ edgeOf: 'pocket1' }],
+      })
+      return chamfer(t).edge.top
+    }
+    expect(await rims('3', '6')).toBeUndefined()
+    expect(await rims('4', '4')).toBeUndefined()
+    // a shallower pocket leaves a real edge on its floor
+    expect(edgeTopRange((await rims('6', '3'))!)).toEqual([-3, 0])
+  })
+
   it('a bottom edge: a through outline under a bottom facing, from below', async () => {
     const s = await setup()
     await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.8' })

@@ -67,6 +67,7 @@ import {
   levelDepths,
   recessDrop,
   recessShift,
+  runOutOf,
   tipWithin,
   type RecessedBevel,
 } from '../geometry/chamfer-recess'
@@ -1146,7 +1147,7 @@ export function stockHeld(
 }
 
 /** EB3b: how far a stock outline's run continues past an unpicked corner (mm): DC/2 + width + 1. */
-export const stockRunOut = (diameter: number, width: number): number => diameter / 2 + width + 1
+export const stockRunOut = runOutOf
 
 /** EB3b: whether the tool (radius `r`) at an axis point reaches a keep-out zone. */
 function heldSkip(

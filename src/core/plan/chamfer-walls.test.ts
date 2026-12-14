@@ -6,209 +6,26 @@
 // walls, written here by hand for each design, and knows nothing of the app's rule.
 // Spec: docs/modes/hole-slots-and-round-corners.md#the-walls-around-a-chamfer-df679
 import { describe, expect, it } from 'vitest'
-import { Ok } from '../../shared/result'
-import { expectOk } from '../../shared/testing/result'
-import { createInProcessWorkers } from '../commands/jobs'
-import { uiSource } from '../commands/testing'
-import { testStock } from '../design/design.fixture'
-import { nodeRegion2d } from '../geometry/2d/testing/node-wasm'
-import { createToolpathCache } from '../toolpath/cache'
-import { toolpathTool } from '../toolpath/inputs'
 import type { Toolpath, ToolpathTool } from '../toolpath/model'
 import { toolProfile } from '../toolpath/tool-profile'
-import type { PlanWarning } from './checks'
-import { evaluateOperation } from './evaluate'
-import { loadPlan } from './plan'
-import { planSetup } from './plan.fixture'
-
-const ui = uiSource()
-const region2d = nodeRegion2d()
-
-type Vec2 = readonly [number, number]
-/** Points of the part's wall (stock frame, the stock top at 0) at one height. */
-interface WallPoints {
-  readonly z: number
-  readonly at: readonly Vec2[]
-}
-/** A vertical wall from `lo` to `hi` along `at`. */
-const wall = (at: readonly Vec2[], lo: number, hi: number): WallPoints[] =>
-  Array.from({ length: 21 }, (_, i) => ({ z: lo + ((hi - lo) * i) / 20, at }))
-const circle = (c: Vec2, r: number): Vec2[] =>
-  Array.from({ length: 360 }, (_, i) => [
-    c[0] + r * Math.cos((i * Math.PI) / 180),
-    c[1] + r * Math.sin((i * Math.PI) / 180),
-  ])
-const segment = (a: Vec2, b: Vec2): Vec2[] =>
-  Array.from({ length: 201 }, (_, i) => [
-    a[0] + ((b[0] - a[0]) * i) / 200,
-    a[1] + ((b[1] - a[1]) * i) / 200,
-  ])
-
-/** The tool's radius `h` above its tip, from its profile (the widest ρ no higher than `h`). */
-function halfWidth(tool: ToolpathTool, h: number): number {
-  const p = toolProfile(tool)
-  if (h < 0) return 0
-  if (p.surface(p.radius) <= h) return p.radius
-  let [lo, hi] = [0, p.radius]
-  for (let i = 0; i < 40; i++) {
-    const m = (lo + hi) / 2
-    if (p.surface(m) <= h) lo = m
-    else hi = m
-  }
-  return lo
-}
-
-type Point = readonly [number, number, number]
-
-/** Visits points of the tip along the fed moves, `n` + 1 a move. */
-function walk(tp: Toolpath, n: number, visit: (p: Point) => void): void {
-  let from: Point | undefined
-  for (const pass of tp.passes)
-    for (const m of pass.moves) {
-      if (m.kind === 'drill') continue
-      const to = m.to
-      if (m.kind !== 'rapid' && from !== undefined)
-        for (let i = 0; i <= n; i++) {
-          const z = from[2] + ((to[2] - from[2]) * i) / n
-          if (m.kind === 'arc') {
-            const r = Math.hypot(to[0] - m.center[0], to[1] - m.center[1])
-            const a0 = Math.atan2(from[1] - m.center[1], from[0] - m.center[0])
-            const a1 = Math.atan2(to[1] - m.center[1], to[0] - m.center[0])
-            let s = m.cw ? a0 - a1 : a1 - a0
-            while (s <= 1e-9) s += 2 * Math.PI
-            const a = a0 + ((m.cw ? -s : s) * i) / n
-            visit([m.center[0] + r * Math.cos(a), m.center[1] + r * Math.sin(a), z])
-          } else
-            visit([from[0] + ((to[0] - from[0]) * i) / n, from[1] + ((to[1] - from[1]) * i) / n, z])
-        }
-      from = to
-    }
-}
-
-/** The deepest the tool goes into the walls on its fed moves (mm; negative: it stays clear). */
-function intoWalls(tp: Toolpath, tool: ToolpathTool, walls: readonly WallPoints[]): number {
-  let worst = -Infinity
-  walk(tp, 24, (p) => {
-    for (const w of walls) {
-      if (w.z < p[2]) continue
-      const r = halfWidth(tool, w.z - p[2])
-      for (const q of w.at) worst = Math.max(worst, r - Math.hypot(q[0] - p[0], q[1] - p[1]))
-    }
-  })
-  return worst
-}
-
-type Run = (name: string, args: object) => Promise<unknown>
-
-const vbit = (diameter: string, extra: object = {}) => ({
-  name: `V-bit ${diameter}`,
-  type: 'chamferMill',
-  diameter,
-  angle: '90',
-  fluteLength: '10',
-  ...extra,
-})
-const rounding = {
-  name: 'Round-over R2',
-  type: 'cornerRoundingMill',
-  diameter: '10',
-  cornerRadius: '2',
-  tipDiameter: '4',
-  fluteLength: '10',
-}
-const ball = (diameter: string) => ({
-  name: `Ball ${diameter}`,
-  type: 'ballEndMill',
-  diameter,
-  fluteLength: '20',
-})
-
-/** A design by `build`, planned, `tool` on the chamfer `op`: the errors, and its toolpath if any. */
-async function cut(
-  op: string,
-  tool: object,
-  build: (run: Run, partId: string) => Promise<unknown>,
-  params: object = {},
-) {
-  const s = await planSetup({
-    part: false,
-    stock: testStock('20'),
-    services: {
-      region2d,
-      toolpaths: createToolpathCache(),
-      workers: createInProcessWorkers({ region2d: () => Ok(region2d) }),
-    },
-  })
-  const { id } = (await s.run('library.tool.add', {
-    values: { overallLength: '100', fluteCount: '2', toolMaterial: 'carbide', ...tool },
-  })) as { id: string }
-  await build(s.run, s.partId)
-  await s.run('project.apply', {})
-  const planId = await s.create({ machineLibraryItemId: s.machineId })
-  const planOp = s
-    .plan(planId)
-    .setups.flatMap((x) => x.operations)
-    .find((o) => o.designOperationIds.includes(op))!
-  await s.run('plan.tool.assign', { planId, planOperationId: planOp.id, toolLibraryItemId: id })
-  await s.run('plan.operation.update', {
-    planId,
-    planOperationId: planOp.id,
-    passes: [
-      {
-        params,
-        feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } },
-      },
-    ],
-  })
-  const errors = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] }).warnings
-    .filter((w) => w.planOperationId === planOp.id && w.severity === 'error')
-    .map((w) => w.rule)
-  const used = s
-    .plan(planId)
-    .setups.flatMap((x) => x.operations)
-    .find((o) => o.id === planOp.id)!
-  const plan = expectOk(loadPlan(s.d.doc, planId, 'test'))
-  const mill = toolpathTool(plan.tools.get(used.tool!)!, used.tool!)
-  const { strategy } = evaluateOperation(plan, used, undefined, undefined, region2d)
-  const out = await s.d.dispatch(
-    'plan.toolpath.generate',
-    { planId, planOperationIds: [planOp.id] },
-    ui,
-  )
-  if (out.isErr()) return { errors, mill, strategy }
-  const { jobId } = out.unwrap().value as { jobId: string }
-  const job = await s.d.job(jobId).unwrap().result
-  if (job.isErr()) return { errors, mill, strategy }
-  const { toolpath } = s.query('plan.toolpath.get', { planId, planOperationId: planOp.id }) as {
-    toolpath: Toolpath
-  }
-  return { errors, mill, strategy, toolpath }
-}
-
-const pocket = (run: Run, partId: string, shape: object, depth: string, extra: object = {}) =>
-  run('design.pocket.add', { partId, shape, depth, ...extra })
-const rect = (center: Vec2, length: string, width: string, extra: object = {}) => ({
-  kind: 'rectangle',
-  center: center.map(String),
-  length,
-  width,
-  ...extra,
-})
-const round = (center: Vec2, diameter: string) => ({
-  kind: 'circle',
-  center: center.map(String),
-  diameter,
-})
-/** An M4 countersink (Ø4.5 → Ø9.36) on `on` at (50, 30). */
-const m4 = (run: Run, partId: string, on: string, extra: object = {}) =>
-  run('design.hole.add', {
-    partId,
-    type: 'countersink',
-    fastener: 'M4',
-    on,
-    center: ['50', '30'],
-    ...extra,
-  })
+import {
+  ball,
+  circle,
+  cut,
+  intoWalls,
+  m4,
+  pocket,
+  rect,
+  round,
+  rounding,
+  segment,
+  vbit,
+  walk,
+  wall,
+  type Run,
+  type Vec2,
+  type WallPoints,
+} from './chamfer-walls.fixture'
 
 const inner = (shape: object, at: object, edge: object) => async (run: Run, p: string) => {
   await pocket(run, p, at, '4')

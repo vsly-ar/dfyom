@@ -23,7 +23,14 @@
  * Doc: docs/modes/engraved-patterns.md#implementation-sl3sl4
  */
 import { elementClosest } from './2d/measure'
-import { MIN_ELEMENT_LENGTH, type Element } from './2d/model'
+import {
+  chainBounds,
+  line,
+  MIN_ELEMENT_LENGTH,
+  reverseLoop,
+  type Element,
+  type Region,
+} from './2d/model'
 import type { Vec2 } from './model'
 
 /** The side of a path, from its start to its end, that stays (`edgeSide`). */
@@ -294,6 +301,46 @@ function offsetChain(
     if (c !== undefined && dist(c.a, c.b) >= MIN_ELEMENT_LENGTH) out.push(c)
   }
   return out
+}
+
+/** DF709: the groove's wall on the kept side, start to end; undefined where it has none. */
+export const keptWall = (wall: ChamferWall): Element[] | undefined => grooveWall(wall, wall.side)
+
+/** The groove's wall on `side` of its centre path. */
+function grooveWall(wall: ChamferWall, side: ChamferWall['side']): Element[] | undefined {
+  const s = side === 'left' ? wall.halfWidth : -wall.halfWidth
+  const chain = offsetChain(wall.elements, wall.closed === true, s)
+  return isWallRefusal(chain) ? undefined : chain
+}
+
+/**
+ * DF709: the groove as a region, the air on its loops' left: both its walls, squarely closed at the
+ * ends (its round ends left out). Undefined where a wall has no offset.
+ */
+export function grooveRegion(wall: ChamferWall): Region | undefined {
+  const right = grooveWall(wall, 'right')
+  const there = grooveWall(wall, 'left')
+  if (right === undefined || there === undefined) return undefined
+  const back = reverseLoop({ elements: there })
+  const [a, b] = [right[0], right.at(-1)]
+  const [c, d] = [back.elements[0], back.elements.at(-1)]
+  if (a === undefined || b === undefined || c === undefined || d === undefined) return undefined
+  if (wall.closed !== true)
+    return {
+      pieces: [
+        {
+          outer: { elements: [...right, line(b.b, c.a), ...back.elements, line(d.b, a.a)] },
+          holes: [],
+        },
+      ],
+    }
+  const size = (x: readonly Element[]) => {
+    const box = chainBounds(x)
+    return box === undefined ? 0 : box.max[0] - box.min[0]
+  }
+  const [outer, hole] =
+    size(right) > size(back.elements) ? [{ elements: right }, back] : [back, { elements: right }]
+  return { pieces: [{ outer, holes: [hole] }] }
 }
 
 /** Distance from `p` to the nearest point of `elements`. */

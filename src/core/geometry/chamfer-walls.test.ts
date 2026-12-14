@@ -140,3 +140,145 @@ describe('chamferWalls', () => {
     expect(at(80)).toEqual([])
   })
 })
+
+// DF709
+describe('an edge that is not one level closed loop', () => {
+  const run = (op: Chamfer, built: OperationGeometry[], cut?: (id: string) => boolean) =>
+    chamferWalls(op, built, stock, cut).edge
+  const oneSide = (shape: Shape, count: number, side: 'inside' | 'outside' = 'inside') =>
+    loop(shape, side, { edge: { shape, side, sides: { sides: [0], count } } })
+
+  it("a plan's order: what a later cut leaves over the edge is a wall on it", () => {
+    // two pockets share the hole's recess; one of them is made after the chamfer
+    const left = pocket('a', rect([45, 30], 30, 30), 4)
+    const right = pocket('b', rect([60, 30], 20, 30), 4)
+    expect(run(round(), [left, right])).toEqual([{ clearance: near(10), height: 4 }])
+    const hole = round({ center: [58, 30] })
+    expect(run(hole, [left, right], (id) => id !== 'b')[0]).toEqual({
+      clearance: 0,
+      height: 4,
+    })
+    // an edge that only the later cut opens
+    expect(run(round({ center: [66, 30] }), [left, right], (id) => id !== 'b')).toEqual([
+      { clearance: 0, height: 4 },
+    ])
+    // the edge's own cut is always made
+    const own = pocket('hole', disc([50, 30], 5), 9)
+    expect(run(round(), [left, right, own], (id) => id !== 'hole')).toEqual(
+      run(round(), [left, right, own]),
+    )
+  })
+
+  it('an edge across a step: the step is a wall at the end of the lower part', () => {
+    const shape = rect([50, 30], 20, 20)
+    const line = (z: number, x0: number, x1: number, y: number) =>
+      Array.from({ length: 21 }, (_, i) => [x0 + ((x1 - x0) * i) / 20, y, z] as const)
+    const op = loop(shape, 'inside', {
+      onZ: 0,
+      edge: {
+        shape,
+        side: 'inside',
+        top: { chains: [line(0, 40, 49.99, 20), line(-4, 50.01, 60, 20)] },
+      },
+    })
+    const step = { kind: 'facing', id: 'f', depth: 4, region: rect([75, 30], 50, 62) }
+    const found = run(op, [step as OperationGeometry])
+    expect(found[0]!.clearance).toBeLessThan(0.02)
+    expect(found[0]!.height).toBeCloseTo(4, 6)
+  })
+
+  it('on a slope the edge is read at its lowest, and the slope beside it is no wall', () => {
+    // a slope that starts at the top's height: 0 at v = 0, 0.2 per mm beyond; its wall at u = 20
+    const z = (v: number) => -0.2 * v
+    const slope = { gradient: [0, -0.2], z0: 0 }
+    const shape = rect([50, 30], 40, 20)
+    const ring: [number, number][] = []
+    for (let i = 0; i <= 40; i++) ring.push([30 + i, 20])
+    for (let i = 0; i <= 20; i++) ring.push([70, 20 + i])
+    for (let i = 0; i <= 40; i++) ring.push([70 - i, 40])
+    for (let i = 0; i <= 20; i++) ring.push([30, 40 - i])
+    const op = loop(shape, 'inside', {
+      onZ: z(20),
+      edge: { shape, side: 'inside', top: { chains: [ring.map(([u, v]) => [u, v, z(v)])] } },
+    })
+    const band = { kind: 'facing', id: 'f', depth: 0, region: rect([61, 30], 82, 62), slope }
+    const found = run(op, [band as unknown as OperationGeometry])
+    expect(found.length).toBeGreaterThan(0)
+    expect(Math.min(...found.map((w) => w.clearance))).toBeCloseTo(10, 6)
+    // the band's wall from the edge's lowest point up
+    expect(Math.max(...found.map((w) => w.height!))).toBeCloseTo(8, 6)
+  })
+
+  it('single sides: what lies beside and ahead of the ramp, each with its place on it', () => {
+    const shape = rect([50, 30], 24, 20, 2)
+    const outer = pocket('a', rect([50, 30], 30, 40), 4)
+    const found = run(oneSide(shape, 8), [outer])
+    const ramps = found.filter((w) => w.ramp !== undefined)
+    expect(ramps.some((w) => w.ahead === undefined)).toBe(true)
+    expect(ramps.some((w) => w.ahead !== undefined)).toBe(true)
+    // a quarter turn round the corner, then straight beside the wall 3 off
+    const straight = ramps.find((w) => w.ahead === undefined && Math.abs(w.clearance - 3) < 1e-6)!
+    expect(straight.ramp!.along).toBeGreaterThan(2)
+    expect(straight.ramp!.turn).toBeGreaterThan(1)
+  })
+
+  it('a run-out past a convex corner: the walls ahead, by how far the tool runs on', () => {
+    const shape = rect([50, 30], 20, 10)
+    const outer = pocket('a', rect([50, 30], 40, 40), 4)
+    const ahead = run(oneSide(shape, 4, 'outside'), [outer]).filter((w) => w.ahead?.runOut === true)
+    expect(ahead.some((w) => Math.abs(w.ahead!.along - 10) < 1e-6)).toBe(true)
+  })
+
+  // the user's plate: the faced band ends at the wall the cut-off leaves, 0.2 above stands beyond it
+  it("a groove's own cut is air: no wall on its kept side, the stock across it is one", () => {
+    const groove = (over: object = {}): Chamfer =>
+      ({
+        kind: 'chamfer',
+        id: 'cs',
+        onZ: -0.2,
+        edgeOf: 'line1',
+        wall: {
+          elements: [{ kind: 'line', a: [0, 25], b: [100, 25] }],
+          halfWidth: 3,
+          side: 'right',
+          ...over,
+        },
+        width: 1,
+        angle: 90,
+      }) as Chamfer
+    const band = {
+      kind: 'facing',
+      id: 'f',
+      depth: 0.2,
+      region: rect([50, 10.5], 102, 23),
+    } as OperationGeometry
+    expect(run(groove(), [band])).toEqual([{ clearance: near(6), height: 0.2, across: true }])
+    // closed round an island: the groove from 18 to 24 and from 36 to 42, both its walls known
+    const ring = {
+      closed: true,
+      elements: [
+        [
+          [40, 20],
+          [60, 20],
+        ],
+        [
+          [60, 20],
+          [60, 40],
+        ],
+        [
+          [60, 40],
+          [40, 40],
+        ],
+        [
+          [40, 40],
+          [40, 20],
+        ],
+      ].map(([a, b]) => ({ kind: 'line', a, b })),
+      side: 'right',
+    }
+    const around = pocket('a', rect([50, 30], 34, 34), 0.2)
+    const outer = run(groove(ring), [around])
+    // from its outer wall (17 to 63) to the pocket's, 4 more each way; the island is taken down
+    expect(outer).toEqual([{ clearance: near(4), height: 0.2 }])
+  })
+})

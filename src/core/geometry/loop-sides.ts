@@ -25,6 +25,10 @@ export interface SideEnd {
   readonly kind: SideEndKind
   /** Unit tangent of the chosen element at `v`, pointing out of the chosen side. */
   readonly out: Vec2
+  /** Unit normal of the chosen element at `v`, into the air. */
+  readonly air: Vec2
+  /** Where the sides not chosen go on: their loop, the first element, the way along the loop. */
+  readonly next: { readonly loop: number; readonly element: number; readonly step: 1 | -1 }
 }
 
 /** Corners turning less than this are tangent (rad, 2°). */
@@ -54,7 +58,7 @@ export function elementTangent(e: Element, end: 'a' | 'b'): Vec2 {
  */
 export function loopSideEnds(op: Pick<LoopChamferGeometry, 'edge'>, local = false): SideEnd[] {
   const out: SideEnd[] = []
-  for (const { loop, elements: flags } of loopChamferEdgeLoops(op, local)) {
+  for (const [k, { loop, elements: flags }] of loopChamferEdgeLoops(op, local).entries()) {
     if (flags === undefined) continue
     const els = loop.elements
     const n = els.length
@@ -67,7 +71,14 @@ export function loopSideEnds(op: Pick<LoopChamferGeometry, 'edge'>, local = fals
       // a left turn with the air on the left: the air is convex there, the material concave
       const kind: SideEndKind =
         Math.abs(turn) <= SIDE_TANGENT_TURN ? 'tangent' : turn > 0 ? 'concave' : 'convex'
-      out.push({ v: els[i]!.b, kind, out: flags[i] ? te : [-tf[0], -tf[1]] })
+      const t = flags[i] ? te : tf
+      out.push({
+        v: els[i]!.b,
+        kind,
+        out: flags[i] ? te : [-tf[0], -tf[1]],
+        air: [-t[1], t[0]],
+        next: flags[i] ? { loop: k, element: j, step: 1 } : { loop: k, element: i, step: -1 },
+      })
     }
   }
   return out

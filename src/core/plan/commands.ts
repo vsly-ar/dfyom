@@ -78,7 +78,7 @@ import {
 import { sameCutOf, shareWhereSafe } from './passes/share'
 import { feedModeIssues, feedsLevels, type LockState, type ResolvedFeed } from './feeds'
 import { FEEDS_LEVELS } from '../library/machine.dto'
-import { planRework, planThroughDepth } from './through'
+import { planRecesses, planRework, planThroughDepth } from './through'
 import {
   knownSurfaceId,
   planZReferences,
@@ -1631,6 +1631,7 @@ const operationUpdate = defineCommand({
         tool: e.tool,
         preset: e.preset,
         ...(settingsOf(view, op).floor === true ? { floor: true } : {}),
+        ...(e.kind === 'chamfer' ? { recesses: planRecesses(plan, ctx.services.region2d) } : {}),
       }
       // issue paths name the pass entry that set the key
       const path = (p: readonly (string | number)[]) => {
@@ -1715,7 +1716,9 @@ const operationUpdate = defineCommand({
       for (const fl of FEED_FIELDS) {
         if (locks[fl] !== true || f.locked?.includes(fl) === true) continue
         // the lock state of the operation as it is now (earlier locks of this call included)
-        const feeds = evaluateOperation(plan, now()).feeds
+        // with the 2D port: a chamfer's pass depth depends on the walls around it (DF709)
+        const port = ctx.services.region2d
+        const feeds = evaluateOperation(plan, now(), undefined, undefined, undefined, port).feeds
         const no = (reason: string, message: string) =>
           lockUnavailable(fl, reason, message, ['passes', ai, 'feeds', 'locks', fl], where)
         if (feeds.isNone()) return no('noTool', 'no tool is assigned')

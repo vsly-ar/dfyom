@@ -8,6 +8,7 @@
  * Doc: docs/modes/engraved-patterns.md#one-sided-chamfer-along-a-line
  */
 import { fail, Ok, type AppResult } from '../../shared/result'
+import { contourHit, recessShift, type ChamferRecess } from '../geometry/chamfer-recess'
 import {
   isWallRefusal,
   wallChamferDepth,
@@ -25,6 +26,8 @@ export interface WallChamferOperation {
   readonly width: number
   readonly angle: number
   readonly wall: ChamferWall
+  /** DF709: the walls around the groove. */
+  readonly recess?: ChamferRecess
 }
 
 /** One ring as a Line: its operation (one pass at `depth`). */
@@ -48,7 +51,22 @@ export function wallChamferRings(
   const dt = tool.tipDiameter ?? 0
   const angle = tool.angle ?? op.angle
   const t = Math.tan(((angle / 2) * Math.PI) / 180)
-  const levels = edgeChamferPasses(op, { diameter: tool.diameter, tipDiameter: dt })
+  const cone = { diameter: tool.diameter, tipDiameter: dt }
+  // DF709: never cut a wall around the groove
+  const hit = recessShift(op, cone) === undefined ? contourHit(op, cone) : undefined
+  if (hit !== undefined)
+    return fail('model.invariant', `${op.id}: the tool would cut the wall around the groove`, {
+      where: 'wallChamferRings',
+      issues: [
+        {
+          path: ['tool', 'diameter'],
+          rule: 'recess',
+          message: 'the tool would cut the recess wall',
+          params: { coneReach: hit.reach, clearance: hit.clearance },
+        },
+      ],
+    })
+  const levels = edgeChamferPasses(op, cone)
   const g = op.wall.halfWidth
   // a blind groove (or one above tabs): the bevel ends above its floor (rule `belowGroove`)
   const floor = op.wall.floor

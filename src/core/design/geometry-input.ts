@@ -28,7 +28,7 @@ import type {
   Shape as ShapeGeometry,
   SurfaceReference,
 } from '../geometry/model'
-import { isWallChamfer, OVERSHOOT } from '../geometry/model'
+import { OVERSHOOT } from '../geometry/model'
 import { HEX_ROUGHING_SHARE } from '../geometry/tool-fit'
 import {
   faceToFace,
@@ -36,6 +36,7 @@ import {
   oppositeDirection,
   stockFaceDirection,
   type Direction,
+  type StockSize,
 } from '../geometry/face'
 import { orientPath, orientRegion } from '../geometry/2d/place'
 import { chainLength, chainPointAt } from '../geometry/2d/measure'
@@ -68,6 +69,7 @@ import {
 import { throughDepths, withThroughDepths } from '../geometry/through-depth'
 import { chamferHole } from './chamfer-recess'
 import { chamferTipLimit } from './chamfer-tip-limit'
+import type { ChamferRecess } from '../geometry/chamfer-recess'
 import { chamferWalls, recessOf } from '../geometry/chamfer-walls'
 import { placeShape } from './placement'
 import { inlineGeometry } from './line-inline'
@@ -1079,11 +1081,25 @@ function withRecess(
   built: readonly OperationGeometry[],
   stock: Stock,
 ): OperationGeometry {
+  const recess = chamferRecess(g, op, ops, built, stockSize(stock))
+  return recess === undefined || g.kind !== 'chamfer' ? g : { ...g, recess }
+}
+
+/**
+ * The walls around the chamfer `op` (its geometry `g`) that the operations `built` before it left;
+ * undefined without any. `cut`: those of them a plan makes before it (`chamferWalls`).
+ */
+export function chamferRecess(
+  g: OperationGeometry,
+  op: Operation,
+  ops: readonly Operation[],
+  built: readonly OperationGeometry[],
+  stock: StockSize,
+  cut?: (id: string) => boolean,
+): ChamferRecess | undefined {
   // a stepped chamfer's end mill stays within its chamfer
-  if (g.kind !== 'chamfer' || isWallChamfer(g)) return g
-  if (op.kind !== 'chamfer' || op.stepdown.isSome()) return g
-  const recess = recessOf(chamferWalls(g, built, stockSize(stock)), chamferHole(op, ops))
-  return recess === undefined ? g : { ...g, recess }
+  if (g.kind !== 'chamfer' || op.kind !== 'chamfer' || op.stepdown.isSome()) return undefined
+  return recessOf(chamferWalls(g, built, stock, cut), chamferHole(op, ops))
 }
 
 function bug(op: Operation, message: string): AppResult<never> {

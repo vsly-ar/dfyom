@@ -8,6 +8,7 @@
  * Doc: docs/modes/hole-slots-and-round-corners.md#keeping-the-cone-off-the-recess-wall-df429,
  * docs/modes/hole-slots-and-round-corners.md#the-walls-around-a-chamfer-df679
  */
+import { SIDE_RAMP } from './loop-sides'
 
 /**
  * One wall around a chamfer (mm). A wall farther out that reaches higher is a wall of its own
@@ -22,7 +23,38 @@ export interface RecessWall {
   readonly fillet?: { readonly radius: number; readonly from: number }
   /** An outside edge's wall on the far side of the air beside it (the other side of a slot). */
   readonly across?: true
+  /** DF709: a wall ahead of the place where a run along single sides or a groove ends. */
+  readonly ahead?: AheadWall
+  /**
+   * DF709: the wall stands beside a ramp past a rounded corner: only a tool that still goes up
+   * there meets it, its tip that much higher.
+   */
+  readonly ramp?: RampPlace
 }
+
+/**
+ * DF709: a place on a ramp: how far along the edge it is (mm), and how far the edge has turned
+ * towards the air by then (radians): an axis that far inside the turns has a shorter way.
+ */
+export interface RampPlace {
+  readonly along: number
+  readonly turn: number
+}
+
+/**
+ * DF709: a wall seen from the end of an open run (mm): how far ahead it begins, and from where to
+ * where it lies across the run, counted from the edge into the material (negative: over the air).
+ */
+export interface AheadWall {
+  readonly along: number
+  readonly from: number
+  readonly to: number
+  /** The tool runs on past the end (a convex corner), by `runOutOf`. */
+  readonly runOut?: true
+}
+
+/** How far a run goes on straight past a convex corner (mm): DC / 2 + width + 1. */
+export const runOutOf = (diameter: number, width: number): number => diameter / 2 + width + 1
 
 /** The walls around a chamfer, as `chamfer-walls.ts` finds them: the nearest one (mm). */
 export interface ChamferRecess extends RecessWall {
@@ -107,6 +139,9 @@ function coneHalfWidth(tool: Cone, angle: number): HalfWidth {
   return (h) => Math.min(tool.diameter / 2, tip + h * t)
 }
 
+/** Whether the tool passes the wall along the edge itself, not at or past an end of its run. */
+const isBeside = (w: RecessWall): boolean => w.ahead === undefined && w.ramp === undefined
+
 const wallsOf = (r: ChamferRecess | undefined): readonly RecessWall[] =>
   r === undefined ? [] : [r, ...(r.more ?? [])]
 
@@ -118,6 +153,8 @@ interface WallPoint {
   readonly clearance: number
   /** 1: beyond the edge from the axis; −1: across the air, which the axis' offset brings nearer. */
   readonly side: 1 | -1
+  readonly ahead?: AheadWall
+  readonly ramp?: RampPlace
 }
 
 /**
@@ -127,7 +164,25 @@ interface WallPoint {
 function wallPoints(w: RecessWall): WallPoint[] {
   const top = w.height ?? Infinity
   const side = w.across === true ? -1 : 1
-  const out: WallPoint[] = [{ y: top, clearance: w.clearance, side }]
+  const ramp = w.ramp === undefined ? {} : { ramp: w.ramp }
+  // `inset`: how far the fillet comes out of the wall
+  const at = (y: number, inset: number): WallPoint => ({
+    y,
+    clearance: w.clearance - inset,
+    side,
+    ...ramp,
+    ...(w.ahead === undefined
+      ? {}
+      : {
+          ahead: {
+            ...w.ahead,
+            along: w.ahead.along - inset,
+            from: w.ahead.from - inset,
+            to: w.ahead.to + inset,
+          },
+        }),
+  })
+  const out: WallPoint[] = [at(top, 0)]
   if (w.fillet !== undefined) {
     const { radius: r, from } = w.fillet
     // from the chamfer's face up: a foot below it starts within the round
@@ -135,11 +190,7 @@ function wallPoints(w: RecessWall): WallPoint[] {
     for (let i = 0; i <= FILLET_STEPS; i++) {
       const up = foot + ((r - foot) * i) / FILLET_STEPS
       if (from + up <= top)
-        out.push({
-          y: from + up,
-          clearance: w.clearance - (r - Math.sqrt(Math.max(0, r * r - (r - up) ** 2))),
-          side,
-        })
+        out.push(at(from + up, r - Math.sqrt(Math.max(0, r * r - (r - up) ** 2))))
     }
   }
   return out
@@ -155,23 +206,41 @@ export interface WallHit {
  * The wall a tool standing at `stands` goes deepest into (by more than 0.01 mm); undefined when it
  * keeps off every wall. Going round the edge the axis passes the wall's nearest point straight
  * across the edge, so the tool meets the wall exactly when its radius there, less the axis' offset
- * into the air, is more than the clearance.
+ * into the air, is more than the clearance. Where a run ends it passes nothing: a wall ahead is as
+ * far as it lies from the axis' last place, `runOut` past the end at a convex corner.
  */
 function wallHit(
   walls: readonly RecessWall[],
   stands: readonly ToolStand[],
   halfWidth: HalfWidth,
+  runOut: number,
 ): WallHit | undefined {
   let into = TOL
   let worst: WallHit | undefined
-  for (const { y, clearance, side } of walls.flatMap(wallPoints))
+  for (const { y, clearance, side, ahead, ramp } of walls.flatMap(wallPoints))
     for (const s of stands) {
-      const reach = halfWidth(s.depth + y) - side * s.offset
-      if (reach - clearance <= into) continue
-      into = reach - clearance
-      worst = { reach, clearance }
+      const up = ramp === undefined ? 0 : Math.max(0, ramp.along - s.offset * ramp.turn)
+      const depth = s.depth - up / SIDE_RAMP
+      if (ramp !== undefined && depth <= 0) continue
+      const h = halfWidth(depth + y)
+      const hit =
+        ahead === undefined
+          ? { reach: h - side * s.offset, clearance }
+          : { reach: h, clearance: aheadDistance(ahead, s.offset, runOut) }
+      if (hit.reach - hit.clearance <= into) continue
+      into = hit.reach - hit.clearance
+      worst = hit
     }
   return worst
+}
+
+/**
+ * How far a wall ahead is from an axis `offset` into the air, at the end of its run. A ring within
+ * the material (a level's, `offset` < 0) goes on that much past an inside corner.
+ */
+function aheadDistance(w: AheadWall, offset: number, runOut: number): number {
+  const along = Math.max(0, w.along - (w.runOut === true ? runOut : 0) - Math.max(0, -offset))
+  return Math.hypot(along, Math.max(0, w.from + offset, -offset - w.to))
 }
 
 // ── a contoured bevel ────────────────────────────────────────────────────────────────────────
@@ -190,7 +259,8 @@ export function contourHit(op: RecessedBevel, tool: Cone): WallHit | undefined {
     { offset: tip - (op.width - z * t), depth: z },
     { offset: tip, depth: op.width / t },
   ]
-  return wallHit(wallsOf(op.recess), stands, cone) ?? mitreHit(op, cone)
+  const runOut = runOutOf(tool.diameter, op.width)
+  return wallHit(wallsOf(op.recess), stands, cone, runOut) ?? mitreHit(op, cone)
 }
 
 /**
@@ -202,7 +272,7 @@ export function coneRise(op: RecessedBevel): number | undefined {
   if (op.recess === undefined) return Infinity
   const t = tanHalf(op.angle)
   let rise = Infinity
-  for (const { y, clearance, side } of wallsOf(op.recess).flatMap(wallPoints)) {
+  for (const { y, clearance, side } of wallsOf(op.recess).filter(isBeside).flatMap(wallPoints)) {
     // a wall across the air is not the cone's on the chamfer: the ring's place decides there
     if (side < 0 || op.width + y * t <= clearance + TOL) continue
     // the cone is as wide as the wall is far `free` above the face, below the point
@@ -226,8 +296,8 @@ export function recessShift(op: RecessedBevel, tool: Cone): number | undefined {
   if (bevelLevels(op, tool) !== 1) return levelDepths(op, tool) === undefined ? undefined : 0
   const rise = coneRise(op)
   // a corner lift ends at the mitre's end: its cone cannot be moved
-  if (rise === undefined || r.mitre !== undefined || r.more?.some((w) => w.across) || r.across)
-    return undefined
+  if (rise === undefined || r.mitre !== undefined) return undefined
+  if (wallsOf(r).some((w) => w.across === true || !isBeside(w))) return undefined
   const shift = edgeSpan(tool) - op.width - rise * tanHalf(op.angle)
   if ((tool.tipDiameter ?? 0) / 2 + shift > (r.room ?? 0) - LEAST_RING) return undefined
   const depth = op.width / tanHalf(op.angle) + recessDrop(op, shift)
@@ -281,14 +351,15 @@ export function levelDepths(op: RecessedBevel, tool: Cone): BevelLevel[] | undef
     { offset: tip - out, depth },
     { offset: tip, depth },
   ])
-  return (wallHit(wallsOf(op.recess), stands, cone) ?? mitreHit(op, cone)) === undefined
+  const runOut = runOutOf(tool.diameter, op.width)
+  return (wallHit(wallsOf(op.recess), stands, cone, runOut) ?? mitreHit(op, cone)) === undefined
     ? levels
     : undefined
 }
 
 /** The wall the end of a corner lift would go into, the tip at the face on the mitre. */
 const mitreHit = (op: RecessedBevel, cone: HalfWidth): WallHit | undefined =>
-  wallHit(op.recess?.mitre ?? [], [{ offset: 0, depth: 0 }], cone)
+  wallHit(op.recess?.mitre ?? [], [{ offset: 0, depth: 0 }], cone, 0)
 
 /** How much deeper the tip goes for a ring moved by `shift` (mm). */
 export const recessDrop = (op: { readonly angle: number }, shift: number): number =>
@@ -327,6 +398,7 @@ export const plungeHit = (
       },
     ],
     coneHalfWidth(tool, c.angle),
+    0,
   )
 
 // ── a fillet (EB6) ───────────────────────────────────────────────────────────────────────────
@@ -368,9 +440,19 @@ export function filletHit(
 ): WallHit | undefined {
   const R = tool.diameter / 2
   const tip = (tool.tipDiameter ?? 0) / 2
+  const runOut = runOutOf(tool.diameter, radius)
   return tool.ball
-    ? wallHit(wallsOf(recess), filletBallStands(radius, R, scallop), (h) =>
-        h >= R ? R : Math.sqrt(Math.max(0, R * R - (R - h) ** 2)),
+    ? wallHit(
+        wallsOf(recess),
+        filletBallStands(radius, R, scallop),
+        (h) => (h >= R ? R : Math.sqrt(Math.max(0, R * R - (R - h) ** 2))),
+        runOut,
       )
-    : wallHit(wallsOf(recess), [{ offset: tip, depth: radius }], () => R)
+    : // under the shoulder the concave round, from the pilot out
+      wallHit(
+        wallsOf(recess),
+        [{ offset: tip, depth: radius }],
+        (h) => (h >= radius ? R : tip + radius - Math.sqrt(Math.max(0, radius ** 2 - h * h))),
+        runOut,
+      )
 }

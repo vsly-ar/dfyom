@@ -10,13 +10,14 @@
  * docs/modes/plan-v0.2.md#material-left-for-later-cuts-df61,
  * docs/modes/design-llm-first.md#rule-as-built-d4-slice-lf3
  */
-import { toGeometryInput } from '../design/geometry-input'
-import type { Operation } from '../design/operation'
+import { chamferRecess, toGeometryInput } from '../design/geometry-input'
+import { chamferEdgeKind, type Operation } from '../design/operation'
 import { SurfaceTable } from '../design/surfaces'
+import type { ChamferRecess } from '../geometry/chamfer-recess'
 import type { Region2dPort } from '../geometry/2d/port'
 import { keepable, keepUnlessTrapped, trapCount } from '../geometry/2d/traps'
 import type { Direction } from '../geometry/face'
-import { isWallChamfer, type OperationGeometry } from '../geometry/model'
+import { isWallChamfer, type OperationGeometry, type PartGeometryInput } from '../geometry/model'
 import { truthStackSource, type TruthBefore } from '../stock/region-stack'
 import { faceWaste, type FaceWaste } from '../geometry/waste'
 import { materialBands, throughDepths, type MaterialCover } from '../geometry/through-depth'
@@ -121,13 +122,7 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
         through: visible(throughDepths(ops, input.stock, port, earlier(setupOf), asCut)),
         // openings count from the next setup on (the slug may still sit in its slot in its own)
         bands,
-        recesses: new Map(
-          input.operations.flatMap((o) =>
-            o.kind === 'chamfer' && !isWallChamfer(o) && o.recess !== undefined
-              ? [[o.id, o.recess] as const]
-              : [],
-          ),
-        ),
+        recesses: recessesOf(plan, input, earlier(indexOf)),
         waste: (d) =>
           wastes.has(d)
             ? wastes.get(d)
@@ -142,6 +137,45 @@ function derived(plan: LoadedPlan, port: Region2dPort | undefined, truth?: Truth
     if (truth === undefined && keepable(port, before)) byPort.set(port, out)
   }
   return out
+}
+
+/**
+ * The walls around every chamfer: what the operations before it in the design left, of them only
+ * those the plan machines `before` it; a groove as wide as the plan's tool on its Line.
+ */
+function recessesOf(
+  plan: LoadedPlan,
+  input: PartGeometryInput,
+  before: (a: { readonly id: string }, b: { readonly id: string }) => boolean,
+): ChamferRecesses {
+  const ops = plan.part.operations
+  const out = new Map<string, ChamferRecess>()
+  input.operations.forEach((g, i) => {
+    const op = ops.find((o) => o.id === g.id)
+    if (g.kind !== 'chamfer' || op === undefined) return
+    const slot = isWallChamfer(g) ? wallSlot(plan, op) : undefined
+    const placed =
+      isWallChamfer(g) && slot !== undefined
+        ? { ...g, wall: { ...g.wall, halfWidth: slot / 2 } }
+        : g
+    const recess = chamferRecess(placed, op, ops, input.operations.slice(0, i), input.stock, (id) =>
+      before({ id }, g),
+    )
+    if (recess !== undefined) out.set(g.id, recess)
+  })
+  return out
+}
+
+/** The width of the groove a one-sided chamfer bevels: its Line's tool Ø in this plan (mm). */
+export function wallSlot(plan: LoadedPlan, op: Operation | undefined): number | undefined {
+  if (op?.kind !== 'chamfer') return undefined
+  const edge = plan.part.operations.find((o) => o.id === op.edgeOf)
+  // a Line's groove is as wide as its tool (a profile `on`'s is its slot width)
+  if (edge?.kind !== 'line' || chamferEdgeKind(edge) !== 'wall') return undefined
+  const cut = plan.setups
+    .flatMap((s) => s.operations)
+    .find((p) => p.designOperationIds.includes(edge.id))
+  return cut?.tool === undefined ? undefined : plan.tools.get(cut.tool)?.diameter.canonical
 }
 
 /** A truth for the region stack (SM-7) and who hears of the claims it refutes. */
@@ -175,9 +209,10 @@ export function planThroughDepths(
 }
 
 /**
- * DF679: the walls around the part's chamfers, as their geometry has them (`chamferWalls`), so the
- * plan's depths and checks and the generators read the same. A part with named or general shapes
- * needs the 2D port.
+ * DF679: the walls around the part's chamfers (`chamferWalls`) in the plan's own order (DF709): a
+ * cut has taken a wall only when it is machined before the chamfer. The plan's depths, its checks and
+ * the generators (`PlanOperationInput.recesses`) read them from here. A part with named or general
+ * shapes needs the 2D port.
  */
 export function planRecesses(plan: LoadedPlan, port?: Region2dPort): ChamferRecesses {
   return derived(plan, port).recesses

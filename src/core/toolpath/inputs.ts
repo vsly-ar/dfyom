@@ -267,6 +267,11 @@ function targetGeometry(
       const { throughDepth: __, ...rest } = local
       const t = input.throughDepths?.get(op.id)
       ops.push(t === undefined ? rest : { ...rest, throughDepth: t })
+    } else if (local.kind === 'chamfer' && input.recesses !== undefined) {
+      // DF709: the walls the plan's order leaves, as its depths and checks read them
+      const { recess: __, ...rest } = local
+      const recess = input.recesses.get(op.id)
+      ops.push(recess === undefined ? rest : { ...rest, recess })
     } else ops.push(local)
   }
   return Ok(ops)

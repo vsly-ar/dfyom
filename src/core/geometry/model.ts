@@ -596,6 +596,8 @@ interface WallChamferFields {
   readonly wall: ChamferWall
   readonly width: number
   readonly angle: number
+  /** DF709: the walls around the groove, as any chamfer's. */
+  readonly recess?: ChamferRecess
   readonly edge?: never
   readonly stepdown?: never
 }
