@@ -128,18 +128,30 @@ async function start(t: T, args: object, stopIn?: string, nth = -1): Promise<App
     )
   }
   const waits = () => ['toolChange', 'programPause'].includes(t.status().job?.phase ?? '')
+  // stopped from the status itself: polled, a busy machine ran the operation out before the stop
+  let stop: ReturnType<T['run']> | undefined
+  const stopInside = () => {
+    if (stop === undefined && inside()) stop = t.run('job.abort', { jobId }, ui)
+  }
+  const off = t.client.onStatus(stopInside)
+  stopInside()
   for (;;) {
-    expect(await waitFor(() => ended || waits() || inside())).toBe(true)
-    if (ended) break
-    if (inside()) {
-      expectOk(await t.run('job.abort', { jobId }, ui))
+    expect(await waitFor(() => ended || waits() || stop !== undefined)).toBe(true)
+    if (stop !== undefined) {
+      expectOk(await stop)
       await result
       expect(await waitFor(() => t.status().state === 'Idle')).toBe(true)
+      break
+    }
+    // it ran to its end: never inside the operation it was to stop in
+    if (ended) {
+      expect(stopIn).toBeUndefined()
       break
     }
     expectOk(await t.run('run.job.continue', {}, ui))
     await waitFor(() => ended || !waits())
   }
+  off()
   expect(await waitFor(() => t.status().job === undefined)).toBe(true)
   return result
 }
