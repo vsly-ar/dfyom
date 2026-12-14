@@ -5,7 +5,13 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect } from 'vitest'
-import { agentSession, type Call, programEnd, type RunJobStatus } from './exit-criteria.fixture'
+import {
+  agentSession,
+  type Call,
+  FIRST_TOOL_WAIT_LINES,
+  programEnd,
+  type RunJobStatus,
+} from './exit-criteria.fixture'
 import { withoutAppVersion } from '../../core/post/plan-export'
 
 /**
@@ -368,6 +374,8 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
   // setup change (the operator's jog + zero; here `values` at the current position)
   await ok('run.connection.open', { target: 'virtual', planId, timeScale: 'max', prepare: true })
   const programs: string[] = []
+  /** The setups whose run waited at its first tool. */
+  const waited: number[] = []
   let setupId: string | undefined = plan.setups[0]!.id
   for (const [i, setup] of plan.setups.entries()) {
     expect(setupId).toBe(setup.id)
@@ -387,6 +395,16 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
     expect(gcode.trimEnd().endsWith('M30')).toBe(true)
     programs.push(gcode)
 
+    // DF712: another tool than the setup's first is in: the run waits at it, which the file does not
+    const { waitsForTool } = (
+      await ok<{ waitsForTool?: { n: number } }>('run.job.check', {
+        planId,
+        setupId,
+        ...(i === 0 ? {} : { piece: 'same' }),
+      })
+    ).value
+    const extra = waitsForTool === undefined ? 0 : 1
+    if (extra === 1) waited.push(i)
     const run = await ok<{ jobId: string }>('run.job.start', {
       planId,
       setupId,
@@ -409,13 +427,15 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
     expect(ended.ok, JSON.stringify(ended)).toBe(true)
     expect(ended.value).toMatchObject({
       setupId,
-      lines: exported.lines,
-      toolChanges: exported.stats.toolChanges,
+      lines: exported.lines + extra * FIRST_TOOL_WAIT_LINES,
+      toolChanges: exported.stats.toolChanges + extra,
       warnings: [],
     })
     const markers = [...gcode.matchAll(/^\(DFYOM TOOL CHANGE (\d+): [^)]*\)\nM0( ;[^\n]*)?$/gm)]
     expect(waits.filter((w) => w.startsWith('toolChange'))).toEqual(
-      markers.map((mk) => `toolChange ${mk[1]}`),
+      [...(waitsForTool === undefined ? [] : [waitsForTool.n]), ...markers.map((mk) => mk[1])].map(
+        (n) => `toolChange ${n}`,
+      ),
     )
     // the run names the setup after it: the agent chains the setups by `next`
     const next = plan.setups[i + 1]
@@ -437,6 +457,7 @@ export async function exitCriteriaV02Flow(call: Call, dir: string): Promise<Flow
     after.wpos.forEach((v, k) => expect(v).toBeCloseTo(end[k]!, 3))
   }
   expect(setupId).toBeUndefined()
+  expect(waited).toEqual([1, 2])
   // each setup's program holds only its own operations
   expect(
     programs.map((g) =>

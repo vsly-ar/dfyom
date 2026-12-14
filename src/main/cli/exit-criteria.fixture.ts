@@ -392,3 +392,6 @@ interface RunSummary {
 interface ProjectList {
   projects: { key: string; dirty: boolean }[]
 }
+
+/** The lines a run's wait at its first tool adds to the exported program (hardening DF712). */
+export const FIRST_TOOL_WAIT_LINES = 6

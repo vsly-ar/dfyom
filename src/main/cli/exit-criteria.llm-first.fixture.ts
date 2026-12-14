@@ -22,7 +22,12 @@ import {
 import { gcodeClearance, type OracleBox } from '../../core/plan/workholding/gcode-oracle.testing'
 import { withoutAppVersion } from '../../core/post/plan-export'
 import { parseGcode } from '../../core/toolpath/testing/gcode'
-import { agentSession, type Call, type CallResult } from './exit-criteria.fixture'
+import {
+  agentSession,
+  type Call,
+  type CallResult,
+  FIRST_TOOL_WAIT_LINES,
+} from './exit-criteria.fixture'
 import { ENCLOSURE_STL } from './exit-criteria.v02.fixture'
 
 /**
@@ -608,11 +613,18 @@ export async function exitCriteriaLlmFirstFlow(
     const next: { name: string; args: object } | undefined = w.waiting?.next
     start = next && { name: next.name, args: { ...next.args, piece: 'same' } }
   }
+  // DF712: the first setup leaves another tool in than the second begins with: its run waits at it
+  const waits = [0, 1]
   expect(runs.map((r) => [r.setupId, r.lines, r.toolChanges, r.warnings])).toEqual(
-    plan.setups.map((s, i) => [s.id, exports[i]!.lines, exports[i]!.stats.toolChanges, []]),
+    plan.setups.map((s, i) => [
+      s.id,
+      exports[i]!.lines + waits[i]! * FIRST_TOOL_WAIT_LINES,
+      exports[i]!.stats.toolChanges + waits[i]!,
+      [],
+    ]),
   )
   expect(continued.filter((a) => 'toolChange' in (a as object))).toHaveLength(
-    exports.reduce((n, e) => n + e.stats.toolChanges, 0),
+    exports.reduce((n, e, i) => n + e.stats.toolChanges + waits[i]!, 0),
   )
   await ok('run.connection.close')
 
