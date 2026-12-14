@@ -9,7 +9,7 @@ import { flipAxis, setupMap, type FlipAxis } from './aids'
 import { setupAlignment } from './alignment'
 import { loadPlan } from './plan'
 import type { PlanDTO, SetupDTO } from './plan.dto'
-import { planSetup, type PlanSetup } from './plan.fixture'
+import { planSetup, roomForHoles, type PlanSetup } from './plan.fixture'
 
 const STOCK = { length: 100, width: 60, thickness: 20 }
 type Dir = '+x' | '-x' | '+y' | '-y' | '+z' | '-z'
@@ -91,6 +91,7 @@ const vbit = () => ({
 /** The test part plus a bottom facing, Top first (so the Bottom flips it). */
 async function topThenBottom(): Promise<{ s: PlanSetup; planId: string }> {
   const s = await planSetup()
+  await roomForHoles(s)
   await s.run('library.tool.add', { values: libraryInput(vbit()) })
   await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
   const planId = await s.create({ machineLibraryItemId: s.machineId })
@@ -133,8 +134,8 @@ describe('registration holes on the flip axis (S25)', () => {
       (id) =>
         named(p, 'Top').operations.find((o) => o.id === id)!.aid as { center: [number, number] },
     )
-    // the axis is Y 30 (Bottom flips about X); one hole near each end, centred in the 8 mm of
-    // waste before the profile (Ø/2 + 3 mm in would touch the part)
+    // the axis is Y 30 (Bottom flips about X); one hole near each end, centred in the waste
+    // between the stock edge and the profile's slot, 1 mm off the slot (DF812)
     expect(centres.map((c) => c.center)).toEqual([
       [4.25, 30],
       [95.75, 30],

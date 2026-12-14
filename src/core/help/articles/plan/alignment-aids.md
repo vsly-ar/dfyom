@@ -27,7 +27,11 @@ Typical: cross 2 mm; line 6 mm, ending at the stock's edge.
 
 ## Registration holes
 
-A [[registration-hole]] goes through the stock and into the spoilboard, so dowels can locate the stock again after a flip. **Add registration holes** places two in the waste: on the flip axis, one near each end, when the next setup flips the stock; otherwise near opposite corners. They are cut right after facing, before the part is cut free, and need a [[spoilboard]] in the setup's workholding.
+A [[registration-hole]] goes through the stock and into the spoilboard, so dowels can locate the stock again after a flip. **Add registration holes** places two in the waste: on the flip axis, one near each end, when the next setup flips the stock; otherwise near opposite corners. Both stay 1 mm clear of every cut of the plan, the outline's slot included; with no such place nothing is added: use larger stock or smaller holes.
+
+A dowel in a cut breaks the tool. Place a hole by hand and DFYOM checks it: a cut into a standing dowel is an error, and the setup does not run. A dowel under a facing must stay below it; the finding gives its highest top.
+
+They are cut right after facing, before the part is cut free, and need a [[spoilboard]] in the setup's workholding.
 
 Typical: Ø 6.2 mm for a 6 mm dowel (dowel + 0.2 mm), 10 mm into the spoilboard (at most 15 mm).
 

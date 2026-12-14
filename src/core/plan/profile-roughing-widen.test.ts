@@ -26,15 +26,16 @@ import { Heightmap } from '../toolpath/testing/oracles'
 import { WIDEN_SHARE } from '../toolpath/widen-slot'
 import type { PlanWarning } from './checks'
 import { planOperationInputs } from './inputs'
+import { cutterGaps } from './pin-holes.testing'
 import { loadPlan } from './plan'
-import { addRoughPass, flat6, opsOf, planSetup } from './plan.fixture'
+import { addRoughPass, flat6, planSetup } from './plan.fixture'
 
 const region2d = nodeRegion2d()
 const ui = uiSource()
 const SIZE = { length: 120, width: 90 }
 
 /** The lid outline in the middle of the 120 × 90 walnut, roughed by a Ø 6; adaptive or offset. */
-async function lid(adaptive: boolean, items?: object[]) {
+async function lid(adaptive: boolean, items?: object[], pin?: 'aligned' | 'unused') {
   const svc = {
     region2d,
     toolpaths: createToolpathCache(),
@@ -81,9 +82,28 @@ async function lid(adaptive: boolean, items?: object[]) {
     operationId: 'profile1',
     tool: { kind: 'specific', toolLibraryItemId: flat3 },
   })
+  // a Bottom setup before the Top, which drills the dowel's hole
+  if (pin !== undefined)
+    await s.run('design.facing.add', { partId: s.partId, on: 'stock.bottom', depth: '0.5' })
   await s.run('project.apply', {})
   const planId = await s.create({ machineLibraryItemId: s.machineId })
-  const owner = opsOf(s.plan(planId))[0]!.id
+  const owner = s.plan(planId).setups.at(-1)!.operations[0]!.id
+  if (pin !== undefined) {
+    const [bottom, top] = s.plan(planId).setups
+    const r = (await s.run('plan.aid.set', {
+      planId,
+      setupId: bottom!.id,
+      ...(pin === 'aligned' ? { forSetupId: top!.id } : {}),
+      aid: { kind: 'registrationHole', center: ['60', '14'], diameter: '6' },
+    })) as { planOperationIds: string[] }
+    await s.run('plan.operation.update', {
+      planId,
+      planOperationId: r.planOperationIds[0]!,
+      passes: [
+        { feeds: { overrides: { spindleSpeed: '3000', feedRate: '150', plungeRate: '150' } } },
+      ],
+    })
+  }
   const rough = await addRoughPass(s, planId, [owner], true)
   if (adaptive)
     await s.run('plan.operation.update', {
@@ -110,7 +130,7 @@ async function lid(adaptive: boolean, items?: object[]) {
   const requests = inputs.map((i) => expectOk(toGeneratorInputs(i, region2d)) as SingleRequest)
   const warnings = (s.query('plan.warning.list', { planId }) as { warnings: PlanWarning[] })
     .warnings
-  return { ops, paths, inputs, requests, warnings }
+  return { s, planId, ops, paths, inputs, requests, warnings }
 }
 
 /** The part (the plus) as a region, in the stock's frame. */
@@ -191,5 +211,25 @@ describe('AC7b: a widened adaptive roughing slot in the plan', () => {
     expect(
       wide.warnings.filter((w) => w.code === 'plan.workholding.collision' && w.rule === 'cut'),
     ).toEqual([])
+  }, 240_000)
+
+  it('keeps out of a dowel standing in a hole an earlier setup drilled (DF812)', async () => {
+    const roughing = (l: Awaited<ReturnType<typeof lid>>) =>
+      l.requests.findIndex((r) => r.widen !== undefined)
+    const free = await lid(true, undefined, 'unused')
+    expect(free.requests[roughing(free)]!.widen).toEqual({ kept: [] })
+    const wide = await lid(true, undefined, 'aligned')
+    const k = roughing(wide)
+    expect(wide.inputs[k]!.widenAids).toHaveLength(1)
+    expect(wide.requests[k]!.widen?.kept.map((x) => x.kind)).toEqual(['aid'])
+    // the real roughing: into the hole without the dowel, clear of it with one
+    const gap = (l: Awaited<ReturnType<typeof lid>>) =>
+      Math.min(
+        ...cutterGaps(l.s, l.planId, region2d)
+          .filter((g) => g.kind === 'profile')
+          .map((g) => g.gap),
+      )
+    expect(gap(free)).toBeLessThan(3)
+    expect(gap(wide)).toBeGreaterThanOrEqual(3 - 1e-2)
   }, 240_000)
 })

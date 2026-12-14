@@ -218,7 +218,11 @@ export function OperationInspector({
             aid={op.aid}
             units={units}
             readOnly={readOnly}
-            findings={findings}
+            findings={[
+              ...findings,
+              // DF812: a cut into this hole's dowel stands at the cutting operation
+              ...planFindings.filter((f) => f.rule === 'pinInCut' && f.params['aidId'] === op.id),
+            ]}
             onSet={(aid) => void send('plan.aid.set', aid === undefined ? {} : { aid })}
           />
         )}

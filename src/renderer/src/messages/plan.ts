@@ -2343,6 +2343,17 @@ export function findingText(
     case 'plan.aid': {
       // DF78 S17: the depth into the table in project units; the other rules carry no length
       const depth = p['depth']
+      // DF812: the gap and the dowel's height in project units
+      const mm = (k: string) => (typeof p[k] === 'number' ? lengthText(p[k], units) : undefined)
+      if (w.rule === 'pinHeight')
+        return `${str('setup')} faces over it: dowel at most ${mm('height')} above the table.`
+      if (w.rule === 'holeInCut') {
+        const cut = `the cut of ${str('operation')} (${str('setup')})`
+        if (mm('gap') !== undefined) return `${mm('gap')} from ${cut}: keep ${mm('clearance')}.`
+        return mm('height') === undefined
+          ? `In ${cut}.`
+          : `In ${cut}: dowel at most ${mm('height')} above the table.`
+      }
       if (w.rule !== 'noBase' || typeof depth !== 'number') return sentence(message)
       return `Add a spoilboard to ${String(p['setup'])}: ${String(p['aid'])} goes ${lengthText(depth, units)} into the table.`
     }
@@ -2438,6 +2449,19 @@ export function findingText(
       const [d, own] = [p['diameter'], p['operationDiameter']]
       if (typeof d !== 'number' || typeof own !== 'number') return sentence(message)
       return `The roughing tool (Ø ${lengthText(d, units)}) is not larger than the operation's (Ø ${lengthText(own, units)}): it only adds a tool change. Choose a larger roughing tool, or remove the pass.`
+    }
+    // DF811
+    case 'plan.tabsMerge': {
+      const op = str('operation')
+      const [count, merged, d] = [p['count'], p['merged'], p['toolDiameter']]
+      if (
+        op === undefined ||
+        typeof count !== 'number' ||
+        typeof merged !== 'number' ||
+        typeof d !== 'number'
+      )
+        return sentence(message)
+      return `${merged} of ${count} gaps between tabs of ${names.design(op)} are too narrow for the ${lengthText(d, units)} tool: not cut free there. Use fewer or narrower tabs.`
     }
     case 'plan.restMaterial': {
       const op = str('operation')
@@ -2627,6 +2651,7 @@ export const FINDING_TITLES: Readonly<
     },
   },
   'plan.restMaterial': { default: 'Material left uncut' },
+  'plan.tabsMerge': { default: 'Tabs merge' },
   'plan.roughingWallThin': { default: 'Wall margin below the allowance' },
   'plan.roughingNoTool': { default: 'No roughing tool fits' },
   'plan.roughingNoGain': { default: 'Roughing tool not larger' },
@@ -2685,6 +2710,9 @@ export const FINDING_TITLES: Readonly<
       noBase: 'No spoilboard',
       offAxis: 'Off the flip axis',
       onlyAids: 'Only aids left',
+      pinInCut: 'Cuts into a dowel',
+      holeInCut: 'Hole near a cut',
+      pinHeight: 'Dowel height limit',
     },
   },
   'plan.laser': {

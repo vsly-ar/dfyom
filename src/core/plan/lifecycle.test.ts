@@ -23,6 +23,7 @@ import {
   flat6,
   opsOf,
   planSetup,
+  roomForHoles,
   stale,
   type PlanSetup,
 } from './plan.fixture'
@@ -346,6 +347,7 @@ describe('toolpath input hash', () => {
 describe('undo law of every plan command', () => {
   it('holds for each command, including the hook path', async () => {
     const s = await planSetup()
+    await roomForHoles(s)
     const { planId } = (await expectUndoRedo(s, 'plan.create', { partId: s.partId })) as {
       planId: string
     }

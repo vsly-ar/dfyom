@@ -124,6 +124,8 @@ export const AID = {
   linePast: 2,
   /** The hole helper's wall between the stock edge and the hole (DF83: its `inset`). */
   holeInset: 3,
+  /** DF812: material kept between a registration hole and any cut (mm). */
+  holeCutClearance: 1,
   /** A helper inset above this (mm) is a typo (DF83). */
   insetMax: 50,
   /** A 6 mm dowel + 0.2 mm (the dowel sizes and fit: design/dowel.ts). */

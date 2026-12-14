@@ -24,6 +24,7 @@ import {
   type PlaceOptions,
 } from './aids'
 import { alignmentFindings } from './alignment'
+import { clearOfCuts, pinHoleFindings } from './pin-holes'
 import { loaded, nextPointIds } from './alignment-commands'
 import {
   AID,
@@ -517,7 +518,21 @@ export const planAidSet = defineCommand({
             where,
             issues: [{ path: ['holesAt'], rule: 'noFlipAxis', message: "use 'corners'" }],
           })
-        for (const c of suggestHoles(plan, setupDto, d.unwrap(), port, flip?.axis, options)) {
+        const spots = suggestHoles(plan, setupDto, d.unwrap(), port, flip?.axis, {
+          ...options,
+          clearOfCuts: clearOfCuts(plan, setupDto, port),
+        })
+        // DF812: no hole rather than one in a cut
+        if (spots === undefined)
+          return fail(
+            'plan.aid',
+            `no place ${flip === undefined ? 'near the corners' : 'on the flip axis'} keeps two registration holes clear of the part and the cuts: use larger stock or smaller holes, or place them by hand`,
+            {
+              where,
+              issues: [{ path: ['place'], rule: 'noClearSpot', message: 'no clear place' }],
+            },
+          )
+        for (const c of spots) {
           const a = applyAidArg(
             undefined,
             {
@@ -607,6 +622,7 @@ export const planAidSet = defineCommand({
         .filter((o) => touched.includes(o.id))
         .flatMap((o) => evaluateOperation(a, o, undefined, undefined, port).findings)
         .filter((f) => f.code === 'plan.aid' || f.severity === 'error'),
+      ...pinHoleFindings(a, port).filter((f) => touched.includes(String(f.params['aidId']))),
       ...laserFindings(a, port).filter((f) => touched.includes(f.planOperationId ?? '')),
       ...alignmentFindings(a, port).filter(
         (f) =>

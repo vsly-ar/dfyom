@@ -332,6 +332,8 @@ Decided D40 (2026-11-22): the lid's board is 255 × 200, so along X the outline 
 | `dfm.tabsRelocated` | `tabs.count`: some tabs moved off sides where the slot leaves no stock beyond the cut; `params`: `moved`, `count`, `positions` (resolved centres, mm along the loop)                                                                    | info     |
 | `dfm.tabsNoHold`    | Tabs that hold nothing: `tabs.count` with fewer holding positions than tabs (`params.held`, `count`; suggestion: at most `held`), or entered `tabs.positions` over a free side (`params.indices`); not when `dfm.slotLeavesStock` fires | warning  |
 
+Moved tabs may end up closer together; tabs that then merge on the tool path are `dfm.tabsMerge` ([design.md](design.md#tabs-that-merge-df811)).
+
 Why (best practice): Fusion 360 and VCarve space automatic tabs by count or distance and leave relocation to the user (dragging tabs); neither checks the stock. DFYOM knows the stock rectangle, so it can do that step for the automatic case, the way a machinist would: keep the even spacing, slide only the tabs that would hold nothing to the nearest side that still has stock, and never touch tabs the user placed by hand – those get a warning instead.
 
 ## Implementation (X2)

@@ -11,7 +11,7 @@
  */
 import type { Draft } from 'immer'
 import { z } from 'zod'
-import { type Issue, issueSummary } from '../../shared/errors/app-error'
+import { type AppError, type Issue, issueSummary } from '../../shared/errors/app-error'
 import {
   collect,
   Err,
@@ -113,7 +113,9 @@ import { dropUnusedToolSnapshot, ToolArg, toolFromArg, type ToolArgs } from './t
 import { designToolToDTO, type DesignTool } from './tool'
 import { defaultSlotWidth, lengthSourceUp, lineCutter, resolveDesignTool } from './tool-choice'
 import { cutEdgeLoops, toGeometryInput } from './geometry-input'
-import { parameterChecks } from '../geometry/dfm'
+import { parameterChecks, tabWidths } from '../geometry/dfm'
+import { localStock } from '../geometry/face'
+import { FEWEST_TABS, fittingTabs, slotCovers } from '../geometry/tab-gaps'
 import { PLANE_ID_PATTERN } from '../geometry/plane'
 import { Tool } from '../library/tool'
 import { reanchor, shapeCentre, type Extents } from './anchor'
@@ -1558,6 +1560,85 @@ function framelessProfile(
   ).some((w) => w.code === 'dfm.slotLeavesStock')
 }
 
+/** Which tab values the caller of `design.profile.add` gave. */
+function givenTabs(args: unknown): { readonly count: boolean; readonly width: boolean } {
+  const tabs = (args as { tabs?: { count?: unknown; width?: unknown; positions?: unknown } }).tabs
+  const placed = tabs?.positions !== undefined && tabs.positions !== null
+  return {
+    count: placed || tabs?.count !== undefined,
+    width: placed || tabs?.width !== undefined,
+  }
+}
+
+const tabUnits = (units: UnitSystem) => (units === 'inch' ? 'inch' : 'metric')
+
+/** Is the only fault of an edit that the tabs do not fit on the perimeter? */
+const onlyTabsFit = (e: AppError): boolean =>
+  (e.issues?.length ?? 0) > 0 && e.issues!.every((i) => i.rule === 'tabsFit')
+
+type Tabs = Extract<Operation, { kind: 'profile' }>['tabs']
+
+/** `tabs` with another count and width (mm, as written in the project's units). */
+function sizedTabs(
+  tabs: Tabs,
+  size: { readonly count: number; readonly width: number },
+  units: UnitSystem,
+): Tabs {
+  const width =
+    units === 'inch' ? `${Math.round((size.width / 25.4) * 32)}/32"` : `${size.width} mm`
+  const q = (source: string, kind: 'scalar' | 'length', same: Quantity) =>
+    Quantity.parse(source, fieldContext(kind, units)).unwrapOr(same)
+  return {
+    ...tabs,
+    ...(size.count === tabs.count.canonical
+      ? {}
+      : { count: q(String(size.count), 'scalar', tabs.count) }),
+    ...(size.width === tabs.width.canonical ? {} : { width: q(width, 'length', tabs.width) }),
+  }
+}
+
+/**
+ * DF811: the tabs of a new profile whose `wanted` ones (the defaults) would merge on the tool
+ * path: fewer, then narrower, for the widest tool its slot takes (the plan may cut with any up to
+ * that). `given`: what the caller set, which stays. Undefined: keep what the profile has.
+ * Doc: docs/modes/design.md#tabs-that-merge-df811
+ */
+function defaultTabs(
+  loaded: LoadedPart,
+  ops: readonly Operation[],
+  id: string,
+  region2d: Region2dPort | undefined,
+  wanted: Tabs,
+  given: { readonly count: boolean; readonly width: boolean },
+): Tabs | undefined {
+  if ((given.count && given.width) || wanted.count.canonical === 0) return undefined
+  const shapes = shapesOf(ops, loaded.dto)
+  if (shapes.isErr()) return undefined
+  const part = {
+    ...loaded.part,
+    operations: ops,
+    ...(shapes.unwrap().size === 0 ? {} : { shapes: shapes.unwrap() }),
+  }
+  const input = toGeometryInput(part, loaded.stock, region2d)
+  if (input.isErr()) return undefined
+  const { operations, stock } = input.unwrap()
+  const g = operations.find((o) => o.id === id)
+  if (g?.kind !== 'profile' || g.plane !== undefined || slotCovers(g, region2d)) return undefined
+  const fits = fittingTabs(
+    {
+      ...g,
+      tabs: { ...g.tabs, count: wanted.count.canonical, width: wanted.width.canonical },
+    },
+    localStock(g.direction ?? '+z', stock),
+    g.slotWidth / 2,
+    tabWidths(tabUnits(loaded.units)),
+    given,
+  )
+  if (fits === undefined) return undefined
+  const same = fits.count === g.tabs.count && fits.width === g.tabs.width
+  return same ? undefined : sizedTabs(wanted, fits, loaded.units)
+}
+
 /** The add tools' `tool` arg in tools/list (llm-api.md#schemas, listed sketches). */
 const TOOL_LISTED = listedAs('object', 'design.operation.tool.set tool')
 
@@ -1654,6 +1735,21 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
         owner: None as Option<FeatureOwner>,
       } as O
       let settled = settle([...ops, op], stock, id, false, where, env, ops)
+      // DF811: default tabs longer than the whole outline: placed with the smallest, sized below
+      if (settled.isErr() && op.kind === 'profile' && onlyTabsFit(settled.unwrapErr())) {
+        const given = givenTabs(args)
+        const { tabs } = op
+        const least = sizedTabs(
+          tabs,
+          {
+            count: given.count ? tabs.count.canonical : FEWEST_TABS,
+            width: given.width ? tabs.width.canonical : tabWidths(tabUnits(units)).at(-1)!,
+          },
+          units,
+        )
+        const again = settle([...ops, { ...op, tabs: least }], stock, id, false, where, env, ops)
+        if (again.isOk()) settled = again
+      }
       if (settled.isErr()) return settled
       // DF51: a profile's default slot is widened to the library's tool when none fits it
       if (spec.kind === 'profile' && (args as { slotWidth?: unknown }).slotWidth === undefined) {
@@ -1673,11 +1769,11 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
       }
       // DF545 (UX audit 3 H3): an outside profile added without tabs args on a stock whose margin
       // is narrower than the slot on every side gets no tabs (no frame is left to hold them)
-      if (
+      const frameless =
         spec.kind === 'profile' &&
         (args as { tabs?: unknown }).tabs === undefined &&
         framelessProfile(loaded.unwrap(), settled.unwrap(), id, ctx.services.region2d)
-      ) {
+      if (frameless) {
         const cur = settled.unwrap().find((o) => o.id === id) as Operation & { kind: 'profile' }
         const zero = Quantity.parse('0', fieldContext('scalar', units))
         if (zero.isOk()) {
@@ -1685,6 +1781,23 @@ function kindCommands<P extends z.ZodRawShape, O extends Operation>(
           const ops2 = settled.unwrap().map((o) => (o.id === id ? tabless : o))
           const again = settle(ops2, stock, id, false, where, env, ops)
           if (again.isOk()) settled = again
+        }
+      }
+      // DF811: on a small outline the default tabs would merge on the tool path
+      if (op.kind === 'profile' && !frameless) {
+        const tabs = defaultTabs(
+          loaded.unwrap(),
+          settled.unwrap(),
+          id,
+          ctx.services.region2d,
+          op.tabs,
+          givenTabs(args),
+        )
+        if (tabs !== undefined) {
+          const ops2 = settled.unwrap().map((o) => (o.id === id ? ({ ...o, tabs } as O) : o))
+          const again = settle(ops2, stock, id, false, where, env, ops)
+          if (again.isErr()) return again
+          settled = again
         }
       }
       const synced = settled.unwrap()

@@ -231,6 +231,8 @@ export interface TilingOptions {
   readonly islands?: false
   /** The overlap entered when `pitchLayout` grew `overlap` (BH6). */
   readonly asked?: number
+  /** Overlap holes: whether one of radius `r` at `p` keeps clear of every cut (DF812). */
+  readonly clearOfCuts?: (p: Vec2, r: number) => boolean
 }
 
 /** The plan machine's bed holes and their pitch along the tiled axis (BH6: the copies' bolts). */
@@ -367,7 +369,7 @@ export function tileSetup(
   let zero: Vec2 = moved?.at ?? (before === undefined ? [0, 0] : setupZero(plan, before, port))
   for (let k = 0; k + 1 < layout.count; k++) {
     const reach = acrossReach(sized, leader, tile, zero[1 - axisIndex(tile.axis)]!, port)
-    const spots = overlapSpots(sized, leader, tile, k, reach, port)
+    const spots = overlapSpots(sized, leader, tile, k, reach, port, o.clearOfCuts)
     zero = spots[0]
     const ops = spots.map((spot) => {
       counter++
@@ -481,6 +483,7 @@ function overlapSpots(
   k: number,
   reach: readonly [number, number] | undefined,
   port?: Region2dPort,
+  clearOfCuts?: (p: Vec2, r: number) => boolean,
 ): [[number, number], [number, number]] {
   const i = axisIndex(t.axis)
   const j = 1 - i
@@ -492,7 +495,9 @@ function overlapSpots(
   const spotAt = (c: number): [number, number] => (i === 0 ? [along, c] : [c, along])
   const inWaste = (c: number) => {
     const p = spotAt(c)
-    return !touchesPart({ a: p, b: p, r }, outline, size)
+    if (touchesPart({ a: p, b: p, r }, outline, size)) return false
+    // DF812: a slot is wider than the ring kept around a hole
+    return t.aids !== 'holes' || clearOfCuts?.(p, AID.holeDiameter / 2) !== false
   }
   // islands (TG #246): on the part where the next tile clears at least the mark's depth
   const islands = t.aids !== 'holes' && t.islands !== false

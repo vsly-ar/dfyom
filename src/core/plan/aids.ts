@@ -128,7 +128,7 @@ export const stockSizeOf = (plan: Pick<LoadedPlan, 'stock'>): StockSize => ({
 })
 
 /** The setup frame without the zero (front-left corner of the up face). */
-const cornerFrame = (setup: SetupDTO, stock: StockSize) =>
+export const cornerFrame = (setup: SetupDTO, stock: StockSize) =>
   setupFrame(setupDirection(setup), setupRotation(setup), stock)
 
 /** A setup-frame point (Z 0 = up face) in the part frame. */
@@ -775,6 +775,8 @@ export interface PlaceOptions {
    * between the stock edge and the hole (default `AID.holeInset`).
    */
   readonly inset?: number | undefined
+  /** Holes: whether one of radius `r` at `p` keeps clear of every cut (DF812, `pin-holes.ts`). */
+  readonly clearOfCuts?: ((p: Vec2, r: number) => boolean) | undefined
 }
 
 /**
@@ -819,10 +821,12 @@ export function suggestMarks(
  * assumed): on the axis, one from each end, in the waste between the stock edge and the part,
  * so the flipped stock drops onto the same dowels; each Ø/2 + 3 mm from the stock edge when the
  * waste allows, else centred in the waste run along the axis, never closer than 0.5 mm to the
- * stock edge (a hole that cannot clear the part keeps its first spot: `inPart`). Without a flip
- * (a turn), near diagonally opposite corners of the up face (front-left and back-right), inset
- * by Ø/2 + 3 mm and moved inward along the diagonal until they stay out of the part. DF83:
- * `options.inset` replaces the 3 mm wall.
+ * stock edge. Without a flip (a turn), near diagonally opposite corners of the up face (front-left
+ * and back-right), inset by Ø/2 + 3 mm and moved inward along the diagonal until they are clear,
+ * then with a smaller wall. DF83: `options.inset` replaces the 3 mm wall. Clear means out of the
+ * part (without an outline the stock is the part, which cannot be avoided) and of every cut
+ * (DF812, docs/modes/alignment.md#holes-clear-of-the-cuts-df812); undefined when a hole has no
+ * clear place.
  */
 export function suggestHoles(
   plan: LoadedPlan,
@@ -831,25 +835,38 @@ export function suggestHoles(
   port?: Region2dPort,
   axis?: Pick<FlipAxis, 'from' | 'to'>,
   options: PlaceOptions = {},
-): Vec2[] {
+): Vec2[] | undefined {
   const size = setupXY(setup, stockSizeOf(plan))
   const [L, W] = size
   const outline = partOutline(plan, setup, port)
   const r = diameter / 2
   const wallMm = options.inset ?? AID.holeInset
-  if (axis !== undefined) return axisHoles(axis, r, size, outline, wallMm)
-  const inset = r + wallMm
-  const place = (corner: Vec2, dir: Vec2): Vec2 => {
-    const first: Vec2 = [corner[0] + dir[0] * inset, corner[1] + dir[1] * inset]
+  const clear = (p: Vec2) =>
+    (outline === undefined || !touchesPart({ a: p, b: p, r }, outline, size)) &&
+    options.clearOfCuts?.(p, r) !== false
+  const cornerHole = (corner: Vec2, dir: Vec2): Vec2 | undefined => {
+    const at = (s: number): Vec2 => [corner[0] + dir[0] * s, corner[1] + dir[1] * s]
+    const inside = (p: Vec2) => p[0] >= r && p[0] <= L - r && p[1] >= r && p[1] <= W - r
     for (let k = 0; k < 20; k++) {
-      const p: Vec2 = [first[0] + dir[0] * k * 2, first[1] + dir[1] * k * 2]
-      if (p[0] < r || p[0] > L - r || p[1] < r || p[1] > W - r) break
-      if (!touchesPart({ a: p, b: p, r }, outline, size)) return p
+      const p = at(r + wallMm + k * 2)
+      if (!inside(p)) break
+      if (clear(p)) return p
     }
-    return first
+    for (let wall = wallMm - 0.5; wall >= MIN_HOLE_WALL - 1e-9; wall -= 0.5) {
+      const p = at(r + wall)
+      if (inside(p) && clear(p)) return p
+    }
+    return undefined
   }
-  return [place([0, 0], [1, 1]), place([L, W], [-1, -1])].map(round2)
+  const spots =
+    axis !== undefined
+      ? axisHoles(axis, r, size, clear, wallMm)
+      : [cornerHole([0, 0], [1, 1]), cornerHole([L, W], [-1, -1])]
+  return spots.every((p) => p !== undefined) ? spots.map(round2) : undefined
 }
+
+/** The thinnest wall the hole helper leaves to the stock's edge (mm). */
+const MIN_HOLE_WALL = 0.5
 
 /** Grid along the axis the hole helper tries (mm). */
 const AXIS_STEP = 0.25
@@ -859,17 +876,16 @@ function axisHoles(
   axis: Pick<FlipAxis, 'from' | 'to'>,
   r: number,
   size: [number, number],
-  outline: Vec2[][] | undefined,
+  isClear: (p: Vec2) => boolean,
   insetMm: number,
-): Vec2[] {
+): (Vec2 | undefined)[] {
   const [L, W] = size
   const wall = (p: Vec2) => Math.min(p[0], L - p[0], p[1], W - p[1])
-  const clear = (p: Vec2) =>
-    wall(p) >= r + 0.5 - 1e-9 && !touchesPart({ a: p, b: p, r }, outline, size)
+  const clear = (p: Vec2) => wall(p) >= r + MIN_HOLE_WALL - 1e-9 && isClear(p)
   const [a, b] = [axis.from, axis.to]
   const len = Math.hypot(b[0] - a[0], b[1] - a[1])
   const dir: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]
-  const fromEnd = (start: Vec2, d: Vec2): Vec2 => {
+  const fromEnd = (start: Vec2, d: Vec2): Vec2 | undefined => {
     const at = (s: number): Vec2 => [start[0] + d[0] * s, start[1] + d[1] * s]
     const max = len / 2
     // the first run of clear spots from the end (the waste before the part)
@@ -887,10 +903,10 @@ function axisHoles(
         if (wall(at(s)) >= r + insetMm - 1e-9) return s
       return undefined
     }
-    if (lo === undefined || hi === undefined) return at(inset(0, max) ?? Math.min(max, r + insetMm))
+    if (lo === undefined || hi === undefined) return undefined
     return at(inset(lo, hi) ?? (lo + hi) / 2)
   }
-  return [fromEnd(a, dir), fromEnd(b, [-dir[0], -dir[1]])].map(round2)
+  return [fromEnd(a, dir), fromEnd(b, [-dir[0], -dir[1]])]
 }
 
 const round2 = (p: Vec2): Vec2 => [

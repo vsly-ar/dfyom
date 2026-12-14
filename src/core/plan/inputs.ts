@@ -66,12 +66,14 @@ import {
   aidFootprint,
   aidGeometry,
   isAid,
+  setupMap,
   setupToFace,
   stockSizeOf,
   type AidGeometry,
 } from './aids'
 import type { AidCapsule } from '../toolpath/widen-slot'
 import type { TileClip } from '../toolpath/tile-clip'
+import { standingHoles } from './pin-holes'
 import { tileClipOf, tileDeferred } from './tiling'
 import { settingsOf } from './passes/persisted'
 
@@ -288,10 +290,17 @@ export function widens(e: Pick<OperationEvaluation, 'kind' | 'ops' | 'strategy'>
   )
 }
 
-/** AC7b: the alignment aids of `setup` (its plan operations') as capsules in its face frame. */
+/**
+ * AC7b: the alignment aids of `setup` (its plan operations') as capsules in its face frame, and
+ * the registration holes of earlier setups it aligns on: dowels stand there (DF812).
+ */
 function setupAidCapsules(plan: LoadedPlan, setup: SetupDTO): AidCapsule[] {
   const stock = stockSizeOf(plan)
-  return setup.operations.flatMap((o): AidCapsule[] => {
+  const pins = standingHoles(plan, setup).map((h): AidCapsule => {
+    const at = setupToFace(setup, stock, setupMap(h.setup, setup, stock)(h.aid.center))
+    return { id: h.op.id, a: at, b: at, r: h.aid.diameter / 2 }
+  })
+  const own = setup.operations.flatMap((o): AidCapsule[] => {
     if (o.aid === undefined) return []
     const f = aidFootprint(o.aid)
     return [
@@ -303,6 +312,7 @@ function setupAidCapsules(plan: LoadedPlan, setup: SetupDTO): AidCapsule[] {
       },
     ]
   })
+  return [...own, ...pins]
 }
 
 /** One clone instance's own inputs (DF146, `PlanOperationInput.instances`). */
