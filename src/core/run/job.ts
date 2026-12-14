@@ -1623,10 +1623,13 @@ export const runJobCheck = defineCommand({
     const { piece } = args
     const cuts = startCuts(doc, planId, setup.id, m, ctx.services.region2d, piece)
     const { toolInSpindle } = m.status()
+    // DF713: the travel the start checks against
+    const box = connectedTravelBox(ctx.services)
     const options: PlanExportOptions = {
       setupId: setup.id,
       earlier: cuts,
       workZero,
+      ...(box === undefined ? {} : { travelBox: box }),
       ...follow.unwrap(),
       ...(args.from === undefined ? {} : { resumeFrom: args.from }),
       // DF712: as the start

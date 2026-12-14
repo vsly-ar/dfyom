@@ -110,6 +110,8 @@ export async function setup(
     virtualCutMarks?: boolean
     /** DF174 test seam: the virtual machine's `[OPT:]` build. */
     virtualBuild?: { letters: string; blocks: number; rx: number }
+    /** The corner the machine homes to (the library machine's is back right). */
+    homingCorner?: 'frontLeft' | 'frontRight' | 'backLeft'
     /** DF226 RO4: the machine's acceleration, mm/s² on every axis (before the plan copies it). */
     acceleration?: string
     /** A spindle the program controls (the library machine's is switched by hand). */
@@ -137,6 +139,12 @@ export async function setup(
       values: { ...libraryInput(machineValues()), acceleration: { x: a, y: a, z: a } },
     })
   }
+  if (opts.homingCorner !== undefined)
+    await s.run('library.machine.update', {
+      id: s.machineId,
+      revision: 1,
+      values: { ...libraryInput(machineValues()), homingCorner: opts.homingCorner },
+    })
   if (opts.gcodeSpindle === true)
     await s.run('library.machine.update', {
       id: s.machineId,
