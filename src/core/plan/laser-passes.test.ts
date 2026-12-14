@@ -11,6 +11,7 @@ import { laserWorkPlan, type LaserWorkPlan } from './laser-marks.fixture'
 import { laserMarks, laserMarksOf } from './laser-marks'
 import { machiningDTO } from './passes/roughing'
 import { loadPlan } from './plan'
+import type { PlanDTO, PlanOperationDTO } from './plan.dto'
 import { toolRuns } from './tool-runs'
 
 const region2d = nodeRegion2d()
@@ -290,6 +291,58 @@ describe('what a laser pass refuses (DF234 LZ6)', () => {
     expect(errors(p)).toContain('toolInTheWay')
     await p.passes('line1', { type: 'laserLine', params: { toolOut: 'on' } })
     expect(errors(p)).toEqual([])
+  })
+
+  it('cutToo, throughFill: never drawn beside a cut that takes it away', async () => {
+    const p = await laserWorkPlan()
+    await p.passes('line1', LINE)
+    await p.passes('pocket1', FILL)
+    // the commands switch the cut off; a file or a changed design can still hold both
+    const stored = p.plan()
+    const both = {
+      ...stored,
+      setups: stored.setups.map((s) => ({
+        ...s,
+        passes: s.passes.map((q) => (q.type === 'engrave' ? { ...q, enabled: true } : q)),
+      })),
+      design: {
+        ...stored.design,
+        part: {
+          ...stored.design.part,
+          operations: stored.design.part.operations.map((o) =>
+            o.id === 'pocket1' && o.kind === 'pocket' ? { ...o, through: true } : o,
+          ),
+        },
+      },
+    } as PlanDTO
+    const refused = (plan: PlanDTO) =>
+      machiningDTO(plan).setups.flatMap((s) =>
+        (s.operations as readonly PlanOperationDTO[]).flatMap((o) => o.laser?.refused ?? []),
+      )
+    expect(refused(stored)).toEqual([])
+    expect(refused(both).toSorted()).toEqual(['cutToo', 'throughFill'])
+    const { doc } = p.s.d
+    const edited = { ...doc, plans: { ...doc.plans, [p.planId]: both } }
+    const marks = laserMarks(expectOk(loadPlan(edited, p.planId, 'test')), region2d)
+    expect([...marks.values()].flatMap((m) => m.findings.map((f) => f.rule))).toContain('cutToo')
+    expect(marks.get(`${p.op['line1']}_laserLine`)!.mark.isNone()).toBe(true)
+  })
+
+  it('clampInTheWay: the overscan runs into a clamp that the lines pass', async () => {
+    const p = await laserWorkPlan({ laser: { focusDistance: len('5') } })
+    const hits = async (overscan: string) => {
+      await p.passes('pocket1', { ...FILL, params: { ...FILL.params, overscan } })
+      return errors(p).includes('clampInTheWay')
+    }
+    await p.s.run('plan.workholding.set', {
+      planId: p.planId,
+      setupId: p.topId,
+      items: [
+        { kind: 'toeClamp', edge: 'uMin', at: '30', width: '20', grip: '3', reach: '18', top: '8' },
+      ],
+    })
+    expect(await hits('0')).toBe(false)
+    expect(await hits('20')).toBe(true)
   })
 
   it('outsideReach: the overscan counts too, on a placed stock', async () => {
