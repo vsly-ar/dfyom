@@ -1,6 +1,6 @@
 # Materials: built-in presets that set up a good first cut (DF701)
 
-Status: stub (2026-12-13). What the user asked for; nothing is designed or built. It comes after the current stages, and the user does not expect it before the end of the year ([next.md](next.md), stage 6). A design with questions comes first.
+Status: stub (2026-12-13). What the user asked for; nothing is designed or built. It comes after the current stages, and the user does not expect it before the end of the year ([next.md](next.md), stage 8). A design with questions comes first.
 
 ## What the user asked for
 
