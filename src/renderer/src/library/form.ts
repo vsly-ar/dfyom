@@ -18,6 +18,8 @@ import {
   type ItemValuesDTO,
   type LibraryItemDTO,
 } from '../../../core/library/library-item'
+import { LASER_MODULES, type LaserModuleId } from '../../../core/library/laser'
+import type { LaserDTO } from '../../../core/library/laser.dto'
 import type { MachineValuesDTO } from '../../../core/library/machine.dto'
 import type { StockValuesDTO } from '../../../core/library/stock.dto'
 import type { WorkholdingType, WorkholdingValuesDTO } from '../../../core/library/workholding.dto'
@@ -33,8 +35,9 @@ import type { UnitSystem } from '../../../core/project/document'
 import { parseLiteral } from '../../../core/quantity/parse'
 import { Quantity } from '../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
-import type { QuantityKind } from '../../../core/quantity/units'
+import type { QuantityKind, UnitId } from '../../../core/quantity/units'
 import type { Issue } from '../../../shared/errors/app-error'
+import { laserMessages } from '../messages/laser'
 import { libraryMessages } from '../messages/library'
 import type { FieldMessage } from '../ui'
 
@@ -71,9 +74,20 @@ export type ToolDraft = ToolValuesDTO
  * A machine's values; `acceleration` and `stepsPerMm` may have some axes only while typing (all or
  * none on save).
  */
-export type MachineDraft = Omit<MachineValuesDTO, 'acceleration' | 'stepsPerMm'> & {
+export type MachineDraft = Omit<MachineValuesDTO, 'acceleration' | 'stepsPerMm' | 'laser'> & {
   readonly acceleration?: Partial<Record<Axis, QuantityDTO>> | undefined
   readonly stepsPerMm?: Partial<Record<Axis, QuantityDTO>> | undefined
+  readonly laser?: LaserDraft | undefined
+}
+/**
+ * A laser head's values (DF234 LZ2): the power and the wavelength may be missing while typing (an
+ * issue), the offset may have one axis (an issue: both or neither on save).
+ */
+export type LaserDraft = Omit<LaserDTO, 'power' | 'wavelength' | 'offset'> & {
+  readonly power?: QDto<'power'> | undefined
+  readonly wavelength?: QDto<'scalar'> | undefined
+  readonly offset?:
+    { readonly x?: QDto<'length'> | undefined; readonly y?: QDto<'length'> | undefined } | undefined
 }
 export type StockDraft = StockValuesDTO
 /** A workholding device's values (workholding-library.md § Item model): its type is fixed. */
@@ -242,6 +256,35 @@ export function defaultMachineValues(units: UnitSystem): MachineDraft {
     programUnits: units === 'mm' ? 'mm' : 'in',
     toolChanger: 'none',
   }
+}
+
+/**
+ * A new laser head (DF234 LZ2): a known module's confirmed values, else only a name. What has to be
+ * measured (offset, focus, the signal) stays unset.
+ */
+export function newLaser(units: UnitSystem, module?: LaserModuleId): LaserDraft {
+  if (module === undefined) return { name: laserMessages.otherName, presets: [] }
+  const p = LASER_MODULES[module]
+  const bare = (source: string, unit: string) =>
+    units === 'mm' || unit !== ' mm' ? source.replace(unit, '') : source
+  return {
+    name: p.name,
+    power: qdto('power', bare(p.power, ' W'), units),
+    wavelength: qdto('scalar', p.wavelength, units),
+    spotSize: qdto('length', bare(p.spotSize, ' mm'), units),
+    ...(p.pointer ? { pointer: true } : {}),
+    presets: [],
+  }
+}
+
+/** A share entered in percent ("20" → 20 %). */
+export const percentDto = (source: string): QDto<'scalar'> =>
+  Quantity.parse(source, { kind: 'scalar', defaultUnit: '%' }).unwrap().toDTO() as QDto<'scalar'>
+
+/** A share as a percent number ("0.3", "30%" → "30"), for a cell whose unit is %. */
+export function percentText(dto: QuantityDTO | undefined): string | undefined {
+  const q = dto === undefined ? undefined : quantityOf(dto)
+  return q === undefined ? undefined : String(Number((q.canonical * 100).toFixed(4)))
 }
 
 /**
@@ -553,7 +596,7 @@ export function cleanValues(
     }
   }
   if (values.kind === 'machine') {
-    const { acceleration, stepsPerMm, ...rest } = values
+    const { acceleration, stepsPerMm, laser, ...rest } = values
     /** The group when all three axes are set; an issue when only some are. */
     const allOrNone = (
       field: 'acceleration' | 'stepsPerMm',
@@ -571,6 +614,7 @@ export function cleanValues(
         notes,
         ...allOrNone('acceleration', acceleration, libraryMessages.machine.accelerationAll),
         ...allOrNone('stepsPerMm', stepsPerMm, libraryMessages.machine.stepsPerMmAll),
+        ...cleanLaser(laser, issues),
       } as MachineValuesDTO,
       issues,
     }
@@ -591,6 +635,38 @@ export function cleanValues(
     }
   }
   return { values: { ...values, name: values.name.trim(), notes }, issues }
+}
+
+/** The laser head as stored, with the draft's own issues; none while a required value is missing. */
+function cleanLaser(laser: LaserDraft | undefined, issues: Issue[]): { laser?: LaserDTO } {
+  if (laser === undefined) return {}
+  const { offset, power, wavelength, ...rest } = laser
+  for (const [field, v] of Object.entries({ power, wavelength }))
+    if (v === undefined)
+      issues.push({
+        path: ['laser', field],
+        rule: 'required',
+        message: laserMessages.required[field as 'power' | 'wavelength'],
+      })
+  const { x, y } = offset ?? {}
+  if ((x === undefined) !== (y === undefined))
+    issues.push({ path: ['laser', 'offset'], rule: 'bothXY', message: laserMessages.offsetBoth })
+  if (power === undefined || wavelength === undefined) return {}
+  const presets = (rest.presets ?? []).map((p) => ({
+    ...p,
+    name: p.name.trim(),
+    finish: p.finish?.trim() ? p.finish.trim() : undefined,
+  }))
+  return {
+    laser: {
+      ...rest,
+      name: rest.name.trim(),
+      power,
+      wavelength,
+      presets,
+      ...(x !== undefined && y !== undefined ? { offset: { x, y } } : {}),
+    },
+  }
 }
 
 /** Every issue of the values as the core model sees them (paths below the values, no prefix). */
@@ -685,6 +761,12 @@ export function displayQuantity(
 }
 
 const UNIT_TEXT: Readonly<Record<string, string>> = { in: '"', '1': '' }
+
+/** Whether `source` writes its own unit ("6 mm"), so that a unit suffix beside it would mislead. */
+export function writesUnit(source: string, kind: QuantityKind, defaultUnit: UnitId): boolean {
+  const parsed = parseLiteral(source, { kind, defaultUnit })
+  return parsed.isOk() && parsed.unwrap().nominal.unit.isSome()
+}
 
 /** A table cell's text: the source with its bare-number unit ("6 mm", `1/4"`, "18000 rpm"). */
 export function quantityText(dto: QuantityDTO | undefined): string {

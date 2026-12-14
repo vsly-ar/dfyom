@@ -7,6 +7,7 @@ import { expectOk } from '../../shared/testing/result'
 import { parseArgs } from '../commands/args'
 import { toolDescriptor } from '../commands/json-schema'
 import { createAppScopeRegistry, createProjectRegistry } from '../commands/registry'
+import { LaserDtoSchema, LaserPresetDtoSchema } from '../library/laser.dto'
 import { SESSION_TOOLS } from './session'
 import {
   buildAgentTools,
@@ -598,6 +599,7 @@ describe('agent tools', () => {
       'design.shape.item.update',
       'design.shape.update',
       'library.cuttingPreset.update',
+      'library.machine.add',
       'library.machine.update',
       'library.stock.update',
       'library.tool.update',
@@ -622,6 +624,20 @@ describe('agent tools', () => {
           )
           const refused = parseArgs(def.args, { reliefs: { bogusKey: 1 } }, def.name)
           expect(refused.isErr(), def.name).toBe(true)
+          continue
+        }
+        // a machine's laser: in words on the add, every other field in full (the budget)
+        if (def.name === 'library.machine.add') {
+          const fields = (listed[key] as JsonObject)['properties'] as Record<string, JsonObject>
+          const all = (full[key] as JsonObject)['properties'] as JsonObject
+          expect(Object.keys(fields)).toEqual(Object.keys(all))
+          expect(fields['laser']?.['properties']).toBeUndefined()
+          const words = String(fields['laser']?.['description'])
+          const laser = LaserDtoSchema.shape
+          for (const f of [...Object.keys(laser), ...Object.keys(LaserPresetDtoSchema.shape)])
+            expect(words, f).toContain(f)
+          const refused = parseArgs(def.args, { values: { laser: { bogusKey: 1 } } }, def.name)
+          expect(refused.isErr()).toBe(true)
           continue
         }
         // the sketch names the tool that lists the arg in full, and it exists

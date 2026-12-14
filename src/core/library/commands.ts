@@ -119,6 +119,19 @@ const LABEL: Record<LibraryItemKind, string> = {
 const WORKHOLDING_VALUES_HELP =
   'Per type: toeClamp width, length (toe to heel), top (over stock top), gripMin, gripMax, stud; vise jawWidth, jawThickness, jawHeight, maxOpening, soft; screw headDiameter, headHeight (over stock top), thread; block length, width, height; base baseType, sacrificial, thickness; surface surfaceType'
 
+/**
+ * A machine's `laser` in words on the add tool (tools/list budget, llm-api.md#schemas); the full
+ * schema validates and is served by dfyom://schema/library.machine.add.
+ */
+const LASER_HELP =
+  'Laser beside the spindle: name, power (W), wavelength (nm), spotSize?, offset? {x, y} (beam minus spindle axis), focusBelowNose?, focusDistance?, control? {maxS, minS}, wiring? sharedPwm/ownOutput, separateSignalConfirmed?, airAssist? M8/M7, pointer?, presets? [{name, power (30%), speed, passes, materialClass?, finish?, lineInterval?, angle?, zStepPerPass?, airAssist?}]'
+
+/** The machine's input schema as the add tool lists it. */
+const listedMachineValues = (values: z.ZodType): z.ZodType =>
+  values instanceof z.ZodObject
+    ? values.extend({ laser: z.looseObject({}).optional().describe(LASER_HELP) })
+    : values
+
 /** `update` and `remove` refuse a built-in item (workholding-library.md#built-in-items). */
 function refuseBuiltin(kind: LibraryItemKind, id: string, where: string): AppResult<void> {
   if (kind !== 'workholding' || !isBuiltinWorkholding(id)) return Ok(undefined)
@@ -205,6 +218,7 @@ function forKind(kind: LibraryItemKind): { commands: AnyCommand[]; queries: Quer
           ? // PW12: no snapshots of presets (tools/list budget)
             (addArgs.omit({ parentId: true, fromSnapshot: true }) as typeof addArgs)
           : (addArgs.omit({ parentId: true }) as typeof addArgs),
+    ...(kind === 'machine' ? { listedArgs: { values: listedMachineValues(values) } } : {}),
     result: itemResult,
     async run(doc, args, ctx) {
       const where = `library.${kind}.add`

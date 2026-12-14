@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { BedDtoSchema } from './bed.dto'
 import { HolderDtoSchema } from './holder.dto'
 import { commonValuesShape, quantityDto } from './item'
+import { LaserDtoSchema } from './laser.dto'
 
 /**
  * Machine rigidity presets, lowest first (the default when unset). Their factors live in the
@@ -170,6 +171,8 @@ export const MachineValuesDtoSchema = z.object({
   holder: HolderDtoSchema.optional(),
   // DF198 BH1: the bed hole pattern (docs/modes/bed-hole-pattern.md#machine-field-bed)
   bed: BedDtoSchema.optional(),
+  // DF234 LZ2: a laser module beside the spindle (docs/architecture/library.md#laser-head)
+  laser: LaserDtoSchema.optional(),
   programUnits: z.enum(['mm', 'in']).describe('G21/G20 in exported gCode'),
   toolChanger: z.literal('none').describe('Manual tool change (M0)'),
 })

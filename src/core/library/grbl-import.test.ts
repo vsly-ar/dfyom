@@ -6,7 +6,7 @@ import { parseSettingsText } from '../run/grbl/settings'
 import { GRBL_11H_DEFAULTS } from '../run/grbl/settings.fixture'
 import { homingMaskOf } from '../run/grbl/envelope'
 import { applySettingsChanges, machineSettingsDiff, quantityWithUnit } from './grbl-import'
-import { feed, len, machineValues, num, qty, rpm } from './library.fixture'
+import { feed, len, machineValues, num, qty, rpm, watt } from './library.fixture'
 import { Machine } from './machine'
 import { HOMING_CORNERS, type MachineValuesDTO } from './machine.dto'
 
@@ -109,6 +109,31 @@ describe('machineSettingsDiff', () => {
     const off = machineSettingsDiff(gcode(), settings({ 30: 1000, 32: 0 }))
     expect(off.changes.map((c) => c.setting)).toEqual(['$30'])
     expect(off.ignored).toEqual([32])
+  })
+
+  it('with $32=1 and a laser head, $30/$31 are its S range (DF234)', () => {
+    const machine = {
+      ...gcode(),
+      laser: {
+        name: 'IR',
+        power: watt('2'),
+        wavelength: num('1064'),
+        control: { maxS: num('1000'), minS: num('10') },
+      },
+    }
+    const d = machineSettingsDiff(machine, settings({ 30: 255, 31: 0, 32: 1 }))
+    expect(d.changes.map((c) => [c.setting, c.field, c.from, c.to])).toEqual([
+      ['$30', 'laser.control.maxS', '1000', '255'],
+      ['$31', 'laser.control.minS', '10', '0'],
+    ])
+    expect(d.skipped).toEqual([])
+    const next = expectOk(applySettingsChanges(machine, d, ['$30', '$31']))
+    const stored = expectOk(Machine.fromDTO(next)).toDTO()
+    expect(stored.laser?.control).toEqual({ maxS: num('255'), minS: num('0') })
+    expect(stored.spindle).toEqual(machine.spindle)
+    // in spindle mode the laser is not looked at
+    const spindle = machineSettingsDiff(machine, settings({ 30: 24000, 32: 0 }))
+    expect(spindle.unchanged).toEqual(['$30'])
   })
 
   it('maps travel without soft limits too, skips the spindle range of a manual spindle', () => {

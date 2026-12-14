@@ -263,7 +263,8 @@ export function controllerSettingsTable(
       // DF234: every run starts with the spindle, so laser mode is a difference on any machine
       if (n === 32 && value !== 0 && machine !== undefined)
         return { ...base, field: 'laserMode', machine: 'off', differs: true, copy: '$32=0' }
-      const mapped = machine === undefined ? undefined : mappedSetting(machine, n)
+      const mapped =
+        machine === undefined ? undefined : mappedSetting(machine, n, (map.get(32) ?? 0) !== 0)
       if (mapped === undefined) return { ...base, differs: false }
       const differs = differing.has(setting)
       const copyValue =

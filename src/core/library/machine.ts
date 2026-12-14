@@ -22,6 +22,7 @@ import {
 } from './item'
 import { checkHolder, holderFromDTO, holderToDTO, type Holder } from './holder'
 import { bedFromDTO, bedHoles, bedToDTO, checkBed, frozenBed, type Bed, type BedHole } from './bed'
+import { checkLaser, frozenLaser, laserFromDTO, laserToDTO, type Laser } from './laser'
 import type {
   FeedsLevel,
   HomingCorner,
@@ -338,6 +339,8 @@ export interface MachineProps {
    * bed-hole flow hidden (docs/modes/bed-hole-pattern.md#machine-field-bed).
    */
   readonly bed: Option<Bed>
+  /** DF234 LZ2: the laser head beside the spindle; None = no laser. */
+  readonly laser: Option<Laser>
 }
 
 function checkAxes(c: InvariantChecker, field: string, a: Axes<Quantity>, kind: QuantityKind) {
@@ -398,6 +401,7 @@ export class Machine implements MachineProps {
     readonly toolChange: Option<ToolChangePosition>,
     readonly toolSetter: Option<ToolSetterSpot>,
     readonly bed: Option<Bed>,
+    readonly laser: Option<Laser>,
   ) {
     invariants('Machine', (c) => {
       checkNameAndNotes(c, name, notes)
@@ -440,6 +444,7 @@ export class Machine implements MachineProps {
       if (toolChange.isSome()) checkToolChange(c, toolChange.unwrap(), travel)
       if (toolSetter.isSome()) checkToolSetter(c, toolSetter.unwrap(), travel)
       if (bed.isSome()) checkBed(c, ['bed'], bed.unwrap())
+      if (laser.isSome()) checkLaser(c, ['laser'], laser.unwrap())
       if (workAreaMargin.isSome()) {
         const margin = workAreaMargin.unwrap()
         if (checkKind(c, ['workAreaMargin'], margin, 'length'))
@@ -518,6 +523,7 @@ export class Machine implements MachineProps {
           p.toolChange.map((t) => ({ ...t })),
           p.toolSetter.map((t) => ({ ...t })),
           p.bed.map(frozenBed),
+          p.laser.map(frozenLaser),
         ),
     )
   }
@@ -572,6 +578,8 @@ export class Machine implements MachineProps {
           ? Ok(None)
           : toolSetterFromDTO(dto.toolSetter).map((t) => Some(t)),
       bed: dto.bed === undefined ? Ok(None) : bedFromDTO(dto.bed, 'bed').map((b) => Some(b)),
+      laser:
+        dto.laser === undefined ? Ok(None) : laserFromDTO(dto.laser, 'laser').map((l) => Some(l)),
     }).andThen((q) =>
       Machine.create({
         name: dto.name,
@@ -609,6 +617,7 @@ export class Machine implements MachineProps {
         toolChange: q.toolChange,
         toolSetter: q.toolSetter,
         bed: q.bed,
+        laser: q.laser,
       }),
     )
   }
@@ -659,6 +668,7 @@ export class Machine implements MachineProps {
         this.toolSetter.map((t) => ({ x: t.x.toDTO(), y: t.y.toDTO() })),
       ),
       ...optionalField('bed', this.bed.map(bedToDTO)),
+      ...optionalField('laser', this.laser.map(laserToDTO)),
     } as MachineValuesDTO
   }
 

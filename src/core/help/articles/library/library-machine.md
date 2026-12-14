@@ -30,6 +30,10 @@ The machine profile tells DFYOM what your router can do. Plans check every toolp
 - [[spindle-power|Spindle power]]: the feeds calculator's power check.
 - [[tool-holder|Holder]]: the collet nut and spindle body, checked against clamps.
 
+## Laser tab
+
+A [[laser-head|laser head]] beside the spindle: the module, its measured offset and focus, its output and its presets.
+
 ## GRBL settings
 
 A field that mirrors a [[grbl-settings|GRBL setting]] shows its code after the label, such as **Pull-off `$27`**; the code opens the setting's article. Most of these numbers are in your controller already: import its [[settings-dump|$$]] list.

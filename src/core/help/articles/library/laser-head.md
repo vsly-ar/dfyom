@@ -1,0 +1,52 @@
+---
+title: Laser head
+section: Library
+aliases: laser, laser module, laser preset, engraving laser
+---
+
+A laser head is a laser module mounted beside the spindle, on the same Z carriage. The spindle stays the main head. The module is part of the [[library-machine|machine]], on its Laser tab.
+
+## In DFYOM
+
+DFYOM keeps the module's data and presets. It does not make laser passes yet, and it refuses real runs while the controller is in [[grbl-32|laser mode]].
+
+**Add LASER TREE R2** fills in what its maker states: 2 W, 1064 nm, a 0.03 mm spot and a pointer beam. Everything you have to measure stays empty.
+
+## Safety
+
+A beam over 700 nm is invisible and still blinds, also as a reflection from metal. Wear glasses made for the module's wavelength, shield the machine and never leave it running alone.
+
+Switch the laser's supply off while you mill. On many boards the laser socket carries the spindle's signal, so a powered laser fires as soon as the spindle starts. Switch the supply off before you plug the module in or out.
+
+## The module
+
+- **Optical power**: the light that leaves the module. Sellers also quote the much higher electrical input.
+- **Wavelength**: in nanometres. It decides which glasses protect you and which materials take a mark.
+- **Spot size**: the width of the beam in focus.
+- **Pointer beam**: a weak visible beam that shows the spot.
+
+## Position
+
+**Offset X** and **Offset Y** are the beam's axis minus the spindle's axis, in machine X and Y. **Focus below nose** is how far the focal point lies below the [[spindle-nose]]; a focal point above the nose is negative. Empty means never measured, which is not 0.
+
+**Focus distance** is from the module's lower face to the focal point. Sources can disagree: for the LASER TREE R2 the manual says 23 mm and the shop page 25 mm, so measure yours.
+
+## Output
+
+In laser mode **Max S** and **Min S** stand in for [[grbl-30|$30]] and [[grbl-31|$31]]. 1000 and 0 are usual for laser files. **Air assist** names the output that runs an air pump: `M8` (flood) or `M7` (mist).
+
+## Check the laser signal
+
+Standard GRBL 1.1 has one [[pwm|PWM]] output. A second socket labelled "laser" is often the same signal on another connector. **Own signal** means the laser socket has a signal of its own, so the laser stays dark while the spindle runs.
+
+1. Switch the laser's supply off, then unplug the laser from the board.
+2. Start the spindle.
+3. Measure the PWM pin of the laser socket against GND.
+
+About 0 V: the laser has its own signal. Choose **Own signal** and tick **Own signal measured**. A voltage that follows the spindle speed: it is the spindle's signal, so keep **Shared with spindle**.
+
+Choosing **Own signal** alone changes nothing about safety: until you tick that you measured it, DFYOM treats the signal as shared.
+
+## Presets
+
+A preset keeps the power, speed and passes that worked on a material and finish. DFYOM has no built-in presets, because the result depends on the module, the focus and the surface: test on scrap. **Interval** and **Angle** are for filled areas.

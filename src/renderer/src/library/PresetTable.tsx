@@ -14,7 +14,7 @@ import type { CuttingPresetDTO } from '../../../core/library/tool.dto'
 import type { UnitSystem } from '../../../core/project/document'
 import { Quantity } from '../../../core/quantity/quantity'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
-import type { QuantityKind } from '../../../core/quantity/units'
+import type { QuantityKind, UnitId } from '../../../core/quantity/units'
 import { libraryMessages } from '../messages/library'
 import {
   Icon,
@@ -34,9 +34,11 @@ import {
   followState,
   libraryUnit,
   patchPreset,
+  percentText,
   qdto,
   quantityOf,
   type ToolDraft,
+  writesUnit,
 } from './form'
 import type { HelpTip } from '../ui/info/help-tip'
 import { defaultPrecision, percentSource } from '../ui/QuantityInput/reading'
@@ -47,7 +49,7 @@ const tips = m.tips
 const ANY = 'any'
 
 /** A cell's compact label with its help tip (i) (DF229 HL3); `id` holds the tip's text. */
-function CellLabel({ text, tip, id }: { text: string; tip: HelpTip; id: string }) {
+export function CellLabel({ text, tip, id }: { text: string; tip: HelpTip; id: string }) {
   return (
     <span className={styles['pcellLabel']} aria-hidden="true">
       <span className={styles['pcellText']}>{text}</span>
@@ -83,9 +85,10 @@ export function chipLoad(
 }
 
 /** One quantity cell: parses on commit (blur, Enter); an invalid entry stays, marked. */
-function QuantityCell({
+export function QuantityCell({
   label,
   kind,
+  unit: ownUnit,
   value,
   units,
   optional,
@@ -96,6 +99,8 @@ function QuantityCell({
 }: {
   label: string
   kind: QuantityKind
+  /** The bare-number unit, when not the library's (a laser preset's power in %). */
+  unit?: UnitId | undefined
   value: QuantityDTO | undefined
   units: UnitSystem
   optional: boolean
@@ -106,20 +111,21 @@ function QuantityCell({
   /** DF258: the tool's diameter (mm): "40%" is that share of it. */
   percentOf?: number | undefined
 }): React.JSX.Element {
-  const shown = displayQuantity(value, units)?.source ?? ''
+  const unit = ownUnit ?? libraryUnit(kind, units)
+  const shown = (unit === '%' ? percentText(value) : displayQuantity(value, units)?.source) ?? ''
   const [draft, setDraft] = useState<string | null>(null)
   const [bad, setBad] = useState(false)
+  const text = draft ?? shown
   const commit = () => {
     if (draft === null) return
-    const text = draft.trim()
-    if (text === '' && optional) {
+    const typed = draft.trim()
+    if (typed === '' && optional) {
       setDraft(null)
       setBad(false)
       onCommit(undefined)
       return
     }
-    const unit = libraryUnit(kind, units)
-    const source = percentSource(text, percentOf, unit, defaultPrecision(unit)) ?? text
+    const source = percentSource(typed, percentOf, unit, defaultPrecision(unit)) ?? typed
     const parsed = Quantity.parse(source, { kind, defaultUnit: unit })
     if (parsed.isErr()) {
       setBad(true)
@@ -134,8 +140,9 @@ function QuantityCell({
       aria-label={label}
       aria-describedby={describedBy}
       aria-invalid={bad || invalid}
-      value={draft ?? shown}
-      {...(libraryUnit(kind, units) === '1' ? {} : { unit: libraryUnit(kind, units) })}
+      value={text}
+      // "0.05 mm" in an inch window names its unit: a suffix "in" beside it would contradict it
+      {...(unit === '1' || (text !== '' && writesUnit(text, kind, unit)) ? {} : { unit })}
       className={styles['qcell']}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}

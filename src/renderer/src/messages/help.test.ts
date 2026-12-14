@@ -15,6 +15,7 @@ import { cornerReliefMessages } from './corner-reliefs'
 import { designMessages } from './design'
 import { DESIGN_ARTICLES } from './design-help'
 import { grblHelp } from './grbl'
+import { laserMessages } from './laser'
 import { libraryMessages } from './library'
 import { lineMessages } from './line'
 import { referenceMessages } from './reference'
@@ -208,6 +209,19 @@ describe('help tips (DF229)', () => {
         tips: L.machine.bed.tips,
         label: (k) => bed[k] ?? L.machine.bed.title,
         unitless: ['firstX', 'firstY', 'omit', 'thread', 'inserts'],
+      },
+      {
+        name: 'laser',
+        tips: laserMessages.tips,
+        label: (k) =>
+          (laserMessages as unknown as Record<string, string>)[k] ?? laserMessages.title,
+        unitless: ['wavelength', 'maxS', 'minS'],
+      },
+      {
+        name: 'laser preset',
+        tips: laserMessages.presets.tips,
+        label: (k) => (laserMessages.presets.columns as Record<string, string>)[k] ?? k,
+        unitless: ['passes', 'finish'],
       },
       {
         name: 'stock',

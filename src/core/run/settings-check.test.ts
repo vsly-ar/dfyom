@@ -3,7 +3,7 @@
  * controller PWM range when the machine sets one. Spec: docs/modes/run-machine.md#settings-check
  */
 import { describe, expect, it } from 'vitest'
-import { len, machineValues, rpm } from '../library/library.fixture'
+import { len, machineValues, num, rpm, watt } from '../library/library.fixture'
 import type { MachineValuesDTO } from '../library/machine.dto'
 import { settingsCheck } from './settings-check'
 
@@ -78,6 +78,21 @@ describe('settingsCheck: laser mode (DF234 LZ1)', () => {
   it("does not hold the laser's $30/$31 against the spindle", () => {
     const c = settingsCheck(machine(), { '22': 1, '30': 1000, '31': 0, '32': 1 }, 'machine')
     expect(c.differences.map((d) => d.setting)).toEqual(['$32'])
+  })
+
+  it("compares $30/$31 with a laser head's S range", () => {
+    const laser = { name: 'IR', power: watt('2'), wavelength: num('1064') }
+    const m = {
+      ...machine(),
+      laser: { ...laser, control: { maxS: num('1000'), minS: num('0') } },
+    }
+    const at = (s30: number) =>
+      settingsCheck(m, { '22': 1, '30': s30, '31': 0, '32': 1 }, 'plan').differences
+    expect(at(1000).map((d) => d.setting)).toEqual(['$32'])
+    expect(at(255)).toEqual([
+      { setting: '$32', field: 'laserMode', controller: 'on', machine: 'off' },
+      { setting: '$30', field: 'laser.control.maxS', controller: '255', machine: '1000' },
+    ])
   })
 
   it('a $$ without $32 is spindle mode, as before', () => {

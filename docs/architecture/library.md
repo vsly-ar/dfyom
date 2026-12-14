@@ -190,18 +190,18 @@ A laser module mounted beside the spindle ([proposal-laser.md](../plans/proposal
 | `pointer`                 | boolean                      | yes: no                      | –                                                     | A visible pointer beam                                                                                                                                             |
 | `presets`                 | `LaserPreset[]`              | no (may be empty)            | unique names                                          | Below                                                                                                                                                              |
 
-| `LaserPreset` field | Kind / type     | Optional | Invariants                                                   |
-| ------------------- | --------------- | -------- | ------------------------------------------------------------ |
-| `name`              | string          | no       | 1–60 chars                                                   |
-| `materialClass`     | `MaterialClass` | yes: any | –                                                            |
-| `finish`            | string          | yes      | 1–60 chars; free text such as "anodised"                     |
-| `power`             | scalar, %       | no       | > 0, ≤ 100                                                   |
-| `speed`             | feedRate        | no       | > 0                                                          |
-| `passes`            | integer         | no       | 1–100                                                        |
-| `lineInterval`      | length          | yes      | > 0 (fills)                                                  |
-| `angle`             | angle           | yes: 0°  | –                                                            |
-| `zStepPerPass`      | length          | yes: 0   | ≥ 0                                                          |
-| `airAssist`         | boolean         | yes: no  | `true` only when the head has `airAssist` (`airNeedsOutput`) |
+| `LaserPreset` field | Kind / type     | Optional | Invariants                                                      |
+| ------------------- | --------------- | -------- | --------------------------------------------------------------- |
+| `name`              | string          | no       | 1–60 chars                                                      |
+| `materialClass`     | `MaterialClass` | yes: any | –                                                               |
+| `finish`            | string          | yes      | 1–60 chars; free text such as "anodised"                        |
+| `power`             | scalar (share)  | no       | > 0, ≤ 1 (`atMostFull`): `30%` or `0.3`; a bare `30` is refused |
+| `speed`             | feedRate        | no       | > 0                                                             |
+| `passes`            | integer         | no       | 1–100                                                           |
+| `lineInterval`      | length          | yes      | > 0 (fills)                                                     |
+| `angle`             | angle           | yes: 0°  | –                                                               |
+| `zStepPerPass`      | length          | yes: 0   | ≥ 0                                                             |
+| `airAssist`         | boolean         | yes: no  | `true` only when the head has `airAssist` (`airNeedsOutput`)    |
 
 ## GRBL `$$` import
 

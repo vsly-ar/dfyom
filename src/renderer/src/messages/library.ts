@@ -1228,6 +1228,8 @@ export const libraryMessages = {
     blocked: 'Blocked',
     softLimits: 'Soft limits',
     laserHead: 'Laser head',
+    laserMaxS: 'Laser max S',
+    laserMinS: 'Laser min S',
     zHeight: 'Z height',
     /** v0.5 RV2: the Run inspector's probe fields (variant `run`). */
     probe: 'Probe',

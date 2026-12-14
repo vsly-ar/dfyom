@@ -204,3 +204,60 @@ test('DF233: edit $110, write and read back over serial, the backup, Restore… 
     await rm(dataDir, { recursive: true, force: true })
   }
 })
+
+test('DF234: laser mode on the controller is named and refused, until $32=0 is written @run', async () => {
+  test.setTimeout(180_000)
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'dfyom-e2e-')))
+  process.env['DFYOM_LOOPBACK_SERIAL'] = '1'
+  const { app, rendererErrors } = await launchApp(dataDir).finally(() => {
+    delete process.env['DFYOM_LOOPBACK_SERIAL']
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const { id } = await bridgeCall<{ id: string }>(page, 'library.machine.add', {
+      values: MACHINE,
+    })
+    const navigator = page.getByRole('navigation', { name: 'Navigator' })
+    await navigator.getByRole('button', { name: 'Go to Run' }).click()
+    await navigator.getByRole('radio', { name: 'Serial port' }).click()
+    await navigator.getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect(page.getByRole('group', { name: 'Machine' }).getByText(CHIP)).toBeVisible()
+    const laser = navigator.getByRole('alert').filter({ hasText: 'Laser mode on ($32=1)' })
+    await expect(laser).toHaveCount(0)
+
+    const dock = page.getByRole('region', { name: 'Dock' })
+    await dock.getByRole('tab', { name: 'Machine settings' }).click()
+    const panel = dock.getByRole('tabpanel', { name: 'Machine settings' })
+    const field = panel.getByRole('textbox', { name: /^\$32 / })
+    const write = async (value: string) => {
+      await field.fill(value)
+      await panel.getByRole('button', { name: 'Write 1 setting' }).click()
+      await page
+        .getByRole('alertdialog', { name: 'Write 1 setting to the controller?' })
+        .getByRole('button', { name: 'Write 1 setting' })
+        .click()
+      await expect(field).toHaveValue(value)
+      await expect(panel.locator('[data-setting-result="written"]')).toHaveCount(1)
+    }
+    type Check = { settingsCheck: { mode: string; matches: boolean } }
+    const check = async () =>
+      (await bridgeCall<Check>(page, 'run.settings.check', { machineId: id })).settingsCheck
+    await write('1')
+    await expect(laser).toBeVisible()
+    expect(await check()).toMatchObject({ mode: 'laser', matches: false })
+    await expect(panel.getByRole('row', { name: /^\$32 / })).toHaveAttribute('data-differs', '')
+    await capture(page, 'settings-check', 'df234')
+    await write('0')
+    await expect(laser).toHaveCount(0)
+    expect(await check()).toMatchObject({ mode: 'spindle' })
+
+    await navigator.getByRole('button', { name: 'Disconnect' }).click()
+    await expect(navigator.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
+    expect(rendererErrors).toEqual([])
+  } finally {
+    await app.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})

@@ -1054,7 +1054,7 @@ describe('Library window', () => {
       within(tabs)
         .getAllByRole('tab')
         .map((t) => t.textContent),
-    ).toEqual(['Machine', 'Motion', 'Spindle', 'Controller'])
+    ).toEqual(['Machine', 'Motion', 'Spindle', 'Laser', 'Controller'])
     expect(within(tabs).getByRole('tab', { name: 'Machine' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -1091,6 +1091,188 @@ describe('Library window', () => {
       'aria-selected',
       'true',
     )
+  })
+
+  describe('the Laser tab (DF234 LZ2)', () => {
+    const ROUTER = {
+      name: 'Router',
+      controller: 'grbl',
+      travel: { x: '300', y: '200', z: '60' },
+      maxFeedRate: { x: '2000', y: '2000', z: '800' },
+      spindle: { control: 'gcode', maxSpeed: '24000' },
+      programUnits: 'mm',
+      toolChanger: 'none',
+    }
+    async function openLaser(values: object = ROUTER) {
+      const r = await renderLibrary()
+      const id = await r.add('machine', values)
+      await r.user.click(screen.getByRole('tab', { name: 'Machines' }))
+      const grid = await screen.findByRole('grid', { name: 'Machines' })
+      await r.user.click(await within(grid).findByRole('row', { name: /Router/ }))
+      const ed = r.editor()
+      await openInspectorTab(r.user, ed, 'Laser')
+      const input = (label: string) => within(ed).getByLabelText(label, { selector: 'input' })
+      const type = async (label: string, text: string) => {
+        await r.user.clear(input(label))
+        await r.user.type(input(label), `${text}{Enter}`)
+      }
+      const save = async () => {
+        await r.user.click(within(ed).getByRole('button', { name: 'Save' }))
+        await waitFor(() => expect(within(ed).getByRole('button', { name: 'Save' })).toBeDisabled())
+      }
+      const stored = () => r.get('machine', id) as unknown as { laser?: Record<string, unknown> }
+      return { ...r, id, ed, input, type, save, stored }
+    }
+
+    it('adds the LASER TREE R2 with its confirmed values only; offset, focus and signal stay unset', async () => {
+      const t = await openLaser()
+      expect(within(t.ed).getByText('No laser head')).toBeVisible()
+      await expectNoAxeViolations()
+      await t.user.click(within(t.ed).getByRole('button', { name: 'Add LASER TREE R2' }))
+      expect(t.input('Optical power')).toHaveValue('2')
+      expect(t.input('Wavelength (nm)')).toHaveValue('1064')
+      expect(t.input('Spot size')).toHaveValue('0.03')
+      for (const f of ['Offset X', 'Offset Y', 'Focus below nose', 'Focus distance']) {
+        expect(t.input(f)).toHaveValue('')
+        expect(t.input(f)).toHaveAttribute('placeholder', 'Not measured')
+      }
+      await t.save()
+      expect(t.stored().laser).toMatchObject({
+        name: 'LASER TREE R2',
+        wiring: 'sharedPwm',
+        pointer: true,
+        presets: [],
+      })
+      for (const f of ['offset', 'focusBelowNose', 'focusDistance', 'separateSignalConfirmed'])
+        expect(t.stored().laser, f).not.toHaveProperty(f)
+      await expectNoAxeViolations()
+      // removed: stored as a machine without one
+      await t.user.click(within(t.ed).getByRole('button', { name: 'Remove laser' }))
+      await t.save()
+      expect(t.stored()).not.toHaveProperty('laser')
+    })
+
+    it('a measured 0 is stored; one axis of the offset is an issue that marks the tab', async () => {
+      const t = await openLaser()
+      await t.user.click(within(t.ed).getByRole('button', { name: 'Add LASER TREE R2' }))
+      await t.type('Offset X', '-42.5')
+      expect(
+        await within(t.ed).findByText('Set both X and Y of the offset, or neither.'),
+      ).toBeVisible()
+      expect(within(t.ed).getByRole('tab', { name: 'Laser, has errors' })).toBeInTheDocument()
+      await t.type('Offset Y', '0')
+      await t.type('Focus below nose', '0')
+      await waitFor(() =>
+        expect(within(t.ed).queryByText('Set both X and Y of the offset, or neither.')).toBeNull(),
+      )
+      await t.save()
+      expect(t.stored().laser).toMatchObject({
+        offset: { x: { source: '-42.5' }, y: { source: '0' } },
+        focusBelowNose: { source: '0' },
+      })
+    })
+
+    it('another laser starts without guessed values: power and wavelength are asked for', async () => {
+      const t = await openLaser()
+      await t.user.click(within(t.ed).getByRole('button', { name: 'Add another laser' }))
+      expect(t.input('Optical power')).toHaveValue('')
+      expect(await within(t.ed).findByText('Enter the wavelength.')).toBeVisible()
+      await t.type('Optical power', '5')
+      await t.type('Wavelength (nm)', '455')
+      await t.save()
+      expect(t.stored().laser).toMatchObject({ name: 'Laser', wavelength: { source: '455' } })
+    })
+
+    it('an own signal counts as measured only when ticked, and changing the wiring clears it', async () => {
+      const t = await openLaser()
+      await t.user.click(within(t.ed).getByRole('button', { name: 'Add LASER TREE R2' }))
+      const measured = () => within(t.ed).queryByRole('switch', { name: 'Own signal measured' })
+      const wiring = async (name: string) => {
+        within(t.ed).getByRole('combobox', { name: 'Laser signal' }).focus()
+        await t.user.keyboard('{Enter}')
+        await t.user.click(await screen.findByRole('option', { name }))
+      }
+      expect(measured()).toBeNull()
+      await wiring('Own signal')
+      expect(measured()).not.toBeChecked()
+      expect(measured()).toHaveAccessibleDescription(/Laser unplugged, spindle running.*0 V/)
+      await t.save()
+      expect(t.stored().laser).toMatchObject({ wiring: 'ownOutput' })
+      expect(t.stored().laser).not.toHaveProperty('separateSignalConfirmed')
+      await t.user.click(measured()!)
+      await t.save()
+      expect(t.stored().laser).toMatchObject({ separateSignalConfirmed: true })
+      await wiring('Shared with spindle')
+      await wiring('Own signal')
+      expect(measured()).not.toBeChecked()
+    })
+
+    it('presets: power in percent, whole passes, air assist only with an output', async () => {
+      const t = await openLaser()
+      await t.user.click(within(t.ed).getByRole('button', { name: 'Add LASER TREE R2' }))
+      await t.user.click(within(t.ed).getByRole('button', { name: 'Add preset' }))
+      expect(t.input('Power of Preset 1')).toHaveValue('20')
+      expect(within(t.ed).queryByRole('checkbox', { name: 'Air assist' })).toBeNull()
+      await t.type('Power of Preset 1', '130')
+      expect(await within(t.ed).findByText(/at most 100%/)).toBeVisible()
+      await t.type('Power of Preset 1', '35')
+      await t.type('Passes of Preset 1', '2')
+      await t.type('Finish of Preset 1', 'anodised')
+      await t.save()
+      const presets = () => t.stored().laser?.['presets'] as Record<string, unknown>[]
+      expect(presets()).toMatchObject([
+        { name: 'Preset 1', passes: 2, finish: 'anodised', speed: { source: '1000' } },
+      ])
+      // 35 % is 0.35 exactly, also after the command's round trip
+      expect(presets()[0]?.['power']).toMatchObject({ exact: { num: '7', den: '20' } })
+      expect(t.input('Power of Preset 1')).toHaveValue('35')
+      await expectNoAxeViolations()
+    })
+
+    it('shows lengths and speeds in inches in an inch window, as stored in mm', async () => {
+      const t = await openLaser({
+        ...ROUTER,
+        laser: {
+          name: 'IR',
+          power: '2',
+          wavelength: '1064',
+          spotSize: '0.03',
+          presets: [{ name: 'Mark', power: '0.3', speed: '1000', passes: 1 }],
+        },
+      })
+      // an agent's 0.3 is 30 %
+      expect(t.input('Power of Mark')).toHaveValue('30')
+      await t.user.click(
+        within(screen.getByRole('radiogroup', { name: 'Units' })).getByRole('radio', {
+          name: 'in',
+        }),
+      )
+      await waitFor(() => expect(t.input('Spot size')).toHaveValue('0.03 mm'))
+      expect(t.input('Speed of Mark')).toHaveValue('1000 mm/min')
+      // no "in/min" suffix beside a value that names its own unit
+      expect(
+        within(within(t.ed).getByRole('tabpanel', { name: 'Laser' })).queryByText('in/min'),
+      ).toBeNull()
+      expect(t.input('Power of Mark')).toHaveValue('30')
+      expect(t.input('Wavelength (nm)')).toHaveValue('1064')
+    })
+
+    it('every control has its help tip', async () => {
+      const t = await openLaser({
+        ...ROUTER,
+        laser: {
+          name: 'IR',
+          power: '2',
+          wavelength: '1064',
+          wiring: 'ownOutput',
+          airAssist: 'M8',
+          presets: [{ name: 'Mark', power: '30%', speed: '1000', passes: 1 }],
+        },
+      })
+      const r = untipped(within(t.ed).getByRole('tabpanel', { name: 'Laser' }))
+      expect(r.missing).toEqual([])
+      expect(r.checked).toBeGreaterThanOrEqual(21)
+    })
   })
 
   it('HL2: every machine control has its help tip; a tip shows Typical, its $N and More ›', async () => {

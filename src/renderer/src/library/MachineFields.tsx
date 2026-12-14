@@ -19,6 +19,7 @@ import {
 } from '../../../core/library/machine.dto'
 import type { QuantityDTO } from '../../../core/quantity/quantity.dto'
 import type { QuantityKind } from '../../../core/quantity/units'
+import { laserMessages } from '../messages/laser'
 import { libraryMessages } from '../messages/library'
 import {
   Field,
@@ -36,6 +37,7 @@ import { Button, Tooltip } from '../ui'
 import { AXES, qdto, type Axis, type MachineDraft, type QDto } from './form'
 import { FixedField, NameField, NotesGroup, QuantityField, type FormProps } from './fields'
 import { HolderGroup } from './HolderGroup'
+import { LASER_FIELDS, LaserTab } from './LaserTab'
 import { BED_FIELDS, BedHolesGroup } from './BedHolesGroup'
 import { PositionGate, type BedPosition, type PositionGateShort } from './PositionGate'
 import { draftWorkArea } from './bed-form'
@@ -103,6 +105,8 @@ export const MACHINE_FIELDS: readonly string[] = [
   'holder.maxShank',
   // DF198 BH1: the bed hole pattern (Machine tab)
   ...BED_FIELDS,
+  // DF234 LZ2: the laser head (Laser tab)
+  ...LASER_FIELDS,
   'travel',
   'maxFeedRate',
   'acceleration',
@@ -112,13 +116,14 @@ export const MACHINE_FIELDS: readonly string[] = [
   'notes',
 ]
 
-type MachineTab = 'machine' | 'motion' | 'spindle' | 'controller'
+type MachineTab = 'machine' | 'motion' | 'spindle' | 'laser' | 'controller'
 
 /** The full form's tab of a field key (its first path segment): a problem marks the tab. */
 function tabOf(field: string): MachineTab {
   const head = field.split('.')[0]
   // the collet nut belongs to the spindle (tool-holder.md § Implementation (H1))
   if (head === 'spindle' || head === 'holder') return 'spindle'
+  if (head === 'laser') return 'laser'
   if (
     head === 'maxFeedRate' ||
     head === 'acceleration' ||
@@ -880,6 +885,21 @@ export function MachineFields({
               </div>
             ),
             severity: tabSeverity('spindle', messages),
+          },
+          {
+            value: 'laser',
+            label: laserMessages.tab,
+            content: (
+              <div className={styles['tabBody']}>
+                <LaserTab
+                  value={values.laser}
+                  units={units}
+                  messages={messages}
+                  onChange={(laser) => set({ laser })}
+                />
+              </div>
+            ),
+            severity: tabSeverity('laser', messages),
           },
           ...(controllerTab === undefined
             ? []

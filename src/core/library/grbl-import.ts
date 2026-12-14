@@ -62,6 +62,16 @@ function controllerRange(machine: MachineValuesDTO, def: SettingDef): SettingDef
   return { ...def, path: ['spindle', field] }
 }
 
+/**
+ * DF234: in laser mode `$30`/`$31` are the laser's range: a laser head's `control`, never the
+ * spindle's fields.
+ */
+function laserRange(machine: MachineValuesDTO, def: SettingDef): SettingDef | undefined {
+  if (machine.laser === undefined) return undefined
+  const field = def.n === 30 ? 'maxS' : 'minS'
+  return { n: def.n, path: ['laser', 'control', field], kind: 'scalar' }
+}
+
 /** Mapped outside DEFS (not quantities): `$20` soft limits, `$23` homing corner. */
 const FLAGS = new Set([20, 23])
 
@@ -171,14 +181,16 @@ export function machineSettingsDiff(
   const changes: SettingsChange[] = []
   const unchanged: string[] = []
   const skipped: SettingsSkip[] = []
-  // DF234: in laser mode `$30`/`$31` are the laser's range, never the spindle's
+  // DF234: in laser mode `$30`/`$31` are the laser's range, skipped without a laser head
   const laser = (settings.get(32) ?? 0) !== 0
   for (const mapped of DEFS) {
-    const def = controllerRange(machine, mapped)
+    const ranged = laser && mapped.needs === 'gcodeSpindle'
+    const laserDef = ranged ? laserRange(machine, mapped) : undefined
+    const def = laserDef ?? controllerRange(machine, mapped)
     const v = settings.get(def.n)
     if (v === undefined) continue
     const base = { setting: name(def.n), field: def.path.join('.'), value: v }
-    if (laser && def.needs === 'gcodeSpindle') {
+    if (ranged && laserDef === undefined) {
       skipped.push({ ...base, rule: 'laserMode' })
       continue
     }
@@ -186,7 +198,11 @@ export function machineSettingsDiff(
       skipped.push({ ...base, rule: 'manualSpindle' })
       continue
     }
-    const to = v > 0 ? grblQuantity(def, v, units) : undefined
+    // the laser's `$31` is 0 by default; a spindle's 0 means no minimum
+    const to =
+      v > 0 || (v === 0 && laserDef !== undefined && def.n === 31)
+        ? grblQuantity(def, v, units)
+        : undefined
     if (to === undefined || to.isErr()) {
       skipped.push({ ...base, rule: 'notPositive' })
       continue
@@ -219,10 +235,11 @@ export function machineSettingsDiff(
     else skipped.push({ setting: c.setting, field: c.field, value: c.value, rule: 'allAxes' })
   }
   flagChanges(machine, settings, out, unchanged, skipped)
-  if (laser) skipped.push({ setting: '$32', field: 'laser', value: 1, rule: 'laserMode' })
+  const hint = laser && machine.laser === undefined
+  if (hint) skipped.push({ setting: '$32', field: 'laser', value: 1, rule: 'laserMode' })
   const mapped = new Set(DEFS.map((d) => d.n))
   const ignored = [...settings.keys()]
-    .filter((n) => !mapped.has(n) && !FLAGS.has(n) && !(laser && n === 32))
+    .filter((n) => !mapped.has(n) && !FLAGS.has(n) && !(hint && n === 32))
     .sort((a, b) => a - b)
   return { read: settings.size, changes: out, unchanged, skipped, ignored }
 }
@@ -320,9 +337,14 @@ export interface MappedSetting {
 /**
  * The machine field setting `$n` maps to and the machine's value of it, as the diff maps it
  * (`$30`/`$31` to the controller range when set, `$20` soft limits, `$23` the homing corner's
- * bits 0–1); undefined for a setting DFYOM does not map.
+ * bits 0–1; in laser mode `$30`/`$31` to the laser's range); undefined for a setting DFYOM does
+ * not map.
  */
-export function mappedSetting(machine: MachineValuesDTO, n: number): MappedSetting | undefined {
+export function mappedSetting(
+  machine: MachineValuesDTO,
+  n: number,
+  laserMode = false,
+): MappedSetting | undefined {
   if (n === 20) {
     const on = machine.softLimits ?? true
     return { field: 'softLimits', value: on ? 1 : 0, text: on ? 'on' : 'off' }
@@ -333,7 +355,8 @@ export function mappedSetting(machine: MachineValuesDTO, n: number): MappedSetti
   }
   const mapped = DEFS.find((d) => d.n === n)
   if (mapped === undefined) return undefined
-  const def = controllerRange(machine, mapped)
+  const ranged = laserMode && mapped.needs === 'gcodeSpindle'
+  const def = (ranged ? laserRange(machine, mapped) : undefined) ?? controllerRange(machine, mapped)
   const dto = at(machine, def.path)
   const q = dto === undefined ? undefined : Quantity.fromDTO(dto)
   return {

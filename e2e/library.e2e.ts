@@ -422,7 +422,7 @@ test('library window: a new machine in the tabs Machine / Motion / Spindle (DF11
   await lib.mouse.move(2, 400)
   await expect(tip).toHaveCount(0)
   const wrapped: string[] = []
-  for (const tab of ['Machine', 'Motion', 'Spindle']) {
+  for (const tab of ['Machine', 'Motion', 'Spindle', 'Laser']) {
     await openInspectorTab(editor, tab)
     wrapped.push(...(await wrappedLabels(editor)).map((l) => `${tab}: ${l}`))
   }
@@ -505,6 +505,105 @@ test('library window: an ER11 holder on a machine, edited, kept after reopening 
   // the render without the field's adjust popover and tip
   await editor.getByRole('heading', { name: 'ER11 router' }).click()
   await render(page, lib, 'df132-holder')
+  expect(dfyom.rendererErrors).toEqual([])
+})
+
+test('library window: a laser head with a preset, kept after reopening the window, in inches too (DF234 LZ2) @library', async ({
+  dfyom,
+}) => {
+  test.setTimeout(120_000)
+  const page = await dfyom.app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  const open = async () => {
+    const opened = dfyom.app.waitForEvent('window')
+    await page.getByRole('button', { name: 'Library', exact: true }).click()
+    const lib = await opened
+    await lib.waitForLoadState('domcontentloaded')
+    await lib.setViewportSize({ width: 1100, height: 900 })
+    await lib.getByRole('tab', { name: 'Machines' }).click()
+    return lib
+  }
+  let lib = await open()
+  await lib.getByRole('button', { name: 'New machine' }).click()
+  let editor = lib.getByRole('region', { name: 'Item editor' })
+  await editor.getByRole('textbox', { name: 'Name' }).fill('Laser router')
+  await openInspectorTab(editor, 'Laser')
+  await expect(editor.getByText('No laser head')).toBeVisible()
+  await render(page, lib, 'df234-laser-none')
+  await editor.getByRole('button', { name: 'Add LASER TREE R2' }).click()
+  await expect(input(editor, 'Wavelength (nm)')).toHaveValue('1064')
+  await expect(input(editor, 'Offset X')).toHaveAttribute('placeholder', 'Not measured')
+  await setField(editor, 'Offset X', '-42.5')
+  await setField(editor, 'Offset Y', '0')
+  const signal = () => editor.getByRole('combobox', { name: 'Laser signal' })
+  await signal().click()
+  await lib.getByRole('option', { name: 'Own signal' }).click()
+  const measured = () => editor.getByRole('switch', { name: 'Own signal measured' })
+  await expect(measured()).not.toBeChecked()
+  await editor.getByRole('button', { name: 'Add preset' }).click()
+  // the name is the cells' accessible name: it changes while typed
+  await input(editor, 'Name of Preset 1').fill('Anodised')
+  await setField(editor, 'Power of Anodised', '35')
+  await setField(editor, 'Speed of Anodised', '1200')
+  await setField(editor, 'Line interval of Anodised', '0.05')
+  expect(
+    await input(editor, 'Speed of Anodised').evaluate((el) => {
+      const i = el as unknown as { scrollWidth: number; clientWidth: number }
+      return i.scrollWidth - i.clientWidth
+    }),
+  ).toBeLessThanOrEqual(0)
+  // every label on one line at this width, as on the other tabs
+  expect(await wrappedLabels(editor)).toEqual([])
+  await editor.getByRole('button', { name: 'Save' }).click()
+  await expect(
+    lib.getByRole('grid', { name: 'Machines' }).getByRole('row', { name: /Unsaved/ }),
+  ).toHaveCount(0)
+  await lib.close()
+
+  // reopened: the module, the measured offset and the preset; what was not measured stays empty
+  lib = await open()
+  editor = lib.getByRole('region', { name: 'Item editor' })
+  await lib
+    .getByRole('grid', { name: 'Machines' })
+    .getByRole('row', { name: /Laser router/ })
+    .click()
+  await openInspectorTab(editor, 'Laser')
+  await expect(editor.getByRole('textbox', { name: 'Name', exact: true }).last()).toHaveValue(
+    'LASER TREE R2',
+  )
+  await expect(input(editor, 'Offset X')).toHaveValue('-42.5')
+  await expect(input(editor, 'Offset Y')).toHaveValue('0')
+  await expect(input(editor, 'Focus below nose')).toHaveValue('')
+  await expect(signal()).toHaveText('Own signal')
+  await expect(measured()).not.toBeChecked()
+  await expect(input(editor, 'Power of Anodised')).toHaveValue('35')
+  await expect(input(editor, 'Speed of Anodised')).toHaveValue('1200')
+  await render(page, lib, 'df234-laser-top')
+  await input(editor, 'Speed of Anodised').scrollIntoViewIfNeeded()
+  await render(page, lib, 'df234-laser-presets')
+
+  // an inch window: what was entered in mm keeps its unit, the share stays in percent
+  await lib
+    .getByRole('radiogroup', { name: 'Units' })
+    .getByRole('radio', { name: 'in', exact: true })
+    .click()
+  await expect(input(editor, 'Offset X')).toHaveValue('-42.5 mm')
+  await expect(input(editor, 'Speed of Anodised')).toHaveValue('1200 mm/min')
+  await expect(input(editor, 'Line interval of Anodised')).toHaveValue('0.05 mm')
+  await expect(input(editor, 'Power of Anodised')).toHaveValue('35')
+  // the speed is shown whole, never clipped to its first digits
+  expect(
+    await input(editor, 'Speed of Anodised').evaluate((el) => {
+      const i = el as unknown as { scrollWidth: number; clientWidth: number }
+      return i.scrollWidth - i.clientWidth
+    }),
+  ).toBeLessThanOrEqual(0)
+  // typed in inches: stored and shown as such
+  await setField(editor, 'Offset Y', '1/8')
+  await editor.getByRole('button', { name: 'Save' }).click()
+  await expect(editor.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await expect(input(editor, 'Offset Y')).toHaveValue(/^1\/8/)
+  await render(page, lib, 'df234-laser-inch')
   expect(dfyom.rendererErrors).toEqual([])
 })
 
