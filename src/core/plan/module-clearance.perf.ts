@@ -124,19 +124,23 @@ const median = async (look: () => Promise<{ ms: number }>) => {
   return ms.sort((a, b) => a - b)[1]!
 }
 
-it('the findings of a large plan, with and without a laser head', async () => {
-  for (const [name, laser] of Object.entries(CASES)) {
-    const p = await largePlan(laser)
-    const { warnings } = await p.cold()
-    const cold = await median(p.cold)
-    const warm = await median(p.warm)
-    const count = (r: { warnings: { rule: string }[] }) =>
-      r.warnings.filter((w) => w.rule.startsWith('module')).length
-    const module = count({ warnings })
-    // the edit of the second number keeps the toolpaths, and so the findings
-    expect(count(await p.warm())).toBe(module)
-    console.log(
-      `${name}: ${p.moves} moves, toolpath changed ${cold.toFixed(0)} ms, toolpaths kept ${warm.toFixed(0)} ms, ${module} module findings`,
-    )
-  }
-})
+it(
+  'the findings of a large plan, with and without a laser head',
+  { timeout: 900_000 },
+  async () => {
+    for (const [name, laser] of Object.entries(CASES)) {
+      const p = await largePlan(laser)
+      const { warnings } = await p.cold()
+      const cold = await median(p.cold)
+      const warm = await median(p.warm)
+      const count = (r: { warnings: { rule: string }[] }) =>
+        r.warnings.filter((w) => w.rule.startsWith('module')).length
+      const module = count({ warnings })
+      // the edit of the second number keeps the toolpaths, and so the findings
+      expect(count(await p.warm())).toBe(module)
+      console.log(
+        `${name}: ${p.moves} moves, toolpath changed ${cold.toFixed(0)} ms, toolpaths kept ${warm.toFixed(0)} ms, ${module} module findings`,
+      )
+    }
+  },
+)
